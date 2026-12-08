@@ -1,3 +1,4 @@
+pub(super) mod inbound_notice;
 pub(super) mod media;
 mod observed_document;
 mod private_document;
@@ -27,7 +28,9 @@ use worth_query_host::{
 pub(super) use observed_document::DocumentObserved;
 pub(super) use private_document::{secret_route, ReadPrivateDocument, SetDocumentSecret};
 pub(super) use program::Documents;
-pub(super) use program::{identity, Audience, MethodIdentity};
+pub(super) use program::{
+    identity, open_with_documents, open_with_notice_transport, Audience, MethodIdentity,
+};
 pub(super) use schema::{
     accounts, ChangeDocument, DocumentSchema, DocumentView, ReadDocument, ReadRestricted,
 };
@@ -163,7 +166,7 @@ impl HttpRpcProgram for Documents {
     }
 }
 
-struct TokenVerifier;
+pub(super) struct TokenVerifier;
 
 impl HttpAuthenticator<DocumentSchema> for TokenVerifier {
     fn configuration_identity(&self) -> &str {

@@ -53,7 +53,8 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Clone for HttpServ
 }
 
 pub(super) enum HomeCustody<P: InstallableProgram> {
-    Serving(Arc<Home<P>>),
+    Owned(Arc<Home<P>>),
+    Shared(Arc<Home<P>>),
     Closing,
     Closed,
     CloseRefused(HomeCloseWithRefused<P>),
@@ -124,7 +125,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> HttpServerHandle<S
             {
                 let mut custody = inner.home.lock().unwrap();
                 match std::mem::replace(&mut *custody, HomeCustody::Closing) {
-                    HomeCustody::Serving(owner) => {
+                    HomeCustody::Owned(owner) => {
                         let Ok(home) = Arc::try_unwrap(owner) else {
                             *custody = HomeCustody::CloseTaskFailed;
                             return Err(HttpDrainError::HomeCloseTask);
@@ -158,7 +159,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> HttpServerHandle<S
                         });
                     }
                     HomeCustody::Closing => {}
-                    HomeCustody::Closed => {
+                    HomeCustody::Closed | HomeCustody::Shared(_) => {
                         *custody = HomeCustody::Closed;
                         return Ok(());
                     }

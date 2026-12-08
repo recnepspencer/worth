@@ -83,7 +83,7 @@ impl HttpTlsPolicy {
 }
 
 pub struct WorthHttpServerBuilder<S: ApplicationSchema, P: InstallableProgram<Schema = S>> {
-    pub(super) home: Home<P>,
+    pub(super) owner: ServerOwner<P>,
     pub(super) router: WorthHttpRouter<S, P>,
     pub(super) limits: HttpLimits,
     pub(super) auth: Option<HttpAuthentication<S>>,
@@ -92,10 +92,15 @@ pub struct WorthHttpServerBuilder<S: ApplicationSchema, P: InstallableProgram<Sc
     pub(super) branches: BranchHeaderPolicy,
 }
 
+pub(super) enum ServerOwner<P: InstallableProgram> {
+    Owned(Home<P>),
+    Shared(Arc<Home<P>>),
+}
+
 impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpServerBuilder<S, P> {
-    pub(super) fn new(home: Home<P>, router: WorthHttpRouter<S, P>) -> Self {
+    pub(super) fn new(owner: ServerOwner<P>, router: WorthHttpRouter<S, P>) -> Self {
         Self {
-            home,
+            owner,
             router,
             limits: HttpLimits::default(),
             auth: None,

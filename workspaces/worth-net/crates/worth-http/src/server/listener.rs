@@ -4,7 +4,7 @@ use tokio::{net::TcpListener, task::JoinHandle};
 use worth_query_decl::facade::application_schema::ApplicationSchema;
 use worth_query_host::InstallableProgram;
 
-use super::{admission::Phase, HttpServerError, WorthHttpServer};
+use super::{admission::Phase, ConnectionLease, HttpServerError, WorthHttpServer};
 
 /// Owns the accept loop. Dropping the listener stops accepting new sockets.
 pub struct HttpListener {
@@ -38,6 +38,23 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpServer<S,
             .await
             .map_err(HttpServerError::Io)?;
         let address = listener.local_addr().map_err(HttpServerError::Io)?;
+        Ok(self.activate_listener(listener, address, lease))
+    }
+
+    /// Activate an already bound listener after the application finishes installation.
+    pub fn listen_on(&self, listener: TcpListener) -> Result<HttpListener, HttpServerError> {
+        let address = listener.local_addr().map_err(HttpServerError::Io)?;
+        self.validate_bind_address(address)?;
+        let lease = self.inner.gate.listener()?;
+        Ok(self.activate_listener(listener, address, lease))
+    }
+
+    fn activate_listener(
+        &self,
+        listener: TcpListener,
+        address: SocketAddr,
+        lease: ConnectionLease,
+    ) -> HttpListener {
         let inner = self.inner.clone();
         let task = tokio::spawn(async move {
             let _lease = lease;
@@ -54,6 +71,6 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpServer<S,
                 }
             }
         });
-        Ok(HttpListener { address, task })
+        HttpListener { address, task }
     }
 }

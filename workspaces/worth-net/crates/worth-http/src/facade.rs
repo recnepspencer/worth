@@ -6,16 +6,16 @@ pub mod streaming {
 }
 
 pub use crate::auth::{
-    Bearer, HttpAuthOutcome, HttpAuthParts, HttpAuthRefusal, HttpAuthentication, HttpAuthenticator,
-    MtlsSpiffe,
+    AsyncHttpAuthenticator, Bearer, HttpAuthFuture, HttpAuthOutcome, HttpAuthParts,
+    HttpAuthRefusal, HttpAuthentication, HttpAuthenticator, MtlsSpiffe,
 };
 pub use crate::protocol::{
     BranchHeaderPolicy, HttpDisclosurePosture, HttpResponse, IntoHttpProblem, ProblemDetails,
 };
 pub use crate::router::{
-    HttpActionRoute, HttpExtract, HttpInboundRoute, HttpInput, HttpQueryRoute, HttpRouteBuildError,
-    HttpRpcProgram, HttpStreamResponse, HttpStreamRoute, JsonBodyExtractor, PathAndJsonExtractor,
-    PathExtractor, QueryExtractor, WorthHttpRouter, WorthHttpRouterBuilder,
+    HttpActionRoute, HttpExtract, HttpInboundOutcome, HttpInboundRoute, HttpInput, HttpQueryRoute,
+    HttpRouteBuildError, HttpRpcProgram, HttpStreamResponse, HttpStreamRoute, JsonBodyExtractor,
+    PathAndJsonExtractor, PathExtractor, QueryExtractor, WorthHttpRouter, WorthHttpRouterBuilder,
 };
 pub use crate::server::{
     HttpDrainError, HttpDrainReport, HttpLimits, HttpListener, HttpServerError, HttpServerHandle,

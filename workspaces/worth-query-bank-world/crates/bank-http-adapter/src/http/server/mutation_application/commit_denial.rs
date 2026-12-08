@@ -103,6 +103,7 @@ pub(in crate::http::server) fn commit_denial(
         | Denial::ProgramActivationUnresolved
         | Denial::UniqueIndexUnavailable
         | Denial::ProgramSupportRetired
+        | Denial::StagedBlobUnavailable
         | Denial::MutationBindingMismatch
         | Denial::MutationInputMismatch
         | Denial::CorrectionContextMismatch

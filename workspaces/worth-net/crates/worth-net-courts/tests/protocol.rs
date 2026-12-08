@@ -1,6 +1,7 @@
 use std::{
     convert::Infallible,
     pin::Pin,
+    sync::Arc,
     task::{Context, Poll},
     time::Duration,
 };
@@ -11,16 +12,24 @@ use http_body::{Body as HttpBody, Frame, SizeHint};
 use http_body_util::BodyExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use worth_http::facade::{
-    HttpDisclosurePosture, HttpLimits, HttpRouteBuildError, JsonBodyExtractor, WorthHttpRouter,
+    AsyncHttpAuthenticator, HttpAuthFuture, HttpAuthParts, HttpAuthentication, HttpAuthenticator,
+    HttpDisclosurePosture, HttpLimits, HttpRouteBuildError, JsonBodyExtractor, PathExtractor,
+    WorthHttpRouter,
+};
+use worth_query_host::facade::{
+    admission::authenticated_principal::{
+        WorthQueryAuthenticationAudience, WorthQueryAuthenticationMethod, WorthQueryRequestScope,
+    },
+    WorthQueryHomeCloseOptions,
 };
 
 use super::{
-    wire::{request, Client, Protocol, PEER, PROTOCOLS},
+    wire::{request, Client, Protocol, FRAGMENTATION_SEEDS, PEER, PROTOCOLS},
     world,
 };
 
 #[tokio::test]
-async fn paired_worlds_conceal_existence_across_256_transport_fragmentations() {
+async fn paired_worlds_conceal_existence_across_transport_fragmentations() {
     let absent = world::memory();
     let hidden = world::config(
         world::home(None, true),
@@ -53,7 +62,7 @@ async fn paired_worlds_conceal_existence_across_256_transport_fragmentations() {
     }
 
     let mut reference = None;
-    for seed in 0..256 {
+    for seed in 0..FRAGMENTATION_SEEDS {
         for protocol in PROTOCOLS {
             for server in [&absent, &hidden] {
                 let (mut client, _) = Client::duplex(server, protocol, seed).await;
@@ -80,11 +89,12 @@ async fn paired_worlds_conceal_existence_across_256_transport_fragmentations() {
     }
 
     for server in [&absent, &hidden, &reveal] {
-        server
-            .handle()
+        let handle = server.handle();
+        handle
             .graceful_shutdown(Duration::from_secs(5))
             .await
             .unwrap();
+        assert_eq!(handle.in_flight(), 0);
     }
 }
 
@@ -194,6 +204,97 @@ async fn refusal_precedes_body_on_h1_and_h2() {
     let server = world::config(world::home(None, false), limits, JsonBodyExtractor)
         .build()
         .unwrap();
+    assert_refusal_precedes_body(&server).await;
+    server
+        .handle()
+        .graceful_shutdown(Duration::from_secs(5))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn async_authentication_precedes_body_and_shared_shutdown_returns_home_custody() {
+    let home = Arc::new(world::home(None, false));
+    let router = WorthHttpRouter::builder()
+        .route_action::<world::ChangeDocument, _>(
+            http::Method::POST,
+            "/documents",
+            JsonBodyExtractor,
+        )
+        .route_query::<world::ReadDocument, _>(
+            http::Method::GET,
+            "/documents/{document}",
+            PathExtractor,
+        )
+        .build()
+        .unwrap();
+    let server = world::Server::builder_shared(home.clone(), router)
+        .with_limits(HttpLimits {
+            max_json_body_bytes: 64,
+            ..HttpLimits::default()
+        })
+        .with_authentication(HttpAuthentication::new_async(
+            YieldingVerifier,
+            WorthQueryAuthenticationAudience::of(world::Audience),
+            WorthQueryAuthenticationMethod::of(world::MethodIdentity),
+        ))
+        .build()
+        .unwrap();
+
+    assert_refusal_precedes_body(&server).await;
+    let (mut client, _) = Client::duplex(&server, Protocol::H1, 5).await;
+    let response = client
+        .send(request("GET", "/documents/1", Some("writer"), ""))
+        .await
+        .unwrap();
+    assert_eq!(response.code, StatusCode::OK);
+    let listener = tokio::net::TcpListener::bind((PEER.ip(), 0)).await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let active = server.listen_on(listener).unwrap();
+    assert_eq!(active.local_addr(), address);
+
+    server
+        .handle()
+        .graceful_shutdown(Duration::from_secs(5))
+        .await
+        .unwrap();
+    active.wait().await.unwrap();
+    let home = Arc::into_inner(home).expect("shutdown released its share of the Home");
+    let session = home
+        .local_session(world::local_principal(), home.clock())
+        .unwrap();
+    assert_eq!(
+        session
+            .query(world::ReadDocument { document: 1 })
+            .unwrap()
+            .len(),
+        1
+    );
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
+}
+
+struct YieldingVerifier;
+
+impl AsyncHttpAuthenticator<world::DocumentSchema> for YieldingVerifier {
+    fn configuration_identity(&self) -> &str {
+        "worth.court.http.async-token.v1"
+    }
+
+    fn authenticate<'a>(
+        &'a self,
+        parts: HttpAuthParts<'a>,
+        _: &'a WorthQueryRequestScope,
+    ) -> HttpAuthFuture<'a> {
+        Box::pin(async move {
+            tokio::task::yield_now().await;
+            world::TokenVerifier.authenticate(parts)
+        })
+    }
+}
+
+async fn assert_refusal_precedes_body(server: &world::Server) {
     for (declared, token, expected) in [
         (64, "invalid", StatusCode::UNAUTHORIZED),
         (65, "writer", StatusCode::PAYLOAD_TOO_LARGE),
@@ -219,7 +320,7 @@ async fn refusal_precedes_body_on_h1_and_h2() {
             "{head:?}"
         );
 
-        let (mut client, capture) = Client::duplex(&server, Protocol::H2, 5).await;
+        let (mut client, capture) = Client::duplex(server, Protocol::H2, 5).await;
         let (parts, _) = request("POST", "/documents", Some(token), "").into_parts();
         let mut request = http::Request::from_parts(parts, WithheldBody(declared).boxed());
         request
@@ -234,12 +335,6 @@ async fn refusal_precedes_body_on_h1_and_h2() {
         assert_eq!(server.handle().in_flight(), 0);
         assert_eq!(server.handle().opened_sessions(), 0);
     }
-
-    server
-        .handle()
-        .graceful_shutdown(Duration::from_secs(5))
-        .await
-        .unwrap();
 }
 
 struct WithheldBody(u64);
