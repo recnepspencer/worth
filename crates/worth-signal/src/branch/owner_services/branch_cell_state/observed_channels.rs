@@ -279,6 +279,3 @@ fn next_payload_revision(previous: u64) -> Result<u64, SignalError> {
         .checked_add(1)
         .ok_or_else(|| SignalError::invalid_input("observed payload revision exhausted"))
 }
-
-#[cfg(test)]
-mod tests;

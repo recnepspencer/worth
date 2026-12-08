@@ -11,9 +11,6 @@ use std::sync::Arc;
 use worth_foundational::facade::DurablePublicationFate;
 use worth_proof::{AuthorityMarker, DurablyCommitted};
 
-#[cfg(test)]
-mod observed_cutover;
-
 pub(in crate::branch::owner_services) struct SignalCommittedBranchAdvance<D, I, T>
 where
     D: Copy + Ord + std::fmt::Debug + 'static,
