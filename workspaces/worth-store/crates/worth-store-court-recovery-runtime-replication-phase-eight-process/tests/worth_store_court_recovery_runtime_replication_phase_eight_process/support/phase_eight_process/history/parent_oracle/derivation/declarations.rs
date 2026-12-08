@@ -27,7 +27,6 @@ pub(crate) fn derive(files: &[(String, Vec<u8>)]) -> Result<ParentPhysicalEviden
         crate::phase_eight_process::history::parent_oracle::residue_evidence::derive(files);
     Ok(crate::phase_eight_process::history::parent_oracle::evidence::ParentPhysicalEvidence::from_parts(
         ParentPhysicalEvidenceParts {
-            artifact_count: files.len() as u64,
             identity,
             selectors,
             checkpoints,

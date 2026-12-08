@@ -397,12 +397,11 @@ frontier = ["worth-store-physical-format"]
 area = "format"
 owners = [
   "cost/physical_format",
-  "offline_integrity_observer",
   "oracle/offline_integrity_observer",
   "oracle/physical_format",
   "oracle/support",
   "physical_format",
-  "process/offline_integrity_observer",
+  "store_inspection",
 ]
 delegates = []
 

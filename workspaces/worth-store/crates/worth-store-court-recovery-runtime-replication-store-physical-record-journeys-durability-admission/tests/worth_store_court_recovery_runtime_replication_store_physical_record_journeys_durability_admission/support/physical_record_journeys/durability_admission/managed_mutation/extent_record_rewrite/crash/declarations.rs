@@ -1,8 +1,6 @@
 pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::EXTENT_PAYLOAD_BYTES, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction, std::path::Path, worth_store::physical_runtime::PhysicalRetirementDenial, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_file, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::manifest_fixture::current_extent_route, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::extent_payload, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::prepare_extent_rewrite, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::read_record, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
 pub(crate) use {std::path::PathBuf, std::process::Command, std::process::Stdio, std::thread, std::time::Duration, std::time::Instant};
 
-pub(crate) use {crate::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::crash::post_reopen::observe_release_fixture, crate::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::crash::post_reopen::reseal_observer_fixture_frame};
-
 pub(crate) const CHILD: &str =
     "process::store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::crash::extent_release_child";
 pub(crate) const MARKER: &str = "C11_EXTENT_RELEASE_MARKER";
@@ -68,7 +66,34 @@ pub(crate) fn finish_reopened_release(root: &Path) {
     assert_eq!([reused.arena, reused.offset, reused.length], range);
     assert_eq!(read_record(&serving, record), replacement);
     serving.close();
-    crate::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::crash::post_reopen::assert_clean_arena_accounting(root);
+    let data =
+        crate::durability_admission::managed_mutation::extent_record_rewrite::arena_inspection::recover_dry_run(root);
+    assert_eq!(data["arena_ranges"]["selected_extents"], 2);
+}
+
+pub(crate) fn selected_free_ranges(
+    root: &Path,
+) -> impl Iterator<Item = worth_store_physical_format::ExtentArenaRange> {
+    use worth_store_physical_format::{
+        maximum_current_root_entries, BootstrapCatalog, DurablePhysicalRootManifest,
+        RecordArtifactFile,
+    };
+    use worth_store_testkit_store::physical_record_journeys::manifest_fixture::decode_free_space_tree;
+
+    let catalog = std::fs::read(root.join("families/records/bootstrap.catalog")).unwrap();
+    let catalog = BootstrapCatalog::decode(&catalog).unwrap();
+    let format = catalog.format();
+    let generation = catalog.current_root().generation().get();
+    let manifest_path = root
+        .join("families/records/roots")
+        .join(RecordArtifactFile::RootManifest { generation }.file_name());
+    let bytes = std::fs::read(manifest_path).unwrap();
+    let (manifest, _) =
+        DurablePhysicalRootManifest::decode(&bytes, maximum_current_root_entries(format)).unwrap();
+    decode_free_space_tree(root, generation, format, manifest.node_capacity())
+        .entries
+        .into_iter()
+        .filter_map(|entry| entry.arena_free_range())
 }
 
 pub(crate) fn kill_child(seam: u8) -> (tempfile::TempDir, PathBuf) {

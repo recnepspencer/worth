@@ -2,7 +2,6 @@
 use crate::physical_blob_journeys::layout_shape_corruption::*;
 
 use {
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
@@ -38,17 +37,20 @@ fn resealed_valid_wrong_catalog_cell_width_is_damaged_to_store_and_offline_scrub
         serving.close();
         (object, published)
     };
-    let before = observe_closed_store_named(root.path(), "c11-width-corruption", "before");
-    let identity = reshape_selected_catalog_leaf(root.path(), &before);
-    let after = observe_closed_store_named(root.path(), "c11-width-corruption", "damaged");
-    let row = after["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["identity"] == identity)
-        .expect("independent selected walk finds same leaf");
-    assert_eq!(row["family"], "btree_node");
-    assert_eq!(row["outcome"]["posture"], "damaged", "{after}");
+    let identity = reshape_selected_catalog_leaf(root.path());
+    let inspected = crate::physical_blob_journeys::selected_media::inspect(root.path());
+    let denial = inspected
+        .blobs(
+            &worth_store_inspect::BlobSelection::default(),
+            false,
+            |_| Ok(()),
+        )
+        .unwrap_err();
+    assert_eq!(
+        denial.kind(),
+        worth_store_inspect::InspectionDenialKind::DamagedArtifact
+    );
+    assert_eq!(denial.subject(), "blob_catalog");
 
     let serving = serving_from_open(root.path());
     let key = worth_store::physical_runtime::PhysicalIndexPointKey::blob_catalog(
@@ -69,7 +71,7 @@ fn resealed_valid_wrong_catalog_cell_width_is_damaged_to_store_and_offline_scrub
         .unwrap()
         .expect("registered-family shape denial issues selected diagnostic target");
     let target_record = target.scope().btree_node_identity().unwrap().0;
-    assert_eq!(index_identity(target_record), identity);
+    assert_eq!(target_record, identity);
     drop(layouts);
     let request = worth_store::physical_runtime::ManagedPhysicalIntegrityScrubRequest::new(
         serving.store_identity(),

@@ -83,7 +83,7 @@ impl QueuedRequiredRoots {
     /// Ordinary queued diagnostics cannot replace a decided caller. Actual
     /// native cleanup custody must instead reach its caller's owning handoff;
     /// holding a queue token or cloning diagnostics cannot preserve that terminal.
-    pub fn conclude(
+    pub(super) fn conclude(
         &mut self,
         result: Result<Option<WorthQueryOutputDemandAdvance>, WorthQueryOutputDemandDenial>,
     ) -> Result<Option<WorthQueryOutputDemandAdvance>, WorthQueryOutputDemandDenial> {

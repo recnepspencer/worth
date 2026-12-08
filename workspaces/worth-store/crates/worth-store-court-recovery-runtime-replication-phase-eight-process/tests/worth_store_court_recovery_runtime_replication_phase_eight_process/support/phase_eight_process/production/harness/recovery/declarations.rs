@@ -78,7 +78,6 @@ pub(crate) fn recover_root_with_profile(
         fates,
         indexed_fates,
         report,
-        encoded,
     }
 }
 

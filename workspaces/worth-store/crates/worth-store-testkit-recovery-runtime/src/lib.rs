@@ -1,3 +1,4 @@
+pub mod arena_inspection;
 #[allow(dead_code, unused_imports)]
 #[path = "arena_route/mod.rs"]
 pub mod arena_route;

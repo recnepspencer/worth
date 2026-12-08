@@ -1,4 +1,4 @@
-pub(crate) use worth_store_offline_verifier::OfflineDurableManifestWalk;
+pub(crate) use worth_store_testkit_store::physical_record_journeys::manifest_fixture::RecordTopology;
 pub(crate) use {
     worth_store::physical_runtime::ExternalPhysicalRecordLocator,
     worth_store::physical_runtime::PhysicalRecordId,
@@ -12,7 +12,7 @@ pub(crate) struct ScaleCourtroomEvidence<'world> {
     pub(crate) record_count: u16,
     pub(crate) last: PhysicalRecordId,
     pub(crate) locator: ExternalPhysicalRecordLocator,
-    pub(crate) walk: &'world OfflineDurableManifestWalk,
+    pub(crate) walk: &'world RecordTopology,
     pub(crate) processes: &'world [ScenarioProcessEvidence],
     pub(crate) observation: ScaleObservation,
     pub(crate) invalid: &'world InvalidScaleWorlds,

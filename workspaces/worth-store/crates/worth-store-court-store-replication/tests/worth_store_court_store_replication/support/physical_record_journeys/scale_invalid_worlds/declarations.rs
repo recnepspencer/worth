@@ -75,7 +75,7 @@ pub(crate) fn missing_catalog(
     };
     let matched = denial.reason()
         == worth_store::physical_runtime::RecordBootstrapDenial::AmbiguousRecordFamilyResidue
-        && worth_store_offline_verifier::walk_current_durable_record_manifest(
+        && worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
             source,
             format.declaration(),
         )
@@ -108,7 +108,7 @@ pub(crate) fn checksum_damage(
     };
     let matched = denial.reason()
         == worth_store::physical_runtime::RecordBootstrapDenial::CurrentRootDamaged
-        && worth_store_offline_verifier::walk_current_durable_record_manifest(
+        && worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
             source,
             format.declaration(),
         )
@@ -142,7 +142,7 @@ pub(crate) fn stale_manifest(
                 == worth_store::physical_runtime::RecordBootstrapDenial::CurrentRootDamaged;
             denial.into_runtime().close();
             damaged
-                && worth_store_offline_verifier::walk_current_durable_record_manifest(
+                && worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
                     source,
                     format.declaration(),
                 )
@@ -184,7 +184,7 @@ pub(crate) fn format_drift(source: &Path) -> bool {
     let matched = matches!(
         denial.reason(),
         worth_store::physical_runtime::RecordBootstrapDenial::PhysicalRecordFormatMismatch(_)
-    ) && worth_store_offline_verifier::walk_current_durable_record_manifest(
+    ) && worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
         source,
         format.declaration(),
     )
@@ -232,7 +232,7 @@ pub(crate) fn unpublished_residue(
             )
         );
     reopened.close();
-    let offline_prior = worth_store_offline_verifier::walk_current_durable_record_manifest(
+    let offline_prior = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
         source,
         format.declaration(),
     )
@@ -245,7 +245,7 @@ pub(crate) fn current_root_path(
     root: &Path,
     format: AdmittedPhysicalRecordFormat,
 ) -> std::path::PathBuf {
-    let generation = worth_store_offline_verifier::walk_current_durable_record_manifest(
+    let generation = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
         root,
         format.declaration(),
     )

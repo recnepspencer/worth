@@ -1,8 +1,6 @@
 pub(crate) use std::collections::BTreeMap;
 pub(crate) use std::path::PathBuf;
 
-pub(crate) use worth_store_offline_verifier::RecoveryObserverReport;
-
 pub(crate) use crate::checkpoint_crash::evidence::snapshot::snapshot_directory;
 pub(crate) use crate::checkpoint_crash::CheckpointCrashScenario;
 pub(crate) use {crate::history, worth_store_testkit_recovery_runtime::child_lifecycle};
@@ -20,7 +18,6 @@ pub(crate) struct CheckpointFixture {
     pub(crate) operation_program: crate::phase_eight_process::history::writer_history::submitted_program::SubmittedOperationProgram,
     pub(crate) child: worth_store_testkit_recovery_runtime::child_lifecycle::ProcessChildGuard,
     pub(crate) baseline_snapshot: BTreeMap<String, (u64, [u8; 32])>,
-    pub(crate) baseline_observer: RecoveryObserverReport,
 }
 
 pub(crate) fn prepare(
@@ -64,13 +61,6 @@ pub(crate) fn prepare(
         .bind_persisted_operation_identities(&root)
         .expect("bind submitted operations from persisted authority");
     let baseline_snapshot = snapshot_directory(&root);
-    let baseline_observer =
-        crate::process::support::checkpoint_crash::observer_report::fresh_observer(
-            &parent,
-            &root,
-            "baseline-observer",
-        );
-
     CheckpointFixture {
         scenario_index,
         scenario,
@@ -80,6 +70,5 @@ pub(crate) fn prepare(
         operation_program,
         child,
         baseline_snapshot,
-        baseline_observer,
     }
 }

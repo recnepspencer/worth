@@ -14,8 +14,8 @@ pub(crate) use {
     worth_store::physical_runtime::SegmentPageCount,
 };
 pub(crate) use {
-    worth_store_offline_verifier::OfflineDurableManifestWalk,
-    worth_store_offline_verifier::OfflineRecordPlacement,
+    worth_store_physical_format::CurrentPhysicalRecordPlacement,
+    worth_store_testkit_store::physical_record_journeys::manifest_fixture::RecordTopology,
 };
 
 pub(crate) use {
@@ -43,14 +43,14 @@ pub(crate) fn decode_root(
     root: &Path,
     generation: u64,
     format: worth_store_physical_format::PhysicalRecordFormatDeclaration,
-) -> OfflineDurableManifestWalk {
+) -> RecordTopology {
     worth_store_testkit_store::physical_record_journeys::manifest_fixture::decode_routing_tree(
         root, generation, format, 128,
     )
 }
 
 pub(crate) fn inline(
-    root: &OfflineDurableManifestWalk,
+    root: &RecordTopology,
     record: worth_store::physical_runtime::PhysicalRecordId,
 ) -> InlinePlacement {
     match root
@@ -63,21 +63,16 @@ pub(crate) fn inline(
         .copied()
         .unwrap()
     {
-        worth_store_offline_verifier::OfflineRecordPlacement::Inline {
-            segment,
-            page,
-            segment_generation,
-            page_generation,
-            segment_page_capacity,
-            ..
-        } => InlinePlacement {
-            segment,
-            page,
-            segment_generation,
-            page_generation,
-            segment_page_capacity,
-        },
-        worth_store_offline_verifier::OfflineRecordPlacement::Extent { .. } => {
+        worth_store_physical_format::CurrentPhysicalRecordPlacement::Inline(placement) => {
+            InlinePlacement {
+                segment: placement.segment().get(),
+                page: placement.page().get(),
+                segment_generation: placement.segment_generation(),
+                page_generation: placement.page_generation(),
+                segment_page_capacity: placement.segment_page_capacity(),
+            }
+        }
+        worth_store_physical_format::CurrentPhysicalRecordPlacement::Extent(_) => {
             panic!("inline record routed to extent")
         }
     }

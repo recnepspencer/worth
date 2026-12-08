@@ -37,7 +37,6 @@ pub(crate) use {
 pub(crate) use {
     crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_abort::assert_resume_abandoned,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization_with_wal_segment_bytes,

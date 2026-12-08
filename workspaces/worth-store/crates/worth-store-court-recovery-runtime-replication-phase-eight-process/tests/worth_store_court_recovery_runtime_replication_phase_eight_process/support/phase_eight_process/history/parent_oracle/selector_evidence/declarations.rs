@@ -12,6 +12,7 @@ pub(crate) struct SelectorEvidence {
     pub(crate) digest: [u8; 32],
     pub(crate) store_identity: Option<[u8; 16]>,
     pub(crate) current_generation: Option<u64>,
+    pub(crate) previous_generation: Option<u64>,
 }
 
 pub(crate) fn derive(files: &[(String, Vec<u8>)]) -> SelectorEvidence {
@@ -32,6 +33,10 @@ pub(crate) fn derive(files: &[(String, Vec<u8>)]) -> SelectorEvidence {
     let current_generation = selectors
         .iter()
         .find(|selector| selector.role == 1)
+        .map(|selector| selector.generation);
+    let previous_generation = selectors
+        .iter()
+        .find(|selector| selector.role == 2)
         .map(|selector| selector.generation);
     let linked_count = selectors
         .iter()
@@ -66,5 +71,6 @@ pub(crate) fn derive(files: &[(String, Vec<u8>)]) -> SelectorEvidence {
         digest: digest.finish().digest(),
         store_identity,
         current_generation,
+        previous_generation,
     }
 }

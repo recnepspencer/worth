@@ -1,33 +1,17 @@
 pub(crate) use std::path::Path;
 
-pub(crate) use worth_store_offline_verifier::RecoveryObserverReport;
 pub(crate) use {sha2::Digest, sha2::Sha256};
 
+pub(crate) use crate::phase_eight_process::history::artifacts::collect_files;
 pub(crate) use {
     crate::history::parent_oracle,
     crate::phase_eight_process::history::writer_history::expected_history::ExpectedWriterHistory,
 };
-pub(crate) use {
-    crate::phase_eight_process::history::artifacts::artifact_identity_digest,
-    crate::phase_eight_process::history::artifacts::artifact_set_digest,
-    crate::phase_eight_process::history::artifacts::collect_files,
-};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ParentHistoryMismatch {
-    ArtifactCount,
-    BytesRead,
-    ArtifactSetDigest,
-    ArtifactIdentityDigest,
-    SemanticEvidence(crate::phase_eight_process::history::parent_oracle::evidence::report_comparison::ParentSemanticMismatch),
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ParentPhysicalHistory {
     pub(crate) artifact_count: u64,
     pub(crate) bytes_read: u64,
-    pub(crate) artifact_set_digest: [u8; 32],
-    pub(crate) artifact_identity_digest: [u8; 32],
     pub(crate) publication_artifact_set_digest: [u8; 32],
     pub(crate) artifacts: Box<[(String, u64, [u8; 32])]>,
     pub(crate) evidence:
@@ -93,8 +77,6 @@ impl ParentPhysicalHistory {
         Ok(Self {
             artifact_count: contents.len() as u64,
             bytes_read: contents.iter().map(|(_, bytes, _)| *bytes).sum(),
-            artifact_set_digest: artifact_set_digest(&contents),
-            artifact_identity_digest: artifact_identity_digest(&contents),
             publication_artifact_set_digest: evidence.publication_digest(unresolved_payload),
             artifacts: contents.into_boxed_slice(),
             evidence,
@@ -158,27 +140,5 @@ impl ParentPhysicalHistory {
             }
         }
         paths.into_iter().collect()
-    }
-
-    pub(crate) fn compare_report(
-        &self,
-        report: &RecoveryObserverReport,
-    ) -> Result<(), ParentHistoryMismatch> {
-        if report.artifact_count() != self.artifact_count {
-            return Err(crate::phase_eight_process::history::physical_history::ParentHistoryMismatch::ArtifactCount);
-        }
-        if report.bytes_read() != self.bytes_read {
-            return Err(crate::phase_eight_process::history::physical_history::ParentHistoryMismatch::BytesRead);
-        }
-        if report.artifact_set_digest() != self.artifact_set_digest {
-            return Err(crate::phase_eight_process::history::physical_history::ParentHistoryMismatch::ArtifactSetDigest);
-        }
-        if report.artifact_identity_digest() != self.artifact_identity_digest {
-            return Err(crate::phase_eight_process::history::physical_history::ParentHistoryMismatch::ArtifactIdentityDigest);
-        }
-        self.evidence
-            .compare_report(report)
-            .map_err(crate::phase_eight_process::history::physical_history::ParentHistoryMismatch::SemanticEvidence)?;
-        Ok(())
     }
 }

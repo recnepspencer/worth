@@ -1,3 +1,6 @@
+pub(crate) use crate::physical_blob_journeys::selected_media::assert_blob_counts;
+pub(crate) use worth_store_physical_format::BlobRecordKind;
+
 pub(crate) use {std::fs, std::num::NonZeroU64, std::time::Duration};
 
 pub(crate) use {
@@ -18,7 +21,6 @@ pub(crate) use {
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_crash::resume_token_path,
     crate::physical_blob_journeys::blob_crash::SCOPE_KEY,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_open,
@@ -116,30 +118,18 @@ pub(crate) fn resume_killed_prefix(role: &'static str) {
     drop(reader);
     reopened.close();
 
-    let report = observe_closed_store_named(&world.root, "c11-blob-resume", role);
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let artifacts = report["artifacts"].as_array().unwrap();
-    for (family, count) in [
-        (
-            "blob_resume_session",
-            if role == "crash-frontier-partial" {
-                2
-            } else {
-                1
-            },
-        ),
-        ("blob_chunk_frame", 2),
-        ("blob_generation_publication", 1),
-    ] {
-        let matching = artifacts
-            .iter()
-            .filter(|artifact| artifact["family"] == family)
-            .collect::<Vec<_>>();
-        assert_eq!(matching.len(), count, "{family}: {report}");
-        for artifact in matching {
-            assert_eq!(artifact["outcome"]["posture"], "intact", "{artifact}");
-        }
-    }
+    assert_blob_counts(
+        &world.root,
+        &[
+            (BlobRecordKind::SessionDeclared, 1),
+            (
+                BlobRecordKind::SessionFrontier,
+                usize::from(role == "crash-frontier-partial"),
+            ),
+            (BlobRecordKind::Chunk, 2),
+            (BlobRecordKind::GenerationPublished, 1),
+        ],
+    );
 }
 
 pub(crate) fn selected_chunks(

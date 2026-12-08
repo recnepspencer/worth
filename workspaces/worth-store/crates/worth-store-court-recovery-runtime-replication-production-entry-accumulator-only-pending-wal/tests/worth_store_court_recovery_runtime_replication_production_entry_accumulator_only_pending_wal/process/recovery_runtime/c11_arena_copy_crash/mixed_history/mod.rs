@@ -2,11 +2,10 @@
 use crate::c11_arena_copy_crash::mixed_history::*;
 use {
     crate::c11_arena_copy_crash::kill_after_final_wal, crate::c11_arena_copy_crash::load_identity,
-    crate::c11_arena_copy_crash::observation::observe_copy_media,
     crate::c11_arena_copy_crash::recover, crate::c11_arena_copy_crash::selected_extent,
+    crate::c11_arena_copy_crash::staged_copy::assert_unpublished_copy,
     worth_store_testkit_recovery_runtime::support::configuration,
     worth_store_testkit_recovery_runtime::support::generation,
-    worth_store_testkit_recovery_runtime::support::observe_arena_in_separate_process,
     worth_store_testkit_recovery_runtime::support::open,
     worth_store_testkit_recovery_runtime::support::EXTENT_BYTES,
 };
@@ -24,7 +23,7 @@ fn selected_current_source_copy_and_blob_generation_recover_together() {
     );
     let record = load_identity(directory.path());
     let copy_lsn = crate::copy_frame::current_copy_publication_lsn(&root);
-    observe_copy_media(&root, directory.path(), "killed");
+    let copy = assert_unpublished_copy(&root, generation(&baseline), 93, true);
 
     let first = recover(&root);
     let source = selected_extent(&first, record);
@@ -50,6 +49,11 @@ fn selected_current_source_copy_and_blob_generation_recover_together() {
     assert_ne!(
         destination.arena_range().arena(),
         source.arena_range().arena()
+    );
+    let range = destination.arena_range();
+    assert_eq!(
+        [range.arena().get(), range.offset(), range.length()],
+        copy.destination
     );
     assert!(selected_wal_contains(&copy_recovered, copy_lsn));
     drop(copy_recovered);
@@ -124,23 +128,33 @@ fn selected_current_source_copy_and_blob_generation_recover_together() {
     assert_eq!(observed, [42; 128]);
     drop((read, blobs));
     serving.close();
-    let report = observe_arena_in_separate_process(
-        &root,
-        &directory.path().join("mixed-history.json"),
-        "copy-current-blob-current",
-        "recovered",
+    assert_recovered_blob_verified(&root);
+}
+
+fn assert_recovered_blob_verified(root: &std::path::Path) {
+    let inspector = worth_store_test_support::STORE_INSPECTOR
+        .path()
+        .expect("runner must prebuild worth-store-inspect");
+    let output = std::process::Command::new(inspector)
+        .arg("verify")
+        .arg(root)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "Store verification failed: {} {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
     );
-    let artifacts = report["artifacts"].as_array().unwrap();
-    assert_eq!(
-        artifacts
-            .iter()
-            .filter(
-                |artifact| artifact["family"] == "blob_generation_publication"
-                    && artifact["outcome"]["posture"] == "intact"
-            )
-            .count(),
-        1,
-        "{report}"
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["event"], "verified");
+    assert_eq!(report["data"]["blob_generations"], 1);
+    assert!(
+        report["data"]["arena_ranges"]["selected_extents"]
+            .as_u64()
+            .unwrap()
+            >= 1
     );
 }
 

@@ -96,21 +96,13 @@ pub(crate) fn exercise_routing_corruption(parent: &std::path::Path, corruption: 
     reseal_frame(&mut root_bytes);
     std::fs::write(&root_path, root_bytes).unwrap();
 
-    let expected_offline = match corruption {
-        crate::physical_record_journeys::segment_truth::RoutingCorruption::Unsorted
-        | crate::physical_record_journeys::segment_truth::RoutingCorruption::Duplicate => {
-            worth_store_offline_verifier::OfflineDurableManifestDenial::InvalidTreeShape
-        }
-        crate::physical_record_journeys::segment_truth::RoutingCorruption::CrossRoot => {
-            worth_store_offline_verifier::OfflineDurableManifestDenial::ReferenceMismatch
-        }
-    };
-    assert_eq!(
-        worth_store_offline_verifier::walk_current_durable_record_manifest(
+    let error = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
             &root,
             format.declaration()
-        ),
-        Err(expected_offline)
+        ).unwrap_err();
+    assert_eq!(
+        error.kind(),
+        worth_store_inspect::InspectionDenialKind::DamagedArtifact
     );
     let outcome = open_record_store!(media(&root), |durability| {
         worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)

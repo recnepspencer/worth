@@ -108,11 +108,12 @@ fn multi_block_manifest_lookup_has_logarithmic_path_and_exact_parity() {
     let free = offline.free_space()[0];
     assert_eq!(
         free.class(),
-        worth_store_offline_verifier::OfflineAllocationClass::InlinePage
+        worth_store_physical_format::RecordAllocationClass::InlinePage
     );
     assert_eq!(free.owner(), 1);
-    assert_eq!(free.first_unallocated(), 2);
-    assert_eq!(free.unallocated_count(), 1);
+    let frontier = free.inline_free_frontier().unwrap();
+    assert_eq!(frontier.first_unallocated(), 2);
+    assert_eq!(frontier.unallocated_count(), 1);
     assert_eq!(free.generation(), 1);
     for (index, expected) in payloads.iter().enumerate().rev() {
         let session = serving

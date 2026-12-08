@@ -10,7 +10,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
@@ -45,18 +44,6 @@ pub(crate) fn write_two_byte_blob(root: &Path) {
     session.push(&[0x7f]).unwrap();
     session.finish().unwrap();
     serving.close();
-}
-
-pub(crate) fn blob_rows<'a>(
-    report: &'a serde_json::Value,
-    family: &str,
-) -> Vec<&'a serde_json::Value> {
-    report["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| row["family"] == family)
-        .collect()
 }
 
 pub(crate) fn omit_occurrence_and_reseal_inner_and_outer_frames(root: &Path) {
@@ -126,6 +113,10 @@ pub(crate) fn omit_occurrence_and_reseal_inner_and_outer_frames(root: &Path) {
     inner_hasher.update(&inner[..16]);
     inner_hasher.update(&inner[C11_HEADER..]);
     inner[16..C11_HEADER].copy_from_slice(&inner_hasher.finalize());
+    assert_eq!(
+        worth_store_physical_format::DecodedBlobChunkFrameV1::decode(inner),
+        Err(worth_store_physical_format::BlobRecordDenial::MissingOccurrenceClaim)
+    );
     let checksum = crc32c(&outer[..44], &outer[C5_HEADER..]);
     outer[44..C5_HEADER].copy_from_slice(&checksum.to_le_bytes());
     std::fs::write(path, media).unwrap();

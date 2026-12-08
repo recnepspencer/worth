@@ -8,8 +8,8 @@ pub(crate) mod historical_displacement;
 #[path = "mixed_history/mod.rs"]
 pub(crate) mod mixed_history;
 #[allow(dead_code, unused_imports)]
-#[path = "observation/mod.rs"]
-pub(crate) mod observation;
-#[allow(dead_code, unused_imports)]
 #[path = "pre_final/mod.rs"]
 pub(crate) mod pre_final;
+#[allow(dead_code, unused_imports)]
+#[path = "staged_copy.rs"]
+pub(crate) mod staged_copy;

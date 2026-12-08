@@ -1,7 +1,13 @@
 #[allow(unused_imports)] use crate::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::crash::*;
 use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_file, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::extent_payload, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::prepare_extent_rewrite, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
 
-use {crate::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::crash::post_reopen::observe_release_fixture, crate::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::crash::post_reopen::reseal_observer_fixture_frame};
+use crate::durability_admission::managed_mutation::extent_record_rewrite::arena_inspection::recover_dry_run;
+use crate::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::crash::selected_free_ranges;
+use worth_store_physical_format::{
+    DurableExtentManifest, DurableRootSelector, EXTENT_ARENA_MANIFEST_FRAME_BYTES,
+    ExtentArenaFrameLayout, ExtentChunkFrame,
+};
+use worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_retained_topology;
 
 #[test]
 fn killed_extent_release_repeated_resume_keeps_one_original_intent() {
@@ -23,169 +29,97 @@ fn killed_extent_release_repeated_resume_keeps_one_original_intent() {
 }
 
 #[test]
-fn offline_observer_accounts_wal_held_extent_before_release_and_after_root() {
+fn killed_extent_release_exposes_the_intended_range_only_after_root_publication() {
     for seam in [1, 4] {
-        let (directory, root) = kill_child(seam);
-        let report = observe_release_fixture(&root, directory.path());
-        let arena = report["artifacts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|artifact| artifact["path"].as_str().unwrap().contains("/arenas/"))
-            .collect::<Vec<_>>();
-        assert!(!arena.is_empty());
-        assert!(
-            arena
-                .iter()
-                .all(|artifact| artifact["outcome"]["posture"] == "intact"),
-            "{:#?}",
-            report["artifacts"]
+        let (_directory, root) = kill_child(seam);
+        let records = produced_retirement_payloads(&root);
+        assert_eq!(records.len(), 1);
+        let intent = records[0];
+        assert_eq!(intent.action, IndependentRetirementAction::Intent);
+        let [arena, start, length] = intent.arena_range.unwrap();
+        let [before, after] = intent.release_roots.unwrap();
+        let data = recover_dry_run(&root);
+        assert_eq!(
+            data["root_generation"],
+            if seam == 1 { before } else { after }
         );
-        assert_eq!(report["completeness"], "complete", "{report:#?}");
+        assert_eq!(data["arena_ranges"]["selected_extents"], 1);
+        let free_ranges = selected_free_ranges(&root).collect::<Vec<_>>();
+        assert_eq!(
+            data["arena_ranges"]["free_ranges"],
+            free_ranges.len() as u64
+        );
+        let covers_range = free_ranges.iter().any(|range| {
+            range.arena().get() == arena && range.offset() <= start && range.end() >= start + length
+        });
+        assert_eq!(covers_range, seam == 4, "seam {seam}");
     }
 }
 
 #[test]
-fn offline_observer_checks_held_extent_older_than_previous_without_retirement_intent() {
-    let (directory, root) = kill_child(0);
+fn retained_manifest_checks_a_displaced_extent_older_than_the_previous_root() {
+    let (_directory, root) = kill_child(0);
     assert!(produced_retirement_payloads(&root).is_empty());
-    let clean = observe_release_fixture(&root, directory.path());
-    assert!(
-        clean["artifacts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|artifact| artifact["identity"]
-                .as_str()
-                .unwrap()
-                .starts_with("arena-accounting:")
-                && artifact["path"]
-                    .as_str()
-                    .unwrap()
-                    .ends_with("arena-0000000000000001.data")
-                && artifact["outcome"]["posture"] == "intact"),
-        "the pre-mutation historical source must account cleanly"
-    );
     let previous = std::fs::read(root.join("families/records/root-previous.selector")).unwrap();
-    assert!(u64::from_le_bytes(previous[65..73].try_into().unwrap()) > 2);
-    let clean = observe_release_fixture(&root, directory.path());
-    let arenas = clean["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|artifact| artifact["path"].as_str().unwrap().contains("/arenas/"))
-        .collect::<Vec<_>>();
     assert!(
-        arenas
-            .iter()
-            .all(|artifact| artifact["outcome"]["posture"] == "intact"),
-        "{arenas:#?}"
+        DurableRootSelector::decode(&previous)
+            .unwrap()
+            .root_generation()
+            > 2
     );
-    assert!(arenas
-        .iter()
-        .any(|artifact| artifact["range"]["offset"] == 0 && artifact["range"]["length"] == 104));
     let path = arena_file(&root, 1);
     let mut bytes = std::fs::read(&path).unwrap();
-    bytes[4096 + 128] ^= 1;
-    std::fs::write(&path, bytes).unwrap();
-    let damaged = observe_release_fixture(&root, directory.path());
-    assert!(
-        damaged["artifacts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(
-                |artifact| artifact["path"].as_str().unwrap().contains("/arenas/")
-                    && artifact["range"]["offset"] == 4096
-                    && artifact["outcome"]["posture"] == "damaged"
-            ),
-        "held source must still be read"
+    let (source, format) =
+        DurableExtentManifest::decode(&bytes[..EXTENT_ARENA_MANIFEST_FRAME_BYTES]).unwrap();
+    assert_eq!(
+        current_extent_route(&root, source.record()).generation,
+        source.generation() + 1
     );
+    let retained = read_retained_topology(&root, format, 2).unwrap();
+    assert_eq!(retained.placements().len(), 1);
+    assert_eq!(retained.placements()[0].record(), source.record());
+
+    let layout = ExtentArenaFrameLayout::new(format, source.alignment()).unwrap();
+    let chunk = ExtentChunkFrame::of(source, layout, 1).unwrap();
+    let last_byte = (chunk.offset() + u64::from(chunk.length()) - 1) as usize;
+    bytes[last_byte] ^= 1;
+    std::fs::write(path, bytes).unwrap();
+
+    let denial = read_retained_topology(&root, format, 2).unwrap_err();
+    assert_eq!(
+        denial.kind(),
+        worth_store_inspect::InspectionDenialKind::DamagedArtifact
+    );
+    assert_eq!(denial.subject(), "extent_chunk");
+    let data = recover_dry_run(&root);
+    assert_eq!(data["arena_ranges"]["selected_extents"], 3);
 }
 
 #[test]
-fn offline_observer_rejects_new_route_over_wal_held_historical_source() {
-    let (directory, root) = kill_child(0);
+fn fresh_append_avoids_a_range_still_held_by_displaced_extent_history() {
+    let (_directory, root) = kill_child(0);
     assert!(produced_retirement_payloads(&root).is_empty());
-    let u64_at = |bytes: &[u8], offset: usize| {
-        u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
-    };
-    let selector = std::fs::read(root.join("families/records/root-current.selector")).unwrap();
-    let generation = u64_at(&selector, 65);
-    let manifest_path = root.join(format!(
-        "families/records/roots/root-{generation:016x}.manifest"
-    ));
-    let mut manifest = std::fs::read(&manifest_path).unwrap();
-    assert_eq!(manifest[88], 1, "fixture has one addressed routing root");
-    let block_generation = u64_at(&manifest, 96);
-    let block = u64_at(&manifest, 104);
-    let block_path = root.join(format!(
-        "families/records/roots/root-{block_generation:016x}-block-{block:016x}.manifest"
-    ));
-    let mut leaf = std::fs::read(&block_path).unwrap();
-    assert_eq!(leaf[68], 1, "fixture root is a leaf");
-    let count = u16::from_le_bytes(leaf[66..68].try_into().unwrap()) as usize;
-    assert!(count >= 3);
-    let entry = 88 + (count - 1) * 88;
-    assert_eq!(leaf[entry + 24], 2);
-    let routed_arena = u64_at(&leaf, entry + 32);
-    let routed_offset = u64_at(&leaf, entry + 56) as usize;
-    let length = u64_at(&leaf, entry + 64) as usize;
-    let routed = std::fs::read(arena_file(&root, routed_arena)).unwrap();
-    let mut replacement = vec![0; length];
-    let present = routed.get(routed_offset..).unwrap();
-    replacement[..present.len().min(length)].copy_from_slice(&present[..present.len().min(length)]);
-    let source_path = arena_file(&root, 1);
-    let mut source = std::fs::read(&source_path).unwrap();
-    source[..length].copy_from_slice(&replacement);
-    std::fs::write(source_path, source).unwrap();
-    leaf[entry + 32..entry + 40].copy_from_slice(&1_u64.to_le_bytes());
-    leaf[entry + 56..entry + 64].copy_from_slice(&0_u64.to_le_bytes());
-    reseal_observer_fixture_frame(&mut leaf);
-    std::fs::write(&block_path, &leaf).unwrap();
-    manifest[116..120].copy_from_slice(&leaf[44..48]);
-    reseal_observer_fixture_frame(&mut manifest);
-    std::fs::write(&manifest_path, manifest).unwrap();
-    let report = observe_release_fixture(&root, directory.path());
-    let artifacts = report["artifacts"].as_array().unwrap();
-    assert!(artifacts.iter().any(|artifact| artifact["path"]
-        .as_str()
-        .unwrap()
-        .ends_with(manifest_path.file_name().unwrap().to_str().unwrap())
-        && artifact["outcome"]["posture"] == "intact"));
+    let bytes = std::fs::read(arena_file(&root, 1)).unwrap();
+    let (source, format) =
+        DurableExtentManifest::decode(&bytes[..EXTENT_ARENA_MANIFEST_FRAME_BYTES]).unwrap();
+    let layout = ExtentArenaFrameLayout::new(format, source.alignment()).unwrap();
+    let length = layout.allocated_bytes(source.chunk_count()).unwrap();
     assert!(
-        artifacts.iter().any(|artifact| artifact["path"]
-            .as_str()
-            .unwrap()
-            .ends_with(block_path.file_name().unwrap().to_str().unwrap())
-            && artifact["outcome"]["posture"] == "intact"),
-        "resealed root and routing leaf remain admitted independently of arena collision"
+        selected_free_ranges(&root)
+            .all(|range| range.arena().get() != 1 || range.offset() >= length),
+        "the held source must remain outside the published free map"
     );
-    let arenas = artifacts
-        .iter()
-        .filter(|artifact| {
-            artifact["path"].as_str().unwrap().contains("/arenas/")
-                || artifact["identity"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("retirement:")
-                || artifact["identity"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("copy-intent:")
-        })
-        .map(|artifact| {
-            (
-                artifact["identity"].as_str().unwrap().to_owned(),
-                artifact["range"]["offset"].as_u64(),
-                artifact["outcome"].clone(),
-            )
-        })
-        .collect::<Vec<_>>();
-    assert!(artifacts.iter().any(|artifact|artifact["identity"].as_str().unwrap().starts_with("arena-accounting:")
-        && artifact["path"].as_str().unwrap().ends_with("arena-0000000000000001.data")
-        && artifact["outcome"]["posture"] == "damaged"),
-        "a resealed current route over protected historical bytes must damage arena accounting: {arenas:#?}");
+
+    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let (_, placement, _) = configuration();
+    let appended = completed(prepare(&serving, placement, [120; 32], &extent_payload()).execute());
+    serving.certification_publish_committed_root();
+    let route = current_extent_route(&root, appended.persisted_records()[0]);
+    assert!(route.arena != 1 || route.offset >= length);
+    let current = std::fs::read(arena_file(&root, 1)).unwrap();
+    let persisted_bytes = bytes.len().min(length as usize);
+    assert_eq!(&current[..persisted_bytes], &bytes[..persisted_bytes]);
+    serving.close();
 }
 
 #[test]
@@ -335,7 +269,8 @@ fn chained_crash_inside_release_resume_never_double_frees_the_reallocated_range(
     );
     serving.close();
     assert_eq!(current_extent_route(&root, identity), route);
-    crate::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::crash::post_reopen::assert_clean_arena_accounting(&root);
+    let data = recover_dry_run(&root);
+    assert_eq!(data["arena_ranges"]["selected_extents"], 3);
     drop(directory);
 }
 

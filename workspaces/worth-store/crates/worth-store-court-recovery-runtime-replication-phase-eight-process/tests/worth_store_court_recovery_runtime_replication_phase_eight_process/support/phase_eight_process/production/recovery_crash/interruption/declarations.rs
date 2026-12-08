@@ -8,7 +8,7 @@ pub(crate) use {
     worth_store_recovery_runtime::RecoveryReportOutcome,
 };
 
-pub(crate) use crate::phase_eight_process::comparison;
+pub(crate) use crate::phase_eight_process::comparison::assert_runtime_matches_history;
 pub(crate) use crate::phase_eight_process::production::harness::ProcessWorld;
 
 pub(crate) const RECOVERY_INTERRUPTION_MEMORY_BUDGET_BYTES: u64 = 4 * 1024 * 1024;
@@ -115,17 +115,12 @@ pub(crate) fn run_cancelled(
             report.counters().cleanup_performed(),
             "cancelled",
         );
-        let observer = world.observe_root(&root, &format!("cancelled-{index}-observer"));
         let history = world.parent_history_after_recovery(&root);
-        crate::phase_eight_process::comparison::compare_runtime_and_observer_with_budget(
+        assert_runtime_matches_history(
             &report,
-            &observer.report,
             &history,
             RECOVERY_INTERRUPTION_MEMORY_BUDGET_BYTES,
-        )
-        .unwrap_or_else(|error| {
-            panic!("cancelled cleanup evidence diverged at {stage:?}: {error:?}")
-        });
+        );
         return;
     }
     assert!(
@@ -146,15 +141,12 @@ pub(crate) fn run_cancelled(
         report.denial_cause()
     );
     let publication_after = world.parent_history_after_recovery(&root);
-    let publication_observer = world.observe_root(&root, &format!("cancelled-{index}-observer"));
     crate::phase_eight_process::production::recovery_crash::interruption::publication_adjudication::adjudicate(
-        &root,
         &report,
         publication_before
             .as_ref()
             .expect("publication cancellation baseline history"),
         &publication_after,
-        &publication_observer.report,
         &format!("cancelled at {stage:?}"),
     );
 }
@@ -237,17 +229,12 @@ pub(crate) fn run_deadline(
             report.counters().cleanup_performed(),
             "deadline",
         );
-        let observer = world.observe_root(&root, &format!("deadline-{index}-observer"));
         let history = world.parent_history_after_recovery(&root);
-        crate::phase_eight_process::comparison::compare_runtime_and_observer_with_budget(
+        assert_runtime_matches_history(
             &report,
-            &observer.report,
             &history,
             RECOVERY_INTERRUPTION_MEMORY_BUDGET_BYTES,
-        )
-        .unwrap_or_else(|error| {
-            panic!("deadline cleanup evidence diverged at {stage:?}: {error:?}")
-        });
+        );
         return;
     }
     assert!(
@@ -264,15 +251,12 @@ pub(crate) fn run_deadline(
         report.denial_cause()
     );
     let publication_after = world.parent_history_after_recovery(&root);
-    let publication_observer = world.observe_root(&root, &format!("deadline-{index}-observer"));
     crate::phase_eight_process::production::recovery_crash::interruption::publication_adjudication::adjudicate(
-        &root,
         &report,
         publication_before
             .as_ref()
             .expect("publication deadline baseline history"),
         &publication_after,
-        &publication_observer.report,
         &format!("deadline at {stage:?}"),
     );
 }

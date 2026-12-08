@@ -10,7 +10,8 @@ use {
     worth_store_testkit_recovery_runtime::support::EXTENT_BYTES,
 };
 
-use crate::c11_arena_copy_crash::observation::observe_copy_media;
+use crate::c11_arena_copy_crash::staged_copy::assert_unpublished_copy;
+use worth_store_testkit_recovery_runtime::arena_inspection::recover_dry_run;
 
 #[test]
 fn killed_final_copy_wal_replays_one_destination_before_serving() {
@@ -23,7 +24,7 @@ fn killed_final_copy_wal_replays_one_destination_before_serving() {
         baseline,
         "the durable final WAL has not published a root"
     );
-    observe_copy_media(&root, directory.path(), "killed");
+    let copy = assert_unpublished_copy(&root, generation(&baseline), 93, true);
     let record = load_identity(directory.path());
     let first = recover(&root);
     let source = selected_extent(&first, record);
@@ -49,6 +50,11 @@ fn killed_final_copy_wal_replays_one_destination_before_serving() {
         source.arena_range().arena(),
         "copy evacuation publishes into another arena"
     );
+    let range = destination.arena_range();
+    assert_eq!(
+        [range.arena().get(), range.offset(), range.length()],
+        copy.destination
+    );
     drop(second);
     let third = recover(&root);
     assert_eq!(
@@ -68,7 +74,8 @@ fn killed_final_copy_wal_replays_one_destination_before_serving() {
         1
     );
     serving.close();
-    observe_copy_media(&root, directory.path(), "recovered");
+    let data = recover_dry_run(&root);
+    assert_eq!(data["arena_ranges"]["selected_extents"], 1);
 }
 
 #[test]

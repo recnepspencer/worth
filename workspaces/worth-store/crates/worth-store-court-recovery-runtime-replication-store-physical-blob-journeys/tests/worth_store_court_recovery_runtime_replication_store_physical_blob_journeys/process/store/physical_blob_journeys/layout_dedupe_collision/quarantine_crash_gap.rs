@@ -146,15 +146,14 @@ fn crash_gap_before_quarantine_leaves_reclaimable_orphan_and_original_reuse() {
     )));
     reopened.close();
 
-    let report = observe_closed_store_named(
+    let inspection = crate::physical_blob_journeys::selected_media::inspect(root.path());
+    assert!(inspection.read_record(orphan).unwrap().is_none());
+    assert!(inspection.read_record(source.0).unwrap().is_some());
+    crate::physical_blob_journeys::selected_media::assert_blob_counts(
         root.path(),
-        "c11-dedupe-quarantine-gap",
-        "orphan-reclaimed-without-marker",
+        &[(
+            worth_store_physical_format::BlobRecordKind::DedupeQuarantine,
+            0,
+        )],
     );
-    assert_eq!(report["completeness"], "complete", "{report}");
-    assert!(!report["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|artifact| artifact["family"] == "blob_dedupe_quarantine"));
 }

@@ -1,3 +1,6 @@
+use crate::physical_blob_journeys::selected_media::assert_blob_counts;
+use worth_store_physical_format::BlobRecordKind;
+
 #[allow(unused_imports)]
 use crate::physical_blob_journeys::blob_expiry::*;
 
@@ -6,7 +9,6 @@ use worth_store_physical_format::decode_blob_record;
 use {
     crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_abort::assert_resume_abandoned,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization_with_wal_segment_bytes,
@@ -201,24 +203,12 @@ fn only_completed_checkpoint_crossing_declared_max_can_publish_expiry() {
     assert_resume_abandoned(&continued_reopen, token, &scope);
     continued_reopen.close();
 
-    let report = observe_closed_store_named(directory.path(), "c11-blob-expiry", "checkpoint");
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let artifacts = report["artifacts"].as_array().unwrap();
-    assert_eq!(
-        artifacts
-            .iter()
-            .filter(|row| row["family"] == "blob_resume_session")
-            .count(),
-        2
+    assert_blob_counts(
+        directory.path(),
+        &[
+            (BlobRecordKind::SessionDeclared, 1),
+            (BlobRecordKind::SessionAbandoned, 1),
+            (BlobRecordKind::GenerationPublished, 0),
+        ],
     );
-    assert!(!artifacts
-        .iter()
-        .any(|row| row["family"] == "blob_generation_publication"));
-    for row in artifacts.iter().filter(|row| {
-        row["family"]
-            .as_str()
-            .is_some_and(|family| family.starts_with("blob_"))
-    }) {
-        assert_eq!(row["outcome"]["posture"], "intact", "{row}");
-    }
 }

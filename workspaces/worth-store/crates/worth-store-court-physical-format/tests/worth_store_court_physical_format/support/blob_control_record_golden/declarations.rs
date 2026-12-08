@@ -1,10 +1,4 @@
-//! Frozen blob control-record frames shared with the offline observer.
-//!
-//! The observer holds byte-identical copies of these literals in
-//! `worth-store-offline-integrity-observer/src/integrity_observation/blob_record/`
-//! (`reuse_claim.rs` for kinds 11 and 15, `quarantine.rs` for kind 12) and
-//! parses them with its independent reader. Change both copies together: a
-//! field-order change in this encoder then fails here, not silently there.
+//! Known-answer bytes for v1 blob control records.
 
 pub(crate) use crate::store_physical_format_support::independent_sha256;
 pub(crate) use worth_store_physical_format::{

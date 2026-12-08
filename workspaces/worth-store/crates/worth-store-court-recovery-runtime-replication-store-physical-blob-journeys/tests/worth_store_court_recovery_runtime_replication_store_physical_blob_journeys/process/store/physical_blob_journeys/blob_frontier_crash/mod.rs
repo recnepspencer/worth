@@ -1,3 +1,6 @@
+use crate::physical_blob_journeys::selected_media::assert_blob_counts;
+use worth_store_physical_format::BlobRecordKind;
+
 #[allow(unused_imports)]
 use crate::physical_blob_journeys::blob_frontier_crash::*;
 
@@ -11,7 +14,6 @@ use {
     crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_crash::SCOPE_KEY,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::serving_from_open,
     worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
@@ -84,25 +86,14 @@ fn durable_frontier_survives_kill_with_partial_next_chunk_absent() {
     );
     serving.close();
 
-    let report =
-        observe_closed_store_named(&world.root, "c11-blob-frontier-crash", "frontier-partial");
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let artifacts = report["artifacts"].as_array().unwrap();
-    let count = |family: &str| {
-        artifacts
-            .iter()
-            .filter(|row| row["family"] == family)
-            .count()
-    };
-    assert_eq!(count("blob_resume_session"), 2, "{report}");
-    assert_eq!(count("blob_chunk_frame"), 1, "{report}");
-    assert_eq!(count("blob_tree_node"), 0, "{report}");
-    assert_eq!(count("blob_generation_publication"), 0, "{report}");
-    for artifact in artifacts.iter().filter(|row| {
-        row["family"]
-            .as_str()
-            .is_some_and(|family| family.starts_with("blob_"))
-    }) {
-        assert_eq!(artifact["outcome"]["posture"], "intact", "{artifact}");
-    }
+    assert_blob_counts(
+        &world.root,
+        &[
+            (BlobRecordKind::SessionDeclared, 1),
+            (BlobRecordKind::SessionFrontier, 1),
+            (BlobRecordKind::Chunk, 1),
+            (BlobRecordKind::TreeNode, 0),
+            (BlobRecordKind::GenerationPublished, 0),
+        ],
+    );
 }

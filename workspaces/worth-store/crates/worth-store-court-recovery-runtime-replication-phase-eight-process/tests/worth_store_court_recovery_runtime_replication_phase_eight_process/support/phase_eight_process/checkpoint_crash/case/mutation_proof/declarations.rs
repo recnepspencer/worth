@@ -11,8 +11,8 @@ pub(crate) use {
     crate::checkpoint_crash::case::mutation::PERSISTED_WAL_FRAME_BYTE_FLIP,
 };
 pub(crate) use {
-    crate::process::support::checkpoint_crash::observer_process::fresh_observer_raw,
     crate::process::support::checkpoint_crash::recovery_process::fresh_recovery_raw,
+    crate::process::support::inspection::{inspection_data, run_dry_run},
 };
 
 pub(crate) fn prove(crash: &CrashObservation) {
@@ -25,22 +25,19 @@ pub(crate) fn prove(crash: &CrashObservation) {
     copy_directory(root, &mutated_root);
     mutate_persisted_wal_frame(&mutated_root);
 
-    let (observer_output, observer_report) =
-        fresh_observer_raw(parent, &mutated_root, "persisted-wal-byte-flip-observer");
+    let before = crate::checkpoint_crash::evidence::snapshot::snapshot_directory(&mutated_root);
+    let (_, inspection_output) = run_dry_run(&mutated_root);
     assert!(
-        !observer_output.status.success(),
-        "{PERSISTED_WAL_FRAME_BYTE_FLIP} observer must reject the mutated persisted root: report={observer_report:?}; stdout={}; stderr={}",
-        String::from_utf8_lossy(&observer_output.stdout),
-        String::from_utf8_lossy(&observer_output.stderr)
+        !inspection_output.status.success(),
+        "{PERSISTED_WAL_FRAME_BYTE_FLIP} inspection must reject the mutated WAL"
     );
-    assert!(
-        observer_report.is_none(),
-        "{PERSISTED_WAL_FRAME_BYTE_FLIP} observer must not emit a report for corrupted bytes"
-    );
-    assert!(
-        String::from_utf8_lossy(&observer_output.stderr)
-            .contains("physical_store_offline_observer:"),
-        "{PERSISTED_WAL_FRAME_BYTE_FLIP} observer denial must be surfaced by the fresh process"
+    let denial = inspection_data(&inspection_output, "refused");
+    assert_eq!(denial["code"], "DamagedArtifact");
+    assert_eq!(denial["subject"], "wal_segment");
+    assert_eq!(
+        crate::checkpoint_crash::evidence::snapshot::snapshot_directory(&mutated_root),
+        before,
+        "inspection changed the damaged fixture"
     );
 
     let (recovery_output, recovery_report) =

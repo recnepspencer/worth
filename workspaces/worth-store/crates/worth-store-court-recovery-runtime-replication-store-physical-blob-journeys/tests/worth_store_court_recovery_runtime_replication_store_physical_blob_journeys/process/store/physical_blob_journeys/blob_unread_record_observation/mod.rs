@@ -1,51 +1,38 @@
 #[allow(unused_imports)]
 use crate::physical_blob_journeys::blob_unread_record_observation::*;
 
-use crate::physical_blob_journeys::blob_ingest_process::observed_without_damage;
-
 #[test]
-fn a_record_whose_extent_manifest_is_damaged_keeps_its_row_and_excuses_no_other() {
-    a_record_with_a_damaged_frame_keeps_its_row_and_excuses_no_other(
-        "damaged-manifest",
-        crate::physical_blob_journeys::blob_unread_record_observation::DamagedFrame::ExtentManifest,
-    );
-}
+fn selected_extent_can_end_in_unwritten_alignment_padding() {
+    use crate::physical_blob_journeys::selected_media::selected_blobs;
+    use worth_store_physical_format::{CurrentPhysicalRecordPlacement, RecordArtifactFile};
 
-#[test]
-fn a_record_whose_first_extent_chunk_is_damaged_keeps_its_row_and_excuses_no_other() {
-    a_record_with_a_damaged_frame_keeps_its_row_and_excuses_no_other(
-        "damaged-first-chunk",
-        crate::physical_blob_journeys::blob_unread_record_observation::DamagedFrame::FirstExtentChunk,
-    );
-}
-
-/// The observer reads a file once. An arena that is a second name of a file
-/// it has already seen is not reinspected, so no record in it was read. Each
-/// record keeps its row, of the family its route declares, as not reinspected:
-/// none is absent, and none is damaged for what it claims of another.
-#[test]
-fn records_of_an_arena_that_is_not_reinspected_keep_their_rows_undamaged() {
     let directory = tempfile::tempdir().unwrap();
-    let clean = two_objects_of_one_chunk(directory.path(), "aliased-arena");
-    std::fs::hard_link(
-        directory.path().join(ARENA),
-        directory.path().join("namespace/arena-alias"),
-    )
-    .expect("same-volume hard-link fixture must be supported");
+    let root = directory.path();
+    let scope = admitted_blob_scope("blob.extent-tail-padding");
+    let serving = serving_from_initialization(root);
+    publish_one_chunk(&serving, &scope);
+    serving.close();
 
-    let artifacts = observed_without_damage(directory.path(), RUN, "aliased-arena");
-    let observed = blob_records(&artifacts);
-    assert_eq!(
-        observed.keys().collect::<Vec<_>>(),
-        clean.keys().collect::<Vec<_>>(),
-        "every routed blob record keeps one row"
-    );
-    for (record, row) in &observed {
-        assert_eq!(row["family"], clean[record]["family"], "{row}");
-        assert_eq!(row["outcome"]["posture"], "unknown", "{row}");
-        assert_eq!(
-            row["outcome"]["reason"], "physical_alias_not_reinspected",
-            "{row}"
-        );
-    }
+    let selected = selected_blobs(root);
+    assert!(selected.iter().any(|(placement, _)| {
+        let CurrentPhysicalRecordPlacement::Extent(extent) = placement else {
+            return false;
+        };
+        let range = extent.arena_range();
+        let arena = RecordArtifactFile::ExtentArena {
+            arena: range.arena().get(),
+        };
+        let file = root.join("families/records/arenas").join(arena.file_name());
+        range.end() > std::fs::metadata(file).unwrap().len()
+    }));
+}
+
+#[test]
+fn a_damaged_extent_manifest_preserves_the_selected_record_identity() {
+    assert_localized_frame_damage(DamagedFrame::ExtentManifest);
+}
+
+#[test]
+fn a_damaged_extent_chunk_preserves_the_selected_record_identity() {
+    assert_localized_frame_damage(DamagedFrame::FirstExtentChunk);
 }

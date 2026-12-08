@@ -278,7 +278,13 @@ fn sparse_arena_producer_moves_live_extent_under_compaction_queue_authority() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr),
     );
-    crate::durability_admission::managed_mutation::extent_record_rewrite::evacuation::observation::assert_evacuated_arena_offline(&root, parent.path());
+    let data =
+        crate::durability_admission::managed_mutation::extent_record_rewrite::arena_inspection::recover_dry_run(&root);
+    assert_eq!(
+        data["arena_ranges"]["selected_extents"],
+        records.len() as u64
+    );
+    assert!(data["arena_ranges"]["arenas_checked"].as_u64().unwrap() >= 2);
 }
 #[path = "evacuation_reader/mod.rs"]
 pub(crate) mod evacuation_reader;

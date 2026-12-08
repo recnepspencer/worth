@@ -30,24 +30,6 @@ impl ScenarioProcessEvidence {
         }
     }
 
-    pub fn offline_process(stdout: &str) -> Self {
-        let process_id = stdout
-            .lines()
-            .find_map(|line| line.strip_prefix("C5_OFFLINE_PROCESS "))
-            .expect("offline observer must report its process identity")
-            .parse()
-            .unwrap();
-        Self {
-            role: "offline-observer".into(),
-            process_id,
-            runtime_identity: None,
-            store_identity: None,
-            media_owner_identity: None,
-            mutation_attempt_identity: None,
-            backend_profile_identity: None,
-        }
-    }
-
     pub fn parse_child(stdout: &str, role: &str) -> Self {
         stdout
             .lines()

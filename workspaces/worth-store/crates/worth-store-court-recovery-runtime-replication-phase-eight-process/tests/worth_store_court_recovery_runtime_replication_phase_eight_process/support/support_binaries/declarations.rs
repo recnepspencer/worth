@@ -4,7 +4,7 @@ pub(crate) use {std::path::Path, std::path::PathBuf};
 pub(crate) use {
     worth_store_test_support::IndependentExecutable,
     worth_store_test_support::FRESH_PROCESS_RECOVERY as RECOVERY,
-    worth_store_test_support::OFFLINE_RECOVERY_OBSERVER as OBSERVER,
+    worth_store_test_support::STORE_INSPECTOR as INSPECTOR,
 };
 
 // The writer is killed, never power-cut, so it skips the OS flush exactly as
@@ -18,7 +18,7 @@ pub(crate) static PHASE_EIGHT_BINARIES: OnceLock<PhaseEightProcessBinaries> =
 
 pub(crate) struct PhaseEightProcessBinaries {
     pub(crate) writer: ProvidedProcessBinary,
-    pub(crate) observer: ProvidedProcessBinary,
+    pub(crate) inspector: ProvidedProcessBinary,
     pub(crate) recovery: ProvidedProcessBinary,
 }
 
@@ -37,8 +37,8 @@ impl PhaseEightProcessBinaries {
         &self.writer
     }
 
-    pub(crate) fn observer(&self) -> &ProvidedProcessBinary {
-        &self.observer
+    pub(crate) fn inspector(&self) -> &ProvidedProcessBinary {
+        &self.inspector
     }
 
     pub(crate) fn recovery(&self) -> &ProvidedProcessBinary {
@@ -49,14 +49,17 @@ impl PhaseEightProcessBinaries {
 pub(crate) fn phase_eight_process_binaries() -> &'static PhaseEightProcessBinaries {
     PHASE_EIGHT_BINARIES.get_or_init(|| {
         let writer = provided(WRITER);
-        let observer = provided(OBSERVER);
+        let inspector = provided(INSPECTOR);
         let recovery = provided(RECOVERY);
-        assert_ne!(writer.path, observer.path, "writer and observer alias");
+        assert_ne!(writer.path, inspector.path, "writer and inspector alias");
         assert_ne!(writer.path, recovery.path, "writer and recovery alias");
-        assert_ne!(observer.path, recovery.path, "observer and recovery alias");
+        assert_ne!(
+            inspector.path, recovery.path,
+            "inspector and recovery alias"
+        );
         PhaseEightProcessBinaries {
             writer,
-            observer,
+            inspector,
             recovery,
         }
     })

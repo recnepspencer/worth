@@ -1,7 +1,6 @@
 use {
     crate::courtroom_evidence_support::hex, crate::courtroom_evidence_support::inline_placement,
     crate::courtroom_evidence_support::locator_identities,
-    crate::courtroom_evidence_support::offline_completion,
     crate::courtroom_evidence_support::placement_identities,
     crate::courtroom_evidence_support::publication_barriers,
     crate::courtroom_evidence_support::reopener_completion,
@@ -45,11 +44,9 @@ fn record_world_survives_fresh_processes() {
         );
     let reopened = reopener_completion(&reopener_stdout);
 
-    let observer_stdout = crate::observer::run(&root);
-    let observer = worth_store_testkit_store::scenario_process_evidence::ScenarioProcessEvidence::offline_process(&observer_stdout);
-    let offline_fields = offline_completion(&observer_stdout);
+    let (inspector_pid, verified) = crate::observer::verify(&root);
     let format = worth_store_testkit_store::physical_record_journeys::scenario_configuration::courtroom_configuration().0;
-    let walk = worth_store_offline_verifier::walk_current_durable_record_manifest(
+    let walk = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
         &root,
         format.declaration(),
     )
@@ -64,19 +61,19 @@ fn record_world_survives_fresh_processes() {
         first_locator.encode()[16..32].try_into().unwrap(),
         u64::from_le_bytes(first_locator.encode()[32..40].try_into().unwrap()),
     );
-    let prior = worth_store_offline_verifier::walk_non_current_durable_record_manifest(
+    let prior = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_retained_topology(
         &root,
         format.declaration(),
         2,
     )
     .unwrap();
     let current_residue_refused = matches!(
-        worth_store_offline_verifier::walk_non_current_durable_record_manifest(
+        worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_retained_topology(
             &root,
             format.declaration(),
             walk.root_generation(),
         ),
-        Err(worth_store_offline_verifier::OfflineDurableManifestDenial::CurrentRootRequestedAsResidue)
+        Err(error) if error.kind() == worth_store_inspect::InspectionDenialKind::InvalidManifestSelection
     );
     assert!(current_residue_refused);
     let prior_first = inline_placement(&prior, first_identity);
@@ -89,13 +86,12 @@ fn record_world_survives_fresh_processes() {
     assert_eq!(reopened.deferred_records, 1);
     assert_eq!(reopened.point_digest, oracle_point_digest);
     assert_eq!(reopened.scan_digest, oracle_scan_digest);
-    assert_eq!(offline_fields.records, oracle_records);
+    assert_eq!(verified["records_verified"], oracle_records as u64);
     assert_eq!(
-        offline_fields.root_generation,
+        verified["root_generation"],
         writer_completion.root_generation
     );
-    assert_eq!(offline_fields.payload_digest, oracle_payload_digest);
-    assert_eq!(offline_fields.payload_digest, hex(&walk.payload_digest()));
+    assert_eq!(hex(&walk.payload_digest()), oracle_payload_digest);
     assert!(segment_files(&root) >= 3);
     assert!(walk.manifest_blocks() > 1);
     assert!(segment_page_bytes(&root) >= 64 * 65_536);
@@ -137,7 +133,7 @@ fn record_world_survives_fresh_processes() {
         .filter(|placement| {
             matches!(
                 placement,
-                worth_store_offline_verifier::OfflineRecordPlacement::Extent { .. }
+                worth_store_physical_format::CurrentPhysicalRecordPlacement::Extent(_)
             )
         })
         .count();
@@ -146,5 +142,7 @@ fn record_world_survives_fresh_processes() {
     assert_eq!(prior_first.page, current_first.page);
     assert!(current_first.page_generation > prior_first.page_generation);
 
-    worth_store_testkit_store::physical_record_journeys::scenario_evidence::assert_distinct_processes(&[writer, reopener, observer]);
+    assert_ne!(inspector_pid, writer.process_id());
+    assert_ne!(inspector_pid, reopener.process_id());
+    worth_store_testkit_store::physical_record_journeys::scenario_evidence::assert_distinct_processes(&[writer, reopener]);
 }

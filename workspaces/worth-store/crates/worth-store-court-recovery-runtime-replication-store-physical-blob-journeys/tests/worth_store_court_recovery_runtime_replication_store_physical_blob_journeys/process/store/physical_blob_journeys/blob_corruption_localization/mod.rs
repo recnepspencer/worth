@@ -2,7 +2,6 @@
 use crate::physical_blob_journeys::blob_corruption_localization::*;
 
 use {
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
@@ -41,22 +40,28 @@ fn damaged_middle_chunk_localizes_without_poisoning_other_ranges() {
     };
 
     flip_middle_chunk_payload_reseal_outer(directory.path());
-    let report = observe_closed_store_named(directory.path(), "c11-middle-chunk", "damaged");
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let chunks = report["artifacts"].as_array().unwrap();
-    let damaged_rows = chunks
-        .iter()
-        .filter(|row| row["family"] == "blob_chunk_frame" && row["outcome"]["posture"] == "damaged")
-        .collect::<Vec<_>>();
-    assert_eq!(
-        damaged_rows.len(),
-        1,
-        "only the middle chunk is damaged: {report}"
-    );
-    let offline_selected =
-        crate::physical_blob_journeys::blob_corruption_localization::comparison::observe_selected(
-            directory.path(),
-        );
+    let inspection = crate::physical_blob_journeys::selected_media::inspect(directory.path());
+    let observed_root = inspection.root_manifest().root_cell();
+    let mut damaged_chunks = Vec::new();
+    inspection
+        .visit_record_checks(|placement, outcome| {
+            if let Err(error) = outcome {
+                assert_eq!(
+                    placement.content_class(),
+                    worth_store_physical_format::SelectedRecordContentClass::Blob(
+                        worth_store_physical_format::BlobRecordKind::Chunk
+                    )
+                );
+                assert_eq!(
+                    error.kind(),
+                    worth_store_inspect::InspectionDenialKind::DamagedArtifact
+                );
+                assert_eq!(error.subject(), "blob_record");
+                damaged_chunks.push(placement.record());
+            }
+        })
+        .unwrap();
+    assert_eq!(damaged_chunks.len(), 1, "only the middle chunk is damaged");
     let serving = serving_from_open(directory.path());
     let blobs = serving.blobs().unwrap();
     let resolved = blobs
@@ -91,9 +96,9 @@ fn damaged_middle_chunk_localizes_without_poisoning_other_ranges() {
         other => panic!("expected localized chunk corruption: {other:?}"),
     };
     assert_eq!(
-        damaged_rows[0]["identity"],
-        format!("blob-record:{}", hex_record(record)),
-        "offline media and runtime must identify the same selected record"
+        damaged_chunks,
+        [record],
+        "media and runtime identify the same record"
     );
     let target = damaged
         .damaged_chunk_scrub_target()
@@ -220,12 +225,5 @@ fn damaged_middle_chunk_localizes_without_poisoning_other_ranges() {
     ));
     assert_eq!(window.counters.damaged_windows, 1);
 
-    drop(scrub);
-    crate::physical_blob_journeys::blob_corruption_localization::comparison::assert_selected_join(
-        &serving,
-        target,
-        selected_root,
-        record,
-        &offline_selected,
-    );
+    assert_eq!(selected_root, observed_root);
 }

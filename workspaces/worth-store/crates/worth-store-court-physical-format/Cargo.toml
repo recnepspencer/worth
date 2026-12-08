@@ -10,11 +10,12 @@
 [dependencies]
 "serde_json" = { "version" = "^1" }
 "worth-foundational" = { "path" = "../../../../crates/worth-foundational" }
-"worth-store-offline-integrity-observer" = { "path" = "../worth-store-offline-integrity-observer" }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format" }
-"worth-store-testkit-executables" = { "path" = "../worth-store-testkit-executables" }
 
 [dev-dependencies]
+sha2 = "0.10"
+tempfile = "3"
+worth-store-inspect = { path = "../worth-store-inspect" }
 proptest = { version = "1", default-features = false, features = ["std", "bit-set"] }
 
 [[test]]

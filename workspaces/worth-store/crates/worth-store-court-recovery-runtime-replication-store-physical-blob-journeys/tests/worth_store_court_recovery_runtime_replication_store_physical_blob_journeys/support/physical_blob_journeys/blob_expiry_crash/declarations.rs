@@ -1,3 +1,6 @@
+pub(crate) use crate::physical_blob_journeys::selected_media::assert_blob_counts;
+pub(crate) use worth_store_physical_format::BlobRecordKind;
+
 pub(crate) use {
     std::fs, std::num::NonZeroU64, std::path::Path, std::thread, std::time::Duration,
     std::time::Instant,
@@ -31,7 +34,6 @@ pub(crate) use {
     crate::physical_blob_journeys::blob_expiry::deadline,
     crate::physical_blob_journeys::blob_expiry::limits,
     crate::physical_blob_journeys::blob_expiry::unfinished,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
@@ -125,27 +127,14 @@ pub(crate) fn assert_killed_expiry(role: &'static str) {
     );
     serving.close();
 
-    let report = observe_closed_store_named(&world.root, "c11-blob-expiry-crash", role);
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let artifacts = report["artifacts"].as_array().unwrap();
-    assert_eq!(
-        artifacts
-            .iter()
-            .filter(|row| row["family"] == "blob_resume_session")
-            .count(),
-        2,
-        "{report}"
+    assert_blob_counts(
+        &world.root,
+        &[
+            (BlobRecordKind::SessionDeclared, 1),
+            (BlobRecordKind::SessionAbandoned, 1),
+            (BlobRecordKind::GenerationPublished, 0),
+        ],
     );
-    assert!(!artifacts
-        .iter()
-        .any(|row| row["family"] == "blob_generation_publication"));
-    for row in artifacts.iter().filter(|row| {
-        row["family"]
-            .as_str()
-            .is_some_and(|family| family.starts_with("blob_"))
-    }) {
-        assert_eq!(row["outcome"]["posture"], "intact", "{row}");
-    }
 }
 
 pub(crate) fn persisted(

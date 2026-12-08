@@ -7,7 +7,6 @@ pub(crate) use {
 };
 
 pub(crate) const DURABLE_MAGIC: &[u8; 8] = b"WRST0001";
-pub(crate) const WAL_MAGIC: &[u8; 8] = b"WRSTWAL1";
 pub(crate) const CHECKPOINT_STREAM_MAGIC: &[u8; 8] = b"WCP7REC\0";
 
 #[derive(Debug, Clone, Copy)]
@@ -77,9 +76,6 @@ pub(crate) struct ResidueFacts {
 }
 
 pub(crate) fn observe_artifact(bytes: &[u8]) -> ArtifactFacts {
-    if bytes.get(..8) == Some(&WAL_MAGIC[..]) {
-        return crate::phase_eight_process::history::parent_oracle::wire::observe_wal(bytes);
-    }
     if bytes.get(..8) == Some(&CHECKPOINT_STREAM_MAGIC[..])
         && let Some(facts) =
             crate::phase_eight_process::history::parent_oracle::wire::observe_checkpoint(bytes)
@@ -106,6 +102,16 @@ pub(crate) fn observe_artifact_at_path(path: &str, bytes: &[u8]) -> ArtifactFact
             residue: Some(residue(bytes)),
             ..empty_facts()
         };
+    }
+    if let Some(name) = path
+        .strip_prefix("families/wal/")
+        .or_else(|| path.strip_prefix("wal/"))
+        && crate::phase_eight_process::history::parent_oracle::selected_basis::parse_segment_name(
+            name,
+        )
+        .is_some()
+    {
+        return crate::phase_eight_process::history::parent_oracle::wire::observe_wal(bytes);
     }
     observe_artifact(bytes)
 }

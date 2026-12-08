@@ -22,24 +22,6 @@ class IntegrityDependencyGuardTests(unittest.TestCase):
         self.assertEqual(GUARD.production_certification_edges(renamed), ["worth-store-testkit-recovery-runtime"])
         self.assertEqual(GUARD.production_certification_edges({"dev-dependencies": renamed["dependencies"]}), [])
 
-    def test_wire_dependencies_do_not_admit_runtime_or_owner_parsers(self) -> None:
-        self.assertEqual(GUARD.OBSERVER_DEPENDENCIES, {
-            "worth-foundational", "worth-store-physical-format", "serde", "serde_json",
-        })
-        for owner in ("worth-store", "worth-store-recovery-runtime",
-                      "worth-store-offline-verifier"):
-            self.assertNotIn(owner, GUARD.OBSERVER_DEPENDENCIES)
-
-    def test_declaration_import_is_the_only_allowed_physical_format_route(self) -> None:
-        allowed = "use worth_store_physical_format::integrity_declarations::families;"
-        self.assertEqual(GUARD.forbidden_format_routes(allowed), [])
-
-        forbidden = "use worth_store_physical_format::wal_frame::decode;"
-        self.assertEqual(GUARD.forbidden_format_routes(forbidden), [1])
-
-        aliased = "use worth_store_physical_format as runtime_format;"
-        self.assertEqual(GUARD.forbidden_format_routes(aliased), [1])
-
     def test_only_tests_enable_a_limit_owners_mint(self) -> None:
         owners = sorted(GUARD.LIMIT_OWNERS)
         test_only = {

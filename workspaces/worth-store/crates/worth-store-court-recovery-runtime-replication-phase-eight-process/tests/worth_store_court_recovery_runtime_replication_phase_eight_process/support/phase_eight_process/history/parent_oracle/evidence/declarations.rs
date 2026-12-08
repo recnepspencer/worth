@@ -1,5 +1,3 @@
-pub(crate) use crate::phase_eight_process::history::parent_oracle::evidence::report_comparison::ParentSemanticMismatch;
-
 pub(crate) use {
     crate::history::parent_oracle::evidence_digest::DigestBuilder,
     crate::phase_eight_process::history::parent_oracle::checkpoint_evidence::CheckpointEvidence,
@@ -13,8 +11,6 @@ pub(crate) use {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ParentPhysicalEvidence {
-    pub(crate) artifact_identity_count: u64,
-    pub(crate) artifact_identity_digest: [u8; 32],
     pub(crate) generation_link_count: u64,
     pub(crate) generation_link_digest: [u8; 32],
     pub(crate) selector_count: u64,
@@ -23,6 +19,7 @@ pub(crate) struct ParentPhysicalEvidence {
     pub(crate) durable_selector_digest: [u8; 32],
     pub(crate) selector_store_identity: Option<[u8; 16]>,
     pub(crate) current_root_generation: Option<u64>,
+    pub(crate) previous_root_generation: Option<u64>,
     pub(crate) checkpoint_count: u64,
     pub(crate) latest_checkpoint_sequence: u64,
     pub(crate) checkpoint_page_count: u64,
@@ -51,7 +48,6 @@ pub(crate) struct ParentPhysicalEvidence {
 }
 
 pub(crate) struct ParentPhysicalEvidenceParts {
-    pub(crate) artifact_count: u64,
     pub(crate) identity: IdentityEvidence,
     pub(crate) selectors: SelectorEvidence,
     pub(crate) checkpoints: CheckpointEvidence,
@@ -64,8 +60,6 @@ pub(crate) struct ParentPhysicalEvidenceParts {
 impl ParentPhysicalEvidence {
     pub(crate) fn from_parts(parts: ParentPhysicalEvidenceParts) -> Self {
         Self {
-            artifact_identity_count: parts.artifact_count,
-            artifact_identity_digest: parts.identity.artifact_digest,
             generation_link_count: parts.identity.generation_link_count,
             generation_link_digest: parts.identity.generation_link_digest,
             selector_count: parts.selectors.count,
@@ -74,6 +68,7 @@ impl ParentPhysicalEvidence {
             durable_selector_digest: parts.selectors.digest,
             selector_store_identity: parts.selectors.store_identity,
             current_root_generation: parts.selectors.current_generation,
+            previous_root_generation: parts.selectors.previous_generation,
             checkpoint_count: parts.checkpoints.count,
             latest_checkpoint_sequence: parts.checkpoints.latest_sequence,
             checkpoint_page_count: parts.checkpoints.page_count,

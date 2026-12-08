@@ -44,7 +44,7 @@ jobs:
         run: python scripts/ci/check_test_naming.py --self-test
       - name: Enforce semantic test naming
         run: python scripts/ci/check_test_naming.py
-      - name: Enforce Store integrity observer dependencies
+      - name: Enforce Store integrity dependency boundaries
         run: python scripts/ci/check_worth_store_integrity_dependencies.py
       - name: Verify mirrored proof source hashes
         run: python specs/proof_mirror_check.py

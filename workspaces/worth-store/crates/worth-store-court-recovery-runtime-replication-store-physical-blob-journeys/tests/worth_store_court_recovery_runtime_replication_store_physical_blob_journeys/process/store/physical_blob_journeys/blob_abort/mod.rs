@@ -1,3 +1,6 @@
+use crate::physical_blob_journeys::selected_media::assert_blob_counts;
+use worth_store_physical_format::BlobRecordKind;
+
 #[allow(unused_imports)]
 use crate::physical_blob_journeys::blob_abort::*;
 
@@ -6,7 +9,6 @@ use worth_store_physical_format::decode_blob_record;
 use {
     crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::admitted_blob_scope_for_replay_boundary,
     worth_store_testkit_store::fixture::placement,
@@ -105,33 +107,15 @@ fn abort_is_durable_terminal_but_preserves_selected_bytes_and_read_pins() {
     assert_resume_abandoned(&reopened, token, &scope);
     assert_eq!(selected_blob_records(&reopened), after);
     reopened.close();
-    let report = observe_closed_store_named(directory.path(), "c11-blob-abort", "explicit-abort");
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let artifacts = report["artifacts"].as_array().unwrap();
-    assert_eq!(
-        artifacts
-            .iter()
-            .filter(|row| row["family"] == "blob_resume_session")
-            .count(),
-        2
+    assert_blob_counts(
+        directory.path(),
+        &[
+            (BlobRecordKind::SessionDeclared, 1),
+            (BlobRecordKind::SessionAbandoned, 1),
+            (BlobRecordKind::Chunk, 1),
+            (BlobRecordKind::GenerationPublished, 0),
+        ],
     );
-    assert_eq!(
-        artifacts
-            .iter()
-            .filter(|row| row["family"] == "blob_chunk_frame")
-            .count(),
-        1
-    );
-    assert!(!artifacts
-        .iter()
-        .any(|row| row["family"] == "blob_generation_publication"));
-    for row in artifacts.iter().filter(|row| {
-        row["family"]
-            .as_str()
-            .is_some_and(|s| s.starts_with("blob_"))
-    }) {
-        assert_eq!(row["outcome"]["posture"], "intact", "{row}");
-    }
 }
 
 #[test]

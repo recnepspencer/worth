@@ -91,7 +91,7 @@ pub(crate) fn prove() {
         )
         .unwrap(),
     );
-    let wide = worth_store_offline_verifier::walk_current_durable_record_manifest(
+    let wide = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
         &root,
         format.declaration(),
     )
@@ -118,7 +118,7 @@ pub(crate) fn prove() {
             .unwrap(),
         stable
     );
-    let narrow = worth_store_offline_verifier::walk_current_durable_record_manifest(
+    let narrow = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
         &root,
         format.declaration(),
     )

@@ -3,7 +3,6 @@ pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use worth_store_physical_format::DurableArtifactFamilyId;
 pub(crate) use {
     crate::c11_arena_copy_crash::kill_after_final_wal, crate::c11_arena_copy_crash::load_identity,
-    crate::c11_arena_copy_crash::observation::observe_copy_media,
     crate::c11_arena_copy_crash::recover, crate::c11_arena_copy_crash::selected_extent,
     std::path::Path, std::path::PathBuf, std::process::Command, std::process::Stdio, std::thread,
     std::time::Duration, std::time::Instant,
@@ -13,7 +12,6 @@ pub(crate) use {
     worth_store_recovery_runtime::RecoveredPhysicalRuntimeHandoff,
     worth_store_testkit_recovery_runtime::support::configuration,
     worth_store_testkit_recovery_runtime::support::generation,
-    worth_store_testkit_recovery_runtime::support::observe_arena_in_separate_process,
     worth_store_testkit_recovery_runtime::support::open,
     worth_store_testkit_recovery_runtime::support::read_record,
     worth_store_testkit_recovery_runtime::support::scan,

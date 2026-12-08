@@ -1,18 +1,15 @@
-pub(crate) use worth_store_offline_verifier::RecoveryObserverReport;
+use crate::process::support::inspection::{assert_matches_history, inspect_closed_store};
 pub(crate) use worth_store_recovery_runtime::RecoveryReportOutcome;
 
 pub(crate) use crate::history;
 pub(crate) use crate::oracle::support::checkpoint_recovery::independently_classify_in_flight;
 pub(crate) use crate::phase_eight_process::checkpoint_crash::case::fixture_setup::CheckpointFixture;
+pub(crate) use crate::process::support::checkpoint_crash::writer_process::wait_for_marker;
 pub(crate) use {
     crate::checkpoint_crash::evidence::snapshot::assert_snapshot_preserved,
     crate::checkpoint_crash::evidence::snapshot::snapshot_directory,
     crate::phase_eight_process::checkpoint_crash::evidence::frontier::assert_stage_frontier,
     crate::phase_eight_process::checkpoint_crash::evidence::frontier::derive_expected_frontier,
-};
-pub(crate) use {
-    crate::process::support::checkpoint_crash::observer_report::fresh_observer,
-    crate::process::support::checkpoint_crash::writer_process::wait_for_marker,
 };
 
 pub(crate) struct CrashObservation {
@@ -20,9 +17,6 @@ pub(crate) struct CrashObservation {
     pub(crate) effect_snapshot: std::collections::BTreeMap<String, (u64, [u8; 32])>,
     pub(crate) expected_outcome: RecoveryReportOutcome,
     pub(crate) candidate_is_residue: bool,
-    pub(crate) crash_observer: RecoveryObserverReport,
-    pub(crate) crash_history:
-        crate::phase_eight_process::history::physical_history::ParentPhysicalHistory,
 }
 
 pub(crate) fn observe(mut fixture: CheckpointFixture) -> CrashObservation {
@@ -56,26 +50,6 @@ pub(crate) fn observe(mut fixture: CheckpointFixture) -> CrashObservation {
         .expect("wait for killed checkpoint writer");
     assert!(!killed.success(), "writer must be killed at {stage:?}");
 
-    let crash_observer = fresh_observer(&fixture.parent, &fixture.root, "crash-observer");
-    if candidate_is_residue {
-        assert!(
-            crash_observer.residue_artifact_count()
-                > fixture.baseline_observer.residue_artifact_count(),
-            "{scenario:?} did not expose a new residue artifact after process death",
-            scenario = fixture.scenario
-        );
-        assert!(
-            crash_observer.residue_bytes() > fixture.baseline_observer.residue_bytes(),
-            "{scenario:?} did not expose residue bytes after process death",
-            scenario = fixture.scenario
-        );
-        assert_ne!(
-            crash_observer.residue_digest(),
-            fixture.baseline_observer.residue_digest(),
-            "{scenario:?} residue digest did not change after process death",
-            scenario = fixture.scenario
-        );
-    }
     assert_snapshot_preserved(
         &fixture.root,
         &fixture.baseline_snapshot,
@@ -88,6 +62,8 @@ pub(crate) fn observe(mut fixture: CheckpointFixture) -> CrashObservation {
             &fixture.operation_program.expected,
         )
         .expect("capture parent history at killed checkpoint");
+    let (_, inspected) = inspect_closed_store(&fixture.root);
+    assert_matches_history(&inspected, &crash_history);
     let in_flight_fate = fixture
         .operation_program
         .expected
@@ -100,9 +76,8 @@ pub(crate) fn observe(mut fixture: CheckpointFixture) -> CrashObservation {
         "in-flight fate reducer disagreed with raw persisted evidence at {stage:?}"
     );
     let baseline_artifacts = fixture.baseline_snapshot.len() as u64;
-    assert!(crash_observer.artifact_count() >= baseline_artifacts);
-    assert!(crash_observer.bytes_read() > 0);
-    assert_ne!(crash_observer.artifact_set_digest(), [0; 32]);
+    assert!(crash_history.artifact_count >= baseline_artifacts);
+    assert!(crash_history.bytes_read > 0);
     assert!(
         crash_history.checkpoint_count() >= 1,
         "the crash fixture must retain a checkpoint artifact at {stage:?}; observed {}",
@@ -124,7 +99,5 @@ pub(crate) fn observe(mut fixture: CheckpointFixture) -> CrashObservation {
         effect_snapshot,
         expected_outcome,
         candidate_is_residue,
-        crash_observer,
-        crash_history,
     }
 }

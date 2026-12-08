@@ -1,6 +1,6 @@
 pub use std::path::Path;
 
-pub use worth_store_offline_verifier::OfflineDurableManifestWalk;
+use super::{read_current_topology, RecordTopology};
 pub use {
     worth_store_physical_format::DurableFreeSpaceManifestHeader,
     worth_store_physical_format::FreeSpaceBlockReference,
@@ -157,10 +157,8 @@ pub fn decode_routing_tree(
     generation: u64,
     format: PhysicalRecordFormatDeclaration,
     capacity: u16,
-) -> OfflineDurableManifestWalk {
-    let observation =
-        worth_store_offline_verifier::walk_current_durable_record_manifest(store_root, format)
-            .unwrap();
+) -> RecordTopology {
+    let observation = read_current_topology(store_root, format).unwrap();
     assert_eq!(observation.root_generation(), generation);
     assert_eq!(observation.node_capacity(), capacity);
     observation

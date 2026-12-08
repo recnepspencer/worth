@@ -65,6 +65,11 @@ pub(crate) fn assert_stage_frontier(
     if frontier.candidate_is_residue {
         let (path, expected) = candidate_entry(effect)
             .unwrap_or_else(|| panic!("checkpoint stage {stage} omitted its declared candidate"));
+        assert!(
+            !baseline.contains_key(&path),
+            "checkpoint stage {stage} did not create a new residue candidate"
+        );
+        assert!(expected.0 > 0, "checkpoint candidate at {stage} is empty");
         let bytes = read_artifact(root, &path);
         let digest: [u8; 32] = sha2::Sha256::digest(&bytes).into();
         assert_eq!(bytes.len() as u64, expected.0, "candidate length drifted");

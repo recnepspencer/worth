@@ -16,7 +16,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
@@ -73,26 +72,28 @@ pub(crate) fn one_chunk_store(
     (root, scope, published, limits)
 }
 
-pub(crate) fn selected_chunk(report: &serde_json::Value) -> &serde_json::Value {
-    let rows = report["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| row["family"] == "blob_chunk_frame")
-        .collect::<Vec<_>>();
-    assert_eq!(rows.len(), 1, "one selected chunk: {report}");
-    rows[0]
-}
-
 pub(crate) fn mutate_selected_chunk(
     root: &Path,
-    report: &serde_json::Value,
     mutation: Mutation,
-) -> String {
-    let row = selected_chunk(report);
-    assert_eq!(row["outcome"]["posture"], "intact", "{report}");
-    let identity = row["identity"].as_str().unwrap().to_owned();
-    let path = root.join(row["path"].as_str().unwrap());
+) -> worth_store_physical_format::PersistedRecordIdentity {
+    use crate::physical_blob_journeys::selected_media::selected_blobs;
+    use worth_store_physical_format::{
+        BlobRecordKind, CurrentPhysicalRecordPlacement, RecordArtifactFile,
+    };
+
+    let chunks: Vec<_> = selected_blobs(root)
+        .into_iter()
+        .filter(|(_, kind)| *kind == BlobRecordKind::Chunk)
+        .collect();
+    let [(CurrentPhysicalRecordPlacement::Extent(extent), _)] = chunks.as_slice() else {
+        panic!("expected one selected chunk extent: {chunks:?}");
+    };
+    let path = root.join("families/records/arenas").join(
+        RecordArtifactFile::ExtentArena {
+            arena: extent.arena_range().arena().get(),
+        }
+        .file_name(),
+    );
     let mut media = std::fs::read(&path).unwrap();
     let chunks = (0..media.len().saturating_sub(C11_HEADER))
         .filter(|offset| media[*offset..].starts_with(b"WRC11BLB") && media[*offset + 8] == 2)
@@ -156,14 +157,7 @@ pub(crate) fn mutate_selected_chunk(
     let checksum = crc32c(&outer[..44], &outer[C5_HEADER..]);
     outer[44..C5_HEADER].copy_from_slice(&checksum.to_le_bytes());
     std::fs::write(path, media).unwrap();
-    identity
-}
-
-pub(crate) fn hex_record(record: worth_store_physical_format::PersistedRecordIdentity) -> String {
-    let mut encoded = [0_u8; 24];
-    encoded[..16].copy_from_slice(&record.allocation_epoch());
-    encoded[16..].copy_from_slice(&record.ordinal().to_le_bytes());
-    encoded.iter().map(|byte| format!("{byte:02x}")).collect()
+    extent.record()
 }
 
 pub(crate) fn crc32c(prefix: &[u8], payload: &[u8]) -> u32 {

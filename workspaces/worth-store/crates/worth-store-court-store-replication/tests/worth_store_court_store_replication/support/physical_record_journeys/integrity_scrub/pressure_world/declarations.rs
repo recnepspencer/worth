@@ -63,7 +63,7 @@ impl PressureWorld {
         assert!(!producer.close().residency().requires_inspection());
         // The clean published manifest supplies coordinates, not expected integrity
         // verdicts. The public scrub must acquire and inspect every requested page.
-        let published = worth_store_offline_verifier::walk_current_durable_record_manifest(
+        let published = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
             root,
             format.declaration(),
         )
@@ -76,19 +76,14 @@ impl PressureWorld {
             .segment_pages()
             .iter()
             .map(|page| {
-                let cell = worth_store_physical_format::PhysicalGenerationAuthority::for_canonical_physical_format()
-                    .page_cell(
-                        worth_store_physical_format::PhysicalSegmentId::from_raw(page.segment()).unwrap(),
-                        worth_store_physical_format::PhysicalPageId::from_raw(page.page()).unwrap(),
-                    )
-                    .with_page_generation(
-                        worth_store_physical_format::PhysicalGeneration::from_raw(page.page_generation()).unwrap(),
-                    );
+                let cell = page.page_cell();
                 PhysicalIntegrityScrubTarget::new(
-                    worth_store_physical_format::PhysicalArtifactReadTarget::Record(worth_store_physical_format::RecordArtifactFile::Segment {
-                        segment: page.segment(),
-                        generation: page.data_generation(),
-                    }),
+                    worth_store_physical_format::PhysicalArtifactReadTarget::Record(
+                        worth_store_physical_format::RecordArtifactFile::Segment {
+                            segment: page.page_cell().segment_id().get(),
+                            generation: page.data_generation(),
+                        },
+                    ),
                     worth_store_physical_format::integrity::PhysicalArtifactScope::inline_page(
                         serving.store_identity(),
                         format.declaration(),

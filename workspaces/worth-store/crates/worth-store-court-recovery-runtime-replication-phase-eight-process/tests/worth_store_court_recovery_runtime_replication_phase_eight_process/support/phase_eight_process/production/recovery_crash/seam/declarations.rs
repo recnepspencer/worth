@@ -4,11 +4,13 @@ pub(crate) use {std::time::Duration, std::time::Instant};
 pub(crate) use worth_store::physical_runtime::PhysicalRecoveryYieldpointStage;
 pub(crate) use worth_store_recovery_runtime::RecoveryReportOutcome;
 
-pub(crate) use crate::phase_eight_process::comparison;
+pub(crate) use crate::checkpoint_crash::evidence::snapshot::{
+    snapshot_directory, DirectorySnapshot,
+};
+pub(crate) use crate::phase_eight_process::comparison::assert_runtime_matches_history;
 pub(crate) use crate::phase_eight_process::history::physical_history::ParentPhysicalHistory;
 pub(crate) use worth_store_testkit_recovery_runtime::child_lifecycle::ProcessChildGuard;
 pub(crate) use {
-    crate::phase_eight_process::production::harness::ObserverProcess,
     crate::phase_eight_process::production::harness::ProcessWorld,
     crate::phase_eight_process::production::harness::RuntimeProcess,
     crate::process::support::production_harness::spawn_recovery_at_yieldpoint,
@@ -32,7 +34,7 @@ pub(crate) struct InterruptedSeam<'a> {
     pub(crate) index: usize,
     pub(crate) stage: PhysicalRecoveryYieldpointStage,
     pub(crate) root: PathBuf,
-    pub(crate) baseline: ObserverProcess,
+    pub(crate) baseline: DirectorySnapshot,
     pub(crate) cleanup_before: Option<crate::phase_eight_process::history::parent_oracle::cleanup_candidate::CleanupCandidateProof>,
 }
 
@@ -49,7 +51,7 @@ impl<'a> InterruptedSeam<'a> {
             .expect("writer root parent")
             .join(format!("recovery-seam-{index}-{}", stage.label()));
         copy_directory(&world.writer.root, &root);
-        let baseline = world.observe_root(&root, &format!("recovery-{index}-baseline"));
+        let baseline = snapshot_directory(&root);
         let cleanup_before = is_cleanup_stage(stage).then(|| {
             world
                 .cleanup_candidate(&root)
@@ -88,10 +90,7 @@ impl<'a> InterruptedSeam<'a> {
             "a killed recovery process must not publish a terminal report at {:?}",
             self.stage
         );
-        let crash = self
-            .world
-            .observe_root(&self.root, &format!("recovery-{}-crash", self.index));
-        assert_crash_observation(&self.baseline, &crash, self.stage);
+        assert_crash_snapshot(&self.baseline, &snapshot_directory(&self.root), self.stage);
     }
 
     pub(crate) fn recover_independently(&self) -> RecoveryPair {
@@ -100,12 +99,12 @@ impl<'a> InterruptedSeam<'a> {
             &format!("recovery-{}-first", self.index),
             RECOVERY_SEAM_PROFILE,
         );
-        let first_observer = self.world.observe_root(
-            &self.root,
-            &format!("recovery-{}-first-observer", self.index),
-        );
         let first_history = self.world.parent_history_after_recovery(&self.root);
-        self.assert_runtime_observer(&first, &first_observer, &first_history);
+        assert_runtime_matches_history(
+            &first.report,
+            &first_history,
+            RECOVERY_SEAM_MEMORY_BUDGET_BYTES,
+        );
         if let Some(before) = &self.cleanup_before {
             let transition = self
                 .world
@@ -141,17 +140,16 @@ impl<'a> InterruptedSeam<'a> {
             &format!("recovery-{}-second", self.index),
             RECOVERY_SEAM_PROFILE,
         );
-        let second_observer = self.world.observe_root(
-            &second_root,
-            &format!("recovery-{}-second-observer", self.index),
-        );
         let second_history = self.world.parent_history_after_recovery(&second_root);
+        assert_runtime_matches_history(
+            &second.report,
+            &second_history,
+            RECOVERY_SEAM_MEMORY_BUDGET_BYTES,
+        );
         RecoveryPair {
             first,
-            first_observer,
             first_history,
             second,
-            second_observer,
             second_history,
             second_root,
         }
@@ -178,16 +176,6 @@ impl<'a> InterruptedSeam<'a> {
                 "recovery drift at {:?}",
                 self.stage
             );
-            crate::phase_eight_process::comparison::compare_independent_physical_evidence(
-                &pair.first_observer.report,
-                &pair.second_observer.report,
-            )
-            .unwrap_or_else(|error| {
-                panic!(
-                    "independent recovery observer drift at {:?}: {error:?}",
-                    self.stage
-                )
-            });
         }
         assert_eq!(
             pair.first.report.store_identity(),
@@ -210,19 +198,11 @@ impl<'a> InterruptedSeam<'a> {
             &format!("recovery-{}-settled", self.index),
             RECOVERY_SEAM_PROFILE,
         );
-        let settled_observer = self.world.observe_root(
-            &self.root,
-            &format!("recovery-{}-settled-observer", self.index),
-        );
         let settled_history = self.world.parent_history_after_recovery(&self.root);
         let converged = self.world.recover_root_with_profile(
             &self.root,
             &format!("recovery-{}-converged", self.index),
             RECOVERY_SEAM_PROFILE,
-        );
-        let converged_observer = self.world.observe_root(
-            &self.root,
-            &format!("recovery-{}-converged-observer", self.index),
         );
         let converged_history = self.world.parent_history_after_recovery(&self.root);
         assert_eq!(
@@ -230,17 +210,16 @@ impl<'a> InterruptedSeam<'a> {
             worth_store_recovery_runtime::RecoveryReportOutcome::Recovered
         );
         assert_eq!(settled_history, converged_history);
-        crate::phase_eight_process::comparison::compare_independent_physical_evidence(
-            &settled_observer.report,
-            &converged_observer.report,
-        )
-        .unwrap_or_else(|error| {
-            panic!(
-                "partial publication observer drift at {:?}: {error:?}",
-                self.stage
-            )
-        });
-        self.assert_runtime_observer(&settled, &settled_observer, &settled_history);
+        assert_runtime_matches_history(
+            &settled.report,
+            &settled_history,
+            RECOVERY_SEAM_MEMORY_BUDGET_BYTES,
+        );
+        assert_runtime_matches_history(
+            &converged.report,
+            &converged_history,
+            RECOVERY_SEAM_MEMORY_BUDGET_BYTES,
+        );
         assert_eq!(
             pair.second.report.store_identity(),
             settled.report.store_identity()
@@ -249,21 +228,6 @@ impl<'a> InterruptedSeam<'a> {
             pair.second.report.root_generation(),
             settled.report.root_generation()
         );
-    }
-
-    pub(crate) fn assert_runtime_observer(
-        &self,
-        runtime: &RuntimeProcess,
-        observer: &ObserverProcess,
-        history: &ParentPhysicalHistory,
-    ) {
-        crate::phase_eight_process::comparison::compare_runtime_and_observer_with_budget(
-            &runtime.report,
-            &observer.report,
-            history,
-            RECOVERY_SEAM_MEMORY_BUDGET_BYTES,
-        )
-        .unwrap_or_else(|error| panic!("runtime/observer drift at {:?}: {error:?}", self.stage));
     }
 
     pub(crate) fn has_partial_publication(&self) -> bool {
@@ -282,28 +246,25 @@ impl<'a> InterruptedSeam<'a> {
 
 pub(crate) struct RecoveryPair {
     pub(crate) first: RuntimeProcess,
-    pub(crate) first_observer: ObserverProcess,
     pub(crate) first_history: ParentPhysicalHistory,
     pub(crate) second: RuntimeProcess,
-    pub(crate) second_observer: ObserverProcess,
     pub(crate) second_history: ParentPhysicalHistory,
     pub(crate) second_root: PathBuf,
 }
 
-pub(crate) fn assert_crash_observation(
-    baseline: &ObserverProcess,
-    crash: &ObserverProcess,
+pub(crate) fn assert_crash_snapshot(
+    baseline: &DirectorySnapshot,
+    crash: &DirectorySnapshot,
     stage: PhysicalRecoveryYieldpointStage,
 ) {
     if stage != worth_store::physical_runtime::PhysicalRecoveryYieldpointStage::CleanupRemoval {
         assert!(
-            crash.report.artifact_count() >= baseline.report.artifact_count(),
-            "crash observer lost artifacts before cleanup removal at {:?}",
+            crash.len() >= baseline.len(),
+            "crash lost artifacts before cleanup removal at {:?}",
             stage
         );
     }
-    assert!(crash.report.bytes_read() > 0);
-    assert_ne!(crash.report.artifact_set_digest(), [0; 32]);
+    assert!(crash.values().any(|(bytes, _)| *bytes > 0));
 }
 
 pub(crate) fn is_cleanup_stage(stage: PhysicalRecoveryYieldpointStage) -> bool {

@@ -1,9 +1,5 @@
 pub(crate) use std::path::Path;
 
-pub(crate) use {sha2::Digest, sha2::Sha256};
-
-pub(crate) use {crate::history::ARTIFACT_IDENTITY_DOMAIN, crate::history::ARTIFACT_SET_DOMAIN};
-
 pub(crate) fn collect_files(
     root: &Path,
     directory: &Path,
@@ -40,35 +36,4 @@ pub(crate) fn collect_files(
         }
     }
     Ok(())
-}
-
-pub(crate) fn artifact_set_digest(contents: &[(String, u64, [u8; 32])]) -> [u8; 32] {
-    let mut digest = sha2::Sha256::new();
-    digest.update(ARTIFACT_SET_DOMAIN);
-    digest.update((contents.len() as u64).to_le_bytes());
-    for (path, bytes, content_digest) in contents {
-        let mut identity = Vec::with_capacity(8 + path.len() + 8 + 32);
-        identity.extend_from_slice(&(path.len() as u64).to_le_bytes());
-        identity.extend_from_slice(path.as_bytes());
-        identity.extend_from_slice(&bytes.to_le_bytes());
-        identity.extend_from_slice(content_digest);
-        digest.update(&identity);
-    }
-    digest.finalize().into()
-}
-
-pub(crate) fn artifact_identity_digest(contents: &[(String, u64, [u8; 32])]) -> [u8; 32] {
-    let mut digest = sha2::Sha256::new();
-    digest.update(ARTIFACT_IDENTITY_DOMAIN);
-    for (path, bytes, content_digest) in contents {
-        let mut identity = Vec::with_capacity(8 + path.len() + 8 + 32);
-        identity.extend_from_slice(&(path.len() as u64).to_le_bytes());
-        identity.extend_from_slice(path.as_bytes());
-        identity.extend_from_slice(&bytes.to_le_bytes());
-        identity.extend_from_slice(content_digest);
-        digest.update((identity.len() as u64).to_le_bytes());
-        digest.update(identity);
-    }
-    digest.update((contents.len() as u64).to_le_bytes());
-    digest.finalize().into()
 }

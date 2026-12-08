@@ -1,6 +1,7 @@
 use worth_store_physical_format::CHECKPOINT_CERTIFIED_SCHEMA;
 
-use crate::phase_eight_process::production::harness::compare_runtime_and_observer_with_budget;
+use crate::phase_eight_process::production::harness::assert_recovered_frontier;
+use crate::process::support::inspection::{assert_matches_history, inspect_closed_store};
 use {
     crate::production::writer_crash::successor_candidate_media::candidate_root_path,
     crate::production::writer_crash::successor_candidate_media::candidate_topology,
@@ -66,9 +67,10 @@ fn killed_writer_adopts_exact_multi_level_capacity_transition_candidate() {
         "capacity-transition-recovery",
         "c8-phase8-fate-coverage-v1",
     );
-    let observer = world.observe("capacity-transition-reopened");
+    let (_, inspected) = inspect_closed_store(&world.writer.root);
     let history = world.parent_history_after_recovery(&world.writer.root);
-    compare_runtime_and_observer_with_budget(&runtime, &observer, &history, 4 * 1024 * 1024);
+    assert_matches_history(&inspected, &history);
+    assert_recovered_frontier(&runtime, &history, 4 * 1024 * 1024);
     assert_eq!(
         candidate_before,
         candidate_topology(&world.writer.root, candidate_generation),
@@ -80,14 +82,10 @@ fn killed_writer_adopts_exact_multi_level_capacity_transition_candidate() {
         "capacity-transition-second-recovery",
         "c8-phase8-fate-coverage-v1",
     );
-    let second_observer = world.observe("capacity-transition-second-reopened");
+    let (_, second_inspected) = inspect_closed_store(&world.writer.root);
     let second_history = world.parent_history_after_recovery(&world.writer.root);
-    compare_runtime_and_observer_with_budget(
-        &second,
-        &second_observer,
-        &second_history,
-        4 * 1024 * 1024,
-    );
+    assert_matches_history(&second_inspected, &second_history);
+    assert_recovered_frontier(&second, &second_history, 4 * 1024 * 1024);
     assert_eq!(
         candidate_before,
         candidate_topology(&world.writer.root, candidate_generation),

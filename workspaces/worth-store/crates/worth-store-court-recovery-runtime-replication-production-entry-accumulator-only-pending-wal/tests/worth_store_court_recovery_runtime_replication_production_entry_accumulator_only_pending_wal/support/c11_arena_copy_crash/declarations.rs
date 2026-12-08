@@ -36,8 +36,6 @@ pub(crate) use {
     worth_store_recovery_runtime::WorthStoreRecovery,
 };
 
-pub(crate) use crate::c11_arena_copy_crash::observation::observe_copy_media;
-
 pub(crate) const CHILD: &str =
     "process::recovery_runtime::c11_arena_copy_crash::final_copy_wal_child";
 pub(crate) const MARKER: &str = "C11_FINAL_COPY_CRASH_MARKER";

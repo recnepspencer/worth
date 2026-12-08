@@ -1,12 +1,11 @@
+use crate::physical_blob_journeys::selected_media::{assert_blob_counts, inspect};
+use worth_store_physical_format::BlobRecordKind;
+
 #[allow(unused_imports)]
 use crate::physical_blob_journeys::blob_frontier::reused_last_chunk::*;
 
 use worth_store_physical_format::decode_blob_record;
 
-use {
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_with_limits,
-};
 use {
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::serving_from_initialization,
@@ -64,16 +63,14 @@ fn unfinished_session_whose_sixty_fourth_chunk_is_reused_observes_clean() {
         "the frontier names the claim row, not the chunk it reuses"
     );
 
-    let artifacts = observed_clean(directory.path(), "reused-sixty-fourth-chunk");
-    assert_eq!(
-        count(&artifacts, "blob_resume_session"),
-        4,
-        "two declarations, one reuse claim and one frontier"
-    );
-    assert_eq!(
-        count(&artifacts, "blob_chunk_frame"),
-        64,
-        "the published chunk and 63 chunks of the unfinished session"
+    assert_blob_counts(
+        directory.path(),
+        &[
+            (BlobRecordKind::SessionDeclared, 2),
+            (BlobRecordKind::SessionFrontier, 1),
+            (BlobRecordKind::ChunkReuseClaimV2, 1),
+            (BlobRecordKind::Chunk, 64),
+        ],
     );
 }
 
@@ -97,54 +94,26 @@ fn published_objects_made_of_a_reused_chunk_observe_clean() {
     assert_eq!(reuse_claims, 2, "both later objects reuse the first chunk");
     serving.close();
 
-    let artifacts = observed_clean(directory.path(), "reused-published-chunk");
-    assert_eq!(count(&artifacts, "blob_chunk_frame"), 1);
-    assert_eq!(count(&artifacts, "blob_tree_node"), 3);
-    assert_eq!(count(&artifacts, "blob_generation_publication"), 3);
-}
-
-/// A walk that stops at an entry bound has not visited every routed record. A
-/// claim on a record that it did not visit is undecided, not damaged: this
-/// store is healthy under every bound.
-#[test]
-fn a_walk_stopped_at_any_entry_bound_damages_no_record_of_a_reused_chunk() {
-    let directory = tempfile::tempdir().unwrap();
-    let scope = admitted_blob_scope("c11.blob.frontier.reused-entry-bound.scope");
-    let serving = serving_from_initialization(directory.path());
-    publish_reused_chunk(&serving, &scope);
-    publish_reused_chunk(&serving, &scope);
-    serving.close();
-
-    let run = "c11-blob-frontier";
-    let complete = observe_closed_store_named(directory.path(), run, "reused-chunk-unbounded");
-    assert_eq!(complete["completeness"], "complete", "{complete}");
-    let entries = complete["consumed"]["entries"].as_u64().unwrap();
-    let mut undecided_bounds = 0;
-    for bound in 1..entries {
-        let report = observe_closed_store_with_limits(
-            directory.path(),
-            run,
-            "reused-chunk-entry-bound",
-            bound,
-            268_435_456,
-            2_097_152,
-            600_000,
-        );
-        let artifacts = report["artifacts"].as_array().unwrap();
-        let blob_records = artifacts.iter().filter(|artifact| {
-            let identity = artifact["identity"].as_str();
-            identity.is_some_and(|identity| identity.starts_with("blob-record:"))
-        });
-        let mut undecided = false;
-        for artifact in blob_records {
-            let posture = &artifact["outcome"]["posture"];
-            assert_ne!(posture, "damaged", "entry bound {bound}: {artifact}");
-            undecided |= posture != "intact";
-        }
-        undecided_bounds += u64::from(undecided);
-    }
-    assert_ne!(
-        undecided_bounds, 0,
-        "no bound below {entries} stopped the walk among the blob records"
+    assert_blob_counts(
+        directory.path(),
+        &[
+            (BlobRecordKind::Chunk, 1),
+            (BlobRecordKind::ChunkReuseClaimV2, 2),
+            (BlobRecordKind::TreeNode, 3),
+            (BlobRecordKind::GenerationPublished, 3),
+        ],
     );
+    let mut chunks = Vec::new();
+    let summary = inspect(directory.path())
+        .blobs(
+            &worth_store_inspect::BlobSelection::default(),
+            true,
+            |entry| {
+                chunks.push(entry.chunks_verified);
+                Ok(())
+            },
+        )
+        .unwrap();
+    assert_eq!(summary.matched_generations, 3);
+    assert_eq!(chunks, [Some(1); 3]);
 }

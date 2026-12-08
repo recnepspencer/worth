@@ -1,3 +1,6 @@
+pub(crate) use crate::physical_blob_journeys::selected_media::assert_blob_counts;
+pub(crate) use worth_store_physical_format::BlobRecordKind;
+
 pub(crate) use super::marker::{marker_path, park_at_marker, resume_token_path, write_marker};
 pub(crate) use {
     std::fs, std::num::NonZeroU64, std::path::Path, std::path::PathBuf, std::process::Command,
@@ -29,7 +32,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
@@ -346,29 +348,14 @@ pub(crate) fn assert_reopened(world: &KilledBlobWorld, published: bool, chunks: 
     }
     serving.close();
 
-    let report = observe_closed_store_named(&world.root, "c11-blob-crash", world.seam);
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let artifacts = report["artifacts"].as_array().unwrap();
-    let family = |name: &str| {
-        artifacts
-            .iter()
-            .filter(|artifact| artifact["family"] == name)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(family("blob_resume_session").len(), 1, "{report}");
-    assert_eq!(family("blob_chunk_frame").len(), chunks, "{report}");
-    assert_eq!(
-        family("blob_generation_publication").len(),
-        usize::from(published),
-        "{report}"
+    assert_blob_counts(
+        &world.root,
+        &[
+            (BlobRecordKind::SessionDeclared, 1),
+            (BlobRecordKind::Chunk, chunks),
+            (BlobRecordKind::GenerationPublished, usize::from(published)),
+        ],
     );
-    for artifact in artifacts.iter().filter(|artifact| {
-        artifact["family"]
-            .as_str()
-            .is_some_and(|name| name.starts_with("blob_"))
-    }) {
-        assert_eq!(artifact["outcome"]["posture"], "intact", "{artifact}");
-    }
 }
 
 pub(crate) fn assert_recovered_bytes(
