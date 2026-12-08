@@ -16,14 +16,15 @@ use worth_query_host::{
 use crate::{
     auth::{check_interruption, HttpAuthParts},
     protocol::{json, ProblemDetails, ProtocolHeaders},
-    realtime::{fixed, StreamContext, StreamLease, WireResponse},
+    realtime::{StreamContext, StreamLease},
     router::{EndpointCall, HttpInput, Route, RouteKind},
 };
 
 use super::{
     admission::{AdmissionRefused, ConnectionLease, RequestLease},
     connection::PeerCertificates,
-    payload, streaming, HttpTlsPolicy, Server,
+    media::MediaRequest,
+    payload, streaming, wire, HttpTlsPolicy, Server, WireResponse,
 };
 
 impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
@@ -34,7 +35,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
         connection: Arc<ConnectionLease>,
     ) -> WireResponse {
         let response = self.preflight(request, certificates, connection).await;
-        response.unwrap_or_else(|problem| fixed(problem.into_response()))
+        response.unwrap_or_else(|problem| wire::fixed(problem.into_response()))
     }
 
     async fn preflight(
@@ -48,13 +49,17 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
         if !live && self.gate.is_draining() {
             return Err(ProblemDetails::draining());
         }
-        payload::check_limits(&request, self.limits)?;
+        let streamed_request = matches!(
+            route.map(|route| &route.kind),
+            Some(RouteKind::StreamingRequest(_))
+        );
+        payload::check_limits(&request, self.limits, !streamed_request)?;
         if live {
-            return Ok(fixed(json(StatusCode::OK, &"live")));
+            return Ok(wire::fixed(json(StatusCode::OK, &"live")));
         }
         let route = route.ok_or_else(ProblemDetails::missing)?;
         if matches!(route.kind, RouteKind::Readiness) {
-            return Ok(fixed(json(StatusCode::OK, &"ready")));
+            return Ok(wire::fixed(json(StatusCode::OK, &"ready")));
         }
         let headers = ProtocolHeaders::parse(request.headers(), self.branches)?;
         let (reads_body, streaming, upgrade) = match &route.kind {
@@ -76,6 +81,11 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
                     return Err(ProblemDetails::bad_request());
                 }
                 (true, true, None)
+            }
+            RouteKind::BlobDownload(_) => (false, true, None),
+            RouteKind::StreamingRequest(endpoint) => {
+                endpoint.validate_headers(&headers)?;
+                (false, false, None)
             }
             RouteKind::Sse(sse) => (sse.reads_body(), true, None),
             RouteKind::Socket(_) => (false, true, Some(hyper::upgrade::on(&mut request))),
@@ -150,6 +160,27 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
         if principal.is_none() && !route.allow_anonymous {
             return Err(ProblemDetails::unauthenticated());
         }
+        if matches!(
+            route.kind,
+            RouteKind::BlobDownload(_) | RouteKind::StreamingRequest(_)
+        ) {
+            return MediaRequest {
+                home: self.home().ok_or_else(ProblemDetails::draining)?,
+                principal,
+                scope,
+                deadline,
+                headers,
+                disclosure: self.disclosure,
+                parts,
+                body,
+                route,
+                opened_sessions: self.opened_sessions.clone(),
+                max_json_bytes: self.limits.max_json_body_bytes,
+                lease,
+            }
+            .serve()
+            .await;
+        }
         let body = if reads_body {
             payload::bounded_body(body, self.limits.max_json_body_bytes).await?
         } else {
@@ -188,7 +219,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
             };
             if let RouteKind::Endpoint(endpoint) = &route.kind {
                 let _lease = &lease;
-                return endpoint.execute(call).map(fixed);
+                return endpoint.execute(call).map(wire::fixed);
             }
             if let RouteKind::Framed(framed) = &route.kind {
                 let session = call.session()?;
@@ -200,7 +231,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
                     execution_worker.expect("framed RPC selected its live worker"),
                 );
                 let response = framed.open(session, call.input(), lease.clone())?;
-                return Ok(streaming::streaming(response, lease));
+                return Ok(wire::infallible(streaming::streaming(response, lease)));
             }
             let branch = call.session()?.branch();
             let context = StreamContext {
@@ -232,6 +263,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
                 ),
                 _ => unreachable!("selected streaming endpoint"),
             }
+            .map(wire::infallible)
         };
         match worker {
             Some(worker) => worker

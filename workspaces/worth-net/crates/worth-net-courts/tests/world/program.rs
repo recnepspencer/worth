@@ -78,68 +78,106 @@ pub(super) fn open_on_clock(
     writers: u64,
     clock: WorthQueryAdmissionClock,
 ) -> Home<Documents> {
+    open_program(directory, last_document, writers, clock, false)
+}
+
+pub(super) fn open_with_assets(directory: Option<&Path>) -> Home<Documents> {
+    open_program(directory, 2, 1, WorthQueryAdmissionClock::system(), true)
+}
+
+fn open_program(
+    directory: Option<&Path>,
+    last_document: u64,
+    writers: u64,
+    clock: WorthQueryAdmissionClock,
+    media: bool,
+) -> Home<Documents> {
     let build = ApplicationBuildIdentity::parse("a92d09e9-c13f-4488-a220-8ff8ddf57f98").unwrap();
-    let config =
-        WorthQueryHomeConfig::new(build, (DocumentRuntime::new(SetDocumentSecretHandler),))
-            .with_clock(clock)
-            .with_kms_provider(Arc::new(LocalSealedKmsProvider::from_master_key([92; 32])))
-            .with_global_initial_state(|state| {
-                state.bind_entity(
-                    WorthQueryApplicationEntitySeed::new(
-                        Directory::reference(),
-                        WorthQueryApplicationEntityKey::new("writers").unwrap(),
-                    )
-                    .field(DirectoryRow::COL.directory_id, "writers".to_owned()),
-                )?;
-                for (subject, id) in [("writer", 1), ("visitor", 2)] {
-                    accounts::seed_principal(
-                        state,
-                        "writers",
-                        subject,
-                        id,
-                        identity(subject),
-                        WorthQueryPrincipalMappingStatus::Enabled,
-                    )?;
-                }
-                Ok(())
-            })
-            .with_initial_state(move |_, graph, _| {
-                for id in 1..=2_u64 {
-                    graph.bind_entity(
-                        WorthQueryApplicationEntitySeed::new(
-                            BranchWriter::reference(),
-                            WorthQueryApplicationEntityKey::new(format!("branch-writer-{id}"))
-                                .unwrap(),
-                        )
-                        .field(BranchWriterRow::COL.writer_id, id),
-                    )?;
-                }
-                for id in 1..=last_document {
-                    graph.bind_entity(
-                        WorthQueryApplicationEntitySeed::new(
-                            Document::reference(),
-                            WorthQueryApplicationEntityKey::new(format!("document-{id}")).unwrap(),
-                        )
-                        .field(DocumentRow::COL.document, id)
-                        .field(DocumentRow::COL.revision, 0)
-                        .field(DocumentRow::COL.private_revision, 0),
-                    )?;
-                }
-                for id in 1..=writers {
-                    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
-                        AllowedWriter::reference(),
-                        if id == 1 && writers == 2 {
-                            "operator-grant"
-                        } else {
-                            "document-allowed-writer"
-                        },
-                        WorthQueryApplicationEntityKey::new("document-1").unwrap(),
-                        WorthQueryApplicationEntityKey::new(format!("branch-writer-{id}")).unwrap(),
-                    ))?;
-                }
-                Ok(())
-            });
-    let config = if writers == 2 {
+    let config = WorthQueryHomeConfig::new(
+        build,
+        (DocumentRuntime::new(
+            SetDocumentSecretHandler,
+            super::media::ChangeAssetHandler,
+        ),),
+    )
+    .with_clock(clock)
+    .with_kms_provider(Arc::new(LocalSealedKmsProvider::from_master_key([92; 32])))
+    .with_global_initial_state(|state| {
+        state.bind_entity(
+            WorthQueryApplicationEntitySeed::new(
+                Directory::reference(),
+                WorthQueryApplicationEntityKey::new("writers").unwrap(),
+            )
+            .field(DirectoryRow::COL.directory_id, "writers".to_owned()),
+        )?;
+        for (subject, id) in [("writer", 1), ("visitor", 2)] {
+            accounts::seed_principal(
+                state,
+                "writers",
+                subject,
+                id,
+                identity(subject),
+                WorthQueryPrincipalMappingStatus::Enabled,
+            )?;
+        }
+        Ok(())
+    })
+    .with_initial_state(move |_, graph, _| {
+        for id in 1..=2_u64 {
+            graph.bind_entity(
+                WorthQueryApplicationEntitySeed::new(
+                    BranchWriter::reference(),
+                    WorthQueryApplicationEntityKey::new(format!("branch-writer-{id}")).unwrap(),
+                )
+                .field(BranchWriterRow::COL.writer_id, id),
+            )?;
+        }
+        for id in 1..=last_document {
+            graph.bind_entity(
+                WorthQueryApplicationEntitySeed::new(
+                    Document::reference(),
+                    WorthQueryApplicationEntityKey::new(format!("document-{id}")).unwrap(),
+                )
+                .field(DocumentRow::COL.document, id)
+                .field(DocumentRow::COL.revision, 0)
+                .field(DocumentRow::COL.private_revision, 0),
+            )?;
+        }
+        for id in 1..=writers {
+            graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+                AllowedWriter::reference(),
+                if id == 1 && writers == 2 {
+                    "operator-grant"
+                } else {
+                    "document-allowed-writer"
+                },
+                WorthQueryApplicationEntityKey::new("document-1").unwrap(),
+                WorthQueryApplicationEntityKey::new(format!("branch-writer-{id}")).unwrap(),
+            ))?;
+        }
+        if media {
+            for id in 1..=2 {
+                graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+                    AllowedWriter::reference(),
+                    format!("staging-writer-{id}"),
+                    WorthQueryApplicationEntityKey::new("document-2").unwrap(),
+                    WorthQueryApplicationEntityKey::new(format!("branch-writer-{id}")).unwrap(),
+                ))?;
+            }
+        }
+        Ok(())
+    });
+    let config = if media {
+        use worth_query_host::facade::storage::{StorageBudgetConfig, StorageBudgetEnvelope};
+        let budget = StorageBudgetEnvelope::validate(StorageBudgetConfig {
+            frame_cache_bytes: 16 << 20,
+            ..StorageBudgetConfig::DEFAULT
+        })
+        .unwrap();
+        config
+            .with_storage_budget(budget)
+            .with_branch_authorization(super::media::authorization())
+    } else if writers == 2 {
         let authority = || {
             WorthQueryEligibilityQuestion::new(
                 Author,

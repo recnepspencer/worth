@@ -1,4 +1,4 @@
-mod action;
+pub(crate) mod action;
 mod builder;
 mod endpoint;
 mod extract;
@@ -7,6 +7,7 @@ mod framed;
 mod inbound;
 mod query;
 mod radix;
+mod request_stream;
 mod streaming;
 
 use std::sync::Arc;
@@ -22,6 +23,7 @@ pub use extract::{
 };
 pub use framed::{HttpStreamResponse, HttpStreamRoute};
 pub use inbound::HttpInboundRoute;
+pub(crate) use request_stream::{IncomingBody, StreamingRequestEndpoint};
 
 /// The program explicitly opts each action into its HTTP surface.
 pub trait HttpActionRoute<Action>: InstallableProgram {}

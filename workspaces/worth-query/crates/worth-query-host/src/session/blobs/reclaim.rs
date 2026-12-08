@@ -1,6 +1,7 @@
 //! Retire expired staging leases before reclaiming their unreferenced extents.
 use super::{
-    authorize_blob_staging, object_key, staging_namespace, BlobAccessDenial, SessionBlobs,
+    authorize_blob_staging, object_key, resumable, staging_namespace, BlobAccessDenial,
+    SessionBlobs,
 };
 use crate::application_home::storage::{BlobError, BlobKey, BlobReclaimReport};
 use crate::program::InstallableProgram;
@@ -25,6 +26,9 @@ impl<P: InstallableProgram> SessionBlobs<'_, '_, P> {
             .ok_or(BlobAccessDenial::StagedBlobUnavailable)?;
         let staging = global.world().blob_staging();
         let store = home.relational_blob_store()?;
+        if budget != 0 {
+            resumable::reclaim(&store, staging, self.wall_now()?, budget)?;
+        }
         let now = home.clock().sampler().monotonic();
         for _ in 0..budget.min(staging.staging_count()?) {
             if let Some(expired) = staging.next_expired(now)? {
@@ -56,11 +60,13 @@ impl<P: InstallableProgram> SessionBlobs<'_, '_, P> {
             let objects = page
                 .items
                 .iter()
+                .filter(|head| !resumable::is_resumable(&head.key))
                 .map(|head| object_coordinate(&head.key))
                 .collect::<Result<Vec<_>, _>>()?;
             let next = page
                 .next_cursor
                 .as_ref()
+                .filter(|key| !resumable::is_resumable(key))
                 .map(object_coordinate)
                 .transpose()?;
             collection.retire_unreferenced(&live, objects, next, |object| {

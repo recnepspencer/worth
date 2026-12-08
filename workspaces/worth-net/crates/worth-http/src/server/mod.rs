@@ -3,10 +3,12 @@ mod config;
 mod connection;
 mod lifecycle;
 mod listener;
+mod media;
 mod mtls;
 mod payload;
 mod request;
 mod streaming;
+mod wire;
 
 use std::sync::{atomic::AtomicU64, Arc, Mutex};
 
@@ -21,6 +23,7 @@ use crate::{
 };
 use admission::{AdmissionRefused, HttpAdmissionGate};
 pub(crate) use admission::{ConnectionLease, Phase, RequestLease};
+pub(crate) use wire::WireResponse;
 
 pub use config::{HttpLimits, HttpTlsPolicy, WorthHttpServerBuilder};
 pub use lifecycle::{HttpDrainError, HttpDrainReport, HttpServerHandle};

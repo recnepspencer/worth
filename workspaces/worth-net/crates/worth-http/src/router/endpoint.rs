@@ -23,6 +23,8 @@ pub(crate) enum RouteKind<S: ApplicationSchema, P: InstallableProgram<Schema = S
     Readiness,
     Endpoint(Box<dyn Endpoint<S, P>>),
     Framed(Box<dyn super::HttpStreamRoute<P>>),
+    BlobDownload(Box<dyn crate::downloads::DownloadEndpoint<S, P>>),
+    StreamingRequest(Box<dyn super::StreamingRequestEndpoint<S, P>>),
     Sse(Box<dyn crate::realtime::SseEndpoint<S, P>>),
     Socket(crate::realtime::SocketRoute<P>),
 }

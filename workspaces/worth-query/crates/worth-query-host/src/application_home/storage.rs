@@ -20,7 +20,8 @@ pub use frontier_pins::{
 };
 
 pub use worth_store_application::facade::{
-    AchievedDurability, StoreCommitDurability, WalGroupCommitPolicy,
+    AchievedDurability, StorageBudgetConfig, StorageBudgetEnvelope, StoreCommitDurability,
+    WalGroupCommitPolicy,
 };
 pub use worth_store_application::facade::{
     ApplicationHomeReclaimStopped, ApplicationHomeScrub, ApplicationHomeScrubDenial,
@@ -107,6 +108,18 @@ impl<'home, Schema, Program> HomeStorage<'home, Schema, Program> {
         self.home.global.as_ref().map_or(0, |global| {
             global.world().blob_staging().blob_reader_open_count()
         })
+    }
+
+    /// Observe admitted blob reads without extending the Home's lifetime.
+    pub fn blob_reader_open_observer(
+        &self,
+    ) -> impl Fn() -> u64 + Send + Sync + use<Schema, Program> {
+        let read = self
+            .home
+            .global
+            .as_ref()
+            .map(|global| global.world().blob_staging().observe_blob_reader_opens());
+        move || read.as_ref().map_or(0, |read| read())
     }
 
     /// Chooses whether a plain mutation's owner entries share one WAL member

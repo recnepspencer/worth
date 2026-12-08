@@ -59,6 +59,26 @@ with codes 4008 or 4003. The transport re-admits authority before it encodes
 any snapshot, including the first frame. Idle streams also recheck independent
 global principal changes and process-local observations every 100 ms.
 
+## Files
+
+Use `route_multipart_action` to accept one JSON part named `command` and
+file parts in a single request. The extractor receives typed staging
+coordinates, which its action can attach to relational fields. File parts
+stream through the authenticated session. A denied action leaves its
+attachments unpublished and releases its finished stagings.
+
+Use `mount_resumable_uploads` to issue an upload location and token. A
+Directory Home retains its committed PATCH offset across reopen. Use HEAD
+to recover the offset after connection loss, then send it as
+`Upload-Offset` on the next PATCH. Finishing returns a staging coordinate
+for a subsequent action. DELETE abandons the upload.
+
+Use `route_blob_download` to select a relational field by its typed unique
+key. The Home admits disclosure before HTTP evaluates validators and ranges.
+The response supports a strong ETag, `If-None-Match`, `If-Range`, and one
+byte range. The reader retains the selected Store root while HTTP streams
+the response.
+
 ## Serving and shutdown
 
 Call `listen` on a Tokio runtime. Plaintext requires a loopback address

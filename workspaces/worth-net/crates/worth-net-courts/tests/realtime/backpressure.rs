@@ -2,7 +2,8 @@ use std::time::Duration;
 
 use crate::world;
 
-use super::{change, closed, coalescing, court, retained, socket, sse, ws_snapshot, Peer};
+use super::{change, closed, coalescing, court, socket, sse, ws_snapshot, Peer};
+use crate::allocations;
 
 #[test]
 fn stalled_transports_coalesce_or_report_lag_after_ten_thousand_commits() {
@@ -48,7 +49,7 @@ async fn backpressure() {
     })
     .await;
     let stalled_bytes = tokio::task::spawn_blocking(move || {
-        retained::during_burst(|| {
+        allocations::during_burst(|| {
             for revision in 2..=10_000 {
                 change(&writer, 1, revision);
             }
@@ -89,7 +90,7 @@ async fn backpressure() {
         }
     })
     .await;
-    let delta = stalled_bytes - retained::retained_bytes();
+    let delta = stalled_bytes - allocations::retained_bytes();
     assert!(
         delta <= 1024 * 1024,
         "stalled peer allocation delta {delta} bytes"

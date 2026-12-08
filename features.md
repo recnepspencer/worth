@@ -86,6 +86,10 @@ Use `reclaim_unreferenced(budget)` to sweep expired uploads and objects outside
 the live branch heads. A pinned snapshot defers that object sweep, and an open
 reader keeps its selected bytes available until it closes.
 
+WORTH HTTP accepts multipart actions and durable, principal-owned resumable
+uploads. Download routes stream relational fields with conditional requests
+and byte ranges under the same field disclosure rules. [Serve files over HTTP](workspaces/worth-net/crates/worth-http/README.md#files)
+
 - **Tie in when:** Merging branches, exporting offline review bundles, or running disk cleanup — blob references must stay reachable across merges and be bundled when moving data to another database.
 
 ### Storage Health, Online Integrity Scrubbing & Offline Verification

@@ -357,10 +357,16 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     }
 
     fn principal_digest(&self) -> [u8; 32] {
-        let principal = self.session.call_principal();
-        let identity = principal.identity();
-        digest([identity.issuer().as_bytes(), identity.subject().as_bytes()])
+        blob_principal(self.session)
     }
+}
+
+pub(crate) fn blob_principal<P: InstallableProgram>(
+    session: &WorthQueryHostSession<'_, P::Schema, P>,
+) -> [u8; 32] {
+    let principal = session.call_principal();
+    let identity = principal.identity();
+    digest([identity.issuer().as_bytes(), identity.subject().as_bytes()])
 }
 
 /// Each part's length precedes it, so no two lists of parts share a digest.

@@ -42,12 +42,13 @@
 //! }
 //! ```
 
-use crate::application_home::branch_catalog::authorize_blob_staging;
+use crate::application_home::branch_catalog::{authorize_blob_staging, blob_principal};
 use crate::application_home::storage::{
     BlobKey, BlobNamespace, BlobPutOptions, BlobWritePrecondition,
 };
 use crate::program::InstallableProgram;
 use worth_foundational::facade::HomeIncarnation;
+use worth_runtime_world::facade::StagedBlobId;
 
 use super::WorthQueryHostSession;
 
@@ -55,9 +56,11 @@ mod denial;
 mod reader;
 mod reclaim;
 mod replay;
+mod resumable;
 mod staging;
 pub use denial::BlobAccessDenial;
 pub use reader::AuthorizedBlobReader;
+pub use resumable::{ResumableStagePatch, ResumableUpload, ResumableUploadDenial};
 pub use staging::StagedBlobWriter;
 
 /// The relational blob capability of an authenticated session.
@@ -86,6 +89,29 @@ impl<'home, P: InstallableProgram> WorthQueryHostSession<'home, P::Schema, P> {
 }
 
 impl<'home, P: InstallableProgram> SessionBlobs<'_, 'home, P> {
+    /// Abort an unattached staging owned by this authenticated principal.
+    /// Cleanup remains available when the original request has been cancelled
+    /// or the principal's staging ability has subsequently been revoked.
+    pub fn abort_staged(&self, id: StagedBlobId) -> Result<(), BlobAccessDenial> {
+        let home = self
+            .session
+            .home()
+            .ok_or(BlobAccessDenial::StagedBlobUnavailable)?;
+        let global = self
+            .session
+            .home
+            .global()
+            .ok_or(BlobAccessDenial::StagedBlobUnavailable)?;
+        let deleting = global
+            .world()
+            .blob_staging()
+            .abort_staged(id, blob_principal(self.session))?;
+        home.relational_blob_store()?
+            .delete(&staging_namespace(), &object_key(&id.object_bytes()))?;
+        deleting.deleted();
+        Ok(())
+    }
+
     /// Checks the installed StageBlob ability and reserves staging space
     /// before it opens the Store upload.
     pub fn begin_stage(
@@ -106,7 +132,10 @@ impl<'home, P: InstallableProgram> SessionBlobs<'_, 'home, P> {
         let incarnation = home
             .home_incarnation()
             .unwrap_or_else(HomeIncarnation::initial);
-        let staging = global.world().blob_staging().reserve(
+        let store = home.relational_blob_store()?;
+        let world = global.world().blob_staging();
+        resumable::restore(world, &store)?;
+        let staging = world.reserve(
             incarnation,
             principal,
             home.clock().sampler().monotonic(),
@@ -114,7 +143,7 @@ impl<'home, P: InstallableProgram> SessionBlobs<'_, 'home, P> {
         )?;
         options.precondition.check(None)?;
         options.precondition = BlobWritePrecondition::IfAbsent;
-        let upload = home.relational_blob_store()?.begin_put(
+        let upload = store.begin_put(
             &staging_namespace(),
             &object_key(&staging.id().object_bytes()),
             options,

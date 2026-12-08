@@ -38,6 +38,7 @@ pub struct WorthQueryApplicationHomeRequest<
     pub(super) limits: WorthQueryApplicationLimits,
     pub(super) checkpoint_limits: worth_store_application::ApplicationHomeCheckpointLimits,
     pub(super) commit_durability: worth_store_application::StoreCommitDurability,
+    pub(super) storage_budget: worth_store_application::StorageBudgetEnvelope,
     pub(super) wal_group_commit_policy: worth_store_application::WalGroupCommitPolicy,
     pub(super) opening_control:
         Option<worth_store_application::ApplicationHomeOpeningControlForTest>,
@@ -94,6 +95,7 @@ where
             limits,
             checkpoint_limits: Default::default(),
             commit_durability: Default::default(),
+            storage_budget: worth_store_application::StorageBudgetEnvelope::DEFAULT,
             wal_group_commit_policy: Default::default(),
             opening_control: None,
             authorization_time_source: None,

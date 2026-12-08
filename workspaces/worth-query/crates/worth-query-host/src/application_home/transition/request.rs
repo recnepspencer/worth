@@ -69,6 +69,7 @@ where
             limits: self.limits,
             checkpoint_limits: self.checkpoint_limits,
             commit_durability: self.commit_durability,
+            storage_budget: self.storage_budget,
             wal_group_commit_policy: self.wal_group_commit_policy,
             opening_control: self.opening_control,
             authorization_time_source: self.authorization_time_source,
