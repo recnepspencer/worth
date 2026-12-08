@@ -1,0 +1,23 @@
+//! The `Media` seam and its two implementations.
+//!
+//! Every byte the store keeps goes through [`Media`]: [`FsMedia`] confines it
+//! to one directory of a real file system, [`RamMedia`] keeps it on a
+//! [`RamDisk`] that models exactly what survives a power loss and can crash
+//! at a chosen operation ([`FaultPlan`]).
+
+mod append_handles;
+mod counters;
+mod faults;
+mod fs_media;
+mod ram_disk;
+mod ram_media;
+mod seam;
+
+pub use counters::{MediaCounterObserver, MediaCounterSnapshot};
+pub use faults::{FaultEffect, FaultPlan};
+pub use fs_media::FsMedia;
+pub use ram_disk::RamDisk;
+pub use ram_media::RamMedia;
+pub use seam::{AchievedDurability, Media, SyncStrength};
+
+pub(crate) use seam::read_all;

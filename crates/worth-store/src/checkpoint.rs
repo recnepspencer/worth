@@ -1,0 +1,75 @@
+//! The one checkpoint.
+//!
+//! A checkpoint seals the WAL (every committed record durable, a fresh
+//! segment open), writes back and syncs every page reachable from the new
+//! roots (and from pinned roots), durably writes the page index, and then
+//! publishes all of it with one `atomic_replace` of the manifest. Only after
+//! that publication does it delete WAL segments wholly at or below the
+//! cutoff, admit retired page slots for reuse and release young blobs to
+//! garbage collection. A crash before publication leaves the previous
+//! checkpoint intact; one after it leaves at most stale files that the next
+//! recovery removes.
+
+use crate::manifest::{Manifest, MANIFEST_NAME};
+use crate::{Error, Lsn, PageRef, Store};
+
+/// What a published checkpoint covered.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CheckpointReceipt {
+    /// Records through this LSN need no replay.
+    pub lsn: Lsn,
+    pub generation: u64,
+    pub retired_segments: usize,
+    pub retired_pages: usize,
+}
+
+impl Store {
+    /// Publishes `roots` as the durable page state that reflects every
+    /// record through `through`, and retires the WAL before it.
+    pub fn checkpoint(&self, roots: &[PageRef], through: Lsn) -> Result<CheckpointReceipt, Error> {
+        let mut manifest = self.manifest();
+        let last = self.wal.last_lsn();
+        if through.get() > last {
+            return Err(Error::CheckpointAhead {
+                through: through.get(),
+                last,
+            });
+        }
+        if through.get() < manifest.checkpoint_lsn {
+            return Err(Error::CheckpointBehind {
+                through: through.get(),
+                checkpointed: manifest.checkpoint_lsn,
+            });
+        }
+        self.wal.seal()?;
+        let generation = manifest.checkpoint_generation + 1;
+        let pages = self.pages.checkpoint(roots, generation)?;
+        let (retired, wal_first_segment) = self.wal.retirement(through.get());
+        let next = Manifest {
+            checkpoint_lsn: through.get(),
+            checkpoint_generation: generation,
+            wal_first_segment,
+            page_index: generation,
+            roots: roots.to_vec(),
+            ..manifest.clone()
+        };
+        if let Err(error) = self.media.atomic_replace(MANIFEST_NAME, &next.encode()) {
+            self.pages.published(false, 0)?;
+            return Err(error);
+        }
+        let previous_index = std::mem::replace(&mut *manifest, next).page_index;
+        for segment in &retired {
+            self.media.remove(&segment.name())?;
+        }
+        self.wal.forget(&retired);
+        self.pages.published(true, previous_index)?;
+        self.blobs.checkpointed();
+        Ok(CheckpointReceipt {
+            lsn: through,
+            generation,
+            retired_segments: retired.len(),
+            retired_pages: pages.retired,
+        })
+    }
+}

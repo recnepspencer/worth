@@ -1,0 +1,98 @@
+//! CRC32C and the WAL frames it guards.
+
+use proptest::prelude::*;
+use worth_store::{crc32c, Durability, Error, RamDisk};
+
+use crate::{config, open_ram};
+
+/// The bitwise definition (reflected Castagnoli polynomial).
+fn reference(bytes: &[u8]) -> u32 {
+    let mut crc = !0_u32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0x82f6_3b78
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+#[test]
+fn crc32c_matches_the_standard_check_values() {
+    assert_eq!(crc32c(b"123456789"), 0xe306_9283);
+    assert_eq!(crc32c(b""), 0);
+    assert_eq!(crc32c(&[0; 32]), 0x8a91_36aa);
+    assert_eq!(crc32c(&[0xff; 32]), 0x62a8_ab43);
+}
+
+proptest! {
+    #[test]
+    fn slicing_by_eight_matches_the_bitwise_definition(bytes in proptest::collection::vec(any::<u8>(), 0..300), skip in 0_usize..8) {
+        let slice = &bytes[skip.min(bytes.len())..];
+        prop_assert_eq!(crc32c(slice), reference(slice));
+    }
+}
+
+/// Flipping any bit of the last frame loses exactly that record: recovery
+/// never returns altered bytes and never refuses the store.
+#[test]
+fn every_single_bit_flip_in_the_last_frame_drops_only_that_record() {
+    let payload = b"guarded!";
+    let segment = "wal/0000000000000001.wal";
+    let frame_start = {
+        let disk = RamDisk::new();
+        let (store, _) = open_ram(&disk, config(1));
+        let _ = store
+            .commit(b"first", Durability::StrictFullSync, ())
+            .unwrap();
+        disk.contents(segment).unwrap().len()
+    };
+    for bit in 0..(24 + payload.len()) * 8 {
+        let disk = RamDisk::new();
+        let (store, _) = open_ram(&disk, config(1));
+        let _ = store
+            .commit(b"first", Durability::StrictFullSync, ())
+            .unwrap();
+        let _ = store
+            .commit(payload, Durability::StrictFullSync, ())
+            .unwrap();
+        drop(store);
+        let at = frame_start + bit / 8;
+        let byte = disk.contents(segment).unwrap()[at] ^ (1 << (bit % 8));
+        assert!(disk.corrupt(segment, at, &[byte]));
+        let (_, recovery) = open_ram(&disk, config(1));
+        let payloads: Vec<&[u8]> = recovery
+            .records()
+            .iter()
+            .map(|record| record.payload())
+            .collect();
+        assert_eq!(payloads, [b"first".as_slice()], "bit {bit}");
+    }
+}
+
+#[test]
+fn a_damaged_frame_inside_a_sealed_segment_is_refused_not_skipped() {
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1).with_segment_bytes(4096));
+    for n in 0..20_u8 {
+        let _ = store
+            .commit(&[n; 400], Durability::StrictFullSync, ())
+            .unwrap();
+    }
+    drop(store);
+    let sealed = "wal/0000000000000001.wal";
+    assert!(disk.corrupt(sealed, 40 + 24 + 7, b"\xff"));
+    let refused = worth_store::Store::open(
+        worth_store::RamMedia::new(&disk),
+        config(1).with_segment_bytes(4096),
+    );
+    assert!(
+        matches!(refused, Err(Error::Corrupt { .. })),
+        "{:?}",
+        refused.err()
+    );
+}

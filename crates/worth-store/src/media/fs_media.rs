@@ -1,0 +1,301 @@
+//! Production [`Media`] over one directory of a real filesystem.
+
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::{self, Write};
+use std::os::unix::fs::FileExt;
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use cap_std::fs::{Dir, OpenOptions};
+
+use crate::media::append_handles::{AppendHandle, ArtifactAppendHandleCache};
+use crate::media::counters::MediaCounters;
+use crate::media::seam::{parent_of, validate_name};
+use crate::os_synchronization::{flush_directory, flush_file};
+use crate::{AchievedDurability, Error, Media, MediaCounterObserver, MediaOp, SyncStrength};
+
+/// The artifact that carries the exclusive mutation lock.
+const LOCK_NAME: &str = "lock";
+
+/// A directory on a real filesystem.
+///
+/// Every path is resolved through a `cap_std` directory handle, so no name
+/// can escape the root (no `..`, no absolute paths, no symlink walk-outs).
+/// Full syncs use `F_FULLFSYNC` on macOS; directories are synced whenever a
+/// name in them is published, removed, or created with a new parent
+/// directory. One handle at a time holds the `lock` artifact's exclusive
+/// lock, so a second writer on the same directory is refused.
+pub struct FsMedia {
+    root: Dir,
+    lock: Mutex<Option<File>>,
+    known_dirs: Mutex<BTreeSet<String>>,
+    appends: ArtifactAppendHandleCache,
+    counters: Arc<MediaCounters>,
+}
+
+impl FsMedia {
+    /// Opens (creating if missing) the directory at `path` as media.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
+        Self::open_path(path.as_ref())
+    }
+
+    fn open_path(path: &Path) -> Result<Self, Error> {
+        let display = path.display().to_string();
+        std::fs::create_dir_all(path).map_err(|e| Error::io(MediaOp::Lock, &display, &e))?;
+        let root = Dir::open_ambient_dir(path, cap_std::ambient_authority())
+            .map_err(|e| Error::io(MediaOp::Lock, &display, &e))?;
+        Ok(Self {
+            root,
+            lock: Mutex::new(None),
+            known_dirs: Mutex::new(BTreeSet::from([String::new()])),
+            appends: ArtifactAppendHandleCache::default(),
+            counters: Arc::default(),
+        })
+    }
+
+    fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+        mutex
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn open_file(&self, name: &str, options: &OpenOptions) -> io::Result<File> {
+        Ok(self.root.open_with(name, options)?.into_std())
+    }
+
+    fn read_write(create: bool) -> OpenOptions {
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(create);
+        options
+    }
+
+    /// Creates the missing parent directories of `name`, syncing each new
+    /// directory's own parent so the new directory survives a crash.
+    fn ensure_parent(&self, name: &str) -> io::Result<()> {
+        let parent = parent_of(name);
+        if Self::guard(&self.known_dirs).contains(parent) {
+            return Ok(());
+        }
+        let mut prefix = String::new();
+        for segment in parent.split('/') {
+            let above = prefix.clone();
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(segment);
+            if Self::guard(&self.known_dirs).contains(&prefix) {
+                continue;
+            }
+            match self.root.create_dir(&prefix) {
+                Ok(()) => self.flush_dir(&above)?,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+            Self::guard(&self.known_dirs).insert(prefix.clone());
+        }
+        Ok(())
+    }
+
+    fn flush_dir(&self, dir: &str) -> io::Result<()> {
+        let handle = self.root.open_dir(if dir.is_empty() { "." } else { dir })?;
+        flush_directory(handle.into_std_file())?;
+        self.counters.namespace_sync();
+        Ok(())
+    }
+
+    fn check(&self, name: &str) -> Result<(), Error> {
+        validate_name(name)?;
+        if name == LOCK_NAME {
+            return Err(Error::InvalidName {
+                name: name.to_owned(),
+                reason: "reserved for the mutation lock",
+            });
+        }
+        Ok(())
+    }
+}
+
+impl Media for FsMedia {
+    fn lock(&self) -> Result<(), Error> {
+        let mut held = Self::guard(&self.lock);
+        if held.is_some() {
+            return Ok(());
+        }
+        let file = self
+            .open_file(LOCK_NAME, &Self::read_write(true))
+            .map_err(|e| Error::io(MediaOp::Lock, LOCK_NAME, &e))?;
+        match file.try_lock() {
+            Ok(()) => {
+                *held = Some(file);
+                Ok(())
+            }
+            Err(std::fs::TryLockError::WouldBlock) => Err(Error::WriterLocked),
+            Err(std::fs::TryLockError::Error(e)) => Err(Error::io(MediaOp::Lock, LOCK_NAME, &e)),
+        }
+    }
+
+    fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
+        self.check(name)?;
+        let fail = |e: &io::Error| Error::io(MediaOp::Read, name, e);
+        let file = self
+            .open_file(name, OpenOptions::new().read(true))
+            .map_err(|e| fail(&e))?;
+        let mut bytes = vec![0; len];
+        file.read_exact_at(&mut bytes, offset).map_err(|e| {
+            if e.kind() == io::ErrorKind::UnexpectedEof {
+                Error::corrupt(name, offset, "read past the end")
+            } else {
+                fail(&e)
+            }
+        })?;
+        self.counters.read(len);
+        Ok(bytes)
+    }
+
+    fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
+        self.check(name)?;
+        let fail = |e: io::Error| Error::io(MediaOp::Write, name, &e);
+        self.ensure_parent(name).map_err(fail)?;
+        if let Some(handle) = self.appends.get(name) {
+            let mut handle = Self::guard(&handle);
+            handle.file.write_all_at(bytes, offset).map_err(fail)?;
+            handle.len = handle.len.max(offset + bytes.len() as u64);
+        } else {
+            let file = self
+                .open_file(name, &Self::read_write(true))
+                .map_err(fail)?;
+            file.write_all_at(bytes, offset).map_err(fail)?;
+        }
+        self.counters.write(bytes.len());
+        Ok(())
+    }
+
+    fn append(&self, name: &str, bytes: &[u8]) -> Result<u64, Error> {
+        self.check(name)?;
+        let fail = |e: io::Error| Error::io(MediaOp::Append, name, &e);
+        self.ensure_parent(name).map_err(fail)?;
+        let handle = self
+            .appends
+            .get_or_open(name, || {
+                let file = self.open_file(name, &Self::read_write(true))?;
+                let len = file.metadata()?.len();
+                Ok(AppendHandle { file, len })
+            })
+            .map_err(fail)?;
+        let mut handle = Self::guard(&handle);
+        let offset = handle.len;
+        handle.file.write_all_at(bytes, offset).map_err(fail)?;
+        handle.len = offset + bytes.len() as u64;
+        self.counters.write(bytes.len());
+        Ok(offset)
+    }
+
+    fn sync(&self, name: &str, strength: SyncStrength) -> Result<AchievedDurability, Error> {
+        self.check(name)?;
+        let fail = |e: io::Error| Error::io(MediaOp::Sync, name, &e);
+        let achieved = match self.appends.get(name) {
+            Some(handle) => flush_file(&Self::guard(&handle).file, strength).map_err(fail)?,
+            None => {
+                let file = self
+                    .open_file(name, OpenOptions::new().read(true))
+                    .map_err(fail)?;
+                flush_file(&file, strength).map_err(fail)?
+            }
+        };
+        self.counters.sync(strength);
+        Ok(achieved)
+    }
+
+    fn sync_namespace(&self, dir: &str) -> Result<(), Error> {
+        if !dir.is_empty() {
+            validate_name(dir)?;
+        }
+        self.flush_dir(dir)
+            .map_err(|e| Error::io(MediaOp::SyncNamespace, dir, &e))
+    }
+
+    fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        self.check(name)?;
+        let fail = |e: io::Error| Error::io(MediaOp::AtomicReplace, name, &e);
+        self.ensure_parent(name).map_err(fail)?;
+        self.appends.forget(name);
+        let staged = format!("{name}.tmp");
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        let mut file = self.open_file(&staged, &options).map_err(fail)?;
+        file.write_all(bytes).map_err(fail)?;
+        flush_file(&file, SyncStrength::Full).map_err(fail)?;
+        drop(file);
+        self.root.rename(&staged, &self.root, name).map_err(fail)?;
+        self.flush_dir(parent_of(name)).map_err(fail)?;
+        self.counters.atomic_replace(bytes.len());
+        Ok(())
+    }
+
+    fn truncate(&self, name: &str, len: u64) -> Result<(), Error> {
+        self.check(name)?;
+        let fail = |e: &io::Error| Error::io(MediaOp::Truncate, name, e);
+        self.appends.forget(name);
+        let file = self
+            .open_file(name, &Self::read_write(false))
+            .map_err(|e| fail(&e))?;
+        file.set_len(len).map_err(|e| fail(&e))?;
+        flush_file(&file, SyncStrength::Full).map_err(|e| fail(&e))?;
+        self.counters.truncation();
+        Ok(())
+    }
+
+    fn remove(&self, name: &str) -> Result<(), Error> {
+        self.check(name)?;
+        let fail = |e: io::Error| Error::io(MediaOp::Remove, name, &e);
+        self.appends.forget(name);
+        match self.root.remove_file(name) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(fail(error)),
+        }
+        self.flush_dir(parent_of(name)).map_err(fail)?;
+        self.counters.removal();
+        Ok(())
+    }
+
+    fn list(&self, dir: &str) -> Result<Vec<String>, Error> {
+        if !dir.is_empty() {
+            validate_name(dir)?;
+        }
+        let fail = |e: io::Error| Error::io(MediaOp::List, dir, &e);
+        let entries = match self.root.read_dir(if dir.is_empty() { "." } else { dir }) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(fail(error)),
+        };
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(fail)?;
+            if let Some(name) = entry.file_name().to_str()
+                && name != LOCK_NAME
+            {
+                names.push(name.to_owned());
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+
+    fn stat(&self, name: &str) -> Result<Option<u64>, Error> {
+        self.check(name)?;
+        if let Some(handle) = self.appends.get(name) {
+            return Ok(Some(Self::guard(&handle).len));
+        }
+        match self.root.metadata(name) {
+            Ok(meta) => Ok(Some(meta.len())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(Error::io(MediaOp::Stat, name, &error)),
+        }
+    }
+
+    fn observer(&self) -> MediaCounterObserver {
+        MediaCounterObserver::new(self.counters.clone())
+    }
+}
