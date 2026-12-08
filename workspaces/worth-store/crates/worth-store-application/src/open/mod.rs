@@ -117,8 +117,7 @@ pub fn admit_home(
             #[cfg(feature = "certification-test-authority")]
             mut controls,
         } = recovered.request;
-        let (binding, native_contracts) =
-            binding.consume(|admitted| admitted.into_description_and_native_contracts());
+        let (binding, native_contracts) = binding.into_native_parts();
         let selected_source =
             crate::checkpoint::SelectedHomeSource::capture(&recovered.serving, execution)
                 .map_err(ApplicationHomeOpenRefusal::Checkpoint)?;
@@ -232,44 +231,23 @@ pub fn admit_home(
             execution,
         )
         .map_err(ApplicationHomeOpenRefusal::Execution)?;
-        let query_obligations =
-            Arc::new(crate::query_obligations::ApplicationQueryObligations::new(
+        let journal = |stream| {
+            Arc::new(crate::ApplicationQueryJournal::new(
                 &recovered.serving,
-                descriptor.identity,
-                descriptor.incarnation,
-            ));
-        let query_corrections =
-            Arc::new(crate::query_corrections::ApplicationQueryCorrections::new(
-                &recovered.serving,
-                descriptor.identity,
-                descriptor.incarnation,
-            ));
-        let query_dispatch = Arc::new(crate::query_dispatch::ApplicationHomeDispatchJournal::new(
-            &recovered.serving,
-            descriptor.identity,
-            descriptor.incarnation,
-        ));
-        let forks = Arc::new(crate::home_forks::HomeForkCatalog::directory(
-            &recovered.serving,
-            descriptor.identity,
-            descriptor.incarnation,
-            *descriptor.binding.selected().revision().bytes(),
-            selected_source.clone(),
-        ));
-        checkpoint
-            .forks
-            .set(Arc::downgrade(&forks))
-            .expect("the new checkpoint owner binds its fork catalog once");
-        let branch_custody = Arc::new(crate::home_branch_custody::HomeBranchCustody::directory(
-            &recovered.serving,
-            descriptor.identity,
-            Arc::clone(&forks),
-            selected_source.clone(),
-        ));
-        checkpoint
-            .branch_custody
-            .set(Arc::downgrade(&branch_custody))
-            .expect("the new checkpoint owner binds its branch custody once");
+                stream,
+            ))
+        };
+        let query_obligations = journal(crate::QueryJournalStreamId::Obligations);
+        let query_corrections = journal(crate::QueryJournalStreamId::Corrections);
+        let query_dispatch = journal(crate::QueryJournalStreamId::Dispatch);
+        let checkpoint_journal = |stream| {
+            Arc::new(
+                crate::ApplicationQueryJournal::new(&recovered.serving, stream)
+                    .with_checkpoint_source(selected_source.clone()),
+            )
+        };
+        let forks = checkpoint_journal(crate::QueryJournalStreamId::Forks);
+        let branch_custody = checkpoint_journal(crate::QueryJournalStreamId::BranchCustody);
         let mut context = HomeContext {
             _upkeep_drop: crate::checkpoint::HomeUpkeepDropGuard::new(&checkpoint),
             global_relational: None,
@@ -278,6 +256,7 @@ pub fn admit_home(
             query_corrections,
             query_obligations,
             query_dispatch,
+            query_journal_owners_claimed: std::sync::OnceLock::new(),
             signal_close_probe: std::sync::Mutex::new(None),
             world_preparation: None,
             opening_observation,

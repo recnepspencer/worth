@@ -10,9 +10,9 @@ use super::{DirectoryHome, HomeCustodyReadmissionDenial as Denial};
 
 pub(super) fn reconcile(
     home: &DirectoryHome,
+    custody: &crate::application_home::HomeBranchCustody,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), Denial> {
-    let custody = home.branch_custody();
     let tips = custody
         .recorded_redo_tips()
         .map_err(Denial::BranchCustody)?;

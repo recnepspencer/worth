@@ -7,10 +7,10 @@
 //! fork afterwards takes nothing the target reads. Its fate is recorded in the
 //! destination's custody, so recovering it needs no fork.
 
+use crate::application_home::{HomePromotionFate, HomePromotionIntent, HomePromotionKey};
 use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::application_home_integration::home_product_branch;
 use worth_query_execution::facade::product::WorthQueryProductBranch;
-use worth_store_application::{HomePromotionFate, HomePromotionIntent, HomePromotionKey};
 
 use super::audit_trail::{AuditedOutcome, BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};

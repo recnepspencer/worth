@@ -68,10 +68,11 @@ impl PreparedHomeTransitionBinding {
         let binding_size = binding::size(successor)
             .filter(|size| *size <= MAXIMUM_DESCRIPTOR_BYTES)
             .ok_or(Denial::SizeLimit)?;
-        let encoded_binding = crate::frame_encoding::encode(binding_size, request, |bytes| {
-            binding::emit(successor, bytes)
-        })
-        .map_err(Denial::Execution)?;
+        let encoded_binding =
+            crate::frame_encoding::encode_home_frame(binding_size, request, |bytes| {
+                binding::emit(successor, bytes)
+            })
+            .map_err(Denial::Execution)?;
         let metadata = request
             .reserve_retained_memory(binding::allocation_bytes(&encoded_binding.bytes)?)
             .map_err(Denial::Execution)?;
@@ -86,7 +87,7 @@ impl PreparedHomeTransitionBinding {
         let size = codec::size(runtime, profile, encoded_binding.bytes.len())
             .filter(|size| *size <= MAXIMUM_DESCRIPTOR_BYTES)
             .ok_or(Denial::SizeLimit)?;
-        let frame = crate::frame_encoding::encode(size, request, |bytes| {
+        let frame = crate::frame_encoding::encode_home_frame(size, request, |bytes| {
             codec::emit(&descriptor, runtime, profile, &encoded_binding.bytes, bytes)
         })
         .map_err(Denial::Execution)?;

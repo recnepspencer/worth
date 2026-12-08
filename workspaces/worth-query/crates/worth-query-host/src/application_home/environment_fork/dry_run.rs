@@ -334,7 +334,7 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
         &self,
         auth: &AuthContext<P::Schema>,
         step: impl FnOnce(
-            &worth_store_application::HomeForkCatalog,
+            &crate::application_home::HomeForkCatalog,
             &ExecutionRequest<'_, '_>,
         ) -> Result<T, ForkDenial>,
     ) -> Result<T, ForkDenial> {

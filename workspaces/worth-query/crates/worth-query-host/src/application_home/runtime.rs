@@ -73,7 +73,11 @@ pub struct WorthQueryApplicationHome<Schema, Program> {
 /// requires the only strong reference.
 pub struct HomeInner<Schema, Program> {
     pub(super) query: WorthQueryProgramApplicationRuntime<Schema, Program>,
-    pub(crate) global: Option<Arc<worth_query_execution::facade::application_installation::GlobalQueryApplication<Schema>>>,
+    pub(crate) global: Option<
+        Arc<
+            worth_query_execution::facade::application_installation::GlobalQueryApplication<Schema>,
+        >,
+    >,
     pub(super) directory: Option<ErasedDirectoryHome>,
     /// The filesystem directory of a Directory Home, recorded once it opens.
     pub(super) directory_path: OnceLock<std::path::PathBuf>,
@@ -166,7 +170,8 @@ pub(crate) struct HomeServing<'authoring, Schema> {
     pub(crate) checkpoint_limits: worth_store_application::ApplicationHomeCheckpointLimits,
     pub(crate) branch_authorization: InstalledBranchAuthorization<Schema>,
     pub(crate) fork_authorization: InstalledForkAuthorization<Schema>,
-    pub(super) global_initial_state: Option<super::home_config::GlobalInitialStateFn<'authoring, Schema>>,
+    pub(super) global_initial_state:
+        Option<super::home_config::GlobalInitialStateFn<'authoring, Schema>>,
     pub(crate) external_effect_transport: Option<
         Arc<dyn worth_query_execution::facade::primary_graph::WorthQueryExternalEffectTransport>,
     >,
@@ -186,7 +191,7 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
         crate::audit::emergency_elevation::attach(
             inner.query.runtime(),
             move |execution, audit| {
-                use worth_store_application::{HomeBranchAudit, HomeCustodyPrincipal};
+                use crate::application_home::{HomeBranchAudit, HomeCustodyPrincipal};
 
                 custody
                     .record_audit(

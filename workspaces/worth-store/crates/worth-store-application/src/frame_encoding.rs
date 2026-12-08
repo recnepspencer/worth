@@ -1,12 +1,19 @@
 //! Admission and original-request billing of an owned publication frame.
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest, WorkCeilingDenial};
 
-pub(crate) struct EncodedHomeFrame {
+pub struct EncodedHomeFrame {
     pub(crate) bytes: Vec<u8>,
     pub(crate) memory: Option<ExecutionMemoryReservation>,
 }
 
-pub(crate) fn encode(
+impl EncodedHomeFrame {
+    /// Borrow the original bytes while the frame retains its memory reservation.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+pub fn encode_home_frame(
     size: usize,
     execution: &ExecutionRequest<'_, '_>,
     emit: impl FnOnce(&mut Vec<u8>),

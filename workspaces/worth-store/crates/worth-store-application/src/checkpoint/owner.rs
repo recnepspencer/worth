@@ -43,8 +43,8 @@ pub(super) struct HomeCheckpointOwnerState {
 pub(crate) struct HomeCheckpointOwner {
     pub(super) maintenance: super::maintenance::CheckpointMaintenance,
     pub(super) state: Mutex<HomeCheckpointOwnerState>,
-    pub(crate) branch_custody: std::sync::OnceLock<std::sync::Weak<crate::HomeBranchCustody>>,
-    pub(crate) forks: std::sync::OnceLock<std::sync::Weak<crate::HomeForkCatalog>>,
+    pub(crate) application_sections:
+        std::sync::OnceLock<Arc<dyn crate::ApplicationJournalCheckpoints>>,
     pub(crate) global_relational: std::sync::OnceLock<
         std::sync::Weak<crate::global_relational::DirectoryGlobalRelationalWorld>,
     >,

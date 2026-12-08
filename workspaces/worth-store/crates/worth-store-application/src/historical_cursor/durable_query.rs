@@ -9,7 +9,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use worth_execution::ExecutionRequest;
-use worth_query_execution::facade::primary_graph::KnownProjectedHeapBytes;
 use worth_relational::facade::history::{BranchId, CommitId};
 use worth_relational::facade::identity::{KindId, VersionId};
 use worth_relational::facade::runtime::RelationalRuntime;
@@ -196,7 +195,7 @@ impl DurableHistoricalBasisStore {
     /// `PhysicalRootPinLoan`, Home-MAC-authenticated token, and upfront
     /// [`AdmittedQueryWindowBinding`] validated from page 1.
     #[allow(clippy::too_many_arguments)]
-    pub fn open_admitted_query_cursor<'a, Row: KnownProjectedHeapBytes + 'a>(
+    pub fn open_admitted_query_cursor<'a, Row: 'a>(
         &'a self,
         execution: &ExecutionRequest<'_, '_>,
         commit_id: CommitId,
@@ -234,7 +233,7 @@ impl DurableHistoricalBasisStore {
 
     /// Resumes an owner-verified Query window cursor from an opaque `whc1_...` wire token.
     #[allow(clippy::too_many_arguments)]
-    pub fn resume_admitted_query_cursor_wire<'a, Row: KnownProjectedHeapBytes + 'a>(
+    pub fn resume_admitted_query_cursor_wire<'a, Row: 'a>(
         &'a self,
         execution: &ExecutionRequest<'_, '_>,
         wire: &str,
@@ -263,7 +262,7 @@ impl DurableHistoricalBasisStore {
     /// schema, derived query digest, upfront [`AdmittedQueryWindowBinding`],
     /// and acquiring a real Store `PhysicalRootPinLoan`.
     #[allow(clippy::too_many_arguments)]
-    pub fn resume_admitted_query_cursor<'a, Row: KnownProjectedHeapBytes + 'a>(
+    pub fn resume_admitted_query_cursor<'a, Row: 'a>(
         &'a self,
         execution: &ExecutionRequest<'_, '_>,
         token: &RetainedBasisToken,
@@ -305,7 +304,7 @@ impl DurableHistoricalBasisStore {
         self.admit_query_window_locked(entry, token.clone(), expected_binding, build_source)
     }
 
-    fn admit_query_window_locked<'a, Row: KnownProjectedHeapBytes + 'a>(
+    fn admit_query_window_locked<'a, Row: 'a>(
         &'a self,
         entry: &RetainedBasisRecord,
         token: RetainedBasisToken,

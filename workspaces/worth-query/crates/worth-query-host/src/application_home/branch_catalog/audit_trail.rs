@@ -1,13 +1,13 @@
 //! Every branch operation, settled or refused, leaves a principal-attributed
 //! audit record in its Home's branch custody.
 
+use crate::application_home::{HomeBranchAudit, HomeCustodyPrincipal};
 use worth_execution::report::Reportable;
 use worth_query_execution::facade::application_home_integration::{
     home_branch_observation, home_product_branch,
 };
 use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial as MergeDenial;
 use worth_query_execution::facade::product::WorthQueryProductBranch;
-use worth_store_application::{HomeBranchAudit, HomeCustodyPrincipal};
 
 use super::decision::BranchOperation;
 use super::{
@@ -272,5 +272,5 @@ pub(super) enum BranchLabel<'a> {
     Named(&'a str),
     Branch(WorthQueryProductBranch),
     /// The target of a review.
-    Reviewed(worth_store_application::HomeReviewId),
+    Reviewed(crate::application_home::HomeReviewId),
 }

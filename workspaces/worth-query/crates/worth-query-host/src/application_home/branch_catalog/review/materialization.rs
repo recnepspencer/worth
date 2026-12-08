@@ -1,11 +1,11 @@
 //! Settle a sealed review on its custody-owned branch.
+use crate::application_home::{HomeReviewEntry, HomeReviewPhase};
 use worth_query_execution::facade::application_home_integration::{
     create_review_branch, home_product_branch, merge_branch, WorthQuerySettlementCouplingContext,
 };
 use worth_query_execution::facade::branch_merge::WorthQueryMergeOutcome;
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_runtime_world::facade::{CompositeCommitIdentity, ProductBranchObservation};
-use worth_store_application::{HomeReviewEntry, HomeReviewPhase};
 
 use super::super::audit_trail::{AuditedOutcome, BranchAuditOperation, BranchLabel};
 use super::super::decision::{operate, BranchOperation};

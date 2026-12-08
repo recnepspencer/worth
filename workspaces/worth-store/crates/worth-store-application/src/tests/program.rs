@@ -1,4 +1,22 @@
-//! Public-entry requests with genuine Query admission; no runtime is built to inspect binding.
+//! Native Store fixtures use a stable installed binding subject for physical lifecycle tests.
+use worth_foundational::facade::{
+    ApplicationHomeBinding, HomeProgramBinding, InstalledApplicationHomeBinding,
+};
+use worth_foundational_identities::facade::CanonicalDigestId;
+
+pub(crate) fn installed_binding() -> InstalledApplicationHomeBinding {
+    let selected = HomeProgramBinding::new("store.fixture".into(), CanonicalDigestId::new([3; 32]));
+    let binding = ApplicationHomeBinding::new(
+        CanonicalDigestId::new([1; 32]),
+        CanonicalDigestId::new([2; 32]),
+        selected.clone(),
+        vec![selected],
+    )
+    .unwrap();
+    // These fixtures exercise physical Store custody, below installation.
+    InstalledApplicationHomeBinding::seal_installed_home_binding(binding, Box::new([]))
+}
+
 pub(super) fn request(location: &std::path::Path) -> crate::ApplicationHomeRequest {
     request_with_build(
         location,
@@ -13,7 +31,7 @@ pub(super) fn request_with_build(
     location: &std::path::Path,
     build: worth_foundational::facade::ApplicationBuildIdentity,
 ) -> crate::ApplicationHomeRequest {
-    let binding = worth_query_testkit_installation::facade::installation::application_home_binding::admitted_home_binding();
+    let binding = installed_binding();
     crate::ApplicationHomeRequest::new(
         location.into(),
         super::native_schema::definition(),

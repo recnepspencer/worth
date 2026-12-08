@@ -1,5 +1,6 @@
 //! Opening refusals keep the exact Query preparation and physical Home phase.
 use super::runtime::DirectoryHome;
+use super::ApplicationHomeDispatchJournalDenial;
 use worth_query_declaration::facade::application_schema::ApplicationSchemaComposition;
 use worth_query_execution::facade::{
     application_home_integration::*,
@@ -232,9 +233,9 @@ pub enum HomeCustodyReadmissionDenial {
     DispatchJournal(ApplicationHomeDispatchJournalDenial),
     /// The Home's recorded forks could not be read, so none of their branches
     /// could be governed.
-    Forks(worth_store_application::HomeForkDenial),
+    Forks(crate::application_home::HomeForkDenial),
     /// The Home's recorded reviews, promotions and branch audit could not be read.
-    BranchCustody(worth_store_application::HomeBranchCustodyDenial),
+    BranchCustody(crate::application_home::HomeBranchCustodyDenial),
     WorkspaceNavigationAudit(worth_runtime_world::facade::RuntimeWorldOwnerUnavailable),
     WorkspaceRedoInventory(
         worth_runtime_world::facade::RuntimeWorldServiceDenial<

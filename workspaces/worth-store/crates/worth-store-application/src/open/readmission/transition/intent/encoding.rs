@@ -39,7 +39,7 @@ pub(in crate::open::readmission::transition) fn encode(
     {
         return Err(Denial::AssignmentCount);
     }
-    let frame = crate::frame_encoding::encode(size, request, |out| {
+    let frame = crate::frame_encoding::encode_home_frame(size, request, |out| {
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&VERSION.get().to_le_bytes());
         out.extend_from_slice(&plan.identity().home().bytes());

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execute the Store runner's structured plan through one prebuilt graph."""
+"""Execute each workspace in the Store runner's plan through its prebuilt graph."""
 import json
 import os
 import shutil
@@ -9,7 +9,7 @@ import sys
 from cargo_capture import CargoRunner
 from evidence import run
 from run_lane import child_environment, execute
-from workspace import repository_root
+from workspace import WORKSPACES, repository_root
 
 
 def option(arguments, name, default=None):
@@ -38,9 +38,17 @@ def nextest_query(arguments):
 
 def execute_plan(repository, plan, output):
     queries, commands, profiles = [], [], set()
+    application_queries = []
+    query_manifest = (repository / WORKSPACES['query']).resolve()
     documentation = False
     for identity, directory, program, arguments in plan:
         if program == 'cargo' and arguments[:2] == ['nextest', 'run']:
+            manifest = option(arguments, '--manifest-path')
+            if manifest is not None and (Path(directory) / manifest).resolve() == query_manifest:
+                application_queries.append((directory, arguments,
+                    (identity, nextest_query(arguments), option(arguments, '--partition'),
+                     option(arguments, '--profile', 'ci'))))
+                continue
             profiles.add(option(arguments, '--cargo-profile', 'dev'))
             queries.append((identity, nextest_query(arguments), option(arguments, '--partition'),
                             option(arguments, '--profile', 'ci')))
@@ -58,6 +66,14 @@ def execute_plan(repository, plan, output):
     if queries:
         execute(repository, 'store', (), output, next(iter(profiles)), queries=queries,
                 include_docs=documentation)
+    if application_queries:
+        directory, arguments, _ = application_queries[0]
+        execute(repository, 'query', (), output / 'application',
+                option(arguments, '--cargo-profile', 'test'),
+                queries=[query for _, _, query in application_queries],
+                native_selection={'packages': [option(arguments, '-p')],
+                                  'targets': {'test': [option(arguments, '--test')]}},
+                nextest_config=Path(directory) / option(arguments, '--config-file'))
     environment = child_environment()
     environment_file = output / 'prebuilt/environment.json'
     if environment_file.exists():

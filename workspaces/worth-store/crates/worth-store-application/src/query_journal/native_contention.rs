@@ -49,7 +49,7 @@ fn native_publication_cannot_turn_managed_journal_admission_into_no_effect() {
         None,
     );
     let request = ExecutionRequest::serial(&serial);
-    let managed = ApplicationQueryJournal::new(&serving, "query.obligations");
+    let managed = ApplicationQueryJournal::new(&serving, super::QueryJournalStreamId::Obligations);
     // Both inputs remain live. The second call is a different durable original,
     // not a replay or a replacement of the native mutation.
     let overlap = managed.advance(&request, 1, b"managed-retention-original");

@@ -1,5 +1,6 @@
 //! A fork's durable original can settle after its reader lease has ended.
 
+use crate::application_home::HomeForkPhase;
 use worth_foundational::facade::ProgramSupportObligationIdentity;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
@@ -10,7 +11,6 @@ use worth_query_execution::facade::{
 use worth_query_publication::facade::host_integration::{
     open_expired_fork_settlement, WorthQueryExpiredForkOriginalSettlement,
 };
-use worth_store_application::HomeForkPhase;
 
 use super::fork::require_forker;
 use super::maintenance::require_active_lease;

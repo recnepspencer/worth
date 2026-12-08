@@ -48,9 +48,11 @@ pub(in crate::application_home) fn finish_service<
         ApplicationHomeOpeningStage::Custody,
         ApplicationHomeOpeningEdge::Before,
     );
+    let branch_journals = super::super::HomeBranchJournals::attach(&home)
+        .expect("opening owns the Home's first branch checkpoint mount");
     let environments = crate::application_home::environment_fork::EnvironmentForks::new(
-        home.forks(),
-        home.branch_custody(),
+        branch_journals.forks(),
+        branch_journals.branch_custody(),
     );
     if let Some(authorization) = &fork_authorization {
         query.install_scoped_effect_authority(authorization.scoped_effects().clone());
@@ -60,7 +62,9 @@ pub(in crate::application_home) fn finish_service<
             .install_external_effect_transport(transport)
             .expect("a Home this call just opened carries no transport yet");
     }
-    let custody = super::custody::readmit(phase, query, home, &environments)?.consume(
+    let journals = super::super::HomeQueryJournalOwners::attach(&home)
+        .expect("opening owns the Home's first Query journal mount");
+    let custody = super::custody::readmit(phase, query, home, &journals, &environments)?.consume(
         |super::custody::AdmittedHomeCustody { query, home }| {
             CustodyReadmitted::from_owner(HomeServiceCustody { query, home })
         },
@@ -74,10 +78,10 @@ pub(in crate::application_home) fn finish_service<
         ApplicationHomeOpeningEdge::Before,
     );
     let settled = custody.consume(|HomeServiceCustody { query, home }| {
-        let obligations = home.query_obligations_medium();
-        let material = home.query_corrections_medium();
+        let obligations = journals.query_obligations_medium();
+        let material = journals.query_corrections_medium();
         let dispatch = super::super::dispatch_journal::HomeQueryDispatchMedium::over(
-            home.query_dispatch_journal_operation(),
+            journals.query_dispatch_journal_operation(),
         );
         match home.readmit_no_pending_owners(&phase.execution_request()) {
             Ok(home) => Ok(TransitionSettled::from_owner(SettledHomeService {

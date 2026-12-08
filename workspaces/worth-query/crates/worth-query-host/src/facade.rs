@@ -314,3 +314,11 @@ pub mod workspace {
 pub mod connectivity {
     pub use crate::session::connectivity::*;
 }
+
+#[doc(hidden)]
+pub use crate::application_home::{
+    ApplicationHomeDispatchJournalDenial, ApplicationHomeDispatchJournalOperation,
+    ApplicationHomeDispatchPublication, HomeBranchAudit, HomeBranchJournals, HomeCustodyPrincipal,
+    HomeForkCatalog, HomeForkDenial, HomeForkForker, HomeForkId, HomeForkManifest,
+    HomeQueryJournalOwners,
+};

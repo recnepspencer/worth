@@ -9,7 +9,7 @@ fn composed_home_manual_and_automatic_checkpoint_share_actual_complete_attempt()
         None,
     );
     let execution = ExecutionRequest::serial(&policy);
-    let binding = worth_query_testkit_installation::facade::installation::application_home_binding::admitted_home_binding();
+    let binding = crate::tests::program::installed_binding();
     let build = worth_foundational::facade::ApplicationBuildIdentity::parse(
         "11111111-1111-4111-8111-111111111111",
     )

@@ -1,5 +1,6 @@
 //! Diffing two references, and merging one branch into another.
 
+use crate::application_home::HomeCommitProvenanceKind;
 use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::branch_merge::{
     WorthQueryDisclosureScope, WorthQueryMergeOutcome, WorthQueryMergePreview,
@@ -15,7 +16,6 @@ use worth_query_execution::facade::{
     product::WorthQueryProductBranch,
 };
 use worth_runtime_world::facade::ProductBranchObservation;
-use worth_store_application::HomeCommitProvenanceKind;
 
 use super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};

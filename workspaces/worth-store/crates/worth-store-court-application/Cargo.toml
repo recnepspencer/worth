@@ -1,39 +1,24 @@
 [package]
-"name" = "worth-store-court-application"
-"autotests" = false
-"publish" = false
-"edition" = { "workspace" = true }
-"rust-version" = { "workspace" = true }
-"version" = { "workspace" = true }
-"license" = { "workspace" = true }
+name = "worth-store-court-application"
+autotests = false
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
 
 [dependencies]
 worth-store-ordered-journal.workspace = true
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-worth-query-decl = { path = "../../../worth-query/crates/worth-query-decl" }
-worth-query-host = { path = "../../../worth-query/crates/worth-query-host" }
-worth-query-execution = { path = "../../../worth-query/crates/worth-query-execution" }
-worth-query-execution-lineage = { path = "../../../worth-query/crates/worth-query-execution-lineage" }
-worth-query-testkit-document-retention = { path = "../../../worth-query/crates/worth-query-testkit-document-retention" }
-worth-query-testkit-host = { path = "../../../worth-query/crates/worth-query-testkit-host" }
-worth-query-testkit-installation = { path = "../../../worth-query/crates/worth-query-testkit-installation" }
-worth-store-testkit-application-oracle = { path = "../worth-store-testkit-application-oracle" }
-worth-store-application = { path = "../worth-store-application", features = ["certification-test-authority"] }
-worth-store-testkit-sweep = { path = "../worth-store-testkit-sweep" }
-"sha2" = { "version" = "^0.10" }
-"tempfile" = { "version" = "^3" }
-"tracking-allocator" = { "version" = "0.4", "default-features" = false }
-"worth-execution" = { "path" = "../../../../crates/worth-execution" }
-"worth-foundational" = { "path" = "../../../../crates/worth-foundational" }
-"worth-proof" = { "path" = "../../../../crates/worth-proof" }
-"worth-relational" = { "path" = "../../../../crates/worth-relational" }
-worth-runtime-world = { path = "../../../../crates/worth-runtime-world" }
+sha2 = "0.10"
+tempfile = "3"
+worth-execution = { path = "../../../../crates/worth-execution" }
+worth-foundational = { path = "../../../../crates/worth-foundational" }
+worth-proof = { path = "../../../../crates/worth-proof" }
 worth-runtime-bridge = { path = "../../../../crates/worth-runtime-bridge" }
-"worth-store" = { "path" = "../worth-store" }
-"worth-store-buffer-pool" = { "path" = "../worth-store-buffer-pool" }
-"worth-store-physical-format" = { "path" = "../worth-store-physical-format" }
-"worth-store-relational" = { "path" = "../worth-store-relational", "features" = ["certification-test-authority"] }
+worth-signal = { path = "../../../../crates/worth-signal" }
+worth-store = { path = "../worth-store", features = ["certification-test-authority"] }
+worth-store-application = { path = "../worth-store-application", features = ["certification-test-authority"] }
+worth-store-testkit-store = { path = "../worth-store-testkit-store" }
 
 [[test]]
 name = "worth_store_court_application"
@@ -43,4 +28,5 @@ path = "tests/worth_store_court_application.rs"
 workspace = true
 
 [dev-dependencies]
+"worth-store" = { "path" = "../worth-store", "features" = ["volatile-sync-for-tests"] }
 worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }

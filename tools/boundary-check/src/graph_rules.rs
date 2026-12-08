@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod dev_only;
 mod frontier;
 mod splits;
-use frontier::{frontiers, surface};
+use frontier::{externally_composed, frontiers, surface};
 
 pub fn check(input: &Inputs) -> Vec<Diagnostic> {
     let mut out = dev_only::check(input);
@@ -82,7 +82,7 @@ pub fn check(input: &Inputs) -> Vec<Diagnostic> {
             ));
             continue;
         };
-        let frontiers = frontiers(graph);
+        let frontiers = frontiers(graph, &externally_composed(graph, input.graphs.values()));
         let mut groups: BTreeMap<Vec<String>, Vec<&Package>> = BTreeMap::new();
         for p in graph
             .packages
@@ -264,11 +264,15 @@ fn selected(rule: &toml::Value, package: &str, names: &str, prefixes: &str) -> b
             .filter_map(toml::Value::as_str)
             .any(|p| package.starts_with(p))
 }
+fn selected_root(rule: &toml::Value, path: &str, roots: &str) -> bool {
+    strings(rule, roots).iter().any(|root| under(path, root))
+}
 fn dependencies(key: &str, rule: &toml::Value, p: &Package) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let governs_source = match key {
         "dependency_denials" => {
-            selected(rule, &p.name, "sources", "source_prefixes")
+            (selected(rule, &p.name, "sources", "source_prefixes")
+                || selected_root(rule, &p.manifest_path, "source_roots"))
                 && !strings(rule, "exclude_sources").contains(&p.name)
         }
         "source_dependency_allowlists" => strings(rule, "sources").contains(&p.name),
@@ -282,12 +286,17 @@ fn dependencies(key: &str, rule: &toml::Value, p: &Package) -> Vec<Diagnostic> {
     }
     for d in &p.dependencies {
         let denied = match key {
-            "dependency_denials" => selected(
-                rule,
-                &d.name,
-                "forbidden_targets",
-                "forbidden_target_prefixes",
-            ),
+            "dependency_denials" => {
+                selected(
+                    rule,
+                    &d.name,
+                    "forbidden_targets",
+                    "forbidden_target_prefixes",
+                ) || d
+                    .path
+                    .as_deref()
+                    .is_some_and(|path| selected_root(rule, path, "forbidden_target_roots"))
+            }
             "source_dependency_allowlists" => !strings(rule, "allowed_targets").contains(&d.name),
             "dependency_target_allowlists" => {
                 d.name == string(rule, "target")

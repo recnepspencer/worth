@@ -70,12 +70,14 @@ pub(crate) struct HomeContext {
     // First: drops before every other part, so a Home dropped without close
     // cancels and joins background upkeep while it still owns its parts.
     pub(crate) _upkeep_drop: crate::checkpoint::HomeUpkeepDropGuard,
-    pub(crate) global_relational: Option<Arc<crate::global_relational::DirectoryGlobalRelationalWorld>>,
-    pub(crate) query_corrections: Arc<crate::query_corrections::ApplicationQueryCorrections>,
-    pub(crate) query_obligations: Arc<crate::query_obligations::ApplicationQueryObligations>,
-    pub(crate) query_dispatch: Arc<crate::query_dispatch::ApplicationHomeDispatchJournal>,
-    pub(crate) forks: Arc<crate::home_forks::HomeForkCatalog>,
-    pub(crate) branch_custody: Arc<crate::home_branch_custody::HomeBranchCustody>,
+    pub(crate) global_relational:
+        Option<Arc<crate::global_relational::DirectoryGlobalRelationalWorld>>,
+    pub(crate) query_corrections: Arc<crate::ApplicationQueryJournal>,
+    pub(crate) query_obligations: Arc<crate::ApplicationQueryJournal>,
+    pub(crate) query_dispatch: Arc<crate::ApplicationQueryJournal>,
+    pub(crate) query_journal_owners_claimed: std::sync::OnceLock<()>,
+    pub(crate) forks: Arc<crate::ApplicationQueryJournal>,
+    pub(crate) branch_custody: Arc<crate::ApplicationQueryJournal>,
     pub(crate) signal_close_probe: Mutex<Option<std::sync::Weak<crate::StoreSignalMedium>>>,
     pub(crate) world_preparation:
         Option<crate::world_section::native_selection::HomeWorldPreparation>,
@@ -164,16 +166,6 @@ impl ReadmittedApplicationHome {
     /// Durable whole-Home frontier pins over this Home's physical Store.
     pub fn frontier_retention(&self) -> crate::home_retention::DurableHomeRetention {
         self.context.frontier_retention()
-    }
-
-    /// The one catalog of this Home's environment forks.
-    pub fn forks(&self) -> Arc<crate::home_forks::HomeForkCatalog> {
-        Arc::clone(&self.context.forks)
-    }
-
-    /// The one durable custody of this Home's branch governance.
-    pub fn branch_custody(&self) -> Arc<crate::home_branch_custody::HomeBranchCustody> {
-        Arc::clone(&self.context.branch_custody)
     }
 
     /// Returns a handle to this Home's ONE shared durable retained-basis

@@ -108,6 +108,7 @@ pub use environment_fork::{
 };
 pub use home_binding::{
     ApplicationHomeBinding, ApplicationHomeBindingDescriptionDenial, HomeProgramBinding,
+    InstalledApplicationHomeBinding,
 };
 pub use home_identity::{HomeIdentity, HomeIdentityDenial};
 pub use home_incarnation::{HomeIncarnation, HomeIncarnationExhausted};
