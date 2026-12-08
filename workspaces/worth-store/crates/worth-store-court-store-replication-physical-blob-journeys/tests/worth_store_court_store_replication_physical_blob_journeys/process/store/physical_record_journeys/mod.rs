@@ -16,6 +16,7 @@ pub(crate) mod extent_streaming;
 pub(crate) mod identity_process;
 #[path = "integrity_scrub/mod.rs"]
 pub(crate) mod integrity_scrub;
+mod live_scrub;
 #[path = "page_packing_oracle/mod.rs"]
 pub(crate) mod page_packing_oracle;
 #[path = "read_boundaries/mod.rs"]

@@ -8,6 +8,11 @@ pub use worth_store::physical_runtime::{
     PhysicalReclaimBudget, PhysicalReclaimPass,
 };
 
+pub use worth_store::physical_runtime::{
+    IntegrityFinding, PhysicalArtifactScope, PhysicalByteRange, PhysicalDamageCause,
+    PhysicalIntegrityRejection, ScrubBudget, ScrubCursor, ScrubStepDenial, ScrubStepReport,
+};
+
 pub use worth_store_relational::RelationalStoreColdReadCounters;
 
 pub struct ApplicationHomeStorage<'home> {
@@ -77,6 +82,15 @@ impl<'home> ApplicationHomeStorage<'home> {
             .serving
             .reclaim_within_request(request, budget)?;
         self.reclaim_discarded_signal_overlays(request, budget, pass)
+    }
+
+    /// Advance a diagnostic pass over the selected physical Store.
+    pub fn scrub_step(
+        &self,
+        cursor: Option<ScrubCursor>,
+        budget: ScrubBudget,
+    ) -> Result<ScrubStepReport, ScrubStepDenial> {
+        self.context.serving.scrub_step(cursor, budget)
     }
 
     /// Start a bounded diagnostic session on explicit Store-issued targets.

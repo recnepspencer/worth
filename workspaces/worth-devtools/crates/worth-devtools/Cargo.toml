@@ -8,6 +8,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+worth-store = { path = "../../../worth-store/crates/worth-store" }
 worth-store-inspect = { path = "../../../worth-store/crates/worth-store-inspect" }
 worth-query-host = { path = "../../../worth-query/crates/worth-query-host" }
 spenstar-ui = { git = "https://github.com/recnepspencer/spenstar-ui.git", rev = "c0afea827db4b05227e15c6405f7d449c42ef79e" }

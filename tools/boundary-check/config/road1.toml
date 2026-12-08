@@ -8,12 +8,6 @@ allowed_targets = ["sha2", "worth-execution", "worth-foundational-identities", "
 guidance = "Ordered journal framing and declarations stay below Store's live runtime and publication authority."
 
 [[source_dependency_allowlists]]
-workspace_manifest = "workspaces/worth-store/Cargo.toml"
-sources = ["worth-store-physical-observations"]
-allowed_targets = ["serde_json", "worth-store", "worth-store-physical-format"]
-guidance = "Integrity report serialization consumes the managed scrub handle and has no recovery or media dependency."
-
-[[source_dependency_allowlists]]
 workspace_manifest = "Cargo.toml"
 sources = ["worth-dst"]
 allowed_targets = ["serde_json", "worth-execution", "worth-foundational"]

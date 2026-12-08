@@ -1,6 +1,6 @@
 use crate::physical_record_journeys::integrity_scrub::report::*;
 #[allow(unused_imports)]
-use worth_store_physical_observations::facade::{
+use worth_store::physical_runtime::scrub_report::{
     write_observation_report, write_selected_record_observation_report,
     PhysicalIntegrityRuntimeReportContext, PhysicalIntegrityRuntimeReportDenial,
 };

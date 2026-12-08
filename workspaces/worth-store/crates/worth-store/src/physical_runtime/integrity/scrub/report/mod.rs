@@ -1,12 +1,13 @@
-use serde_json::{json, Value};
-use std::io::Write;
-use worth_store::physical_runtime::{
+use crate::physical_runtime::{
     ManagedPhysicalIntegrityScrubHandle, ManagedPhysicalIntegrityScrubProgress as Progress,
 };
+use serde_json::{json, Value};
+use std::io::Write;
 
 mod artifact;
 mod outcome;
 mod selected;
+mod step;
 pub use selected::write_selected_record_observation_report;
 mod vocabulary;
 
@@ -61,7 +62,7 @@ pub fn write_observation_report(
     if handle.remaining_scope().2.iter().any(|target| {
         matches!(
             target.source(),
-            worth_store::physical_runtime::PhysicalIntegrityScrubSource::SelectedRecord(_)
+            crate::physical_runtime::PhysicalIntegrityScrubSource::SelectedRecord(_)
         )
     }) {
         return Err(Denial::SelectedTargetRequiresVersionTwo);

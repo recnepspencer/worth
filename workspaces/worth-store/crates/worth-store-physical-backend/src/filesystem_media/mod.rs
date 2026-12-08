@@ -87,8 +87,8 @@ pub(crate) use artifact_tree::ArtifactTreeAllocatedReadFailure;
 #[cfg(feature = "recovery-runtime-owner")]
 pub(crate) use artifact_tree::{backed_directory, backed_file, ArtifactTreeBackedPath};
 pub use artifact_tree::{
-    ArtifactAppendOutcome, ArtifactAppendRange, ArtifactNewWriteOutcome, ArtifactNewWriteRange,
-    ArtifactRangeReadOutcome, ArtifactRangeWriteDurability,
+    ArtifactAppendOutcome, ArtifactAppendRange, ArtifactDirectoryScan, ArtifactNewWriteOutcome,
+    ArtifactNewWriteRange, ArtifactRangeReadOutcome, ArtifactRangeWriteDurability,
     ArtifactRangeWriteDurabilityRequirement, ArtifactRangeWriteOutcome, ArtifactTreeAccessLimit,
     ArtifactTreeDirectory, ArtifactTreeDirectoryEntry, ArtifactTreeFailure,
     ArtifactTreeFailureKind, ArtifactTreeFile, ArtifactTreeListingAllocationBoundary,
@@ -104,7 +104,7 @@ pub use artifact_tree::{
     CompletedScheduledArtifactRangeWrite, CompletedScheduledArtifactTreePublicationEffect,
     IndeterminateArtifactAppend, IndeterminateArtifactNewWrite, IndeterminateArtifactRangeWrite,
     IndeterminateArtifactTreePublicationEffect, InspectionSourceVersion,
-    ObservedArtifactInspectionRead, ScheduledArtifactAppendOutcome,
+    ObservedArtifactInspectionRead, ReadOnlyArtifactTree, ScheduledArtifactAppendOutcome,
     ScheduledArtifactInspectionReadOutcome, ScheduledArtifactMetadataReadOutcome,
     ScheduledArtifactNewWriteOutcome, ScheduledArtifactRangeReadOutcome,
     ScheduledArtifactRangeWriteOutcome, ScheduledArtifactTreePublicationEffectOutcome,

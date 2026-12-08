@@ -103,6 +103,10 @@ pub use crate::storage::{
     PhysicalBlobFacade, PhysicalReclaimBudget, PhysicalReclaimPass,
     RelationalStoreColdReadCounters,
 };
+pub use crate::storage::{
+    IntegrityFinding, PhysicalArtifactScope, PhysicalByteRange, PhysicalDamageCause,
+    PhysicalIntegrityRejection, ScrubBudget, ScrubCursor, ScrubStepDenial, ScrubStepReport,
+};
 pub use crate::world_section::{
     readmit_query_world, readmit_world, ApplicationHomeOwnerAdmissionRefused,
     ApplicationHomeProgramTransitionResumption, ApplicationHomeQueryCompositionDenial,

@@ -268,7 +268,6 @@ when you are building a host around it.
 | `worth-ui` | `worth_ui::facade` (product path: `facade::app`, `facade::query_binding`) | Authored UI over a Query application. Parked: does not build until [#262](https://github.com/recnepspencer/worth/issues/262) | [AI discovery](https://github.com/recnepspencer/worth-ui/blob/main/AI_README.md), [architecture](https://github.com/recnepspencer/worth-ui/blob/main/docs/architecture.md) |
 | `worth-ui-native-platform` | Crate root | The only native-display entry point | [UI README](https://github.com/recnepspencer/worth-ui/blob/main/README.md) |
 | `worth-store` | Crate-root modules: `physical_runtime`, `aspect_native`, `contracts`, `physical_format`, `terminal_projection` | The durable physical store and its runtime lifecycle | [Workspace](../workspaces/worth-store/README.md), [facade](../workspaces/worth-store/crates/worth-store/README.md) |
-| `worth-store-physical-observations` | `worth_store_physical_observations::facade` | Bounded integrity reports from managed scrub observations | [README](../workspaces/worth-store/crates/worth-store-physical-observations/README.md) |
 | `worth-store-ordered-journal` | `worth_store_ordered_journal::facade` | Journal names, namespace declarations, and physical record framing | [README](../workspaces/worth-store/crates/worth-store-ordered-journal/README.md) |
 
 Three caveats:

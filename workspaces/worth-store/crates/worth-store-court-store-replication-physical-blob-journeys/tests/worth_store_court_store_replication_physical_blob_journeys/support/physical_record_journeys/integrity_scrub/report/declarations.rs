@@ -1,4 +1,4 @@
-use worth_store_physical_observations::facade::write_observation_report;
+use worth_store::physical_runtime::scrub_report::write_observation_report;
 use {
     crate::physical_record_journeys::integrity_scrub::report,
     worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress as Progress,
@@ -7,8 +7,8 @@ use {
     worth_store_testkit_store::integrity_scrub::target,
 };
 pub(crate) use {
-    worth_store_physical_observations::facade::PhysicalIntegrityRuntimeReportContext as Context,
-    worth_store_physical_observations::facade::PhysicalIntegrityRuntimeReportDenial as ReportDenial,
+    worth_store::physical_runtime::scrub_report::PhysicalIntegrityRuntimeReportContext as Context,
+    worth_store::physical_runtime::scrub_report::PhysicalIntegrityRuntimeReportDenial as ReportDenial,
 };
 
 pub(crate) fn capture(

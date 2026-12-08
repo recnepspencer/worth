@@ -13,6 +13,7 @@ mod parallel_disclosure;
 mod pinned_basis_court;
 mod program;
 mod schema;
+mod storage_scrub;
 
 use std::num::NonZeroUsize;
 use std::path::PathBuf;

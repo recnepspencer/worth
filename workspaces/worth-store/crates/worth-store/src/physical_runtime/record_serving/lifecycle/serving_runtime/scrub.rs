@@ -1,10 +1,64 @@
 use super::ServingPhysicalRuntime;
+use crate::physical_runtime::integrity::{validate_budget, LiveScrubMedia};
 use crate::physical_runtime::{
     ManagedPhysicalIntegrityScrubHandle, ManagedPhysicalIntegrityScrubRequest,
     PhysicalIntegrityScrubRequestDenial, PhysicalIntegrityScrubSource,
 };
+use crate::physical_runtime::{ScrubBudget, ScrubCursor, ScrubStepDenial, ScrubStepReport};
 
 impl ServingPhysicalRuntime {
+    /// Reads a bounded slice of a materialized root and the WAL. Retains the
+    /// selected root in the returned cursor so publication can continue.
+    pub fn scrub_step(
+        &self,
+        cursor: Option<ScrubCursor>,
+        budget: ScrubBudget,
+    ) -> Result<ScrubStepReport, ScrubStepDenial> {
+        let clock = self.monotonic_clock().clone();
+        let started = clock.now();
+        validate_budget(budget)?;
+        let parts = self.read_parts().map_err(ScrubStepDenial::RootProtection)?;
+        let cursor = match cursor {
+            Some(cursor) => cursor,
+            None => {
+                let (generation, lease) = parts
+                    .publication
+                    .capture_scrub_root()
+                    .map_err(ScrubStepDenial::RootProtection)?;
+                let owner = self
+                    .scrub
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let owner = owner.as_ref().ok_or(ScrubStepDenial::Admission(
+                    PhysicalIntegrityScrubRequestDenial::RuntimeClosed,
+                ))?;
+                ScrubCursor::new_live(
+                    self.runtime_identity(),
+                    lease,
+                    self.store_identity(),
+                    parts.format.declaration(),
+                    generation,
+                    parts.publication.scrub_wal_port().scrub_wal_span(),
+                    owner,
+                )?
+            }
+        };
+        let read = crate::physical_runtime::record_serving::CanonicalRecordReadPort::new(
+            &parts.work_runtime,
+            parts.core.lifecycle_generation(),
+            parts.work_admission,
+            parts.dispatch_admission.clone(),
+            parts.record_work.clone(),
+        );
+        let media = LiveScrubMedia {
+            media: &self.media,
+            read,
+            frames: parts.residency.ports(),
+            wal: parts.publication.scrub_wal_port(),
+        };
+        cursor.step_live(self.runtime_identity(), &media, budget, clock, started)
+    }
+
     /// Starts a bounded diagnostic session over explicit expected targets.
     /// Windows use Store-owned C6 memory and C5 diagnostic-background pacing.
     /// Selected records additionally retain a protected C5 root and route.

@@ -22,6 +22,26 @@ pub(in crate::physical_runtime) enum MaterializedRootCaptureDenial {
 }
 
 impl PhysicalCurrentRootOwner {
+    /// Pins the root that actually has a persisted record tree, even while
+    /// newer committed bytes are still represented by the WAL.
+    pub(in crate::physical_runtime) fn capture_scrub_root(
+        &self,
+    ) -> Result<
+        (
+            u64,
+            crate::physical_runtime::stability::PhysicalRootReadLease,
+        ),
+        crate::physical_runtime::PhysicalReadProtectionDenial,
+    > {
+        let state = self.lock_publication_state();
+        if self.lock_reclaim().is_some() {
+            return Err(crate::physical_runtime::PhysicalReadProtectionDenial::ReclaimFenced);
+        }
+        let root = state.durable_root.manifest();
+        let lease = self.read_protection.capture(root)?;
+        Ok((root.generation(), lease))
+    }
+
     /// Captures the recovery-retained predecessor under the current-root lock.
     /// C.10 registers its lease before the root can be displaced or retired.
     pub(in crate::physical_runtime) fn capture_recovery_retained_root(

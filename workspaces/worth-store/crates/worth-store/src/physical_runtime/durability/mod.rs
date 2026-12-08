@@ -51,7 +51,7 @@ mod settlement;
 mod wal;
 
 pub use deadline_span::PhysicalDeadlineSpan;
-pub(in crate::physical_runtime) use wal::DurableMaintenanceReceipt;
+pub(in crate::physical_runtime) use wal::{DurableMaintenanceReceipt, ScrubWalSpan};
 
 pub use admission::{
     AdmittedPhysicalDurabilityPolicy, CheckpointMemoryLimit,
