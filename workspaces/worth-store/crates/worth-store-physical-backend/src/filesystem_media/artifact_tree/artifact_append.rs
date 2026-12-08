@@ -1,3 +1,4 @@
+use crate::filesystem_media::FilesystemMediaOwner;
 use std::io::{Seek, SeekFrom};
 
 use super::append_handle::CachedArtifactAppend;
@@ -88,7 +89,10 @@ impl ArtifactTreeMedia<'_> {
         range: ArtifactAppendRange,
         payload: ArtifactWritePayload<'_>,
     ) -> ArtifactAppendOutcome {
-        let owner = self.operation_owner();
+        let owner = match self.operation_owner() {
+            Ok(owner) => owner,
+            Err(failure) => return ArtifactAppendOutcome::DeniedBeforeEffect(failure),
+        };
         if range.byte_count() != payload.bytes().len() as u64 {
             return ArtifactAppendOutcome::DeniedBeforeEffect(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::AccessLimitExceeded,
@@ -105,20 +109,20 @@ impl ArtifactTreeMedia<'_> {
         // One reserved path: the artifact's own coordination key.
         let key = coordination.paths()[0].as_str();
         let Some(cache) = owner.artifact_handles() else {
-            return match self.open_appendable(artifact, key.to_owned()) {
-                Ok(mut open) => self.append_open(&mut open, artifact, range, payload),
+            return match self.open_appendable(&owner, artifact, key.to_owned()) {
+                Ok(mut open) => self.append_open(&owner, &mut open, artifact, range, payload),
                 Err(failure) => ArtifactAppendOutcome::DeniedBeforeEffect(failure),
             };
         };
         let (lease, cached) = cache.take_append(key);
         let mut open = match cached {
             Some(cached) => cached,
-            None => match self.open_appendable(artifact, key.to_owned()) {
+            None => match self.open_appendable(&owner, artifact, key.to_owned()) {
                 Ok(open) => open,
                 Err(failure) => return ArtifactAppendOutcome::DeniedBeforeEffect(failure),
             },
         };
-        let outcome = self.append_open(&mut open, artifact, range, payload);
+        let outcome = self.append_open(&owner, &mut open, artifact, range, payload);
         if matches!(outcome, ArtifactAppendOutcome::Completed(_)) {
             cache.restore_append(lease, open);
         }
@@ -128,12 +132,12 @@ impl ArtifactTreeMedia<'_> {
     /// Opens the artifact read-write and binds its owner-local mutation sequence.
     pub(super) fn open_appendable(
         &self,
+        owner: &FilesystemMediaOwner,
         artifact: &ArtifactTreeFile,
         key: String,
     ) -> Result<CachedArtifactAppend, ArtifactTreeFailure> {
-        let owner = self.operation_owner();
-        let directory = self.open_directory(&artifact.directory)?;
-        let file = self.open_mutable_file(&directory, &artifact.file_name)?;
+        let directory = self.open_directory(owner, &artifact.directory)?;
+        let file = self.open_mutable_file(owner, &directory, &artifact.file_name)?;
         let sequence = file
             .try_clone()
             .map(cap_std::fs::File::into_std)
@@ -146,15 +150,15 @@ impl ArtifactTreeMedia<'_> {
 
     fn append_open(
         &self,
+        owner: &FilesystemMediaOwner,
         open: &mut CachedArtifactAppend,
         artifact: &ArtifactTreeFile,
         range: ArtifactAppendRange,
         payload: ArtifactWritePayload<'_>,
     ) -> ArtifactAppendOutcome {
-        let owner = self.operation_owner();
         let CachedArtifactAppend { file, sequence, .. } = open;
         let _sequence = sequence.lock();
-        let length = match super::super::artifact_tree_effects::artifact_file_length(&owner, file) {
+        let length = match super::super::artifact_tree_effects::artifact_file_length(owner, file) {
             Ok(length) => length,
             Err(failure) => return ArtifactAppendOutcome::DeniedBeforeEffect(failure),
         };
@@ -169,7 +173,7 @@ impl ArtifactTreeMedia<'_> {
                 &error,
             ));
         }
-        match super::exact_write_effect::execute(&owner, file, payload.bytes()) {
+        match super::exact_write_effect::execute(owner, file, payload.bytes()) {
             super::exact_write_effect::ExactWriteEffect::DeniedBeforeEffect(failure) => {
                 ArtifactAppendOutcome::DeniedBeforeEffect(failure)
             }

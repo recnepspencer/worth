@@ -212,7 +212,7 @@ impl OrderedJournal<'_> {
         }
         let payload_sha256: [u8; 32] = Sha256::digest(&publication.payload).into();
         let mut state = self.runtime.ordered_journal_state();
-        if state.coalescing_disabled {
+        if state.coalescing_disabled || state.stage_sealed_for_close {
             return Err(Denial::CoalescingDisabled);
         }
         if let Some(position) = state.unresolved_first(self.name) {
@@ -297,6 +297,16 @@ impl ServingPhysicalRuntime {
         if !enabled {
             self.flush_staged_journal_entries(None);
         }
+    }
+
+    pub(in crate::physical_runtime) fn flush_stage_for_close(&self) {
+        let Ok(_operation) = self.enter_serving_operation() else {
+            return;
+        };
+        // Freeze the accepted prefix before publishing it. A concurrent
+        // coalescing preference may still change, but cannot reopen the stage.
+        self.ordered_journal_state().stage_sealed_for_close = true;
+        self.flush_staged_journal_entries(None);
     }
 
     /// Entries staged and not yet settled, including those a writer is

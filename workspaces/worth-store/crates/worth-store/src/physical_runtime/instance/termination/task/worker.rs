@@ -22,10 +22,6 @@ pub(super) fn spawn_close_worker(
     std::thread::Builder::new()
         .name("worth-store-close".into())
         .spawn(move || {
-            // Staged journal entries are still uncommitted. Give the existing
-            // clean Home path its final opportunity to publish them.
-            serving.flush_staged_journal_entries(None);
-            serving.begin_shutdown();
             let mut owns_closeout = false;
             let _report =
                 serving.finish_shutdown_observing(ShutdownFlushPolicy::FlushAndClose, |plan| {
@@ -37,7 +33,7 @@ pub(super) fn spawn_close_worker(
                         PlanObserver::Observe(observe) => observe(plan),
                     }
                 });
-            if owns_closeout && let Some(outcome) = serving.take_shutdown_closeout() {
+            if owns_closeout && let Some(outcome) = serving.observe_shutdown_closeout() {
                 let _delivery = sender.send(outcome);
             }
         })

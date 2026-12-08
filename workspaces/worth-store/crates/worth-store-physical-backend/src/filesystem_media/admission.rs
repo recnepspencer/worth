@@ -215,6 +215,7 @@ impl FilesystemMediaOwner {
             mutation_owner: owner.mutation_owner(),
             orders_operations_exactly: owner.boundary().schedules_faults(),
             owner: RwLock::new(Some(owner)),
+            release: std::sync::OnceLock::new(),
             profile,
             basis: RootProfileQualificationBasis::new(binding),
             capabilities,

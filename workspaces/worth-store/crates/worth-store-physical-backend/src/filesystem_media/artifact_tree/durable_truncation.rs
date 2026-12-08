@@ -16,12 +16,12 @@ impl ArtifactTreeMedia<'_> {
         artifact: &ArtifactTreeFile,
         retained_bytes: u64,
     ) -> Result<(), ArtifactTreeFailure> {
-        let owner = self.operation_owner();
+        let owner = self.operation_owner()?;
         let _coordination = owner
             .begin_artifact_mutation(vec![artifact.coordination_key()])
             .map_err(|_| denied())?;
-        let directory = self.open_directory(&artifact.directory)?;
-        let file = self.open_mutable_file(&directory, &artifact.file_name)?;
+        let directory = self.open_directory(&owner, &artifact.directory)?;
+        let file = self.open_mutable_file(&owner, &directory, &artifact.file_name)?;
         let observed_bytes = artifact_file_length(&owner, &file)?;
         if retained_bytes >= observed_bytes {
             return Err(ArtifactTreeFailure::structural(

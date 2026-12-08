@@ -21,17 +21,18 @@ use super::{
     ArtifactRangeWriteOutcome, ArtifactRangeWritePosture, ArtifactRangeWriteRequest,
     ArtifactTreeFailure, ArtifactTreeFailureKind, ArtifactTreeMedia,
 };
+use crate::filesystem_media::FilesystemMediaOwner;
 
 impl ArtifactTreeMedia<'_> {
     /// Writes `request` through the range slot's handle when it names the
     /// same artifact, opening and caching one otherwise.
     pub(super) fn write_exact_reusing_handle(
         &self,
+        owner: &FilesystemMediaOwner,
         cache: &ArtifactHandleCaches,
         request: ArtifactRangeWriteRequest<'_>,
         end: u64,
     ) -> ArtifactRangeWriteOutcome {
-        let owner = self.operation_owner();
         let key = request.artifact.coordination_key();
         let _coordination = match owner.begin_artifact_range_write_mutation(key.clone()) {
             Ok(coordination) => coordination,
@@ -44,12 +45,12 @@ impl ArtifactTreeMedia<'_> {
         let (lease, cached) = cache.take_range(&key);
         let mut open = match cached {
             Some(cached) => cached,
-            None => match self.open_appendable(request.artifact, key) {
+            None => match self.open_appendable(owner, request.artifact, key) {
                 Ok(open) => open,
                 Err(failure) => return ArtifactRangeWriteOutcome::DeniedBeforeEffect(failure),
             },
         };
-        let outcome = self.write_open(&mut open, request, end);
+        let outcome = self.write_open(owner, &mut open, request, end);
         if matches!(outcome, ArtifactRangeWriteOutcome::Completed(_)) {
             cache.restore_range(lease, open);
         }
@@ -58,18 +59,18 @@ impl ArtifactTreeMedia<'_> {
 
     fn write_open(
         &self,
+        owner: &FilesystemMediaOwner,
         open: &mut CachedArtifactAppend,
         request: ArtifactRangeWriteRequest<'_>,
         end: u64,
     ) -> ArtifactRangeWriteOutcome {
-        let owner = self.operation_owner();
         let CachedArtifactAppend { file, sequence, .. } = open;
         let _sequence = sequence.lock();
-        if let Err(failure) = self.position_write_target(request, end, file) {
+        if let Err(failure) = self.position_write_target(owner, request, end, file) {
             return ArtifactRangeWriteOutcome::DeniedBeforeEffect(failure);
         }
-        let effect = super::super::exact_write_effect::execute(&owner, file, request.bytes);
-        self.settle_exact_write(request, file, effect)
+        let effect = super::super::exact_write_effect::execute(owner, file, request.bytes);
+        self.settle_exact_write(owner, request, file, effect)
     }
 }
 

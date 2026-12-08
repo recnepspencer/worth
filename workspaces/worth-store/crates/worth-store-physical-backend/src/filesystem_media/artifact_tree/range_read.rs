@@ -110,7 +110,10 @@ impl ArtifactTreeMedia<'_> {
         coordinate: RecordFrameCoordinate,
         target: &mut [u8],
     ) -> ArtifactRangeReadOutcome {
-        let owner = self.operation_owner();
+        let owner = match self.operation_owner() {
+            Ok(owner) => owner,
+            Err(failure) => return ArtifactRangeReadOutcome::DeniedBeforeEffect(failure),
+        };
         if target.len() != coordinate.length() as usize
             || artifact.file_name != coordinate.artifact().file_name()
         {
@@ -128,11 +131,11 @@ impl ArtifactTreeMedia<'_> {
         let mut file = match cached {
             Some(cached) => cached.file,
             None => {
-                let directory = match self.open_directory(&artifact.directory) {
+                let directory = match self.open_directory(&owner, &artifact.directory) {
                     Ok(directory) => directory,
                     Err(failure) => return ArtifactRangeReadOutcome::DeniedBeforeEffect(failure),
                 };
-                match self.open_readable_file(&directory, &artifact.file_name) {
+                match self.open_readable_file(&owner, &directory, &artifact.file_name) {
                     Ok(file) => file,
                     Err(failure) => return ArtifactRangeReadOutcome::DeniedBeforeEffect(failure),
                 }

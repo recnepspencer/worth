@@ -84,9 +84,8 @@ impl PhysicalRecordSubmission {
         descriptor: BlobReclaimDescriptorV2,
         placement: AdmittedRecordPlacementPolicy,
     ) -> Option<OriginalDropReservationRequestV1> {
-        self.director
-            .upgrade()?
-            .describe_released_original_drop_request(key, descriptor, placement)
+        let director = self.admitted_director().ok()?;
+        director.describe_released_original_drop_request(key, descriptor, placement)
     }
 
     pub(in crate::physical_runtime) fn drop_released_generation_records(
@@ -124,9 +123,8 @@ impl PhysicalRecordSubmission {
         descriptor: BlobReclaimDescriptorV1,
         placement: AdmittedRecordPlacementPolicy,
     ) -> Option<[u8; 32]> {
-        self.director
-            .upgrade()?
-            .expected_original_drop_fingerprint(descriptor, placement)
+        let director = self.admitted_director().ok()?;
+        director.expected_original_drop_fingerprint(descriptor, placement)
     }
 
     pub(in crate::physical_runtime) fn prepare_blob_reclaim_manifest(
@@ -149,9 +147,8 @@ impl PhysicalRecordSubmission {
         descriptor: BlobReclaimDescriptorV1,
         placement: AdmittedRecordPlacementPolicy,
     ) -> Option<OriginalDropReservationRequestV1> {
-        self.director
-            .upgrade()?
-            .describe_original_drop_request(key, descriptor, placement)
+        let director = self.admitted_director().ok()?;
+        director.describe_original_drop_request(key, descriptor, placement)
     }
 
     pub(in crate::physical_runtime) fn prepare_blob_reclaim_reservation(

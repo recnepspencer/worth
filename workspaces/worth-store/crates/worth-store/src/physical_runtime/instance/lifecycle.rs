@@ -328,6 +328,7 @@ impl<Terminate> ShutdownProtocol<ResidencyClosed, Terminate> {
         self.progress
             .record(super::PhysicalStoreClosePhase::MediaReleased);
         ServingShutdownOutcome {
+            prior_policy: None,
             materialized_generation: self.materialized_generation,
             durable_wal_lsn: self.durable_wal_lsn,
             media,
@@ -336,7 +337,7 @@ impl<Terminate> ShutdownProtocol<ResidencyClosed, Terminate> {
             mutation: self.mutation,
             checkpoint: self.checkpoint,
             residency,
-            work: self.work.expect("dispatch settlement phase completed"),
+            work: std::sync::Arc::new(self.work.expect("dispatch settlement phase completed")),
             durability_closeout,
             performance,
         }

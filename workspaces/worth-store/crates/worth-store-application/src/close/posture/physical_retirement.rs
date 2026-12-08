@@ -9,29 +9,22 @@ enum PhysicalReleaseStep {
 }
 
 impl ApplicationHomeRecoveryCustody {
-    #[inline(never)]
-    pub(super) fn finish_physical_release(
-        mut self,
+    pub(super) fn await_physical_release(
+        &mut self,
         execution: &ExecutionRequest<'_, '_>,
-        start: PhysicalCloseStart,
-    ) -> ApplicationHomeCloseOutcome {
-        if let Err(denial) = self.start_physical_close_if_retained(execution, start) {
-            return self.refused(denial);
-        }
+    ) -> Result<(), ApplicationHomeCloseDenial> {
         loop {
             match self.wait_for_physical_close_step() {
                 PhysicalReleaseStep::Pending => {}
-                PhysicalReleaseStep::Closed => return self.into_closed(),
-                PhysicalReleaseStep::Refused(denial) => return self.refused(denial),
+                PhysicalReleaseStep::Closed => return Ok(()),
+                PhysicalReleaseStep::Refused(denial) => return Err(denial),
             }
-            if let Err(cause) = interrupted(execution) {
-                return self.refused(ApplicationHomeCloseDenial::Execution(cause));
-            }
+            interrupted(execution).map_err(ApplicationHomeCloseDenial::Execution)?;
         }
     }
 
     #[inline(never)]
-    fn start_physical_close_if_retained(
+    pub(super) fn start_physical_close_if_retained(
         &mut self,
         execution: &ExecutionRequest<'_, '_>,
         start: PhysicalCloseStart,
@@ -102,7 +95,7 @@ impl ApplicationHomeRecoveryCustody {
     }
 
     #[inline(never)]
-    fn into_closed(self) -> ApplicationHomeCloseOutcome {
+    pub(super) fn into_closed(self) -> ApplicationHomeCloseOutcome {
         let body = self.take_body();
         let Some(PhysicalCloseCustody::Closed(shutdown)) = body.physical else {
             unreachable!("into_closed follows PhysicalReleaseStep::Closed")

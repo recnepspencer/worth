@@ -5,10 +5,16 @@ use super::mutation_ownership::{CoordinatedNamespaceMutation, MutationAuthority}
 
 #[derive(Debug, Default)]
 pub(super) struct ArtifactMutationCoordinator {
-    active_paths: Mutex<HashSet<String>>,
+    state: Mutex<ArtifactReservationState>,
     changed: Condvar,
     #[cfg(test)]
     waiting_reservations: Mutex<usize>,
+}
+
+#[derive(Debug, Default)]
+struct ArtifactReservationState {
+    active_paths: HashSet<String>,
+    closing: bool,
 }
 
 #[derive(Debug)]
@@ -30,25 +36,25 @@ pub(super) struct CoordinatedArtifactNamespaceMutation<'owner> {
 }
 
 impl ArtifactMutationCoordinator {
-    fn reserve(self: &Arc<Self>, mut paths: Vec<String>) -> ArtifactPathReservation {
+    fn reserve(self: &Arc<Self>, mut paths: Vec<String>) -> Option<ArtifactPathReservation> {
         paths.sort_unstable();
         paths.dedup();
-        let mut active = self
-            .active_paths
+        let mut state = self
+            .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         #[cfg(test)]
-        if paths.iter().any(|path| active.contains(path)) {
+        if paths.iter().any(|path| state.active_paths.contains(path)) {
             *self
                 .waiting_reservations
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) += 1;
             self.changed.notify_all();
         }
-        while paths.iter().any(|path| active.contains(path)) {
-            active = self
+        while !state.closing && paths.iter().any(|path| state.active_paths.contains(path)) {
+            state = self
                 .changed
-                .wait(active)
+                .wait(state)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
         #[cfg(test)]
@@ -61,17 +67,28 @@ impl ArtifactMutationCoordinator {
                 *waiting -= 1;
             }
         }
-        active.extend(paths.iter().cloned());
-        ArtifactPathReservation {
+        if state.closing {
+            return None;
+        }
+        state.active_paths.extend(paths.iter().cloned());
+        Some(ArtifactPathReservation {
             coordinator: Arc::clone(self),
             paths,
-        }
+        })
+    }
+
+    pub(super) fn stop_reserving(&self) {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .closing = true;
+        self.changed.notify_all();
     }
 
     #[cfg(test)]
     pub(super) fn wait_until_contended(&self) {
-        let mut active = self
-            .active_paths
+        let mut state = self
+            .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         loop {
@@ -82,9 +99,9 @@ impl ArtifactMutationCoordinator {
             if waiting != 0 {
                 return;
             }
-            active = self
+            state = self
                 .changed
-                .wait(active)
+                .wait(state)
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
@@ -93,22 +110,22 @@ impl ArtifactMutationCoordinator {
         self: &Arc<Self>,
         ownership: MutationAuthority<'owner>,
         paths: Vec<String>,
-    ) -> CoordinatedArtifactMutation<'owner> {
-        CoordinatedArtifactMutation {
+    ) -> Option<CoordinatedArtifactMutation<'owner>> {
+        Some(CoordinatedArtifactMutation {
             _ownership: ownership,
-            paths: self.reserve(paths),
-        }
+            paths: self.reserve(paths)?,
+        })
     }
 
     pub(super) fn coordinate_namespace<'owner>(
         self: &Arc<Self>,
         namespace: CoordinatedNamespaceMutation<'owner>,
         paths: Vec<String>,
-    ) -> CoordinatedArtifactNamespaceMutation<'owner> {
-        CoordinatedArtifactNamespaceMutation {
+    ) -> Option<CoordinatedArtifactNamespaceMutation<'owner>> {
+        Some(CoordinatedArtifactNamespaceMutation {
             namespace,
-            paths: self.reserve(paths),
-        }
+            paths: self.reserve(paths)?,
+        })
     }
 }
 
@@ -134,13 +151,13 @@ impl<'owner> CoordinatedArtifactNamespaceMutation<'owner> {
 
 impl Drop for ArtifactPathReservation {
     fn drop(&mut self) {
-        let mut active = self
+        let mut state = self
             .coordinator
-            .active_paths
+            .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for path in &self.paths {
-            active.remove(path);
+            state.active_paths.remove(path);
         }
         self.coordinator.changed.notify_all();
     }

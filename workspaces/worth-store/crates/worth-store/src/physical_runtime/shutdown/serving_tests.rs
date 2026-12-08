@@ -66,15 +66,30 @@ fn initialization(
     let format = AdmittedPhysicalRecordFormat::admit(
         PhysicalRecordFormatDeclaration::builder().admit().unwrap(),
     );
-    let placement = PhysicalRecordPlacementPolicy::builder()
-        .manifest_capacity(ManifestEntryCapacity::new(64).unwrap())
-        .admit(format)
-        .unwrap();
+    let placement = placement(format);
     let access = PhysicalRecordAccessPolicy::builder().admit(format).unwrap();
+    let journal =
+        worth_store_ordered_journal::facade::OrderedJournalName::relational_canonical_commits();
+    let registry = worth_store_ordered_journal::facade::OrderedJournalRegistry::declare(
+        1,
+        &[journal.as_str()],
+        &[],
+    )
+    .unwrap();
     PhysicalRecordInitialization::new(format, placement, access, durability)
+        .with_journal_registry(registry)
 }
 
-fn initialize(root: &Path) -> ServingPhysicalRuntime {
+pub(super) fn placement(
+    format: AdmittedPhysicalRecordFormat,
+) -> crate::physical_runtime::AdmittedRecordPlacementPolicy {
+    PhysicalRecordPlacementPolicy::builder()
+        .manifest_capacity(ManifestEntryCapacity::new(64).unwrap())
+        .admit(format)
+        .unwrap()
+}
+
+pub(super) fn initialize(root: &Path) -> ServingPhysicalRuntime {
     let media = admit_media(root);
     let request = initialization(&media);
     let TransitionOutcome::Success(serving) = media.initialize_record_store(request).into_raw()
@@ -174,12 +189,9 @@ fn fenced_close_drains_a_real_root_capture_and_reopens_with_retained_handles() {
         key,
         PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
     );
-    let placement = PhysicalRecordPlacementPolicy::builder()
-        .manifest_capacity(ManifestEntryCapacity::new(64).unwrap())
-        .admit(AdmittedPhysicalRecordFormat::admit(
-            PhysicalRecordFormatDeclaration::builder().admit().unwrap(),
-        ))
-        .unwrap();
+    let placement = placement(AdmittedPhysicalRecordFormat::admit(
+        PhysicalRecordFormatDeclaration::builder().admit().unwrap(),
+    ));
     let batch = RecordAppendBatch::try_from_iter([vec![42; 96]]).unwrap();
     let capture = serving
         .admit_parts()

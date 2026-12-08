@@ -359,9 +359,9 @@ impl ServingPhysicalRuntime {
             .read_parts()
             .map_err(PhysicalBlobSessionClaimDenial::Protection)?;
         for _ in 0..2 {
-            let before = self.selected_completed_checkpoint();
+            let before = parts.checkpoint.selected_completed_checkpoint();
             let (root, protection, claim) = parts.publication.capture_blob_inspection(session)?;
-            let after = self.selected_completed_checkpoint();
+            let after = parts.checkpoint.selected_completed_checkpoint();
             if before == after {
                 return Ok((
                     self.reader_from_captured_root(

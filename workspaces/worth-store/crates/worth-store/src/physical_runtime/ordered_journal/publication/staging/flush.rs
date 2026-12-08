@@ -1,6 +1,6 @@
 //! Publishing staged entries: alone, ahead of another writer, or as the
 //! prefix of a led publication's single WAL member.
-use super::super::admission::{admit_home_writer, AdmissionReservation};
+use super::super::admission::{admit_home_writer, bundle_shutdown, AdmissionReservation};
 use super::*;
 use std::sync::Arc;
 use worth_store_ordered_journal::facade::MAXIMUM_HEADER_BYTES;
@@ -168,6 +168,7 @@ impl ServingPhysicalRuntime {
         owner: (u64, [u8; 32]),
         interruption: Interruption,
     ) -> Result<OrderedJournalPublished, Failure> {
+        let _operation = self.enter_serving_operation().map_err(bundle_shutdown)?;
         let required = journal == OrderedJournalName::relational_canonical_commits()
             && self.requires_successor_root_pin();
         let request = if required {

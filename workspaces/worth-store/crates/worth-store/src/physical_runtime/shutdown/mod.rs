@@ -3,6 +3,8 @@
 mod contract;
 mod fence;
 #[cfg(test)]
+mod ordered_journal_tests;
+#[cfg(test)]
 mod serving_tests;
 #[cfg(test)]
 mod tests;

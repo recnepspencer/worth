@@ -19,6 +19,7 @@ impl ServingPhysicalRuntime {
         interruption: Option<&worth_execution::ExecutionInterruptionView>,
         work: impl FnOnce() -> R,
     ) -> Option<R> {
+        let _operation = self.enter_serving_operation().ok()?;
         let writer = admit_home_writer(self, &[], deadline, interruption).ok()?;
         let result = work();
         drop(writer);

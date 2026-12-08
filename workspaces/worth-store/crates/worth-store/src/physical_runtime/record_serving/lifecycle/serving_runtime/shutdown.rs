@@ -13,7 +13,12 @@ use worth_store_physical_backend::OwnershipReleaseOutcome;
 #[derive(Default)]
 pub(super) struct ServingCloseout {
     failure: Option<ShutdownFailure>,
-    closed: Option<PhysicalStoreCloseOutcome>,
+    outcome: Option<CompletedShutdown>,
+}
+
+enum CompletedShutdown {
+    Closed(ServingShutdownOutcome<ClosedRuntime>),
+    Aborted(ServingShutdownOutcome<AbortedRuntime>),
 }
 
 impl ServingPhysicalRuntime {
@@ -46,6 +51,9 @@ impl ServingPhysicalRuntime {
         policy: ShutdownFlushPolicy,
         observe: Option<impl FnOnce(&PhysicalStoreClosePlan)>,
     ) -> Result<ShutdownReport, ShutdownFailure> {
+        if policy == ShutdownFlushPolicy::FlushAndClose {
+            self.flush_stage_for_close();
+        }
         let report = self
             .fence
             .finish_shutdown(policy, |policy| {
@@ -78,7 +86,7 @@ impl ServingPhysicalRuntime {
                 (0, 0),
                 ServingCloseout {
                     failure: Some(ShutdownFailure::InspectionRequired),
-                    closed: None,
+                    outcome: None,
                 },
             );
         };
@@ -86,7 +94,6 @@ impl ServingPhysicalRuntime {
         match policy {
             ShutdownFlushPolicy::FlushAndClose => {
                 let plan = PhysicalStoreClosePlan::new(parts);
-                let retain_closeout = observe.is_some();
                 if let Some(observe) = observe {
                     observe(&plan);
                 }
@@ -96,7 +103,7 @@ impl ServingPhysicalRuntime {
                 (
                     observations,
                     ServingCloseout {
-                        closed: retain_closeout.then_some(outcome),
+                        outcome: Some(CompletedShutdown::Closed(outcome.into_shutdown())),
                         failure,
                     },
                 )
@@ -108,7 +115,7 @@ impl ServingPhysicalRuntime {
                 (
                     observations,
                     ServingCloseout {
-                        closed: None,
+                        outcome: Some(CompletedShutdown::Aborted(outcome.into_shutdown())),
                         failure,
                     },
                 )
@@ -116,22 +123,36 @@ impl ServingPhysicalRuntime {
         }
     }
 
-    /// Transfers the clean-close recovery evidence to the Store's close task.
-    pub(in crate::physical_runtime) fn take_shutdown_closeout(
+    /// Returns the clean-close recovery evidence for the Store's close task.
+    pub(in crate::physical_runtime) fn observe_shutdown_closeout(
         &self,
     ) -> Option<PhysicalStoreCloseOutcome> {
-        self.closeout
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .closed
-            .take()
+        let closeout = self.closeout.lock().unwrap_or_else(PoisonError::into_inner);
+        match closeout.outcome.as_ref()? {
+            CompletedShutdown::Closed(shutdown) => {
+                Some(PhysicalStoreCloseOutcome::from_shutdown(shutdown.clone()))
+            }
+            CompletedShutdown::Aborted(_) => None,
+        }
     }
 
     pub fn close(self) -> ServingShutdownOutcome<ClosedRuntime> {
+        if let Some(outcome) = self.prior_shutdown() {
+            return match outcome {
+                CompletedShutdown::Closed(shutdown) => {
+                    shutdown.observe_prior(ShutdownFlushPolicy::FlushAndClose, |terminal| terminal)
+                }
+                CompletedShutdown::Aborted(shutdown) => shutdown.observe_prior(
+                    ShutdownFlushPolicy::ImmediateFenceClose,
+                    AbortedRuntime::observe_for_close,
+                ),
+            };
+        }
         self.close_plan().execute().into_shutdown()
     }
 
     pub fn close_plan(self) -> PhysicalStoreClosePlan {
+        self.flush_stage_for_close();
         self.fence_for_owned_termination();
         PhysicalStoreClosePlan::new(
             self.take_parts()
@@ -144,10 +165,31 @@ impl ServingPhysicalRuntime {
     }
 
     pub fn abort_with_evidence(self) -> PhysicalStoreAbortOutcome {
+        if let Some(outcome) = self.prior_shutdown() {
+            let shutdown = match outcome {
+                CompletedShutdown::Closed(shutdown) => shutdown.observe_prior(
+                    ShutdownFlushPolicy::FlushAndClose,
+                    ClosedRuntime::observe_for_abort,
+                ),
+                CompletedShutdown::Aborted(shutdown) => shutdown
+                    .observe_prior(ShutdownFlushPolicy::ImmediateFenceClose, |terminal| {
+                        terminal
+                    }),
+            };
+            return PhysicalStoreAbortOutcome::from_shutdown(shutdown);
+        }
         self.fence_for_owned_termination();
         PhysicalStoreAbortOutcome::execute(
             self.take_parts().expect("abort owns the serving resources"),
         )
+    }
+
+    fn prior_shutdown(&self) -> Option<CompletedShutdown> {
+        self.closeout
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .outcome
+            .take()
     }
 
     fn fence_for_owned_termination(&self) {

@@ -39,6 +39,12 @@ impl ServingPhysicalRuntime {
         self.fence.enter_op()
     }
 
+    pub(in crate::physical_runtime) fn check_serving_admission(
+        &self,
+    ) -> Result<(), ShutdownFenceDenial> {
+        self.fence.check_open()
+    }
+
     pub(super) fn take_parts(&self) -> Option<PhysicalStoreInstanceParts> {
         let parts = self.parts.swap(None)?;
         Some(

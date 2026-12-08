@@ -21,7 +21,9 @@ impl ArtifactTreeMedia<'_> {
         allocator: &mut A,
     ) -> Result<Vec<ArtifactTreeDirectoryEntry>, ArtifactTreeAllocatedListingFailure<A::Denial>>
     {
-        let owner = self.operation_owner();
+        let owner = self
+            .operation_owner()
+            .map_err(ArtifactTreeAllocatedListingFailure::Media)?;
         if self.listing_storage_requirement(maximum_entries).is_none() {
             return Err(unqualified().into());
         }
@@ -34,7 +36,7 @@ impl ArtifactTreeMedia<'_> {
         {
             use crate::filesystem_media::{artifact_tree_effects::begin, MediaOperationRole};
             let directory = self
-                .open_directory_with_allocator(directory, allocator)
+                .open_directory_with_allocator(&owner, directory, allocator)
                 .map_err(|failure| match failure {
                     super::ArtifactTreeAllocatedReadFailure::Media(failure) => {
                         ArtifactTreeAllocatedListingFailure::Media(failure)

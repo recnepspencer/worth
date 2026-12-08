@@ -309,6 +309,7 @@ pub(super) fn admit_home_writer(
         }
         let _waiting = {
             let mut state = owner.lock().unwrap_or_else(|p| p.into_inner());
+            runtime.check_serving_admission().map_err(bundle_shutdown)?;
             if let Some((journal, position)) = journals
                 .iter()
                 .find_map(|name| state.unresolved_first(*name).map(|p| (*name, p)))
@@ -335,6 +336,16 @@ pub(super) fn admit_home_writer(
         if clock.now() >= until {
             return Err(OrderedJournalBundleFailure::WriterBusy);
         }
+        // Both writer release and an active original's visibility can wake the
+        // wait. The short tick also bounds observation of shutdown.
         runtime.await_journal_writer(until.min(clock.now() + std::time::Duration::from_millis(20)));
     }
+}
+
+pub(super) fn bundle_shutdown(
+    denial: crate::physical_runtime::ShutdownFenceDenial,
+) -> OrderedJournalBundleFailure {
+    OrderedJournalBundleFailure::Idempotency(
+        crate::physical_runtime::PhysicalMutationIdempotencyIssuanceDenial::Shutdown(denial),
+    )
 }

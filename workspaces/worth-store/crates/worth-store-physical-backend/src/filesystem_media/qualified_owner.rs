@@ -7,15 +7,11 @@ use super::FilesystemMediaOwner;
 pub(super) struct QualifiedOwnerGuard<'a>(RwLockReadGuard<'a, Option<FilesystemMediaOwner>>);
 
 impl<'a> QualifiedOwnerGuard<'a> {
-    pub(super) fn acquire(owner: &'a RwLock<Option<FilesystemMediaOwner>>) -> Self {
+    pub(super) fn try_acquire(owner: &'a RwLock<Option<FilesystemMediaOwner>>) -> Option<Self> {
         let guard = owner
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        assert!(
-            guard.is_some(),
-            "media access requires a live qualified owner"
-        );
-        Self(guard)
+        guard.is_some().then_some(Self(guard))
     }
 }
 
@@ -40,11 +36,18 @@ pub(super) enum ArtifactMediaAccess<'media> {
 }
 
 impl ArtifactMediaAccess<'_> {
-    pub(super) fn borrow(&self) -> ArtifactMediaOwner<'_> {
+    pub(super) fn borrow(&self) -> Result<ArtifactMediaOwner<'_>, super::ArtifactTreeFailure> {
         match self {
-            Self::Qualified(media) => ArtifactMediaOwner::Qualified(media.artifact_tree_owner()),
+            Self::Qualified(media) => media
+                .artifact_tree_owner()
+                .map(ArtifactMediaOwner::Qualified)
+                .ok_or_else(|| {
+                    super::ArtifactTreeFailure::structural(
+                        super::ArtifactTreeFailureKind::DeniedBeforeEffect,
+                    )
+                }),
             #[cfg(feature = "recovery-runtime-owner")]
-            Self::Recovery(owner) => ArtifactMediaOwner::Recovery(owner),
+            Self::Recovery(owner) => Ok(ArtifactMediaOwner::Recovery(owner)),
         }
     }
 }

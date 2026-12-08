@@ -10,7 +10,7 @@ impl ArtifactTreeMedia<'_> {
         &self,
         directory: &ArtifactTreeDirectory,
     ) -> Result<(), ArtifactTreeFailure> {
-        let owner = self.operation_owner();
+        let owner = self.operation_owner()?;
         let (name, parent) = directory
             .components
             .split_last()
@@ -20,7 +20,7 @@ impl ArtifactTreeMedia<'_> {
             .map_err(|_| {
                 ArtifactTreeFailure::structural(ArtifactTreeFailureKind::DeniedBeforeEffect)
             })?;
-        let parent = self.open_components(directory.root, parent)?;
+        let parent = self.open_components(&owner, directory.root, parent)?;
         let attempt = begin(&owner, MediaOperationRole::Delete, 0);
         if let Some(error) = attempt.fail_before_error() {
             attempt.denied();

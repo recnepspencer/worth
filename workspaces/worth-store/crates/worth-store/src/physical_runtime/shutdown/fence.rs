@@ -46,6 +46,10 @@ impl ShutdownFence {
         })
     }
 
+    pub(in crate::physical_runtime) fn check_open(&self) -> Result<(), ShutdownFenceDenial> {
+        Self::denial(self.admission.load(Ordering::Acquire)).map_or(Ok(()), Err)
+    }
+
     fn admit(&self) -> Result<(), ShutdownFenceDenial> {
         let mut admission = self.admission.load(Ordering::Acquire);
         while admission & FENCED == 0 {
@@ -61,10 +65,16 @@ impl ShutdownFence {
             }
         }
 
-        if admission & CLOSED == 0 {
-            Err(ShutdownFenceDenial::ShuttingDown)
+        Err(Self::denial(admission).expect("admission was fenced"))
+    }
+
+    fn denial(admission: u64) -> Option<ShutdownFenceDenial> {
+        if admission & CLOSED != 0 {
+            Some(ShutdownFenceDenial::AlreadyShutDown)
+        } else if admission & FENCED != 0 {
+            Some(ShutdownFenceDenial::ShuttingDown)
         } else {
-            Err(ShutdownFenceDenial::AlreadyShutDown)
+            None
         }
     }
 

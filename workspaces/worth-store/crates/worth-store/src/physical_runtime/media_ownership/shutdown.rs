@@ -2,6 +2,7 @@ use worth_store_physical_backend::OwnershipReleaseOutcome;
 
 /// Inert terminal result preserving OS-lease release certainty separately
 /// from runtime close/abort classification.
+#[derive(Clone)]
 pub enum MediaShutdownOutcome<Terminal> {
     Released(Terminal),
     ReleaseUnconfirmed {
@@ -19,6 +20,21 @@ impl<Terminal> MediaShutdownOutcome<Terminal> {
             OwnershipReleaseOutcome::Released => Self::Released(terminal),
             release @ OwnershipReleaseOutcome::ReleaseUnconfirmed { .. } => {
                 Self::ReleaseUnconfirmed { terminal, release }
+            }
+        }
+    }
+
+    pub(in crate::physical_runtime) fn map_terminal<Next>(
+        self,
+        map: impl FnOnce(Terminal) -> Next,
+    ) -> MediaShutdownOutcome<Next> {
+        match self {
+            Self::Released(terminal) => MediaShutdownOutcome::Released(map(terminal)),
+            Self::ReleaseUnconfirmed { terminal, release } => {
+                MediaShutdownOutcome::ReleaseUnconfirmed {
+                    terminal: map(terminal),
+                    release,
+                }
             }
         }
     }

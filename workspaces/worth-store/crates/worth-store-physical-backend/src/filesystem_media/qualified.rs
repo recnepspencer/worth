@@ -1,4 +1,4 @@
-use std::sync::RwLock;
+use std::sync::{OnceLock, RwLock};
 
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
@@ -9,6 +9,7 @@ use super::{
 
 pub struct QualifiedFilesystemMedia {
     pub(super) owner: RwLock<Option<FilesystemMediaOwner>>,
+    pub(super) release: OnceLock<super::OwnershipReleaseOutcome>,
     pub(super) counters: super::MediaCounterObserver,
     pub(super) mutation_owner: super::MutationOwnerObservation,
     pub(super) orders_operations_exactly: bool,
@@ -23,10 +24,10 @@ pub struct QualifiedFilesystemMedia {
 }
 
 /// Move-only ownership of the qualified media transferred into Store serving.
-#[cfg(feature = "store-runtime-owner")]
+#[cfg(any(test, feature = "store-runtime-owner"))]
 pub struct ServingFilesystemMedia(std::sync::Arc<QualifiedFilesystemMedia>);
 
-#[cfg(feature = "store-runtime-owner")]
+#[cfg(any(test, feature = "store-runtime-owner"))]
 impl ServingFilesystemMedia {
     pub fn shared_view(&self) -> std::sync::Arc<QualifiedFilesystemMedia> {
         std::sync::Arc::clone(&self.0)
@@ -37,7 +38,7 @@ impl ServingFilesystemMedia {
     }
 }
 
-#[cfg(feature = "store-runtime-owner")]
+#[cfg(any(test, feature = "store-runtime-owner"))]
 impl std::ops::Deref for ServingFilesystemMedia {
     type Target = QualifiedFilesystemMedia;
 
@@ -46,21 +47,23 @@ impl std::ops::Deref for ServingFilesystemMedia {
     }
 }
 
-#[cfg(feature = "store-runtime-owner")]
+#[cfg(any(test, feature = "store-runtime-owner"))]
 impl Drop for ServingFilesystemMedia {
     fn drop(&mut self) {
-        drop(self.0.take_owner());
+        let _ = self.0.release_after_serving();
     }
 }
 
 impl QualifiedFilesystemMedia {
-    #[cfg(feature = "store-runtime-owner")]
+    #[cfg(any(test, feature = "store-runtime-owner"))]
     pub fn into_serving(self) -> ServingFilesystemMedia {
         ServingFilesystemMedia(std::sync::Arc::new(self))
     }
 
-    pub(super) fn artifact_tree_owner(&self) -> super::qualified_owner::QualifiedOwnerGuard<'_> {
-        super::qualified_owner::QualifiedOwnerGuard::acquire(&self.owner)
+    pub(super) fn artifact_tree_owner(
+        &self,
+    ) -> Option<super::qualified_owner::QualifiedOwnerGuard<'_>> {
+        super::qualified_owner::QualifiedOwnerGuard::try_acquire(&self.owner)
     }
 
     pub fn profile(&self) -> &FilesystemBackendProfile {
@@ -119,8 +122,9 @@ impl QualifiedFilesystemMedia {
 
     #[cfg(feature = "certification-test-authority")]
     pub fn certification_fail_next_removal_directory_sync(&self) {
-        self.artifact_tree_owner()
-            .certification_fail_next_removal_directory_sync();
+        if let Some(owner) = self.artifact_tree_owner() {
+            owner.certification_fail_next_removal_directory_sync();
+        }
     }
 
     pub fn counter_observer(&self) -> super::MediaCounterObserver {
@@ -135,6 +139,7 @@ impl QualifiedFilesystemMedia {
         component: &str,
     ) -> Result<(), super::NamespaceConfinementDenial> {
         self.artifact_tree_owner()
+            .ok_or_else(closed_confinement_denial)?
             .certification_confinement_probe(component)
     }
 
@@ -145,8 +150,12 @@ impl QualifiedFilesystemMedia {
         _authority: super::CertificationMediaFaultAuthority,
         component: &str,
     ) -> super::CertificationConfinementEffect {
-        self.artifact_tree_owner()
-            .certification_staging_effect_probe(component)
+        match self.artifact_tree_owner() {
+            Some(owner) => owner.certification_staging_effect_probe(component),
+            None => {
+                super::CertificationConfinementEffect::ComponentDenied(closed_confinement_denial())
+            }
+        }
     }
 
     pub fn close(self) -> super::OwnershipReleaseOutcome {
@@ -156,16 +165,20 @@ impl QualifiedFilesystemMedia {
     // Store has already drained the executor and serving operations before
     // calling this. Recovery sees the same qualified media before admission.
     fn release_after_serving(&self) -> super::OwnershipReleaseOutcome {
-        self.take_owner()
-            .expect("the media owner is released once")
-            .close()
+        *self.release.get_or_init(|| self.take_owner().close())
     }
 
-    fn take_owner(&self) -> Option<FilesystemMediaOwner> {
+    fn take_owner(&self) -> FilesystemMediaOwner {
+        // A waiting mutation may hold a read guard behind a streaming file's
+        // reservation. Release those waiters before waiting for the write lock.
+        self.artifact_tree_owner()
+            .expect("the first release owns the qualified media")
+            .stop_artifact_reservations();
         self.owner
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
+            .expect("the first release takes the qualified owner")
     }
 
     #[cfg(test)]
@@ -186,4 +199,11 @@ impl QualifiedFilesystemMedia {
             self.store_identity,
         )
     }
+}
+
+#[cfg(feature = "certification-test-authority")]
+fn closed_confinement_denial() -> super::NamespaceConfinementDenial {
+    super::NamespaceConfinementDenial::structural(
+        super::NamespaceConfinementDenialKind::AuthorityMismatch,
+    )
 }

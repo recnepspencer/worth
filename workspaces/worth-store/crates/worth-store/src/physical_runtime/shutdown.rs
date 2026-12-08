@@ -105,6 +105,7 @@ impl Drop for ShutdownCoordinator {
 }
 
 /// Non-authoritative final summary produced by an ordinary close.
+#[derive(Clone)]
 pub struct ClosedRuntime(TerminalRuntimeSummary);
 
 impl ClosedRuntime {
@@ -134,6 +135,7 @@ impl ClosedRuntime {
 }
 
 /// Non-authoritative final summary produced by an explicit abort.
+#[derive(Clone)]
 pub struct AbortedRuntime(TerminalRuntimeSummary);
 
 impl AbortedRuntime {
@@ -162,6 +164,7 @@ impl AbortedRuntime {
     }
 }
 
+#[derive(Clone)]
 struct TerminalRuntimeSummary {
     runtime_identity: RuntimeIdentity,
     declared_root: DeclaredStoreRoot,
@@ -179,5 +182,19 @@ impl TerminalRuntimeSummary {
             declared_root,
             counters,
         }
+    }
+}
+
+// These projections carry the same inert summary. ServingShutdownOutcome
+// records the actual policy when a later owned call requested a different one.
+impl ClosedRuntime {
+    pub(super) fn observe_for_abort(self) -> AbortedRuntime {
+        AbortedRuntime(self.0)
+    }
+}
+
+impl AbortedRuntime {
+    pub(super) fn observe_for_close(self) -> ClosedRuntime {
+        ClosedRuntime(self.0)
     }
 }

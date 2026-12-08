@@ -294,15 +294,6 @@ impl ServingPhysicalRuntime {
             .invalidate_completed_clean_frames(coordinates)
     }
 
-    pub(in crate::physical_runtime) fn selected_completed_checkpoint(
-        &self,
-    ) -> Option<crate::physical_runtime::durability::CompletedDurableCheckpointWitness> {
-        self.admit_parts()
-            .ok()?
-            .checkpoint
-            .selected_completed_checkpoint()
-    }
-
     /// Installs a bounded production C4 pause at one physical mutation seam.
     ///
     /// The gate controls scheduling of the ordinary mutation worker; it does

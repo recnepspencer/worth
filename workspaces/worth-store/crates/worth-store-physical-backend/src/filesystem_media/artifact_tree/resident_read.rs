@@ -1,3 +1,4 @@
+use crate::filesystem_media::FilesystemMediaOwner;
 use std::io::{Read, Seek, SeekFrom};
 
 use super::super::artifact_tree_effects::{artifact_file_length, begin};
@@ -18,13 +19,16 @@ impl ArtifactTreeMedia<'_> {
         limit: u64,
         allocate: impl FnOnce(usize) -> Result<Vec<u8>, E>,
     ) -> Result<Vec<u8>, ArtifactTreeAllocatedReadFailure<E>> {
+        let owner = self
+            .operation_owner()
+            .map_err(ArtifactTreeAllocatedReadFailure::Media)?;
         let directory = self
-            .open_directory(&artifact.directory)
+            .open_directory(&owner, &artifact.directory)
             .map_err(ArtifactTreeAllocatedReadFailure::Media)?;
         let mut file = self
-            .open_readable_file(&directory, &artifact.file_name)
+            .open_readable_file(&owner, &directory, &artifact.file_name)
             .map_err(ArtifactTreeAllocatedReadFailure::Media)?;
-        self.read_opened_bounded(&mut file, limit, allocate)
+        self.read_opened_bounded(&owner, &mut file, limit, allocate)
     }
 
     pub(crate) fn read_backed_bounded_with_allocator<A: super::ArtifactTreeReadAllocator>(
@@ -33,26 +37,30 @@ impl ArtifactTreeMedia<'_> {
         limit: u64,
         allocator: &mut A,
     ) -> Result<Vec<u8>, ArtifactTreeAllocatedReadFailure<A::Denial>> {
-        let directory = self.open_directory_with_allocator(&artifact.data.directory, allocator)?;
+        let owner = self
+            .operation_owner()
+            .map_err(ArtifactTreeAllocatedReadFailure::Media)?;
+        let directory =
+            self.open_directory_with_allocator(&owner, &artifact.data.directory, allocator)?;
         let mut file =
-            self.open_readable_file_with_allocator(&directory, &artifact.data, allocator)?;
+            self.open_readable_file_with_allocator(&owner, &directory, &artifact.data, allocator)?;
         drop(directory);
         // No retained address or cap scratch overlaps metadata/payload storage.
         drop(artifact);
-        self.read_opened_bounded(&mut file, limit, |length| {
+        self.read_opened_bounded(&owner, &mut file, limit, |length| {
             allocator.allocate_read_buffer(length)
         })
     }
 
     fn read_opened_bounded<E>(
         &self,
+        owner: &FilesystemMediaOwner,
         file: &mut cap_std::fs::File,
         limit: u64,
         allocate: impl FnOnce(usize) -> Result<Vec<u8>, E>,
     ) -> Result<Vec<u8>, ArtifactTreeAllocatedReadFailure<E>> {
-        let owner = self.operation_owner();
         let length =
-            artifact_file_length(&owner, file).map_err(ArtifactTreeAllocatedReadFailure::Media)?;
+            artifact_file_length(owner, file).map_err(ArtifactTreeAllocatedReadFailure::Media)?;
         if length > limit || length > usize::MAX as u64 {
             return Err(ArtifactTreeAllocatedReadFailure::Media(
                 ArtifactTreeFailure::limit(length, limit),
@@ -62,7 +70,7 @@ impl ArtifactTreeMedia<'_> {
         let mut bytes = allocate(requested)
             .map_err(|cause| ArtifactTreeAllocatedReadFailure::Allocation { requested, cause })?;
         require_exact_buffer_length(requested, &bytes)?;
-        read_exact_owned(self, file, &mut bytes)?;
+        read_exact_owned(owner, file, &mut bytes)?;
         Ok(bytes)
     }
 
@@ -73,13 +81,16 @@ impl ArtifactTreeMedia<'_> {
         length: usize,
         allocate: impl FnOnce(usize) -> Result<Vec<u8>, E>,
     ) -> Result<Vec<u8>, ArtifactTreeAllocatedReadFailure<E>> {
+        let owner = self
+            .operation_owner()
+            .map_err(ArtifactTreeAllocatedReadFailure::Media)?;
         let directory = self
-            .open_directory(&artifact.directory)
+            .open_directory(&owner, &artifact.directory)
             .map_err(ArtifactTreeAllocatedReadFailure::Media)?;
         let mut file = self
-            .open_readable_file(&directory, &artifact.file_name)
+            .open_readable_file(&owner, &directory, &artifact.file_name)
             .map_err(ArtifactTreeAllocatedReadFailure::Media)?;
-        self.read_opened_exact_at(&mut file, offset, length, allocate)
+        self.read_opened_exact_at(&owner, &mut file, offset, length, allocate)
     }
 
     pub(crate) fn read_backed_exact_at_with_allocator<A: super::ArtifactTreeReadAllocator>(
@@ -89,31 +100,35 @@ impl ArtifactTreeMedia<'_> {
         length: usize,
         allocator: &mut A,
     ) -> Result<Vec<u8>, ArtifactTreeAllocatedReadFailure<A::Denial>> {
-        let directory = self.open_directory_with_allocator(&artifact.data.directory, allocator)?;
+        let owner = self
+            .operation_owner()
+            .map_err(ArtifactTreeAllocatedReadFailure::Media)?;
+        let directory =
+            self.open_directory_with_allocator(&owner, &artifact.data.directory, allocator)?;
         let mut file =
-            self.open_readable_file_with_allocator(&directory, &artifact.data, allocator)?;
+            self.open_readable_file_with_allocator(&owner, &directory, &artifact.data, allocator)?;
         drop(directory);
         drop(artifact);
-        self.read_opened_exact_at(&mut file, offset, length, |length| {
+        self.read_opened_exact_at(&owner, &mut file, offset, length, |length| {
             allocator.allocate_read_buffer(length)
         })
     }
 
     fn read_opened_exact_at<E>(
         &self,
+        owner: &FilesystemMediaOwner,
         file: &mut cap_std::fs::File,
         offset: u64,
         length: usize,
         allocate: impl FnOnce(usize) -> Result<Vec<u8>, E>,
     ) -> Result<Vec<u8>, ArtifactTreeAllocatedReadFailure<E>> {
-        let owner = self.operation_owner();
         let end = offset.checked_add(length as u64).ok_or_else(|| {
             ArtifactTreeAllocatedReadFailure::Media(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::AccessLimitExceeded,
             ))
         })?;
         if end
-            > artifact_file_length(&owner, file).map_err(ArtifactTreeAllocatedReadFailure::Media)?
+            > artifact_file_length(owner, file).map_err(ArtifactTreeAllocatedReadFailure::Media)?
         {
             return Err(ArtifactTreeAllocatedReadFailure::Media(
                 ArtifactTreeFailure::structural(ArtifactTreeFailureKind::Damaged),
@@ -131,7 +146,7 @@ impl ArtifactTreeMedia<'_> {
                 &error,
             ))
         })?;
-        read_exact_owned(self, file, &mut bytes)?;
+        read_exact_owned(owner, file, &mut bytes)?;
         Ok(bytes)
     }
 }
@@ -150,13 +165,12 @@ fn require_exact_buffer_length<E>(
 }
 
 fn read_exact_owned<E>(
-    media: &ArtifactTreeMedia<'_>,
+    owner: &FilesystemMediaOwner,
     file: &mut cap_std::fs::File,
     bytes: &mut [u8],
 ) -> Result<(), ArtifactTreeAllocatedReadFailure<E>> {
     let requested = bytes.len() as u64;
-    let owner = media.operation_owner();
-    let read = begin(&owner, MediaOperationRole::PositionedRead, requested);
+    let read = begin(owner, MediaOperationRole::PositionedRead, requested);
     if let Some(error) = read.fail_before_error() {
         read.denied();
         return Err(ArtifactTreeAllocatedReadFailure::Media(

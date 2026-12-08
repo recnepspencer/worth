@@ -2,20 +2,19 @@
 use super::*;
 impl ApplicationHomeRecoveryCustody {
     pub(super) fn advance_native_close(
-        mut self,
+        &mut self,
         execution: &ExecutionRequest<'_, '_>,
-    ) -> Result<Self, (Self, ApplicationHomeCloseDenial)> {
+    ) -> Result<(), ApplicationHomeCloseDenial> {
         if matches!(
             self.body().native,
             NativeCloseCustody::NeverAttached | NativeCloseCustody::Retired(_)
         ) {
-            return Ok(self);
+            return Ok(());
         }
-        if let Err(cause) = self.settle_retained_checkpoint(execution) {
-            return Err((self, cause));
-        }
-        let native =
-            std::mem::replace(&mut self.body_mut().native, NativeCloseCustody::NeverAttached);
+        let native = std::mem::replace(
+            &mut self.body_mut().native,
+            NativeCloseCustody::NeverAttached,
+        );
         let mut native = match native {
             NativeCloseCustody::Serving(native) => {
                 let preparation = self.body_mut().checkpoint.take_native_retirement();
@@ -26,7 +25,7 @@ impl ApplicationHomeRecoveryCustody {
                             .checkpoint
                             .restore_native_retirement(preparation);
                         self.body_mut().native = NativeCloseCustody::Serving(native);
-                        return Err((self, ApplicationHomeCloseDenial::Relational(cause)));
+                        return Err(ApplicationHomeCloseDenial::Relational(cause));
                     }
                 }
             }
@@ -38,15 +37,12 @@ impl ApplicationHomeRecoveryCustody {
         let body = self.body_mut();
         let Some(PhysicalCloseCustody::Retained(actual)) = &body.physical else {
             body.native = NativeCloseCustody::Prepared(native);
-            return Err((
-                self,
-                ApplicationHomeCloseDenial::PhysicalCustodyPhaseMismatch,
-            ));
+            return Err(ApplicationHomeCloseDenial::PhysicalCustodyPhaseMismatch);
         };
         loop {
             if let Err(cause) = interrupted(execution) {
                 body.native = NativeCloseCustody::Prepared(native);
-                return Err((self, ApplicationHomeCloseDenial::Execution(cause)));
+                return Err(ApplicationHomeCloseDenial::Execution(cause));
             }
             match native.advance(execution, actual) {
                 Ok(worth_relational::facade::runtime::RelationalSourceCloseProgress::Advanced) => {}
@@ -55,11 +51,11 @@ impl ApplicationHomeRecoveryCustody {
                         .into_retired()
                         .unwrap_or_else(|_| unreachable!("same complete original section"));
                     body.native = NativeCloseCustody::Retired(original);
-                    return Ok(self);
+                    return Ok(());
                 }
                 Err(cause) => {
                     body.native = NativeCloseCustody::Prepared(native);
-                    return Err((self, ApplicationHomeCloseDenial::Relational(cause)));
+                    return Err(ApplicationHomeCloseDenial::Relational(cause));
                 }
             }
         }
