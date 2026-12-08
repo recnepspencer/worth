@@ -142,6 +142,42 @@ fn large_candidate(
 }
 
 #[test]
+fn discarding_first_durable_candidate_releases_its_request_memory() {
+    use worth_execution::{SerialMemoryBudget, SerialRequest};
+
+    let cancel = CancellationSource::new();
+    let budget = SerialMemoryBudget::new(Some(64 * 1024 * 1024));
+    let request = SerialRequest::from_memory(budget.clone(), cancel.token(), None);
+    let execution = ExecutionRequest::serial(&request);
+    let medium = Arc::new(RefusingMedium::default());
+    let (builder, contract) = fixture_builder();
+    let runtime = builder
+        .build_durable(Box::new(Attachment(medium.clone())))
+        .unwrap();
+    let (before, _) = runtime
+        .observe_branch(&runtime.main_branch_identity())
+        .unwrap();
+    let before_memory = budget.charged_memory_bytes();
+
+    let candidate = large_candidate(&runtime, &execution, &contract, 16);
+    assert!(budget.charged_memory_bytes() > before_memory);
+    runtime
+        .preparation_port()
+        .discard_prepared_candidate(candidate)
+        .unwrap();
+
+    assert_eq!(budget.charged_memory_bytes(), before_memory);
+    assert_eq!(medium.0.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        runtime
+            .observe_branch(&runtime.main_branch_identity())
+            .unwrap()
+            .0,
+        before
+    );
+}
+
+#[test]
 fn content_durable_artifact_memory_refuses_before_the_medium_and_selected_commit() {
     use worth_execution::{SerialMemoryBudget, SerialRequest};
     let cancel = CancellationSource::new();
