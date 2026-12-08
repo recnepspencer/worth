@@ -37,10 +37,15 @@ impl<Set: Record<T>, T: 'static> ValueColumns<Option<T>, OptionalColumns> for Se
         }
 
         let mut columns = shape.columns_field(path)?;
+        let record_type = std::any::TypeId::of::<T>();
         for column in &mut columns {
             column.presence = ApplicationFieldPresence::Optional;
             if scalar {
                 column.equality = equality_queryable;
+                if crate::blobs::is_blob_field(record_type) {
+                    column.within_optional_record = true;
+                    column.optional_record_type = Some(record_type);
+                }
             } else {
                 column.within_optional_record = true;
             }
@@ -55,7 +60,7 @@ impl<Set: Record<T>, T: 'static> ValueColumns<Option<T>, OptionalColumns> for Se
                 presence: ApplicationFieldPresence::Optional,
                 posture: ColumnPosture::Writable,
                 within_optional_record: true,
-                optional_record_type: Some(std::any::TypeId::of::<T>()),
+                optional_record_type: Some(record_type),
                 equality: false,
                 unique: false,
             });

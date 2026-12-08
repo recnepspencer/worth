@@ -57,7 +57,14 @@ where
         &self,
         provider: std::sync::Arc<dyn crate::head_move::RuntimeWorldHeadMoveProvider>,
     ) -> bool {
-        self.state.head_moves.set(provider).is_ok()
+        self.state.head_moves.set(provider)
+    }
+
+    fn install_blob_custody(
+        &self,
+        world: std::sync::Arc<crate::global_relational::GlobalRelationalWorld>,
+    ) -> bool {
+        self.state.head_moves.install_blobs(world)
     }
 
     fn reference_move_scope(

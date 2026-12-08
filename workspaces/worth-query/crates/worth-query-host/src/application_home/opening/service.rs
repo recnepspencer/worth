@@ -119,6 +119,7 @@ pub(in crate::application_home) fn finish_service<
             &mut dir_home,
             &phase.execution_request(),
             global_initial_state,
+            query.runtime().has_blob_fields(),
         ) {
             Ok(global) => global.map(std::sync::Arc::new),
             Err(cause) => {

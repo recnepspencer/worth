@@ -25,7 +25,7 @@ use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleI
 
 mod reader;
 
-pub use reader::{inspect_edges, inspect_records};
+pub use reader::{inspect_blob_field, inspect_edges, inspect_records};
 
 /// What one principal may be shown of any commit, admitted before anything is
 /// read: its disclosure, and the column each kind is keyed and reached by.

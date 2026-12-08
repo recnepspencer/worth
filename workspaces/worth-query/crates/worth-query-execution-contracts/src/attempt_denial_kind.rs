@@ -21,6 +21,8 @@ pub enum WorthQueryApplicationAttemptDenialKind {
     ),
     /// Required committed native storage could not be admitted.
     StorageUnavailable,
+    /// An attachment did not resolve to a live staging owned by this principal.
+    StagedBlobUnavailable,
     ForeignPhase,
     ExecutionRequest(crate::provider_session_denial_kind::WorthQueryProviderSessionDenialKind),
     /// The original handler request refused retained effect backing or work.
@@ -200,7 +202,7 @@ worth_query_admission::query_denial_report!(
         Self::WorkflowDefinitionCompilationUnavailable | Self::WorkflowDefinitionIntentIdentityUnavailable
         | Self::WorkflowInstanceIntentIdentityUnavailable | Self::WorkflowTransitionIdentityUnavailable => (Unavailable),
         Self::UniqueValueTaken | Self::MutationPreconditionMismatch | Self::WorkflowTransitionAlreadySettled | Self::WorkflowInstanceAlreadySucceeded | Self::WorkflowInstanceCompleted | Self::WorkflowInstanceMigrated | Self::WorkflowInstanceTerminated => (Conflict),
-        Self::StorageUnavailable | Self::ManagedIndexSourceDenied | Self::RetainedSourceStorageDenied | Self::SourceRetired | Self::UniqueIndexUnavailable | Self::WorkflowLineageUnavailable | Self::WorkflowTrustedTimeUnavailable | Self::WorkflowInstanceOriginalIntentUnavailable | Self::WorkflowPredecessorOutputUnavailable => (Unavailable),
+        Self::StorageUnavailable | Self::StagedBlobUnavailable | Self::ManagedIndexSourceDenied | Self::RetainedSourceStorageDenied | Self::SourceRetired | Self::UniqueIndexUnavailable | Self::WorkflowLineageUnavailable | Self::WorkflowTrustedTimeUnavailable | Self::WorkflowInstanceOriginalIntentUnavailable | Self::WorkflowPredecessorOutputUnavailable => (Unavailable),
         Self::DecisionFactBudgetExceeded | Self::CandidateCapacityExceeded | Self::AllocationDenied | Self::WorkflowInstanceCapacityUnavailable | Self::WorkflowLineageCapacityUnavailable | Self::WorkflowInstanceEvidenceCapacityUnavailable | Self::WorkflowHistoryReconstructionBudgetExceeded => (Exhausted),
         Self::ForeignPhase | Self::ForeignApplication | Self::CurrentAuthorityDenied | Self::OutsideRealizedReadScope | Self::ForeignEffectTarget | Self::ForeignOutputRole | Self::ForeignConditionalDefinitionChange | Self::WorkflowDefinitionAuthorityMismatch | Self::WorkflowInstanceAuthorityMismatch | Self::WorkflowTransitionAuthorityMismatch | Self::WorkflowApprovalGrantUnavailable | Self::WorkflowApprovalExpired | Self::WorkflowApprovalAuthorityDenied => (Authorization),
         Self::ContentInconsistency | Self::InvalidAuthoritativeValue | Self::IncompleteDecisionReadSet | Self::DecisionDependencyMismatch | Self::UnobservedWrite | Self::WorkflowInstanceOriginalIntentAmbiguous => (Defect),

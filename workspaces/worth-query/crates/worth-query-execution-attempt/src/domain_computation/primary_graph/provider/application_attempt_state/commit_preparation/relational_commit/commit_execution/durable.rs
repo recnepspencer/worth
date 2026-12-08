@@ -54,6 +54,13 @@ pub(super) fn commit(
     query: QueryPreparingApplicationCommit,
     allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
 ) -> Result<ApplicationCommitExecution, Stop> {
+    if query.attempt.has_blob_promotion()
+        && (query.attempt.has_conditional_definition() || !query.members.is_empty())
+    {
+        return Err(Stop::PreEffectDenied(failure(
+            "blob attachment requires ordinary relational publication",
+        )));
+    }
     if query.members.is_empty()
         && query.required_prerequisites.is_some()
         && !query.attempt.has_nonrelational_completion_effects()

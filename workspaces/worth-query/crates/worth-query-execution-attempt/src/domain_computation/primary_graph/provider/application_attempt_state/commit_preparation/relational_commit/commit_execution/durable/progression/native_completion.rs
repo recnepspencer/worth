@@ -21,6 +21,19 @@ pub(super) fn advance(
         unreachable!()
     };
     match complete_query_candidate(preparation, candidate, &execution) {
+        Ok(QueryPreparedWorldPublication::Relational(prepared)) => {
+            let retained = guard.preparation_mut();
+            let prepared = match retained.query.attempt.take_blob_promotion() {
+                Some(promotion) => {
+                    retained
+                        .terminal
+                        .bind_blob_source(promotion.publication_source());
+                    prepared.with_blob_promotion(promotion)
+                }
+                None => prepared,
+            };
+            retained.world = World::Prepared(QueryPreparedWorldPublication::Relational(prepared));
+        }
         Ok(prepared) => guard.preparation_mut().world = World::Prepared(prepared),
         Err(cause) => {
             guard.preparation_mut().world = World::NativeRefused(cause);

@@ -36,6 +36,7 @@ pub(super) fn prepare_application_provider_attempt(
     .map(|prepared| {
         prepared
             .with_savepoint_transaction(preparation.savepoint_transaction)
+            .with_blob_promotion(preparation.blob_promotion)
             .with_content_attachments(preparation.content_attachments)
             .with_workflow_origin(preparation.workflow_origin)
             .with_local_action_settlement(preparation.local_action_settlement)

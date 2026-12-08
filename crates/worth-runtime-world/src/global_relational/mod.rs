@@ -27,13 +27,12 @@ use worth_relational::facade::{
 };
 pub use write::{GlobalRelationalCommit, GlobalRelationalDenial, GlobalRelationalWrite};
 
-/// The application-wide relational runtime.
-///
-/// The private Native root cell publishes independently of World history and
-/// Signal.
+/// The application-wide relational runtime and its blob staging custody.
+/// The Native root cell publishes independently of World history and Signal.
 pub struct GlobalRelationalWorld {
     runtime: RelationalRuntime,
     home: HomeIdentity,
+    blob_staging: blobs::BlobStaging,
     // The same guard selects the visibility loan, checks CAS, holds the
     // authorization observation current, and covers Native publication.
     publication: Mutex<()>,
@@ -65,6 +64,7 @@ impl GlobalRelationalWorld {
         Self {
             runtime,
             home,
+            blob_staging: blobs::BlobStaging::new(home),
             publication: Mutex::new(()),
         }
     }
@@ -131,3 +131,5 @@ impl GlobalRelationalWorld {
         ExpectedSubstrateRev::observed(self.home, SubstrateSeq::from_position(position))
     }
 }
+
+pub(crate) mod blobs;

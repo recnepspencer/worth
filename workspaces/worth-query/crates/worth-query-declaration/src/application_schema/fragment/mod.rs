@@ -107,3 +107,5 @@ use identity::native_aspect_key;
 pub(crate) use identity::native_aspect_name;
 pub(crate) use record_fields::Columns;
 pub(crate) use record_value::ValueColumns;
+mod blobs;
+pub use blobs::BlobFieldColumnSelector;

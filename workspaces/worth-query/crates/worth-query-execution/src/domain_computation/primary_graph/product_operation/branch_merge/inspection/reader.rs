@@ -30,7 +30,10 @@ use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleI
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
+mod blobs;
 mod naming;
+
+pub use blobs::inspect_blob_field;
 
 /// The most slots and records one kind scan may examine.
 const KIND_SCAN_WORK: usize = 1 << 20;

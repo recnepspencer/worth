@@ -46,6 +46,7 @@ pub(crate) struct ActiveAttemptResources {
     pub(super) head_moves: crate::publication::HeadMoves,
     /// The admission obtained before a durable occurrence was published.
     pub(super) head_move: Option<crate::head_move::HeadMoveAdmission>,
+    pub(super) blob_promotion: Option<crate::global_relational::blobs::BlobPromotion>,
 }
 
 #[derive(Debug)]

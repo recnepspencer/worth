@@ -113,6 +113,7 @@ pub(super) fn lower(
         first,
         entities.values().copied().collect(),
         &mut roles,
+        false,
     )
     .unwrap();
     registry = next;

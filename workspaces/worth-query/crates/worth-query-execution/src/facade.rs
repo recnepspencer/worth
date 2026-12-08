@@ -386,3 +386,6 @@ pub mod application_naming {
     };
     pub use worth_relational::facade::aggregate_identity::AggregateGroupNamingDenial;
 }
+pub mod blobs {
+    pub use worth_query_execution_attempt::facade::blobs::PendingBlobAttachment;
+}

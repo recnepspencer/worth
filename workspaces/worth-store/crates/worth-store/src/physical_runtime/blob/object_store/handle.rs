@@ -21,6 +21,9 @@ enum BlobBacking<'home> {
 enum NamespaceAccess {
     All,
     Application,
+    RelationalStaging,
+    QueryOutputs,
+    None,
 }
 
 impl<'home> BlobStore<'home> {
@@ -40,7 +43,32 @@ impl<'home> BlobStore<'home> {
 
     /// Limits this handle to application-owned namespaces.
     pub fn for_application(mut self) -> Self {
-        self.namespaces = NamespaceAccess::Application;
+        self.namespaces = match self.namespaces {
+            NamespaceAccess::All | NamespaceAccess::Application => NamespaceAccess::Application,
+            NamespaceAccess::RelationalStaging
+            | NamespaceAccess::QueryOutputs
+            | NamespaceAccess::None => NamespaceAccess::None,
+        };
+        self
+    }
+
+    /// Narrows an unrestricted Store handle to the governed staging namespace.
+    #[doc(hidden)]
+    pub fn for_relational_staging(mut self) -> Result<Self, BlobError> {
+        if !matches!(self.namespaces, NamespaceAccess::All) {
+            return Err(BlobError::ReservedNamespace);
+        }
+        self.namespaces = NamespaceAccess::RelationalStaging;
+        Ok(self)
+    }
+
+    /// Narrows an unrestricted Home handle to its query output namespace.
+    #[doc(hidden)]
+    pub fn for_query_outputs(mut self) -> Self {
+        self.namespaces = match self.namespaces {
+            NamespaceAccess::All | NamespaceAccess::QueryOutputs => NamespaceAccess::QueryOutputs,
+            _ => NamespaceAccess::None,
+        };
         self
     }
 
@@ -131,12 +159,14 @@ impl<'home> BlobStore<'home> {
     }
 
     fn admit_namespace(&self, namespace: &BlobNamespace) -> Result<(), BlobError> {
-        if matches!(self.namespaces, NamespaceAccess::Application)
-            && namespace.as_str().starts_with("_worth.")
-        {
-            return Err(BlobError::ReservedNamespace);
-        }
-        Ok(())
+        let admitted = match self.namespaces {
+            NamespaceAccess::All => true,
+            NamespaceAccess::Application => !namespace.as_str().starts_with("_worth."),
+            NamespaceAccess::RelationalStaging => namespace.as_str() == "_worth.staged",
+            NamespaceAccess::QueryOutputs => namespace.as_str() == "_worth.query-outputs",
+            NamespaceAccess::None => false,
+        };
+        admitted.then_some(()).ok_or(BlobError::ReservedNamespace)
     }
 }
 

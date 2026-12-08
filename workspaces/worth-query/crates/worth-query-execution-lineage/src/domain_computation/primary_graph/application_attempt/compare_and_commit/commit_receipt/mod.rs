@@ -4,6 +4,7 @@ use worth_query_execution_contracts::facade::WorthQueryExpectedHead;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 pub mod recording;
 
+mod blobs;
 mod body;
 pub mod committed_changes;
 pub mod description;

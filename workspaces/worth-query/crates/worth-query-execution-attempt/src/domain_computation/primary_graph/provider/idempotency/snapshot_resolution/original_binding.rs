@@ -48,6 +48,29 @@ pub fn read(
         ),
     })
 }
+pub(super) fn read_blob_references(
+    row: &ReadmittedRelationalCreatedEntity<'_>,
+    layout: &WorthQueryProviderIdempotencyLayout,
+    provider: &WorthQueryPrimaryGraphProvider,
+    ordinal: u64,
+) -> Result<std::sync::Arc<[worth_runtime_world::facade::BlobRef]>, Denial> {
+    let Some(locator) = &layout.blob_receipt_locator else {
+        return Ok(provider.published_blob_refs(ordinal));
+    };
+    let Some(receipt) = row.field(
+        locator.aspect().aspect_key(),
+        &locator.field_path().fields()[0],
+    ) else {
+        return Ok(provider.published_blob_refs(ordinal));
+    };
+    let AspectValue::InlineBytes(receipt) = receipt else {
+        return Err(Denial::Unavailable);
+    };
+    provider
+        .readmit_blob_receipt(ordinal, receipt.as_bytes())
+        .ok_or(Denial::Unavailable)
+}
+
 fn decode_key(text: &str) -> Result<[u8; 32], Denial> {
     if text.len() != 64 {
         return Err(Denial::Unavailable);

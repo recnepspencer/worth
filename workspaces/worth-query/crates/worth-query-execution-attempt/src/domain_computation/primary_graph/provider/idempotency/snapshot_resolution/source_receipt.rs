@@ -159,6 +159,12 @@ pub(super) fn read_original(
         )
     });
     let rows = OriginalReceiptRows {
+        attached_blobs: super::original_binding::read_blob_references(
+            &row,
+            context.layout,
+            context.provider,
+            publication.world_commit(),
+        )?,
         binding,
         before_component,
         after_component,

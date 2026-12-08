@@ -119,7 +119,7 @@ where
                     )
                     .into_outcome()
                     .map_err(WorthQuerySessionRunDenial::from)?;
-                let result = map_mutation_outcome(outcome);
+                let result = session.settle_keyed_blob_receipt(map_mutation_outcome(outcome));
                 if expected.is_some() {
                     result.map_err(map_expected_head_denial)
                 } else {

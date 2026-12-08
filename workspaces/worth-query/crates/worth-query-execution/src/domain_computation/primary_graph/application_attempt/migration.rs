@@ -127,6 +127,7 @@ where
         producer_required_invariants,
         output_currentness_facts,
         content_attachments,
+        blob_stagings,
     } = program.into_parts();
     let read_set = read_set.into_parts();
 
@@ -140,7 +141,7 @@ where
             ),
         );
     }
-    if !content_attachments.is_empty() {
+    if !content_attachments.is_empty() || !blob_stagings.is_empty() {
         return Err(
             WorthQueryProgramMigrationPreparationDenial::UnsupportedPosture(
                 "program migration cannot transfer staged content custody",

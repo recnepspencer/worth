@@ -31,6 +31,9 @@ where
                 Ok(RelationalAttemptProgress::untouched())
             }
             crate::publication::RelationalComponentPlanPosture::PublishPrepared => {
+                if self.state.durable.is_some() && attempt.custody_mut().has_blob_promotion() {
+                    return Err(pre_effect_failure(NoEffectCause::OwnerDeniedBeforeEffect));
+                }
                 // The candidate already owns its publication reservation. The
                 // port consults the caller's request at publication; no new
                 // backing, speculative work reserve or post-effect refusal is

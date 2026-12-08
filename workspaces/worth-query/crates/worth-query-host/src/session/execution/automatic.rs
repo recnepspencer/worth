@@ -109,6 +109,13 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
     {
+        let mut blob_hold = if matches!(mode, AutoMutationMode::Pin) {
+            self.home
+                .global()
+                .and_then(|global| global.blob_snapshot_hold())
+        } else {
+            None
+        };
         let scope = self.fresh_scope();
         let keys = self
             .home
@@ -166,7 +173,7 @@ where
                             }
                             Err(cause) => return Err(WorthQuerySessionRunDenial::from(cause)),
                         };
-                        let committed = match mode {
+                        let mut committed = match mode {
                             AutoMutationMode::Publish => Retained::Other(
                                 candidate.commit_report_in_advancement(&phase, allocation).into_outcome(),
                             ),
@@ -189,6 +196,9 @@ where
                             }
                             Retained::Other(outcome) => self.settle_mutation(&phase, outcome),
                             Retained::Committed {receipt, ..} => self.settle_commit(&phase, receipt),
+                        }
+                        if let Retained::Committed { retained, .. } = &mut committed {
+                            retained.bind_blob_snapshot_hold(blob_hold.take());
                         }
                         return Ok(committed);
                     }

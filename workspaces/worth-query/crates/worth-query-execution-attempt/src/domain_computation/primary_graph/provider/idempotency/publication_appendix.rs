@@ -22,9 +22,10 @@ pub fn bind_receipt(
     partition: worth_relational::facade::identity::PartitionId,
     product: &worth_runtime_world::facade::ProductBranchObservation,
     has_output_settlement: bool,
+    blob_promotion: Option<&worth_runtime_world::facade::BlobPromotion>,
 ) -> (WorkerIntentBatch, ReceiptAppendix) {
     let position = batch.intents.len();
-    batch = batch.push(idempotency_create_intent(
+    batch = batch.push(super::registration::idempotency_create_intent_with_blobs(
         layout,
         binding,
         outcome,
@@ -32,6 +33,7 @@ pub fn bind_receipt(
         partition,
         Some(product),
         has_output_settlement,
+        blob_promotion,
     ));
     (batch, ReceiptAppendix { position })
 }

@@ -87,6 +87,7 @@ impl ActiveAttemptRecord {
             publication_capacity: Some(reserved_publication_capacity),
             head_moves,
             head_move: None,
+            blob_promotion: None,
         };
         let record = Arc::new(Self {
             identity: product_unpublished_identity,

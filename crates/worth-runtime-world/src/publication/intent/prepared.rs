@@ -50,6 +50,17 @@ pub struct PreparedCompositePublicationWithoutSignal {
 }
 
 impl PreparedCompositePublicationWithoutSignal {
+    /// Couples a claimed blob promotion to this Relational publication.
+    /// On a durable Home this attempt requires the canonical WAL follower.
+    #[doc(hidden)]
+    pub fn with_blob_promotion(
+        mut self,
+        promotion: crate::global_relational::blobs::BlobPromotion,
+    ) -> Self {
+        self.attempt.custody_mut().bind_blob_promotion(promotion);
+        self
+    }
+
     pub(crate) fn reserved_commit_identity(&self) -> crate::identity::CompositeCommitIdentity {
         self.attempt.reserved_commit_identity()
     }

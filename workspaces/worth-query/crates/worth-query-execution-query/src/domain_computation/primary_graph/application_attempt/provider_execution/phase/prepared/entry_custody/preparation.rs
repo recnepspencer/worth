@@ -4,7 +4,6 @@ use worth_query_execution_runtime::facade::request_execution::phase_custody::{
 mod candidate_validation;
 use super::*;
 use candidate_validation::{validate_candidate, validate_fresh_candidate};
-
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 pub fn prepare_application_commit<Schema, Operation, Input, Scope>(
@@ -53,6 +52,7 @@ where
         read_set,
         mut effects,
         content_attachments,
+        blob_stagings,
         conditional_definition,
         effect_posture,
         output_correspondence,
@@ -211,25 +211,27 @@ where
     if let Err(outcome) = validate_workflow_deadline(workflow_deadline) {
         return terminal(outcome);
     }
-    let (lease, effect_routes, content_attachments) = match expand_signing_and_readmit_basis(
-        execution,
-        phase,
-        application,
-        &mut admission,
-        read_set.lease,
-        current_product,
-        ordinary_basis,
-        signed_creation,
-        &mut effects,
-        read_set.facts,
-        read_set.effect_routes,
-        content_attachments,
-        &idempotency,
-        aftermath_causality.as_ref(),
-    ) {
-        Ok(parts) => parts,
-        Err(outcome) => return terminal(outcome),
-    };
+    let (lease, effect_routes, content_attachments, blob_promotion) =
+        match expand_signing_and_readmit_basis(
+            execution,
+            phase,
+            application,
+            &mut admission,
+            read_set.lease,
+            current_product,
+            ordinary_basis,
+            signed_creation,
+            &mut effects,
+            read_set.facts,
+            read_set.effect_routes,
+            content_attachments,
+            blob_stagings,
+            &idempotency,
+            aftermath_causality.as_ref(),
+        ) {
+            Ok(parts) => parts,
+            Err(outcome) => return terminal(outcome),
+        };
     prepare_authorized_application_commit(
         application,
         WorthQueryCurrentApplicationCommit {
@@ -251,6 +253,7 @@ where
                 application_effect_count: effects.len(),
                 effects,
                 content_attachments,
+                blob_promotion,
                 preimage_demand,
                 conditional_definition,
                 effect_posture,
@@ -297,6 +300,7 @@ fn expand_signing_and_readmit_basis<Schema, Operation, Input, Scope>(
     facts: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
     effect_routes: crate::domain_computation::primary_graph::application_attempt::dependency_identity::content_tree::CompletedFactRoutes,
     content_attachments: worth_relational::facade::content::RelationalContentAttachments,
+    blob_stagings: std::collections::BTreeMap<[u8; 32], worth_runtime_world::facade::StagedBlobId>,
     idempotency: &WorthQueryApplicationIdempotencyBinding,
     aftermath_causality: Option<&WorthQueryPendingAftermathCausality>,
 ) -> Result<
@@ -304,6 +308,7 @@ fn expand_signing_and_readmit_basis<Schema, Operation, Input, Scope>(
         WorthQueryApplicationSnapshotLease,
         crate::domain_computation::primary_graph::application_attempt::dependency_identity::content_tree::CompletedFactRoutes,
         worth_relational::facade::content::RelationalContentAttachments,
+        Option<worth_runtime_world::facade::BlobPromotion>,
     ),
     WorthQueryApplicationCommitOutcome,
 >
@@ -354,16 +359,34 @@ where
             )
         })?
     };
+    let principal = admission.reentry_parts().0.blob_principal();
+    let mut blobs = super::super::domain_value_write::BlobWriteAdmission::new(
+        blob_stagings,
+        principal,
+        application
+            .global_principals
+            .get()
+            .and_then(|source| source.world.upgrade()),
+        admission
+            .publication_request()
+            .clock()
+            .sampler()
+            .monotonic(),
+    );
     let content_attachments = super::super::domain_value_write::admit(
         execution,
         application.installed_schema.value_bindings(),
         &lease.layout,
         effects,
+        &mut blobs,
         lease.product().relational_basis(),
         &content_attachments,
         aftermath_causality.map(|causality| causality.prepared_correction().content()),
     )
     .map_err(WorthQueryApplicationCommitOutcome::Denied)?;
+    let blob_promotion = blobs
+        .claim()
+        .map_err(WorthQueryApplicationCommitOutcome::Denied)?;
     let lease = readmit_current_basis(
         execution,
         application.program_support.as_ref(),
@@ -372,5 +395,5 @@ where
         current_product,
         ordinary_basis,
     )?;
-    Ok((lease, effect_routes, content_attachments))
+    Ok((lease, effect_routes, content_attachments, blob_promotion))
 }

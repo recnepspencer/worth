@@ -56,6 +56,7 @@ pub use audit_trail::BranchAuditOperation;
 pub use authorization::{BranchAbility, BranchAuthorization};
 pub use capabilities::BranchCapabilitySummary;
 pub use catalog::{BranchEntry, BranchPage};
+pub(crate) use decision::authorize_blob_staging;
 pub(crate) use decision::digest as reference_move_digest;
 pub use denial::BranchDenial;
 pub use environment_listing::{EnvironmentForkEntry, EnvironmentForkPage};

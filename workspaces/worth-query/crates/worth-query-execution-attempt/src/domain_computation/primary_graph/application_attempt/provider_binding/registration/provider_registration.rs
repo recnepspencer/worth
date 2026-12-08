@@ -1,5 +1,4 @@
 //! Atomic registration of Query-owned application-attempt records.
-
 use super::WorthQueryApplicationAttemptRegistration;
 use crate::domain_computation::application_aftermath::WorthQueryDispatchOutboxRecord;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAttemptAffinity;
@@ -14,6 +13,7 @@ use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleI
 #[path = "provider_registration/consumed_capacity.rs"]
 pub mod consumed_capacity;
 pub use consumed_capacity::ApplicationAttemptRegistrationStop;
+mod blobs;
 pub mod candidate_read_support;
 pub mod coupled_preparation;
 #[path = "provider_registration/output_contract.rs"]

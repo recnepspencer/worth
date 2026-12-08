@@ -29,8 +29,7 @@ pub(crate) struct ReservedAttemptCapacities {
 }
 
 /// The installed cross-branch admission an attempt's head move passes.
-pub(crate) type HeadMoves =
-    Option<std::sync::Arc<dyn crate::head_move::RuntimeWorldHeadMoveProvider>>;
+pub(crate) type HeadMoves = Option<std::sync::Arc<crate::head_move::HeadMoveProviders>>;
 
 /// The eight reservations named apart. The bundle is assembled from this
 /// record and disassembled back into it, so a terminal that takes the bundle

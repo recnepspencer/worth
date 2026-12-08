@@ -1,5 +1,11 @@
 //! Public declaration-authority contract.
 
+/// Schema-bound relational blob metadata and selectors.
+pub mod blobs {
+    pub use crate::application_schema::fragment::BlobFieldColumnSelector;
+    pub use crate::blobs::{BlobField, BlobFieldBinding};
+}
+
 /// Typed entity mapping, key reduction and explicit ability declarations.
 pub mod cross_branch_projection {
     pub use crate::cross_branch_projection::*;

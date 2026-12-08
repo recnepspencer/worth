@@ -65,10 +65,11 @@ where
         producer_required_invariants,
         output_currentness_facts,
         content_attachments,
+        blob_stagings,
     } = program.into_parts();
     // Native approval has no application outputs/emissions/conditional definition.
     // Refuse an unimplemented future profile rather than erase its carried state.
-    if inbound_completion.is_some() || !authored_stages.is_empty() || !synchronous_outputs.is_empty() || !content_attachments.is_empty() || conditional_definition.is_some() || !output_correspondence.is_empty()
+    if inbound_completion.is_some() || !authored_stages.is_empty() || !synchronous_outputs.is_empty() || !content_attachments.is_empty() || !blob_stagings.is_empty() || conditional_definition.is_some() || !output_correspondence.is_empty()
         || !persistent_names.is_empty()
         || !producer_required_invariants.is_empty()
         || effect_posture != crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Platform {

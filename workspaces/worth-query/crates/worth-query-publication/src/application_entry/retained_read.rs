@@ -5,11 +5,23 @@ use worth_query_execution::facade::primary_graph::WorthQueryApplicationReadObser
 /// Public read-only handle for one exact World product occurrence.
 pub struct WorthQueryApplicationReadObservation {
     pub(super) retained: Arc<RetainedRead>,
+    blob_hold: Option<Arc<worth_runtime_world::facade::BlobSnapshotHold>>,
 }
 
 impl WorthQueryApplicationReadObservation {
     pub(super) const fn new(retained: Arc<RetainedRead>) -> Self {
-        Self { retained }
+        Self {
+            retained,
+            blob_hold: None,
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn bind_blob_snapshot_hold(
+        &mut self,
+        hold: Option<worth_runtime_world::facade::BlobSnapshotHold>,
+    ) {
+        self.blob_hold = hold.map(Arc::new);
     }
 
     pub fn retain_on_branch<Schema>(
@@ -63,7 +75,10 @@ impl WorthQueryApplicationReadObservation {
 
     /// Retains another read-only lease for this exact product occurrence.
     pub fn retain(&self) -> Self {
-        Self::new(Arc::clone(&self.retained))
+        Self {
+            retained: Arc::clone(&self.retained),
+            blob_hold: self.blob_hold.clone(),
+        }
     }
 
     /// Selects this exact retained product for read-only application queries.
@@ -110,7 +125,7 @@ phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvan
     }
 
     pub(super) fn retained_clone(&self) -> Self {
-        Self::new(Arc::clone(&self.retained))
+        self.retain()
     }
 }
 #[cfg(test)]

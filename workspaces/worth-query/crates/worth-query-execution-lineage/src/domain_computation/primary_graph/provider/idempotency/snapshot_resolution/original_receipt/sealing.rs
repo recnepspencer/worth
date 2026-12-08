@@ -15,6 +15,7 @@ pub enum PublicationOrigin {
 
 #[derive(Debug)]
 pub struct OriginalReceiptRows {
+    pub attached_blobs: Arc<[worth_runtime_world::facade::BlobRef]>,
     pub binding: RecordedOriginalBinding,
     pub before_component: RecordedRelationalComponentReference,
     pub after_component: RecordedRelationalComponentReference,
@@ -125,6 +126,7 @@ struct RecordedPublication {
 
 fn from_rows(rows: OriginalReceiptRows, publication: RecordedPublication) -> RecordedReceipt {
     RecordedReceipt {
+        attached_blobs: rows.attached_blobs,
         binding: rows.binding,
         before_component: rows.before_component,
         after_component: rows.after_component,

@@ -97,6 +97,7 @@ pub fn cleanup_failed_outcome(outcome: Progression, receiver: &crate::domain_com
             | Kind::SignedEntityImmutable
             | Kind::SigningLifecycleForgery
             | Kind::SigningLifecycleUnavailable
+            | Kind::StagedBlobUnavailable
             | Kind::SigningLifecycleEvidenceCapacity { .. }
             | Kind::SigningLifecycleSubjectCapacity { .. }
             | Kind::SigningLifecycleRepresentationCapacity

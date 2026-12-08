@@ -1,6 +1,7 @@
 //! Install the global declaration without a branch or a product graph.
 mod action;
 mod authorization;
+mod blobs;
 mod cross_branch_custody;
 mod cross_branch_disclosure;
 mod cross_branch_reads;
@@ -46,6 +47,7 @@ use worth_runtime_world::facade::GlobalRelationalWorld;
 pub struct GlobalQueryApplication<S> {
     installation: GlobalQueryInstallation<S>,
     world: std::sync::Arc<GlobalRelationalWorld>,
+    blob_custody: std::sync::atomic::AtomicBool,
     /// Installed projections whose keys name global records.
     custody: cross_branch_custody::GlobalCustody,
 }
@@ -58,6 +60,7 @@ impl<S> GlobalQueryApplication<S> {
         Self {
             installation,
             world,
+            blob_custody: std::sync::atomic::AtomicBool::new(false),
             custody: cross_branch_custody::GlobalCustody::default(),
         }
     }
@@ -90,12 +93,26 @@ pub enum GlobalQueryInstallationDenial {
 impl<S: ApplicationSchema> GlobalQueryInstallation<S> {
     pub fn prepare(
     ) -> Result<Option<(Self, RelationalRuntimeDefinition)>, GlobalQueryInstallationDenial> {
+        Self::prepare_for_home(false)
+    }
+
+    #[doc(hidden)]
+    pub fn prepare_for_home(
+        blob_custody: bool,
+    ) -> Result<Option<(Self, RelationalRuntimeDefinition)>, GlobalQueryInstallationDenial> {
         use GlobalQueryInstallationDenial as Denial;
         use WorthQueryApplicationPreparationDenial as ApplicationDenial;
-        let Some(declaration) = S::global_declaration().map_err(Denial::Declaration)? else {
-            return Ok(None);
+        let (declaration, declared_global) = match S::global_declaration().map_err(Denial::Declaration)? {
+            Some(declaration) => (declaration, true),
+            None if blob_custody => (
+                worth_query_declaration::facade::application_schema::ApplicationSchemaDeclarationBuilder::<S>::for_schema()
+                    .build()
+                    .map_err(Denial::Declaration)?,
+                false,
+            ),
+            None => return Ok(None),
         };
-        if declaration.declares_secret_fields() {
+        if declaration.declares_secret_fields() || declaration.declares_blob_fields() {
             return Err(Denial::Declaration(
                 ApplicationSchemaDeclarationDenial::InvalidRecord {
                     path: format!("{}.global_fragments", S::NAME),
@@ -106,7 +123,7 @@ impl<S: ApplicationSchema> GlobalQueryInstallation<S> {
             let package = WorthQueryPortableDomainPackage::new(
                 WorthQueryPortableDomainIdentity::new(S::OWNER, S::MAJOR, S::MINOR),
             )
-            .application_schema(declaration)
+            .application_schema(declaration.clone())
             .validate()
             .map_err(ApplicationDenial::Package)?;
             let admitted = WorthQueryInstallationAdmissionProfile::new(
@@ -119,10 +136,13 @@ impl<S: ApplicationSchema> GlobalQueryInstallation<S> {
                 .install(WorthQueryInstallationGeneration::initial(), [admitted])
                 .map_err(ApplicationDenial::Runtime)?
                 .into_parts();
-            runtime
-                .installed_packages()
-                .bind_global_application_schema::<S>()
-                .map_err(ApplicationDenial::Schema)
+            let packages = runtime.installed_packages();
+            if declared_global {
+                packages.bind_global_application_schema::<S>()
+            } else {
+                packages.bind_application_schema(declaration)
+            }
+            .map_err(ApplicationDenial::Schema)
         })()
         .map_err(Denial::Installation)?;
         let (layout, registry) = worth_query_execution_layout::facade::lowering::lower_layout(
@@ -160,6 +180,7 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
         runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<S>,
     ) {
         use worth_query_execution_query::facade::domain_computation::primary_graph::resolution::GlobalPrincipalSource;
+        self.bind_blob_reference_lifecycle(runtime);
         let bindings = self
             .installation
             .layout

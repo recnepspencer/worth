@@ -104,7 +104,7 @@ pub use impact::{
     merge_impact, WorthQueryImpactReads, WorthQueryImpactedRead, WorthQueryMergeImpact,
 };
 pub use inspection::{
-    admit_inspection, inspect_edges, inspect_records, WorthQueryInspectedEdge,
+    admit_inspection, inspect_blob_field, inspect_edges, inspect_records, WorthQueryInspectedEdge,
     WorthQueryInspectedField, WorthQueryInspectedKey, WorthQueryInspectedKind,
     WorthQueryInspectedRecord, WorthQueryInspectedTarget, WorthQueryInspectedValue,
     WorthQueryInspection,

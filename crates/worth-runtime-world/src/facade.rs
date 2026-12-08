@@ -15,6 +15,10 @@ pub use crate::durability::{
     WorldPublicationCompletion, WorldPublicationObservation, WorldPublicationTaskPosture,
     WorldReadmissionDenial, WorldRelationalCommitEvidence,
 };
+pub use crate::global_relational::blobs::{
+    reachability_entry, BlobAttachment, BlobCollection, BlobPromotion, BlobRef, BlobSnapshotHold,
+    BlobStageDenial, BlobStageUpload, BlobStaging, ExpiredBlobStaging, StagedBlob, StagedBlobId,
+};
 
 pub use worth_global_substrate::{
     BranchSelection, CrossBranchHeads, HeadMove, HeadMoveDenial, HeadMovePlan, ReachabilityChange,

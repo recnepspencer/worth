@@ -266,6 +266,9 @@ impl WorthQueryPrimaryGraphLayout {
             provider_kind,
             entity_kinds.values().copied().collect(),
             &mut roles,
+            value_bindings
+                .bindings()
+                .any(super::provider_idempotency::is_blob_binding),
         )?;
         roles.reserve_registry(&registry);
         let principal_bindings = lower_principal_bindings(schema, &entity_kinds, &relation_kinds)?;

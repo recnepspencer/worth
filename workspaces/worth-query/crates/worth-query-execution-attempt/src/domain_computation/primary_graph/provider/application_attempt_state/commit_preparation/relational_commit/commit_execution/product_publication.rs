@@ -62,6 +62,14 @@ pub fn publish(
                 PublicationDenial::Stopped(stop) => publication_request_stop(stop),
                 PublicationDenial::Refused(no_effect) => world_no_effect(no_effect),
             })?;
+        let promotion = attempt.take_blob_promotion();
+        let blob_source = promotion
+            .as_ref()
+            .map(|promotion| promotion.publication_source());
+        let prepared = match promotion {
+            Some(promotion) => prepared.with_blob_promotion(promotion),
+            None => prepared,
+        };
         let lineage_slot = prepare_lineage_slot(
             provider,
             attempt,
@@ -78,6 +86,7 @@ pub fn publish(
             retain_output_demand_observation,
             retain_client_observation,
         );
+        let terminal = terminal.with_blob_source(blob_source);
         let reservation = provider
             .reserve_unpublished_application_idempotency(
                 &product,
@@ -125,6 +134,11 @@ pub fn publish(
         };
     };
 
+    if attempt.take_blob_promotion().is_some() {
+        return Err(denied(
+            "blob attachment requires ordinary relational publication",
+        ));
+    }
     let parts = change.into_parts();
     if parts.expected_product != *product.observation() {
         return Err(denied(

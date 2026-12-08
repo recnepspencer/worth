@@ -207,6 +207,17 @@ impl WorthQueryAdmittedOperation {
             .map(|authorization| authorization.refresh())
     }
 
+    #[doc(hidden)]
+    pub fn blob_principal(&self) -> Option<[u8; 32]> {
+        let identity = self.authorization()?.signing_principal();
+        let mut principal = worth_foundational::Sha256Digest::default();
+        for part in [identity.issuer().as_bytes(), identity.subject().as_bytes()] {
+            principal.update(&(part.len() as u64).to_le_bytes());
+            principal.update(part);
+        }
+        Some(principal.finish())
+    }
+
     pub fn authorization(&self) -> Option<&WorthQueryRetainedAuthorizationDecisionFacts> {
         self.data.authorization.as_ref()
     }

@@ -168,6 +168,7 @@ where
             inbound_completion: None,
             output_currentness_facts: None,
             content_attachments: Default::default(),
+            blob_stagings: Default::default(),
         });
         Ok(PreparedWorkflowAdvance::Transition {
             program: PreparedSpecialization::seal_specialized(program),

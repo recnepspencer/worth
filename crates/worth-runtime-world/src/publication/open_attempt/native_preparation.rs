@@ -60,6 +60,15 @@ pub struct WorldPreparedPublicationWithoutSignal {
     pub(crate) prepared: PreparedCompositePublicationWithoutSignal,
 }
 impl WorldPreparedPublicationWithoutSignal {
+    #[doc(hidden)]
+    pub fn with_blob_promotion(
+        mut self,
+        promotion: crate::global_relational::blobs::BlobPromotion,
+    ) -> Self {
+        self.prepared = self.prepared.with_blob_promotion(promotion);
+        self
+    }
+
     pub fn planned_successor(&self) -> &crate::publication::PlannedProductReferenceSuccessor {
         self.prepared.planned_successor()
     }

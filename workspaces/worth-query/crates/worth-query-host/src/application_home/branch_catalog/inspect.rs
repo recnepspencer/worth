@@ -26,6 +26,8 @@
 use std::collections::BTreeMap;
 
 mod engine;
+
+pub(crate) use engine::disclosed_blob_field;
 mod entry;
 mod render;
 

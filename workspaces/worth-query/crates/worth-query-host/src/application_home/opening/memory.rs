@@ -27,6 +27,7 @@ where
     let global = super::global_relational::memory::<Schema>(
         &phase.execution_request(),
         request.global_initial_state,
+        request.declaration.declares_blob_fields(),
     )
     .map_err(|cause| Refused::from_phase(Phase::GlobalDefinition(cause)))?;
     let retention = super::memory_retention::MemoryFrontierRetention::new();

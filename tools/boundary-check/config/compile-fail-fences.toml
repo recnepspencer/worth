@@ -29,6 +29,15 @@ expected_codes = ["E0277"]
 law = "Revealed secret values support explicit borrowing and cannot be serialized."
 
 [[fences]]
+id = "query.blob_staging_custody"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/session/blobs.rs"
+expected_codes = ["E0451", "E0382", "E0308"]
+law = "Consumers cannot forge custody, reuse moved handles, or treat a pending attachment as a committed reference."
+
+[[fences]]
 id = "p1.branch_action_writes_global_column"
 runner = "rustdoc"
 workspace_manifest = "workspaces/worth-query/Cargo.toml"

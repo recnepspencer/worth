@@ -1,6 +1,7 @@
 //! The attempt's commit passes the installed cross-branch admission once.
 use super::ActiveAttemptCustody;
 use crate::branch::ProductBranchObservation;
+use crate::global_relational::blobs::BlobPromotion;
 use crate::head_move::{
     admit_head_move, relational_branch, HeadMoveAdmission, HeadMoveFollowerScope, WorldHeadMove,
     WorldHeadMoveKind, WorldHeadMoveRefusal,
@@ -8,6 +9,27 @@ use crate::head_move::{
 use crate::history::CompositeRuntimeWorldCommit;
 
 impl ActiveAttemptCustody {
+    pub(crate) fn bind_blob_promotion(&mut self, promotion: BlobPromotion) {
+        let mut lease = self.lease_resources();
+        assert!(lease
+            .resources_mut()
+            .blob_promotion
+            .replace(promotion)
+            .is_none());
+    }
+
+    pub(crate) fn take_blob_promotion(&mut self) -> Option<BlobPromotion> {
+        self.lease_resources().resources_mut().blob_promotion.take()
+    }
+
+    pub(crate) fn has_blob_promotion(&self) -> bool {
+        self.record
+            .state()
+            .resources
+            .as_ref()
+            .is_some_and(|state| state.blob_promotion.is_some())
+    }
+
     /// Admits the attempt's commit unless a durable occurrence already
     /// carried its admitted plan, and returns the witness.
     pub(crate) fn take_commit_admission(
@@ -20,10 +42,14 @@ impl ActiveAttemptCustody {
         if let Some(admitted) = resources.head_move.take() {
             return Ok(admitted);
         }
-        admit_head_move(
+        let mut admission = admit_head_move(
             resources.head_moves.as_ref(),
             &commit_head_move(expected, commit),
-        )
+        )?;
+        if let Some(promotion) = resources.blob_promotion.take() {
+            admission.join_blob_promotion(*commit.identity(), promotion);
+        }
+        Ok(admission)
     }
 
     /// Admits the commit before its durable occurrence and offers the plan

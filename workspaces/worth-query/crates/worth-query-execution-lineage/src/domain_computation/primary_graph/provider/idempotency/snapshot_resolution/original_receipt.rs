@@ -33,6 +33,7 @@ pub use sealing::{MemoryOriginalReceiptInputs, OriginalReceiptInputs, OriginalRe
 
 #[derive(Debug)]
 struct RecordedReceipt {
+    attached_blobs: Arc<[worth_runtime_world::facade::BlobRef]>,
     binding: RecordedOriginalBinding,
     semantic: RecoveredRelationalSemanticResult,
     before_component: RecordedRelationalComponentReference,
@@ -59,6 +60,11 @@ pub struct RecordedOriginalBinding {
 }
 
 impl WorthQueryRecoveredApplicationCommitReceipt {
+    /// Blob references that entered relational custody in the original commit.
+    pub fn attached_blobs(&self) -> &[worth_runtime_world::facade::BlobRef] {
+        &self.original.attached_blobs
+    }
+
     pub(crate) const fn retained_backing_bytes() -> usize {
         worth_foundational::allocation_layout::arc_bytes::<RecordedReceipt>()
             .expect("sized Arc layout")

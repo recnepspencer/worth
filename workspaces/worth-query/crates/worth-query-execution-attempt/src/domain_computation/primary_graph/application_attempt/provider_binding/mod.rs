@@ -74,6 +74,15 @@ impl WorthQueryPreparedApplicationProviderAttempt {
         self
     }
 
+    #[doc(hidden)]
+    pub fn with_blob_promotion(
+        mut self,
+        promotion: Option<worth_runtime_world::facade::BlobPromotion>,
+    ) -> Self {
+        self.effects.blob_promotion = promotion;
+        self
+    }
+
     pub fn with_content_attachments(
         mut self,
         attachments: worth_relational::facade::content::RelationalContentAttachments,

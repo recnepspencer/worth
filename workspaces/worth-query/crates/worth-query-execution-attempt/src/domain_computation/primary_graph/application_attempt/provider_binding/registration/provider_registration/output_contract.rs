@@ -38,6 +38,7 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
 
     pub fn has_nonrelational_completion_effects(&self) -> bool {
         self.emitted_effect_count() != 0
+            || self.has_blob_promotion()
             || self.conditional_definition.is_some()
             || self.dispatch_outbox().is_some()
             || self.aftermath_causality().is_some()

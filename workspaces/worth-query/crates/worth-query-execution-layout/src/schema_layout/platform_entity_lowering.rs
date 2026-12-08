@@ -42,6 +42,7 @@ pub(super) fn lower_platform_entities(
     first_kind: KindId,
     subject_kinds: Vec<KindId>,
     roles: &mut super::physical_identity::PhysicalIdentityAllocation<'_>,
+    blob_receipts: bool,
 ) -> Result<(RelationalSchemaRegistry, WorthQueryPlatformEntityLayouts), WorthQuerySchemaLayoutDenial>
 {
     let identities = match roles.platform_aspects() {
@@ -54,6 +55,7 @@ pub(super) fn lower_platform_entities(
         schema_version_id,
         first_kind,
         identities[0],
+        blob_receipts,
     )?;
     let dispatch_outbox_kind = next_kind(first_kind)?;
     let (registry, provider_dispatch_outbox) = lower_provider_dispatch_outbox(

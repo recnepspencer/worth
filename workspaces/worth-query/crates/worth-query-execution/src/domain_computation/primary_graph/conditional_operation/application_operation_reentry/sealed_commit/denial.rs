@@ -217,6 +217,7 @@ pub fn classify_kind(kind: Kind) -> Outcome {
         | Kind::SignedEntityImmutable
         | Kind::SigningLifecycleForgery
         | Kind::SigningLifecycleUnavailable
+        | Kind::StagedBlobUnavailable
         | Kind::SigningLifecycleEvidenceCapacity { .. }
         | Kind::SigningLifecycleSubjectCapacity { .. }
         | Kind::SigningLifecycleRepresentationCapacity
