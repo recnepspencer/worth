@@ -93,6 +93,16 @@ impl CommittedChainLiveness {
             | RecordArtifactFile::ExtentArena { .. } => true,
         }
     }
+
+    /// Whether the source tail can have a file to retire after writeback.
+    pub(super) fn keeps_inline_tail(&self, source: &DurablePhysicalRootManifest) -> bool {
+        source.last_inline_segment().is_none_or(|tail| {
+            self.keeps(RecordArtifactFile::Segment {
+                segment: tail.segment_id().get(),
+                generation: tail.generation().get(),
+            })
+        })
+    }
 }
 
 struct Walk<'frame> {

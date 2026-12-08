@@ -7,6 +7,7 @@ use worth_foundational::facade::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
 };
 
+mod close_footprint;
 mod default_allowance;
 mod retained_roots;
 mod scopes;

@@ -1,14 +1,16 @@
 //! Staged members: publishing an anchored value whose new members are made
-//! durable one bounded chunk at a time, so peak memory is one chunk, never
+//! durable one bounded batch at a time, so peak memory is one batch, never
 //! the whole value.
 //!
 //! A session is bound to its runtime incarnation, its target anchor and the
-//! generation it will replace. Each `stage` writes one chunk as an ordinary
-//! member batch and then advances a Store-owned staging ledger. Each ledger
-//! frame names the new chunk and links to the previous frame. Once `stage`
-//! returns, the chunk is durable and
-//! ledgered, its bytes and their reservation are the caller's to drop, and
-//! the returned `AnchoredRecordStagedMember` names it for this session only.
+//! generation it will replace. A stage writes ordinary member batches and
+//! advances a Store-owned staging ledger once. Each ledger frame names the
+//! new members and links to the previous frame. Once staging returns, the
+//! members are durable and ledgered, and each returned handle names one of
+//! them for this session only.
+//! A full WAL barrier makes the ledger recoverable without materializing
+//! each intermediate staging root. Store checkpoints materialize the
+//! committed chain before reclaiming its redo.
 //!
 //! Finalizing submits the value as an ordinary publication whose staged
 //! members are adopted: its anchor step selects the value and an emptied
@@ -22,10 +24,9 @@
 //! once. A session dropped without either, or a runtime that crashed or
 //! was reopened mid-session, leaves its ledger durable: the next
 //! `begin_staging` (or `reclaim_abandoned_staging`) releases it before any
-//! new chunk is staged. The one record no ledger names is a chunk whose
-//! member batch completed but whose ledger step did not: the same bounded,
-//! unreferenced residue an interrupted ordinary publication leaves, at most
-//! one chunk per interrupted stage.
+//! new chunk is staged. A batch whose data writes completed but whose ledger
+//! step did not can leave the same bounded unreferenced residue as an
+//! interrupted ordinary publication.
 
 mod finalize;
 mod ledger;
@@ -36,11 +37,6 @@ mod role;
 mod session;
 
 pub(in crate::physical_runtime::anchored_records) use ledger::ledger_name;
-pub(in crate::physical_runtime) fn is_staging_ledger(
-    name: worth_store_physical_format::RecordAnchorName,
-) -> bool {
-    ledger_name().anchor() == name
-}
 pub use member::AnchoredRecordStagedMember;
 pub use reclamation::AnchoredRecordStagingReclamation;
 pub use refusal::AnchoredRecordStagingRefusal;

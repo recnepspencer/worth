@@ -18,6 +18,10 @@ Run each size in a fresh process so the OS peak starts at process entry.
 Ingest is one mutation by default; `WORTH_PROFILE_INGEST_BATCH=N` splits it
 into mutations of at most N documents, so no single journaled commit has to
 be readmitted whole by a later checkpoint. Set
+`WORTH_PROFILE_DIRECT_COMMITS=30` to run 30 ordinary commits on the main branch.
+Set `WORTH_PROFILE_ARTIFACTS=1` to report
+file counts and bytes by artifact family at each stage. The close and
+allocation disposal timings are reported separately. Set
 `WORTH_PROFILE_CYCLES=0` to measure ingest and cold reopen without branch
 history. Set `WORTH_PROFILE_CENSUS=1` for the optional, separately reported
 Native owner census. Set `WORTH_PROFILE_ALLOW_PENDING_RETIREMENT=1` to measure

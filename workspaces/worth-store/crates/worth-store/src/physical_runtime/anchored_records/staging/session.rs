@@ -1,5 +1,6 @@
-//! One staging session: opening it, staging chunks one at a time, and
+//! One staging session: opening it, staging bounded batches, and
 //! aborting it. Finalizing lives in `finalize`.
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, Weak};
 
 use worth_proof::{LinearResource, TerminalState};
@@ -8,13 +9,15 @@ use super::super::{
     AnchoredRecordMember, AnchoredRecordName, AnchoredRecordPublication,
     AnchoredRecordPublicationFailure, AnchoredRecordState, AnchoredRecords,
 };
-use super::ledger::{ledger_name, session_descriptor, MAXIMUM_STAGED_CHUNKS};
+use super::ledger::{
+    ledger_name, session_descriptor, MAXIMUM_STAGED_CHUNKS, MAXIMUM_STAGE_BATCH_MEMBERS,
+};
 use super::member::{AnchoredRecordStagedMember, StagingToken};
 use super::reclamation::AnchoredRecordStagingReclamation;
 use super::role::StagingRole;
 use super::AnchoredRecordStagingRefusal as Refusal;
 use crate::physical_runtime::{
-    AdmittedRecordPlacementPolicy, PhysicalMutationDeadline, RuntimeIdentity,
+    AdmittedRecordPlacementPolicy, PhysicalMutationDeadline, RecordAppendDenial, RuntimeIdentity,
 };
 
 type Failure = AnchoredRecordPublicationFailure;
@@ -152,6 +155,9 @@ impl AnchoredRecords<'_> {
 }
 
 impl AnchoredRecordStagingSession {
+    pub const MAX_BATCH_MEMBERS: usize = MAXIMUM_STAGE_BATCH_MEMBERS;
+    pub const MAX_BATCH_BYTES: u64 = 4 << 20;
+
     pub const fn target(&self) -> AnchoredRecordName {
         self.target
     }
@@ -168,24 +174,32 @@ impl AnchoredRecordStagingSession {
     /// The chunk is verified (key, size) exactly as a publication's new
     /// member is, and placed as its variant asks (isolated or inline). When
     /// this returns, the chunk's bytes are dropped, so the caller may release
-    /// their reservation before serializing the next chunk. Each durable
-    /// ledger frame holds at most two locators.
+    /// their reservation before serializing the next chunk.
     pub fn stage(
         &mut self,
         records: &AnchoredRecords<'_>,
         chunk: AnchoredRecordMember,
         interruption: Option<worth_execution::ExecutionInterruptionView>,
     ) -> Result<AnchoredRecordStagedMember, Failure> {
+        let mut staged = self.stage_batch(records, vec![chunk], interruption)?;
+        Ok(staged
+            .pop()
+            .expect("a one-member stage produces one locator"))
+    }
+
+    /// Makes one bounded batch durable with one ledger advance. The receipt
+    /// carries one handle per input, in input order. Single members can use
+    /// the normal record limit, while batches share a smaller byte ceiling.
+    pub fn stage_batch(
+        &mut self,
+        records: &AnchoredRecords<'_>,
+        chunks: Vec<AnchoredRecordMember>,
+        interruption: Option<worth_execution::ExecutionInterruptionView>,
+    ) -> Result<Vec<AnchoredRecordStagedMember>, Failure> {
         self.require_receiver(records)?;
-        if chunk.written().is_none() {
-            return Err(Failure::Staging(Refusal::NotNewContent));
-        }
-        if self.staged == MAXIMUM_STAGED_CHUNKS {
-            return Err(Failure::TooManyMembers {
-                members: self.staged + 1,
-            });
-        }
-        let members = self.ledger_members_with(records, chunk)?;
+        let count = chunks.len();
+        self.admit_batch(&chunks)?;
+        let members = self.ledger_members_with(records, chunks)?;
         let publication = AnchoredRecordPublication::new(
             ledger_name(),
             self.ledger_generation,
@@ -198,13 +212,47 @@ impl AnchoredRecordStagingSession {
         let receipt = records
             .publish_observing(publication, interruption.map(Arc::new))
             .map_err(superseded_on_conflict)?;
-        let locator = *receipt
-            .members()
-            .last()
-            .expect("a ledger step lists the chunk it staged last");
+        let locators = receipt.members();
+        let staged = locators[locators.len() - count..]
+            .iter()
+            .map(|locator| AnchoredRecordStagedMember::new(self.token, *locator))
+            .collect();
         self.ledger_generation = receipt.version().generation();
-        self.staged += 1;
-        Ok(AnchoredRecordStagedMember::new(self.token, locator))
+        self.staged += count;
+        Ok(staged)
+    }
+
+    fn admit_batch(&self, chunks: &[AnchoredRecordMember]) -> Result<(), Failure> {
+        let count = chunks.len();
+        if count == 0 {
+            return Err(Failure::Staging(Refusal::EmptyBatch));
+        }
+        if count > Self::MAX_BATCH_MEMBERS {
+            return Err(Failure::TooManyMembers { members: count });
+        }
+        if count > MAXIMUM_STAGED_CHUNKS - self.staged {
+            return Err(Failure::TooManyMembers {
+                members: self.staged + count,
+            });
+        }
+        let mut keys = BTreeSet::new();
+        let mut bytes = 0_u64;
+        for chunk in chunks {
+            let written = chunk
+                .written()
+                .ok_or(Failure::Staging(Refusal::NotNewContent))?;
+            if !keys.insert(written.key) {
+                return Err(Failure::Staging(Refusal::DuplicateContent));
+            }
+            bytes = bytes.saturating_add(written.bytes.len() as u64);
+        }
+        if count > 1 && bytes > Self::MAX_BATCH_BYTES {
+            return Err(Failure::Batch(RecordAppendDenial::BatchByteLimitExceeded {
+                required_bytes: bytes,
+                maximum_bytes: Self::MAX_BATCH_BYTES,
+            }));
+        }
+        Ok(())
     }
 
     /// Releases every record this session staged. The target is untouched.
@@ -225,18 +273,18 @@ impl AnchoredRecordStagingSession {
         Ok(reclaimed)
     }
 
-    /// Carry the prior frame as a predecessor link, then write the new chunk.
+    /// Carry the prior frame as a predecessor link, then write the new batch.
     fn ledger_members_with(
         &self,
         records: &AnchoredRecords<'_>,
-        chunk: AnchoredRecordMember,
+        chunks: Vec<AnchoredRecordMember>,
     ) -> Result<Vec<AnchoredRecordMember>, Failure> {
         let reader = records.reader().map_err(Failure::Read)?;
         let ledger = records.ledger(&reader).map_err(Failure::Read)?;
         if ledger.as_ref().map_or(0, |ledger| ledger.generation()) != self.ledger_generation {
             return Err(Failure::Staging(Refusal::Superseded));
         }
-        let mut members = Vec::with_capacity(1 + usize::from(ledger.is_some()));
+        let mut members = Vec::with_capacity(chunks.len() + usize::from(ledger.is_some()));
         if let Some(ledger) = &ledger {
             if ledger.holds_staged_records() && !ledger.owned_by(self.token) {
                 return Err(Failure::Staging(Refusal::Superseded));
@@ -245,7 +293,7 @@ impl AnchoredRecordStagingSession {
                 locator: ledger.frame(),
             });
         }
-        members.push(chunk);
+        members.extend(chunks);
         Ok(members)
     }
 

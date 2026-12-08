@@ -1,8 +1,8 @@
 //! Staged checkpoint publication, for members too large to hold at once.
 //!
 //! A producer can stage permanent members and isolated managed-index chunks
-//! through one Store staging session as soon as their bytes are available.
-//! Each call makes the member durable and ledgered before it returns. The section's
+//! through one Store staging session. Capture groups small permanent members
+//! into bounded batches. The section's
 //! member transport then adopts staged members, carries members the previous
 //! checkpoint already holds, and writes the remaining members; finalizing
 //! advances the checkpoint anchor once, atomically, with every member.
@@ -20,9 +20,15 @@ use worth_store::physical_runtime::{
 
 use super::members::StagedChunks;
 
+#[derive(Clone, Copy)]
 enum MemberPlacement {
     Permanent,
     Isolated,
+}
+
+enum StageInput {
+    Existing(AnchoredRecordStagedMember),
+    New(AnchoredRecordMember),
 }
 
 #[derive(Default)]
@@ -125,12 +131,30 @@ impl RelationalCheckpointStaging {
         interruption: Option<ExecutionInterruptionView>,
         placement: MemberPlacement,
     ) -> Result<AnchoredRecordStagedMember, RelationalCheckpointStagingDenial> {
-        if bytes.len() as u64 != locator.length {
-            return Err(RelationalCheckpointStagingDenial::LengthMismatch);
-        }
         self.session
             .verify_open(records)
             .map_err(RelationalCheckpointStagingDenial::Store)?;
+        let chunk = match self.prepare_member(locator, bytes, placement)? {
+            StageInput::Existing(member) => return Ok(member),
+            StageInput::New(chunk) => chunk,
+        };
+        let member = self
+            .session
+            .stage(records, chunk, interruption)
+            .map_err(RelationalCheckpointStagingDenial::Store)?;
+        self.remember(locator, placement, member.clone());
+        Ok(member)
+    }
+
+    fn prepare_member(
+        &self,
+        locator: Key,
+        bytes: ExecutionImmutableBytes,
+        placement: MemberPlacement,
+    ) -> Result<StageInput, RelationalCheckpointStagingDenial> {
+        if bytes.len() as u64 != locator.length {
+            return Err(RelationalCheckpointStagingDenial::LengthMismatch);
+        }
         let existing = self
             .staged
             .get(&locator)
@@ -139,28 +163,28 @@ impl RelationalCheckpointStaging {
                 MemberPlacement::Isolated => staged.isolated.as_ref(),
             });
         if let Some(staged) = existing {
-            if <[u8; 32]>::from(Sha256::digest(bytes.bytes())) != locator.sha256 {
-                return Err(RelationalCheckpointStagingDenial::Store(
-                    AnchoredRecordPublicationFailure::MemberKeyMismatch { index: 0 },
-                ));
-            }
-            return Ok(staged.clone());
+            verify_key(locator, &bytes)?;
+            return Ok(StageInput::Existing(staged.clone()));
         }
         let key = locator.sha256;
         let chunk = match placement {
             MemberPlacement::Permanent => AnchoredRecordMember::Shared { key, bytes },
             MemberPlacement::Isolated => AnchoredRecordMember::SharedIsolated { key, bytes },
         };
-        let member = self
-            .session
-            .stage(records, chunk, interruption)
-            .map_err(RelationalCheckpointStagingDenial::Store)?;
+        Ok(StageInput::New(chunk))
+    }
+
+    fn remember(
+        &mut self,
+        locator: Key,
+        placement: MemberPlacement,
+        member: AnchoredRecordStagedMember,
+    ) {
         let entry = self.staged.entry(locator).or_default();
         match placement {
-            MemberPlacement::Permanent => entry.permanent = Some(member.clone()),
-            MemberPlacement::Isolated => entry.isolated = Some(member.clone()),
+            MemberPlacement::Permanent => entry.permanent = Some(member),
+            MemberPlacement::Isolated => entry.isolated = Some(member),
         }
-        Ok(member)
     }
 
     /// The checkpoint anchor generation this session will replace.
@@ -204,6 +228,19 @@ impl RelationalCheckpointStaging {
 
     pub(super) fn chunks(&self) -> &StagedChunks {
         &self.staged
+    }
+}
+
+fn verify_key(
+    locator: Key,
+    bytes: &ExecutionImmutableBytes,
+) -> Result<(), RelationalCheckpointStagingDenial> {
+    if <[u8; 32]>::from(Sha256::digest(bytes.bytes())) == locator.sha256 {
+        Ok(())
+    } else {
+        Err(RelationalCheckpointStagingDenial::Store(
+            AnchoredRecordPublicationFailure::MemberKeyMismatch { index: 0 },
+        ))
     }
 }
 

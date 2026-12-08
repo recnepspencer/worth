@@ -153,6 +153,7 @@ pub fn prepare(
         &placement,
         &mut permanent,
     )?;
+    member_placement.flush(execution)?;
     super::destination_members::require(&placement, &member_map, execution)?;
     let canonical_publication = canonical.publication(&draft, execution)?;
     let coverage = draft.covered_position;

@@ -2,8 +2,8 @@
 
 `AnchoredStagedMembers.lean` models the Store's staged anchored publication:
 a value too large to hold in memory at once (a chunked checkpoint, for example)
-is made durable one chunk at a time through a Store-owned staging ledger
-anchor, and the root step that publishes the value adopts the staged chunks
+is made durable in bounded batches through a Store-owned staging ledger
+anchor, and the root step that publishes the value adopts the staged members
 and empties the ledger together. That step is the single commit point.
 
 The proof shows:
@@ -34,13 +34,17 @@ The proof shows:
   (`holding_peak_ge_sum`). The Rust court's sixteen 2 MiB chunks under a
   5 MiB ceiling are the instance `sixteen_chunks_under_ceiling`.
 - **Bounded ledger writes.** Each ledger frame lists at most the previous
-  frame and the new chunk (`append_table_bound`). The predecessor link
+  frame and 256 new member locators (`append_table_bound`). The predecessor link
   preserves the earlier roster (`append_preserves_reach`) and projects the
   same staged chunks as the abstract publication (`stage_chain_projection`).
-  Copying the prior roster exceeds the two-locator bound at the second stage
+  Copying the prior roster exceeds the bound at the second full stage
   (`flat_append_exceeds_table_bound`). The Rust court measures the persisted
   frame length across appends. Finalize and cleanup walk the authenticated
   chain under one protected root.
+- **WAL custody.** The stage receipt waits for a full WAL flush through the
+  ledger advance. Recovery restores the newly linked batch before cleanup
+  (`fully_synced_stage_recovers_batch`). A stage acknowledged with a weaker
+  barrier can lose its batch (`weak_barrier_can_lose_a_stage`).
 - **Reclamation exactness.** `abort`, and the reclaim on the next `begin`
   (also after a crash), release exactly the ledgered records and keep every
   live member's route (`abort_releases_exactly`, `begin_releases_exactly`,
@@ -51,9 +55,8 @@ The proof shows:
   The chain's release roster includes the predecessor frames and excludes
   adopted chunks (`release_chain_roster`).
 
-Not modeled: a chunk whose member batch completed but whose ledger step did
-not is unreferenced residue, at most one chunk per interrupted stage, the same
-class an interrupted ordinary publication leaves. Session tokens are SHA-256
+An interrupted stage can leave written members that its ledger step did not
+select. The batch bound also bounds this unreferenced residue. Session tokens are SHA-256
 of the session descriptor; the model compares descriptors, which collision
 resistance makes equivalent.
 

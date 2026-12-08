@@ -22,6 +22,10 @@ pub enum AnchoredRecordStagingRefusal {
     Superseded,
     /// A staged chunk must be new content, not a carried or staged member.
     NotNewContent,
+    /// A staging batch must contain at least one member.
+    EmptyBatch,
+    /// More than one member in this staging batch names the same content.
+    DuplicateContent,
     /// The staged member at `index` was not staged by the session finalizing
     /// this publication, or its ledger no longer lists it.
     StagedMemberNotAdmitted { index: usize },

@@ -219,7 +219,12 @@ impl RootStateOwner {
                 .iter()
                 .any(|root| root.generation() == delta.root.generation());
             self.root_owner.settle_published_delta(delta, written);
-            note_supersession(&delta.source_root, &delta.root);
+            if liveness
+                .as_ref()
+                .is_none_or(|liveness| liveness.keeps_inline_tail(&delta.source_root))
+            {
+                note_supersession(&delta.source_root, &delta.root);
+            }
         }
         let reached = self.retain_intermediate_reader_frames(&chain, superseded);
         self.root_owner

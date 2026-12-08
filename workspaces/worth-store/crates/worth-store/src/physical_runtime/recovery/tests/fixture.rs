@@ -37,6 +37,13 @@ impl Home {
     }
 
     pub(super) fn admit(&self) -> (MediaOwnedPhysicalRuntime, PhysicalRecordInitialization) {
+        self.admit_with_commit(StoreCommitDurability::default())
+    }
+
+    pub(super) fn admit_with_commit(
+        &self,
+        commit: StoreCommitDurability,
+    ) -> (MediaOwnedPhysicalRuntime, PhysicalRecordInitialization) {
         let runtime = PhysicalStore::admit(
             PhysicalRuntimeAdmission::new(MonotonicClock::system(), self.path()).unwrap(),
         )
@@ -50,6 +57,7 @@ impl Home {
             panic!("filesystem admission must succeed")
         };
         let TransitionOutcome::Success(durability) = PhysicalDurabilityDeclaration::builder()
+            .commit_durability(commit)
             .group_commit(
                 GroupCommitLimit::new(NonZeroU32::new(16).unwrap()),
                 GroupCommitDelay::new(NonZeroU64::new(1).unwrap()),

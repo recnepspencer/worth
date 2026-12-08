@@ -17,7 +17,7 @@ Mirrors (worth-relational-durability `durability/`, worth-relational-branch)
                      `is_canonical_framing`                            -> `canonicalFraming`
   authority/checkpoint_complete/canonical.rs  frame member locators    -> `outputNew`
   checkpoint_history/payload.rs             streamed pieces         -> `streamedAdmission`
-  data/checkpoint_member_placement.rs        transfer of byte ownership before next piece
+  data/checkpoint_member_placement.rs        transfer of byte ownership and final flush
   authority/checkpoint_complete/original_image.rs  carried leaf        -> `rowNew`
   history/commit/payload_commitment.rs        `payload_commitment_in_context`
                                                                        -> `commitment`
@@ -68,7 +68,7 @@ collision resistance enters only as explicit hypotheses.
 -- proof-mirror: crates/worth-relational-contracts/src/durability/canonical_commit_artifact/payload_digest/streaming.rs:133-195 sha256:0fe8c782599d7c84e2418b6db5820970b087da6d2eda451f51765377334450fe
 -- proof-mirror: crates/worth-relational-durability/src/durability/authority/checkpoint_complete/canonical.rs:85-96 sha256:35d88ae371de80020e168c2a83d7e95d436e4091f5d46769e00122fcc4b34579
 -- proof-mirror: crates/worth-relational-durability/src/durability/checkpoint_history/payload.rs:28-84 sha256:6f101ba98bff8a46e98c63f2650d1d6206be338844f5bf9262232ae08294d6b0
--- proof-mirror: crates/worth-relational-durability/src/durability/data/checkpoint_member_placement.rs:36-59 sha256:38a239133e81e4558f50c925232e9f7f1b5f60f3b941406dbb6d957d3b3f789a
+-- proof-mirror: crates/worth-relational-durability/src/durability/data/checkpoint_member_placement.rs:39-75 sha256:b5e297d0d51008546572287182cede3474a036f0db493184d3ea8585ddd00b3b
 -- proof-mirror: crates/worth-relational-durability/src/durability/authority/checkpoint_complete/original_image.rs:43-76 sha256:a0e0a014b70e43e3c8fc807491a4e57aebd8b4ca1ea8957600bc647d7ec2b4be
 -- proof-mirror: crates/worth-relational-branch/src/history/commit/payload_commitment.rs:66-118 sha256:debb023b28ac161eec32a4d711a5d82eca683c330cfbe98d47e453c4ac68ded5
 
@@ -342,7 +342,7 @@ def outputNew (cs : List Commit) : Nat := sum (cs.map (·.frameBytes))
 theorem output_new_le_old (cs : List Commit) : outputNew cs ≤ outputOld cs := by
   unfold outputNew outputOld; omega
 
-/-- Streaming keeps the original frame and at most one encoded member.
+/-- Immediate placement retains the original frame and one encoded member.
 Cold admission still retains the decoded owner. The locator roster is separate. -/
 def streamedAdmission (c : Commit) (memberBytes : Nat) : Nat :=
   c.frameBytes + min c.frameBytes memberBytes +
@@ -352,6 +352,13 @@ theorem streamed_admission_le_retained (c : Commit) (memberBytes : Nat) :
     streamedAdmission c memberBytes ≤ admissionNew c := by
   have bound := Nat.min_le_left c.frameBytes memberBytes
   cases h : c.resident <;> simp [streamedAdmission, admissionNew, h] <;> omega
+
+/-- A destination may keep the preceding bounded batch until it accepts the
+next encoded member. Ownership transfers without copying the member bytes. -/
+theorem batched_admission_envelope (c : Commit) (memberBytes pending : Nat)
+    (bounded : pending ≤ 4 * 1024 * 1024) :
+    streamedAdmission c memberBytes + pending ≤ admissionNew c + 4 * 1024 * 1024 :=
+  Nat.add_le_add (streamed_admission_le_retained c memberBytes) bounded
 
 /-- Request work: seal, expansion copy, decode, canonical check and two
 commitments before; a resident commit now needs the seal, one streamed

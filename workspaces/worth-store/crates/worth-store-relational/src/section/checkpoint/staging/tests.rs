@@ -7,8 +7,8 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use worth_store::physical_runtime::{
     AnchoredRecordMemberLocator, AnchoredRecordPublicationFailure as Failure,
-    AnchoredRecordStagingRefusal, RecordByteLimit, RecordReadDenial, RecordReadLimits,
-    ServingPhysicalRuntime,
+    AnchoredRecordStagingRefusal, PhysicalOpenMode, PhysicalStore, RecordByteLimit,
+    RecordReadDenial, RecordReadLimits, ServingPhysicalRuntime,
 };
 
 const CHUNK: usize = 512 << 10;
@@ -152,7 +152,11 @@ fn a_reopen_before_finalization_keeps_the_previous_checkpoint_and_reclaims_stage
     let staged = stage_two(&serving, &mut stale);
     drop(serving.abort());
 
-    let serving = test_store::reopen(directory.path());
+    let (media, request) = test_store::initialization(directory.path());
+    let opened =
+        PhysicalStore::open_or_recover(media, request, PhysicalOpenMode::OpenExisting).unwrap();
+    assert!(opened.report.replayed_wal_frames > 0);
+    let serving = opened.runtime;
     assert_previous_untouched(&serving, &previous);
     let records = serving.anchored_records().unwrap();
     let (locator, bytes) = chunk(5);
