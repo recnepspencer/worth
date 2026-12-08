@@ -5,7 +5,6 @@ pub(crate) mod blob_control_record_golden;
 #[allow(dead_code, unused_imports)]
 #[path = "worth_store_court_physical_format/support/c9_scope_identity_contracts/mod.rs"]
 pub(crate) mod c9_scope_identity_contracts;
-#[allow(dead_code, unused_imports)]
 #[path = "worth_store_court_physical_format/oracle/mod.rs"]
 pub(crate) mod oracle;
 #[allow(dead_code, unused_imports)]
@@ -13,7 +12,6 @@ pub(crate) mod oracle;
 pub(crate) mod phase_4_literal_vectors;
 #[path = "worth_store_court_physical_format/physical_format/mod.rs"]
 pub(crate) mod physical_format;
-#[allow(dead_code, unused_imports)]
 #[allow(dead_code, unused_imports)]
 #[path = "worth_store_court_physical_format/support/physical_work_obligation_v6_golden/mod.rs"]
 pub(crate) mod physical_work_obligation_v6_golden;

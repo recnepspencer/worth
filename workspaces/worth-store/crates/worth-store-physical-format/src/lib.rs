@@ -64,7 +64,6 @@ pub use store_authority::*;
 pub use store_contract::*;
 
 // Lifecycle-ordered public exports (≤12 groups).
-pub use access::counters::PhysicalLayoutAccessCounterSnapshot;
 pub use access::grammar::{
     PhysicalLayoutAccessConstraint, PhysicalLayoutAccessFamily, PhysicalLayoutAccessPattern,
     UnsupportedPhysicalLayoutAccess,
