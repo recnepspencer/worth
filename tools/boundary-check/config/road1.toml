@@ -565,8 +565,13 @@ guidance = "C5.1 physical work foundations must not import serialization shortcu
 
 [[source_identifier_denials]]
 root = "workspaces/worth-store/crates/worth-store/src/physical_runtime"
+exclude_paths = ["workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/scrub/report/"]
+forbidden_identifiers = ["serde_json"]
+guidance = "Only the integrity scrub report projection may serialize physical observations to JSON"
+
+[[source_identifier_denials]]
+root = "workspaces/worth-store/crates/worth-store/src/physical_runtime"
 forbidden_identifiers = [
-  "serde_json",
   "project_store_boundary_fact_to_terminal_json",
   "readmit_external_terminal_projection_document_as_store_aspect_state",
   "readmit_terminal_json_projection_as_store_aspect_state",

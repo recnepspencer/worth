@@ -7,7 +7,6 @@ use std::{
     time::{Duration, Instant},
 };
 use worth_execution::MonotonicClock;
-use worth_store_physical_backend::ReadOnlyArtifactTree;
 use worth_store_physical_format::store_namespace::{
     StableStoreIdentity, STORE_NAMESPACE_IDENTITY_RECORD_LENGTH,
 };
@@ -193,51 +192,41 @@ impl ScrubCursor {
     }
 }
 
-/// Opens an existing Store with only diagnostic read access. Run against a
-/// closed directory or a stable copy. The live Home API pins its selected root.
-pub struct DirectoryScrub {
-    media: ReadOnlyArtifactTree,
-    binding: Arc<()>,
-}
-
-impl DirectoryScrub {
-    pub fn open(path: &std::path::Path) -> Result<Self, ScrubStepDenial> {
-        Ok(Self {
-            media: ReadOnlyArtifactTree::open(path).map_err(ScrubStepDenial::Directory)?,
-            binding: Arc::new(()),
-        })
-    }
-
-    pub fn scrub_step(
-        &self,
+impl ScrubCursor {
+    pub(crate) fn step_directory(
+        directory: &crate::DirectoryScrub,
         cursor: Option<ScrubCursor>,
         budget: ScrubBudget,
     ) -> Result<ScrubStepReport, ScrubStepDenial> {
-        let clock = MonotonicClock::system();
+        let clock = directory.clock.clone();
         let started = clock.now();
         let mut limit = StepLimit::new(budget, clock, started)?;
         let mut identity_bytes = 0;
         let cursor = match cursor {
             Some(cursor) => match &cursor.source {
-                SourceBinding::Directory(bound) if Arc::ptr_eq(bound, &self.binding) => cursor,
+                SourceBinding::Directory(bound) if Arc::ptr_eq(bound, &directory.binding) => cursor,
                 _ => return Err(ScrubStepDenial::ForeignCursor),
             },
             None => {
                 identity_bytes = STORE_NAMESPACE_IDENTITY_RECORD_LENGTH as u64;
                 limit.require_first_read(identity_bytes)?;
-                let store = self
+                let store = directory
                     .media
                     .read_identity()
                     .map_err(ScrubStepDenial::Directory)?;
                 ScrubCursor {
-                    source: SourceBinding::Directory(self.binding.clone()),
+                    source: SourceBinding::Directory(directory.binding.clone()),
                     store,
                     records: RecordWalk::from_catalog(),
                     wal: WalWalk::default(),
                 }
             }
         };
-        cursor.step(&ScrubMedia::Directory(&self.media), limit, identity_bytes)
+        cursor.step(
+            &ScrubMedia::Directory(&directory.media),
+            limit,
+            identity_bytes,
+        )
     }
 }
 

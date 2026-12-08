@@ -12,6 +12,8 @@
 //! use worth_store::physical_format::InMemoryPhysicalFormatModel;
 //! ```
 
+mod directory_scrub;
+pub use directory_scrub::DirectoryScrub;
 pub mod physical_runtime;
 pub mod pin_table;
 pub(crate) mod pin_table_kernel;

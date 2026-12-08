@@ -21,7 +21,6 @@ worth-devtools store scrub <DIR> [--json] [--max-bytes-per-step BYTES]
 | `verify` | Seals and references for the selected record trees, extent ranges, record payloads, sealed WAL frames, and committed blobs. Verification uses a 64 MiB working-memory budget by default. |
 | `blobs` | Committed blob generations and logical sizes. `--namespace` takes a 64-digit scope digest and `--prefix` takes up to 32 hexadecimal digits of the object identifier. `--verify-chunks` also checks the selected chunk tree and logical digest. |
 | `recover --dry-run` | The published root and the sealed WAL prefix, including any incomplete final frame. The command reports zero bytes written. |
-
 | `scrub` | Bounded, resumable passes over selected physical record data and WAL. The default read ceiling is 4 MiB per step. |
 
 With `scrub --json`, each line is a version 3 step report. Check `findings` for

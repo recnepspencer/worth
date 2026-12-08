@@ -33,6 +33,12 @@ fn directory_home_scrub_reports_page_corruption_in_fresh_media() {
         .join(format!("home-scrub-{}", std::process::id()));
     let _ = fs::remove_dir_all(&path);
     let board = Board::open_at(Some(path.clone()), 0);
+    board.open_task(
+        board.owner().branch(),
+        super::PUBLIC_SPRINT,
+        "INTEGRITY-1",
+        3,
+    );
     let request = worth_execution::SerialRequest::from_memory(
         worth_execution::SerialMemoryBudget::new(Some(64 << 20)),
         worth_execution::CancellationSource::new().token(),

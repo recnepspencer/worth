@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use worth_store::physical_runtime::{DirectoryScrub, ScrubBudget};
+use worth_store::{physical_runtime::ScrubBudget, DirectoryScrub};
 
 pub(super) const USAGE: &str =
     "Usage: worth-devtools store scrub <DIR> [--json] [--max-bytes-per-step BYTES]";

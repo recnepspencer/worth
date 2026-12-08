@@ -169,16 +169,15 @@ pub use instance::{
     PhysicalWorkExecution, PhysicalWorkRuntimeConstructionFailure,
 };
 pub use integrity::scrub_report;
-pub use integrity::{
-    DirectoryScrub, IntegrityFinding, PhysicalArtifactScope, PhysicalByteRange,
-    PhysicalDamageCause, PhysicalIntegrityRejection, ScrubBudget, ScrubCursor, ScrubStepDenial,
-    ScrubStepReport,
-};
 #[cfg(feature = "recovery-runtime-owner")]
 pub use integrity::{
     IntegrityAdmittedRecoveryWalFrame, IntegrityAdmittedRecoveryWalSegment,
     IntegrityAdmittedRecoveryWalSegmentBuilder, PhysicalRecoveryWalInventoryBacking,
     RecoveryWalAllocationDenial, RecoveryWalIntegrityAdmissionDenial,
+};
+pub use integrity::{
+    IntegrityFinding, PhysicalArtifactScope, PhysicalByteRange, PhysicalDamageCause,
+    PhysicalIntegrityRejection, ScrubBudget, ScrubCursor, ScrubStepDenial, ScrubStepReport,
 };
 pub use integrity::{
     ManagedPhysicalIntegrityScrubHandle, ManagedPhysicalIntegrityScrubProgress,

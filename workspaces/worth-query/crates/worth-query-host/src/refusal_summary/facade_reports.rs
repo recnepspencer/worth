@@ -29,6 +29,7 @@ report_summaries!(
     crate::facade::world_management::RuntimeWorldRecoveryRequestDenial,
     crate::facade::world_management::RuntimeWorldRetainedBranchAdmissionDenial,
     crate::facade::SessionLiveClockDenial,
+    crate::facade::storage::ScrubStepDenial,
     crate::facade::branches::WorthQueryChangeStreamDenial,
     crate::facade::temporal_contribution::WorthQueryDesktopClockAdvanceDenial,
     crate::facade::temporal_contribution::WorthQueryDesktopTemporalInstallationDenial,
