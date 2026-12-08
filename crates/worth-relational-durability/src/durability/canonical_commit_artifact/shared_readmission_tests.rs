@@ -321,6 +321,7 @@ fn durable_and_memory_frames_splice_the_committed_fields_into_reference_bytes() 
             Arc::clone(positioned.canonical_arc()),
         )
         .unwrap();
+        let before_preparation = budget.charged_memory_bytes();
         let prepared = PreparedOriginalCanonicalPayload::capture(
             &original,
             Arc::clone(positioned.canonical_arc()),
@@ -335,7 +336,11 @@ fn durable_and_memory_frames_splice_the_committed_fields_into_reference_bytes() 
         )
         .unwrap();
         assert_eq!(memory.as_bytes(), reference.as_bytes());
-        drop((memory, durable, prepared, original, reference, positioned));
+        drop((memory, durable, prepared));
+        // The envelope and its shared schema remain live after the prepared
+        // artifact is discarded. They must hold none of its funding.
+        assert_eq!(budget.charged_memory_bytes(), before_preparation);
+        drop((original, reference, positioned));
         assert_eq!(budget.charged_memory_bytes(), 0);
     }
 }
