@@ -1,7 +1,7 @@
 // proof-mirror: workspaces/worth-net/crates/worth-http/src/server/admission.rs:96-141 sha256:129abb20da09acf6bdb9c3d0fc06c1c1ceccf85fe82881fd36746c3e278996fa
 // proof-mirror: workspaces/worth-net/crates/worth-http/src/server/admission.rs:177-186 sha256:d06e5e1114a8a442e01ec2983af6b835f861f815949a08769a006ccd06e00882
-// proof-mirror: workspaces/worth-net/crates/worth-http/src/server/connection.rs:100-135 sha256:fd6dfa9006ef3adcde18b1a3f3723f25f69e9d6e15baccccb4b8fcf9c27690a1
-// proof-mirror: workspaces/worth-net/crates/worth-http/src/server/connection.rs:156-175 sha256:07f71c11889a6d3655709601d00659974b310717ad80c8eed417ead7c16a6577
+// proof-mirror: workspaces/worth-net/crates/worth-http/src/server/connection.rs:104-141 sha256:b01af9661c963a0d4b75297814a57eba9ea88eafb81231cec04aab0f1e823165
+// proof-mirror: workspaces/worth-net/crates/worth-http/src/server/connection.rs:164-183 sha256:07f71c11889a6d3655709601d00659974b310717ad80c8eed417ead7c16a6577
 module HttpAdmissionShutdown {
   const CAPACITY: int
   const CHECK_FENCE: bool
