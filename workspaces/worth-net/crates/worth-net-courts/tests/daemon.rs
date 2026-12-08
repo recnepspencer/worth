@@ -7,10 +7,10 @@ use std::{
 };
 
 use tokio::{
-    sync::Notify,
+    sync::{oneshot, Notify},
     time::{advance, resume, timeout, Instant},
 };
-use worth_http::facade::{HttpLimits, JsonBodyExtractor};
+use worth_http::facade::{HttpLimits, HttpServerHandle, JsonBodyExtractor};
 use worth_net::facade::{DaemonPumpPolicy, WorthNetDaemon};
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionTimeController,
@@ -21,6 +21,72 @@ use super::world;
 
 mod schedule;
 mod schedule_world;
+
+#[tokio::test]
+async fn drain_holds_daemon_admission_through_discarded_blocking_work() {
+    let server = world::config(
+        world::home(None, false),
+        HttpLimits::default(),
+        JsonBodyExtractor,
+    )
+    .build()
+    .unwrap();
+    let handle = server.handle();
+    let entered = Arc::new(Notify::new());
+    let (release, blocked) = std::sync::mpsc::channel();
+    let (report, dropped) = oneshot::channel();
+    let probe = PolicyDropProbe {
+        handle: handle.clone(),
+        report: Some(report),
+    };
+    let mut daemon = WorthNetDaemon::start(
+        server,
+        world::local_principal(),
+        DaemonPumpPolicy::new(Duration::from_secs(10)).staging_gc({
+            let entered = entered.clone();
+            move |_| {
+                let _probe = &probe;
+                entered.notify_one();
+                blocked.recv_timeout(Duration::from_secs(5)).unwrap();
+                Ok(())
+            }
+        }),
+    )
+    .unwrap();
+    timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .unwrap();
+
+    let mut shutdown = Box::pin(daemon.graceful_shutdown(Duration::from_secs(10)));
+    tokio::select! {
+        biased;
+        result = &mut shutdown => panic!("drain finished while maintenance was blocked: {result:?}"),
+        _ = tokio::task::yield_now() => {}
+    }
+    assert_eq!(handle.in_flight(), 1);
+    release.send(()).unwrap();
+    assert_eq!(
+        timeout(Duration::from_secs(5), dropped)
+            .await
+            .unwrap()
+            .unwrap(),
+        1
+    );
+    let (report, worker) = shutdown.await.unwrap();
+    worker.unwrap();
+    assert_eq!(report.in_flight, 0);
+}
+
+struct PolicyDropProbe {
+    handle: HttpServerHandle<world::DocumentSchema, world::Documents>,
+    report: Option<oneshot::Sender<usize>>,
+}
+
+impl Drop for PolicyDropProbe {
+    fn drop(&mut self) {
+        let _ = self.report.take().unwrap().send(self.handle.in_flight());
+    }
+}
 
 #[tokio::test(start_paused = true)]
 async fn daemon_parks_without_wakes_and_releases_its_worker_lease_when_drained() {
