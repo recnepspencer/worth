@@ -118,20 +118,16 @@ pub(crate) fn assert_checkpoint_io(
     records: &[&[u8]],
 ) {
     const PHYSICAL_EFFECT_RECOVERY_RECORD_BYTES: u64 = 160;
-    // Candidate and namespace synchronization are pure flushes: they journal
-    // no recovery record unless their outcome is retained.
-    const SYNCHRONIZATION_ONLY_ACTIONS: u64 = 2;
-
+    // One creation obligation covers the candidate until namespace durability.
+    const JOURNALED_ACTIONS: u64 = 1;
     let delta = |role| {
         after
             .attempts_for(role)
             .saturating_sub(before.attempts_for(role))
     };
-    let checkpoint_actions = records.len() as u64 + 3;
-    let journaled_actions = checkpoint_actions - SYNCHRONIZATION_ONLY_ACTIONS;
     assert_eq!(
         delta(worth_store_physical_backend::MediaOperationRole::CreateNew),
-        journaled_actions + 1
+        JOURNALED_ACTIONS + 1
     );
     assert_eq!(
         delta(worth_store_physical_backend::MediaOperationRole::PositionedWrite),
@@ -139,25 +135,25 @@ pub(crate) fn assert_checkpoint_io(
     );
     assert_eq!(
         delta(worth_store_physical_backend::MediaOperationRole::Append),
-        journaled_actions
+        JOURNALED_ACTIONS
     );
     assert_eq!(
         delta(worth_store_physical_backend::MediaOperationRole::SynchronizeFileState),
-        journaled_actions + 1
+        JOURNALED_ACTIONS + 1
     );
     assert_eq!(
         delta(worth_store_physical_backend::MediaOperationRole::Delete),
-        journaled_actions
+        JOURNALED_ACTIONS
     );
     assert_eq!(
         delta(worth_store_physical_backend::MediaOperationRole::AtomicReplace),
         1
     );
-    // Each journaled action: its record's barrier and its durable retirement.
-    // Plus the published namespace's barrier.
+    // The stream opens the recovery directory, durably creates and retires
+    // its obligation, and synchronizes the published checkpoint namespace.
     assert_eq!(
         delta(worth_store_physical_backend::MediaOperationRole::SynchronizeDirectoryPublication),
-        2 * journaled_actions + 1
+        2 * JOURNALED_ACTIONS + 2
     );
     assert_eq!(
         after
@@ -173,7 +169,7 @@ pub(crate) fn assert_checkpoint_io(
     assert_eq!(
         after.completed_bytes_for(worth_store_physical_backend::MediaOperationRole::Append)
             - before.completed_bytes_for(worth_store_physical_backend::MediaOperationRole::Append),
-        journaled_actions * PHYSICAL_EFFECT_RECOVERY_RECORD_BYTES
+        JOURNALED_ACTIONS * PHYSICAL_EFFECT_RECOVERY_RECORD_BYTES
     );
 }
 

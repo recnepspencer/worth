@@ -78,6 +78,11 @@ fn disjoint_data_effects_overlap_before_one_exact_group_root_publication() {
             dispatch_label(&right),
         );
     }
+    // The writers already hold the original gate. Remove it from the dispatch
+    // path for subsequent operations so the seed read can use the backend.
+    drop(serving.certification_pause_physical_execution_at(
+        worth_store::physical_runtime::certification::CertificationPhysicalExecutionCheckpoint::BeforeBackendDispatch,
+    ));
     let seed_session = serving
         .records()
         .expect("read protection admission")

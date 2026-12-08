@@ -100,8 +100,14 @@ fn serving_issues_policy_bound_generation_leases_until_publication_shutdown() {
 
     serving.close();
     assert_eq!(
-        submission.issue_idempotency_key(worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([9; 32])),
-        Err(worth_store::physical_runtime::PhysicalMutationIdempotencyIssuanceDenial::DurabilityAuthorityReleased),
+        submission.issue_idempotency_key(
+            worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([9; 32])
+        ),
+        Err(
+            worth_store::physical_runtime::PhysicalMutationIdempotencyIssuanceDenial::Shutdown(
+                worth_store::physical_runtime::ShutdownFenceDenial::ShuttingDown,
+            )
+        ),
     );
 }
 

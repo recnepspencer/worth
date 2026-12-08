@@ -235,6 +235,11 @@ fn completed_fate_reopens_with_exact_acknowledgment_basis() {
 
 #[test]
 fn indeterminate_fate_compacts_and_reopen_blocks_ordinary_retry() {
+    use worth_store::physical_runtime::{
+        PhysicalManifestCapacityTransition, PhysicalMutationPreparationSuccess,
+        PhysicalRecordSubmission, RecordAppendBatch,
+    };
+
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("store");
     let serving = serving_from_initialization(&root);
@@ -245,12 +250,23 @@ fn indeterminate_fate_compacts_and_reopen_blocks_ordinary_retry() {
             worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([191; 32]),
         )
         .unwrap();
-    let prepared = prepare(
-        &submission,
-        placement,
-        key.clone(),
-        b"indeterminate-terminal",
-    );
+    // Exercise a post-write rejection and retry the same request after reopen.
+    let prepare = |submission: &PhysicalRecordSubmission| {
+        submission
+            .prepare_durable_append_with_manifest_capacity_transition(
+                RecordAppendBatch::try_from_iter([b"indeterminate-terminal".as_slice()]).unwrap(),
+                placement,
+                PhysicalManifestCapacityTransition::ReconstructToRequested,
+                request(key.clone()),
+            )
+            .into_raw()
+    };
+    let worth_proof::TransitionOutcome::Success(PhysicalMutationPreparationSuccess::Prepared(
+        prepared,
+    )) = prepare(&submission)
+    else {
+        panic!("the original must prepare a materializing append");
+    };
     let expected_identity = prepared.mutation_identity();
     serving.certification_reject_next_candidate_publication_after_physical_write();
     let fate = match prepared.execute() {
@@ -269,17 +285,7 @@ fn indeterminate_fate_compacts_and_reopen_blocks_ordinary_retry() {
     serving.close();
 
     let reopened = serving_from_open(&root);
-    let replay = reopened
-        .certification_record_submission()
-        .prepare_durable_append(
-            worth_store::physical_runtime::RecordAppendBatch::try_from_iter([
-                b"indeterminate-terminal".as_slice(),
-            ])
-            .unwrap(),
-            placement,
-            request(key),
-        )
-        .into_raw();
+    let replay = prepare(&reopened.record_submission());
     assert!(matches!(
         replay,
         worth_proof::TransitionOutcome::Denied(

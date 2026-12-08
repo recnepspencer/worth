@@ -180,9 +180,9 @@ fn independent_observer_reads_closed_media_without_runtime_authority() {
 
 #[test]
 fn independent_observer_rejects_every_identity_grammar_corruption_class() {
-    type IdentityCorruptionCase = (fn(&mut Vec<u8>), bool);
-
     use {sha2::Digest, sha2::Sha256};
+    type IdentityCorruptionCase = (fn(&mut [u8]), &'static str);
+    const CHECKSUM_OFFSET: usize = 76;
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("store");
     let media = match admit_runtime(&root)
@@ -198,34 +198,77 @@ fn independent_observer_rejects_every_identity_grammar_corruption_class() {
     ));
     let identity_path = root.join("namespace/identity");
     let valid = std::fs::read(&identity_path).unwrap();
-    let corruptions: [IdentityCorruptionCase; 9] = [
-        (|bytes| bytes[0] ^= 1, true),
-        (|bytes| bytes[8] = 2, true),
-        (|bytes| bytes[12] = 0, true),
-        (|bytes| bytes[16] = 2, true),
-        (|bytes| bytes[18] = 1, true),
-        (|bytes| bytes[20] = 2, true),
-        (|bytes| bytes[22] = 15, true),
-        (|bytes| bytes[24..40].fill(0), true),
-        (|bytes| bytes[40] ^= 1, false),
-    ];
-    for (corrupt, resign) in corruptions {
-        let mut bytes = valid.clone();
-        corrupt(&mut bytes);
-        if resign {
-            let digest = Sha256::digest(&bytes[..40]);
-            bytes[40..].copy_from_slice(&digest);
-        }
-        std::fs::write(&identity_path, bytes).unwrap();
-        let output = std::process::Command::new(
+    let observe = || {
+        std::process::Command::new(
             worth_store_testkit_store::executables::physical_media_os_observer(),
         )
         .arg(&root)
         .output()
-        .unwrap();
-        assert!(!output.status.success());
+        .unwrap()
+    };
+    assert!(observe().status.success());
+    let assert_refused = |expected| {
+        let output = observe();
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(String::from_utf8(output.stderr).unwrap().trim(), expected);
+    };
+    let corruptions: [IdentityCorruptionCase; 11] = [
+        (|bytes| bytes[0] ^= 1, "identity record has the wrong magic"),
+        (
+            |bytes| bytes[8] = 1,
+            "identity record version is unsupported",
+        ),
+        (
+            |bytes| bytes[10] = 2,
+            "identity record version is unsupported",
+        ),
+        (
+            |bytes| bytes[12] = 0,
+            "identity record declared length is invalid",
+        ),
+        (
+            |bytes| bytes[16] = 1,
+            "identity record field count is invalid",
+        ),
+        (
+            |bytes| bytes[18] = 1,
+            "identity record reserved bytes are nonzero",
+        ),
+        (
+            |bytes| bytes[20] = 2,
+            "identity record field tag is invalid",
+        ),
+        (
+            |bytes| bytes[22] = 15,
+            "identity record field length is invalid",
+        ),
+        (
+            |bytes| bytes[24..40].fill(0),
+            "identity record contains a zero identity",
+        ),
+        (
+            |bytes| bytes[40] = 1,
+            "physical root identity field is invalid",
+        ),
+        (
+            |bytes| bytes[42] = 31,
+            "physical root identity field is invalid",
+        ),
+    ];
+    for (corrupt, expected) in corruptions {
+        let mut bytes = valid.clone();
+        corrupt(&mut bytes);
+        let digest = Sha256::digest(&bytes[..CHECKSUM_OFFSET]);
+        bytes[CHECKSUM_OFFSET..].copy_from_slice(&digest);
+        std::fs::write(&identity_path, bytes).unwrap();
+        assert_refused(expected);
     }
-    std::fs::write(identity_path, valid).unwrap();
+    let mut bad_checksum = valid.clone();
+    bad_checksum[CHECKSUM_OFFSET] ^= 1;
+    std::fs::write(&identity_path, bad_checksum).unwrap();
+    assert_refused("identity record checksum is invalid");
+    std::fs::write(&identity_path, &valid[..valid.len() - 1]).unwrap();
+    assert_refused("identity record has the wrong length");
 }
 
 #[test]

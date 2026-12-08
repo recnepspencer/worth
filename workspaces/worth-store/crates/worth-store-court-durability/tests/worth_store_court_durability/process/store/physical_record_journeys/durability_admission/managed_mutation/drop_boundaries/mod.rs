@@ -2,9 +2,9 @@
 use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::drop_boundaries::*;
 use {
     worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare,
     worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
 };
+use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::materialized_append::prepare_materialized_append;
 
 #[test]
 fn dropping_the_only_handle_never_cancels_at_any_effect_boundary() {
@@ -13,7 +13,7 @@ fn dropping_the_only_handle_never_cancels_at_any_effect_boundary() {
         let serving = serving_from_initialization(&parent.path().join("store"));
         let (_, placement, _) = configuration();
         let gate = serving.certification_pause_physical_mutation_at(checkpoint);
-        let handle = prepare(
+        let handle = prepare_materialized_append(
             &serving,
             placement,
             [220 + index as u8; 32],
@@ -57,7 +57,7 @@ fn close_drains_dropped_handle_work_at_every_effect_boundary() {
                     worth_store::physical_runtime::certification::CertificationPhysicalMutationCheckpoint::RuntimeClosingMarked,
                 )
             });
-        let handle = prepare(
+        let handle = prepare_materialized_append(
             &serving,
             placement,
             [230 + index as u8; 32],

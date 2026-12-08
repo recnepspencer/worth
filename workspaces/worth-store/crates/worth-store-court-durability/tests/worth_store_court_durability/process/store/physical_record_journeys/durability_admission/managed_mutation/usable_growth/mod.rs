@@ -42,6 +42,8 @@ fn selected_segment_rewrite_is_denied_one_byte_over_usable_growth() {
     let (format, placement, _) = configuration();
     let page_bytes = u64::from(format.declaration().page_size().bytes());
     completed(prepare(&serving, placement, [39; 32], b"growth-source").execute());
+    // The rewrite must begin with an already materialized source.
+    assert!(serving.publish_committed_backlog().unwrap());
     serving.certification_limit_candidate_growth_bytes(page_bytes.saturating_sub(1));
     let writes = positioned_writes(&serving);
     let outcome = prepare_rewrite(&serving, placement, [40; 32]).execute();
