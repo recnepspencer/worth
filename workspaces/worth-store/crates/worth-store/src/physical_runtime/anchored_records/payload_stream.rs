@@ -1,5 +1,5 @@
 //! Logical owner payload from one exact protected-reader anchor.
-use super::verified_value::AnchoredValueStream;
+use super::{membership::SelectedRecord, verified_value::AnchoredValueStream};
 use super::{
     AnchoredRecordName, AnchoredRecordReadFailure as Failure, AnchoredRecordVersion,
     AnchoredRecords,
@@ -58,7 +58,7 @@ impl AnchoredRecords<'_> {
         let stream = AnchoredValueStream::open(
             reader,
             name,
-            anchor,
+            SelectedRecord::of(anchor),
             Some(maximum_payload_bytes),
             Some(request),
         )?;

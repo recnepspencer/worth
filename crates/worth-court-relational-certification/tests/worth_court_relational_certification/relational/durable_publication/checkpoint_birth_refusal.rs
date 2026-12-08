@@ -30,7 +30,7 @@ fn complete_refuses_recovered_empty_without_original_birth_authority() {
                 current_members: &[],
                 source: None
             },
-            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained
+            worth_relational::facade::durability::RelationalCheckpointMemberPlacement::Retained
         ),
         Err(Denial::OriginalAuthorityUnavailable)
     ));
@@ -110,7 +110,7 @@ fn complete_empty_archive_and_initial_installation_preserve_unused_original_sche
                 current_members: &[],
                 source: None,
             },
-            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
+            worth_relational::facade::durability::RelationalCheckpointMemberPlacement::Retained,
         )
         .unwrap();
     let held = budget.charged_memory_bytes();

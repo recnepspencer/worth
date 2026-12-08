@@ -33,6 +33,14 @@ The proof shows:
   (`dropping_peak_le`); holding every chunk peaks at their sum
   (`holding_peak_ge_sum`). The Rust court's sixteen 2 MiB chunks under a
   5 MiB ceiling are the instance `sixteen_chunks_under_ceiling`.
+- **Bounded ledger writes.** Each ledger frame lists at most the previous
+  frame and the new chunk (`append_table_bound`). The predecessor link
+  preserves the earlier roster (`append_preserves_reach`) and projects the
+  same staged chunks as the abstract publication (`stage_chain_projection`).
+  Copying the prior roster exceeds the two-locator bound at the second stage
+  (`flat_append_exceeds_table_bound`). The Rust court measures the persisted
+  frame length across appends. Finalize and cleanup walk the authenticated
+  chain under one protected root.
 - **Reclamation exactness.** `abort`, and the reclaim on the next `begin`
   (also after a crash), release exactly the ledgered records and keep every
   live member's route (`abort_releases_exactly`, `begin_releases_exactly`,
@@ -40,6 +48,8 @@ The proof shows:
   adopt and none the new value lists (`finalize_releases`). Reachability and
   anchor locality between ledger and target hold across every operation
   (`inv_stage`, `inv_begin`, `inv_abort`, `inv_finalize`, `inv_crash`).
+  The chain's release roster includes the predecessor frames and excludes
+  adopted chunks (`release_chain_roster`).
 
 Not modeled: a chunk whose member batch completed but whose ledger step did
 not is unreferenced residue, at most one chunk per interrupted stage, the same
@@ -53,7 +63,7 @@ resistance makes equivalent.
 |---|---|
 | `worth-store/.../anchored_records/staging/session.rs` `begin_staging`, `stage`, `abort` | `begin`, `stage`, `abort` |
 | `staging/role.rs` `decide_adoption` | `admitsStaged` in `finalize` |
-| `staging/ledger.rs` `session_descriptor`, `released_except` | `Session`, `finalize`'s release |
+| `staging/ledger.rs` `session_descriptor`, `roster`, `add_frame`, `released_except` | `Session`, `LedgerChain`, `release_chain_roster` |
 | `staging/reclamation.rs` `empty_ledger` | `begin`, `abort` release |
 | `staging/finalize.rs` `adopting` | `finalize_refuses_mismatch` checks |
 | `publication/operation/anchor_step.rs` `prepare` | `finalize`'s single state update |

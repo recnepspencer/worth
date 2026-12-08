@@ -1,15 +1,25 @@
 //! Complete captures only original Full DATA; ACK retains displaced SDK nodes.
 use super::*;
-use crate::durability::data::recovery_stop::RelationalRecoveryStop;
+use crate::durability::data::{
+    native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial as Denial,
+    recovery_stop::RelationalRecoveryStop,
+};
+use crate::durability::medium::RelationalDurableMemberLocator as Locator;
 use crate::storage::overlay::PartitionContentDigestError;
+use crate::storage::residency::chunked::member_io::ChunkMemberSink;
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
+
+/// Complete region encoders emit funded frames and sealed pages individually.
+pub trait CompleteRegionMemberSink: ChunkMemberSink {
+    fn emit(&mut self, locator: Locator, bytes: ExecutionImmutableBytes) -> Result<(), Denial>;
+}
 
 #[derive(Debug)]
 pub struct CapturedCompleteRegion {
     pub leaf: RelationalCheckpointRegion,
-    pub members: Vec<RelationalCheckpointMember>,
     pub publication: RelationalCheckpointRegionPublication,
 }
+
 #[derive(Debug)]
 pub struct RetiredRegionCheckpointBindings {
     pub _original: ExecutionOrderedMap<[u8; 32], RecordedRegionCheckpoint>,
@@ -101,7 +111,8 @@ impl RelationalRegionResidency {
         schema: &dyn RelationalRegionSchema,
         schema_digest: [u8; 32],
         symbols: &dyn crate::symbols::data::SymbolTextLookup,
-    ) -> Result<CapturedCompleteRegion, RelationalRecoveryStop> {
+        sink: &mut dyn CompleteRegionMemberSink,
+    ) -> Result<CapturedCompleteRegion, Denial> {
         let region = lease.resident_region();
         let computed;
         let commitment = match region.commitment.as_ref() {
@@ -142,22 +153,23 @@ impl RelationalRegionResidency {
             schema_digest,
             symbols,
             request,
+            sink,
         )?;
         let partition = &region.partition;
         let leaf = RelationalCheckpointRegion {
             kind_authority: captured.kind_authority,
             partition_id: partition.partition_id,
             content_digest: commitment.digest(partition.partition_id),
-            directory: captured.directory.descriptor,
+            directory: captured.directory,
             live_counts: super::super::LiveRecordCounts::from_partition(partition),
             entity_slots: partition.entity_arena.slot_count(),
             relation_slots: partition.relation_arena.slot_count(),
             unavailable_records: partition.entity_arena.lifecycle_counts().unavailable
                 + partition.relation_arena.lifecycle_counts().unavailable,
-            head: captured.head.summary.0,
-            head_pages: Arc::new(captured.head.roster),
-            history: captured.history.0,
-            chunks: Arc::new(captured.chunks.placement),
+            head: captured.head.0,
+            head_pages: Arc::new(captured.head.1),
+            history: captured.history,
+            chunks: Arc::new(captured.chunks),
         };
         let recorded = RecordedRegionCheckpoint {
             leaf: leaf.clone(),
@@ -165,27 +177,6 @@ impl RelationalRegionResidency {
         };
         Ok(CapturedCompleteRegion {
             leaf,
-            members: [
-                RelationalCheckpointMember::New {
-                    locator: captured.head.summary.0,
-                    bytes: captured.head.summary.1,
-                },
-                RelationalCheckpointMember::New {
-                    locator: captured.history.0,
-                    bytes: captured.history.1,
-                },
-            ]
-            .into_iter()
-            .chain(
-                captured
-                    .head
-                    .pages
-                    .into_iter()
-                    .map(|(locator, bytes)| RelationalCheckpointMember::New { locator, bytes }),
-            )
-            .chain(chunk_members(captured.chunks.members))
-            .chain(chunk_members(captured.directory.members))
-            .collect(),
             publication: RelationalCheckpointRegionPublication {
                 cell: Self::downgrade(self),
                 schema_digest,

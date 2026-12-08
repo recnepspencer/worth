@@ -44,17 +44,14 @@ fn fixture() -> Fixture {
 }
 
 fn captured(fixture: &Fixture, request: &ExecutionRequest<'_, '_>) -> CapturedCompleteRegion {
-    fixture
-        .prepared
-        .retention
-        .cell()
-        .capture_complete_for_request(
-            request,
-            fixture.schema.as_ref(),
-            fixture.schema_digest,
-            &fixture.symbols,
-        )
-        .unwrap()
+    capture_complete_region(
+        fixture.prepared.retention.cell(),
+        request,
+        fixture.schema.as_ref(),
+        fixture.schema_digest,
+        &fixture.symbols,
+    )
+    .unwrap()
 }
 fn bytes(member: &RelationalCheckpointMember) -> &worth_execution::ExecutionImmutableBytes {
     match member {
@@ -137,12 +134,12 @@ fn complete_full_current_wire_matches_prior_nontrivial_head_and_history_bytes() 
         )
         .unwrap();
         let emitted = captured(&fixture, &request);
-        assert_eq!(bytes(&emitted.members[0]).as_ref(), old.head.summary.1);
+        assert_eq!(member(&emitted, emitted.leaf.head).as_ref(), old.head.summary.1);
         assert_eq!(*emitted.leaf.head_pages, old.head.roster);
         for (locator, page) in &old.head.pages {
             assert_eq!(member(&emitted, *locator).as_ref(), page.as_slice());
         }
-        assert_eq!(bytes(&emitted.members[1]).as_ref(), old.history.1);
+        assert_eq!(member(&emitted, emitted.leaf.history).as_ref(), old.history.1);
         assert_eq!(emitted.leaf.head, old.head.summary.0);
         assert_eq!(emitted.leaf.history, old.history.0);
         assert_eq!(emitted.leaf.kind_authority, old.kind_authority);
@@ -156,7 +153,7 @@ fn complete_full_current_wire_matches_prior_nontrivial_head_and_history_bytes() 
         let frame = RelationalRegionImage::decode(
             lane,
             &mut |_, _| Ok(()),
-            bytes(&emitted.members[1]),
+            member(&emitted, emitted.leaf.history),
             emitted.leaf.history,
             emitted.leaf.partition_id,
             fixture.schema_digest,
@@ -260,17 +257,14 @@ fn complete_region_emitted_byte_alias_retains_only_its_actual_grant() {
         None,
     );
     assert!(matches!(
-        fixture
-            .prepared
-            .retention
-            .cell()
-            .capture_complete_for_request(
-                &ExecutionRequest::serial(&denied),
-                fixture.schema.as_ref(),
-                fixture.schema_digest,
-                &fixture.symbols
-            ),
-        Err(RelationalRecoveryStop::Request(_))
+        capture_complete_region(
+            fixture.prepared.retention.cell(),
+            &ExecutionRequest::serial(&denied),
+            fixture.schema.as_ref(),
+            fixture.schema_digest,
+            &fixture.symbols,
+        ),
+        Err(crate::durability::data::RelationalNativeCheckpointCaptureDenial::Request(_))
     ));
     assert_eq!(denied_budget.charged_memory_bytes(), 0);
     assert!(fixture
@@ -284,7 +278,7 @@ fn complete_region_emitted_byte_alias_retains_only_its_actual_grant() {
     let budget = SerialMemoryBudget::new(Some(64 * 1024 * 1024));
     let host = SerialRequest::from_memory(budget.clone(), CancellationSource::new().token(), None);
     let emitted = captured(&fixture, &ExecutionRequest::serial(&host));
-    let alias = bytes(&emitted.members[0]).clone();
+    let alias = member(&emitted, emitted.leaf.head).clone();
     let payload_bill = alias.charged_payload_bytes().unwrap();
     assert!(payload_bill > 0);
     // The SDK owns its private byte-control layout. Independently construct one

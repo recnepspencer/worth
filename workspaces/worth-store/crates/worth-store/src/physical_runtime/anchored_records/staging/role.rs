@@ -16,9 +16,10 @@ type Failure = AnchoredRecordPublicationFailure;
 
 /// The staging role of a publication; ordinary publications have none.
 pub(in crate::physical_runtime::anchored_records) enum StagingRole {
-    /// A step of the ledger itself: its selected frame may be carried as a
-    /// member, so no ledger record is released until the session ends.
-    Ledger,
+    /// A ledger step links to the selected frame and preserves the chain.
+    LedgerAppend,
+    /// A reset releases the verified records named by the expected ledger.
+    LedgerClear(Vec<PersistedRecordIdentity>),
     /// A session's final value: its staged members are adopted, and the same
     /// root step empties the ledger, releasing every record it reaches that
     /// the value does not adopt.
@@ -49,6 +50,7 @@ impl AnchoredRecords<'_> {
         reader: &PhysicalRecordReader,
         adoption: Option<&StagedAdoption>,
         members: &AdmittedMembers,
+        interruption: Option<&worth_execution::ExecutionInterruptionView>,
     ) -> Result<Option<LedgerAdvance>, Failure> {
         let Some(adoption) = adoption else {
             return match members.staged().next() {
@@ -65,16 +67,17 @@ impl AnchoredRecords<'_> {
                 ledger.generation() == adoption.ledger_generation && ledger.owned_by(adoption.token)
             })
             .ok_or(Failure::Staging(Refusal::Superseded))?;
+        let roster = ledger.roster(reader, interruption)?;
         let mut adopted = BTreeSet::new();
         for (index, member) in members.staged() {
-            if member.session() != adoption.token || !ledger.lists(&member.locator()) {
+            if member.session() != adoption.token || !roster.lists(&member.locator()) {
                 return Err(Failure::Staging(Refusal::StagedMemberNotAdmitted { index }));
             }
             adopted.insert(member.locator().record().persisted());
         }
         Ok(Some(LedgerAdvance {
             expected_generation: ledger.generation(),
-            released: ledger.released_except(&adopted),
+            released: roster.released_except(&adopted),
             payload: EMPTY_LEDGER_PAYLOAD,
         }))
     }

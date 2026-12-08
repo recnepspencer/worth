@@ -1,6 +1,7 @@
 //! ID ranges and spelling buckets reuse exact borrowed dictionary entries
 //! and carry prior cold symbol pages forward without re-reading them.
 use super::super::encode_dictionary;
+use super::super::map_stop;
 use super::*;
 use contracts::symbols::data::stored_text::StoredSymbolText;
 use contracts::symbols::data::Symbol;
@@ -15,7 +16,7 @@ pub(super) fn capture(
     dictionary: &OriginalSymbolDictionary<'_>,
     prior: Option<&RelationalCheckpointManifest>,
     request: &ExecutionRequest<'_, '_>,
-    members: &mut ExecutionOrderedMap<RelationalDurableMemberLocator, RelationalCheckpointMember>,
+    members: &mut PermanentMembers<'_, '_, '_, '_>,
 ) -> Result<(CheckpointPages, CheckpointSymbolBuckets), Denial> {
     let mut ordered_by_id = ExecutionOrderedMap::<(u64, u64), RelationalCheckpointPage>::default();
     let mut occupied_by_range = ExecutionOrderedMap::<u64, [u64; 4]>::default();
@@ -80,7 +81,6 @@ pub(super) fn capture(
         let member = add(
             members,
             encode_dictionary(page.len(), || page.iter().copied(), request).map_err(stop)?,
-            request,
         )?;
         let row =
             RelationalCheckpointPage::from_ids(page.iter().map(|(id, _)| u64::from(id.0)), member)
@@ -152,7 +152,6 @@ pub(super) fn capture(
                     request,
                 )
                 .map_err(stop)?,
-                request,
             )?;
             if seen.contains_key(&member) {
                 return Err(Denial::OriginalAuthorityUnavailable);
@@ -179,7 +178,7 @@ fn carry_prior_symbols<'a>(
     occupied_by_range: &mut ExecutionOrderedMap<u64, [u64; 4]>,
     id_page_members: &mut ExecutionOrderedMap<RelationalDurableMemberLocator, ()>,
     prior_buckets: &mut [Option<&'a [RelationalDurableMemberLocator]>; 256],
-    members: &mut ExecutionOrderedMap<RelationalDurableMemberLocator, RelationalCheckpointMember>,
+    members: &mut PermanentMembers<'_, '_, '_, '_>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), Denial> {
     if prior.symbol_identity_frontier == 0
@@ -231,20 +230,12 @@ fn carry_prior_symbols<'a>(
 }
 
 fn carry_member(
-    members: &mut ExecutionOrderedMap<RelationalDurableMemberLocator, RelationalCheckpointMember>,
+    members: &mut PermanentMembers<'_, '_, '_, '_>,
     locator: RelationalDurableMemberLocator,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), Denial> {
     contracts::execution::request_custody::check_request(request).map_err(Denial::Request)?;
-    if members.get(&locator).is_none() {
-        members
-            .insert_cloned_native_for_request(
-                &locator,
-                &RelationalCheckpointMember::Carried { locator },
-                *request,
-            )
-            .map_err(map_stop)?;
-    }
+    members.record(RelationalCheckpointMember::Carried { locator })?;
     Ok(())
 }
 

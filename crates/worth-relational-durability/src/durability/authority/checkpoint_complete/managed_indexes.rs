@@ -14,7 +14,8 @@ use super::super::checkpoint_components::CapturedCompleteComponents;
 use super::branches::BranchImages;
 use crate::durability::data::{
     RelationalCheckpointArtifactPolicy, RelationalCheckpointManifest, RelationalCheckpointMember,
-    RelationalIsolatedMemberPlacement, RelationalManagedIndexCheckpointEntry as Entry,
+    RelationalCheckpointMemberKind,
+    RelationalCheckpointMemberPlacement, RelationalManagedIndexCheckpointEntry as Entry,
 };
 use crate::durability::derived_index_artifacts::managed_position::position;
 use crate::durability::log::native_checkpoint_codec::managed_index_chunks::{
@@ -50,7 +51,7 @@ pub(super) fn capture(
     branches: &BranchImages,
     prior: Option<&RelationalCheckpointManifest>,
     placement: &RelationalCheckpointArtifactPolicy<'_>,
-    isolated: &mut RelationalIsolatedMemberPlacement<'_>,
+    member_placement: &mut RelationalCheckpointMemberPlacement<'_>,
     members: &mut Members,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<Vec<Entry>, Denial> {
@@ -79,7 +80,7 @@ pub(super) fn capture(
             )) {
                 return Ok(());
             }
-            let chunks = place_artifact(&artifact, &current, isolated, members, execution)?;
+            let chunks = place_artifact(&artifact, &current, member_placement, members, execution)?;
             entries.try_reserve(1).map_err(|_| allocation())?;
             entries.push(Entry {
                 program: artifact.program,
@@ -105,16 +106,16 @@ pub(super) fn capture(
 }
 
 /// Chunks one artifact and records each chunk member: carried when the
-/// destination already selects it, otherwise placed as `isolated` directs.
+/// destination already selects it, otherwise emitted with isolated placement.
 fn place_artifact(
     artifact: &ManagedIndexCheckpointArtifact,
     current: &BTreeSet<Locator>,
-    isolated: &mut RelationalIsolatedMemberPlacement<'_>,
+    member_placement: &mut RelationalCheckpointMemberPlacement<'_>,
     members: &mut Members,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<Vec<Locator>, Denial> {
     let mut chunks = Vec::new();
-    let mut refused = false;
+    let mut refused = None;
     let emitted = emit_chunks(
         artifact,
         MANAGED_INDEX_CHUNK_PAYLOAD_BYTES,
@@ -128,26 +129,25 @@ fn place_artifact(
             let member = if current.contains(&locator) {
                 RelationalCheckpointMember::Carried { locator }
             } else {
-                match isolated {
-                    RelationalIsolatedMemberPlacement::Retained => {
-                        RelationalCheckpointMember::New { locator, bytes }
-                    }
-                    RelationalIsolatedMemberPlacement::Streamed(sink) => {
-                        sink.place(locator, bytes).map_err(|_| {
-                            refused = true;
-                            placement_refused()
-                        })?;
-                        RelationalCheckpointMember::Placed { locator }
-                    }
-                }
+                member_placement
+                    .place(
+                        RelationalCheckpointMemberKind::Isolated,
+                        locator,
+                        bytes,
+                        execution,
+                    )
+                    .map_err(|denial| {
+                        refused = Some(denial);
+                        placement_refused()
+                    })?
             };
             members
                 .insert_cloned_native_for_request(&locator, &member, *execution)
                 .map_err(map_stop)
         },
     );
-    if refused {
-        return Err(Denial::IsolatedMemberPlacement);
+    if let Some(denial) = refused {
+        return Err(denial);
     }
     emitted.map_err(capture_stop)?;
     Ok(chunks)
@@ -248,7 +248,7 @@ fn capture_allocation() -> Stop {
     )
 }
 /// Stands in for the sink's refusal inside the encoder; the capture reports
-/// `IsolatedMemberPlacement` instead.
+/// the original denial instead.
 fn placement_refused() -> Stop {
     DurabilityError::new(
         RecoveryFailureClass::ColdStorageUnavailable,

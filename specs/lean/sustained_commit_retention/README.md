@@ -1,7 +1,7 @@
 # Sustained commits: checkpoint extent retirement and the bounded managed-run ledger
 
-`SustainedCommitRetention.lean` models the retained arena index and managed
-run custody.
+`SustainedCommitRetention.lean` models retained WAL and arena headroom,
+staged-write retry binding retention, and managed run custody.
 
 - The Store reserves half the range index for allocations. Checkpoint
   maintenance evacuates fragmented arenas even when they remain dense by
@@ -10,6 +10,9 @@ run custody.
 - An atomic run holds a process-local branch lease. Clean completion drops
   that lease without publishing journal frames. Durable runs retain the
   existing handoff and discharge protocol.
+- Staged writes schedule a physical checkpoint when their retry bindings
+  need room, even if WAL bytes remain below their trigger. Durable
+  compaction retires expired terminal bindings and preserves live retries.
 
 ## Run
 
@@ -25,6 +28,8 @@ Expected: `Lean kernel audit PASSED` with no `sorry` and no axiom outside
 
 | Theorem | Property |
 |---|---|
+| `staging_without_binding_pressure_would_refuse` | tiny staged writes can fill a binding registry below the WAL trigger |
+| `compaction_keeps_live_retry`, `compaction_retires_expired_retry` | a durable cut retains live leases and retires expired, previously compacted and unpinned terminal bindings |
 | `default_budget`, `home_budget` | the default index funds 15 ranges, the Home's 255 |
 | `default_index_defers_the_ninth_hole` | the measured cliff: with 15 ranges an isolated release after 8 holes is deferred |
 | `home_index_retires_up_to_the_batch_share` | a new hole can retire when the resulting Home index has at most 128 free ranges |

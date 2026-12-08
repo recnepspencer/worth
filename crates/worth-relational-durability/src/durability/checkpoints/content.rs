@@ -17,7 +17,6 @@ use worth_relational_storage::internal_port::durability::medium::cold_source::{
     RelationalDurableColdSource, RelationalDurableMemberLocator,
 };
 use worth_relational_storage::internal_port::storage::data::checkpoint_member::RelationalCheckpointMember;
-pub mod root_capture;
 
 pub(crate) fn capture(
     execution: &ExecutionRequest<'_, '_>,
@@ -53,7 +52,7 @@ pub(crate) fn capture(
             identity: frame.identity(),
             member: locator,
         });
-        Ok(())
+        Ok::<(), Denial>(())
     })?;
     Ok(content)
 }

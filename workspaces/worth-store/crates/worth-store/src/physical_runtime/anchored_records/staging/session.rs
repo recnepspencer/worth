@@ -8,7 +8,7 @@ use super::super::{
     AnchoredRecordMember, AnchoredRecordName, AnchoredRecordPublication,
     AnchoredRecordPublicationFailure, AnchoredRecordState, AnchoredRecords,
 };
-use super::ledger::{ledger_name, session_descriptor};
+use super::ledger::{ledger_name, session_descriptor, MAXIMUM_STAGED_CHUNKS};
 use super::member::{AnchoredRecordStagedMember, StagingToken};
 use super::reclamation::AnchoredRecordStagingReclamation;
 use super::role::StagingRole;
@@ -168,8 +168,8 @@ impl AnchoredRecordStagingSession {
     /// The chunk is verified (key, size) exactly as a publication's new
     /// member is, and placed as its variant asks (isolated or inline). When
     /// this returns, the chunk's bytes are dropped, so the caller may release
-    /// their reservation before serializing the next chunk: staging holds one
-    /// chunk plus the ledger's locator table, never the staged total.
+    /// their reservation before serializing the next chunk. Each durable
+    /// ledger frame holds at most two locators.
     pub fn stage(
         &mut self,
         records: &AnchoredRecords<'_>,
@@ -180,6 +180,11 @@ impl AnchoredRecordStagingSession {
         if chunk.written().is_none() {
             return Err(Failure::Staging(Refusal::NotNewContent));
         }
+        if self.staged == MAXIMUM_STAGED_CHUNKS {
+            return Err(Failure::TooManyMembers {
+                members: self.staged + 1,
+            });
+        }
         let members = self.ledger_members_with(records, chunk)?;
         let publication = AnchoredRecordPublication::new(
             ledger_name(),
@@ -189,7 +194,7 @@ impl AnchoredRecordStagingSession {
             self.deadline,
         )
         .with_members(members)
-        .with_staging_role(StagingRole::Ledger);
+        .with_staging_role(StagingRole::LedgerAppend);
         let receipt = records
             .publish_observing(publication, interruption.map(Arc::new))
             .map_err(superseded_on_conflict)?;
@@ -220,7 +225,7 @@ impl AnchoredRecordStagingSession {
         Ok(reclaimed)
     }
 
-    /// The ledger's current members and frame, carried, then the chunk.
+    /// Carry the prior frame as a predecessor link, then write the new chunk.
     fn ledger_members_with(
         &self,
         records: &AnchoredRecords<'_>,
@@ -231,22 +236,11 @@ impl AnchoredRecordStagingSession {
         if ledger.as_ref().map_or(0, |ledger| ledger.generation()) != self.ledger_generation {
             return Err(Failure::Staging(Refusal::Superseded));
         }
-        let carried = ledger
-            .as_ref()
-            .map_or(0, |ledger| ledger.members().len() + 1);
-        let mut members = Vec::new();
-        members
-            .try_reserve_exact(carried + 1)
-            .map_err(|_| Failure::TooManyMembers {
-                members: carried + 1,
-            })?;
+        let mut members = Vec::with_capacity(1 + usize::from(ledger.is_some()));
         if let Some(ledger) = &ledger {
-            members.extend(
-                ledger
-                    .members()
-                    .iter()
-                    .map(|locator| AnchoredRecordMember::Carried { locator: *locator }),
-            );
+            if ledger.holds_staged_records() && !ledger.owned_by(self.token) {
+                return Err(Failure::Staging(Refusal::Superseded));
+            }
             members.push(AnchoredRecordMember::Carried {
                 locator: ledger.frame(),
             });

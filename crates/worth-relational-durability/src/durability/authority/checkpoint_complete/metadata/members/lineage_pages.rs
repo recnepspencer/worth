@@ -1,4 +1,5 @@
 //! Exact original node pages and event pages with funded routing directories.
+use super::super::map_stop;
 use super::super::{encode_lineage, encode_lineage_events, OriginalLineageEvent};
 use super::*;
 use worth_relational_contracts::internal_port as contracts;
@@ -6,7 +7,7 @@ pub(super) fn capture(
     lineage: &OriginalCheckpointLineage<'_>,
     prior: Option<&RelationalCheckpointManifest>,
     request: &ExecutionRequest<'_, '_>,
-    members: &mut ExecutionOrderedMap<RelationalDurableMemberLocator, RelationalCheckpointMember>,
+    members: &mut PermanentMembers<'_, '_, '_, '_>,
 ) -> Result<(CheckpointPages, CheckpointLineageEventPages), Denial> {
     let ranges = || {
         lineage.nodes.chunk_by(|a, b| {
@@ -22,11 +23,7 @@ pub(super) fn capture(
         }
     }
     for page in ranges() {
-        let member = add(
-            members,
-            encode_lineage(page, request).map_err(stop)?,
-            request,
-        )?;
+        let member = add(members, encode_lineage(page, request).map_err(stop)?)?;
         insert_node(
             &mut ordered,
             RelationalCheckpointPage::from_ids(page.iter().map(|node| node.lineage_id().0), member)
@@ -62,7 +59,7 @@ pub(super) fn capture(
 fn append_events(
     page: &[OriginalLineageEvent<'_>],
     request: &ExecutionRequest<'_, '_>,
-    members: &mut ExecutionOrderedMap<RelationalDurableMemberLocator, RelationalCheckpointMember>,
+    members: &mut PermanentMembers<'_, '_, '_, '_>,
     directory: &mut CheckpointLineageEventPagesBuilder,
 ) -> Result<(), Denial> {
     let encoded = encode_lineage_events(page, request).map_err(stop)?;
@@ -94,7 +91,7 @@ fn append_events(
         append_events(left, request, members, directory)?;
         return append_events(right, request, members, directory);
     }
-    let member = add(members, encoded, request)?;
+    let member = add(members, encoded)?;
     directory.push(
         member,
         page.iter()
@@ -104,20 +101,12 @@ fn append_events(
 }
 
 fn carry_member(
-    members: &mut ExecutionOrderedMap<RelationalDurableMemberLocator, RelationalCheckpointMember>,
+    members: &mut PermanentMembers<'_, '_, '_, '_>,
     locator: RelationalDurableMemberLocator,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), Denial> {
     contracts::execution::request_custody::check_request(request).map_err(Denial::Request)?;
-    if members.get(&locator).is_none() {
-        members
-            .insert_cloned_native_for_request(
-                &locator,
-                &RelationalCheckpointMember::Carried { locator },
-                *request,
-            )
-            .map_err(map_stop)?;
-    }
+    members.record(RelationalCheckpointMember::Carried { locator })?;
     Ok(())
 }
 fn insert_node(

@@ -38,16 +38,18 @@ The reachability and anchor-locality invariant holds across every operation
 (`inv_stage`, `inv_begin`, `inv_abort`, `inv_finalize`, `inv_crash`).
 -/
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/session.rs:106-151 sha256:a9cdb33a0cbdcd3642c7b1a01e20194563e9bec451a28f23f6d94b41f166488c
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/session.rs:173-203 sha256:808026451ad9147afe72e2bae327d3d600d4b70c3a97e7b59c348451c1fbeb06
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/session.rs:206-221 sha256:dbbd64007bafde6546be350d134d7e161a47efcf5b9bcfb76c43c5fa0ed1fd90
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/session.rs:224-256 sha256:718c827dad2b6a20e7405f59c2f6c93abfad01f8cb4eb9c51ab03babe6b6e322
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/session.rs:265-276 sha256:05bad4269eee765d198c1450599a44de730b44a3c47c12d5884e31058ea72adb
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/role.rs:47-80 sha256:ac1ff37f927c1c53bb658af2f9c47b5642f74249e6b521448d03b73ed5efba2e
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/ledger.rs:33-48 sha256:e4cf2bab8d17f04ad60fdfd2fe3552ad4d4802e6d3b15fc8c6ecca5a626a5d5d
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/ledger.rs:90-103 sha256:f1b7d4c81061e4df8060a3bb146fb9b0626e63526fd32ce47c226cfde27be92b
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/reclamation.rs:47-98 sha256:0d869497cb5081f2fd25d4df2a681733e258712a89754914615c0f7dab737208
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/session.rs:173-208 sha256:6a01c61b0c3afe48bb233dfe87f98b4537aec71e8b723999451a342a5faaa21d
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/session.rs:211-226 sha256:dbbd64007bafde6546be350d134d7e161a47efcf5b9bcfb76c43c5fa0ed1fd90
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/session.rs:229-250 sha256:b1dfe715649bf8c6f092c38b2e2f8120deb3cb99fcd3942193daf667ec0b20fb
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/session.rs:259-270 sha256:05bad4269eee765d198c1450599a44de730b44a3c47c12d5884e31058ea72adb
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/role.rs:48-83 sha256:ab05e32fd97915f1adbc92aa4b1c6ead1b4602e434f109623ad999598b0b0454
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/ledger.rs:34-49 sha256:31ce7c87f9ff4ccdca546efb904419d8f53155ebd8cecfbb1162fb40b383fd49
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/ledger.rs:81-129 sha256:5469817c8616161f007aa481ba9ee925896a10cc918675b0276312b3913abd5c
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/ledger.rs:142-157 sha256:99e6609e713c559d358c1d70bf6c08f994385f125c69e6e76ff8e4f6407a9ee9
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/ledger.rs:165-177 sha256:e137d78d8846c945adfc0641941926684a6dbf3f4916aded0872b2d145ff8ac9
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/reclamation.rs:47-101 sha256:fc4a1af48ad0c59baf0da862de97b3c57453e98a2d017eadb9da774d21b8df01
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/finalize.rs:70-128 sha256:2044b023be84ade324a5a132c8e7bd4563675420790cd20a22b69a75159b62a3
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/current.rs:72-82 sha256:b547bd706e42d712f269ec68308950db118c155c7d5cd67a5562742ad7934b77
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/current.rs:73-113 sha256:17e11472fc6e44ed14f4e6a8c3dffab3879d9ddd13ae9666d6bda48b93c606b2
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/operation/anchor_step.rs:31-96 sha256:7bbab5a2038264cebab2998598ac46589f56f3a700782425c0acdc23a87972a8
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/member.rs:123-134 sha256:780b04c646417dcee12bb64beaa9b761593ef2b7636892d7aa1dbcbff4356794
 -- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:143-198 sha256:4be250c7db66d0747a50d9caf61eb193f8bb28ea842f55a01e32159dea976a68
@@ -84,6 +86,55 @@ structure Value where
 structure Ledger where
   owner : Option Session
   members : List Nat
+
+/-- Durable roster behind the staging anchor. A step names its new chunk and
+the preceding frame, when one exists. `empty (some frame)` is a prior reset. -/
+inductive LedgerChain where
+  | empty (frame : Option Nat)
+  | step (frame chunk : Nat) (prior : LedgerChain)
+
+def LedgerChain.head : LedgerChain → Option Nat
+  | .empty frame => frame
+  | .step frame _ _ => some frame
+
+def LedgerChain.table : LedgerChain → List Nat
+  | .empty _ => []
+  | .step _ chunk prior => prior.head.toList ++ [chunk]
+
+def LedgerChain.chunks : LedgerChain → List Nat
+  | .empty _ => []
+  | .step _ chunk prior => chunk :: prior.chunks
+
+def LedgerChain.roster : LedgerChain → List Nat
+  | .empty frame => frame.toList
+  | .step frame chunk prior => frame :: chunk :: prior.roster
+
+/-- A stage writes at most two locators regardless of accumulated history. -/
+theorem append_table_bound (prior : LedgerChain) (frame chunk : Nat) :
+    (LedgerChain.step frame chunk prior).table.length ≤ 2 := by
+  cases prior with
+  | empty head => cases head <;> simp [LedgerChain.table, LedgerChain.head]
+  | step => simp [LedgerChain.table, LedgerChain.head]
+
+/-- A flat append that copies the previous frame and its chunk already
+exceeds the linked table's bound at the second stage. -/
+theorem flat_append_exceeds_table_bound :
+    ((LedgerChain.step 1 2 (.empty none)).roster ++ [3]).length > 2 := by
+  decide
+
+/-- Keeping the predecessor route preserves the entire roster it reaches. -/
+theorem append_preserves_reach (prior : LedgerChain) (frame chunk record : Nat)
+    (h : record ∈ prior.roster) : record ∈ (LedgerChain.step frame chunk prior).roster :=
+  List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h)
+
+theorem chunk_in_roster (chain : LedgerChain) (record : Nat) :
+    record ∈ chain.chunks → record ∈ chain.roster := by
+  induction chain with
+  | empty => simp [LedgerChain.chunks]
+  | step frame chunk prior ih =>
+    simp only [LedgerChain.chunks, LedgerChain.roster, List.mem_cons]
+    intro h
+    exact Or.inr (h.imp_right ih)
 
 structure Store where
   runtime : Nat
@@ -126,6 +177,14 @@ theorem mem_release {record : Nat} {routed released : List Nat} :
     record ∈ release routed released ↔ record ∈ routed ∧ record ∉ released := by
   simp [release]
 
+/-- Clearing the ledger releases precisely the reachable records the final
+value did not adopt. This includes predecessor frames. -/
+theorem release_chain_roster (chain : LedgerChain) (record : Nat)
+    (routed adopted : List Nat) :
+    record ∈ release routed (chain.roster.filter fun r => decide (r ∉ adopted)) ↔
+      record ∈ routed ∧ (record ∈ chain.roster → record ∈ adopted) := by
+  simp [mem_release]
+
 /-! ## Operations -/
 
 /-- `begin_staging`: refuses a moved target, then empties the ledger of
@@ -145,6 +204,17 @@ def stage (st : Store) (session : Session) (record : Nat) : Except Refusal (Stor
   else .ok ({ st with
     ledger := { st.ledger with members := record :: st.ledger.members }
     routed := record :: st.routed }, { session, record })
+
+theorem stage_chain_projection {st st' : Store} {session : Session} {record frame : Nat}
+    {handle : Handle} {prior : LedgerChain} (old : prior.chunks = st.ledger.members)
+    (h : stage st session record = .ok (st', handle)) :
+    (LedgerChain.step frame record prior).chunks = st'.ledger.members := by
+  unfold stage at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  cases h
+  simp [LedgerChain.chunks, old]
 
 /-- `abort` / `empty_ledger`: releases every ledgered record. -/
 def abort (st : Store) (session : Session) : Except Refusal Store :=

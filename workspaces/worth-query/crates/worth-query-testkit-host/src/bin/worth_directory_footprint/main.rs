@@ -20,7 +20,7 @@ use worth_query_host::facade::{
     branches::{BranchDenial, BranchName, MergeOutcome, PreviewOutcome},
     product::WorthQueryApplicationProductBranchCloseDenial,
     WorthQueryApplicationHomeCloseOutcome, WorthQueryApplicationHomeCloseReport,
-    WorthQueryHomeCloseOptions, WorthQueryHostSession,
+    WorthQueryHomeCloseOptions, WorthQueryHostSession, DEFAULT_HOST_EXECUTION_POLICY,
 };
 
 type Session<'home> = WorthQueryHostSession<'home, DocumentSchema, DocumentProgram>;
@@ -44,7 +44,10 @@ fn exercise(count: u64, batch: u64, edits: u64, cycles: u64) {
     let directory = ProfileDirectory::open_fresh();
     let path = directory.path();
     let clock = WorthQueryAdmissionClock::system();
-    let home = stage("open empty", path, &clock, || open(path, &clock));
+    let close_checkpoint_only = std::env::var_os("WORTH_PROFILE_CLOSE_CHECKPOINT_ONLY").is_some();
+    let home = stage("open empty", path, &clock, || {
+        open(path, &clock, close_checkpoint_only)
+    });
     {
         let session = home.local_session(local_owner(), &clock).unwrap();
         stage("ingest", path, &clock, || {
@@ -86,7 +89,15 @@ fn exercise(count: u64, batch: u64, edits: u64, cycles: u64) {
             session.query(term(key)).unwrap(),
         );
     }
-    stage("close", path, &clock, || {
+    let uncovered_head = close_checkpoint_only.then(|| {
+        let before = home
+            .inspect_checkpoint(DEFAULT_HOST_EXECUTION_POLICY)
+            .unwrap();
+        assert!(before.journals[0].covered < before.journals[0].head);
+        assert!(before.pending.is_none());
+        before.journals[0].head
+    });
+    let covered = stage("close", path, &clock, || {
         let closed = home
             .close_with(WorthQueryHomeCloseOptions::DEFAULT)
             .unwrap();
@@ -96,11 +107,29 @@ fn exercise(count: u64, batch: u64, edits: u64, cycles: u64) {
         else {
             panic!("the Directory Home closes");
         };
-        println!("close checkpoint: {:?}", checkpoint.as_ref().err());
+        let selected = checkpoint
+            .as_ref()
+            .expect("default allowance selects the close checkpoint");
+        let covered = selected.covered().0;
+        assert!(covered > 1, "the close checkpoint covers the ingest");
+        if let Some(head) = uncovered_head {
+            assert_eq!(
+                covered, head,
+                "close captured the previously uncovered tail"
+            );
+        }
+        println!("close checkpoint selected: {selected:?}");
         closed.reclaim();
+        covered
     });
-    let home = stage("reopen", path, &clock, || open(path, &clock));
+    let home = stage("reopen", path, &clock, || {
+        open(path, &clock, close_checkpoint_only)
+    });
     stage("read after reopen", path, &clock, || {
+        let inspection = home
+            .inspect_checkpoint(DEFAULT_HOST_EXECUTION_POLICY)
+            .unwrap();
+        assert_eq!(inspection.journals[0].covered, covered);
         let session = home.local_session(local_owner(), &clock).unwrap();
         let key = expected_probe(cycles);
         assert_reads(

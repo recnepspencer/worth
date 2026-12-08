@@ -57,10 +57,24 @@ pub fn seal_region_chunks<E>(
     partition: &PartitionState,
     charge: &mut dyn FnMut(u64, u64) -> Result<(), E>,
 ) -> Result<SealedRegionChunks, RegionChunkCaptureError<E>> {
+    let mut sink = CollectedMembers::default();
+    let placement = emit_region_chunks(partition, charge, &mut sink)?;
+    Ok(SealedRegionChunks {
+        placement,
+        members: sink.members,
+    })
+}
+
+pub(in crate::internal_port::storage::residency) fn emit_region_chunks<E>(
+    partition: &PartitionState,
+    charge: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+    sink: &mut dyn ChunkMemberSink,
+) -> Result<RegionChunkPlacement, RegionChunkCaptureError<E>> {
     let mut chunks = Vec::new();
     let mut pass = DomainPass {
         sink: ChargingSink {
-            collected: CollectedMembers::default(),
+            sink,
+            members: Default::default(),
             charge,
             stop: None,
         },
@@ -72,26 +86,17 @@ pub fn seal_region_chunks<E>(
         Some(&partition.adjacency),
     )?;
     let relation_domain = pass.seal(SlotDomain::Relation, &partition.relation_arena, None)?;
-    let sink = pass.sink.collected;
+    let members = pass.sink.members.into_iter().collect();
     let entries = chunks
         .iter()
         .map(|(semantic, _)| semantic.clone())
         .collect::<Vec<_>>();
-    let mut members = sink
-        .members
-        .iter()
-        .map(|(locator, _)| *locator)
-        .collect::<Vec<_>>();
-    members.sort_unstable();
-    Ok(SealedRegionChunks {
-        placement: RegionChunkPlacement {
-            entity_domain,
-            relation_domain,
-            root_semantic_merkle: root_semantic_merkle(&entries),
-            chunks,
-            members,
-        },
-        members: sink.members,
+    Ok(RegionChunkPlacement {
+        entity_domain,
+        relation_domain,
+        root_semantic_merkle: root_semantic_merkle(&entries),
+        chunks,
+        members,
     })
 }
 
@@ -105,7 +110,8 @@ pub fn seal_refusal_cause(refusal: ChunkSealRefusal) -> Cause {
 }
 
 struct ChargingSink<'p, E> {
-    collected: CollectedMembers,
+    sink: &'p mut dyn ChunkMemberSink,
+    members: std::collections::BTreeSet<RelationalDurableMemberLocator>,
     charge: &'p mut dyn FnMut(u64, u64) -> Result<(), E>,
     stop: Option<E>,
 }
@@ -116,14 +122,16 @@ impl<E> ChunkMemberSink for ChargingSink<'_, E> {
         locator: RelationalDurableMemberLocator,
         bytes: Vec<u8>,
     ) -> Result<(), Cause> {
-        if self.collected.contains(&locator) {
+        if self.members.contains(&locator) {
             return Ok(());
         }
         if let Err(stop) = (self.charge)(0, bytes.len() as u64) {
             self.stop = Some(stop);
             return Err(Cause::MemoryExhausted);
         }
-        self.collected.put(locator, bytes)
+        self.sink.put(locator, bytes)?;
+        self.members.insert(locator);
+        Ok(())
     }
 }
 

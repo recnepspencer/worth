@@ -127,16 +127,16 @@ impl ContentDirectory {
         })?;
         Ok(records)
     }
-    pub fn visit_frames(
+    pub fn visit_frames<E: From<Denial>>(
         &self,
         execution: &ExecutionRequest<'_, '_>,
-        callback: &mut dyn FnMut(&RelationalContentFrame) -> Result<(), Denial>,
-    ) -> Result<(), Denial> {
+        callback: &mut dyn FnMut(&RelationalContentFrame) -> Result<(), E>,
+    ) -> Result<(), E> {
         let mut previous = None;
         for ((identity, record), frame) in self.occurrences.iter() {
             control::run(execution, |control| control.checkpoint(1))?;
             if record.is_none() {
-                return Err(Denial::EncodingInconsistency);
+                return Err(Denial::EncodingInconsistency.into());
             }
             if previous != Some(*identity) {
                 callback(frame)?;

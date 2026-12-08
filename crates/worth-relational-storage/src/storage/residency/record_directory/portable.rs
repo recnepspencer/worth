@@ -41,14 +41,23 @@ impl RegionRecordDirectory {
         lane: &ReconstructionLane<'_>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<SealedRecordDirectory, DirectoryError> {
+        let mut sink = CollectedMembers::default();
+        let descriptor = self.emit_pages(lane, execution, &mut sink)?;
+        Ok(SealedRecordDirectory {
+            descriptor,
+            members: sink.members,
+        })
+    }
+
+    pub(in crate::internal_port::storage::residency) fn emit_pages(
+        &self,
+        lane: &ReconstructionLane<'_>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        sink: &mut dyn ChunkMemberSink,
+    ) -> Result<Arc<PagedRecordDirectory>, DirectoryError> {
         lane.recover(execution, |_lane, work| {
-            let mut sink = CollectedMembers::default();
-            let descriptor = self.encode(&mut sink, &mut |units, bytes| {
+            self.encode(sink, &mut |units, bytes| {
                 work.prepare(units, bytes).map_err(Into::into)
-            })?;
-            Ok(SealedRecordDirectory {
-                descriptor,
-                members: sink.members,
             })
         })
     }

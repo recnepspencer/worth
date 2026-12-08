@@ -23,6 +23,7 @@ use crate::physical_runtime::{
 
 pub(super) const TARGET: &str = "home.checkpoint";
 pub(super) const KIB: usize = 1 << 10;
+const DEFAULT_LIVE_BINDINGS: u32 = 4_096;
 
 fn configuration() -> (
     AdmittedPhysicalRecordFormat,
@@ -59,6 +60,7 @@ fn media(root: &Path) -> MediaOwnedPhysicalRuntime {
 fn durability(
     media: &MediaOwnedPhysicalRuntime,
     wal: (u64, u64),
+    live_bindings: u32,
 ) -> AdmittedPhysicalDurabilityPolicy {
     let TransitionOutcome::Success(policy) = PhysicalDurabilityDeclaration::builder()
         .group_commit(
@@ -71,8 +73,8 @@ fn durability(
         ))
         .idempotency(PhysicalIdempotencyPolicy::new(
             IdempotencyRetentionGenerations::new(NonZeroU64::new(4).unwrap()),
-            PendingUnresolvedMutationLimit::new(NonZeroU32::new(1_024).unwrap()),
-            LiveIdempotencyBindingLimit::new(NonZeroU32::new(4_096).unwrap()),
+            PendingUnresolvedMutationLimit::new(NonZeroU32::new(1_024.min(live_bindings)).unwrap()),
+            LiveIdempotencyBindingLimit::new(NonZeroU32::new(live_bindings).unwrap()),
         ))
         .checkpoint(PhysicalCheckpointPolicy::fuzzy(
             CheckpointMemoryLimit::new(NonZeroU64::new(16 << 20).unwrap()),
@@ -91,24 +93,34 @@ pub(super) fn initialize(root: &Path) -> ServingPhysicalRuntime {
 }
 
 pub(super) fn initialize_with_wal(root: &Path, wal: (u64, u64)) -> ServingPhysicalRuntime {
-    initialize_with(root, wal, None)
+    initialize_with(root, wal, None, DEFAULT_LIVE_BINDINGS)
+}
+
+pub(super) fn initialize_with_binding_limit(root: &Path, limit: u32) -> ServingPhysicalRuntime {
+    initialize_with(root, (16 << 20, 64 << 20), None, limit)
 }
 
 pub(super) fn initialize_with_journal(root: &Path) -> ServingPhysicalRuntime {
     use worth_store_ordered_journal::facade::{OrderedJournalName, OrderedJournalRegistry};
     let name = OrderedJournalName::relational_canonical_commits();
     let registry = OrderedJournalRegistry::declare(1, &[name.as_str()], &[]).unwrap();
-    initialize_with(root, (16 << 20, 64 << 20), Some(registry))
+    initialize_with(
+        root,
+        (16 << 20, 64 << 20),
+        Some(registry),
+        DEFAULT_LIVE_BINDINGS,
+    )
 }
 
 fn initialize_with(
     root: &Path,
     wal: (u64, u64),
     registry: Option<worth_store_ordered_journal::facade::OrderedJournalRegistry>,
+    live_bindings: u32,
 ) -> ServingPhysicalRuntime {
     let (format, placement, access) = configuration();
     let media = media(root);
-    let durability = durability(&media, wal);
+    let durability = durability(&media, wal, live_bindings);
     let request = PhysicalRecordInitialization::new(format, placement, access, durability);
     let request = match registry {
         Some(registry) => request.with_journal_registry(registry),
@@ -127,9 +139,17 @@ pub(super) fn reopen(root: &Path) -> ServingPhysicalRuntime {
 }
 
 pub(super) fn reopen_with_wal(root: &Path, wal: (u64, u64)) -> ServingPhysicalRuntime {
+    reopen_with(root, wal, DEFAULT_LIVE_BINDINGS)
+}
+
+pub(super) fn reopen_with_binding_limit(root: &Path, limit: u32) -> ServingPhysicalRuntime {
+    reopen_with(root, (16 << 20, 64 << 20), limit)
+}
+
+fn reopen_with(root: &Path, wal: (u64, u64), live_bindings: u32) -> ServingPhysicalRuntime {
     let (format, _, access) = configuration();
     let media = media(root);
-    let durability = durability(&media, wal);
+    let durability = durability(&media, wal, live_bindings);
     let request = PhysicalRecordOpen::new(format, access, durability);
     let TransitionOutcome::Success(serving) = media.open_record_store(request).into_raw() else {
         panic!("record store open must succeed");
@@ -207,20 +227,16 @@ pub(super) fn ledger_records(serving: &ServingPhysicalRuntime) -> Vec<AnchoredRe
     records
         .ledger(&reader)
         .unwrap()
-        .map(|ledger| {
-            let mut all = ledger.members().to_vec();
-            all.push(ledger.frame());
-            all
-        })
+        .map(|ledger| ledger.roster(&reader, None).unwrap().records().collect())
         .unwrap_or_default()
 }
 
 /// The members of the current ledger value, without its frame.
-pub(super) fn ledger_members(serving: &ServingPhysicalRuntime) -> usize {
+pub(super) fn ledger_holds_members(serving: &ServingPhysicalRuntime) -> bool {
     let records = serving.anchored_records().unwrap();
     let reader = records.reader().unwrap();
     records
         .ledger(&reader)
         .unwrap()
-        .map_or(0, |ledger| ledger.members().len())
+        .is_some_and(|ledger| ledger.holds_staged_records())
 }

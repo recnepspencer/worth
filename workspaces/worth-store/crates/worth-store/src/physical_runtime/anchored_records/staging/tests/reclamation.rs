@@ -64,7 +64,7 @@ fn abort_releases_every_staged_record_and_leaves_the_value_untouched() {
             "aborted records are released"
         );
     }
-    assert_eq!(ledger_members(&serving), 0);
+    assert!(!ledger_holds_members(&serving));
     assert_live_value_untouched(&serving, &live);
 }
 
@@ -248,7 +248,7 @@ fn finalize_hitting_already_published_empties_its_unused_staged_ledger() {
         receipt,
         AnchoredRecordPublished::AlreadyPublished(_)
     ));
-    assert_eq!(ledger_members(&serving), 0);
+    assert!(!ledger_holds_members(&serving));
     for locator in staged_ledger {
         assert!(
             !routed(&serving, locator.record()),

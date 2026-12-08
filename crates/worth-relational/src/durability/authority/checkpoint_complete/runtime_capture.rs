@@ -7,7 +7,7 @@ impl DurabilityAuthority<'_> {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         placement: crate::durability::data::RelationalCheckpointArtifactPolicy<'_>,
-        isolated: crate::durability::data::RelationalIsolatedMemberPlacement<'_>,
+        member_placement: crate::durability::data::RelationalCheckpointMemberPlacement<'_>,
     ) -> Result<CompleteRelationalNativeCheckpoint, Denial> {
         crate::execution::check_request(execution).map_err(Denial::Request)?;
         if let (Some(actual), Some(selected)) = (
@@ -24,7 +24,7 @@ impl DurabilityAuthority<'_> {
             self.runtime.durability.medium(),
             execution,
             placement,
-            isolated,
+            member_placement,
         )
     }
 }

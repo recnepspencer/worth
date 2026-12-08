@@ -17,9 +17,9 @@ pub enum RelationalNativeCheckpointCaptureDenial {
     Request(crate::execution::denial_cause::RelationalExecutionDenialCause),
     RetentionCapacityExhausted,
     RetentionIdentityExhausted,
-    /// The destination refused to make an isolated member durable while the
+    /// The destination refused to make a member durable while the
     /// capture streamed it. The destination's sink keeps its own cause.
-    IsolatedMemberPlacement,
+    MemberPlacement,
 }
 
 impl From<DurabilityError> for RelationalNativeCheckpointCaptureDenial {
@@ -47,8 +47,8 @@ impl std::fmt::Display for RelationalNativeCheckpointCaptureDenial {
                 formatter.write_str("native checkpoint retention identity exhausted")
             }
             Self::OwnerUnavailable => formatter.write_str("native checkpoint owner unavailable"),
-            Self::IsolatedMemberPlacement => {
-                formatter.write_str("native checkpoint isolated member placement refused")
+            Self::MemberPlacement => {
+                formatter.write_str("native checkpoint member placement refused")
             }
             Self::OriginalAuthorityUnavailable => {
                 formatter.write_str("original complete checkpoint authority unavailable")
@@ -78,7 +78,7 @@ impl std::error::Error for RelationalNativeCheckpointCaptureDenial {
             | Self::OriginalAuthorityUnavailable
             | Self::RetentionCapacityExhausted
             | Self::RetentionIdentityExhausted
-            | Self::IsolatedMemberPlacement => None,
+            | Self::MemberPlacement => None,
         }
     }
 }
@@ -135,13 +135,11 @@ impl From<RelationalNativeCheckpointCaptureDenial> for RelationalRecoveryStop {
                 )
                 .into()
             }
-            RelationalNativeCheckpointCaptureDenial::IsolatedMemberPlacement => {
-                DurabilityError::new(
-                    RecoveryFailureClass::ColdStorageUnavailable,
-                    "checkpoint isolated member placement refused",
-                )
-                .into()
-            }
+            RelationalNativeCheckpointCaptureDenial::MemberPlacement => DurabilityError::new(
+                RecoveryFailureClass::ColdStorageUnavailable,
+                "checkpoint member placement refused",
+            )
+            .into(),
             RelationalNativeCheckpointCaptureDenial::OwnerUnavailable => DurabilityError::new(
                 RecoveryFailureClass::ColdStorageUnavailable,
                 "checkpoint owner unavailable",

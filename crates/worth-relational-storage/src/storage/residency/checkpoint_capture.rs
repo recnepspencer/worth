@@ -1,5 +1,6 @@
+use crate::durability::data::native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial as CaptureDenial;
 use crate::durability::data::recovery_stop::RelationalRecoveryStop;
-use complete::CapturedCompleteRegion;
+use complete::{CapturedCompleteRegion, CompleteRegionMemberSink};
 use worth_execution::{ExecutionImmutableBytes, ExecutionRequest};
 pub mod complete;
 pub use complete::{RegionCheckpointAcknowledgementDenial, RetiredRegionCheckpointBindings};
@@ -257,7 +258,8 @@ impl RelationalRegionResidency {
         schema: &dyn RelationalRegionSchema,
         schema_digest: [u8; 32],
         symbols: &dyn crate::symbols::data::SymbolTextLookup,
-    ) -> Result<CapturedCompleteRegion, RelationalRecoveryStop> {
+        sink: &mut dyn CompleteRegionMemberSink,
+    ) -> Result<CapturedCompleteRegion, CaptureDenial> {
         request
             .consult()
             .map_err(|cause| RelationalRecoveryStop::Request(cause.into()))?;
@@ -269,27 +271,15 @@ impl RelationalRegionResidency {
                 None,
             )?,
         };
-        lease.capture_checkpoint_data_for_request(request, schema, schema_digest, symbols)
-    }
-}
-
-/// DATA projection consumes the actual same-cell counted Full observation.
-impl super::RelationalResidencyLease<super::Full> {
-    pub fn capture_checkpoint_data_for_request(
-        &self,
-        request: &ExecutionRequest<'_, '_>,
-        schema: &dyn RelationalRegionSchema,
-        schema_digest: [u8; 32],
-        symbols: &dyn crate::symbols::data::SymbolTextLookup,
-    ) -> Result<CapturedCompleteRegion, RelationalRecoveryStop> {
         crate::storage::substrate::maintenance::ReconstructionLane::enter_reconstruction(|lane| {
-            self.cell().capture_full_contents_for_request(
+            self.capture_full_contents_for_request(
                 lane,
-                self,
+                &lease,
                 request,
                 schema,
                 schema_digest,
                 symbols,
+                sink,
             )
         })
     }

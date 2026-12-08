@@ -1,9 +1,11 @@
 //! Emit required original component roots from independently reconstructed Full DATA.
 use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_contracts::internal_port as contracts;
+mod content;
 pub mod covered;
 pub mod emission;
 pub mod grouping;
+use super::permanent_members::PermanentMembers;
 use super::{branches::BranchImages, roots::CapturedRoots, schemas::CompleteSchemas};
 use crate::durability::data::*;
 use contracts::history::data::coordinates::BranchId;
@@ -15,7 +17,6 @@ use worth_execution::{
 };
 use worth_relational_branch::internal_port::branch::basis_descriptor::RelationalBranchBasisDescriptor;
 use worth_relational_branch::internal_port::branch::root::RelationalBranchRoot;
-use worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableMemberLocator;
 use worth_relational_storage::internal_port::storage::residency::cell::RelationalRegionResidency;
 use worth_relational_storage::internal_port::storage::residency::checkpoint_capture::RelationalCheckpointRegionPublication;
 use RelationalNativeCheckpointCaptureDenial as Denial;
@@ -69,7 +70,7 @@ pub(super) fn capture<
     base: Option<&crate::durability::checkpoint_admission::FrozenSelectedCaptureBase>,
     schemas: &CompleteSchemas<'_>,
     dictionary: &dyn SymbolTextLookup,
-    members: &mut ExecutionOrderedMap<RelationalDurableMemberLocator, RelationalCheckpointMember>,
+    members: &mut PermanentMembers<'_, '_, '_, '_>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<RegionOutput, Denial> {
     let grouped = Grouped::capture(observations, main, branches, roots, schemas, request)?;

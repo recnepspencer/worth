@@ -80,7 +80,7 @@ fn capture_indexes(
             current_members: members,
             source: Some(source.medium.clone()),
         },
-        worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
+        worth_relational::facade::durability::RelationalCheckpointMemberPlacement::Retained,
     )
 }
 
@@ -327,7 +327,7 @@ fn complete_fold_matches_original_relation_delete_with_snapshot_and_replay_pins(
                 current_members: &[],
                 source: None,
             },
-            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
+            worth_relational::facade::durability::RelationalCheckpointMemberPlacement::Retained,
         )
         .unwrap();
     let image = partition_image(

@@ -36,7 +36,7 @@ fn selected_checkpoint_without_captured_original_base_refuses_without_body_deman
                 current_members: &[],
                 source: Some(medium.clone()),
             },
-            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained
+            worth_relational::facade::durability::RelationalCheckpointMemberPlacement::Retained
         ),
         Err(RelationalNativeCheckpointCaptureDenial::OriginalAuthorityUnavailable)
     ));
@@ -157,7 +157,7 @@ fn complete_original_request_denial_and_cancel_preserve_original_empty_source() 
                 current_members: &[],
                 source: None
             },
-            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
+            worth_relational::facade::durability::RelationalCheckpointMemberPlacement::Retained,
         ),
         Err(RelationalNativeCheckpointCaptureDenial::Request(_))
     ));
@@ -176,7 +176,7 @@ fn complete_original_request_denial_and_cancel_preserve_original_empty_source() 
                 current_members: &[],
                 source: None
             },
-            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
+            worth_relational::facade::durability::RelationalCheckpointMemberPlacement::Retained,
         ),
         Err(RelationalNativeCheckpointCaptureDenial::Request(_))
     ));
@@ -197,7 +197,7 @@ fn complete_original_request_denial_and_cancel_preserve_original_empty_source() 
                 current_members: &[],
                 source: None,
             },
-            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
+            worth_relational::facade::durability::RelationalCheckpointMemberPlacement::Retained,
         )
         .unwrap();
     assert!(result.checkpoint().captured_sections().unwrap().total > 0);
