@@ -51,7 +51,7 @@ impl ApplicationOperationAuthorization<PartSchema> for FirstMeasureOp {
     outputs = RemeasureOutputs, require_from_query = ReadPartQuery,
     access(
         read_entities: [Part, Footprint];
-        read_fields: [PartRow::COL.id, FootprintRow::COL.area];
+        read_fields: [PartRow::COL.id, PartRow::COL.width, PartRow::COL.depth, FootprintRow::COL.area];
         read_relations: [PartFootprint];
         writes: [FootprintRow::COL.area];
         reads_one_of: [MeasureOutcomeCases];

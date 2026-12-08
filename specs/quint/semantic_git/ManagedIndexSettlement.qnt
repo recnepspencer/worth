@@ -1,5 +1,5 @@
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/managed_index_reads.rs:14-111 sha256:1b4180633d101a1b690526134ad16d38bfdf4ac77b166b2154fd099e71bc3299
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/admitted_read/decision.rs:185-235 sha256:4c4563058a12c13262ff2b8d138957655d68dd56f4a20a59efc33cf30cae10c8
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/managed_index_reads.rs:16-116 sha256:115bd3b8feffb7260ceda0f4a818580b361e16c851d44490cb76408f8d4849d0
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/admitted_read/decision.rs:211-261 sha256:4c4563058a12c13262ff2b8d138957655d68dd56f4a20a59efc33cf30cae10c8
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/execute.rs:77-87 sha256:e941768316ef5e61ab0961ed09de4bebd378c8e6f640c5a2e4e168b7f36592af
 // A scoped singleton is enough to distinguish the candidate from its parent.
 // The integer slot is a box coordinate; membership is exact at the probe.

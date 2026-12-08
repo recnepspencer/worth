@@ -1,11 +1,19 @@
 //! A decision's declared Parent, its read basis, and the Source it records.
 pub mod fold;
-use worth_relational::facade::identity::EntityId;
+use worth_relational::facade::{identity::EntityId, runtime::ManagedIndexSourceChanges};
+
+#[derive(Clone, Copy)]
+pub(crate) struct DecisionEntityRoot {
+    pub index: &'static str,
+    pub entity: &'static str,
+    pub source_delta: bool,
+}
 
 /// The projection values and, for an entity probe, their exact disclosed roots.
 pub(crate) enum DecisionRows<T> {
     Values(Vec<T>),
-    Entities(Vec<(EntityId, T)>),
+    Entities { rows: Vec<(EntityId, T)>, previous_output: bool },
+    SourceDelta(Arc<ManagedIndexSourceChanges>),
 }
 
 impl<T> DecisionRows<T> {
@@ -34,7 +42,7 @@ impl<T> DecisionRows<T> {
             )?;
             rows.sort_unstable_by_key(|(entity, _)| *entity);
         }
-        Ok(Self::Entities(rows))
+        Ok(Self::Entities { rows, previous_output: false })
     }
 }
 
@@ -73,7 +81,7 @@ pub(crate) fn read_decision<S, B>(
     ) -> bool,
     native: &mut ApplicationQueryNativeAccess<'_>,
     applied: Option<super::super::AppliedManagedIndexRead<'_>>,
-    entity_root: Option<(&str, &str)>,
+    entity_root: Option<DecisionEntityRoot>,
 ) -> Result<
     (DecisionRows<ResultValue<S, B>>, DecisionSource),
     super::super::WorthQueryManagedIndexDenial,
@@ -90,6 +98,16 @@ where
         >,
     ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
 {
+    let source_delta = entity_root.is_some_and(|root| root.source_delta);
+    if source_delta
+        && (applied.is_none()
+            || access.producer_index_basis::<B>() != Some(super::super::ProducerIndexBasis::AuthoredSource))
+    {
+        return Err(super::super::denial::managed_index_denial(
+            super::super::denial::ReceiverCause::Provider(Denial::ForeignAssociation),
+            None,
+        ));
+    }
     with_decision_parent::<S, B, _>(
         execution,
         access,
@@ -99,7 +117,7 @@ where
         native,
         applied,
         |plan, association, basis, native, allocation| {
-            if let Some((index, entity)) = entity_root {
+            if let Some(DecisionEntityRoot { index, entity, .. }) = entity_root {
                 let definition = association.definition().parts();
                 if definition.name != index
                     || definition.entity != entity
@@ -118,7 +136,7 @@ where
                         association,
                         allocation,
                         native,
-                        entity_root.is_some(),
+                        entity_root,
                     )
                 }
                 basis => basis,
@@ -131,15 +149,23 @@ where
                 .invocation_managed_source()
                 .map_err(|_| Denial::ForeignAssociation)?
                 .ok_or(Denial::ForeignAssociation)?;
+            let previous_output = matches!(&basis, DecisionBasis::PreviousOutput);
             let dependency = committed_source(execution, allocation, dependency, basis)?;
+            if source_delta {
+                allocation.claim_arc::<ManagedIndexSourceChanges>(execution)?;
+                return Ok((DecisionRows::SourceDelta(Arc::default()), dependency));
+            }
             let (values, sources, _, _) = completed.read.into_whole_result_parts();
-            let rows = DecisionRows::new(
+            let mut rows = DecisionRows::new(
                 values,
                 sources.iter().map(|source| source.source_root()),
                 entity_root.is_some(),
                 execution,
                 allocation,
             )?;
+            if let DecisionRows::Entities { previous_output: historical, .. } = &mut rows {
+                *historical = previous_output;
+            }
             Ok((rows, dependency))
         },
     )

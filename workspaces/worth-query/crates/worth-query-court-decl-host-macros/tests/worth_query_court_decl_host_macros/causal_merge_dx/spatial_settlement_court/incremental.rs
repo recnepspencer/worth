@@ -8,7 +8,6 @@ use super::super::{
     sizing::WidenAndMeasure,
 };
 use super::*;
-use worth_query_decl::facade::application_query::ApplicationManagedIndexBinding;
 use worth_query_host::facade::application_entry::WorthQueryEditEnvelopeOutcome;
 
 const IDENTITY: &str = "causal-merge.dx.incremental-spatial";
@@ -23,6 +22,7 @@ const IDENTITY: &str = "causal-merge.dx.incremental-spatial";
     ownership = ProducerPublicationOwnership::SourceScopeCascade,
     fresh_evaluation = false,
     prior_committed_output_index_reads(FindOutputBoxesBinding),
+    authored_source_managed_index_reads(FindItemsBinding),
 )]
 pub struct IncrementalSpatialProducer;
 
@@ -60,6 +60,7 @@ pub(super) fn declare(
         .query::<ItemSourceQuery>()
         .managed_index(ApplicationManagedIndexDefinition::<PartSchema, ItemBoxes>::new())
         .query::<FindItemsQuery>()
+        .operation_managed_index_read::<FindItemsBinding, _, _>(RemeasureOp::reference())
         .query::<OutputBoxSourceQuery>()
         .managed_index(ApplicationManagedIndexDefinition::<PartSchema, OutputBoxes>::new())
         .query::<FindOutputBoxesQuery>()
@@ -71,6 +72,24 @@ pub(in super::super) fn probe(
     reader: &mut DecisionReader<'_, '_, '_, PartSchema, RemeasureBinding>,
 ) -> Result<(), Failure> {
     if active() {
+        let (committed, proposed) = reader
+            .observed_source_delta::<FindItemsBinding>(FindItems {
+                item,
+                region: around(99.0),
+            })
+            .map_err(execution)?;
+        assert_eq!(committed.len(), 1);
+        let [changed] = proposed.as_slice() else {
+            panic!("one authored item changed");
+        };
+        assert_eq!(committed[0].entity_id(), changed.entity_id());
+        assert_eq!(
+            reader
+                .field(changed, PartRow::COL.width)
+                .map_err(execution)?,
+            Some(4)
+        );
+
         let hits = reader
             .index_query_entities::<FindOutputBoxesBinding>(FindOutputBoxes {
                 item,
@@ -103,8 +122,6 @@ fn coupled_producer_reads_its_committed_box_before_replacing_it() {
             region: around(3.0),
         })
         .unwrap();
-    DELTAS.with_borrow_mut(Vec::clear);
-    WATCH_DELTA.set(true);
     let outcome = session
         .batch()
         .ordered()
@@ -120,47 +137,4 @@ fn coupled_producer_reads_its_committed_box_before_replacing_it() {
     ));
     HITS.with_borrow(|hits| assert_eq!(hits, &[6]));
     assert_eq!(footprint(&session, 2), Some(12));
-    DELTAS.with_borrow(|all| assert!(all.contains(&(1, 1)), "{all:?}"));
-}
-
-use worth_query_host::facade::application_invariants::{
-    WorthQueryApplicationInvariantEntityBinding, WorthQueryApplicationInvariantError,
-    WorthQueryApplicationInvariantManagedIndexBinding,
-    WorthQueryApplicationInvariantSchemaResolver, WorthQueryApplicationInvariantScopePlanner,
-};
-
-thread_local! {
-    static WATCH_DELTA: Cell<bool> = const { Cell::new(false) };
-    static DELTAS: RefCell<Vec<(usize, usize)>> = const { RefCell::new(Vec::new()) };
-}
-
-pub(in super::super) struct AuthoredDelta {
-    item: WorthQueryApplicationInvariantEntityBinding<PartSchema, Part>,
-    index: WorthQueryApplicationInvariantManagedIndexBinding<PartSchema, ItemBoxes>,
-}
-
-impl AuthoredDelta {
-    pub(in super::super) fn resolve(
-        resolver: &WorthQueryApplicationInvariantSchemaResolver<'_, PartSchema>,
-    ) -> Result<Self, String> {
-        Ok(Self {
-            item: resolver.typed_entity(Part::reference()).ok_or("item")?,
-            index: resolver
-                .typed_managed_index(ItemBoxes::reference())
-                .ok_or("item boxes")?,
-        })
-    }
-
-    pub(in super::super) fn observe<C>(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, PartSchema>,
-    ) -> Result<(), WorthQueryApplicationInvariantError<C>> {
-        if !WATCH_DELTA.get() {
-            return Ok(());
-        }
-        let index = planner.retain_managed_index(&self.index)?;
-        let (before, after) = planner.observed_source_delta(&index, &self.item)?;
-        DELTAS.with_borrow_mut(|deltas| deltas.push((before.len(), after.len())));
-        Ok(())
-    }
 }

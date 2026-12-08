@@ -22,7 +22,7 @@ use crate::domain_computation::primary_graph::{
     source_facts::SourceFactsAllocation,
 };
 pub use decision::{fold::fold_decision, DecisionSource};
-pub(crate) use decision::{read_decision, DecisionRows};
+pub(crate) use decision::{read_decision, DecisionEntityRoot, DecisionRows};
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::{

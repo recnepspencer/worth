@@ -1,5 +1,5 @@
 /-
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/admitted_read/decision.rs:185-235 sha256:4c4563058a12c13262ff2b8d138957655d68dd56f4a20a59efc33cf30cae10c8
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/admitted_read/decision.rs:211-261 sha256:4c4563058a12c13262ff2b8d138957655d68dd56f4a20a59efc33cf30cae10c8
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/execute.rs:77-87 sha256:e941768316ef5e61ab0961ed09de4bebd378c8e6f640c5a2e4e168b7f36592af
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/plan.rs:104-214 sha256:3fb235df1c002b513ddb531c71462c821d3d9f41fd993c53cb49d29a23947cbb
 -/

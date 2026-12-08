@@ -72,7 +72,7 @@ impl AppliedManagedSourceSupport {
     pub fn commitment(&self) -> [u8; 32] {
         match &self.acquisition {
             source::AcquiredSourceSupport::Physical(support) => support.commitment(),
-            source::AcquiredSourceSupport::Maintained(before) => {
+            source::AcquiredSourceSupport::Maintained(before, _) => {
                 // This scope observation lives only in the originating decision.
                 // Actual snapshot equality is proved by the retained Native contact.
                 let mut descriptor = [0_u8; 32];
@@ -95,7 +95,16 @@ impl AppliedManagedSourceSupport {
     pub fn facts(&self) -> &[Fact] {
         match &self.acquisition {
             source::AcquiredSourceSupport::Physical(support) => support.facts(),
-            source::AcquiredSourceSupport::Maintained(_) => &[],
+            source::AcquiredSourceSupport::Maintained(..) => &[],
+        }
+    }
+
+    pub(super) fn decision_source_delta(
+        &self,
+    ) -> Option<Arc<worth_relational::facade::runtime::ManagedIndexSourceChanges>> {
+        match &self.acquisition {
+            source::AcquiredSourceSupport::Maintained(_, changes) => Some(Arc::clone(changes)),
+            source::AcquiredSourceSupport::Physical(_) => None,
         }
     }
 
@@ -104,7 +113,7 @@ impl AppliedManagedSourceSupport {
         execution: &ExecutionRequest<'_, '_>,
         align: impl FnOnce() -> Result<Arc<crate::domain_computation::primary_graph::application_attempt::AppliedSourceAlignment>, Denial>,
     ) -> Result<Option<Fact>, Denial> {
-        let source::AcquiredSourceSupport::Maintained(before) = &self.acquisition else {
+        let source::AcquiredSourceSupport::Maintained(before, _) = &self.acquisition else {
             return Ok(None);
         };
         use crate::domain_computation::primary_graph::application_attempt::ManagedSourceRead;

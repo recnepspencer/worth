@@ -26,21 +26,20 @@ type Summary<S, Intent> =
 type Value<S, B> =
     <<B as ApplicationQueryBinding<S>>::ResultBinding as ApplicationStructuredValueBinding>::Value;
 
-use application_query::managed_index::DecisionRows;
+use application_query::managed_index::{DecisionEntityRoot, DecisionRows};
 use std::sync::Arc;
 
 type Index<S, B> =
     <<B as ApplicationQueryBinding<S>>::Input as ApplicationManagedIndexQueryIntent<S>>::Index;
-pub(crate) type EntityHit<S, B> = (
-    WorthQueryInvariantEntityIdentity<
-        S,
-        <Index<S, B> as ApplicationManagedIndexBinding<S>>::Entity,
-    >,
-    Value<S, B>,
-);
+pub(crate) type IndexEntity<S, B> = WorthQueryInvariantEntityIdentity<
+    S, <Index<S, B> as ApplicationManagedIndexBinding<S>>::Entity,
+>;
+type EntityHit<S, B> = (IndexEntity<S, B>, Value<S, B>);
 
 mod basis;
 mod scope_authority;
+mod source_delta;
+pub(crate) use source_delta::observed_source_delta;
 
 const fn unavailable() -> Failure {
     Failure::ContextUnavailable
@@ -132,7 +131,7 @@ where
 fn values_only<T>(rows: DecisionRows<T>) -> Result<Vec<T>, Failure> {
     match rows {
         DecisionRows::Values(values) => Ok(values),
-        DecisionRows::Entities(_) => Err(Failure::ForeignProjection),
+        DecisionRows::Entities { .. } | DecisionRows::SourceDelta(_) => Err(Failure::ForeignProjection),
     }
 }
 
@@ -162,12 +161,12 @@ where
                 admit_scope,
                 native,
                 applied,
-                Some((index, entity)),
+                Some(DecisionEntityRoot { index, entity, source_delta: false }),
             )
         },
     );
     let result = (|| {
-        let DecisionRows::Entities(rows) = read? else {
+        let DecisionRows::Entities { rows, previous_output } = read? else {
             return Err(Failure::ForeignProjection);
         };
         let mut native = reader.reader_mut().native_read();
@@ -178,7 +177,7 @@ where
         let entity: Arc<str> = Arc::from(entity);
         Ok(rows
             .into_iter()
-            .map(|(id, value)| (native.managed_index_entity(id, &entity, kind), value))
+            .map(|(id, value)| (native.managed_index_entity(id, &entity, kind, previous_output), value))
             .collect())
     })();
     if result.is_err() {

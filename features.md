@@ -214,11 +214,12 @@ observes its selected committed or applied basis, including an empty selection
 that a staged insert, move, or deletion changes. A ready native index can
 apply the candidate's Source delta to its maintained root before probing.
 
-A producer can declare `authored_source_managed_index_reads(...)` for fresh
-evaluation over approved authored Sources. An ordinary incremental producer
-can declare `prior_committed_output_index_reads(...)` to read its own
-operation's prior committed output alongside the authored Source delta
-observed during commit-invariant preparation. A merge-only producer can declare
+A producer can declare `authored_source_managed_index_reads(...)` for reads
+over approved authored Sources during fresh or incremental evaluation. An
+ordinary incremental producer can declare `prior_committed_output_index_reads(...)` to read its own
+operation's prior committed output alongside the authored changes returned by
+`DecisionReader::observed_source_delta::<Binding>(intent)` on a maintained
+Source in the same coupled edit. A merge-only producer can declare
 `settled_parent_basis_index_reads(...)` to read the target parent's committed
 output in a two-parent causal merge. Home opening checks the installed Source,
 Parent, and producer together for each declared read.

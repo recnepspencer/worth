@@ -20,10 +20,16 @@ use {
 };
 
 use crate::domain_computation::primary_graph::invariant_projection::operation_reader::managed_index::{
-    self as decision_index, EntityHit,
+    self as decision_index, IndexEntity,
 };
 
 type ParentRow<S, Parent> = <<<Parent as ApplicationQueryIntent<S>>::Binding as ApplicationQueryBinding<S>>::ResultBinding as ApplicationStructuredValueBinding>::Value;
+
+type EntityHit<S, B> = (
+    IndexEntity<S, B>,
+    <<B as ApplicationQueryBinding<S>>::ResultBinding as ApplicationStructuredValueBinding>::Value,
+);
+type SourceDelta<S, B> = (Vec<IndexEntity<S, B>>, Vec<IndexEntity<S, B>>);
 
 impl<S: ApplicationSchema, Binding: ApplicationMutationBinding<S>>
     DecisionReader<'_, '_, '_, S, Binding>
@@ -72,6 +78,32 @@ impl<S: ApplicationSchema, Binding: ApplicationMutationBinding<S>>
         self.context_use
             .set(self.context_use.get().source_query_permission());
         decision_index::index_query_entities::<S, Binding::Operation, B>(
+            self.reader,
+            self.source_query,
+            intent,
+        )
+    }
+
+    /// Read the committed and proposed entities whose materialized entries changed
+    /// in this coupled edit's authored Source. The declared managed Parent selects
+    /// the scope and carries READ permission. Its probe does not narrow the delta.
+    /// Committed handles identify the before side. Proposed handles can be read
+    /// on this candidate. The Source must have an admitted maintained before basis.
+    pub fn observed_source_delta<B>(
+        &mut self,
+        intent: B::Input,
+    ) -> Result<SourceDelta<S, B>, HandlerExecutionDenial>
+    where
+        B: ApplicationQueryBinding<S>,
+        B::Input: ApplicationManagedIndexQueryIntent<S, Binding = B>,
+        B::ScopeBinding: ApplicationQueryScopeResolution<S, B::PrincipalIdentity>,
+        <B::ResultBinding as ApplicationStructuredValueBinding>::Value:
+            WorthQueryApplicationProjection<S, B::Query>,
+    {
+        self.checkpoint().map_err(HandlerExecutionDenial::new)?;
+        self.context_use
+            .set(self.context_use.get().source_query_permission());
+        decision_index::observed_source_delta::<S, Binding::Operation, B>(
             self.reader,
             self.source_query,
             intent,

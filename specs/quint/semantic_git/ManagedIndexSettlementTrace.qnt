@@ -1,5 +1,5 @@
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/admitted_read/decision.rs:185-235 sha256:4c4563058a12c13262ff2b8d138957655d68dd56f4a20a59efc33cf30cae10c8
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/applied_read/decision.rs:33-143 sha256:4a0903d71259dc15311e262c3bb55b5757616851fee470c65f10743e7f028328
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/admitted_read/decision.rs:211-261 sha256:4c4563058a12c13262ff2b8d138957655d68dd56f4a20a59efc33cf30cae10c8
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/applied_read/decision.rs:33-147 sha256:1bddde40ab3c4a570c2bf561fa0ed0ed5d75d413a81472c6a8b59142d758da18
 // Replay the reviewed merges and late refusal from the application court.
 module ManagedIndexSettlementTrace {
   import ManagedIndexSettlement(WRONG_BASIS = false).* from "./ManagedIndexSettlement"

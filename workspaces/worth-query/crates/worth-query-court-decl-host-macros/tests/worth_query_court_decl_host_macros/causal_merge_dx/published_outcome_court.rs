@@ -3,9 +3,7 @@ use super::measure::MeasureEvent;
 use super::schema::{Footprint, FootprintRow, MeasureOutcome, ReadFootprint};
 use super::settlement_publication_court::published_head_bytes;
 use super::sizing::{Deepen, Widen, WidenAndMeasure};
-use super::spatial_settlement_court::{incremental, index::ItemBoxes};
 use super::*;
-use worth_query_decl::facade::application_query::{ApplicationManagedIndexBinding, ApplicationManagedIndexColdSource};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::facade::{application_program::*, application_schema::*};
 use worth_query_host::facade::{
@@ -46,17 +44,8 @@ impl ApplicationInvariantMarkerIdentity<PartSchema> for AreaLimit {
 pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<PartSchema>,
 ) -> ApplicationSchemaDeclarationBuilder<PartSchema> {
-    let targets = || {
-        let mut targets = vec![ApplicationInvariantScopeTarget::Entity("Footprint".into())];
-        if incremental::active() {
-            targets.extend([
-                ApplicationInvariantScopeTarget::Entity("Part".into()),
-                ApplicationInvariantScopeTarget::Relation("ItemMembership".into()),
-            ]);
-        }
-        targets
-    };
-    let definition = ApplicationInvariantDefinition::new(
+    let targets = || [ApplicationInvariantScopeTarget::Entity("Footprint".into())];
+    schema.invariant(ApplicationInvariantDefinition::new(
         AreaLimit::reference(),
         ApplicationInvariantExecutionPoint::CommitBoundary,
         RelationalInvariantWorkBudget::new(None),
@@ -68,12 +57,7 @@ pub(super) fn declare(
             "primary-relational-provider",
             ApplicationInvariantCostPosture::Touched,
         ),
-    );
-    if incremental::active() {
-        schema.invariant(definition.managed_index_source(ItemBoxes::reference()).managed_index_cold_sources(ApplicationManagedIndexColdSource::AdmitRebuild))
-    } else {
-        schema.invariant(definition)
-    }
+    ))
 }
 
 impl AreaLimit {
@@ -83,9 +67,6 @@ impl AreaLimit {
     ) -> Result<AreaRule, String> {
         Ok(AreaRule {
             enabled,
-            authored_delta: incremental::active()
-                .then(|| incremental::AuthoredDelta::resolve(resolver))
-                .transpose()?,
             footprint: resolver
                 .typed_entity(Footprint::reference())
                 .ok_or("footprint")?,
@@ -96,7 +77,6 @@ impl AreaLimit {
 
 pub(super) struct AreaRule {
     enabled: bool,
-    authored_delta: Option<incremental::AuthoredDelta>,
     footprint: WorthQueryApplicationInvariantEntityBinding<PartSchema, Footprint>,
     area: WorthQueryApplicationInvariantFieldBinding<PartSchema, Footprint, u64>,
 }
@@ -114,9 +94,6 @@ impl WorthQueryApplicationInvariantRule<PartSchema> for AreaRule {
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, PartSchema>,
     ) -> Result<Touched, Error> {
-        if let Some(delta) = &self.authored_delta {
-            delta.observe(planner)?;
-        }
         if !self.enabled {
             return Ok(Vec::new());
         }

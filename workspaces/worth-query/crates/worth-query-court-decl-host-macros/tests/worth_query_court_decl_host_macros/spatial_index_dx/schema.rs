@@ -184,9 +184,6 @@ pub struct ReadEdges {
     schema = SpatialSchema, record = Edge, source = ReadEdgesBinding,
     probe = WorthQueryBox3DF64, namespace = "spatial.dx.edge_boxes", version = 1,
     summary = WorthQuerySpatialBox3D,
-    maintenance = worth_query_decl::facade::application_query::ApplicationManagedIndexMaintenance::Native {
-        cold: worth_query_decl::facade::application_query::ApplicationManagedIndexColdSource::AdmitRebuild,
-    },
 )]
 pub struct EdgeBoxes;
 

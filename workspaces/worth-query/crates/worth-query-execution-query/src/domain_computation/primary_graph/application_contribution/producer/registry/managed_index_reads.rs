@@ -3,7 +3,9 @@ use super::super::ProducerIndexBasis as Basis;
 use super::{denial, DeclaredProducerBinding, DenialKind};
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphInstallationDenial;
 use worth_query_declaration::facade::{
-    application_query::ApplicationQueryRootPathSourceKind,
+    application_query::{
+        ApplicationQueryBindingReferenceParts, ApplicationQueryRootPathSourceKind,
+    },
     application_schema::{ApplicationOperationProgramTarget, ApplicationSchemaMember},
 };
 use worth_query_installation::facade::{
@@ -86,8 +88,11 @@ pub(super) fn check<S: ApplicationSchema>(
                             return false;
                         };
                         producer_operations.contains(operation.as_str())
-                            && (changes_source(target, meaning.source_graph())
-                                || changes_source(target, meaning.parent_graph()))
+                            && (changes_source(
+                                target,
+                                meaning.source_graph(),
+                                meaning.definition().parts().source.binding.parts(),
+                            ) || changes_source(target, meaning.parent_graph(), parent.parts()))
                     }))
         {
             return Err(refuse());
@@ -104,7 +109,7 @@ fn admits_basis(
     own_output: bool,
 ) -> bool {
     match basis {
-        Basis::AuthoredSource => fresh && authored,
+        Basis::AuthoredSource => authored,
         Basis::PriorCommittedOutput => !fresh && !merge_only && own_output,
         Basis::SettledParent => fresh && merge_only && own_output,
     }
@@ -138,6 +143,10 @@ fn reads_admitted(
                     && admitted(step.from())
                     && admitted(step.to())
             })
+        && graph
+            .root_paths()
+            .iter()
+            .all(|path| path.guards().is_empty())
         && graph.component_selection().is_none()
         && graph.orbit().is_none()
         && graph.relations().is_empty()
@@ -149,11 +158,13 @@ fn reads_admitted(
 fn changes_source(
     target: &ApplicationOperationProgramTarget,
     graph: &WorthQueryInstalledGraphReadContract,
+    scope: &ApplicationQueryBindingReferenceParts,
 ) -> bool {
     use ApplicationOperationProgramTarget as Touch;
     match target {
         Touch::Create { entity } | Touch::Delete { entity } => {
-            entity == graph.root_entity()
+            entity == &scope.scope_entity
+                || entity == graph.root_entity()
                 || graph
                     .root_paths()
                     .iter()
@@ -170,22 +181,27 @@ fn changes_source(
             aspect,
             field,
         } => {
-            graph.projections().iter().any(|read| {
-                read.entity() == entity && read.aspect() == aspect && read.field() == field
-            }) || graph
-                .predicates()
-                .iter()
-                .any(|read| read.field() == (entity.as_str(), aspect.as_str(), field.as_str()))
+            (entity == &scope.scope_entity
+                && aspect == &scope.scope_aspect
+                && field == &scope.scope_field)
+                || graph.projections().iter().any(|read| {
+                    read.entity() == entity && read.aspect() == aspect && read.field() == field
+                })
+                || graph
+                    .predicates()
+                    .iter()
+                    .any(|read| read.field() == (entity.as_str(), aspect.as_str(), field.as_str()))
                 || graph
                     .ordering()
                     .iter()
                     .any(|read| read.field() == (entity.as_str(), aspect.as_str(), field.as_str()))
         }
         Touch::RemoveAspect { entity, aspect } => {
-            graph
-                .projections()
-                .iter()
-                .any(|read| read.entity() == entity && read.aspect() == aspect)
+            (entity == &scope.scope_entity && aspect == &scope.scope_aspect)
+                || graph
+                    .projections()
+                    .iter()
+                    .any(|read| read.entity() == entity && read.aspect() == aspect)
                 || graph.predicates().iter().any(|read| {
                     let (owner, target, _) = read.field();
                     owner == entity && target == aspect

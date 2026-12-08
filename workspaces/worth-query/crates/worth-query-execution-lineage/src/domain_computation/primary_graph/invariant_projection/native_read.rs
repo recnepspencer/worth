@@ -74,6 +74,7 @@ impl NativeRead<'_, '_> {
         id: EntityId,
         entity: &Arc<str>,
         kind: KindId,
+        committed: bool,
     ) -> WorthQueryInvariantEntityIdentity<S, E> {
         self.scope.record(id);
         WorthQueryInvariantEntityIdentity {
@@ -81,10 +82,11 @@ impl NativeRead<'_, '_> {
             kind,
             entity: Arc::clone(entity),
             authority_identity: self.authority,
-            phase: self
-                .native
-                .candidate_identity()
-                .map(|id| id.qualification()),
+            phase: if committed {
+                None
+            } else {
+                self.native.candidate_identity().map(|id| id.qualification())
+            },
             _marker: PhantomData,
         }
     }

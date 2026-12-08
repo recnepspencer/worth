@@ -25,7 +25,7 @@ use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 
 use super::super::{
-    admitted_read::{DecisionRows, DecisionSource},
+    admitted_read::{DecisionEntityRoot, DecisionRows, DecisionSource},
     receiver::{BoundPlan, ResultValue},
     AppliedManagedIndexRead,
 };
@@ -38,7 +38,7 @@ pub(in super::super) fn read_decision<S, B>(
     association: WorthQueryInstalledManagedIndexParent,
     allocation: &Arc<SourceFactsAllocation>,
     native: &mut ApplicationQueryNativeAccess<'_>,
-    entities: bool,
+    entity_root: Option<DecisionEntityRoot>,
 ) -> Result<(DecisionRows<ResultValue<S, B>>, DecisionSource), Denial>
 where
     S: ApplicationSchema,
@@ -54,7 +54,7 @@ where
         applied.candidate,
         applied.assembly,
         association,
-        entities,
+        entity_root.is_some(),
         allocation,
         native,
     )?;
@@ -98,15 +98,19 @@ where
     })?;
     let (values, selection, tree) =
         projected.map_err(|cause| cause.into_source_query_stop(plan.query.name()))?;
-    let values = DecisionRows::new(
-        values,
-        tree.rows.iter().map(|row| row.entity_id()),
-        entities,
-        execution,
-        allocation,
-    )?;
     lease.rows(&plan.graph_work, request, identity)?;
     let support = lease.retain_support(execution)?;
+    let values = if entity_root.is_some_and(|root| root.source_delta) {
+        DecisionRows::SourceDelta(support.decision_source_delta().ok_or(Denial::ForeignAssociation)?)
+    } else {
+        DecisionRows::new(
+            values,
+            tree.rows.iter().map(|row| row.entity_id()),
+            entity_root.is_some(),
+            execution,
+            allocation,
+        )?
+    };
 
     let graph = application
         .primary_graph()

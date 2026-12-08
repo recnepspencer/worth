@@ -201,8 +201,8 @@ pub(super) fn install_producer(
 pub(super) fn probe(
     item: u64,
     reader: &mut DecisionReader<'_, '_, '_, PartSchema, FreshRemeasureBinding>,
-) -> Result<(), Failure> {
-    let hits = match MODE.get() {
+) -> Result<Option<u64>, Failure> {
+    let hits: Vec<u64> = match MODE.get() {
         Some(Mode::Authored) => reader
             .index_query_entities::<FindItemsBinding>(FindItems {
                 item,
@@ -221,10 +221,12 @@ pub(super) fn probe(
             .into_iter()
             .map(|(_, row)| row.position)
             .collect(),
-        _ => return Ok(()),
+        _ => return Ok(None),
     };
+    let prior_area = matches!(MODE.get(), Some(Mode::Previous))
+        .then(|| *hits.first().expect("the target has one committed box"));
     HITS.with_borrow_mut(|observed| *observed = hits);
-    Ok(())
+    Ok(prior_area)
 }
 
 #[test]

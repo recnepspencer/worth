@@ -6,7 +6,7 @@ pub use applied_alignment::AppliedManagedIndexRead;
 pub mod certification;
 pub use admitted_read::read_source_admitted;
 pub use admitted_read::{fold_decision, DecisionSource};
-pub(crate) use admitted_read::{read_decision, DecisionRows};
+pub(crate) use admitted_read::{read_decision, DecisionEntityRoot, DecisionRows};
 mod build;
 mod candidates;
 pub mod configuration;

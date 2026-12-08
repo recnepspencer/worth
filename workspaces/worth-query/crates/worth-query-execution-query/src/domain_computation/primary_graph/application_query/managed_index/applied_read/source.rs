@@ -17,11 +17,11 @@ pub struct AdmittedSource {
     pub parameters: [u8; 32],
 }
 use crate::domain_computation::provider_session::WorthQueryObservedGraphReadWork;
-use worth_relational::facade::runtime::ManagedIndexSourceObservation;
+use worth_relational::facade::runtime::{ManagedIndexSourceChanges, ManagedIndexSourceObservation};
 
 pub(super) enum AcquiredSourceSupport {
     Physical(super::super::source::projection_support::AppliedSourceAcquisitionSupport),
-    Maintained(Arc<ManagedIndexSourceObservation>),
+    Maintained(Arc<ManagedIndexSourceObservation>, Arc<ManagedIndexSourceChanges>),
 }
 
 pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
@@ -102,16 +102,18 @@ pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                             };
                             Ok(loan
                                 .prepare_maintained_root(execution)?
-                                .map(|(material, _)| (material, before)))
+                                .map(|(material, changes)| (material, before, changes)))
                         })();
                         match root {
-                            Ok(Some((material, before))) => {
-                                return Ok(allocation
-                                    .claim_arc::<ManagedIndexSourceObservation>(execution)
-                                    .map(|()| {
-                                        AcquiredMaterial::Maintained(material, Arc::new(before))
-                                    })
-                                    .map_err(Denial::from));
+                            Ok(Some((material, before, changes))) => {
+                                return Ok((|| {
+                                    allocation.claim_arc::<ManagedIndexSourceObservation>(execution)?;
+                                    allocation.claim_arc::<ManagedIndexSourceChanges>(execution)?;
+                                    let count = changes.side(true).len().checked_add(changes.side(false).len())
+                                        .ok_or(worth_relational::facade::transactions::RelationalExecutionDenialCause::ChargedBytesOverflow)?;
+                                    allocation.claim_slice::<worth_relational::facade::identity::EntityId>(execution, count)?;
+                                    Ok(AcquiredMaterial::Maintained(material, Arc::new(before), Arc::new(changes)))
+                                })());
                             }
                             Ok(None) => {}
                             Err(cause) => return Ok(Err(Denial::NativeSource(cause))),
@@ -172,7 +174,7 @@ pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
 }
 
 enum AcquiredMaterial {
-    Maintained(Payload, Arc<ManagedIndexSourceObservation>),
+    Maintained(Payload, Arc<ManagedIndexSourceObservation>, Arc<ManagedIndexSourceChanges>),
     Physical(
         (
             PersistentSourceRows,
@@ -198,7 +200,7 @@ impl AcquiredMaterial {
         Denial,
     > {
         match self {
-            Self::Maintained(material, before) => Ok((
+            Self::Maintained(material, before, changes) => Ok((
                 material,
                 WorthQueryObservedGraphReadWork {
                     examined_candidates: 0,
@@ -207,7 +209,7 @@ impl AcquiredMaterial {
                     relation_records_examined: 0,
                     ordering_comparisons: 0,
                 },
-                AcquiredSourceSupport::Maintained(before),
+                AcquiredSourceSupport::Maintained(before, changes),
             )),
             Self::Physical((rows, work, support)) => {
                 let support = support

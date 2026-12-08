@@ -3,7 +3,8 @@ import SemanticGit.DiffNonInterference
 /-!
 # Currency of original causal reads and conditional projections
 
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/managed_index_reads.rs:14-205 sha256:4898e3f0929d98c55a1f23301ff2bd4910f2fc8b42fb2bd6288f053844bedea7
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/admitted_read/decision.rs:101-110 sha256:c60dde7f623d2a2be67940d348071223aae4689544c627ec6cfd6a88d6eeb981
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/managed_index_reads.rs:14-221 sha256:2895f2ef672fd6063f45cc451c9e844e2fddaa6b8b53bbd9d0aa073bd13dc3e0
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:15-66 sha256:052a171c685b9138cf8656dc43749cb8474beac5a0ce46da802d18387d55807b
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:113-140 sha256:3f25cf5ebd1138ccc4b51bce102bd61b7a43b8d757b7acd8f5005f04b9aef7e4
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:182-183 sha256:21cf0295c4ba6cd41727aeab19a6a4a1e88936e7348c12f411a7e9e7cb4da7dd
@@ -341,7 +342,7 @@ inductive ManagedReadBasis
 def admitsManagedRead (basis : ManagedReadBasis)
     (fresh mergeOnly authored ownOutput : Bool) : Bool :=
   match basis with
-  | .authored => fresh && authored
+  | .authored => authored
   | .priorOutput => !fresh && !mergeOnly && ownOutput
   | .settledParent => fresh && mergeOnly && ownOutput
 
@@ -363,6 +364,11 @@ theorem AuthoredIndexAdmissionRefusesGeneratedRows (fresh mergeOnly ownOutput : 
 theorem FreshIndexAdmissionRefusesPriorOutput (mergeOnly authored ownOutput : Bool) :
     admitsManagedRead .priorOutput true mergeOnly authored ownOutput = false := by
   simp [admitsManagedRead]
+
+theorem IncrementalAdmissionCombinesAuthoredAndPriorReads :
+    admitsManagedRead .authored false false true false = true ∧
+    admitsManagedRead .priorOutput false false false true = true :=
+  ⟨rfl, rfl⟩
 
 /-- An incremental or merge producer must establish this equality for its
 chosen basis and delta. Commuting from either settled parent yields the same

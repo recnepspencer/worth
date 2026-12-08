@@ -191,8 +191,13 @@ impl OperationHandler<PartSchema, FreshRemeasureBinding> for FreshMeasurer {
             }
             None => {}
         }
-        super::spatial_settlement_court::probe(input.part, reader)?;
         let mut area = input.area;
+        if let Some(prior_area) = super::spatial_settlement_court::probe(input.part, reader)? {
+            let item = reader.resolve_entity(PartRow::COL.id, input.part).map_err(execution)?;
+            let depth = reader.field(&item, PartRow::COL.depth).map_err(execution)?.unwrap();
+            // The target retained its original depth. The side changed only depth.
+            area = (prior_area / super::program::DEPTH) * depth;
+        }
         if self.settled_inputs {
             let part = reader
                 .resolve_entity(PartRow::COL.id, input.part)
