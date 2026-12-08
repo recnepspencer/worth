@@ -1,0 +1,36 @@
+//! Deterministic work through the crate's public API.
+mod suite {
+    mod budgets;
+    mod cancellation;
+    mod fork_join;
+    mod map_ordered;
+    mod reduce;
+}
+
+use std::num::NonZeroUsize;
+use worth_exec::ExecutionRequestPolicy;
+
+/// Serial first, then parallel policies of several widths.
+pub fn policies() -> [ExecutionRequestPolicy; 4] {
+    let automatic =
+        |workers| ExecutionRequestPolicy::Automatic(NonZeroUsize::new(workers).unwrap());
+    [
+        ExecutionRequestPolicy::Serial,
+        automatic(2),
+        automatic(3),
+        automatic(8),
+    ]
+}
+
+/// A caller's own failure, carrying the item it came from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Failure {
+    Work(worth_exec::Error),
+    Item(usize),
+}
+
+impl From<worth_exec::Error> for Failure {
+    fn from(error: worth_exec::Error) -> Self {
+        Self::Work(error)
+    }
+}
