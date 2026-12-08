@@ -271,6 +271,18 @@ fn directory_commit_and_reopen_preserve_only_the_sealed_payload() {
         before,
         "a refused seal must leave no durable changes"
     );
+    let refused_create = owner
+        .run(SetToken {
+            id: 3,
+            ..authored(1)
+        })
+        .unwrap_err();
+    assert!(format!("{refused_create:?}").contains("KmsUnavailable"));
+    assert_eq!(
+        files(directory.path()),
+        before,
+        "a refused creation must leave no durable changes"
+    );
     provider.refuse_wrap.store(false, Relaxed);
     owner.run(authored(1)).unwrap();
     owner

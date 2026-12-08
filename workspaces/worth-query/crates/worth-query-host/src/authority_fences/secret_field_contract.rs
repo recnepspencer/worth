@@ -1,4 +1,4 @@
-//! A secret column supports ordinary summary projection.
+//! Secret columns support ordinary summary projection.
 //!
 //! ```
 //! use worth_query_decl::facade::*;

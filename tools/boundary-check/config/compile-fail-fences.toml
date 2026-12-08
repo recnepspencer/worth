@@ -14,8 +14,8 @@ law = "HTTP route registration requires the installed Schema and an explicit exp
 id = "query.secret_field_derive_fences"
 runner = "rustdoc"
 workspace_manifest = "workspaces/worth-query/Cargo.toml"
-crate_manifest = "workspaces/worth-query/crates/worth-query-decl/Cargo.toml"
-fixture = "workspaces/worth-query/crates/worth-query-decl/src/secret_field_contract.rs"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/secret_field_contract.rs"
 expected_codes = ["E0080"]
 law = "Secret columns cannot have equality or unique indexes, order rows, or feed managed-index sources."
 

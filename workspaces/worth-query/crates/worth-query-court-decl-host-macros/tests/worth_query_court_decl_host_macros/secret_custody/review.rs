@@ -19,7 +19,11 @@ fn diffs_and_merge_review_project_secret_summaries_without_opening_keys() {
         .create_branch(main, &BranchName::new("rotation-candidate").unwrap(), head)
         .unwrap()
         .branch();
-    owner.on_branch(side).run_with_key(authored(1), &2).unwrap();
+    owner
+        .clone()
+        .on_branch(side)
+        .run_with_key(authored(1), &2)
+        .unwrap();
 
     let diff = branches
         .diff(&RefSpec::Head(main), &RefSpec::Head(side))
