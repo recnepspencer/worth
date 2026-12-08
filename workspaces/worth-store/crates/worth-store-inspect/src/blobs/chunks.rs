@@ -58,14 +58,20 @@ impl Records<'_> {
             .ok_or_else(|| Denial::memory("blob_tree"))?;
         let node = BlobTreeNodeV1::decode(&bytes).map_err(|_| damage())?;
         let occurrence = node.occurrence();
+        let is_root = reference.level.is_none();
+        let selected_digest = if is_root {
+            node.frame_digest()
+        } else {
+            node.canonical_digest()
+        };
         if occurrence.store() != check.publication.store()
             || occurrence.session() != check.publication.session()
-            || node.canonical_digest() != reference.digest
+            || selected_digest != reference.digest
             || node.covered_bytes() != reference.bytes
             || reference
                 .level
                 .is_some_and(|level| occurrence.level() != level)
-            || (reference.level.is_none() && occurrence.index() != 0)
+            || (is_root && occurrence.index() != 0)
         {
             return Err(damage());
         }

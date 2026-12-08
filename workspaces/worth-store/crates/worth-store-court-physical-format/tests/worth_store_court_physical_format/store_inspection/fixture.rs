@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
-    durable_artifact_checksum, durable_frame_seal, encode_inline_page,
+    durable_frame_seal, encode_inline_page,
     store_namespace::{ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion},
     wal_frame::{encode_wal_frame_v1, WalFrameV1EncodeRequest},
     BootstrapCatalog, CurrentPhysicalRecordPlacement, CurrentRootCatalogEntry,
@@ -184,7 +184,7 @@ impl Store {
             1,
             1,
             capacity,
-            durable_artifact_checksum(&free_bytes),
+            durable_frame_seal(&free_bytes).unwrap(),
         )
         .record_count(1)
         .next_block(2)

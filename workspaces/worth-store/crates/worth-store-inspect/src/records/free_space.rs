@@ -1,7 +1,7 @@
 use worth_store_physical_format::{
-    durable_artifact_checksum, durable_frame_seal, DurableFreeSpaceManifestHeader,
-    FreeSpaceBlockReference, FreeSpaceRoutingDenial, PhysicalFreeSpaceMembershipBlock,
-    RecordArtifactFile, RecordFreeSpaceManifestEntry,
+    durable_frame_seal, DurableFreeSpaceManifestHeader, FreeSpaceBlockReference,
+    FreeSpaceRoutingDenial, PhysicalFreeSpaceMembershipBlock, RecordArtifactFile,
+    RecordFreeSpaceManifestEntry,
 };
 
 use super::Records;
@@ -59,7 +59,7 @@ impl Records<'_> {
             || header.generation() != root.generation()
             || header.tree_identity() != root.tree_identity()
             || header.root() != root.free_space_root()
-            || durable_artifact_checksum(&bytes) != root.free_space_checksum()
+            || durable_frame_seal(&bytes) != Some(root.free_space_checksum())
         {
             return Err(Denial::damaged("free_space_reference"));
         }
