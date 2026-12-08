@@ -25,8 +25,10 @@ structure Binding where
   version : BitVec 32
   deriving DecidableEq
 
-def littleEndian (width value : Nat) : List UInt8 :=
-  (List.range width).map fun index => UInt8.ofNat (value / 256 ^ index)
+/-- `value` as `width` little-endian bytes, as Rust's `to_le_bytes` lays it out. -/
+def littleEndian : Nat → Nat → List UInt8
+  | 0, _ => []
+  | width + 1, value => UInt8.ofNat value :: littleEndian width (value / 256)
 
 def framedName (name : List UInt8) : List UInt8 :=
   littleEndian 8 name.length ++ name
@@ -43,14 +45,80 @@ model abstracts the cipher to that comparison. -/
 def authenticate (sealedAt requestedAt : Binding) : Bool :=
   decide (associatedData sealedAt = associatedData requestedAt)
 
+/-- Every name fits its `u64` length prefix, as every name in memory does. -/
+def Binding.Fits (binding : Binding) : Prop :=
+  binding.aspect.length < 256 ^ 8 ∧ binding.field.length < 256 ^ 8 ∧
+    binding.scope.length < 256 ^ 8
+
+theorem littleEndian_length (width value : Nat) :
+    (littleEndian width value).length = width := by
+  induction width generalizing value with
+  | zero => rfl
+  | succ width ih => simp [littleEndian, ih]
+
+/-- Fixed-width little-endian bytes name one value below `256 ^ width`. -/
+theorem littleEndian_injective {width a b : Nat} (ha : a < 256 ^ width)
+    (hb : b < 256 ^ width) (same : littleEndian width a = littleEndian width b) : a = b := by
+  induction width generalizing a b with
+  | zero => simp only [Nat.pow_zero] at ha hb; omega
+  | succ width ih =>
+    simp only [littleEndian, List.cons.injEq] at same
+    obtain ⟨low, high⟩ := same
+    have low : a % 256 = b % 256 := by
+      have := congrArg UInt8.toNat low
+      simpa [UInt8.toNat_ofNat] using this
+    have high : a / 256 = b / 256 := by
+      rw [Nat.pow_succ'] at ha hb
+      exact ih (Nat.div_lt_of_lt_mul ha) (Nat.div_lt_of_lt_mul hb) high
+    omega
+
+theorem fixed_width_lt {n : Nat} (word : BitVec (8 * n)) : word.toNat < 256 ^ n := by
+  have := word.isLt
+  rwa [Nat.pow_mul] at this
+
+/-- Two bindings that fit their prefixes share associated data only when
+they are the same binding: no field can be moved into another by re-framing
+or by changing any coordinate. -/
+theorem associatedData_injective {a b : Binding} (ha : a.Fits) (hb : b.Fits)
+    (same : associatedData a = associatedData b) : a = b := by
+  simp only [associatedData, framedName, List.append_assoc] at same
+  have width := littleEndian_length
+  obtain ⟨-, same⟩ := List.append_inj same rfl
+  obtain ⟨-, same⟩ := List.append_inj same rfl
+  obtain ⟨home, same⟩ := List.append_inj same (by simp [width])
+  obtain ⟨table, same⟩ := List.append_inj same (by simp [width])
+  obtain ⟨slot, same⟩ := List.append_inj same (by simp [width])
+  obtain ⟨generation, same⟩ := List.append_inj same (by simp [width])
+  obtain ⟨aspectLength, same⟩ := List.append_inj same (by simp [width])
+  obtain ⟨aspect, same⟩ := List.append_inj same (littleEndian_injective ha.1 hb.1 aspectLength)
+  obtain ⟨fieldLength, same⟩ := List.append_inj same (by simp [width])
+  obtain ⟨field, same⟩ := List.append_inj same (littleEndian_injective ha.2.1 hb.2.1 fieldLength)
+  obtain ⟨scopeLength, same⟩ := List.append_inj same (by simp [width])
+  obtain ⟨scope, version⟩ := List.append_inj same (littleEndian_injective ha.2.2 hb.2.2 scopeLength)
+  have home := littleEndian_injective (fixed_width_lt (n := 16) a.home)
+    (fixed_width_lt (n := 16) b.home) home
+  have table := littleEndian_injective (fixed_width_lt (n := 4) a.table)
+    (fixed_width_lt (n := 4) b.table) table
+  have slot := littleEndian_injective (fixed_width_lt (n := 8) a.slot)
+    (fixed_width_lt (n := 8) b.slot) slot
+  have generation := littleEndian_injective (fixed_width_lt (n := 4) a.generation)
+    (fixed_width_lt (n := 4) b.generation) generation
+  have version := littleEndian_injective (fixed_width_lt (n := 4) a.version)
+    (fixed_width_lt (n := 4) b.version) version
+  cases a
+  cases b
+  simp_all [BitVec.toNat_inj]
+
 theorem accepts_own_binding (original : Binding) :
     authenticate original original = true := by
   simp [authenticate]
 
-theorem refuses_foreign_binding {sealedAt requestedAt : Binding}
-    (different : associatedData sealedAt ≠ associatedData requestedAt) :
+/-- A field sealed at one binding never opens at any other. -/
+theorem refuses_foreign_binding {sealedAt requestedAt : Binding} (sealedFits : sealedAt.Fits)
+    (requestedFits : requestedAt.Fits) (different : sealedAt ≠ requestedAt) :
     authenticate sealedAt requestedAt = false := by
-  simp [authenticate, different]
+  simp only [authenticate, decide_eq_false_iff_not]
+  exact fun same => different (associatedData_injective sealedFits requestedFits same)
 
 def fixture : Binding :=
   ⟨0x03030303030303030303030303030303, 6, 7, 8, [65], [70], [115], 2⟩
