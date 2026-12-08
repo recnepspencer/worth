@@ -63,3 +63,19 @@ fn a_failing_left_side_decides_and_the_right_side_spends_nothing() {
         assert_eq!(work.ledger().work_units(), 2);
     }
 }
+
+#[test]
+fn nested_forks_divide_the_request_workers_instead_of_multiplying_them() {
+    let workers = |work: &Work| Ok::<_, Error>(work.policy().max_workers().get());
+    for (policy, sides) in policies().into_iter().zip([(1, 1), (1, 1), (2, 1), (4, 4)]) {
+        let work = Work::new(
+            policy,
+            ExecutionBudget::UNLIMITED,
+            CancellationToken::never(),
+        );
+        assert_eq!(work.fork_join(workers, workers), Ok(sides), "{policy:?}");
+        let nested = work.fork_join(|work| work.fork_join(workers, workers), workers);
+        let inner = if sides.0 == 4 { (2, 2) } else { (1, 1) };
+        assert_eq!(nested, Ok((inner, sides.1)), "{policy:?}");
+    }
+}

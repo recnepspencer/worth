@@ -19,9 +19,11 @@ use crate::Error;
 #[derive(Debug)]
 pub struct Work {
     policy: ExecutionRequestPolicy,
+    /// What this piece may spend: the request's ceilings less what was
+    /// settled before it.
+    allowance: ExecutionBudget,
+    /// The request's budget, whose ceilings refusals name.
     budget: ExecutionBudget,
-    /// The request's own ceilings, which refusals name.
-    ceilings: ExecutionBudget,
     cancellation: CancellationToken,
     ledger: Cell<WorkLedger>,
     refused: Cell<bool>,
@@ -35,8 +37,8 @@ impl Work {
     ) -> Self {
         Self {
             policy,
+            allowance: budget,
             budget,
-            ceilings: budget,
             cancellation,
             ledger: Cell::new(WorkLedger::default()),
             refused: Cell::new(false),
@@ -47,7 +49,9 @@ impl Work {
         self.policy
     }
 
-    /// The budget this work started with.
+    /// The request's budget. Every piece of a request reads the same one,
+    /// whatever earlier pieces spent, so a piece answers alike under every
+    /// policy.
     pub fn budget(&self) -> ExecutionBudget {
         self.budget
     }
@@ -74,7 +78,7 @@ impl Work {
     pub fn charge(&self, units: u64, bytes: ChargedBytes) -> Result<(), Error> {
         self.checkpoint()?;
         let next = self.ledger.get().plus(units, bytes);
-        if !self.budget.admits(next) {
+        if !self.allowance.admits(next) {
             self.refused.set(true);
             return Err(self.ceiling_reached(next));
         }
@@ -83,25 +87,25 @@ impl Work {
     }
 
     fn ceiling_reached(&self, next: WorkLedger) -> Error {
-        match self.budget.work_units() {
+        match self.allowance.work_units() {
             Some(allowance) if next.work_units() > allowance => Error::WorkCeilingReached {
-                ceiling: self.ceilings.work_units().unwrap_or(allowance),
+                ceiling: self.budget.work_units().unwrap_or(allowance),
             },
             _ => Error::ByteCeilingReached {
-                ceiling: self.ceilings.charged_bytes().map_or(0, ChargedBytes::get),
+                ceiling: self.budget.charged_bytes().map_or(0, ChargedBytes::get),
             },
         }
     }
 
     /// What this work may still spend.
     pub(crate) fn remaining(&self) -> ExecutionBudget {
-        self.budget.after(self.ledger.get())
+        self.allowance.after(self.ledger.get())
     }
 
     /// What children of this work are made from, shareable across threads.
     pub(crate) fn spawner(&self) -> Spawner {
         Spawner {
-            ceilings: self.ceilings,
+            budget: self.budget,
             cancellation: self.cancellation.clone(),
         }
     }
@@ -128,10 +132,10 @@ impl<R, E> Attempt<R, E> {
     }
 }
 
-/// Makes child work on any thread: the request's ceilings and cancellation.
+/// Makes child work on any thread: the request's budget and cancellation.
 #[derive(Clone, Debug)]
 pub(crate) struct Spawner {
-    ceilings: ExecutionBudget,
+    budget: ExecutionBudget,
     cancellation: CancellationToken,
 }
 
@@ -149,8 +153,8 @@ impl Spawner {
     ) -> Attempt<R, E> {
         let child = Work {
             policy,
-            budget: allowance,
-            ceilings: self.ceilings,
+            allowance,
+            budget: self.budget,
             cancellation: self.cancellation.clone(),
             ledger: Cell::new(WorkLedger::default()),
             refused: Cell::new(false),

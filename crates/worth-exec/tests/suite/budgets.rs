@@ -68,3 +68,27 @@ fn nested_operations_spend_from_the_same_budget() {
         assert_eq!(work.ledger().work_units(), 40, "four whole items of ten");
     }
 }
+
+#[test]
+fn every_piece_reads_the_request_budget_whatever_earlier_pieces_spent() {
+    for policy in policies() {
+        let work = Work::new(
+            policy,
+            ExecutionBudget::new(Some(100), None),
+            CancellationToken::never(),
+        );
+        let seen = work.map_ordered(&[10u64; 4], |work, &units| {
+            work.charge(units, ChargedBytes::ZERO)?;
+            Ok::<_, Error>(work.budget().work_units())
+        });
+        assert_eq!(seen, Ok(vec![Some(100); 4]), "{policy:?}");
+        let joined = work.fork_join(
+            |work| {
+                work.charge(5, ChargedBytes::ZERO)?;
+                Ok::<_, Error>(work.budget().work_units())
+            },
+            |work| Ok(work.budget().work_units()),
+        );
+        assert_eq!(joined, Ok((Some(100), Some(100))), "{policy:?}");
+    }
+}

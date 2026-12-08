@@ -1,5 +1,6 @@
 //! Ordered map, reduce and fork-join: speculative in parallel, settled serially.
 
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread;
@@ -24,36 +25,49 @@ impl Work {
         F: Fn(&Work, &T) -> Result<R, E> + Sync,
     {
         let workers = self.policy().max_workers().get().min(items.len());
-        let mut speculated = if workers > 1 {
-            speculate(items, &map, workers, self.remaining(), &self.spawner())
-        } else {
-            Vec::new()
+        let mut speculated = match workers {
+            0 | 1 => Vec::new(),
+            _ => speculate(items, &map, workers, self.remaining(), &self.spawner()),
         };
-        let mut spent = WorkLedger::default();
-        let mut results = Vec::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            if let Err(cancelled) = self.checkpoint() {
-                self.absorb(spent);
-                return Err(cancelled.into());
-            }
-            let allowance = self.remaining().after(spent);
+        let spawner = self.spawner();
+        let (mut results, mut failure) = (Vec::with_capacity(items.len()), None);
+        self.settle_in_order(items.len(), &mut |index, allowance| {
             let attempt = match speculated.get_mut(index).and_then(Option::take) {
                 Some(attempt) if attempt.holds_under(allowance) => attempt,
-                _ => self
-                    .spawner()
-                    .attempt(SERIAL, allowance, |work| map(work, item)),
+                _ => spawner.attempt(SERIAL, allowance, |work| map(work, &items[index])),
             };
-            spent = spent.combined(attempt.spent);
             match attempt.result {
                 Ok(result) => results.push(result),
-                Err(error) => {
-                    self.absorb(spent);
-                    return Err(error);
-                }
+                Err(error) => failure = Some(error),
+            }
+            (attempt.spent, failure.is_none())
+        })?;
+        failure.map_or(Ok(results), Err)
+    }
+
+    /// Settles `count` pieces in order, each under what the earlier ones left,
+    /// until one reports failure or the request is cancelled; the ledger then
+    /// holds exactly what the settled pieces spent. `piece` answers what it
+    /// spent and whether to go on.
+    fn settle_in_order(
+        &self,
+        count: usize,
+        piece: &mut dyn FnMut(usize, ExecutionBudget) -> (WorkLedger, bool),
+    ) -> Result<(), Error> {
+        let mut spent = WorkLedger::default();
+        for index in 0..count {
+            if let Err(cancelled) = self.checkpoint() {
+                self.absorb(spent);
+                return Err(cancelled);
+            }
+            let (cost, go_on) = piece(index, self.remaining().after(spent));
+            spent = spent.combined(cost);
+            if !go_on {
+                break;
             }
         }
         self.absorb(spent);
-        Ok(results)
+        Ok(())
     }
 
     /// Combines the items pairwise, level by level, in a tree whose shape
@@ -89,15 +103,16 @@ impl Work {
         FB: Fn(&Work) -> Result<B, E> + Sync,
     {
         self.checkpoint()?;
-        let (policy, allowance, spawner) = (self.policy(), self.remaining(), self.spawner());
-        let (left_attempt, speculated) = if policy.max_workers().get() > 1 {
+        let (allowance, spawner) = (self.remaining(), self.spawner());
+        let (left_policy, right_policy) = halves(self.policy());
+        let (left_attempt, speculated) = if self.policy().max_workers().get() > 1 {
             thread::scope(|scope| {
-                let right = scope.spawn(|| spawner.attempt(policy, allowance, &right));
-                let left = spawner.attempt(policy, allowance, &left);
+                let right = scope.spawn(|| spawner.attempt(right_policy, allowance, &right));
+                let left = spawner.attempt(left_policy, allowance, &left);
                 (left, Some(joined(right)))
             })
         } else {
-            (spawner.attempt(policy, allowance, &left), None)
+            (spawner.attempt(left_policy, allowance, &left), None)
         };
         self.absorb(left_attempt.spent);
         let left = left_attempt.result?;
@@ -105,11 +120,23 @@ impl Work {
         let allowance = self.remaining();
         let right_attempt = match speculated {
             Some(attempt) if attempt.holds_under(allowance) => attempt,
-            _ => spawner.attempt(policy, allowance, &right),
+            _ => spawner.attempt(right_policy, allowance, &right),
         };
         self.absorb(right_attempt.spent);
         Ok((left, right_attempt.result?))
     }
+}
+
+/// The request's workers divided between the two sides of a fork, so nested
+/// forks never run more threads than the request allows. A side left with
+/// one worker runs serially.
+fn halves(policy: ExecutionRequestPolicy) -> (ExecutionRequestPolicy, ExecutionRequestPolicy) {
+    let workers = policy.max_workers().get();
+    let of = |share: usize| match NonZeroUsize::new(share) {
+        Some(share) if share.get() > 1 => ExecutionRequestPolicy::Automatic(share),
+        _ => SERIAL,
+    };
+    (of(workers - workers / 2), of(workers / 2))
 }
 
 /// Runs items on `workers` threads, claiming them in item order, until one
