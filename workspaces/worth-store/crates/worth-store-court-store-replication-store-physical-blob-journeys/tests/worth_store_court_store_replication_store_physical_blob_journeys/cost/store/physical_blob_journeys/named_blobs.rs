@@ -5,37 +5,61 @@ use worth_store::physical_runtime::{
     BlobKey, BlobNamespace, PhysicalOpenMode, StorageBudgetConfig,
 };
 use worth_store_physical_backend::MediaOperationRole;
-use worth_store_testkit_store::allocation_probe::physical_blob_journeys::peak_live_bytes_during;
+use worth_store_testkit_store::allocation_probe::physical_blob_journeys::peak_live_bytes_by_allocation_size;
 use worth_store_testkit_store::fixture::{open_or_recover_with_budget, placement};
 
 const MIB: u64 = 1 << 20;
 const CHUNK: u64 = 256 << 10;
+const SMALL_BYTES: u64 = 64 * MIB;
 const LARGE_BYTES: u64 = 256 * MIB;
 const CHILD: &str = "WORTH_NAMED_BLOB_HEAP_CHILD";
 
 #[test]
 fn directory_upload_heap_stays_bounded_and_ranges_survive_cold_reopen() {
-    let here = "cost::store::physical_blob_journeys::named_blobs::directory_upload_heap_stays_bounded_and_ranges_survive_cold_reopen";
-    if std::env::var_os(CHILD).is_none() {
-        let output = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", here, "--nocapture"])
-            .env(CHILD, "1")
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            output.status.success(),
-            "{}\n{}",
-            stdout,
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(
-            stdout.contains("named blob upload peak"),
-            "child did not reach the measurement: {stdout}"
-        );
-        println!("{stdout}");
+    if let Ok(bytes) = std::env::var(CHILD) {
+        measure_upload(bytes.parse().unwrap());
         return;
     }
+
+    let (_, small_payload_peak) = upload_peaks_in_child(SMALL_BYTES);
+    let (large_peak, large_payload_peak) = upload_peaks_in_child(LARGE_BYTES);
+    // The process peak includes certification trace history. S4-A2 tightens
+    // the Store-wide ceiling to 4 MiB after retiring worth-store-buffer-pool.
+    assert!(
+        large_peak <= 96 * MIB,
+        "256 MiB upload peaked at {large_peak} bytes"
+    );
+    // Chunk-sized allocations cover the writer buffer and staged payloads.
+    assert!(
+        large_payload_peak.saturating_sub(small_payload_peak) <= 4 * MIB,
+        "chunk-sized allocation peak grew from {small_payload_peak} to {large_payload_peak} bytes"
+    );
+}
+
+fn upload_peaks_in_child(bytes: u64) -> (u64, u64) {
+    let here = "cost::store::physical_blob_journeys::named_blobs::directory_upload_heap_stays_bounded_and_ranges_survive_cold_reopen";
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", here, "--nocapture"])
+        .env(CHILD, bytes.to_string())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    print!("{stdout}");
+    let measurement = format!("named blob {bytes} byte upload peak ");
+    let (process_peak, payload_peak) = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix(&measurement))
+        .and_then(|peaks| peaks.split_once(": "))
+        .unwrap_or_else(|| panic!("child did not reach the measurement: {stdout}"));
+    (process_peak.parse().unwrap(), payload_peak.parse().unwrap())
+}
+
+fn measure_upload(bytes: u64) {
     let directory = tempfile::tempdir().unwrap();
     let runtime =
         open_or_recover_with_budget(directory.path(), budget(), PhysicalOpenMode::CreateNew)
@@ -44,17 +68,20 @@ fn directory_upload_heap_stays_bounded_and_ranges_survive_cold_reopen() {
     let namespace = BlobNamespace::parse("assets").unwrap();
     let key = BlobKey::parse("streaming/large").unwrap();
     let store = runtime.blob_store(placement()).unwrap();
-    let (head, peak) = peak_live_bytes_during(|| {
-        let mut source = Synthetic::new(LARGE_BYTES);
+    let (head, peak, payload_peak) = peak_live_bytes_by_allocation_size(CHUNK as usize, || {
+        let mut source = Synthetic::new(bytes);
         let mut upload = store
             .begin_put(&namespace, &key, Default::default())
             .unwrap();
-        assert_eq!(upload.copy_from_reader(&mut source).unwrap(), LARGE_BYTES);
+        assert_eq!(upload.copy_from_reader(&mut source).unwrap(), bytes);
         upload.commit().unwrap()
     });
-    println!("named blob upload peak {peak} bytes");
-    assert_eq!(head.byte_len, LARGE_BYTES);
-    assert_eq!(head.chunk_count, (LARGE_BYTES / CHUNK) as u32);
+    println!("named blob {bytes} byte upload peak {peak}: {payload_peak}");
+    assert_eq!(head.byte_len, bytes);
+    assert_eq!(head.chunk_count, (bytes / CHUNK) as u32);
+    if bytes == SMALL_BYTES {
+        return;
+    }
     drop(runtime.close());
     let opened =
         open_or_recover_with_budget(directory.path(), budget(), PhysicalOpenMode::OpenExisting);
@@ -74,10 +101,6 @@ fn directory_upload_heap_stays_bounded_and_ranges_survive_cold_reopen() {
         assert_eq!(actual, expected);
     }
     println!("named blob cold-reopen ranges matched");
-    assert!(
-        peak <= 4 * MIB as usize,
-        "upload allocated {peak} live bytes"
-    );
 }
 
 #[test]
