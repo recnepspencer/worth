@@ -57,12 +57,12 @@
         "test",
         "--no-run",
         "--manifest-path",
-        "workspaces/worth-store/Cargo.toml",
+        "workspaces/worth-query/Cargo.toml",
         "-p",
-        "worth-store-court-application"
+        "worth-query-court-decl-host-application"
       ],
       "executables": [
-        "worth_store_court_application"
+        "worth_query_court_decl_host_application"
       ]
     },
     {

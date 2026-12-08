@@ -12,11 +12,10 @@ use worth_foundational::facade::CanonicalDate;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     historical_cursor::{
-        AdmittedQueryWindowBinding, AdmittedQueryWindowPage, AdmittedQueryWindowSource,
-        CancellationSource, CanonicalKeyDomain, ExecutionRequest, HistoricalBasisRetentionKind,
-        HistoricalQueryContract, HistoricalReadDenial, KnownProjectedHeapBytes, ResidencyBudget,
-        SchemaId, SchemaVersionId, SchemaVersionIdentity, SerialMemoryBudget, SerialRequest,
-        PROJECTION_QUERY_ROWS,
+        AdmittedQueryWindowBinding, CancellationSource, CanonicalKeyDomain, ExecutionRequest,
+        HistoricalBasisRetentionKind, HistoricalQueryContract, HistoricalReadDenial,
+        ResidencyBudget, SchemaId, SchemaVersionId, SchemaVersionIdentity, SerialMemoryBudget,
+        SerialRequest, PROJECTION_QUERY_ROWS,
     },
     primary_graph::*,
     WorthQueryApplicationHome, WorthQueryHomeConfig, WorthQuerySessionQuery,
@@ -27,6 +26,9 @@ use super::courts::{build_id, temp_home_path};
 use super::program::{owner, seed, DaymarkHome, DaymarkProgram, DaymarkRuntime};
 use super::queries::{BacklogTasks, TasksByPriority, TasksByTitle};
 use super::schema::*;
+
+mod one_shot_page;
+pub(super) use one_shot_page::OneShotPageSource;
 
 pub(super) fn open_custom_daymark(
     path: &Path,
@@ -99,21 +101,6 @@ fn expected_contract<Intent: WorthQuerySessionQuery<DaymarkSchema> + Clone>(
         PROJECTION_QUERY_ROWS,
         format!("query.binding.v3:{hex}"),
     )
-}
-
-struct OneShotPageSource<Row>(Option<WorthQueryApplicationRootWindowPage<Row>>);
-
-impl<Row: KnownProjectedHeapBytes + Send> AdmittedQueryWindowSource<Row>
-    for OneShotPageSource<Row>
-{
-    fn read_window(
-        &mut self,
-        _execution: &ExecutionRequest<'_, '_>,
-        _window: WorthQueryApplicationRootWindow,
-    ) -> Result<AdmittedQueryWindowPage<Row>, HistoricalReadDenial> {
-        let page = self.0.take().expect("one-shot test page consumed once");
-        AdmittedQueryWindowPage::from_executed_page(page)
-    }
 }
 
 #[test]

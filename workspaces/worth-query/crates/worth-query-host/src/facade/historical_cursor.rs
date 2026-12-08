@@ -2,9 +2,10 @@
 //! Query Host facade (Store Milestone 4, Phase M4.4).
 
 pub use crate::application_home::{
-    AdmittedQueryWindowBinding, AdmittedQueryWindowPage, AdmittedQueryWindowSource,
-    BorrowedHistoricalRow, DurableHistoricalBasisStore, HistoricalCursor, HistoricalCursorPage,
-    HistoricalCursorStream, MemoryHistoricalBasisStore, ReaderLoan, ReaderLoanGuard,
+    admit_executed_historical_page, lower_window_request, AdmittedQueryWindowBinding,
+    AdmittedQueryWindowPage, AdmittedQueryWindowSource, BorrowedHistoricalRow,
+    DurableHistoricalBasisStore, HistoricalCursor, HistoricalCursorPage, HistoricalCursorStream,
+    HistoricalWindowRequest, MemoryHistoricalBasisStore, ReaderLoan, ReaderLoanGuard,
     RetainedBasisToken, RetainedRevisionReceipt,
 };
 pub use worth_execution::{

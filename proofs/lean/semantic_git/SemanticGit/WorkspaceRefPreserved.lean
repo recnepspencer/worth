@@ -302,10 +302,10 @@ target already checked by the first-parent and external-effect gates.
 
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step/labels.rs:12-49 sha256:1ffac520cdee047510f3b0781ce960e446e5c5092ebf290d84e080a2f1b175eb
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step.rs:139-253 sha256:7c287f7d9e34fd0dcb82079deea9638d7594b5faf034a816e12e31c46a3e7d23
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step.rs:314-344 sha256:ff71b1febae6bf4a5871589229f639961176affdd3e599c502877a726cbd2d0e
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/undo.rs:176-208 sha256:408ca6252ce2e51419992f741cabd977d2ec11c77ef6c75949feb0b3fd53c98b
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/catalog.rs:193-228 sha256:59b7780895ea1680ced4cde14d6a2429fcf82e47206b229963fd49d276475912
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/opening/redo_custody.rs:1-57 sha256:6ddd8e00f22a57860eb905138af2456e145cc86afbd7306c7aa55771b132e689
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step.rs:314-344 sha256:9cd52483dd9630bbfb97b2a3c72a0188fb1d2e02c9110a5389cfa5a77d6e799f
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/undo_history.rs:176-209 sha256:de6c0c10d35eb459f181d99ea0c28163bc4471e025031c385f5b99091cd91cd0
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/catalog.rs:178-218 sha256:175cee7641bf1052a62f5b01ff5d0214a7e7d04a061385a38e2870962745ffa1
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/opening/redo_custody.rs:1-57 sha256:c40bd773440da3c043f6bd76ea90457cf335bcf55f5f4f55f68d8a5ddad47dd8
 -/
 
 structure Ref where

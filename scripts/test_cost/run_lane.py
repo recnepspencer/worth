@@ -102,7 +102,8 @@ def retain_recommendations(output, directory, telemetry, head, baseline, known, 
 
 def execute(repository, workspace, lanes, output, profile='dev', expression=None,
             partition=None, nextest_profile='ci', cargo_runner=None, queries=None, build_only=False,
-            include_docs=False, native_selection=None, documentation_packages=None, recommendation_directory=None):
+            include_docs=False, native_selection=None, documentation_packages=None, recommendation_directory=None,
+            nextest_config=None):
     repository, output = Path(repository).resolve(), Path(output).resolve()
     selection = native_selection if native_selection is not None else getattr(queries, 'build_selection', None)
     if selection is not None and output == repository / 'target/test-cost' / workspace:
@@ -172,7 +173,7 @@ def execute(repository, workspace, lanes, output, profile='dev', expression=None
     environment.update(prepare(repository, workspace, output / 'prebuilt', runner,
                                include_proof=proof_observations, compiler_scope=scope, profile=profile,
                                native_build=output / 'build'))
-    config = nextest_configuration_source(repository, manifest)
+    config = nextest_config or nextest_configuration_source(repository, manifest)
     print('nextest configuration source: ' + str(config), flush=True)
     reservations = original_reservations(config, nextest_profile, discovered, lambda index, query:
         list_tests(reuse, output / 'build' / f'reservation-{index}.json', runner, query))

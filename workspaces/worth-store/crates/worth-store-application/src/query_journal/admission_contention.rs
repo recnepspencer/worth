@@ -37,7 +37,7 @@ fn managed_journal_admission_retains_the_second_original_until_the_first_finishe
         panic!("first admission");
     };
     // Caller A owns an admitted original but has not performed its first step.
-    let second = ApplicationQueryJournal::new(&serving, "query.obligations");
+    let second = ApplicationQueryJournal::new(&serving, super::QueryJournalStreamId::Obligations);
     assert!(
         matches!(
             second.advance(&request, 1, b"second-original"),
@@ -105,7 +105,7 @@ fn pending_journal_admission_keeps_original_cancellation_under_a_live_receiver()
     let cancellation = CancellationSource::new();
     let original =
         SerialRequest::from_memory(SerialMemoryBudget::new(None), cancellation.token(), None);
-    let second = ApplicationQueryJournal::new(&serving, "query.obligations");
+    let second = ApplicationQueryJournal::new(&serving, super::QueryJournalStreamId::Obligations);
     assert!(matches!(
         second.advance(&ExecutionRequest::serial(&original), 1, b"stopped-original"),
         QueryJournalPublicationOutcome::Pending

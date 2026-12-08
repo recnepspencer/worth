@@ -8,10 +8,10 @@
 //! recorded merge parents for an authored draft. One whose revision is past
 //! what history can read back stays settling, and nothing else waits on it.
 
+use crate::application_home::{HomePromotionEntry, HomePromotionFate, HomeReviewEntry};
 use worth_query_execution::facade::application_home_integration::{
     home_product_branch, observe_branch_revision, WorthQueryBranchCatalogDenial,
 };
-use worth_store_application::{HomePromotionEntry, HomePromotionFate, HomeReviewEntry};
 
 use super::super::audit_trail::BranchAuditOperation;
 use super::super::decision::BranchOperation;

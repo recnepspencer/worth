@@ -1,5 +1,6 @@
 //! The closed application journal namespace and its current owner admission.
 
+use crate::query_journal::QueryJournalStreamId;
 use worth_store_ordered_journal::facade::PHYSICAL_ROOT_PINS;
 use worth_store_ordered_journal::facade::{
     OrderedJournalRegistry, GLOBAL_RELATIONAL_CANONICAL_COMMITS, RELATIONAL_BRANCH_TRANSITIONS,
@@ -76,23 +77,23 @@ pub(crate) const HOME_JOURNALS: [HomeJournal; 16] = [
         admission: HomeJournalAdmission::Signal,
     },
     HomeJournal {
-        name: "query.obligations",
+        name: QueryJournalStreamId::Obligations.durable_name(),
         admission: HomeJournalAdmission::QueryObligations,
     },
     HomeJournal {
-        name: "query.dispatch",
+        name: QueryJournalStreamId::Dispatch.durable_name(),
         admission: HomeJournalAdmission::QueryDispatch,
     },
     HomeJournal {
-        name: "query.corrections",
+        name: QueryJournalStreamId::Corrections.durable_name(),
         admission: HomeJournalAdmission::QueryCorrections,
     },
     HomeJournal {
-        name: crate::home_forks::HOME_FORKS_JOURNAL,
+        name: QueryJournalStreamId::Forks.durable_name(),
         admission: HomeJournalAdmission::Forks,
     },
     HomeJournal {
-        name: crate::home_branch_custody::HOME_BRANCH_CUSTODY_JOURNAL,
+        name: QueryJournalStreamId::BranchCustody.durable_name(),
         admission: HomeJournalAdmission::BranchCustody,
     },
     HomeJournal {

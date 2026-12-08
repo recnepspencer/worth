@@ -90,3 +90,9 @@ impl ApplicationHomeBinding {
             .map(|index| &self.roster[index])
     }
 }
+
+/// The exact native binding carried from Installation into an application Home.
+pub type InstalledApplicationHomeBinding = worth_proof::AdmittedApplicationHomeBinding<
+    ApplicationHomeBinding,
+    Box<[crate::facade::CanonicalRecordFormat]>,
+>;

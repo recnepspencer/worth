@@ -1,5 +1,6 @@
 //! Importing a fork's head into its target as one merge commit, once.
 
+use crate::application_home::{HomePromotionEntry, HomePromotionFate, HomePromotionKey};
 use worth_execution::report::{DenialClass, Reportable as _};
 use worth_query_execution::facade::application_home_integration::{
     home_product_branch, merge_branch, WorthQuerySettlementCouplingContext,
@@ -9,7 +10,6 @@ use worth_query_execution::facade::branch_merge::{
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_runtime_world::facade::ProductBranchObservation;
-use worth_store_application::{HomePromotionEntry, HomePromotionFate, HomePromotionKey};
 
 use super::super::audit_trail::BranchAuditOperation;
 use super::super::decision::BranchOperation;

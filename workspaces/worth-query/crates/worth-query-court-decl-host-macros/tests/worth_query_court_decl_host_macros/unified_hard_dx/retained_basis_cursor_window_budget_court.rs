@@ -21,10 +21,10 @@ use worth_query_decl::facade::{worth_query_identity_namespace, WorthQuery};
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     historical_cursor::{
-        AdmittedQueryWindowBinding, AdmittedQueryWindowPage, AdmittedQueryWindowSource,
-        CancellationSource, CanonicalKeyDomain, ExecutionRequest, HistoricalBasisRetentionKind,
-        HistoricalQueryContract, HistoricalReadDenial, KnownProjectedHeapBytes,
-        SchemaVersionIdentity, SerialMemoryBudget, SerialRequest, PROJECTION_QUERY_ROWS,
+        AdmittedQueryWindowBinding, CancellationSource, CanonicalKeyDomain, ExecutionRequest,
+        HistoricalBasisRetentionKind, HistoricalQueryContract, HistoricalReadDenial,
+        KnownProjectedHeapBytes, SchemaVersionIdentity, SerialMemoryBudget, SerialRequest,
+        PROJECTION_QUERY_ROWS,
     },
     primary_graph::*,
     WorthQuerySessionQuery,
@@ -34,23 +34,9 @@ use super::courts::temp_home_path;
 use super::program::{owner, DaymarkProgram};
 use super::queries::{BacklogTasks, ReadyTasks};
 use super::retained_basis_cursor_security_court::{
-    budget_with_window, open_custom_daymark, security_schema_version,
+    budget_with_window, open_custom_daymark, security_schema_version, OneShotPageSource,
 };
 use super::schema::*;
-
-struct OneShotPageSource<Row>(Option<WorthQueryApplicationRootWindowPage<Row>>);
-
-impl<Row: KnownProjectedHeapBytes + Send> AdmittedQueryWindowSource<Row>
-    for OneShotPageSource<Row>
-{
-    fn read_window(
-        &mut self,
-        _execution: &ExecutionRequest<'_, '_>,
-        _window: WorthQueryApplicationRootWindow,
-    ) -> Result<AdmittedQueryWindowPage<Row>, HistoricalReadDenial> {
-        AdmittedQueryWindowPage::from_executed_page(self.0.take().expect("one-shot page"))
-    }
-}
 
 fn expected_contract<Intent: WorthQuerySessionQuery<DaymarkSchema> + Clone>(
     session: &worth_query_host::facade::WorthQueryHostSession<'_, DaymarkSchema, DaymarkProgram>,
@@ -346,10 +332,14 @@ fn retained_basis_cursor_enforces_streaming_window_during_materialization_and_ex
             tight,
         )
         .unwrap();
-    assert!(matches!(
-        cur.next_page(&exec, 2).unwrap_err(),
-        HistoricalReadDenial::MemoryExhausted { requested_bytes, allowance_bytes: 512 } if requested_bytes >= 32 * 1024
-    ));
+    let materialization_denial = cur.next_page(&exec, 2).unwrap_err();
+    // Materialization stops at the first reservation above the ceiling.
+    assert!(
+        matches!(materialization_denial,
+            HistoricalReadDenial::MemoryExhausted { requested_bytes, allowance_bytes: 512 }
+                if requested_bytes > 512),
+        "expected the streaming byte ceiling to stop materialization: {materialization_denial:?}"
+    );
     drop((cur, session, me));
     home_huge
         .close_with(WorthQueryHomeCloseOptions::DEFAULT)

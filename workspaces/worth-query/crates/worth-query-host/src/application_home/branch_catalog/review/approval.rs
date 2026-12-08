@@ -1,6 +1,7 @@
 //! Approving a reviewed merge: exactly the draft whose digest was reviewed,
 //! onto exactly the target head it was drafted against, at most once.
 
+use crate::application_home::{HomeBranchAudit, HomeReviewEntry, HomeReviewId, HomeReviewPhase};
 use worth_execution::report::{DenialClass, Reportable as _};
 use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
@@ -11,7 +12,6 @@ use worth_query_execution::facade::application_home_integration::{
 use worth_query_execution::facade::branch_merge::{WorthQueryMergeOutcome, WorthQueryReviewDigest};
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_runtime_world::facade::ProductBranchObservation;
-use worth_store_application::{HomeBranchAudit, HomeReviewEntry, HomeReviewId, HomeReviewPhase};
 
 use super::super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::super::decision::{operate, BranchOperation};

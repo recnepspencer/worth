@@ -8,6 +8,7 @@
 //! materialized review also binds the separately verified candidate head.
 //! Approval verifies both before it moves the target.
 
+use crate::application_home::{HomeReviewEntry, HomeReviewOpening};
 use worth_query_execution::facade::application_home_integration::{
     home_product_branch, preview_resolved_merge,
 };
@@ -17,7 +18,6 @@ use worth_query_execution::facade::branch_merge::{
     WorthQueryReviewPacket,
 };
 use worth_runtime_world::facade::{CompositeCommitIdentity, ProductBranchObservation};
-use worth_store_application::{HomeReviewEntry, HomeReviewOpening};
 
 use super::super::decision::BranchOperation;
 use super::super::{BranchDenial, ProductRevision};

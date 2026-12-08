@@ -52,13 +52,11 @@ use worth_store_ordered_journal::facade::OrderedJournalName;
 
 #[derive(Debug)]
 pub enum ApplicationHomeOwnerAdmissionDenial {
-    QueryObligations(worth_query_execution::facade::query_obligations::QueryObligationDenial),
-    QueryCorrections(
-        worth_query_execution::facade::correction_material::QueryCorrectionMaterialDenial,
-    ),
-    QueryDispatch(crate::query_dispatch::ApplicationHomeDispatchJournalDenial),
-    Forks(crate::home_forks::HomeForkDenial),
-    BranchCustody(crate::home_branch_custody::HomeBranchCustodyDenial),
+    QueryObligations(crate::QueryJournalDenial),
+    QueryCorrections(crate::QueryJournalDenial),
+    QueryDispatch(crate::QueryJournalDenial),
+    Forks(crate::QueryJournalDenial),
+    BranchCustody(crate::QueryJournalDenial),
     Execution(worth_execution::WorkCeilingDenial),
     NativeRecoveryRequired,
     NativeCodecTransitionPending,
@@ -130,31 +128,31 @@ pub(crate) fn require_no_pending_home_journals(
             HomeJournalAdmission::QueryObligations => {
                 context
                     .query_obligations
-                    .require_admitted(request)
+                    .require_readmitted(request)
                     .map_err(ApplicationHomeOwnerAdmissionDenial::QueryObligations)?;
             }
             HomeJournalAdmission::QueryCorrections => {
                 context
                     .query_corrections
-                    .require_admitted(request)
+                    .require_readmitted(request)
                     .map_err(ApplicationHomeOwnerAdmissionDenial::QueryCorrections)?;
             }
             HomeJournalAdmission::QueryDispatch => {
                 context
                     .query_dispatch
-                    .require_admitted(request)
+                    .require_readmitted(request)
                     .map_err(ApplicationHomeOwnerAdmissionDenial::QueryDispatch)?;
             }
             HomeJournalAdmission::Forks => {
                 context
                     .forks
-                    .require_admitted(request)
+                    .require_readmitted(request)
                     .map_err(ApplicationHomeOwnerAdmissionDenial::Forks)?;
             }
             HomeJournalAdmission::BranchCustody => {
                 context
                     .branch_custody
-                    .require_admitted(request)
+                    .require_readmitted(request)
                     .map_err(ApplicationHomeOwnerAdmissionDenial::BranchCustody)?;
             }
         }

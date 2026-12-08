@@ -5,14 +5,13 @@ use std::fmt::Write as _;
 
 use sha2::{Digest, Sha256};
 
+use super::window_transport::{admit_executed_historical_page, lower_window_request};
 use worth_execution::{
     report::{DenialClass, Reportable},
     ExecutionRequest,
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
-use worth_query_execution::facade::primary_graph::{
-    KnownProjectedHeapBytes, WorthQueryApplicationRootWindow,
-};
+use worth_query_execution::facade::primary_graph::KnownProjectedHeapBytes;
 use worth_query_publication::facade::application_entry::{
     WorthQueryApplicationReadObservation, WorthQueryApplicationRequestQueryDenial,
 };
@@ -24,7 +23,9 @@ use worth_runtime_world::facade::{
     CanonicalKeyDomain, HistoricalQueryContract, HistoricalReadDenial, SchemaVersionIdentity,
     PROJECTION_QUERY_ROWS,
 };
-use worth_store_application::{AdmittedQueryWindowPage, AdmittedQueryWindowSource};
+use worth_store_application::{
+    AdmittedQueryWindowPage, AdmittedQueryWindowSource, HistoricalWindowRequest,
+};
 
 use super::super::WorthQueryApplicationHome;
 use super::branch_custody::QueryBranchLoanGuard;
@@ -54,12 +55,13 @@ where
     fn read_window(
         &mut self,
         execution: &ExecutionRequest<'_, '_>,
-        window: WorthQueryApplicationRootWindow,
+        window: HistoricalWindowRequest,
     ) -> Result<AdmittedQueryWindowPage<Intent::Row>, HistoricalReadDenial> {
         if execution.consult().is_err() {
             return Err(HistoricalReadDenial::RequestStopped);
         }
-        let max_projected_bytes = window.max_projected_bytes().unwrap_or(0);
+        let max_projected_bytes = window.maximum_projected_bytes();
+        let window = lower_window_request(window);
         let page = self
             .branch_session
             .query_window_at(
@@ -79,7 +81,7 @@ where
                     map_query_denial(denial, &self.schema_version)
                 }
             })?;
-        AdmittedQueryWindowPage::from_executed_page(page)
+        admit_executed_historical_page(page)
     }
 }
 

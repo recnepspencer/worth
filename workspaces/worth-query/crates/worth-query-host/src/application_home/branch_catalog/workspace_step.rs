@@ -5,6 +5,7 @@
 //! the move itself and its protection gate; Query execution owns the custody
 //! barriers a move must pass. This module asks each in order and records
 //! every move and every refused attempt in the branch audit trail.
+use crate::application_home::HomeRedoTip;
 use worth_execution::report::Reportable as _;
 use worth_query_execution::facade::application_home_integration::{
     admit_reference_move, admit_workspace_step, observe_workspace_step, step_workspace,
@@ -14,7 +15,6 @@ use worth_runtime_world::facade::{
     CompositeMergeBaseDenial, ProductBranchNavigationDenial, ProductBranchObservation,
     ProductNavigationPrincipal, RuntimeWorldServiceDenial, WorkspaceCustodyMode,
 };
-use worth_store_application::HomeRedoTip;
 
 use super::decision::{operate, BranchOperation};
 use crate::program::InstallableProgram;
@@ -320,7 +320,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         reconcile: bool,
     ) -> Result<Option<HomeRedoTip>, UndoDenial> {
         let branch = head.lifecycle_incarnation().ordinal();
-        let unavailable = |cause: worth_store_application::HomeBranchCustodyDenial| {
+        let unavailable = |cause: crate::application_home::HomeBranchCustodyDenial| {
             UndoDenial::Unavailable(cause.report_code().as_str().to_owned())
         };
         let Some(tip) = self.custody().redo_tip(branch).map_err(unavailable)? else {

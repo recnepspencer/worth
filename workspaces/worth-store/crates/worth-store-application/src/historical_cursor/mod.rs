@@ -64,6 +64,7 @@ pub use durable_reconcile::DurableHistoricalCrashCut;
 pub use memory::MemoryHistoricalBasisStore;
 pub use query_window::{
     AdmittedQueryWindowBinding, AdmittedQueryWindowPage, AdmittedQueryWindowSource,
+    HistoricalWindowRequest,
 };
 pub use relational_capture::{capture_relational_branch_revision, CapturedRelationalRevision};
 pub use relational_capture_codec::{

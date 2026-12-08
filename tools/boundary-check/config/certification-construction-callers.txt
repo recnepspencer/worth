@@ -34,20 +34,20 @@
 application-home-bridge-stop workspaces/worth-store/crates/worth-store-application/src/world_section/close/admission.rs
 application-home-checkpoint-maintenance workspaces/worth-query/crates/worth-query-host/src/application_home/maintenance.rs
 # The live backlog court installs the real same-Home checkpoint worker.
-application-home-checkpoint-maintenance workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/cost/backlog_upkeep.rs
+application-home-checkpoint-maintenance workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/cost/backlog_upkeep.rs
 application-home-fresh-finalization workspaces/worth-query/crates/worth-query-host/src/application_home/opening/fresh.rs
-application-home-fresh-finalization workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/bootstrap_publication.rs
+application-home-fresh-finalization workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/query_readmission/bootstrap_publication.rs
 application-home-owner-admission workspaces/worth-query/crates/worth-query-host/src/application_home/opening/service.rs
 # Coordinator boundary ruling 2026-11-09 (H8 dispatch doors): standing court-caller ruling.
-application-home-owner-admission workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/dispatch_journal.rs
-application-home-owner-admission workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/journal_absence.rs
-application-home-owner-admission workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/transition_indexes/promotion.rs
-application-home-owner-admission workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/unresolved.rs
+application-home-owner-admission workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/dispatch_journal.rs
+application-home-owner-admission workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/journal_absence.rs
+application-home-owner-admission workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/transition_indexes/promotion.rs
+application-home-owner-admission workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/unresolved.rs
 application-home-recovered-finalization workspaces/worth-query/crates/worth-query-host/src/application_home/opening/existing.rs
-application-home-recovered-finalization workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/native_artifacts.rs
-application-home-recovered-finalization workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/native_artifacts/epoch.rs
-application-home-recovered-finalization workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/native_artifacts/epoch/target_inventory.rs
-application-home-recovered-finalization workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/native_artifacts/successor_compilation.rs
+application-home-recovered-finalization workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/query_readmission/native_artifacts.rs
+application-home-recovered-finalization workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/query_readmission/native_artifacts/epoch.rs
+application-home-recovered-finalization workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/query_readmission/native_artifacts/epoch/target_inventory.rs
+application-home-recovered-finalization workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/query_readmission/native_artifacts/successor_compilation.rs
 installation workspaces/worth-query/crates/worth-query-admission/src/application_query/tests.rs
 installation workspaces/worth-query/crates/worth-query-admission/src/application_query/tests/complete_closure.rs
 installation workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-contribution/tests/worth_query_court_execution_primary_graph_application_contribution/domain_computation/primary_graph/conditional_operation/authorization_sources/tests/mod.rs
@@ -135,7 +135,7 @@ native-durable-initial-installation crates/worth-court-relational-certification/
 native-durable-initial-installation crates/worth-testkit-relational/src/initial_input_source.rs
 native-durable-initial-installation crates/worth-testkit-relational/src/initial_input_source/schema_history.rs
 native-durable-initial-installation workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/bootstrap/initial_installation.rs
-native-durable-initial-installation workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/transition_compilation/fresh_installation.rs
+native-durable-initial-installation workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/transition_compilation/fresh_installation.rs
 native-fresh-home-readmission workspaces/worth-store/crates/worth-store-application/src/relational_preparation/unrecovered.rs
 native-fresh-home-readmission workspaces/worth-store/crates/worth-store-application/src/relational_preparation/unrecovered/schema_preparation.rs
 native-fresh-home-source crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/durable_publication/source_initial_inputs/initial_tail.rs
@@ -160,7 +160,7 @@ native-home-complete-checkpoint crates/worth-court-relational-certification/test
 native-home-complete-checkpoint crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/durable_publication/source_initial_inputs/initial_tail.rs
 native-home-complete-checkpoint crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/durable_publication/source_initial_inputs/selected_subject.rs
 native-home-complete-checkpoint crates/worth-testkit-relational/src/initial_input_source.rs
-native-home-complete-checkpoint workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/native_components/checkpoint.rs
+native-home-complete-checkpoint workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/native_components/checkpoint.rs
 native-home-complete-checkpoint workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint.rs
 native-home-composition workspaces/worth-store/crates/worth-store-application/src/world_section/attachment.rs
 native-home-original-source crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/durable_publication/source_initial_inputs/checkpoint_admission/cold_materialization/selected_image.rs
@@ -186,11 +186,11 @@ native-home-query-preparation workspaces/worth-query/crates/worth-query-host/src
 native-home-query-preparation workspaces/worth-query/crates/worth-query-host/src/application_home/opening/preparation.rs
 native-home-query-preparation workspaces/worth-query/crates/worth-query-host/src/application_home/transition/planning.rs
 native-home-query-preparation workspaces/worth-query/crates/worth-query-host/src/application_home/transition/source_attachment.rs
-native-home-query-preparation workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/transition_compilation/fresh_installation.rs
-native-home-query-preparation workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/transition_identity_space.rs
-native-home-query-preparation workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/bootstrap_publication.rs
-native-home-query-preparation workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/native_artifacts.rs
-native-home-query-preparation workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/native_artifacts/native_preparation.rs
+native-home-query-preparation workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/transition_compilation/fresh_installation.rs
+native-home-query-preparation workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/transition_identity_space.rs
+native-home-query-preparation workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/query_readmission/bootstrap_publication.rs
+native-home-query-preparation workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/query_readmission/native_artifacts.rs
+native-home-query-preparation workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/query_readmission/native_artifacts/native_preparation.rs
 native-home-schema-installation workspaces/worth-store/crates/worth-store-application/src/relational_preparation/unrecovered.rs
 native-home-schema-installation workspaces/worth-store/crates/worth-store-application/src/relational_preparation/unrecovered/schema_preparation.rs
 native-home-source-finalization workspaces/worth-store/crates/worth-store-application/src/relational_preparation/unshared.rs
@@ -207,18 +207,18 @@ native-world-readmission workspaces/worth-store/crates/worth-store-application/s
 native-world-readmission workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/transition.rs
 native-world-readmission workspaces/worth-store/crates/worth-store-application/src/world_section/transition_compilation_basis.rs
 native-world-readmission workspaces/worth-store/crates/worth-store-application/src/world_section/transition_planning_request.rs
-native-world-readmission workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/transition_catalog_readmission.rs
-native-world-readmission workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/transition_source/interrupted.rs
+native-world-readmission workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/transition_catalog_readmission.rs
+native-world-readmission workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/transition_source/interrupted.rs
 query-home-preparation workspaces/worth-query/crates/worth-query-host/src/application_home/opening/existing.rs
 query-home-preparation workspaces/worth-query/crates/worth-query-host/src/application_home/opening/fresh.rs
 query-home-preparation workspaces/worth-query/crates/worth-query-host/src/application_home/opening/preparation.rs
 query-home-preparation workspaces/worth-query/crates/worth-query-host/src/application_home/transition/opening.rs
 query-home-preparation workspaces/worth-query/crates/worth-query-host/src/application_home/transition/preparation.rs
 query-home-preparation workspaces/worth-query/crates/worth-query-host/src/application_home/transition/source_attachment.rs
-query-home-preparation workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/bootstrap_publication.rs
-query-home-preparation workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/native_artifacts.rs
-query-home-preparation workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/native_artifacts/native_preparation.rs
-query-home-preparation workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/native_artifacts/successor_compilation.rs
+query-home-preparation workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/query_readmission/bootstrap_publication.rs
+query-home-preparation workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/query_readmission/native_artifacts.rs
+query-home-preparation workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/query_readmission/native_artifacts/native_preparation.rs
+query-home-preparation workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/query_readmission/native_artifacts/successor_compilation.rs
 query-home-retirement workspaces/worth-query/crates/worth-query-host/src/application_home/close/retirement.rs
 query-registered-native workspaces/worth-query/crates/worth-query-execution-runtime/src/domain_computation/execution_runtime/product_world/source_owner/attachment.rs
 query-world-commit-preparation crates/worth-court-runtime-world/tests/worth_court_runtime_world/runtime_world/court/retention/durable_siblings/unresolved_creation.rs
@@ -226,9 +226,9 @@ query-world-commit-preparation workspaces/worth-query/crates/worth-query-executi
 query-world-commit-preparation workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/provider/application_attempt_state/commit_preparation/relational_commit/commit_execution.rs
 query-world-commit-preparation workspaces/worth-query/crates/worth-query-host/src/application_home/transition/step_execution.rs
 query-world-commit-preparation workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/program_adoption/publication/preparation.rs
-query-world-commit-preparation workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/transition_indexes/promotion.rs
-query-world-commit-preparation workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/transition_native_effect/native_original.rs
-query-world-commit-preparation workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/transition_indexes/publication.rs
+query-world-commit-preparation workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/transition_indexes/promotion.rs
+query-world-commit-preparation workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/transition_native_effect/native_original.rs
+query-world-commit-preparation workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/transition_indexes/publication.rs
 world-fresh-home crates/worth-court-runtime-world/tests/worth_court_runtime_world/runtime_world/court/retention/artifact_source.rs
 world-fresh-home workspaces/worth-store/crates/worth-store-application/src/tests/world_section/readmission.rs
 world-fresh-home workspaces/worth-store/crates/worth-store-application/src/world_section/readmission.rs
@@ -242,22 +242,28 @@ world-home-checkpoint-source workspaces/worth-store/crates/worth-store-applicati
 
 # H6: actual Query owner admission and retained refused-opening custody.
 query-obligation-prefix workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/query_obligations/history/journal_readmission.rs
-query-obligation-publication workspaces/worth-store/crates/worth-store-application/src/query_obligations/mod.rs
+query-obligation-publication workspaces/worth-query/crates/worth-query-host/src/application_home/journal_owners/query_obligations/mod.rs
 query-home-obligations workspaces/worth-query/crates/worth-query-host/src/application_home/opening/custody.rs
 query-home-obligations workspaces/worth-query/crates/worth-query-host/src/application_home/opening/service.rs
-query-home-obligations workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/query_publication.rs
-query-home-obligations workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_original_membership.rs
-# H8: the Home dispatch journal. Store alone issues publication fates, Query alone admits a
-# decoded prefix, Host is the Home seam. Every line below cites the coordinator boundary
-# ruling 2026-11-09 (H8 dispatch doors); no court mints a fate or a prefix.
+query-home-obligations workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/query_publication.rs
+query-home-obligations workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/query_original_membership.rs
+# H8: Store establishes the original publication fate and Host binds it to the
+# Query dispatch owner. Query admits the decoded prefix. Courts consume these doors.
 query-dispatch-prefix workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/application_aftermath/dispatch_journal/custody.rs
-query-dispatch-publication workspaces/worth-store/crates/worth-store-application/src/query_dispatch/operation.rs
+query-dispatch-publication workspaces/worth-query/crates/worth-query-host/src/application_home/journal_owners/query_dispatch/operation.rs
 query-home-dispatch workspaces/worth-query/crates/worth-query-host/src/application_home/opening/custody.rs
 query-home-dispatch workspaces/worth-query/crates/worth-query-host/src/application_home/opening/service.rs
-query-home-dispatch workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/dispatch_journal.rs
+query-home-dispatch workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/no_pending_owners/dispatch_journal.rs
 # Authored Signal admission uses the same actual Home fresh-source authority.
 native-world-fresh-source workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal.rs
 native-world-fresh-source workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/standalone_signal.rs
 # Host admits the exact recorded forker, ended lease and current disclosure.
 query-fork-original-settlement workspaces/worth-query/crates/worth-query-host/src/application_home/environment_fork/original_recovery.rs
 query-original-withdrawal workspaces/worth-query/crates/worth-query-publication/src/application_entry/operation/durable_original/readmission.rs
+installed-home-binding workspaces/worth-query/crates/worth-query-installation/src/application_home/binding.rs
+installed-home-binding workspaces/worth-store/crates/worth-store-application/src/tests/program.rs
+application-journal-composition workspaces/worth-query/crates/worth-query-host/src/application_home/branch_journals.rs
+application-journal-composition workspaces/worth-query/crates/worth-query-host/src/application_home/journal_owners/mod.rs
+application-journal-composition workspaces/worth-query/crates/worth-query-host/src/application_home/opening/custody.rs
+application-journal-composition workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/branch_journals/custody_checkpoint.rs
+historical-window-transport workspaces/worth-query/crates/worth-query-host/src/application_home/historical_cursor/window_transport.rs

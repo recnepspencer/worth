@@ -309,10 +309,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
 dependencies = [
  "cfg-if",
- "js-sys",
  "libc",
  "r-efi",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -1335,315 +1333,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-merge-algebra"
-version = "0.1.0"
-
-[[package]]
 name = "worth-proof"
 version = "0.1.0"
-
-[[package]]
-name = "worth-query-admission"
-version = "0.1.0"
-dependencies = [
- "getrandom",
- "sha2",
- "worth-execution",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-query-declaration",
- "worth-query-installation",
-]
-
-[[package]]
-name = "worth-query-declaration"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2",
- "worth-foundational",
- "worth-foundational-identities",
-]
-
-[[package]]
-name = "worth-query-execution"
-version = "0.1.0"
-dependencies = [
- "im",
- "rmp-serde",
- "serde",
- "serde_json",
- "sha2",
- "worth-execution",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-merge-algebra",
- "worth-proof",
- "worth-query-admission",
- "worth-query-declaration",
- "worth-query-execution-attempt",
- "worth-query-execution-contracts",
- "worth-query-execution-diagnostics",
- "worth-query-execution-foundation",
- "worth-query-execution-invariants",
- "worth-query-execution-layout",
- "worth-query-execution-lineage",
- "worth-query-execution-naming",
- "worth-query-execution-obligations",
- "worth-query-execution-query",
- "worth-query-execution-runtime",
- "worth-query-installation",
- "worth-relational",
- "worth-runtime-bridge",
- "worth-runtime-world",
- "worth-runtime-world-history-dag",
- "worth-signal",
-]
-
-[[package]]
-name = "worth-query-execution-attempt"
-version = "0.1.0"
-dependencies = [
- "im",
- "rmp-serde",
- "serde",
- "serde_json",
- "sha2",
- "worth-execution",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-merge-algebra",
- "worth-proof",
- "worth-query-admission",
- "worth-query-declaration",
- "worth-query-execution-contracts",
- "worth-query-execution-diagnostics",
- "worth-query-execution-foundation",
- "worth-query-execution-kernel",
- "worth-query-execution-layout",
- "worth-query-execution-lineage",
- "worth-query-execution-obligations",
- "worth-query-execution-runtime",
- "worth-query-installation",
- "worth-relational",
- "worth-runtime-bridge",
- "worth-runtime-world",
- "worth-signal",
-]
-
-[[package]]
-name = "worth-query-execution-contracts"
-version = "0.1.0"
-dependencies = [
- "serde",
- "worth-execution",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-query-admission",
- "worth-query-declaration",
- "worth-query-execution-foundation",
- "worth-query-execution-obligations",
- "worth-query-installation",
- "worth-relational",
- "worth-runtime-bridge",
- "worth-runtime-world",
- "worth-signal",
-]
-
-[[package]]
-name = "worth-query-execution-diagnostics"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-query-admission",
- "worth-runtime-bridge",
-]
-
-[[package]]
-name = "worth-query-execution-foundation"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "worth-execution",
- "worth-foundational",
- "worth-query-admission",
- "worth-query-declaration",
- "worth-query-installation",
- "worth-relational",
- "worth-runtime-bridge",
- "worth-runtime-world",
-]
-
-[[package]]
-name = "worth-query-execution-invariants"
-version = "0.1.0"
-dependencies = [
- "worth-execution",
- "worth-query-execution-kernel",
- "worth-relational",
-]
-
-[[package]]
-name = "worth-query-execution-kernel"
-version = "0.1.0"
-dependencies = [
- "worth-execution",
- "worth-relational",
-]
-
-[[package]]
-name = "worth-query-execution-layout"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "worth-execution",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-query-declaration",
- "worth-query-execution-naming",
- "worth-query-installation",
- "worth-relational",
-]
-
-[[package]]
-name = "worth-query-execution-lineage"
-version = "0.1.0"
-dependencies = [
- "im",
- "rmp-serde",
- "serde",
- "serde_json",
- "sha2",
- "worth-execution",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-query-admission",
- "worth-query-declaration",
- "worth-query-execution-contracts",
- "worth-query-execution-diagnostics",
- "worth-query-execution-foundation",
- "worth-query-execution-kernel",
- "worth-query-execution-layout",
- "worth-query-execution-naming",
- "worth-query-execution-obligations",
- "worth-query-execution-runtime",
- "worth-query-installation",
- "worth-relational",
- "worth-runtime-bridge",
- "worth-runtime-world",
- "worth-runtime-world-history-dag",
- "worth-signal",
-]
-
-[[package]]
-name = "worth-query-execution-naming"
-version = "0.1.0"
-dependencies = [
- "worth-execution",
- "worth-query-declaration",
- "worth-query-installation",
- "worth-relational",
-]
-
-[[package]]
-name = "worth-query-execution-obligations"
-version = "0.1.0"
-dependencies = [
- "im",
- "rmp-serde",
- "serde",
- "serde_json",
- "sha2",
- "worth-execution",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-query-execution-foundation",
- "worth-relational",
- "worth-runtime-bridge",
- "worth-runtime-world",
- "worth-signal",
-]
-
-[[package]]
-name = "worth-query-execution-query"
-version = "0.1.0"
-dependencies = [
- "im",
- "rmp-serde",
- "serde",
- "serde_json",
- "sha2",
- "worth-execution",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-query-admission",
- "worth-query-declaration",
- "worth-query-execution-attempt",
- "worth-query-execution-contracts",
- "worth-query-execution-diagnostics",
- "worth-query-execution-foundation",
- "worth-query-execution-kernel",
- "worth-query-execution-layout",
- "worth-query-execution-lineage",
- "worth-query-execution-naming",
- "worth-query-execution-obligations",
- "worth-query-execution-runtime",
- "worth-query-installation",
- "worth-relational",
- "worth-runtime-bridge",
- "worth-runtime-world",
- "worth-signal",
-]
-
-[[package]]
-name = "worth-query-execution-runtime"
-version = "0.1.0"
-dependencies = [
- "im",
- "rmp-serde",
- "serde",
- "serde_json",
- "sha2",
- "worth-execution",
- "worth-foundational",
- "worth-proof",
- "worth-query-admission",
- "worth-query-declaration",
- "worth-query-execution-contracts",
- "worth-query-execution-foundation",
- "worth-query-execution-layout",
- "worth-query-execution-naming",
- "worth-query-execution-obligations",
- "worth-query-installation",
- "worth-relational",
- "worth-runtime-bridge",
- "worth-runtime-world",
- "worth-signal",
-]
-
-[[package]]
-name = "worth-query-installation"
-version = "0.1.0"
-dependencies = [
- "getrandom",
- "hmac",
- "serde",
- "sha2",
- "subtle",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-query-declaration",
- "zeroize",
-]
 
 [[package]]
 name = "worth-relational"
@@ -1842,6 +1533,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
  "worth-execution",
  "worth-foundational",
  "worth-foundational-identities",
@@ -1905,8 +1597,6 @@ dependencies = [
  "worth-foundational",
  "worth-foundational-identities",
  "worth-proof",
- "worth-query-execution",
- "worth-query-installation",
  "worth-relational",
  "worth-runtime-bridge",
  "worth-runtime-world",
@@ -2022,12 +1712,6 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
-
-[[package]]
-name = "zeroize"
-version = "1.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
 
 [[package]]
 name = "zmij"

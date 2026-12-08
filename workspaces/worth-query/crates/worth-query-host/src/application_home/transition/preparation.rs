@@ -20,9 +20,7 @@ use worth_store_application::{
     ApplicationHomeTransitionCompilationBasis, ApplicationHomeWorldDefinition,
     UnsharedReadmittedApplicationHome,
 };
-pub(super) type SuccessorBinding = worth_proof::AdmittedApplicationHomeBinding<
-    worth_query_installation::facade::WorthQueryHomeBindingAdmission,
->;
+pub(super) type SuccessorBinding = worth_foundational::facade::InstalledApplicationHomeBinding;
 
 pub(super) struct ReadmittedHomeProgramTransition<
     A: ApplicationSchemaComposition,

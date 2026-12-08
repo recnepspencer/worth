@@ -1,5 +1,6 @@
 //! Binding an immutable name to one exact Home frontier.
 
+use crate::application_home::HomeForkRetention;
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::{
@@ -10,7 +11,6 @@ use worth_query_execution::facade::{
 use worth_runtime_world::facade::{
     FrontierTag, PinId, PinScope, RuntimeWorldReferenceDenial, TagName,
 };
-use worth_store_application::HomeForkRetention;
 
 use super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};

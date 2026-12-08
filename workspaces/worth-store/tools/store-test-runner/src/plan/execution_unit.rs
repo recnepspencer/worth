@@ -65,15 +65,12 @@ pub(super) fn apply_ci_profiles(units: &mut [TestExecutionUnit]) {
             .arguments
             .starts_with(&["nextest".into(), "run".into()])
         {
-            unit.arguments.splice(
-                2..2,
-                [
-                    "--profile".into(),
-                    "ci".into(),
-                    "--cargo-profile".into(),
-                    "ci-test".into(),
-                ],
-            );
+            unit.arguments
+                .splice(2..2, ["--profile".into(), "ci".into()]);
+            if !unit.arguments.iter().any(|arg| arg == "--cargo-profile") {
+                unit.arguments
+                    .splice(4..4, ["--cargo-profile".into(), "ci-test".into()]);
+            }
         } else if matches!(
             unit.arguments.first().map(String::as_str),
             Some("test" | "build")

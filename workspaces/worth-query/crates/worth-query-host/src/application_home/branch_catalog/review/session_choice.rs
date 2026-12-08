@@ -2,12 +2,12 @@
 
 use std::marker::PhantomData;
 
+use crate::application_home::HomeReviewId;
 use worth_query_execution::facade::branch_merge::{
     WorthQueryConflictSubject, WorthQueryLifecycleResolution, WorthQueryMergeConflict,
     WorthQueryNamingResolutionPosture, WorthQueryRelationResolution, WorthQueryResolutionChoice,
     WorthQueryResolutionKind, WorthQueryResolvedSide,
 };
-use worth_store_application::HomeReviewId;
 
 use super::super::BranchDenial;
 use super::ReviewHandleHome;

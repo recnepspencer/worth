@@ -8,13 +8,14 @@
 mod loan;
 mod payload;
 mod request;
-pub(crate) mod review;
+mod review;
+pub use review::ReviewFrontierRetention;
 mod successor;
 pub mod volatile;
 
 pub use loan::HomeFrontierLoan;
 pub use request::ApplicationFrontierRetentionDenial;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use worth_foundational::facade::HomeIncarnation;
 use worth_runtime_world::facade::{
     FrontierPinCustody, FrontierPinPage, HomeFrontierComponents, HomeRootManifest, LeaseState,
@@ -70,10 +71,8 @@ impl DurableHomeRetention {
         self.inner.serving.root_pins().map_err(denial)
     }
 
-    pub(crate) fn read_lease_state(
-        &self,
-        pin: PinId,
-    ) -> Result<Option<LeaseState>, RetentionPortDenial> {
+    /// Read the pin's recorded state, preserving storage and readmission failures.
+    pub fn read_lease_state(&self, pin: PinId) -> Result<Option<LeaseState>, RetentionPortDenial> {
         let pins = self.pins()?;
         let state = pins.state(root_pin(pin));
         if state.is_none() && !pins.restored() {
@@ -147,7 +146,32 @@ pub fn certification_set_m4_omit_product_map_root(omit: bool) {
     M4_OMIT_PRODUCT_MAP_ROOT.with(|c| c.set(omit));
 }
 
+/// A directory catalog's ability to acquire retention while its Home serves.
+pub struct HomeFrontierRetentionSource {
+    serving: Weak<ServingPhysicalRuntime>,
+    incarnation: HomeIncarnation,
+    program_digest: [u8; 32],
+}
+
+impl HomeFrontierRetentionSource {
+    pub fn acquire(&self) -> Option<DurableHomeRetention> {
+        Some(DurableHomeRetention::new(
+            self.serving.upgrade()?,
+            self.incarnation,
+            self.program_digest,
+        ))
+    }
+}
+
 impl DurableHomeRetention {
+    pub(crate) fn downgrade(&self) -> HomeFrontierRetentionSource {
+        HomeFrontierRetentionSource {
+            serving: Arc::downgrade(&self.inner.serving),
+            incarnation: self.inner.incarnation,
+            program_digest: self.inner.program_digest,
+        }
+    }
+
     pub(crate) fn capture_owned_frontier(
         &self,
         spec: PinSpec,

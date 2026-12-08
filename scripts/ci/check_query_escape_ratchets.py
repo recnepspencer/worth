@@ -11,6 +11,8 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGE_ROOTS = ("crates", "workspaces/worth-query/crates", "workspaces/worth-query-bank-world/crates")
 PRODUCTION_SOURCE = [f":(glob){directory}/*/src/**/*.rs" for directory in PACKAGE_ROOTS]
+# Count the application oracle on both sides of its move into Query.
+PRODUCTION_SOURCE.append(":(glob)workspaces/worth-store/crates/worth-store-testkit-application-oracle/src/**/*.rs")
 STANDARD_CLOCK_METHODS = {
     "std::time::SystemTime::now", "std::time::Instant::now", "std::time::Instant::elapsed",
 }

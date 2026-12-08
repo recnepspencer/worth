@@ -191,17 +191,10 @@ owners = ["serial/store", "store/physical_adapter_authority_ui", "store/physical
 delegates = []
 
 [[splits]]
-court = "worth-store-court-application"
-frontier = ["worth-store-application"]
+court = "worth-query-court-decl-host-application"
+frontier = ["worth-query-decl", "worth-query-host"]
 area = "application"
 owners = ["application", "backlog_upkeep", "relational", "support", "wal_group_commit"]
-delegates = ["signal_medium"]
-
-[[splits]]
-court = "worth-store-court-application-replication"
-frontier = ["worth-store-application"]
-area = "replication"
-owners = ["application/signal_medium"]
 delegates = []
 
 [[splits]]

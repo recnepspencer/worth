@@ -1,5 +1,6 @@
 //! A Session's entry to the forks of its Home.
 
+use crate::application_home::{select_candidate, CandidateSelection, HomeForkEntry};
 use worth_execution::ExecutionAllocationPolicy;
 use worth_foundational::facade::EnvironmentPosture;
 use worth_query_declaration::facade::{
@@ -9,7 +10,6 @@ use worth_query_execution::facade::{
     application_home_integration::home_product_branch,
     application_installation::WorthQueryProgramOwner as _, product::WorthQueryProductBranch,
 };
-use worth_store_application::{select_candidate, CandidateSelection, HomeForkEntry};
 
 use super::dry_run::RosteredSuccessor;
 use super::environments::posture_admitted;
