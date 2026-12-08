@@ -15,6 +15,8 @@ function Measure-CourtPeak([bool] $Control) {
         $env:WORTH_PROJECTION_RSS_CONTROL = if ($Control) { '1' } else { $null }
         $process = Start-Process -FilePath $binary -ArgumentList @('--exact', $court, '--ignored') `
             -WindowStyle Hidden -PassThru -RedirectStandardOutput $outputFile -RedirectStandardError $errorFile
+        # Retain the process handle so Windows PowerShell can read ExitCode after exit.
+        $null = $process.Handle
         $peak = 0L
         while (!$process.WaitForExit(100)) {
             $process.Refresh()
