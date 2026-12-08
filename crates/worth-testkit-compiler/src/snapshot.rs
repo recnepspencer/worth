@@ -12,7 +12,7 @@ pub(crate) fn compared(
     source: &Path,
 ) -> Result<(String, String), String> {
     let context = SourceContext::new(source);
-    let expected = crate::source_locations::normalize(expected, source);
+    let expected = context.normalize_snapshot(expected);
     // First remove unasserted line numbers without changing the compiler's
     // gutter width. That retains the evidence needed by common-margin removal.
     let observed = mask_external(&context, &expected, observed, GutterWidth::Compiler)?;

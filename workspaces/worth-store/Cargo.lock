@@ -1896,39 +1896,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-court-store"
-version = "0.1.0"
-dependencies = [
- "stats_alloc",
- "worth-execution",
- "worth-store",
- "worth-testkit-compiler",
-]
-
-[[package]]
-name = "worth-store-court-store-replication"
+name = "worth-store-court-recovery"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tempfile",
- "worth-foundational",
- "worth-proof",
- "worth-signal",
- "worth-store",
- "worth-store-inspect",
- "worth-store-ordered-journal",
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-testkit-store",
-]
-
-[[package]]
-name = "worth-store-court-store-replication-physical-record-journeys-physical-work"
-version = "0.1.0"
-dependencies = [
- "sha2",
+ "stats_alloc",
  "tempfile",
  "worth-execution",
  "worth-foundational",
@@ -1936,6 +1910,7 @@ dependencies = [
  "worth-proof",
  "worth-signal",
  "worth-store",
+ "worth-store-inspect",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",

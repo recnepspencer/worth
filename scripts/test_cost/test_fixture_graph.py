@@ -117,11 +117,13 @@ class FixtureGraphTests(unittest.TestCase):
             root = Path(temporary).resolve()
             path = root / 'inputs.json'
             path.write_text(json.dumps({'schema': 2, 'environments': [], 'snapshot_audiences': [{
-                'source': 'denied.rs', 'environment': 'production', 'audience': 'ordinary-caller',
+                'sources': ['denied.rs', 'also_denied.rs'], 'environment': 'production', 'audience': 'ordinary-caller',
                 'dependencies': [{'name': 'owner', 'path': 'owner', 'features': [], 'default_features': True}]}]}))
-            row = snapshot_audiences(root, path)[root / 'denied.rs']
+            rows = snapshot_audiences(root, path)
+            row = rows[root / 'denied.rs']
             self.assertEqual(row['environment'], 'production')
             self.assertEqual(row['dependencies'], {'owner': {'path': (root / 'owner').as_posix()}})
+            self.assertEqual(rows[root / 'also_denied.rs'], row)
 
     def test_explicit_dependencies_preserve_versions_and_require_one_source(self):
         root = Path.cwd()
@@ -137,7 +139,7 @@ class FixtureGraphTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         workspace = root / 'workspaces/worth-store/Cargo.toml'
         producer = root / 'workspaces/worth-store/crates/worth-store'
-        source = (root / 'workspaces/worth-store/crates/worth-store-court-store-replication-physical-record-journeys-physical-work/tests/worth_store_court_store_replication_physical_record_journeys_physical_work/sources/worth_store/physical_runtime_authority/record_chunk_view_exposes_no_pool_authority.rs').resolve()
+        source = (root / 'workspaces/worth-store/crates/worth-store-court-recovery/tests/worth_store_court_recovery/sources/worth_store/physical_runtime_authority/record_chunk_view_exposes_no_pool_authority.rs').resolve()
         rows, _ = environments(root, 'store')
         observed = [(row, package) for row in rows.values() for package in row['packages']
                     for fixture in package['sources'] if fixture == source]
@@ -147,7 +149,11 @@ class FixtureGraphTests(unittest.TestCase):
         self.assertEqual(row['profile'], 'diagnostic-test')
         self.assertEqual(row['proof_stage'], 'check')
         expected = dependency_surface(producer / 'Cargo.toml', workspace)
+        for owner_only in ('arc-swap', 'stats_alloc', 'worth-foundational-identities', 'worth-store-ordered-journal'):
+            del expected[owner_only]
         expected['worth-store'] = {'path': producer.as_posix(), 'features': ['certification-test-authority']}
+        expected['worth-signal'] = {'path': (root / 'crates/worth-signal').as_posix()}
+        expected['worth-store-physical-backend']['features'] = ['store-runtime-owner']
         self.assertEqual(package['dependencies'], expected)
         self.assertEqual(package['target_dependencies'], dependency_targets(producer / 'Cargo.toml', workspace))
         self.assertFalse(source.with_suffix('.stderr').exists())

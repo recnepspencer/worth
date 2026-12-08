@@ -14,7 +14,7 @@ SPEC.loader.exec_module(GUARD)
 
 class IntegrityDependencyGuardTests(unittest.TestCase):
     def test_canonical_certification_roles_do_not_make_products_test_authorities(self) -> None:
-        for name in ("worth-store-court-store", "worth-store-testkit", "worth-store-testkit-recovery-runtime"):
+        for name in ("worth-store-court-recovery", "worth-store-testkit", "worth-store-testkit-recovery-runtime"):
             self.assertTrue(GUARD.certification_role(name))
         for name in ("worth-store", "worth-store-recovery-runtime", "worth-store-courtly"):
             self.assertFalse(GUARD.certification_role(name))
@@ -82,7 +82,7 @@ class IntegrityDependencyGuardTests(unittest.TestCase):
             self.assertEqual(
                 GUARD.production_volatile_sync(edge), ["worth-store-physical-backend"]
             )
-        court = {"package": {"name": "worth-store-court-store"},
+        court = {"package": {"name": "worth-store-court-recovery"},
                  "dependencies": {"store": {"package": "worth-store", **volatile}}}
         self.assertEqual(GUARD.production_volatile_sync(court), ["worth-store"])
         targeted = {"target": {"cfg(unix)": {"dependencies": {"worth-store": volatile}}}}

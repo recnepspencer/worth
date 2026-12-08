@@ -40,6 +40,26 @@ fn moved_relative_fixture_paths_require_the_exact_current_court_and_owner() {
 }
 
 #[test]
+fn frozen_snapshot_keeps_primary_producer_path_and_coordinates_after_court_move() {
+    let expected =
+        " --> tests/former_court/sources/worth_store/physical_runtime_authority/fixture.rs:11:33";
+    let actual = format!(" --> {}:11:33", source().display());
+    let (normalized, observed) = compared(expected, &actual, &source()).unwrap();
+    assert_eq!(normalized, observed);
+
+    for changed in [
+        expected.replace("worth_store/", "worth_other/"),
+        expected.replace("physical_runtime_authority/", "another_directory/"),
+        expected.replace("fixture.rs:11:33", "fixture.rs:12:33"),
+    ] {
+        let (normalized, observed) = compared(&changed, &actual, &source()).unwrap();
+        assert_ne!(normalized, observed);
+    }
+    let (normalized, observed) = compared(&actual, expected, &source()).unwrap();
+    assert_ne!(normalized, observed);
+}
+
+#[test]
 fn symbolic_workspace_paths_keep_the_exact_source_owner_and_module_identity() {
     let symbolic = " --> $WORKSPACE/crates/worth-store/src/physical_runtime/blob/facade.rs";
     let absolute = format!(

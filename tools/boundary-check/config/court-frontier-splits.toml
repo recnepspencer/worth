@@ -151,10 +151,75 @@ owners = [
 delegates = ["in_flight", "managed_mutation", "pressure", "recovery", "report"]
 
 [[splits]]
-court = "worth-store-court-store-replication-physical-record-journeys-physical-work"
+court = "worth-store-court-recovery"
 frontier = ["worth-store"]
-area = "replication-physical-record-journeys-physical-work"
-owners = ["store/physical_record_journeys/maintenance_interference/artifact_scope", "store/physical_record_journeys/maintenance_interference/checkpoint_pin_budget", "store/physical_record_journeys/maintenance_interference/held", "store/physical_record_journeys/maintenance_interference/interleave", "store/physical_record_journeys/maintenance_interference/page_variant", "store/physical_record_journeys/maintenance_interference/ready", "store/physical_record_journeys/maintenance_interference/reopen_charge", "store/physical_record_journeys/maintenance_interference/retention", "store/physical_record_journeys/maintenance_interference/rewrite_scope", "store/physical_record_journeys/maintenance_interference/resident_payload_scale", "store/physical_record_journeys/maintenance_interference/span_layout", "store/physical_record_journeys/maintenance_interference/sync", "store/physical_record_journeys/physical_work/authority", "store/physical_record_journeys/physical_work/authority_mutants", "store/physical_record_journeys/physical_work/authority_sealing/duplicate_runtime", "store/physical_record_journeys/physical_work/authority_sealing/reopen_boundary", "store/physical_record_journeys/physical_work/authority_sealing/semantic_boundary", "store/physical_record_journeys/physical_work/capacity", "store/physical_record_journeys/physical_work/close_plan", "store/physical_record_journeys/physical_work/concurrency", "store/physical_record_journeys/physical_work/dispatch", "store/physical_record_journeys/physical_work/durability_signal_binding", "store/physical_record_journeys/physical_work/e2e_trace", "store/physical_record_journeys/physical_work/executor", "store/physical_record_journeys/physical_work/failure/recovery", "store/physical_record_journeys/physical_work/invalidation", "store/physical_record_journeys/physical_work/locality", "store/physical_record_journeys/physical_work/post_dispatch_cancellation", "store/physical_record_journeys/physical_work/profile", "store/physical_record_journeys/physical_work/read_partition_failures", "store/physical_record_journeys/physical_work/read_partitions", "store/physical_record_journeys/physical_work/readiness", "store/physical_record_journeys/physical_work/record_read_damage", "store/physical_record_journeys/physical_work/record_read_failures", "store/physical_record_journeys/physical_work/record_read_path", "store/physical_record_journeys/physical_work/residency_generation_fencing", "store/physical_record_journeys/physical_work/residency_pressure_projection", "store/physical_record_journeys/physical_work/residency_projection_failure", "store/physical_record_journeys/physical_work/residency_writeback_lifecycle", "store/physical_record_journeys/physical_work/residency_writeback_retry", "store/physical_record_journeys/physical_work/scan_continuation_damage", "store/physical_record_journeys/physical_work/sealed_commit_serving", "store/physical_record_journeys/physical_work/serving_frame_residency", "store/physical_record_journeys/physical_work/writeback_pressure/writebehind", "store/physical_record_journeys/successor_scope_admission", "store/physical_runtime_authority_ui/physical_runtime_authority_ui"]
+area = "recovery"
+name_by_area = true
+owners = [
+  "serial/store",
+  "store/physical_adapter_authority_ui",
+  "store/physical_record_journeys/durability_admission/managed_mutation/extent_record_rewrite/copy_failure",
+  "store/physical_record_journeys/durability_admission/managed_mutation/extent_record_rewrite/reused_extent_frame",
+  "store/physical_record_journeys/durability_admission/managed_mutation/segment_retirement",
+  "store/physical_record_journeys/foundational_evidence",
+  "store/physical_record_journeys/generation_policy_truth",
+  "store/physical_record_journeys/integrity_scrub/pressure",
+  "store/physical_record_journeys/locator_free_space",
+  "store/physical_record_journeys/maintenance_interference/artifact_scope",
+  "store/physical_record_journeys/maintenance_interference/checkpoint_pin_budget",
+  "store/physical_record_journeys/maintenance_interference/held",
+  "store/physical_record_journeys/maintenance_interference/interleave",
+  "store/physical_record_journeys/maintenance_interference/page_variant",
+  "store/physical_record_journeys/maintenance_interference/ready",
+  "store/physical_record_journeys/maintenance_interference/reopen_charge",
+  "store/physical_record_journeys/maintenance_interference/resident_payload_scale",
+  "store/physical_record_journeys/maintenance_interference/retention",
+  "store/physical_record_journeys/maintenance_interference/rewrite_scope",
+  "store/physical_record_journeys/maintenance_interference/span_layout",
+  "store/physical_record_journeys/maintenance_interference/sync",
+  "store/physical_record_journeys/manifest_scale",
+  "store/physical_record_journeys/physical_work/authority",
+  "store/physical_record_journeys/physical_work/authority_mutants",
+  "store/physical_record_journeys/physical_work/authority_sealing/duplicate_runtime",
+  "store/physical_record_journeys/physical_work/authority_sealing/reopen_boundary",
+  "store/physical_record_journeys/physical_work/authority_sealing/semantic_boundary",
+  "store/physical_record_journeys/physical_work/capacity",
+  "store/physical_record_journeys/physical_work/close_plan",
+  "store/physical_record_journeys/physical_work/concurrency",
+  "store/physical_record_journeys/physical_work/dispatch",
+  "store/physical_record_journeys/physical_work/durability_signal_binding",
+  "store/physical_record_journeys/physical_work/e2e_trace",
+  "store/physical_record_journeys/physical_work/executor",
+  "store/physical_record_journeys/physical_work/failure/recovery",
+  "store/physical_record_journeys/physical_work/invalidation",
+  "store/physical_record_journeys/physical_work/locality",
+  "store/physical_record_journeys/physical_work/post_dispatch_cancellation",
+  "store/physical_record_journeys/physical_work/profile",
+  "store/physical_record_journeys/physical_work/read_partition_failures",
+  "store/physical_record_journeys/physical_work/read_partitions",
+  "store/physical_record_journeys/physical_work/readiness",
+  "store/physical_record_journeys/physical_work/record_read_damage",
+  "store/physical_record_journeys/physical_work/record_read_failures",
+  "store/physical_record_journeys/physical_work/record_read_path",
+  "store/physical_record_journeys/physical_work/residency_generation_fencing",
+  "store/physical_record_journeys/physical_work/residency_pressure_projection",
+  "store/physical_record_journeys/physical_work/residency_projection_failure",
+  "store/physical_record_journeys/physical_work/residency_writeback_lifecycle",
+  "store/physical_record_journeys/physical_work/residency_writeback_retry",
+  "store/physical_record_journeys/physical_work/scan_continuation_damage",
+  "store/physical_record_journeys/physical_work/sealed_commit_serving",
+  "store/physical_record_journeys/physical_work/serving_frame_residency",
+  "store/physical_record_journeys/physical_work/writeback_pressure/writebehind",
+  "store/physical_record_journeys/segment_journeys",
+  "store/physical_record_journeys/segment_journeys/page_reuse",
+  "store/physical_record_journeys/segment_truth",
+  "store/physical_record_journeys/segment_truth/generation_damage",
+  "store/physical_record_journeys/successor_scope_admission",
+  "store/physical_runtime_authority_ui/physical_runtime_authority_ui",
+  "store/physical_work_recovery_source_boundary",
+  "store/recovered_custody_authority_ui",
+  "supported_programs",
+]
 delegates = []
 
 [[splits]]
@@ -240,24 +305,10 @@ owners = [
 delegates = []
 
 [[splits]]
-court = "worth-store-court-store"
-frontier = ["worth-store"]
-area = "store"
-owners = ["serial/store", "store/physical_adapter_authority_ui", "store/physical_work_recovery_source_boundary", "store/recovered_custody_authority_ui", "supported_programs"]
-delegates = []
-
-[[splits]]
 court = "worth-query-court-decl-host-application"
 frontier = ["worth-query-decl", "worth-query-host"]
 area = "application"
 owners = ["application", "backlog_upkeep", "relational", "support", "wal_group_commit"]
-delegates = []
-
-[[splits]]
-court = "worth-store-court-store-replication"
-frontier = ["worth-store"]
-area = "replication"
-owners = ["store/physical_record_journeys/durability_admission/managed_mutation/extent_record_rewrite/copy_failure", "store/physical_record_journeys/durability_admission/managed_mutation/extent_record_rewrite/reused_extent_frame", "store/physical_record_journeys/durability_admission/managed_mutation/segment_retirement", "store/physical_record_journeys/foundational_evidence", "store/physical_record_journeys/generation_policy_truth", "store/physical_record_journeys/integrity_scrub/pressure", "store/physical_record_journeys/locator_free_space", "store/physical_record_journeys/manifest_scale", "store/physical_record_journeys/segment_journeys", "store/physical_record_journeys/segment_journeys/page_reuse", "store/physical_record_journeys/segment_truth", "store/physical_record_journeys/segment_truth/generation_damage"]
 delegates = []
 
 # The original decl-host court exceeds the 15,000-line source ceiling.
