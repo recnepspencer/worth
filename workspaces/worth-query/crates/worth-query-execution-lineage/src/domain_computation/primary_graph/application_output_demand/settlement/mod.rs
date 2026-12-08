@@ -21,7 +21,6 @@ pub mod observation;
 pub mod producer_identity;
 pub mod producing_publication;
 pub mod receipt_custody;
-pub mod route;
 
 pub use observation::{OriginalSettledProducerObservation, OriginalSettledProducerSource};
 pub use producer_identity::SettlementProducerIdentity;

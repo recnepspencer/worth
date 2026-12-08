@@ -52,7 +52,7 @@ impl Drop for SettlementIndex {
 }
 
 impl SettlementIndex {
-    pub fn is_quiescent(&self) -> bool {
+    pub(crate) fn is_quiescent(&self) -> bool {
         self.sources.is_empty() && self.cancelled_head.is_none()
     }
 

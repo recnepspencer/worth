@@ -91,7 +91,7 @@ struct ClosedOrder {
     len: usize,
 }
 impl ClosedCleanupQueue {
-    pub fn is_quiescent(&self) -> bool {
+    pub(crate) fn is_quiescent(&self) -> bool {
         self.0
             .try_lock()
             .is_ok_and(|order| order.len == 0 && order.first.is_none())

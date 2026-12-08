@@ -170,7 +170,7 @@ impl WorkflowInstanceProgress {
         self.next_occurrence
     }
 
-    pub const fn retained_evidence_bytes(&self) -> u64 {
+    pub(crate) const fn retained_evidence_bytes(&self) -> u64 {
         self.retained_evidence_bytes
     }
 

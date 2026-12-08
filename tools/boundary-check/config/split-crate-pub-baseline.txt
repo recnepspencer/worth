@@ -3115,7 +3115,6 @@ worth_query_execution_lineage::domain_computation::primary_graph::application_ou
 worth_query_execution_lineage::domain_computation::primary_graph::application_output_demand::settlement::producer_identity
 worth_query_execution_lineage::domain_computation::primary_graph::application_output_demand::settlement::producer_identity::SettlementProducerIdentity
 worth_query_execution_lineage::domain_computation::primary_graph::application_output_demand::settlement::receipt_custody::SettlementReceiptCustody::as_receipt
-worth_query_execution_lineage::domain_computation::primary_graph::application_output_demand::settlement::route
 worth_query_execution_lineage::domain_computation::primary_graph::application_output_demand::source_replay::inline_type_budget
 worth_query_execution_lineage::domain_computation::primary_graph::application_query::admission::funded_parameters::overflow
 worth_query_execution_lineage::domain_computation::primary_graph::application_query::admission::funded_parameters::request_stopped
