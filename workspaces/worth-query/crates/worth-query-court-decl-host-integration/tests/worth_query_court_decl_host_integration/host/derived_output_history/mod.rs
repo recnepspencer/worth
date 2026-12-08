@@ -1,6 +1,7 @@
 //! Demand the selected publication and read its owned items across workspace navigation.
 mod edit;
 mod factless;
+mod named_gesture;
 mod producer;
 mod program;
 mod publication_identity;

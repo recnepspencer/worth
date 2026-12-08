@@ -214,6 +214,9 @@ impl PreparedOutputLineageSlot {
                 native_prior_checkpoint,
                 computation,
             );
+            if let Some(publication) = &self.required_publication {
+                lineage.retain_performed_owned_output(&identity, publication);
+            }
             (identity, displaced)
         };
         self.filled = true;
