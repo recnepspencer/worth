@@ -15,9 +15,21 @@ features = ["http1", "http2", "server"]
 
 [[dependency_denials]]
 workspace_manifest = "workspaces/worth-net/Cargo.toml"
-sources = ["worth-http", "worth-net-courts"]
-forbidden_targets = ["axum", "tower", "multer", "actix-web", "warp", "reqwest"]
+sources = ["worth-http", "worth-net", "worth-net-courts"]
+forbidden_targets = ["axum", "tower", "multer", "tonic", "prost", "actix-web", "warp", "reqwest"]
 guidance = "The native HTTP engine and its courts use Hyper directly."
+
+[[source_dependency_allowlists]]
+workspace_manifest = "workspaces/worth-net/Cargo.toml"
+sources = ["worth-net"]
+allowed_targets = ["worth-http", "worth-query-decl", "worth-query-host", "bytes", "futures-util", "http", "http-body", "http-body-util", "hyper", "hyper-util", "ring", "rustls", "serde", "serde_json", "tokio", "tokio-rustls", "x509-parser", "zeroize"]
+guidance = "WORTH Net composes the native HTTP engine and public Query declarations."
+
+[[source_dependency_allowlists.dependency_contracts]]
+target = "hyper"
+version_requirement = "^1"
+uses_default_features = true
+features = ["http1", "http2", "server", "client"]
 
 [[source_dependency_allowlists]]
 workspace_manifest = "workspaces/worth-store/Cargo.toml"

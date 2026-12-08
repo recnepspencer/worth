@@ -23,7 +23,7 @@ use worth_query_host::facade::{
     worth_query_application_program,
 };
 
-use super::schema::*;
+use super::{observed_document::DocumentObserved, private_document::*, schema::*};
 
 pub struct DocumentFeature;
 
@@ -36,6 +36,8 @@ worth_query_application_program! {
     pub feature DocumentDefinition<DocumentSchema> for DocumentFeature => DocumentRuntime {
         query(ReadDocumentBinding) { definition: ReadDocumentQuery::definition(); };
         query(ReadRestrictedBinding) { definition: ReadRestrictedQuery::definition(); };
+        query(ReadPrivateDocumentBinding) { definition: ReadPrivateDocumentQuery::definition(); };
+        action set_document_secret(SetDocumentSecretBinding, SetDocumentSecretDelivery, SetDocumentSecretHandler) {};
         body_action(ChangeBinding, Changed) { operation: change_operation(); };
         body_action(PrivateRevisionBinding, PrivateRevisionSet) {
             operation: private_revision_operation();
@@ -104,7 +106,7 @@ impl WorthObservedChannel<DocumentSchema> for DocumentStatus {
     type Value = u64;
     type KeyField = <DocumentRow as RecordColumnMember<{ column_member("document") }>>::Selector;
     type Context = Author;
-    type PublishAbility = DiscloseRestricted;
+    type PublishAbility = Read;
 
     const WIRE_ID: &'static str = "document_status";
     const MAX_ENTRIES: NonZeroUsize = NonZeroUsize::new(2).unwrap();
@@ -121,7 +123,7 @@ impl WorthObservedChannel<DocumentSchema> for DocumentStatus {
     }
 
     fn publish_ability() -> ApplicationAbilityRef<DocumentSchema, Self::PublishAbility, Document> {
-        DiscloseRestricted::reference()
+        Read::reference()
     }
 }
 
@@ -173,6 +175,7 @@ impl WorthQueryFeatureDefinition<DocumentSchema> for ObservedDocuments {
         setup: &mut WorthQueryApplicationContributionSetup<'_, DocumentSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         DocumentDefinition::configure(runtime, setup)?;
-        setup.observed_channel::<DocumentStatus>()
+        setup.observed_channel::<DocumentStatus>()?;
+        setup.observed_channel::<DocumentObserved>()
     }
 }

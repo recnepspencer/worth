@@ -3,8 +3,10 @@ mod config;
 mod connection;
 mod lifecycle;
 mod listener;
+mod mtls;
 mod payload;
 mod request;
+mod streaming;
 
 use std::sync::{atomic::AtomicU64, Arc, Mutex};
 
@@ -23,6 +25,8 @@ pub(crate) use admission::{ConnectionLease, Phase, RequestLease};
 pub use config::{HttpLimits, HttpTlsPolicy, WorthHttpServerBuilder};
 pub use lifecycle::{HttpDrainError, HttpDrainReport, HttpServerHandle};
 pub use listener::HttpListener;
+pub use mtls::{MtlsServerConfig, MtlsServerConfigError};
+pub use streaming::{HttpWorkLease, HttpWorkerAdmissionError};
 
 #[derive(Debug)]
 pub enum HttpServerError {
@@ -34,6 +38,7 @@ pub enum HttpServerError {
     Io(std::io::Error),
     TlsHandshake,
     TlsVersionRefused,
+    MutualTlsRequired,
     Connection,
     ListenerTask,
 }
@@ -127,6 +132,11 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpServer<S,
         HttpServerHandle {
             inner: self.inner.clone(),
         }
+    }
+
+    /// Whether connections on this server require mutual TLS 1.3 and HTTP/2.
+    pub fn requires_mutual_tls(&self) -> bool {
+        matches!(self.inner.tls, HttpTlsPolicy::MutualTls13H2(_))
     }
 
     pub fn validate_bind_address(

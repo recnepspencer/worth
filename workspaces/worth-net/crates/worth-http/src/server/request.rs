@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Instant};
 
 use bytes::Bytes;
-use http::{request::Parts, Request, StatusCode};
+use http::{header, request::Parts, Request, StatusCode};
 use hyper::body::Incoming;
 use hyper::upgrade::OnUpgrade;
 use worth_query_decl::facade::application_schema::ApplicationSchema;
@@ -23,7 +23,7 @@ use crate::{
 use super::{
     admission::{AdmissionRefused, ConnectionLease, RequestLease},
     connection::PeerCertificates,
-    payload, Server,
+    payload, streaming, HttpTlsPolicy, Server,
 };
 
 impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
@@ -62,6 +62,20 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
             RouteKind::Endpoint(endpoint) => {
                 endpoint.validate_headers(&headers)?;
                 (endpoint.reads_body(), false, None)
+            }
+            RouteKind::Framed(framed) => {
+                if !matches!(self.tls, HttpTlsPolicy::MutualTls13H2(_)) {
+                    return Err(ProblemDetails::unauthenticated());
+                }
+                let values = request.headers().get_all(header::CONTENT_TYPE);
+                let mut values = values.iter();
+                if values.next().map(|value| value.as_bytes())
+                    != Some(framed.request_content_type().as_bytes())
+                    || values.next().is_some()
+                {
+                    return Err(ProblemDetails::bad_request());
+                }
+                (true, true, None)
             }
             RouteKind::Sse(sse) => (sse.reads_body(), true, None),
             RouteKind::Socket(_) => (false, true, Some(hyper::upgrade::on(&mut request))),
@@ -141,7 +155,10 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
         } else {
             Bytes::new()
         };
-        let worker = if matches!(route.kind, RouteKind::Sse(_) | RouteKind::Socket(_)) {
+        let worker = if matches!(
+            route.kind,
+            RouteKind::Framed(_) | RouteKind::Sse(_) | RouteKind::Socket(_)
+        ) {
             let mut owner = self.live_worker.lock().unwrap();
             if owner.is_none() {
                 *owner = Some(
@@ -172,6 +189,18 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
             if let RouteKind::Endpoint(endpoint) = &route.kind {
                 let _lease = &lease;
                 return endpoint.execute(call).map(fixed);
+            }
+            if let RouteKind::Framed(framed) = &route.kind {
+                let session = call.session()?;
+                let branch = session.branch();
+                let session = session.on_branch(branch);
+                framed.admit(&session)?;
+                let lease = streaming::HttpWorkLease::for_stream(
+                    lease,
+                    execution_worker.expect("framed RPC selected its live worker"),
+                );
+                let response = framed.open(session, call.input(), lease.clone())?;
+                return Ok(streaming::streaming(response, lease));
             }
             let branch = call.session()?.branch();
             let context = StreamContext {

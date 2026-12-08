@@ -42,7 +42,7 @@ impl LiveWorker {
 
     // Each admitted source has one awaited call and one final release at most.
     // Both carry that connection's request lease until their work settles.
-    pub(super) fn submit(&self, call: impl FnOnce() + Send + 'static) {
+    pub(crate) fn submit(&self, call: impl FnOnce() + Send + 'static) {
         let _ = self.0.send(Box::new(call));
     }
 }

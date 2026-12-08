@@ -176,6 +176,28 @@ impl WorthQueryProductRuntime {
         })?
     }
 
+    /// Returns the sample's scheduled wake on this Home's admission clock.
+    /// An absent wake means the key has no pending expiry. A due wake stays
+    /// observable until the sample is captured or a publication replaces it.
+    pub fn next_observed_deadline(
+        &self,
+        branch: &ProductBranchObservation,
+        channel: &InstalledSignalObservedChannel,
+        key: EntityId,
+    ) -> Result<Option<worth_execution::MonotonicDeadline>, WorthQueryObservedRuntimeDenial> {
+        let wake = self.next_observed_wake(branch, channel, key)?;
+        let fields = self.fields();
+        wake.map(|offset| {
+            let due = fields
+                .observed
+                .origin
+                .checked_add(offset)
+                .ok_or(WorthQueryObservedRuntimeDenial::ClockUnavailable)?;
+            Ok(fields.clock.deadline_at(due))
+        })
+        .transpose()
+    }
+
     pub fn capture_observed(
         &self,
         execution: &ExecutionRequest<'_, '_>,

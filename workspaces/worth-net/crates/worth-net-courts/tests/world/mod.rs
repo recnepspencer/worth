@@ -1,3 +1,5 @@
+mod observed_document;
+mod private_document;
 mod program;
 mod schema;
 mod streaming;
@@ -21,16 +23,29 @@ use worth_query_host::{
     Home,
 };
 
+pub(super) use observed_document::DocumentObserved;
+pub(super) use private_document::{secret_route, ReadPrivateDocument, SetDocumentSecret};
 pub(super) use program::Documents;
-use program::{identity, Audience, MethodIdentity};
-use schema::ReadRestricted;
-pub(super) use schema::{ChangeDocument, DocumentSchema, ReadDocument};
+pub(super) use program::{identity, Audience, MethodIdentity};
+pub(super) use schema::{
+    accounts, ChangeDocument, DocumentSchema, DocumentView, ReadDocument, ReadRestricted,
+};
 pub(super) use streaming::{DocumentStatus, SetGrant, SetPrivateRevision};
 
 pub(super) type Server = worth_http::facade::WorthHttpServer<DocumentSchema, Documents>;
 
 pub(super) fn home(directory: Option<&Path>, hidden_document: bool) -> Home<Documents> {
     program::open(directory, hidden_document)
+}
+
+pub(super) fn projection_home(last_document: u64) -> Home<Documents> {
+    program::open_with_documents(None, last_document, 2)
+}
+
+pub(super) fn observed_home(
+    clock: worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock,
+) -> Home<Documents> {
+    program::open_on_clock(None, 1, 2, clock)
 }
 
 pub(super) fn config(

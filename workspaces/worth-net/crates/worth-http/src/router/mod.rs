@@ -3,6 +3,7 @@ mod builder;
 mod endpoint;
 mod extract;
 mod foreign_routes;
+mod framed;
 mod inbound;
 mod query;
 mod radix;
@@ -19,6 +20,7 @@ pub(crate) use endpoint::{EndpointCall, Route, RouteKind};
 pub use extract::{
     HttpExtract, HttpInput, JsonBodyExtractor, PathAndJsonExtractor, PathExtractor, QueryExtractor,
 };
+pub use framed::{HttpStreamResponse, HttpStreamRoute};
 pub use inbound::HttpInboundRoute;
 
 /// The program explicitly opts each action into its HTTP surface.

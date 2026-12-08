@@ -29,6 +29,8 @@ pub enum WorthQueryObservedCall<T> {
     Publish(T),
     Read,
     NextWake,
+    /// Inspect the wake as an admission-clock deadline.
+    NextDeadline,
     Watch,
 }
 
@@ -36,6 +38,8 @@ pub enum WorthQueryObservedOutcome<T> {
     Published(ObservedIngestReceipt),
     Read(ObservedValue<T>),
     NextWake(Option<Duration>),
+    /// The scheduled expiry on the clock that owns the observation.
+    NextDeadline(Option<worth_execution::MonotonicDeadline>),
     Watch(WorthQueryObservedSignalWatch),
 }
 
@@ -123,6 +127,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .product_runtime
                 .next_observed_wake(branch, channel, key)
                 .map(WorthQueryObservedOutcome::NextWake),
+            WorthQueryObservedCall::NextDeadline => self
+                .product_runtime
+                .next_observed_deadline(branch, channel, key)
+                .map(WorthQueryObservedOutcome::NextDeadline),
             WorthQueryObservedCall::Watch => self
                 .product_runtime
                 .watch_observed(branch, channel, key)

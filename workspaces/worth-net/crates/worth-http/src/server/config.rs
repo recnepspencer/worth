@@ -8,7 +8,7 @@ use crate::{
 use worth_query_decl::facade::application_schema::ApplicationSchema;
 use worth_query_host::{Home, InstallableProgram};
 
-use super::{HttpServerError, WorthHttpServer};
+use super::{HttpServerError, MtlsServerConfig, WorthHttpServer};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HttpLimits {
@@ -58,10 +58,20 @@ pub enum HttpTlsPolicy {
     #[default]
     PlaintextLoopback,
     Tls13(Arc<rustls::ServerConfig>),
+    /// TLS 1.3, a verified client certificate, and HTTP/2 are required.
+    MutualTls13H2(MtlsServerConfig),
     PlaintextNonLoopbackUnsafe,
 }
 
 impl HttpTlsPolicy {
+    pub(super) fn tls_config(&self) -> Option<&Arc<rustls::ServerConfig>> {
+        match self {
+            Self::Tls13(config) => Some(config),
+            Self::MutualTls13H2(config) => Some(config.rustls_config()),
+            Self::PlaintextLoopback | Self::PlaintextNonLoopbackUnsafe => None,
+        }
+    }
+
     pub(super) fn check_address(&self, address: SocketAddr) -> Result<(), HttpServerError> {
         match self {
             Self::PlaintextLoopback if !address.ip().is_loopback() => {

@@ -187,4 +187,37 @@ impl<Schema: ApplicationSchema, Program> SessionSchedule<'_, '_, Schema, Program
         }
         Ok(())
     }
+
+    /// Reads the next wake for an installed desktop temporal binding on this
+    /// Session's branch. A logical wake retains the external clock's own
+    /// coordinate. Returns `None` when the binding has no timed work.
+    pub fn next_wake_for<Binding>(
+        &self,
+    ) -> Result<Option<SessionScheduleWake<BindingClock<Schema, Binding>>>, SessionScheduleDenial>
+    where
+        Binding: WorthQueryApplicationConditionalBinding<Schema>,
+        Binding::Installed: WorthQueryDesktopTemporalHomeBinding<Schema>,
+    {
+        let installed = self
+            .session
+            .home
+            .graph_runtime()
+            .conditional::<Binding>()
+            .ok_or(SessionScheduleDenial::TemporalBindingNotInstalled)?;
+        self.with_conditional_clock(installed.clock_handle(), |_, clock| {
+            clock
+                .next_wake()
+                .map(SessionScheduleWake::Timer)
+                .or_else(|| clock.next_wake_tick().map(SessionScheduleWake::Logical))
+        })
+    }
+}
+
+/// The next pending wake on an installed schedule's selected branch.
+pub enum SessionScheduleWake<Clock> {
+    /// A host deadline, including a wake already ready to run.
+    Timer(MonotonicDeadline),
+    /// A tick on the operator's external clock timeline. The operator maps
+    /// it to a timer using that clock's configured origin.
+    Logical(WorthQueryClockCoordinate<Clock>),
 }

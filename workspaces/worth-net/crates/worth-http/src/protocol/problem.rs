@@ -79,7 +79,7 @@ impl ProblemDetails {
         Self::new(400, "urn:worth:http:bad-request", "Invalid request")
     }
 
-    pub(crate) fn unauthenticated() -> Self {
+    pub fn unauthenticated() -> Self {
         Self::new(
             401,
             "urn:worth:http:authentication-required",

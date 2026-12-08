@@ -204,3 +204,9 @@ impl Drop for ConnectionLease {
         }
     }
 }
+
+impl RequestLease {
+    pub(super) fn gate(&self) -> &HttpAdmissionGate {
+        &self.gate
+    }
+}

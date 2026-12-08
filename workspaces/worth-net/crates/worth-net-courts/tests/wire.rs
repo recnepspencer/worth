@@ -183,6 +183,10 @@ pub(super) struct Capture {
 }
 
 impl Capture {
+    pub(super) fn server_bytes(&self) -> Vec<u8> {
+        self.down.lock().unwrap().clone()
+    }
+
     pub(super) fn server_frame(&self, want: u8) -> bool {
         count_frames(&self.down.lock().unwrap(), want) > 0
     }
@@ -264,14 +268,14 @@ impl<I: AsyncRead + Unpin> AsyncRead for GatedRead<I> {
     }
 }
 
-struct Fragmented<I> {
+pub(super) struct Fragmented<I> {
     inner: I,
     capture: Capture,
     split: usize,
 }
 
 impl<I> Fragmented<I> {
-    fn new(inner: I, capture: Capture, seed: usize) -> Self {
+    pub(super) fn new(inner: I, capture: Capture, seed: usize) -> Self {
         Self {
             inner,
             capture,

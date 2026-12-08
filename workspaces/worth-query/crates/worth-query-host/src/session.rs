@@ -96,7 +96,7 @@ mod renewal;
 mod resources;
 pub use resources::{SessionResourceCloseDenial, SessionResources};
 pub(crate) mod schedule;
-pub use schedule::{SessionSchedule, SessionScheduleDenial};
+pub use schedule::{SessionSchedule, SessionScheduleDenial, SessionScheduleWake};
 mod scope_eligibility;
 mod settings;
 use settings::SessionSettings;

@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/worth-http", "crates/worth-net-courts"]
-default-members = ["crates/worth-http"]
+members = ["crates/worth-http", "crates/worth-net", "crates/worth-net-courts"]
+default-members = ["crates/worth-http", "crates/worth-net"]
 
 [workspace.package]
 edition = "2024"
@@ -11,6 +11,7 @@ license = "BUSL-1.1"
 
 [workspace.dependencies]
 worth-http = { path = "crates/worth-http" }
+worth-net = { path = "crates/worth-net" }
 worth-foundational = { path = "../../crates/worth-foundational" }
 worth-query-decl = { path = "../worth-query/crates/worth-query-decl" }
 worth-query-host = { path = "../worth-query/crates/worth-query-host" }

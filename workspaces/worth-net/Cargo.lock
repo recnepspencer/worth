@@ -1905,6 +1905,30 @@ name = "worth-merge-algebra"
 version = "0.1.0"
 
 [[package]]
+name = "worth-net"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "http",
+ "http-body",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "worth-http",
+ "worth-query-decl",
+ "worth-query-host",
+ "x509-parser",
+ "zeroize",
+]
+
+[[package]]
 name = "worth-net-courts"
 version = "0.1.0"
 dependencies = [
@@ -1915,6 +1939,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rcgen",
+ "ring",
  "rustls",
  "serde",
  "serde_json",
@@ -1923,8 +1948,10 @@ dependencies = [
  "tokio-rustls",
  "tracking-allocator",
  "worth-http",
+ "worth-net",
  "worth-query-decl",
  "worth-query-host",
+ "zeroize",
 ]
 
 [[package]]
