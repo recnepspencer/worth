@@ -5,6 +5,8 @@ use crate::domain_computation::primary_graph::{
     value_decode::{ValueDecodeSession, ValueDecodeState},
     WorthQueryApplicationCommitDenial as Denial, WorthQueryValueDecodeDenial as Stop,
 };
+mod blobs;
+pub(super) use blobs::BlobWriteAdmission;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_query_installation::facade::{
@@ -17,7 +19,8 @@ pub fn admit(
     execution: &ExecutionRequest<'_, '_>,
     bindings: &Catalog,
     layout: &Layout,
-    effects: &[Effect],
+    effects: &mut [Effect],
+    blobs: &mut BlobWriteAdmission,
     basis: &worth_relational::facade::branch::AdmittedRelationalBranchBasis,
     attachments: &RelationalContentAttachments,
     retained: Option<&RelationalContentAttachments>,
@@ -37,6 +40,7 @@ pub fn admit(
                 bindings,
                 execution,
                 content: &mut content,
+                blobs,
             };
             for effect in effects {
                 session
@@ -63,7 +67,7 @@ pub fn admit(
                             session
                                 .admit_write_quantities(1, 0)
                                 .map_err(Denial::domain_value_admission_rejected)?;
-                            if let Some(value) = &write.value {
+                            if let Some(value) = &mut write.value {
                                 admission.field(Owner::Entity, entity, locator, value)?;
                             }
                         }
@@ -83,7 +87,7 @@ pub fn admit(
                             Owner::Relation,
                             &write.relation,
                             &write.observed.locator,
-                            &write.value,
+                            &mut write.value,
                         )?;
                     }
                     Effect::DeleteEntity { .. }
@@ -110,6 +114,7 @@ struct WriteAdmission<'a, 'b, 'run, 'host> {
     session: &'a ValueDecodeSession<'b>,
     bindings: &'a Catalog,
     execution: &'a ExecutionRequest<'run, 'host>,
+    blobs: &'a mut BlobWriteAdmission,
     content: &'a mut worth_relational::facade::content::RelationalContentReadClosure,
 }
 impl WriteAdmission<'_, '_, '_, '_> {
@@ -117,7 +122,7 @@ impl WriteAdmission<'_, '_, '_, '_> {
         &mut self,
         owner: Owner,
         name: &str,
-        fields: &std::collections::BTreeMap<AspectFieldLocator, AspectValue>,
+        fields: &mut std::collections::BTreeMap<AspectFieldLocator, AspectValue>,
     ) -> Result<(), Denial> {
         for (locator, value) in fields {
             self.session
@@ -132,7 +137,7 @@ impl WriteAdmission<'_, '_, '_, '_> {
         owner: Owner,
         name: &str,
         locator: &AspectFieldLocator,
-        value: &AspectValue,
+        value: &mut AspectValue,
     ) -> Result<(), Denial> {
         let [field] = locator.field_path().fields() else {
             return Err(Denial::domain_value_admission_rejected(
@@ -163,6 +168,7 @@ impl WriteAdmission<'_, '_, '_, '_> {
         let Some(binding) = binding else {
             return Ok(());
         };
+        self.blobs.resolve(binding, value)?;
         // This same seal owns both canonical domain values and typed content fields.
         if binding
             .canonical_contract()

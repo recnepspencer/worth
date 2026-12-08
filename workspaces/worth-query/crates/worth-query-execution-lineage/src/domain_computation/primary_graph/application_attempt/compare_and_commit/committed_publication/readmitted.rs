@@ -32,6 +32,7 @@ impl WorthQueryCommittedProductPublication {
         }
         Ok(Self {
             custody: PublicationCustody::Described(Arc::new(DescriptiveProductPublication {
+                blob_references: Arc::default(),
                 product_branch: original.product_branch().clone(),
                 product_incarnation: original.product_incarnation(),
                 product_generation: original.product_generation(),
@@ -68,6 +69,7 @@ impl WorthQueryCommittedProductPublication {
         }
         Ok(Self {
             custody: PublicationCustody::Described(Arc::new(DescriptiveProductPublication {
+                blob_references: Arc::default(),
                 product_branch: original.after().branch_identity().clone(),
                 product_incarnation: original.after().lifecycle_incarnation(),
                 product_generation: original.after().reference_generation(),

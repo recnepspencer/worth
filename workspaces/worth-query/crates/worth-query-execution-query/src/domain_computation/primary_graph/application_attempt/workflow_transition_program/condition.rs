@@ -162,6 +162,7 @@ where
             authored_stages: Vec::new(),
             producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
             content_attachments: Default::default(),
+            blob_stagings: Default::default(),
             read_set,
             effects,
             conditional_definition: None,

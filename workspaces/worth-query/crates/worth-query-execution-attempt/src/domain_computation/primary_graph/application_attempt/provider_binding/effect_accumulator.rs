@@ -36,6 +36,7 @@ pub(super) struct WorthQueryProviderEffectAccumulator<'facts, 'layout, Facts: Fa
 }
 
 pub struct WorthQueryRegisteredProviderEffects {
+    pub(super) blob_promotion: Option<worth_runtime_world::facade::BlobPromotion>,
     savepoint_transaction: Option<Box<crate::ports::SavepointTransaction>>,
     receipt_appendix: Option<crate::domain_computation::primary_graph::provider::ReceiptAppendix>,
     content_attachments: worth_relational::facade::content::RelationalContentAttachments,
@@ -105,6 +106,7 @@ impl<'facts, 'layout, Facts: FactSequence + ?Sized>
         let emissions = WorthQueryAdmittedApplicationEmissionBatch::admit(emissions)
             .map_err(|_| invalid_emission_denial())?;
         Ok(WorthQueryRegisteredProviderEffects {
+            blob_promotion: None,
             savepoint_transaction: None,
             receipt_appendix: None,
             content_attachments: Default::default(),

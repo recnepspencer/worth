@@ -372,3 +372,12 @@ pub(crate) fn digest<const N: usize>(parts: [&[u8]; N]) -> [u8; 32] {
     }
     digest.finish()
 }
+
+pub(crate) fn authorize_blob_staging<P: InstallableProgram>(
+    session: &WorthQueryHostSession<'_, P::Schema, P>,
+) -> Result<[u8; 32], BranchDenial> {
+    operate(session, |operation| {
+        operation.require(BranchAbility::StageBlob)?;
+        Ok(operation.principal_digest())
+    })
+}

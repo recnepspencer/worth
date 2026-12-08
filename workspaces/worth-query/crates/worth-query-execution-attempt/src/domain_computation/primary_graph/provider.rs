@@ -120,6 +120,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 pub struct WorthQueryPrimaryGraphProvider {
+    blob_custody: std::sync::OnceLock<std::sync::Weak<worth_runtime_world::facade::GlobalRelationalWorld>>,
     candidate_executor: &'static dyn worth_query_execution_kernel::facade::CandidateExecutor,
     pub(crate) managed_cleanup_control: Arc<managed_cleanup_control::ManagedCleanupControl>,
     pub(crate) graph: WorthQueryPrimaryGraphIntegrationHandle,
@@ -148,6 +149,7 @@ pub struct WorthQueryPrimaryGraphProvider {
     pub(crate) teardown_sentinel: Mutex<Option<Box<dyn std::any::Any + Send + Sync>>>,
 }
 
+mod blobs;
 pub(crate) mod internal_port;
 pub use branch_commit_coordination::WorthQueryApplicationBranchCommitContentionForTest;
 
@@ -218,6 +220,7 @@ impl WorthQueryPrimaryGraphProvider {
         mutation_partition: worth_relational::facade::identity::PartitionId,
         product: &worth_runtime_world::facade::ProductBranchObservation,
         has_output_settlement: bool,
+        blob_promotion: Option<&worth_runtime_world::facade::BlobPromotion>,
     ) -> (
         worth_relational::facade::transactions::WorkerIntentBatch,
         idempotency::ReceiptAppendix,
@@ -231,6 +234,7 @@ impl WorthQueryPrimaryGraphProvider {
             mutation_partition,
             product,
             has_output_settlement,
+            blob_promotion,
         )
     }
 

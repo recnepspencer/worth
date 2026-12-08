@@ -25,6 +25,9 @@ use super::InspectDenial;
 use crate::program::InstallableProgram;
 use crate::session::WorthQuerySessionSnapshot;
 
+mod blobs;
+pub(crate) use blobs::disclosed_blob_field;
+
 /// What one inspection may read and show, inside its operation.
 pub(super) struct Inspector<'o, 'a, 'h, 's, P: InstallableProgram> {
     operation: &'o BranchOperation<'a, 'h, P>,

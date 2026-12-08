@@ -19,7 +19,7 @@ use worth_runtime_world::facade::{
 
 /// The Home's global identity source and its installed principal layouts.
 pub struct GlobalPrincipalSource {
-    pub(super) world: Weak<GlobalRelationalWorld>,
+    pub(crate) world: Weak<GlobalRelationalWorld>,
     pub(super) bindings: BTreeMap<String, WorthQueryPrimaryPrincipalBindingLayout>,
 }
 

@@ -40,6 +40,15 @@ impl RuntimeWorldBranchPort {
             .is_ok_and(|owner| owner.install_head_move_provider(provider))
     }
 
+    #[doc(hidden)]
+    pub fn install_blob_custody(
+        &self,
+        world: std::sync::Arc<crate::global_relational::GlobalRelationalWorld>,
+    ) -> bool {
+        self.service()
+            .is_ok_and(|owner| owner.install_blob_custody(world))
+    }
+
     /// The exact state a decision about moving `target` must be made for, with
     /// `authority` the reference its abilities are decided on.
     pub fn reference_move_scope(

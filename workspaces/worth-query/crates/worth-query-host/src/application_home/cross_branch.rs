@@ -46,6 +46,12 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
                 .map_err(|_| WorthQueryCrossBranchHomeDenial::JournalUnavailable)?,
             None => Vec::new(),
         };
+        let journaled = journaled
+            .iter()
+            .filter_map(|entry| worth_runtime_world::facade::reachability_entry(entry).transpose())
+            .map(|entry| entry.map(<[u8]>::to_vec))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| WorthQueryCrossBranchHomeDenial::JournalUnavailable)?;
         let host = worth_execution::SerialRequest::from_memory(
             worth_execution::SerialMemoryBudget::new(None),
             worth_execution::CancellationToken::new(),

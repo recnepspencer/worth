@@ -75,6 +75,8 @@ pub struct SettingRow {
     pub value: u64,
     #[worth_query(equality)]
     pub enabled: bool,
+    #[worth_query(optional_record)]
+    pub asset: Option<worth_query_decl::facade::blobs::BlobField>,
 }
 
 pub struct BranchContext;

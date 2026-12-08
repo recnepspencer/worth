@@ -1,6 +1,7 @@
 use model::EffectProgramCore;
 use std::collections::BTreeSet;
 pub mod aspect_removal;
+pub mod blobs;
 pub mod body_external_emission;
 pub mod case_transition;
 pub mod content;
@@ -196,7 +197,10 @@ impl<Schema, Operation, Input, Scope>
 
             core: EffectProgramCore {
                 effects: self.authoring.effects,
-                content_attachments: self.authoring.content_attachments,
+                content_attachments: blobs::EffectProgramAttachments {
+                    content: self.authoring.content_attachments,
+                    blob_stagings: self.authoring.blob_stagings,
+                },
                 conditional_definition: self.authoring.conditional_definition,
                 effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Application,
                 persistent_names: self.authoring.persistent_names,

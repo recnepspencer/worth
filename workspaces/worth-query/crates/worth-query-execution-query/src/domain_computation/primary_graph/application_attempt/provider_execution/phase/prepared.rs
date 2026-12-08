@@ -161,6 +161,7 @@ struct WorthQueryProviderAttemptPreparation {
     original_read: Option<std::sync::Arc<crate::domain_computation::primary_graph::application_attempt::CompletedOriginalRead>>,
     consumed_outputs: Vec<worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence>,
     effects: Vec<WorthQueryApplicationRealizedEffect>,
+    blob_promotion: Option<worth_runtime_world::facade::BlobPromotion>,
     content_attachments: worth_relational::facade::content::RelationalContentAttachments,
     application_effect_count: usize,
     preimage_demand: Option<worth_query_installation::facade::InstalledPreImageDemand>,

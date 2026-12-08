@@ -74,6 +74,7 @@ mod application_schema;
 #[doc(hidden)]
 pub mod artifact_reference;
 mod authentication;
+mod blobs;
 mod conditional;
 mod conditional_output;
 #[doc(hidden)]

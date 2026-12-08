@@ -54,6 +54,8 @@ pub struct EffectProgramParts<Schema, Operation, Input, Scope> {
     pub retain_client_observation: bool,
     pub producer_required_invariants: &'static [WorthQueryProducerInvariantRequirement],
     pub output_currentness_facts: Option<OutputCurrentnessFacts>,
+    pub blob_stagings:
+        std::collections::BTreeMap<[u8; 32], worth_runtime_world::facade::StagedBlobId>,
     pub content_attachments: RelationalContentAttachments,
 }
 
@@ -178,7 +180,10 @@ impl<Schema, Operation, Input, Scope> EffectProgramInternalPort<Schema, Operatio
                 retain_client_observation: parts.retain_client_observation,
                 producer_required_invariants: parts.producer_required_invariants,
                 output_currentness_facts: parts.output_currentness_facts,
-                content_attachments: parts.content_attachments,
+                content_attachments: crate::domain_computation::primary_graph::application_attempt::effect_program::blobs::EffectProgramAttachments {
+                    content: parts.content_attachments,
+                    blob_stagings: parts.blob_stagings,
+                },
             },
         }
     }
@@ -203,7 +208,8 @@ impl<Schema, Operation, Input, Scope> EffectProgramInternalPort<Schema, Operatio
             producer_required_invariants: self.core.producer_required_invariants,
             inbound_completion: self.inbound_completion,
             output_currentness_facts: self.core.output_currentness_facts,
-            content_attachments: self.core.content_attachments,
+            content_attachments: self.core.content_attachments.content,
+            blob_stagings: self.core.content_attachments.blob_stagings,
         }
     }
 
@@ -306,7 +312,7 @@ impl<Schema, Operation, Input, Scope> EffectProgramInternalPort<Schema, Operatio
     }
 
     fn content_attachments(&self) -> &RelationalContentAttachments {
-        &self.core.content_attachments
+        &self.core.content_attachments.content
     }
 }
 

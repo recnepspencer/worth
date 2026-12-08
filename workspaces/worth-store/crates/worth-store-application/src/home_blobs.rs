@@ -15,7 +15,11 @@ impl HomeBlobStoreSource {
         operation: impl FnOnce(BlobStore<'_>) -> T,
     ) -> Option<Result<T, BlobError>> {
         let serving = self.0.upgrade()?;
-        Some(directory_blobs(&serving).map(operation))
+        Some(
+            directory_blobs(&serving)
+                .map(BlobStore::for_query_outputs)
+                .map(operation),
+        )
     }
 }
 
@@ -30,6 +34,13 @@ where
     /// The named blob capability of this Directory Home.
     pub fn blobs(&self) -> Result<BlobStore<'_>, BlobError> {
         self.storage().named_blobs().map(BlobStore::for_application)
+    }
+
+    /// Lends the Home's reserved staging endpoint to its governing runtime.
+    /// The streaming handles it issues borrow the Home directly.
+    #[doc(hidden)]
+    pub fn relational_blob_store(&self) -> Result<BlobStore<'_>, BlobError> {
+        self.storage().named_blobs()?.for_relational_staging()
     }
 
     #[doc(hidden)]

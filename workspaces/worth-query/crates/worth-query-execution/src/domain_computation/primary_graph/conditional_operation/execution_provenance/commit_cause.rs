@@ -42,7 +42,7 @@ pub(super) fn application_commit_cause(
         | Kind::SignedCreationAuthentication { .. }
         | Kind::SignedEntityImmutable
         | Kind::SigningLifecycleForgery
-        | Kind::SigningLifecycleUnavailable
+        | Kind::SigningLifecycleUnavailable | Kind::StagedBlobUnavailable
         | Kind::SigningLifecycleEvidenceCapacity { .. }
         | Kind::SigningLifecycleSubjectCapacity { .. }
         | Kind::SigningLifecycleRepresentationCapacity

@@ -74,7 +74,10 @@ impl Reader<'_, '_, '_> {
 }
 
 /// The value a record holds in one column, where it holds one.
-fn held(state: Option<&AuthoritativeRecordAspectState>, column: &FieldRef) -> Option<AspectValue> {
+pub(super) fn held(
+    state: Option<&AuthoritativeRecordAspectState>,
+    column: &FieldRef,
+) -> Option<AspectValue> {
     let value = state?.aspects().get(&column.aspect)?;
     let ContractValidatedAspectValueView::Struct(held) = value.view() else {
         return None;

@@ -25,7 +25,7 @@ worth_query_admission::query_denial_report!(
         | Self::ExecutionIdentitiesNotCanonical { .. } | Self::CoupledRefusalWithoutSubject => (Defect),
         Self::StorageUnavailable(cause) => (Unavailable; cause),
         Self::ExecutionNestedPatternStopped { .. } | Self::UniqueIndexUnavailable
-        | Self::SigningLifecycleUnavailable | Self::ProgramSupportRetired | Self::ProgramActivationUnresolved => (Unavailable),
+        | Self::StagedBlobUnavailable | Self::SigningLifecycleUnavailable | Self::ProgramSupportRetired | Self::ProgramActivationUnresolved => (Unavailable),
         Self::ActiveSnapshotCapacityExhausted { .. } | Self::RetentionCapacityExhausted
         | Self::RetentionIdentityExhausted | Self::SnapshotIdentityExhausted
         | Self::CandidateIdentityExhausted | Self::IndexMaintenanceBudgetExceeded

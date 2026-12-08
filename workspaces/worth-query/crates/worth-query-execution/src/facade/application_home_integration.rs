@@ -76,7 +76,7 @@ pub use crate::domain_computation::primary_graph::home_world_management::{
 pub use crate::domain_computation::primary_graph::product_operation::branch_merge::{
     admit_disclosure, admit_inspection, admit_review_archive_frontier, admit_review_archive_source,
     affected_outputs, archive_program_epoch, author_archived_commit, branch_obligations_open,
-    capture_review_archive_source, diff_commits, inspect_edges, inspect_records,
+    capture_review_archive_source, diff_commits, inspect_blob_field, inspect_edges, inspect_records,
     lock_branch_obligation_fence, merge_branch, merge_impact, patch_branch, preview_branch_merge,
     preview_resolved_merge, publish_settlement_coupled, resume_pending_settlement, settled_outputs,
     settlement_merge_publication_binding, touched_subjects, WorthQueryAdmittedArchiveSource,
@@ -101,3 +101,5 @@ pub use worth_query_execution_lineage::facade::primary_graph::application_contri
 pub use crate::domain_computation::primary_graph::home_cross_branch::{
     install_cross_branch_projection, WorthQueryCrossBranchInstallDenial,
 };
+
+pub use crate::domain_computation::primary_graph::home_cross_branch::blobs::collect_live_blob_refs;

@@ -30,6 +30,7 @@ pub struct WorthQueryProviderIdempotencyLayout {
     pub affinity_locator: AspectFieldLocator,
     pub association_locator: AspectFieldLocator,
     pub output_settlement_locator: AspectFieldLocator,
+    pub blob_receipt_locator: Option<AspectFieldLocator>,
 }
 
 pub(super) fn lower_provider_idempotency(
@@ -38,6 +39,7 @@ pub(super) fn lower_provider_idempotency(
     schema_version_id: SchemaVersionId,
     entity_kind: KindId,
     identity: AspectIdentity,
+    blob_receipts: bool,
 ) -> Result<
     (
         RelationalSchemaRegistry,
@@ -52,6 +54,9 @@ pub(super) fn lower_provider_idempotency(
     let affinity_locator = planned_field_locator(ASPECT, "product-affinity")?;
     let association_locator = planned_field_locator(ASPECT, "attempt-association-source")?;
     let output_settlement_locator = planned_field_locator(ASPECT, "output-settlement")?;
+    let blob_receipt_locator = blob_receipts
+        .then(|| planned_field_locator(ASPECT, "blob-receipt"))
+        .transpose()?;
     let shape = aspects()
         .struct_fields()
         .required(KEY_FIELD, ScalarAspectType::String)
@@ -60,14 +65,24 @@ pub(super) fn lower_provider_idempotency(
         .required(EMITTED_EFFECT_COUNT_FIELD, ScalarAspectType::UInt64)
         .required("product-affinity", ScalarAspectType::String)
         .required("attempt-association-source", ScalarAspectType::UInt64)
-        .required("output-settlement", ScalarAspectType::UInt64)
+        .required("output-settlement", ScalarAspectType::UInt64);
+    let shape = if blob_receipts {
+        shape.optional("blob-receipt", ScalarAspectType::InlineBytes)
+    } else {
+        shape
+    };
+    let shape = shape
         .finish()
         .map_err(|cause| super::invalid_member(ASPECT).with_cause(LayoutCause::Aspect(cause)))?;
     let contract = aspects()
         .contract()
         .for_key(valid_aspect_key(ASPECT)?)
         .identified_by(identity)
-        .at_revision(aspects().vocabulary().revision(4))
+        .at_revision(
+            aspects()
+                .vocabulary()
+                .revision(if blob_receipts { 5 } else { 4 }),
+        )
         .struct_aspect(shape);
     let registry = register_entity(
         registry,
@@ -94,8 +109,18 @@ pub(super) fn lower_provider_idempotency(
             affinity_locator,
             association_locator,
             output_settlement_locator,
+            blob_receipt_locator,
         },
     ))
+}
+
+pub(super) fn is_blob_binding(
+    binding: &worth_query_installation::facade::WorthQueryInstalledApplicationValueBinding,
+) -> bool {
+    use worth_query_declaration::facade::{
+        application_schema::ApplicationScalarValueBinding, blobs::BlobFieldBinding,
+    };
+    binding.identity() == &BlobFieldBinding::IDENTITY
 }
 
 mod court_doors_for_test;

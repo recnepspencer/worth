@@ -2,6 +2,7 @@
 
 use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 pub mod advancement;
+mod blobs;
 pub use advancement::WorthQueryAdvancementDenialCommitExt;
 pub mod authored_retirement;
 pub mod capacity;
@@ -62,6 +63,8 @@ pub enum WorthQueryApplicationCommitDenialKind {
     CustomInvariantDenied,
     /// A domain field could not prove its emitted bytes readable before publication.
     DomainValueRejected,
+    /// The staging is missing, expired, consumed, or belongs to another principal.
+    StagedBlobUnavailable,
 
     /// The workflow step this commit carries could not be settled; `kind` says why.
     WorkflowSettlementDenied {

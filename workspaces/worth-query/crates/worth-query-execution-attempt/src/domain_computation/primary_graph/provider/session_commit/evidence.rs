@@ -7,6 +7,8 @@ use worth_runtime_world::facade::CompositeCommitIdentity;
 
 use super::super::idempotency::WorthQueryIdempotencyLookupKey;
 use super::super::WorthQueryPrimaryGraphCommittedApplication;
+use crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt;
+mod blobs;
 pub mod correction_witness;
 pub mod home_retirement;
 pub mod recovered_dispatch;
@@ -15,6 +17,7 @@ pub mod recovered_dispatch;
 #[derive(Default)]
 pub struct WorthQueryCompletedCommitEvidenceStore {
     by_commit: BTreeMap<CommitId, WorthQueryPrimaryGraphCommittedApplication>,
+    blob_receipts: BTreeMap<CommitId, WorthQueryApplicationCommitReceipt>,
     home_retired_through: Option<CommitId>,
     recovered_dispatch: BTreeMap<
         worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
@@ -104,6 +107,7 @@ impl WorthQueryCompletedCommitEvidenceStore {
         let Some(evidence) = self.by_commit.get_mut(&commit) else {
             return;
         };
+        self.blob_receipts.remove(&commit);
         evidence.retire_publication();
         let world = evidence
             .committed_product_publication()
@@ -134,6 +138,7 @@ impl WorthQueryCompletedCommitEvidenceStore {
         commit: CommitId,
     ) -> Option<WorthQueryPrimaryGraphCommittedApplication> {
         let evidence = self.by_commit.remove(&commit)?;
+        self.blob_receipts.remove(&commit);
         for member in evidence.publication_members() {
             let keys = EvidenceKeys::of(member);
             if self.by_session.get(&keys.affinity) == Some(&commit) {
@@ -181,6 +186,7 @@ impl WorthQueryCompletedCommitEvidenceStore {
                     return None;
                 }
                 let commit = self.performed_by_world.remove(world)?;
+                self.blob_receipts.remove(&commit);
                 self.by_commit.get_mut(&commit)?.retire_publication();
                 Some(commit)
             })

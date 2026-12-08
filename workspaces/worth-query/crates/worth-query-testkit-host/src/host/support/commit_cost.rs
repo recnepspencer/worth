@@ -26,6 +26,7 @@ thread_local! {
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
     static ALLOC_COUNT: Cell<u64> = const { Cell::new(0) };
     static ALLOC_BYTES: Cell<u64> = const { Cell::new(0) };
+    static LARGEST_ALLOCATION: Cell<usize> = const { Cell::new(0) };
 }
 
 struct WindowTracker;
@@ -35,6 +36,7 @@ impl AllocationTracker for WindowTracker {
         if ACTIVE.with(Cell::get) {
             ALLOC_COUNT.with(|count| count.set(count.get() + 1));
             ALLOC_BYTES.with(|bytes| bytes.set(bytes.get() + object_size as u64));
+            LARGEST_ALLOCATION.with(|largest| largest.set(largest.get().max(object_size)));
         }
     }
 
@@ -79,6 +81,7 @@ pub fn measure_allocations<T>(operation: impl FnOnce() -> T) -> (T, AllocDelta) 
     let reset = WindowReset;
     ALLOC_COUNT.with(|count| count.set(0));
     ALLOC_BYTES.with(|bytes| bytes.set(0));
+    LARGEST_ALLOCATION.with(|largest| largest.set(0));
     let value = operation();
     let delta = AllocDelta {
         alloc_count: ALLOC_COUNT.with(Cell::get),
@@ -86,6 +89,12 @@ pub fn measure_allocations<T>(operation: impl FnOnce() -> T) -> (T, AllocDelta) 
     };
     drop(reset);
     (value, delta)
+}
+
+/// Measures the largest allocation on the calling thread during a window.
+pub fn measure_largest_allocation<T>(operation: impl FnOnce() -> T) -> (T, usize) {
+    let (value, _) = measure_allocations(operation);
+    (value, LARGEST_ALLOCATION.with(Cell::get))
 }
 
 /// Whether this binary's global allocator reports into allocation windows:

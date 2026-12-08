@@ -34,7 +34,9 @@ impl<F: Fragment, E, A> EntityEdit<F, E, A> {
             FieldEdit::Set(value) => Some(value),
             FieldEdit::Clear => None,
         };
-        if path.is_empty() || <F::Bindings as Record<K::Value>>::record().is_scalar() {
+        let record_type = std::any::TypeId::of::<K::Value>();
+        let scalar_record = <F::Bindings as Record<K::Value>>::record().is_scalar();
+        if path.is_empty() || scalar_record && !crate::blobs::is_blob_field(record_type) {
             return Err(RecordRefusal::new(
                 path,
                 RecordRefusalKind::InvalidRecordPresence,
@@ -56,7 +58,7 @@ impl<F: Fragment, E, A> EntityEdit<F, E, A> {
             path,
             OptionalRecordEdit {
                 path,
-                record_type: std::any::TypeId::of::<K::Value>(),
+                record_type,
                 columns,
                 values,
             },
@@ -102,6 +104,17 @@ pub(super) fn optional_record_fields<'a>(
     path: &str,
     record_type: std::any::TypeId,
 ) -> Result<Vec<&'a RecordFieldDefinition>, RecordRefusal> {
+    if crate::blobs::is_blob_field(record_type) {
+        return aspect
+            .fields()
+            .iter()
+            .find(|field| {
+                field.optional_record_type == Some(record_type)
+                    && field.recipe().locus().field() == path
+            })
+            .map(|field| vec![field])
+            .ok_or_else(|| RecordRefusal::new(path, RecordRefusalKind::InvalidRecordPresence));
+    }
     let prefix = format!("{path}.");
     let marker = super::record_optional::marker(path);
     let fields: Vec<_> = aspect

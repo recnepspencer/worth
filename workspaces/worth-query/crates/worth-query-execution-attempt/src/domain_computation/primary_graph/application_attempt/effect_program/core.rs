@@ -12,6 +12,7 @@ use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::transactions::EntityReference;
 pub mod aspect_removal;
+mod blobs;
 pub mod body_field;
 pub mod entity;
 mod exclusive_aspects;

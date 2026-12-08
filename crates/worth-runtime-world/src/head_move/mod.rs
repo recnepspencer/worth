@@ -7,6 +7,9 @@
 //! path compiles without passing admission. A durable move carries the plan's
 //! entry in its own WAL member; the member's fate settles the plan.
 mod durable;
+pub(crate) mod providers;
+pub(crate) use providers::HeadMoveProviders;
+pub(crate) mod blobs;
 
 pub use durable::HeadMoveFollowerScope;
 pub use durable::WorldHeadMoveFollower;
@@ -164,41 +167,54 @@ pub(crate) type HeadMoveProvider = Arc<dyn RuntimeWorldHeadMoveProvider>;
 #[derive(Debug)]
 pub(crate) struct HeadMoveAdmission {
     plan: Option<Box<dyn WorldHeadMovePlan>>,
+    _blob_hold: Option<Arc<crate::global_relational::blobs::BlobHeadMoveHold>>,
 }
 
 /// Asks the installed provider, if any, to admit `head_move`.
 pub(crate) fn admit_head_move(
-    provider: Option<&Arc<dyn RuntimeWorldHeadMoveProvider>>,
+    providers: Option<&Arc<HeadMoveProviders>>,
     head_move: &WorldHeadMove,
 ) -> Result<HeadMoveAdmission, WorldHeadMoveRefusal> {
-    let plan = provider
-        .map(|provider| provider.admit(head_move))
-        .transpose()?;
-    Ok(HeadMoveAdmission { plan })
+    providers.map_or_else(
+        || Ok(readmitted_head()),
+        |providers| providers.admit(head_move),
+    )
 }
 
 /// A head restored from durable truth while the Home readmits. Nothing is
 /// planned: the provider is rebuilt from the readmitted heads afterwards.
 pub(crate) fn readmitted_head() -> HeadMoveAdmission {
-    HeadMoveAdmission { plan: None }
+    HeadMoveAdmission {
+        plan: None,
+        _blob_hold: None,
+    }
 }
 
 /// Admission on a Home without an installed provider, for owner unit tests.
 #[cfg(test)]
 pub(crate) fn without_provider() -> HeadMoveAdmission {
-    HeadMoveAdmission { plan: None }
+    HeadMoveAdmission {
+        plan: None,
+        _blob_hold: None,
+    }
 }
 
 /// The Home's first root, bootstrapped before any provider can be installed:
 /// a provider is installed from the heads that already exist.
 pub(crate) fn bootstrap_root() -> HeadMoveAdmission {
-    HeadMoveAdmission { plan: None }
+    HeadMoveAdmission {
+        plan: None,
+        _blob_hold: None,
+    }
 }
 
 /// A reference that stops moving while still selecting its head, so its
 /// contributions stay active. Nothing is planned.
 pub(crate) fn head_unchanged() -> HeadMoveAdmission {
-    HeadMoveAdmission { plan: None }
+    HeadMoveAdmission {
+        plan: None,
+        _blob_hold: None,
+    }
 }
 
 impl HeadMoveAdmission {

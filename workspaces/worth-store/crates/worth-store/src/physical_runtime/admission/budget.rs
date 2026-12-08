@@ -186,6 +186,17 @@ impl StorageBudgetEnvelope {
         self.frame_cache_bytes
     }
 
+    /// Maximum bytes held by open and finished relational blob stagings in a Home.
+    /// The ceiling is capped at one GiB and follows a tighter admitted Home budget.
+    pub const fn relational_blob_staging_bytes(&self) -> u64 {
+        let ceiling = 1 << 30;
+        if self.hard_wal_backpressure_bytes < ceiling {
+            self.hard_wal_backpressure_bytes
+        } else {
+            ceiling
+        }
+    }
+
     /// Returns the raw configuration corresponding to this validated envelope.
     pub const fn to_config(self) -> StorageBudgetConfig {
         StorageBudgetConfig {

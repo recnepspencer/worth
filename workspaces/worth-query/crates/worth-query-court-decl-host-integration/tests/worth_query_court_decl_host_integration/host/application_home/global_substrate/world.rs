@@ -23,6 +23,7 @@ use worth_query_host::{
     GlobalAction, GlobalFieldRead, GlobalInitialState, GlobalSnapshotReader, InstallableProgram,
 };
 
+use super::blobs::{AssetAttached, AttachAssetBinding, AttachAssetHandler};
 use super::cross_branch::projection::GrantCommits;
 use super::schema::{branched::*, global, SettingsSchema};
 use worth_query_decl::facade::application_program::*;
@@ -60,6 +61,7 @@ worth_query_application_program! {
             body_action(EnableGrantBinding, GrantChanged) as ChangeGrant {
                 operation: grant_operation();
             };
+            action attach_asset(AttachAssetBinding, AssetAttached, AttachAssetHandler) as AttachAssetAction {};
             invariant(GrantCommits) {
                 definition: super::cross_branch::projection::definition();
                 rule: super::cross_branch::projection::bind;
@@ -83,7 +85,8 @@ impl InstallableProgram for SettingsProgram {
             BranchAuthorization::reading(manages())
                 .creating(manages())
                 .deleting(manages())
-                .merging(manages()),
+                .merging(manages())
+                .staging_blobs(manages()),
         )
     }
 }
@@ -97,6 +100,7 @@ pub(super) type Reader<'call, 'home> =
 pub(super) struct World {
     pub(super) home: Home,
     clock: WorthQueryAdmissionClock,
+    pub(super) assets: AttachAssetHandler,
     /// The cross-branch projection this Home's commit rule judges with.
     pub(super) projection: std::sync::Arc<super::cross_branch::projection::Projection>,
     pub(super) reclaimed: super::cross_branch::projection::Reclaimed,
@@ -104,11 +108,28 @@ pub(super) struct World {
 
 impl World {
     pub(super) fn open(path: Option<&Path>, initialize: bool) -> Self {
+        Self::open_at(path, initialize, WorthQueryAdmissionClock::system())
+    }
+
+    pub(super) fn open_at(
+        path: Option<&Path>,
+        initialize: bool,
+        clock: WorthQueryAdmissionClock,
+    ) -> Self {
+        Self::open_with_authorization(path, initialize, clock, None)
+    }
+
+    pub(super) fn open_with_authorization(
+        path: Option<&Path>,
+        initialize: bool,
+        clock: WorthQueryAdmissionClock,
+        authorization: Option<BranchAuthorization<SettingsSchema>>,
+    ) -> Self {
+        let assets = AttachAssetHandler::default();
         let (projection, reclaimed) = super::cross_branch::projection::declare();
-        let clock = WorthQueryAdmissionClock::system();
         let config = WorthQueryHomeConfig::new(
             ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap(),
-            (SettingsRuntime::new(projection.clone()),),
+            (SettingsRuntime::new(assets.clone(), projection.clone()),),
         )
         .with_clock(clock.clone())
         .with_initial_state(move |_, graph, schema| {
@@ -119,6 +140,10 @@ impl World {
             assert!(initialize, "reopen must not seed the global substrate");
             seed_global(seed)
         });
+        let config = match authorization {
+            Some(authorization) => config.with_branch_authorization(authorization),
+            None => config,
+        };
         let home = match path {
             Some(path) => Home::open_directory(path, config),
             None => Home::open_memory(config),
@@ -127,6 +152,7 @@ impl World {
         Self {
             home,
             clock,
+            assets,
             projection,
             reclaimed,
         }

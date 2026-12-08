@@ -174,6 +174,8 @@ pub type WorthQueryPrimaryGraphApplicationRuntime<Schema> =
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
     pub fn bind_global_principals(&self, source: super::resolution::GlobalPrincipalSource) {
+        self.primary_provider
+            .bind_blob_custody(source.world.clone());
         assert!(
             self.global_principals.set(source).is_ok(),
             "Home global principal source is already bound"

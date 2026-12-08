@@ -11,6 +11,7 @@ use super::{runtime::WorthQueryProductRootIdentity, WorthQueryPerformedRelationa
 struct WorthQueryProductPublicationTerminal {
     publication: Option<ConsumedCompositePublication>,
     conditional_definition_generation: Option<u64>,
+    blob_references: Arc<[worth_runtime_world::facade::BlobRef]>,
 }
 
 struct WorthQueryProductPublicationCustody {
@@ -66,6 +67,7 @@ impl Deref for SharedPublicationCustody {
 
 /// Fill-once custody allocated before Runtime World can move either owner.
 pub struct WorthQueryReservedProductPublicationReceipt {
+    blob_source: Option<Arc<worth_runtime_world::facade::GlobalRelationalWorld>>,
     custody: SharedPublicationCustody,
 }
 
@@ -100,7 +102,7 @@ impl WorthQueryReservedProductPublicationReceipt {
             self.custody.retain_output_demand_observation,
             self.custody.retain_client_observation,
         );
-        *self = replacement;
+        *self = replacement.with_blob_source(self.blob_source.take());
     }
 
     pub fn new(
@@ -111,6 +113,7 @@ impl WorthQueryReservedProductPublicationReceipt {
         retain_client_observation: bool,
     ) -> Self {
         Self {
+            blob_source: None,
             custody: SharedPublicationCustody::new(WorthQueryProductPublicationCustody {
                 terminal: OnceLock::new(),
                 retirement: PublicationReceiptRetirement::Vacant,
@@ -125,6 +128,23 @@ impl WorthQueryReservedProductPublicationReceipt {
                 _recovery_handle: recovery_handle,
             }),
         }
+    }
+
+    #[doc(hidden)]
+    pub fn with_blob_source(
+        mut self,
+        source: Option<Arc<worth_runtime_world::facade::GlobalRelationalWorld>>,
+    ) -> Self {
+        self.blob_source = source;
+        self
+    }
+
+    #[doc(hidden)]
+    pub fn bind_blob_source(
+        &mut self,
+        source: Arc<worth_runtime_world::facade::GlobalRelationalWorld>,
+    ) {
+        self.blob_source = Some(source);
     }
 
     pub fn fill(
@@ -159,7 +179,16 @@ impl WorthQueryReservedProductPublicationReceipt {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = successor_observation;
         }
+        let blob_references = self
+            .blob_source
+            .as_ref()
+            .map_or_else(Arc::default, |world| {
+                world.blob_staging().published_references(
+                    publication.new_product_head().selected_commit().ordinal(),
+                )
+            });
         let terminal = WorthQueryProductPublicationTerminal {
+            blob_references,
             publication: Some(publication),
             conditional_definition_generation,
         };
@@ -174,6 +203,16 @@ impl WorthQueryReservedProductPublicationReceipt {
 }
 
 impl WorthQueryProductPublicationReceipt {
+    #[doc(hidden)]
+    pub fn attached_blobs(&self) -> &Arc<[worth_runtime_world::facade::BlobRef]> {
+        &self
+            .custody
+            .terminal
+            .get()
+            .expect("published receipt")
+            .blob_references
+    }
+
     fn terminal(&self) -> &WorthQueryProductPublicationTerminal {
         self.custody
             .terminal

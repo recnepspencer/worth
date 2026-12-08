@@ -43,6 +43,7 @@ impl WorthQueryPrimaryGraphProvider {
             correction_material: Default::default(),
             world_history: std::sync::OnceLock::new(),
             managed_views_execution: std::sync::OnceLock::new(),
+            blob_custody: std::sync::OnceLock::new(),
             teardown_sentinel: Default::default(),
         });
         let anchor = Arc::new(

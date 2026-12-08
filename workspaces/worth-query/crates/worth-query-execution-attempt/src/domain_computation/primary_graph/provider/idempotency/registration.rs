@@ -30,8 +30,30 @@ pub fn idempotency_create_intent(
     product: Option<&worth_runtime_world::facade::ProductBranchObservation>,
     has_output_settlement: bool,
 ) -> MutationIntent {
+    idempotency_create_intent_with_blobs(
+        layout,
+        binding,
+        outcome_identity,
+        emitted_effect_count,
+        mutation_partition,
+        product,
+        has_output_settlement,
+        None,
+    )
+}
+
+pub(super) fn idempotency_create_intent_with_blobs(
+    layout: &WorthQueryProviderIdempotencyLayout,
+    binding: WorthQueryApplicationIdempotencyBinding,
+    outcome_identity: WorthQueryApplicationCommitOutcomeIdentity,
+    emitted_effect_count: u64,
+    mutation_partition: worth_relational::facade::identity::PartitionId,
+    product: Option<&worth_runtime_world::facade::ProductBranchObservation>,
+    has_output_settlement: bool,
+    promotion: Option<&worth_runtime_world::facade::BlobPromotion>,
+) -> MutationIntent {
     let key = binding.key_text();
-    let fields = BTreeMap::from([
+    let mut fields = BTreeMap::from([
         (
             layout.key_locator.clone(),
             AspectValue::String(InternedString::from(key.clone())),
@@ -61,6 +83,15 @@ pub fn idempotency_create_intent(
             }.recorded_code().expect("the original application's output slot is representable"),
         )),
     ]);
+    if let Some(promotion) = promotion {
+        let locator = layout
+            .blob_receipt_locator
+            .as_ref()
+            .expect("blob binding lowered its receipt field");
+        let receipt = worth_foundational::facade::InlineBytes::try_new(promotion.receipt_entry())
+            .expect("staging slots bound the receipt width");
+        fields.insert(locator.clone(), AspectValue::InlineBytes(receipt));
+    }
     MutationIntent::Create(CreateIntent::Entity(EntitySpec {
         partition_id: mutation_partition,
         kind_id: layout.entity_kind,

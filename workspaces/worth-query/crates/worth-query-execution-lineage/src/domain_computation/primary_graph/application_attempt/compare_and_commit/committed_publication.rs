@@ -1,4 +1,5 @@
 use std::sync::Arc;
+mod blobs;
 use worth_query_execution_runtime::facade::ports::ProductPublicationReceiptInternalPort as _;
 
 use worth_relational::facade::history::RelationalCommitReceipt;
@@ -40,6 +41,7 @@ enum PublicationCustody {
 }
 
 struct DescriptiveProductPublication {
+    blob_references: Arc<[worth_runtime_world::facade::BlobRef]>,
     product_branch: ProductBranchIdentity,
     product_incarnation: ProductBranchIncarnation,
     product_generation: ProductBranchReferenceGeneration,
@@ -94,6 +96,7 @@ impl WorthQueryCommittedProductPublication {
             return self.clone();
         }
         let description = DescriptiveProductPublication {
+            blob_references: Arc::clone(self.attached_blobs()),
             product_branch: self.product_branch().clone(),
             product_incarnation: self.product_incarnation(),
             product_generation: self.product_generation(),

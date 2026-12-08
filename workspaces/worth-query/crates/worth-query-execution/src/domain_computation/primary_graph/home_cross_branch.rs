@@ -8,6 +8,7 @@ use super::home_world_management::home_world_ports;
 use super::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::facade::application_installation::GlobalQueryApplication;
 use std::sync::Arc;
+pub(crate) mod blobs;
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::cross_branch_projection::{
     CrossBranchInvariantRefusal, CrossBranchProjectionRow, WorthCrossBranchProjectionSpec,
@@ -50,28 +51,8 @@ where
     {
         return Err(Denial::KeyScopeMismatch);
     }
+    let heads = installed_heads(application, execution)?;
     let ports = home_world_ports(application);
-    let installed = ports
-        .observation_port()
-        .installed_product_branches(execution)
-        .map_err(|_| Denial::BranchInventory)?;
-    let mut heads = Vec::new();
-    for branch in installed.branches() {
-        // An archived reference keeps its head and so its contributions.
-        let head = if branch.is_archived() {
-            ports
-                .branch_port()
-                .observe_archived_branch(execution, branch.lifecycle_incarnation())
-                .map_err(|_| Denial::BranchHead)?
-        } else {
-            home_branch_observation(
-                application,
-                home_product_branch(branch.lifecycle_incarnation()),
-            )
-            .map_err(|_| Denial::BranchHead)?
-        };
-        heads.push(head);
-    }
     let handle = application
         .inner
         .retain_primary_graph_integration_handle()
@@ -131,4 +112,37 @@ where
         global.register_cross_branch_custody(projection.clone());
     }
     Ok(checked)
+}
+
+pub(super) fn installed_heads<S>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    execution: &ExecutionRequest<'_, '_>,
+) -> Result<
+    Vec<worth_runtime_world::facade::ProductBranchObservation>,
+    WorthQueryCrossBranchInstallDenial,
+> {
+    use WorthQueryCrossBranchInstallDenial as Denial;
+    let ports = home_world_ports(application);
+    let installed = ports
+        .observation_port()
+        .installed_product_branches(execution)
+        .map_err(|_| Denial::BranchInventory)?;
+    let mut heads = Vec::new();
+    for branch in installed.branches() {
+        // An archived reference keeps its head and so its contributions.
+        let head = if branch.is_archived() {
+            ports
+                .branch_port()
+                .observe_archived_branch(execution, branch.lifecycle_incarnation())
+                .map_err(|_| Denial::BranchHead)?
+        } else {
+            home_branch_observation(
+                application,
+                home_product_branch(branch.lifecycle_incarnation()),
+            )
+            .map_err(|_| Denial::BranchHead)?
+        };
+        heads.push(head);
+    }
+    Ok(heads)
 }

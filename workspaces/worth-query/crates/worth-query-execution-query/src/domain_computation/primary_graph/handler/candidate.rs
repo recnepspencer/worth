@@ -17,6 +17,7 @@ use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialK
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 
 mod aspect_removal;
+mod blobs;
 mod content;
 mod naming_scope;
 mod operation_body;

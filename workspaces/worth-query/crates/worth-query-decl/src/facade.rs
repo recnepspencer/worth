@@ -102,6 +102,11 @@ pub mod application_naming {
     pub use worth_query_macros::{ApplicationNameDiscriminator, WorthQueryNameRole};
 }
 pub use worth_query_declaration::facade::cross_branch_projection;
+
+/// Declare and select a relational blob field.
+pub mod blobs {
+    pub use worth_query_declaration::facade::blobs::{BlobField, BlobFieldColumnSelector};
+}
 pub use worth_query_declaration::{
     worth_query_ability, worth_query_access_fragment, worth_query_application_query,
     worth_query_authentication_audience, worth_query_authentication_method, worth_query_capability,

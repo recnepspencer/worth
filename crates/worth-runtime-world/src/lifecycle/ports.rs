@@ -94,6 +94,10 @@ pub(crate) trait RuntimeWorldBranchService:
         &self,
         authority: worth_proof::InstalledReferenceMoveAuthority,
     ) -> bool;
+    fn install_blob_custody(
+        &self,
+        world: std::sync::Arc<crate::global_relational::GlobalRelationalWorld>,
+    ) -> bool;
     fn install_head_move_provider(&self, provider: crate::head_move::HeadMoveProvider) -> bool;
     fn reference_move_scope(
         &self,

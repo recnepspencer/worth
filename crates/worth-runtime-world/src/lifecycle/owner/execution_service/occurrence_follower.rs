@@ -27,6 +27,7 @@ pub(super) struct BundledOccurrenceFollower {
     expected: ProductBranchObservation,
     head_moves: crate::publication::HeadMoves,
     head_move: crate::head_move::WorldHeadMove,
+    requires_blob_promotion: bool,
     state: Mutex<FollowerState>,
 }
 
@@ -41,6 +42,7 @@ struct FollowerState {
     /// The commit's admitted head move and the entry its member carries.
     admission: Option<crate::head_move::HeadMoveAdmission>,
     head_follower: Option<Arc<dyn crate::head_move::WorldHeadMoveFollower>>,
+    blob_promotion: Option<crate::global_relational::blobs::BlobPromotion>,
 }
 
 pub(super) struct BundledOccurrenceFollowerGuard {
@@ -66,22 +68,28 @@ impl BundledOccurrenceFollower {
     ) -> Option<BundledOccurrenceFollowerGuard> {
         let (head_moves, head_move) = custody.bundled_head_move(&expected);
         let occurrence = custody.lend_occurrence()?;
+        let blob_promotion = custody.take_blob_promotion();
         let follower = Arc::new(Self {
             binding,
             cell,
             expected,
             head_moves,
             head_move,
+            requires_blob_promotion: blob_promotion.is_some(),
             state: Mutex::new(FollowerState {
                 occurrence: Some(occurrence),
+                blob_promotion,
                 ..FollowerState::default()
             }),
         });
         if let Some(scope) = follower.binding.scope_occurrence_follower(follower.clone()) {
             return Some(BundledOccurrenceFollowerGuard { scope, follower });
         }
-        let occurrence = follower.state().occurrence.take();
-        custody.return_occurrence(occurrence, None, None);
+        let mut state = follower.state();
+        custody.return_occurrence(state.occurrence.take(), None, None);
+        if let Some(promotion) = state.blob_promotion.take() {
+            custody.bind_blob_promotion(promotion);
+        }
         None
     }
 
@@ -162,6 +170,9 @@ impl WorldOccurrenceFollower for BundledOccurrenceFollower {
                     return Err(WorldDurableMediumDenial::PublicationBusy);
                 }
             };
+        if let Some(promotion) = state.blob_promotion.take() {
+            admission.join_blob_promotion(head_move.head.expect("prepared head"), promotion);
+        }
         state.head_follower = admission.take_follower();
         state.admission = Some(admission);
         state.permit = Some(permit);
@@ -171,7 +182,7 @@ impl WorldOccurrenceFollower for BundledOccurrenceFollower {
     }
 
     fn is_mandatory(&self) -> bool {
-        self.head_moves.is_some()
+        self.head_moves.is_some() || self.requires_blob_promotion
     }
 
     fn head_move(&self) -> Option<Arc<dyn crate::head_move::WorldHeadMoveFollower>> {

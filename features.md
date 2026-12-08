@@ -73,6 +73,19 @@ Applications sometimes need to freeze an exact point in time across the whole da
 ### Large Binary Blobs & Chunk Trees
 For files, CAD meshes, images, or other large binary payloads, WORTH stores content-addressed binary blobs outside normal table rows. Identical chunks are deduplicated automatically and cleaned up only when nothing references them.
 Use `home.blobs()` for named objects on Directory and Memory Homes. Stream uploads, attach metadata, read byte ranges, and paginate by key prefix. [Work with named blobs](docs/application-home.md#named-blobs)
+
+Use `BlobField` for bytes governed by an application record. A principal with
+`StageBlob` can stream an upload through `session.blobs().begin_stage(..)`.
+An action binds the resulting staging ID to a declared column with
+`attach_staged_blob` and consumes the pending attachment with `write_blob`.
+The committed receipt includes the immutable reference, including on a keyed
+retry. An unattached upload expires 15 minutes after it finishes.
+Read the selected object with `open_field_read` under current field disclosure,
+including when the field is selected from a pinned snapshot.
+Use `reclaim_unreferenced(budget)` to sweep expired uploads and objects outside
+the live branch heads. A pinned snapshot defers that object sweep, and an open
+reader keeps its selected bytes available until it closes.
+
 - **Tie in when:** Merging branches, exporting offline review bundles, or running disk cleanup — blob references must stay reachable across merges and be bundled when moving data to another database.
 
 ### Storage Health, Online Integrity Scrubbing & Offline Verification

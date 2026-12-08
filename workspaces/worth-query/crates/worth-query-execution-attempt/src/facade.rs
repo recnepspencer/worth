@@ -20,6 +20,10 @@ pub mod ports {
     pub use crate::ports::*;
 }
 
+pub mod blobs {
+    pub use crate::domain_computation::primary_graph::application_attempt::effect_program::blobs::PendingBlobAttachment;
+}
+
 pub mod read_denial {
     pub use crate::domain_computation::primary_graph::application_attempt::workflow_instance_observation::read_denial::WorthQueryWorkflowReadDenial;
 }

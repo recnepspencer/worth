@@ -52,6 +52,24 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
         }
     }
 
+    pub(crate) fn relational_blob_store(&self) -> Result<BlobStore<'_>, BlobError> {
+        match self.directory.as_ref() {
+            Some(home) => home.relational_blob_store(),
+            None => BlobStore::memory(self.memory_blobs.get_or_init(Default::default))
+                .for_relational_staging(),
+        }
+    }
+
+    pub(crate) fn relational_blob_staging_bytes(&self) -> u64 {
+        self.directory
+            .as_ref()
+            .map_or(
+                worth_store_application::StorageBudgetEnvelope::DEFAULT,
+                |home| home.storage().storage_budget(),
+            )
+            .relational_blob_staging_bytes()
+    }
+
     pub fn storage(&self) -> HomeStorage<'_, Schema, Program> {
         HomeStorage { home: self }
     }
@@ -81,6 +99,14 @@ impl<'home, Schema, Program> HomeStorage<'home, Schema, Program> {
     pub fn media_counter_observer(&self) -> Option<MediaCounterObserver> {
         self.directory()
             .map(|storage| storage.media_counter_observer())
+    }
+
+    /// Number of governed field reads admitted to the Store blob endpoint.
+    /// A disclosure refusal does not reach the endpoint.
+    pub fn blob_reader_open_count(&self) -> u64 {
+        self.home.global.as_ref().map_or(0, |global| {
+            global.world().blob_staging().blob_reader_open_count()
+        })
     }
 
     /// Chooses whether a plain mutation's owner entries share one WAL member

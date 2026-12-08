@@ -241,6 +241,20 @@ pub mod inspect {
 pub mod storage {
     pub use crate::application_home::storage::*;
 }
+
+/// Governed relational blob streaming.
+pub mod blobs {
+    pub use crate::application_home::storage::{
+        BlobError, BlobEtag, BlobHead, BlobKey, BlobNamespace, BlobPutOptions, BlobReclaimReport,
+        BlobWritePrecondition,
+    };
+    pub use crate::session::blobs::{
+        AuthorizedBlobReader, BlobAccessDenial, SessionBlobs, StagedBlobWriter,
+    };
+    pub use worth_query_declaration::facade::blobs::{BlobField, BlobFieldColumnSelector};
+    pub use worth_query_execution::facade::blobs::PendingBlobAttachment;
+    pub use worth_runtime_world::facade::{BlobRef, StagedBlob, StagedBlobId};
+}
 pub use worth_query_publication::facade::application_entry;
 pub use writeback::QueryTruthWritebackAuthority;
 /// Relational data for a Home transition author, without owner authority.

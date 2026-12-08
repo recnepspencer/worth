@@ -94,7 +94,11 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         let principal = self.call_principal();
         let request = self.request_as(&principal, &scope);
         let work = Some(maximum_history_work);
-        let observation = self
+        let blob_hold = self
+            .home
+            .global()
+            .and_then(|global| global.blob_snapshot_hold());
+        let mut observation = self
             .with_funded_advancement(&scope, |phase| {
                 match commit {
                     HistoricalCommit::Live(receipt) => request.at_commit(&phase, receipt, work),
@@ -109,6 +113,7 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
             })
             .map_err(WorthQuerySessionHistoricalSnapshotDenial::ExecutionRequest)?
             .map_err(WorthQuerySessionHistoricalSnapshotDenial::History)?;
+        observation.bind_blob_snapshot_hold(blob_hold);
         Ok(WorthQuerySessionSnapshot {
             session: self,
             observation,

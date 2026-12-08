@@ -96,7 +96,12 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         WorthQuerySessionSnapshot<'_, 'home, Schema, Program>,
         WorthQuerySessionSnapshotDenial,
     > {
-        let observation = self.retain_read_observation()?;
+        let blob_hold = self
+            .home
+            .global()
+            .and_then(|global| global.blob_snapshot_hold());
+        let mut observation = self.retain_read_observation()?;
+        observation.bind_blob_snapshot_hold(blob_hold);
         Ok(WorthQuerySessionSnapshot {
             session: self,
             observation,

@@ -23,6 +23,15 @@ pub struct WorthQueryPreparedProductPublication {
 }
 
 impl WorthQueryPreparedProductPublication {
+    #[doc(hidden)]
+    pub fn with_blob_promotion(
+        mut self,
+        promotion: worth_runtime_world::facade::BlobPromotion,
+    ) -> Self {
+        self.prepared = self.prepared.with_blob_promotion(promotion);
+        self
+    }
+
     pub fn expected_head(&self) -> &worth_runtime_world::facade::ProductBranchObservation {
         self.prepared.expected_head()
     }

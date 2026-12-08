@@ -20,6 +20,7 @@ pub enum BranchAbility {
     ReadBranches,
     CreateBranch,
     DeleteBranch,
+    StageBlob,
     TagFrontier,
     /// Fast-forward the serving branch, or merge, pick or revert into any.
     Merge,
@@ -31,6 +32,7 @@ pub struct BranchAuthorization<Schema> {
     read: Ask<Schema>,
     create: Option<Ask<Schema>>,
     delete: Option<Ask<Schema>>,
+    stage_blob: Option<Ask<Schema>>,
     tag: Option<Ask<Schema>>,
     merge: Option<Ask<Schema>>,
     administer: Option<Ask<Schema>>,
@@ -73,6 +75,7 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
             read: ask(question),
             create: None,
             delete: None,
+            stage_blob: None,
             tag: None,
             merge: None,
             administer: None,
@@ -90,6 +93,11 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
         /// Deleting a branch needs this ability.
         deleting,
         delete
+    );
+    names_ability!(
+        /// Staging a relational blob needs this ability.
+        staging_blobs,
+        stage_blob
     );
     names_ability!(
         /// Tagging a frontier needs this ability.
@@ -195,6 +203,7 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
             BranchAbility::ReadBranches => Some(&self.read),
             BranchAbility::CreateBranch => self.create.as_ref(),
             BranchAbility::DeleteBranch => self.delete.as_ref(),
+            BranchAbility::StageBlob => self.stage_blob.as_ref(),
             BranchAbility::TagFrontier => self.tag.as_ref(),
             BranchAbility::Merge => self.merge.as_ref(),
             BranchAbility::AdministerBranchProtection => self.administer.as_ref(),

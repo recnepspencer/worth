@@ -33,6 +33,7 @@ impl WorthQueryRegisteredProviderEffects {
                 self.mutation_partition,
                 product,
                 has_output_settlement,
+                self.blob_promotion.as_ref(),
             );
             self.batch = batch;
             self.receipt_appendix = Some(receipt);
