@@ -48,9 +48,7 @@ impl PreparedOriginalCanonicalPayload {
             )
             .into());
         }
-        Self::capture_with(envelope, request, |_, staged| {
-            original.write_authoritative_artifact(staged)
-        })
+        Self::capture_with(envelope, request, Some(original))
     }
 
     /// Checkpoint members carry no prepared root evidence, so their
@@ -59,21 +57,21 @@ impl PreparedOriginalCanonicalPayload {
         envelope: Arc<CanonicalCommitEnvelope>,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Self, RelationalRecoveryStop> {
-        Self::capture_with(envelope, request, |envelope, staged| {
-            rmp_serde::encode::write_named(staged, &AuthoritativeArtifactEnvelopeRef::new(envelope))
-        })
+        Self::capture_with(envelope, request, None)
     }
 
     fn capture_with(
         envelope: Arc<CanonicalCommitEnvelope>,
         request: &ExecutionRequest<'_, '_>,
-        write_canonical: impl FnOnce(
-            &CanonicalCommitEnvelope,
-            &mut StagedWrite<'_, FundedWriter<'_, '_, '_>>,
-        ) -> Result<(), rmp_serde::encode::Error>,
+        original: Option<&RelationalOriginalRootCommitEvidence>,
     ) -> Result<Self, RelationalRecoveryStop> {
         let (fields, canonical_len, canonical_leaf, inputs_leaf) =
             in_context(request, |context| {
+                if original.is_some() {
+                    envelope
+                        .schema_authority
+                        .authored_artifact_schema_wire(request, context)?;
+                }
                 let memory = request
                     .reserve_retained_memory_in_stage(context, 0)
                     .map_err(|cause| RelationalRecoveryStop::Request(cause.into()))?;
@@ -81,7 +79,14 @@ impl PreparedOriginalCanonicalPayload {
                 let mut writer = FundedWriter::new(memory, context);
                 let canonical = {
                     let mut staged = StagedWrite::new(&mut writer);
-                    match write_canonical(&envelope, &mut staged) {
+                    let encoded = match original {
+                        Some(original) => original.write_authoritative_artifact(&mut staged),
+                        None => rmp_serde::encode::write_named(
+                            &mut staged,
+                            &AuthoritativeArtifactEnvelopeRef::new(&envelope),
+                        ),
+                    };
+                    match encoded {
                         Ok(()) => staged.finish().map_err(drop),
                         Err(_) => Err(()),
                     }

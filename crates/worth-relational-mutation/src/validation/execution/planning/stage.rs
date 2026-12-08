@@ -34,6 +34,27 @@ impl InvariantStage {
             _ => [Some(point), None],
         }
     }
+    pub(crate) fn has_registrations(
+        self,
+        runtime: &crate::validation::engine::InvariantRuntimeView<'_>,
+        point: crate::contracts::validation::data::execution::InvariantExecutionPoint,
+    ) -> bool {
+        self.registration_points(point)
+            .into_iter()
+            .flatten()
+            .any(|point| {
+                (self.native()
+                    && !runtime.schema_contract_runtime.invariant_points[point as usize].is_empty())
+                    || (self.custom()
+                        && runtime
+                            .schema_contract_runtime
+                            .custom_invariant_registries
+                            .at(point)
+                            .next()
+                            .is_some())
+            })
+    }
+
     pub(super) fn native(self) -> bool {
         !matches!(self, Self::Custom { .. } | Self::CustomAfterBoundary { .. })
     }

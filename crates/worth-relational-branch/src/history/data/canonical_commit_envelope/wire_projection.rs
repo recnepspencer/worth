@@ -159,7 +159,7 @@ pub(super) fn visit_fields<K: WireFieldSink>(
     // Existing envelope formats reserve this slot. Ordinary artifacts keep their canonical bytes.
     fields.owned("strategy_artifacts", &Option::<()>::None)?;
     fields.shared("schema_version", F::SchemaVersion, schema_version)?;
-    fields.owned("schema_authority", schema_authority)?;
+    fields.schema_authority(schema_authority)?;
     fields.shared("merged_plan", F::MergedPlan, merged_plan)?;
     fields.shared("symbol_texts", F::SymbolTexts, symbol_texts)?;
     fields.shared(

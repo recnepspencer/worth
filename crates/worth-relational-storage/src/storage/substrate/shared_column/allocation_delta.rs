@@ -72,10 +72,8 @@ fn visit_node<T: super::StoredValue>(
         &mut dyn StorageAllocationVisitor,
     ),
 ) {
-    if previous
-        .node_at(start, height)
-        .is_some_and(|old| old.id() == node.id())
-    {
+    let previous_node = previous.node_at(start, height);
+    if previous_node.is_some_and(|old| old.id() == node.id()) {
         return;
     }
     let mut allocation = node.observation(false);
@@ -89,7 +87,7 @@ fn visit_node<T: super::StoredValue>(
                 let Some(entry) = entry else {
                     continue;
                 };
-                let old = previous.get_shared(start + offset);
+                let old = previous.value_in_page(previous_node, start + offset);
                 if old.is_none_or(|old| !old.same_storage(entry)) {
                     value(
                         entry.value(),

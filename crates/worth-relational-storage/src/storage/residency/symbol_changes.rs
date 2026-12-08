@@ -24,9 +24,10 @@ impl RegionSymbolChanges {
             .visit_changed_values(&previous.relation_arena.history_prefixes, &mut |_, _, _| {
                 prefixes_changed = true
             });
+        let (head, owned) = required_symbols::collect_delta(previous, current);
         Arc::new(Self {
-            head: Arc::new(required_symbols::collect_delta(previous, current, false)),
-            owned: Arc::new(required_symbols::collect_delta(previous, current, true)),
+            head: Arc::new(head),
+            owned: Arc::new(owned),
             prefixes_changed,
         })
     }

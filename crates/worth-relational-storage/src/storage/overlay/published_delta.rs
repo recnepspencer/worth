@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::{PartitionAccess, PartitionMutationJournal, PartitionState};
 
@@ -8,7 +8,6 @@ use super::{PartitionAccess, PartitionMutationJournal, PartitionState};
 /// consumes carried mutation truth instead of rediscovering it from storage.
 #[derive(Debug, Clone)]
 pub struct RelationalPublishedPartitionDelta {
-    partition_ids: BTreeSet<crate::identity::data::PartitionId>,
     /// The exact owner-produced overlays and journals.  A branch root uses
     /// these against its own prior regions; it must never rediscover a
     /// partition from the runtime-wide current map.
@@ -19,7 +18,6 @@ pub struct RelationalPublishedPartitionDelta {
 impl RelationalPublishedPartitionDelta {
     pub fn empty() -> Self {
         Self {
-            partition_ids: BTreeSet::new(),
             publications: BTreeMap::new(),
         }
     }
@@ -38,21 +36,18 @@ impl RelationalPublishedPartitionDelta {
                 (partition_id, (canonical_partition, journal.clone()))
             })
             .collect();
-        Self {
-            partition_ids: committed_partitions.keys().copied().collect(),
-            publications,
-        }
+        Self { publications }
     }
     pub fn partition_ids(&self) -> impl Iterator<Item = crate::identity::data::PartitionId> + '_ {
-        self.partition_ids.iter().copied()
+        self.publications.keys().copied()
     }
 
     pub fn len(&self) -> usize {
-        self.partition_ids.len()
+        self.publications.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.partition_ids.is_empty()
+        self.publications.is_empty()
     }
 
     pub fn publication(

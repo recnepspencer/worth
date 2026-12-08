@@ -18,7 +18,7 @@ impl BranchBoundRelationalTransaction {
         let view = StructuralStateView::new(selected, selected.version_id());
         let expansion = owned_cascade::expand(
             execution,
-            self.mutation_schema_authority().registry(),
+            self.mutation_schema_authority(),
             &view,
             self.batches(),
             self.intent.carries_identities(),

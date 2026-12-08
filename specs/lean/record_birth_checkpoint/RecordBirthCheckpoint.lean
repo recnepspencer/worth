@@ -34,7 +34,7 @@ keeps its order and is made under exactly one open controller.
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/node_memory.rs:44-131 sha256:5c3474ef2a3af8418cb03934efda49e41e1ce10d39d2e9bc05e13fd5bfa2a290
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:201-235 sha256:566c0afb4719e95781540a39040a5a19b9885b9c3c147c7683211199354b653c
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/record_arena/arena/slot_lifecycle/birth.rs:20-87 sha256:849485b721d0770727d1dd0ba1d713c316a08c7761f3a7403aa385b79dc271ce
--- proof-mirror: crates/worth-relational-storage/src/storage/substrate/record_arena/arena/slot_directory.rs:98-119 sha256:756ae46e20337bfed07e8271c43b2429f2b57c984fc9093a3f262e5c7eb83ead
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/record_arena/arena/slot_directory.rs:108-127 sha256:9a890c327f1826ff242ceaa371580a2e1ad15372a8be7d3b665a905c0ccfa0e3
 
 namespace RecordBirthCheckpoint
 

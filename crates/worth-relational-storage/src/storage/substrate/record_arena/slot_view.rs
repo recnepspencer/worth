@@ -51,6 +51,13 @@ impl<'a, K: RecordKind> SlotView<'a, K> {
     pub fn retired_at(&self) -> Option<VersionId> {
         self.arena.retired_at[self.physical]
     }
+    pub(in crate::internal_port::storage) fn current_metadata(&self) -> Option<&'a K::Meta> {
+        let history = self.arena.metadata_history.get(self.physical)?;
+        history
+            .len()
+            .checked_sub(1)
+            .and_then(|last| history.get(last))
+    }
     pub fn retained_extra(&self) -> crate::storage::substrate::StorageAllocation<K::Extra> {
         self.arena
             .extra

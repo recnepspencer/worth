@@ -37,8 +37,8 @@ fn walk<T: super::StoredValue>(
     }
     if height == 0 {
         for index in start..(start + PAGE_LEN).min(current.len.max(previous.len)) {
-            let new = current.get_shared(index);
-            let old = previous.get_shared(index);
+            let new = current.value_in_page(current_node, index);
+            let old = previous.value_in_page(previous_node, index);
             if match (new, old) {
                 (None, None) => false,
                 (Some(a), Some(b)) => !a.same_storage(b),

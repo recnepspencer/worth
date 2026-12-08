@@ -1,6 +1,35 @@
 //! Genuine scalar directory construction across page growth and AVL rotations.
 use super::*;
 use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
+
+#[test]
+fn dense_lookup_follows_the_map_when_an_overlay_row_is_withdrawn_and_reinserted() {
+    let mut directory = RecordSlotDirectory::default();
+    directory.insert(0).unwrap();
+    let host = SerialRequest::from_memory(
+        SerialMemoryBudget::new(None),
+        CancellationSource::new().token(),
+        None,
+    );
+    let request = ExecutionRequest::serial(&host);
+    directory.insert_for_request(1, &request).unwrap();
+    assert_eq!(directory.dense_prefix, 2);
+    assert_eq!(directory.physical_index(1), Some(1));
+
+    let predecessor = directory.clone();
+    assert_eq!(directory.remove(0), Some(0));
+    assert_eq!(directory.physical_index(0), None);
+    assert_eq!(predecessor.physical_index(0), Some(0));
+    directory.insert_for_request(0, &request).unwrap();
+    assert_eq!(directory.physical_index(0), Some(2));
+    assert_eq!(directory.physical_index(1), Some(1));
+
+    let mut sparse = RecordSlotDirectory::default();
+    sparse.insert(40).unwrap();
+    assert_eq!(sparse.physical_index(0), None);
+    assert_eq!(sparse.physical_index(40), Some(0));
+}
+
 #[test]
 fn controlled_scalar_directory_preserves_bijection_and_final_owner_refund() {
     let budget = SerialMemoryBudget::new(Some(2 * 1024 * 1024));

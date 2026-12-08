@@ -33,6 +33,7 @@ impl RelationalBranchRootSchemaAuthority {
             crate::schema::data::schema_authority_snapshot_digest_for_compilation(
                 expected, control,
             )?;
+        let has_owned_entity_cascade = has_owned_entity_cascade(&registry, control)?;
         control.checkpoint()?;
         Ok(Arc::new(Self {
             allocation_id,
@@ -47,8 +48,30 @@ impl RelationalBranchRootSchemaAuthority {
             )),
             descriptor_semantics_version,
             relation_integrity_revisions: snapshot_match::retain_revisions(expected, control)?,
+            has_owned_entity_cascade,
             recorded_image: Default::default(),
             _funding: funding,
         }))
     }
+}
+
+fn has_owned_entity_cascade(
+    registry: &RelationalSchemaRegistry,
+    control: crate::schema::SchemaCompilationControl<'_, '_>,
+) -> Result<bool, crate::execution::denial_cause::RelationalExecutionDenialCause> {
+    use crate::schema::data::relation_integrity::declarations::EndpointDeletionIntegrityMode;
+
+    for kind in registry.owner_relation_kinds().values() {
+        control.checkpoint()?;
+        for contract in &kind
+            .relation_integrity
+            .endpoint_deletion_integrity_contracts
+        {
+            control.checkpoint()?;
+            if contract.mode == EndpointDeletionIntegrityMode::CascadeDeleteEntities {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }

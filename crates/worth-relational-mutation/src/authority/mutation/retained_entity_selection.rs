@@ -94,7 +94,9 @@ pub fn apply(
         execution,
         MutationEvent::EntityUpdated { entity_id: entity },
     )?;
-    let effect = assemble_effect(outcome, &mut workspace)?;
+    let mut effect =
+        super::MutationEffect::with_capacity(outcome.changes.len(), outcome.events.len());
+    assemble_effect(&mut effect, outcome, &mut workspace)?;
     let (created_entities, created_relations) = workspace.into_created_bindings();
     Ok(MutationApplyOutcome {
         effect,

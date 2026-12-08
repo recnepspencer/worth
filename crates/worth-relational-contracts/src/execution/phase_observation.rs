@@ -215,28 +215,25 @@ pub fn run<T, E>(
     operation: impl FnOnce() -> Result<T, E>,
     refusal: impl FnOnce(Cause) -> E,
 ) -> Result<T, E> {
-    let mut result = None;
-    let handoff = execution.run_native_with_checkpoint(|context| {
-        let accounted = context.has_accounting();
-        let before = if accounted { context.charged_work() } else { 0 };
-        result = Some(operation());
-        record(MaintenancePhaseWork {
-            phase,
-            charged_work: if accounted {
-                context.charged_work().saturating_sub(before)
-            } else {
-                0
-            },
-            accounted,
-        });
-    });
-    match (handoff, result) {
-        (Ok(_), Some(value)) => value,
-        (Err(stop), Some(Err(inner))) if Cause::from(stop) == Cause::NestedStopped => Err(inner),
-        (Err(stop), _) => Err(refusal(stop.into())),
-        // The scope engine invokes its callback exactly once before success.
-        (Ok(_), None) => unreachable!("completed phase invokes its operation"),
-    }
+    super::request_stage::single_stage(
+        execution,
+        |context| {
+            let accounted = context.has_accounting();
+            let before = if accounted { context.charged_work() } else { 0 };
+            let result = operation();
+            record(MaintenancePhaseWork {
+                phase,
+                charged_work: if accounted {
+                    context.charged_work().saturating_sub(before)
+                } else {
+                    0
+                },
+                accounted,
+            });
+            result
+        },
+        refusal,
+    )
 }
 
 #[cfg(test)]

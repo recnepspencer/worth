@@ -34,17 +34,16 @@ impl<'state> StructuralStateView<'state> {
         &self,
         entity_id: crate::identity::data::EntityId,
     ) -> Option<VisibleEntityMetadata> {
-        let slot = entity_id.slot_index();
-        let partition = self.entity_partition_for_slot(entity_id.partition_id, slot)?;
-        if partition
-            .entity_arena()
-            .get(&entity_id)
-            .map(|slot_view| slot_view.generation())
-            != Some(entity_id.generation_value())
-        {
-            return None;
-        }
-        self.entity_metadata_at(&partition.entity_arena(), entity_id.partition_id, slot)
+        let metadata = crate::storage::overlay::record_observation::observe_entity_metadata(
+            self.state,
+            entity_id,
+            self.version_id,
+        )?;
+        Some(VisibleEntityMetadata::from_row(
+            entity_id.partition_id,
+            entity_id.slot_index(),
+            metadata,
+        ))
     }
 
     pub fn entity_metadata_at(
@@ -56,15 +55,11 @@ impl<'state> StructuralStateView<'state> {
         let metadata = arena
             .current_metadata_at(slot)
             .filter(|metadata| self.metadata_is_visible(*metadata))?;
-        Some(VisibleEntityMetadata {
-            entity_id: crate::identity::data::EntityId::new(
-                partition_id,
-                slot as u64,
-                metadata.generation,
-            ),
-            kind_id: metadata.kind_id,
-            revision: metadata.effective_at,
-        })
+        Some(VisibleEntityMetadata::from_row(
+            partition_id,
+            slot,
+            metadata,
+        ))
     }
 
     pub fn entity_metadata_for_slot(
@@ -80,17 +75,16 @@ impl<'state> StructuralStateView<'state> {
         &self,
         relation_id: crate::identity::data::RelationId,
     ) -> Option<VisibleRelationMetadata> {
-        let slot = relation_id.slot_index();
-        let partition = self.relation_partition_for_slot(relation_id.partition_id, slot)?;
-        if partition
-            .relation_arena()
-            .get(&relation_id)
-            .map(|slot_view| slot_view.generation())
-            != Some(relation_id.generation_value())
-        {
-            return None;
-        }
-        self.relation_metadata_at(&partition.relation_arena(), relation_id.partition_id, slot)
+        let metadata = crate::storage::overlay::record_observation::observe_relation_metadata(
+            self.state,
+            relation_id,
+            self.version_id,
+        )?;
+        Some(VisibleRelationMetadata::from_row(
+            relation_id.partition_id,
+            relation_id.slot_index(),
+            metadata,
+        ))
     }
 
     pub fn relation_metadata_at(
@@ -102,16 +96,11 @@ impl<'state> StructuralStateView<'state> {
         let metadata = arena
             .current_metadata_at(slot)
             .filter(|metadata| self.metadata_is_visible(*metadata))?;
-        Some(VisibleRelationMetadata {
-            relation_id: crate::identity::data::RelationId::new(
-                partition_id,
-                slot as u64,
-                metadata.generation,
-            ),
-            kind_id: metadata.kind_id,
-            source: metadata.endpoints.source,
-            target: metadata.endpoints.target,
-        })
+        Some(VisibleRelationMetadata::from_row(
+            partition_id,
+            slot,
+            metadata,
+        ))
     }
 
     pub fn relation_metadata_for_slot(
@@ -141,4 +130,41 @@ pub struct VisibleRelationMetadata {
     pub kind_id: crate::identity::data::KindId,
     pub source: crate::identity::data::EntityId,
     pub target: crate::identity::data::EntityId,
+}
+
+impl VisibleEntityMetadata {
+    fn from_row(
+        partition_id: crate::identity::data::PartitionId,
+        slot: usize,
+        metadata: &crate::storage::substrate::VersionedEntityMetadata,
+    ) -> Self {
+        Self {
+            entity_id: crate::identity::data::EntityId::new(
+                partition_id,
+                slot as u64,
+                metadata.generation,
+            ),
+            kind_id: metadata.kind_id,
+            revision: metadata.effective_at,
+        }
+    }
+}
+
+impl VisibleRelationMetadata {
+    fn from_row(
+        partition_id: crate::identity::data::PartitionId,
+        slot: usize,
+        metadata: &crate::storage::substrate::VersionedRelationMetadata,
+    ) -> Self {
+        Self {
+            relation_id: crate::identity::data::RelationId::new(
+                partition_id,
+                slot as u64,
+                metadata.generation,
+            ),
+            kind_id: metadata.kind_id,
+            source: metadata.endpoints.source,
+            target: metadata.endpoints.target,
+        }
+    }
 }

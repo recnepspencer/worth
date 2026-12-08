@@ -197,3 +197,44 @@ fn reopened_homes_restore_checkpointed_and_tail_value_table_replacements() {
     assert!(is_normalized_smaller(continued.as_bytes()));
     Artifact::readmit(continued.as_bytes(), request).unwrap();
 }
+
+#[test]
+fn repeated_commits_preserve_the_named_schema_authority_bytes() {
+    use crate::messagepack_value_spans::field;
+    use worth_relational::facade::runtime::RelationalRuntimeApi;
+    use worth_relational::facade::schema::EntityKindRegistration;
+    use worth_testkit_relational::aspect_storage::AspectSchemaFixture;
+
+    let host = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
+    let request = &ExecutionRequest::serial(&host);
+    let fixture = AspectSchemaFixture::with_default_declared_aspects(
+        worth_relational::facade::config::CascadeDeletePolicy::CascadeDeleteRelations,
+    );
+    let registry = (100..140).fold(fixture.build_registry(), |registry, kind| {
+        registry
+            .register_entity_kind(EntityKindRegistration {
+                kind_id: KindId(kind),
+                kind_name: format!("untouched-{kind}"),
+                schema_id: fixture.schema_id.clone(),
+                schema_version_id: fixture.schema_version_id,
+                aspect_contract_declarations: Default::default(),
+            })
+            .unwrap()
+    });
+    let expected = rmp_serde::to_vec_named(&registry.authority_snapshot()).unwrap();
+    let medium = TestDurableMedium::new();
+    let runtime = RelationalRuntimeApi::builder()
+        .schema_registry(registry)
+        .build_durable(medium.attachment())
+        .unwrap();
+
+    let entity = indexed_entity(request, &runtime, "initial");
+    write(request, &runtime, entity, "changed");
+    let artifacts = medium.committed_artifacts().unwrap();
+    assert_eq!(artifacts.len(), 2);
+    for artifact in artifacts {
+        let payload = logical_payload(artifact.as_bytes());
+        let canonical = field(&payload, "canonical");
+        assert_eq!(field(canonical, "schema_authority"), expected);
+    }
+}

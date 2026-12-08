@@ -2,8 +2,10 @@
 mod fixture;
 mod scaling;
 
-use crate::leased_preparation::ordinary_context::support::{aspect_key, field_key, string_field_patch};
-use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest};
+use crate::leased_preparation::ordinary_context::support::{
+    aspect_key, field_key, string_field_patch,
+};
+use worth_execution::ExecutionRequest;
 use worth_relational::facade::{
     identity::{EntityId, KindId, PartitionId},
     runtime::RelationalRuntime,
@@ -40,8 +42,13 @@ pub(super) struct Populated {
     pub(super) rows: Vec<EntityId>,
 }
 
-pub(super) fn populate(execution: &ExecutionRequest<'_, '_>, rows: usize) -> Populated {
-    let runtime = fixture::runtime_with_test_schema();
+pub(super) fn populate(
+    execution: &ExecutionRequest<'_, '_>,
+    rows: usize,
+    untouched_kinds: u32,
+    durable: bool,
+) -> Populated {
+    let runtime = fixture::runtime(untouched_kinds, durable);
     let rows = fixture::entities(execution, &runtime, rows);
     Populated { runtime, rows }
 }
@@ -91,15 +98,18 @@ pub(super) fn commit_one(
     let target = populated.rows[ordinal % populated.rows.len()];
     let mut transaction = fixture::transaction(runtime);
     transaction
-        .push_batch(
-            batch(edit, target, ordinal),
-            ExecutionAllocationPolicy::SystemAllocation,
-        )
+        .push_batch(batch(edit, target, ordinal), execution.allocation_policy())
         .unwrap();
-    let (proposal, validate) =
-        stage(|| runtime.validate_branch_transaction(execution, transaction).unwrap());
-    let (candidate, prepare) =
-        stage(|| runtime.prepare_validated_proposal(execution, proposal).unwrap());
+    let (proposal, validate) = stage(|| {
+        runtime
+            .validate_branch_transaction(execution, transaction)
+            .unwrap()
+    });
+    let (candidate, prepare) = stage(|| {
+        runtime
+            .prepare_validated_proposal(execution, proposal)
+            .unwrap()
+    });
     let (committed, publish) = stage(|| fixture::publish(execution, runtime, candidate));
     fixture::release_test_commit_snapshot(runtime, &committed);
     CommitSample {
@@ -151,13 +161,19 @@ fn summarize(
 
 pub(super) fn report(label: &str, samples: &[CommitSample]) {
     for (name, pick) in [
-        ("validate", (|s: &CommitSample| s.validate) as fn(&CommitSample) -> StageSample),
+        (
+            "validate",
+            (|s: &CommitSample| s.validate) as fn(&CommitSample) -> StageSample,
+        ),
         ("prepare", |s: &CommitSample| s.prepare),
+        ("validate+prepare", |s: &CommitSample| StageSample {
+            allocations: s.validate.allocations + s.prepare.allocations,
+            bytes: s.validate.bytes + s.prepare.bytes,
+            nanos: s.validate.nanos + s.prepare.nanos,
+        }),
         ("publish", |s: &CommitSample| s.publish),
     ] {
         let (allocations, bytes, p50, p95) = summarize(samples, pick);
-        eprintln!(
-            "{label} {name}: allocs={allocations} bytes={bytes} p50={p50}us p95={p95}us"
-        );
+        eprintln!("{label} {name}: allocs={allocations} bytes={bytes} p50={p50}us p95={p95}us");
     }
 }

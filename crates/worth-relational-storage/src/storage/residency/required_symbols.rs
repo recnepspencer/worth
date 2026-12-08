@@ -193,8 +193,7 @@ fn visit_value(
 pub(super) fn collect_delta(
     previous: &PartitionState,
     current: &PartitionState,
-    full: bool,
-) -> CollectedSymbols {
+) -> (CollectedSymbols, CollectedSymbols) {
     let mut result = CollectedSymbols::default();
     arena_keys(&previous.entity_arena, &current.entity_arena, &mut result);
     arena_keys(
@@ -225,21 +224,25 @@ pub(super) fn collect_delta(
             }
         },
     );
-    if full {
-        history(
-            &previous.entity_arena.metadata_history,
-            &current.entity_arena.metadata_history,
-            |meta| meta.authoritative_aspect_state(),
-            &mut result,
-        );
-        history(
-            &previous.relation_arena.metadata_history,
-            &current.relation_arena.metadata_history,
-            |meta| meta.authoritative_aspect_state(),
-            &mut result,
-        );
-    }
-    result
+    let head = result;
+    let mut owned = CollectedSymbols {
+        ids: head.ids.clone(),
+        visits: head.visits,
+        _memory: None,
+    };
+    history(
+        &previous.entity_arena.metadata_history,
+        &current.entity_arena.metadata_history,
+        |meta| meta.authoritative_aspect_state(),
+        &mut owned,
+    );
+    history(
+        &previous.relation_arena.metadata_history,
+        &current.relation_arena.metadata_history,
+        |meta| meta.authoritative_aspect_state(),
+        &mut owned,
+    );
+    (head, owned)
 }
 fn arena_keys<K: crate::storage::substrate::RecordKind>(
     previous: &crate::storage::substrate::RecordArena<K>,

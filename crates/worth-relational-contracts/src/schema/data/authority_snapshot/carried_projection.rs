@@ -4,6 +4,7 @@ use super::SchemaAuthoritySnapshotParts;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::ops::Deref;
 use std::sync::{Arc, OnceLock};
+mod artifact_wire;
 
 #[derive(Debug, Clone)]
 pub struct SchemaAuthoritySnapshot(Arc<Projection>);
@@ -13,6 +14,7 @@ struct Projection {
     parts: SchemaAuthoritySnapshotParts,
     digest: OnceLock<[u8; 32]>,
     owned_bytes: OnceLock<u64>,
+    artifact_wire: OnceLock<crate::durability::artifact_payload_emission::funded::FundedBytes>,
     _memory: Option<worth_execution::ExecutionMemoryReservation>,
 }
 
@@ -104,6 +106,7 @@ impl SchemaAuthoritySnapshotOwnerPort for SchemaAuthoritySnapshot {
             parts,
             digest: OnceLock::new(),
             owned_bytes: OnceLock::new(),
+            artifact_wire: OnceLock::new(),
             _memory: memory,
         }))
     }

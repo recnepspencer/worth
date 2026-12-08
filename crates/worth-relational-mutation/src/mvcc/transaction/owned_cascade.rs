@@ -11,7 +11,7 @@ use worth_foundational::allocation_layout::{copied_str_bytes, vec_bytes};
 use worth_relational_branch::internal_port::branch::structural_state::{
     StructuralStateView, VisibleRelationMetadata,
 };
-
+use worth_relational_branch::internal_port::branch::root::schema::RelationalBranchRootSchemaAuthority;
 use crate::contracts::identity::data::{EntityId, KindId, RelationId};
 use crate::contracts::schema::data::relation_integrity::declarations::EndpointDeletionIntegrityMode as Mode;
 use crate::contracts::schema::data::{
@@ -44,14 +44,14 @@ const CASCADE_WORKER: &str = "relational-owned-cascade";
 /// before each edge is read.
 pub fn expand(
     execution: &ExecutionRequest<'_, '_>,
-    schema: &RelationalSchemaRegistry,
+    schema: &RelationalBranchRootSchemaAuthority,
     view: &StructuralStateView<'_>,
     staged: &[WorkerIntentBatch],
     require_explicit: bool,
 ) -> Result<Option<FundedCascadeBatch>, TransactionCommitError> {
-    if !declares_cascade(schema) {
+    let Some(schema) = schema.owned_cascade_registry() else {
         return Ok(None);
-    }
+    };
     let staged = StagedRemovals::of(execution, staged)?;
     if staged.entities.is_empty() {
         return Ok(None);

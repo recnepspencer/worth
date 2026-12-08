@@ -64,9 +64,7 @@ impl AggregateProposal {
         materialization: Option<RelationalMaterializationTransactionMode>,
     ) -> Option<Self> {
         let registry = authority.registry();
-        let aggregate = (*registry.owner_relation_kinds())
-            .values()
-            .any(|kind| kind.relation_integrity.aggregate_identity.is_some());
+        let aggregate = registry.owner_aggregate_contracts().next().is_some();
         let derived_laws = (*registry.owner_derived_relations())
             .values()
             .any(|entry| entry.parts.laws.is_some());
@@ -306,9 +304,9 @@ impl AggregateInvocation<'_> {
         } else {
             &self.source.owner.authority
         };
-        (*authority.registry().owner_relation_kinds())
-            .values()
-            .filter_map(|kind| kind.relation_integrity.aggregate_identity.as_ref())
+        authority
+            .registry()
+            .owner_aggregate_contracts()
             .find(|contract| selection.matches(contract))
     }
 

@@ -56,39 +56,49 @@ pub fn apply_plan_with_publication_edges(
         &std::collections::BTreeSet<crate::contracts::identity::data::record_ids::RelationId>,
     >,
 ) -> Result<MutationApplyOutcome, super::MutationApplyDenial> {
-    let mut workspace = MutationWorkspace::new(
-        *execution,
-        state,
-        symbols,
-        config,
-        schema_registry,
-        aspect_plans,
-        apply_plan.version_id,
-        branch_local_delete_allowance,
-        Some(record_allocations),
-        commit_work_budget,
-    );
-    if let Some(edges) = deferred_publication_edges {
-        workspace.defer_publication_edges(edges);
-    }
-    let (expected_change_count, expected_event_count) =
-        estimated_mutation_effect_shape(&apply_plan.merged_intents);
-    let mut effect = MutationEffect::with_capacity(expected_change_count, expected_event_count);
+    use crate::contracts::transactions::data::outcomes::transaction_commit_error::{
+        TransactionCommitError, TransactionCommitErrorOwnerPort as _,
+    };
+    crate::contracts::execution::request_stage::single_stage(
+        execution,
+        |_| {
+            let mut workspace = MutationWorkspace::new(
+                *execution,
+                state,
+                symbols,
+                config,
+                schema_registry,
+                aspect_plans,
+                apply_plan.version_id,
+                branch_local_delete_allowance,
+                Some(record_allocations),
+                commit_work_budget,
+            );
+            if let Some(edges) = deferred_publication_edges {
+                workspace.defer_publication_edges(edges);
+            }
+            let (expected_change_count, expected_event_count) =
+                estimated_mutation_effect_shape(&apply_plan.merged_intents);
+            let mut effect =
+                MutationEffect::with_capacity(expected_change_count, expected_event_count);
 
-    for intent in apply_plan.merged_intents.iter() {
-        workspace.begin_intent(intent);
-        let child = dispatch_intent(intent, &mut workspace)?;
-        effect.accumulate(
-            workspace.run_owned_mutation(|workspace| assemble_effect(child, workspace))?,
-        );
-    }
+            for intent in apply_plan.merged_intents.iter() {
+                workspace.begin_intent(intent);
+                let child = dispatch_intent(intent, &mut workspace)?;
+                workspace.run_owned_mutation(|workspace| {
+                    assemble_effect(&mut effect, child, workspace)
+                })?;
+            }
 
-    let (created_entities, created_relations) = workspace.into_created_bindings();
-    Ok(MutationApplyOutcome {
-        effect,
-        created_entities,
-        created_relations,
-    })
+            let (created_entities, created_relations) = workspace.into_created_bindings();
+            Ok(MutationApplyOutcome {
+                effect,
+                created_entities,
+                created_relations,
+            })
+        },
+        |cause| TransactionCommitError::execution(cause.into()).into(),
+    )
 }
 
 fn estimated_mutation_effect_shape(

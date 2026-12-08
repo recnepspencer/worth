@@ -17,11 +17,9 @@ pub fn visible_record_metadata<'state, K: RecordKind>(
     id: RecordId<K::Domain>,
     version: VersionId,
 ) -> Option<&'state K::Meta> {
-    if arena.get(&id)?.generation() != id.generation_value() {
-        return None;
-    }
     arena
-        .current_metadata_at(id.slot_index())
+        .get(&id)?
+        .current_metadata()
         .filter(|metadata| metadata_is_visible(*metadata, version))
 }
 
