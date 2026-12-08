@@ -21,12 +21,13 @@ use std::io;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use worth_store_physical_format::{
-    ExtentAllocationGeneration, ExtentArenaId, ExtentArenaRange, RecordArtifactFile,
+    ExtentAllocationGeneration, ExtentArenaRange, RecordArtifactFile,
 };
 
 pub(super) use denial::FrameCacheDenial;
 pub(super) use key::{FrameAddress, FrameKey};
 pub(super) use pin::PinnedFrameGuard;
+pub(super) use slab::FrameBytes;
 pub use stats::FrameCacheStats;
 
 use ledger::ExtentGenerationLedger;
@@ -61,6 +62,7 @@ impl PhysicalFrameCache {
     }
 
     /// Pins an exact, currently visible frame without performing media I/O.
+    #[cfg(test)]
     pub(super) fn pin(
         &self,
         key: FrameKey,
@@ -83,7 +85,7 @@ impl PhysicalFrameCache {
     pub(super) fn pin_or_load(
         &self,
         key: FrameKey,
-        _permit: &IoPermit,
+        permit: impl std::borrow::Borrow<IoPermit>,
         load: impl FnOnce(&mut [u8]) -> io::Result<()>,
     ) -> Result<PinnedFrameGuard<'_>, FrameCacheDenial> {
         let shard = self.shard(key.address());
@@ -102,17 +104,56 @@ impl PhysicalFrameCache {
                 shard::PinDecision::Miss => state.reserve_load(key, &self.extent_ledger, shard)?,
             }
         };
+        // The media loader obtains the permit for its own canonical dispatch.
+        drop(permit);
         reservation.fill(load)
     }
 
-    /// Invalidates an exact key. Already-issued guards retain their bytes.
-    pub(super) fn invalidate(&self, key: FrameKey) -> Result<bool, FrameCacheDenial> {
-        let ledger = key.extent_range().map(|_| self.read_ledger());
-        if let Some(ledger) = ledger.as_ref() {
-            ledger.check_key(key)?;
+    pub(super) fn current_key(
+        &self,
+        coordinate: worth_store_physical_format::RecordFrameCoordinate,
+    ) -> FrameKey {
+        let opened = FrameKey::new(coordinate, ExtentAllocationGeneration::OPENED);
+        opened.extent_range().map_or(opened, |range| {
+            FrameKey::new(coordinate, self.read_ledger().generation(range))
+        })
+    }
+
+    pub(super) fn require_current(&self, key: FrameKey) -> Result<(), FrameCacheDenial> {
+        if key.extent_range().is_some() {
+            self.read_ledger().check_key(key)?;
         }
+        Ok(())
+    }
+
+    /// An immutable artifact's observed complete length travels with its
+    /// cached frame. A bounded hit needs neither metadata nor payload I/O.
+    pub(super) fn pin_complete_artifact(
+        &self,
+        artifact: RecordArtifactFile,
+        limit: u32,
+        _permit: &IoPermit,
+    ) -> Option<(
+        worth_store_physical_format::RecordFrameCoordinate,
+        PinnedFrameGuard<'_>,
+    )> {
+        let address = FrameAddress::at(artifact, 0);
+        let shard = self.shard(address);
+        let mut state = shard.lock();
+        let key = state.complete_key(address)?;
+        if key.coordinate().length() > limit {
+            return None;
+        }
+        match state.pin(key, shard).ok()? {
+            shard::PinDecision::Hit(guard) => Some((key.coordinate(), guard)),
+            shard::PinDecision::Miss | shard::PinDecision::Loading => None,
+        }
+    }
+
+    /// Discards a resident clean image. Loads and already-issued pins keep their bytes.
+    pub(super) fn evict_clean(&self, key: FrameKey) {
         let shard = self.shard(key.address());
-        shard.lock().invalidate(key, shard.counters)
+        shard.lock().evict_clean(key, shard.counters);
     }
 
     /// Advances an extent arena byte range after the owning allocator's reuse
@@ -124,14 +165,33 @@ impl PhysicalFrameCache {
     ) -> Result<(), FrameCacheDenial> {
         let mut ledger = self.write_ledger();
         if ledger.admit_range(range, new_generation)? {
-            for (state, counters) in self.shards.iter().zip(&self.counters) {
-                state
-                    .lock()
-                    .expect("physical frame cache shard poisoned")
-                    .invalidate_overlapping(range, counters);
-            }
+            self.detach_extent_range(range);
         }
         Ok(())
+    }
+
+    /// A reopened cancellation may have been covered before the seeded floor.
+    /// Keep the per-range epochs in that case and discard any overlapping image.
+    pub(super) fn invalidate_recovered_extent_range(
+        &self,
+        range: ExtentArenaRange,
+        covered_at: ExtentAllocationGeneration,
+    ) -> Result<(), FrameCacheDenial> {
+        let mut ledger = self.write_ledger();
+        if ledger.generation(range) < covered_at {
+            ledger.admit_range(range, covered_at)?;
+        }
+        self.detach_extent_range(range);
+        Ok(())
+    }
+
+    fn detach_extent_range(&self, range: ExtentArenaRange) {
+        for (state, counters) in self.shards.iter().zip(&self.counters) {
+            state
+                .lock()
+                .expect("physical frame cache shard poisoned")
+                .invalidate_overlapping(range, counters);
+        }
     }
 
     /// Seeds a durable reopen generation floor so extent lookups never rewind
@@ -148,28 +208,20 @@ impl PhysicalFrameCache {
         }
     }
 
-    /// Advances a canonical address after the owning allocator's reuse barrier.
-    /// Extent arena addresses advance a 1-byte range through the interval ledger;
-    /// callers reusing multi-byte ranges should call `invalidate_extent_range`.
-    pub(super) fn invalidate_address_generation(
-        &self,
-        address: FrameAddress,
-        new_generation: ExtentAllocationGeneration,
-    ) -> Result<(), FrameCacheDenial> {
-        if let RecordArtifactFile::ExtentArena { arena } = address.artifact()
-            && let Some(arena_id) = ExtentArenaId::new(arena)
-            && let Some(range) = ExtentArenaRange::new(arena_id, address.offset(), 1)
-        {
-            return self.invalidate_extent_range(range, new_generation);
-        }
-        let shard = self.shard(address);
-        shard
-            .lock()
-            .advance(address, new_generation, shard.counters)
-    }
-
     pub(super) fn stats(&self) -> FrameCacheStats {
         FrameCacheStats::snapshot(self.capacity_bytes, &self.counters)
+    }
+
+    /// Detaches cached images and prevents new admissions. Images already
+    /// shared with an operation remain readable under its own allocation.
+    pub(super) fn close(&self) {
+        let _ledger = self.write_ledger();
+        for (state, counters) in self.shards.iter().zip(&self.counters) {
+            state
+                .lock()
+                .expect("physical frame cache shard poisoned")
+                .close(counters);
+        }
     }
 
     fn read_ledger(&self) -> RwLockReadGuard<'_, ExtentGenerationLedger> {

@@ -1,4 +1,4 @@
-use worth_store_buffer_pool::PhysicalFrameLease;
+use super::frame_image::ResidentFrameImage;
 use worth_store_physical_format::integrity::{
     validate_free_space_header, validate_free_space_membership_block,
     FreeSpaceHeaderIntegrityValidation, FreeSpaceMembershipBlockIntegrityValidation,
@@ -20,17 +20,17 @@ pub(in crate::physical_runtime) struct IntegrityAdmittedResidentFreeSpaceMembers
 }
 
 pub(in crate::physical_runtime) struct IntegrityAdmittedResidentFreeSpaceHeaderView<'frame> {
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
 }
 
 pub(in crate::physical_runtime) struct IntegrityAdmittedResidentFreeSpaceMembershipView<'frame> {
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
 }
 
 pub(in crate::physical_runtime) fn admit_resident_free_space_header<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
     context: ResidentAdmissionContext<'_>,
 ) -> Result<IntegrityAdmittedResidentFreeSpaceHeader<'frame>, ResidentIntegrityAdmissionDenial> {
@@ -50,7 +50,7 @@ pub(in crate::physical_runtime) fn admit_resident_free_space_header<'frame>(
 }
 
 pub(in crate::physical_runtime) fn admit_resident_free_space_membership_block<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
     context: ResidentAdmissionContext<'_>,
 ) -> Result<
@@ -73,7 +73,7 @@ pub(in crate::physical_runtime) fn admit_resident_free_space_membership_block<'f
 }
 
 fn bind_free_space_header<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     input: UntrustedPhysicalArtifact<'frame>,
     validated: IntegrityValidatedFreeSpaceHeader<'frame>,
     context: ResidentAdmissionContext<'_>,
@@ -87,7 +87,7 @@ fn bind_free_space_header<'frame>(
 }
 
 fn bind_free_space_membership<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     input: UntrustedPhysicalArtifact<'frame>,
     validated: IntegrityValidatedFreeSpaceMembershipBlock<'frame>,
     context: ResidentAdmissionContext<'_>,

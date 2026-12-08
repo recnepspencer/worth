@@ -7,19 +7,20 @@ use std::path::Path;
 use worth_proof::TransitionOutcome;
 use worth_store::physical_runtime::{
     AdmissionError, FilesystemMediaAdmission, MediaAdmissionOutcome, MediaOwnedPhysicalRuntime,
-    PhysicalRuntimeAdmission, PhysicalStore,
+    PhysicalRuntimeAdmission, PhysicalStore, StorageBudgetEnvelope,
 };
 
 pub(super) fn admit(
     root: &Path,
     admission: FilesystemMediaAdmission,
+    budget: StorageBudgetEnvelope,
 ) -> Result<MediaOwnedPhysicalRuntime, Refusal> {
     require_no_discard(root)?;
     std::fs::create_dir_all(root)
         .map_err(|error| Refusal::new(Stage::RuntimeAdmission, error.to_string()))?;
     let runtime = PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root)
         .map_err(|_| Refusal::new(Stage::RuntimeAdmission, "Store runtime declaration refused"))?
-        .with_storage_budget(super::profile::budget_config())
+        .with_storage_budget(budget.to_config())
         .map_err(|_| Refusal::new(Stage::RuntimeAdmission, "Store storage budget refused"))?;
     let runtime = PhysicalStore::admit(runtime).map_err(|failure| match failure {
         AdmissionError::DeclaredRootAlreadyAdmitted(_) => contended(),

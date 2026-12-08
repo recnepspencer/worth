@@ -79,7 +79,7 @@ impl CheckpointMaintenance {
             let upkeep = BackgroundUpkeep::start(
                 installed.clone(),
                 operation.upkeep_source(),
-                limits.hard_wal_backpressure_bytes().get(),
+                limits.effective_hard_wal_backpressure_bytes(operation.storage_budget()),
                 drain,
             )?;
             *self

@@ -18,12 +18,8 @@ pub(in crate::physical_runtime) struct FrameAddress {
 }
 
 impl FrameAddress {
-    pub(super) const fn artifact(self) -> RecordArtifactFile {
-        self.artifact
-    }
-
-    pub(super) const fn offset(self) -> u64 {
-        self.offset
+    pub(super) const fn at(artifact: RecordArtifactFile, offset: u64) -> Self {
+        Self { artifact, offset }
     }
 
     pub(super) fn shard_index(self) -> usize {
@@ -38,6 +34,7 @@ impl FrameAddress {
 pub(in crate::physical_runtime) struct FrameKey {
     coordinate: RecordFrameCoordinate,
     generation: ExtentAllocationGeneration,
+    complete_artifact: bool,
 }
 
 impl FrameKey {
@@ -48,7 +45,21 @@ impl FrameKey {
         Self {
             coordinate,
             generation,
+            complete_artifact: false,
         }
+    }
+
+    pub(in crate::physical_runtime) fn for_complete_artifact(mut self) -> Self {
+        self.complete_artifact = self.coordinate.offset() == 0 && self.extent_range().is_none();
+        self
+    }
+
+    pub(super) const fn is_complete_artifact(self) -> bool {
+        self.complete_artifact
+    }
+
+    pub(super) const fn coordinate(self) -> RecordFrameCoordinate {
+        self.coordinate
     }
 
     pub(in crate::physical_runtime) const fn address(self) -> FrameAddress {

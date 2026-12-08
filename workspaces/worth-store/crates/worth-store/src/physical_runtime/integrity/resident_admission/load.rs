@@ -1,4 +1,4 @@
-use worth_store_buffer_pool::PhysicalFrameLease;
+use super::frame_image::ResidentFrameImage;
 use worth_store_physical_format::integrity::{
     PhysicalArtifactScope, PhysicalIntegrityRejection, PhysicalIntegrityValidationRecord,
 };
@@ -61,7 +61,7 @@ impl<'counter> ResidentAdmissionContext<'counter> {
 
     pub(super) fn exact_input<'lease>(
         &self,
-        lease: &'lease PhysicalFrameLease,
+        lease: &'lease dyn ResidentFrameImage,
         scope: PhysicalArtifactScope,
     ) -> Result<
         worth_store_physical_format::integrity::UntrustedPhysicalArtifact<'lease>,
@@ -74,7 +74,7 @@ impl<'counter> ResidentAdmissionContext<'counter> {
 
     pub(super) fn reuse<'lease>(
         &self,
-        lease: &'lease PhysicalFrameLease,
+        lease: &'lease dyn ResidentFrameImage,
         scope: PhysicalArtifactScope,
     ) -> Result<Option<ResidentIntegrityRecordBinding<'lease>>, ResidentIntegrityAdmissionDenial>
     {
@@ -96,7 +96,7 @@ impl<'counter> ResidentAdmissionContext<'counter> {
 
     pub(super) fn bind_validated<'lease>(
         &self,
-        lease: &'lease PhysicalFrameLease,
+        lease: &'lease dyn ResidentFrameImage,
         scope: PhysicalArtifactScope,
         record: PhysicalIntegrityValidationRecord,
     ) -> Result<ResidentIntegrityRecordBinding<'lease>, ResidentIntegrityAdmissionDenial> {
@@ -142,7 +142,7 @@ impl<'counter> ResidentAdmissionContext<'counter> {
         decoder: F,
     ) -> Result<T, ResidentIntegrityAdmissionDenial>
     where
-        F: for<'view> FnOnce(&'view PhysicalFrameLease, PhysicalArtifactScope) -> T,
+        F: for<'view> FnOnce(&'view dyn ResidentFrameImage, PhysicalArtifactScope) -> T,
     {
         self.require_live()?;
         let lease = match binding.enter_owner_decoder() {

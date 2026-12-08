@@ -63,6 +63,11 @@ impl ServingObservations {
 }
 
 impl ServingPhysicalRuntime {
+    /// Live activity and resident byte totals for canonical serving frames.
+    pub fn cache_stats(&self) -> crate::physical_runtime::FrameCacheStats {
+        self.allocation_ports.frame_cache().stats()
+    }
+
     pub fn durability_observation(&self) -> PhysicalDurabilityObservation {
         self.observations.durability
     }

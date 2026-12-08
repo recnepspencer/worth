@@ -17,6 +17,10 @@ pub(in crate::physical_runtime::record_serving) use canonical::CanonicalFrameRea
 pub(in crate::physical_runtime::record_serving::residency) use direct::DirectFrameReadSource;
 
 pub(in crate::physical_runtime::record_serving) trait FrameReadSource {
+    fn serving_cache(&self, _artifact: RecordArtifactFile) -> Option<&CanonicalFrameReadSource> {
+        None
+    }
+
     fn prepare_exact(
         &self,
         artifact: RecordArtifactFile,

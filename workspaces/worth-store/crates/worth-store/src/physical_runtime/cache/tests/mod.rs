@@ -1,6 +1,7 @@
 mod capacity;
 mod cost;
 mod generation;
+mod serving;
 
 use std::num::NonZeroUsize;
 

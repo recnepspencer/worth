@@ -18,12 +18,12 @@ pub(super) struct CacheShard {
     resident_bytes: usize,
     pinned_bytes: usize,
     reserved_bytes: usize,
-    fences: HashMap<FrameAddress, ExtentAllocationGeneration>,
     visible: BTreeMap<(FrameAddress, u32), FrameId>,
     entries: HashMap<FrameId, CacheEntry>,
     next_id: FrameId,
     clock: EvictionClock,
     slabs: PageSlabPool,
+    closed: bool,
 }
 
 enum CacheEntry {
@@ -47,6 +47,7 @@ pub(super) enum PinDecision<'a> {
 }
 
 impl<'a> PinDecision<'a> {
+    #[cfg(test)]
     pub(super) fn into_guard(self) -> Option<PinnedFrameGuard<'a>> {
         match self {
             Self::Hit(guard) => Some(guard),
@@ -56,18 +57,33 @@ impl<'a> PinDecision<'a> {
 }
 
 impl CacheShard {
+    pub(super) fn close(&mut self, counters: &CacheCounters) {
+        self.closed = true;
+        self.detach_matching(counters, |_| true);
+        self.slabs = PageSlabPool::default();
+    }
+
+    pub(super) fn complete_key(&self, address: FrameAddress) -> Option<FrameKey> {
+        self.visible
+            .range((address, 0)..=(address, u32::MAX))
+            .find_map(|(_, id)| {
+                let key = self.entry_key(*id);
+                key.is_complete_artifact().then_some(key)
+            })
+    }
+
     pub(super) fn new(capacity_bytes: usize) -> Self {
         Self {
             capacity_bytes,
             resident_bytes: 0,
             pinned_bytes: 0,
             reserved_bytes: 0,
-            fences: HashMap::new(),
             visible: BTreeMap::new(),
             entries: HashMap::new(),
             next_id: 0,
             clock: EvictionClock::new(capacity_bytes),
             slabs: PageSlabPool::default(),
+            closed: false,
         }
     }
 
@@ -76,6 +92,9 @@ impl CacheShard {
         key: FrameKey,
         shard: ShardAccess<'a>,
     ) -> Result<PinDecision<'a>, FrameCacheDenial> {
+        if self.closed {
+            return Err(FrameCacheDenial::Closed);
+        }
         let current = self.check_generation(key);
         let resident = match current {
             Ok(()) => self.visible.get(&key.index_key()).copied(),
@@ -143,8 +162,14 @@ impl CacheShard {
         key: FrameKey,
         counters: &CacheCounters,
         bytes: &mut Option<Arc<FrameBytes>>,
+        ledger: Option<&ExtentGenerationLedger>,
     ) -> Result<(), FrameCacheDenial> {
-        self.check_generation(key)?;
+        if self.closed {
+            return Err(FrameCacheDenial::Closed);
+        }
+        if let Some(ledger) = ledger {
+            ledger.check_key(key)?;
+        }
         if !self.is_visible(key, id) {
             return Err(FrameCacheDenial::InvalidatedDuringLoad);
         }
@@ -180,47 +205,22 @@ impl CacheShard {
             self.visible.remove(&key.index_key());
         }
         self.reserved_bytes -= key.byte_len();
-        if let Some(bytes) = bytes {
+        if let Some(bytes) = bytes
+            && !self.closed
+        {
             self.slabs.recycle(bytes);
         }
     }
 
-    pub(super) fn invalidate(
-        &mut self,
-        key: FrameKey,
-        counters: &CacheCounters,
-    ) -> Result<bool, FrameCacheDenial> {
-        self.check_generation(key)?;
-        let Some(id) = self.visible.remove(&key.index_key()) else {
-            return Ok(false);
-        };
-        self.release_detached(id, counters);
-        Ok(true)
-    }
-
-    pub(super) fn advance(
-        &mut self,
-        address: FrameAddress,
-        new_generation: ExtentAllocationGeneration,
-        counters: &CacheCounters,
-    ) -> Result<(), FrameCacheDenial> {
-        let current = self.generation(address);
-        if new_generation == current {
-            return Ok(());
-        }
-        if !generation_precedes(guard_generation(current), guard_generation(new_generation)) {
-            return Err(FrameCacheDenial::GenerationMismatch {
-                current,
-                requested: new_generation,
-            });
-        }
-        self.fences.insert(address, new_generation);
-        let variants = (address, 0)..=(address, u32::MAX);
-        while let Some((&key, &id)) = self.visible.range(variants.clone()).next() {
-            self.visible.remove(&key);
+    pub(super) fn evict_clean(&mut self, key: FrameKey, counters: &CacheCounters) {
+        let index_key = key.index_key();
+        if let Some(&id) = self.visible.get(&index_key)
+            && let CacheEntry::Resident(frame) = &self.entries[&id]
+            && frame.key.generation() == key.generation()
+        {
+            self.visible.remove(&index_key);
             self.release_detached(id, counters);
         }
-        Ok(())
     }
 
     pub(super) fn invalidate_overlapping(
@@ -283,18 +283,11 @@ impl CacheShard {
         self.slabs.reuses
     }
 
-    fn generation(&self, address: FrameAddress) -> ExtentAllocationGeneration {
-        self.fences
-            .get(&address)
-            .copied()
-            .unwrap_or(ExtentAllocationGeneration::OPENED)
-    }
-
     fn check_generation(&self, key: FrameKey) -> Result<(), FrameCacheDenial> {
         if key.extent_range().is_some() {
             return Ok(());
         }
-        let current = self.generation(key.address());
+        let current = ExtentAllocationGeneration::OPENED;
         if key.matches_generation(current) {
             Ok(())
         } else {
@@ -373,7 +366,9 @@ impl CacheShard {
         counters
             .resident_bytes
             .store(self.resident_bytes as u64, Relaxed);
-        self.slabs.recycle(frame.bytes);
+        if !self.closed {
+            self.slabs.recycle(frame.bytes);
+        }
     }
 
     fn resident_mut(&mut self, id: FrameId) -> &mut ResidentFrame {

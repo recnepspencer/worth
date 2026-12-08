@@ -1,11 +1,11 @@
-use worth_store_buffer_pool::PhysicalFrameLease;
+use super::frame_image::ResidentFrameImage;
 use worth_store_physical_format::integrity::{PhysicalArtifactScope, UntrustedPhysicalArtifact};
 use worth_store_physical_format::RecordArtifactFile;
 
 use super::denial::ResidentIntegrityAdmissionDenial;
 
 pub(super) fn require_exact_resident_source<'lease>(
-    lease: &'lease PhysicalFrameLease,
+    lease: &'lease dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
 ) -> Result<UntrustedPhysicalArtifact<'lease>, ResidentIntegrityAdmissionDenial> {
     let coordinate = lease.key().coordinate();
@@ -103,7 +103,7 @@ pub(in crate::physical_runtime) fn artifact_matches_scope(
 }
 
 pub(super) fn require_exact_page_source<'lease>(
-    lease: &'lease PhysicalFrameLease,
+    lease: &'lease dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
     expected_segment: RecordArtifactFile,
 ) -> Result<UntrustedPhysicalArtifact<'lease>, ResidentIntegrityAdmissionDenial> {
