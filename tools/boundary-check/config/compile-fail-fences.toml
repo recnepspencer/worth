@@ -2,6 +2,15 @@
 # snapshots. Query entries select external rustdoc examples with runner = "rustdoc".
 
 [[fences]]
+id = "http.foreign_route_registration"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-net/Cargo.toml"
+crate_manifest = "workspaces/worth-net/crates/worth-http/Cargo.toml"
+fixture = "workspaces/worth-net/crates/worth-http/src/router/foreign_routes.rs"
+expected_codes = ["E0277"]
+law = "HTTP route registration requires the installed Schema and an explicit exposure by the installed Program."
+
+[[fences]]
 id = "p1.branch_action_writes_global_column"
 runner = "rustdoc"
 workspace_manifest = "workspaces/worth-query/Cargo.toml"

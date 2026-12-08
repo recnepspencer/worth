@@ -23,7 +23,6 @@ physical-residency-fixtures = [
 ]
 physical-isolation-fixtures = [
     "physical-residency-fixtures",
-    "dep:worth-store-budgets",
     "dep:worth-store-physical-backend",
 ]
 
@@ -39,7 +38,6 @@ worth-foundational = { path = "../../../../crates/worth-foundational", optional 
 worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-proof = { path = "../../../../crates/worth-proof", optional = true }
 worth-store = { workspace = true, optional = true }
-worth-store-budgets = { workspace = true, optional = true }
 worth-store-physical-backend = { workspace = true, optional = true }
 worth-store-physical-format = { workspace = true, optional = true }
 [lints]

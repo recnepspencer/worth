@@ -116,7 +116,7 @@ thread_local! { static OBSERVED: Cell<Observed> = Cell::default(); }
 pub fn reset() {
     OBSERVED.set(Observed::default());
 }
-pub fn observed() -> Observed {
+pub fn observed_reads() -> Observed {
     OBSERVED.get()
 }
 pub fn record(value: Result<Option<SwallowingValue>, HandlerExecutionDenial>, root: bool) {

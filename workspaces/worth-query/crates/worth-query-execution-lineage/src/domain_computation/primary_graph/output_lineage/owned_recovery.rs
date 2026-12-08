@@ -23,6 +23,26 @@ pub(super) struct OwnedOutputCheckpoints {
 }
 
 impl WorthQueryApplicationOutputLineage {
+    /// Keep the exact performed descriptor independent of the branch occurrence
+    /// that produced it. A reference can select this Native origin after the
+    /// producing reference has closed.
+    pub(super) fn retain_performed_owned_output(
+        &mut self,
+        settlement: &RecordedSettlementIdentity,
+        publication: &worth_relational::facade::mvcc::RelationalRequiredOutputPublication,
+    ) {
+        let family = publication.meaning().family.as_str();
+        if !self.owned_families.contains(family) {
+            return;
+        }
+        let output = self
+            .capture_checkpoint_output(settlement, false)
+            .expect("a performed owned producer retains its original settlement")
+            .expect("a performed owned producer retains its checkpoint descriptor");
+        self.owned_checkpoints
+            .insert(family.to_owned(), publication.origin_commit(), &output);
+    }
+
     /// Retain coupled settlements by their owned origin for Native navigation
     /// and return the accepted checkpoints for optional durable retention.
     pub fn retain_owned_settlement_checkpoints<'a>(
@@ -64,26 +84,8 @@ impl WorthQueryApplicationOutputLineage {
             .checkpoint
             .origin_commit
             .ok_or(Stop::SelectedSourceMismatch)?;
-        let key = (
-            commit,
-            row.checkpoint.scope,
-            row.checkpoint.source_partition,
-        );
-        let route = (family.to_owned(), key.1, key.2);
-        self.owned_checkpoints.routes.insert(route);
-        let rows = self.owned_checkpoints.by_origin.entry(key).or_default();
-        if let Some(prior) = rows.iter_mut().find(|prior| {
-            prior.checkpoint.producer == row.checkpoint.producer
-                && prior.checkpoint.source == row.checkpoint.source
-        }) {
-            // A prepared seed may later acquire its authenticated facts.
-            if prior.checkpoint.producer_facts.is_none() && row.checkpoint.producer_facts.is_some()
-            {
-                *prior = Arc::new(row.clone());
-            }
-        } else {
-            rows.push(Arc::new(row.clone()));
-        }
+        let family = family.to_owned();
+        self.owned_checkpoints.insert(family, commit, row);
         Ok(true)
     }
 
@@ -137,22 +139,20 @@ impl WorthQueryApplicationOutputLineage {
             occurrence: observation.lifecycle_incarnation(),
             generation: observation.reference_generation().get(),
         };
-        if let Some(slot) = self.partition_index.at_generation(
-            &source,
-            coordinate.occurrence,
-            coordinate.generation,
-            partition,
-        ) {
-            return selection.admits(
-                execution,
-                self.recorded_at_partition_slot(
-                    &source,
-                    coordinate.occurrence,
-                    coordinate.generation,
-                    Some(partition),
-                    slot,
-                ),
-            );
+        // An already visible row can carry performed computation and upstream
+        // custody. Materializing its portable checkpoint would shadow that row.
+        let mut visible = coordinate;
+        loop {
+            if self
+                .latest_selected_output(execution, &source, visible, partition, selection)?
+                .is_some()
+            {
+                return Ok(true);
+            }
+            let Some(parent) = self.origins.get(&visible.occurrence) else {
+                break;
+            };
+            visible = *parent;
         }
         if self
             .partition_index
@@ -209,6 +209,30 @@ impl WorthQueryApplicationOutputLineage {
             checkpoint.producer_dependency,
             checkpoint.idempotency_key,
         ))
+    }
+}
+
+impl OwnedOutputCheckpoints {
+    fn insert(
+        &mut self,
+        family: String,
+        commit: CommitId,
+        row: &WorthQueryReadmittedAcceptedOutput,
+    ) {
+        let key = (commit, row.checkpoint.scope, row.checkpoint.source_partition);
+        self.routes.insert((family, key.1, key.2));
+        let rows = self.by_origin.entry(key).or_default();
+        if let Some(prior) = rows.iter_mut().find(|prior| {
+            prior.checkpoint.producer == row.checkpoint.producer
+                && prior.checkpoint.source == row.checkpoint.source
+        }) {
+            // A prepared seed may later acquire its authenticated facts.
+            if prior.checkpoint.producer_facts.is_none() && row.checkpoint.producer_facts.is_some() {
+                *prior = Arc::new(row.clone());
+            }
+        } else {
+            rows.push(Arc::new(row.clone()));
+        }
     }
 }
 

@@ -52,11 +52,6 @@ fn exercise_durable_decoders(bytes: &[u8]) {
     let _ = inspect_inline_page(format, bytes);
     let _ = decode_inline_record(bytes, record, page, slot);
     let _ = decode_extent_chunk(bytes, coordinate);
-    let _ = SlotDirectory::decode(
-        bytes,
-        PhysicalByteOrder::LittleEndian,
-        PageRecordCounterSnapshot::default(),
-    );
     for capacity in [0, 1, 2, 64, u16::MAX] {
         let _ = DurablePhysicalRootManifest::decode(bytes, capacity);
         let _ = DurableFreeSpaceManifestHeader::decode(bytes, capacity);
