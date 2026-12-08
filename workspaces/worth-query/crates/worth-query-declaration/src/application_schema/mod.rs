@@ -382,6 +382,10 @@ pub use values::{
 };
 pub use worth_foundational::facade::AspectValue as ApplicationValue;
 pub use worth_foundational::facade::{AspectContractRevision, AspectIdentity};
+pub use worth_foundational::facade::{
+    KeyVersion, KmsScopeName, SecretDigest, SecretField, SecretFieldSummary, SecretInput,
+    SecretInputDenial,
+};
 
 pub use worth_foundational::FieldRequirement as ApplicationFieldPresence;
 pub mod observed;

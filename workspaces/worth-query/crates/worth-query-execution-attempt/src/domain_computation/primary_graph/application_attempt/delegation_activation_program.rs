@@ -80,6 +80,7 @@ fn lower_effect(
                 kind,
                 key,
                 fields,
+                secret_fields: None,
                 partition: super::effect_program::WorthQueryApplicationCreationPartition::Issued,
             }
         }

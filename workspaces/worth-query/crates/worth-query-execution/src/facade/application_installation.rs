@@ -34,5 +34,6 @@ pub use crate::domain_computation::primary_graph::application_installation::glob
     GlobalQueryApplication, GlobalQueryDenial, GlobalQueryInstallation,
     GlobalQueryInstallationDenial, PreparedPrincipalRegistryMigration,
     PrincipalRegistryKindTransfer, PrincipalRegistryMigration, PrincipalRegistryMigrationDenial,
-    PrincipalRegistryMigrationPublication, WorthQueryPrincipalRegistryRefusal,
+    PrincipalRegistryMigrationPublication, SecretRotationAuthorization, SecretRotationDenial,
+    SecretRotationReport, WorthQueryPrincipalRegistryRefusal,
 };

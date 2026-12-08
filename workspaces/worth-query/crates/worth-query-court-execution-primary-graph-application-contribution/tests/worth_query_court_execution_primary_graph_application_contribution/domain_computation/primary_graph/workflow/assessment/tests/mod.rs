@@ -19,6 +19,7 @@ pub fn created(
         kind,
         key: "charged".to_owned(),
         fields,
+        secret_fields: None,
         partition: WorthQueryApplicationCreationPartition::Issued,
     }
 }

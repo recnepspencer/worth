@@ -208,7 +208,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     /// Selects the head (and any pinned basis), the installed binding and
     /// requirement, then lends them to `observe`. No scope resolves here:
     /// `observe` resolves each only once the steps before it have passed.
-    fn with_eligibility_question<Context, Ability, Field, Answer>(
+    pub(crate) fn with_eligibility_question<Context, Ability, Field, Answer>(
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
         basis: WorthQueryEligibilityBasis<'_>,

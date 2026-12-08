@@ -23,6 +23,7 @@ impl<Schema, Query, Parameters, QueryResult, Scope>
         Field: RecordSelection<Binding = Binding>,
         Binding: ApplicationReadableScalarValueBinding,
     {
+        const { assert!(!Binding::SECRET_FIELD, "secret columns cannot be compared") }
         self.definition
             .field_expectations
             .push(field.expected_recipe());
@@ -47,6 +48,7 @@ impl<Schema, Query, Parameters, QueryResult, Scope>
         Field: RecordSelection<Binding = Binding>,
         Binding: ApplicationReadableScalarValueBinding,
     {
+        const { assert!(!Binding::SECRET_FIELD, "secret columns cannot be compared") }
         if Binding::UNIT.is_some() {
             self.unit_bearing_literal_predicate = true;
         }
@@ -132,7 +134,11 @@ impl<Schema, Query, Parameters, QueryResult, Scope>
         predicate: ApplicationQueryRelatedPredicate<Schema, Query, Root, Target>,
         max_related: std::num::NonZeroU32,
     ) -> Self {
-        self.with_related(predicate, ApplicationQueryRelatedPolarity::Absent, Some(max_related))
+        self.with_related(
+            predicate,
+            ApplicationQueryRelatedPolarity::Absent,
+            Some(max_related),
+        )
     }
 
     /// Narrows candidate rows to those having AT LEAST ONE related live target

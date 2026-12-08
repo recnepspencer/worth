@@ -45,6 +45,11 @@ where
         WorthQueryApplicationHome<Schema, Program>,
         WorthQueryApplicationHomeOpenRefused<Schema, Program>,
     > {
+        super::secret_custody::require_provider(
+            self.declaration.declares_secret_fields(),
+            self.kms_provider.as_ref(),
+        )
+        .map_err(OpenFailure::SecretCustody)?;
         match &self.location {
             WorthQueryApplicationHomeLocation::MemoryOnly => memory::open_memory(self, phase),
             WorthQueryApplicationHomeLocation::Directory(path) => {

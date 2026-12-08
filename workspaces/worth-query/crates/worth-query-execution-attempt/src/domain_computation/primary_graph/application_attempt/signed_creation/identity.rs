@@ -152,7 +152,13 @@ pub fn candidate(
                 key,
                 fields,
                 partition,
+                secret_fields,
             } => {
+                if secret_fields.is_some() {
+                    return Err(
+                        super::sealing::WorthQuerySignedCreationPreparationDenial::Canonicalization,
+                    );
+                }
                 check_interruption(context)?;
                 entries.text(format!("{prefix}.kind"), "create");
                 entries.number(format!("{prefix}.entity-kind"), u64::from(kind.as_u32()));

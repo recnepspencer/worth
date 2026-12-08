@@ -328,6 +328,7 @@ pub mod observed {
     };
 }
 
+pub use crate::application_home::SecretHomeOpenDenial;
 #[doc(hidden)]
 pub use crate::application_home::{
     ApplicationHomeDispatchJournalDenial, ApplicationHomeDispatchJournalOperation,
@@ -335,3 +336,12 @@ pub use crate::application_home::{
     HomeForkCatalog, HomeForkDenial, HomeForkForker, HomeForkId, HomeForkManifest,
     HomeQueryJournalOwners,
 };
+pub use crate::session::SessionSecrets;
+pub use worth_foundational::facade::{
+    KeyManagementProvider, KeyVersion, KmsError, KmsScopeName, LocalSealedKmsProvider,
+    RevealedSecret, SecretCustodyDenial, SecretFieldSummary, ZeroizingDek,
+};
+pub use worth_query_execution::facade::application_installation::{
+    SecretRotationAuthorization, SecretRotationDenial, SecretRotationReport,
+};
+pub use worth_query_execution::facade::eligibility::SecretRevealDenial;

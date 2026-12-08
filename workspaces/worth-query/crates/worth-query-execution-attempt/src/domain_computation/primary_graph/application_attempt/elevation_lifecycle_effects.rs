@@ -53,15 +53,19 @@ pub(super) fn effects_are_exact(
                         key,
                         fields,
                         partition,
+                        secret_fields,
                     },
                     WorthQueryApplicationRealizedEffect::CreateEntity {
                         kind: expected_kind,
                         key: expected_key,
                         fields: expected_fields,
                         partition: expected_partition,
+                        secret_fields: expected_secrets,
                     },
                 ) => {
-                    kind == expected_kind
+                    secret_fields.is_none()
+                        && expected_secrets.is_none()
+                        && kind == expected_kind
                         && key == expected_key
                         && fields == expected_fields
                         && partition == expected_partition

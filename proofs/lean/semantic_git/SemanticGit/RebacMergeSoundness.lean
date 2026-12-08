@@ -18,7 +18,7 @@ proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_hom
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:136-156 sha256:9cc16f8dd2f075c286f81dbda153659a99cc0b923657c35745f538cdc7036ebc
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:159-170 sha256:3ce8219f96ec3d423fe4ce303e935aa4b28c7d11a6e3c6e48503e0ecfdc283c3
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence.rs:228-279 sha256:d51d8090d3b8ff3e753421cb331f5c583b1189004df742e063ac46136d0e40c8
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/workflows.rs:169-205 sha256:d67fc10d09f3750e0758940805010c5da62f3733f4b3cebc057fe48834da3d82
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/workflows.rs:169-220 sha256:4c574ae11dfd77ba4813ef723c3cc40bfaf9938272cb6f0c0374ce3ea55a82e3
 
 Composes the ReBAC lowering of `specs/lean/rebac_predicates/RebacPredicates.lean`
 with `DiffNonInterference`. A scoped diff or preview shows a principal that may not

@@ -11,7 +11,7 @@
 -- proof-mirror: crates/worth-runtime-world/src/history/catalog/reservation.rs:299-308 sha256:30578b442302183d628ffa36d21c943dc5f2b2a10826c17956ba4b079a11d7c2
 -- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/execution/pin.rs:83-103 sha256:34afa7f6858b6aab8de161c8b3c5bfd0fe7a113863473b940029346a0b653287
 -- proof-mirror: crates/worth-execution/src/authority/lease/serial_backing.rs:13-22 sha256:2ff2b187cfd479a92ae5f2b9a65b8dca908743302658a52f5bc91a5d926cee55
--- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session.rs:355-377 sha256:ba2013ff6bfa8cbe05250a8c0e1a9e286019b58c0d4a346e91d7af5c11724e06
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session.rs:357-379 sha256:ba2013ff6bfa8cbe05250a8c0e1a9e286019b58c0d4a346e91d7af5c11724e06
 -- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/lease.rs:127-157 sha256:c404ec77cce8d58cd4e6e89d0394fde87b8c228df6f6a1f035d9222cc604370b
 /-!
 The owned snapshot keeps one strong loan of the serving Home. Rust drops the

@@ -31,6 +31,7 @@ where
                 self.execution,
                 Some(issue_partition),
                 self.value_bindings,
+                self.secret_custody,
             );
             step(&mut writer)?
         };

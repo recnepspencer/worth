@@ -27,6 +27,7 @@ pub(in crate::application_home) fn finish_service<
     query: ReadmittedHomeQueryService<Schema, Program>,
     home: DirectoryHome,
     HomeServing {
+        kms_provider,
         checkpoint_limits,
         branch_authorization,
         fork_authorization,
@@ -107,6 +108,11 @@ pub(in crate::application_home) fn finish_service<
             home.into_no_pending_home(),
         )
     });
+    if let Some(provider) = kms_provider {
+        query
+            .runtime()
+            .install_secret_custody(dir_home.home_identity(), provider);
+    }
     let global = match migrated_global {
         Some(global) => Some(global),
         None => match super::global_relational::directory::<Schema>(

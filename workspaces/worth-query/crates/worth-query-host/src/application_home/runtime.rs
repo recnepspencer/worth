@@ -168,6 +168,7 @@ pub(crate) type InstalledHomeAuthorizations<Schema> = (
 /// What an opening Home serves with once its custody is admitted: checkpoint
 /// limits, installed branch/fork abilities, and optional external transport.
 pub(crate) struct HomeServing<'authoring, Schema> {
+    pub(super) kms_provider: super::secret_custody::HomeKeyProvider,
     pub(crate) checkpoint_limits: worth_store_application::ApplicationHomeCheckpointLimits,
     pub(crate) branch_authorization: InstalledBranchAuthorization<Schema>,
     pub(crate) fork_authorization: InstalledForkAuthorization<Schema>,

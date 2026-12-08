@@ -27,7 +27,10 @@ pub(super) fn allocate_entity_with_extra(
     version_id: crate::contracts::identity::data::primitives::VersionId,
     partition_id: PartitionId,
     kind_id: KindId,
-    extra: EntityExtra,
+    prepare_extra: impl FnOnce(EntityId) -> Result<
+        EntityExtra,
+        crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError,
+    >,
 ) -> Result<
     EntityId,
     crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError,
@@ -40,7 +43,7 @@ pub(super) fn allocate_entity_with_extra(
         partition_id,
         kind_id,
         version_id,
-        extra,
+        |slot, generation| prepare_extra(EntityId::new(partition_id, slot as u64, generation)),
     )?;
     let partition = ensure_partition_state(execution, state, partition_id)?;
     let adjacency_policy = partition.adjacency_policy.clone();
@@ -90,7 +93,7 @@ pub(super) fn allocate_relation(
         partition_id,
         kind_id,
         version_id,
-        extra,
+        |_, _| Ok(extra),
     )?;
     let relation_id = RelationId::new(partition_id, slot as u64, generation);
     allocations
@@ -152,7 +155,10 @@ fn allocate_record<K: RecordKind>(
     partition_id: PartitionId,
     kind_id: KindId,
     version_id: crate::contracts::identity::data::primitives::VersionId,
-    extra: K::Extra,
+    prepare_extra: impl FnOnce(usize, u32) -> Result<
+        K::Extra,
+        crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError,
+    >,
 ) -> Result<
     (usize, u32),
     crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError,
@@ -180,6 +186,7 @@ fn allocate_record<K: RecordKind>(
         )
         .into());
     }
+    let extra = prepare_extra(reserved.slot, reserved.generation)?;
     arena
         .write_reserved_slot_for_request(
             execution,

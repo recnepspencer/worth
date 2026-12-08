@@ -77,6 +77,7 @@ pub(super) fn create_connection(
         );
     }
     WorthQueryApplicationRealizedEffect::CreateEntity {
+        secret_fields: Default::default(),
         kind: reference.kind_id,
         key: raw_key(reference),
         fields,

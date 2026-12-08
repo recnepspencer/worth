@@ -48,6 +48,7 @@ pub enum DynamicFieldValue {
     Text(String),
     /// Only the length of an inline byte value is shown.
     BytesLen(usize),
+    Secret(Option<worth_foundational::facade::SecretFieldSummary>),
     /// The target's key where it is shown, otherwise `None`.
     EntityRef(Option<String>),
     /// A deterministic rendering of any other scalar.

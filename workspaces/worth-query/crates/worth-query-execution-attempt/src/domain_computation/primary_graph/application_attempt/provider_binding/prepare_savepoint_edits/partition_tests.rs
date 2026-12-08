@@ -23,6 +23,7 @@ fn contextual_creation_and_incremental_relation_keep_final_partition() {
             kind: KindId::new(1),
             key: "context-child".into(),
             fields: Default::default(),
+            secret_fields: None,
             partition: creation,
         },
         WorthQueryApplicationRealizedEffect::CreateRelation {

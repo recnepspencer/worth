@@ -138,6 +138,7 @@ pub fn visit_workflow_assessment_facts<Schema, Operation, Input, Scope, Error>(
                 AspectValue::UInt64(meaning.retained_bytes),
             ),
         ]),
+        secret_fields: None,
         partition: WorthQueryApplicationCreationPartition::Context(
             admitted.instance().partition_id,
         ),

@@ -240,12 +240,15 @@ impl DiffBasis<'_> {
                     fields
                         .into_iter()
                         .filter(|field| before.fields.get(field) != after.fields.get(field))
-                        .map(|field| WorthQuerySemanticChange::Field {
-                            entity: entity.clone(),
-                            column: describe::column(self.layout, field),
-                            before: before.fields.get(field).cloned(),
-                            after: after.fields.get(field).cloned(),
-                            decision: None,
+                        .map(|field| {
+                            describe::field_change(
+                                self.layout,
+                                after.kind,
+                                entity.clone(),
+                                field,
+                                (before.fields.get(field), after.fields.get(field)),
+                                None,
+                            )
                         }),
                 );
             }

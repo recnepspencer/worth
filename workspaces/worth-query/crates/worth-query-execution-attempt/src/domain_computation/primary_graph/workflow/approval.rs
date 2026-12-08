@@ -217,6 +217,7 @@ pub fn visit_workflow_approval_facts<Schema, Operation, Input, Scope>(
         kind: approval.kind_id,
         key: "approval".to_owned(),
         fields,
+        secret_fields: None,
         partition: WorthQueryApplicationCreationPartition::Context(
             admitted.instance().partition_id,
         ),

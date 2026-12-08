@@ -334,6 +334,7 @@ pub fn create_effect(key: &'static str, kind: u32) -> WorthQueryApplicationReali
         kind: KindId::new(kind),
         key: key.to_owned(),
         fields: BTreeMap::new(),
+        secret_fields: None,
         partition: worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::effect_program::model::WorthQueryApplicationCreationPartition::Issued,
     }
 }

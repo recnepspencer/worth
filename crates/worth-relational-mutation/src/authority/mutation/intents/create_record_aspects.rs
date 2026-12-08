@@ -45,7 +45,7 @@ pub(super) fn create_entity<'a>(
             version_id,
             intent.partition_id,
             intent.kind_id,
-            authoritative_aspect_state,
+            |_| Ok(authoritative_aspect_state),
         )?;
         context
             .state

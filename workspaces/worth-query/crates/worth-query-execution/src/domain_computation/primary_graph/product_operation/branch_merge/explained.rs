@@ -2,7 +2,7 @@
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 use std::collections::BTreeSet;
 
-use worth_foundational::facade::AspectValue;
+use worth_foundational::facade::{AspectValue, SecretFieldSummary};
 use worth_merge_algebra::reconciler::{ConcurrentRule, MergePolicy};
 use worth_merge_algebra::SignedDelta;
 use worth_relational::facade::transactions::canonical_aspect_value_bytes;
@@ -13,6 +13,7 @@ use super::describe;
 use super::disclosure::Projection;
 use super::policies::{ColumnPolicy, WorthQueryCustomPolicyIdentity, WorthQuerySetDiscipline};
 use super::records::EntityState;
+use super::secret_projection::{self, comparison_bytes};
 use crate::domain_computation::primary_graph::workflow::merge::{
     WorkflowDivergence, WorkflowEvidenceCause, WorkflowMergeSide,
 };
@@ -88,6 +89,31 @@ pub struct WorthQueryMergeDecision {
     pub(super) target: Option<AspectValue>,
     pub(super) source: Option<AspectValue>,
     pub(super) counter: Option<WorthQueryCounterTerms>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) secret: Option<WorthQuerySecretSides>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
+pub struct WorthQuerySecretSides {
+    pub bases: Vec<Option<SecretFieldSummary>>,
+    pub target: Option<SecretFieldSummary>,
+    pub source: Option<SecretFieldSummary>,
+}
+
+impl WorthQuerySecretSides {
+    pub(super) fn from_values(
+        bases: impl IntoIterator<Item = Option<AspectValue>>,
+        target: Option<AspectValue>,
+        source: Option<AspectValue>,
+    ) -> Self {
+        let summary =
+            |value: Option<AspectValue>| value.as_ref().and_then(secret_projection::summary);
+        Self {
+            bases: bases.into_iter().map(summary).collect(),
+            target: summary(target),
+            source: summary(source),
+        }
+    }
 }
 
 impl WorthQueryMergeDecision {
@@ -123,8 +149,18 @@ impl WorthQueryMergeDecision {
         self.counter.as_ref()
     }
 
+    pub const fn secret(&self) -> Option<&WorthQuerySecretSides> {
+        self.secret.as_ref()
+    }
+
     pub(super) fn show(mut self, shown: &Projection) -> Self {
         if !shown.is_whole() {
+            if let Some(secret) = &mut self.secret {
+                let image = |value: &Option<SecretFieldSummary>| comparison_bytes(value.as_ref());
+                secret.bases.sort_by_cached_key(image);
+                secret.bases.dedup_by_key(|value| image(value));
+                return self;
+            }
             let image =
                 |value: &Option<AspectValue>| value.as_ref().map(canonical_aspect_value_bytes);
             self.bases.sort_by_cached_key(image);
@@ -147,16 +183,24 @@ pub struct WorthQueryMemberDecision {
 
 /// Every field of a record, as its schema names them.
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
-pub struct WorthQueryRecordValues(Vec<(WorthQueryMergedColumn, AspectValue)>);
+pub struct WorthQueryRecordValues {
+    fields: Vec<(WorthQueryMergedColumn, AspectValue)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    secrets: Vec<(WorthQueryMergedColumn, Option<SecretFieldSummary>)>,
+}
 
 impl WorthQueryRecordValues {
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (&WorthQueryMergedColumn, &AspectValue)> {
-        self.0.iter().map(|(column, value)| (column, value))
+        self.fields.iter().map(|(column, value)| (column, value))
+    }
+
+    pub fn secrets(&self) -> &[(WorthQueryMergedColumn, Option<SecretFieldSummary>)] {
+        &self.secrets
     }
 
     /// What the field of this name holds.
     pub fn field(&self, name: &str) -> Option<&AspectValue> {
-        let mut held = self.0.iter();
+        let mut held = self.fields.iter();
         held.find_map(|(column, value)| (column.field() == name).then_some(value))
     }
 }
@@ -172,6 +216,8 @@ pub struct WorthQueryEvidenceConflict {
     pub bases: Vec<Option<AspectValue>>,
     pub target: Option<AspectValue>,
     pub source: Option<AspectValue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secret: Option<WorthQuerySecretSides>,
 }
 
 /// What a conflict is between.
@@ -194,9 +240,18 @@ pub(super) fn values(
     layout: &WorthQueryPrimaryGraphLayout,
     state: &EntityState,
 ) -> WorthQueryRecordValues {
-    let named =
-        |(field, value): (_, &AspectValue)| (describe::column(layout, field), value.clone());
-    WorthQueryRecordValues(state.fields.iter().map(named).collect())
+    let mut shown = WorthQueryRecordValues::default();
+    for (field, value) in &state.fields {
+        let column = describe::column(layout, field);
+        if secret_projection::is_secret(layout, state.kind, field) {
+            shown
+                .secrets
+                .push((column, secret_projection::summary(value)));
+        } else {
+            shown.fields.push((column, value.clone()));
+        }
+    }
+    shown
 }
 
 /// A record as each base holds it.
@@ -213,7 +268,12 @@ pub(super) fn base_values(
         let image = |base: &Option<WorthQueryRecordValues>| {
             let held = base.as_ref()?;
             let image = |(_, value)| canonical_aspect_value_bytes(value);
-            Some(held.iter().map(image).collect::<Vec<_>>())
+            let ordinary = held.iter().map(image);
+            let secrets = held
+                .secrets()
+                .iter()
+                .map(|(_, summary)| comparison_bytes(summary.as_ref()));
+            Some(ordinary.chain(secrets).collect::<Vec<_>>())
         };
         bases.sort_by_cached_key(image);
         bases.dedup_by_key(|base| image(base));

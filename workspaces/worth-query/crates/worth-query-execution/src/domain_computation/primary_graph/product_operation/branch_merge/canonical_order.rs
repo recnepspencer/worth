@@ -17,6 +17,7 @@ use super::explained::{
     WorthQueryConflictValues as Values, WorthQueryCounterTerm, WorthQueryMemberDecision,
     WorthQueryMergeDecision, WorthQueryRecordValues,
 };
+use super::secret_projection::comparison_bytes as secret;
 use worth_merge_algebra::Sign;
 
 /// Two items of one place say the same thing, so which comes first says nothing.
@@ -58,6 +59,20 @@ fn change(change: &Change) -> Place {
             entity(named),
             column(field),
             vec![value(before.as_ref()), value(after.as_ref())],
+            decision.as_ref().map(decided).unwrap_or_default(),
+        ]
+        .concat(),
+        Change::SecretField {
+            entity: named,
+            column: field,
+            before,
+            after,
+            decision,
+        } => [
+            vec![vec![6]],
+            entity(named),
+            column(field),
+            vec![secret(before.as_ref()), secret(after.as_ref())],
             decision.as_ref().map(decided).unwrap_or_default(),
         ]
         .concat(),
@@ -160,6 +175,11 @@ fn conflict(conflict: &WorthQueryMergeConflict) -> Place {
         Some(Values::Field(decision)) => decided(decision),
         Some(Values::Member(decision)) => member(decision),
         Some(Values::WorkflowEvidence(evidence)) => {
+            if let Some(summary) = &evidence.secret {
+                let mut place = vec![vec![evidence.cause as u8, evidence.held_on as u8]];
+                place.extend(secret_sides(summary));
+                return [subject, kind, place].concat();
+            }
             let bases = evidence.bases.iter().map(|base| value(base.as_ref()));
             let sides = [
                 vec![evidence.cause as u8, evidence.held_on as u8],
@@ -185,10 +205,17 @@ fn conflict(conflict: &WorthQueryMergeConflict) -> Place {
 
 fn record(values: &WorthQueryRecordValues) -> Place {
     let place = |(named, held)| [column(named), vec![value(Some(held))]].concat();
-    values.iter().flat_map(place).collect()
+    let secrets = values
+        .secrets()
+        .iter()
+        .flat_map(|(named, held)| [column(named), vec![secret(held.as_ref())]].concat());
+    values.iter().flat_map(place).chain(secrets).collect()
 }
 
 fn decided(decision: &WorthQueryMergeDecision) -> Place {
+    if let Some(summary) = decision.secret() {
+        return secret_sides(summary);
+    }
     let sides = [value(decision.target()), value(decision.source())];
     let bases = decision.bases().iter().map(|base| value(base.as_ref()));
     let terms = decision.counter().into_iter().flat_map(|counter| {
@@ -203,6 +230,16 @@ fn decided(decision: &WorthQueryMergeDecision) -> Place {
         counter.target.iter().chain(&counter.source).map(place)
     });
     sides.into_iter().chain(bases).chain(terms).collect()
+}
+
+fn secret_sides(summary: &super::explained::WorthQuerySecretSides) -> Place {
+    [
+        secret(summary.target.as_ref()),
+        secret(summary.source.as_ref()),
+    ]
+    .into_iter()
+    .chain(summary.bases.iter().map(|base| secret(base.as_ref())))
+    .collect()
 }
 
 fn member(decision: &WorthQueryMemberDecision) -> Place {

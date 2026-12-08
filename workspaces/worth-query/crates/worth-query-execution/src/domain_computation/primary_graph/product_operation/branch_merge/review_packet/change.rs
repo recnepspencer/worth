@@ -16,14 +16,19 @@ impl Canonical<'_> {
                 self.entity(entity);
                 self.tag(record_change(*change));
                 // A record's fields by their columns, whatever order it held them in.
-                let mut fields: Vec<Vec<u8>> = (values.iter())
-                    .map(|(column, value)| {
-                        let mut field = Canonical(Vec::new(), imported);
-                        field.column(column);
-                        field.value(Some(value));
-                        field.0
-                    })
-                    .collect();
+                let ordinary = (values.iter()).map(|(column, value)| {
+                    let mut field = Canonical(Vec::new(), imported);
+                    field.column(column);
+                    field.value(Some(value));
+                    field.0
+                });
+                let secrets = values.secrets().iter().map(|(column, summary)| {
+                    let mut field = Canonical(Vec::new(), imported);
+                    field.column(column);
+                    field.secret(summary.as_ref());
+                    field.0
+                });
+                let mut fields: Vec<Vec<u8>> = ordinary.chain(secrets).collect();
                 fields.sort_unstable();
                 self.count(fields.len());
                 fields.iter().for_each(|field| self.bytes(field));
@@ -40,6 +45,19 @@ impl Canonical<'_> {
                 self.column(column);
                 self.value(before.as_ref());
                 self.value(after.as_ref());
+            }
+            WorthQuerySemanticChange::SecretField {
+                entity,
+                column,
+                before,
+                after,
+                ..
+            } => {
+                self.tag(6);
+                self.entity(entity);
+                self.column(column);
+                self.secret(before.as_ref());
+                self.secret(after.as_ref());
             }
             WorthQuerySemanticChange::Relation {
                 relation,

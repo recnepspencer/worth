@@ -80,6 +80,7 @@ where
         query,
         home,
         serving: HomeServing {
+            kms_provider: request_inputs.kms_provider,
             checkpoint_limits: request_inputs.checkpoint_limits,
             branch_authorization: request_inputs.branch_authorization,
             fork_authorization: request_inputs.fork_authorization,

@@ -1,4 +1,5 @@
 use std::sync::Arc;
+mod secret_reveal;
 use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationSchema};
 
 use super::provider::WorthQueryPrimaryGraphProvider;
@@ -87,6 +88,15 @@ pub struct WorthQueryPrimaryGraphApplicationRuntime<Schema> {
 }
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    #[doc(hidden)]
+    pub fn install_secret_custody(
+        &self,
+        home: worth_foundational::facade::HomeIdentity,
+        provider: std::sync::Arc<dyn worth_foundational::facade::KeyManagementProvider>,
+    ) {
+        self.inner.install_secret_custody(home, provider);
+    }
+
     pub(crate) fn inner(&self) -> &WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
         &self.inner
     }

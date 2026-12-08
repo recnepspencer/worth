@@ -75,6 +75,7 @@ mod relations;
 mod resident_value;
 pub mod resource_policy;
 mod responsibilities;
+mod secrets;
 pub mod time;
 mod transitions;
 mod uniqueness_scope;

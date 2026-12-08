@@ -121,6 +121,7 @@ pub fn create_alpha(axes: &MixedEffectAxes) -> WorthQueryApplicationRealizedEffe
         kind: axes.created_kind,
         key: "created-alpha".to_owned(),
         fields: values([(&axes.created_field, "born")]),
+        secret_fields: None,
         partition:
             worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::effect_program::model::WorthQueryApplicationCreationPartition::Issued,
     }
@@ -131,6 +132,7 @@ pub fn create_beta(axes: &MixedEffectAxes) -> WorthQueryApplicationRealizedEffec
         kind: axes.second_created_kind,
         key: "created-beta".to_owned(),
         fields: BTreeMap::new(),
+        secret_fields: None,
         partition:
             worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::effect_program::model::WorthQueryApplicationCreationPartition::Issued,
     }

@@ -198,6 +198,7 @@ fn visit_instance_record_facts<Error>(
         kind: instance.kind_id,
         key: "instance".to_owned(),
         fields,
+        secret_fields: None,
         partition: WorthQueryApplicationCreationPartition::Context(partition),
     })?;
     emit(WorthQueryApplicationRealizedEffect::CreateRelation {

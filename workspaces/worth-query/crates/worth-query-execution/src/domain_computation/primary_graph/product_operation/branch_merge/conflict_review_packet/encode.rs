@@ -234,6 +234,11 @@ fn encode_policy(out: &mut Canonical<'_>, policy: WorthQueryAppliedPolicy) {
 
 fn encode_decision(out: &mut Canonical<'_>, decision: &WorthQueryMergeDecision) {
     encode_policy(out, decision.policy());
+    if let Some(secret) = decision.secret() {
+        encode_secret_sides(out, secret);
+        out.tag(0);
+        return;
+    }
     out.count(decision.bases().len());
     for base in decision.bases() {
         out.value(base.as_ref());
@@ -275,15 +280,19 @@ fn encode_record_opt(out: &mut Canonical<'_>, record: Option<&WorthQueryRecordVa
         None => out.tag(0),
         Some(record) => {
             out.tag(1);
-            let mut fields: Vec<Vec<u8>> = record
-                .iter()
-                .map(|(column, value)| {
-                    let mut one = Canonical(Vec::new(), None);
-                    one.column(column);
-                    one.value(Some(value));
-                    one.0
-                })
-                .collect();
+            let ordinary = record.iter().map(|(column, value)| {
+                let mut one = Canonical(Vec::new(), None);
+                one.column(column);
+                one.value(Some(value));
+                one.0
+            });
+            let secrets = record.secrets().iter().map(|(column, summary)| {
+                let mut one = Canonical(Vec::new(), None);
+                one.column(column);
+                one.secret(summary.as_ref());
+                one.0
+            });
+            let mut fields: Vec<Vec<u8>> = ordinary.chain(secrets).collect();
             fields.sort_unstable();
             out.count(fields.len());
             fields.iter().for_each(|field| out.bytes(field));
@@ -304,10 +313,26 @@ fn encode_evidence(out: &mut Canonical<'_>, evidence: &WorthQueryEvidenceConflic
         WorkflowMergeSide::Target => 0,
         WorkflowMergeSide::Source => 1,
     });
+    if let Some(secret) = &evidence.secret {
+        encode_secret_sides(out, secret);
+        return;
+    }
     out.count(evidence.bases.len());
     for base in &evidence.bases {
         out.value(base.as_ref());
     }
     out.value(evidence.target.as_ref());
     out.value(evidence.source.as_ref());
+}
+
+fn encode_secret_sides(
+    out: &mut Canonical<'_>,
+    secret: &super::super::explained::WorthQuerySecretSides,
+) {
+    out.count(secret.bases.len());
+    for base in &secret.bases {
+        out.secret(base.as_ref());
+    }
+    out.secret(secret.target.as_ref());
+    out.secret(secret.source.as_ref());
 }

@@ -180,6 +180,12 @@ impl Authoring<'_, '_> {
         };
         self.births.insert(id, reference);
         let fields = self.created_fields(one)?;
+        if fields
+            .keys()
+            .any(|field| super::secret_projection::is_secret(self.layout, one.kind, field))
+        {
+            return Err(Denial::NotAdmissible);
+        }
         self.intents
             .create_imported(CreateIntent::Entity(EntitySpec {
                 partition_id: id.partition_id,
@@ -202,6 +208,12 @@ impl Authoring<'_, '_> {
         let mut changes = BTreeMap::new();
         for (aspect, authored) in &one.aspects {
             self.aspect_changes(aspect, authored, &held.fields, &mut changes)?;
+        }
+        if changes
+            .keys()
+            .any(|field| super::secret_projection::is_secret(self.layout, held.kind, field))
+        {
+            return Err(Denial::NotAdmissible);
         }
         self.intents.update_entity(&held, &changes);
         Ok(())

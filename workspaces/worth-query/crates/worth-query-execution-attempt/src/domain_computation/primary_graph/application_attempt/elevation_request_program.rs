@@ -75,12 +75,14 @@ fn request_effects(
             kind: binding.elevation_kind(),
             key: elevation_key.clone(),
             fields: elevation_fields,
+            secret_fields: None,
             partition: super::effect_program::WorthQueryApplicationCreationPartition::Issued,
         },
         WorthQueryApplicationRealizedEffect::CreateEntity {
             kind: binding.review_kind(),
             key: review_key.clone(),
             fields: review_fields,
+            secret_fields: None,
             partition: super::effect_program::WorthQueryApplicationCreationPartition::Issued,
         },
         WorthQueryApplicationRealizedEffect::CreateRelation {

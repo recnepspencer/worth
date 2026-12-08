@@ -92,6 +92,7 @@ pub fn visit_workflow_proposal_facts<Schema, Operation, Input, Scope, Error>(
         kind: proposal_entity.kind_id,
         key: "proposal".to_owned(),
         fields,
+        secret_fields: None,
         partition: WorthQueryApplicationCreationPartition::Context(instance.partition_id),
     })?;
     emit(WorthQueryApplicationRealizedEffect::CreateRelation {
@@ -133,6 +134,7 @@ pub fn visit_workflow_proposal_facts<Schema, Operation, Input, Scope, Error>(
                     AspectValue::UInt64(u64::from(coverage.subject.generation_value())),
                 ),
             ]),
+            secret_fields: None,
             partition: WorthQueryApplicationCreationPartition::Context(instance.partition_id),
         })?;
         emit(WorthQueryApplicationRealizedEffect::CreateRelation {

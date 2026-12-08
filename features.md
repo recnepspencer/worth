@@ -18,6 +18,19 @@ Declare the seed size to fund opening separately from interactive requests.
 Directory Home publishes large artifacts through one journal manifest so a
 crash cannot expose half of the seed.
 
+### Envelope-encrypted secret fields
+
+Declare `SecretField<T>` for a record column containing a credential or other
+secret. The Home requires a key provider and seals the value before publication.
+Ordinary reads, diffs, and merge reviews expose a salted commitment, key
+version, and scope. A reveal requires both the entity's Read ability and the
+column's separate secret-read ability.
+
+An operator activates a new key version with the provider. A session with the
+global `RotateSecrets` ability can rewrap the scope's keys at its current branch
+head without changing the commitments. Retained revisions and other branches
+continue to require the key versions recorded in their envelopes.
+
 ### Checkpoints & Fast Cold Reopen
 Instead of replaying an entire history log on every startup, WORTH writes periodic whole-database checkpoints that capture every layer (data, branches, indexes, workflows) at once. A Directory Home can start recovery from a retained checkpoint instead of replaying history from the beginning.
 - **Tie in when:** Adding any new durable subsystem state (metadata, leases, indexes, counters) — checkpoints must include it so reopening from a checkpoint never drops it.

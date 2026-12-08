@@ -48,10 +48,21 @@ pub(super) fn projection(input: &DeriveInput, projection: &ProjectionDeclaration
     );
     let projects_names = projects_names(input, projection);
     let self_binding = projection.namespace.as_ref().map(|namespace| {
+        let secret_slots = projection.slots.iter().filter_map(|slot| match &slot.kind {
+            SlotKind::Field { selection, relation_payload: false, .. } => Some(quote! {
+                <<#selection as #decl::application_schema::fragment::RecordSelection>::Binding
+                    as #decl::application_schema::ApplicationScalarValueBinding>::SECRET_FIELD
+            }),
+            SlotKind::Relation(Traversal { nested, .. }) => Some(quote! {
+                <#nested as #decl::application_schema::ApplicationStructuredValueBinding>::PROJECTS_SECRET_FIELDS
+            }),
+            _ => None,
+        });
         quote! {
             impl #parameters #decl::application_schema::ApplicationStructuredValueBinding for #row #arguments #constraints {
                 type Value = Self;
                 const IDENTITY_NAME: &'static str = #decl::worth_query_identity!(#namespace, result);
+                const PROJECTS_SECRET_FIELDS: bool = false #(|| #secret_slots)*;
                 fn validate(_: &Self::Value) -> ::core::result::Result<(), #decl::application_schema::ApplicationValueValidationDenial> {
                     ::core::result::Result::Ok(())
                 }

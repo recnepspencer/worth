@@ -18,12 +18,14 @@ fn appended_workflow_facts_keep_their_context_after_an_issued_application_create
             kind: KindId::new(10),
             key: "cad-feature".to_owned(),
             fields: BTreeMap::new(),
+            secret_fields: None,
             partition: WorthQueryApplicationCreationPartition::Issued,
         },
         WorthQueryApplicationRealizedEffect::CreateEntity {
             kind: KindId::new(11),
             key: "transition".to_owned(),
             fields: BTreeMap::new(),
+            secret_fields: None,
             partition: WorthQueryApplicationCreationPartition::Context(workflow_partition),
         },
         WorthQueryApplicationRealizedEffect::CreateRelation {

@@ -40,4 +40,5 @@ pub use crate::validation::data::{
 };
 pub use worth_foundational::facade::AspectFieldLocator;
 
+pub use crate::transactions::data::aspect_field_patch::PendingSecretField;
 pub use crate::transactions::data::{AspectMutationMode, FieldAuthoringPatch};

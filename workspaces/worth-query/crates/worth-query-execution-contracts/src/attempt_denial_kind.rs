@@ -54,6 +54,7 @@ pub enum WorthQueryApplicationAttemptDenialKind {
     UnobservedWrite,
     UndeclaredEffect,
     InvalidEffectValue,
+    KmsUnavailable,
     ForeignEffectTarget,
     InvalidOutputRole,
     ForeignOutputRole,

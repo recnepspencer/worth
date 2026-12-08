@@ -74,6 +74,7 @@ impl WorthQueryInspectedTarget {
 #[derive(Clone, Debug)]
 pub enum WorthQueryInspectedValue {
     Scalar(AspectValue),
+    Secret(Option<worth_foundational::facade::SecretFieldSummary>),
     Reference(Option<WorthQueryInspectedTarget>),
 }
 

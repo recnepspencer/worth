@@ -30,6 +30,8 @@ pub enum RecordAspectPatchDenial {
         kind_id: KindId,
     },
     EmptyFieldAuthoringPatch,
+    UnsealedSecretField,
+    KmsUnavailable,
     FieldAuthoringDenied {
         #[serde(with = "crate::aspect_wire::serde_canonical_aspect_field_locator")]
         target: AspectFieldLocator,
@@ -69,6 +71,12 @@ pub(super) fn denial_detail(
         }
         RecordAspectPatchDenial::EmptyFieldAuthoringPatch => {
             format!("{target} field authoring patch is empty")
+        }
+        RecordAspectPatchDenial::UnsealedSecretField => {
+            format!("{target} has a secret field that could not be sealed")
+        }
+        RecordAspectPatchDenial::KmsUnavailable => {
+            format!("{target} could not reach the secret field's key provider")
         }
         RecordAspectPatchDenial::FieldAuthoringDenied {
             target: field_target,

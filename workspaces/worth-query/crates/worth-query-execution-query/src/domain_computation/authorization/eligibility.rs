@@ -12,7 +12,9 @@ mod capability;
 pub(in crate::domain_computation::authorization) use capability::FactFreeCapabilityObservation;
 mod inventory;
 mod observation;
-mod prepared;
+mod secret_reveal_denial;
+pub use secret_reveal_denial::SecretRevealDenial;
+pub(crate) mod prepared;
 
 pub use batch::{
     WorthQueryAccessibleScopePage, WorthQueryScopeEligibilityBatch,

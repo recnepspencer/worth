@@ -20,7 +20,7 @@ pub(super) fn apply_prepared_row<'a>(
             version_id,
             intent.partition_id,
             intent.kind_id,
-            aspect_plan.1,
+            |_| Ok(aspect_plan.1),
         )?;
         context
             .state

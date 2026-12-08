@@ -13,6 +13,7 @@ pub(super) fn is_marker(path: &str) -> bool {
 pub(super) fn definition(entity: &str, aspect: &str, path: &str) -> RecordFieldDefinition {
     RecordFieldDefinition {
         content: None,
+        secret: None,
         path: format!("{path}.{COLUMN}"),
         recipe: ApplicationFieldBindingRecipe::of::<BoolApplicationValueBinding>(
             ApplicationFieldBindingLocus::new(entity, aspect, COLUMN),

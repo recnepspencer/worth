@@ -67,6 +67,7 @@ pub(super) fn emit<E>(
             kind: l.entity_kind,
             key,
             fields,
+            secret_fields: None,
             partition: WorthQueryApplicationCreationPartition::Context(parent.partition_id),
         })?;
         emit(WorthQueryApplicationRealizedEffect::CreateRelation {

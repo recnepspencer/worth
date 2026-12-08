@@ -166,6 +166,14 @@ pub enum WorthQueryApplicationRealizedEffect {
         kind: KindId,
         key: String,
         fields: BTreeMap<AspectFieldLocator, AspectValue>,
+        secret_fields: Option<
+            Box<
+                BTreeMap<
+                    AspectFieldLocator,
+                    worth_relational::facade::transactions::PendingSecretField,
+                >,
+            >,
+        >,
         partition: WorthQueryApplicationCreationPartition,
     },
     UpdateEntity {

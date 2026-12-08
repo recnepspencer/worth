@@ -21,6 +21,7 @@ pub fn evidence_effects(
         kind,
         key: "evidence-width".to_owned(),
         fields,
+        secret_fields: None,
         partition: WorthQueryApplicationCreationPartition::Issued,
     };
     [

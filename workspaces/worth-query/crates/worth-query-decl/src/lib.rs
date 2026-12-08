@@ -43,6 +43,7 @@ mod gate_zero;
 mod managed_index_derive_contract;
 mod naming_derive_contract;
 pub mod program_transition;
+mod secret_field_contract;
 mod stored_name_derive_contract;
 mod truth_class_contract;
 mod unified_query_derive_contract;

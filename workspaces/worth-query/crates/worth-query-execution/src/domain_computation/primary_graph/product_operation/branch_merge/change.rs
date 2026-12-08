@@ -1,5 +1,6 @@
 //! One change between two commits, or one a merge makes.
 use worth_foundational::facade::AspectValue;
+use worth_foundational::facade::SecretFieldSummary;
 use worth_relational::facade::lineage::PersistentNameKey;
 
 use super::conflict::{WorthQueryMergedColumn, WorthQueryMergedEntity};
@@ -39,6 +40,13 @@ pub enum WorthQuerySemanticChange {
         before: Option<AspectValue>,
         after: Option<AspectValue>,
         /// How a merge decided it. Absent from a diff, which decides nothing.
+        decision: Option<WorthQueryMergeDecision>,
+    },
+    SecretField {
+        entity: WorthQueryMergedEntity,
+        column: WorthQueryMergedColumn,
+        before: Option<SecretFieldSummary>,
+        after: Option<SecretFieldSummary>,
         decision: Option<WorthQueryMergeDecision>,
     },
     Relation {

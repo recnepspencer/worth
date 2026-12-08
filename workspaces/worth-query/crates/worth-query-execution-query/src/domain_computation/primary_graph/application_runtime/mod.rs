@@ -20,6 +20,9 @@ use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPo
 pub mod aftermath_state;
 pub mod outputs_state;
 mod runtime_custody;
+mod secret_custody;
+mod secret_reveal;
+use secret_custody::HomeSecretCustody;
 
 pub mod certification_controls;
 pub mod certification_cost;
@@ -132,6 +135,7 @@ pub struct WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
     fields: Box<WorthQueryPrimaryGraphApplicationRuntimeFields<Schema>>,
     pub(crate) principal_read_reuse: super::resolution::principal_read_reuse::PrincipalReadReuse,
     pub(crate) global_principals: std::sync::OnceLock<super::resolution::GlobalPrincipalSource>,
+    secrets: std::sync::OnceLock<HomeSecretCustody>,
     /// The Home's judge of a scoped fork's authority at each contact.
     pub(crate) scoped_effect_authority:
         std::sync::OnceLock<WorthQueryScopedEffectAuthority<Schema>>,
@@ -143,6 +147,7 @@ impl<Schema: 'static> WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
             fields: Box::new(fields),
             principal_read_reuse: Default::default(),
             global_principals: std::sync::OnceLock::new(),
+            secrets: std::sync::OnceLock::new(),
             scoped_effect_authority: std::sync::OnceLock::new(),
         }
     }
@@ -173,6 +178,15 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
             self.global_principals.set(source).is_ok(),
             "Home global principal source is already bound"
         );
+    }
+
+    pub fn uses_global_principal_source(
+        &self,
+        world: &Arc<worth_runtime_world::facade::GlobalRelationalWorld>,
+    ) -> bool {
+        self.global_principals
+            .get()
+            .is_some_and(|source| source.belongs_to(world))
     }
 
     pub fn operation_requires_application_program<Operation: 'static>(&self) -> bool {

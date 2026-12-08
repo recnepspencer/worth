@@ -35,7 +35,7 @@ fn prepare_pre_world<Schema: ApplicationSchemaComposition, Program: 'static>(
 ) -> Result<OpeningClosePlan<Schema, Program>, Box<OpenFailure<Schema, Program>>> {
     use OpenFailure::*;
     Ok(match *source {
-        Preparation(_) | GlobalDefinition(_) => OpeningClosePlan::NoHome,
+        Preparation(_) | GlobalDefinition(_) | SecretCustody(_) => OpeningClosePlan::NoHome,
         Binding { query, cause: _ } | Physical { query, cause: _ } => {
             drop(query);
             OpeningClosePlan::NoHome
@@ -257,7 +257,10 @@ fn prepare_fresh_world<Schema: ApplicationSchemaComposition, Program: 'static>(
             home,
         ),
         GlobalReadmission { query, home, cause } => world(
-            WorldQueryPreparation::GlobalReadmission { _query: query, _cause: cause },
+            WorldQueryPreparation::GlobalReadmission {
+                _query: query,
+                _cause: cause,
+            },
             home,
         ),
         _ => unreachable!("pre-world, transition, and existing variants are handled earlier"),

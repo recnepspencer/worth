@@ -115,8 +115,15 @@ pub(super) fn lower_provider_effect(
             kind,
             key,
             fields,
+            secret_fields,
             partition,
-        } => lower_create_entity(partition.resolve(mutation_partition), kind, key, fields),
+        } => lower_create_entity(
+            partition.resolve(mutation_partition),
+            kind,
+            key,
+            AspectFieldPatch::from(fields)
+                .with_secret_fields(secret_fields.map(|fields| *fields).unwrap_or_default()),
+        ),
         WorthQueryApplicationRealizedEffect::UpdateEntity {
             entity_id, fields, ..
         } => lower_update_entity(facts, entity_id, fields),
@@ -196,7 +203,7 @@ fn lower_create_entity(
     mutation_partition: worth_relational::facade::identity::PartitionId,
     kind: worth_relational::facade::identity::KindId,
     key: String,
-    fields: BTreeMap<AspectFieldLocator, AspectValue>,
+    fields: AspectFieldPatch,
 ) -> Result<WorthQueryLoweredProviderEffect, WorthQueryApplicationAttemptDenial> {
     mutation(
         vec![effect_step(WorthQueryProvisionalEffectAction::Create {
@@ -206,7 +213,7 @@ fn lower_create_entity(
             partition_id: mutation_partition,
             kind_id: kind,
             client_key: worth_relational::facade::symbols::ClientKey::raw(key),
-            fields: AspectFieldPatch::from(fields),
+            fields,
         })),
     )
 }

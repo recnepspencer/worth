@@ -46,6 +46,8 @@ mod refusal;
 mod request;
 mod retirement;
 pub(crate) mod runtime;
+mod secret_custody;
+pub use secret_custody::SecretHomeOpenDenial;
 pub(super) mod storage;
 mod streams;
 pub use streams::HomeStreams;

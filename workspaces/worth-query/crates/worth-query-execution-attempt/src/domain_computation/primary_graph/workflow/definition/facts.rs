@@ -118,6 +118,7 @@ where
         "definition",
     );
     emit(WorthQueryApplicationRealizedEffect::CreateEntity {
+        secret_fields: Default::default(),
         kind: definition_ref.kind_id,
         key: raw_key(&definition_ref),
         fields,
@@ -244,6 +245,7 @@ fn stage_lineage<Spec: ApplicationWorkflowSpec, Error>(
                 ),
             ]);
             emit(WorthQueryApplicationRealizedEffect::CreateEntity {
+                secret_fields: Default::default(),
                 kind: reference.kind_id,
                 key: raw_key(&reference),
                 fields,

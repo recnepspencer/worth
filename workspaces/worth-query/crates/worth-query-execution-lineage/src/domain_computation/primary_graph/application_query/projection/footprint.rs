@@ -10,7 +10,7 @@ use std::sync::Arc;
 use worth_foundational::facade::{
     AspectValue, CanonicalBigInt, CanonicalDate, CanonicalDecimal, CanonicalF32, CanonicalF64,
     CanonicalRational, CanonicalTime, CanonicalTimestamp, CanonicalTimestampTz, ContentRefId,
-    InlineBytes, InternedString,
+    InlineBytes, InternedString, SecretField,
 };
 use worth_query_declaration::facade::application_naming::{ErasedWorthQueryName, WorthQueryName};
 use worth_query_declaration::facade::application_schema::{
@@ -34,6 +34,12 @@ use super::WorthQueryApplicationDisclosed;
 /// implement this trait to account for any owned heap allocations.
 pub trait KnownProjectedHeapBytes {
     fn known_heap_bytes(&self) -> usize;
+}
+
+impl<T> KnownProjectedHeapBytes for SecretField<T> {
+    fn known_heap_bytes(&self) -> usize {
+        self.summary().kms_scope.retained_bytes()
+    }
 }
 
 macro_rules! impl_zero_heap {

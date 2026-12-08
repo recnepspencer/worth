@@ -57,6 +57,7 @@ impl EffectCore<'_> {
                 kind,
                 key,
                 fields: std::collections::BTreeMap::new(),
+                secret_fields: None,
                 partition,
             });
         use worth_query_execution_lineage::facade::ports::EffectEntityInternalPort as _;

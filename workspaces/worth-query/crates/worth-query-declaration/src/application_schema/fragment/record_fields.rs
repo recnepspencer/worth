@@ -122,14 +122,14 @@ macro_rules! append {
         impl<Row, Set, $($v, $get, $kind),+> Fields<Row, Set, ($(Accessor<$v, $get>,)+), ($($kind,)+)> {
             pub fn and<Next, NextKind>(self, name: &'static str, get: impl Fn(&Row) -> Next) -> Fields<Row, Set, ($(Accessor<$v, $get>,)+ Accessor<Next, impl Fn(&Row) -> Next>), ($($kind,)+ NextKind)>
             where Set: ValueColumns<Next, NextKind> {
-                Fields { fields: ($(self.fields.$index,)+ Accessor { name, get, posture: None, equality_queryable: false, unique: false, marker: PhantomData }), marker: PhantomData }
+                Fields { fields: ($(self.fields.$index,)+ Accessor { name, get, secret: None, posture: None, equality_queryable: false, unique: false, marker: PhantomData }), marker: PhantomData }
             }
         }
     };
 }
 
 macro_rules! field_posture {
-    ($last:tt; $($v:ident $get:ident $kind:ident),+) => {
+    ($last:tt, $last_value:ident; $($v:ident $get:ident $kind:ident),+) => {
         impl<Row, Set, $($v, $get, $kind),+> Fields<Row, Set, ($(Accessor<$v, $get>,)+), ($($kind,)+)> {
             pub fn read_only(self) -> Self { self.posture(ColumnPosture::ReadOnly) }
             pub fn posture(mut self, posture: ColumnPosture) -> Self { self.fields.$last.posture = Some(posture); self }
@@ -137,6 +137,14 @@ macro_rules! field_posture {
             /// Declares equality-index posture for the most recently added scalar or scalar array.
             #[inline(always)]
             pub fn equality_queryable(mut self, queryable: bool) -> Self { self.fields.$last.equality_queryable = queryable; self }
+            #[doc(hidden)]
+            pub fn secret(mut self, declaration: super::SecretFieldDeclaration) -> Self
+            where
+                $last_value: super::SecretFieldProjection,
+            {
+                self.fields.$last.secret = Some(declaration);
+                self
+            }
         }
     };
 }
@@ -145,12 +153,12 @@ macro_rules! arities {
     (@prefix [$($v:ident $get:ident $kind:ident $index:tt,)*] $next:ident $next_get:ident $next_kind:ident $next_index:tt, $($tail:tt)+) => {
         columns!($($v $get $kind $index,)* $next $next_get $next_kind $next_index);
         append!($($v $get $kind $index,)* $next $next_get $next_kind $next_index);
-        field_posture!($next_index; $($v $get $kind,)* $next $next_get $next_kind);
+        field_posture!($next_index, $next; $($v $get $kind,)* $next $next_get $next_kind);
         arities!(@prefix [$($v $get $kind $index,)* $next $next_get $next_kind $next_index,] $($tail)+);
     };
     (@prefix [$($v:ident $get:ident $kind:ident $index:tt,)*] $last:ident $last_get:ident $last_kind:ident $last_index:tt) => {
         columns!($($v $get $kind $index,)* $last $last_get $last_kind $last_index);
-        field_posture!($last_index; $($v $get $kind,)* $last $last_get $last_kind);
+        field_posture!($last_index, $last; $($v $get $kind,)* $last $last_get $last_kind);
     };
 }
 arities!(@prefix [] A GA KA 0, B GB KB 1, C GC KC 2, D GD KD 3, E GE KE 4, F GF KF 5, G GG KG 6, H GH KH 7, I GI KI 8, J GJ KJ 9, K GK KK 10, L GL KL 11, M GM KM 12, N GN KN 13, O GO KO 14, P GP KP 15);
@@ -166,6 +174,15 @@ where
     let path = path(prefix, accessor.name)?;
     let first = output.len();
     Set::columns(&path, accessor.equality_queryable, output)?;
+    if let Some(secret) = accessor.secret {
+        let [column] = &mut output[first..] else {
+            return Err(RecordRefusal::new(
+                &path,
+                RecordRefusalKind::InvalidSecretColumn,
+            ));
+        };
+        column.secret = Some(secret);
+    }
     if accessor.unique && (output.len() - first != 1 || output[first].within_optional_record) {
         return Err(RecordRefusal::new(
             &path,

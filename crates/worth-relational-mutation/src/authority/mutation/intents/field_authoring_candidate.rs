@@ -109,6 +109,9 @@ fn lower_edits(
     kind_id: crate::contracts::identity::data::KindId,
     domain: FieldAuthoringDomain,
 ) -> Result<FieldCandidate, CandidateDenial> {
+    if fields.secret_fields().is_some() {
+        return Err(RecordAspectPatchDenial::UnsealedSecretField.into());
+    }
     if fields.is_empty() && field_clears.is_empty() && aspect_clears.is_empty() {
         return match purpose {
             PortablePatchReadmissionPurpose::RecordCreation => Ok(FieldCandidate::empty()),

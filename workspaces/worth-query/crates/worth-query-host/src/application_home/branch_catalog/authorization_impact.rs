@@ -89,7 +89,8 @@ impl Impacts<'_> {
         let mut rules = Vec::new();
         match change {
             WorthQuerySemanticChange::Entity { entity, .. }
-            | WorthQuerySemanticChange::Field { entity, .. } => {
+            | WorthQuerySemanticChange::Field { entity, .. }
+            | WorthQuerySemanticChange::SecretField { entity, .. } => {
                 if let Some(kind) = entity.kind() {
                     let impact = self.impact(kind);
                     let passed = impact

@@ -36,6 +36,25 @@ impl EffectCore<'_> {
         field: ColumnIdentity,
         encoder: &dyn FieldEncoder,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        self.write_field_with(target, field, |_, _| {
+            encoder.encode().map_err(|_| {
+                denial(
+                    WorthQueryApplicationAttemptDenialKind::InvalidEffectValue,
+                    field.field(),
+                )
+            })
+        })
+    }
+
+    pub(super) fn write_field_with(
+        &mut self,
+        target: Target<'_>,
+        field: ColumnIdentity,
+        encode: impl FnOnce(
+            EntityId,
+            &AspectFieldLocator,
+        ) -> Result<AspectValue, WorthQueryApplicationAttemptDenial>,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         let column = self.layout.record_column(field)?;
         if !column.writable() {
             return Err(self.non_writable_column_denial(field, column));
@@ -46,12 +65,6 @@ impl EffectCore<'_> {
                 column.path(),
             ));
         }
-        let value = encoder.encode().map_err(|_| {
-            denial(
-                WorthQueryApplicationAttemptDenialKind::InvalidEffectValue,
-                column.path(),
-            )
-        })?;
         self.validate_target(target, field.entity())?;
         self.admit_program_target(&ApplicationOperationProgramTarget::Write {
             entity: field.entity().to_string(),
@@ -69,6 +82,7 @@ impl EffectCore<'_> {
         };
         let locator = self.field_locator(field.entity(), field.aspect(), field.field())?;
         self.require_exclusive_write(field.entity(), *entity_id, &locator)?;
+        let value = encode(*entity_id, &locator)?;
         if self.layout.field_is_optional(field.entity(), &locator) {
             return self.write_optional_value(
                 &worth_query_declaration::facade::application_schema::ApplicationFieldBindingLocus::new(

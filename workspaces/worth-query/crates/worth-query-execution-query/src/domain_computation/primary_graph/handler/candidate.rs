@@ -23,6 +23,7 @@ mod operation_body;
 mod persistent_names;
 mod relation_initialization;
 mod savepoint;
+mod secrets;
 pub use savepoint::WorthQuerySavepointDenial;
 mod verbs;
 
@@ -43,6 +44,7 @@ where
     pub(crate) execution: worth_execution::ExecutionRequest<'borrow, 'borrow>,
     issue_savepoint_partition: Option<&'borrow dyn Fn() -> Option<worth_relational::facade::identity::PartitionId>>,
     pub(crate) value_bindings: &'borrow worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
+    secret_custody: Option<(worth_foundational::facade::HomeIdentity, &'borrow std::sync::Arc<dyn worth_foundational::facade::KeyManagementProvider>)>,
 }
 
 impl<'borrow, Schema, Binding> CandidateWriter<'borrow, Schema, Binding>
@@ -62,12 +64,17 @@ where
             &'borrow dyn Fn() -> Option<worth_relational::facade::identity::PartitionId>,
         >,
         value_bindings: &'borrow worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
+        secret_custody: Option<(
+            worth_foundational::facade::HomeIdentity,
+            &'borrow std::sync::Arc<dyn worth_foundational::facade::KeyManagementProvider>,
+        )>,
     ) -> Self {
         Self {
             candidate,
             execution,
             issue_savepoint_partition,
             value_bindings,
+            secret_custody,
         }
     }
 

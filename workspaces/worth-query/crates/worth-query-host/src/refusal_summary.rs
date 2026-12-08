@@ -58,6 +58,7 @@ mod output_demand;
 mod preview;
 mod query_read;
 mod request;
+mod secrets;
 mod session;
 mod stops;
 mod summary;

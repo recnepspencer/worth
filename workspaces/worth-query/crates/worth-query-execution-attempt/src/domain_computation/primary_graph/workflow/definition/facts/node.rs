@@ -177,6 +177,7 @@ pub(super) fn create_node(
         }
     }
     WorthQueryApplicationRealizedEffect::CreateEntity {
+        secret_fields: Default::default(),
         kind: reference.kind_id,
         key: raw_key(reference),
         fields,
