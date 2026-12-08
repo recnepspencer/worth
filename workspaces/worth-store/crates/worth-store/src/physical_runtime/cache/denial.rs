@@ -9,6 +9,7 @@ use super::super::executor::RefusalDisposition;
 
 #[derive(Debug)]
 pub(in crate::physical_runtime) enum FrameCacheDenial {
+    Closed,
     GenerationMismatch {
         current: ExtentAllocationGeneration,
         requested: ExtentAllocationGeneration,
@@ -36,6 +37,7 @@ pub(in crate::physical_runtime) enum FrameCacheDenial {
 impl FrameCacheDenial {
     pub(in crate::physical_runtime) const fn disposition(&self) -> RefusalDisposition {
         match self {
+            Self::Closed => RefusalDisposition::CancelledOrShuttingDown,
             Self::GenerationMismatch { .. }
             | Self::LoadInProgress
             | Self::InvalidatedDuringLoad
@@ -51,6 +53,7 @@ impl FrameCacheDenial {
 impl Display for FrameCacheDenial {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Closed => f.write_str("the frame cache is closed"),
             Self::GenerationMismatch { current, requested } => {
                 write!(f, "requested frame generation {requested:?}, current generation {current:?}")
             }

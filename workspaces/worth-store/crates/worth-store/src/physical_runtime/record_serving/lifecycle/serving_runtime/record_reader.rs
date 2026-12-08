@@ -119,6 +119,14 @@ impl ServingPhysicalRuntime {
             parts.record_work.clone(),
         );
         let frame_ports = parts.residency.ports().clone();
+        let source =
+            super::super::super::residency::frame_loading::CanonicalFrameReadSource::new(read);
+        // A committed WAL-first root can still name resident dirty candidates.
+        let source = if current_root.pending_deltas() == 0 {
+            source.with_serving_cache(frame_ports.frame_cache().clone())
+        } else {
+            source
+        };
         let writeback = mutation.frame_writeback_port(frame_ports.clone());
         PhysicalRecordReader {
             execution: self.physical_work_execution(),
@@ -132,7 +140,7 @@ impl ServingPhysicalRuntime {
             lifecycle: parts.record_owner.reader(),
             residency: super::super::super::residency::PhysicalResidencyWorkPort::new(
                 frame_ports,
-                super::super::super::residency::frame_loading::CanonicalFrameReadSource::new(read),
+                source,
                 writeback,
                 parts.core.lifecycle_state(),
             ),

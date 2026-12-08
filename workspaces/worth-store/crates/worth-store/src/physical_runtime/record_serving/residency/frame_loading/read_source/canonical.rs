@@ -13,8 +13,11 @@ use crate::physical_runtime::{
 #[derive(Clone)]
 pub(in crate::physical_runtime::record_serving) struct CanonicalFrameReadSource {
     port: std::sync::Arc<CanonicalRecordReadPort>,
+    cache: Option<std::sync::Arc<crate::physical_runtime::cache::PhysicalFrameCache>>,
     context: CanonicalReadContext,
 }
+
+mod cache_read;
 
 #[derive(Clone, Copy)]
 enum CanonicalReadContext {
@@ -26,8 +29,17 @@ impl CanonicalFrameReadSource {
     pub(in crate::physical_runtime::record_serving) fn new(port: CanonicalRecordReadPort) -> Self {
         Self {
             port: std::sync::Arc::new(port),
+            cache: None,
             context: CanonicalReadContext::Ordinary,
         }
+    }
+
+    pub(in crate::physical_runtime::record_serving) fn with_serving_cache(
+        mut self,
+        cache: std::sync::Arc<crate::physical_runtime::cache::PhysicalFrameCache>,
+    ) -> Self {
+        self.cache = Some(cache);
+        self
     }
 
     pub(in crate::physical_runtime::record_serving) fn for_scan(mut self) -> Self {
@@ -136,6 +148,22 @@ fn bind_prepared(
 }
 
 impl FrameReadSource for CanonicalFrameReadSource {
+    fn serving_cache(&self, artifact: RecordArtifactFile) -> Option<&Self> {
+        use worth_store_buffer_pool::PhysicalOperationAllocationScope;
+        let immutable_or_fenced = match artifact {
+            RecordArtifactFile::BootstrapCatalog
+            | RecordArtifactFile::CurrentRootSelector
+            | RecordArtifactFile::PreviousRootSelector
+            | RecordArtifactFile::RootSelectorCandidate { .. }
+            | RecordArtifactFile::CatalogCandidate { .. } => false,
+            _ => true,
+        };
+        (self.cache.is_some()
+            && immutable_or_fenced
+            && self.allocation_scope() == PhysicalOperationAllocationScope::ForegroundRead)
+            .then_some(self)
+    }
+
     fn prepare_exact(
         &self,
         artifact: RecordArtifactFile,

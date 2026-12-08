@@ -377,4 +377,4 @@ where
 
 #[cfg(test)]
 #[path = "../tests/world_section/readmission.rs"]
-mod tests;
+pub(super) mod tests;

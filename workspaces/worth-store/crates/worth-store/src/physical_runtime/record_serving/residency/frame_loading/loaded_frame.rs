@@ -6,7 +6,9 @@ use worth_store_buffer_pool::{
 use worth_store_buffer_pool::{PhysicalFrameKey, PhysicalFrameLease};
 use worth_store_physical_format::RecordFrameCoordinate;
 
+use super::cached_frame::CachedFrameImage;
 use super::{FrameLoadFailure, FrameLoadFailureKind};
+use crate::physical_runtime::integrity::resident_admission::frame_image::ResidentFrameImage;
 use crate::physical_runtime::record_serving::residency::frame_work_trace::FrameWorkTrace;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +20,7 @@ pub(in crate::physical_runtime::record_serving) enum PhysicalFrameAccessOrigin {
 
 pub(in crate::physical_runtime::record_serving) struct LoadedPhysicalFrame {
     lease: Option<PhysicalFrameLease>,
+    cached: Option<CachedFrameImage>,
     retired_lease: Option<worth_store_buffer_pool::RetiredPhysicalFrame>,
     #[cfg(feature = "certification-test-authority")]
     origin: PhysicalFrameAccessOrigin,
@@ -48,12 +51,32 @@ impl LoadedPhysicalFrame {
         }
         Ok(Self {
             lease: Some(lease),
+            cached: None,
             retired_lease: None,
             #[cfg(feature = "certification-test-authority")]
             origin: _origin,
             work,
             projection_failure,
         })
+    }
+
+    pub(super) fn from_cache(
+        image: CachedFrameImage,
+        _origin: PhysicalFrameAccessOrigin,
+        work: FrameWorkTrace,
+        projection_failure: Option<
+            crate::physical_runtime::instance::PhysicalProjectionFailureCapability,
+        >,
+    ) -> Self {
+        Self {
+            lease: None,
+            cached: Some(image),
+            retired_lease: None,
+            #[cfg(feature = "certification-test-authority")]
+            origin: _origin,
+            work,
+            projection_failure,
+        }
     }
 
     #[cfg(feature = "certification-test-authority")]
@@ -67,13 +90,19 @@ impl LoadedPhysicalFrame {
         self.work
     }
 
-    pub(in crate::physical_runtime::record_serving) const fn coordinate(
-        &self,
-    ) -> RecordFrameCoordinate {
+    pub(super) fn preceded_by(mut self, work: FrameWorkTrace) -> Self {
+        self.work = work.then(self.work);
+        self
+    }
+
+    pub(in crate::physical_runtime::record_serving) fn coordinate(&self) -> RecordFrameCoordinate {
         self.lease().key().coordinate()
     }
 
-    pub(in crate::physical_runtime::record_serving) const fn lease(&self) -> &PhysicalFrameLease {
+    pub(in crate::physical_runtime::record_serving) fn lease(&self) -> &dyn ResidentFrameImage {
+        if let Some(image) = self.cached.as_ref() {
+            return image;
+        }
         self.lease
             .as_ref()
             .expect("a readable frame owns its original lease")
@@ -90,7 +119,14 @@ impl LoadedPhysicalFrame {
         range: std::ops::Range<usize>,
         target: &mut [u8],
     ) {
-        self.lease().copy_range_into(range, target);
+        if let Some(image) = self.cached.as_ref() {
+            target.copy_from_slice(&image[range]);
+        } else {
+            self.lease
+                .as_ref()
+                .expect("a readable frame owns its original lease")
+                .copy_range_into(range, target);
+        }
     }
 
     pub(in crate::physical_runtime::record_serving) fn try_retire(
@@ -142,6 +178,6 @@ impl std::ops::Deref for LoadedPhysicalFrame {
     type Target = [u8];
 
     fn deref(&self) -> &Self::Target {
-        self.lease()
+        &**self.lease()
     }
 }

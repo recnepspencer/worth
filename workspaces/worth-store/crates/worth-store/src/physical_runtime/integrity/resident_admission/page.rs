@@ -1,5 +1,5 @@
+use super::frame_image::ResidentFrameImage;
 use sha2::{Digest, Sha256};
-use worth_store_buffer_pool::PhysicalFrameLease;
 use worth_store_physical_format::integrity::{
     validate_inline_page, InlinePageIntegrityValidation, InlineRecordProjectionDenial,
     IntegrityValidatedPageFrame, PhysicalArtifactScope,
@@ -16,7 +16,7 @@ pub(in crate::physical_runtime) struct IntegrityAdmittedResidentPage<'frame> {
 }
 
 pub(in crate::physical_runtime) struct IntegrityAdmittedResidentPageView<'frame> {
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
 }
 
@@ -29,7 +29,7 @@ pub(in crate::physical_runtime) struct IntegrityAdmittedResidentPageBasis {
 }
 
 pub(in crate::physical_runtime) fn admit_resident_page<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
     expected_segment: RecordArtifactFile,
     context: ResidentAdmissionContext<'_>,
@@ -52,7 +52,7 @@ pub(in crate::physical_runtime) fn admit_resident_page<'frame>(
 }
 
 fn bind_validated_page<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     input: worth_store_physical_format::integrity::UntrustedPhysicalArtifact<'frame>,
     validated: IntegrityValidatedPageFrame<'frame>,
     context: ResidentAdmissionContext<'_>,

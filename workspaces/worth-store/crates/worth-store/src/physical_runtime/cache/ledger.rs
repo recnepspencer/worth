@@ -52,8 +52,7 @@ impl ExtentGenerationLedger {
         let Some(range) = key.extent_range() else {
             return Ok(());
         };
-        let guard = guard_range_from_extent(range);
-        let current = physical_generation(active_generation(guard, &self.overlapping(guard)));
+        let current = self.generation(range);
         if key.matches_generation(current) {
             Ok(())
         } else {
@@ -62,6 +61,11 @@ impl ExtentGenerationLedger {
                 requested: key.generation(),
             })
         }
+    }
+
+    pub(super) fn generation(&self, range: ExtentArenaRange) -> ExtentAllocationGeneration {
+        let range = guard_range_from_extent(range);
+        physical_generation(active_generation(range, &self.overlapping(range)))
     }
 
     /// Admits `new_generation` across `range` after verifying the Verus reuse

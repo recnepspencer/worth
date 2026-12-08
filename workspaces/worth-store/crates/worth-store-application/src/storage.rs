@@ -39,6 +39,16 @@ pub struct ApplicationHomeScrub {
 }
 
 impl<'home> ApplicationHomeStorage<'home> {
+    /// Activity and residency of the live physical frame cache.
+    pub fn cache_stats(&self) -> worth_store::physical_runtime::FrameCacheStats {
+        self.context.serving.cache_stats()
+    }
+
+    /// The storage budget admitted when this Directory Home opened.
+    pub fn storage_budget(&self) -> worth_store::physical_runtime::StorageBudgetEnvelope {
+        self.context.serving.storage_budget()
+    }
+
     /// Borrow the Store's bounded blob ingest and selected-read facade.
     pub fn blobs(&self) -> Result<PhysicalBlobFacade<'home>, BlobFacadeDenial> {
         self.context.serving.blobs()

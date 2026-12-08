@@ -1,4 +1,4 @@
-use worth_store_buffer_pool::PhysicalFrameLease;
+use super::frame_image::ResidentFrameImage;
 use worth_store_physical_format::integrity::{
     validate_root_manifest, IntegrityValidatedRootManifest, PhysicalArtifactScope,
     PhysicalByteRange, RootManifestIntegrityValidation, UntrustedPhysicalArtifact,
@@ -21,7 +21,7 @@ pub(in crate::physical_runtime) struct IntegrityAdmittedResidentRootManifest<'fr
 
 #[cfg(test)]
 pub(in crate::physical_runtime) fn admit_resident_root_manifest<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
     context: ResidentAdmissionContext<'_>,
 ) -> Result<IntegrityAdmittedResidentRootManifest<'frame>, ResidentIntegrityAdmissionDenial> {
@@ -54,12 +54,12 @@ pub(in crate::physical_runtime) fn admit_resident_root_manifest<'frame>(
 
 #[cfg(test)]
 pub(in crate::physical_runtime) struct IntegrityAdmittedResidentRootManifestView<'frame> {
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
 }
 
 struct BoundResidentRootManifestSource<'frame> {
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
 }
 
@@ -90,7 +90,7 @@ struct AdmittedRootManifestProjection {
 }
 
 pub(in crate::physical_runtime) fn admit_loaded_root_manifest<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     lifecycle: std::sync::Arc<crate::physical_runtime::lifecycle::LifecycleState>,
     store: StableStoreIdentity,
     format: PhysicalRecordFormatDeclaration,
@@ -125,7 +125,7 @@ pub(in crate::physical_runtime) fn admit_loaded_root_manifest<'frame>(
 
 /// Admits a historical root through the same integrity boundary as bootstrap.
 pub(in crate::physical_runtime) fn project_loaded_root_manifest(
-    lease: &PhysicalFrameLease,
+    lease: &dyn ResidentFrameImage,
     store: StableStoreIdentity,
     format: PhysicalRecordFormatDeclaration,
     generation: u64,
@@ -154,7 +154,7 @@ pub(in crate::physical_runtime) fn project_loaded_root_manifest(
 
 impl<'frame> BoundResidentRootManifestSource<'frame> {
     fn bind(
-        lease: &'frame PhysicalFrameLease,
+        lease: &'frame dyn ResidentFrameImage,
         store: StableStoreIdentity,
         format: PhysicalRecordFormatDeclaration,
         generation: u64,

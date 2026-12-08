@@ -161,6 +161,13 @@ fn open_attached_home(
                 .consume(|home| home)
         })
         .unwrap();
+    attach_world(home, execution)
+}
+
+pub(crate) fn attach_world(
+    home: crate::ReadmittedApplicationHome,
+    execution: &ExecutionRequest<'_, '_>,
+) -> WorldReadmittedApplicationHome<(), (), (), (), ()> {
     let (builder, bridge, signal, _attachment) = recipe(&home, execution);
     let world = super::readmit_attached_world(&home, builder, bridge, execution).unwrap();
     let checkpoint = signal.checkpoint_port();

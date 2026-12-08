@@ -1,4 +1,5 @@
-use worth_store_buffer_pool::{PhysicalFrameLease, PhysicalResidencyDenial};
+use super::frame_image::ResidentFrameImage;
+use worth_store_buffer_pool::PhysicalResidencyDenial;
 use worth_store_physical_format::integrity::{
     validate_root_routing_block, validate_root_routing_block_borrowed,
     validate_segment_membership_block, BorrowedRootRoutingBlockIntegrityValidation,
@@ -32,7 +33,7 @@ impl From<ResidentIntegrityAdmissionDenial> for BorrowedRouteDenial {
 /// Exposes a checked byte view only to the active frame decoder. The caller
 /// brings the coordinate scratch funded by the enclosing traversal.
 pub(in crate::physical_runtime) fn project_borrowed_root_route<T>(
-    lease: &PhysicalFrameLease,
+    lease: &dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
     context: ResidentAdmissionContext<'_>,
     capacity: u16,
@@ -101,19 +102,19 @@ pub(in crate::physical_runtime) struct IntegrityAdmittedResidentSegmentMembershi
 }
 
 pub(in crate::physical_runtime) struct IntegrityAdmittedResidentRootRoutingView<'frame> {
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
     decoded: Option<PhysicalRootRoutingBlock>,
 }
 
 pub(in crate::physical_runtime) struct IntegrityAdmittedResidentSegmentMembershipView<'frame> {
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
     decoded: Option<PhysicalSegmentMembershipBlock>,
 }
 
 pub(in crate::physical_runtime) fn admit_resident_root_routing_block<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
     context: ResidentAdmissionContext<'_>,
 ) -> Result<IntegrityAdmittedResidentRootRoutingBlock<'frame>, ResidentIntegrityAdmissionDenial> {
@@ -136,7 +137,7 @@ pub(in crate::physical_runtime) fn admit_resident_root_routing_block<'frame>(
 }
 
 pub(in crate::physical_runtime) fn admit_resident_segment_membership_block<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
     context: ResidentAdmissionContext<'_>,
 ) -> Result<IntegrityAdmittedResidentSegmentMembershipBlock<'frame>, ResidentIntegrityAdmissionDenial>
@@ -160,7 +161,7 @@ pub(in crate::physical_runtime) fn admit_resident_segment_membership_block<'fram
 }
 
 fn bind_root_routing<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     input: UntrustedPhysicalArtifact<'frame>,
     validated: IntegrityValidatedRootRoutingBlock<'frame>,
     context: ResidentAdmissionContext<'_>,
@@ -178,7 +179,7 @@ fn bind_root_routing<'frame>(
 }
 
 fn bind_segment_membership<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     input: UntrustedPhysicalArtifact<'frame>,
     validated: IntegrityValidatedSegmentMembershipBlock<'frame>,
     context: ResidentAdmissionContext<'_>,

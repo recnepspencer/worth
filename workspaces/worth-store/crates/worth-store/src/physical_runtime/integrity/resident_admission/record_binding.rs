@@ -1,4 +1,5 @@
-use worth_store_buffer_pool::{PhysicalFrameLease, PhysicalResidentFrameGeneration};
+use super::frame_image::ResidentFrameImage;
+use worth_store_buffer_pool::PhysicalResidentFrameGeneration;
 use worth_store_physical_format::integrity::{
     PhysicalArtifactScope, PhysicalIntegrityValidationRecord,
 };
@@ -9,17 +10,17 @@ use crate::physical_runtime::lifecycle::{LifecycleState, LifecycleStateSnapshot}
 
 /// Private binding of one descriptive C6 record to its live Store incarnation.
 pub(super) struct ResidentIntegrityRecordBinding<'lease> {
-    lease: &'lease PhysicalFrameLease,
+    lease: &'lease dyn ResidentFrameImage,
     lifecycle: std::sync::Arc<LifecycleState>,
     lifecycle_snapshot: LifecycleStateSnapshot,
-    frame_generation: PhysicalResidentFrameGeneration,
+    frame_generation: Option<PhysicalResidentFrameGeneration>,
     scope: PhysicalArtifactScope,
     record: PhysicalIntegrityValidationRecord,
 }
 
 impl<'lease> ResidentIntegrityRecordBinding<'lease> {
     pub(super) fn bind_fresh(
-        lease: &'lease PhysicalFrameLease,
+        lease: &'lease dyn ResidentFrameImage,
         lifecycle: std::sync::Arc<LifecycleState>,
         lifecycle_snapshot: LifecycleStateSnapshot,
         scope: PhysicalArtifactScope,
@@ -46,7 +47,7 @@ impl<'lease> ResidentIntegrityRecordBinding<'lease> {
     }
 
     pub(super) fn reuse_exact(
-        lease: &'lease PhysicalFrameLease,
+        lease: &'lease dyn ResidentFrameImage,
         lifecycle: std::sync::Arc<LifecycleState>,
         lifecycle_snapshot: LifecycleStateSnapshot,
         scope: PhysicalArtifactScope,
@@ -69,7 +70,7 @@ impl<'lease> ResidentIntegrityRecordBinding<'lease> {
 
     pub(super) fn enter_owner_decoder(
         &self,
-    ) -> Result<&'lease PhysicalFrameLease, ResidentIntegrityAdmissionDenial> {
+    ) -> Result<&'lease dyn ResidentFrameImage, ResidentIntegrityAdmissionDenial> {
         self.require_current_binding()?;
         Ok(self.lease)
     }
@@ -101,7 +102,7 @@ impl<'lease> ResidentIntegrityRecordBinding<'lease> {
     }
 
     fn new(
-        lease: &'lease PhysicalFrameLease,
+        lease: &'lease dyn ResidentFrameImage,
         lifecycle: std::sync::Arc<LifecycleState>,
         lifecycle_snapshot: LifecycleStateSnapshot,
         scope: PhysicalArtifactScope,

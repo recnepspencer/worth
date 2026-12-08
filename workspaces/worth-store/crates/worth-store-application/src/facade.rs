@@ -127,6 +127,9 @@ pub use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
 /// The commit acknowledgement policy a Home declares and the crash class
 /// each acknowledged commit reaches.
 pub use worth_store::physical_runtime::{AchievedDurability, StoreCommitDurability};
+pub use worth_store::physical_runtime::{
+    BudgetEnvelopeDenial, FrameCacheStats, StorageBudgetConfig, StorageBudgetEnvelope,
+};
 pub use worth_store_ordered_journal::facade::WalGroupCommitPolicy;
 
 pub use crate::signal_medium::HomeSignalInitialSourceDenial;

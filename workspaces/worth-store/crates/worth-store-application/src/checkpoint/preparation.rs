@@ -225,7 +225,10 @@ fn capture_staged(
         (&signal, query),
         (previous.as_ref(), staging, records),
         anchor_generation,
-        serving.ordered_journal_batch_bytes(),
+        (
+            serving.ordered_journal_batch_bytes(),
+            serving.storage_budget().max_chunk_bytes(),
+        ),
         execution,
     )
 }
@@ -261,7 +264,7 @@ fn frame(
         &AnchoredRecords<'_>,
     ),
     generation: u64,
-    maximum_inline_bytes: u64,
+    (maximum_inline_bytes, maximum_chunk_bytes): (u64, u64),
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<PreparedHomeCheckpoint, ApplicationHomeCheckpointDenial> {
     use ApplicationHomeCheckpointDenial as Denial;
@@ -269,7 +272,7 @@ fn frame(
         .stage_publication_members(
             previous.map_or(&[], |manifest| manifest.members()),
             (staging, records),
-            crate::open::physical_admission::active_budget().max_chunk_bytes(),
+            maximum_chunk_bytes,
             execution,
         )
         .map_err(Denial::Native)?;

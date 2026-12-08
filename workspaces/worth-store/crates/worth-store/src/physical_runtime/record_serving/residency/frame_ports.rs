@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+mod arena_reuse;
 mod committed_frames;
 #[cfg(feature = "certification-test-authority")]
 mod observation;
@@ -39,6 +40,7 @@ use super::residency_observation::{
 #[derive(Clone)]
 pub(in crate::physical_runtime) struct RecordFramePorts {
     pool: PhysicalResidencyPool,
+    frame_cache: Arc<crate::physical_runtime::cache::PhysicalFrameCache>,
     loader: BoundedFrameLoader,
     publisher: BoundedCandidateFramePublisher,
     writeback_clean: Arc<FrameWritebackCleanAuthority>,
@@ -49,60 +51,6 @@ pub(in crate::physical_runtime) struct RecordFramePorts {
 }
 
 impl RecordFramePorts {
-    pub(in crate::physical_runtime::record_serving) fn drain_writeback_fence(
-        &self,
-        range: worth_store_physical_format::ExtentArenaRange,
-        barrier: worth_store_buffer_pool::ArenaReuseBarrier,
-        reuse: worth_store_physical_format::ExtentAllocationGeneration,
-    ) -> Result<
-        worth_store_physical_format::ArenaExtentFrameIdentity,
-        worth_store_buffer_pool::WritebackFenceDrainDenial,
-    > {
-        let res = self.pool.drain_writeback_fence(range, barrier, reuse);
-        #[cfg(any(test, feature = "certification-test-authority"))]
-        crate::physical_runtime::barrier_trace::note_fence_drain(range, &res);
-        res
-    }
-
-    pub(in crate::physical_runtime::record_serving) fn drain_recovered_cancelled_fence(
-        &self,
-        range: worth_store_physical_format::ExtentArenaRange,
-        barrier: worth_store_buffer_pool::ArenaReuseBarrier,
-        covered_at: worth_store_physical_format::ExtentAllocationGeneration,
-    ) -> Result<
-        worth_store_physical_format::ArenaExtentFrameIdentity,
-        worth_store_buffer_pool::WritebackFenceDrainDenial,
-    > {
-        self.pool
-            .drain_recovered_cancelled_fence(range, barrier, covered_at)
-    }
-
-    pub(in crate::physical_runtime) fn seed_arena_generation_floor(
-        &self,
-        floor: worth_store_physical_format::ExtentAllocationGeneration,
-    ) {
-        self.pool.seed_arena_generation_floor(floor);
-    }
-
-    pub(in crate::physical_runtime::record_serving) fn require_arena_frame_identity(
-        &self,
-        key: worth_store_buffer_pool::PhysicalFrameKey,
-        expected: worth_store_physical_format::ArenaExtentFrameIdentity,
-    ) -> Result<(), PhysicalResidencyDenial> {
-        let res = self.pool.require_arena_frame_identity(key, expected);
-        #[cfg(any(test, feature = "certification-test-authority"))]
-        crate::physical_runtime::barrier_trace::note_stale_frame(expected, &res);
-        res
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn certification_active_arena_generation(
-        &self,
-        range: worth_store_physical_format::ExtentArenaRange,
-    ) -> worth_store_physical_format::ExtentAllocationGeneration {
-        self.pool.active_arena_generation(range)
-    }
-
     pub(in crate::physical_runtime) fn store_identity(
         &self,
     ) -> worth_store_physical_format::store_namespace::StableStoreIdentity {
@@ -121,6 +69,9 @@ impl RecordFramePorts {
         let resident_integrity_counters =
             Arc::new(crate::physical_runtime::ResidentAdmissionCounterCells::default());
         Ok(Self {
+            frame_cache: Arc::new(crate::physical_runtime::cache::PhysicalFrameCache::new(
+                usize::try_from(limits.resident_bytes()).unwrap_or(usize::MAX),
+            )),
             loader: BoundedFrameLoader::new(pool.clone()),
             publisher: BoundedCandidateFramePublisher::new(
                 pool.clone(),
@@ -134,6 +85,12 @@ impl RecordFramePorts {
             #[cfg(feature = "certification-test-authority")]
             candidate_counters,
         })
+    }
+
+    pub(in crate::physical_runtime) fn frame_cache(
+        &self,
+    ) -> &Arc<crate::physical_runtime::cache::PhysicalFrameCache> {
+        &self.frame_cache
     }
 
     pub(in crate::physical_runtime::record_serving) const fn loader(
@@ -278,6 +235,7 @@ impl RecordFramePorts {
         self.writeback_counters.snapshot()
     }
     pub(in crate::physical_runtime) fn close(&self) -> PhysicalResidencyShutdown {
+        self.frame_cache.close();
         self.pool.close()
     }
 
@@ -293,6 +251,8 @@ impl RecordFramePorts {
         coordinates
             .iter()
             .filter(|coordinate| {
+                self.frame_cache
+                    .evict_clean(self.frame_cache.current_key(**coordinate));
                 self.pool
                     .invalidate_clean(worth_store_buffer_pool::PhysicalFrameKey::new(
                         self.pool.store_identity(),

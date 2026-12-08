@@ -1,4 +1,4 @@
-use worth_store_buffer_pool::PhysicalFrameLease;
+use super::frame_image::ResidentFrameImage;
 use worth_store_physical_format::integrity::{
     validate_bootstrap_catalog, BootstrapCatalogIntegrityValidation,
     IntegrityValidatedBootstrapCatalog, PhysicalArtifactScope, UntrustedPhysicalArtifact,
@@ -23,7 +23,7 @@ pub(in crate::physical_runtime) struct ResidentBootstrapCatalogProjection {
 }
 
 pub(in crate::physical_runtime) fn admit_resident_bootstrap_catalog<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
     context: ResidentAdmissionContext<'_>,
 ) -> Result<IntegrityAdmittedResidentBootstrapCatalog<'frame>, ResidentIntegrityAdmissionDenial> {
@@ -46,7 +46,7 @@ pub(in crate::physical_runtime) fn admit_resident_bootstrap_catalog<'frame>(
 }
 
 fn bind_bootstrap<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     input: UntrustedPhysicalArtifact<'frame>,
     validated: IntegrityValidatedBootstrapCatalog<'frame>,
     context: ResidentAdmissionContext<'_>,

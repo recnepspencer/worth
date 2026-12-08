@@ -1,4 +1,5 @@
 mod bounded_loader;
+mod cached_frame;
 mod loaded_frame;
 mod read_source;
 #[cfg(feature = "certification-test-authority")]

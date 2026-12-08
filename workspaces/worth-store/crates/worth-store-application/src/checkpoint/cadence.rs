@@ -168,7 +168,7 @@ fn home_trigger_due(
     // the WAL written since the last completed checkpoint has its own bound.
     admitted_since_checkpoint >= generation_budget
         || serving.physical_retention_checkpoint_due()
-        || uncovered_wal_bytes >= limits.wal_bytes().get()
+        || uncovered_wal_bytes >= limits.effective_wal_bytes(serving.storage_budget())
 }
 fn name(name: &'static str) -> OrderedJournalName {
     OrderedJournalName::new(name).expect("closed checkpoint journal")

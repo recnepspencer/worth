@@ -5,7 +5,7 @@ mod fence;
 #[cfg(test)]
 mod ordered_journal_tests;
 #[cfg(test)]
-mod serving_tests;
+pub(super) mod serving_tests;
 #[cfg(test)]
 mod tests;
 
