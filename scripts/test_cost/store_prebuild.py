@@ -14,7 +14,6 @@ from native_features import load as load_native_features, validate as validate_n
 
 
 REQUESTS = [
-    {'package': 'store-test-runner', 'binary': 'store-test-runner', 'features': []},
     {'package': 'worth-store', 'binary': 'physical_media_os_observer', 'features': []},
     {'package': 'worth-store-inspect', 'binary': 'worth-store-inspect', 'features': []},
     {'package': 'worth-store', 'binary': 'physical_store_c8_writer',

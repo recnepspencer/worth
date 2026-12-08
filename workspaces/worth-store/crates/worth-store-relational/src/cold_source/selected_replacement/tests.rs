@@ -19,7 +19,7 @@ fn publish(source: &StoreColdSource, generation: u64, bytes: &[u8]) -> AnchoredR
                 AnchoredRecordName::new("home.checkpoint").unwrap(),
                 generation,
                 b"original selected payload".to_vec(),
-                worth_store_testkit_store::fixture::placement(),
+                crate::cold_source::test_store::placement(),
                 PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
             )
             .with_members(vec![AnchoredRecordMember::New {

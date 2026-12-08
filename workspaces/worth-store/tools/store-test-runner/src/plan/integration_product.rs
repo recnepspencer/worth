@@ -104,7 +104,6 @@ const COURTS: &[(&str, &str)] = &[
         "worth-store-court-application",
         "worth_store_court_application",
     ),
-    ("worth-store-court-source", "worth_store_court_source"),
     ("worth-store-court-store", "worth_store_court_store"),
     (
         "worth-store-court-store-replication-physical-record-journeys-durability-admission",
@@ -129,10 +128,6 @@ const COURTS: &[(&str, &str)] = &[
     (
         "worth-store-court-physical-format",
         "worth_store_court_physical_format",
-    ),
-    (
-        "worth-store-court-physical-format-integrity",
-        "worth_store_court_physical_format_integrity",
     ),
     (
         "worth-store-court-store-replication-store-physical-blob-journeys",

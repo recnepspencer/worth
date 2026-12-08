@@ -5,9 +5,6 @@ use worth_relational::facade::{
     publication::PatchStreamPosition, storage::RelationalStorageUnavailableCause as Cause,
     transactions::RelationalExecutionDenialCause,
 };
-use worth_store_ordered_journal::facade::{
-    OrderedJournalRegistry, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
-};
 
 #[test]
 fn damaged_protected_journal_envelope_records_sticky_damage_without_recontacting_store() {
@@ -86,17 +83,7 @@ fn damaged_protected_journal_envelope_records_sticky_damage_without_recontacting
     );
 
     // Reopen Store cleanly (empty cache) and recover the cold journal-backed catalog.
-    let (format, _, access) = physical::configuration();
-    let media = physical::media(directory.path());
-    let registry = OrderedJournalRegistry::declare(
-        3,
-        &[RELATIONAL_CANONICAL_COMMITS, RELATIONAL_BRANCH_TRANSITIONS],
-        &["home.checkpoint"],
-    )
-    .unwrap();
-    let admission = PhysicalRecordOpen::new(format, access, physical::durability(&media))
-        .with_journal_registry(registry);
-    let serving = Arc::new(physical::success(media.open_record_store(admission)));
+    let serving = Arc::new(test_store::reopen(directory.path()));
     let source = StoreColdSource::new(serving.clone());
     let mut recovered = runtime(&serving, &source, &selected, &schema);
     let recovery = RelationalDurableRecoverySource::new(None, tail, transitions, source.clone());

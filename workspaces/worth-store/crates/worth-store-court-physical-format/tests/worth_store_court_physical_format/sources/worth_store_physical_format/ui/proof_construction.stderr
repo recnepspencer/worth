@@ -120,7 +120,7 @@ error: cannot construct `IntegrityValidatedWalFrame<'_>` with struct literal syn
 64 |         inspected: supplied(),
    |         --------------------- private field
    |
-   = note: ...and other private fields `lsn_start`, `lsn_end`, `identity_digest`, `payload_digest`, `payload_range` and `validation_record` that were not provided
+   = note: ...and other private fields `header`, `payload_range` and `validation_record` that were not provided
 
 error: cannot construct `IntegrityValidatedExtentChunkFrame<'_>` with struct literal syntax due to private fields
   --> tests/ui/proof_construction.rs:69:19

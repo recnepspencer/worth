@@ -25,7 +25,7 @@ fn cold_port_reads_current_members_carried_members_and_bounded_journal_payloads(
                     anchor,
                     generation,
                     vec![generation as u8 + 1],
-                    worth_store_testkit_store::fixture::placement(),
+                    crate::cold_source::test_store::placement(),
                     PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
                 )
                 .with_members(members),
@@ -63,7 +63,7 @@ fn cold_port_reads_current_members_carried_members_and_bounded_journal_payloads(
         .publish(OrderedJournalPublication::new(
             1,
             commit.clone(),
-            worth_store_testkit_store::fixture::placement(),
+            crate::cold_source::test_store::placement(),
             PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
         ))
         .unwrap();

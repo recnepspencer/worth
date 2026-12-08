@@ -56,7 +56,7 @@ fn checkpoint_replacement_carries_a_member_until_its_last_read_custody_drops() {
                     anchor,
                     generation,
                     prepared.bytes().to_vec(),
-                    worth_store_testkit_store::fixture::placement(),
+                    crate::cold_source::test_store::placement(),
                     PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
                 )
                 .with_members(members),
@@ -81,7 +81,7 @@ fn checkpoint_replacement_carries_a_member_until_its_last_read_custody_drops() {
                 anchor,
                 initial,
                 previous.bytes().to_vec(),
-                worth_store_testkit_store::fixture::placement(),
+                crate::cold_source::test_store::placement(),
                 PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
             )
             .with_members(

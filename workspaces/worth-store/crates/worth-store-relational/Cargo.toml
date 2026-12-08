@@ -21,7 +21,6 @@ worth-store-physical-format.workspace = true
 worth-store.workspace = true
 sha2 = "0.10"
 [dev-dependencies]
-worth-store-testkit-store = { path = "../worth-store-testkit-store" }
 "tempfile" = "3"
 
 

@@ -74,7 +74,7 @@ pub(super) fn directory(execution: &ExecutionRequest<'_, '_>) -> Directory {
             .schema_registry(schema.clone())
             .build_durable(Box::new(crate::journal_medium::StoreJournalMedium::new(
                 serving.clone(),
-                worth_store_testkit_store::fixture::placement(),
+                crate::cold_source::test_store::placement(),
                 source.clone(),
                 Arc::new(NoAcknowledgement),
             )))
@@ -134,7 +134,7 @@ pub(super) fn directory(execution: &ExecutionRequest<'_, '_>) -> Directory {
                 anchor,
                 0,
                 prepared.bytes().to_vec(),
-                worth_store_testkit_store::fixture::placement(),
+                crate::cold_source::test_store::placement(),
                 PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
             )
             .with_members(members),

@@ -355,28 +355,3 @@ frontier = []
 area = "native-cost"
 owners = ["cost"]
 delegates = []
-
-[[splits]]
-court = "worth-store-court-physical-format"
-frontier = ["worth-store-physical-format"]
-area = "format"
-owners = [
-  "cost/physical_format",
-  "oracle/offline_integrity_observer",
-  "oracle/physical_format",
-  "oracle/support",
-  "physical_format",
-  "store_inspection",
-]
-delegates = []
-
-[[splits]]
-court = "worth-store-court-physical-format-integrity"
-frontier = ["worth-store-physical-format"]
-area = "integrity"
-owners = [
-  "compile_fail/physical_integrity",
-  "oracle/physical_integrity",
-  "physical_integrity",
-]
-delegates = []

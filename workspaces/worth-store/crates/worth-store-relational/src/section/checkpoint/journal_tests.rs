@@ -18,12 +18,8 @@ use worth_relational::facade::{
 };
 use worth_store::physical_runtime::{
     AnchoredRecordMember, AnchoredRecordName, AnchoredRecordPublication, AnchoredRecordPublished,
-    PhysicalMutationDeadline, PhysicalRecordOpen, ServingPhysicalRuntime,
+    PhysicalMutationDeadline, ServingPhysicalRuntime,
 };
-use worth_store_ordered_journal::facade::{
-    OrderedJournalRegistry, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
-};
-use worth_store_testkit_store::physical_record_journeys as physical;
 mod selection;
 use selection::Selected;
 
@@ -37,7 +33,7 @@ fn runtime(
         .schema_registry(schema.clone())
         .build_durable(Box::new(crate::journal_medium::StoreJournalMedium::new(
             serving.clone(),
-            worth_store_testkit_store::fixture::placement(),
+            crate::cold_source::test_store::placement(),
             source.clone(),
             selected.clone(),
         )))
@@ -213,7 +209,7 @@ fn journal_checkpoint_selection_rehomes_covered_history_and_preserves_uncovered_
                 AnchoredRecordName::new("home.checkpoint").unwrap(),
                 0,
                 prepared.bytes().to_vec(),
-                worth_store_testkit_store::fixture::placement(),
+                crate::cold_source::test_store::placement(),
                 PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
             )
             .with_members(members),
@@ -263,17 +259,7 @@ fn journal_checkpoint_selection_rehomes_covered_history_and_preserves_uncovered_
         damaged > 0,
         "actual original physical payload chunk must be found; never skip zero matches"
     );
-    let (format, _, access) = physical::configuration();
-    let media = physical::media(directory.path());
-    let registry = OrderedJournalRegistry::declare(
-        3,
-        &[RELATIONAL_CANONICAL_COMMITS, RELATIONAL_BRANCH_TRANSITIONS],
-        &["home.checkpoint"],
-    )
-    .unwrap();
-    let admission = PhysicalRecordOpen::new(format, access, physical::durability(&media))
-        .with_journal_registry(registry);
-    let serving = Arc::new(physical::success(media.open_record_store(admission)));
+    let serving = Arc::new(test_store::reopen(directory.path()));
     let source = StoreColdSource::new(serving.clone());
     let read = read_expected(&source, version, execution).unwrap();
     source
