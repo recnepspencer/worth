@@ -125,9 +125,7 @@ fn prepare(
                         )
                         .into());
                     };
-                    let admitted = predecessor
-                        .binding
-                        .consume(|admitted| admitted.into_description());
+                    let admitted = predecessor.binding.into_description();
                     let predecessor_bytes = encode_binding(&admitted, execution)?;
                     if recorded != &*predecessor_bytes.bytes {
                         let rostered =
@@ -209,7 +207,7 @@ fn prepare(
     let size = codec::size(runtime, &profile, binding_bytes.bytes.len())
         .filter(|size| *size <= MAXIMUM_DESCRIPTOR_BYTES)
         .ok_or(Denial::SizeLimit)?;
-    let payload = crate::frame_encoding::encode(size, execution, |bytes| {
+    let payload = crate::frame_encoding::encode_home_frame(size, execution, |bytes| {
         codec::emit(&descriptor, runtime, &profile, &binding_bytes.bytes, bytes)
     })
     .map_err(Denial::Execution)?;
@@ -229,6 +227,6 @@ fn encode_binding(
     let size = binding::size(binding)
         .filter(|size| *size <= MAXIMUM_DESCRIPTOR_BYTES)
         .ok_or(Denial::SizeLimit)?;
-    crate::frame_encoding::encode(size, execution, |bytes| binding::emit(binding, bytes))
+    crate::frame_encoding::encode_home_frame(size, execution, |bytes| binding::emit(binding, bytes))
         .map_err(Denial::Execution)
 }

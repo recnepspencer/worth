@@ -133,6 +133,30 @@ fn dependency_denials_and_allowlists_reject_only_disallowed_edges() {
     }
 }
 #[test]
+fn store_firewall_follows_package_roots_for_every_dependency_kind() {
+    let config: toml::Value = toml::from_str(include_str!("../../config/road1.toml")).unwrap();
+    let rule = table(&config, "dependency_denials")
+        .into_iter()
+        .find(|rule| !strings(rule, "source_roots").is_empty())
+        .expect("Store workspace firewall");
+    let mut store = Package {
+        name: "store-tool".into(),
+        manifest_path: "workspaces/worth-store/tools/store-tool/Cargo.toml".into(),
+        ..Default::default()
+    };
+    for kind in [None, Some("dev".into()), Some("build".into())] {
+        store.dependencies.push(Dependency {
+            name: "query-side-oracle".into(),
+            path: Some("workspaces/worth-query/crates/query-side-oracle".into()),
+            kind,
+            ..Default::default()
+        });
+    }
+    assert_eq!(dependencies("dependency_denials", rule, &store).len(), 3);
+    store.manifest_path = "workspaces/worth-query/crates/court/Cargo.toml".into();
+    assert!(dependencies("dependency_denials", rule, &store).is_empty());
+}
+#[test]
 fn categories_follow_top_level_directory_segments() {
     assert!(category_valid("process/serial/settlement.rs"));
     assert!(category_valid("sources/original/compile_fail/binding.rs"));
@@ -152,6 +176,7 @@ fn dependency_contracts_preserve_exact_versions_defaults_and_features() {
             name: "source".into(),
             dependencies: vec![Dependency {
                 name: "target".into(),
+                path: None,
                 kind: None,
                 req: req.into(),
                 uses_default_features: defaults,

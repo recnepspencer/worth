@@ -2,6 +2,7 @@
 
 use std::marker::PhantomData;
 
+use crate::application_home::{HomeReviewEntry, HomeReviewId, HomeReviewOpening, HomeReviewPhase};
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::application_home_integration::preview_resolved_merge;
 use worth_query_execution::facade::branch_merge::{
@@ -9,7 +10,6 @@ use worth_query_execution::facade::branch_merge::{
     WorthQueryReviewPacket,
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
-use worth_store_application::{HomeReviewEntry, HomeReviewId, HomeReviewOpening, HomeReviewPhase};
 
 use super::super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::super::decision::{operate, BranchOperation};

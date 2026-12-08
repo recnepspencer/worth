@@ -1,10 +1,11 @@
 //! Restore the branch audit projection of each committed World navigation.
 use super::{DirectoryHome, HomeCustodyReadmissionDenial as Denial};
+use crate::application_home::{HomeBranchAudit, HomeCustodyPrincipal};
 use worth_execution::ExecutionRequest;
-use worth_store_application::{HomeBranchAudit, HomeCustodyPrincipal};
 
 pub(super) fn reconcile(
     home: &DirectoryHome,
+    custody: &crate::application_home::HomeBranchCustody,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), Denial> {
     let recovered = home
@@ -12,7 +13,6 @@ pub(super) fn reconcile(
         .branch_port()
         .recovered_navigation_audits()
         .map_err(Denial::WorkspaceNavigationAudit)?;
-    let custody = home.branch_custody();
     for audit in recovered {
         let recorded = HomeBranchAudit {
             principal: HomeCustodyPrincipal::new(

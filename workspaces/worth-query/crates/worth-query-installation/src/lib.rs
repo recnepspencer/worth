@@ -88,9 +88,7 @@ mod package_validation_tests;
 /// Inspection accessors describe retained installed meaning; they do not grant
 /// execution, correction, recovery, or external-effect authority.
 pub mod facade {
-    pub use crate::application_home::{
-        WorthQueryHomeBindingAdmission, WorthQueryHomeBindingDenial,
-    };
+    pub use crate::application_home::WorthQueryHomeBindingDenial;
     #[doc(hidden)]
     pub use crate::application_operation::{
         InstalledOperationCatalog, InstalledOperationSource, InstalledOperationView,
@@ -132,10 +130,10 @@ pub mod facade {
         ApplicationRelationCardinality, ApplicationRelationCrossContextPolicy,
         ApplicationRelationDeletionPolicy, ApplicationRelationEndpoints,
         ApplicationRelationIntegrity, ApplicationRelationIntegrityRecord,
-        ApplicationRelationRecursionRecord,
         ApplicationRelationMinimumReachabilityRecord, ApplicationRelationOwnershipRecord,
-        ApplicationRelationRef, ApplicationRelationUniquenessScope, ApplicationScalarValueBinding,
-        ApplicationSchema, ApplicationSchemaBindingIdentity, ApplicationSchemaMember,
+        ApplicationRelationRecursionRecord, ApplicationRelationRef,
+        ApplicationRelationUniquenessScope, ApplicationScalarValueBinding, ApplicationSchema,
+        ApplicationSchemaBindingIdentity, ApplicationSchemaMember,
         ApplicationSignedAggregateValueBinding, ApplicationStructuredValueBinding,
         ApplicationValueDecodeDenial, ApplicationValueEncodeDenial,
         ApplicationValueValidationDenial, DeclaredApplicationFieldValue, EqualityPosture,

@@ -133,10 +133,11 @@ pub(super) fn stage(
             .ordered_journal(OrderedJournalName::new(subject.journal().name()).ok()?)
             .ok()?;
         let position = journal.next_staged_position().ok()?;
-        let input = crate::frame_encoding::encode(subject.as_bytes().len(), execution, |out| {
-            out.extend_from_slice(subject.as_bytes())
-        })
-        .ok()?;
+        let input =
+            crate::frame_encoding::encode_home_frame(subject.as_bytes().len(), execution, |out| {
+                out.extend_from_slice(subject.as_bytes())
+            })
+            .ok()?;
         let milliseconds = crate::deadline::milliseconds(execution, 120_000).ok()?;
         let deadline = PhysicalMutationDeadline::after_milliseconds(milliseconds)?;
         let mut publication =

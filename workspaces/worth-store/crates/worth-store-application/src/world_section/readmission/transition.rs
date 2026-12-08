@@ -128,9 +128,7 @@ where
     pub fn stage_home_program_transition_intent(
         &mut self,
         reserved: crate::ReservedApplicationHomeTransitionPlan,
-        successor: worth_proof::AdmittedApplicationHomeBinding<
-            worth_query_installation::facade::WorthQueryHomeBindingAdmission,
-        >,
+        successor: worth_foundational::facade::InstalledApplicationHomeBinding,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), crate::ApplicationHomeTransitionIntentDenial> {
         crate::open::readmission::transition::stage_intent(

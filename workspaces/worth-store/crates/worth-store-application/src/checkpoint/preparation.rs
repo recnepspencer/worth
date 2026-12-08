@@ -138,29 +138,12 @@ fn capture_in_scope(
     let signal = signal
         .capture(execution)
         .map_err(|cause| Denial::Signal(Box::new(cause)))?;
-    let forks = owner
-        .forks
-        .get()
-        .and_then(std::sync::Weak::upgrade)
-        .ok_or_else(|| Denial::Forks(Box::new(crate::HomeForkDenial::OwnerUnavailable)))?;
-    let forks = forks
-        .checkpoint(execution)
-        .map_err(|cause| Denial::Forks(Box::new(cause)))?;
-    let custody = owner
-        .branch_custody
-        .get()
-        .and_then(std::sync::Weak::upgrade)
-        .ok_or_else(|| {
-            Denial::BranchCustody(Box::new(crate::HomeBranchCustodyDenial::OwnerUnavailable))
-        })?;
-    let custody = custody
-        .checkpoint(&world, execution)
-        .map_err(|cause| Denial::BranchCustody(Box::new(cause)))?;
+    let sections = super::application_sections::capture(serving, owner, &world, execution)?;
     capture_after_world(
         serving,
         execution,
         world,
-        (signal, (&forks.bytes, &custody.bytes)),
+        (signal, sections.bytes()),
         native,
     )
 }
@@ -301,7 +284,7 @@ fn frame(
         })
         .filter(|size| *size <= 1 << 30)
         .ok_or(Denial::SizeLimit)?;
-    let payload = crate::frame_encoding::encode(size, execution, |bytes| {
+    let payload = crate::frame_encoding::encode_home_frame(size, execution, |bytes| {
         super::manifest::emit(
             &native.admission_section(),
             world.bytes(),

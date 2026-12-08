@@ -9,10 +9,10 @@
 //! 4. Batched streaming relation attachment aborts on tight execution work ceilings
 //!    during traversal preparation and retained-target sort charging.
 
-use worth_query_host::facade::WorthQueryHomeCloseOptions;
-use worth_query_host::facade::PreviewMode;
 use std::fmt::Write as _;
 use std::num::NonZeroUsize;
+use worth_query_host::facade::PreviewMode;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 use worth_query_decl::facade::application_program::ApplicationProgramAuthoring;
 use worth_query_decl::facade::application_schema::ApplicationSchema;
@@ -21,12 +21,12 @@ use worth_query_host::facade::{
     application_contribution::with_bootstrap_advancement,
     application_installation::{WorthQueryApplicationLimits, WorthQueryApplicationProgramRoster},
     historical_cursor::{
-        AdmittedQueryWindowBinding, AdmittedQueryWindowPage, AdmittedQueryWindowSource,
-        CancellationSource, CanonicalKeyDomain, CommitId, ExecutionRequest,
-        HistoricalBasisRetentionKind, HistoricalQueryContract, HistoricalReadDenial,
-        SchemaVersionIdentity, SerialMemoryBudget, SerialRequest, PROJECTION_QUERY_ROWS,
+        AdmittedQueryWindowBinding, CancellationSource, CanonicalKeyDomain, CommitId,
+        ExecutionRequest, HistoricalBasisRetentionKind, HistoricalQueryContract,
+        HistoricalReadDenial, SchemaVersionIdentity, SerialMemoryBudget, SerialRequest,
+        PROJECTION_QUERY_ROWS,
     },
-    primary_graph::{WorthQueryApplicationRootWindow, WorthQueryApplicationRootWindowBoundary},
+    primary_graph::WorthQueryApplicationRootWindow,
     WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest, WorthQueryHostSession,
     WorthQuerySessionQuery, DEFAULT_HOST_EXECUTION_POLICY,
 };
@@ -39,6 +39,9 @@ use super::retained_basis_cursor_security_court::{
     budget_with_window, open_custom_daymark, security_schema_version,
 };
 use super::schema::*;
+
+mod foreign_boundary;
+use foreign_boundary::ForeignBoundarySource;
 
 fn serial_req() -> SerialRequest {
     SerialRequest::from_memory(
@@ -65,28 +68,6 @@ fn expected_contract<Intent: WorthQuerySessionQuery<DaymarkSchema> + Clone>(
         PROJECTION_QUERY_ROWS,
         format!("query.binding.v3:{hex}"),
     )
-}
-
-struct ForeignBoundarySource<'home> {
-    branch_session: WorthQueryHostSession<'home, DaymarkSchema, DaymarkProgram>,
-    foreign_boundary: Option<WorthQueryApplicationRootWindowBoundary>,
-}
-
-impl AdmittedQueryWindowSource<TaskRow> for ForeignBoundarySource<'_> {
-    fn read_window(
-        &mut self,
-        _execution: &ExecutionRequest<'_, '_>,
-        window: WorthQueryApplicationRootWindow,
-    ) -> Result<AdmittedQueryWindowPage<TaskRow>, HistoricalReadDenial> {
-        let boundary = self.foreign_boundary.take().expect("foreign boundary once");
-        let forged_window = WorthQueryApplicationRootWindow::after(boundary, window.width());
-        let page = TasksByTitle { project: 2 }
-            .execute_in_session(&self.branch_session, None, Some(forged_window), None)
-            .expect("query executes on retained snapshot with foreign boundary")
-            .into_root_window_page()
-            .expect("window page emitted");
-        AdmittedQueryWindowPage::from_executed_page(page)
-    }
 }
 
 #[test]
@@ -146,7 +127,9 @@ fn retained_basis_cursor_rejects_foreign_snapshot_boundary_with_same_anchor_root
         .execute_in_session(
             &session,
             None,
-            Some(WorthQueryApplicationRootWindow::first(NonZeroUsize::new(4).unwrap())),
+            Some(WorthQueryApplicationRootWindow::first(
+                NonZeroUsize::new(4).unwrap(),
+            )),
             None,
         )
         .unwrap()
@@ -186,7 +169,9 @@ fn retained_basis_cursor_rejects_foreign_snapshot_boundary_with_same_anchor_root
         .execute_in_session(
             &branch_session,
             None,
-            Some(WorthQueryApplicationRootWindow::first(NonZeroUsize::new(1).unwrap())),
+            Some(WorthQueryApplicationRootWindow::first(
+                NonZeroUsize::new(1).unwrap(),
+            )),
             None,
         )
         .unwrap()
@@ -218,7 +203,9 @@ fn retained_basis_cursor_rejects_foreign_snapshot_boundary_with_same_anchor_root
 
     drop(malicious);
     drop((store, session, me));
-    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     let _ = std::fs::remove_dir_all(path);
 }
 
@@ -243,7 +230,9 @@ fn retained_basis_cursor_refused_prune_completes_without_deadlock_and_preserves_
         .execute_in_session(
             &session,
             None,
-            Some(WorthQueryApplicationRootWindow::first(NonZeroUsize::new(1).unwrap())),
+            Some(WorthQueryApplicationRootWindow::first(
+                NonZeroUsize::new(1).unwrap(),
+            )),
             None,
         )
         .unwrap()
@@ -299,7 +288,9 @@ fn retained_basis_cursor_refused_prune_completes_without_deadlock_and_preserves_
     assert!(home.close_branch(old_active).is_err());
 
     drop((store, session, me));
-    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     let _ = std::fs::remove_dir_all(path);
 }
 
@@ -332,7 +323,9 @@ fn retained_basis_cursor_open_in_advancement_automatically_retires_orphaned_bran
         store.record_inflight_retain_intent(&name).unwrap();
         drop(preview);
         drop((store, session, me));
-        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .unwrap()
+            .reclaim();
         name
     };
 
@@ -394,6 +387,8 @@ fn retained_basis_cursor_open_in_advancement_automatically_retires_orphaned_bran
     );
 
     drop((store, session, me));
-    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     let _ = std::fs::remove_dir_all(path);
 }

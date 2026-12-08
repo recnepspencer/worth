@@ -83,29 +83,23 @@ impl ApplicationProgramDefinition<HomeSchema> for OtherSuccessor {
     }
 }
 
-pub fn admitted_home_binding() -> worth_proof::AdmittedApplicationHomeBinding<
-    worth_query_installation::facade::WorthQueryHomeBindingAdmission,
-> {
+pub fn admitted_home_binding() -> worth_foundational::facade::InstalledApplicationHomeBinding {
     admitted_binding::<Program>()
 }
 
 /// A second real compiled program, under the same installed schema owner.
-pub fn admitted_transition_successor_binding() -> worth_proof::AdmittedApplicationHomeBinding<
-    worth_query_installation::facade::WorthQueryHomeBindingAdmission,
-> {
+pub fn admitted_transition_successor_binding(
+) -> worth_foundational::facade::InstalledApplicationHomeBinding {
     admitted_binding::<Successor>()
 }
 
-pub fn admitted_other_successor_binding() -> worth_proof::AdmittedApplicationHomeBinding<
-    worth_query_installation::facade::WorthQueryHomeBindingAdmission,
-> {
+pub fn admitted_other_successor_binding(
+) -> worth_foundational::facade::InstalledApplicationHomeBinding {
     admitted_binding::<OtherSuccessor>()
 }
 
 fn admitted_binding<Selected: ApplicationProgramDefinition<HomeSchema>>(
-) -> worth_proof::AdmittedApplicationHomeBinding<
-    worth_query_installation::facade::WorthQueryHomeBindingAdmission,
-> {
+) -> worth_foundational::facade::InstalledApplicationHomeBinding {
     let installed = installed_schema();
     let program = ApplicationProgramAuthoring::<HomeSchema, Selected>::begin()
         .validated_program()

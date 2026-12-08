@@ -6,7 +6,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use worth_execution::ExecutionRequest;
-use worth_query_execution::facade::primary_graph::KnownProjectedHeapBytes;
 use worth_relational::facade::history::CommitId;
 use worth_relational::facade::identity::VersionId;
 use worth_runtime_world::facade::{
@@ -216,7 +215,7 @@ impl MemoryHistoricalBasisStore {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn open_admitted_query_cursor<'a, Row: KnownProjectedHeapBytes + 'a>(
+    pub fn open_admitted_query_cursor<'a, Row: 'a>(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         commit_id: CommitId,
@@ -253,7 +252,7 @@ impl MemoryHistoricalBasisStore {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn resume_admitted_query_cursor_wire<'a, Row: KnownProjectedHeapBytes + 'a>(
+    pub fn resume_admitted_query_cursor_wire<'a, Row: 'a>(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         wire: &str,
@@ -279,7 +278,7 @@ impl MemoryHistoricalBasisStore {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn resume_admitted_query_cursor<'a, Row: KnownProjectedHeapBytes + 'a>(
+    pub fn resume_admitted_query_cursor<'a, Row: 'a>(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         token: &RetainedBasisToken,
@@ -321,7 +320,7 @@ impl MemoryHistoricalBasisStore {
         self.admit_query_window_locked(entry, token.clone(), expected_binding, build_source)
     }
 
-    fn admit_query_window_locked<'a, Row: KnownProjectedHeapBytes + 'a>(
+    fn admit_query_window_locked<'a, Row: 'a>(
         &self,
         entry: &RetainedBasisRecord,
         token: RetainedBasisToken,

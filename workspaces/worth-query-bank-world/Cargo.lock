@@ -4160,6 +4160,7 @@ dependencies = [
 name = "worth-query-host"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.3",
  "serde",
  "sha2",
  "worth-execution",
@@ -4450,6 +4451,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
  "worth-execution",
  "worth-foundational",
  "worth-foundational-identities",
@@ -4513,8 +4515,6 @@ dependencies = [
  "worth-foundational",
  "worth-foundational-identities",
  "worth-proof",
- "worth-query-execution",
- "worth-query-installation",
  "worth-relational",
  "worth-runtime-bridge",
  "worth-runtime-world",

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, MutexGuard};
 
+use crate::application_home::{HomeForkEntry, HomeForkId, HomeForkPhase};
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::{
@@ -19,7 +20,6 @@ use worth_query_execution::facade::{
     },
 };
 use worth_runtime_world::facade::{LeaseState, ProductBranchIncarnation};
-use worth_store_application::{HomeForkEntry, HomeForkId, HomeForkPhase};
 
 use super::creation::maintenance_time;
 use super::environments::{origin_branch, EnvironmentForks};
@@ -272,7 +272,7 @@ impl<S: ApplicationSchema> ForkSettlement<'_, S> {
 /// Fence an elapsed lease before admitting any new use of the fork.
 pub(super) fn require_active_lease<S: ApplicationSchema>(
     graph: &WorthQueryPrimaryGraphApplicationRuntime<S>,
-    retention: &worth_store_application::HomeForkRetention,
+    retention: &crate::application_home::HomeForkRetention,
     entry: &HomeForkEntry,
 ) -> Result<worth_runtime_world::facade::PinId, ForkDenial> {
     let (HomeForkPhase::Published, Some(pin)) = (entry.phase, entry.pin) else {

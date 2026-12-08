@@ -1,20 +1,28 @@
-//! Store owns one original opaque Query journal endpoint through its terminal.
+//! Store-owned publication and readmission of opaque application records.
 use worth_store_ordered_journal::facade::OrderedJournalName;
 #[cfg(test)]
 mod admission_contention;
 #[cfg(test)]
 mod admission_visibility;
+mod checkpoint;
 #[cfg(test)]
 mod native_contention;
+mod output_blobs;
+pub use checkpoint::ApplicationJournalCheckpoints;
 mod publication;
+pub use output_blobs::{HomeOutputBlobs, OutputBlobDenial, StoreOutputBlob};
 mod staging;
 use publication::{QueryJournalNativeProgress, QueryJournalPublication};
 use std::sync::{Arc, Mutex, Weak};
 use worth_execution::ExecutionRequest;
 use worth_store::physical_runtime::*;
 
+mod stream;
+pub use stream::QueryJournalStreamId;
+
+/// Refusal from the Store journal, independent of the record's meaning.
 #[derive(Debug)]
-pub(crate) enum QueryJournalDenial {
+pub enum QueryJournalDenial {
     PrefixMismatch,
     IdentityExhausted,
     FrameTooLarge { bytes: u64, maximum: u64 },
@@ -26,32 +34,50 @@ pub(crate) enum QueryJournalDenial {
     Execution(worth_execution::WorkCeilingDenial),
     Storage(String),
 }
+/// Fate of the original publication identified by its position and payload digest.
 #[derive(Debug)]
-pub(crate) enum QueryJournalPublicationOutcome {
+pub enum QueryJournalPublicationOutcome {
     Pending,
     Committed { position: u64, digest: [u8; 32] },
     ProvenNoEffect { position: u64, digest: [u8; 32] },
     Refused(QueryJournalDenial),
     Unresolved,
 }
-pub(crate) struct ApplicationQueryJournal {
+/// One Home-issued endpoint over the original publication for an opaque stream.
+///
+/// Handles share the original publication and staged tickets. The endpoint
+/// holds weak physical custody, so retaining it cannot keep the Home open.
+pub struct ApplicationQueryJournal {
     serving: Weak<ServingPhysicalRuntime>,
-    name: &'static str,
+    stream: QueryJournalStreamId,
+    checkpoint_source: Mutex<checkpoint::CheckpointSource>,
+    admitted: std::sync::atomic::AtomicBool,
     publication: Mutex<Option<Box<QueryJournalPublication>>>,
     staged: Mutex<Vec<staging::StagedFrame>>,
     stop_next_prepared: std::sync::atomic::AtomicBool,
 }
 impl ApplicationQueryJournal {
-    pub(crate) fn new(serving: &Arc<ServingPhysicalRuntime>, name: &'static str) -> Self {
+    pub(crate) fn new(serving: &Arc<ServingPhysicalRuntime>, stream: QueryJournalStreamId) -> Self {
         Self {
             serving: Arc::downgrade(serving),
-            name,
+            stream,
+            checkpoint_source: Mutex::new(checkpoint::CheckpointSource::Empty),
+            admitted: std::sync::atomic::AtomicBool::new(false),
             publication: Mutex::new(None),
             staged: Mutex::new(Vec::new()),
             stop_next_prepared: std::sync::atomic::AtomicBool::new(false),
         }
     }
-    pub(crate) fn admit_prefix(
+    pub(crate) fn with_checkpoint_source(
+        mut self,
+        source: crate::checkpoint::SelectedHomeSource,
+    ) -> Self {
+        self.checkpoint_source = Mutex::new(checkpoint::CheckpointSource::Selected(source));
+        self
+    }
+
+    /// Compare the owner's reconstructed prefix with the current durable head.
+    pub fn admit_prefix(
         &self,
         position: u64,
         digest: [u8; 32],
@@ -65,6 +91,30 @@ impl ApplicationQueryJournal {
         }
         Ok(())
     }
+    /// Verify and record the prefix reconstructed by the stream's owner.
+    pub fn readmit_prefix(
+        &self,
+        position: u64,
+        digest: [u8; 32],
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), QueryJournalDenial> {
+        self.admit_prefix(position, digest, request)?;
+        self.admitted
+            .store(true, std::sync::atomic::Ordering::Release);
+        self.release_checkpoint_source();
+        Ok(())
+    }
+
+    pub(crate) fn require_readmitted(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), QueryJournalDenial> {
+        self.require_admitted(
+            self.admitted.load(std::sync::atomic::Ordering::Acquire),
+            request,
+        )
+    }
+
     pub(crate) fn require_admitted(
         &self,
         admitted: bool,
@@ -112,7 +162,8 @@ impl ApplicationQueryJournal {
         }
         Ok(())
     }
-    pub(crate) fn read_frame(
+    /// Read one bounded frame. Absence proves the unwritten successor of the durable head.
+    pub fn read_frame(
         &self,
         request: &ExecutionRequest<'_, '_>,
         position: u64,
@@ -166,7 +217,7 @@ impl ApplicationQueryJournal {
             .serving
             .upgrade()
             .ok_or(QueryJournalDenial::OwnerUnavailable)?;
-        let journal = journal(&serving, self.name)?;
+        let journal = journal(&serving, self.stream.durable_name())?;
         let mut read = Some(read);
         let mut run = |_: Option<&worth_execution::ExecutionResourceLease<'_>>| {
             request
@@ -184,7 +235,8 @@ impl ApplicationQueryJournal {
             run(None)
         }
     }
-    pub(crate) fn advance(
+    /// Drive or observe the original publication of these bytes at this position.
+    pub fn advance(
         &self,
         request: &ExecutionRequest<'_, '_>,
         position: u64,
@@ -212,7 +264,13 @@ impl ApplicationQueryJournal {
             *slot = None;
         }
         if slot.is_none() {
-            match QueryJournalPublication::prepare(&serving, self.name, position, bytes, request) {
+            match QueryJournalPublication::prepare(
+                &serving,
+                self.stream.durable_name(),
+                position,
+                bytes,
+                request,
+            ) {
                 Ok(task) => *slot = Some(Box::new(task)),
                 Err(cause) => return Outcome::Refused(cause),
             }
@@ -241,7 +299,8 @@ impl ApplicationQueryJournal {
             QueryJournalNativeProgress::Unresolved => Outcome::Unresolved,
         }
     }
-    pub(crate) fn acknowledge_no_effect(
+    /// Release the original publication after observing its exact no-effect outcome.
+    pub fn acknowledge_no_effect(
         &self,
         position: u64,
         digest: [u8; 32],
@@ -266,7 +325,8 @@ impl ApplicationQueryJournal {
         *slot = None;
         Ok(())
     }
-    pub(crate) fn stop_next_prepared_publication_for_test(&self) {
+    #[doc(hidden)]
+    pub fn stop_next_prepared_publication_for_test(&self) {
         self.stop_next_prepared
             .store(true, std::sync::atomic::Ordering::Release);
     }

@@ -18,7 +18,7 @@ pub enum GestureRecoveryDenial {
             worth_runtime_world::facade::ProductBranchInventoryDenial,
         >,
     ),
-    ReviewCustody(worth_store_application::HomeBranchCustodyDenial),
+    ReviewCustody(crate::application_home::HomeBranchCustodyDenial),
     Advancement(WorthQueryAdvancementDenial),
     Close(WorthQueryApplicationProductBranchCloseDenial),
 }
@@ -37,7 +37,7 @@ worth_query_admission::query_denial_report!(
 pub(super) fn retire_abandoned_branches<Schema: ApplicationSchema>(
     bootstrap: &WorthQueryBootstrapAdvancementPhase<'_>,
     graph: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    custody: &worth_store_application::HomeBranchCustody,
+    custody: &crate::application_home::HomeBranchCustody,
 ) -> Result<(), GestureRecoveryDenial> {
     let serving = graph.current_world();
     let mut abandoned = graph

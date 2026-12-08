@@ -9,9 +9,7 @@ pub(crate) fn stage(
     native: &RelationalRuntime,
     world: RuntimeWorldOwnerIdentity,
     reserved: ReservedApplicationHomeTransitionPlan,
-    successor: worth_proof::AdmittedApplicationHomeBinding<
-        worth_query_installation::facade::WorthQueryHomeBindingAdmission,
-    >,
+    successor: worth_foundational::facade::InstalledApplicationHomeBinding,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), ApplicationHomeTransitionIntentDenial> {
     crate::request_stage::prepare(
@@ -26,9 +24,7 @@ fn stage_prepared(
     native: &RelationalRuntime,
     world: RuntimeWorldOwnerIdentity,
     reserved: ReservedApplicationHomeTransitionPlan,
-    successor: worth_proof::AdmittedApplicationHomeBinding<
-        worth_query_installation::facade::WorthQueryHomeBindingAdmission,
-    >,
+    successor: worth_foundational::facade::InstalledApplicationHomeBinding,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), ApplicationHomeTransitionIntentDenial> {
     use ApplicationHomeTransitionIntentDenial as Denial;
@@ -38,7 +34,7 @@ fn stage_prepared(
     {
         return Err(Denial::ForeignHome);
     }
-    let successor = successor.consume(|admitted| admitted.into_description());
+    let successor = successor.into_description();
     context
         .transition
         .admission

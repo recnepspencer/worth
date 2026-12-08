@@ -1575,6 +1575,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-query-court-decl-host-application"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tracking-allocator",
+ "worth-execution",
+ "worth-foundational",
+ "worth-foundational-identities",
+ "worth-proof",
+ "worth-query-decl",
+ "worth-query-execution",
+ "worth-query-execution-lineage",
+ "worth-query-host",
+ "worth-query-testkit-application-oracle",
+ "worth-query-testkit-document-retention",
+ "worth-query-testkit-host",
+ "worth-query-testkit-installation",
+ "worth-relational",
+ "worth-runtime-bridge",
+ "worth-runtime-world",
+ "worth-store",
+ "worth-store-application",
+ "worth-store-buffer-pool",
+ "worth-store-ordered-journal",
+ "worth-store-physical-format",
+ "worth-store-relational",
+ "worth-store-testkit-sweep",
+]
+
+[[package]]
 name = "worth-query-court-decl-host-application-graph"
 version = "0.1.0"
 dependencies = [
@@ -2308,6 +2341,7 @@ dependencies = [
 name = "worth-query-host"
 version = "0.1.0"
 dependencies = [
+ "getrandom",
  "serde",
  "sha2",
  "worth-execution",
@@ -2386,6 +2420,28 @@ dependencies = [
  "worth-query-installation",
  "worth-relational",
  "worth-runtime-world",
+]
+
+[[package]]
+name = "worth-query-testkit-application-oracle"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "worth-execution",
+ "worth-foundational",
+ "worth-foundational-identities",
+ "worth-proof",
+ "worth-query-host",
+ "worth-query-testkit-host",
+ "worth-query-testkit-installation",
+ "worth-relational",
+ "worth-runtime-bridge",
+ "worth-runtime-world",
+ "worth-signal",
+ "worth-store",
+ "worth-store-application",
+ "worth-store-relational",
 ]
 
 [[package]]
@@ -2817,6 +2873,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sha2",
  "worth-execution",
  "worth-foundational",
  "worth-foundational-identities",
@@ -2880,8 +2937,6 @@ dependencies = [
  "worth-foundational",
  "worth-foundational-identities",
  "worth-proof",
- "worth-query-execution",
- "worth-query-installation",
  "worth-relational",
  "worth-runtime-bridge",
  "worth-runtime-world",
@@ -2988,6 +3043,10 @@ dependencies = [
  "worth-store-ordered-journal",
  "worth-store-physical-format",
 ]
+
+[[package]]
+name = "worth-store-testkit-sweep"
+version = "0.1.0"
 
 [[package]]
 name = "worth-testkit-compiler"

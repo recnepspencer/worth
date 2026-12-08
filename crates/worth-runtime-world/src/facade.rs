@@ -231,3 +231,5 @@ pub use crate::global_relational::{
     SubstrateReadLoan, SubstrateSeq, SubstrateWritePosture,
 };
 pub use crate::retention::{RetentionObligationDenial, RetentionTransferDenial};
+
+pub use crate::historical_window_proof::compute_resume_anchor_proof;

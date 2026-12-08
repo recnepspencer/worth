@@ -19,18 +19,18 @@ reads that set: an approver must be none of them. The model abstracts
 principal, candidate metadata, and frontier-pin validation, carrying the
 candidate's commit identity for the binding and landing checks.
 
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger/review.rs:7-32 sha256:3cdfceec89f6fe0668d2618a48c864c326848fa6e0938530e3af0d66ac093f0d
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:158-213 sha256:c425dc4610377c6d6bb6146efbd1d805b6733229d7c38245d5e187fae3080ebc
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:214-229 sha256:8d2acb2eac00bd6c36b9730a1918e80bad0be2f28d4bd82aa0f6a7292be31236
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:230-232 sha256:24ae8d8f6a3d357d72dee981b806d37ae2aad19d5f1d70d1d3284d9d314488e2
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger/review.rs:48-66 sha256:6d999b08f8668a9eb978a78094750bb904e435a82fae107d95d7b82d4b3ecd55
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:298-309 sha256:7296a8f4e87d7c88efd28fa3184a0428d9de26f336ccb7e0356798315a6873e6
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/session_state/mod.rs:66-125 sha256:ba1abc45fcbb905fcf4e089c8f266e5e90ae2fd556520948a69f85b4f3ac3d7d
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:43-111 sha256:d3e36f66fd2bec9a5eea1b47a0b126279f8c85e8c0585e8b6d9c291e40bfdf71
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:129-140 sha256:bcbcea569f6f9f73150a974549821dc718b4e1ec5986d63207af2a58559e243f
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:141-169 sha256:c6a9e80c76d23e1719c138bf4d3a65738e3324e85792d2dbb9f7883455518440
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:219-244 sha256:f6c2c97cd9baa4fec47326e833f1ca0b0299231452f712e8adb0def0a0c68e54
-proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:246-318 sha256:dc415e98acd0b331e4fa5cb7317c8919aa14222d866b0c04dbeb11f858e4c8f0
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/ledger/review.rs:7-32 sha256:3cdfceec89f6fe0668d2618a48c864c326848fa6e0938530e3af0d66ac093f0d
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/ledger.rs:158-213 sha256:c425dc4610377c6d6bb6146efbd1d805b6733229d7c38245d5e187fae3080ebc
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/ledger.rs:214-229 sha256:8d2acb2eac00bd6c36b9730a1918e80bad0be2f28d4bd82aa0f6a7292be31236
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/ledger.rs:230-232 sha256:24ae8d8f6a3d357d72dee981b806d37ae2aad19d5f1d70d1d3284d9d314488e2
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/ledger/review.rs:48-66 sha256:6d999b08f8668a9eb978a78094750bb904e435a82fae107d95d7b82d4b3ecd55
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/ledger.rs:298-309 sha256:7296a8f4e87d7c88efd28fa3184a0428d9de26f336ccb7e0356798315a6873e6
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/session_state/mod.rs:66-125 sha256:ba1abc45fcbb905fcf4e089c8f266e5e90ae2fd556520948a69f85b4f3ac3d7d
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/ledger_check.rs:43-111 sha256:d3e36f66fd2bec9a5eea1b47a0b126279f8c85e8c0585e8b6d9c291e40bfdf71
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/ledger_check.rs:129-140 sha256:bcbcea569f6f9f73150a974549821dc718b4e1ec5986d63207af2a58559e243f
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/ledger_check.rs:141-169 sha256:c6a9e80c76d23e1719c138bf4d3a65738e3324e85792d2dbb9f7883455518440
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/ledger_check.rs:219-244 sha256:f6c2c97cd9baa4fec47326e833f1ca0b0299231452f712e8adb0def0a0c68e54
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/ledger_check.rs:246-318 sha256:ee83f8ad3376e51c6ac9951213bbc5aadd92d01a72aea68e57058959d50377e0
 -/
 
 namespace SemanticGit.SessionDurableCompletesOnce

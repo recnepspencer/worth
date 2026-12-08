@@ -16,8 +16,8 @@ use super::decision::{operate, BranchOperation};
 use super::recomputation::{RecomputedOutput, RecomputedOutputs};
 use super::{BranchDenial, ProductRevision, RefSpec};
 use crate::application_home::environment_fork::SessionBranches;
+use crate::application_home::HomeCommitProvenanceKind;
 use crate::program::InstallableProgram;
-use worth_store_application::HomeCommitProvenanceKind;
 
 /// How a pick is made.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

@@ -1,7 +1,7 @@
 //! Navigation audit and diagnostics use the result of the native move.
+use crate::application_home::{HomeBranchAudit, HomeBranchCustodyDenial};
 use worth_execution::report::Reportable as _;
 use worth_runtime_world::facade::ProductBranchObservation;
-use worth_store_application::{HomeBranchAudit, HomeBranchCustodyDenial};
 
 use super::super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::{BranchOperation, StepWay, UndoDenial};

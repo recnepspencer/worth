@@ -1,5 +1,6 @@
 //! A handle on one open fork.
 
+use crate::application_home::{HomeForkEntry, HomeForkId, HomeForkManifest, HomeForkRetention};
 use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Deref;
@@ -20,9 +21,7 @@ use worth_query_execution::facade::{
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationRequestExt as _;
 use worth_runtime_world::facade::LeaseState;
-use worth_store_application::{
-    HomeForkEntry, HomeForkId, HomeForkManifest, HomeForkRetention, HomeFrontierLoan,
-};
+use worth_store_application::HomeFrontierLoan;
 
 use super::environments::EnvironmentForks;
 use super::typestate::{Promotable, Sandboxed};

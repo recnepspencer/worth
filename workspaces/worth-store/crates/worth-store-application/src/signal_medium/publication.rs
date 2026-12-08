@@ -201,10 +201,11 @@ fn prepare(
         .map_err(|cause| Denial::Storage(format!("{cause:?}")))?
         .map_or(Some(1), |head| head.position().checked_add(1))
         .ok_or(Denial::Unavailable)?;
-    let input = crate::frame_encoding::encode(subject.as_bytes().len(), execution, |out| {
-        out.extend_from_slice(subject.as_bytes())
-    })
-    .map_err(Denial::Request)?;
+    let input =
+        crate::frame_encoding::encode_home_frame(subject.as_bytes().len(), execution, |out| {
+            out.extend_from_slice(subject.as_bytes())
+        })
+        .map_err(Denial::Request)?;
     // Signal's policy is independent of the retained original absolute view.
     let deadline = PhysicalMutationDeadline::after_milliseconds(120_000)
         .expect("fixed positive physical policy");

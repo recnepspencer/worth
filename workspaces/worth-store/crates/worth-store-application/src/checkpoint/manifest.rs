@@ -231,7 +231,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<HomeManifestSections<'_>, HomeManif
     if native == 0
         || world == 0
         || signal == 0
-        || query <= QUERY_SECTION_HEADER_BYTES
+        || query < QUERY_SECTION_HEADER_BYTES
         || native
             .checked_add(world)
             .and_then(|size| size.checked_add(signal))
@@ -249,7 +249,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<HomeManifestSections<'_>, HomeManif
     let forks_len =
         usize::try_from(u64::from_le_bytes(*forks_len)).map_err(|_| Denial::SizeLimit)?;
     let (forks, branch_custody) = query.split_at_checked(forks_len).ok_or(Denial::Malformed)?;
-    if forks.is_empty() || branch_custody.is_empty() {
+    if forks.is_empty() != branch_custody.is_empty() {
         return Err(Denial::Malformed);
     }
     Ok(HomeManifestSections {

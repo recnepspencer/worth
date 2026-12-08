@@ -327,3 +327,11 @@ pub mod observed {
         ObservedReadingChannel, ObservedReadingDenial,
     };
 }
+
+#[doc(hidden)]
+pub use crate::application_home::{
+    ApplicationHomeDispatchJournalDenial, ApplicationHomeDispatchJournalOperation,
+    ApplicationHomeDispatchPublication, HomeBranchAudit, HomeBranchJournals, HomeCustodyPrincipal,
+    HomeForkCatalog, HomeForkDenial, HomeForkForker, HomeForkId, HomeForkManifest,
+    HomeQueryJournalOwners,
+};

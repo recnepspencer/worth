@@ -22,12 +22,7 @@ impl ApplicationQueryJournal {
 
     /// Stages the frame at `position`. `false` when the journal cannot stage
     /// it now; the caller publishes it instead.
-    pub(crate) fn stage(
-        &self,
-        request: &ExecutionRequest<'_, '_>,
-        position: u64,
-        bytes: &[u8],
-    ) -> bool {
+    pub fn stage(&self, request: &ExecutionRequest<'_, '_>, position: u64, bytes: &[u8]) -> bool {
         self.try_stage(request, position, bytes).is_some()
     }
 
@@ -55,7 +50,10 @@ impl ApplicationQueryJournal {
             crate::open::physical_admission::placement(),
             PhysicalMutationDeadline::after_milliseconds(milliseconds)?,
         );
-        let ticket = journal(&serving, self.name).ok()?.stage(publication).ok()?;
+        let ticket = journal(&serving, self.stream.durable_name())
+            .ok()?
+            .stage(publication)
+            .ok()?;
         self.staged().push(StagedFrame {
             position,
             digest: Sha256::digest(bytes).into(),
@@ -65,7 +63,7 @@ impl ApplicationQueryJournal {
     }
 
     /// `false` only while the frame at `position` waits in the Home's stage.
-    pub(crate) fn staged_settled(&self, position: u64, bytes: &[u8]) -> bool {
+    pub fn staged_settled(&self, position: u64, bytes: &[u8]) -> bool {
         let digest: [u8; 32] = Sha256::digest(bytes).into();
         !self.staged().iter().any(|frame| {
             frame.position == position
@@ -76,7 +74,7 @@ impl ApplicationQueryJournal {
 
     /// `true` only when the frame at `position` was staged and its ticket
     /// holds the real receipt of that exact entry.
-    pub(crate) fn staged_committed(&self, position: u64, bytes: &[u8]) -> bool {
+    pub fn staged_committed(&self, position: u64, bytes: &[u8]) -> bool {
         let digest: [u8; 32] = Sha256::digest(bytes).into();
         self.staged().iter().any(|frame| {
             frame.position == position
@@ -140,7 +138,7 @@ impl ApplicationQueryJournal {
     }
 
     /// Publishes every staged entry of the Home now.
-    pub(crate) fn publish_staged(&self) {
+    pub fn publish_staged(&self) {
         if let Some(serving) = self.serving.upgrade() {
             serving.flush_staged_journal_entries(None);
         }

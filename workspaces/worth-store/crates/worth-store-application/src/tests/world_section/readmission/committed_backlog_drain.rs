@@ -239,7 +239,10 @@ fn a_publication_waiting_out_an_in_flight_drain_stops_at_its_deadline_before_eff
     assert!(writeback.await_arrival());
     // Query journal publications, which carry their request's deadline into
     // Store, continue until one reaches the hard bound and must wait.
-    let journal = crate::query_journal::ApplicationQueryJournal::new(&serving, "query.obligations");
+    let journal = crate::query_journal::ApplicationQueryJournal::new(
+        &serving,
+        crate::QueryJournalStreamId::Obligations,
+    );
     let clock = worth_execution::MonotonicClock::system();
     let mut position = 1;
     let stopped = loop {
@@ -317,7 +320,10 @@ fn a_commit_that_waited_out_a_drain_publishes_only_a_backlog_still_due() {
     }
     let writeback = serving
         .pause_physical_mutation_at(PhysicalMutationCheckpoint::DuringCheckpointFrameWriteback);
-    let journal = crate::query_journal::ApplicationQueryJournal::new(serving, "query.obligations");
+    let journal = crate::query_journal::ApplicationQueryJournal::new(
+        serving,
+        crate::QueryJournalStreamId::Obligations,
+    );
     let mut position = 1;
     std::thread::scope(|scope| {
         let release = Joined::<()> {

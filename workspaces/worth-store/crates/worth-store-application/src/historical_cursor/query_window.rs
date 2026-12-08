@@ -1,37 +1,14 @@
-//! Owner-verified Query window stream binding [`WorthQueryApplicationRootWindowPage`]
-//! directly into [`super::cursor::HistoricalCursor`] (Store Milestone 4, Phase M4.4).
-//!
-//! Security & disclosure invariants enforced here:
-//! 1. External callers CANNOT pair arbitrary `Vec<Row>` with a mismatched progress
-//!    receipt: [`AdmittedQueryWindowPage`] is constructible ONLY from a sealed
-//!    [`WorthQueryApplicationRootWindowPage`] minted inside `worth-query-execution`.
-//! 2. Store receives the expected installed query contract digest, full admitted
-//!    request-binding digest, and retained snapshot version BEFORE page 1 (and on
-//!    resume) via [`AdmittedQueryWindowBinding`] and validates EVERY page strictly
-//!    against all three — NEVER learning them from receipts.
-//! 3. Withheld ordering values NEVER leave `worth-query-execution-query` at all.
-//!    Store seals ONLY the fixed-size `(ordinal: u64, root: EntityId)` cursor
-//!    position under its crate-private `HistoricalCursorAuthority` (`self.mac_key`
-//!    + `aad(home_identity, commit_id, query_digest, request_binding_digest)`), so
-//!    zero plaintext ordering values OR raw `EntityId` bytes appear in `whc1_...`,
-//!    `canonical_key_position()`, or `Debug`.
-//! 4. Every row type MUST implement [`KnownProjectedHeapBytes`] so BOTH derived
-//!    nested rows (`Vec<Child>`) and handwritten projections enforce exact
-//!    `streaming_window_bytes` accounting with zero silent `0` fallback.
-
+//! Store admission of retained historical windows and sealed cursor positions.
 use std::num::NonZeroUsize;
 
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::HomeIdentity;
-use worth_query_execution::facade::primary_graph::{
-    compute_resume_anchor_proof, KnownProjectedHeapBytes, WorthQueryApplicationRootWindow,
-    WorthQueryApplicationRootWindowPage,
-};
 use worth_relational::facade::history::CommitId;
 use worth_relational::facade::identity::{EntityId, PartitionId, VersionId};
 use worth_relational::facade::storage::RelationalStorageSubject;
 use worth_runtime_world::facade::{
-    CanonicalCursorKey, CanonicalKeyDomain, HistoricalReadDenial, SchemaVersionIdentity,
+    compute_resume_anchor_proof, CanonicalCursorKey, CanonicalKeyDomain, HistoricalReadDenial,
+    SchemaVersionIdentity,
 };
 
 use super::authority::{HistoricalCursorAuthority, SEALED_QUERY_POSITION_BYTES};
@@ -50,50 +27,80 @@ pub struct AdmittedQueryWindowBinding {
     pub snapshot_version: VersionId,
 }
 
-/// One owner-verified page yielded by an admitted Query window read.
-///
-/// Can ONLY be constructed from a sealed [`WorthQueryApplicationRootWindowPage`]
-/// minted directly by `worth-query-execution`, binding the exact completed rows,
-/// their measured projected byte footprints, and the committed progress receipt
-/// together so callers cannot substitute or re-pair rows.
-pub struct AdmittedQueryWindowPage<Row: KnownProjectedHeapBytes> {
-    inner: WorthQueryApplicationRootWindowPage<Row>,
+/// A retained-source read limited by the cursor's width and memory ceiling.
+pub struct HistoricalWindowRequest {
+    resume: Option<(EntityId, [u8; 32])>,
+    width: NonZeroUsize,
+    maximum_projected_bytes: usize,
 }
 
-impl<Row: KnownProjectedHeapBytes> AdmittedQueryWindowPage<Row> {
-    /// Wraps an execution-minted [`WorthQueryApplicationRootWindowPage`] after
-    /// verifying row count and byte-measurement alignment.
-    pub fn from_executed_page(
-        page: WorthQueryApplicationRootWindowPage<Row>,
-    ) -> Result<Self, HistoricalReadDenial> {
-        if page.rows().len() != page.progress().returned_rows()
-            || page.rows().len() != page.row_projected_bytes().len()
-        {
-            return Err(corrupt());
-        }
-        Ok(Self { inner: page })
+impl HistoricalWindowRequest {
+    /// The maximum projected row bytes admitted for this read.
+    pub const fn maximum_projected_bytes(&self) -> usize {
+        self.maximum_projected_bytes
+    }
+
+    /// Carry the anchor to the Host's Query lowering boundary without disclosing it to callers.
+    #[doc(hidden)]
+    pub fn into_historical_window_parts(
+        self,
+    ) -> (Option<(EntityId, [u8; 32])>, NonZeroUsize, usize) {
+        (self.resume, self.width, self.maximum_projected_bytes)
     }
 }
 
-/// Sealed-page Query window reader implemented by Query Host over a pinned
-/// retained branch observation.
-///
-/// Store constructs the opaque [`WorthQueryApplicationRootWindow`] internally
-/// so external sources NEVER observe the decrypted anchor [`EntityId`]; they
-/// can only forward `window` into governed/session execution.
-pub trait AdmittedQueryWindowSource<Row: KnownProjectedHeapBytes>: Send {
+/// The source's committed page receipt paired with the rows it measured.
+pub struct AdmittedQueryWindowPage<Row> {
+    rows: Vec<Row>,
+    measured_bytes: Vec<usize>,
+    row_heap_bytes: fn(&Row) -> usize,
+    returned_rows: usize,
+    binding: AdmittedQueryWindowBinding,
+    started_at_beginning: bool,
+    resume_anchor_proof: Option<[u8; 32]>,
+    last_root: Option<EntityId>,
+    has_more: bool,
+}
+
+impl<Row> AdmittedQueryWindowPage<Row> {
+    /// The Host transfers the execution owner's receipt and rows together.
+    #[doc(hidden)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn carry_executed_historical_window(
+        rows: Vec<Row>,
+        measured_bytes: Vec<usize>,
+        row_heap_bytes: fn(&Row) -> usize,
+        returned_rows: usize,
+        binding: AdmittedQueryWindowBinding,
+        started_at_beginning: bool,
+        resume_anchor_proof: Option<[u8; 32]>,
+        last_root: Option<EntityId>,
+        has_more: bool,
+    ) -> Self {
+        Self {
+            rows,
+            measured_bytes,
+            row_heap_bytes,
+            returned_rows,
+            binding,
+            started_at_beginning,
+            resume_anchor_proof,
+            last_root,
+            has_more,
+        }
+    }
+}
+
+/// An application adapter over one pinned retained observation.
+pub trait AdmittedQueryWindowSource<Row>: Send {
     fn read_window(
         &mut self,
         execution: &ExecutionRequest<'_, '_>,
-        window: WorthQueryApplicationRootWindow,
+        window: HistoricalWindowRequest,
     ) -> Result<AdmittedQueryWindowPage<Row>, HistoricalReadDenial>;
 }
 
-/// Store-owned stream adapter that validates every sealed Query window page
-/// against the upfront [`AdmittedQueryWindowBinding`], enforces actual projected
-/// typed-row byte ceilings via [`KnownProjectedHeapBytes`], and seals fixed-size
-/// `(ordinal, root)` positions into strictly monotone opaque [`CanonicalCursorKey`]s.
-pub(super) struct AdmittedQueryWindowStream<'a, Row: KnownProjectedHeapBytes> {
+pub(super) struct AdmittedQueryWindowStream<'a, Row> {
     source: Box<dyn AdmittedQueryWindowSource<Row> + 'a>,
     authority: HistoricalCursorAuthority,
     schema_version: SchemaVersionIdentity,
@@ -104,7 +111,7 @@ pub(super) struct AdmittedQueryWindowStream<'a, Row: KnownProjectedHeapBytes> {
     current_root: Option<EntityId>,
 }
 
-impl<'a, Row: KnownProjectedHeapBytes> AdmittedQueryWindowStream<'a, Row> {
+impl<'a, Row> AdmittedQueryWindowStream<'a, Row> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         source: Box<dyn AdmittedQueryWindowSource<Row> + 'a>,
@@ -154,63 +161,54 @@ impl<'a, Row: KnownProjectedHeapBytes> AdmittedQueryWindowStream<'a, Row> {
         let bounded_limit = limit.clamp(1, MAX_QUERY_WINDOW_ROWS);
         let width = NonZeroUsize::new(bounded_limit).expect("non-zero");
 
-        let (window, expected_proof) = match self.current_root {
-            Some(root) => {
-                let anchor_nonce = self
-                    .authority
-                    .derive_resume_anchor_nonce(self.ordinal, &self.aad);
-                let proof = compute_resume_anchor_proof(
-                    &anchor_nonce,
-                    root,
-                    self.expected_binding.snapshot_version,
-                    &self.expected_binding.request_binding_digest,
-                );
-                (
-                    WorthQueryApplicationRootWindow::after_root_entity_bound(
-                        root,
-                        anchor_nonce,
-                        width,
-                    ),
-                    Some(proof),
-                )
-            }
-            None => (WorthQueryApplicationRootWindow::first(width), None),
-        };
-        let window = window.with_max_projected_bytes(self.streaming_window_bytes);
-        let page = self.source.read_window(execution, window)?;
-        let (rows, progress, row_projected_bytes) = page.inner.into_parts();
+        let resume = self.current_root.map(|root| {
+            let nonce = self
+                .authority
+                .derive_resume_anchor_nonce(self.ordinal, &self.aad);
+            (root, nonce)
+        });
+        let expected_proof = resume.map(|(root, nonce)| {
+            compute_resume_anchor_proof(
+                &nonce,
+                root,
+                self.expected_binding.snapshot_version,
+                &self.expected_binding.request_binding_digest,
+            )
+        });
+        let page = self.source.read_window(
+            execution,
+            HistoricalWindowRequest {
+                resume,
+                width,
+                maximum_projected_bytes: self.streaming_window_bytes,
+            },
+        )?;
+        let rows = page.rows;
 
         // Validate EVERY receipt against upfront admitted query + retained basis
         // binding from page 1 and on resume (NEVER learn from receipts).
-        if rows.len() != progress.returned_rows()
-            || rows.len() != row_projected_bytes.len()
+        if rows.len() != page.returned_rows
+            || rows.len() != page.measured_bytes.len()
             || rows.len() > bounded_limit
         {
             return Err(corrupt());
         }
-        if *progress.contract_digest() != self.expected_binding.contract_digest
-            || *progress.request_binding_digest() != self.expected_binding.request_binding_digest
-            || progress.snapshot_version() != self.expected_binding.snapshot_version
-        {
+        if page.binding != self.expected_binding {
             return Err(HistoricalReadDenial::UnsupportedHistoricalMeaning {
                 schema_version: self.schema_version.clone(),
             });
         }
         let expected_at_beginning = self.current_root.is_none();
-        if progress.started_at_beginning() != expected_at_beginning
-            || progress.resume_anchor_proof() != expected_proof
+        if page.started_at_beginning != expected_at_beginning
+            || page.resume_anchor_proof != expected_proof
         {
             return Err(corrupt());
         }
 
-        // Enforce exact projected byte footprints (max of intermediate tree bytes
-        // and final typed `size_of::<Row>() + row.known_heap_bytes()`) strictly
-        // against `streaming_window_bytes` (even on row 1).
-        let stack_bytes = std::mem::size_of::<Row>();
         let mut total_projected_bytes = 0usize;
-        for (row, &measured_bytes) in rows.iter().zip(row_projected_bytes.iter()) {
-            let typed_bytes = stack_bytes.saturating_add(row.known_heap_bytes());
-            let row_bytes = measured_bytes.max(typed_bytes);
+        for (row, measured) in rows.iter().zip(page.measured_bytes) {
+            let typed_bytes = std::mem::size_of::<Row>().saturating_add((page.row_heap_bytes)(row));
+            let row_bytes = measured.max(typed_bytes);
             total_projected_bytes = total_projected_bytes.saturating_add(row_bytes);
             if row_bytes > self.streaming_window_bytes
                 || total_projected_bytes > self.streaming_window_bytes
@@ -222,7 +220,7 @@ impl<'a, Row: KnownProjectedHeapBytes> AdmittedQueryWindowStream<'a, Row> {
             }
         }
 
-        let has_more = progress.has_more();
+        let has_more = page.has_more;
         if rows.is_empty() {
             if has_more {
                 return Err(corrupt());
@@ -232,7 +230,7 @@ impl<'a, Row: KnownProjectedHeapBytes> AdmittedQueryWindowStream<'a, Row> {
 
         let count = rows.len();
         let final_ordinal = self.ordinal.checked_add(count as u64).ok_or_else(corrupt)?;
-        let final_root = progress.last_root_entity().ok_or_else(corrupt)?;
+        let final_root = page.last_root.ok_or_else(corrupt)?;
         let sealed_position =
             self.authority
                 .seal_query_cursor_position(final_ordinal, final_root, &self.aad);

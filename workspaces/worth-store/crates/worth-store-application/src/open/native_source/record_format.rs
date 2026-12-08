@@ -3,8 +3,8 @@ use super::{prepare_original, validate_selected_checkpoint, Denial, SelectedHome
 use crate::descriptor::ApplicationHomeDescriptorDenial;
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
+use worth_foundational::facade::CanonicalRecordFormat;
 use worth_foundational::facade::HomeIdentity;
-use worth_query_installation::facade::WorthQueryInstalledApplicationSchemaContractCatalog;
 use worth_relational::facade::durability::RelationalRecoveryStop;
 use worth_store::physical_runtime::ServingPhysicalRuntime;
 use worth_store_ordered_journal::facade::{OrderedJournalName, RELATIONAL_CANONICAL_COMMITS};
@@ -13,7 +13,7 @@ pub(in crate::open) fn describe_checkpoint_refusal(
     refusal: &mut Denial,
     serving: &Arc<ServingPhysicalRuntime>,
     source: &SelectedHomeSource,
-    target: &WorthQueryInstalledApplicationSchemaContractCatalog,
+    target: &[CanonicalRecordFormat],
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), Denial> {
     let Denial::Descriptor(ApplicationHomeDescriptorDenial::TransitionRequired {
@@ -29,7 +29,7 @@ pub(in crate::open) fn describe_checkpoint_refusal(
     if recorded.schema() == requested.schema() {
         return Ok(());
     }
-    let required: Vec<_> = target.record_formats().collect();
+    let required: Vec<_> = target.iter().collect();
     if required.is_empty() {
         return Ok(());
     }
