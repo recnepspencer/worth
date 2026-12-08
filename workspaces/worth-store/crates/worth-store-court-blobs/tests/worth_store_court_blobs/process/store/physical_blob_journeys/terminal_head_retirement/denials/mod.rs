@@ -246,7 +246,7 @@ fn a_terminal_head_no_checkpoint_has_attested_denies_until_that_checkpoint() {
     assert_eq!(
         receipt.retirement(),
         worth_store::physical_runtime::BlobReclaimRetirement::Pending(
-            worth_store::physical_runtime::PhysicalRetirementDenial::Checkpoint
+            worth_store::physical_runtime::PhysicalRetirementDenial::Waiting
         )
     );
     assert!(receipt.displaced_extents().len() > 1);
@@ -261,10 +261,10 @@ fn a_terminal_head_no_checkpoint_has_attested_denies_until_that_checkpoint() {
         matches!(
             failure,
             worth_store::physical_runtime::BlobTerminalHeadRetirementFailure::Denied(
-                worth_store::physical_runtime::BlobTerminalHeadRetirementDenial::PendingPublication
+                worth_store::physical_runtime::BlobTerminalHeadRetirementDenial::DisplacedExtentOutstanding
             )
         ),
-        "the first displaced extent's release is a prepared publication: {failure:?}"
+        "checkpoint admission refusal left the extents outstanding without a prepared release: {failure:?}"
     );
     serving
         .retire_displaced_segment()

@@ -1860,6 +1860,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-store-court-blobs"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "stats_alloc",
+ "tempfile",
+ "tracking-allocator",
+ "worth-execution",
+ "worth-foundational",
+ "worth-foundational-identities",
+ "worth-proof",
+ "worth-signal",
+ "worth-store",
+ "worth-store-physical-backend",
+ "worth-store-physical-format",
+ "worth-store-testkit-store",
+ "worth-testkit-compiler",
+]
+
+[[package]]
 name = "worth-store-court-buffer-pool"
 version = "0.1.0"
 dependencies = [
@@ -1918,27 +1939,6 @@ dependencies = [
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-testkit-store",
-]
-
-[[package]]
-name = "worth-store-court-store-replication-physical-blob-journeys"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "sha2",
- "stats_alloc",
- "tempfile",
- "tracking-allocator",
- "worth-execution",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-signal",
- "worth-store",
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-testkit-store",
- "worth-testkit-compiler",
 ]
 
 [[package]]

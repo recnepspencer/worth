@@ -71,9 +71,8 @@ fn quiescent_kill_rebuilds_bridge_definitions_and_cold_values_from_store() {
     let funding = media::serial_request();
     let execution = ExecutionRequest::serial(&funding);
     let reference = source::reference(&execution);
-    let (serving, medium) = media::open_with_identity(
+    let (serving, medium) = media::recover_with_identity(
         directory.path(),
-        false,
         2,
         "22222222-2222-4222-8222-222222222222",
         &execution,

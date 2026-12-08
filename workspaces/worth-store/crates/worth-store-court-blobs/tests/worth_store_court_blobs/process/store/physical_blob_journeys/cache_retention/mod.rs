@@ -64,23 +64,30 @@ fn blob_append_releases_only_its_own_clean_frames() {
         .begin_ingest(declaration, placement, CHUNK as u64, limits)
         .unwrap();
 
-    assert_eq!(read_ordinary(&serving, record), ordinary);
-    assert_eq!(read_ordinary(&serving, record), ordinary);
-    let warmed_bytes = serving.residency_observation().counters().resident_bytes();
+    // Use one selected root to isolate eviction from reads of newly published routing blocks.
+    let reader = serving.records().unwrap();
+    assert_eq!(read_ordinary_observed(&reader, record).0, ordinary);
+    let (bytes, physical_work) = read_ordinary_observed(&reader, record);
+    assert_eq!(bytes, ordinary);
+    assert_eq!(physical_work, 0, "the ordinary extent must be warm");
+    let warmed_bytes = serving.cache_stats().resident_bytes;
     for index in 0..4 {
         ingest.push(&vec![index as u8; CHUNK]).unwrap();
-        let (bytes, physical_work) = read_ordinary_observed(&serving, record);
+        let (bytes, physical_work) = read_ordinary_observed(&reader, record);
         assert_eq!(bytes, ordinary);
         assert_eq!(
             physical_work, 0,
             "blob append evicted the unrelated warm ordinary extent"
         );
+        let current = serving.records().unwrap();
+        assert_eq!(read_ordinary_observed(&current, record).0, ordinary);
     }
-    let after = serving.residency_observation().counters().resident_bytes();
+    let after = serving.cache_stats().resident_bytes;
     assert!(
         after <= warmed_bytes + 2 * CHUNK as u64,
         "blob candidates accumulated in shared residency: {warmed_bytes} -> {after}"
     );
+    drop(reader);
     ingest.finish().unwrap();
     serving.close();
 }

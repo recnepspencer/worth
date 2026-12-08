@@ -1,5 +1,5 @@
 [package]
-"name" = "worth-store-court-store-replication-physical-blob-journeys"
+"name" = "worth-store-court-blobs"
 "autotests" = false
 "publish" = false
 "edition" = { "workspace" = true }
@@ -7,7 +7,7 @@
 "version" = { "workspace" = true }
 "license" = { "workspace" = true }
 
-[dependencies]
+[dev-dependencies]
 "worth-execution" = { "path" = "../../../../crates/worth-execution" }
 "worth-testkit-compiler" = { "path" = "../../../../crates/worth-testkit-compiler" }
 "serde_json" = { "version" = "^1" }
@@ -16,20 +16,17 @@
 "tempfile" = { "version" = "^3" }
 "tracking-allocator" = { "version" = "^0.4", "default-features" = false }
 "worth-foundational" = { "path" = "../../../../crates/worth-foundational" }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 "worth-proof" = { "path" = "../../../../crates/worth-proof" }
 "worth-signal" = { "path" = "../../../../crates/worth-signal" }
 "worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority"] }
-"worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["store-runtime-owner"] }
+"worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["store-runtime-owner", "volatile-sync-for-tests"] }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format", "features" = ["certification-test-authority"] }
 "worth-store-testkit-store" = { "path" = "../worth-store-testkit-store" }
 
 [[test]]
-name = "worth_store_court_store_replication_physical_blob_journeys"
-path = "tests/worth_store_court_store_replication_physical_blob_journeys.rs"
+name = "worth_store_court_blobs"
+path = "tests/worth_store_court_blobs.rs"
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-"worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["volatile-sync-for-tests"] }
-worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }

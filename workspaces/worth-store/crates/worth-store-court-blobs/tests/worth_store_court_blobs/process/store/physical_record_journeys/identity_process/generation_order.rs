@@ -106,10 +106,11 @@ fn routing_blocks(root: &Path) -> BTreeSet<String> {
             let path = entry.path();
             if path.is_dir() {
                 pending.push(path);
-            } else if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
-                if name.starts_with("root-") && name.contains("-block-") {
-                    blocks.insert(name.to_owned());
-                }
+            } else if let Some(name) = path.file_name().and_then(|name| name.to_str())
+                && name.starts_with("root-")
+                && name.contains("-block-")
+            {
+                blocks.insert(name.to_owned());
             }
         }
     }

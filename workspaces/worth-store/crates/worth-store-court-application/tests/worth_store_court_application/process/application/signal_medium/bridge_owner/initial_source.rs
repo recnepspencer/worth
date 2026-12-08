@@ -135,8 +135,8 @@ fn initial_bridge_source_retains_both_originals_and_readmits_cold_under_a_change
         *original.descriptor()
     );
     let calls = AtomicUsize::new(0);
-    demand(&owner, value, &execution, &calls, expected.clone());
-    demand(&owner, value, &execution, &calls, expected.clone());
+    demand(&owner, value, &execution, &calls, expected);
+    demand(&owner, value, &execution, &calls, expected);
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     let recorded = owner
         .signal_owner()

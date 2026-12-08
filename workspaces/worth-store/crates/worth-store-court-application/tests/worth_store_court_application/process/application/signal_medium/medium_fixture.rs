@@ -14,7 +14,8 @@ use worth_signal::facade::durability::{
 };
 use worth_signal::facade::SignalGraph;
 use worth_store::physical_runtime::{
-    PhysicalDurabilityCloseoutOutcome, PhysicalReadProtectionDisposition, ServingPhysicalRuntime,
+    AdmittedRecordPlacementPolicy, PhysicalDurabilityCloseoutOutcome,
+    PhysicalReadProtectionDisposition, ServingPhysicalRuntime,
 };
 use worth_store_application::StoreSignalMedium;
 
@@ -44,7 +45,34 @@ pub(super) fn open_with_identity(
     build: &str,
     execution: &ExecutionRequest<'_, '_>,
 ) -> (Arc<ServingPhysicalRuntime>, Arc<StoreSignalMedium>) {
-    let (serving, placement) = super::physical_open::open(root, fresh);
+    attach(
+        super::physical_open::open(root, fresh),
+        incarnation,
+        build,
+        execution,
+    )
+}
+
+pub(super) fn recover_with_identity(
+    root: &Path,
+    incarnation: u64,
+    build: &str,
+    execution: &ExecutionRequest<'_, '_>,
+) -> (Arc<ServingPhysicalRuntime>, Arc<StoreSignalMedium>) {
+    attach(
+        super::physical_open::recover(root),
+        incarnation,
+        build,
+        execution,
+    )
+}
+
+fn attach(
+    (serving, placement): (Box<ServingPhysicalRuntime>, AdmittedRecordPlacementPolicy),
+    incarnation: u64,
+    build: &str,
+    execution: &ExecutionRequest<'_, '_>,
+) -> (Arc<ServingPhysicalRuntime>, Arc<StoreSignalMedium>) {
     let binding = SignalDurableHomeBinding::from_admitted_adapter(
         owner(),
         worth_foundational::facade::HomeIncarnation::from_recorded(incarnation).unwrap(),
