@@ -563,6 +563,10 @@ dependencies = [
 [[package]]
 name = "worth-ptree"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "worth-id",
+]
 
 [[package]]
 name = "worth-value"

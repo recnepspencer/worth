@@ -1,0 +1,31 @@
+//! The one way a tree helper refuses.
+
+use std::fmt;
+
+/// Why a key could not be placed in an index built on the tree.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Error {
+    /// A box corner lies outside the coordinates the spatial grid covers.
+    CoordinateOutOfRange { coordinate: i64 },
+    /// A box's minimum corner exceeds its maximum on some axis.
+    InvertedBox,
+    /// An interval's lower bound exceeds its upper bound.
+    InvertedInterval,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CoordinateOutOfRange { coordinate } => write!(
+                formatter,
+                "coordinate {coordinate} lies outside the spatial grid's range of -2^30..2^30; rescale the geometry",
+            ),
+            Self::InvertedBox => formatter
+                .write_str("a box's minimum corner exceeds its maximum; pass the corners in order"),
+            Self::InvertedInterval => formatter
+                .write_str("an interval's lower bound exceeds its upper bound; pass the bounds in order"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
