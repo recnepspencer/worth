@@ -2,8 +2,9 @@
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/query_obligations/history/accepted_output.rs:212-230 sha256:e16c7944d3c810f5b466094129465bb4b671bcea9610cc45be95e34173d79261
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/arena_evacuation.rs:113-154 sha256:fa7350d29f9b664a03d538a002875fdc18aad4076a88964908e0932636f4b347
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/blob/catalog/named_commit.rs:109-130 sha256:fcae6b4b37b3b203c7a250c72dbe6fb5ad1e4940de72cb3794286fb9e2010d7c
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/blob/catalog/named_directory/reclaim.rs:25-52 sha256:d6cf5cc22d41d832280ea79cfe9d1fd2fcb6ab3b4c397fd244db2465029cdd09
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/blob/catalog/named_directory/reclaim.rs:100-159 sha256:cce08cbd2edce44371422fdb76f9851e66a565ec9e001194ed7178fe92c67feb
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/blob/catalog/named_directory/reclaim.rs:25-55 sha256:1b1292a2eb39ff774e7ef4faddef3afcf0c22cccfea483313dc453be123b1427
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/blob/catalog/named_directory/reclaim.rs:103-171 sha256:e64ebf16250e1ac8d071ff276353dd7f8b331fb30c2390308588df284c3d7ef2
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/blob/catalog/named_directory/reclaim.rs:179-195 sha256:891b0be965f8bf08db77333e6c7910b6d92c9d5b75a11f6d95d05e1dd8e37a21
 // Anchor membership precedes an obligation reference. Only a complete fold
 // authorizes its removal. A bounded Home reclaim pass can release the output
 // chunks once they have no selected object or reader hold.

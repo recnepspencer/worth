@@ -1,7 +1,10 @@
 use std::io::{Read, Seek, SeekFrom};
 
+use sha2::{Digest, Sha256};
+use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
 use worth_store::physical_runtime::{
     BlobError, BlobKey, BlobNamespace, BlobPutOptions, BlobWritePrecondition,
+    PhysicalReclaimBudget, PhysicalReclaimPassEnd,
 };
 use worth_store_testkit_store::fixture::{
     placement, serving_from_initialization, serving_from_open,
@@ -38,6 +41,58 @@ fn mixed_width_object_keys_fit_across_leaf_and_interior_splits() {
     for key in &keys {
         assert!(store.head(&namespace, key).unwrap().is_some());
     }
+}
+
+#[test]
+fn reclaim_continues_past_live_chunks_and_retries_a_byte_deferred_chunk() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = serving_from_initialization(directory.path());
+    let store = runtime.blob_store(placement()).unwrap();
+    let namespace = BlobNamespace::parse("assets").unwrap();
+    let mut chunks = [vec![1; 256 << 10], vec![2; 256 << 10], vec![3; 256 << 10]];
+    chunks.sort_by_cached_key(|chunk| <[u8; 32]>::from(Sha256::digest(chunk)));
+    for (key, bytes) in [("before", &chunks[0]), ("after", &chunks[2])] {
+        store
+            .put(
+                &namespace,
+                &BlobKey::parse(key).unwrap(),
+                bytes,
+                Default::default(),
+            )
+            .unwrap();
+    }
+    let key = BlobKey::parse("orphan").unwrap();
+    let mut upload = store
+        .begin_put(&namespace, &key, Default::default())
+        .unwrap();
+    upload.write_chunk(&chunks[1]).unwrap();
+    upload.abort().unwrap();
+    let physical = runtime.reclaim_within_budget(PhysicalReclaimBudget::new(64, 64 << 20));
+    assert_eq!(physical.end, PhysicalReclaimPassEnd::Drained);
+
+    let cancellation = CancellationSource::new();
+    let request =
+        SerialRequest::from_memory(SerialMemoryBudget::new(None), cancellation.token(), None);
+    let execution = ExecutionRequest::serial(&request);
+    let reclaim = |bytes| {
+        runtime
+            .reclaim_with_named_blobs(
+                &execution,
+                PhysicalReclaimBudget::new(1, bytes),
+                placement(),
+            )
+            .unwrap()
+    };
+    let live = reclaim(64 << 20);
+    assert_eq!(live.discovered_superseded, 1);
+    assert_eq!(live.end, PhysicalReclaimPassEnd::BudgetExhausted);
+    let deferred = reclaim(1);
+    assert_eq!(deferred.retired_bytes, 0);
+    assert_eq!(deferred.end, PhysicalReclaimPassEnd::BudgetExhausted);
+
+    let released = store.reclaim_unreferenced(1).unwrap();
+    assert_eq!(released.reclaimed_chunks, 1);
+    assert_eq!(released.reclaimed_bytes, chunks[1].len() as u64);
 }
 
 #[test]

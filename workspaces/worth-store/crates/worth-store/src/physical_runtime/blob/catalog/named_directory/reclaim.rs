@@ -37,18 +37,21 @@ impl ServingPhysicalRuntime {
         let steps = budget
             .max_artifacts()
             .min(MAXIMUM_MAINTENANCE_CHUNKS as u64) as usize;
-        match self.run_maintenance(request, |scope| {
+        let catalog = match self.run_maintenance(request, |scope| {
             blobs.release_unreferenced(steps, budget.max_bytes(), &mut || scope.admit())
         }) {
-            Ok(Ok(Ok(_))) => self.reclaim_within_request(request, budget),
+            Ok(Ok(Ok(progress))) => progress,
             Ok(Ok(Err(ReleaseFailure::Blob(_)))) => {
-                Ok(refused_pass(PhysicalRetirementDenial::Unresolved))
+                return Ok(refused_pass(PhysicalRetirementDenial::Unresolved));
             }
-            Ok(Err(_)) => Ok(refused_pass(PhysicalRetirementDenial::Waiting)),
+            Ok(Err(_)) => return Ok(refused_pass(PhysicalRetirementDenial::Waiting)),
             Ok(Ok(Err(ReleaseFailure::Execution(cause)))) | Err(cause) => {
-                Err((refused_pass(PhysicalRetirementDenial::Waiting), cause))
+                return Err((refused_pass(PhysicalRetirementDenial::Waiting), cause));
             }
-        }
+        };
+        self.reclaim_within_request(request, budget)
+            .map(|pass| catalog.join(pass))
+            .map_err(|(pass, cause)| (catalog.join(pass), cause))
     }
 
     fn has_named_blob_roots(&self) -> bool {
@@ -91,7 +94,7 @@ impl DirectoryBlobStore<'_> {
 
     pub fn reclaim_unreferenced(&self, max_steps: usize) -> Result<BlobReclaimReport, BlobError> {
         match self.release_unreferenced(max_steps, u64::MAX, &mut || Ok(())) {
-            Ok(report) => Ok(report),
+            Ok(progress) => Ok(progress.released),
             Err(ReleaseFailure::Blob(cause)) => Err(cause),
             Err(ReleaseFailure::Execution(_)) => unreachable!("unfunded blob release never stops"),
         }
@@ -102,15 +105,16 @@ impl DirectoryBlobStore<'_> {
         max_steps: usize,
         max_bytes: u64,
         admit: &mut dyn FnMut() -> Result<(), WorkCeilingDenial>,
-    ) -> Result<BlobReclaimReport, ReleaseFailure> {
-        let mut report = BlobReclaimReport::default();
+    ) -> Result<CatalogReclaimProgress, ReleaseFailure> {
+        let mut progress = CatalogReclaimProgress::empty();
         if max_steps == 0 || max_bytes == 0 {
-            return Ok(report);
+            return Ok(progress);
         }
         admit().map_err(ReleaseFailure::Execution)?;
         let mut commit = self.begin_edit()?;
         if self.runtime.named_blob_holds().load(Ordering::Acquire) != 0 {
-            return Ok(report);
+            progress.end = PhysicalReclaimPassEnd::Denied(PhysicalRetirementDenial::Protected);
+            return Ok(progress);
         }
         let reader = commit.reader()?;
         let mut roots = NamedCatalogRoots::load(&reader)?;
@@ -118,31 +122,35 @@ impl DirectoryBlobStore<'_> {
         let lower = cursor
             .as_ref()
             .map_or(Bound::Unbounded, |key| Bound::Excluded(key.as_slice()));
-        let mut rows = NamedIndex::Chunks.page(&reader, roots.chunks, lower, &[], max_steps)?;
-        if rows.is_empty() && cursor.is_some() {
-            rows =
-                NamedIndex::Chunks.page(&reader, roots.chunks, Bound::Unbounded, &[], max_steps)?;
+        let rows = NamedIndex::Chunks.page(&reader, roots.chunks, lower, &[], max_steps)?;
+        if rows.len() == max_steps {
+            progress.end = PhysicalReclaimPassEnd::BudgetExhausted;
         }
         drop(reader);
         let mut replaced = Vec::new();
-        let mut last = None;
+        let mut last = *cursor;
         let mut edits = Vec::new();
         for (key, value) in rows {
             admit().map_err(ReleaseFailure::Execution)?;
+            progress.examined += 1;
+            let chunk = ChunkCustody::decode(&value)?;
+            let bytes = u64::from(chunk.bytes);
+            if chunk.references == 0 && bytes > max_bytes - progress.released.reclaimed_bytes {
+                progress.end = PhysicalReclaimPassEnd::BudgetExhausted;
+                break;
+            }
             last = Some(
                 key.as_slice()
                     .try_into()
                     .map_err(|_| BlobError::StorageUnavailable)?,
             );
-            let chunk = ChunkCustody::decode(&value)?;
-            let bytes = u64::from(chunk.bytes);
-            if chunk.references != 0 || bytes > max_bytes - report.reclaimed_bytes {
+            if chunk.references != 0 {
                 continue;
             }
             edits.push(ExistingCellEdit { key, value: None });
             replaced.push(chunk.record);
-            report.reclaimed_chunks += 1;
-            report.reclaimed_bytes += bytes;
+            progress.released.reclaimed_chunks += 1;
+            progress.released.reclaimed_bytes += bytes;
         }
         if !edits.is_empty() {
             NamedIndex::Chunks.edit_existing(
@@ -153,8 +161,36 @@ impl DirectoryBlobStore<'_> {
             )?;
             commit.publish(roots, replaced)?;
         }
-        *cursor = last;
-        Ok(report)
+        *cursor = if progress.end == PhysicalReclaimPassEnd::Drained {
+            None
+        } else {
+            last
+        };
+        Ok(progress)
+    }
+}
+
+struct CatalogReclaimProgress {
+    released: BlobReclaimReport,
+    examined: u64,
+    end: PhysicalReclaimPassEnd,
+}
+
+impl CatalogReclaimProgress {
+    fn empty() -> Self {
+        Self {
+            released: BlobReclaimReport::default(),
+            examined: 0,
+            end: PhysicalReclaimPassEnd::Drained,
+        }
+    }
+
+    fn join(&self, mut physical: PhysicalReclaimPass) -> PhysicalReclaimPass {
+        physical.discovered_superseded = physical.discovered_superseded.max(self.examined);
+        if physical.end == PhysicalReclaimPassEnd::Drained {
+            physical.end = self.end;
+        }
+        physical
     }
 }
 

@@ -31,7 +31,9 @@ Mirrors
 full monolithic 64-entry-per-pass (256-per-round) superseded-inline throughput
 while bounding both retired artifacts and discovery steps.
 Named chunk discovery uses the same artifact slice and byte window before
-physical retirement. Only physical retirement advances the retired totals.
+physical retirement. Its scan count combines with inline discovery by taking
+the maximum, and either discovery cursor can keep the phase running.
+Only physical retirement advances the retired totals.
 -/
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:19-36 sha256:57b9cc3556befc0c04703d227d8e704c9ecf5fb870c695a1c7ecb0a7bd3d8642
