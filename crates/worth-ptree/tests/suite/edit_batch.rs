@@ -120,3 +120,22 @@ fn range_summary_reports_the_newest_stamp_in_range() {
     assert_eq!(newest(4_001, 9_999), Some(stamp(80)));
     assert_eq!(newest(20_000, 30_000), None);
 }
+
+#[test]
+fn a_sparse_prune_refills_every_level_instead_of_burying_underfull_leaves() {
+    let mut tree = Rows::new(CountingStore::default());
+    tree.edit_batch((0..33_792).map(|row| Edit::Put(row, stamp(1))));
+    tree.edit_batch((0..33_792).filter(|row| row % 1_024 != 0).map(Edit::Remove));
+    assert_eq!(tree.len(), 33);
+    assert!(tree
+        .iter()
+        .map(|(key, _)| *key)
+        .eq((0..33).map(|k| k * 1_024)));
+    // 33 entries fill two leaves under one root; a third level needs 512.
+    assert_eq!(tree.height(), 2);
+    assert_eq!(
+        tree.visit(.., |_| true, |_, _| {}),
+        3,
+        "a root and two leaves"
+    );
+}

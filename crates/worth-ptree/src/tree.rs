@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::kernel::height_ceiling;
+use crate::kernel::{height_ceiling, MIN_WIDTH};
 use crate::node::{Body, HeapNodeStore, Node, NodeStore};
 use crate::summary::Summary;
 
@@ -103,11 +103,16 @@ where
     }
 
     pub(crate) fn assert_shape(&self) {
+        let (len, height) = (self.len(), self.height());
         debug_assert!(
-            self.height() <= height_ceiling(self.len() as u64) as usize,
-            "a tree of {} entries is {} levels high",
-            self.len(),
-            self.height()
+            height <= height_ceiling(len as u64) as usize,
+            "a tree of {len} entries is {height} levels high"
+        );
+        // A root branch holds two full subtrees: 2 * MIN_WIDTH^(height - 1).
+        let least = (1..height).fold(2usize, |least, _| least.saturating_mul(MIN_WIDTH));
+        debug_assert!(
+            height <= 1 || len >= least,
+            "a tree {height} levels high holds {len} entries, fewer than its fill bound {least}"
         );
     }
 }

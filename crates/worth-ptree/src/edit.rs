@@ -162,7 +162,7 @@ where
         }
         let mut body = contents(child.node);
         if let Some(earlier) = pending.take() {
-            body = earlier.append(body);
+            body = refilled(earlier.append(body), store);
         }
         if body.len() < MIN_WIDTH {
             pending = Some(body);
@@ -172,7 +172,7 @@ where
     }
     if let Some(rest) = pending {
         let body = match children.pop() {
-            Some(last) => contents(last.node).append(rest),
+            Some(last) => refilled(contents(last.node).append(rest), store),
             None => rest,
         };
         emit(children, body, store);
@@ -181,6 +181,25 @@ where
         children.len() <= 1 || children.iter().all(fits),
         "every child of a level with siblings is within the fill bounds"
     );
+}
+
+/// A body joined from neighbours, with its own children rebalanced: each
+/// neighbour may bring one underfull child, and joining them must not bury
+/// those under a full level.
+fn refilled<K, V, S, N>(body: Body<K, V, S>, store: &N) -> Body<K, V, S>
+where
+    K: Clone,
+    V: Clone,
+    S: Summary<K, V>,
+    N: NodeStore<K, V, S>,
+{
+    match body {
+        Body::Branch(mut grandchildren) => {
+            rebalance(&mut grandchildren, store);
+            Body::Branch(grandchildren)
+        }
+        leaf => leaf,
+    }
 }
 
 /// Cuts `body` into the verified chunk plan and appends the new nodes.
