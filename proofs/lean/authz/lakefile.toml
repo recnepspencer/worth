@@ -1,0 +1,9 @@
+name = "authz"
+version = "0.1.0"
+defaultTargets = ["FieldDisclosureNonInterference", "RebacReachability"]
+
+[[lean_lib]]
+name = "FieldDisclosureNonInterference"
+
+[[lean_lib]]
+name = "RebacReachability"

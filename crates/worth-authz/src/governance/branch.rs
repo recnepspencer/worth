@@ -1,0 +1,131 @@
+//! One authorization policy for every branch operation.
+
+use worth_id::{BranchId, EntityId};
+
+use super::{BranchProtection, RebacMergeGate};
+use crate::facts::{Ability, FactReader, RowRef};
+use crate::rebac::{Access, Audience, Authorizer, RebacPolicy};
+use crate::Error;
+
+/// How every branch operation is authorized: reads, direct writes, merges and
+/// approvals all derive their rights from relationship-based grants under one
+/// policy, and branch protection adds what rights alone cannot express.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BranchAuthorization {
+    policy: RebacPolicy,
+}
+
+impl BranchAuthorization {
+    /// Authorizes every branch operation from grants under `policy`.
+    pub fn all_from(policy: RebacPolicy) -> Self {
+        Self { policy }
+    }
+
+    pub fn policy(&self) -> &RebacPolicy {
+        &self.policy
+    }
+
+    /// Admits a direct write by `request`'s actor to its rows, or refuses it.
+    pub fn authorize_write(
+        &self,
+        facts: &dyn FactReader,
+        request: &WriteRequest<'_>,
+    ) -> Result<WriteAdmission, Error> {
+        let actor = self.active_access(facts, request.actor)?;
+        let branch = request.actor.branch();
+        if request.protection.forbids_direct_writes() {
+            return Err(Error::DirectWriteForbidden { branch });
+        }
+        require_on_rows(&actor, Ability::Write, request.rows)?;
+        Ok(WriteAdmission {
+            actor: request.actor.principal(),
+            branch,
+            rows: request.rows.len(),
+        })
+    }
+
+    /// The gate that admits merges under this policy.
+    pub fn merge_gate(&self) -> RebacMergeGate<'_> {
+        RebacMergeGate::new(self)
+    }
+
+    /// `audience`'s access, refused if its principal is inactive.
+    pub(crate) fn active_access<'a>(
+        &'a self,
+        facts: &'a dyn FactReader,
+        audience: Audience,
+    ) -> Result<Access<'a>, Error> {
+        let access = Authorizer::new(facts, &self.policy).access(audience)?;
+        if !access.is_active() {
+            return Err(Error::PrincipalInactive {
+                principal: audience.principal(),
+            });
+        }
+        Ok(access)
+    }
+}
+
+/// Refuses unless `access` holds `ability` on every one of `rows`, counting
+/// the rows out of reach.
+pub(crate) fn require_on_rows(
+    access: &Access<'_>,
+    ability: Ability,
+    rows: &[RowRef],
+) -> Result<(), Error> {
+    let mut unreachable = 0;
+    for &row in rows {
+        if !access.rights_on_row(row)?.contains(ability) {
+            unreachable += 1;
+        }
+    }
+    if unreachable > 0 {
+        return Err(Error::RowsOutOfReach {
+            ability,
+            branch: access.audience().branch(),
+            unreachable,
+        });
+    }
+    Ok(())
+}
+
+/// A direct write: who writes, to which branch (the audience's) at which
+/// instant, under which protection, touching which rows.
+#[derive(Clone, Copy, Debug)]
+pub struct WriteRequest<'a> {
+    actor: Audience,
+    protection: BranchProtection,
+    rows: &'a [RowRef],
+}
+
+impl<'a> WriteRequest<'a> {
+    pub fn new(actor: Audience, protection: BranchProtection, rows: &'a [RowRef]) -> Self {
+        Self {
+            actor,
+            protection,
+            rows,
+        }
+    }
+}
+
+/// A direct write the policy admitted. It records the decision; it carries no
+/// authority to write.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct WriteAdmission {
+    actor: EntityId,
+    branch: BranchId,
+    rows: usize,
+}
+
+impl WriteAdmission {
+    pub fn actor(&self) -> EntityId {
+        self.actor
+    }
+
+    pub fn branch(&self) -> BranchId {
+        self.branch
+    }
+
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+}

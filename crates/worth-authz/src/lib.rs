@@ -1,0 +1,70 @@
+//! Pure relationship-based authorization and S8 disclosure over a borrowed
+//! [`FactReader`].
+//!
+//! An [`Authorizer`] decides what a principal may do from group membership,
+//! relation inheritance and expiring allow/deny grants (a live deny always
+//! dominates). A maintained [`ClosureIndex`] answers the same reachability
+//! without traversal. [`Disclosure`] turns rights into a visible
+//! [`DisclosedRow`] with per-field influence bits, fenced by the rights the
+//! principal still holds at the current head; filters, ordering, keyset
+//! pages, aggregates, BM25 ranking and the [`ReleaseFence`] read only
+//! disclosed rows. [`BranchAuthorization`] governs writes and merges. This
+//! crate decides; it never mints a read view.
+//!
+//! ```
+//! use worth_authz::{Ability, Audience, Authorizer, Disclosure, FactReader, FieldPolicy, Grant, GrantTarget, PrincipalStatus, RebacPolicy, RelationKind, Rights, RowRef, RowShape};
+//! use worth_id::{BranchId, EntityId, ScopeKey, TableId};
+//! use worth_value::{Timestamp, Value};
+//! struct Facts(Vec<Grant>);
+//! impl FactReader for Facts {
+//!     fn principal_status(&self, _: EntityId) -> PrincipalStatus { PrincipalStatus::Active }
+//!     fn groups_of(&self, _: EntityId, _: &mut Vec<EntityId>) {} fn related(&self, _: EntityId, _: RelationKind, _: &mut Vec<EntityId>) {}
+//!     fn grants_on(&self, on: GrantTarget, out: &mut Vec<Grant>) {
+//!         out.extend(self.0.iter().filter(|grant| grant.target() == on));
+//!     }
+//! }
+//! let id = |slot| EntityId::new(TableId::new(1), slot, 0);
+//! let (alice, row) = (id(1), RowRef::new(id(2), ScopeKey::new(7)));
+//! let facts = Facts(vec![Grant::allow(id(9), alice, Rights::of(&[Ability::Read]), GrantTarget::Scope(ScopeKey::new(7)))]);
+//! let policy = RebacPolicy::new();
+//! let audience = Audience::new(alice, BranchId::new(0), Timestamp::from_unix_micros(0));
+//! let disclosure = Disclosure::at_head(Authorizer::new(&facts, &policy).access(audience)?);
+//! let shape = RowShape::new([FieldPolicy::Open, FieldPolicy::Sensitive]);
+//! let seen = disclosure.project(row, &shape, &[Value::Int(3), Value::Int(4)])?.expect("visible");
+//! assert!(seen.influence_bit(0) && !seen.influence_bit(1));
+//! # Ok::<(), worth_authz::Error>(())
+//! ```
+
+#![forbid(unsafe_code)]
+
+mod closure;
+mod disclosed;
+mod disclosure;
+mod error;
+mod facts;
+mod governance;
+mod ranking;
+mod rebac;
+
+pub use closure::{ClosureDelta, ClosureIndex, ClosureUpdate, DEFAULT_REDERIVE_BUDGET};
+pub use disclosed::{
+    Aggregate, AggregateValue, Page, PageCursor, ReleaseFence, RowChange, RowFilter, RowOrder,
+    SortDirection,
+};
+pub use disclosure::{
+    DisclosedField, DisclosedRow, Disclosure, FieldMask, FieldPolicy, RowDisclosure, RowShape,
+};
+pub use error::Error;
+pub use facts::{
+    effective_rights, Ability, FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus,
+    RelationKind, Rights, RowRef,
+};
+pub use governance::{
+    BranchAuthorization, BranchProtection, MergeAdmission, MergeRequest, RebacMergeGate,
+    WriteAdmission, WriteRequest,
+};
+pub use ranking::{RankedRow, ScopedCorpus, TextDocument};
+pub use rebac::{
+    Access, Audience, Authorizer, Decision, DenialReason, PartitionAccess, RebacPolicy,
+    DEFAULT_TRAVERSAL_BUDGET,
+};
