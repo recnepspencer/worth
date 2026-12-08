@@ -16,8 +16,7 @@ use crate::{config, open_ram};
 const BUDGET: &str = include_str!("../../../../proofs/lean/store/StoreBudgetEnvelope.lean");
 const RECEIPT: &str = include_str!("../../../../proofs/lean/store/SealedWalReceipt.lean");
 const RECLAIM: &str = include_str!("../../../../proofs/lean/store/ReclamationSafety.lean");
-const RECOVERY_TRACE: &str =
-    include_str!("../../../../proofs/quint/store/recovery.itf.json");
+const RECOVERY_TRACE: &str = include_str!("../../../../proofs/quint/store/recovery.itf.json");
 
 /// The numbers of the list the Lean file defines as `name` (`#[..]` or `[..]`).
 fn lean_vector(lean: &str, name: &str) -> Vec<u64> {

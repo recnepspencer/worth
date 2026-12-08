@@ -213,11 +213,16 @@ impl Shard {
         };
     }
 
-    /// Forgets a frame outright (its page was retired).
-    pub(crate) fn remove(&mut self, key: FrameKey) {
-        if let Some(&at) = self.index.get(&key) {
-            self.evict(at);
-        }
+    /// Forgets a frame outright (its page was retired); returns the pinned
+    /// bytes that leave with it.
+    pub(crate) fn remove(&mut self, key: FrameKey) -> u64 {
+        let Some(&at) = self.index.get(&key) else {
+            return 0;
+        };
+        let frame = &self.frames[at];
+        let released = u64::from(frame.pins.min(1)) * frame.bytes.len() as u64;
+        self.evict(at);
+        released
     }
 
     pub(crate) fn mark_clean(&mut self, key: FrameKey, generation: u64) {
@@ -229,6 +234,13 @@ impl Shard {
             self.dirty -= self.frames[at].bytes.len() as u64;
             self.clock[at].pinned = self.frames[at].held();
         }
+    }
+
+    /// How many pins the resident frame at `generation` holds.
+    pub(crate) fn pins_of(&self, key: FrameKey, generation: u64) -> Option<u32> {
+        let &at = self.index.get(&key)?;
+        let frame = &self.frames[at];
+        (frame.generation == generation).then_some(frame.pins)
     }
 
     /// Pins a resident frame at `generation`; `Some(true)` on its first pin.
@@ -246,13 +258,18 @@ impl Shard {
         Some(frame.pins == 1)
     }
 
-    /// Releases one pin; returns the size released when it was the last.
-    pub(crate) fn unpin(&mut self, key: FrameKey) -> u64 {
+    /// Releases one pin of the frame at `generation`; returns the size
+    /// released when it was the last. A pin whose frame was retired (and
+    /// whose slot may now hold a newer generation) releases nothing.
+    pub(crate) fn unpin(&mut self, key: FrameKey, generation: u64) -> u64 {
         let Some(&at) = self.index.get(&key) else {
             return 0;
         };
         let frame = &mut self.frames[at];
-        frame.pins = frame.pins.saturating_sub(1);
+        if frame.generation != generation || frame.pins == 0 {
+            return 0;
+        }
+        frame.pins -= 1;
         self.clock[at].pinned = frame.held();
         if frame.pins == 0 {
             let size = frame.bytes.len() as u64;

@@ -151,15 +151,19 @@ impl PageTable {
         self.slots.len()
     }
 
-    /// The durable index: retired slots are written as free, since the
-    /// checkpoint that publishes this index no longer references them.
-    pub(crate) fn encode_index(&self) -> Vec<u8> {
+    /// The durable index: retired slots, and the live `retiring` slots the
+    /// checkpoint publishing this index no longer references, are written as
+    /// free.
+    pub(crate) fn encode_index(&self, retiring: &BTreeSet<u64>) -> Vec<u8> {
         let mut writer = LeWriter::with_capacity(16 + 24 * self.slots.len());
         writer.bytes(INDEX_MAGIC).u64(self.slots.len() as u64);
-        for slot in &self.slots {
+        for (at, slot) in self.slots.iter().enumerate() {
             match slot {
                 Slot::Free { generation } | Slot::Retired { generation } => {
                     writer.u8(0).u64(*generation);
+                }
+                Slot::Live(live) if retiring.contains(&(at as u64)) => {
+                    writer.u8(0).u64(live.generation);
                 }
                 Slot::Live(live) => {
                     writer

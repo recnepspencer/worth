@@ -1,10 +1,11 @@
 //! Resumable staging leases: aborts, concurrent identical uploads, reaping.
 
 use std::io::Write;
+use std::sync::{Arc, Mutex, OnceLock};
 
-use worth_store::{Error, RamDisk, ReclaimLimits};
+use worth_store::{BlobStore, Error, Media, RamDisk, RamMedia, ReclaimLimits, Store};
 
-use crate::{config, open_ram, Seed};
+use crate::{config, open_ram, Landing, ScriptedMedia, Seed};
 
 const SHARED: usize = 256 << 10;
 
@@ -127,4 +128,93 @@ fn staging_leases_older_than_their_ttl_are_reaped_on_reopen() {
         swept.chunks_removed, 1,
         "the reaped lease's chunk is collectable"
     );
+}
+
+/// A writer whose lease was aborted (here after its only chunk was stored)
+/// cannot commit: the abort already released what the lease protected.
+#[test]
+fn a_writer_whose_lease_was_aborted_cannot_commit() {
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1));
+    let blobs = store.blobs();
+    let mut writer = blobs.writer().unwrap();
+    writer.push(&Seed::new(12).bytes(64 << 10)).unwrap();
+    blobs.abort_staged(writer.lease()).unwrap();
+    let refused = writer.commit();
+    assert!(
+        matches!(refused, Err(Error::LeaseMissing { .. })),
+        "{refused:?}"
+    );
+    let listed = RamMedia::new(&disk).list("blobs/objects").unwrap();
+    assert!(
+        listed.is_empty(),
+        "no object record was written: {listed:?}"
+    );
+}
+
+/// A collection pass that runs the moment a commit's object record lands
+/// (before the commit returns) must treat the blob as young, not garbage.
+#[test]
+fn a_collection_pass_during_a_commit_keeps_the_committed_blob() {
+    let disk = RamDisk::new();
+    let blobs: Arc<OnceLock<BlobStore>> = Arc::default();
+    let collector = blobs.clone();
+    let swept = Arc::new(Mutex::new(Vec::new()));
+    let sweeps = swept.clone();
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_replace_hook(move |name, landing| {
+        if landing == Landing::After
+            && name.starts_with("blobs/objects/")
+            && let Some(blobs) = collector.get()
+        {
+            let report = blobs.reclaim_within_budget(&[], ReclaimLimits::UNBOUNDED)?;
+            sweeps.lock().unwrap().push(report);
+        }
+        Ok(())
+    });
+    let (store, _) = Store::open(media, config(1)).unwrap();
+    blobs.set(store.blobs().clone()).ok().unwrap();
+    let bytes = Seed::new(13).bytes(100_000);
+    let blob = store.blobs().put(&bytes).unwrap();
+    let swept = swept.lock().unwrap();
+    assert_eq!(swept.len(), 1, "the pass ran inside the commit");
+    assert_eq!(swept[0].objects_removed, 0, "{:?}", swept[0]);
+    assert_eq!(store.blobs().read_all(blob).unwrap(), bytes);
+}
+
+/// A resume that fails to read a staged chunk leaves the lease resumable
+/// (and abortable) instead of attached to a writer that never existed.
+#[test]
+fn a_resume_that_cannot_read_its_chunks_leaves_the_lease_resumable() {
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1));
+    let lease = {
+        let mut writer = store.blobs().writer().unwrap();
+        writer.push(&Seed::new(14).bytes(64 << 10)).unwrap();
+        writer.lease()
+    };
+    let media = RamMedia::new(&disk);
+    let bucket = media.list("blobs/chunks").unwrap().remove(0);
+    let chunk = media
+        .list(&format!("blobs/chunks/{bucket}"))
+        .unwrap()
+        .remove(0);
+    assert!(disk.corrupt(&format!("blobs/chunks/{bucket}/{chunk}"), 0, &[0xff; 8]));
+    assert!(store.blobs().resume(lease).is_err());
+    assert_eq!(store.blobs().staged_leases(), [lease]);
+    store.blobs().abort_staged(lease).unwrap();
+}
+
+/// The largest lease lifetime keeps leases across reopens instead of
+/// overflowing the epoch arithmetic.
+#[test]
+fn the_largest_lease_lifetime_keeps_leases_across_reopens() {
+    let disk = RamDisk::new();
+    let forever = config(1).with_lease_ttl_epochs(u32::MAX);
+    {
+        let (store, _) = open_ram(&disk, forever.clone());
+        let mut writer = store.blobs().writer().unwrap();
+        writer.push(&Seed::new(15).bytes(70_000)).unwrap();
+    }
+    let (store, _) = open_ram(&disk, forever);
+    assert_eq!(store.blobs().staged_leases().len(), 1);
 }

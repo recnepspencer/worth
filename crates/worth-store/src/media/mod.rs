@@ -20,4 +20,4 @@ pub use ram_disk::RamDisk;
 pub use ram_media::RamMedia;
 pub use seam::{AchievedDurability, Media, SyncStrength};
 
-pub(crate) use seam::read_all;
+pub(crate) use seam::{read_all, sync_full};

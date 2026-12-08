@@ -38,9 +38,31 @@ pub(crate) fn flush_file<Fd: AsFd>(
     }
 }
 
-/// Flushes a directory so the names created or removed in it survive a crash.
+/// Flushes a directory so the names created or removed in it survive a
+/// crash: `F_FULLFSYNC` on macOS where the file system supports it on a
+/// directory (falling back to `fsync` where it refuses), `fsync` elsewhere.
 pub(crate) fn flush_directory<Fd: AsFd>(dir: Fd) -> io::Result<()> {
     let fd = dir.as_fd();
+    directory(fd)
+}
+
+#[cfg(target_vendor = "apple")]
+fn directory(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
+    use rustix::io::Errno;
+    match retry_interrupted(|| rustix::fs::fcntl_fullfsync(fd)) {
+        Err(error)
+            if [Errno::NOTTY, Errno::INVAL, Errno::NOTSUP, Errno::OPNOTSUPP]
+                .into_iter()
+                .any(|refused| error.raw_os_error() == Some(refused.raw_os_error())) =>
+        {
+            retry_interrupted(|| rustix::fs::fsync(fd))
+        }
+        flushed => flushed,
+    }
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn directory(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
     retry_interrupted(|| rustix::fs::fsync(fd))
 }
 

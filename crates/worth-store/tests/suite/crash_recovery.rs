@@ -13,7 +13,7 @@ use worth_store::{
 };
 
 use crate::suite::recovery_oracle::{crash_config, Oracle};
-use crate::{open_ram, scratch_dir, Interrupting, Seed};
+use crate::{open_ram, scratch_dir, ScriptedMedia, Seed};
 
 const SEEDS: u64 = 256;
 const ROUNDS: usize = 3;
@@ -85,7 +85,7 @@ fn open_interrupted(
     stop_at: u64,
     torn: Option<usize>,
 ) -> Result<(Store, Recovery), Error> {
-    let media = Interrupting::new(FsMedia::open(dir)?).stopping_at(stop_at, torn);
+    let media = ScriptedMedia::new(FsMedia::open(dir)?).stopping_at(stop_at, torn);
     Store::open(media, crash_config())
 }
 
@@ -191,6 +191,61 @@ fn second_crash_between_epoch_reservation_and_truncation_still_reserves_fresh_ep
         "opens 1 and 2 and the interrupted recovery each reserved an epoch"
     );
     assert_eq!(report.truncated_bytes, 30);
+    assert_eq!(recovery.records().len(), 1);
+    assert_eq!(recovery.records()[0].stamp(), kept.stamp());
+    let next = store
+        .commit(b"next", worth_store::Durability::StrictFullSync, ())
+        .unwrap()
+        .durable()
+        .unwrap();
+    assert_eq!((next.stamp().epoch().get(), next.lsn().get()), (4, 2));
+}
+
+/// The same double crash on a real file system: the open interrupted just
+/// before it truncates keeps the torn tail on disk, but its epoch
+/// reservation is already durable, so the next open reserves a newer
+/// epoch, truncates the tail and keeps the durable record.
+#[test]
+fn a_second_crash_before_truncation_on_fs_media_still_reserves_fresh_epochs() {
+    let dir = scratch_dir("double-crash");
+    let segment = dir.join("wal/0000000000000001.wal");
+    let open = |media: ScriptedMedia<FsMedia>| Store::open(media, crash_config());
+    let fs = || ScriptedMedia::new(FsMedia::open(&dir).unwrap());
+    let (store, _) = open(fs()).unwrap();
+    let kept = store
+        .commit(b"kept", worth_store::Durability::StrictFullSync, ())
+        .unwrap()
+        .durable()
+        .unwrap();
+    drop(store);
+    let durable_len = std::fs::metadata(&segment).unwrap().len();
+
+    let (store, _) = open(fs().stopping_at_op(MediaOp::Append, 1, Some(30))).unwrap();
+    assert!(matches!(
+        store.commit(&[5; 100], worth_store::Durability::StrictFullSync, ()),
+        Err(Error::Crashed)
+    ));
+    drop(store);
+    let torn_len = std::fs::metadata(&segment).unwrap().len();
+    assert_eq!(torn_len, durable_len + 30, "30 bytes of the frame landed");
+
+    let refused = open(fs().stopping_at_op(MediaOp::Truncate, 1, None));
+    assert!(matches!(refused, Err(Error::Crashed)));
+    assert_eq!(
+        std::fs::metadata(&segment).unwrap().len(),
+        torn_len,
+        "the torn tail must outlive the interrupted open"
+    );
+
+    let (store, recovery) = open(fs()).unwrap();
+    let report = recovery.report();
+    assert_eq!(
+        report.epoch.get(),
+        4,
+        "opens 1 and 2 and the interrupted recovery each reserved an epoch on disk"
+    );
+    assert_eq!(report.truncated_bytes, 30);
+    assert_eq!(std::fs::metadata(&segment).unwrap().len(), durable_len);
     assert_eq!(recovery.records().len(), 1);
     assert_eq!(recovery.records()[0].stamp(), kept.stamp());
     let next = store

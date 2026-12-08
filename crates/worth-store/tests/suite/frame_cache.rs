@@ -16,7 +16,7 @@ fn a_shard_full_of_pinned_frames_refuses_within_two_clock_laps() {
     let disk = RamDisk::new();
     let (store, _) = open_ram(&disk, config(1).with_envelope(tight()));
     let pages = store.pages();
-    let target = |page: PageRef| pages.cache_pool().shard_of(home(1), page) == 0;
+    let target = |page: PageRef| pages.cache_pool().shard_of(home(1), page.slot()) == 0;
     let mut pins = Vec::new();
     let refusal = loop {
         let page = match pages.write(&[pins.len() as u8; 300], &[]) {
@@ -146,4 +146,57 @@ fn inconsistent_budget_envelopes_are_refused() {
         StorageBudgetEnvelope::new(64 << 10, 48 << 10, 32 << 10, 0),
         Err(Error::InvalidConfig { .. })
     ));
+}
+
+/// A frame pin outlives its page: a checkpoint retires the page, its slot
+/// is reused at a newer generation, then the old pin drops. Retirement
+/// returns the pinned bytes, and the late drop releases nothing (it must
+/// not touch the newer frame in the same slot).
+#[test]
+fn a_frame_pin_dropped_after_its_slot_was_reused_releases_nothing_twice() {
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1));
+    let pages = store.pages();
+    let old = pages.write(&[1; 1000], &[]).unwrap();
+    store.checkpoint(&[old], store.last_lsn()).unwrap();
+    let pin = pages.pin_frame(old).unwrap();
+    assert_eq!(pages.cache_pool().stats().pinned_bytes, 1000);
+
+    let other = pages.write(&[2; 500], &[]).unwrap();
+    store.checkpoint(&[other], store.last_lsn()).unwrap();
+    assert_eq!(
+        pages.cache_pool().stats().pinned_bytes,
+        0,
+        "retiring the page unpinned it"
+    );
+    let newer = pages.write(&[3; 1000], &[]).unwrap();
+    assert_eq!(
+        (newer.slot(), newer.generation()),
+        (old.slot(), old.generation() + 1),
+        "the retired slot was reused"
+    );
+    drop(pin);
+    assert_eq!(pages.cache_pool().stats().pinned_bytes, 0);
+    let again = pages.pin_frame(newer).unwrap();
+    assert_eq!(pages.cache_pool().stats().pinned_bytes, 1000);
+    drop(again);
+    assert_eq!(pages.cache_pool().stats().pinned_bytes, 0);
+    assert_eq!(&*pages.read(newer).unwrap(), &[3; 1000]);
+}
+
+/// Only a frame's first pin is charged, so pinning an already pinned frame
+/// fits even when the pinned budget is exactly full.
+#[test]
+fn a_second_pin_of_a_frame_fits_an_exactly_full_pinned_budget() {
+    let envelope = StorageBudgetEnvelope::new(1 << 20, 1000, 64 << 10, 64 << 10).unwrap();
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1).with_envelope(envelope));
+    let page = store.pages().write(&[4; 1000], &[]).unwrap();
+    let first = store.pages().pin_frame(page).unwrap();
+    let second = store.pages().pin_frame(page).unwrap();
+    assert_eq!(store.pages().cache_pool().stats().pinned_bytes, 1000);
+    drop(first);
+    assert_eq!(store.pages().cache_pool().stats().pinned_bytes, 1000);
+    drop(second);
+    assert_eq!(store.pages().cache_pool().stats().pinned_bytes, 0);
 }

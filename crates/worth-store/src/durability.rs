@@ -4,7 +4,7 @@
 //! after the sync that makes its record survive power loss has completed, so
 //! holding one is proof of durability any upper layer can demand.
 
-use worth_id::{HomeId, RecoveryEpoch, Stamp};
+use worth_id::Stamp;
 
 /// How durable a commit must be before [`crate::Store::commit`] returns.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -78,16 +78,17 @@ pub struct PendingCommit<T> {
     value: T,
     lsn: Lsn,
     stamp: Stamp,
-    home: HomeId,
+    /// The open of the store that issued it (see `Store::make_durable`).
+    issuer: u64,
 }
 
 impl<T> PendingCommit<T> {
-    pub(crate) fn new(value: T, lsn: Lsn, stamp: Stamp, home: HomeId) -> Self {
+    pub(crate) fn new(value: T, lsn: Lsn, stamp: Stamp, issuer: u64) -> Self {
         Self {
             value,
             lsn,
             stamp,
-            home,
+            issuer,
         }
     }
 
@@ -103,9 +104,9 @@ impl<T> PendingCommit<T> {
         self.stamp
     }
 
-    /// Whether this commit was issued by the store `home` opened at `epoch`.
-    pub(crate) fn issued_by(&self, home: HomeId, epoch: RecoveryEpoch) -> bool {
-        self.home == home && self.stamp.epoch() == epoch
+    /// Whether this commit was issued by the store open `issuer`.
+    pub(crate) fn issued_by(&self, issuer: u64) -> bool {
+        self.issuer == issuer
     }
 
     pub(crate) fn settle(self) -> DurablyCommitted<T> {

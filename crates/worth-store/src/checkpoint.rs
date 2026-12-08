@@ -55,16 +55,20 @@ impl Store {
             ..manifest.clone()
         };
         if let Err(error) = self.media.atomic_replace(MANIFEST_NAME, &next.encode()) {
-            self.pages.published(false, 0)?;
+            self.pages.abandoned();
             return Err(error);
         }
+        // Published: apply every in-memory effect before any deletion can
+        // fail. A file a failed deletion leaves behind is stale to the next
+        // recovery, which removes it.
         let previous_index = std::mem::replace(&mut *manifest, next).page_index;
-        for segment in &retired {
-            self.media.remove(&segment.name())?;
-        }
         self.wal.forget(&retired);
-        self.pages.published(true, previous_index)?;
         self.blobs.checkpointed();
+        let mut deleted = self.pages.published(previous_index);
+        for segment in &retired {
+            deleted = deleted.and(self.media.remove(&segment.name()));
+        }
+        deleted?;
         Ok(CheckpointReceipt {
             lsn: through,
             generation,

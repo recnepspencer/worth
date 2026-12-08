@@ -1,5 +1,6 @@
 //! The open store: one home's WAL, pages and blobs on one media.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use worth_id::{CommitSeq, HomeId, RecoveryEpoch, Stamp};
@@ -13,6 +14,11 @@ use crate::{
     PagedNodeStore, PendingCommit, Recovery, StoreConfig,
 };
 
+/// Numbers every open in this process, so a [`PendingCommit`] names the one
+/// open that issued it: two stores may share a home and an epoch (two copies
+/// of one home on different media), but never an open.
+static NEXT_OPEN: AtomicU64 = AtomicU64::new(1);
+
 /// One home's physical storage.
 ///
 /// Opening a store recovers it (see [`Recovery`]); while it is open it holds
@@ -24,6 +30,8 @@ pub struct Store {
     pub(crate) media: Arc<dyn Media>,
     pub(crate) home: HomeId,
     pub(crate) epoch: RecoveryEpoch,
+    /// This open's number from `NEXT_OPEN`.
+    open: u64,
     pub(crate) wal: WalLog,
     pub(crate) pages: PagedNodeStore,
     pub(crate) blobs: BlobStore,
@@ -65,6 +73,7 @@ impl Store {
             media,
             home: config.home,
             epoch: RecoveryEpoch::new(manifest.epoch),
+            open: NEXT_OPEN.fetch_add(1, Ordering::Relaxed),
             wal,
             pages,
             blobs,
@@ -87,7 +96,7 @@ impl Store {
         Ok(if durable {
             Commit::Durable(mint(value, lsn, stamp))
         } else {
-            Commit::Pending(PendingCommit::new(value, lsn, stamp, self.home))
+            Commit::Pending(PendingCommit::new(value, lsn, stamp, self.open))
         })
     }
 
@@ -109,9 +118,10 @@ impl Store {
     }
 
     /// Waits for a full sync covering `pending` and returns the proof.
-    /// Refuses a commit another store, or an earlier open of this one, issued.
+    /// Refuses a commit any other open issued, even one of the same home at
+    /// the same epoch.
     pub fn make_durable<T>(&self, pending: PendingCommit<T>) -> Result<DurablyCommitted<T>, Error> {
-        if !pending.issued_by(self.home, self.epoch) {
+        if !pending.issued_by(self.open) {
             return Err(Error::ForeignCommit);
         }
         self.wal.drive(pending.lsn().get(), Need::Durable)?;

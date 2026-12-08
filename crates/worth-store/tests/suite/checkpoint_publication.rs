@@ -1,5 +1,6 @@
 //! The unified checkpoint: one manifest publication, then WAL retirement.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use worth_store::{
@@ -7,7 +8,7 @@ use worth_store::{
 };
 
 use crate::suite::recovery_oracle::{crash_config, Oracle};
-use crate::{open_ram, Seed};
+use crate::{open_ram, Landing, ScriptedMedia, Seed};
 
 fn page_indexes(disk: &RamDisk) -> Vec<String> {
     let names = RamMedia::new(disk).list("pages").unwrap();
@@ -159,4 +160,49 @@ fn checkpoints_neither_run_ahead_of_the_log_nor_go_back() {
             checkpointed: 2
         })
     ));
+}
+
+/// A checkpoint whose manifest is not published retires nothing: the pages
+/// only the previous roots reach stay readable, linkable and pinnable, and
+/// a later checkpoint of those roots succeeds.
+#[test]
+fn a_checkpoint_whose_manifest_write_fails_keeps_every_live_page() {
+    let disk = RamDisk::new();
+    let refuse = Arc::new(AtomicBool::new(false));
+    let armed = refuse.clone();
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_replace_hook(move |name, landing| {
+        if name == "manifest" && landing == Landing::Before && armed.load(Ordering::SeqCst) {
+            return Err(Error::Crashed);
+        }
+        Ok(())
+    });
+    let (store, _) = Store::open(media, crash_config()).unwrap();
+    let pages = store.pages();
+    let child = pages.write(&[7; 900], &[]).unwrap();
+    let root = pages.write(b"root", &[child]).unwrap();
+    store.checkpoint(&[root], store.last_lsn()).unwrap();
+    let dirty = pages.write(&[8; 300], &[]).unwrap();
+
+    let elsewhere = pages.write(b"elsewhere", &[]).unwrap();
+    refuse.store(true, Ordering::SeqCst);
+    assert!(store.checkpoint(&[elsewhere], store.last_lsn()).is_err());
+    refuse.store(false, Ordering::SeqCst);
+
+    assert_eq!(&*pages.read(child).unwrap(), &[7; 900]);
+    assert_eq!(&*pages.read(dirty).unwrap(), &[8; 300]);
+    let pin = pages.pin_root(root).unwrap();
+    let linked = pages
+        .write(b"links the old child", &[child, dirty])
+        .unwrap();
+    let receipt = store.checkpoint(&[root, linked], store.last_lsn()).unwrap();
+    assert_eq!(
+        receipt.retired_pages, 1,
+        "only the unpublished root is retired"
+    );
+    drop((pin, store));
+
+    let (store, recovery) = Store::open(RamMedia::new(&disk), crash_config()).unwrap();
+    assert_eq!(recovery.roots(), [root, linked]);
+    assert_eq!(&*store.pages().read(child).unwrap(), &[7; 900]);
+    assert_eq!(&*store.pages().read(dirty).unwrap(), &[8; 300]);
 }

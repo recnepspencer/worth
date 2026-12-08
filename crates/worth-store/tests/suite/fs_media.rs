@@ -135,3 +135,40 @@ fn a_store_on_fs_media_recovers_its_records_after_reopen() {
     assert_eq!(recovery.records()[0].payload(), b"on disk");
     assert_eq!(recovery.records()[0].stamp(), proof.stamp());
 }
+
+/// Eight threads upload the same three-chunk blob at once, so every chunk
+/// and the object record are replaced concurrently under one name: each
+/// replace stages its own file, so every upload commits the same blob.
+#[test]
+fn concurrent_identical_uploads_on_fs_media_all_commit_the_blob() {
+    let media = FsMedia::open(scratch_dir("identical-uploads")).unwrap();
+    let (store, _) = Store::open(media, config(1)).unwrap();
+    let bytes = crate::Seed::new(11).bytes(3 << 16);
+    for _ in 0..4 {
+        let blobs: Vec<_> = std::thread::scope(|scope| {
+            let uploads: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| store.blobs().put(&bytes)))
+                .collect();
+            uploads
+                .into_iter()
+                .map(|upload| upload.join().unwrap())
+                .collect()
+        });
+        let first = *blobs[0].as_ref().unwrap();
+        for blob in &blobs {
+            assert_eq!(blob.as_ref().ok(), Some(&first), "{blob:?}");
+        }
+        assert_eq!(store.blobs().read_all(first).unwrap(), bytes);
+    }
+}
+
+/// A staging file a crashed process left behind is replaced, not refused.
+#[test]
+fn a_staging_file_left_by_a_crash_does_not_block_atomic_replace() {
+    let dir = scratch_dir("leftover-staging");
+    std::fs::write(dir.join("manifest.0.tmp"), b"left by a crash").unwrap();
+    let media = FsMedia::open(&dir).unwrap();
+    media.atomic_replace("manifest", b"new").unwrap();
+    assert_eq!(std::fs::read(dir.join("manifest")).unwrap(), b"new");
+    assert!(!dir.join("manifest.0.tmp").exists());
+}

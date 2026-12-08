@@ -132,12 +132,26 @@ impl BlobWriter {
     }
 
     /// Stores the last chunk and the object record, then closes the lease.
+    ///
+    /// Refuses a lease aborted meanwhile. The blob joins the young set
+    /// before its object record exists, so a collection pass running
+    /// concurrently either sees no record or sees a young one, never an
+    /// unprotected record it may delete.
     pub fn commit(mut self) -> Result<BlobId, Error> {
         if !self.buffer.is_empty() {
             self.store_chunk()?;
         }
         let blob = BlobId::from_bytes(self.hasher.clone().finalize().into());
         let inner = &self.store.inner;
+        {
+            let mut state = inner.state();
+            if !state.leases.contains_key(&self.lease) {
+                return Err(Error::LeaseMissing {
+                    lease: self.lease.get(),
+                });
+            }
+            state.young.insert(blob);
+        }
         let name = fanout_name(OBJECTS_DIR, &blob.to_bytes());
         if inner.media.stat(&name)?.is_none() {
             let record = ObjectRecord {
@@ -146,9 +160,7 @@ impl BlobWriter {
             };
             inner.media.atomic_replace(&name, &record.encode())?;
         }
-        let mut state = inner.state();
-        state.young.insert(blob);
-        state.leases.remove(&self.lease);
+        inner.state().leases.remove(&self.lease);
         inner.media.remove(&lease_name(self.lease))?;
         self.closed = true;
         Ok(blob)

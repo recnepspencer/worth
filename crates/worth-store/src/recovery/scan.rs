@@ -12,7 +12,7 @@ use crate::media::read_all;
 use crate::recovery::RecoveredRecord;
 use crate::wal::{
     chain_ascends, decode_frames, decode_segment_header, frame_epoch_beyond, parse_segment,
-    segment_name, Segment, SEGMENT_HEADER_BYTES, WAL_DIR,
+    segment_header_torn, segment_name, Segment, SEGMENT_HEADER_BYTES, WAL_DIR,
 };
 use crate::{Error, Lsn, Media};
 
@@ -78,7 +78,7 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
         let bytes = read_all(media, &name)?;
         let first_lsn = match decode_segment_header(&name, &bytes, manifest.home) {
             Ok(first_lsn) => first_lsn,
-            Err(Error::Corrupt { .. }) if last => {
+            Err(Error::Corrupt { .. }) if last && segment_header_torn(&bytes) => {
                 scan.repair = TailRepair::Recreate { index };
                 break;
             }

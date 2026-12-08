@@ -1,6 +1,6 @@
 //! `PagedNodeStore`: tree nodes as checksummed pages behind the frame cache.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use worth_id::HomeId;
@@ -9,12 +9,12 @@ use crate::cache::FrameKey;
 use crate::crc32c::checksum;
 use crate::kernel::{PinTableKernel, ReuseBarrier};
 use crate::little_endian::LeReader;
+use crate::media::sync_full;
 use crate::pages::collection::{reachable, retirement_plan};
 use crate::pages::table::PageTable;
 use crate::pages::{index_name, MAX_PAGE_BYTES, PAGE_HEADER_BYTES, PAGE_SLOT_BYTES, SLOTS_NAME};
 use crate::{
     Error, Media, PageRef, PinnedFrame, RootPin, SharedCachePool, StorageRequest, StorageUsage,
-    SyncStrength,
 };
 
 /// Paged storage for persistent tree nodes.
@@ -44,6 +44,10 @@ pub(crate) struct PagesState {
     pub(crate) pinned_roots: BTreeMap<u64, PageRef>,
     next_pin: u64,
     dirty_bytes: u64,
+    /// Slots a checkpoint's index already writes as free, still live here
+    /// until that checkpoint's manifest is published (or abandoned). No new
+    /// link or root pin may name them meanwhile.
+    retiring: BTreeSet<u64>,
 }
 
 /// What the page half of a checkpoint produced.
@@ -74,6 +78,7 @@ impl PagedNodeStore {
             pinned_roots: BTreeMap::new(),
             next_pin: 0,
             dirty_bytes: 0,
+            retiring: BTreeSet::new(),
         };
         Self {
             inner: Arc::new(PagesInner {
@@ -105,7 +110,7 @@ impl PagedNodeStore {
     /// checkpoints until the pin is dropped.
     pub fn pin_root(&self, root: PageRef) -> Result<RootPin, Error> {
         let mut state = self.inner.state();
-        state.table.live(root)?;
+        state.linkable(root)?;
         state.next_pin += 1;
         let pin_id = state.next_pin;
         state
@@ -147,15 +152,45 @@ impl PagedNodeStore {
         self.inner.checkpoint(roots, index_generation)
     }
 
-    pub(crate) fn published(&self, published: bool, previous_index: u64) -> Result<(), Error> {
-        let barrier = if published {
-            ReuseBarrier::CompletedRetirement
-        } else {
-            ReuseBarrier::RetirementIncomplete
-        };
-        self.inner.state().table.admit_retired(barrier, &[]);
-        if published && previous_index != 0 {
+    /// The checkpoint's manifest is published: retire the planned slots, let
+    /// the verified guard admit them for reuse, and delete the old index.
+    pub(crate) fn published(&self, previous_index: u64) -> Result<(), Error> {
+        {
+            let mut state = self.inner.state();
+            for slot in std::mem::take(&mut state.retiring) {
+                if let Some(live) = state.table.live_mut(slot)
+                    && !live.on_media
+                {
+                    state.dirty_bytes -= u64::from(live.len);
+                }
+                self.inner.pool.remove(self.inner.key(slot));
+                state.table.retire(slot);
+            }
+            state
+                .table
+                .admit_retired(ReuseBarrier::CompletedRetirement, &[]);
+        }
+        if previous_index != 0 {
             self.inner.media.remove(&index_name(previous_index))?;
+        }
+        Ok(())
+    }
+
+    /// The checkpoint's manifest was not published: every planned slot stays live.
+    pub(crate) fn abandoned(&self) {
+        self.inner.state().retiring.clear();
+    }
+}
+
+impl PagesState {
+    /// The live page `page` names, refused while it waits to be retired.
+    fn linkable(&self, page: PageRef) -> Result<(), Error> {
+        self.table.live(page)?;
+        if self.retiring.contains(&page.slot()) {
+            return Err(Error::PageMissing {
+                slot: page.slot(),
+                generation: page.generation(),
+            });
         }
         Ok(())
     }
@@ -184,7 +219,7 @@ impl PagesInner {
         }
         let mut state = self.state();
         for child in children {
-            state.table.live(*child)?;
+            state.linkable(*child)?;
         }
         let envelope = self.pool.envelope();
         let size = bytes.len() as u64;
@@ -256,9 +291,13 @@ impl PagesInner {
         Ok(payload)
     }
 
-    /// Writes every dirty frame of this home into its slot (no sync).
+    /// Writes every dirty frame of this home into its slot (no sync),
+    /// except pages waiting to be retired.
     fn write_back(&self, state: &mut PagesState) -> Result<(), Error> {
         for (slot, generation, bytes) in self.pool.dirty_frames(self.home) {
+            if state.retiring.contains(&slot) {
+                continue;
+            }
             let Some(live) = state.table.live_mut(slot) else {
                 continue;
             };
@@ -277,8 +316,10 @@ impl PagesInner {
         Ok(())
     }
 
-    /// The page half of a checkpoint: retire unreachable pages, write back
-    /// and sync every reachable dirty page, and durably write the index.
+    /// The page half of a checkpoint: plan the retirement of unreachable
+    /// pages, write back and sync every other dirty page, and durably write
+    /// an index without the planned pages. Nothing is retired in memory
+    /// until [`PagedNodeStore::published`].
     fn checkpoint(
         &self,
         roots: &[PageRef],
@@ -292,26 +333,24 @@ impl PagesInner {
             }
         }
         let reach = reachable(&state.table, &protected)?;
-        let retire = retirement_plan(&state.table, &reach);
-        for &slot in &retire {
-            let key = self.key(slot);
-            if let Some(live) = state.table.live_mut(slot)
-                && !live.on_media
-            {
-                state.dirty_bytes -= u64::from(live.len);
-            }
-            self.pool.remove(key);
-            state.table.retire(slot);
+        state.retiring = retirement_plan(&state.table, &reach).into_iter().collect();
+        let written = self.write_index(&mut state, index_generation);
+        if written.is_err() {
+            state.retiring.clear();
         }
-        self.write_back(&mut state)?;
-        if state.table.len() > 0 && self.media.stat(SLOTS_NAME)?.is_some() {
-            self.media.sync(SLOTS_NAME, SyncStrength::Full)?;
-        }
-        self.media
-            .atomic_replace(&index_name(index_generation), &state.table.encode_index())?;
-        Ok(PagesCheckpoint {
-            retired: retire.len(),
+        written.map(|()| PagesCheckpoint {
+            retired: state.retiring.len(),
         })
+    }
+
+    fn write_index(&self, state: &mut PagesState, index_generation: u64) -> Result<(), Error> {
+        self.write_back(state)?;
+        if state.table.len() > 0 && self.media.stat(SLOTS_NAME)?.is_some() {
+            sync_full(self.media.as_ref(), SLOTS_NAME)?;
+        }
+        let index = state.table.encode_index(&state.retiring);
+        self.media
+            .atomic_replace(&index_name(index_generation), &index)
     }
 }
 

@@ -16,8 +16,8 @@ mod suite {
 }
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use worth_id::HomeId;
@@ -68,27 +68,52 @@ pub fn scratch_dir(name: &str) -> PathBuf {
     dir
 }
 
-/// Wraps a media to stop the process at one operation (as a crash would:
-/// nothing after it happens, earlier writes stay wherever the media put
-/// them), optionally landing only a prefix of that operation's bytes, and to
-/// slow every sync down.
-pub struct Interrupting<M> {
+/// When a [`ScriptedMedia`] replace hook runs: before the bytes land (an
+/// error then fails the replace with nothing landed) or after.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Landing {
+    Before,
+    After,
+}
+
+type ReplaceHook = Box<dyn Fn(&str, Landing) -> Result<(), Error> + Send + Sync>;
+
+/// Where a [`ScriptedMedia`] stops: at its `n`-th operation of any kind, or
+/// at its `n`-th operation of one kind.
+#[derive(Clone, Copy)]
+enum Stop {
+    Step(u64),
+    Op(MediaOp, u64),
+}
+
+/// Wraps a media and scripts how it misbehaves: it stops at one operation
+/// as a crash would (nothing after it happens, earlier writes stay wherever
+/// the media put them), optionally landing only a prefix of that
+/// operation's bytes; it slows syncs down; it reports syncs as only ordered
+/// while a flag is set; and it runs a hook around every atomic replace.
+pub struct ScriptedMedia<M> {
     inner: M,
-    stop_at: Option<u64>,
+    stop: Option<Stop>,
     torn_keep: Option<usize>,
     sync_delay: Duration,
+    weak_syncs: Arc<AtomicBool>,
+    replace_hook: Option<ReplaceHook>,
     steps: AtomicU64,
+    matching: AtomicU64,
     stopped: Mutex<bool>,
 }
 
-impl<M: Media> Interrupting<M> {
+impl<M: Media> ScriptedMedia<M> {
     pub fn new(inner: M) -> Self {
         Self {
             inner,
-            stop_at: None,
+            stop: None,
             torn_keep: None,
             sync_delay: Duration::ZERO,
+            weak_syncs: Arc::default(),
+            replace_hook: None,
             steps: AtomicU64::new(0),
+            matching: AtomicU64::new(0),
             stopped: Mutex::new(false),
         }
     }
@@ -96,7 +121,14 @@ impl<M: Media> Interrupting<M> {
     /// Stops at the `step`-th operation; a write or append there lands only
     /// its first `torn_keep` bytes.
     pub fn stopping_at(mut self, step: u64, torn_keep: Option<usize>) -> Self {
-        self.stop_at = Some(step);
+        self.stop = Some(Stop::Step(step));
+        self.torn_keep = torn_keep;
+        self
+    }
+
+    /// Stops at the `nth` operation of kind `op` (as [`Self::stopping_at`]).
+    pub fn stopping_at_op(mut self, op: MediaOp, nth: u64, torn_keep: Option<usize>) -> Self {
+        self.stop = Some(Stop::Op(op, nth));
         self.torn_keep = torn_keep;
         self
     }
@@ -106,18 +138,39 @@ impl<M: Media> Interrupting<M> {
         self
     }
 
+    /// While `weak` is set, every sync reports only [`AchievedDurability::Ordered`].
+    pub fn weakening_syncs(mut self, weak: Arc<AtomicBool>) -> Self {
+        self.weak_syncs = weak;
+        self
+    }
+
+    pub fn with_replace_hook(
+        mut self,
+        hook: impl Fn(&str, Landing) -> Result<(), Error> + Send + Sync + 'static,
+    ) -> Self {
+        self.replace_hook = Some(Box::new(hook));
+        self
+    }
+
     pub fn stopped(&self) -> bool {
         *self.stopped.lock().unwrap()
     }
 
     /// `Ok(None)`: run the operation; `Ok(Some(keep))`: land `keep` bytes, then stop.
-    fn step(&self) -> Result<Option<usize>, Error> {
+    fn step(&self, op: MediaOp) -> Result<Option<usize>, Error> {
         let mut stopped = self.stopped.lock().unwrap();
         if *stopped {
             return Err(Error::Crashed);
         }
         let step = self.steps.fetch_add(1, Ordering::SeqCst) + 1;
-        if Some(step) == self.stop_at {
+        let stop = match self.stop {
+            Some(Stop::Step(at)) => step == at,
+            Some(Stop::Op(kind, nth)) if kind == op => {
+                self.matching.fetch_add(1, Ordering::SeqCst) + 1 == nth
+            }
+            _ => false,
+        };
+        if stop {
             *stopped = true;
             return match self.torn_keep {
                 Some(keep) => Ok(Some(keep)),
@@ -142,34 +195,34 @@ impl<M: Media> Interrupting<M> {
         }
     }
 
-    fn plain(&self) -> Result<(), Error> {
-        match self.step()? {
+    fn plain(&self, op: MediaOp) -> Result<(), Error> {
+        match self.step(op)? {
             None => Ok(()),
             Some(_) => Err(Error::Crashed),
         }
     }
 }
 
-impl<M: Media> Media for Interrupting<M> {
+impl<M: Media> Media for ScriptedMedia<M> {
     fn lock(&self) -> Result<(), Error> {
-        self.plain()?;
+        self.plain(MediaOp::Lock)?;
         self.inner.lock()
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
-        self.plain()?;
+        self.plain(MediaOp::Read)?;
         self.inner.read_range(name, offset, len)
     }
 
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
-        let torn = self.step()?;
+        let torn = self.step(MediaOp::Write)?;
         self.landed(torn, bytes, |bytes| {
             self.inner.write_at(name, offset, bytes)
         })
     }
 
     fn append(&self, name: &str, bytes: &[u8]) -> Result<u64, Error> {
-        let torn = self.step()?;
+        let torn = self.step(MediaOp::Append)?;
         let mut at = 0;
         self.landed(torn, bytes, |bytes| {
             self.inner.append(name, bytes).map(|offset| at = offset)
@@ -178,38 +231,50 @@ impl<M: Media> Media for Interrupting<M> {
     }
 
     fn sync(&self, name: &str, strength: SyncStrength) -> Result<AchievedDurability, Error> {
-        self.plain()?;
+        self.plain(MediaOp::Sync)?;
         std::thread::sleep(self.sync_delay);
-        self.inner.sync(name, strength)
+        let achieved = self.inner.sync(name, strength)?;
+        Ok(if self.weak_syncs.load(Ordering::SeqCst) {
+            AchievedDurability::Ordered
+        } else {
+            achieved
+        })
     }
 
     fn sync_namespace(&self, dir: &str) -> Result<(), Error> {
-        self.plain()?;
+        self.plain(MediaOp::SyncNamespace)?;
         self.inner.sync_namespace(dir)
     }
 
     fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
-        self.plain()?;
-        self.inner.atomic_replace(name, bytes)
+        self.plain(MediaOp::AtomicReplace)?;
+        if let Some(hook) = &self.replace_hook {
+            hook(name, Landing::Before)?;
+        }
+        self.inner.atomic_replace(name, bytes)?;
+        match &self.replace_hook {
+            Some(hook) => hook(name, Landing::After),
+            None => Ok(()),
+        }
     }
 
     fn truncate(&self, name: &str, len: u64) -> Result<(), Error> {
-        self.plain()?;
+        self.plain(MediaOp::Truncate)?;
         self.inner.truncate(name, len)
     }
 
     fn remove(&self, name: &str) -> Result<(), Error> {
-        self.plain()?;
+        self.plain(MediaOp::Remove)?;
         self.inner.remove(name)
     }
 
     fn list(&self, dir: &str) -> Result<Vec<String>, Error> {
-        self.plain()?;
+        self.plain(MediaOp::List)?;
         self.inner.list(dir)
     }
 
     fn stat(&self, name: &str) -> Result<Option<u64>, Error> {
-        self.plain()?;
+        self.plain(MediaOp::Stat)?;
         self.inner.stat(name)
     }
 

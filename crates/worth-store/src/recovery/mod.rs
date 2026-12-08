@@ -13,11 +13,11 @@ mod scan;
 use worth_id::{HomeId, RecoveryEpoch, Stamp};
 
 use crate::manifest::{Manifest, MANIFEST_NAME};
-use crate::media::read_all;
+use crate::media::{read_all, sync_full};
 use crate::pages::{index_name, PageTable};
 use crate::recovery::scan::{TailRepair, WalScan};
 use crate::wal::{create_segment, Segment, WalTip, SEGMENT_HEADER_BYTES};
-use crate::{Error, Lsn, Media, PageRef, SyncStrength};
+use crate::{Error, Lsn, Media, PageRef};
 
 /// One record the WAL held beyond the last checkpoint.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -114,7 +114,7 @@ pub(crate) fn recover(media: &dyn Media, home: HomeId) -> Result<Recovered, Erro
     }
     let scan = scan::scan(media, &previous)?;
     if let Some(segment) = scan.chain.last() {
-        media.sync(&segment.name(), SyncStrength::Full)?;
+        sync_full(media, &segment.name())?;
     }
     let epoch = RecoveryEpoch::new(previous.epoch).next()?;
     let manifest = Manifest {

@@ -94,6 +94,9 @@ pub enum Error {
     PinRefused { reason: &'static str },
     /// A durable write failed earlier; the store refuses further writes until reopened.
     Poisoned,
+    /// A full sync returned without power-loss durability, so nothing it
+    /// covered may be reported durable.
+    FullSyncUnavailable { name: String },
     /// A stamp or identity counter would wrap.
     Exhausted,
 }
@@ -191,6 +194,10 @@ impl fmt::Display for Error {
             Self::PinRefused { reason } => write!(f, "root pin refused: {reason}"),
             Self::Poisoned => f.write_str(
                 "an earlier durable write failed, so the store no longer accepts writes; reopen it to recover",
+            ),
+            Self::FullSyncUnavailable { name } => write!(
+                f,
+                "a full sync of `{name}` did not reach power-loss durability"
             ),
             Self::Exhausted => f.write_str("a storage counter is exhausted; open a new recovery epoch"),
         }

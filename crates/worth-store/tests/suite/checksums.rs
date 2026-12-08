@@ -96,3 +96,28 @@ fn a_damaged_frame_inside_a_sealed_segment_is_refused_not_skipped() {
         refused.err()
     );
 }
+
+/// A segment header whose checksum is valid but whose first LSN is 0 (no
+/// LSN is 0) is corruption, not a log that starts before its first record.
+#[test]
+fn a_checksummed_segment_header_naming_lsn_zero_is_refused_as_corrupt() {
+    let disk = RamDisk::new();
+    drop(open_ram(&disk, config(1)));
+    let segment = "wal/0000000000000001.wal";
+    let mut header = disk.contents(segment).unwrap()[..32].to_vec();
+    assert_eq!(
+        header[24..32],
+        1_u64.to_le_bytes(),
+        "the first segment starts at LSN 1"
+    );
+    header[24..32].copy_from_slice(&0_u64.to_le_bytes());
+    let crc = crc32c(&header);
+    assert!(disk.corrupt(segment, 24, &0_u64.to_le_bytes()));
+    assert!(disk.corrupt(segment, 32, &crc.to_le_bytes()));
+    let refused = worth_store::Store::open(worth_store::RamMedia::new(&disk), config(1));
+    assert!(
+        matches!(refused, Err(Error::Corrupt { offset: 24, .. })),
+        "{:?}",
+        refused.err()
+    );
+}

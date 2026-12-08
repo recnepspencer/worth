@@ -5,6 +5,7 @@ use std::fs::File;
 use std::io::{self, Write};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use cap_std::fs::{Dir, OpenOptions};
@@ -32,6 +33,9 @@ pub struct FsMedia {
     known_dirs: Mutex<BTreeSet<String>>,
     appends: ArtifactAppendHandleCache,
     counters: Arc<MediaCounters>,
+    /// Numbers `atomic_replace` staging files, so concurrent replaces (of
+    /// one name or many) never share one.
+    staging: AtomicU64,
 }
 
 impl FsMedia {
@@ -51,6 +55,7 @@ impl FsMedia {
             known_dirs: Mutex::new(BTreeSet::from([String::new()])),
             appends: ArtifactAppendHandleCache::default(),
             counters: Arc::default(),
+            staging: AtomicU64::new(0),
         })
     }
 
@@ -101,6 +106,24 @@ impl FsMedia {
         let handle = self.root.open_dir(if dir.is_empty() { "." } else { dir })?;
         flush_directory(handle.into_std_file())?;
         self.counters.namespace_sync();
+        Ok(())
+    }
+
+    /// Writes and fully syncs a fresh staging file. A file of the same name
+    /// can only be left over from a crashed process (this media holds the
+    /// writer lock and numbers its own), so it is replaced.
+    fn stage(&self, staged: &str, bytes: &[u8]) -> io::Result<()> {
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        let mut file = match self.open_file(staged, &options) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                self.root.remove_file(staged)?;
+                self.open_file(staged, &options)?
+            }
+            opened => opened?,
+        };
+        file.write_all(bytes)?;
+        flush_file(&file, SyncStrength::Full)?;
         Ok(())
     }
 
@@ -220,14 +243,17 @@ impl Media for FsMedia {
         let fail = |e: io::Error| Error::io(MediaOp::AtomicReplace, name, &e);
         self.ensure_parent(name).map_err(fail)?;
         self.appends.forget(name);
-        let staged = format!("{name}.tmp");
-        let mut options = OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        let mut file = self.open_file(&staged, &options).map_err(fail)?;
-        file.write_all(bytes).map_err(fail)?;
-        flush_file(&file, SyncStrength::Full).map_err(fail)?;
-        drop(file);
-        self.root.rename(&staged, &self.root, name).map_err(fail)?;
+        let staged = format!(
+            "{name}.{}.tmp",
+            self.staging.fetch_add(1, Ordering::Relaxed)
+        );
+        let published = self
+            .stage(&staged, bytes)
+            .and_then(|()| self.root.rename(&staged, &self.root, name));
+        if let Err(error) = published {
+            let _ = self.root.remove_file(&staged);
+            return Err(fail(error));
+        }
         self.flush_dir(parent_of(name)).map_err(fail)?;
         self.counters.atomic_replace(bytes.len());
         Ok(())

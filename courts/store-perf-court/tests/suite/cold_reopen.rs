@@ -1,19 +1,19 @@
 //! Gate 3: a cold reopen behind 100 checkpoints reads a fixed number of
 //! metadata artifacts (manifest, live WAL, page index) before the first page
-//! read, whether the store holds 1x or 10x the pages.
+//! read, whether the store holds 1x or 10x the pages, on RAM and on a real
+//! file system.
 
 use store_perf_court::{MediaTally, TalliedMedia};
-use worth_store::{Durability, PageRef, RamDisk, RamMedia, Store};
+use worth_store::{Durability, FsMedia, Media, PageRef, RamDisk, RamMedia, Store};
 
-use crate::{config, open_ram};
+use crate::{config, scratch_dir};
 
 const CHECKPOINTS: usize = 100;
 
 /// Builds a store of `CHECKPOINTS` rounds, each adding `leaves` pages under
 /// a root that links the previous root, so every page stays live.
-fn build(leaves: usize) -> RamDisk {
-    let disk = RamDisk::new();
-    let (store, _) = open_ram(&disk);
+fn build(media: impl Media + 'static, leaves: usize) {
+    let (store, _) = Store::open(media, config()).unwrap();
     let mut root: Option<PageRef> = None;
     for round in 0..CHECKPOINTS {
         let mut links: Vec<PageRef> = (0..leaves)
@@ -37,13 +37,12 @@ fn build(leaves: usize) -> RamDisk {
         store.checkpoint(&[next], store.last_lsn()).unwrap();
         root = Some(next);
     }
-    disk
 }
 
 /// What a cold open read before the first page read, and what that first
 /// page read added.
-fn reopen(disk: &RamDisk) -> (MediaTally, MediaTally) {
-    let media = TalliedMedia::new(RamMedia::new(disk));
+fn reopen(media: impl Media + 'static) -> (MediaTally, MediaTally) {
+    let media = TalliedMedia::new(media);
     let tally = media.tally();
     let (store, recovery) = Store::open(media, config()).unwrap();
     let opened = tally();
@@ -52,10 +51,9 @@ fn reopen(disk: &RamDisk) -> (MediaTally, MediaTally) {
     (opened.clone(), tally().since(&opened))
 }
 
-#[test]
-fn cold_reopen_reads_flat_metadata_before_the_first_page_at_1x_and_10x() {
-    let (small, small_page) = reopen(&build(4));
-    let (large, large_page) = reopen(&build(40));
+/// The gate itself, over the reopens of a 1x and a 10x store.
+fn assert_flat(small: (MediaTally, MediaTally), large: (MediaTally, MediaTally)) {
+    let ((small, small_page), (large, large_page)) = (small, large);
     assert_eq!(
         small, large,
         "a reopen of 10x the pages performed different media operations"
@@ -79,4 +77,24 @@ fn cold_reopen_reads_flat_metadata_before_the_first_page_at_1x_and_10x() {
             (1, 1)
         );
     }
+}
+
+#[test]
+fn cold_reopen_reads_flat_metadata_before_the_first_page_at_1x_and_10x() {
+    let reopened = |leaves| {
+        let disk = RamDisk::new();
+        build(RamMedia::new(&disk), leaves);
+        reopen(RamMedia::new(&disk))
+    };
+    assert_flat(reopened(4), reopened(40));
+}
+
+#[test]
+fn cold_reopen_on_fs_media_reads_flat_metadata_before_the_first_page_at_1x_and_10x() {
+    let reopened = |leaves| {
+        let dir = scratch_dir(&format!("cold-reopen-{leaves}"));
+        build(FsMedia::open(&dir).unwrap(), leaves);
+        reopen(FsMedia::open(&dir).unwrap())
+    };
+    assert_flat(reopened(4), reopened(40));
 }

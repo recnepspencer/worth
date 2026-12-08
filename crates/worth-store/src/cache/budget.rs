@@ -1,7 +1,7 @@
 //! The four-inequality storage budget.
 
 use crate::cache::pool::CACHE_SHARDS;
-use crate::pages::PAGE_SLOT_BYTES;
+use crate::cache::PAGE_SLOT_BYTES;
 use crate::{BudgetResource, Error};
 
 /// The memory a store (or a pool of stores) may hold, as four inequalities

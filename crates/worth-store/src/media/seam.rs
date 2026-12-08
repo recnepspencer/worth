@@ -82,6 +82,17 @@ pub(crate) fn read_all(media: &dyn Media, name: &str) -> Result<Vec<u8>, Error> 
     media.read_range(name, 0, len)
 }
 
+/// A full sync that refuses to report less than power-loss durability:
+/// whatever it covers is about to be reported durable.
+pub(crate) fn sync_full(media: &dyn Media, name: &str) -> Result<(), Error> {
+    match media.sync(name, SyncStrength::Full)? {
+        AchievedDurability::PowerLoss => Ok(()),
+        AchievedDurability::Ordered => Err(Error::FullSyncUnavailable {
+            name: name.to_owned(),
+        }),
+    }
+}
+
 /// Refuses names that could leave the media root: absolute paths, `.` and
 /// `..` segments, empty segments and anything outside `[a-z0-9._-]`.
 pub(crate) fn validate_name(name: &str) -> Result<(), Error> {

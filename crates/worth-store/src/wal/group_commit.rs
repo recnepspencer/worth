@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use worth_id::HomeId;
 
+use crate::media::sync_full;
 use crate::wal::frame::{encode_frame, encode_segment_header, frame_len, SEGMENT_HEADER_BYTES};
 use crate::wal::segments::{retirable, Segment, WAL_DIR};
 use crate::wal::tail::{TailBatch, UnflushedWalTail};
@@ -191,8 +192,12 @@ impl WalLog {
     }
 
     /// Drives every frame through `lsn` to `need`.
+    /// Refuses an LSN this log never assigned (a commit of another log).
     pub(crate) fn drive(&self, lsn: u64, need: Need) -> Result<(), Error> {
         let mut state = self.lock();
+        if lsn >= state.next_lsn {
+            return Err(Error::ForeignCommit);
+        }
         loop {
             if state.poisoned {
                 return Err(Error::Poisoned);
@@ -272,12 +277,14 @@ impl WalLog {
         let mut rolled_through = None;
         for &(lsn, frame) in &batch.frames {
             let pending = (run_end - run_start) as u64;
-            if len > SEGMENT_HEADER_BYTES as u64
+            // Roll once the open segment holds frames (written, or pending in
+            // this round) and the next frame would overflow it.
+            if len + pending > SEGMENT_HEADER_BYTES as u64
                 && len + pending + frame as u64 > self.segment_bytes
             {
                 self.media
                     .append(&active.name(), &batch.bytes[run_start..run_end])?;
-                self.media.sync(&active.name(), SyncStrength::Full)?;
+                sync_full(self.media.as_ref(), &active.name())?;
                 rolled_through = Some(lsn - 1);
                 active = Segment {
                     index: active.index + 1,
@@ -297,7 +304,10 @@ impl WalLog {
         let synced = match need {
             Need::Written => None,
             Need::Ordered => Some(self.media.sync(&active.name(), SyncStrength::Barrier)?),
-            Need::Durable => Some(self.media.sync(&active.name(), SyncStrength::Full)?),
+            Need::Durable => {
+                sync_full(self.media.as_ref(), &active.name())?;
+                Some(AchievedDurability::PowerLoss)
+            }
         };
         Ok(Round {
             active_len: len,
@@ -377,6 +387,6 @@ pub(crate) fn create_segment(
 ) -> Result<(), Error> {
     let name = segment.name();
     media.append(&name, &encode_segment_header(home, segment.first_lsn))?;
-    media.sync(&name, SyncStrength::Full)?;
+    sync_full(media, &name)?;
     media.sync_namespace(WAL_DIR)
 }

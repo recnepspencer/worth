@@ -1,10 +1,15 @@
 //! What each durability tier costs on the media, and what it promises.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
 use worth_store::{
-    Commit, Durability, Error, MediaCounterSnapshot, RamDisk, StorageBudgetEnvelope, Store,
+    Commit, Durability, Error, Media, MediaCounterSnapshot, RamDisk, RamMedia,
+    StorageBudgetEnvelope, Store,
 };
 
-use crate::{config, open_ram};
+use crate::{config, open_ram, ScriptedMedia};
 
 fn spent(store: &Store, before: &MediaCounterSnapshot) -> MediaCounterSnapshot {
     store.media_counters().since(before)
@@ -126,6 +131,73 @@ fn make_durable_refuses_a_commit_another_store_or_an_earlier_open_issued() {
     ));
 }
 
+/// Runs `work` on its own thread and fails the test if it has not
+/// returned within ten seconds (a livelock instead of an answer).
+fn answers_promptly<R: Send + 'static>(work: impl FnOnce() -> R + Send + 'static) -> R {
+    let (sent, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sent.send(work()));
+    answer
+        .recv_timeout(Duration::from_secs(10))
+        .expect("no answer within ten seconds")
+}
+
+/// Two copies of one home on different media both open at epoch 1, so a
+/// pending commit's home and epoch match either store: only the open that
+/// issued it may settle it.
+#[test]
+fn make_durable_refuses_a_commit_of_another_open_with_the_same_home_and_epoch() {
+    let (disk_a, disk_b, disk_c) = (RamDisk::new(), RamDisk::new(), RamDisk::new());
+    let (store_a, _) = open_ram(&disk_a, config(1));
+    let pending = || match store_a.commit(b"a", Durability::MemoryOnly, ()).unwrap() {
+        Commit::Pending(pending) => pending,
+        Commit::Durable(_) => panic!("a memory-only commit is pending"),
+    };
+    let (store_b, _) = open_ram(&disk_b, config(1));
+    assert_eq!(store_b.epoch(), store_a.epoch());
+    let synced = store_b
+        .commit(b"b", Durability::StrictFullSync, ())
+        .unwrap();
+    assert_eq!(
+        synced.lsn().get(),
+        1,
+        "store B has synced the LSN A's commit names"
+    );
+    let forged = store_b.make_durable(pending());
+    assert!(matches!(forged, Err(Error::ForeignCommit)), "{forged:?}");
+
+    let (empty, _) = open_ram(&disk_c, config(1));
+    let foreign = pending();
+    let refused = answers_promptly(move || empty.make_durable(foreign).map(drop));
+    assert!(matches!(refused, Err(Error::ForeignCommit)), "{refused:?}");
+}
+
+/// A media whose full sync reaches only ordering must not yield a
+/// durability proof, nor spin waiting for one.
+#[test]
+fn a_full_sync_short_of_power_loss_durability_fails_the_strict_commit_closed() {
+    let disk = RamDisk::new();
+    let weak = Arc::new(AtomicBool::new(false));
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).weakening_syncs(weak.clone());
+    let (store, _) = Store::open(media, config(1)).unwrap();
+    weak.store(true, Ordering::SeqCst);
+    let store = Arc::new(store);
+    let committer = store.clone();
+    let refused = answers_promptly(move || {
+        committer
+            .commit(b"x", Durability::StrictFullSync, ())
+            .map(drop)
+    });
+    assert!(
+        matches!(refused, Err(Error::FullSyncUnavailable { .. })),
+        "{refused:?}"
+    );
+    weak.store(false, Ordering::SeqCst);
+    assert!(matches!(
+        store.commit(b"y", Durability::StrictFullSync, ()),
+        Err(Error::Poisoned)
+    ));
+}
+
 #[test]
 fn memory_only_tail_spills_to_the_log_once_over_its_budget() {
     let envelope = StorageBudgetEnvelope::new(1 << 20, 64 << 10, 64 << 10, 4096).unwrap();
@@ -211,6 +283,32 @@ fn segments_roll_at_their_size_and_recover_in_commit_order() {
         .collect();
     assert_eq!(payloads, (0..50).collect::<Vec<u8>>());
     assert_eq!(recovery.report().segments_scanned, segments.len());
+}
+
+/// One cohort far larger than a segment, landing on a fresh segment, still
+/// rolls: no segment grows past its size by more than one frame.
+#[test]
+fn one_cohort_larger_than_a_segment_rolls_even_from_a_fresh_segment() {
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1).with_segment_bytes(4096));
+    for n in 0..200_u8 {
+        drop(store.commit(&[n; 100], Durability::MemoryOnly, ()).unwrap());
+    }
+    drop(
+        store
+            .commit(b"strict", Durability::StrictFullSync, ())
+            .unwrap(),
+    );
+    let media = RamMedia::new(&disk);
+    let segments = media.list("wal").unwrap();
+    assert!(segments.len() >= 5, "{segments:?}");
+    for segment in &segments {
+        let len = media.stat(&format!("wal/{segment}")).unwrap().unwrap();
+        assert!(len <= 4096, "{segment} holds {len} bytes");
+    }
+    drop(store);
+    let (_, recovery) = open_ram(&disk, config(1).with_segment_bytes(4096));
+    assert_eq!(recovery.records().len(), 201);
 }
 
 #[test]

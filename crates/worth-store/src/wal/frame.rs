@@ -38,6 +38,13 @@ pub(crate) fn encode_segment_header(home: HomeId, first_lsn: u64) -> Vec<u8> {
     bytes
 }
 
+/// Whether a segment header is torn: short, or failing its checksum. Only
+/// a crash while the segment was being created leaves one, since the header
+/// is synced before any frame lands; any other bad header is corruption.
+pub(crate) fn segment_header_torn(bytes: &[u8]) -> bool {
+    bytes.len() < SEGMENT_HEADER_BYTES || LeReader::checked("", &bytes[..36]).is_err()
+}
+
 /// The first LSN a segment header names, after checking it belongs to `home`.
 pub(crate) fn decode_segment_header(name: &str, bytes: &[u8], home: HomeId) -> Result<u64, Error> {
     if bytes.len() < SEGMENT_HEADER_BYTES {
@@ -54,6 +61,13 @@ pub(crate) fn decode_segment_header(name: &str, bytes: &[u8], home: HomeId) -> R
     }
     let first = reader.u64()?;
     reader.end()?;
+    if first == 0 {
+        return Err(Error::corrupt(
+            name,
+            24,
+            "segment first_lsn must be at least 1",
+        ));
+    }
     Ok(first)
 }
 

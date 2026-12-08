@@ -5,14 +5,14 @@ use std::time::Duration;
 
 use worth_store::{Durability, Error, RamDisk, RamMedia, Store, WalGroupCommitPolicy};
 
-use crate::{config, Interrupting};
+use crate::{config, ScriptedMedia};
 
 const THREADS: usize = 16;
 const PER_THREAD: usize = 8;
 
 fn slow_store(policy: WalGroupCommitPolicy) -> Store {
     let disk = RamDisk::new();
-    let media = Interrupting::new(RamMedia::new(&disk)).with_sync_delay(Duration::from_millis(3));
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_sync_delay(Duration::from_millis(3));
     Store::open(media, config(1).with_group_commit(policy))
         .unwrap()
         .0
@@ -88,7 +88,7 @@ fn cohort_policies_need_room_for_at_least_one_record() {
 #[test]
 fn a_failed_log_write_poisons_the_log_for_every_later_commit() {
     let disk = RamDisk::new();
-    let media = Interrupting::new(RamMedia::new(&disk)).stopping_at(40, None);
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).stopping_at(40, None);
     let (store, _) = Store::open(media, config(1)).unwrap();
     let refusal = (0..40).find_map(|_| store.commit(b"x", Durability::StrictFullSync, ()).err());
     assert!(

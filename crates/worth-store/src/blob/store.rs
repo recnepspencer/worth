@@ -60,7 +60,7 @@ impl BlobStore {
             match record {
                 Ok(record)
                     if record.lease == lease
-                        && record.created_epoch + lease_ttl_epochs >= epoch =>
+                        && record.created_epoch.saturating_add(lease_ttl_epochs) >= epoch =>
                 {
                     leases.insert(
                         lease,
@@ -130,7 +130,16 @@ impl BlobStore {
         };
         let mut chunks = Vec::with_capacity(record.chunks.len());
         for chunk in &record.chunks {
-            chunks.push(self.read_chunk(chunk)?);
+            match self.read_chunk(chunk) {
+                Ok(bytes) => chunks.push(bytes),
+                Err(error) => {
+                    // Leave the lease resumable (or abortable) after the failure.
+                    if let Some(open) = self.inner.state().leases.get_mut(&lease) {
+                        open.attached = false;
+                    }
+                    return Err(error);
+                }
+            }
         }
         Ok(BlobWriter::resume(self.clone(), lease, record, chunks))
     }

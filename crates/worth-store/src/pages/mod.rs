@@ -10,8 +10,7 @@ pub use pins::{PinnedFrame, RootPin};
 
 pub(crate) use table::PageTable;
 
-/// The bytes one page slot occupies on the media.
-pub(crate) const PAGE_SLOT_BYTES: usize = 4096;
+pub(crate) use crate::cache::PAGE_SLOT_BYTES;
 /// The header in front of every page: generation, length and CRC32C.
 pub(crate) const PAGE_HEADER_BYTES: usize = 16;
 /// The largest page payload.

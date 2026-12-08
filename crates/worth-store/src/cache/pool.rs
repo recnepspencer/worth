@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use worth_id::HomeId;
 
 use crate::cache::shard::{FrameKey, Shard};
-use crate::{Error, PageRef, StorageBudgetEnvelope, StorageRequest, StorageUsage};
+use crate::{Error, StorageBudgetEnvelope, StorageRequest, StorageUsage};
 
 /// How many independently locked shards the cache has.
 pub const CACHE_SHARDS: usize = 16;
@@ -65,10 +65,11 @@ impl SharedCachePool {
         self.inner.envelope
     }
 
-    /// The shard a home's page lives in: a fixed FNV-1a mix of the home and
-    /// slot, so the placement never depends on process or thread state.
-    pub fn shard_of(&self, home: HomeId, page: PageRef) -> usize {
-        shard_index(home, page.slot())
+    /// The shard a home's page slot lives in: a fixed FNV-1a mix of the
+    /// home and slot, so the placement never depends on process or thread
+    /// state.
+    pub fn shard_of(&self, home: HomeId, slot: u64) -> usize {
+        shard_index(home, slot)
     }
 
     pub fn stats(&self) -> CacheStats {
@@ -120,7 +121,10 @@ impl SharedCachePool {
     }
 
     pub(crate) fn remove(&self, key: FrameKey) {
-        self.shard(key).remove(key);
+        let released = self.shard(key).remove(key);
+        if released > 0 {
+            *self.pinned() -= released;
+        }
     }
 
     pub(crate) fn dirty_frames(&self, home: HomeId) -> Vec<(u64, u64, Arc<[u8]>)> {
@@ -134,30 +138,34 @@ impl SharedCachePool {
         frames
     }
 
-    /// Pins a resident frame against the pool's pinned budget.
+    /// Pins a resident frame; only its first pin is charged against the
+    /// pool's pinned budget. `Ok(false)`: the frame is not resident.
     pub(crate) fn pin(&self, key: FrameKey, generation: u64, size: u64) -> Result<bool, Error> {
         let mut pinned = self.pinned();
-        let usage = StorageUsage {
-            pinned: *pinned,
-            ..StorageUsage::default()
+        let mut shard = self.shard(key);
+        let Some(pins) = shard.pins_of(key, generation) else {
+            return Ok(false);
         };
-        self.inner
-            .envelope
-            .admit(&usage, StorageRequest::Pin(size))?;
-        match self.shard(key).pin(key, generation) {
-            Some(first) => {
-                if first {
-                    *pinned += size;
-                }
-                Ok(true)
-            }
-            None => Ok(false),
+        if pins == 0 {
+            let usage = StorageUsage {
+                pinned: *pinned,
+                ..StorageUsage::default()
+            };
+            self.inner
+                .envelope
+                .admit(&usage, StorageRequest::Pin(size))?;
         }
+        if shard.pin(key, generation) == Some(true) {
+            *pinned += size;
+        }
+        Ok(true)
     }
 
-    pub(crate) fn unpin(&self, key: FrameKey) {
-        let released = self.shard(key).unpin(key);
-        *self.pinned() -= released;
+    pub(crate) fn unpin(&self, key: FrameKey, generation: u64) {
+        let released = self.shard(key).unpin(key, generation);
+        if released > 0 {
+            *self.pinned() -= released;
+        }
     }
 }
 

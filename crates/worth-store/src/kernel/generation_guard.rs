@@ -29,6 +29,10 @@ verus_items! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(crate) enum ReuseBarrier {
         /// Freed in memory; the checkpoint that forgets it is not durable yet.
+        /// The store retires slots in memory only after that checkpoint is
+        /// published, so it never presents this barrier; the proof (and the
+        /// mutant that admits it) keep it as the case reuse must refuse.
+        #[allow(dead_code)]
         RetirementIncomplete,
         /// A durable checkpoint no longer references the range.
         CompletedRetirement,

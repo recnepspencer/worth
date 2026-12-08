@@ -96,6 +96,6 @@ impl PinnedFrame {
 
 impl Drop for PinnedFrame {
     fn drop(&mut self) {
-        self.pool.unpin(self.key);
+        self.pool.unpin(self.key, self.page.generation());
     }
 }
