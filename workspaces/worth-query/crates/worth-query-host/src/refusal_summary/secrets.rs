@@ -14,6 +14,7 @@ impl WorthQueryUserFacingRefusal for SecretCustodyDenial {
                 Category::Unavailable,
                 "The key needed for this secret is unavailable.",
             ),
+            Self::RandomnessUnavailable => Summary::of(Category::Unavailable),
             Self::SecretEnvelopeTampered => Summary::with_message(
                 Category::Storage,
                 "The app could not verify this stored secret.",
