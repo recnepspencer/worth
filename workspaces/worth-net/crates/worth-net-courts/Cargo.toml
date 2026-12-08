@@ -14,6 +14,7 @@ path = "tests/http.rs"
 
 [dev-dependencies]
 worth-http.workspace = true
+worth-net.workspace = true
 worth-query-decl.workspace = true
 worth-query-host.workspace = true
 bytes.workspace = true
@@ -28,8 +29,10 @@ tokio-rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+ring = "0.17"
 tempfile = "3"
 tracking-allocator = { version = "0.4", default-features = false }
+zeroize = "1"
 
 [lints]
 workspace = true

@@ -22,6 +22,7 @@ pub(crate) enum RouteKind<S: ApplicationSchema, P: InstallableProgram<Schema = S
     Liveness,
     Readiness,
     Endpoint(Box<dyn Endpoint<S, P>>),
+    Framed(Box<dyn super::HttpStreamRoute<P>>),
     Sse(Box<dyn crate::realtime::SseEndpoint<S, P>>),
     Socket(crate::realtime::SocketRoute<P>),
 }
@@ -84,7 +85,7 @@ impl<'a, S: ApplicationSchema, P: InstallableProgram<Schema = S>> EndpointCall<'
         Ok(session)
     }
 
-    pub(super) fn input(&self) -> HttpInput<'_> {
+    pub(crate) fn input(&self) -> HttpInput<'_> {
         HttpInput {
             uri: self.uri,
             body: self.body,

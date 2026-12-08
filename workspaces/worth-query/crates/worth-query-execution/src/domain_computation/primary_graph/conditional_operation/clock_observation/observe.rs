@@ -88,22 +88,8 @@ where
     /// Read the scheduled deadline under this port's exact product selection.
     /// The deadline is immediate when Signal retains a ready wake.
     pub fn next_wake(&self) -> Option<worth_execution::MonotonicDeadline> {
-        use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
         use worth_query_installation::facade::WorthQueryTemporalWake;
-        let basis = crate::basis::WorthQueryProductBranchReadIdentity::from_observation(
-            self.truth.product().observation(),
-        );
-        let root = (&self.runtime.inner.bridge).conditional_operations();
-        let bridge = root.read().ok()?;
-        let operation = self.operation.lock_operation();
-        let binding = operation.selected_clock(&basis)?;
-        let wake = bridge
-            .with_view(self.truth.signal_basis(), |view| {
-                view.inspect_next_wake(binding)
-            })
-            .ok()??;
-        drop(operation);
-        drop(bridge);
+        let wake = self.inspect_clock_wake(|view, binding| view.inspect_next_wake(binding))?;
         let clock = worth_execution::MonotonicClock::from_sampler(
             self.runtime.runtime_clock().sampler().clone(),
         );
@@ -111,5 +97,32 @@ where
             WorthQueryTemporalWake::WallClock => wake.on_wall_clock(&clock),
             _ => wake.on_installed_clock(&clock),
         }
+    }
+
+    /// Read the scheduled coordinate on an externally driven clock's timeline.
+    /// Sampling this coordinate does not advance the clock.
+    pub fn next_wake_tick(&self) -> Option<WorthQueryClockCoordinate<Clock>> {
+        self.inspect_clock_wake(|view, binding| view.next_wake_tick(binding))
+            .map(|tick| WorthQueryClockCoordinate::from_nanoseconds(tick.get()))
+    }
+
+    fn inspect_clock_wake<T>(
+        &self,
+        inspect: impl FnOnce(
+            &worth_runtime_bridge::facade::BridgeConditionalExecutionView<'_>,
+            &worth_runtime_bridge::facade::BridgeManagedClockBinding,
+        ) -> Option<T>,
+    ) -> Option<T> {
+        use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+        let basis = crate::basis::WorthQueryProductBranchReadIdentity::from_observation(
+            self.truth.product().observation(),
+        );
+        let root = (&self.runtime.inner.bridge).conditional_operations();
+        let bridge = root.read().ok()?;
+        let operation = self.operation.lock_operation();
+        let binding = operation.selected_clock(&basis)?;
+        bridge
+            .with_view(self.truth.signal_basis(), |view| inspect(&view, binding))
+            .ok()?
     }
 }

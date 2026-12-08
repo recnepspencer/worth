@@ -15,6 +15,12 @@ your model and `worth_query_host` to open and run it. The Host's public
 
 ## Task index
 
+| Network capability | Public entry point | Evidence |
+| --- | --- | --- |
+| Serve a scoped live projection over mTLS | Use `MtlsServerConfig` and `MtlsPrincipalMapper` with the native `WorthHttpServer` builder. Register `ProjectionRoute` with `route_stream` and supply the installed query that admits the mapped principal before decoding. | [Projection wire courts](../workspaces/worth-net/crates/worth-net-courts/tests/projection_wire.rs) |
+| Read and renew a leased projection | Use `WorthNetClient::open_projection` and `ProjectionStream::read`. Reopen with `ResumeFrom(cursor)` while the view is current. On `Lagged`, reopen with `FreshSnapshot`. Read from the cache only during a live lease. | [Projection cache courts](../workspaces/worth-net/crates/worth-net-courts/tests/projection_cache.rs) |
+| Run the network and maintenance under one drain fence | Start `WorthNetDaemon` with a local-process principal and a `DaemonPumpPolicy` for the installed schedule binding, observed keys, and recovery work. Use `wake()` after changes from application-owned sources that do not commit. Call `graceful_shutdown` to fence admissions and drain the workers. | [Daemon entry point](../workspaces/worth-net/crates/worth-net/src/daemon/pump.rs) |
+
 Open `Home<P>` with `HomeConfig` and an `InstallableProgram`. Choose
 `open_memory` for process-local state or `open_directory` for retained state.
 Check `open_disposition()` before deciding whether a directory was created

@@ -43,8 +43,8 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
     where
         I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        match &self.tls {
-            HttpTlsPolicy::Tls13(config) => {
+        match self.tls.tls_config() {
+            Some(config) => {
                 let mut phase = self.gate.subscribe();
                 let tls = tokio::select! {
                     biased;
@@ -54,8 +54,8 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
                 };
                 let connection = tls.get_ref().1;
                 let certificates = connection.peer_certificates().map(Arc::from);
-                let version = match connection.alpn_protocol() {
-                    Some(b"h2") => Version::HTTP_2,
+                let version = match (&self.tls, connection.alpn_protocol()) {
+                    (HttpTlsPolicy::MutualTls13H2(_), _) | (_, Some(b"h2")) => Version::HTTP_2,
                     _ => Version::HTTP_11,
                 };
                 self.serve_http(tls, certificates, Some(version), Arc::new(lease))

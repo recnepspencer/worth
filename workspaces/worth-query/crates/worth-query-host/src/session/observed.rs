@@ -1,6 +1,7 @@
 //! Process-local observations selected and authorized through a live session.
 use std::time::Duration;
 
+use worth_execution::MonotonicDeadline;
 use worth_query_declaration::facade::application_schema::{
     observed::{ObservedPublication, ObservedValue, WorthObservedChannel},
     ApplicationSchema,
@@ -67,6 +68,16 @@ impl<'session, 'home, Schema: ApplicationSchema, Program>
     ) -> Result<Option<Duration>, ObservedDenial> {
         self.reader().next_wake::<C>(key)
     }
+
+    /// Read the authorized key's pending expiry on the Home's admission
+    /// clock. Use its remaining duration to arm an external timer.
+    /// A successful read leaves the sample and its wake untouched.
+    pub fn next_deadline<C: WorthObservedChannel<Schema>>(
+        &self,
+        key: C::Key,
+    ) -> Result<Option<MonotonicDeadline>, ObservedDenial> {
+        self.reader().next_deadline::<C>(key)
+    }
 }
 
 impl<Schema: ApplicationSchema, Program> ObservedReader<'_, '_, Schema, Program> {
@@ -88,6 +99,20 @@ impl<Schema: ApplicationSchema, Program> ObservedReader<'_, '_, Schema, Program>
         let outcome = self.session.observed_call::<C>(key, Call::NextWake)?;
         let Outcome::NextWake(deadline) = outcome else {
             unreachable!("next wake returns its deadline")
+        };
+        Ok(deadline)
+    }
+
+    /// Read the authorized key's pending expiry on the Home's admission
+    /// clock. Returns `None` when no expiry is pending. Reading this deadline
+    /// leaves the sample and its wake untouched.
+    pub fn next_deadline<C: WorthObservedChannel<Schema>>(
+        &self,
+        key: C::Key,
+    ) -> Result<Option<MonotonicDeadline>, ObservedDenial> {
+        let outcome = self.session.observed_call::<C>(key, Call::NextDeadline)?;
+        let Outcome::NextDeadline(deadline) = outcome else {
+            unreachable!("deadline inspection returns its deadline")
         };
         Ok(deadline)
     }

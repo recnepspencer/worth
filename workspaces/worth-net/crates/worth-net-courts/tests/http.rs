@@ -1,4 +1,9 @@
+mod daemon;
 mod lifecycle;
+mod mtls;
+mod projection_cache;
+mod projection_diff;
+mod projection_wire;
 mod protocol;
 mod realtime;
 mod tls;

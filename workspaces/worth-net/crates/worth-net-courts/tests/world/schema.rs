@@ -1,3 +1,4 @@
+use super::private_document::ReadSecret;
 use super::program::{DocumentContribution, Documents};
 use serde::{Deserialize, Serialize};
 use worth_http::facade::{HttpActionRoute, HttpQueryRoute};
@@ -179,9 +180,11 @@ pub struct DocumentRow {
     pub document: u64,
     pub revision: u64,
     pub private_revision: u64,
+    #[worth_query(secret, kms_scope = "documents.token", read_secret_ability = ReadSecret)]
+    pub token: Option<SecretField<String>>,
 }
 
-worth_query_ability!(pub DiscloseRestricted scoped_to Document, in DocumentSchema);
+worth_query_ability!(pub Read scoped_to Document, in DocumentSchema);
 worth_query_policy!(pub DocumentPolicy in DocumentSchema);
 
 pub struct RestrictedAccess;
@@ -193,10 +196,10 @@ impl Registration<DocumentSchema> for RestrictedAccess {
         ApplicationSchemaDeclarationDenial,
     > {
         Ok(builder
-            .ability(DiscloseRestricted::reference())
+            .ability(Read::reference())
             .policy(DocumentPolicy::reference())
             .ability_policy(
-                DiscloseRestricted::reference(),
+                Read::reference(),
                 DocumentPolicy::reference(),
                 [
                     ApplicationAuthorizationPathBuilder::from_principal(BranchWriter::reference())
@@ -229,29 +232,28 @@ pub fn change_operation(
         .unwrap()
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, WorthQueryRow)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize, WorthQueryRow)]
 #[worth_query(schema = DocumentSchema, root = Document, namespace = NAMESPACE, member)]
 pub struct DocumentView {
     #[worth_query(field = DocumentRow::COL.revision)]
     pub revision: u64,
 }
 
-#[derive(Clone, Debug, Deserialize, WorthQuery)]
+#[derive(Clone, Debug, Deserialize, Serialize, WorthQuery)]
 #[worth_query(schema = DocumentSchema, context = Author, namespace = NAMESPACE, member,
     result = DocumentView, public = true, root = Document,
-    scope = DocumentRow::COL.document, cardinality = ExactlyOne, limits = 1)]
+    scope = DocumentRow::COL.document, cardinality = ExactlyOne, limits = 1, live = whole_result)]
 pub struct ReadDocument {
     #[worth_query(scope)]
     pub document: u64,
 }
 impl HttpQueryRoute<ReadDocument> for Documents {}
 
-#[derive(Clone, Debug, Deserialize, WorthQuery)]
+#[derive(Clone, Debug, Deserialize, Serialize, WorthQuery)]
 #[worth_query(schema = DocumentSchema, context = Author, namespace = NAMESPACE, member,
     result = DocumentView, root = Document,
-    scope = DocumentRow::COL.document, cardinality = ExactlyOne, limits = 1,
-    live = whole_result,
-    ability = DiscloseRestricted::reference())]
+    scope = DocumentRow::COL.document, cardinality = ExactlyOne, limits = 1, live = whole_result,
+    ability = Read::reference())]
 pub struct ReadRestricted {
     #[worth_query(scope)]
     pub document: u64,

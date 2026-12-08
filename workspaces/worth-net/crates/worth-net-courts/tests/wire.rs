@@ -120,10 +120,9 @@ impl Client {
     where
         I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
-        let io = TokioIo::new(io);
         match protocol {
             Protocol::H1 => {
-                let (sender, driver) = http1::handshake(io).await?;
+                let (sender, driver) = http1::handshake(TokioIo::new(io)).await?;
                 let driver = tokio::spawn(async move {
                     let _outcome = driver.await;
                 });
@@ -133,15 +132,39 @@ impl Client {
                 })
             }
             Protocol::H2 => {
-                let (sender, driver) = http2::handshake(TokioExecutor::new(), io).await?;
-                let driver = tokio::spawn(async move {
-                    let _outcome = driver.await;
-                });
-                Ok(Self {
-                    sender: Sender::H2(sender),
-                    driver,
-                })
+                let (sender, driver) =
+                    http2::handshake(TokioExecutor::new(), TokioIo::new(io)).await?;
+                Ok(Self::run_h2(sender, driver))
             }
+        }
+    }
+
+    pub(super) async fn handshake_h2<I>(
+        io: I,
+        stream_window: Option<u32>,
+    ) -> Result<Self, hyper::Error>
+    where
+        I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        let Some(window) = stream_window else {
+            return Self::handshake(io, Protocol::H2).await;
+        };
+        let (sender, driver) = http2::Builder::new(TokioExecutor::new())
+            .initial_stream_window_size(window)
+            .handshake(TokioIo::new(io))
+            .await?;
+        Ok(Self::run_h2(sender, driver))
+    }
+
+    fn run_h2(
+        sender: http2::SendRequest<Body>,
+        driver: impl Future<Output = Result<(), hyper::Error>> + Send + 'static,
+    ) -> Self {
+        Self {
+            sender: Sender::H2(sender),
+            driver: tokio::spawn(async move {
+                let _outcome = driver.await;
+            }),
         }
     }
 
@@ -183,6 +206,10 @@ pub(super) struct Capture {
 }
 
 impl Capture {
+    pub(super) fn server_bytes(&self) -> Vec<u8> {
+        self.down.lock().unwrap().clone()
+    }
+
     pub(super) fn server_frame(&self, want: u8) -> bool {
         count_frames(&self.down.lock().unwrap(), want) > 0
     }
@@ -264,14 +291,14 @@ impl<I: AsyncRead + Unpin> AsyncRead for GatedRead<I> {
     }
 }
 
-struct Fragmented<I> {
+pub(super) struct Fragmented<I> {
     inner: I,
     capture: Capture,
     split: usize,
 }
 
 impl<I> Fragmented<I> {
-    fn new(inner: I, capture: Capture, seed: usize) -> Self {
+    pub(super) fn new(inner: I, capture: Capture, seed: usize) -> Self {
         Self {
             inner,
             capture,

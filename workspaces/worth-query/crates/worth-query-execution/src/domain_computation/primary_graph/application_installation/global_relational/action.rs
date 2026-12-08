@@ -204,6 +204,10 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
             .commit(request, batch, request.allocation_policy())
             .map_err(Denial::from)?;
         let sequence = commit.sequence();
+        // The global revision is visible even if releasing its snapshot fails.
+        // Wake Home readers after the funded advancement has left publication.
+        crate::domain_computation::execution_runtime::product_world::commit_pulse::note_publication(
+        );
         commit
             .release()
             .map_err(|cause| Denial::CommittedSnapshotRelease { sequence, cause })?;

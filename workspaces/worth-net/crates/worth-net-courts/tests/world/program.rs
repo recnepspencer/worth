@@ -1,20 +1,24 @@
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::{
     facade::{
+        admission::authenticated_principal::WorthQueryAdmissionClock,
         application_installation::ApplicationBuildIdentity,
+        branches::BranchAuthorization,
+        eligibility::WorthQueryEligibilityQuestion,
         primary_graph::{
             WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
             WorthQueryApplicationRelationSeed,
         },
-        worth_query_application_program, WorthQueryHomeConfig,
+        worth_query_application_program, LocalSealedKmsProvider, WorthQueryHomeConfig,
     },
     Home, InstallableProgram,
 };
 
+use super::private_document::*;
 use super::schema::*;
-use super::streaming::*;
+use super::streaming::{DocumentRuntime, ObservedDocuments};
 
 worth_query_decl::facade::worth_query_principal_issuer!(pub Issuer);
 worth_query_decl::facade::worth_query_authentication_audience!(pub Audience);
@@ -25,7 +29,7 @@ worth_query_application_program! {
         identity: "worth.http.court.program.v1",
         contribution: DocumentContribution {
             identity: "worth.http.court.contribution.v1",
-            members: [Records, Author, RestrictedAccess],
+            members: [Records, Author, RestrictedAccess, SecretAccess],
         },
         feature_definition: ObservedDocuments,
     }
@@ -35,7 +39,7 @@ impl InstallableProgram for Documents {
     type Schema = DocumentSchema;
 }
 
-pub(super) fn identity(subject: &str) -> WorthQueryExternalPrincipalIdentity {
+pub(crate) fn identity(subject: &str) -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(Issuer, subject).unwrap()
 }
 
@@ -48,59 +52,108 @@ pub(super) fn open_documents(
     hidden_document: bool,
     grant: bool,
 ) -> Home<Documents> {
+    open_with_documents(
+        directory,
+        if hidden_document { 2 } else { 1 },
+        u64::from(grant),
+    )
+}
+
+pub(super) fn open_with_documents(
+    directory: Option<&Path>,
+    last_document: u64,
+    writers: u64,
+) -> Home<Documents> {
+    open_on_clock(
+        directory,
+        last_document,
+        writers,
+        WorthQueryAdmissionClock::system(),
+    )
+}
+
+pub(super) fn open_on_clock(
+    directory: Option<&Path>,
+    last_document: u64,
+    writers: u64,
+    clock: WorthQueryAdmissionClock,
+) -> Home<Documents> {
     let build = ApplicationBuildIdentity::parse("a92d09e9-c13f-4488-a220-8ff8ddf57f98").unwrap();
-    let config = WorthQueryHomeConfig::new(build, (DocumentRuntime::new(),))
-        .with_global_initial_state(|state| {
-            state.bind_entity(
-                WorthQueryApplicationEntitySeed::new(
-                    Directory::reference(),
-                    WorthQueryApplicationEntityKey::new("writers").unwrap(),
-                )
-                .field(DirectoryRow::COL.directory_id, "writers".to_owned()),
-            )?;
-            for (subject, id) in [("writer", 1), ("visitor", 2)] {
-                accounts::seed_principal(
-                    state,
-                    "writers",
-                    subject,
-                    id,
-                    identity(subject),
-                    WorthQueryPrincipalMappingStatus::Enabled,
-                )?;
-            }
-            Ok(())
-        })
-        .with_initial_state(move |_, graph, _| {
-            for id in 1..=2_u64 {
-                graph.bind_entity(
+    let config =
+        WorthQueryHomeConfig::new(build, (DocumentRuntime::new(SetDocumentSecretHandler),))
+            .with_clock(clock)
+            .with_kms_provider(Arc::new(LocalSealedKmsProvider::from_master_key([92; 32])))
+            .with_global_initial_state(|state| {
+                state.bind_entity(
                     WorthQueryApplicationEntitySeed::new(
-                        BranchWriter::reference(),
+                        Directory::reference(),
+                        WorthQueryApplicationEntityKey::new("writers").unwrap(),
+                    )
+                    .field(DirectoryRow::COL.directory_id, "writers".to_owned()),
+                )?;
+                for (subject, id) in [("writer", 1), ("visitor", 2)] {
+                    accounts::seed_principal(
+                        state,
+                        "writers",
+                        subject,
+                        id,
+                        identity(subject),
+                        WorthQueryPrincipalMappingStatus::Enabled,
+                    )?;
+                }
+                Ok(())
+            })
+            .with_initial_state(move |_, graph, _| {
+                for id in 1..=2_u64 {
+                    graph.bind_entity(
+                        WorthQueryApplicationEntitySeed::new(
+                            BranchWriter::reference(),
+                            WorthQueryApplicationEntityKey::new(format!("branch-writer-{id}"))
+                                .unwrap(),
+                        )
+                        .field(BranchWriterRow::COL.writer_id, id),
+                    )?;
+                }
+                for id in 1..=last_document {
+                    graph.bind_entity(
+                        WorthQueryApplicationEntitySeed::new(
+                            Document::reference(),
+                            WorthQueryApplicationEntityKey::new(format!("document-{id}")).unwrap(),
+                        )
+                        .field(DocumentRow::COL.document, id)
+                        .field(DocumentRow::COL.revision, 0)
+                        .field(DocumentRow::COL.private_revision, 0),
+                    )?;
+                }
+                for id in 1..=writers {
+                    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+                        AllowedWriter::reference(),
+                        if id == 1 && writers == 2 {
+                            "operator-grant"
+                        } else {
+                            "document-allowed-writer"
+                        },
+                        WorthQueryApplicationEntityKey::new("document-1").unwrap(),
                         WorthQueryApplicationEntityKey::new(format!("branch-writer-{id}")).unwrap(),
-                    )
-                    .field(BranchWriterRow::COL.writer_id, id),
-                )?;
-            }
-            for id in 1..=if hidden_document { 2 } else { 1 } {
-                graph.bind_entity(
-                    WorthQueryApplicationEntitySeed::new(
-                        Document::reference(),
-                        WorthQueryApplicationEntityKey::new(format!("document-{id}")).unwrap(),
-                    )
-                    .field(DocumentRow::COL.document, id)
-                    .field(DocumentRow::COL.revision, 0)
-                    .field(DocumentRow::COL.private_revision, 0),
-                )?;
-            }
-            if grant {
-                graph.bind_relation(WorthQueryApplicationRelationSeed::new(
-                    AllowedWriter::reference(),
-                    "document-allowed-writer",
-                    WorthQueryApplicationEntityKey::new("document-1").unwrap(),
-                    WorthQueryApplicationEntityKey::new("branch-writer-1").unwrap(),
-                ))?;
-            }
-            Ok(())
-        });
+                    ))?;
+                }
+                Ok(())
+            });
+    let config = if writers == 2 {
+        let authority = || {
+            WorthQueryEligibilityQuestion::new(
+                Author,
+                Read::reference(),
+                DocumentRow::COL.document,
+                1,
+            )
+        };
+        config.with_branch_authorization(
+            BranchAuthorization::reading(authority()).creating(authority()),
+        )
+    } else {
+        config
+    };
     match directory {
         Some(directory) => Home::open_directory(directory, config),
         None => Home::open_memory(config),

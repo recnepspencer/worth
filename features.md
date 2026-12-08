@@ -213,6 +213,20 @@ A single metered, deterministic expression language powers query filters and wor
 
 ## 3. Reactive Engine, Live Streams & Async Resources
 
+### Mutually Authenticated Projection Streams
+
+Serve a declared live query over the native HTTP/2 transport with TLS 1.3 and
+client certificates. The SPIFFE mapping supplies the external identity and an
+installed admission query checks that principal before the projection request
+is decoded. The wire carries the peer's disclosed rows, withdrawals,
+peer-local sequence, and signed cursor. Renew the client lease by reopening
+with the last cursor. If the server can no longer resume that view, request a
+fresh snapshot. The client cache clears on revocation or lease expiry.
+
+Use `WorthNetDaemon` to drive the installed schedule and configured observed
+keys, dispatch bounded recovery work, and drain the network and maintenance
+through one shutdown handle.
+
 ### Ephemeral Observed Channels
 
 Install a `WorthObservedChannel` for keyed samples such as liveness and queue depth. On Memory and Directory Homes, `session.observed().publish::<Channel>(sample)` uses the declared ability on the sample's entity key. A channel keeps the latest compact payload per key and refuses new keys at its declared capacity. Reads report `Fresh`, `Stale`, or `Absent` using the Home's monotonic clock. Equal payloads renew the deadline without changing the payload dependency, and timestamp readers see a later observation time.
