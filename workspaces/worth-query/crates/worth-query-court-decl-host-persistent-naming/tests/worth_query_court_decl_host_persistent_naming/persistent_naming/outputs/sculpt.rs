@@ -124,6 +124,7 @@ pub struct Plan {
     /// envelope created has none until the envelope commits.
     pub plain_reads: Vec<String>,
     pub creates: Vec<String>,
+    pub delete_models: Vec<String>,
     pub deletes: Vec<String>,
     pub unlinks: Vec<(String, String)>,
     pub seams: Vec<(String, String, String)>,
@@ -244,7 +245,7 @@ worth_query_structured_value_binding!(pub Input for Intent { identity: "persiste
 worth_query_operation!(pub Sculpt for Schema, input Input; access {
     read_entities: [Model, Member]; read_fields: [ModelFactsRow::COL.modelkey, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey")];
     read_relations: [Seam, ModelMember]; writes: [select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"), select_field::<_, _, _, u64, _, _>(Storage, Member, MemberFacts, "MemberValue")];
-    creates: [Member]; deletes: [Member]; links: [ModelMember, Seam]; unlinks: [Seam, ModelMember];
+    creates: [Member]; deletes: [Model, Member]; links: [ModelMember, Seam]; unlinks: [Seam, ModelMember];
 });
 fn scope(_: &Intent) -> String {
     "a".into()
@@ -269,6 +270,10 @@ impl OperationHandler<Schema, Binding> for Handler {
         let plan = plan.unwrap_or_default();
         let result = (|| {
             let model = reader.resolve_entity(ModelFactsRow::COL.modelkey, "a".to_owned())?;
+            for key in &plan.delete_models {
+                let deleted = reader.resolve_entity(ModelFactsRow::COL.modelkey, key.clone())?;
+                reader.entity(&deleted, Model::reference())?;
+            }
             for (_, owner) in &plan.owners {
                 reader.resolve_entity(ModelFactsRow::COL.modelkey, owner.clone())?;
             }
@@ -366,7 +371,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                     run.refused = cause.persistent_name_denial().map(Refusal::of);
                 }
                 Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
-                    cause,
+                    *cause,
                 )))
             }
         }

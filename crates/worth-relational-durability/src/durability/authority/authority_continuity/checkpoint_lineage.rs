@@ -70,7 +70,8 @@ fn validate_published_lineage_artifacts(
         .with_relation_lineages(envelope.lineage_relation_lineages().to_vec())
         .with_group_lineage(envelope.published_lineage().group_lineage().to_vec())
         .publish();
-        if &expected != envelope.published_lineage() {
+        let published = envelope.published_lineage();
+        if !expected.same_effect(published) || !published.has_valid_retirement_claim_event_ids() {
             return Err(corrupt_lineage(format!(
                 "checkpoint commit {} carries lineage events or decisions that disagree with their observed canonical basis",
                 envelope.commit.commit_id.0

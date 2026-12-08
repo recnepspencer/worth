@@ -42,6 +42,13 @@ where
         ),
         |_, graph, installed| seed(graph, installed, true),
     )
+    .with_branch_authorization(
+        worth_query_host::facade::branches::BranchAuthorization::reading(authorization::replay_fixture_ability())
+            .creating(authorization::replay_fixture_ability()),
+    )
+    .with_fork_authorization(worth_query_host::facade::forks::ForkAuthorization::forking(
+        authorization::replay_fixture_ability(),
+    ))
 }
 
 /// Opens the Home at `location`: memory or a new directory is seeded once; an

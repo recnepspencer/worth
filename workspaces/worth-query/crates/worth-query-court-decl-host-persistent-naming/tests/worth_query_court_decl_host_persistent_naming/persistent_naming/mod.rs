@@ -33,6 +33,7 @@ mod projection_reads;
 mod query;
 mod refusals;
 mod retarget;
+mod retirement_replay;
 mod scope;
 mod scoped;
 mod stored;
@@ -50,6 +51,10 @@ impl<B: ApplicationMutationBinding<Schema>> ApplicationActionDelivery<Schema, B>
     const IDENTITY: &'static str = "owned-model.completion.v1";
 }
 pub struct Program;
+impl worth_query_host::InstallableProgram for Program {
+    type Schema = Schema;
+}
+
 impl ApplicationProgramDefinition<Schema> for Program {
     type Contributions = (Contribution,);
     type Outputs = ApplicationProgramOutputs<coupled::producer::Graph>;

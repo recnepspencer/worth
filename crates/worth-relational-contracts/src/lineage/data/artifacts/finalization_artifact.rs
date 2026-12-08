@@ -29,6 +29,8 @@ pub struct LineageFinalizationArtifact {
     relation_lineages: Vec<(RelationId, LineageId)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     group_lineage: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retirement_claim_event_ids: Option<Vec<u64>>,
 }
 
 impl LineageFinalizationArtifact {
@@ -57,6 +59,7 @@ impl LineageFinalizationArtifact {
             counters,
             relation_lineages: Vec::new(),
             group_lineage: Vec::new(),
+            retirement_claim_event_ids: None,
         }
     }
 
@@ -71,6 +74,11 @@ impl LineageFinalizationArtifact {
     /// Attaches this commit's canonical group lineage frame.
     pub fn with_group_lineage(mut self, group_lineage: Vec<u8>) -> Self {
         self.group_lineage = group_lineage;
+        self
+    }
+
+    pub fn with_retirement_claim_event_ids(mut self, event_ids: Option<Vec<u64>>) -> Self {
+        self.retirement_claim_event_ids = event_ids;
         self
     }
 
@@ -105,6 +113,7 @@ impl LineageFinalizationArtifact {
         )
         .with_relation_lineages(self.relation_lineages.clone())
         .with_group_lineage(self.group_lineage.clone())
+        .with_retirement_claim_event_ids(self.retirement_claim_event_ids.clone())
     }
 }
 

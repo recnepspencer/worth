@@ -4,3 +4,4 @@ pub mod naming_recovery;
 pub mod output_publication_recovery;
 pub mod path;
 pub mod preparation;
+mod retirement_claims;

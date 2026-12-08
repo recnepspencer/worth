@@ -1,6 +1,6 @@
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 use contracts::durability::data::recovery_errors::{DurabilityError, RecoveryFailureClass};
 use contracts::history::data::history_policy::HistoryDriftClass;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::{
     CanonicalCommitEnvelope, CanonicalCommitEnvelopeBodyFieldsPort as _,
 };
@@ -88,7 +88,10 @@ fn canonical_effect_drift(
         drifted.push("revision_symbol_references");
     }
     compare!(patch);
-    if durable.published_lineage() != replayed.published_lineage() {
+    if !durable
+        .published_lineage()
+        .matches_replayed(replayed.published_lineage())
+    {
         drifted.push("lineage");
     }
     compare!(schema_transition);

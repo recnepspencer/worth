@@ -59,6 +59,12 @@ pub(super) enum PostureEventDraft {
     },
 }
 
+pub(super) struct PostureEventDrafts {
+    pub(super) events: Vec<PostureEventDraft>,
+    pub(super) required_lineage_ids: usize,
+    pub(super) first_default_transition: usize,
+}
+
 pub(super) fn build_posture_drafts(
     staged: &WorkingState,
     commit: &RelationalCommitReceipt,
@@ -66,7 +72,7 @@ pub(super) fn build_posture_drafts(
     changed_records: &[RecordRef],
     basis: &dyn LineageBasisView,
     validated: &ValidatedPostureBatch,
-) -> Result<(Vec<PostureEventDraft>, usize), LineageNameDenial> {
+) -> Result<PostureEventDrafts, LineageNameDenial> {
     let mut drafts = Vec::new();
     let mut required_lineage_ids = 0usize;
 
@@ -197,6 +203,7 @@ pub(super) fn build_posture_drafts(
         }
     }
 
+    let first_default_transition = drafts.len();
     // 3. Emit default entity Delete/Replace and tracked relation Delete intents
     //    not already consumed by an explicit Phase 2 posture.
     //    Pre-seed `consumed_replace_targets` with posture-claimed created entities
@@ -331,7 +338,11 @@ pub(super) fn build_posture_drafts(
         }
     }
 
-    Ok((drafts, required_lineage_ids))
+    Ok(PostureEventDrafts {
+        events: drafts,
+        required_lineage_ids,
+        first_default_transition,
+    })
 }
 
 fn claiming_posture_kind(

@@ -12,7 +12,7 @@ pub(super) fn execute(
     seam_names: &BTreeMap<String, WorthQueryName<Seam>>,
     model: &WorthQueryInvariantMutationTarget<Schema, Model>,
     writer: &mut CandidateWriter<'_, Schema, Binding>,
-) -> Result<(), WorthQueryApplicationAttemptDenial> {
+) -> Result<(), Box<WorthQueryApplicationAttemptDenial>> {
     let held = |held: &Held| match held {
         Held::Read(key) => *names.get(key).expect("decision read the held member"),
         Held::Name(name) => *name,
@@ -79,6 +79,10 @@ pub(super) fn execute(
     }
     for (from, to) in &plan.unlinks {
         writer.unlink(Seam::reference(), &members[from], &members[to])?;
+    }
+    for key in &plan.delete_models {
+        let model = writer.resolve_entity(ModelFactsRow::COL.modelkey, key.clone())?;
+        writer.delete_entity(Model::reference(), &model)?;
     }
     for key in &plan.deletes {
         writer.delete_entity(Member::reference(), &members[key])?;
