@@ -6,7 +6,7 @@ error[E0451]: field `allocation` of struct `RecoveryPhysicalAllocation` is priva
 11 |         allocation: unavailable(),
    |         ^^^^^^^^^^ private field
 
-error: type `physical_runtime::record_serving::residency::scoped_allocation::grant::StoreScopedAllocation<'_, physical_runtime::record_serving::residency::scoped_allocation::scope::RecoveryScope>` is private
+error: type `physical_runtime::record_serving::frames::scoped_allocation::grant::StoreScopedAllocation<'_, physical_runtime::record_serving::frames::scoped_allocation::scope::RecoveryScope>` is private
   --> tests/physical_adapter_authority/successor_allocation_forgery_is_rejected.rs:11:21
    |
 11 |         allocation: unavailable(),

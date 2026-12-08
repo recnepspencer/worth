@@ -202,11 +202,6 @@ fn smoke_plan_uses_exact_real_test_selectors() {
             "worth_store_court_store_replication_physical_record_journeys_physical_work",
             "process::store::physical_record_journeys::physical_work::residency_writeback_retry::no_effect_writeback_retains_dirty_ownership_through_signal_retry",
         ),
-        (
-            "worth-store-court-store-replication-physical-record-journeys-physical-work",
-            "worth_store_court_store_replication_physical_record_journeys_physical_work",
-            "process::store::physical_record_journeys::physical_work::speculative_residency::outcomes::cold_hot_and_mixed_speculation_reconcile_work_media_and_residency_truth",
-        ),
     ];
     let expected = cases
         .iter()

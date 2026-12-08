@@ -5,7 +5,7 @@ use worth_store_physical_backend::{
 use super::recovery_obligation::completion_recovery;
 use super::PhysicalWorkExecutor;
 use crate::physical_runtime::{
-    record_serving::residency::artifact_tree::PhysicalRecordArtifactTree,
+    record_serving::frames::artifact_tree::PhysicalRecordArtifactTree,
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
     PhysicalWriteExecutorCommand,
 };
@@ -85,6 +85,17 @@ impl PhysicalWorkExecutor {
             extent_allocation: _,
         } = command;
         let durability = write_durability(work.intent().durability());
+        #[cfg(feature = "certification-test-authority")]
+        let cache = (coordinate.artifact()
+            == worth_store_physical_format::RecordArtifactFile::BootstrapCatalog)
+            .then(|| self.frame_cache())
+            .flatten();
+        #[cfg(feature = "certification-test-authority")]
+        let _catalog_write = cache.as_ref().map(|cache| {
+            let guard = cache.catalog_write();
+            cache.invalidate_catalog();
+            guard
+        });
         let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
         let prepared = match &destination {
@@ -116,6 +127,8 @@ impl PhysicalWorkExecutor {
                 durability,
             )
         };
+        #[cfg(feature = "certification-test-authority")]
+        drop(_catalog_write);
         drop(effect);
         if matches!(
             physical,

@@ -19,7 +19,8 @@ pub(in crate::physical_runtime::record_serving) struct ExtentArenaAllocationOwne
     capacity: ExtentArenaCapacity,
     maximum_ranges: usize,
     // Declared last so index storage is destroyed before its capacity charge.
-    _capacity_charge: Option<worth_store_buffer_pool::ForegroundWriteAllocationGrant>,
+    _capacity_charge:
+        Option<crate::physical_runtime::cache::staging::ForegroundWriteAllocationGrant>,
 }
 
 impl ExtentArenaAllocationOwner {
@@ -64,7 +65,7 @@ impl ExtentArenaAllocationOwner {
 
     pub(in crate::physical_runtime::record_serving) fn retain_capacity_charge(
         &mut self,
-        charge: worth_store_buffer_pool::ForegroundWriteAllocationGrant,
+        charge: crate::physical_runtime::cache::staging::ForegroundWriteAllocationGrant,
     ) {
         self._capacity_charge = Some(charge);
     }

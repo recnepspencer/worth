@@ -109,7 +109,8 @@ fn validate_batches(
     let mut batches = Vec::new();
     batches.try_reserve_exact(frames.len()).map_err(|_| {
         RecordBootstrapDenial::ResidencyUnavailable(
-            worth_store_buffer_pool::PhysicalResidencyDenial::AllocationFailed.into(),
+            crate::physical_runtime::cache::staging::PhysicalResidencyDenial::AllocationFailed
+                .into(),
         )
     })?;
     for frame in frames {

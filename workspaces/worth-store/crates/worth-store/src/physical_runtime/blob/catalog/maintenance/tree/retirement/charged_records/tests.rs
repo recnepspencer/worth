@@ -1,6 +1,6 @@
 use super::*;
+use crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope;
 use crate::physical_runtime::record_serving::PhysicalScopedAllocationAdmission;
-use worth_store_buffer_pool::PhysicalOperationAllocationScope;
 
 #[test]
 fn unique_union_growth_denies_before_inserting_an_unfunded_record() {

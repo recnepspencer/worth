@@ -3,7 +3,7 @@ use worth_store_physical_format::{
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, RecordArtifactFile,
 };
 
-use super::super::residency::serving_artifacts::ServingRecordArtifacts;
+use super::super::frames::serving_artifacts::ServingRecordArtifacts;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RecordPublicationResidueObservation {

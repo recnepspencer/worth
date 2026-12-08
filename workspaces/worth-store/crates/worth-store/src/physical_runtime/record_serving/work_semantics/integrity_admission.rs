@@ -10,7 +10,7 @@ use worth_store_physical_format::{
     DurableInlineRecordPlacement, ExtentChunkCoordinate, PhysicalRecordFormatDeclaration,
 };
 
-use super::super::residency::frame_loading::LoadedPhysicalFrame;
+use super::super::frames::frame_loading::LoadedPhysicalFrame;
 use crate::physical_runtime::integrity::{
     admit_resident_extent_chunk, admit_resident_extent_manifest, admit_resident_page,
     CarriedInlinePageAdmission, CarriedInlinePageProjection, IntegrityAdmittedResidentPageBasis,
@@ -30,7 +30,7 @@ pub(in crate::physical_runtime::record_serving) enum CleanInlineAdmissionDenial 
     Format,
     Unavailable,
     RuntimeReleased,
-    Residency(worth_store_buffer_pool::PhysicalResidencyDenial),
+    Residency(crate::physical_runtime::cache::staging::PhysicalResidencyDenial),
     Damaged,
 }
 
@@ -41,7 +41,7 @@ pub(in crate::physical_runtime::record_serving) enum CleanExtentAdmissionDenial 
     Format,
     Unavailable,
     RuntimeReleased,
-    Residency(worth_store_buffer_pool::PhysicalResidencyDenial),
+    Residency(crate::physical_runtime::cache::staging::PhysicalResidencyDenial),
     Damaged,
 }
 

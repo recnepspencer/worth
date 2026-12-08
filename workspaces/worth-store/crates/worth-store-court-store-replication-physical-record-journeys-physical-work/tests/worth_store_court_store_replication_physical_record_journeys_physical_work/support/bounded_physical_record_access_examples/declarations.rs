@@ -57,8 +57,6 @@ pub(crate) fn real_example(
         .scope_bytes(Scope::Maintenance, bytes(16_384))
         .scope_bytes(Scope::Verification, bytes(16_384))
         .scope_bytes(Scope::Blob, bytes(16_384))
-        .speculative_frames(Speculation::Prefetch, frames(8))
-        .speculative_frames(Speculation::ReadAhead, frames(8))
         .speculative_frames(Speculation::WriteBehind, frames(4))
         .admit(format)
         .into_result()

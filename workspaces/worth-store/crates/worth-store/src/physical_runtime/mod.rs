@@ -6,7 +6,7 @@ mod availability;
 #[cfg(any(test, feature = "certification-test-authority"))]
 pub(crate) mod barrier_trace;
 mod blob;
-pub(in crate::physical_runtime) mod cache;
+pub(crate) mod cache;
 #[cfg(feature = "certification-test-authority")]
 mod certification_input;
 mod diagnostics;
@@ -274,7 +274,7 @@ pub mod production {
         PhysicalMutationPauseGate,
     };
 }
-pub use worth_store_buffer_pool::PhysicalResidencyRetirementDenial;
+pub use crate::physical_runtime::cache::staging::PhysicalResidencyRetirementDenial;
 pub use worth_store_physical_backend::{
     BackendCapabilityAdmissionDenial, FilesystemAccessPosture, FilesystemHomeDiscard,
     FilesystemHomeDiscardDenial, FilesystemHomeDiscardStage, MediaCounterObserver,

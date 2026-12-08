@@ -9,7 +9,7 @@ use crate::physical_runtime::cache::{FrameCacheDenial, SHARD_COUNT};
 
 #[test]
 fn generation_fence_survives_eviction_and_rejects_stale_loads_and_invalidation() {
-    let cache = PhysicalFrameCache::new(PAGE_BYTES * SHARD_COUNT);
+    let cache = PhysicalFrameCache::new(PAGE_BYTES);
     let permit = permit(&permit_gate(1));
     let mut keys = same_shard_pages();
     let old = keys.next().unwrap();
@@ -151,7 +151,7 @@ fn close_refuses_an_in_flight_load_at_an_advanced_extent_generation() {
 
 #[test]
 fn a_failed_load_releases_its_reservation_without_publishing_bytes() {
-    let cache = PhysicalFrameCache::new(PAGE_BYTES * SHARD_COUNT);
+    let cache = PhysicalFrameCache::new(PAGE_BYTES);
     let permit = permit(&permit_gate(1));
     let mut keys = same_shard_pages();
     let key = keys.next().unwrap();
@@ -260,7 +260,7 @@ fn split_and_coalesced_extent_range_reuse_invalidates_overlapping_frames_across_
 
     // 4. Single-origin RefusalDisposition mapping check.
     assert_eq!(
-        FrameCacheDenial::ExceedsShardCapacity {
+        FrameCacheDenial::ExceedsCapacity {
             capacity_bytes: PAGE_BYTES,
             requested_bytes: PAGE_BYTES + 1,
         }

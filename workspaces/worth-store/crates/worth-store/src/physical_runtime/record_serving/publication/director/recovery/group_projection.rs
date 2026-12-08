@@ -1,8 +1,8 @@
 //! Adapts verified WAL members to the live prepared-root merger.
 
+use crate::physical_runtime::cache::staging::OperationAllocationGrant;
 use std::num::NonZeroU64;
 use worth_proof::NonEmpty;
-use worth_store_buffer_pool::OperationAllocationGrant;
 use worth_store_physical_format::{DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest};
 
 use super::{

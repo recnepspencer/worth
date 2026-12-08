@@ -19,7 +19,7 @@ use crate::physical_runtime::{
 impl RecordPublicationDirector {
     pub(super) fn verify_replay_head_path(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         prepared: &crate::physical_runtime::record_serving::planning::prepared_payload::PreparedRecordPayloadPlan,
     ) -> Result<(), StagingFailure> {
         let Some(claim) = prepared.release_head_effect.as_ref() else {
@@ -198,7 +198,7 @@ impl RecordPublicationDirector {
         &self,
         member: &RedoMember,
         prepared: &PreparedPhysicalRootProjection,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     ) -> Result<(), StagingFailure> {
         let root = &prepared.source_root;
         let reader = ManifestReader::serving(

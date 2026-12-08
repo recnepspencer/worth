@@ -1,6 +1,6 @@
 use std::num::{NonZeroU32, NonZeroU64};
 
-use worth_store_buffer_pool::{
+use crate::physical_runtime::cache::staging::{
     PhysicalOperationAllocationScope, PhysicalResidencyDenial, PhysicalResidencyDimension,
 };
 use worth_store_physical_format::store_namespace::{
@@ -308,9 +308,7 @@ fn admitted_policy_with(
         };
         builder = builder.scope_bytes(scope, nonzero(bytes));
     }
-    for kind in [Kind::ReadAhead, Kind::Prefetch, Kind::WriteBehind] {
-        builder = builder.speculative_frames(kind, NonZeroU32::new(2).unwrap());
-    }
+    builder = builder.speculative_frames(Kind::WriteBehind, NonZeroU32::new(2).unwrap());
     if let Some(bytes) = progress_headroom {
         builder = builder.progress_headroom_bytes(bytes);
     }

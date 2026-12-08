@@ -4,7 +4,7 @@ use crate::physical_runtime::record_serving::work_semantics::integrity_admission
     admit_extent_manifest as admit_clean_extent_manifest, CleanExtentAdmissionDenial,
 };
 use crate::physical_runtime::record_serving::{
-    residency::record_frame_reader::RecordFrameReader, PhysicalRecordId, RecordReadDenial,
+    frames::record_frame_reader::RecordFrameReader, PhysicalRecordId, RecordReadDenial,
     RecordReadObservation,
 };
 use worth_store_physical_format::{
@@ -24,7 +24,8 @@ pub(super) struct ExtentManifestAdmission<'admission, 'media> {
     pub(super) record: PhysicalRecordId,
     pub(super) placement: DurableExtentRecordPlacement,
     pub(super) observation: &'admission mut RecordReadObservation,
-    pub(super) allocation: &'admission worth_store_buffer_pool::OperationAllocationGrant,
+    pub(super) allocation:
+        &'admission crate::physical_runtime::cache::staging::OperationAllocationGrant,
     pub(super) artifacts: &'admission RecordFrameReader<'media>,
 }
 
@@ -71,7 +72,7 @@ impl ExtentManifestAdmission<'_, '_> {
                 },
                 self.placement.arena_range().offset(),
                 104,
-                crate::physical_runtime::record_serving::residency::frame_loading::ExactFrameSourceExtent::ArenaRange(self.placement.arena_range()),
+                crate::physical_runtime::record_serving::frames::frame_loading::ExactFrameSourceExtent::ArenaRange(self.placement.arena_range()),
             )
             .map_err(|failure| {
                 self.observation.observe_physical_work(failure.work_trace());
@@ -93,7 +94,7 @@ impl ExtentManifestAdmission<'_, '_> {
 
     fn project_manifest(
         &mut self,
-        frame: &crate::physical_runtime::record_serving::residency::frame_loading::LoadedPhysicalFrame,
+        frame: &crate::physical_runtime::record_serving::frames::frame_loading::LoadedPhysicalFrame,
     ) -> Result<
         (
             DurableExtentManifest,

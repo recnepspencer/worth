@@ -170,7 +170,7 @@ impl RecordPublicationDirector {
             .roots
             .residency
             .begin_operation(
-                worth_store_buffer_pool::PhysicalOperationAllocationScope::Maintenance,
+                crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope::Maintenance,
                 std::num::NonZeroU64::new(4 * page_bytes + 64 * 1024).ok_or_else(damaged)?,
             )
             .map_err(|denial| {

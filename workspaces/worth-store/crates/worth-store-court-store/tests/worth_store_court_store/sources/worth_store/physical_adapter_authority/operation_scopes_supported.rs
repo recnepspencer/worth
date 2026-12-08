@@ -32,8 +32,6 @@ fn admit_successor_scopes(
         .scope_bytes(Scope::Maintenance, bytes(8_192))
         .scope_bytes(Scope::Verification, bytes(8_192))
         .scope_bytes(Scope::Blob, bytes(8_192))
-        .speculative_frames(PhysicalSpeculativeWorkKind::Prefetch, frames(4))
-        .speculative_frames(PhysicalSpeculativeWorkKind::ReadAhead, frames(4))
         .speculative_frames(PhysicalSpeculativeWorkKind::WriteBehind, frames(4))
         .admit(format)
         .into_result()

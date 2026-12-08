@@ -11,9 +11,9 @@ use worth_store_physical_format::{
 };
 
 use crate::physical_runtime::record_serving::{
-    residency::{
+    frames::{
         frame_loading::LoadedPhysicalFrame, record_frame_reader::RecordFrameReader,
-        PhysicalResidencyWorkPort,
+        RecordFrameAccess,
     },
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy,
 };
@@ -43,8 +43,8 @@ pub(in crate::physical_runtime::record_serving) struct ManifestReader<'media> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime::record_serving) enum ManifestLookupFailure {
     Backend(ArtifactTreeFailure),
-    Residency(worth_store_buffer_pool::PhysicalResidencyDenial),
-    Frame(crate::physical_runtime::record_serving::residency::frame_loading::FrameLoadFailureKind),
+    Residency(crate::physical_runtime::cache::staging::PhysicalResidencyDenial),
+    Frame(crate::physical_runtime::record_serving::frames::frame_loading::FrameLoadFailureKind),
     ResidentAdmission(
         crate::physical_runtime::integrity::resident_admission::denial::ResidentIntegrityAdmissionDenial,
     ),
@@ -54,9 +54,7 @@ pub(in crate::physical_runtime::record_serving) enum ManifestLookupFailure {
 impl<'media> ManifestReader<'media> {
     pub(in crate::physical_runtime::record_serving) fn with_loader(
         media: &'media QualifiedFilesystemMedia,
-        loader: &'media (dyn crate::physical_runtime::record_serving::residency::frame_ports::FrameLoadPort
-                     + Send
-                     + Sync),
+        loader: &'media crate::physical_runtime::record_serving::frames::frame_ports::RecordFramePorts,
         format: AdmittedPhysicalRecordFormat,
         access: AdmittedRecordAccessPolicy,
         root: &'media DurablePhysicalRootManifest,
@@ -75,7 +73,7 @@ impl<'media> ManifestReader<'media> {
     }
 
     pub(in crate::physical_runtime::record_serving) fn serving(
-        residency: PhysicalResidencyWorkPort,
+        residency: RecordFrameAccess,
         format: AdmittedPhysicalRecordFormat,
         access: AdmittedRecordAccessPolicy,
         root: DurablePhysicalRootManifest,
@@ -96,7 +94,7 @@ impl<'media> ManifestReader<'media> {
 
     pub(in crate::physical_runtime::record_serving) fn locate(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         record: PersistedRecordIdentity,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<Option<CurrentPhysicalRecordPlacement>, ManifestLookupFailure> {
@@ -110,7 +108,7 @@ impl<'media> ManifestReader<'media> {
 
     pub(in crate::physical_runtime::record_serving) fn read_block(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         reference: ManifestBlockReference,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<PhysicalRootRoutingBlock, ManifestLookupFailure> {
@@ -120,7 +118,7 @@ impl<'media> ManifestReader<'media> {
 
     pub(in crate::physical_runtime::record_serving) fn read_block_with_len(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         reference: ManifestBlockReference,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<(PhysicalRootRoutingBlock, u64), ManifestLookupFailure> {
@@ -132,7 +130,7 @@ impl<'media> ManifestReader<'media> {
     /// copied: a carried block is the one every read of its scope holds.
     pub(in crate::physical_runtime::record_serving) fn read_shared_block(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         reference: ManifestBlockReference,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<Arc<PhysicalRootRoutingBlock>, ManifestLookupFailure> {
@@ -142,7 +140,7 @@ impl<'media> ManifestReader<'media> {
 
     fn read_shared_block_with_len(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         reference: ManifestBlockReference,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<(Arc<PhysicalRootRoutingBlock>, u64), ManifestLookupFailure> {
@@ -174,7 +172,7 @@ impl<'media> ManifestReader<'media> {
 
     pub(in crate::physical_runtime::record_serving) fn project_borrowed<T>(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         reference: ManifestBlockReference,
         counters: &mut ManifestDiscoveryCounterSnapshot,
         scratch: &mut Vec<RootRoutingCoordinateKey>,
@@ -225,7 +223,7 @@ impl<'media> ManifestReader<'media> {
 
     fn load_root_route(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         reference: ManifestBlockReference,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<(LoadedPhysicalFrame, PhysicalArtifactScope), ManifestLookupFailure> {
@@ -247,8 +245,8 @@ impl<'media> ManifestReader<'media> {
             .map_err(|failure| {
                 counters.observe_failed_work(failure.work_trace());
                 match failure.kind() {
-                    crate::physical_runtime::record_serving::residency::frame_loading::FrameLoadFailureKind::Backend(reason) => ManifestLookupFailure::Backend(reason),
-                    crate::physical_runtime::record_serving::residency::frame_loading::FrameLoadFailureKind::Residency(reason) => ManifestLookupFailure::Residency(reason),
+                    crate::physical_runtime::record_serving::frames::frame_loading::FrameLoadFailureKind::Backend(reason) => ManifestLookupFailure::Backend(reason),
+                    crate::physical_runtime::record_serving::frames::frame_loading::FrameLoadFailureKind::Residency(reason) => ManifestLookupFailure::Residency(reason),
                     kind => ManifestLookupFailure::Frame(kind),
                 }
             })?;
@@ -286,7 +284,7 @@ impl<'media> ManifestReader<'media> {
 /// Each level loaded through the reader, held only while the descent reads it.
 struct LoadedRouteBlock<'reader, 'media> {
     reader: &'reader ManifestReader<'media>,
-    allocation: &'reader worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &'reader crate::physical_runtime::cache::staging::OperationAllocationGrant,
     current: Option<Arc<PhysicalRootRoutingBlock>>,
 }
 

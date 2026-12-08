@@ -1,12 +1,9 @@
-use worth_store_buffer_pool::{
+use worth_store::physical_runtime::certification::{
     CandidateFrameCleanAuthority, DirtyPhysicalFrame, FrameWritebackCleanAuthority,
     PhysicalWritebackClaim,
 };
 
-fn zero_argument_cleaning_is_absent(
-    claim: PhysicalWritebackClaim,
-    dirty: DirtyPhysicalFrame,
-) {
+fn zero_argument_cleaning_is_absent(claim: PhysicalWritebackClaim, dirty: DirtyPhysicalFrame) {
     let _ = claim.complete_writeback();
     let _ = dirty.complete_candidate_publication();
 }

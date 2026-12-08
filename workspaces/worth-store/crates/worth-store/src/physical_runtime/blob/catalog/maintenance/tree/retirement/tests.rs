@@ -1,7 +1,7 @@
 use super::*;
 use std::num::NonZeroU64;
 
-use worth_store_buffer_pool::PhysicalOperationAllocationScope;
+use crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope;
 
 use crate::physical_runtime::{
     record_serving::{PhysicalScopedAllocationAdmission, PreparedDerivedDirectoryBasis},

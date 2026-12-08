@@ -1,6 +1,6 @@
 pub(crate) use std::cell::Cell;
 
-pub(crate) use worth_store_buffer_pool::PhysicalResidencyDimension;
+pub(crate) use worth_store::physical_runtime::certification::PhysicalResidencyDimension;
 pub(crate) use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
 pub(crate) use {
     worth_store::physical_runtime::AdmittedDirtyFrame,

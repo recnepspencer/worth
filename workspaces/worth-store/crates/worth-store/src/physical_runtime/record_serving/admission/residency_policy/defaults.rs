@@ -35,8 +35,6 @@ pub(in crate::physical_runtime::record_serving::admission) fn canonical_residenc
         .scope_bytes(Scope::Maintenance, bytes(256 * 1024 * 1024))
         .scope_bytes(Scope::Verification, bytes(256 * 1024 * 1024))
         .scope_bytes(Scope::Blob, bytes(256 * 1024 * 1024))
-        .speculative_frames(Speculation::Prefetch, count(256))
-        .speculative_frames(Speculation::ReadAhead, count(256))
         .speculative_frames(Speculation::WriteBehind, count(64))
         .progress_headroom_bytes(64 * 1024)
         .admit(format)

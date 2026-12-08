@@ -2,10 +2,10 @@ use super::super::super::{
     selected_segment_rewrite::damaged, PhysicalRecordSubmission, RecordPublicationDirector,
 };
 use super::obligation::CopyObligation;
+use crate::physical_runtime::cache::staging::{ArenaReuseBarrier, WritebackFenceDrainDenial};
 use crate::physical_runtime::durability::ScheduledMaintenanceDenial;
 use crate::physical_runtime::record_serving::{RecordAppendDenial, RecordAppendError};
 use crate::physical_runtime::{CompletedPhysicalCheckpoint, PhysicalMutationProvenNoEffectCause};
-use worth_store_buffer_pool::{ArenaReuseBarrier, WritebackFenceDrainDenial};
 use worth_store_physical_format::{
     ExtentAllocationGeneration, PhysicalExtentCopyRecord, PhysicalExtentCopyResolution,
     PhysicalExtentCopyResolutionKind as Kind,

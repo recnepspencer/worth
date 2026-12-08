@@ -80,10 +80,10 @@ impl RecordPublicationDirector {
             .capture_materialized_root(&install_fence)
             .map_err(|_| damaged())?;
         let root = crate::physical_runtime::durability::plan_extent_copy(&materialized);
-        if current_extent_source(&roots, root.manifest(), selected.record())? != selected {
+        if current_extent_source(roots, root.manifest(), selected.record())? != selected {
             return Err(damaged());
         }
-        let cursor = copy_source_cursor(&roots, selected, &allocation)?;
+        let cursor = copy_source_cursor(roots, selected, &allocation)?;
         let (current, free) = roots.root_owner.snapshot();
         drop(install_fence);
         if arena_tier_at_epoch(free.tier_epoch_start(), selected.arena_range().arena())
@@ -279,7 +279,10 @@ impl super::super::super::PhysicalRecordSubmission {
 impl RecordPublicationDirector {
     pub(in super::super::super) fn copy_allocation(
         &self,
-    ) -> Result<worth_store_buffer_pool::ForegroundWriteAllocationGrant, RecordAppendError> {
+    ) -> Result<
+        crate::physical_runtime::cache::staging::ForegroundWriteAllocationGrant,
+        RecordAppendError,
+    > {
         // Source residency plus destination encoding and one fixed manifest.
         let bytes = u64::from(self.roots.format.declaration().page_size().bytes())
             .checked_mul(3)
@@ -295,7 +298,7 @@ impl RecordPublicationDirector {
 pub(super) fn copy_source_cursor(
     roots: &RootStateOwner,
     source: DurableExtentRecordPlacement,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
 ) -> Result<ExtentRewriteCursor, RecordAppendError> {
     open_extent_rewrite_source(
         ExtentRewriteSourceRequest {

@@ -25,7 +25,7 @@ Mirrors (worth-store `record_serving/`)
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_scan/generation_scan.rs:116-118 sha256:bc08713057486424c5283fd73d089b7511cb3a3f2393baf9d64f722c4aa0479a
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_repack.rs:61-66 sha256:0095cc37cd14a44cc39a4c80e71422bddcc7d2fba4189dc786d0b6886ca1febb
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_repack.rs:109-113 sha256:1eae25c316e9e5a06dd43824ee157c84a97756a2b573c3552e0c4201de50ef05
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_repack.rs:160-183 sha256:c6278d2cbab867019da75c067e1a6dcff472180dfca6fe607dd169cd3a874bd8
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_repack.rs:160-183 sha256:cabb98d746d19d572b5341af41d3ec89dcf99ccbac3058f9f41d7f969fd5061a
 
 A repack removes every page of one sealed segment generation from membership,
 after which the reclaim pass may delete its file. Recovery replays the WAL

@@ -259,7 +259,7 @@ pub(in super::super::super) struct ExtentCopySession {
     pub(super) source: DurableExtentRecordPlacement,
     pub(super) target_tier: worth_store_physical_format::PhysicalTierClass,
     pub(super) reservation: ArenaReservation,
-    pub(super) allocation: worth_store_buffer_pool::ForegroundWriteAllocationGrant,
+    pub(super) allocation: crate::physical_runtime::cache::staging::ForegroundWriteAllocationGrant,
     pub(super) cursor: ExtentRewriteCursor,
     pub(super) digest: Sha256,
     pub(super) completed: u64,

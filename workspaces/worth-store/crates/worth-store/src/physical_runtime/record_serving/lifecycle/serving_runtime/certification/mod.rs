@@ -109,6 +109,7 @@ impl ServingPhysicalRuntime {
     ) -> crate::physical_runtime::record_serving::PhysicalResidencyCertification {
         crate::physical_runtime::record_serving::PhysicalResidencyCertification::from_parts(
             &self.certification_parts(),
+            &self.fence,
         )
     }
 
@@ -117,6 +118,7 @@ impl ServingPhysicalRuntime {
     ) -> crate::physical_runtime::record_serving::PhysicalResidencyCertification {
         crate::physical_runtime::record_serving::PhysicalResidencyCertification::stale_from_parts(
             &self.certification_parts(),
+            &self.fence,
         )
     }
 
@@ -194,7 +196,7 @@ impl ServingPhysicalRuntime {
             .residency
             .ports()
             .begin_operation(
-                worth_store_buffer_pool::PhysicalOperationAllocationScope::Verification,
+                crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope::Verification,
                 std::num::NonZeroU64::new(u64::from(
                     self.certification_parts().format.declaration().page_size().bytes(),
                 ))
@@ -212,7 +214,7 @@ impl ServingPhysicalRuntime {
             crate::physical_runtime::record_serving::evidence::canonical_observation::RuntimeTopologySource {
                 allocation: &allocation,
                 media: self.certification_parts().work_runtime.executor.record_serving_media(),
-                frame_load: self.certification_parts().residency.ports().loader(),
+                frame_load: self.certification_parts().residency.ports(),
                 format: self.certification_parts().format,
                 access: self.certification_parts().access,
                 root: &root,

@@ -85,7 +85,7 @@ is free to take it, so no job waits behind a running one.
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker.rs:6-53 sha256:f3517f3ce396803e4a519b8cb9ce42a80c2a47bc11ddb824ad4dfa3962d8721b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker.rs:79-107 sha256:8ab27dda99e50e5f07bbefcd8e016e5bb5c7a1ce31963703aa89f18204339eb0
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation/batch_reservation.rs:7-63 sha256:f5c136119a61a26cb6d8d9f0bd9b8e70a2d3a13a60805c7a56a41f66144fccc8
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:338-347 sha256:cfc16f20911f70d3462e2a04443abc9d120b2770cc14577293d3bc3c272794c7
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:339-348 sha256:cfc16f20911f70d3462e2a04443abc9d120b2770cc14577293d3bc3c272794c7
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reservation.rs:89-102 sha256:ae8ac3bb535cf400bba100d0482693249ecf310c8f9ab2862a30bc337cf2a82e
 namespace WalAppendHandle
 

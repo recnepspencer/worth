@@ -1,4 +1,4 @@
-pub(crate) use worth_store_buffer_pool::PhysicalResidencyDenial;
+pub(crate) use worth_store::physical_runtime::certification::PhysicalResidencyDenial;
 pub(crate) use {
     worth_store::physical_runtime::certification::CertificationPhysicalExecutionCheckpoint,
     worth_store::physical_runtime::CertificationFrameReadFailure,
@@ -59,8 +59,6 @@ pub(crate) fn admitted_policy(
         .scope_bytes(Scope::Maintenance, nonzero_bytes(operation_bytes))
         .scope_bytes(Scope::Verification, nonzero_bytes(operation_bytes))
         .scope_bytes(Scope::Blob, nonzero_bytes(operation_bytes))
-        .speculative_frames(Speculation::Prefetch, nonzero_count(8))
-        .speculative_frames(Speculation::ReadAhead, nonzero_count(8))
         .speculative_frames(Speculation::WriteBehind, nonzero_count(2))
         .admit(format)
         .into_result()
@@ -77,20 +75,11 @@ pub(crate) fn nonzero_count(value: u32) -> std::num::NonZeroU32 {
 
 pub(crate) fn coordinate(offset: u64) -> RecordFrameCoordinate {
     worth_store_physical_format::RecordFrameCoordinate::new(
-        worth_store_physical_format::RecordArtifactFile::BootstrapCatalog,
+        worth_store_physical_format::RecordArtifactFile::RootManifest { generation: 1 },
         offset,
         FRAME_BYTES,
     )
     .unwrap()
-}
-
-pub(crate) fn pin_and_release(
-    residency: &worth_store::physical_runtime::PhysicalResidencyCertification,
-    coordinate: RecordFrameCoordinate,
-) {
-    let frame = residency.pin_exact(coordinate).unwrap();
-    assert_eq!(frame.physical_work_count(), 1);
-    drop(frame);
 }
 
 pub(crate) fn positioned_reads(

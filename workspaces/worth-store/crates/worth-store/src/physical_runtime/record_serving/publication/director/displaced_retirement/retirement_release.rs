@@ -53,7 +53,7 @@ struct ReleaseCandidate {
     free: DurableFreeSpaceManifestHeader,
     plan: PublicationPlan,
     transition: PhysicalRootPublicationTransition,
-    allocation: worth_store_buffer_pool::ForegroundWriteAllocationGrant,
+    allocation: crate::physical_runtime::cache::staging::ForegroundWriteAllocationGrant,
     retry: Option<RetirementCandidateRetryScope>,
 }
 
@@ -265,7 +265,7 @@ impl RecordPublicationDirector {
                     .residency
                     .drain_writeback_fence(
                         range,
-                        worth_store_buffer_pool::ArenaReuseBarrier::CompletedRetirement,
+                        crate::physical_runtime::cache::staging::ArenaReuseBarrier::CompletedRetirement,
                         *reuse,
                     )
                     .map_err(drain_denial)?;
@@ -331,9 +331,9 @@ pub(super) fn maintenance_denial(denial: ScheduledMaintenanceDenial) -> Physical
 /// In-flight writebacks and busy frames clear on their own; a generation that
 /// does not advance means the durable barrier sequence regressed.
 fn drain_denial(
-    denial: worth_store_buffer_pool::WritebackFenceDrainDenial,
+    denial: crate::physical_runtime::cache::staging::WritebackFenceDrainDenial,
 ) -> PhysicalRetirementDenial {
-    use worth_store_buffer_pool::WritebackFenceDrainDenial as Denial;
+    use crate::physical_runtime::cache::staging::WritebackFenceDrainDenial as Denial;
     match denial {
         Denial::PoolClosed | Denial::WritebackInFlight { .. } | Denial::FrameBusy(_) => {
             PhysicalRetirementDenial::Waiting

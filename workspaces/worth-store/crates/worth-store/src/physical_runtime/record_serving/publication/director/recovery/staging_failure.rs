@@ -1,4 +1,4 @@
-use worth_store_buffer_pool::PhysicalResidencyDenial;
+use crate::physical_runtime::cache::staging::PhysicalResidencyDenial;
 
 use crate::physical_runtime::{
     durability::PhysicalMutationTerminalizationDenial,
@@ -150,9 +150,9 @@ pub(super) fn settlement(denial: PhysicalMutationTerminalizationDenial) -> Stagi
 }
 
 pub(super) fn stage_frame(
-    failure: crate::physical_runtime::record_serving::residency::candidate_frame_residency::StagedCandidateFrameDenial,
+    failure: crate::physical_runtime::record_serving::frames::candidate_frame_residency::StagedCandidateFrameDenial,
 ) -> StagingFailure {
-    use crate::physical_runtime::record_serving::residency::candidate_frame_residency::StagedCandidateFrameDenial;
+    use crate::physical_runtime::record_serving::frames::candidate_frame_residency::StagedCandidateFrameDenial;
     match failure {
         StagedCandidateFrameDenial::Contract(_) => RecoveryReplayReason::StageDataFrame.into(),
         StagedCandidateFrameDenial::Residency(denial) => {

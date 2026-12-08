@@ -95,7 +95,7 @@ impl super::RecordPublicationDirector {
         reader: &crate::physical_runtime::record_serving::access::manifest_routing::ManifestReader<
             '_,
         >,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         source_root: u64,
         mutation: crate::physical_runtime::PhysicalMutationIdentity,
         released: &[PersistedRecordIdentity],

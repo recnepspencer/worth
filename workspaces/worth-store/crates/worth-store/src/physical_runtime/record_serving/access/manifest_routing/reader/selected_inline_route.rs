@@ -1,4 +1,4 @@
-use worth_store_buffer_pool::OperationAllocationGrant;
+use crate::physical_runtime::cache::staging::OperationAllocationGrant;
 use worth_store_physical_format::{
     CurrentPhysicalRecordPlacement, PageGenerationCell, PersistedRecordIdentity,
     PhysicalRecordSlot, SelectedRecordRouteMetadata,

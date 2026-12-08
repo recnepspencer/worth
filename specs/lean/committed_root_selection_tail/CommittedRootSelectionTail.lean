@@ -50,7 +50,7 @@ unchanged, and liveness (`live`) is the same predicate in both.
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/planning/rebased_root/assembly.rs:41-56 sha256:616b979524b191d3b63996d4f0fcdd637a556f73939ca32a22cd511a25df7496
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/plan.rs:59-124 sha256:a41b079be333f6fcc3ce23db7698fe2028be6d0b5e43808f81b97c0862553011
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_staging.rs:176-270 sha256:b99cc5fa5ddbf7bb3d4a97d50964a53dcb802928c2dbe22d386676af35999657
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency/stage_progression.rs:34-105 sha256:7c402f8f4e2a81bb194a324140ba68523cf3dd518879960fe854cac6dffc6b4c
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/frames/candidate_frame_residency/stage_progression.rs:34-105 sha256:7c402f8f4e2a81bb194a324140ba68523cf3dd518879960fe854cac6dffc6b4c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication.rs:121-179 sha256:766f27da028223e3005f7eeb5a3c8f1735b78bec105a3cb4c20a44a40d359c72
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication/frame_writes.rs:27-53 sha256:58ce70cf566642b2fc3a98e0eee8210f7193c73127b1cda73ea9ada203e9b188
 namespace CommittedRootSelectionTail

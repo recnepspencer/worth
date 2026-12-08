@@ -186,8 +186,6 @@ pub(crate) fn residency(
             PhysicalOperationAllocationScope::Scrub,
             bytes(u64::from(PAGE_BYTES)),
         )
-        .speculative_frames(PhysicalSpeculativeWorkKind::Prefetch, count(8))
-        .speculative_frames(PhysicalSpeculativeWorkKind::ReadAhead, count(8))
         .speculative_frames(PhysicalSpeculativeWorkKind::WriteBehind, count(2))
         .admit(format)
         .into_result()

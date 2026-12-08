@@ -5,7 +5,7 @@
 //! reopen byte survival proving zero double-free, plus `DurableHistoricalCrashCut`.
 use super::phys_ops::{self, WalRetirementAction, EXTENT_PAYLOAD_BYTES};
 use super::s8_generation::{s8_gen, s8_key, s8_range};
-use super::trace_w1::open_trace_buffer_pool;
+use super::trace_w1::open_trace_staging;
 use super::BackendKind;
 use crate::process::application::historical_cursors::{
     close_durable_home, drain_cursor, make_rows, open_durable_home, test_budget, test_origin,
@@ -17,13 +17,13 @@ use worth_execution::ExecutionRequest;
 use worth_relational::facade::history::CommitId;
 use worth_runtime_world::facade::{HistoricalBasisRetentionKind, HistoricalReadDenial};
 use worth_store::physical_runtime::certification::BarrierTraceScope;
+use worth_store::physical_runtime::certification::{
+    ArenaReuseBarrier, PhysicalResidencyDenial, WritebackFenceDrainDenial,
+};
 use worth_store::physical_runtime::{
     PhysicalRetirementDenial, RecordScanOutcome, RecordScanRequest,
 };
 use worth_store_application::{DurableHistoricalCrashCut, HistoricalChunkGeometry};
-use worth_store_buffer_pool::{
-    ArenaReuseBarrier, PhysicalResidencyDenial, WritebackFenceDrainDenial,
-};
 use worth_store_physical_format::{
     ArenaExtentFrameIdentity, ExtentAllocationGeneration, PersistedRecordIdentity,
 };
@@ -185,7 +185,7 @@ pub(super) fn run_s7_chained_crash_reclamation_and_reuse(backend: BackendKind, s
     match backend {
         BackendKind::Memory => {
             // Memory: monotonic barrier advancement without any manual `seed_arena_generation_floor`!
-            let (id, pool, _) = open_trace_buffer_pool(71);
+            let (id, pool, _) = open_trace_staging(71);
             let r = s8_range(7, 64, 32);
             assert_eq!(
                 pool.drain_writeback_fence(

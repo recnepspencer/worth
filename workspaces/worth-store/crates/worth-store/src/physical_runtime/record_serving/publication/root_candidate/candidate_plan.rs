@@ -13,7 +13,7 @@ use crate::physical_runtime::durability::{
     PhysicalRootPublicationIdentity, PhysicalRootPublicationTransition,
 };
 use crate::physical_runtime::record_serving::{
-    residency::frame_ports::CandidateFrameSet, RecordAppendDenial,
+    frames::frame_ports::CandidateFrameSet, RecordAppendDenial,
 };
 use crate::physical_runtime::{
     PhysicalDurabilityGroupBasis, PhysicalRootPublicationMemberIdentity,

@@ -1,7 +1,7 @@
 use worth_store_physical_backend::{ArtifactTreeFailureKind, QualifiedFilesystemMedia};
 use worth_store_physical_format::{DurableFrameDenial, RecordArtifactFile, ROOT_SELECTOR_BYTES};
 
-use crate::physical_runtime::record_serving::residency::artifact_tree::{
+use crate::physical_runtime::record_serving::frames::artifact_tree::{
     PhysicalRecordArtifactTree, RecordFamilyInventory,
 };
 

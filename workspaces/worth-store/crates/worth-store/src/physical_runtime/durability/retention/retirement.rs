@@ -69,7 +69,7 @@ pub enum PhysicalRetirementDenial {
     /// The current segment membership could not be verified.
     SupersededMembership,
     /// Native residency could not admit the membership read.
-    SupersededResidency(worth_store_buffer_pool::PhysicalResidencyDenial),
+    SupersededResidency(crate::physical_runtime::cache::staging::PhysicalResidencyDenial),
     /// The superseded generation could not be inspected on the backend.
     SupersededArtifact(worth_store_physical_backend::ArtifactTreeFailure),
     /// The successor-root checkpoint did not complete.

@@ -52,8 +52,6 @@ pub fn policy(format: AdmittedPhysicalRecordFormat) -> AdmittedPhysicalRecordRes
         .scope_bytes(Scope::Maintenance, nonzero_bytes(operation_bytes))
         .scope_bytes(Scope::Verification, nonzero_bytes(operation_bytes))
         .scope_bytes(Scope::Blob, nonzero_bytes(operation_bytes))
-        .speculative_frames(Speculation::Prefetch, nonzero_count(8))
-        .speculative_frames(Speculation::ReadAhead, nonzero_count(8))
         .speculative_frames(Speculation::WriteBehind, nonzero_count(2))
         .admit(format)
         .into_result()
@@ -91,22 +89,24 @@ pub fn pressure_writer(root: &Path, locator_path: &str) {
     let published = &published.settled_members()[0];
     let observation = serving.residency_observation();
     let counters = observation.counters();
+    let cache = serving.cache_stats();
     assert!(observation.store_generation().get() > 0);
     assert_eq!(
         observation
             .allocations()
             .for_dimension(worth_store::physical_runtime::PhysicalResidencyDimension::TotalBytes)
-            .active_units(),
+            .active_units()
+            + cache.resident_bytes,
         counters.admitted_bytes(),
     );
     assert!(counters.evictions() > 0);
     assert!(counters.peak_resident_bytes() <= RESIDENT_BYTES);
     assert!(counters.metadata_bytes() <= policy(format).metadata_bytes());
     assert!(counters.peak_operation_bytes() <= policy(format).operation_bytes());
+    let admitted_peak = counters.peak_admitted_bytes() + cache.capacity_bytes;
     assert!(
-        peak_live_bytes as u64 <= counters.peak_admitted_bytes(),
-        "process-observed peak allocation {peak_live_bytes} escaped admitted resident, metadata, and operation memory {}",
-        counters.peak_admitted_bytes(),
+        peak_live_bytes as u64 <= admitted_peak,
+        "process-observed peak allocation {peak_live_bytes} escaped the staging high-water mark and the clean cache allocation ceiling {admitted_peak}",
     );
 
     let mut locator_file = std::io::BufWriter::new(std::fs::File::create(locator_path).unwrap());

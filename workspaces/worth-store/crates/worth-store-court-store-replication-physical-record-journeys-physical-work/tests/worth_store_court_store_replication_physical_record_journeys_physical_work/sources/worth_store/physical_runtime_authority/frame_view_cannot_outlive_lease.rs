@@ -1,4 +1,4 @@
-use worth_store_buffer_pool::PhysicalFrameLease;
+use worth_store::physical_runtime::certification::PhysicalFrameLease;
 
 fn escape_frame_bytes(lease: PhysicalFrameLease) -> &'static [u8] {
     &lease

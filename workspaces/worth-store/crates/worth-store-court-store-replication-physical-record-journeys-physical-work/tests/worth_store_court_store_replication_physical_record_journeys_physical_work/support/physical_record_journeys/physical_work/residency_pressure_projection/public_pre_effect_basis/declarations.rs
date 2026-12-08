@@ -71,7 +71,7 @@ pub(crate) fn one_page_foreground_read_policy(
             }),
         );
     }
-    for kind in [Kind::ReadAhead, Kind::Prefetch, Kind::WriteBehind] {
+    for kind in [Kind::WriteBehind] {
         builder = builder.speculative_frames(kind, nonzero_count(2));
     }
     builder.admit(format).into_result().unwrap()

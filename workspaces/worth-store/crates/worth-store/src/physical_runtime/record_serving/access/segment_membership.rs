@@ -9,7 +9,7 @@ use worth_store_physical_format::{
 use super::super::access::manifest_routing::{
     ManifestDiscoveryCounterSnapshot, ManifestLookupFailure,
 };
-use super::super::residency::{record_frame_reader::RecordFrameReader, PhysicalResidencyWorkPort};
+use super::super::frames::{record_frame_reader::RecordFrameReader, RecordFrameAccess};
 use super::super::{AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy};
 
 mod segment_range;
@@ -36,7 +36,7 @@ pub(in crate::physical_runtime::record_serving) struct SegmentMembershipReader<'
 impl<'media> SegmentMembershipReader<'media> {
     pub(in crate::physical_runtime::record_serving) fn with_loader(
         media: &'media QualifiedFilesystemMedia,
-        loader: &'media (dyn super::super::residency::frame_ports::FrameLoadPort + Send + Sync),
+        loader: &'media super::super::frames::frame_ports::RecordFramePorts,
         format: AdmittedPhysicalRecordFormat,
         access: AdmittedRecordAccessPolicy,
         root: &'media DurablePhysicalRootManifest,
@@ -55,7 +55,7 @@ impl<'media> SegmentMembershipReader<'media> {
     }
 
     pub(in crate::physical_runtime::record_serving) fn serving(
-        residency: PhysicalResidencyWorkPort,
+        residency: RecordFrameAccess,
         format: AdmittedPhysicalRecordFormat,
         access: AdmittedRecordAccessPolicy,
         root: DurablePhysicalRootManifest,
@@ -76,7 +76,7 @@ impl<'media> SegmentMembershipReader<'media> {
 
     pub(in crate::physical_runtime::record_serving) fn locate(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         segment: PhysicalSegmentId,
         page: PhysicalPageId,
         counters: &mut ManifestDiscoveryCounterSnapshot,
@@ -119,7 +119,7 @@ impl<'media> SegmentMembershipReader<'media> {
 
     pub(in crate::physical_runtime::record_serving) fn read_block(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         reference: SegmentManifestBlockReference,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<PhysicalSegmentMembershipBlock, ManifestLookupFailure> {
@@ -129,7 +129,7 @@ impl<'media> SegmentMembershipReader<'media> {
 
     pub(in crate::physical_runtime::record_serving) fn read_block_with_len(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         reference: SegmentManifestBlockReference,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<(PhysicalSegmentMembershipBlock, u64), ManifestLookupFailure> {
@@ -209,9 +209,9 @@ impl<'media> SegmentMembershipReader<'media> {
 }
 
 fn frame_load_failure(
-    failure: crate::physical_runtime::record_serving::residency::frame_loading::FrameLoadFailure,
+    failure: crate::physical_runtime::record_serving::frames::frame_loading::FrameLoadFailure,
 ) -> ManifestLookupFailure {
-    use crate::physical_runtime::record_serving::residency::frame_loading::FrameLoadFailureKind;
+    use crate::physical_runtime::record_serving::frames::frame_loading::FrameLoadFailureKind;
     match failure.kind() {
         FrameLoadFailureKind::Backend(reason) => ManifestLookupFailure::Backend(reason),
         FrameLoadFailureKind::Residency(reason) => ManifestLookupFailure::Residency(reason),

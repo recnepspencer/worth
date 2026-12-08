@@ -13,7 +13,7 @@ use worth_store_physical_format::{
 /// and are excluded solely by the runtime reservation owner until they settle.
 pub(super) fn subtract_allocations(
     reader: &FreeSpaceReader<'_>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     current: &DurableFreeSpaceManifestHeader,
     capacity: ExtentArenaCapacity,
     generation: u64,

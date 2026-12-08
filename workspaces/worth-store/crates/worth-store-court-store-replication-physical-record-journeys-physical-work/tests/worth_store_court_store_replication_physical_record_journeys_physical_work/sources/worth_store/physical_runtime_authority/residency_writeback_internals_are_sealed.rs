@@ -16,13 +16,11 @@ fn forge_dirty(coordinate: RecordFrameCoordinate) -> AdmittedDirtyFrame {
 
 fn extract_dirty_frame(
     dirty: AdmittedDirtyFrame,
-) -> worth_store_buffer_pool::DirtyPhysicalFrame {
+) -> worth_store::physical_runtime::certification::DirtyPhysicalFrame {
     dirty.frame
 }
 
-fn extract_submission(
-    prepared: PreparedPhysicalWriteback,
-) -> PhysicalWorkSubmissionReceipt {
+fn extract_submission(prepared: PreparedPhysicalWriteback) -> PhysicalWorkSubmissionReceipt {
     prepared.receipt
 }
 
@@ -38,9 +36,7 @@ fn extract_admitted(
     admitted.work
 }
 
-fn extract_failed_dirty(
-    failure: PhysicalWritebackTransitionFailure,
-) -> AdmittedDirtyFrame {
+fn extract_failed_dirty(failure: PhysicalWritebackTransitionFailure) -> AdmittedDirtyFrame {
     failure.dirty
 }
 

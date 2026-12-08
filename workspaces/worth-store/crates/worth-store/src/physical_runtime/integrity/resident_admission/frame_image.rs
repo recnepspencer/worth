@@ -1,6 +1,6 @@
 use std::ops::Deref;
 
-use worth_store_buffer_pool::{
+use crate::physical_runtime::cache::staging::{
     CleanFrameIntegrityValidationDenial, PhysicalFrameKey, PhysicalFrameLease,
     PhysicalResidentFrameGeneration,
 };

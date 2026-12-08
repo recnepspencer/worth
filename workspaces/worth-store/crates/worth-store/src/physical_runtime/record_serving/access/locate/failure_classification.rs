@@ -2,9 +2,7 @@ use worth_store_physical_backend::ArtifactTreeFailureKind;
 
 use super::super::super::{RecordReadDenial, RecordReadWorkDenial};
 use super::super::{
-    super::residency::frame_loading::{
-        FrameLoadFailure, FrameLoadFailureKind, FrameLoadFaultCause,
-    },
+    super::frames::frame_loading::{FrameLoadFailure, FrameLoadFailureKind},
     manifest_routing::ManifestLookupFailure,
 };
 
@@ -15,19 +13,7 @@ pub(in crate::physical_runtime::record_serving) fn read_failure(
         FrameLoadFailureKind::Backend(failure) => backend_denial(failure),
         FrameLoadFailureKind::Residency(reason) => RecordReadDenial::from_residency(reason),
         FrameLoadFailureKind::Work(failure) => work_denial(failure),
-        FrameLoadFailureKind::FaultTerminated { cause, .. } => fault_denial(cause),
-        FrameLoadFailureKind::CoalescedFault(terminal) => RecordReadDenial::from_residency(
-            worth_store_buffer_pool::PhysicalResidencyDenial::FrameLoadTerminated(terminal),
-        ),
         _ => RecordReadDenial::ArtifactDamaged,
-    }
-}
-
-fn fault_denial(cause: FrameLoadFaultCause) -> RecordReadDenial {
-    match cause {
-        FrameLoadFaultCause::Backend(failure) => backend_denial(failure),
-        FrameLoadFaultCause::Work(failure) => work_denial(failure),
-        FrameLoadFaultCause::Residency(reason) => RecordReadDenial::from_residency(reason),
     }
 }
 

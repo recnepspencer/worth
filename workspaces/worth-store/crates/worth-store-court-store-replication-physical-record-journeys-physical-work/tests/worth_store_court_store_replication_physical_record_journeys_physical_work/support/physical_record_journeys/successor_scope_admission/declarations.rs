@@ -232,14 +232,6 @@ pub(crate) fn successor_policy(
     }
     builder
         .speculative_frames(
-            worth_store::physical_runtime::PhysicalSpeculativeWorkKind::Prefetch,
-            frames(8),
-        )
-        .speculative_frames(
-            worth_store::physical_runtime::PhysicalSpeculativeWorkKind::ReadAhead,
-            frames(8),
-        )
-        .speculative_frames(
             worth_store::physical_runtime::PhysicalSpeculativeWorkKind::WriteBehind,
             frames(4),
         )

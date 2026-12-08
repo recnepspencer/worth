@@ -1,5 +1,5 @@
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/superseded_inline.rs:28-85 sha256:8dd13f1467f5e853931f595c2c1a0aca44d44002c2a6031870e2254dde191d61
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/admission/displaced_segments.rs:40-147 sha256:951fc5ab14ccf51ed1361fb1e1daf2a05a66a0d841e0b7eae487c9892ce86d0a
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/admission/displaced_segments.rs:38-145 sha256:243e7f1e3ecbc04998203bb6aa1e40059f3c8a97ee8318667b3069188e9f47b4
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/admission/displaced_segments/membership_cache.rs:37-165 sha256:cbed8d886934e954a7fd86b791359c2b3ec66412c932418fe9f90e92bcd3e3aa
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/displaced.rs:124-163 sha256:024e85f6a8a052e8f22fb8c56d8fbf452ff35e7b7103410e05d664daf61de8f6
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_scan.rs:45-54 sha256:d692cf2060c80522cdf297d11bd7e4461b7c535d0ded26298430dadb18b1c153

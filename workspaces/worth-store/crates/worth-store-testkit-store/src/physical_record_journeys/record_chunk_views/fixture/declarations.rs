@@ -74,8 +74,6 @@ pub fn residency_policy(
         .scope_bytes(Scope::Maintenance, nonzero_bytes(operation_bytes))
         .scope_bytes(Scope::Verification, nonzero_bytes(operation_bytes))
         .scope_bytes(Scope::Blob, nonzero_bytes(operation_bytes))
-        .speculative_frames(Speculation::Prefetch, nonzero_count(2))
-        .speculative_frames(Speculation::ReadAhead, nonzero_count(2))
         .speculative_frames(Speculation::WriteBehind, nonzero_count(1))
         .admit(format)
         .into_result()

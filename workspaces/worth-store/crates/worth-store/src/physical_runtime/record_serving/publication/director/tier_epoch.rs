@@ -12,10 +12,9 @@ use crate::physical_runtime::{
         publish_tier_epoch_candidate, DurableMaintenanceReceipt, ScheduledMaintenanceDenial,
     },
     record_serving::{
-        arena::ArenaTierEpochFence, planning::rebased_root::plan_tier_epoch_activation,
-        publication::write_root_candidate_artifacts,
-        residency::publication_artifacts::PublicationRecordArtifacts,
-        PreparedPhysicalRootCandidate,
+        arena::ArenaTierEpochFence, frames::publication_artifacts::PublicationRecordArtifacts,
+        planning::rebased_root::plan_tier_epoch_activation,
+        publication::write_root_candidate_artifacts, PreparedPhysicalRootCandidate,
     },
     AdmittedRecordPlacementPolicy, PhysicalMutationIdentity,
 };
@@ -259,7 +258,7 @@ impl RecordPublicationDirector {
         plan: crate::physical_runtime::record_serving::publication::PublicationPlan,
         mut transition: crate::physical_runtime::durability::PhysicalRootPublicationTransition,
         receipt: DurableMaintenanceReceipt,
-        allocation: &worth_store_buffer_pool::ForegroundWriteAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::ForegroundWriteAllocationGrant,
     ) -> Result<(), TierEpochActivationFailure> {
         let frames = plan
             .root_candidate_frame_set()

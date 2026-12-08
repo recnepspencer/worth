@@ -14,50 +14,21 @@ pub(in crate::physical_runtime::record_serving) fn admitted_generation(
 }
 
 pub(in crate::physical_runtime::record_serving) fn layout_failure(
-    failure: super::super::residency::frame_loading::FrameLoadFailure,
+    failure: super::super::frames::frame_loading::FrameLoadFailure,
 ) -> RecordAppendError {
     match failure.kind() {
-        super::super::residency::frame_loading::FrameLoadFailureKind::Backend(failure)
+        super::super::frames::frame_loading::FrameLoadFailureKind::Backend(failure)
             if failure.kind() == ArtifactTreeFailureKind::DeniedBeforeEffect =>
         {
             RecordAppendError::Denied(RecordAppendDenial::BackendUnavailable(failure))
         }
-        super::super::residency::frame_loading::FrameLoadFailureKind::Residency(reason) => {
+        super::super::frames::frame_loading::FrameLoadFailureKind::Residency(reason) => {
             RecordAppendError::Denied(RecordAppendDenial::from_residency(reason))
         }
-        super::super::residency::frame_loading::FrameLoadFailureKind::Work(failure) => {
+        super::super::frames::frame_loading::FrameLoadFailureKind::Work(failure) => {
             canonical_work_failure(failure)
-        }
-        super::super::residency::frame_loading::FrameLoadFailureKind::FaultTerminated {
-            cause,
-            ..
-        } => fault_cause(cause),
-        super::super::residency::frame_loading::FrameLoadFailureKind::CoalescedFault(terminal) => {
-            RecordAppendError::Denied(RecordAppendDenial::from_residency(
-                worth_store_buffer_pool::PhysicalResidencyDenial::FrameLoadTerminated(terminal),
-            ))
         }
         _ => RecordAppendError::Denied(RecordAppendDenial::PublishedLayoutDamaged),
-    }
-}
-
-fn fault_cause(
-    cause: super::super::residency::frame_loading::FrameLoadFaultCause,
-) -> RecordAppendError {
-    match cause {
-        super::super::residency::frame_loading::FrameLoadFaultCause::Backend(failure) => {
-            layout_failure(
-                super::super::residency::frame_loading::FrameLoadFailure::new(
-                    super::super::residency::frame_loading::FrameLoadFailureKind::Backend(failure),
-                ),
-            )
-        }
-        super::super::residency::frame_loading::FrameLoadFaultCause::Work(failure) => {
-            canonical_work_failure(failure)
-        }
-        super::super::residency::frame_loading::FrameLoadFaultCause::Residency(reason) => {
-            RecordAppendError::Denied(RecordAppendDenial::from_residency(reason))
-        }
     }
 }
 
@@ -101,14 +72,14 @@ pub(in crate::physical_runtime::record_serving) fn manifest_lookup_failure(
 ) -> RecordAppendError {
     match failure {
         super::super::access::manifest_routing::ManifestLookupFailure::Backend(failure) => {
-            layout_failure(
-                super::super::residency::frame_loading::FrameLoadFailure::new(
-                    super::super::residency::frame_loading::FrameLoadFailureKind::Backend(failure),
-                ),
-            )
+            layout_failure(super::super::frames::frame_loading::FrameLoadFailure::new(
+                super::super::frames::frame_loading::FrameLoadFailureKind::Backend(failure),
+            ))
         }
         super::super::access::manifest_routing::ManifestLookupFailure::Frame(kind) => {
-            layout_failure(super::super::residency::frame_loading::FrameLoadFailure::new(kind))
+            layout_failure(super::super::frames::frame_loading::FrameLoadFailure::new(
+                kind,
+            ))
         }
         super::super::access::manifest_routing::ManifestLookupFailure::ResidentAdmission(
             denial,

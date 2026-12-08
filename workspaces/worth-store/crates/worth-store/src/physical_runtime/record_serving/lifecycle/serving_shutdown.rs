@@ -73,7 +73,8 @@ pub struct ServingShutdownOutcome<Terminal> {
     pub(in crate::physical_runtime) records: RecordServingTerminalObservation,
     pub(in crate::physical_runtime) mutation: crate::physical_runtime::PhysicalMutationShutdown,
     pub(in crate::physical_runtime) checkpoint: crate::physical_runtime::PhysicalCheckpointShutdown,
-    pub(in crate::physical_runtime) residency: worth_store_buffer_pool::PhysicalResidencyShutdown,
+    pub(in crate::physical_runtime) residency:
+        crate::physical_runtime::cache::staging::PhysicalResidencyShutdown,
     pub(in crate::physical_runtime) work:
         std::sync::Arc<crate::physical_runtime::PhysicalWorkShutdownObservation>,
     pub(in crate::physical_runtime) durability_closeout:
@@ -133,7 +134,9 @@ impl<Terminal> ServingShutdownOutcome<Terminal> {
         self.checkpoint
     }
 
-    pub const fn residency(&self) -> worth_store_buffer_pool::PhysicalResidencyShutdown {
+    pub const fn residency(
+        &self,
+    ) -> crate::physical_runtime::cache::staging::PhysicalResidencyShutdown {
         self.residency
     }
 

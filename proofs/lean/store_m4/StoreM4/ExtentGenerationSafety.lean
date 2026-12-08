@@ -1,23 +1,23 @@
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/arena_frame/range.rs:52-56 sha256:7f3b7fb5f9e7c1bf57fe72868887494054aaa3c3eef85508086ffb435b42343f
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/arena_frame/allocation_generation.rs:11-49 sha256:0302471ceb8716aaa223bc3414b8834cf99c9418d360493661e01b5d51d7b3e1
--- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/allocation_generation_guard/mod.rs:20-50 sha256:0effd1cdee4ea30faadbb8588f82f92cb79b5aac9550b92a88f15c6d035b7fde
--- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/allocation_generation_guard/mod.rs:87-245 sha256:121eb23dc927a19d9735efcb945dc376d6f7a9519e7fc3e7916e5579557adafb
--- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/arena_generation_ledger.rs:39-148 sha256:fa02f89c2f7e3e227bb6c9f2a4ed4d746225eecc42264cb450ed14d78a521680
--- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/writeback_fence_drain.rs:24-120 sha256:ff56a7a5b3ecc1a568855ce5be0c9c073072b46bcbe19d6457916c5c1cf5d708
--- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/writeback_fence_drain.rs:207-265 sha256:bd819354dc2fd96eea9cc25f3d9b5a99a7cc076331af94ae2fe45f4edb6775dc
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/cache/generation_guard/mod.rs:20-50 sha256:0effd1cdee4ea30faadbb8588f82f92cb79b5aac9550b92a88f15c6d035b7fde
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/cache/generation_guard/mod.rs:87-245 sha256:121eb23dc927a19d9735efcb945dc376d6f7a9519e7fc3e7916e5579557adafb
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/cache/ledger.rs:41-256 sha256:dc83c6bea0ff930b1e7cd98510a742de3b5c9da04b1aab705297287c02928ad6
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/cache/staging/pool/writeback_fence_drain.rs:24-121 sha256:927d2c23a7ed654fdce261e291ecaa7eaaafbff9af10a22e8a421e5af5f43970
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/cache/staging/pool/writeback_fence_drain.rs:208-263 sha256:413094f7c8d32dcb358470ddda4c8d5383ee05a92d10f1aa8053e61acc45693a
 
 /-!
 # `AddressReuseGenerationAndWriteFenceSound` (Store Milestone 4, Phase M4.5)
 
-Model of extent-arena reuse in `worth-store` and `worth-store-buffer-pool`:
+Model of extent-arena reuse in `worth-store`:
 
 * `ArenaByteRange` is `ExtentArenaRange`; `Range.overlaps` is
   `ExtentArenaRange::overlaps` / the Verus kernel's `ranges_overlap` over
   arbitrary exact, split and coalesced sub/super-ranges.
 * `Gen` is `ExtentAllocationGeneration`, ordered lexicographically by
   `(root_publication_generation, extent_fence_seq)`.
-* `Step.admitRange` is `PhysicalResidencyPool::drain_writeback_fence` composed with
+* `Step.admitRange` is `FrameStaging::drain_writeback_fence` composed with
   allocator admission. Its generation is read from durable state: the current
   root generation and the WAL sequence of the reuse barrier's own durable
   record (retirement completion for Path A, the candidate cancellation for
@@ -75,7 +75,7 @@ def lookupMatches (frame : Ident) (r : Range) (g : Gen) : Prop :=
   frame.range = r ∧ frame.gen = g
 
 structure Sys where
-  /-- Volatile `ArenaGenerationLedger` entries. -/
+  /-- Volatile `ExtentGenerationLedger` entries. -/
   seen : List Ident
   /-- Volatile in-flight writeback claims. -/
   inflight : List Ident

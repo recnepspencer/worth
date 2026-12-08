@@ -44,7 +44,7 @@ fn a_retired_root_manifest_is_refused_typed_and_left_byte_identical() {
         assert_eq!(posture.axis(), PhysicalIntegrityVersionAxis::StoreFormat);
         assert_eq!(posture.observed(), u32::from(schema));
 
-        let (_pool, _allocation, lease) = loaded_manifest(store, 7, &bytes);
+        let (_pool, lease) = loaded_manifest(store, 7, &bytes);
         let counters = ResidentAdmissionCounterCells::default();
         let lifecycle = lifecycle();
         assert!(

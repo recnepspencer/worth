@@ -60,7 +60,7 @@ impl PhysicalWorkExecutor {
         use worth_store_physical_backend::ArtifactTreeDirectory;
         use worth_store_physical_format::PhysicalArtifactReadTarget as Target;
         match target {
-            Target::Record(artifact) => crate::physical_runtime::record_serving::residency::artifact_tree::PhysicalRecordArtifactTree::new(&self.media).artifact(artifact),
+            Target::Record(artifact) => crate::physical_runtime::record_serving::frames::artifact_tree::PhysicalRecordArtifactTree::new(&self.media).artifact(artifact),
             Target::Wal(identity) => {
                 let name = worth_store_physical_format::wal::WalSegmentArtifactIdentity::new(
                     worth_store_physical_format::wal::WalSegmentId::new(identity.segment().get()).expect("canonical segment"),

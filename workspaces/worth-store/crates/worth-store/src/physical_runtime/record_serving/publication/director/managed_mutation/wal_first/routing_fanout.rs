@@ -4,7 +4,7 @@
 //! ordinarily resident.
 use std::num::NonZeroU64;
 
-use worth_store_buffer_pool::PhysicalOperationAllocationScope;
+use crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope;
 use worth_store_physical_format::{DurablePhysicalRootManifest, PhysicalRootRoutingBlock};
 
 use super::successor_frames::RoutingRootFanout;

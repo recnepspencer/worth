@@ -4,60 +4,90 @@
 //! before reusing an address. Eviction only discards derived bytes. Its generation
 //! fence survives for the lifetime of this incarnation.
 
+mod admission;
+mod budget;
 mod clock;
 mod denial;
 mod generation_guard;
 mod key;
 mod ledger;
 mod pin;
+mod pin_budget;
 mod shard;
 mod slab;
+pub(crate) mod staging;
 mod stats;
 
 #[cfg(test)]
 mod tests;
 
-use std::io;
+#[cfg(test)]
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use worth_store_physical_format::{
     ExtentAllocationGeneration, ExtentArenaRange, RecordArtifactFile,
 };
 
 pub(super) use denial::FrameCacheDenial;
 pub(super) use key::{FrameAddress, FrameKey};
-pub(super) use pin::PinnedFrameGuard;
+pub(super) use pin::{OwnedFramePin, PinnedFrameGuard, UncachedFramePin};
 pub(super) use slab::FrameBytes;
+pub(super) use stats::FrameCacheActivity;
 pub use stats::FrameCacheStats;
 
+use budget::CacheBudget;
 use ledger::ExtentGenerationLedger;
 use shard::CacheShard;
 use stats::CacheCounters;
 
+#[cfg(test)]
 use super::executor::IoPermit;
 
 const SHARD_COUNT: usize = 16;
 
-/// Lock order: `extent_ledger` -> `shards[0]` -> ... -> `shards[SHARD_COUNT - 1]`.
+/// Extent operations acquire the ledger before any shard. Each operation
+/// holds at most one shard at a time.
 /// Guards (`PinnedFrameGuard::drop`, `FrameLoad::drop`) touch only their own shard.
 pub(super) struct PhysicalFrameCache {
     extent_ledger: RwLock<ExtentGenerationLedger>,
     shards: [Mutex<CacheShard>; SHARD_COUNT],
     counters: [CacheCounters; SHARD_COUNT],
-    capacity_bytes: usize,
+    budget: Arc<CacheBudget>,
+    #[cfg(feature = "certification-test-authority")]
+    catalog_write: Mutex<()>,
+}
+
+impl std::fmt::Debug for PhysicalFrameCache {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PhysicalFrameCache")
+            .field("stats", &self.stats())
+            .finish()
+    }
 }
 
 impl PhysicalFrameCache {
+    #[cfg(test)]
     pub(super) fn new(capacity_bytes: usize) -> Self {
+        Self::with_pin_limits(capacity_bytes, u32::MAX, u32::MAX)
+    }
+
+    pub(super) fn with_pin_limits(
+        capacity_bytes: usize,
+        pinned_frames: u32,
+        pin_leases: u32,
+    ) -> Self {
+        let budget = Arc::new(CacheBudget::new(capacity_bytes, pinned_frames, pin_leases));
         Self {
             extent_ledger: RwLock::new(ExtentGenerationLedger::default()),
-            shards: std::array::from_fn(|index| {
-                let capacity = capacity_bytes / SHARD_COUNT
-                    + usize::from(index < capacity_bytes % SHARD_COUNT);
-                Mutex::new(CacheShard::new(capacity))
+            shards: std::array::from_fn(|_| {
+                // This controls CLOCK promotion only. All shards draw from the same byte budget.
+                Mutex::new(CacheShard::new(Arc::clone(&budget), capacity_bytes))
             }),
             counters: std::array::from_fn(|_| CacheCounters::default()),
-            capacity_bytes,
+            budget,
+            #[cfg(feature = "certification-test-authority")]
+            catalog_write: Mutex::new(()),
         }
     }
 
@@ -76,37 +106,20 @@ impl PhysicalFrameCache {
             shard.counters.misses.fetch_add(1, Relaxed);
             return Err(denial);
         }
-        Ok(shard.lock().pin(key, shard)?.into_guard())
+        Ok(shard.lock().pin(key, shard, true)?.into_guard())
     }
 
-    /// Reserves shard bytes before invoking the loader outside all locks.
+    /// Reserves cache bytes before invoking the loader outside all locks.
     /// The loader fills the entire destination for the requested key or reports
     /// an error. A concurrent load of the same key is a retryable refusal.
+    #[cfg(test)]
     pub(super) fn pin_or_load(
         &self,
         key: FrameKey,
         permit: impl std::borrow::Borrow<IoPermit>,
-        load: impl FnOnce(&mut [u8]) -> io::Result<()>,
+        load: impl FnOnce(&mut [u8]) -> std::io::Result<()>,
     ) -> Result<PinnedFrameGuard<'_>, FrameCacheDenial> {
-        let shard = self.shard(key.address());
-        let reservation = {
-            let ledger = key.extent_range().map(|_| self.read_ledger());
-            if let Some(ledger) = ledger.as_ref()
-                && let Err(denial) = ledger.check_key(key)
-            {
-                shard.counters.misses.fetch_add(1, Relaxed);
-                return Err(denial);
-            }
-            let mut state = shard.lock();
-            match state.pin(key, shard)? {
-                shard::PinDecision::Hit(guard) => return Ok(guard),
-                shard::PinDecision::Loading => return Err(FrameCacheDenial::LoadInProgress),
-                shard::PinDecision::Miss => state.reserve_load(key, &self.extent_ledger, shard)?,
-            }
-        };
-        // The media loader obtains the permit for its own canonical dispatch.
-        drop(permit);
-        reservation.fill(load)
+        self.load_admitted(key, || drop(permit), load)
     }
 
     pub(super) fn current_key(
@@ -132,32 +145,37 @@ impl PhysicalFrameCache {
         &self,
         artifact: RecordArtifactFile,
         limit: u32,
-        _permit: &IoPermit,
-    ) -> Option<(
-        worth_store_physical_format::RecordFrameCoordinate,
-        PinnedFrameGuard<'_>,
-    )> {
+    ) -> Result<
+        Option<(
+            worth_store_physical_format::RecordFrameCoordinate,
+            PinnedFrameGuard<'_>,
+        )>,
+        FrameCacheDenial,
+    > {
         let address = FrameAddress::at(artifact, 0);
         let shard = self.shard(address);
         let mut state = shard.lock();
-        let key = state.complete_key(address)?;
-        if key.coordinate().length() > limit {
-            return None;
-        }
-        match state.pin(key, shard).ok()? {
-            shard::PinDecision::Hit(guard) => Some((key.coordinate(), guard)),
-            shard::PinDecision::Miss | shard::PinDecision::Loading => None,
+        let Some(key) = state
+            .complete_key(address)
+            .filter(|key| key.coordinate().length() <= limit)
+        else {
+            return Ok(None);
+        };
+        match state.pin(key, shard, true)? {
+            shard::PinDecision::Hit(guard) => Ok(Some((key.coordinate(), guard))),
+            shard::PinDecision::Miss | shard::PinDecision::Loading => Ok(None),
         }
     }
 
-    /// Discards a resident clean image. Loads and already-issued pins keep their bytes.
+    /// Detaches an exact image or load. Already-issued pins keep their bytes.
     pub(super) fn evict_clean(&self, key: FrameKey) {
         let shard = self.shard(key.address());
-        shard.lock().evict_clean(key, shard.counters);
+        shard.lock().evict_clean(key);
     }
 
     /// Advances an extent arena byte range after the owning allocator's reuse
     /// barrier, detaching all overlapping cached frames across every shard.
+    #[cfg(test)]
     pub(super) fn invalidate_extent_range(
         &self,
         range: ExtentArenaRange,
@@ -172,6 +190,7 @@ impl PhysicalFrameCache {
 
     /// A reopened cancellation may have been covered before the seeded floor.
     /// Keep the per-range epochs in that case and discard any overlapping image.
+    #[cfg(test)]
     pub(super) fn invalidate_recovered_extent_range(
         &self,
         range: ExtentArenaRange,
@@ -185,12 +204,43 @@ impl PhysicalFrameCache {
         Ok(())
     }
 
+    #[cfg(any(test, feature = "certification-test-authority"))]
+    /// Detaches every cached range overlapping an in-place replacement, including loads.
+    pub(super) fn invalidate_replacement(
+        &self,
+        coordinate: worth_store_physical_format::RecordFrameCoordinate,
+    ) {
+        for shard in &self.shards {
+            shard
+                .lock()
+                .expect("physical frame cache shard poisoned")
+                .invalidate_replacement(coordinate);
+        }
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(super) fn catalog_write(&self) -> MutexGuard<'_, ()> {
+        self.catalog_write
+            .lock()
+            .expect("catalog mutation lock poisoned")
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(super) fn invalidate_catalog(&self) {
+        for shard in &self.shards {
+            shard
+                .lock()
+                .expect("physical frame cache shard poisoned")
+                .invalidate_catalog();
+        }
+    }
+
     fn detach_extent_range(&self, range: ExtentArenaRange) {
-        for (state, counters) in self.shards.iter().zip(&self.counters) {
+        for state in &self.shards {
             state
                 .lock()
                 .expect("physical frame cache shard poisoned")
-                .invalidate_overlapping(range, counters);
+                .invalidate_overlapping(range);
         }
     }
 
@@ -199,28 +249,51 @@ impl PhysicalFrameCache {
     pub(super) fn seed_generation_floor(&self, floor: ExtentAllocationGeneration) {
         let mut ledger = self.write_ledger();
         if ledger.seed_floor(floor) {
-            for (state, counters) in self.shards.iter().zip(&self.counters) {
+            for state in &self.shards {
                 state
                     .lock()
                     .expect("physical frame cache shard poisoned")
-                    .invalidate_below_floor(floor, counters);
+                    .invalidate_below_floor(floor);
             }
         }
     }
 
+    /// Serving must establish integrity under its own runtime authority.
+    pub(super) fn invalidate_integrity_validation_for_runtime_transition(&self) {
+        for shard in &self.shards {
+            shard
+                .lock()
+                .expect("physical frame cache shard poisoned")
+                .clear_integrity_validation();
+        }
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(super) fn drain_unpinned_clean_frames(&self) -> u64 {
+        self.shards
+            .iter()
+            .map(|shard| {
+                shard
+                    .lock()
+                    .expect("physical frame cache shard poisoned")
+                    .drain_unpinned()
+            })
+            .sum()
+    }
+
     pub(super) fn stats(&self) -> FrameCacheStats {
-        FrameCacheStats::snapshot(self.capacity_bytes, &self.counters)
+        FrameCacheStats::snapshot(&self.budget, &self.counters)
     }
 
     /// Detaches cached images and prevents new admissions. Images already
     /// shared with an operation remain readable under its own allocation.
     pub(super) fn close(&self) {
         let _ledger = self.write_ledger();
-        for (state, counters) in self.shards.iter().zip(&self.counters) {
+        for state in &self.shards {
             state
                 .lock()
                 .expect("physical frame cache shard poisoned")
-                .close(counters);
+                .close();
         }
     }
 
@@ -237,7 +310,10 @@ impl PhysicalFrameCache {
     }
 
     fn shard(&self, address: FrameAddress) -> ShardAccess<'_> {
-        let index = address.shard_index();
+        self.shard_at(address.shard_index())
+    }
+
+    fn shard_at(&self, index: usize) -> ShardAccess<'_> {
         ShardAccess {
             state: &self.shards[index],
             counters: &self.counters[index],

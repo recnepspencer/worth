@@ -1,5 +1,5 @@
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/recovery/effect_obligation.rs:70-173 sha256:25b247ec332cc2fb059c3ad6616f56fced81970ea8b46b0b69c57819da741426
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/publication.rs:155-165 sha256:89bf2e7868555076848234ebab262fa2672a8c11d1757f88247b34764248b85d
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/publication.rs:167-177 sha256:89bf2e7868555076848234ebab262fa2672a8c11d1757f88247b34764248b85d
 // Unpublished WAL roots are consumed in order, with one catalog replacement
 // when the suffix has been applied. The checkpoint stream owns one durable
 // obligation from successful creation until closure or an uncertain effect.

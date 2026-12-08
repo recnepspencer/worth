@@ -18,7 +18,7 @@ pub(in crate::physical_runtime) use retirement_retry::RetirementCandidateRetrySc
 mod read_work_port;
 mod rebuild;
 pub(in crate::physical_runtime) use rebuild::{AccessLaneClassification, RebuildReadShape};
-pub(in crate::physical_runtime) mod residency;
+pub(in crate::physical_runtime) mod frames;
 pub(in crate::physical_runtime) mod work_semantics;
 
 #[cfg(test)]
@@ -85,6 +85,42 @@ pub use evidence::performance_evidence::{
     RecordLocatePerformanceExpectation, RecordManifestPerformanceExpectation,
     RecordPerformanceEvidenceDenial, RecordScanPerformanceExpectation,
     RecordTransferPerformanceExpectation, StoreRecordPerformanceReceipt,
+};
+pub use frames::candidate_frame_residency::CandidateFrameContractViolation;
+pub(in crate::physical_runtime) use frames::candidate_frame_residency::{
+    CandidateFrameEffectSettlement, CandidateFrameEffectSource, StagedCandidateFrame,
+};
+pub(in crate::physical_runtime) use frames::frame_ports::RecordFramePorts;
+#[cfg(feature = "certification-test-authority")]
+pub use frames::frame_ports::{FramePortCounterObserver, FramePortCounterSnapshot};
+pub use frames::scheduled_writeback::PhysicalScheduledWritebackAdmissionDenial;
+pub(in crate::physical_runtime) use frames::MaintenanceRetainedDirectoryCharge;
+#[cfg(feature = "certification-test-authority")]
+pub use frames::{
+    AdmittedDirtyFrame, AdmittedPhysicalWriteback, CertificationFrameReadFailure,
+    CertificationFrameWorkFailure, CertificationResidentFrame, CertificationScopeAdmissionFailure,
+    CertificationScopePressure, CertificationScopedAllocation, PhysicalDirtyTransitionFailure,
+    PhysicalResidencyCertification, PhysicalWritebackExecution,
+    PhysicalWritebackInspectionRequired, PhysicalWritebackSettlement,
+    PhysicalWritebackTransitionFailure, PreparedPhysicalWriteback, ReadyPhysicalWriteback,
+    RetryablePhysicalWriteback,
+};
+pub use frames::{
+    BlobPhysicalAllocation, LayoutPhysicalAllocation, MaintenancePhysicalAllocation,
+    PhysicalFrameReadFailure, PhysicalFrameWorkFailure, PhysicalRecordPressureBasis,
+    PhysicalRecordPressureEvidence, PhysicalRecordResidencyFailure,
+    PhysicalRecordResidencyFailureKind, PhysicalRecordResidencyFailureReason,
+    PhysicalRecordWritebackFailureCause, PhysicalRecordWritebackFailureEvidence,
+    PhysicalResidencyAllocationEventSnapshot, PhysicalResidencyAllocationSnapshot,
+    PhysicalResidencyCounterSnapshot, PhysicalResidencyObservation, PhysicalResidencyRetryPosture,
+    PhysicalScopedAllocationAdmission, PhysicalScopedAllocationFailure,
+    PhysicalWritebackCounterSnapshot, PhysicalWritebackFailureCause, RecoveryPhysicalAllocation,
+    ScrubPhysicalAllocation, VerificationPhysicalAllocation,
+};
+#[cfg(feature = "certification-test-authority")]
+pub use frames::{
+    PhysicalResidencyAllocationBoundaryEvent, PhysicalResidencyAllocationBoundaryKind,
+    PhysicalResidencyAllocationTrace,
 };
 pub use identity::{ExternalPhysicalRecordLocator, PhysicalRecordId};
 pub use lifecycle::record_lifecycle::RecordServingCounterSnapshot;
@@ -166,45 +202,6 @@ pub(in crate::physical_runtime) use publication::{
 };
 pub(in crate::physical_runtime) use read_work_port::{
     CanonicalRecordReadFailure, CanonicalRecordReadPort,
-};
-pub use residency::candidate_frame_residency::CandidateFrameContractViolation;
-pub(in crate::physical_runtime) use residency::candidate_frame_residency::{
-    CandidateFrameEffectSettlement, CandidateFrameEffectSource, StagedCandidateFrame,
-};
-pub(in crate::physical_runtime) use residency::frame_ports::RecordFramePorts;
-#[cfg(feature = "certification-test-authority")]
-pub use residency::frame_ports::{FramePortCounterObserver, FramePortCounterSnapshot};
-pub use residency::scheduled_writeback::PhysicalScheduledWritebackAdmissionDenial;
-pub(in crate::physical_runtime) use residency::MaintenanceRetainedDirectoryCharge;
-#[cfg(feature = "certification-test-authority")]
-pub use residency::{
-    AdmittedDirtyFrame, AdmittedPhysicalWriteback, CertificationFrameFaultCause,
-    CertificationFrameReadFailure, CertificationFrameWorkFailure, CertificationResidentFrame,
-    CertificationScopeAdmissionFailure, CertificationScopePressure, CertificationScopedAllocation,
-    PhysicalDirtyTransitionFailure, PhysicalResidencyCertification, PhysicalWritebackExecution,
-    PhysicalWritebackInspectionRequired, PhysicalWritebackSettlement,
-    PhysicalWritebackTransitionFailure, PreparedPhysicalWriteback, ReadyPhysicalWriteback,
-    RetryablePhysicalWriteback,
-};
-pub use residency::{
-    BlobPhysicalAllocation, LayoutPhysicalAllocation, MaintenancePhysicalAllocation,
-    PhysicalFrameFaultCause, PhysicalFrameReadFailure, PhysicalFrameWorkFailure,
-    PhysicalPrefetchIntent, PhysicalPrefetchOutcome, PhysicalReadAheadBatch,
-    PhysicalReadAheadFrameOutcome, PhysicalReadAheadIntent, PhysicalReadAheadIntentDenial,
-    PhysicalReadAheadOutcome, PhysicalRecordPressureBasis, PhysicalRecordPressureEvidence,
-    PhysicalRecordResidencyFailure, PhysicalRecordResidencyFailureKind,
-    PhysicalRecordResidencyFailureReason, PhysicalRecordWritebackFailureCause,
-    PhysicalRecordWritebackFailureEvidence, PhysicalResidencyAllocationEventSnapshot,
-    PhysicalResidencyAllocationSnapshot, PhysicalResidencyCounterSnapshot,
-    PhysicalResidencyObservation, PhysicalResidencyRetryPosture, PhysicalScopedAllocationAdmission,
-    PhysicalScopedAllocationFailure, PhysicalSpeculativeReadDrop, PhysicalSpeculativeReadFailure,
-    PhysicalWritebackCounterSnapshot, PhysicalWritebackFailureCause, RecoveryPhysicalAllocation,
-    ScrubPhysicalAllocation, VerificationPhysicalAllocation,
-};
-#[cfg(feature = "certification-test-authority")]
-pub use residency::{
-    PhysicalResidencyAllocationBoundaryEvent, PhysicalResidencyAllocationBoundaryKind,
-    PhysicalResidencyAllocationTrace,
 };
 pub(in crate::physical_runtime) use work_semantics::{RecordReadPartition, RecordWorkAdmission};
 pub use worth_store_physical_format::{

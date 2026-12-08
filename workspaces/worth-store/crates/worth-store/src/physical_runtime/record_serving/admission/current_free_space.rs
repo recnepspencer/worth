@@ -8,7 +8,7 @@ use crate::physical_runtime::integrity::resident_admission::{
     free_space::admit_resident_free_space_header, load::ResidentAdmissionContext,
 };
 
-use super::super::residency::serving_artifacts::ServingRecordArtifacts;
+use super::super::frames::serving_artifacts::ServingRecordArtifacts;
 use super::super::{
     admission::bootstrap::{BootstrapTransitionFailure, RecordServingStaleReason},
     PhysicalRecordFormatMismatch, RecordBootstrapDenial, UnsupportedPhysicalRecordFormat,
@@ -39,7 +39,7 @@ pub(super) fn load_free_space_manifest_with_len(
         )
         .map_err(|failure| {
             BootstrapTransitionFailure::Denied(match failure.kind() {
-                super::super::residency::frame_loading::FrameLoadFailureKind::Residency(reason) => {
+                super::super::frames::frame_loading::FrameLoadFailureKind::Residency(reason) => {
                     RecordBootstrapDenial::from_residency(reason)
                 }
                 _ => RecordBootstrapDenial::FreeSpaceManifestDamaged,
@@ -48,9 +48,9 @@ pub(super) fn load_free_space_manifest_with_len(
     let generation = PhysicalGeneration::from_raw(admission.generation).map_err(|_| {
         BootstrapTransitionFailure::Denied(RecordBootstrapDenial::FreeSpaceManifestDamaged)
     })?;
-    let tree = PhysicalTreeIdentity::new(current_root.tree_identity()).ok_or_else(|| {
-        BootstrapTransitionFailure::Denied(RecordBootstrapDenial::FreeSpaceManifestDamaged)
-    })?;
+    let tree = PhysicalTreeIdentity::new(current_root.tree_identity()).ok_or(
+        BootstrapTransitionFailure::Denied(RecordBootstrapDenial::FreeSpaceManifestDamaged),
+    )?;
     let range = PhysicalByteRange::new(0, free_space_bytes.len() as u64).map_err(|_| {
         BootstrapTransitionFailure::Denied(RecordBootstrapDenial::FreeSpaceManifestDamaged)
     })?;

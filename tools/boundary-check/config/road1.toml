@@ -111,7 +111,7 @@ guidance = "C.10: every admitted physical work scope lowers to effect keys only 
 root = "workspaces/worth-store/crates/worth-store/src/physical_runtime"
 exclude_paths = [
   "workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor",
-  "workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/artifact_tree.rs",
+  "workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/frames/artifact_tree.rs",
 ]
 forbidden_identifiers = [
   "remove_scheduled_artifact",
@@ -469,7 +469,6 @@ guidance = "Branch custody has no ownership of global rows or their revisions."
 [[dependency_denials]]
 workspace_manifest = "workspaces/worth-store/Cargo.toml"
 sources = [
-  "worth-store-buffer-pool",
   "worth-store-physical-backend",
   "worth-store-physical-format",
 ]

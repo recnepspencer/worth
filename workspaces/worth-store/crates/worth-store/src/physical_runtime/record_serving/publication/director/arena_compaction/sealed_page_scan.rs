@@ -72,7 +72,7 @@ impl RecordPublicationDirector {
             .roots
             .residency
             .begin_operation(
-                worth_store_buffer_pool::PhysicalOperationAllocationScope::Maintenance,
+                crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope::Maintenance,
                 NonZeroU64::new(page_bytes.saturating_mul(4).saturating_add(64 * 1024))
                     .ok_or_else(damaged)?,
             )

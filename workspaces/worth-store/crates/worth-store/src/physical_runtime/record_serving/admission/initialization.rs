@@ -5,13 +5,13 @@ use worth_store_physical_format::{
     RecordArtifactFile, RootSelectorIdentity, RootSelectorRole,
 };
 
-use super::super::residency::initialization_artifacts::InitializationRecordArtifacts;
+use super::super::frames::initialization_artifacts::InitializationRecordArtifacts;
 use super::super::{
     admission::bootstrap::{
         backend_after_effect, backend_before_effect, BootstrapTransitionFailure,
         PhysicalRecordBootstrapOwner,
     },
-    residency::artifact_tree::{RecordFamilyCreationFailure, RecordFamilyInventory},
+    frames::artifact_tree::{RecordFamilyCreationFailure, RecordFamilyInventory},
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy, AdmittedRecordPlacementPolicy,
     RecordBootstrapDenial, RecordBootstrapFailure,
 };

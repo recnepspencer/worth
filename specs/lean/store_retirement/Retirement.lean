@@ -1,5 +1,5 @@
--- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/operation_accounting.rs:83-96 sha256:090bcee4182d239c54639631173471ef2ea88336b2329065f2d4f39b3be30f41
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/closeout/recovery_allocation.rs:26-49 sha256:f9fb7fcda3cb8b3441a5445a1519226deec428a5ee48c17a092f97bff407a591
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/cache/staging/pool/operation_accounting.rs:69-84 sha256:d6da2e595d98ec3018230db482667488a1e5958df52807f1be57af10ce688157
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/closeout/recovery_allocation.rs:27-50 sha256:685be03221910dad6f67bf3c426c65d6db0ecfb40276f43320ef3c96f3b4f9d3
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_scan.rs:45-54 sha256:d692cf2060c80522cdf297d11bd7e4461b7c535d0ded26298430dadb18b1c153
 import Lean
 

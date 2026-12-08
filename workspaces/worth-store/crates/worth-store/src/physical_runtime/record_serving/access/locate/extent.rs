@@ -2,9 +2,8 @@ use worth_store_physical_format::DurableExtentRecordPlacement;
 
 use super::{PhysicalRecordReader, ReadPlacement, RecordReadIdentity, RecordReadSession};
 use crate::physical_runtime::record_serving::{
-    access::extent_read_session::ExtentReadState,
-    residency::record_frame_reader::RecordFrameReader, PhysicalRecordId, RecordReadDenial,
-    RecordReadObservation,
+    access::extent_read_session::ExtentReadState, frames::record_frame_reader::RecordFrameReader,
+    PhysicalRecordId, RecordReadDenial, RecordReadObservation,
 };
 
 mod manifest_admission;
@@ -15,7 +14,7 @@ impl PhysicalRecordReader {
         record: PhysicalRecordId,
         placement: DurableExtentRecordPlacement,
         observation: &mut RecordReadObservation,
-        allocation: worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: crate::physical_runtime::cache::staging::OperationAllocationGrant,
     ) -> Result<RecordReadSession, RecordReadDenial> {
         let runtime = self
             .runtime

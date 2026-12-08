@@ -18,7 +18,7 @@ pub(in crate::physical_runtime) struct FrameAddress {
 }
 
 impl FrameAddress {
-    pub(super) const fn at(artifact: RecordArtifactFile, offset: u64) -> Self {
+    pub(in crate::physical_runtime) const fn at(artifact: RecordArtifactFile, offset: u64) -> Self {
         Self { artifact, offset }
     }
 

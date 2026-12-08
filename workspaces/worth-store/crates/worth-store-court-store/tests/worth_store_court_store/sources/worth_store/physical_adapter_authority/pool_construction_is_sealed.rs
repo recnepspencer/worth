@@ -1,7 +1,7 @@
-use worth_store::physical_runtime::PhysicalResidencyPool;
+use worth_store::physical_runtime::FrameStaging;
 
-fn construct_pool() -> PhysicalResidencyPool {
-    PhysicalResidencyPool::new()
+fn construct_pool() -> FrameStaging {
+    FrameStaging::new()
 }
 
 fn main() {}

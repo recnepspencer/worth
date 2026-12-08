@@ -9,7 +9,7 @@ pub enum PhysicalCheckpointCaptureFailureKind {
     NoDurableWalSource,
     SourceAuthorityMismatch,
     ResidencyUnavailable,
-    ResidencyAdmission(worth_store_buffer_pool::PhysicalResidencyDenial),
+    ResidencyAdmission(crate::physical_runtime::cache::staging::PhysicalResidencyDenial),
     RetainedWalTailUnavailable,
     RetainedWalTailLimitExceeded,
     BindingCompactionUnavailable,

@@ -9,7 +9,7 @@ use worth_store_physical_format::{
 use super::SegmentMembershipReader;
 use crate::physical_runtime::record_serving::{
     access::manifest_routing::{ManifestDiscoveryCounterSnapshot, ManifestLookupFailure},
-    residency::PhysicalResidencyWorkPort,
+    frames::RecordFrameAccess,
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy,
 };
 
@@ -25,8 +25,8 @@ pub(in crate::physical_runtime::record_serving) struct SegmentMembershipPublicat
 
 pub(in crate::physical_runtime::record_serving) struct SegmentMembershipUpdateContext<'plan> {
     pub(in crate::physical_runtime::record_serving) allocation:
-        &'plan worth_store_buffer_pool::OperationAllocationGrant,
-    pub(in crate::physical_runtime::record_serving) residency: PhysicalResidencyWorkPort,
+        &'plan crate::physical_runtime::cache::staging::OperationAllocationGrant,
+    pub(in crate::physical_runtime::record_serving) residency: RecordFrameAccess,
     pub(in crate::physical_runtime::record_serving) format: AdmittedPhysicalRecordFormat,
     pub(in crate::physical_runtime::record_serving) access: AdmittedRecordAccessPolicy,
     pub(in crate::physical_runtime::record_serving) current: &'plan DurablePhysicalRootManifest,
@@ -92,7 +92,7 @@ pub(in crate::physical_runtime::record_serving) fn plan_segment_membership_updat
 }
 
 struct SegmentMembershipUpdatePlanner<'reader> {
-    allocation: &'reader worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &'reader crate::physical_runtime::cache::staging::OperationAllocationGrant,
     reader: &'reader SegmentMembershipReader<'reader>,
     current: &'reader DurablePhysicalRootManifest,
     successor_generation: u64,

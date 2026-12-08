@@ -166,6 +166,16 @@ impl PhysicalWorkExecution {
         &self,
         command: PhysicalExecutorCommand,
     ) -> Result<PhysicalWorkExecutionOutcome, PhysicalWorkPreEffectDenial> {
+        self.execute_physical_work_with_call(command)
+            .map(|(outcome, _call)| outcome)
+    }
+
+    /// Keeps shutdown joined to a media effect until its caller publishes the receipt.
+    pub(in crate::physical_runtime) fn execute_physical_work_with_call(
+        &self,
+        command: PhysicalExecutorCommand,
+    ) -> Result<(PhysicalWorkExecutionOutcome, PhysicalExecutionCall), PhysicalWorkPreEffectDenial>
+    {
         self.execute_admitted(command, PhysicalStoreWorkRuntime::execute_physical_work)
     }
 
@@ -179,6 +189,7 @@ impl PhysicalWorkExecution {
                 .execute_physical_work(command)
                 .map(PhysicalWorkExecutionOutcome::into_settled)
         })
+        .map(|(outcome, _call)| outcome)
     }
 
     fn execute_admitted<T>(
@@ -188,21 +199,27 @@ impl PhysicalWorkExecution {
             &PhysicalStoreWorkRuntime,
             PhysicalExecutorCommand,
         ) -> Result<T, PhysicalWorkPreEffectDenial>,
-    ) -> Result<T, PhysicalWorkPreEffectDenial> {
+    ) -> Result<(T, PhysicalExecutionCall), PhysicalWorkPreEffectDenial> {
         let call = self.admit_call()?;
         let runtime = self
             .runtime
             .upgrade()
             .ok_or(PhysicalWorkPreEffectDenial::AdmissionStopped)?;
-        if command.intent().identity().generation().lifecycle() != self.generation {
-            drop(runtime);
-            drop(call);
-            return Err(PhysicalWorkPreEffectDenial::StaleGeneration);
-        }
-        let outcome = execute(&runtime, command);
+        self.require_current_command(&command)?;
+        let outcome = execute(&runtime, command)?;
         drop(runtime);
-        drop(call);
-        outcome
+        Ok((outcome, call))
+    }
+
+    fn require_current_command(
+        &self,
+        command: &PhysicalExecutorCommand,
+    ) -> Result<(), PhysicalWorkPreEffectDenial> {
+        if command.intent().identity().generation().lifecycle() == self.generation {
+            Ok(())
+        } else {
+            Err(PhysicalWorkPreEffectDenial::StaleGeneration)
+        }
     }
 
     pub fn execute_physical_work_batch(

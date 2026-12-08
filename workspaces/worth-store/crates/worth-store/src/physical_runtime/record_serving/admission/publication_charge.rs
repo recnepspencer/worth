@@ -86,6 +86,6 @@ pub(super) fn damaged() -> BootstrapTransitionFailure {
 
 pub(super) fn metadata_pressure() -> BootstrapTransitionFailure {
     BootstrapTransitionFailure::Denied(RecordBootstrapDenial::from_residency(
-        worth_store_buffer_pool::PhysicalResidencyDenial::MetadataBudgetExceeded,
+        crate::physical_runtime::cache::staging::PhysicalResidencyDenial::MetadataBudgetExceeded,
     ))
 }

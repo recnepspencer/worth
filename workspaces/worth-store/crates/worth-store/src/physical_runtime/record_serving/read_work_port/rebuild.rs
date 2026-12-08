@@ -23,13 +23,13 @@ impl CanonicalRecordReadPort {
 
     pub(in crate::physical_runtime::record_serving) fn read_allocation_scope(
         &self,
-    ) -> worth_store_buffer_pool::PhysicalOperationAllocationScope {
+    ) -> crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope {
         if self.diagnostic_scrub {
-            worth_store_buffer_pool::PhysicalOperationAllocationScope::Scrub
+            crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope::Scrub
         } else if self.rebuild.is_some() {
-            worth_store_buffer_pool::PhysicalOperationAllocationScope::Maintenance
+            crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope::Maintenance
         } else {
-            worth_store_buffer_pool::PhysicalOperationAllocationScope::ForegroundRead
+            crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope::ForegroundRead
         }
     }
 

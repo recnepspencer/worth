@@ -1,5 +1,5 @@
 use super::checkpoint::PhysicalCheckpointCommandPayload;
-use worth_store_buffer_pool::PhysicalWritebackClaim;
+use crate::physical_runtime::record_serving::frames::scheduled_writeback::AdmittedWritebackFrame;
 use worth_store_physical_format::wal_frame::EncodedWalFrameV1;
 use worth_store_physical_format::RecordFrameCoordinate;
 
@@ -77,9 +77,7 @@ pub struct PhysicalWriteExecutorCommand {
 
 pub struct PhysicalResidencyWritebackExecutorCommand {
     pub(in crate::physical_runtime) work: ResourceAdmittedPhysicalWork,
-    pub(in crate::physical_runtime) claim: PhysicalWritebackClaim,
-    pub(in crate::physical_runtime) declaration:
-        worth_store_buffer_pool::BufferPoolWritebackQueueExecutionDeclaration,
+    pub(in crate::physical_runtime) frame: AdmittedWritebackFrame,
 }
 
 pub struct PhysicalPublicationExecutorCommand {
@@ -183,14 +181,9 @@ impl PhysicalExecutorCommand {
 
     pub(in crate::physical_runtime) fn residency_writeback(
         work: ResourceAdmittedPhysicalWork,
-        claim: PhysicalWritebackClaim,
-        declaration: worth_store_buffer_pool::BufferPoolWritebackQueueExecutionDeclaration,
+        frame: AdmittedWritebackFrame,
     ) -> Self {
-        Self::ResidencyWriteback(PhysicalResidencyWritebackExecutorCommand {
-            work,
-            claim,
-            declaration,
-        })
+        Self::ResidencyWriteback(PhysicalResidencyWritebackExecutorCommand { work, frame })
     }
 }
 

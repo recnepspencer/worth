@@ -5,8 +5,8 @@ use worth_store_physical_format::{
 
 use super::extent_read_session::ExtentReadState;
 use super::record_chunk_view::RecordReadIdentity;
-use crate::physical_runtime::record_serving::residency::record_frame_reader::RecordFrameReader;
-use crate::physical_runtime::record_serving::residency::PhysicalResidencyWorkPort;
+use crate::physical_runtime::record_serving::frames::record_frame_reader::RecordFrameReader;
+use crate::physical_runtime::record_serving::frames::RecordFrameAccess;
 use crate::physical_runtime::record_serving::work_semantics::integrity_admission::admit_extent_manifest;
 use crate::physical_runtime::record_serving::{
     AdmittedPhysicalRecordFormat, PhysicalRecordId, RecordReadObservation,
@@ -22,12 +22,12 @@ pub(in crate::physical_runtime::record_serving) struct ExtentRewriteSource {
 }
 
 pub(in crate::physical_runtime::record_serving) struct ExtentRewriteSourceRequest<'request> {
-    pub(in crate::physical_runtime::record_serving) residency: PhysicalResidencyWorkPort,
+    pub(in crate::physical_runtime::record_serving) residency: RecordFrameAccess,
     pub(in crate::physical_runtime::record_serving) store: StableStoreIdentity,
     pub(in crate::physical_runtime::record_serving) format: AdmittedPhysicalRecordFormat,
     pub(in crate::physical_runtime::record_serving) generation: LifecycleGeneration,
     pub(in crate::physical_runtime::record_serving) allocation:
-        &'request worth_store_buffer_pool::OperationAllocationGrant,
+        &'request crate::physical_runtime::cache::staging::OperationAllocationGrant,
 }
 
 /// Loads the source through the same C.9 manifest and chunk admission an
@@ -66,7 +66,7 @@ impl ExtentRewriteCursor {
 
     pub(in crate::physical_runtime::record_serving) fn next_chunk(
         &mut self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     ) -> Result<Option<&[u8]>, crate::physical_runtime::record_serving::RecordStreamFailure> {
         self.state
             .next_chunk(allocation, &mut self.observation, self.identity)
@@ -88,7 +88,7 @@ pub(in crate::physical_runtime::record_serving) fn open_extent_rewrite_source(
             },
             placement.arena_range().offset(),
             104,
-            super::super::residency::frame_loading::ExactFrameSourceExtent::ArenaRange(
+            super::super::frames::frame_loading::ExactFrameSourceExtent::ArenaRange(
                 placement.arena_range(),
             ),
         )

@@ -65,6 +65,10 @@ impl PhysicalRecordServingAssembly {
         publication_retention: crate::physical_runtime::record_serving::AdmittedPublicationRetention,
         recovering: bool,
     ) -> InstalledPhysicalRecordServing {
+        #[cfg(feature = "certification-test-authority")]
+        work.runtime
+            .executor
+            .bind_frame_cache(self.frame_ports.frame_cache());
         let read = CanonicalRecordReadPort::new(
             &work.runtime,
             self.generation,

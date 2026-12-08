@@ -18,13 +18,13 @@ use worth_runtime_world::facade::{
 use worth_store::physical_runtime::certification::{
     BarrierTraceScope, CertificationMediaFaultActivation, PhysicalBarrierEvent,
 };
+use worth_store::physical_runtime::certification::{
+    FrameStaging, FrameStagingOwner, FrameWritebackCleanAuthority,
+    PhysicalOperationAllocationScope, PhysicalResidencyLimits, PhysicalSpeculativeWorkKind,
+};
 use worth_store::physical_runtime::PhysicalReclaimBudget;
 use worth_store::pin_table::RootPinId;
 use worth_store_application::{ApplicationHomeCloseOutcome, ReadmittedApplicationHome};
-use worth_store_buffer_pool::{
-    FrameWritebackCleanAuthority, PhysicalOperationAllocationScope, PhysicalResidencyLimits,
-    PhysicalResidencyPool, PhysicalResidencyPoolOwner, PhysicalSpeculativeWorkKind,
-};
 use worth_store_physical_format::store_namespace::{
     ProposedStoreIdentity, StableStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
 };
@@ -37,11 +37,11 @@ fn test_store_id(byte: u8) -> StableStoreIdentity {
     .published_identity()
 }
 
-pub(super) fn open_trace_buffer_pool(
+pub(super) fn open_trace_staging(
     byte: u8,
 ) -> (
     StableStoreIdentity,
-    PhysicalResidencyPool,
+    FrameStaging,
     FrameWritebackCleanAuthority,
 ) {
     let id = test_store_id(byte);
@@ -66,13 +66,11 @@ pub(super) fn open_trace_buffer_pool(
         .scope_bytes(S::Maintenance, nz(32 * 1024))
         .scope_bytes(S::Verification, nz(32 * 1024))
         .scope_bytes(S::Blob, nz(32 * 1024))
-        .speculative_frames(K::Prefetch, nzc(8))
-        .speculative_frames(K::ReadAhead, nzc(8))
         .speculative_frames(K::WriteBehind, nzc(8))
         .admit(NonZeroU64::MIN)
         .unwrap();
-    let (pool, _, clean) = PhysicalResidencyPoolOwner::open(id, limits)
-        .expect("open buffer pool")
+    let (pool, _, clean) = FrameStagingOwner::open(id, limits)
+        .expect("open frame staging")
         .into_parts();
     (id, pool, clean)
 }

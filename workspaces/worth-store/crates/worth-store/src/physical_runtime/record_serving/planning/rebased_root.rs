@@ -27,10 +27,10 @@ pub(in crate::physical_runtime::record_serving) use tier_epoch::plan_tier_epoch_
 
 pub(in crate::physical_runtime::record_serving) struct RootRebaseContext<'plan> {
     pub(in crate::physical_runtime::record_serving) allocation:
-        &'plan worth_store_buffer_pool::OperationAllocationGrant,
+        &'plan crate::physical_runtime::cache::staging::OperationAllocationGrant,
     pub(in crate::physical_runtime::record_serving) media: &'plan QualifiedFilesystemMedia,
     pub(in crate::physical_runtime::record_serving) residency:
-        super::super::residency::PhysicalResidencyWorkPort,
+        super::super::frames::RecordFrameAccess,
     pub(in crate::physical_runtime::record_serving) format: AdmittedPhysicalRecordFormat,
     pub(in crate::physical_runtime::record_serving) access: AdmittedRecordAccessPolicy,
     pub(in crate::physical_runtime::record_serving) current_root:

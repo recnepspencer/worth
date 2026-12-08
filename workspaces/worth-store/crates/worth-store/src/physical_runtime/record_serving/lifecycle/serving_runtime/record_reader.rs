@@ -120,10 +120,10 @@ impl ServingPhysicalRuntime {
         );
         let frame_ports = parts.residency.ports().clone();
         let source =
-            super::super::super::residency::frame_loading::CanonicalFrameReadSource::new(read);
+            super::super::super::frames::frame_loading::CanonicalFrameReadSource::new(read);
         // A committed WAL-first root can still name resident dirty candidates.
         let source = if current_root.pending_deltas() == 0 {
-            source.with_serving_cache(frame_ports.frame_cache().clone())
+            source.for_materialized_root()
         } else {
             source
         };
@@ -138,7 +138,7 @@ impl ServingPhysicalRuntime {
             generation: parts.core.lifecycle_generation(),
             runtime: std::sync::Arc::downgrade(&parts.work_runtime),
             lifecycle: parts.record_owner.reader(),
-            residency: super::super::super::residency::PhysicalResidencyWorkPort::new(
+            residency: super::super::super::frames::RecordFrameAccess::new(
                 frame_ports,
                 source,
                 writeback,

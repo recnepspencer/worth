@@ -1,6 +1,6 @@
 //! Bounded dirty-generation streaming into one checkpoint candidate.
 
-use worth_store_buffer_pool::{
+use crate::physical_runtime::cache::staging::{
     PhysicalDirtyGenerationCaptureCompletion, PhysicalDirtyGenerationCaptureSession,
     PhysicalDirtyGenerationCaptureStep, PhysicalDirtyGenerationSlice,
 };

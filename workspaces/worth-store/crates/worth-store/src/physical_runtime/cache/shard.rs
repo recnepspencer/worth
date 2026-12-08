@@ -1,21 +1,23 @@
+mod admission;
+mod lifecycle;
+
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use worth_store_physical_format::{ExtentAllocationGeneration, ExtentArenaRange};
 
+use super::budget::CacheBudget;
 use super::clock::{ClockPosition, ClockTier, EvictionClock, FrameId};
 use super::generation_guard::{generation_precedes, ranges_overlap};
 use super::key::{guard_generation, guard_range_from_extent};
-use super::ledger::ExtentGenerationLedger;
-use super::pin::{FrameLoad, PinnedFrameGuard};
+use super::pin::PinnedFrameGuard;
 use super::slab::{FrameBytes, PageSlabPool};
 use super::stats::CacheCounters;
 use super::{FrameAddress, FrameCacheDenial, FrameKey, ShardAccess};
 
 pub(super) struct CacheShard {
-    capacity_bytes: usize,
-    resident_bytes: usize,
+    budget: Arc<CacheBudget>,
     pinned_bytes: usize,
     reserved_bytes: usize,
     visible: BTreeMap<(FrameAddress, u32), FrameId>,
@@ -57,10 +59,10 @@ impl<'a> PinDecision<'a> {
 }
 
 impl CacheShard {
-    pub(super) fn close(&mut self, counters: &CacheCounters) {
+    pub(super) fn close(&mut self) {
         self.closed = true;
-        self.detach_matching(counters, |_| true);
-        self.slabs = PageSlabPool::default();
+        self.detach_matching(|_| true);
+        self.budget.release(self.slabs.discard_idle());
     }
 
     pub(super) fn complete_key(&self, address: FrameAddress) -> Option<FrameKey> {
@@ -72,16 +74,15 @@ impl CacheShard {
             })
     }
 
-    pub(super) fn new(capacity_bytes: usize) -> Self {
+    pub(super) fn new(budget: Arc<CacheBudget>, clock_capacity: usize) -> Self {
         Self {
-            capacity_bytes,
-            resident_bytes: 0,
+            budget,
             pinned_bytes: 0,
             reserved_bytes: 0,
             visible: BTreeMap::new(),
             entries: HashMap::new(),
             next_id: 0,
-            clock: EvictionClock::new(capacity_bytes),
+            clock: EvictionClock::new(clock_capacity),
             slabs: PageSlabPool::default(),
             closed: false,
         }
@@ -91,6 +92,7 @@ impl CacheShard {
         &mut self,
         key: FrameKey,
         shard: ShardAccess<'a>,
+        count_miss: bool,
     ) -> Result<PinDecision<'a>, FrameCacheDenial> {
         if self.closed {
             return Err(FrameCacheDenial::Closed);
@@ -99,17 +101,23 @@ impl CacheShard {
         let resident = match current {
             Ok(()) => self.visible.get(&key.index_key()).copied(),
             Err(denial) => {
-                shard.counters.misses.fetch_add(1, Relaxed);
+                if count_miss {
+                    shard.counters.misses.fetch_add(1, Relaxed);
+                }
                 return Err(denial);
             }
         };
         let Some(id) = resident else {
-            shard.counters.misses.fetch_add(1, Relaxed);
+            if count_miss {
+                shard.counters.misses.fetch_add(1, Relaxed);
+            }
             return Ok(PinDecision::Miss);
         };
         let CacheEntry::Resident(frame) = self.entries.get_mut(&id).expect("visible frame exists")
         else {
-            shard.counters.misses.fetch_add(1, Relaxed);
+            if count_miss {
+                shard.counters.misses.fetch_add(1, Relaxed);
+            }
             return Ok(PinDecision::Loading);
         };
 
@@ -117,13 +125,16 @@ impl CacheShard {
             frame.key.matches(key),
             "visible frame identity must match its key"
         );
-        if frame.pin_count == 0 {
+        let first_pin = frame.pin_count == 0;
+        self.budget.pins.acquire(first_pin)?;
+        if first_pin {
             let position = frame.position.take().expect("unpinned frame on clock");
             self.clock.remove(position);
             self.pinned_bytes += key.byte_len();
             shard.counters.pinned_frames.fetch_add(1, Relaxed);
         }
         frame.pin_count += 1;
+        shard.counters.pin_leases.fetch_add(1, Relaxed);
         frame.referenced = true;
         shard.counters.hits.fetch_add(1, Relaxed);
         Ok(PinDecision::Hit(PinnedFrameGuard::new(
@@ -133,121 +144,43 @@ impl CacheShard {
         )))
     }
 
-    pub(super) fn reserve_load<'a>(
-        &mut self,
-        key: FrameKey,
-        extent_ledger: &'a RwLock<ExtentGenerationLedger>,
-        shard: ShardAccess<'a>,
-    ) -> Result<FrameLoad<'a>, FrameCacheDenial> {
-        let requested_bytes = key.byte_len();
-        self.check_capacity(requested_bytes)?;
-        let resident_budget = self.capacity_bytes - self.reserved_bytes - requested_bytes;
-        while self.resident_bytes > resident_budget {
-            self.evict_one(shard.counters);
-        }
-        let idle_budget = resident_budget - self.resident_bytes;
-        let bytes = self.slabs.take(requested_bytes, idle_budget);
-
-        let id = self.next_id;
-        self.next_id = id.checked_add(1).expect("cache frame sequence exhausted");
-        self.reserved_bytes += requested_bytes;
-        self.entries.insert(id, CacheEntry::Loading(key));
-        self.visible.insert(key.index_key(), id);
-        Ok(FrameLoad::new(extent_ledger, shard, id, key, bytes))
-    }
-
-    pub(super) fn finish_load(
-        &mut self,
-        id: FrameId,
-        key: FrameKey,
-        counters: &CacheCounters,
-        bytes: &mut Option<Arc<FrameBytes>>,
-        ledger: Option<&ExtentGenerationLedger>,
-    ) -> Result<(), FrameCacheDenial> {
-        if self.closed {
-            return Err(FrameCacheDenial::Closed);
-        }
-        if let Some(ledger) = ledger {
-            ledger.check_key(key)?;
-        }
-        if !self.is_visible(key, id) {
-            return Err(FrameCacheDenial::InvalidatedDuringLoad);
-        }
-
-        let bytes = bytes.take().expect("finished load has bytes");
-        let len = key.byte_len();
-        self.reserved_bytes -= len;
-        self.resident_bytes += len;
-        self.pinned_bytes += len;
-        counters
-            .resident_bytes
-            .store(self.resident_bytes as u64, Relaxed);
-        counters.pinned_frames.fetch_add(1, Relaxed);
-        self.entries.insert(
-            id,
-            CacheEntry::Resident(ResidentFrame {
-                key,
-                bytes,
-                pin_count: 1,
-                referenced: false,
-                tier: ClockTier::Probation,
-                position: None,
-            }),
-        );
-        Ok(())
-    }
-
-    pub(super) fn cancel_load(&mut self, id: FrameId, bytes: Option<Arc<FrameBytes>>) {
-        let Some(CacheEntry::Loading(key)) = self.entries.remove(&id) else {
-            unreachable!("only a reserved load can be cancelled");
-        };
-        if self.is_visible(key, id) {
-            self.visible.remove(&key.index_key());
-        }
-        self.reserved_bytes -= key.byte_len();
-        if let Some(bytes) = bytes
-            && !self.closed
+    pub(super) fn evict_clean(&mut self, key: FrameKey) {
+        if self
+            .visible
+            .get(&key.index_key())
+            .is_some_and(|id| matches!(self.entries[id], CacheEntry::Resident(_)))
         {
-            self.slabs.recycle(bytes);
+            self.detach_key(key);
         }
     }
 
-    pub(super) fn evict_clean(&mut self, key: FrameKey, counters: &CacheCounters) {
+    fn detach_key(&mut self, key: FrameKey) {
         let index_key = key.index_key();
         if let Some(&id) = self.visible.get(&index_key)
-            && let CacheEntry::Resident(frame) = &self.entries[&id]
-            && frame.key.generation() == key.generation()
+            && self.entry_key(id).generation() == key.generation()
         {
             self.visible.remove(&index_key);
-            self.release_detached(id, counters);
+            self.release_detached(id);
         }
     }
 
-    pub(super) fn invalidate_overlapping(
-        &mut self,
-        range: ExtentArenaRange,
-        counters: &CacheCounters,
-    ) {
+    pub(super) fn invalidate_overlapping(&mut self, range: ExtentArenaRange) {
         let target = guard_range_from_extent(range);
-        self.detach_matching(counters, |key| {
+        self.detach_matching(|key| {
             key.extent_range()
                 .is_some_and(|frame| ranges_overlap(guard_range_from_extent(frame), target))
         });
     }
 
-    pub(super) fn invalidate_below_floor(
-        &mut self,
-        floor: ExtentAllocationGeneration,
-        counters: &CacheCounters,
-    ) {
+    pub(super) fn invalidate_below_floor(&mut self, floor: ExtentAllocationGeneration) {
         let floor = guard_generation(floor);
-        self.detach_matching(counters, |key| {
+        self.detach_matching(|key| {
             key.extent_range().is_some()
                 && generation_precedes(guard_generation(key.generation()), floor)
         });
     }
 
-    fn detach_matching(&mut self, counters: &CacheCounters, matches: impl Fn(FrameKey) -> bool) {
+    fn detach_matching(&mut self, matches: impl Fn(FrameKey) -> bool) {
         let stale: Vec<_> = self
             .visible
             .iter()
@@ -255,26 +188,29 @@ impl CacheShard {
             .collect();
         for (index_key, id) in stale {
             self.visible.remove(&index_key);
-            self.release_detached(id, counters);
+            self.release_detached(id);
         }
     }
 
     pub(super) fn unpin(&mut self, id: FrameId, counters: &CacheCounters) {
         let frame = self.resident_mut(id);
         frame.pin_count -= 1;
-        if frame.pin_count > 0 {
+        counters.pin_leases.fetch_sub(1, Relaxed);
+        let last_pin = frame.pin_count == 0;
+        let key = frame.key;
+        let tier = frame.tier;
+        self.budget.pins.release(u32::from(last_pin), 1);
+        if !last_pin {
             return;
         }
 
-        let key = frame.key;
-        let tier = frame.tier;
         self.pinned_bytes -= key.byte_len();
         counters.pinned_frames.fetch_sub(1, Relaxed);
         if self.is_visible(key, id) {
             let position = self.clock.push(id, tier, key.byte_len());
             self.resident_mut(id).position = Some(position);
         } else {
-            self.remove_resident(id, counters);
+            self.remove_resident(id);
         }
     }
 
@@ -298,46 +234,20 @@ impl CacheShard {
         }
     }
 
-    fn check_capacity(&self, requested_bytes: usize) -> Result<(), FrameCacheDenial> {
-        let capacity_bytes = self.capacity_bytes;
-        if requested_bytes > capacity_bytes {
-            return Err(FrameCacheDenial::ExceedsShardCapacity {
-                capacity_bytes,
-                requested_bytes,
-            });
-        }
-        if requested_bytes > capacity_bytes - self.pinned_bytes {
-            return Err(FrameCacheDenial::CapacityPinned {
-                capacity_bytes,
-                pinned_bytes: self.pinned_bytes,
-                requested_bytes,
-            });
-        }
-        if requested_bytes > capacity_bytes - self.pinned_bytes - self.reserved_bytes {
-            return Err(FrameCacheDenial::CapacityReserved {
-                capacity_bytes,
-                reserved_bytes: self.reserved_bytes,
-                requested_bytes,
-            });
-        }
-        Ok(())
-    }
-
-    fn evict_one(&mut self, counters: &CacheCounters) {
-        loop {
-            let id = self
-                .clock
-                .next_candidate()
-                .expect("reservation has evictable bytes");
+    fn evict_one(&mut self, counters: &CacheCounters) -> bool {
+        while let Some(id) = self.clock.next_candidate() {
+            counters
+                .eviction_candidate_inspections
+                .fetch_add(1, Relaxed);
             let next_tier = self.clock.promotion_tier();
             let frame = self.resident_mut(id);
             frame.position = None;
             if !frame.referenced {
                 let key = frame.key.index_key();
                 self.visible.remove(&key);
-                self.remove_resident(id, counters);
+                self.remove_resident(id);
                 counters.evictions.fetch_add(1, Relaxed);
-                return;
+                return true;
             }
             let len = frame.key.byte_len();
             frame.referenced = false;
@@ -345,30 +255,32 @@ impl CacheShard {
             let position = self.clock.push(id, next_tier, len);
             self.resident_mut(id).position = Some(position);
         }
+        false
     }
 
-    fn release_detached(&mut self, id: FrameId, counters: &CacheCounters) {
+    fn release_detached(&mut self, id: FrameId) {
         let CacheEntry::Resident(frame) = &self.entries[&id] else {
             return;
         };
         if frame.pin_count == 0 {
             let position = frame.position.expect("unpinned frame on clock");
             self.clock.remove(position);
-            self.remove_resident(id, counters);
+            self.remove_resident(id);
         }
     }
 
-    fn remove_resident(&mut self, id: FrameId, counters: &CacheCounters) {
+    fn remove_resident(&mut self, id: FrameId) {
         let Some(CacheEntry::Resident(frame)) = self.entries.remove(&id) else {
             unreachable!("only a resident frame can be freed");
         };
-        self.resident_bytes -= frame.key.byte_len();
-        counters
-            .resident_bytes
-            .store(self.resident_bytes as u64, Relaxed);
-        if !self.closed {
-            self.slabs.recycle(frame.bytes);
-        }
+        let bytes = frame.key.byte_len();
+        self.budget.resident.fetch_sub(bytes, Relaxed);
+        let released = if self.closed {
+            bytes
+        } else {
+            self.slabs.recycle(frame.bytes)
+        };
+        self.budget.release(released);
     }
 
     fn resident_mut(&mut self, id: FrameId) -> &mut ResidentFrame {

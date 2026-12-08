@@ -1,11 +1,11 @@
 //! Original Recovery admission binding in the single native residency owner.
 
+use crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope as Scope;
+#[cfg(test)]
+use crate::physical_runtime::cache::staging::PhysicalResidencyDenial;
 #[cfg(test)]
 use crate::physical_runtime::LifecycleGeneration;
 use crate::physical_runtime::PhysicalRecoveryAllocationAdmission;
-use worth_store_buffer_pool::PhysicalOperationAllocationScope as Scope;
-#[cfg(test)]
-use worth_store_buffer_pool::PhysicalResidencyDenial;
 
 use super::PhysicalResidencyOwner;
 

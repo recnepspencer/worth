@@ -44,7 +44,7 @@ impl RecordPublicationDirector {
 
     pub(in super::super) fn plan_released_head_for_wal(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         current_root: &DurablePhysicalRootManifest,
         basis: PreparedReleaseHeadBasis,
         prepared_root: &mut PreparedPhysicalRootProjection,

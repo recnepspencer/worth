@@ -4,8 +4,8 @@ use crate::physical_runtime::integrity::resident_admission::{
 };
 use crate::physical_runtime::record_serving::{
     access::manifest_routing::ManifestDiscoveryCounterSnapshot,
-    planning::free_space_routing::FreeSpaceReader,
-    residency::record_frame_reader::RecordFrameReader, RetirementCandidateRetryScope,
+    frames::record_frame_reader::RecordFrameReader, planning::free_space_routing::FreeSpaceReader,
+    RetirementCandidateRetryScope,
 };
 use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
@@ -155,7 +155,7 @@ impl RecordPublicationDirector {
     pub(super) fn verify_released_root(
         &self,
         state: &PendingRetirementRelease,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     ) -> Result<(), PhysicalRetirementDenial> {
         let fail = |_| PhysicalRetirementDenial::WalPlan;
         let generation = state.release.candidate_generation();

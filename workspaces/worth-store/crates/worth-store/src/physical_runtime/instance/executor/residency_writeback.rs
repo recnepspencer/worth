@@ -3,7 +3,7 @@ use worth_store_physical_backend::BackendQueueExecutionAdaptation;
 
 use super::PhysicalWorkExecutor;
 use crate::physical_runtime::{
-    record_serving::residency::{
+    record_serving::frames::{
         artifact_tree::PhysicalRecordArtifactTree,
         scheduled_writeback::{PhysicalScheduledWriteback, PhysicalScheduledWritebackOutcome},
     },
@@ -17,27 +17,20 @@ impl PhysicalWorkExecutor {
         command: PhysicalResidencyWritebackExecutorCommand,
     ) -> Result<PhysicalExecutorDispatch, crate::physical_runtime::PhysicalWorkPreEffectDenial>
     {
-        let PhysicalResidencyWritebackExecutorCommand {
-            work,
-            claim,
-            declaration,
-        } = command;
-        let coordinate = claim.frames()[0].coordinate();
-        let payload_digest: [u8; 32] =
-            Sha256::digest(claim.frame_bytes(0).expect("validated writeback claim")).into();
+        let PhysicalResidencyWritebackExecutorCommand { work, frame } = command;
+        let coordinate = frame.coordinate();
+        let payload_digest: [u8; 32] = Sha256::digest(frame.bytes()).into();
         let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
-        let writeback =
-            PhysicalScheduledWriteback::admit(claim, declaration, dispatched.intent(), plan)
-                .expect("canonical writeback command was validated before dispatch");
+        let writeback = PhysicalScheduledWriteback::new(frame, plan);
         // Only `CandidateArtifactTail` appends into an unpublished candidate
         // file; `ExistingRange` may overwrite reachable bytes in place and
         // keeps its pre-effect recovery obligation record.
         let prepared = match writeback.range_posture() {
-            worth_store_buffer_pool::PhysicalWritebackRangePosture::CandidateArtifactTail => {
+            crate::physical_runtime::cache::staging::PhysicalWritebackRangePosture::CandidateArtifactTail => {
                 self.prepare_unreached_range_recovery(&dispatched, coordinate, payload_digest)?
             }
-            worth_store_buffer_pool::PhysicalWritebackRangePosture::ExistingRange => self
+            crate::physical_runtime::cache::staging::PhysicalWritebackRangePosture::ExistingRange => self
                 .prepare_effect_recovery(
                     &dispatched,
                     crate::physical_runtime::PhysicalWorkRecoveryTarget::Range(coordinate),

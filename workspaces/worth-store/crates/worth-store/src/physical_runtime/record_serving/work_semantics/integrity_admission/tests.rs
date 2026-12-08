@@ -149,7 +149,8 @@ fn selected_chunk_identity_and_projection_mismatches_are_not_local_crc_damage() 
 #[test]
 fn frame_generation_change_preserves_the_exact_residency_form() {
     let denial = ResidentIntegrityAdmissionDenial::FrameGenerationChanged;
-    let expected = worth_store_buffer_pool::PhysicalResidencyDenial::FrameNotResident;
+    let expected =
+        crate::physical_runtime::cache::staging::PhysicalResidencyDenial::FrameNotResident;
     let inline = classify_inline_integrity(denial);
     let extent = classify_extent_integrity(denial);
 

@@ -22,7 +22,7 @@ impl AdmittedPublicationRetention {
         wal: &PhysicalWalRuntimeOwner,
         roots: &[ReconstructedPublicationMetadata],
         profile: PhysicalRetentionProfile,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         recovering: bool,
     ) -> Result<Self, ()> {
         let admission = Arc::new(PhysicalPublicationAdmission::new(profile));

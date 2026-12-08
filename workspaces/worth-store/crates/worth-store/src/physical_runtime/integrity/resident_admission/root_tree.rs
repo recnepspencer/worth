@@ -1,5 +1,5 @@
 use super::frame_image::ResidentFrameImage;
-use worth_store_buffer_pool::PhysicalResidencyDenial;
+use crate::physical_runtime::cache::staging::PhysicalResidencyDenial;
 use worth_store_physical_format::integrity::{
     validate_root_routing_block, validate_root_routing_block_borrowed,
     validate_segment_membership_block, BorrowedRootRoutingBlockIntegrityValidation,

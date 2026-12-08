@@ -1,6 +1,6 @@
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/journal_owners/query_obligations/output_blobs.rs:126-162 sha256:1af069efba6109287e4ddc3445c09a456009705e9903e49dcb8d5e0d3395f46d
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/query_obligations/history/accepted_output.rs:212-230 sha256:e16c7944d3c810f5b466094129465bb4b671bcea9610cc45be95e34173d79261
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/arena_evacuation.rs:113-154 sha256:fa7350d29f9b664a03d538a002875fdc18aad4076a88964908e0932636f4b347
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/arena_evacuation.rs:113-154 sha256:75ad55c4db9a0dc4d2036b8228cf5466d5f60966c36298ff9dca1818053a6754
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/blob/catalog/named_commit.rs:109-130 sha256:fcae6b4b37b3b203c7a250c72dbe6fb5ad1e4940de72cb3794286fb9e2010d7c
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/blob/catalog/named_directory/reclaim.rs:25-55 sha256:1b1292a2eb39ff774e7ef4faddef3afcf0c22cccfea483313dc453be123b1427
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/blob/catalog/named_directory/reclaim.rs:103-171 sha256:e64ebf16250e1ac8d071ff276353dd7f8b331fb30c2390308588df284c3d7ef2

@@ -149,13 +149,10 @@ fn residency_with_cache(
     ] {
         policy = policy.scope_bytes(scope, bytes(canonical.scope_bytes(scope)));
     }
-    for kind in [
-        Speculation::Prefetch,
-        Speculation::ReadAhead,
+    policy = policy.speculative_frames(
         Speculation::WriteBehind,
-    ] {
-        policy = policy.speculative_frames(kind, frames(canonical.speculative_frames(kind)));
-    }
+        frames(canonical.speculative_frames(Speculation::WriteBehind)),
+    );
     policy.admit(format).into_result().unwrap()
 }
 

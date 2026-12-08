@@ -58,7 +58,7 @@ struct ShutdownProtocol<State, Terminate> {
     work_cancellation: Option<PhysicalWorkSafeCancellation>,
     work: Option<PhysicalWorkShutdownObservation>,
     stop: PhysicalWorkStopKind,
-    residency: Option<worth_store_buffer_pool::PhysicalResidencyShutdown>,
+    residency: Option<crate::physical_runtime::cache::staging::PhysicalResidencyShutdown>,
     terminate_core: Option<Terminate>,
     progress: PhysicalStoreCloseProgressOwner,
     state: PhantomData<State>,

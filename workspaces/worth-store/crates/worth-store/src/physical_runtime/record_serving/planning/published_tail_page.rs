@@ -4,9 +4,9 @@ use worth_store_physical_format::{
 
 use super::super::work_semantics::integrity_admission;
 use super::super::{
+    frames::serving_artifacts::ServingRecordArtifacts,
     planning::inline_plan_failure::layout_failure, planning::inline_segment_plan::PlanningSegment,
-    residency::serving_artifacts::ServingRecordArtifacts, AdmittedPhysicalRecordFormat,
-    RecordAppendDenial, RecordAppendError,
+    AdmittedPhysicalRecordFormat, RecordAppendDenial, RecordAppendError,
 };
 
 pub(in crate::physical_runtime::record_serving) struct LoadedPublishedTailPage {
@@ -50,7 +50,7 @@ impl PublishedTailPageGeometry {
 }
 
 pub(in crate::physical_runtime::record_serving) fn load_published_tail_page(
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     artifacts: &ServingRecordArtifacts<'_>,
     store: StableStoreIdentity,
     format: AdmittedPhysicalRecordFormat,
@@ -81,7 +81,7 @@ pub(in crate::physical_runtime::record_serving) fn load_published_tail_page(
             source,
             u64::from(page_entry.frame_index()) * u64::from(page_bytes),
             page_bytes,
-            super::super::residency::frame_loading::ExactFrameSourceExtent::CompleteArtifact(
+            super::super::frames::frame_loading::ExactFrameSourceExtent::CompleteArtifact(
                 source_bytes,
             ),
         )
@@ -91,7 +91,7 @@ pub(in crate::physical_runtime::record_serving) fn load_published_tail_page(
 
 fn materialize_admitted_tail(
     artifacts: &ServingRecordArtifacts<'_>,
-    resident: super::super::residency::frame_loading::LoadedPhysicalFrame,
+    resident: super::super::frames::frame_loading::LoadedPhysicalFrame,
     store: StableStoreIdentity,
     format: AdmittedPhysicalRecordFormat,
     last: DurableInlineRecordPlacement,
@@ -156,12 +156,12 @@ fn materialize_admitted_tail(
 }
 
 fn copy_resident_page(
-    resident: &super::super::residency::frame_loading::LoadedPhysicalFrame,
+    resident: &super::super::frames::frame_loading::LoadedPhysicalFrame,
 ) -> Result<Vec<u8>, RecordAppendError> {
     let mut page = Vec::new();
     page.try_reserve_exact(resident.len()).map_err(|_| {
         RecordAppendError::Denied(RecordAppendDenial::from_residency(
-            worth_store_buffer_pool::PhysicalResidencyDenial::AllocationFailed,
+            crate::physical_runtime::cache::staging::PhysicalResidencyDenial::AllocationFailed,
         ))
     })?;
     page.extend_from_slice(resident);

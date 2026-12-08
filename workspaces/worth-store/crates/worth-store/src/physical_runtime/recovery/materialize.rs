@@ -1,5 +1,5 @@
 use crate::physical_runtime::{
-    record_serving::residency::artifact_tree::layout::RecordArtifactDirectories,
+    record_serving::frames::artifact_tree::layout::RecordArtifactDirectories,
     ServingPhysicalRuntime,
 };
 

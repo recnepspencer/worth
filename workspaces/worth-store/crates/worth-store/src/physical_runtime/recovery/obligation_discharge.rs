@@ -9,7 +9,7 @@ use worth_store_physical_format::{
 };
 
 use crate::physical_runtime::{
-    record_serving::residency::artifact_tree::{
+    record_serving::frames::artifact_tree::{
         layout::RecordArtifactDirectories, PhysicalRecordArtifactTree,
     },
     work::PhysicalEffectRecoveryInventory,

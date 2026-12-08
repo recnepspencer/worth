@@ -1,12 +1,13 @@
 use {
     crate::physical_record_journeys::physical_work::residency_pressure_projection::two_append_writebehind_policy,
+    crate::physical_record_journeys::physical_work::writeback_pressure::fixture::coordinate as mutable_coordinate,
     worth_store_testkit_store::physical_record_journeys::configuration,
     worth_store_testkit_store::physical_record_journeys::media,
     worth_store_testkit_store::physical_record_journeys::success,
 };
 
 #[test]
-fn arena_pin_pressure_repeatedly_preserves_prefix_and_neighbour_without_deletion() {
+fn arena_dirty_frame_pressure_repeatedly_preserves_prefix_and_neighbour_without_deletion() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("arena-prefix-pressure");
     let (format, placement, access) = configuration();
@@ -70,29 +71,28 @@ fn arena_pin_pressure_repeatedly_preserves_prefix_and_neighbour_without_deletion
     });
     if !gate.await_arrival() {
         gate.release();
-        panic!("arena dispatch must settle its first frame before applying pin pressure");
+        panic!("arena dispatch must settle its first frame before applying dirty-frame pressure");
     }
-    // Actual resident neighbour ranges consume the same pin budget as ordinary
-    // reads. The checkpoint only schedules contention; it grants no capacity.
+    // Real staged candidates exhaust dirty capacity while the settled prefix stays on disk.
     let residency = serving.certification_physical_residency();
-    let held = (0..4)
-        .map(|ordinal| {
-            let range = worth_store_physical_format::RecordFrameCoordinate::new(
-                coordinate.artifact(),
-                coordinate.offset() + ordinal * 8,
-                8,
-            )
-            .unwrap();
-            residency.pin_exact(range)
-        })
-        .collect::<Result<Vec<_>, _>>();
-    if held.is_err() {
-        gate.release();
-    }
-    let held = held.expect("real neighbour pins must consume the configured four-frame budget");
-    assert_eq!(residency.counters().pinned_frames(), 4);
+    let held = [0, 1].map(|ordinal| {
+        let frame = residency
+            .pin_exact(mutable_coordinate(ordinal))
+            .unwrap_or_else(|cause| {
+                gate.release();
+                panic!("the mutable frame could not be read: {cause:?}");
+            });
+        residency
+            .admit_dirty_frame(frame, |source, target| target.copy_from_slice(source))
+            .unwrap_or_else(|cause| {
+                gate.release();
+                panic!("the competing dirty frame could not be staged: {cause:?}");
+            })
+    });
+    let dirty_before = residency.counters().dirty_frames();
     let before_denial = serving.media_counters();
     gate.release();
+    assert_eq!(dirty_before, 2);
     let suspended = match dispatch.join().unwrap() {
         worth_store::physical_runtime::PhysicalDataDispatchOutcome::Suspended(suspended) => {
             suspended
@@ -110,14 +110,14 @@ fn arena_pin_pressure_repeatedly_preserves_prefix_and_neighbour_without_deletion
     };
     assert_eq!(
         pressure.dimension(),
-        worth_store::physical_runtime::PhysicalResidencyDimension::PinnedFrames
+        worth_store::physical_runtime::PhysicalResidencyDimension::DirtyFrames
     );
     assert_eq!(pressure.requested(), 1);
-    assert_eq!(pressure.admitted(), 4);
-    assert_eq!(pressure.limit(), 4);
+    assert_eq!(pressure.admitted(), 2);
+    assert_eq!(pressure.limit(), 2);
     assert_eq!(
         pressure.retry_posture(),
-        worth_store::physical_runtime::PhysicalResidencyRetryPosture::AfterLeaseRelease
+        worth_store::physical_runtime::PhysicalResidencyRetryPosture::AfterWritebackSettlement
     );
     assert!(!pressure.effect_may_have_started());
     assert_eq!(serving.media_counters(), before_denial);
@@ -131,7 +131,7 @@ fn arena_pin_pressure_repeatedly_preserves_prefix_and_neighbour_without_deletion
                 assert_eq!(retry.completed_effects(), std::slice::from_ref(&first));
                 let worth_store::physical_runtime::PhysicalDataDispatchFailureCause::PhysicalPressure(pressure) = retry.cause()
                 else {
-                    panic!("every retry must be denied by the retained real pins");
+                    panic!("every retry must be denied by the retained dirty frames");
                 };
                 let pressure = *pressure;
                 (retry.into_durable(), pressure)
@@ -153,21 +153,23 @@ fn arena_pin_pressure_repeatedly_preserves_prefix_and_neighbour_without_deletion
                 panic!("repeat uncertain: {:?}", failure.cause())
             }
             worth_store::physical_runtime::PhysicalDataDispatchOutcome::Dispatched(_) => {
-                panic!("unreleased pins must deny every retry before its next frame effect")
+                panic!("the staged dirty frames must deny every retry before its next frame effect")
             }
         };
         assert_eq!(
             pressure.dimension(),
-            worth_store::physical_runtime::PhysicalResidencyDimension::PinnedFrames
+            worth_store::physical_runtime::PhysicalResidencyDimension::DirtyFrames
         );
-        assert_eq!(pressure.admitted(), 4);
-        assert_eq!(pressure.limit(), 4);
-        assert_eq!(residency.counters().pinned_frames(), 4);
+        assert_eq!(pressure.admitted(), 2);
+        assert_eq!(pressure.limit(), 2);
+        assert_eq!(residency.counters().dirty_frames(), 2);
         assert_eq!(serving.media_counters(), before_denial);
         durable = next;
     }
-    drop(held);
-    assert_eq!(residency.counters().pinned_frames(), 0);
+    for frame in held {
+        frame.discard().unwrap();
+    }
+    assert_eq!(residency.counters().dirty_frames(), 0);
     let before_resume = serving.media_counters();
     let dispatched = match serving
         .certification_record_submission()
@@ -176,7 +178,7 @@ fn arena_pin_pressure_repeatedly_preserves_prefix_and_neighbour_without_deletion
         worth_store::physical_runtime::PhysicalDataDispatchOutcome::Dispatched(dispatched) => {
             dispatched
         }
-        _ => panic!("releasing real pins must permit the remaining arena frames"),
+        _ => panic!("discarding the competing dirty frames must permit the remaining arena frames"),
     };
     assert_eq!(dispatched.effects()[0], first);
     assert_eq!(
