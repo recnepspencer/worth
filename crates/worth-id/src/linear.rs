@@ -10,6 +10,7 @@
 use std::fmt;
 
 /// The closed set of ways one kind of resource can end.
+// v2-guard: law-trait
 pub trait TerminalState: 'static {
     fn label(&self) -> &'static str;
 }

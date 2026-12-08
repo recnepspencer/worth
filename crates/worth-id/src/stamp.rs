@@ -19,7 +19,10 @@ impl RecoveryEpoch {
     }
 
     pub fn next(self) -> Result<Self, Error> {
-        self.0.checked_add(1).map(Self).ok_or(Error::CounterExhausted)
+        self.0
+            .checked_add(1)
+            .map(Self)
+            .ok_or(Error::CounterExhausted)
     }
 }
 

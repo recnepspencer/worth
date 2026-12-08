@@ -56,10 +56,7 @@ impl EntityId {
     /// The handle for the same slot after the row it named was deleted.
     pub const fn next_generation(self) -> Option<Self> {
         match self.generation.checked_add(1) {
-            Some(generation) => Some(Self {
-                generation,
-                ..self
-            }),
+            Some(generation) => Some(Self { generation, ..self }),
             None => None,
         }
     }

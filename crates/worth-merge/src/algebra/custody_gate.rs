@@ -12,6 +12,7 @@ verus_items! {
     /// program at which revision, ranked so two sides share a rank exactly when
     /// they run the same one.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    // v2-guard: plain-data
     pub struct ProgramEpoch {
         pub rostered: bool,
         pub rank: u64,

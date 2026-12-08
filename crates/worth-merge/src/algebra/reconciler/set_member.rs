@@ -7,6 +7,7 @@ use vstd::prelude::*;
 verus_items! {
     /// Where one add of a member is live. `tag` ranks the add's identity.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    // v2-guard: plain-data
     pub struct TagPresence {
         pub tag: u64,
         pub base: bool,

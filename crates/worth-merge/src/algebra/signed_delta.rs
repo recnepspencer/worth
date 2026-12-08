@@ -16,6 +16,7 @@ verus_items! {
     /// `+2^127`, which `i128` cannot hold. Build one with [`SignedDelta::new`],
     /// which gives zero its one sign.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    // v2-guard: plain-data
     pub struct SignedDelta {
         pub sign: Sign,
         pub magnitude: u128,

@@ -12,6 +12,7 @@ use crate::{Error, InlineBytes};
 /// exactly `encode` of the value it returns. Implementations write fields in
 /// declaration order, enum tags with [`ColumnWriter::write_tag_u8`] or
 /// [`ColumnWriter::write_tag_u16`], and refuse anything else on decode.
+// v2-guard: law-trait
 pub trait WorthBinaryValue: Sized {
     /// Identity of the type's byte layout; see [`TypeFingerprint`].
     const FINGERPRINT: TypeFingerprint;

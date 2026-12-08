@@ -7,10 +7,10 @@ use super::{frontier::*, relation::*, walk_lemmas::*, walk_settlement::*};
 use crate::Error;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
 verus_items! {
     /// Every maximal common ancestor, newest first, and the commits read.
     #[derive(Debug, Clone, PartialEq, Eq)]
+    // v2-guard: plain-data
     pub struct MergeBases {
         pub commits: Vec<u64>,
         pub visited: usize,

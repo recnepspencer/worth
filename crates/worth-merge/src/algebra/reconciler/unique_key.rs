@@ -7,6 +7,7 @@ use vstd::prelude::*;
 verus_items! {
     /// One record a digest bucket holds.
     #[derive(Debug, Clone, PartialEq, Eq)]
+    // v2-guard: plain-data
     pub struct KeyedCandidate {
         pub digest: Vec<u8>,
         pub key: Vec<u8>,

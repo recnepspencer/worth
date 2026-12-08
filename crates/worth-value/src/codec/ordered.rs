@@ -11,6 +11,7 @@ use worth_id::{EntityId, Stamp, TableId};
 use crate::{CivilDate, Error, InlineBytes, PersistentNameId, Timestamp};
 
 /// A key type whose byte encoding sorts exactly like its `Ord`.
+// v2-guard: law-trait
 pub trait OrderedKey: Ord + Sized {
     fn encode_key(&self, out: &mut KeyWriter);
 

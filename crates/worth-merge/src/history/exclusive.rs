@@ -14,6 +14,7 @@ use vstd::prelude::*;
 verus_items! {
     /// `Anc(head) \ Anc(below)`, newest first, and the commits read.
     #[derive(Debug, Clone, PartialEq, Eq)]
+    // v2-guard: plain-data
     pub struct ExclusiveCommits {
         pub commits: Vec<u64>,
         pub visited: usize,

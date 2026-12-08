@@ -19,6 +19,7 @@ use vstd::prelude::*;
 verus_items! {
     /// One counter at both ends of a patch's edge and on the target.
     #[derive(Debug, Clone, PartialEq, Eq)]
+    // v2-guard: plain-data
     pub struct PatchedCount {
         pub parent: SignedDelta,
         pub commit: SignedDelta,
@@ -30,6 +31,7 @@ verus_items! {
     }
 
     /// One set add at both ends of a patch's edge and on the target.
+    // v2-guard: plain-data
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct PatchedTag {
         pub tag: u64,

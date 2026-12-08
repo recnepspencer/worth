@@ -8,6 +8,7 @@ verus_items! {
     /// One authored delta. `event` ranks its origin-qualified identity, so one
     /// identity has one rank on both sides of a merge.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    // v2-guard: plain-data
     pub struct CounterEvent {
         pub event: u64,
         pub weight: SignedDelta,

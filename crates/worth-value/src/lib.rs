@@ -9,14 +9,11 @@
 //! with columns.
 //!
 //! ```
-//! use worth_value::{
-//!     decode_column, encode_column, ColumnReader, ColumnWriter, Error, TypeFingerprint,
-//!     WorthBinaryValue,
-//! };
+//! use worth_value::{decode_column, encode_column, ColumnReader, ColumnWriter, Error};
+//! use worth_value::{TypeFingerprint, WorthBinaryValue};
 //!
 //! #[derive(Debug, PartialEq)]
 //! struct Point { x: i64, y: i64 }
-//!
 //! impl WorthBinaryValue for Point {
 //!     const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("acme.point", 1)
 //!         .field("x", i64::FINGERPRINT).field("y", i64::FINGERPRINT);
@@ -29,7 +26,6 @@
 //!         Ok(Point { x: input.read()?, y: input.read()? })
 //!     }
 //! }
-//!
 //! let bytes = encode_column(&Point { x: 3, y: -4 })?;
 //! assert_eq!(bytes.decode()?, Point { x: 3, y: -4 });
 //! assert!(matches!(decode_column::<(i64, i64)>(bytes.as_bytes()), Err(Error::FingerprintMismatch { .. })));

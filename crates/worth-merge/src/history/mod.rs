@@ -39,6 +39,7 @@ use vstd::prelude::*;
 verus_items! {
     /// One retained commit as a walk reads it.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    // v2-guard: plain-data
     pub struct RetainedCommit {
         pub generation: u64,
         /// The first parent, `parent[0]`. A root has none.

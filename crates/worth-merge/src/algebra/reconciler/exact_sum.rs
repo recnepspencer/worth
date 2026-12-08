@@ -7,6 +7,7 @@ use vstd::prelude::*;
 verus_items! {
     /// A non-negative total of up to `2^128` magnitudes.
     #[derive(Debug, Clone, Copy)]
+    // v2-guard: plain-data
     pub struct WideTotal {
         pub high: u128,
         pub low: u128,
@@ -14,6 +15,7 @@ verus_items! {
 
     /// What was added and what was taken away, kept apart so no order of
     /// additions overflows.
+    // v2-guard: plain-data
     #[derive(Debug, Clone, Copy)]
     pub struct ExactSum {
         pub added: WideTotal,

@@ -48,14 +48,18 @@ fn fence_refuses_foreign_home_and_superseded_incarnation() {
         })
     );
     let foreign = HomeIncarnationFence::new(HomeId::from_bytes([2; 16]), HomeIncarnation::new(5));
-    assert!(matches!(current.admit(foreign), Err(Error::ForeignHome { .. })));
+    assert!(matches!(
+        current.admit(foreign),
+        Err(Error::ForeignHome { .. })
+    ));
 }
 
 #[test]
 fn exhausted_counters_refuse_instead_of_wrapping() {
     let last = EntityId::new(TableId::new(0), 0, u32::MAX);
     assert_eq!(last.next_generation(), None);
-    let fence = HomeIncarnationFence::new(HomeId::from_bytes([0; 16]), HomeIncarnation::new(u64::MAX));
+    let fence =
+        HomeIncarnationFence::new(HomeId::from_bytes([0; 16]), HomeIncarnation::new(u64::MAX));
     assert_eq!(fence.successor(), Err(Error::CounterExhausted));
 }
 
@@ -110,5 +114,9 @@ fn commit_id_is_a_pure_function_of_parents_and_delta() {
     assert_ne!(child, CommitId::derive(&[root], [3; 32]));
     let other = CommitId::derive(&[], [9; 32]);
     let merge = CommitId::derive(&[root, other], [4; 32]);
-    assert_ne!(merge, CommitId::derive(&[other, root], [4; 32]), "parent order is part of identity");
+    assert_ne!(
+        merge,
+        CommitId::derive(&[other, root], [4; 32]),
+        "parent order is part of identity"
+    );
 }

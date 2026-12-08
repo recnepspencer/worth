@@ -14,6 +14,7 @@ verus_items! {
 
     /// What a merge is asked to join, as its owner sees it.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    // v2-guard: plain-data
     pub struct MergeClaim {
         /// The commit the reference selects now.
         pub selected: u64,

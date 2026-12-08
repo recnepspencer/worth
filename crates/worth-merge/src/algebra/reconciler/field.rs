@@ -45,6 +45,7 @@ verus_items! {
 
     /// One field at a base and on both sides. Each policy reads its own part.
     #[derive(Debug, Clone, PartialEq, Eq)]
+    // v2-guard: plain-data
     pub struct FieldSides {
         pub base: Option<Vec<u8>>,
         pub target: Option<Vec<u8>>,

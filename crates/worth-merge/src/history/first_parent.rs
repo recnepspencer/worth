@@ -22,6 +22,7 @@ verus_items! {
 
     /// The only rule by which a reference moves without a commit of its own.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    // v2-guard: plain-data
     pub struct FirstParentFastForward {
         pub relation: FirstParentRelation,
         pub visited: usize,

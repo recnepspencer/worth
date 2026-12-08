@@ -8,6 +8,7 @@ use vstd::prelude::*;
 verus_items! {
     /// One commit to read, and what the walk knows reaches it.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    // v2-guard: plain-data
     pub struct FrontierCommit {
         pub generation: u64,
         pub commit: u64,

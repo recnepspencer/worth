@@ -9,6 +9,7 @@ use crate::kernel::{count_sum, stamp_max};
 /// `combine` must be associative with `empty` as its identity, so that a
 /// node's summary is the fold of its entries in key order whatever shape the
 /// tree takes.
+// v2-guard: law-trait
 pub trait Summary<K, V>: Clone {
     fn empty() -> Self;
     fn entry(key: &K, value: &V) -> Self;
@@ -41,6 +42,7 @@ impl<K, V> Summary<K, V> for Count {
 }
 
 /// A value that records the commit that last wrote it.
+// v2-guard: law-trait
 pub trait Stamped {
     fn stamp(&self) -> Stamp;
 }
