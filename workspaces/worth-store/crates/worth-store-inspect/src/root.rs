@@ -39,20 +39,7 @@ impl SelectedRoot {
         let current = read_selector(media, &bootstrap, RootSelectorRole::Current)?;
         let previous = read_selector(media, &bootstrap, RootSelectorRole::Previous)?;
         let bootstrap_generation = bootstrap.current_root().generation().get();
-        if let Some(current) = current {
-            let linked = previous.map(|selector| (selector.identity(), selector.root_generation()));
-            if current
-                .linked_selector()
-                .zip(current.linked_root_generation())
-                != linked
-            {
-                return Err(Denial::damaged("root_selector_link"));
-            }
-        } else if previous.is_some() {
-            return Err(Denial::damaged("root_selector_link"));
-        }
-        // Publication replaces the bootstrap catalog after the selectors.
-        // A newer selector is observable as staging until that final effect.
+        validate_selector_linkage(current, previous, bootstrap_generation)?;
         let manifest = read_manifest(media, format, bootstrap_generation)?;
         Ok(Self {
             store,
@@ -64,6 +51,40 @@ impl SelectedRoot {
                 previous_generation: previous.map(DurableRootSelector::root_generation),
             },
         })
+    }
+}
+
+fn validate_selector_linkage(
+    current: Option<DurableRootSelector>,
+    previous: Option<DurableRootSelector>,
+    published_generation: u64,
+) -> Result<(), Denial> {
+    let subject = "root_selector_link";
+    let Some(current) = current else {
+        return if previous.is_none() {
+            Ok(())
+        } else {
+            Err(Denial::damaged(subject))
+        };
+    };
+    let linked = previous.map(|selector| (selector.identity(), selector.root_generation()));
+    if current
+        .linked_selector()
+        .zip(current.linked_root_generation())
+        != linked
+        || previous.is_some_and(|selector| selector.root_generation() >= current.root_generation())
+    {
+        return Err(Denial::damaged(subject));
+    }
+    // A staged current selector can precede the catalog replacement. Its
+    // predecessor still identifies the published generation in that window.
+    let published = current.root_generation() == published_generation;
+    let staged =
+        previous.is_some_and(|selector| selector.root_generation() == published_generation);
+    if published || staged {
+        Ok(())
+    } else {
+        Err(Denial::damaged(subject))
     }
 }
 
@@ -126,6 +147,7 @@ fn read_selector(
     if selector.role() != role
         || selector.store_identity() != bootstrap.store_identity()
         || selector.format() != bootstrap.format()
+        || selector.identity().get() != selector.root_generation()
     {
         return Err(Denial::damaged(subject));
     }

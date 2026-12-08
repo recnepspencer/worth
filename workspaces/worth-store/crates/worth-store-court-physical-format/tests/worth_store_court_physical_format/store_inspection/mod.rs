@@ -88,6 +88,15 @@ fn damaged_page_and_wal_are_refused_without_writing() {
 }
 
 #[test]
+fn an_empty_wal_segment_is_refused_without_writing() {
+    let store = fixture::Store::new();
+    fs::write(store.wal(), []).unwrap();
+    let before = store.fingerprint();
+    assert_refusal(store.path(), "verify", &[], "DamagedArtifact");
+    assert_eq!(store.fingerprint(), before);
+}
+
+#[test]
 fn hardlinked_wal_is_refused_before_decoding_the_target() {
     let store = fixture::Store::new();
     let outside = tempfile::tempdir().unwrap();
@@ -118,13 +127,79 @@ fn symlinked_wal_is_refused_before_decoding_the_target() {
 #[test]
 fn a_selector_written_ahead_of_the_catalog_stays_unpublished() {
     let store = fixture::Store::new();
-    store.stage_new_root_selector();
+    store.write_root_selectors(2, Some(1));
     let before = store.fingerprint();
     let data = &execute(store.path(), "inspect", &[])["data"];
     assert_eq!(data["root_generation"], 1);
     assert_eq!(data["selectors"]["current_generation"], 2);
     assert_eq!(data["selectors"]["previous_generation"], 1);
     assert_eq!(store.fingerprint(), before);
+}
+
+#[test]
+fn verification_refuses_selectors_disjoint_from_the_catalog_or_linked_forward() {
+    for (current, previous) in [(3, Some(2)), (2, None), (1, Some(2))] {
+        let store = fixture::Store::new();
+        store.write_root_selectors(current, previous);
+        assert_refusal(store.path(), "verify", &[], "DamagedArtifact");
+    }
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn a_symlink_above_the_store_or_cursor_resolves_without_admitting_a_linked_store() {
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink as symlink_dir;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink as symlink_file;
+    #[cfg(windows)]
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+
+    let store = fixture::Store::new();
+    let verified = execute(store.path(), "verify", &[]);
+    let outside = tempfile::tempdir().unwrap();
+    let parent = store.path().parent().unwrap();
+    let ancestor = outside.path().join("store-parent");
+    symlink_dir(parent, &ancestor).unwrap();
+    let through_ancestor = ancestor.join(store.path().file_name().unwrap());
+    let linked_root = outside.path().join("linked-store");
+    symlink_dir(store.path(), &linked_root).unwrap();
+    assert_refusal(&linked_root, "verify", &[], "UntrustedMedia");
+
+    let cursor_dir = tempfile::tempdir().unwrap();
+    let saved_cursor = cursor_dir.path().join("cursor.json");
+    fs::write(&saved_cursor, verified.to_string()).unwrap();
+    let linked_cursor = outside.path().join("linked-cursor.json");
+    symlink_file(&saved_cursor, &linked_cursor).unwrap();
+    assert_refusal(
+        store.path(),
+        "verify",
+        &["--resume", linked_cursor.to_str().unwrap()],
+        "UntrustedMedia",
+    );
+    let cursor_link = outside.path().join("cursor-parent");
+    symlink_dir(cursor_dir.path(), &cursor_link).unwrap();
+    let cursor = cursor_link.join("cursor.json");
+    assert_eq!(execute(&through_ancestor, "verify", &[]), verified);
+    assert_eq!(
+        execute(
+            store.path(),
+            "verify",
+            &["--resume", cursor.to_str().unwrap()]
+        ),
+        verified
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_parent_component_above_the_store_resolves_at_admission() {
+    let store = fixture::Store::new();
+    let path = store
+        .path()
+        .join("..")
+        .join(store.path().file_name().unwrap());
+    assert_eq!(execute(&path, "verify", &[])["event"], "verified");
 }
 
 #[test]

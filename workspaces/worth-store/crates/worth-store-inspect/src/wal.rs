@@ -123,6 +123,9 @@ fn scan_segment(
     let mut file = media.artifact(path, SUBJECT)?;
     let mut result = Segment::default();
     let mut remaining = file.len();
+    if remaining == 0 {
+        return Err(Denial::damaged(SUBJECT));
+    }
     result.bytes = remaining;
     while remaining > 0 {
         let mut bytes = [0; WAL_FRAME_V1_HEADER_BYTES];

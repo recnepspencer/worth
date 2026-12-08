@@ -26,6 +26,7 @@ impl Store {
         let format = PhysicalRecordFormatDeclaration::builder().admit().unwrap();
         store.write_namespace(format);
         store.write_records(format);
+        store.write_root_selectors(1, None);
         store.write(
             WAL,
             &encode_wal_frame_v1(
@@ -43,7 +44,7 @@ impl Store {
         self.path().join(WAL)
     }
 
-    pub(super) fn stage_new_root_selector(&self) {
+    pub(super) fn write_root_selectors(&self, current_generation: u64, previous: Option<u64>) {
         use worth_store_physical_format::{
             DurableRootSelector, RootSelectorIdentity, RootSelectorRole,
         };
@@ -54,31 +55,33 @@ impl Store {
         )
         .published_identity();
         let format = PhysicalRecordFormatDeclaration::builder().admit().unwrap();
-        let previous_id = RootSelectorIdentity::new(1).unwrap();
-        let previous = DurableRootSelector::new(
-            store,
-            format,
-            previous_id,
-            RootSelectorRole::Previous,
-            1,
-            None,
-            None,
-        )
-        .unwrap();
+        let current_id = RootSelectorIdentity::new(current_generation).unwrap();
         let current = DurableRootSelector::new(
             store,
             format,
-            RootSelectorIdentity::new(2).unwrap(),
+            current_id,
             RootSelectorRole::Current,
-            2,
-            Some(previous_id),
-            Some(1),
+            current_generation,
+            previous.and_then(RootSelectorIdentity::new),
+            previous,
         )
         .unwrap();
-        self.write(
-            "families/records/root-previous.selector",
-            &previous.encode(),
-        );
+        if let Some(generation) = previous {
+            let previous = DurableRootSelector::new(
+                store,
+                format,
+                RootSelectorIdentity::new(generation).unwrap(),
+                RootSelectorRole::Previous,
+                generation,
+                Some(current_id),
+                Some(current_generation),
+            )
+            .unwrap();
+            self.write(
+                "families/records/root-previous.selector",
+                &previous.encode(),
+            );
+        }
         self.write("families/records/root-current.selector", &current.encode());
     }
 

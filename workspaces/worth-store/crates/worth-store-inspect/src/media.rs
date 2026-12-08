@@ -33,27 +33,22 @@ impl Media {
     }
 
     pub(crate) fn open(path: &Path) -> Result<Self, Denial> {
+        const SUBJECT: &str = "store_root";
         if path.as_os_str().is_empty() {
-            return Err(untrusted("store_root"));
+            return Err(untrusted(SUBJECT));
         }
-        let absolute =
-            std::path::absolute(path).map_err(|error| Denial::io("store_root", error))?;
-        let mut components = absolute.components().peekable();
-        let mut anchor = std::path::PathBuf::new();
-        while matches!(
-            components.peek(),
-            Some(Component::Prefix(_) | Component::RootDir)
-        ) {
-            anchor.push(components.next().expect("peeked root component"));
-        }
-        let mut root = Dir::open_ambient_dir(anchor, ambient_authority())
-            .map_err(|error| Denial::io("store_root", error))?;
-        for component in components {
-            let Component::Normal(name) = component else {
-                return Err(untrusted("store_root"));
-            };
-            root = open_child_dir(&root, name, "store_root")?;
-        }
+        let absolute = std::path::absolute(path).map_err(|error| Denial::io(SUBJECT, error))?;
+        // Resolve caller-supplied ancestors before confining reads to the
+        // selected Store directory. The Store entry itself must be a directory.
+        let root = match (absolute.parent(), absolute.file_name()) {
+            (Some(parent), Some(name)) => {
+                let parent = Dir::open_ambient_dir(parent, ambient_authority())
+                    .map_err(|error| Denial::io(SUBJECT, error))?;
+                open_child_dir(&parent, name, SUBJECT)?
+            }
+            _ => Dir::open_ambient_dir(absolute, ambient_authority())
+                .map_err(|error| Denial::io(SUBJECT, error))?,
+        };
         Ok(Self { root })
     }
 
@@ -94,6 +89,16 @@ impl Media {
 }
 
 impl Artifact {
+    pub(crate) fn open_external(
+        parent: &Path,
+        name: &OsStr,
+        subject: &'static str,
+    ) -> Result<Self, Denial> {
+        let dir = Dir::open_ambient_dir(parent, ambient_authority())
+            .map_err(|error| Denial::io(subject, error))?;
+        open_child_file(&dir, name, subject)
+    }
+
     pub(crate) fn len(&self) -> u64 {
         self.initial.len()
     }

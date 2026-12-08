@@ -1,8 +1,11 @@
 # Inspect a Store directory
 
 Use `worth-devtools store` on a closed Store Format v1 directory. The commands
-open media read-only, refuse symbolic links and multiply linked files, and
-report a typed refusal for retired Store formats.
+open media read-only, refuse symbolic links at the Store directory entry or
+inside it, refuse multiply linked files, and report a typed refusal for retired
+Store formats. Paths leading to the Store directory and to an external
+verification cursor resolve normally. The cursor file itself must also be a
+regular file with one link.
 
 ```text
 worth-devtools store inspect <DIR> [--json]

@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use super::{REPORT_PROTOCOL, REPORT_VERSION};
 use crate::{
-    media::Media, InspectionDenial as Denial, InspectionDenialKind as Kind, VerificationCursor,
+    media::Artifact, InspectionDenial as Denial, InspectionDenialKind as Kind, VerificationCursor,
 };
 
 const MAX_CURSOR_BYTES: usize = 4096;
@@ -19,8 +19,7 @@ pub(super) fn read(path: &Path) -> Result<VerificationCursor, Denial> {
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let name = path.file_name().ok_or_else(invalid)?;
-    let source = Media::open(parent)?;
-    let mut artifact = source.artifact(Path::new(name), SUBJECT)?;
+    let mut artifact = Artifact::open_external(parent, name, SUBJECT)?;
     if artifact.len() <= MAX_CURSOR_BYTES as u64 {
         let raw = artifact.read_at(0, artifact.len() as usize, MAX_CURSOR_BYTES)?;
         if let Ok(cursor) = serde_json::from_slice::<VerificationCursor>(&raw) {
