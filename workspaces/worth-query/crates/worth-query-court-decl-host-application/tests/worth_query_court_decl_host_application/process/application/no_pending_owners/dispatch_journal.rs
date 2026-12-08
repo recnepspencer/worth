@@ -228,7 +228,7 @@ fn stopped_at(
 
 #[test]
 fn a_stopped_dispatch_publication_readmits_its_actual_commit_without_a_second_frame() {
-    let (fixture, operation, _directory) = stopped_at(Seam::AfterRootReplacement, b"attempt");
+    let (fixture, operation, _directory) = stopped_at(Seam::AfterCommittedRootAdvance, b"attempt");
     let request = crate::workload::serial_request();
     let execution = ExecutionRequest::serial(&request);
     for _same_original in 0..2 {

@@ -142,7 +142,7 @@ impl StoppedQueryPublication {
 }
 #[test]
 fn a_stopped_query_publication_readmits_its_actual_commit_without_a_second_record() {
-    let original = StoppedQueryPublication::at(Seam::AfterRootReplacement);
+    let original = StoppedQueryPublication::at(Seam::AfterCommittedRootAdvance);
     let request = crate::workload::serial_request();
     let execution = ExecutionRequest::serial(&request);
     let Outcome::Committed(proof) = drive(original.medium.as_ref(), &original.frame, &execution)
