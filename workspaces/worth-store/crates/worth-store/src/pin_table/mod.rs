@@ -58,6 +58,7 @@ pub enum RootPinDropPolicy {
 /// Typed pin refusal. A refusal leaves the table unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RootPinDenial {
+    Shutdown(crate::physical_runtime::ShutdownFenceDenial),
     PinNotFound,
     DuplicatePin,
     /// The named parent pin is missing or no longer `Active`.

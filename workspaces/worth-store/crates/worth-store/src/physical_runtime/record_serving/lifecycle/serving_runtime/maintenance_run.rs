@@ -19,7 +19,10 @@ impl ServingPhysicalRuntime {
         request: &ExecutionRequest<'_, '_>,
         pass: impl FnOnce(&mut MaintenanceScope<'_>) -> R,
     ) -> Result<Result<R, ExecutorRefusal>, WorkCeilingDenial> {
-        self.parts
+        let Ok(parts) = self.admit_parts() else {
+            return Ok(Err(ExecutorRefusal::ShuttingDown));
+        };
+        parts
             .dispatch_admission
             .executor()
             .run_maintenance_within_request(request, pass)

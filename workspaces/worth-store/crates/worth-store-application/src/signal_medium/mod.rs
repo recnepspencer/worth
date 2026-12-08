@@ -104,25 +104,11 @@ impl StoreSignalMedium {
         let admission = SignalDurableOwnerAdmissionRegistry::new(binding, execution)?;
         Ok((funding, admission))
     }
-    pub(crate) fn physical_close_holder(
-        &self,
-        actual: &Arc<ServingPhysicalRuntime>,
-    ) -> crate::close::HomeSignalPhysicalHolder {
-        use crate::close::HomeSignalPhysicalHolder as Holder;
-        match self.serving.try_lock() {
-            Ok(share) => match share.as_ref() {
-                Some(share) if Arc::ptr_eq(share, actual) => {
-                    Holder::Retaining(self.binding.owner())
-                }
-                Some(_) | None => Holder::Released(self.binding.owner()),
-            },
-            Err(_) => Holder::InspectionBusy(self.binding.owner()),
-        }
-    }
+
     fn serving(&self) -> Result<Arc<ServingPhysicalRuntime>, D> {
         self.serving
-            .try_lock()
-            .map_err(|_| D::PublicationBusy)?
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .cloned()
             .ok_or(D::Unavailable)
@@ -216,7 +202,10 @@ impl SignalDurableMedium for StoreSignalMedium {
             SignalPublicationTaskPosture::Unsettled => return Err(D::PublicationUnresolved),
             SignalPublicationTaskPosture::Terminal => {}
         }
-        let mut serving = self.serving.try_lock().map_err(|_| D::PublicationBusy)?;
+        let mut serving = self
+            .serving
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if serving.is_none() {
             return Ok(());
         }

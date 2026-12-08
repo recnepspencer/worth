@@ -116,6 +116,9 @@ impl ServingPhysicalRuntime {
         bytes: u64,
         interruption: Interruption,
     ) -> Result<OrderedJournalBundlePublished, Failure> {
+        let _operation = self
+            .enter_serving_operation()
+            .map_err(super::admission::bundle_shutdown)?;
         let queue = self.group_commit_queue();
         let clock = self.monotonic_clock();
         let expiry = clock.now() + Duration::from_millis(deadline.signal_deadline().get());

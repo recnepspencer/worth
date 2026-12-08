@@ -21,6 +21,9 @@ impl ArtifactTreeMedia<'_> {
         allocator: &mut A,
     ) -> Result<Vec<ArtifactTreeDirectoryEntry>, ArtifactTreeAllocatedListingFailure<A::Denial>>
     {
+        let owner = self
+            .operation_owner()
+            .map_err(ArtifactTreeAllocatedListingFailure::Media)?;
         if self.listing_storage_requirement(maximum_entries).is_none() {
             return Err(unqualified().into());
         }
@@ -33,7 +36,7 @@ impl ArtifactTreeMedia<'_> {
         {
             use crate::filesystem_media::{artifact_tree_effects::begin, MediaOperationRole};
             let directory = self
-                .open_directory_with_allocator(directory, allocator)
+                .open_directory_with_allocator(&owner, directory, allocator)
                 .map_err(|failure| match failure {
                     super::ArtifactTreeAllocatedReadFailure::Media(failure) => {
                         ArtifactTreeAllocatedListingFailure::Media(failure)
@@ -52,7 +55,7 @@ impl ArtifactTreeMedia<'_> {
                         observed,
                     },
                 })?;
-            let attempt = begin(self.owner, MediaOperationRole::ListDirectory, 0);
+            let attempt = begin(&owner, MediaOperationRole::ListDirectory, 0);
             if let Some(error) = attempt.fail_before_error() {
                 attempt.denied();
                 return Err(ArtifactTreeFailure::io(
@@ -75,10 +78,7 @@ impl ArtifactTreeMedia<'_> {
                         attempt.denied();
                         return Err(failure);
                     }
-                    self.owner
-                        .boundary()
-                        .counters()
-                        .listing_batch(observed.len());
+                    owner.boundary().counters().listing_batch(observed.len());
                     // Existing PauseAfter observers now see only retained names
                     // and the listing roster, never disposed provider scratch.
                     attempt.completed(0);

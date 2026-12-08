@@ -1,4 +1,5 @@
 use super::{ArtifactTreeFailure, ArtifactTreeFailureKind, ArtifactTreeFile, ArtifactTreeMedia};
+use crate::filesystem_media::FilesystemMediaOwner;
 use crate::filesystem_media::{MediaOperationIdentity, MediaOwnerIdentity};
 use crate::{
     BackendQueueExecutionAdaptation, BackendQueueExecutionCompletion,
@@ -75,6 +76,12 @@ impl ArtifactTreeMedia<'_> {
         target: &mut [u8],
         binding: BackendQueueExecutionPlanBinding,
     ) -> ScheduledArtifactInspectionReadOutcome {
+        let owner = match self.operation_owner() {
+            Ok(owner) => owner,
+            Err(failure) => {
+                return ScheduledArtifactInspectionReadOutcome::DeniedBeforeEffect(failure)
+            }
+        };
         use ScheduledArtifactInspectionReadOutcome as Outcome;
         if target.len() != range.length() as usize {
             return Outcome::DeniedBeforeEffect(ArtifactTreeFailure::structural(
@@ -93,7 +100,7 @@ impl ArtifactTreeMedia<'_> {
                 ))
             }
         };
-        let mut file = match self.open_inspection_source(artifact, range.offset()) {
+        let mut file = match self.open_inspection_source(&owner, artifact, range.offset()) {
             Ok(file) => file,
             Err(failure) => return Outcome::DeniedBeforeEffect(failure),
         };
@@ -102,7 +109,7 @@ impl ArtifactTreeMedia<'_> {
             .try_clone()
             .and_then(|file| same_file::Handle::from_file(file.into_std()))
             .ok();
-        match super::exact_read_effect::execute(self.owner, &mut file, target) {
+        match super::exact_read_effect::execute(&owner, &mut file, target) {
             super::exact_read_effect::ExactReadEffect::DeniedBeforeEffect(failure) => {
                 Outcome::DeniedBeforeEffect(failure)
             }
@@ -134,7 +141,7 @@ impl ArtifactTreeMedia<'_> {
                 });
                 Outcome::Observed {
                     physical: ObservedArtifactInspectionRead {
-                        owner: self.owner.identity(),
+                        owner: owner.identity(),
                         store: self.store,
                         artifact: artifact.clone(),
                         range,
@@ -151,11 +158,12 @@ impl ArtifactTreeMedia<'_> {
 
     fn open_inspection_source(
         &self,
+        owner: &FilesystemMediaOwner,
         artifact: &ArtifactTreeFile,
         offset: u64,
     ) -> Result<cap_std::fs::File, ArtifactTreeFailure> {
-        let directory = self.open_directory(&artifact.directory)?;
-        let mut file = self.open_readable_file(&directory, &artifact.file_name)?;
+        let directory = self.open_directory(owner, &artifact.directory)?;
+        let mut file = self.open_readable_file(owner, &directory, &artifact.file_name)?;
         file.seek(SeekFrom::Start(offset)).map_err(|error| {
             ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
         })?;

@@ -7,6 +7,7 @@ use crate::physical_runtime::PhysicalMutationIdempotencyIssuanceDenial as Idempo
 impl fmt::Display for OrderedJournalDenial {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::Shutdown(_) => "the physical runtime is shutting down",
             Self::Unregistered => "the journal is not registered with this Store",
             Self::ServingRequiresInspection => "the physical runtime requires inspection",
         })
@@ -17,6 +18,7 @@ impl Error for OrderedJournalDenial {}
 impl fmt::Display for Idempotency {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::Shutdown(_) => "the physical runtime is shutting down",
             Self::DurabilityAuthorityReleased => "the durability authority was released",
             Self::LeaseGenerationExhausted => "idempotency lease generations are exhausted",
         })

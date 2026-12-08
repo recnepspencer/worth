@@ -16,6 +16,7 @@ use super::ServingPhysicalRuntime;
 /// Why the committed backlog was not published.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalCommittedBacklogFailure {
+    Shutdown(crate::physical_runtime::ShutdownFenceDenial),
     /// The WAL flush failed before any write: the chain stays queued.
     WalFlush,
     /// A write failed, or an earlier publication had: serving is revoked and
@@ -39,7 +40,8 @@ impl ServingPhysicalRuntime {
     /// Takes over soft-bound backlog publication for one background drainer.
     /// `None` while another drainer holds it.
     pub fn delegate_committed_backlog_drain(&self) -> Option<CommittedBacklogDrainLease> {
-        self.parts
+        let parts = self.admit_parts().ok()?;
+        parts
             .publication
             .delegate_committed_backlog_drain()
             .map(|delegation| CommittedBacklogDrainLease {
@@ -49,18 +51,27 @@ impl ServingPhysicalRuntime {
 
     /// Whether the backlog has reached the soft bound a drainer publishes at.
     pub fn committed_backlog_drain_due(&self) -> bool {
-        self.parts.publication.committed_backlog_drain_due()
+        let Ok(parts) = self.admit_parts() else {
+            return false;
+        };
+        parts.publication.committed_backlog_drain_due()
     }
 
     /// Resident bytes of unpublished WAL-first commits, including any chain
     /// taken by an in-flight publication.
     pub fn committed_backlog_bytes(&self) -> u64 {
-        self.parts.publication.committed_backlog_bytes()
+        let Ok(parts) = self.admit_parts() else {
+            return 0;
+        };
+        parts.publication.committed_backlog_bytes()
     }
 
     /// Publishes every unpublished WAL-first commit as one root, beside
     /// commits. Returns whether a root was published.
     pub fn publish_committed_backlog(&self) -> Result<bool, PhysicalCommittedBacklogFailure> {
-        self.parts.publication.publish_committed_backlog()
+        let parts = self
+            .admit_parts()
+            .map_err(PhysicalCommittedBacklogFailure::Shutdown)?;
+        parts.publication.publish_committed_backlog()
     }
 }

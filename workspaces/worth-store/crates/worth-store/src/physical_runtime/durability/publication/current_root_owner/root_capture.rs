@@ -1,6 +1,6 @@
 use worth_store_physical_format::DurablePhysicalRootManifest;
 
-#[cfg(feature = "certification-test-authority")]
+#[cfg(any(test, feature = "certification-test-authority"))]
 use super::CertificationReadRootCaptureStage;
 use super::PhysicalCurrentRootOwner;
 use crate::physical_runtime::durability::{CommittedInstallFence, CommittedRoot, MaterializedRoot};
@@ -182,14 +182,14 @@ impl PhysicalCurrentRootOwner {
         ),
         crate::physical_runtime::PhysicalReadProtectionDenial,
     > {
-        #[cfg(feature = "certification-test-authority")]
+        #[cfg(any(test, feature = "certification-test-authority"))]
         self.pause_capture_at(CertificationReadRootCaptureStage::BeforeRootLock);
         let _state = self.lock_publication_state();
         if self.lock_reclaim().is_some() {
             return Err(crate::physical_runtime::PhysicalReadProtectionDenial::ReclaimFenced);
         }
         let root = self.committed_snapshot();
-        #[cfg(feature = "certification-test-authority")]
+        #[cfg(any(test, feature = "certification-test-authority"))]
         self.pause_capture_at(
             CertificationReadRootCaptureStage::AfterObservationBeforeRegistration,
         );

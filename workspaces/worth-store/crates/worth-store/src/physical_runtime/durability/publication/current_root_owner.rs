@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 mod advance;
 mod advance_validation;
 mod blob_claim;
-#[cfg(feature = "certification-test-authority")]
+#[cfg(any(test, feature = "certification-test-authority"))]
 mod capture_pause;
 mod certificate_capacity;
 mod clean_reopen;
@@ -44,7 +44,7 @@ pub(in crate::physical_runtime) use serving_custody::ServingCheckpointCustody;
 pub(in crate::physical_runtime) use superseded_frames::SupersededCommittedFrames;
 #[cfg(feature = "certification-test-authority")]
 mod tier_epoch;
-#[cfg(feature = "certification-test-authority")]
+#[cfg(any(test, feature = "certification-test-authority"))]
 pub use capture_pause::{CertificationReadRootCapturePauseGate, CertificationReadRootCaptureStage};
 
 use worth_proof::NonEmpty;
@@ -90,7 +90,7 @@ pub(in crate::physical_runtime) struct PhysicalCurrentRootOwner {
     runtime_identity: crate::physical_runtime::RuntimeIdentity,
     recovery_allocation: crate::physical_runtime::PhysicalRecoveryAllocationAdmission,
     release_allocation: release_capacity::backing::ReleasePublicationAllocationOwner,
-    #[cfg(feature = "certification-test-authority")]
+    #[cfg(any(test, feature = "certification-test-authority"))]
     capture_pause: Mutex<Option<std::sync::Arc<capture_pause::ReadRootCapturePause>>>,
     read_protection: std::sync::Arc<crate::physical_runtime::stability::RootProtectionRegistry>,
     blob_claims: std::sync::Arc<blob_claim::BlobClaimRegistry>,

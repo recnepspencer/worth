@@ -44,9 +44,6 @@ impl RetiredApplicationHomeAllocation {
     }
 }
 
-mod physical_holders;
-pub use physical_holders::{ApplicationHomePhysicalCustodyHolders, HomeSignalPhysicalHolder};
-
 #[derive(Debug)]
 pub enum ApplicationHomeCloseDenial {
     ForeignCheckpointOperation,
@@ -65,7 +62,6 @@ pub enum ApplicationHomeCloseDenial {
     ),
     Execution(WorkCeilingDenial),
     Relational(RelationalSectionCloseDenial),
-    PhysicalCustodyRetained(ApplicationHomePhysicalCustodyHolders),
     PhysicalCustodyPhaseMismatch,
     PhysicalCloseStartFailed {
         kind: std::io::ErrorKind,

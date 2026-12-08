@@ -65,14 +65,16 @@ mod qualification_report;
 mod qualification_request;
 #[cfg(any(test, feature = "certification-test-authority"))]
 mod qualification_transaction;
+mod qualified;
 mod qualified_capabilities;
+mod qualified_owner;
 #[cfg(feature = "recovery-runtime-owner")]
 pub(crate) mod recovery_qualification;
 mod staged_namespace_write;
 mod synchronization;
 mod transfer;
 
-pub use admission::{AdmittedFilesystemMedia, QualifiedFilesystemMedia};
+pub use admission::AdmittedFilesystemMedia;
 pub use admitted_namespace::AdmittedStoreNamespace;
 pub use allocation::{
     AllocationRequest, MediaAllocationMode, MediaAllocationObservation, MediaAllocationOutcome,
@@ -207,6 +209,9 @@ pub use qualification_request::{
     FilesystemAccessContract, FilesystemAccessPosture, FilesystemQualificationMode,
     FilesystemQualificationRequest,
 };
+pub use qualified::QualifiedFilesystemMedia;
+#[cfg(feature = "store-runtime-owner")]
+pub use qualified::ServingFilesystemMedia;
 pub use qualified_capabilities::{
     AllocationLengthPosture, DataSyncMetadataPosture, MappedDurabilityPosture,
     MappedTruncationPosture, MediaCapabilityScope, QualifiedBaseMediaCapabilities,

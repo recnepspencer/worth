@@ -11,6 +11,8 @@ use super::{
 #[path = "media_owner_admission.rs"]
 mod admission;
 
+mod artifact_reservations;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilesystemMediaOwnerAdmissionDenial {
     Confinement(NamespaceConfinementDenial),
@@ -293,76 +295,6 @@ impl FilesystemMediaOwner {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         Ok(super::mutation_ownership::CoordinatedNamespaceMutation::new(ownership, sequence))
-    }
-
-    /// Admits a mutation of `paths` after closing an append handle related to
-    /// one of them; a handle of an unrelated artifact stays open.
-    pub(super) fn begin_artifact_mutation(
-        &self,
-        paths: Vec<String>,
-    ) -> Result<
-        super::artifact_mutation_coordinator::CoordinatedArtifactMutation<'_>,
-        FilesystemMediaOwnerAdmissionDenial,
-    > {
-        let ownership = self.admit_mutation()?;
-        let coordinated = self.artifact_mutations.coordinate(ownership, paths);
-        self.artifact_handles
-            .invalidate_related(coordinated.paths());
-        Ok(coordinated)
-    }
-
-    /// Admits an append or synchronization of `path`, keeping the append handle.
-    pub(super) fn begin_artifact_append_mutation(
-        &self,
-        path: String,
-    ) -> Result<
-        super::artifact_mutation_coordinator::CoordinatedArtifactMutation<'_>,
-        FilesystemMediaOwnerAdmissionDenial,
-    > {
-        let ownership = self.admit_mutation()?;
-        Ok(self.artifact_mutations.coordinate(ownership, vec![path]))
-    }
-
-    /// The coupled caches; `None` under a fault schedule (open per operation).
-    pub(super) fn artifact_handles(&self) -> Option<&super::artifact_tree::ArtifactHandleCaches> {
-        (!self.boundary.schedules_faults()).then_some(&self.artifact_handles)
-    }
-
-    /// `begin_artifact_mutation` under the namespace mutation lock.
-    pub(super) fn begin_artifact_namespace_mutation(
-        &self,
-        paths: Vec<String>,
-    ) -> Result<
-        super::artifact_mutation_coordinator::CoordinatedArtifactNamespaceMutation<'_>,
-        FilesystemMediaOwnerAdmissionDenial,
-    > {
-        let namespace = self.lock_namespace_mutation()?;
-        let coordinated = self
-            .artifact_mutations
-            .coordinate_namespace(namespace, paths);
-        self.artifact_handles
-            .invalidate_related(coordinated.paths());
-        Ok(coordinated)
-    }
-
-    /// Admits a range write of the existing file `path`, keeping the range handle.
-    pub(super) fn begin_artifact_range_write_mutation(
-        &self,
-        path: String,
-    ) -> Result<
-        super::artifact_mutation_coordinator::CoordinatedArtifactMutation<'_>,
-        FilesystemMediaOwnerAdmissionDenial,
-    > {
-        let ownership = self.admit_mutation()?;
-        let coordinated = self.artifact_mutations.coordinate(ownership, vec![path]);
-        self.artifact_handles
-            .invalidate_for_range_write(coordinated.paths());
-        Ok(coordinated)
-    }
-
-    #[cfg(test)]
-    pub(super) fn wait_until_artifact_mutation_is_contended(&self) {
-        self.artifact_mutations.wait_until_contended();
     }
 
     pub(super) fn require_owned_directory(

@@ -1,8 +1,9 @@
 mod current_root_owner;
 #[cfg(feature = "certification-test-authority")]
+pub use current_root_owner::CertificationReleaseHeadObservation;
+#[cfg(any(test, feature = "certification-test-authority"))]
 pub use current_root_owner::{
     CertificationReadRootCapturePauseGate, CertificationReadRootCaptureStage,
-    CertificationReleaseHeadObservation,
 };
 pub use current_root_owner::{ReleaseCertificateCapacityDenial, SelectedReleaseHeadDenial};
 mod failure;

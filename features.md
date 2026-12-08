@@ -68,6 +68,9 @@ WORTH can report storage health (disk usage, memory pressure, unfinished cleanup
 
 ### Clean Shutdown & Close-Blocker Reporting
 Closing a database refuses cleanly if active sessions, live watches, gestures, or open branch leases are still holding resources, and tells you exactly what is blocking shutdown instead of hanging or silently leaking work.
+
+At the physical Store boundary, fencing closes admission before draining active operations. Idle physical runtime handles can survive shutdown and the directory can reopen immediately after a successful close.
+
 - **Tie in when:** Adding any new long-lived handle or background lease — register it with close custody so shutdown accounts for it.
 
 ### Deterministic Clocks, Local Civil Calendars & Work Budgets

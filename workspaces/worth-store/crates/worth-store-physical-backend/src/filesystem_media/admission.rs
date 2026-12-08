@@ -1,14 +1,14 @@
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use worth_proof::ProofOutcome;
-use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
+#[cfg(any(test, feature = "certification-test-authority"))]
+use super::FilesystemQualificationMode;
 use super::{
-    FilesystemBackendProfile, FilesystemMediaOwner, FilesystemMediaOwnerAdmissionDenial,
-    FilesystemQualificationMode, FilesystemQualificationRequest, MediaQualificationDeferred,
-    MediaQualificationDenial, MediaQualificationFailure, MediaQualificationIdentity,
-    MediaQualificationPostOwnershipCause, MediaQualificationRebindRequired,
-    MediaQualificationStale, QualifiedMediaCapabilities, RootProfileQualificationBasis,
-    RootProfileQualificationReport,
+    FilesystemMediaOwner, FilesystemMediaOwnerAdmissionDenial, FilesystemQualificationRequest,
+    MediaQualificationDeferred, MediaQualificationDenial, MediaQualificationFailure,
+    MediaQualificationIdentity, MediaQualificationPostOwnershipCause,
+    MediaQualificationRebindRequired, MediaQualificationStale, QualifiedFilesystemMedia,
+    QualifiedMediaCapabilities, RootProfileQualificationBasis,
 };
 
 pub type AdmittedFilesystemMedia = ProofOutcome<
@@ -19,142 +19,6 @@ pub type AdmittedFilesystemMedia = ProofOutcome<
     MediaQualificationRebindRequired,
     MediaQualificationFailure,
 >;
-
-pub struct QualifiedFilesystemMedia {
-    owner: FilesystemMediaOwner,
-    profile: FilesystemBackendProfile,
-    basis: RootProfileQualificationBasis,
-    capabilities: QualifiedMediaCapabilities,
-    execution_capability: crate::AdmittedBackendCapabilityWitness,
-    store_identity: StableStoreIdentity,
-    mode: FilesystemQualificationMode,
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(crate) wal_observation_incarnations: std::sync::atomic::AtomicU64,
-}
-
-impl QualifiedFilesystemMedia {
-    pub(super) const fn artifact_tree_owner(&self) -> &FilesystemMediaOwner {
-        &self.owner
-    }
-
-    pub fn profile(&self) -> &FilesystemBackendProfile {
-        &self.profile
-    }
-
-    pub fn basis(&self) -> &RootProfileQualificationBasis {
-        &self.basis
-    }
-
-    pub fn qualification_report(&self) -> RootProfileQualificationReport {
-        RootProfileQualificationReport::new(self.basis.binding().clone())
-    }
-
-    pub fn capabilities(&self) -> &QualifiedMediaCapabilities {
-        &self.capabilities
-    }
-
-    /// Whether installed fault or pause rules are keyed to the exact sequence
-    /// of this media's operations. A caller that may overlap independent
-    /// effects runs them one at a time, in canonical order, while this holds.
-    pub fn orders_operations_exactly(&self) -> bool {
-        self.owner.boundary().schedules_faults()
-    }
-
-    pub(super) const fn execution_capability(&self) -> &crate::AdmittedBackendCapabilityWitness {
-        &self.execution_capability
-    }
-
-    /// Produces only a capability-kind claim for scheduler planning. This does
-    /// not expose the media owner, mutation lease, or execution witness.
-    #[cfg(feature = "store-runtime-owner")]
-    pub fn scheduler_capability_claim(
-        &self,
-        kind: crate::BackendCapabilityKind,
-        evidence: crate::CapabilityEvidenceClass,
-    ) -> Result<crate::BackendCapabilityClaimWitness, crate::BackendCapabilityAdmissionDenial> {
-        self.execution_capability.require(kind, evidence)
-    }
-
-    pub const fn store_identity(&self) -> StableStoreIdentity {
-        self.store_identity
-    }
-
-    pub const fn mode(&self) -> FilesystemQualificationMode {
-        self.mode
-    }
-
-    pub fn mutation_owner(&self) -> super::MutationOwnerObservation {
-        self.owner.mutation_owner()
-    }
-
-    pub fn counters(&self) -> super::MediaCounterSnapshot {
-        self.owner.counters()
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub fn certification_fail_next_removal_directory_sync(&self) {
-        self.owner.certification_fail_next_removal_directory_sync();
-    }
-
-    pub fn counter_observer(&self) -> super::MediaCounterObserver {
-        self.owner.counter_observer()
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    #[doc(hidden)]
-    pub fn certification_confinement_probe(
-        &self,
-        _authority: super::CertificationMediaFaultAuthority,
-        component: &str,
-    ) -> Result<(), super::NamespaceConfinementDenial> {
-        self.owner.certification_confinement_probe(component)
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    #[doc(hidden)]
-    pub fn certification_staging_effect_probe(
-        &self,
-        _authority: super::CertificationMediaFaultAuthority,
-        component: &str,
-    ) -> super::CertificationConfinementEffect {
-        self.owner.certification_staging_effect_probe(component)
-    }
-
-    pub fn close(self) -> super::OwnershipReleaseOutcome {
-        let Self {
-            owner,
-            profile,
-            basis,
-            capabilities,
-            execution_capability: _,
-            store_identity: _,
-            mode: _,
-            #[cfg(feature = "recovery-runtime-owner")]
-                wal_observation_incarnations: _,
-        } = self;
-        drop((profile, basis, capabilities));
-        owner.close()
-    }
-
-    #[cfg(test)]
-    pub(super) fn into_runtime_parts(
-        self,
-    ) -> (
-        FilesystemMediaOwner,
-        FilesystemBackendProfile,
-        RootProfileQualificationBasis,
-        QualifiedMediaCapabilities,
-        StableStoreIdentity,
-    ) {
-        (
-            self.owner,
-            self.profile,
-            self.basis,
-            self.capabilities,
-            self.store_identity,
-        )
-    }
-}
 
 impl FilesystemMediaOwner {
     pub(crate) fn qualify(mut request: FilesystemQualificationRequest) -> AdmittedFilesystemMedia {
@@ -347,7 +211,11 @@ impl FilesystemMediaOwner {
         );
         let store_identity = admitted_identity.stable_identity();
         worth_proof::TransitionOutcome::success(QualifiedFilesystemMedia {
-            owner,
+            counters: owner.counter_observer(),
+            mutation_owner: owner.mutation_owner(),
+            orders_operations_exactly: owner.boundary().schedules_faults(),
+            owner: RwLock::new(Some(owner)),
+            release: std::sync::OnceLock::new(),
             profile,
             basis: RootProfileQualificationBasis::new(binding),
             capabilities,

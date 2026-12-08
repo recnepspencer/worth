@@ -32,8 +32,8 @@ impl RecordPublicationDirector {
     #[cfg(feature = "certification-test-authority")]
     pub(in crate::physical_runtime) fn certification_try_hold_retirement_owner(
         &self,
-    ) -> Option<super::retirement_lane::RetirementLaneClaim<'_>> {
-        self.try_begin_retirement()
+    ) -> Option<super::retirement_lane::OwnedRetirementLaneClaim> {
+        self.retirement_owner.claim_owned()
     }
 
     pub(in crate::physical_runtime) fn completed_displaced_exact(

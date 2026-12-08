@@ -3,8 +3,6 @@
 mod cold_source;
 mod global_section;
 mod journal_medium;
-#[cfg(debug_assertions)]
-mod physical_owner_labels;
 mod recovered_history;
 mod recovered_transitions;
 mod resolution;

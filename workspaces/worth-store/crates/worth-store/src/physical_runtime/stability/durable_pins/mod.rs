@@ -149,6 +149,10 @@ impl<'runtime> PhysicalRootPins<'runtime> {
 
     /// Admit one in-process reader loan; `Expiring` and `Expired` pins refuse.
     pub fn loan(&self, pin: RootPinId) -> Result<PhysicalRootPinLoan<'runtime>, RootPinDenial> {
+        let _operation = self
+            .serving
+            .enter_serving_operation()
+            .map_err(RootPinDenial::Shutdown)?;
         PhysicalRootPinLoan::admit(self.serving, pin)
     }
 

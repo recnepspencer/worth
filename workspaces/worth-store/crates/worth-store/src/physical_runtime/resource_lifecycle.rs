@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use super::diagnostics::RuntimeCounterCells;
 
+#[derive(Clone)]
 pub(crate) struct ResourceLifecycle {
     counters: Arc<RuntimeCounterCells>,
 }

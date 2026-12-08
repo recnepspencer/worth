@@ -6,6 +6,7 @@ use super::{
 use crate::filesystem_media::artifact_tree::{
     ArtifactTreeFailure, ArtifactTreeFailureKind, ArtifactTreeMedia,
 };
+use crate::filesystem_media::FilesystemMediaOwner;
 use crate::{
     filesystem_media::MediaOperationIdentity, BackendQueueExecutionAdaptation,
     BackendQueueExecutionPlanBinding,
@@ -56,11 +57,12 @@ impl ArtifactTreeMedia<'_> {
 
     fn completed(
         &self,
+        owner: &FilesystemMediaOwner,
         effect: ArtifactTreePublicationEffect,
         operation: MediaOperationIdentity,
     ) -> ArtifactTreePublicationEffectOutcome {
         ArtifactTreePublicationEffectOutcome::Completed(CompletedArtifactTreePublicationEffect {
-            owner: self.owner.identity(),
+            owner: owner.identity(),
             store: self.store,
             operation,
             effect,
@@ -69,6 +71,7 @@ impl ArtifactTreeMedia<'_> {
 
     fn indeterminate(
         &self,
+        owner: &FilesystemMediaOwner,
         effect: ArtifactTreePublicationEffect,
         operation: MediaOperationIdentity,
         error: Option<&std::io::Error>,
@@ -80,7 +83,7 @@ impl ArtifactTreeMedia<'_> {
         ArtifactTreePublicationEffectOutcome::Indeterminate(
             IndeterminateArtifactTreePublicationEffect {
                 failure,
-                owner: self.owner.identity(),
+                owner: owner.identity(),
                 store: self.store,
                 operation,
                 effect,

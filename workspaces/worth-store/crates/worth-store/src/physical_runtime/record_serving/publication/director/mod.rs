@@ -40,7 +40,7 @@ mod pre_seal_cancellation;
 mod publication_retention;
 pub(in crate::physical_runtime) use publication_retention::AdmittedPublicationRetention;
 #[cfg(feature = "certification-test-authority")]
-pub(in crate::physical_runtime) use retirement_lane::RetirementLaneClaim;
+pub(in crate::physical_runtime) use retirement_lane::OwnedRetirementLaneClaim;
 mod record_anchor_planning;
 mod record_append_fingerprint;
 mod recovery;
@@ -102,7 +102,7 @@ pub(in crate::physical_runtime) struct RecordPublicationDirector {
     access: AdmittedRecordAccessPolicy,
     residue: RecordPublicationResidueObservation,
     preparation: Mutex<RecordPreparationState>,
-    retirement_owner: retirement_lane::RetirementLane,
+    retirement_owner: Arc<retirement_lane::RetirementLane>,
     retirement_release: Mutex<Option<retirement_release::PendingRetirementRelease>>,
     arena_evacuation: Mutex<Option<arena_evacuation::ArenaEvacuationProgress>>,
     extent_copy: Mutex<Option<extent_copy::ExtentCopySession>>,
@@ -126,18 +126,6 @@ pub(in crate::physical_runtime) struct RecordPublicationDirector {
     fail_next_committed_frame_write: AtomicBool,
     #[cfg(feature = "certification-test-authority")]
     elapsed_deadline_span: std::sync::atomic::AtomicU64,
-}
-
-pub(in crate::physical_runtime) struct RecordPublicationTerminalState {
-    pub(in crate::physical_runtime) residue: RecordPublicationResidueObservation,
-    pub(in crate::physical_runtime) mutations:
-        crate::physical_runtime::durability::PhysicalMutationTerminalState,
-    pub(in crate::physical_runtime) roots: crate::physical_runtime::PhysicalRecoveryRootBasis,
-    pub(in crate::physical_runtime) wal_tail: crate::physical_runtime::PhysicalRecoveryWalTail,
-    pub(in crate::physical_runtime) wal_observation:
-        crate::physical_runtime::PhysicalWalObservation,
-    pub(in crate::physical_runtime) performance_witness:
-        worth_store_physical_format::StorePhysicalBoundaryWitness,
 }
 
 pub(in crate::physical_runtime) struct RecordPublicationFoundation {

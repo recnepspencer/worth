@@ -25,6 +25,19 @@ pub struct HomeLifecycleHooks<Context, Error> {
 }
 
 impl<Context, Error> HomeLifecycleHooks<Context, Error> {
+    // This context owns close custody only. Other events are owned by their
+    // existing Home paths and are not dispatched through this registration.
+    pub(crate) const fn for_shutdown(
+        shutdown: fn(&mut Context, ShutdownFlushPolicy) -> Result<(), Error>,
+    ) -> Self {
+        Self {
+            open: |_| Ok(()),
+            checkpoint: |_| Ok(()),
+            fork: |_| Ok(()),
+            shutdown,
+        }
+    }
+
     fn invoke(&self, context: &mut Context, event: HomeLifecycleEvent) -> Result<(), Error> {
         match event {
             HomeLifecycleEvent::Open => (self.open)(context),

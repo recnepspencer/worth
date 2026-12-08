@@ -19,12 +19,18 @@ impl ServingPhysicalRuntime {
         &self,
         budget: crate::physical_runtime::PhysicalReclaimBudget,
     ) -> crate::physical_runtime::PhysicalReclaimPass {
+        let Ok(parts) = self.admit_parts() else {
+            return crate::physical_runtime::PhysicalReclaimPass {
+                end: refused_reclaim(),
+                ..empty_reclaim_pass()
+            };
+        };
         use crate::physical_runtime::executor::{AdmissibleWork, IoLane, MaintenanceBudget};
         let mut pass = empty_reclaim_pass();
         // No request funds this pass and no caller can cancel it: only the
         // executor's shutdown, observed at every step, ends it early.
         let work = AdmissibleWork::shutdown_bound(IoLane::BackgroundMaintenance);
-        let stepped = self.parts.dispatch_admission.executor().run_maintenance(
+        let stepped = parts.dispatch_admission.executor().run_maintenance(
             work,
             MaintenanceBudget::unbounded(),
             |scope| self.reclaim_checked(budget, &mut pass, scope),
@@ -72,12 +78,16 @@ impl ServingPhysicalRuntime {
         pass: &mut crate::physical_runtime::PhysicalReclaimPass,
         scope: &mut crate::physical_runtime::executor::MaintenanceScope<'_>,
     ) -> Result<(), worth_execution::WorkCeilingDenial> {
+        let Ok(parts) = self.admit_parts() else {
+            pass.end = refused_reclaim();
+            return Ok(());
+        };
         let mut admit = || scope.admit();
         admit()?;
         // Reclaim changes only a root on media: publish the WAL-first commits
         // first, as every root-changing publication does. Until they are on
         // media no reclaim root may stack on them: the pass ends unresolved.
-        if self.parts.publication.publish_committed_chain().is_err() {
+        if parts.publication.publish_committed_chain().is_err() {
             pass.end = crate::physical_runtime::PhysicalReclaimPassEnd::Denied(
                 crate::physical_runtime::PhysicalRetirementDenial::Unresolved,
             );
@@ -87,17 +97,15 @@ impl ServingPhysicalRuntime {
             PhysicalReclaimPassEnd as End, PhysicalRetirementDenial as Denial,
         };
         let (discovered, pending, discovery_failure) = if budget.max_bytes() > 0 {
-            self.parts
-                .publication
-                .charge_superseded_inline_generations(
-                    usize::try_from(budget.max_artifacts()).unwrap_or(usize::MAX),
-                    &mut admit,
-                )?
+            parts.publication.charge_superseded_inline_generations(
+                usize::try_from(budget.max_artifacts()).unwrap_or(usize::MAX),
+                &mut admit,
+            )?
         } else {
             (0, false, None)
         };
         pass.discovered_superseded = discovered;
-        self.parts
+        parts
             .publication
             .reclaim_pass_checked(&self.checkpoints(), budget, pass, admit)?;
         if let Some(denial) = discovery_failure {
@@ -122,14 +130,16 @@ impl ServingPhysicalRuntime {
 
     /// A planning hint; only the allocator's locked batch claim admits work.
     pub(in crate::physical_runtime) fn arena_range_occupancy(&self) -> Option<(usize, usize)> {
-        self.parts.publication.arena_range_occupancy()
+        let parts = self.admit_parts().ok()?;
+        parts.publication.arena_range_occupancy()
     }
 
     pub(in crate::physical_runtime) fn completed_displaced_exact(
         &self,
         expected: crate::physical_runtime::durability::DisplacedArtifact,
     ) -> Option<crate::physical_runtime::durability::DisplacedArtifact> {
-        self.parts.publication.completed_displaced_exact(expected)
+        let parts = self.admit_parts().ok()?;
+        parts.publication.completed_displaced_exact(expected)
     }
 
     pub(in crate::physical_runtime) fn retire_displaced_artifact(
@@ -138,7 +148,10 @@ impl ServingPhysicalRuntime {
         Option<crate::physical_runtime::durability::DisplacedArtifact>,
         crate::physical_runtime::PhysicalRetirementDenial,
     > {
-        self.parts
+        let parts = self
+            .admit_parts()
+            .map_err(|_| crate::physical_runtime::PhysicalRetirementDenial::Waiting)?;
+        parts
             .publication
             .retire_displaced_artifact(&self.checkpoints())
     }

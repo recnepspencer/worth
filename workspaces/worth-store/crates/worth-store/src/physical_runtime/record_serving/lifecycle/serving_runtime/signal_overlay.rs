@@ -97,6 +97,7 @@ impl ServingPhysicalRuntime {
         request: &ExecutionRequest<'_, '_>,
         inspect: impl FnOnce(&[u8]) -> Option<R>,
     ) -> Option<R> {
+        let _operation = self.fence.enter_op().ok()?;
         let (_memory, bytes) = self.read_signal_overlay_page(key, max_bytes, request)?;
         inspect(&bytes)
     }
@@ -112,7 +113,8 @@ impl ServingPhysicalRuntime {
         branch_is_retained: impl FnOnce() -> bool,
     ) -> Option<()> {
         request.consult().ok()?;
-        let _publication = self.signal_overlay_publication.try_lock().ok()?;
+        let _operation = self.fence.enter_op().ok()?;
+        let _publication = self.claim_signal_overlay_publication()?;
         if !branch_is_retained() {
             return None;
         }
@@ -178,11 +180,26 @@ impl ServingPhysicalRuntime {
     }
 
     pub(super) fn signal_overlay_media(&self) -> ArtifactTreeMedia<'_> {
-        self.parts
-            .work_runtime
-            .executor
-            .record_serving_media()
-            .artifact_tree()
+        self.media.artifact_tree()
+    }
+}
+
+pub(super) struct SignalOverlayPublication<'a>(&'a std::sync::atomic::AtomicBool);
+
+impl Drop for SignalOverlayPublication<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+impl ServingPhysicalRuntime {
+    pub(super) fn claim_signal_overlay_publication(&self) -> Option<SignalOverlayPublication<'_>> {
+        use std::sync::atomic::Ordering::{Acquire, Relaxed};
+        let claimed = &self.signal_overlay_publication;
+        claimed
+            .compare_exchange(false, true, Acquire, Relaxed)
+            .ok()?;
+        Some(SignalOverlayPublication(claimed))
     }
 }
 

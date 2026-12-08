@@ -27,7 +27,9 @@ pub struct PhysicalStoreAbortOutcome {
 }
 
 impl PhysicalStoreCloseOutcome {
-    pub(super) fn from_shutdown(shutdown: ServingShutdownOutcome<ClosedRuntime>) -> Self {
+    pub(in crate::physical_runtime) fn from_shutdown(
+        shutdown: ServingShutdownOutcome<ClosedRuntime>,
+    ) -> Self {
         if shutdown_requires_inspection(&shutdown) {
             Self::InspectionRequired {
                 shutdown,
@@ -81,8 +83,14 @@ impl PhysicalStoreCloseOutcome {
 impl PhysicalStoreAbortOutcome {
     pub(in crate::physical_runtime) fn execute(parts: PhysicalStoreInstanceParts) -> Self {
         let progress = PhysicalStoreCloseProgressOwner::new();
+        Self::from_shutdown(parts.abort(progress))
+    }
+
+    pub(in crate::physical_runtime) fn from_shutdown(
+        shutdown: ServingShutdownOutcome<AbortedRuntime>,
+    ) -> Self {
         Self {
-            shutdown: parts.abort(progress),
+            shutdown,
             phases: CLOSE_PHASES,
         }
     }

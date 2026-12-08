@@ -81,6 +81,7 @@ fn positioned_write_holds_the_path_until_replacement_finishes_after_it() {
         let replacement = scope.spawn(move || replacement_tree.replace(&candidate, &current));
         media
             .artifact_tree_owner()
+            .unwrap()
             .wait_until_artifact_mutation_is_contended();
         assert_eq!(
             media
@@ -136,6 +137,7 @@ fn replacement_first_forces_the_later_write_to_open_the_replacement() {
         let write = scope.spawn(move || write_tree.write_exact_at(&current, coordinate, &[9; 64]));
         media
             .artifact_tree_owner()
+            .unwrap()
             .wait_until_artifact_mutation_is_contended();
         gate.release();
         replacement.join().unwrap().unwrap();

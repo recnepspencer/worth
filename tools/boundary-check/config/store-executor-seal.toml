@@ -62,10 +62,6 @@ path = "workspaces/worth-store/crates/worth-store-application/src/signal_medium/
 count = 2
 
 [[try_lock.allowed]]
-path = "workspaces/worth-store/crates/worth-store-application/src/signal_medium/mod.rs"
-count = 3
-
-[[try_lock.allowed]]
 path = "workspaces/worth-store/crates/worth-store-application/src/signal_medium/publication_task.rs"
 count = 3
 
@@ -80,10 +76,6 @@ count = 1
 [[try_lock.allowed]]
 path = "workspaces/worth-store/crates/worth-store-application/src/world_section/publication_task/registry.rs"
 count = 2
-
-[[try_lock.allowed]]
-path = "workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/standalone_signal.rs"
-count = 1
 
 [[try_lock.allowed]]
 path = "workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/observation/allocation_events/release.rs"
@@ -111,14 +103,6 @@ count = 1
 
 [[try_lock.allowed]]
 path = "workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/root_capture.rs"
-count = 1
-
-[[try_lock.allowed]]
-path = "workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay.rs"
-count = 1
-
-[[try_lock.allowed]]
-path = "workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay_reclaim.rs"
 count = 1
 
 [[try_lock.allowed]]

@@ -155,6 +155,10 @@ impl PhysicalRuntimeCore {
         super::lifecycle::LifecycleTerminationGuard::new(self.shutdown.lifecycle_state())
     }
 
+    pub(super) fn observation_lifecycle(&self) -> ResourceLifecycle {
+        self.resource_lifecycle.clone()
+    }
+
     pub(super) fn media_observation_parts(
         &self,
     ) -> (

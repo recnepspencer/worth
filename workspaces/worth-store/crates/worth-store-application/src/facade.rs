@@ -18,8 +18,7 @@ pub use crate::checkpoint::{
 };
 pub use crate::close::{
     ApplicationHomeCloseDenial, ApplicationHomeCloseOutcome, ApplicationHomeClosePosture,
-    ApplicationHomePhysicalCustodyHolders, ApplicationHomeRecoveryCustody,
-    HomeSignalPhysicalHolder, RetiredApplicationHomeAllocation,
+    ApplicationHomeRecoveryCustody, RetiredApplicationHomeAllocation,
 };
 pub use crate::deadline::ApplicationHomeDeadlineDenial;
 pub use crate::descriptor::transition_binding::ApplicationHomeTransitionBindingRefused;

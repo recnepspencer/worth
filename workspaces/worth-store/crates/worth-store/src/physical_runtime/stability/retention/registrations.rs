@@ -201,7 +201,7 @@ impl RootProtectionRegistry {
         }
     }
 
-    pub(in crate::physical_runtime::stability) fn revoke(&self) {
+    pub(in crate::physical_runtime) fn revoke(&self) {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

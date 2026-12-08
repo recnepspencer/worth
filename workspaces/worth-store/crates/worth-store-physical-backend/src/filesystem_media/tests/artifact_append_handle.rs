@@ -39,6 +39,7 @@ fn opens(media: &QualifiedFilesystemMedia) -> u64 {
 fn cached(media: &QualifiedFilesystemMedia) -> Option<String> {
     media
         .artifact_tree_owner()
+        .unwrap()
         .artifact_handles()
         .and_then(ArtifactHandleCaches::cached_append_key)
 }
@@ -163,7 +164,10 @@ fn lost_ownership_closes_the_handle() {
     let media = qualified(&parent.path().join("lost"), MediaFaultSchedule::default());
     let (_, segment) = segment(&media);
     assert!(append(&media, &segment, 4));
-    media.artifact_tree_owner().invalidate_mutation_authority();
+    media
+        .artifact_tree_owner()
+        .unwrap()
+        .invalidate_mutation_authority();
     assert_eq!(cached(&media), None);
     assert!(!append(&media, &segment, 12), "no authority, no append");
     assert_eq!(cached(&media), None);
@@ -310,7 +314,8 @@ fn a_related_mutation_voids_an_outstanding_lease() {
     let media = qualified(&parent.path().join("leased"), MediaFaultSchedule::default());
     let (_, segment) = segment(&media);
     assert!(append(&media, &segment, 4));
-    let cache = media.artifact_tree_owner().artifact_handles().unwrap();
+    let owner = media.artifact_tree_owner().unwrap();
+    let cache = owner.artifact_handles().unwrap();
     let key = segment.coordination_key();
     for (path, kept) in [
         ("families/data/00000001.dat", true),
@@ -333,10 +338,14 @@ fn lost_ownership_seals_in_flight_append_handle_restore() {
     let (_, segment) = segment(&media);
     assert!(append(&media, &segment, 4));
     let key = segment.coordination_key();
-    let cache = media.artifact_tree_owner().artifact_handles().unwrap();
+    let owner = media.artifact_tree_owner().unwrap();
+    let cache = owner.artifact_handles().unwrap();
     let (lease, open) = cache.take_append(&key);
     let open = open.expect("warm append cached the segment handle");
-    media.artifact_tree_owner().invalidate_mutation_authority();
+    media
+        .artifact_tree_owner()
+        .unwrap()
+        .invalidate_mutation_authority();
     cache.restore_append(lease, open);
     assert_eq!(
         cached(&media),

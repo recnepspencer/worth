@@ -29,6 +29,11 @@ for disclosed rows, `session.read` for a derived answer and `session.snapshot` t
 read several queries or derived answers at one pinned committed basis. On shutdown use `home.retire(policy)`. A refusal
 retains the owner and offers `retry(policy)`. See [Use an Application Home](application-home.md).
 
+Store integrators who own a physical runtime can use `ServingPhysicalRuntime::begin_shutdown`
+to fence admission, then `finish_shutdown` to drain active calls and release directory custody.
+Use `FlushAndClose` for a clean durability close or `ImmediateFenceClose` to stop without a
+checkpoint flush.
+
 ### Home handles
 
 | Handle | Tasks and entry points | Guide |

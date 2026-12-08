@@ -130,7 +130,7 @@ fn serve(signal: &UpkeepSignal, source: &BacklogSource, drain: CommittedBacklogD
                 return;
             }
             // The Home released its serving runtime: nothing is left to drain.
-            Some(None) => return,
+            Some(None) | Some(Some(Err(PhysicalCommittedBacklogFailure::Shutdown(_)))) => return,
             Some(Some(Err(PhysicalCommittedBacklogFailure::PublicationStopped))) => {
                 exit.failure = Some(UpkeepFailure::PublicationStopped);
                 return;

@@ -18,6 +18,9 @@ use crate::physical_runtime::{
 impl ServingPhysicalRuntime {
     /// Cache discovery is unnecessary on Homes that have never published a page.
     pub fn has_signal_overlay_roots(&self) -> bool {
+        let Ok(_operation) = self.fence.enter_op() else {
+            return false;
+        };
         let Some(family) = signal_overlay_family() else {
             return false;
         };
@@ -61,10 +64,13 @@ impl ServingPhysicalRuntime {
         pass: &mut PhysicalReclaimPass,
         work: &mut MapKernelContext<'_, '_>,
     ) -> Result<End, WorkCeilingDenial> {
+        let Ok(_operation) = self.fence.enter_op() else {
+            return Ok(End::Denied(Denial::Waiting));
+        };
         let Some(family) = signal_overlay_family() else {
             return Ok(End::Denied(Denial::Delete));
         };
-        let Ok(_publication) = self.signal_overlay_publication.try_lock() else {
+        let Some(_publication) = self.claim_signal_overlay_publication() else {
             return Ok(End::Denied(Denial::Waiting));
         };
         let store = self.store_identity();

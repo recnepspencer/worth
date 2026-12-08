@@ -110,12 +110,16 @@ impl ArtifactTreeMedia<'_> {
         coordinate: RecordFrameCoordinate,
         target: &mut [u8],
     ) -> ArtifactRangeReadOutcome {
+        let owner = match self.operation_owner() {
+            Ok(owner) => owner,
+            Err(failure) => return ArtifactRangeReadOutcome::DeniedBeforeEffect(failure),
+        };
         if target.len() != coordinate.length() as usize
             || artifact.file_name != coordinate.artifact().file_name()
         {
             return denied(ArtifactTreeFailureKind::AccessLimitExceeded);
         }
-        let cache = self.owner.artifact_handles();
+        let cache = owner.artifact_handles();
         let (key, lease, cached) = match cache {
             Some(cache) => {
                 let key = artifact.coordination_key();
@@ -127,11 +131,11 @@ impl ArtifactTreeMedia<'_> {
         let mut file = match cached {
             Some(cached) => cached.file,
             None => {
-                let directory = match self.open_directory(&artifact.directory) {
+                let directory = match self.open_directory(&owner, &artifact.directory) {
                     Ok(directory) => directory,
                     Err(failure) => return ArtifactRangeReadOutcome::DeniedBeforeEffect(failure),
                 };
-                match self.open_readable_file(&directory, &artifact.file_name) {
+                match self.open_readable_file(&owner, &directory, &artifact.file_name) {
                     Ok(file) => file,
                     Err(failure) => return ArtifactRangeReadOutcome::DeniedBeforeEffect(failure),
                 }
@@ -141,7 +145,7 @@ impl ArtifactTreeMedia<'_> {
             Some(end) => end,
             None => return denied(ArtifactTreeFailureKind::AccessLimitExceeded),
         };
-        match super::super::artifact_tree_effects::artifact_file_length(self.owner, &file) {
+        match super::super::artifact_tree_effects::artifact_file_length(&owner, &file) {
             Ok(length) if end <= length => {}
             Ok(_) => return denied(ArtifactTreeFailureKind::Damaged),
             Err(failure) => return ArtifactRangeReadOutcome::DeniedBeforeEffect(failure),
@@ -152,12 +156,12 @@ impl ArtifactTreeMedia<'_> {
                 &error,
             ));
         }
-        let outcome = match super::exact_read_effect::execute(self.owner, &mut file, target) {
+        let outcome = match super::exact_read_effect::execute(&owner, &mut file, target) {
             super::exact_read_effect::ExactReadEffect::Completed {
                 operation,
                 completed_bytes,
             } => ArtifactRangeReadOutcome::Completed(CompletedArtifactRangeRead {
-                owner: self.owner.identity(),
+                owner: owner.identity(),
                 store: self.store,
                 coordinate,
                 completed_bytes,

@@ -33,7 +33,7 @@ impl ServingPhysicalRuntime {
     /// on-media layout directly needs the committed root there. Returns
     /// whether a root was published.
     pub fn certification_publish_committed_root(&self) -> bool {
-        self.parts
+        self.certification_parts()
             .publication
             .publish_committed_chain()
             .expect("committed-root publication completes")
@@ -42,6 +42,8 @@ impl ServingPhysicalRuntime {
     /// Frames collapsed committed chains hold resident for readers of their
     /// intermediate roots.
     pub fn certification_superseded_committed_frames(&self) -> usize {
-        self.parts.publication.superseded_committed_frames()
+        self.certification_parts()
+            .publication
+            .superseded_committed_frames()
     }
 }

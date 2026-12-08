@@ -110,11 +110,11 @@ impl RecordPublicationDirector {
 }
 
 impl RecordPublicationDirector {
-    #[cfg(feature = "certification-test-authority")]
+    #[cfg(any(test, feature = "certification-test-authority"))]
     pub(in crate::physical_runtime) fn pause_next_root_capture(
         &self,
-        stage: crate::physical_runtime::certification::CertificationReadRootCaptureStage,
-    ) -> crate::physical_runtime::certification::CertificationReadRootCapturePauseGate {
+        stage: crate::physical_runtime::durability::CertificationReadRootCaptureStage,
+    ) -> crate::physical_runtime::durability::CertificationReadRootCapturePauseGate {
         self.root_owner.pause_next_capture_for_certification(stage)
     }
 }

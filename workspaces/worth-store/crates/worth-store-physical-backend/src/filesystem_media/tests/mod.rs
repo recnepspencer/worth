@@ -25,4 +25,5 @@ mod operation_outcome;
 mod resident_read;
 mod root_qualification;
 mod sealed_wal_frame_write;
+mod serving_close;
 mod sync_strength;
