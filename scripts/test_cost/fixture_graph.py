@@ -158,9 +158,11 @@ def snapshot_audiences(repository, path):
         raise ValueError('unsupported compiler input registry')
     result = {}
     for row in config.get('snapshot_audiences', []):
-        source = (repository / row['source']).resolve()
-        if source in result:
-            raise ValueError(f'duplicate snapshot audience contract: {source}')
-        result[source] = {'environment': row['environment'], 'audience': row['audience'],
-                          'dependencies': dependency_records(repository, row['dependencies'])}
+        contract = {'environment': row['environment'], 'audience': row['audience'],
+                    'dependencies': dependency_records(repository, row['dependencies'])}
+        for path in row['sources']:
+            source = (repository / path).resolve()
+            if source in result:
+                raise ValueError(f'duplicate snapshot audience contract: {source}')
+            result[source] = contract
     return result

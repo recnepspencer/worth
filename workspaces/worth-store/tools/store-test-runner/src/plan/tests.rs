@@ -79,7 +79,9 @@ fn nonignored_cost_contracts_have_their_own_landing_partition() {
 fn ui_and_formal_products_select_compile_fail_and_oracle_prefixes() {
     let ui = TestPlan::build(&TestProduct::Ui, workspace_root()).unwrap();
     let ui_command = nextest(&ui).arguments().join(" ");
-    assert!(ui_command.contains("binary_id(=worth-store-court-store-replication-physical-record-journeys-physical-work::worth_store_court_store_replication_physical_record_journeys_physical_work)"));
+    assert!(
+        ui_command.contains("binary_id(=worth-store-court-recovery::worth_store_court_recovery)")
+    );
     assert!(ui_command.contains(
         "binary_id(=worth-store-court-durability::worth_store_court_durability) & (test(/^compile_fail::/))"
     ));
@@ -149,7 +151,7 @@ fn guarded_store_targets_enable_their_real_feature() {
         // dependency. Selecting it preserves that graph without a second
         // command-line feature configuration.
         assert!(command.contains(&format!(
-            "(binary_id(=worth-store-court-store-replication-physical-record-journeys-physical-work::worth_store_court_store_replication_physical_record_journeys_physical_work) & (test(/^{category}::/)))"
+            "(binary_id(=worth-store-court-recovery::worth_store_court_recovery) & (test(/^{category}::/)))"
         )));
         assert!(!arguments.iter().any(|argument| argument == "--features"));
     }
@@ -186,9 +188,9 @@ fn smoke_plan_uses_exact_real_test_selectors() {
             "process::store::physical_record_journeys::physical_work::failure::indeterminate_write_obligation_survives_orderly_close_and_reopen",
         ),
         (
-            "worth-store-court-store-replication-physical-record-journeys-physical-work",
-            "worth_store_court_store_replication_physical_record_journeys_physical_work",
-            "process::store::physical_record_journeys::physical_work::serving_frame_residency::pins_distinguish_faults_hits_overpin_and_refault_without_another_runtime",
+            "worth-store-court-recovery",
+            "worth_store_court_recovery",
+            "process::store::physical_record_journeys::physical_work::serving_frame_residency::exact_cache_pins_keep_the_frame_until_release_and_refault_after_eviction",
         ),
         (
             "worth-store-court-durability",
@@ -201,9 +203,9 @@ fn smoke_plan_uses_exact_real_test_selectors() {
             "process::store::physical_record_journeys::record_chunk_views::bounded_copy::bounded_copies_and_views_share_one_cursor_with_exact_copy_evidence",
         ),
         (
-            "worth-store-court-store-replication-physical-record-journeys-physical-work",
-            "worth_store_court_store_replication_physical_record_journeys_physical_work",
-            "process::store::physical_record_journeys::physical_work::residency_writeback_retry::no_effect_writeback_retains_dirty_ownership_through_signal_retry",
+            "worth-store-court-recovery",
+            "worth_store_court_recovery",
+            "process::store::physical_record_journeys::physical_work::residency_writeback_retry::no_effect_writeback_retains_dirty_ownership_through_retry",
         ),
     ];
     let expected = cases

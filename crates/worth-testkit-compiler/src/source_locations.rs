@@ -91,6 +91,49 @@ impl SourceContext {
         })
     }
 
+    pub(crate) fn normalize_snapshot(&self, text: &str) -> String {
+        self.normalize(text, |location| {
+            if let Some(primary) = self.relocated_snapshot_primary(&location.path) {
+                location.path = primary;
+            }
+        })
+    }
+
+    // Frozen snapshots may spell the primary location under its former court.
+    // Match the complete producer and fixture path before removing the court.
+    fn relocated_snapshot_primary(&self, path: &str) -> Option<String> {
+        let (court, relative) = path.strip_prefix("tests/")?.split_once("/sources/")?;
+        if court.is_empty()
+            || !court
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        {
+            return None;
+        }
+        let (_, owner) = self.relative_fixtures.as_ref()?.split_once("/sources/")?;
+        let fixture = self.source.strip_prefix(self.fixtures.as_ref()?)?;
+        (relative.strip_prefix(owner)? == fixture).then(|| format!("tests/{fixture}"))
+    }
+
+    fn normalize(&self, text: &str, adjust: impl Fn(&mut Location)) -> String {
+        text.replace("\r\n", "\n")
+            .lines()
+            .map(|line| match self.location(line) {
+                Some(mut location) => {
+                    adjust(&mut location);
+                    format!(
+                        "{}{}{}",
+                        location.prefix, location.path, location.coordinates
+                    )
+                }
+                None => line.to_owned(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim_end_matches('\n')
+            .to_owned()
+    }
+
     fn path(&self, path: &str) -> String {
         let symbolic = path.replace('\\', "/");
         if let Some((workspace, relative)) = self
@@ -227,19 +270,7 @@ fn hex(value: &str, length: usize) -> bool {
     value.len() == length && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+#[cfg(test)]
 pub(crate) fn normalize(text: &str, source: &Path) -> String {
-    let context = SourceContext::new(source);
-    text.replace("\r\n", "\n")
-        .lines()
-        .map(|line| match context.location(line) {
-            Some(location) => format!(
-                "{}{}{}",
-                location.prefix, location.path, location.coordinates
-            ),
-            None => line.to_owned(),
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-        .trim_end_matches('\n')
-        .to_owned()
+    SourceContext::new(source).normalize(text, |_| {})
 }
