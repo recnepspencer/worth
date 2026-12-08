@@ -129,7 +129,9 @@ pub(crate) fn run() {
     assert!(!serving.certification_selected_layout_record(indexed_marker.record()));
 
     let rebuilt = serving
-        .layouts()
+        .blobs()
+        .unwrap()
+        .certification_catalog()
         .unwrap()
         .rebuild(
             worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog,

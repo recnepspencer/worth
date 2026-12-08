@@ -7,7 +7,7 @@ use std::num::NonZeroU64;
 use worth_store_physical_format::{BlobRecordDenial, PersistedRecordIdentity};
 
 use crate::physical_runtime::{
-    layout::{PhysicalIndexPointKeyDenial, PhysicalLayoutDenial},
+    blob::catalog::{PhysicalIndexPointKeyDenial, PhysicalLayoutDenial},
     BlobPhysicalAllocation, PhysicalReadProtectionDenial, PhysicalRecordReader,
     PhysicalScopedAllocationFailure, RecordReadError, RecordScanError, RecordStreamFailure,
     ServingPhysicalRuntime,

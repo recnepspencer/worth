@@ -38,7 +38,9 @@ fn published_blob_catalog_point_uses_one_protected_leaf_after_fresh_reopen() {
     )
     .expect("Store-issued blob identity is an admitted catalog key");
     let before_close = serving
-        .layouts()
+        .blobs()
+        .unwrap()
+        .certification_catalog()
         .unwrap()
         .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
@@ -55,7 +57,9 @@ fn published_blob_catalog_point_uses_one_protected_leaf_after_fresh_reopen() {
 
     let reopened = serving_from_open(root.path());
     let after_reopen = reopened
-        .layouts()
+        .blobs()
+        .unwrap()
+        .certification_catalog()
         .unwrap()
         .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
@@ -137,7 +141,9 @@ fn released_indexed_publication_invalidates_selected_catalog_directory() {
     )
     .expect("Store-issued catalog key");
     assert!(serving
-        .layouts()
+        .blobs()
+        .unwrap()
+        .certification_catalog()
         .unwrap()
         .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
@@ -187,7 +193,9 @@ fn released_indexed_publication_invalidates_selected_catalog_directory() {
         .unwrap()
         .is_none());
     let after = serving
-        .layouts()
+        .blobs()
+        .unwrap()
+        .certification_catalog()
         .unwrap()
         .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .expect("stale directory binding must not break layout admission")

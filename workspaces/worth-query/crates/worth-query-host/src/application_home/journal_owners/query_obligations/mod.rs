@@ -1,16 +1,19 @@
 //! Concrete obligation admission over the original Home journal transport.
+mod output_blobs;
+
+use output_blobs::OutputBlobs;
 use std::sync::{Arc, OnceLock};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
 use worth_proof::{AdmittedHomeQueryObligations, HomeQueryObligationsOwner};
 use worth_query_execution::facade::query_obligations::*;
 use worth_store_application::{
-    ApplicationQueryJournal, QueryJournalDenial, QueryJournalPublicationOutcome as Physical,
+    ApplicationQueryJournal, HomeBlobStoreSource, QueryJournalDenial,
+    QueryJournalPublicationOutcome as Physical,
 };
-use worth_store_application::{HomeOutputBlobs, OutputBlobDenial, StoreOutputBlob};
 
 pub(crate) struct ApplicationQueryObligations {
-    blobs: HomeOutputBlobs,
+    blobs: OutputBlobs,
     pub(crate) journal: Arc<ApplicationQueryJournal>,
     home: HomeIdentity,
     incarnation: HomeIncarnation,
@@ -29,13 +32,13 @@ impl std::fmt::Debug for ApplicationQueryObligations {
 impl ApplicationQueryObligations {
     pub(crate) fn new(
         journal: Arc<ApplicationQueryJournal>,
-        blobs: HomeOutputBlobs,
+        blobs: HomeBlobStoreSource,
         home: HomeIdentity,
         incarnation: HomeIncarnation,
     ) -> Self {
         let owner = HomeQueryObligationsOwner::fresh(home.bytes(), incarnation.fence());
         Self {
-            blobs,
+            blobs: OutputBlobs(blobs),
             journal,
             home,
             incarnation,
@@ -82,27 +85,14 @@ impl QueryObligationsMedium for ApplicationQueryObligations {
         request: &ExecutionRequest<'_, '_>,
         payloads: Vec<Vec<u8>>,
     ) -> Result<Vec<QueryOutputBlob>, QueryObligationDenial> {
-        self.blobs
-            .retain(request, payloads)
-            .map(|blobs| {
-                blobs
-                    .into_iter()
-                    .map(|blob| QueryOutputBlob {
-                        sha256: blob.sha256,
-                        bytes: blob.bytes,
-                    })
-                    .collect()
-            })
-            .map_err(blob_denial)
+        self.blobs.retain(request, payloads)
     }
     fn read_output_blob(
         &self,
         request: &ExecutionRequest<'_, '_>,
         blob: QueryOutputBlob,
     ) -> Result<Vec<u8>, QueryObligationDenial> {
-        self.blobs
-            .read(request, store_blob(&blob))
-            .map_err(blob_denial)
+        self.blobs.read(request, blob)
     }
     fn reconcile_output_blobs(
         &self,
@@ -112,12 +102,7 @@ impl QueryObligationsMedium for ApplicationQueryObligations {
         self.journal
             .admit_prefix(references.position(), references.payload_digest(), request)
             .map_err(denial)?;
-        self.blobs
-            .reconcile(
-                request,
-                &references.retained().iter().map(store_blob).collect(),
-            )
-            .map_err(blob_denial)
+        self.blobs.reconcile(request, references.retained())
     }
     fn advance_publication(
         &self,
@@ -210,25 +195,5 @@ fn denial(cause: QueryJournalDenial) -> QueryObligationDenial {
         QueryJournalDenial::PublicationUnresolved => QueryObligationDenial::PublicationUnresolved,
         QueryJournalDenial::Execution(cause) => QueryObligationDenial::Execution(cause),
         QueryJournalDenial::Storage(cause) => QueryObligationDenial::Storage(cause),
-    }
-}
-
-fn store_blob(blob: &QueryOutputBlob) -> StoreOutputBlob {
-    StoreOutputBlob {
-        sha256: blob.sha256,
-        bytes: blob.bytes,
-    }
-}
-
-fn blob_denial(cause: OutputBlobDenial) -> QueryObligationDenial {
-    match cause {
-        OutputBlobDenial::OwnerUnavailable => QueryObligationDenial::OwnerUnavailable,
-        OutputBlobDenial::EmptyPayload => QueryObligationDenial::ObligationSubjectMismatch,
-        OutputBlobDenial::UnknownBlob => QueryObligationDenial::UnknownObligation,
-        OutputBlobDenial::MalformedCatalog => QueryObligationDenial::MalformedFrame,
-        OutputBlobDenial::Checksum => QueryObligationDenial::Checksum,
-        OutputBlobDenial::PublicationPending => QueryObligationDenial::PublicationPending,
-        OutputBlobDenial::Storage(cause) => QueryObligationDenial::Storage(cause),
-        OutputBlobDenial::Execution(cause) => QueryObligationDenial::Execution(cause),
     }
 }

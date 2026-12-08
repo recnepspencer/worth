@@ -330,6 +330,17 @@ fn an_accepted_output_group_at_the_frame_limit_survives_directory_crash_reopen()
     let blobs = medium
         .retain_output_blobs(&execution, vec![payload.clone()])
         .unwrap();
+    let namespace =
+        worth_query_host::facade::storage::BlobNamespace::parse("_worth.query-outputs").unwrap();
+    let selected = fixture
+        .home
+        .blobs()
+        .unwrap()
+        .list_prefix(&namespace, "", None, 1);
+    assert!(matches!(
+        selected,
+        Err(worth_query_host::facade::storage::BlobError::ReservedNamespace)
+    ));
     let mut row = QueryAcceptedOutputReference {
         commit,
         branch: "primary".to_owned(),

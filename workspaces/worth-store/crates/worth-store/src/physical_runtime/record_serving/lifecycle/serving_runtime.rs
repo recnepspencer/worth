@@ -48,6 +48,9 @@ pub struct ServingPhysicalRuntime {
     signal_overlay_publication: std::sync::atomic::AtomicBool,
     blob_declarations: std::sync::Mutex<()>,
     blob_index_publications: std::sync::Mutex<()>,
+    named_blob_holds: std::sync::atomic::AtomicUsize,
+    named_blob_reclaim_cursor: Mutex<Option<[u8; 32]>>,
+    named_blob_unresolved: std::sync::atomic::AtomicBool,
     ordered_journals: std::sync::Arc<
         std::sync::Mutex<crate::physical_runtime::ordered_journal::OrderedJournalState>,
     >,
@@ -108,6 +111,9 @@ impl ServingPhysicalRuntime {
                     signal_overlay_publication: std::sync::atomic::AtomicBool::new(false),
                     blob_declarations: std::sync::Mutex::new(()),
                     blob_index_publications: std::sync::Mutex::new(()),
+                    named_blob_holds: std::sync::atomic::AtomicUsize::new(0),
+                    named_blob_reclaim_cursor: Mutex::new(None),
+                    named_blob_unresolved: std::sync::atomic::AtomicBool::new(false),
                     journal_growth: journals.growth.clone(),
                     ordered_journals: std::sync::Arc::new(std::sync::Mutex::new(journals)),
                     anchored_records: std::sync::Arc::new(
@@ -165,6 +171,24 @@ impl ServingPhysicalRuntime {
         &self,
     ) -> std::sync::MutexGuard<'_, ()> {
         self.blob_index_publications
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(in crate::physical_runtime) fn named_blob_holds(&self) -> &std::sync::atomic::AtomicUsize {
+        &self.named_blob_holds
+    }
+
+    pub(in crate::physical_runtime) fn named_blob_unresolved(
+        &self,
+    ) -> &std::sync::atomic::AtomicBool {
+        &self.named_blob_unresolved
+    }
+
+    pub(in crate::physical_runtime) fn named_blob_reclaim_cursor(
+        &self,
+    ) -> std::sync::MutexGuard<'_, Option<[u8; 32]>> {
+        self.named_blob_reclaim_cursor
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -251,24 +275,6 @@ impl ServingPhysicalRuntime {
         &self,
     ) -> crate::physical_runtime::record_serving::AdmittedRecordAccessPolicy {
         self.access
-    }
-
-    /// Captures a protected selected root and opens Store-owned derived-index access.
-    pub fn layouts(
-        &self,
-    ) -> Result<
-        crate::physical_runtime::PhysicalLayoutAccess<'_>,
-        crate::physical_runtime::PhysicalLayoutDenial,
-    > {
-        let parts = self.admit_parts().map_err(|_| {
-            crate::physical_runtime::PhysicalLayoutDenial::RootProtection(
-                crate::physical_runtime::PhysicalReadProtectionDenial::Revoked,
-            )
-        })?;
-        if parts.work_runtime.health.requires_inspection() {
-            return Err(crate::physical_runtime::PhysicalLayoutDenial::ServingRequiresInspection);
-        }
-        crate::physical_runtime::PhysicalLayoutAccess::from_serving(self)
     }
 
     /// Serializes the selected object check with durable declaration append.

@@ -3,9 +3,10 @@ use std::num::NonZeroU64;
 use worth_store_physical_format::DurableArtifactFamilyId;
 
 use crate::physical_runtime::{
-    blob::read_selected_publication, AdmittedRecordPlacementPolicy, BlobReadFailure,
-    BlobReadOpenFailure, LayoutRebuildFailure, LayoutRebuildLimits, PhysicalIndexPointKey,
-    PhysicalLayoutDenial, PhysicalMutationDeadline, RecordReadDenial, ServingPhysicalRuntime,
+    blob::{catalog::verify_named_catalog, read_selected_publication},
+    AdmittedRecordPlacementPolicy, BlobReadFailure, BlobReadOpenFailure, LayoutRebuildFailure,
+    LayoutRebuildLimits, PhysicalIndexPointKey, PhysicalLayoutAccess, PhysicalLayoutDenial,
+    PhysicalMutationDeadline, RecordReadDenial, ServingPhysicalRuntime,
 };
 
 use super::{
@@ -18,6 +19,13 @@ pub(super) enum CatalogState {
     NeedsRebuild,
 }
 
+#[cfg(test)]
+impl ServingPhysicalRuntime {
+    pub(super) fn layouts(&self) -> Result<PhysicalLayoutAccess<'_>, PhysicalLayoutDenial> {
+        PhysicalLayoutAccess::from_serving(self)
+    }
+}
+
 pub(super) fn verify(
     runtime: &ServingPhysicalRuntime,
 ) -> Result<CatalogState, RecoveryFailureKind> {
@@ -27,17 +35,17 @@ pub(super) fn verify(
         .0
         .generation();
     let refuse = |reason| corrupt(generation, reason);
-    let layouts = runtime
-        .layouts()
+    let catalog = PhysicalLayoutAccess::from_serving(runtime)
         .map_err(|failure| layout_failure(generation, Blob::DirectoryRejected, failure))?;
-    let tree = match layouts.btree(DurableArtifactFamilyId::BlobCatalog) {
+    verify_named_catalog(catalog.recovery_reader()).map_err(|_| refuse(Blob::RootRejected))?;
+    let tree = match catalog.btree(DurableArtifactFamilyId::BlobCatalog) {
         Ok(tree) => tree,
         Err(PhysicalLayoutDenial::IndexStaleRequiresRebuild { .. }) => {
             return Ok(CatalogState::NeedsRebuild);
         }
         Err(failure) => return Err(layout_failure(generation, Blob::RootRejected, failure)),
     };
-    let reader = layouts.recovery_reader();
+    let reader = catalog.recovery_reader();
     let mut last = None;
     let latest = reader.selected_latest_blob_publication();
     let mut found_latest = latest.is_none();
@@ -94,8 +102,7 @@ pub(super) fn rebuild(
     let records = NonZeroU64::new(selected.record_count())
         .ok_or_else(|| refuse(Blob::SourceRecordsMissing))?;
     let deadline = PhysicalMutationDeadline::after_milliseconds(30_000).expect("nonzero deadline");
-    runtime
-        .layouts()
+    PhysicalLayoutAccess::from_serving(runtime)
         .map_err(|failure| layout_failure(generation, Blob::DirectoryRejected, failure))?
         .rebuild(
             DurableArtifactFamilyId::BlobCatalog,

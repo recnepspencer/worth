@@ -11,6 +11,7 @@ mod execution;
 mod fate_correspondence;
 mod graceful;
 mod long_session;
+mod named_blobs;
 mod no_effect_release;
 mod opening;
 mod original_source;

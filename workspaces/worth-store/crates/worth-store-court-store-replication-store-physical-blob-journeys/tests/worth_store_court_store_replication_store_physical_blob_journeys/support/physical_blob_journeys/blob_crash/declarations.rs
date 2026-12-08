@@ -317,7 +317,9 @@ pub(crate) fn assert_reopened(world: &KilledBlobWorld, published: bool, chunks: 
             "C8 publishes authority before the derived catalog exists"
         );
         let rebuilt = serving
-            .layouts()
+            .blobs()
+            .unwrap()
+            .certification_catalog()
             .unwrap()
             .rebuild(
                 worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog,

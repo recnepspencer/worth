@@ -101,11 +101,16 @@ pub struct AnchoredRecordName(RecordAnchorName);
 pub enum AnchoredRecordNameDenial {
     /// Not 1 to 32 bytes of `[a-z0-9.-]`.
     Malformed,
+    /// The named blob engine owns this Store anchor.
+    ReservedForBlobs,
 }
 
 impl AnchoredRecordName {
     pub fn new(name: &str) -> Result<Self, AnchoredRecordNameDenial> {
         let anchor = RecordAnchorName::new(name).ok_or(AnchoredRecordNameDenial::Malformed)?;
+        if crate::physical_runtime::blob::catalog::is_named_blob_anchor(anchor) {
+            return Err(AnchoredRecordNameDenial::ReservedForBlobs);
+        }
         Ok(Self(anchor))
     }
 

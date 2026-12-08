@@ -5,7 +5,7 @@ use worth_store_physical_format::{
 };
 
 use crate::physical_runtime::{
-    durability::PhysicalBlobSessionClaim, layout::PhysicalLayoutMaintenanceFailure,
+    blob::catalog::PhysicalLayoutMaintenanceFailure, durability::PhysicalBlobSessionClaim,
     AdmittedRecordPlacementPolicy, PhysicalReadProtectionDenial, PhysicalRecordReader,
     ServingPhysicalRuntime,
 };

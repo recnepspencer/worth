@@ -3,7 +3,7 @@ use worth_store_physical_format::{BlobRecordDenial, PersistedRecordIdentity};
 
 use crate::physical_runtime::blob::BlobIngestAllocation;
 use crate::physical_runtime::{
-    layout::{PhysicalLayoutAccess, PhysicalLayoutDenial},
+    blob::catalog::{PhysicalLayoutAccess, PhysicalLayoutDenial},
     BlobMemoryDenial, BlobResidentComponent, PhysicalReadProtectionDenial, RecordReadError,
     RecordStreamFailure, ServingPhysicalRuntime,
 };

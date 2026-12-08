@@ -144,7 +144,7 @@ pub use bootstrap::{
 };
 pub use btree_node::{
     BTreeNodeCellV1, BTreeNodeDenial, BTreeNodeKind, BTreeNodeV1, BTREE_NODE_HEADER_BYTES,
-    BTREE_NODE_VERSION,
+    BTREE_NODE_VERSION, NAMED_BLOB_CHUNK_TREE, NAMED_BLOB_OBJECT_TREE,
 };
 pub use canonical_basis::{
     prepare_physical_page_header_canonical_basis, PhysicalPageHeaderCanonicalBasisOutcome,

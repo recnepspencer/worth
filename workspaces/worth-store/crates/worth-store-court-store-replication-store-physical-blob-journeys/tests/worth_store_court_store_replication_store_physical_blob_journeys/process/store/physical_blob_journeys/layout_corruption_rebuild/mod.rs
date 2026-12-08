@@ -44,7 +44,9 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
         )
         .unwrap();
         let original = serving
-            .layouts()
+            .blobs()
+            .unwrap()
+            .certification_catalog()
             .unwrap()
             .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
@@ -65,7 +67,7 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
         published.generation().sequence(),
     )
     .unwrap();
-    let layouts = serving.layouts().unwrap();
+    let layouts = serving.blobs().unwrap().certification_catalog().unwrap();
     let btree = layouts
         .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap();
@@ -136,7 +138,9 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
         std::num::NonZeroU64::new(1_000).unwrap(),
     );
     let rebuilt = serving
-        .layouts()
+        .blobs()
+        .unwrap()
+        .certification_catalog()
         .unwrap()
         .rebuild(
             worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog,
@@ -170,7 +174,9 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
     );
     assert_eq!(
         serving
-            .layouts()
+            .blobs()
+            .unwrap()
+            .certification_catalog()
             .unwrap()
             .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
@@ -193,7 +199,9 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
     let reopened = serving_from_open(root.path());
     assert_eq!(
         reopened
-            .layouts()
+            .blobs()
+            .unwrap()
+            .certification_catalog()
             .unwrap()
             .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()

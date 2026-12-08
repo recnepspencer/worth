@@ -9,8 +9,8 @@ use worth_store_physical_format::{
 };
 
 use crate::physical_runtime::{
+    blob::catalog::{PhysicalLayoutPagePort, PhysicalLayoutPageReadFailure},
     durability::AdmittedReleasedGenerationDrop,
-    layout::{PhysicalLayoutPagePort, PhysicalLayoutPageReadFailure},
     record_serving::PreparedReleasedDirectoryRebinding,
     PhysicalRecordId, ServingPhysicalRuntime,
 };

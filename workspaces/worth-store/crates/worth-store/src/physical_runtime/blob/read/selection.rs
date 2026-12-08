@@ -6,7 +6,7 @@ use worth_store_physical_format::{
 };
 
 use crate::physical_runtime::{
-    layout::{PhysicalIndexPointKey, PhysicalLayoutAccess},
+    blob::catalog::{PhysicalIndexPointKey, PhysicalLayoutAccess},
     record_serving::PhysicalRecordScanSession,
     BlobPhysicalAllocation, PhysicalRecordId, PhysicalRecordReader, RecordByteLimit,
     RecordCountLimit, RecordReadLimits, RecordScanOutcome, RecordScanRequest,

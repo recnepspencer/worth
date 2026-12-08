@@ -7,10 +7,8 @@ mod admission_visibility;
 mod checkpoint;
 #[cfg(test)]
 mod native_contention;
-mod output_blobs;
 pub use checkpoint::ApplicationJournalCheckpoints;
 mod publication;
-pub use output_blobs::{HomeOutputBlobs, OutputBlobDenial, StoreOutputBlob};
 mod staging;
 use publication::{QueryJournalNativeProgress, QueryJournalPublication};
 use std::sync::{Arc, Mutex, Weak};

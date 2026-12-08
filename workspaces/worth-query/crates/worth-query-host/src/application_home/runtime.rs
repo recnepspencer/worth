@@ -104,6 +104,7 @@ pub struct HomeInner<Schema, Program> {
     /// Shared Home-owned memory retained-basis cursor store (Memory Homes).
     pub(super) memory_historical_bases:
         OnceLock<worth_store_application::MemoryHistoricalBasisStore>,
+    pub(super) memory_blobs: OnceLock<worth_store_application::MemoryBlobStore>,
     /// Active ReaderLoan refcounts and deferred retirement for retained Query branches.
     pub(super) retained_branch_custody: Mutex<super::historical_cursor::RetainedBranchCustody>,
     /// The abilities its configuration governs this Home's branches by, in

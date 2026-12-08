@@ -219,7 +219,9 @@ fn released_indexed_publication_defers_current_residue_to_recovery_hold() {
     )
     .unwrap();
     assert!(serving
-        .layouts()
+        .blobs()
+        .unwrap()
+        .certification_catalog()
         .unwrap()
         .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()

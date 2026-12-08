@@ -86,7 +86,9 @@ fn crash_gap_before_quarantine_leaves_reclaimable_orphan_and_original_reuse() {
     let reopened = serving_from_open(root.path());
     assert!(
         reopened
-            .layouts()
+            .blobs()
+            .unwrap()
+            .certification_catalog()
             .unwrap()
             .btree(worth_store_physical_format::DurableArtifactFamilyId::DedupeIndex)
             .is_ok(),

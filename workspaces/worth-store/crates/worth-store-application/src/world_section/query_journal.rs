@@ -22,11 +22,6 @@ impl WorldReadmittedApplicationHome<(), (), (), (), ()> {
         self.home.context.frontier_retention().downgrade()
     }
 
-    /// Access to the Store-backed output byte catalog of this Home.
-    pub fn output_blob_store(&self) -> crate::HomeOutputBlobs {
-        crate::HomeOutputBlobs::new(&self.home.context.serving)
-    }
-
     /// Reserve the Query owner's single mount for this Home's journals.
     #[doc(hidden)]
     pub fn claim_query_journal_owners(&self) -> bool {

@@ -50,7 +50,7 @@ uses_default_features = true
 features = []
 
 [[source_identifier_denials]]
-root = "workspaces/worth-store/crates/worth-store/src/physical_runtime/layout"
+root = "workspaces/worth-store/crates/worth-store/src/physical_runtime/blob"
 forbidden_identifiers = [
   "worth_store_compatibility",
   "ArtifactCompatibilityWindow",
@@ -58,7 +58,7 @@ forbidden_identifiers = [
   "CompatibilityFamilyKind",
   "LayoutEvolutionOwnerCaseObservations",
 ]
-guidance = "The Store layout owner must not restore removed historical compatibility imports or planners; keep current format identity, typed refusal and recovery authority in their existing owners"
+guidance = "The Store blob owner must not restore removed historical compatibility imports or planners; keep current format identity, typed refusal and recovery authority in their existing owners"
 
 [[source_identifier_denials]]
 root = "workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning"

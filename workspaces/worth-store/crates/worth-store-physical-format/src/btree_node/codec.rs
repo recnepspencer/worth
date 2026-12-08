@@ -88,7 +88,11 @@ pub(super) fn decode(bytes: &[u8]) -> Result<BTreeNodeV1, BTreeNodeDenial> {
     }
     let count = u16::from_le_bytes(bytes[14..16].try_into().unwrap()) as usize;
     let directory_end = BTREE_NODE_HEADER_BYTES + count * CELL_DIRECTORY_BYTES;
-    if count == 0 || directory_end > bytes.len() {
+    let family_code = u16::from_le_bytes(bytes[12..14].try_into().unwrap());
+    let level = bytes[10];
+    if (count == 0 && !super::slotted::single_child_allowed(family_code, level))
+        || directory_end > bytes.len()
+    {
         return Err(BTreeNodeDenial::InvalidDirectory);
     }
     let checksum = u32::from_le_bytes(bytes[CHECKSUM_OFFSET..100].try_into().unwrap());
@@ -98,8 +102,6 @@ pub(super) fn decode(bytes: &[u8]) -> Result<BTreeNodeV1, BTreeNodeDenial> {
     let first_child = read_record(&bytes[24..48])?;
     let previous_sibling = read_record(&bytes[48..72])?;
     let next_sibling = read_record(&bytes[72..96])?;
-    let family_code = u16::from_le_bytes(bytes[12..14].try_into().unwrap());
-    let level = bytes[10];
     if (level == 0) != (kind == BTreeNodeKind::Leaf) {
         return Err(BTreeNodeDenial::InvalidLevel);
     }

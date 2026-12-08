@@ -2,10 +2,10 @@
 mod signal_overlay_reclaim;
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 pub use worth_store::physical_runtime::{
-    BlobFacadeDenial, ManagedPhysicalIntegrityScrubHandle, ManagedPhysicalIntegrityScrubProgress,
+    ManagedPhysicalIntegrityScrubHandle, ManagedPhysicalIntegrityScrubProgress,
     ManagedPhysicalIntegrityScrubRequest, MediaCounterObserver, MediaCounterSnapshot,
-    PhysicalBlobFacade, PhysicalIntegrityScrubCancellation, PhysicalIntegrityScrubRequestDenial,
-    PhysicalReclaimBudget, PhysicalReclaimPass,
+    PhysicalIntegrityScrubCancellation, PhysicalIntegrityScrubRequestDenial, PhysicalReclaimBudget,
+    PhysicalReclaimPass,
 };
 
 pub use worth_store::physical_runtime::{
@@ -39,11 +39,6 @@ pub struct ApplicationHomeScrub {
 }
 
 impl<'home> ApplicationHomeStorage<'home> {
-    /// Borrow the Store's bounded blob ingest and selected-read facade.
-    pub fn blobs(&self) -> Result<PhysicalBlobFacade<'home>, BlobFacadeDenial> {
-        self.context.serving.blobs()
-    }
-
     /// Read-only causal counters of the Store media this Home serves:
     /// files created, full and barrier file flushes, directory flushes,
     /// replacements and per-role bytes. The observer grants no authority and

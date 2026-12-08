@@ -98,7 +98,9 @@ fn selected_current_source_copy_and_blob_generation_recover_together() {
     };
     assert_eq!(stale_latest, latest);
     let rebuilt = serving
-        .layouts()
+        .blobs()
+        .unwrap()
+        .certification_catalog()
         .unwrap()
         .rebuild(
             worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog,

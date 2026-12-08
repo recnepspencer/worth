@@ -1,5 +1,6 @@
 mod allocation;
 mod append;
+pub(in crate::physical_runtime) mod catalog;
 mod chunk_size;
 mod declaration;
 mod dedupe;
@@ -29,6 +30,7 @@ mod tree;
 
 pub use allocation::{BlobMemoryDenial, BlobMemoryObservation, BlobResidentComponent};
 pub use append::BlobAppendFailure;
+pub use catalog::{DirectoryBlobReader, DirectoryBlobStore, DirectoryBlobWriteSession};
 pub use chunk_size::{BlobChunkSize, BlobChunkSizeDenial};
 pub use declaration::{BlobCheckpointLimit, BlobDeclarationDenial, BlobIngestDeclaration};
 pub use facade::{BlobFacadeDenial, PhysicalBlobFacade};
@@ -44,7 +46,8 @@ pub(in crate::physical_runtime) use ingest::{
 };
 pub use object_store::{
     BlobError, BlobEtag, BlobHead, BlobKey, BlobListPage, BlobNamespace, BlobPutOptions,
-    BlobReclaimReport, BlobWritePrecondition,
+    BlobReader, BlobReclaimReport, BlobStore, BlobWritePrecondition, BlobWriteSession,
+    MemoryBlobReader, MemoryBlobStore, MemoryBlobWriteSession,
 };
 pub use placement::{
     BlobMovementFailure, BlobMovementReadHold, BlobMovementReceipt, BlobMovementSession,

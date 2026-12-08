@@ -92,6 +92,7 @@ where
                 transaction_taps: std::sync::Arc::default(),
                 durable_historical_bases: std::sync::OnceLock::new(),
                 memory_historical_bases: std::sync::OnceLock::new(),
+                memory_blobs: std::sync::OnceLock::new(),
                 retained_branch_custody: std::sync::Mutex::default(),
                 branch_authorization: request.branch_authorization,
                 fork_authorization: request.fork_authorization,

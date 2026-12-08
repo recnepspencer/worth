@@ -24,12 +24,13 @@ pub use worth_store_application::facade::{
 };
 pub use worth_store_application::facade::{
     ApplicationHomeReclaimStopped, ApplicationHomeScrub, ApplicationHomeScrubDenial,
-    ApplicationHomeStorage, BlobFacadeDenial, ManagedPhysicalIntegrityScrubProgress,
+    ApplicationHomeStorage, ManagedPhysicalIntegrityScrubProgress,
     ManagedPhysicalIntegrityScrubRequest, MediaCounterObserver, MediaCounterSnapshot,
-    PhysicalBlobFacade, PhysicalReclaimBudget, PhysicalReclaimPass,
-    RelationalStoreColdReadCounters,
+    PhysicalReclaimBudget, PhysicalReclaimPass, RelationalStoreColdReadCounters,
 };
 pub use worth_store_application::facade::{
+    BlobError, BlobEtag, BlobHead, BlobKey, BlobListPage, BlobNamespace, BlobPutOptions,
+    BlobReader, BlobReclaimReport, BlobStore, BlobWritePrecondition, BlobWriteSession,
     IntegrityFinding, PhysicalArtifactScope, PhysicalByteRange, PhysicalDamageCause,
     PhysicalIntegrityRejection, ScrubBudget, ScrubCursor, ScrubStepDenial, ScrubStepReport,
 };
@@ -40,13 +41,24 @@ pub struct HomeStorage<'home, Schema, Program> {
 }
 
 impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
+    /// Store and read named binary objects on this Home.
+    pub fn blobs(&self) -> Result<BlobStore<'_>, BlobError> {
+        match self.directory.as_ref() {
+            Some(home) => home.blobs(),
+            None => Ok(
+                BlobStore::memory(self.memory_blobs.get_or_init(Default::default))
+                    .for_application(),
+            ),
+        }
+    }
+
     pub fn storage(&self) -> HomeStorage<'_, Schema, Program> {
         HomeStorage { home: self }
     }
 }
 
 impl<'home, Schema, Program> HomeStorage<'home, Schema, Program> {
-    /// Physical blobs, reclamation, and scrubbing for a Directory Home.
+    /// Access the Directory Home's physical maintenance.
     fn directory(&self) -> Option<ApplicationHomeStorage<'home>> {
         self.home.directory.as_ref().map(|home| home.storage())
     }
@@ -77,11 +89,6 @@ impl<'home, Schema, Program> HomeStorage<'home, Schema, Program> {
         if let Some(storage) = self.directory() {
             storage.set_journal_coalescing(enabled);
         }
-    }
-
-    /// Borrow selected blob access when a physical Store is installed.
-    pub fn blobs(&self) -> Result<Option<PhysicalBlobFacade<'home>>, BlobFacadeDenial> {
-        self.directory().map(|storage| storage.blobs()).transpose()
     }
 
     /// Run one funded reclamation pass on the installed physical Store.
