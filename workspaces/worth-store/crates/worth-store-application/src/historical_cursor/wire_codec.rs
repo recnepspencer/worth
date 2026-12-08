@@ -98,15 +98,15 @@ pub(super) fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
 const B64URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 pub(super) fn encode_base64url(input: &[u8], out: &mut String) {
-    let mut chunks = input.chunks_exact(3);
-    for chunk in &mut chunks {
+    let (chunks, remainder) = input.as_chunks::<3>();
+    for chunk in chunks {
         let n = (u32::from(chunk[0]) << 16) | (u32::from(chunk[1]) << 8) | u32::from(chunk[2]);
         out.push(B64URL[((n >> 18) & 0x3F) as usize] as char);
         out.push(B64URL[((n >> 12) & 0x3F) as usize] as char);
         out.push(B64URL[((n >> 6) & 0x3F) as usize] as char);
         out.push(B64URL[(n & 0x3F) as usize] as char);
     }
-    match chunks.remainder() {
+    match remainder {
         [a] => {
             let n = u32::from(*a) << 16;
             out.push(B64URL[((n >> 18) & 0x3F) as usize] as char);
@@ -155,8 +155,8 @@ pub(super) fn decode_base64url(input: &str) -> Result<Vec<u8>, RetainedBasisToke
         return Err(ErrKind::MalformedField);
     }
     let mut out = Vec::with_capacity(decoded_len);
-    let mut chunks = bytes.chunks_exact(4);
-    for chunk in &mut chunks {
+    let (chunks, remainder) = bytes.as_chunks::<4>();
+    for chunk in chunks {
         let a = decode_b64_char(chunk[0]).ok_or(ErrKind::InvalidEncoding)?;
         let b = decode_b64_char(chunk[1]).ok_or(ErrKind::InvalidEncoding)?;
         let c = decode_b64_char(chunk[2]).ok_or(ErrKind::InvalidEncoding)?;
@@ -166,7 +166,7 @@ pub(super) fn decode_base64url(input: &str) -> Result<Vec<u8>, RetainedBasisToke
         out.push(((n >> 8) & 0xFF) as u8);
         out.push((n & 0xFF) as u8);
     }
-    match chunks.remainder() {
+    match remainder {
         [] => {}
         [c0, c1] => {
             let a = decode_b64_char(*c0).ok_or(ErrKind::InvalidEncoding)?;

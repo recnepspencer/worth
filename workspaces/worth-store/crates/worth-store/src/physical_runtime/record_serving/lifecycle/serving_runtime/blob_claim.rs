@@ -364,13 +364,7 @@ impl ServingPhysicalRuntime {
             let after = parts.checkpoint.selected_completed_checkpoint();
             if before == after {
                 return Ok((
-                    self.reader_from_captured_root(
-                        &parts,
-                        std::sync::Arc::new(
-                            crate::physical_runtime::durability::CommittedRoot::on_media(root),
-                        ),
-                        protection,
-                    ),
+                    self.reader_from_captured_root(&parts, root, protection),
                     claim,
                     after,
                 ));

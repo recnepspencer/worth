@@ -157,7 +157,7 @@ pub trait HistoricalCursorStream<Row>: sealed::Sealed + Send {
     ) -> Result<(Vec<(CanonicalCursorKey, Row)>, bool), HistoricalReadDenial>;
 }
 
-type PageReadClosure<'a, Row> = Box<
+pub(super) type PageReadClosure<'a, Row> = Box<
     dyn FnMut(
             &ExecutionRequest<'_, '_>,
             &CanonicalCursorKey,

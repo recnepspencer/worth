@@ -99,13 +99,13 @@ impl crate::ReadmittedApplicationHome {
         execution: &ExecutionRequest<'_, '_>,
         start: start::PhysicalCloseStart,
     ) -> ApplicationHomeCloseOutcome {
-        if let Some(slot) = self.context.world_slot.as_ref() {
-            if let Err(cause) = slot.signal_slot().settle_initial(execution) {
-                return ApplicationHomeCloseOutcome::CloseRefused {
-                    reason: ApplicationHomeCloseDenial::SignalInitialSource(Box::new(cause)),
-                    posture: ApplicationHomeClosePosture::Serving(self),
-                };
-            }
+        if let Some(slot) = self.context.world_slot.as_ref()
+            && let Err(cause) = slot.signal_slot().settle_initial(execution)
+        {
+            return ApplicationHomeCloseOutcome::CloseRefused {
+                reason: ApplicationHomeCloseDenial::SignalInitialSource(Box::new(cause)),
+                posture: ApplicationHomeClosePosture::Serving(self),
+            };
         }
         if self.context.world_close_report.is_some() {
             return ApplicationHomeRecoveryCustody::after_world_close(self, None)

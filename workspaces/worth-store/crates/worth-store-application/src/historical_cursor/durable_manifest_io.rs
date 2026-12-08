@@ -335,9 +335,9 @@ pub(super) fn consolidate_durable_chunks(
         updated.continuation_members = hydrated.continuation_members.clone();
         updated.continuation_count = updated.continuation_members.len() as u32;
         for &cont_id in &updated.continuation_members {
-            if !new_members.contains_key(&cont_id) {
+            if let std::collections::btree_map::Entry::Vacant(entry) = new_members.entry(cont_id) {
                 let bytes = reader.read_member(cont_id, cont_map.get(&cont_id))?;
-                new_members.insert(cont_id, bytes);
+                entry.insert(bytes);
             }
         }
         new_members.insert(updated.chunk_member, flat_bytes);

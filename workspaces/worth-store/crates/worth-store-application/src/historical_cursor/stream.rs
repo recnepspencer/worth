@@ -367,7 +367,7 @@ impl<'a> CanonicalChunkCursorStream<'a> {
             let mut start = if seek.is_start() {
                 0
             } else {
-                leaf.partition_point(|c| &c.max_key <= &seek)
+                leaf.partition_point(|c| c.max_key <= seek)
             };
             if offset_mutant && !mutated {
                 mutated = true;

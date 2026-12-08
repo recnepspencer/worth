@@ -1,10 +1,10 @@
 use std::sync::{Arc, Mutex};
 
-use worth_store_physical_format::DurablePhysicalRootManifest;
-
 use super::PhysicalCurrentRootOwner;
+use crate::physical_runtime::durability::CommittedRoot;
 use crate::physical_runtime::{
-    stability::PhysicalRootReadLease, BlobSessionId, PhysicalReadProtectionDenial,
+    stability::{PhysicalRootReadLease, RootProtectionRegistry},
+    BlobSessionId, PhysicalReadProtectionDenial,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +50,37 @@ impl BlobClaimRegistry {
             capacity,
             entries: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The publication owner keeps its state locked across the read lease
+    /// and claim registration. The reader needs the committed snapshot,
+    /// including any unpublished deltas, to find the selected records.
+    fn capture_inspection(
+        self: &Arc<Self>,
+        session: [u8; 16],
+        root: Arc<CommittedRoot>,
+        read_protection: &Arc<RootProtectionRegistry>,
+    ) -> Result<
+        (
+            Arc<CommittedRoot>,
+            PhysicalRootReadLease,
+            PhysicalBlobSessionClaim,
+        ),
+        PhysicalBlobSessionClaimDenial,
+    > {
+        self.check_available(session)?;
+        let protection = read_protection
+            .capture(&root)
+            .map_err(PhysicalBlobSessionClaimDenial::Protection)?;
+        self.reserve(session)?;
+        Ok((
+            root,
+            protection,
+            PhysicalBlobSessionClaim {
+                registry: Arc::clone(self),
+                session,
+            },
+        ))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<ClaimEntry>> {
@@ -168,32 +199,21 @@ impl PhysicalCurrentRootOwner {
         session: BlobSessionId,
     ) -> Result<
         (
-            DurablePhysicalRootManifest,
+            Arc<CommittedRoot>,
             PhysicalRootReadLease,
             PhysicalBlobSessionClaim,
         ),
         PhysicalBlobSessionClaimDenial,
     > {
-        let state = self.lock_publication_state();
+        let _state = self.lock_publication_state();
         if self.lock_reclaim().is_some() {
             return Err(PhysicalBlobSessionClaimDenial::ReclaimFenced);
         }
-        self.blob_claims.check_available(session.bytes())?;
-        let root = state.current_root.clone();
-        let protection = self
-            .read_protection
-            .capture(&root)
-            .map_err(PhysicalBlobSessionClaimDenial::Protection)?;
-        self.blob_claims.reserve(session.bytes())?;
-        drop(state);
-        Ok((
-            root,
-            protection,
-            PhysicalBlobSessionClaim {
-                registry: Arc::clone(&self.blob_claims),
-                session: session.bytes(),
-            },
-        ))
+        self.blob_claims.capture_inspection(
+            session.bytes(),
+            self.committed_snapshot(),
+            &self.read_protection,
+        )
     }
 
     /// The live claim already excludes another producer for this session.
@@ -238,6 +258,40 @@ impl PhysicalBlobSessionClaim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::physical_runtime::{
+        lifecycle::LifecycleCoordinator, stability::PhysicalReadProtectionOwner,
+        PhysicalReadProtectionPolicy, RuntimeIdentity,
+    };
+    use std::num::NonZeroU64;
+    use worth_store_physical_format::DurablePhysicalRootManifest;
+
+    #[test]
+    fn inspection_keeps_the_unpublished_snapshot_with_its_read_lease() {
+        let lifecycle = LifecycleCoordinator::admitted();
+        lifecycle.progress_to_media_owned();
+        lifecycle.progress_to_record_serving();
+        let protection = PhysicalReadProtectionOwner::admit(
+            PhysicalReadProtectionPolicy::default(),
+            RuntimeIdentity::from_reopened(NonZeroU64::MIN),
+            lifecycle.observation_state(),
+        )
+        .unwrap();
+        let manifest = DurablePhysicalRootManifest::builder(3, 1, 2, 1)
+            .admit()
+            .unwrap();
+        let expected_root = manifest.root_cell();
+        let committed = Arc::new(CommittedRoot::over_materialized_base(manifest, 1, 2));
+
+        let claims = Arc::new(BlobClaimRegistry::new(1));
+        let (captured, lease, _claim) = claims
+            .capture_inspection([1; 16], committed, &protection.registry())
+            .unwrap();
+
+        assert_eq!(lease.observation().root(), expected_root);
+        assert_eq!(captured.root_cell(), expected_root);
+        assert_eq!(captured.materialized_base_generation(), 1);
+        assert_eq!(captured.pending_deltas(), 2);
+    }
 
     #[test]
     fn claim_table_bounds_competitors_and_drop_releases_slot() {

@@ -156,10 +156,8 @@ verus_method! {
         },
     }
     body {
-        match self.find_index(pin_id) {
-            Some(idx) => Some(self.entries[idx]),
-            None => None,
-        }
+        let idx = self.find_index(pin_id)?;
+        Some(self.entries[idx])
     }
 }
 

@@ -178,12 +178,16 @@ struct BlobHold<'runtime>(&'runtime AtomicUsize);
 
 impl<'runtime> BlobHold<'runtime> {
     fn new(count: &'runtime AtomicUsize) -> Result<Self, BlobError> {
-        count
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |prior| {
-                prior.checked_add(1)
-            })
-            .map_err(|_| BlobError::StorageUnavailable)?;
-        Ok(Self(count))
+        let mut current = count.load(Ordering::Acquire);
+        loop {
+            let next = current
+                .checked_add(1)
+                .ok_or(BlobError::StorageUnavailable)?;
+            match count.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return Ok(Self(count)),
+                Err(observed) => current = observed,
+            }
+        }
     }
 }
 

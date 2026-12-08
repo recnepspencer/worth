@@ -104,7 +104,7 @@ impl RecordPublicationDirector {
         session: BlobSessionId,
     ) -> Result<
         (
-            DurablePhysicalRootManifest,
+            Arc<CommittedRoot>,
             PhysicalRootReadLease,
             PhysicalBlobSessionClaim,
         ),

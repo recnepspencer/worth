@@ -169,7 +169,7 @@ fn replay_relation_history_isolates_sibling_branches_on_same_relation_id() {
             AspectValue::String(v.into()),
         );
     }
-    let (c_base, _, mut base_entries) = commit_patch(
+    let (_, _, mut base_entries) = commit_patch(
         &rt,
         &exec,
         &branch_a,
@@ -210,7 +210,7 @@ fn replay_relation_history_isolates_sibling_branches_on_same_relation_id() {
             }),
         ))
     };
-    let (c_a, _, mut a_entries) = commit_patch(
+    let (_, _, mut a_entries) = commit_patch(
         &rt,
         &exec,
         &branch_a,

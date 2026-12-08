@@ -203,6 +203,7 @@ pub(crate) struct HomeManifestSections<'a> {
     pub(crate) world: &'a [u8],
     pub(crate) signal: &'a [u8],
     pub(crate) forks: &'a [u8],
+    #[cfg(test)]
     pub(crate) branch_custody: &'a [u8],
 }
 pub(crate) fn decode(bytes: &[u8]) -> Result<HomeManifestSections<'_>, HomeManifestDenial> {
@@ -257,6 +258,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<HomeManifestSections<'_>, HomeManif
         world,
         signal,
         forks,
+        #[cfg(test)]
         branch_custody,
     })
 }

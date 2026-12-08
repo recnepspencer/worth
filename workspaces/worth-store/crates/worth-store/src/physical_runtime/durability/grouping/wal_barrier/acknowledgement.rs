@@ -1,8 +1,8 @@
 //! The WAL barrier one foreground group waits for under the declared
 //! [`StoreCommitDurability`], and the exact [`AchievedDurability`] it reports.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 use worth_store_physical_backend::{ArtifactTreeFile, SyncStrength};
 
@@ -43,7 +43,7 @@ impl WalGroupAcknowledgement {
                 },
             },
             StoreCommitDurability::CheckpointSync { interval } => {
-                if ordinal % interval.get() == 0 {
+                if ordinal.is_multiple_of(interval.get()) {
                     Self::FULL
                 } else {
                     Self {

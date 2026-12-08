@@ -52,13 +52,13 @@ impl WorldStagedSubjects {
     }
     fn insert(&self, subject: StagedSubject) {
         let mut subjects = self.lock();
-        if subjects.len() >= RETAINED_SUBJECTS {
-            if let Some(index) = subjects.iter().position(|retained| match &retained.fate {
+        if subjects.len() >= RETAINED_SUBJECTS
+            && let Some(index) = subjects.iter().position(|retained| match &retained.fate {
                 SubjectFate::Staged(ticket) => ticket.fate() != OrderedJournalStagedFate::Staged,
                 SubjectFate::Committed(_) => true,
-            }) {
-                subjects.remove(index);
-            }
+            })
+        {
+            subjects.remove(index);
         }
         subjects.push(subject);
     }
