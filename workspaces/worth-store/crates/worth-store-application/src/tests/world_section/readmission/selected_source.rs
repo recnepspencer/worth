@@ -6,6 +6,8 @@ use worth_store::physical_runtime::{
     AnchoredRecordPublication, PhysicalMutationDeadline, ServingPhysicalRuntime,
 };
 
+const EMPTY_APPLICATION_SECTIONS: [u8; 8] = 0u64.to_le_bytes();
+
 fn invalid_home2_with_real_ordinary_native(
     home: &crate::ReadmittedApplicationHome,
     request: &ExecutionRequest<'_, '_>,
@@ -23,7 +25,7 @@ fn invalid_home2_with_real_ordinary_native(
     // producer output, not a fabricated Complete capture or a format-marker claim.
     let signal_image = signal.capture_authored_home_image(request).unwrap();
     // This Standalone World fixture has no application-owned sections.
-    let query = 0u64.to_le_bytes();
+    let query = EMPTY_APPLICATION_SECTIONS;
     let mut bytes = b"WAPHCKP1".to_vec();
     bytes.extend_from_slice(&5u32.to_le_bytes());
     bytes.extend_from_slice(&4u16.to_le_bytes());
@@ -112,7 +114,7 @@ fn home2_with_real_complete_native(
     let signal_image = signal.capture_authored_home_image(request).unwrap();
     let native_section = ordinary_native.admission_section().concat();
     // This Standalone World fixture has no application-owned sections.
-    let query = 0u64.to_le_bytes();
+    let query = EMPTY_APPLICATION_SECTIONS;
     let mut bytes = b"WAPHCKP1".to_vec();
     bytes.extend_from_slice(&5u32.to_le_bytes());
     bytes.extend_from_slice(&4u16.to_le_bytes());
@@ -167,7 +169,9 @@ fn advance_anchor(
     members: &[AnchoredRecordMemberLocator],
     mut bytes: Vec<u8>,
 ) {
-    *bytes.last_mut().unwrap() ^= 1;
+    // Change an opaque Signal byte while keeping the Home section lengths intact.
+    let last_signal_byte = bytes.len() - EMPTY_APPLICATION_SECTIONS.len() - 1;
+    bytes[last_signal_byte] ^= 1;
     serving
         .anchored_records()
         .unwrap()

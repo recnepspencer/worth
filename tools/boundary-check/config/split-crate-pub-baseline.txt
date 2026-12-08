@@ -4514,7 +4514,6 @@ worth_query_execution_query::domain_computation::primary_graph::application_cont
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::progression::required_wave::frontier::RequiredFrontier::insert_claim
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::progression::required_wave::frontier::RequiredFrontier::queued_member
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::progression::required_wave::frontier::RequiredFrontier::require_upstream
-worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::progression::required_wave::frontier::RequiredFrontier::wait_for
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::progression::required_wave::frontier::RequiredFrontier::wait_for_declaration
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::progression::required_wave::frontier::RequiredUpstream
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::progression::required_wave::frontier::reinspection
