@@ -63,7 +63,7 @@ Store application code can use `MemoryBlobStore` for ephemeral named objects wit
 - **Tie in when:** Merging branches, exporting offline review bundles, or running disk cleanup — blob references must stay reachable across merges and be bundled when moving data to another database.
 
 ### Storage Health, Online Integrity Scrubbing & Offline Verification
-WORTH reports storage health and scrubs data integrity online within a budget. Use `worth-devtools store` to inspect a closed Store Format v1 directory, verify its selected data, list committed blobs, or preview recovery. [Inspect a Store directory](docs/store-inspection.md)
+WORTH reports storage health and scrubs data integrity online in resumable, byte- and time-budgeted steps with streaming NDJSON. Use `worth-devtools store` to inspect a closed Store Format v1 directory, verify its selected data, list committed blobs, or preview recovery. [Inspect a Store directory](docs/store-inspection.md)
 
 ### Clean Shutdown & Close-Blocker Reporting
 Closing a database refuses cleanly if active sessions, live watches, gestures, or open branch leases are still holding resources, and tells you exactly what is blocking shutdown instead of hanging or silently leaking work.

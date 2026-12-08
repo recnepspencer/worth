@@ -11,8 +11,7 @@ Declare journal names and registries through
 [`worth-store-ordered-journal`](../worth-store-ordered-journal/README.md).
 Store binds that declaration at open and owns the selected-root reads, WAL
 publication and durable pins. Stream integrity reports from an admitted scrub
-handle with
-[`worth-store-physical-observations`](../worth-store-physical-observations/README.md).
+handle through `worth_store::physical_runtime::scrub_report`.
 
 ## Native Physical Blobs
 

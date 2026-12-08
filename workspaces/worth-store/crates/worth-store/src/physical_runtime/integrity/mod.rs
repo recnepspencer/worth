@@ -30,6 +30,12 @@ pub(in crate::physical_runtime) use resident_admission::page::{
     admit_resident_page, IntegrityAdmittedResidentPageBasis,
 };
 pub use root_protocol_admission_denial::RootProtocolAdmissionDenial;
+pub use scrub::report as scrub_report;
+pub(in crate::physical_runtime) use scrub::{validate_budget, LiveScrubMedia};
+pub use scrub::{
+    IntegrityFinding, PhysicalArtifactScope, PhysicalByteRange, PhysicalDamageCause,
+    PhysicalIntegrityRejection, ScrubBudget, ScrubCursor, ScrubStepDenial, ScrubStepReport,
+};
 pub use scrub::{
     ManagedPhysicalIntegrityScrubHandle, ManagedPhysicalIntegrityScrubProgress,
     ManagedPhysicalIntegrityScrubRequest, PhysicalIntegrityScrubCancellation,

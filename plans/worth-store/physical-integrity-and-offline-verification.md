@@ -56,6 +56,20 @@ agreement is not a prerequisite for an honest diagnosis.
 
 ## Bounded online scrub
 
+`Home::storage().scrub_step(cursor, budget)` advances a diagnostic pass over
+materialized record pages, extents and blob chunks, and the settled WAL. Start
+with `None` and pass the returned cursor to the same Home. A Memory Home returns
+`Ok(None)`. Each step reports typed findings, physical bytes read and verified
+counters. The monotonic deadline is checked between synchronous reads. A budget
+must fit one physical page, extent frame or manifest window. Large WAL frames
+are checked incrementally over bounded windows.
+
+Use `ScrubStepReport::write_ndjson_line` to stream a version 3
+`store.physical.integrity-observation` line per step. A completed pass with
+findings is a completed diagnostic run with damaged or unverified scope. For
+an existing closed Store, `worth-devtools store scrub <DIR> --json` uses the same
+walk through a read-only media capability and exits 1 if it observed findings.
+
 Call `ServingPhysicalRuntime::start_physical_integrity_scrub` with explicit
 typed targets and their expected scopes. The caller supplies addressing and
 bounds, never bytes, a validator callback, a scheduler receipt, or repair
@@ -138,10 +152,10 @@ require their own owner-controlled workflows.
 
 For comparison input, import `write_observation_report` and
 `PhysicalIntegrityRuntimeReportContext` from
-`worth_store_physical_observations::facade`. Create the context with
+`worth_store::physical_runtime::scrub_report`. Create the context with
 `PhysicalIntegrityRuntimeReportContext::new(run, scenario)` and call
 `write_observation_report(&mut handle, context, max_bytes, &mut sink)`. The
-report crate consumes bounded scrub observations and descriptive scope and
+report module consumes bounded scrub observations and descriptive scope and
 counter facts from the admitted handle.
 This acquires the remaining targets and streams version-1 JSON to a caller-owned
 `Write` sink; Store does not allocate a report-sized buffer. Process/executable

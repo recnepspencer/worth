@@ -31,6 +31,19 @@ pub struct InspectionSourceVersion {
     length: u64,
     modified: cap_std::time::SystemTime,
 }
+impl InspectionSourceVersion {
+    pub(super) fn from_file(file: &cap_std::fs::File) -> std::io::Result<Self> {
+        let metadata = file.metadata()?;
+        Ok(Self {
+            identity: std::sync::Arc::new(same_file::Handle::from_file(
+                file.try_clone()?.into_std(),
+            )?),
+            length: metadata.len(),
+            modified: metadata.modified()?,
+        })
+    }
+}
+
 impl ObservedArtifactInspectionRead {
     pub const fn owner(&self) -> MediaOwnerIdentity {
         self.owner

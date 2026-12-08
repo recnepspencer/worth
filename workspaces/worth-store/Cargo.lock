@@ -1710,6 +1710,7 @@ version = "0.1.0"
 dependencies = [
  "arc-swap",
  "getrandom",
+ "serde_json",
  "sha2",
  "stats_alloc",
  "tempfile",
@@ -2013,7 +2014,6 @@ dependencies = [
  "worth-store",
  "worth-store-physical-backend",
  "worth-store-physical-format",
- "worth-store-physical-observations",
  "worth-store-testkit-store",
  "worth-testkit-compiler",
 ]
@@ -2117,15 +2117,6 @@ dependencies = [
  "worth-foundational-identities",
  "worth-proof",
  "worth-store-budgets",
-]
-
-[[package]]
-name = "worth-store-physical-observations"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "worth-store",
- "worth-store-physical-format",
 ]
 
 [[package]]

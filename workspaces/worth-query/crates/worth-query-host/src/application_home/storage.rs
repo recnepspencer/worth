@@ -29,6 +29,10 @@ pub use worth_store_application::facade::{
     PhysicalBlobFacade, PhysicalReclaimBudget, PhysicalReclaimPass,
     RelationalStoreColdReadCounters,
 };
+pub use worth_store_application::facade::{
+    IntegrityFinding, PhysicalArtifactScope, PhysicalByteRange, PhysicalDamageCause,
+    PhysicalIntegrityRejection, ScrubBudget, ScrubCursor, ScrubStepDenial, ScrubStepReport,
+};
 
 /// Borrowed storage capabilities of this Home.
 pub struct HomeStorage<'home, Schema, Program> {
@@ -88,6 +92,18 @@ impl<'home, Schema, Program> HomeStorage<'home, Schema, Program> {
     ) -> Result<Option<PhysicalReclaimPass>, ApplicationHomeReclaimStopped> {
         self.directory()
             .map(|storage| storage.reclaim_within_budget(execution, budget))
+            .transpose()
+    }
+
+    /// Advance a bounded media-integrity pass. `None` for a Memory Home.
+    /// Pass the returned cursor back to the same Home to continue.
+    pub fn scrub_step(
+        &self,
+        cursor: Option<ScrubCursor>,
+        budget: ScrubBudget,
+    ) -> Result<Option<ScrubStepReport>, ScrubStepDenial> {
+        self.directory()
+            .map(|storage| storage.scrub_step(cursor, budget))
             .transpose()
     }
 

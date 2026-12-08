@@ -10,6 +10,7 @@ mod observability_court;
 mod principal_gate_court;
 mod refusal_court;
 mod retire_court;
+mod store_scrub_cli;
 mod tabs_court;
 mod time_travel_court;
 mod ui_smoke_court;
@@ -29,7 +30,11 @@ fn captured(state: &DevToolsState) -> &Captured {
 
 /// The Data tab's page, which the principal was shown.
 fn page(state: &DevToolsState) -> &DynamicEntityPage {
-    let page = captured(state).data.page.as_ref().expect("an entity is selected");
+    let page = captured(state)
+        .data
+        .page
+        .as_ref()
+        .expect("an entity is selected");
     page.as_ref().expect("the page is shown")
 }
 
@@ -41,12 +46,19 @@ fn keys(state: &DevToolsState) -> Vec<String> {
 /// The value of `field` on the row keyed `key` of the Data tab's page.
 fn field(state: &DevToolsState, key: &str, field: &str) -> Option<DynamicFieldValue> {
     let row = page(state).rows.iter().find(|row| row.key == key)?;
-    row.fields.iter().find(|((_, name), _)| name == field).map(|(_, value)| value.clone())
+    row.fields
+        .iter()
+        .find(|((_, name), _)| name == field)
+        .map(|(_, value)| value.clone())
 }
 
 /// Whether any row of the Data tab's page carries a column named `name`.
 fn shows_column(state: &DevToolsState, name: &str) -> bool {
-    page(state).rows.iter().flat_map(|row| row.fields.keys()).any(|(_, field)| field == name)
+    page(state)
+        .rows
+        .iter()
+        .flat_map(|row| row.fields.keys())
+        .any(|(_, field)| field == name)
 }
 
 fn text(value: &str) -> DynamicFieldValue {
@@ -55,8 +67,14 @@ fn text(value: &str) -> DynamicFieldValue {
 
 /// The branch the session serves, as the Branches tab names it.
 fn serving(state: &DevToolsState) -> String {
-    let detail = captured(state).branches.shown().expect("branches are shown");
-    detail.serving.clone().expect("the serving branch is observed")
+    let detail = captured(state)
+        .branches
+        .shown()
+        .expect("branches are shown");
+    detail
+        .serving
+        .clone()
+        .expect("the serving branch is observed")
 }
 
 /// Waits, boundedly, for a wake that arrives on another thread.

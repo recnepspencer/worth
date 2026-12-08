@@ -7,6 +7,24 @@ use crate::physical_runtime::durability::CommittedRoot;
 use std::sync::Arc;
 
 impl RecordPublicationDirector {
+    pub(in crate::physical_runtime) fn scrub_wal_port(
+        &self,
+    ) -> &crate::physical_runtime::durability::PhysicalWalAppendPort {
+        &self.wal
+    }
+
+    pub(in crate::physical_runtime) fn capture_scrub_root(
+        &self,
+    ) -> Result<
+        (
+            u64,
+            crate::physical_runtime::stability::PhysicalRootReadLease,
+        ),
+        crate::physical_runtime::PhysicalReadProtectionDenial,
+    > {
+        self.root_owner.capture_scrub_root()
+    }
+
     pub(in crate::physical_runtime) fn capture_recovery_retained_root(
         &self,
     ) -> Result<

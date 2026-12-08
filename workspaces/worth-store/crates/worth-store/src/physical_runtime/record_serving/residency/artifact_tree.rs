@@ -250,7 +250,7 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
         adaptation: BackendQueueExecutionAdaptation,
     ) -> ScheduledArtifactTreePublicationEffectOutcome {
         self.tree.synchronize_scheduled_directory(
-            self.artifact_directory(artifact),
+            self.directories.artifact_directory(artifact),
             binding,
             adaptation,
         )
@@ -314,7 +314,7 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
         &self,
         artifact: RecordArtifactFile,
     ) -> Result<(), ArtifactTreeFailure> {
-        let directory = self.artifact_directory(artifact);
+        let directory = self.directories.artifact_directory(artifact);
         self.tree.synchronize_directory(directory)
     }
 
@@ -349,6 +349,15 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
         &self,
         artifact: RecordArtifactFile,
     ) -> ArtifactTreeFile {
+        self.directories.artifact(artifact)
+    }
+}
+
+impl RecordArtifactDirectories {
+    pub(in crate::physical_runtime) fn artifact(
+        &self,
+        artifact: RecordArtifactFile,
+    ) -> ArtifactTreeFile {
         self.artifact_directory(artifact)
             .file(artifact.file_name())
             .expect("encoded Store artifact names are portable")
@@ -358,24 +367,18 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
         match artifact {
             RecordArtifactFile::BootstrapCatalog
             | RecordArtifactFile::CurrentRootSelector
-            | RecordArtifactFile::PreviousRootSelector => &self.directories.record_family,
+            | RecordArtifactFile::PreviousRootSelector => &self.record_family,
             RecordArtifactFile::CatalogCandidate { .. }
-            | RecordArtifactFile::RootSelectorCandidate { .. } => &self.directories.record_staging,
+            | RecordArtifactFile::RootSelectorCandidate { .. } => &self.record_staging,
             RecordArtifactFile::RootManifest { .. }
             | RecordArtifactFile::RootRoutingBlock { .. }
-            | RecordArtifactFile::ReleaseCustodyHeadBlock { .. } => {
-                &self.directories.root_manifests
-            }
-            RecordArtifactFile::Segment { .. } => &self.directories.page_segments,
+            | RecordArtifactFile::ReleaseCustodyHeadBlock { .. } => &self.root_manifests,
+            RecordArtifactFile::Segment { .. } => &self.page_segments,
             RecordArtifactFile::SegmentManifest { .. }
-            | RecordArtifactFile::SegmentMembershipBlock { .. } => {
-                &self.directories.segment_manifests
-            }
-            RecordArtifactFile::ExtentArena { .. } => &self.directories.arenas,
+            | RecordArtifactFile::SegmentMembershipBlock { .. } => &self.segment_manifests,
+            RecordArtifactFile::ExtentArena { .. } => &self.arenas,
             RecordArtifactFile::FreeSpaceManifest { .. }
-            | RecordArtifactFile::FreeSpaceMembershipBlock { .. } => {
-                &self.directories.free_space_manifests
-            }
+            | RecordArtifactFile::FreeSpaceMembershipBlock { .. } => &self.free_space_manifests,
         }
     }
 }

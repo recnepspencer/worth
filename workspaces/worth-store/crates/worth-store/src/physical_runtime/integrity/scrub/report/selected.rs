@@ -2,12 +2,12 @@
 //! These have logical record identities, never raw artifact paths.
 use super::{hex, outcome, vocabulary, PhysicalIntegrityRuntimeReportContext as Context};
 use super::{PhysicalIntegrityRuntimeReportDenial as Denial, ReportWire};
-use serde_json::json;
-use std::io::Write;
-use worth_store::physical_runtime::{
+use crate::physical_runtime::{
     ManagedPhysicalIntegrityScrubHandle, ManagedPhysicalIntegrityScrubProgress as Progress,
     PhysicalIntegrityScrubSource,
 };
+use serde_json::json;
+use std::io::Write;
 use worth_store_physical_format::RootPublicationCell;
 
 /// Streams only actual selected-record windows under one protected C.5 root.

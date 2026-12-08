@@ -8,12 +8,6 @@ allowed_targets = ["sha2", "worth-execution", "worth-foundational-identities", "
 guidance = "Ordered journal framing and declarations stay below Store's live runtime and publication authority."
 
 [[source_dependency_allowlists]]
-workspace_manifest = "workspaces/worth-store/Cargo.toml"
-sources = ["worth-store-physical-observations"]
-allowed_targets = ["serde_json", "worth-store", "worth-store-physical-format"]
-guidance = "Integrity report serialization consumes the managed scrub handle and has no recovery or media dependency."
-
-[[source_dependency_allowlists]]
 workspace_manifest = "Cargo.toml"
 sources = ["worth-dst"]
 allowed_targets = ["serde_json", "worth-execution", "worth-foundational"]
@@ -571,8 +565,13 @@ guidance = "C5.1 physical work foundations must not import serialization shortcu
 
 [[source_identifier_denials]]
 root = "workspaces/worth-store/crates/worth-store/src/physical_runtime"
+exclude_paths = ["workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/scrub/report/"]
+forbidden_identifiers = ["serde_json"]
+guidance = "Only the integrity scrub report projection may serialize physical observations to JSON"
+
+[[source_identifier_denials]]
+root = "workspaces/worth-store/crates/worth-store/src/physical_runtime"
 forbidden_identifiers = [
-  "serde_json",
   "project_store_boundary_fact_to_terminal_json",
   "readmit_external_terminal_projection_document_as_store_aspect_state",
   "readmit_terminal_json_projection_as_store_aspect_state",

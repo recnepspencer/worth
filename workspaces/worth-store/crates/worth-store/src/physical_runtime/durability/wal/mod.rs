@@ -33,7 +33,9 @@ pub use port::{
     PhysicalWalGroupAppendContinuation, PhysicalWalGroupAppendFailureCause,
     PhysicalWalGroupAppendOutcome,
 };
-pub(in crate::physical_runtime) use port::{PhysicalWalAppendPort, ScheduledMaintenanceDenial};
+pub(in crate::physical_runtime) use port::{
+    PhysicalWalAppendPort, ScheduledMaintenanceDenial, ScrubWalSpan,
+};
 pub use preparation_admission::PhysicalWalReservationDenial;
 pub(in crate::physical_runtime) use reclamation::{
     PhysicalWalReclamationFoundation, PhysicalWalReclamationOwner,

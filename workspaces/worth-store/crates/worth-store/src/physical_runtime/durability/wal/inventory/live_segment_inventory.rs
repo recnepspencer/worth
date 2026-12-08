@@ -136,6 +136,26 @@ impl PhysicalWalSegmentInventory {
         worth_store_physical_format::wal::WAL_ORIGIN.begins(first.identity, first.lsn_range.start())
     }
 
+    pub(in crate::physical_runtime::durability::wal) fn first(
+        &self,
+    ) -> Option<PhysicalWalSegmentInventoryEntry> {
+        self.entries.first().copied()
+    }
+
+    pub(in crate::physical_runtime::durability::wal) fn entry_and_successor(
+        &self,
+        key: WalSegmentArtifactIdentity,
+    ) -> Option<(
+        PhysicalWalSegmentInventoryEntry,
+        Option<PhysicalWalSegmentInventoryEntry>,
+    )> {
+        let index = self
+            .entries
+            .binary_search_by_key(&key, |entry| entry.identity())
+            .ok()?;
+        Some((self.entries[index], self.entries.get(index + 1).copied()))
+    }
+
     pub(in crate::physical_runtime::durability::wal) fn active(
         &self,
     ) -> Option<PhysicalWalSegmentInventoryEntry> {
