@@ -100,7 +100,7 @@ impl UnrecoveredApplicationHome {
             context,
         } = self;
         use super::initialization::HomeInitializationOrigin;
-        use worth_store::physical_runtime::RecoveryStorePresence;
+        use crate::home_context::HomeStoreOrigin;
         let catalog =
             match crate::open::readmission::transition::admit_pending_catalog(&context, request) {
                 Ok(catalog) => catalog,
@@ -113,7 +113,7 @@ impl UnrecoveredApplicationHome {
                 }
             };
         let admitted = match &context.initialization {
-            HomeInitializationOrigin::Available(RecoveryStorePresence::ProvenAbsent) => {
+            HomeInitializationOrigin::Available(HomeStoreOrigin::Fresh) => {
                 if manifest.is_some() {
                     Err((relational, ReadmissionDenial::MalformedSection))
                 } else {
@@ -122,7 +122,7 @@ impl UnrecoveredApplicationHome {
                         .map(|relational| (relational, None))
                 }
             }
-            HomeInitializationOrigin::Available(RecoveryStorePresence::ExistingArtifacts) => {
+            HomeInitializationOrigin::Available(HomeStoreOrigin::Existing) => {
                 relational.readmit_prepared_home(request, expected, catalog.as_ref())
             }
             HomeInitializationOrigin::ConsumedNewHome => {

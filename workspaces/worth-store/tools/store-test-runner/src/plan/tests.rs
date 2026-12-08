@@ -37,7 +37,7 @@ fn scenario_plan_selects_ordinary_process_and_determinism_courts_by_prefix() {
     for selector in [
         "binary_id(=worth-store-court-application::worth_store_court_application)",
         "binary_id(=worth-store-court-store-replication-physical-record-journeys-durability-admission::worth_store_court_store_replication_physical_record_journeys_durability_admission)",
-        "binary_id(=worth-store-court-recovery-runtime-replication::worth_store_court_recovery_runtime_replication)",
+        "binary_id(=worth-store-court-store-replication-recovery::worth_store_court_store_replication_recovery)",
     ] {
         assert!(command.contains(selector), "missing court selector {selector}");
     }
@@ -83,8 +83,8 @@ fn ui_and_formal_products_select_compile_fail_and_oracle_prefixes() {
     let formal = ci_plan(CiTestLane::Formal, None);
     let formal_command = nextest(&formal).arguments().join(" ");
     for selector in [
-        "binary_id(=worth-store-court-recovery-runtime-replication-phase-eight-process::worth_store_court_recovery_runtime_replication_phase_eight_process)",
-        "binary_id(=worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving::worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving)",
+        "binary_id(=worth-store-court-store-replication-phase-eight-process::worth_store_court_store_replication_phase_eight_process)",
+        "binary_id(=worth-store-court-store-replication-production-entry-production-custody-serving::worth_store_court_store_replication_production_entry_production_custody_serving)",
     ] {
         assert!(
             formal_command.contains(selector),
@@ -193,8 +193,8 @@ fn smoke_plan_uses_exact_real_test_selectors() {
             "process::store::physical_record_journeys::scan_journeys::scan_batch_widths_converge_to_one_physical_sequence",
         ),
         (
-            "worth-store-court-recovery-runtime-replication-store-physical-record-journeys-durability-admission",
-            "worth_store_court_recovery_runtime_replication_store_physical_record_journeys_durability_admission",
+            "worth-store-court-store-replication-store-physical-record-journeys-durability-admission",
+            "worth_store_court_store_replication_store_physical_record_journeys_durability_admission",
             "process::store::physical_record_journeys::physical_work::failure::indeterminate_write_obligation_survives_orderly_close_and_reopen",
         ),
         (
@@ -203,8 +203,8 @@ fn smoke_plan_uses_exact_real_test_selectors() {
             "process::store::physical_record_journeys::physical_work::serving_frame_residency::pins_distinguish_faults_hits_overpin_and_refault_without_another_runtime",
         ),
         (
-            "worth-store-court-recovery-runtime-replication-store-physical-record-journeys-record-chunk-views",
-            "worth_store_court_recovery_runtime_replication_store_physical_record_journeys_record_chunk_views",
+            "worth-store-court-store-replication-store-physical-record-journeys-record-chunk-views",
+            "worth_store_court_store_replication_store_physical_record_journeys_record_chunk_views",
             "process::store::physical_record_journeys::record_chunk_views::borrowed_access::inline_view_exposes_only_the_record_payload_and_observational_basis",
         ),
         (

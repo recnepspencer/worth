@@ -70,7 +70,7 @@ const CASES: [Case; 7] = [
     Case {
         name: "unknown root schema",
         arrange: |location, _| Arranged {
-            unchanged: schema_eleven(location),
+            unchanged: unsupported_catalog_version(location),
             ..Arranged::default()
         },
         attempt: open,
@@ -260,27 +260,12 @@ fn open_as_another_runtime(location: &Path, execution: &ExecutionRequest<'_, '_>
     )
 }
 
-/// Every schema-12 root becomes an unsupported schema-11 envelope; nothing is
-/// interpreted, migrated or rewritten.
-fn schema_eleven(location: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    let roots = location.join("families/records/roots");
-    let mut files: Vec<PathBuf> = std::fs::read_dir(roots)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .collect();
-    files.sort();
-    for file in &files {
-        let mut bytes = std::fs::read(file).unwrap();
-        if bytes.get(9) == Some(&12) {
-            bytes[9] = 11;
-            std::fs::write(file, bytes).unwrap();
-        }
-    }
-    files
-        .into_iter()
-        .map(|file| {
-            let bytes = std::fs::read(&file).unwrap();
-            (file, bytes)
-        })
-        .collect()
+/// Change the envelope schema on the catalog that selects the published root.
+fn unsupported_catalog_version(location: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let catalog = location.join("families/records/bootstrap.catalog");
+    let mut bytes = std::fs::read(&catalog).unwrap();
+    assert_ne!(bytes[9], 11);
+    bytes[9] = 11;
+    std::fs::write(&catalog, &bytes).unwrap();
+    vec![(catalog, bytes)]
 }

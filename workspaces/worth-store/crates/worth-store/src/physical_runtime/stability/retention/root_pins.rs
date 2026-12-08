@@ -53,8 +53,15 @@ pub(in crate::physical_runtime) fn inline_tail_of(
         .map(|cell| (cell.segment_id().get(), cell.generation().get()))
 }
 
+#[derive(PartialEq, Eq)]
+enum PinRestoration {
+    Restored,
+    AwaitingWalReplay,
+    Unrestored,
+}
+
 pub(in crate::physical_runtime) struct RootPinTableState {
-    restored: bool,
+    restoration: PinRestoration,
     core: RootPinCore<PinnedPhysicalRoot>,
     /// Root generations the live pins hold, counted, so liveness never walks
     /// every pin. Derived from `core` and rebuilt whenever it is replaced.
@@ -72,7 +79,7 @@ impl Default for RootPinTable {
     fn default() -> Self {
         Self {
             state: Mutex::new(RootPinTableState {
-                restored: true,
+                restoration: PinRestoration::Restored,
                 core: RootPinCore::default(),
                 lineage: PinnedLineage::default(),
                 staged: Vec::new(),
@@ -101,14 +108,23 @@ impl RootPinTable {
     pub(in crate::physical_runtime) fn stage_prior_roots(
         &self,
         roots: Vec<DurablePhysicalRootManifest>,
+        recovering: bool,
     ) {
-        self.lock().staged = roots;
+        let mut state = self.lock();
+        state.staged = roots;
+        if recovering {
+            state.restoration = PinRestoration::AwaitingWalReplay;
+        }
+    }
+
+    pub(in crate::physical_runtime) fn awaits_wal_replay(&self) -> bool {
+        self.lock().restoration == PinRestoration::AwaitingWalReplay
     }
 
     /// The pin journal could not be replayed: protect every root.
     pub(in crate::physical_runtime) fn mark_unrestored(&self) {
         let mut state = self.lock();
-        state.restored = false;
+        state.restoration = PinRestoration::Unrestored;
         state.staged = Vec::new();
     }
 
@@ -118,7 +134,7 @@ impl RootPinTable {
         restored: RootPinCore<PinnedPhysicalRoot>,
     ) {
         *self.lock() = RootPinTableState {
-            restored: true,
+            restoration: PinRestoration::Restored,
             lineage: PinnedLineage::of(&restored),
             core: restored,
             staged: Vec::new(),
@@ -131,7 +147,7 @@ impl RootPinTable {
     }
 
     pub(in crate::physical_runtime) fn restored(&self) -> bool {
-        self.lock().restored
+        self.lock().restoration == PinRestoration::Restored
     }
 
     fn with_restored<R>(
@@ -139,7 +155,7 @@ impl RootPinTable {
         apply: impl FnOnce(&mut RootPinCore<PinnedPhysicalRoot>) -> Result<R, RootPinDenial>,
     ) -> Result<R, RootPinDenial> {
         let mut state = self.lock();
-        if !state.restored {
+        if state.restoration != PinRestoration::Restored {
             return Err(RootPinDenial::PinsUnavailable);
         }
         apply(&mut state.core)
@@ -153,7 +169,7 @@ impl RootPinTable {
         apply: impl FnOnce(&mut RootPinCore<PinnedPhysicalRoot>) -> Result<R, RootPinDenial>,
     ) -> Result<R, RootPinDenial> {
         let mut state = self.lock();
-        if !state.restored {
+        if state.restoration != PinRestoration::Restored {
             return Err(RootPinDenial::PinsUnavailable);
         }
         let result = apply(&mut state.core);
@@ -173,15 +189,14 @@ impl RootPinTable {
         last: u64,
     ) -> Option<std::collections::BTreeSet<u64>> {
         let state = self.lock();
-        state
-            .restored
+        (state.restoration == PinRestoration::Restored)
             .then(|| state.lineage.generations.live_in(first..=last))
     }
 
     fn protects(&self, query: impl FnOnce(&RootPinCore<PinnedPhysicalRoot>) -> bool) -> bool {
         let state = self.lock();
         // Unrestored pins protect everything.
-        !state.restored || query(&state.core)
+        state.restoration != PinRestoration::Restored || query(&state.core)
     }
 
     /// Whether a restored durable pin (or its overlay chain) is known to hold
@@ -190,7 +205,7 @@ impl RootPinTable {
     /// itself still treats unrestored pins as holding every root.
     pub(in crate::physical_runtime) fn known_pin_between(&self, first: u64, last: u64) -> bool {
         let state = self.lock();
-        state.restored
+        state.restoration == PinRestoration::Restored
             && state
                 .lineage
                 .generations
@@ -210,7 +225,7 @@ impl RootPinTable {
     ) {
         use crate::physical_runtime::durability::ReachWindow;
         let state = self.lock();
-        if !state.restored {
+        if state.restoration != PinRestoration::Restored {
             reach.protect_all_roots();
             return;
         }

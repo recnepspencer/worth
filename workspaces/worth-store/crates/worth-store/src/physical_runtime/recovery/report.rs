@@ -68,6 +68,11 @@ pub enum RecoveryFailureKind {
         op: &'static str,
         reason: RecoveryMediaReason,
     },
+    #[cfg(feature = "certification-test-authority")]
+    Interrupted {
+        stage: crate::physical_runtime::PhysicalRecoveryYieldpointStage,
+        wait: crate::physical_runtime::PhysicalRecoveryYieldpointWaitResult,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,6 +143,8 @@ impl RecoveryFailureKind {
             | Self::CorruptCheckpointOrManifest { .. }
             | Self::CorruptWalTail { .. }
             | Self::MediaIoError { .. } => RefusalDisposition::MediaOrIntegrityFault,
+            #[cfg(feature = "certification-test-authority")]
+            Self::Interrupted { .. } => RefusalDisposition::MediaOrIntegrityFault,
         }
     }
 }

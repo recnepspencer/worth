@@ -116,6 +116,26 @@ pub struct MediaAdmissionInspectionRequired {
 }
 
 impl MediaAdmissionInspectionRequired {
+    /// The exclusive lease was acquired while an explicit discard was pending.
+    pub fn discard_pending(&self) -> bool {
+        let MediaAdmissionInspectionCause::BackendFailure(failure) = &self.cause;
+        matches!(
+            failure.post_ownership_cause(),
+            Some(
+                worth_store_physical_backend::MediaQualificationPostOwnershipCause::DiscardPending
+            )
+        )
+    }
+
+    /// The persisted Store identity belongs to a different physical directory.
+    pub fn relocated_store_root(&self) -> bool {
+        let MediaAdmissionInspectionCause::BackendFailure(failure) = &self.cause;
+        matches!(
+            failure.post_ownership_cause(),
+            Some(worth_store_physical_backend::MediaQualificationPostOwnershipCause::RelocatedStoreRoot)
+        )
+    }
+
     /// A contender may have created the namespace before losing the lease.
     /// The original failure retains that partial setup posture.
     pub fn mutation_owner_contended(&self) -> bool {

@@ -8,7 +8,6 @@ pub(super) mod verify;
 
 pub(super) use self::cadence::{
     assert_cadence_checkpointed, assert_cadence_discarded, assert_cadence_retained,
-    EXPECTED_CADENCE_KEYS,
 };
 use self::verify::{
     assert_same_custody_rows, capture_seeded_coverage, checkpoint_and_discard,
@@ -18,9 +17,9 @@ use super::super::{opening, session::Session};
 use super::oracle_verifier::{
     build_reference, prepare_prefix, ReferenceSnapshots, TARGET_KEY, TARGET_VAL,
 };
-use super::recovery_fixtures::{discover_mutate_ordinals, MutateSeamOrdinals};
+use super::recovery_fixtures::{discover_committed_wal_ordinal, MutationCut, PRE_OPERATION_CUT};
 pub(super) use super::run_parallel_items;
-use super::seam_kill_sweep::{kill_at_seam_with_ctx, measure_appends, ALL_SEAMS};
+use super::seam_kill_sweep::{measure_appends, ALL_SEAMS};
 use super::{RestorableHome, BUILD_PRIMARY, BUILD_SECONDARY, BUILD_TERTIARY};
 use std::collections::BTreeSet;
 use worth_execution::ExecutionRequest;
@@ -81,11 +80,13 @@ enum Posture {
 impl Posture {
     const ALL: [Self; 3] = [Self::PreOp, Self::Custody, Self::Committed];
 
-    fn ordinal(self, ord: MutateSeamOrdinals) -> usize {
+    fn mutation_cut(self, committed_ordinal: usize) -> MutationCut {
         match self {
-            Self::PreOp => ord.pre_op_after_wal,
-            Self::Custody => ord.custody_after_wal,
-            Self::Committed => ord.committed_after_wal,
+            Self::PreOp => MutationCut::StoreSeam(PRE_OPERATION_CUT.to_owned()),
+            Self::Custody => MutationCut::AbandonedOriginal,
+            Self::Committed => {
+                MutationCut::StoreSeam(format!("mutate:{committed_ordinal}:after_wal"))
+            }
         }
     }
 
@@ -106,7 +107,7 @@ fn host_mid_operation_kills_across_build_and_d14_discard_matrix() {
     let req = opening::serial();
     let execution = ExecutionRequest::serial(&req);
     let reference = build_reference(&execution);
-    let ordinals = discover_mutate_ordinals(&execution);
+    let committed_ordinal = discover_committed_wal_ordinal(&execution);
 
     let mut cells = Vec::with_capacity(36);
     for posture in Posture::ALL {
@@ -124,7 +125,7 @@ fn host_mid_operation_kills_across_build_and_d14_discard_matrix() {
         |&(posture, build_dim, derived_dim)| {
             let w_req = opening::serial();
             let w_exec = ExecutionRequest::serial(&w_req);
-            let seam_spec = format!("mutate:{}:after_wal", posture.ordinal(ordinals));
+            let seam_spec = posture.mutation_cut(committed_ordinal);
             let label = format!("matrix/{posture:?}/{build_dim:?}/{derived_dim:?}");
             let verdict = run_host_cut_cell(
                 (&seam_spec, &label),
@@ -209,7 +210,7 @@ pub(super) fn run_all_store_seams_exhaustive() {
             let spec = format!("{op}:{ord}:{seam}");
             let label = format!("seam-dims/{spec}/{derived_dim:?}");
             let verdict = run_host_cut_cell(
-                (&spec, &label),
+                (&MutationCut::StoreSeam(spec), &label),
                 (BuildDimension::Alternating, derived_dim),
                 &reference,
                 &w_exec,
@@ -237,7 +238,7 @@ pub(super) fn run_all_store_seams_exhaustive() {
 }
 
 fn run_host_cut_cell(
-    cut: (&str, &str),
+    cut: (&MutationCut, &str),
     dims: (BuildDimension, DerivedDimension),
     reference: &ReferenceSnapshots,
     execution: &ExecutionRequest<'_, '_>,
@@ -276,14 +277,7 @@ fn run_host_cut_cell(
         )
     };
 
-    kill_at_seam_with_ctx(
-        &home_dir,
-        seam_spec,
-        TARGET_KEY,
-        TARGET_VAL,
-        BUILD_PRIMARY,
-        label,
-    );
+    seam_spec.kill(&home_dir, (TARGET_KEY, TARGET_VAL), BUILD_PRIMARY, label);
 
     let (mut session, opening1) =
         Session::start_with_build(&home_dir, &next_chan("reopen1"), 0, Some(builds[0]));

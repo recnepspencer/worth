@@ -185,6 +185,10 @@ impl PhysicalDurabilityReopenBasis {
             .map(|_| arena)
     }
 
+    pub(in crate::physical_runtime) const fn selected_checkpoint_sequence(&self) -> u64 {
+        self.selected_checkpoint_sequence
+    }
+
     pub(in crate::physical_runtime) fn wal(&self) -> &PhysicalWalRuntimeOwner {
         &self.wal
     }

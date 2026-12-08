@@ -1,4 +1,5 @@
-//! Shared adversarial MemoryOnly reference & reopen verifier for C4b courts.
+//! Compare a reopened Host against its memory-only reference.
+mod reference;
 use super::super::*;
 use super::{build_id, BUILD_PRIMARY};
 use host_interruption::opening::{AdversarialPlacement, PhysicalPauseHandle};
@@ -9,9 +10,10 @@ use host_observation::{
     comparison::{self, HostOracleComparison},
     opening::PlacementOpenConfig,
     projection::{self, StateProjection},
-    receipts::{self, MutationFate, MutationProjection},
+    receipts::{self, MutationFate},
     requests, OracleHome,
 };
+pub(super) use reference::{build_reference, ReferenceSnapshots};
 use std::path::Path;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -82,70 +84,6 @@ pub(super) fn prepare_prefix(location: &Path, execution: &ExecutionRequest<'_, '
         .reclaim();
 }
 
-pub(super) struct ReferenceSnapshots {
-    pub prefix_states: Vec<StateProjection>,
-    pub before: StateProjection,
-    pub after: StateProjection,
-    pub after_follow: StateProjection,
-    pub target_receipt: MutationProjection,
-    pub follow_receipt: MutationProjection,
-    pub drift_receipt: MutationProjection,
-    _home: OracleHome,
-}
-
-pub(super) fn build_reference(execution: &ExecutionRequest<'_, '_>) -> ReferenceSnapshots {
-    build_reference_with_prefix(&[(PREFIX_KEY, PREFIX_VAL)], execution)
-}
-
-pub(super) fn build_reference_with_prefix(
-    prefix: &[(u64, u64)],
-    execution: &ExecutionRequest<'_, '_>,
-) -> ReferenceSnapshots {
-    let (reference, _) = host_observation::opening::open_with_placement(
-        PlacementOpenConfig {
-            location: Location::MemoryOnly,
-            build: build_id(BUILD_PRIMARY),
-            initialized: Arc::new(AtomicUsize::new(0)),
-            contacts: Arc::new(AtomicUsize::new(0)),
-            placement: None,
-            limits: Default::default(),
-        },
-        execution,
-    );
-    let mut prefix_states = Vec::new();
-    if prefix.len() > 1 {
-        prefix_states.push(projection::observe(reference.runtime(), execution));
-    }
-    for &(key, val) in prefix {
-        assert!(requests::set(reference.runtime(), key, val).receipt().is_some());
-        if prefix.len() > 1 {
-            prefix_states.push(projection::observe(reference.runtime(), execution));
-        }
-    }
-    let before = projection::observe(reference.runtime(), execution);
-    let target_out = requests::set(reference.runtime(), TARGET_KEY, TARGET_VAL);
-    let target_receipt = receipts::observe(&target_out, &before.head);
-    drop(target_out);
-    let after = projection::observe(reference.runtime(), execution);
-    let drift_out = requests::set(reference.runtime(), TARGET_KEY, TARGET_VAL + 77);
-    let drift_receipt = receipts::observe(&drift_out, &before.head);
-    drop(drift_out);
-    let follow_out = requests::set(reference.runtime(), FOLLOW_KEY, FOLLOW_VAL);
-    let follow_receipt = receipts::observe(&follow_out, &after.head);
-    drop(follow_out);
-    let after_follow = projection::observe(reference.runtime(), execution);
-    ReferenceSnapshots {
-        prefix_states,
-        before,
-        after,
-        after_follow,
-        target_receipt,
-        follow_receipt,
-        drift_receipt,
-        _home: reference,
-    }
-}
-
 struct VerifyCtx<'a> {
     home: &'a OracleHome,
     map: &'a mut HostOracleComparison,
@@ -181,12 +119,24 @@ pub(super) fn verify_reopen_with_build(
         },
         execution,
     );
-    assert_eq!(contacts.load(Ordering::SeqCst), 0, "{label}: open never runs handler");
+    verify_opened(target, (home, contacts), reference, execution, label)
+}
+
+pub(super) fn verify_opened(
+    target: (&Path, &str),
+    opened: (OracleHome, Arc<AtomicUsize>),
+    reference: &ReferenceSnapshots,
+    execution: &ExecutionRequest<'_, '_>,
+    label: &str,
+) -> RecoveredPrefix {
+    let (home, contacts) = opened;
+    assert_eq!(
+        contacts.load(Ordering::SeqCst),
+        0,
+        "{label}: open never runs handler"
+    );
     let reopened = projection::observe(home.runtime(), execution);
     let mut map = HostOracleComparison::default();
-    for state in &reference.prefix_states {
-        map.observe_reference(state).unwrap();
-    }
     let verdict =
         classify_and_verify_reopen(&mut map, &reopened, &reference.before, &reference.after)
             .unwrap_or_else(|e| panic!("{label}: reopen divergence: {e:?}"));
@@ -216,15 +166,14 @@ pub(super) fn verify_reopen_with_build(
     }
 
     home.close(execution)
-        .unwrap_or_else(|e| panic!("{label}: recovered graceful close: {e:?}"))
+        .unwrap_or_else(|refused| {
+            panic!(
+                "{label}: recovered graceful close: {refused:?}, physical denial: {:?}",
+                refused.directory_denial()
+            )
+        })
         .reclaim();
-    verify_post_close_reopen(
-        (location, reopen_build),
-        &mut map,
-        &reference.after_follow,
-        execution,
-        label,
-    );
+    verify_post_close_reopen(target, &mut map, &reference.after_follow, execution, label);
     verdict
 }
 
@@ -250,7 +199,11 @@ fn verify_post_close_reopen(
     let final_reopen = projection::observe(again.runtime(), execution);
     comparison::compare(map, &final_reopen, after_follow)
         .unwrap_or_else(|e| panic!("{label}: second reopen correspondence parity: {e:?}"));
-    assert_eq!(requests::balance(again.runtime()), FOLLOW_VAL, "{label}: final balance");
+    assert_eq!(
+        requests::balance(again.runtime()),
+        FOLLOW_VAL,
+        "{label}: final balance"
+    );
     again
         .close(execution)
         .unwrap_or_else(|e| panic!("{label}: final close: {e:?}"))
@@ -265,8 +218,16 @@ fn verify_pre_operation(ctx: &mut VerifyCtx<'_>, reopened: &StateProjection) {
     ));
     let first = requests::set(ctx.home.runtime(), TARGET_KEY, TARGET_VAL);
     let first_obs = receipts::observe(&first, &reopened.head);
-    assert_eq!(first_obs.fate, MutationFate::Committed, "{label}");
-    assert_eq!(ctx.contacts.load(Ordering::SeqCst), 1, "{label}: executes once");
+    assert_eq!(
+        first_obs.fate,
+        MutationFate::Committed,
+        "{label}: {first:?}"
+    );
+    assert_eq!(
+        ctx.contacts.load(Ordering::SeqCst),
+        1,
+        "{label}: executes once"
+    );
     drop(first);
     let after_state = projection::observe(ctx.home.runtime(), ctx.execution);
     receipts::compare(
@@ -280,7 +241,11 @@ fn verify_pre_operation(ctx: &mut VerifyCtx<'_>, reopened: &StateProjection) {
     comparison::compare(ctx.map, &after_state, &ctx.reference.after)
         .unwrap_or_else(|e| panic!("{label}: after state: {e:?}"));
     let retry = requests::set(ctx.home.runtime(), TARGET_KEY, TARGET_VAL);
-    assert_eq!(ctx.contacts.load(Ordering::SeqCst), 1, "{label}: retry no second effect");
+    assert_eq!(
+        ctx.contacts.load(Ordering::SeqCst),
+        1,
+        "{label}: retry no second effect"
+    );
     assert_eq!(receipts::observe(&retry, &reopened.head), first_obs);
     drop(retry);
     verify_drift_and_follow(ctx, 1);
@@ -294,7 +259,11 @@ fn verify_unpublished_custody(
 ) {
     let label = ctx.label;
     let retry = requests::set(ctx.home.runtime(), TARGET_KEY, TARGET_VAL);
-    assert_eq!(ctx.contacts.load(Ordering::SeqCst), 0, "{label}: custody retry 0 calls");
+    assert_eq!(
+        ctx.contacts.load(Ordering::SeqCst),
+        0,
+        "{label}: custody retry 0 calls"
+    );
     assert_eq!(
         receipts::observe(&retry, &reopened.head).fate,
         MutationFate::ProductUnpublished,
@@ -308,13 +277,20 @@ fn verify_unpublished_custody(
     };
     let recovery = effects.into_recovery();
     loop {
-        match recovery.continue_original_in_request(ctx.execution).unwrap() {
+        match recovery
+            .continue_original_in_request(ctx.execution)
+            .unwrap()
+        {
             Continued::Pending(c) => drop(c),
             Continued::Published { .. } => break,
             other => panic!("{label}: continuation unexpected: {other:?}"),
         }
     }
-    assert_eq!(ctx.contacts.load(Ordering::SeqCst), 0, "{label}: continue 0 calls");
+    assert_eq!(
+        ctx.contacts.load(Ordering::SeqCst),
+        0,
+        "{label}: continue 0 calls"
+    );
     let Resolution::RecoveredCommitted(rec) =
         requests::resolve_original(ctx.home.runtime(), TARGET_KEY, TARGET_VAL).unwrap()
     else {
@@ -342,7 +318,11 @@ fn verify_unpublished_custody(
 fn verify_committed_in_flight(ctx: &mut VerifyCtx<'_>, reopened: &StateProjection) {
     let label = ctx.label;
     let retry = requests::set(ctx.home.runtime(), TARGET_KEY, TARGET_VAL);
-    assert_eq!(ctx.contacts.load(Ordering::SeqCst), 0, "{label}: committed retry 0 calls");
+    assert_eq!(
+        ctx.contacts.load(Ordering::SeqCst),
+        0,
+        "{label}: committed retry 0 calls"
+    );
     let retry_obs = receipts::observe(&retry, &ctx.reference.before.head);
     assert_eq!(retry_obs.fate, MutationFate::Committed, "{label}");
     drop(retry);
@@ -377,7 +357,10 @@ fn verify_drift_and_follow(ctx: &mut VerifyCtx<'_>, expected_before_follow: usiz
     let follow = requests::set(ctx.home.runtime(), FOLLOW_KEY, FOLLOW_VAL);
     let follow_obs = receipts::observe(&follow, &after_target.head);
     assert_eq!(follow_obs.fate, MutationFate::Committed, "{label}");
-    assert_eq!(ctx.contacts.load(Ordering::SeqCst), expected_before_follow + 1);
+    assert_eq!(
+        ctx.contacts.load(Ordering::SeqCst),
+        expected_before_follow + 1
+    );
     drop(follow);
     let final_state = projection::observe(ctx.home.runtime(), ctx.execution);
     receipts::compare(

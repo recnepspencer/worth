@@ -31,9 +31,9 @@ impl WorldReadmittedApplicationHome<(), (), (), (), ()> {
         }
         match self.home.context.initialization {
             HomeInitializationOrigin::ConsumedNewHome => {}
-            HomeInitializationOrigin::Available(
-                worth_store::physical_runtime::RecoveryStorePresence::ExistingArtifacts,
-            ) => return Err(Denial::ExistingRoot(existing.unwrap_err())),
+            HomeInitializationOrigin::Available(crate::home_context::HomeStoreOrigin::Existing) => {
+                return Err(Denial::ExistingRoot(existing.unwrap_err()))
+            }
             HomeInitializationOrigin::Available(_) => return Err(Denial::InitializationRequired),
         }
         let port = self.world.publication_port();

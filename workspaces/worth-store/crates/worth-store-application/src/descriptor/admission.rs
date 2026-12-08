@@ -3,6 +3,7 @@ use super::{
     binding, codec, transition_required, ApplicationHomeDescriptorDenial as Denial, HomeDescriptor,
     PreparedDescriptor, MAXIMUM_DESCRIPTOR_BYTES,
 };
+use crate::home_context::HomeStoreOrigin;
 use crate::open::{
     readmission::transition::{HomeTransitionAdmission, ReadmittedHomeProgramTransitions},
     ApplicationHomeOpenRefusal as Refusal,
@@ -12,13 +13,11 @@ use worth_foundational::facade::{
     ApplicationBuildIdentity, ApplicationHomeBinding, HomeIdentity, HomeIncarnation,
 };
 use worth_relational::facade::runtime::RelationalRuntimeDefinition;
-use worth_store::physical_runtime::{
-    AnchoredRecordName, RecoveryStorePresence, ServingPhysicalRuntime,
-};
+use worth_store::physical_runtime::{AnchoredRecordName, ServingPhysicalRuntime};
 
 pub(crate) fn prepare_admission(
     serving: &ServingPhysicalRuntime,
-    origin: RecoveryStorePresence,
+    origin: HomeStoreOrigin,
     definition: RelationalRuntimeDefinition,
     binding: ApplicationHomeBinding,
     predecessor: Option<crate::home_request::HomeTransitionPredecessorInput>,
@@ -46,7 +45,7 @@ pub(crate) fn prepare_admission(
 
 fn prepare(
     serving: &ServingPhysicalRuntime,
-    origin: RecoveryStorePresence,
+    origin: HomeStoreOrigin,
     definition: RelationalRuntimeDefinition,
     binding: ApplicationHomeBinding,
     predecessor: Option<crate::home_request::HomeTransitionPredecessorInput>,
@@ -171,8 +170,8 @@ fn prepare(
             }
             None => {
                 let incarnation = match origin {
-                    RecoveryStorePresence::ProvenAbsent => HomeIncarnation::initial(),
-                    RecoveryStorePresence::ExistingArtifacts => {
+                    HomeStoreOrigin::Fresh => HomeIncarnation::initial(),
+                    HomeStoreOrigin::Existing => {
                         return Err(Denial::IncompleteInitialization.into())
                     }
                 };

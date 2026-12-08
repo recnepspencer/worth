@@ -12,6 +12,7 @@ use super::{
 
 pub(super) struct AdmittedStoreIdentity {
     stable: StableStoreIdentity,
+    existed: bool,
     owner: MediaOwnerIdentity,
     physical_root_identity: [u8; 32],
 }
@@ -19,6 +20,10 @@ pub(super) struct AdmittedStoreIdentity {
 impl AdmittedStoreIdentity {
     pub(super) const fn stable_identity(&self) -> StableStoreIdentity {
         self.stable
+    }
+
+    pub(super) const fn existed(&self) -> bool {
+        self.existed
     }
 
     pub(super) fn matches_physical_root(&self, observed: [u8; 32]) -> bool {
@@ -34,6 +39,21 @@ pub(super) fn admit_store_identity(
     owner: &FilesystemMediaOwner,
     physical_root_identity: [u8; 32],
 ) -> Result<AdmittedStoreIdentity, MediaQualificationPostOwnershipCause> {
+    match owner
+        .root_directory_handle()
+        .directory()
+        .symlink_metadata(super::HOME_DISCARD_TOMBSTONE)
+    {
+        Ok(_) => return Err(MediaQualificationPostOwnershipCause::DiscardPending),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(
+                MediaQualificationPostOwnershipCause::DiscardStateUnavailable {
+                    kind: error.kind(),
+                },
+            );
+        }
+    }
     admit_store_identity_with_policy(owner, OrdinaryIdentityAdmission(physical_root_identity))
 }
 
@@ -83,6 +103,7 @@ fn admit_store_identity_with_policy<P: IdentityAdmissionPolicy>(
                 StoreNamespaceIdentityRecord::decode(&bytes).map_err(|_| identity_read(owner))?;
             let identity = AdmittedStoreIdentity {
                 stable: record.published_identity(),
+                existed: true,
                 owner: owner.identity(),
                 physical_root_identity,
             };
@@ -209,6 +230,7 @@ fn publish_store_identity(
     match replaced.synchronize_publication() {
         super::DurableNamespacePublicationOutcome::Published(_) => Ok(AdmittedStoreIdentity {
             stable: record.published_identity(),
+            existed: false,
             owner: owner.identity(),
             physical_root_identity,
         }),
@@ -234,4 +256,34 @@ fn identity_read(_: &FilesystemMediaOwner) -> MediaQualificationPostOwnershipCau
 
 fn identity_publication(_: &FilesystemMediaOwner) -> MediaQualificationPostOwnershipCause {
     MediaQualificationPostOwnershipCause::IdentityPublication
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::filesystem_media::{FilesystemMediaAdmissionAuthority, HOME_DISCARD_TOMBSTONE};
+
+    #[test]
+    fn a_discard_intent_seen_after_namespace_admission_fences_identity_publication() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let owner =
+            FilesystemMediaOwner::admit(root, FilesystemMediaAdmissionAuthority::for_test())
+                .unwrap();
+        // Model the namespace contents seen under the lease if a discard
+        // interrupted an opener between its namespace scan and lease acquisition.
+        let tombstone = root.join(HOME_DISCARD_TOMBSTONE);
+        std::fs::write(&tombstone, b"interrupted discard").unwrap();
+        let profile = super::super::profile_observation::observe_profile(
+            owner.root_directory_handle(),
+            owner.boundary(),
+        )
+        .unwrap();
+        assert!(matches!(
+            admit_store_identity(&owner, profile.root_identity()),
+            Err(MediaQualificationPostOwnershipCause::DiscardPending)
+        ));
+        assert!(!root.join("namespace/identity").exists());
+        assert_eq!(std::fs::read(tombstone).unwrap(), b"interrupted discard");
+    }
 }

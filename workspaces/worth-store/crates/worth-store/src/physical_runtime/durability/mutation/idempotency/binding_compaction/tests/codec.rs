@@ -44,7 +44,7 @@ fn every_current_compaction_state_preserves_exact_byte_grammar() {
     assert_eq!(persisted.bytes(), binding.bytes());
     assert_eq!(encode_wal_bound(&persisted), wal);
     let no_effect = PersistedPhysicalMutationFate::proven_no_effect(
-        crate::physical_runtime::ProvenNoEffectPhysicalMutation::before_group_seal(
+        crate::physical_runtime::ProvenNoEffectPhysicalMutation::settled(
             basis.key().identity(),
             basis.fingerprint(),
             basis.mutation(),

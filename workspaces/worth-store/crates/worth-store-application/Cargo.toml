@@ -24,7 +24,6 @@ worth-relational = { path = "../../../../crates/worth-relational" }
 worth-store.workspace = true
 worth-store-relational.workspace = true
 worth-store-physical-format.workspace = true
-worth-store-recovery-runtime.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
@@ -33,7 +32,6 @@ tempfile = "3"
 certification-test-authority = [
     "worth-store/certification-test-authority",
     "worth-store-relational/certification-test-authority",
-    "worth-store-recovery-runtime/certification-test-authority",
 ]
 
 [lints]

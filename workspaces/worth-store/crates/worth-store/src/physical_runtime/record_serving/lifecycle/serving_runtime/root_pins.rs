@@ -56,12 +56,23 @@ impl ServingPhysicalRuntime {
     /// Replay the pin journal before this runtime is handed out. A Store
     /// whose registry declares no pin journal holds no durable pins.
     pub(in crate::physical_runtime) fn restore_root_pins(&self) {
+        if !self.root_protection().pins().awaits_wal_replay() {
+            self.restore_root_pins_with_replayed_roots(Vec::new());
+        }
+    }
+
+    /// Restore against the selected roots and the pending WAL roots while the
+    /// publication writer can still retain roots named by newly replayed pins.
+    pub(in crate::physical_runtime) fn restore_root_pins_with_replayed_roots(
+        &self,
+        recovered: Vec<DurablePhysicalRootManifest>,
+    ) {
         let parts = self
             .admit_parts()
             .expect("pin restoration precedes serving");
         let registry = self.root_protection();
         let pins = registry.pins();
-        let prior = pins.take_staged();
+        let mut prior = pins.take_staged();
         let name = OrderedJournalName::physical_root_pins();
         if !self.journal_registry.contains(name) {
             pins.install_restored(Default::default());
@@ -73,6 +84,7 @@ impl ServingPhysicalRuntime {
             );
             return;
         }
+        prior.extend(recovered);
         let restored = self.ordered_journal(name).ok().and_then(|journal| {
             crate::physical_runtime::stability::durable_pins::restore::replay(
                 &journal,

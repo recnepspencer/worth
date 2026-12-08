@@ -57,7 +57,7 @@ impl TestMutationBasis {
         cause: NoEffect,
         detail: Option<PreSeal>,
     ) -> ProvenNoEffectPhysicalMutation {
-        let mut fate = ProvenNoEffectPhysicalMutation::before_group_seal(
+        let mut fate = ProvenNoEffectPhysicalMutation::settled(
             self.idempotency,
             self.fingerprint,
             self.mutation,

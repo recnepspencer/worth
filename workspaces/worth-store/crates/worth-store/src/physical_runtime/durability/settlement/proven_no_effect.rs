@@ -22,6 +22,8 @@ pub enum PhysicalMutationProvenNoEffectCause {
     /// allowance left after progress headroom; checkpoint and retirement can
     /// release it before an unchanged retry.
     RetentionPressure,
+    /// The group sealed, but the WAL port proved its only write never started.
+    WalAppendDidNotStart,
 }
 
 impl PhysicalMutationProvenNoEffectCause {
@@ -34,6 +36,7 @@ impl PhysicalMutationProvenNoEffectCause {
             Self::ScopeConflict => 5,
             Self::SourceChanged => 6,
             Self::RetentionPressure => 7,
+            Self::WalAppendDidNotStart => 8,
         }
     }
 
@@ -46,6 +49,7 @@ impl PhysicalMutationProvenNoEffectCause {
             5 => Some(Self::ScopeConflict),
             6 => Some(Self::SourceChanged),
             7 => Some(Self::RetentionPressure),
+            8 => Some(Self::WalAppendDidNotStart),
             _ => None,
         }
     }
@@ -61,7 +65,7 @@ pub struct ProvenNoEffectPhysicalMutation {
 }
 
 impl ProvenNoEffectPhysicalMutation {
-    pub(in crate::physical_runtime) const fn before_group_seal(
+    pub(in crate::physical_runtime) const fn settled(
         idempotency: PhysicalMutationIdempotencyKeyIdentity,
         fingerprint: PhysicalMutationRequestFingerprint,
         mutation: PhysicalMutationIdentity,

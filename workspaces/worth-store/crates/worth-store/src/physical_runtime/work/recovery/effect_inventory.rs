@@ -167,56 +167,28 @@ impl PhysicalEffectRecoveryInventory {
         })
     }
 
-    /// The current catalog and its verified WAL suffix decide which root
-    /// survived a dead publication. Carry only the markers whose effects
-    /// that decision settles. A damaged journal never authorizes deletion.
-    pub(in crate::physical_runtime) fn take_root_publication_markers(
-        &mut self,
-    ) -> Vec<ArtifactTreeFile> {
-        self.take_markers(is_root_publication_marker)
-    }
-
-    pub(in crate::physical_runtime) fn take_arena_removal_markers(
-        &mut self,
-        arena: u64,
-    ) -> Vec<ArtifactTreeFile> {
-        self.take_markers(|locator| {
-            locator.family() == super::super::PhysicalWorkOperationFamily::RootPublication
-                && locator.target()
-                    == super::PhysicalWorkRecoveryTarget::ArtifactRemoval(
-                        worth_store_physical_format::RecordArtifactFile::ExtentArena { arena },
-                    )
-        })
-    }
-
-    fn take_markers(
-        &mut self,
-        admits: impl Fn(PhysicalWorkRecoveryLocator) -> bool,
-    ) -> Vec<ArtifactTreeFile> {
-        if self.evidence_damaged() {
-            return Vec::new();
-        }
+    /// Pairs each integrity-admitted locator with the durable marker that carries it.
+    pub(in crate::physical_runtime) fn markers(
+        &self,
+    ) -> impl Iterator<Item = (PhysicalWorkRecoveryLocator, ArtifactTreeFile)> + '_ {
         let directory = journal_directory();
-        let mut removed = Vec::new();
-        let mut remaining = Vec::new();
-        let mut retained_observations = Vec::new();
-        let obligations = std::mem::take(&mut self.obligations).into_vec();
-        let observations = std::mem::take(&mut self.observations).into_vec();
-        for (locator, observation) in obligations.into_iter().zip(observations) {
-            if admits(locator)
-                && let PhysicalWorkRecoveryObservationSubject::PendingFile(name) =
+        self.obligations
+            .iter()
+            .copied()
+            .zip(&self.observations)
+            .filter_map(move |(locator, observation)| {
+                let PhysicalWorkRecoveryObservationSubject::PendingFile(name) =
                     observation.subject()
-                && let Ok(file) = directory.file(name.as_ref())
-            {
-                removed.push(file);
-            } else {
-                remaining.push(locator);
-                retained_observations.push(observation);
-            }
-        }
-        self.obligations = remaining.into_boxed_slice();
-        self.observations = retained_observations.into_boxed_slice();
-        removed
+                else {
+                    return None;
+                };
+                Some((locator, directory.file(name.as_ref()).ok()?))
+            })
+    }
+
+    pub(in crate::physical_runtime) fn clear_transferred_obligations(&mut self) {
+        self.obligations = Box::new([]);
+        self.observations = Box::new([]);
     }
 
     pub(in crate::physical_runtime) fn obligations(&self) -> &[PhysicalWorkRecoveryLocator] {
@@ -238,14 +210,4 @@ impl PhysicalEffectRecoveryInventory {
     ) -> PhysicalWorkRecoveryAdmissionCounters {
         self.counters
     }
-}
-
-fn is_root_publication_marker(locator: PhysicalWorkRecoveryLocator) -> bool {
-    locator.family() == super::super::PhysicalWorkOperationFamily::RootPublication
-        && matches!(
-            locator.target(),
-            super::PhysicalWorkRecoveryTarget::CatalogReplacement(
-                worth_store_physical_format::RecordArtifactFile::CatalogCandidate { .. }
-            ) | super::PhysicalWorkRecoveryTarget::RecordNamespaceSynchronization
-        )
 }

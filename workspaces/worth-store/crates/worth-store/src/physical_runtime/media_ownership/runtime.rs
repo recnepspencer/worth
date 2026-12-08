@@ -15,9 +15,21 @@ pub struct MediaOwnedPhysicalRuntime {
     media: QualifiedFilesystemMedia,
     core: PhysicalRuntimeCore,
     root_protocol_counters: crate::physical_runtime::RootProtocolRouteCounterCells,
+    #[cfg(feature = "certification-test-authority")]
+    pub(in crate::physical_runtime) recovery_yieldpoint:
+        Option<crate::physical_runtime::PhysicalRecoveryProcessYieldpoint>,
 }
 
 impl MediaOwnedPhysicalRuntime {
+    #[cfg(feature = "certification-test-authority")]
+    pub fn with_recovery_yieldpoint(
+        mut self,
+        yieldpoint: crate::physical_runtime::PhysicalRecoveryProcessYieldpoint,
+    ) -> Self {
+        self.recovery_yieldpoint = Some(yieldpoint);
+        self
+    }
+
     pub(in crate::physical_runtime) const fn record_serving_media(
         &self,
     ) -> &QualifiedFilesystemMedia {
@@ -56,6 +68,8 @@ impl MediaOwnedPhysicalRuntime {
             core,
             root_protocol_counters: crate::physical_runtime::RootProtocolRouteCounterCells::default(
             ),
+            #[cfg(feature = "certification-test-authority")]
+            recovery_yieldpoint: None,
         }
     }
 
@@ -194,6 +208,8 @@ impl MediaOwnedPhysicalRuntime {
             media,
             core,
             root_protocol_counters: _,
+            #[cfg(feature = "certification-test-authority")]
+                recovery_yieldpoint: _,
         } = self;
         drop(termination);
         let release = media.close();
@@ -206,6 +222,8 @@ impl MediaOwnedPhysicalRuntime {
             media,
             core,
             root_protocol_counters: _,
+            #[cfg(feature = "certification-test-authority")]
+                recovery_yieldpoint: _,
         } = self;
         drop(termination);
         let release = media.close();

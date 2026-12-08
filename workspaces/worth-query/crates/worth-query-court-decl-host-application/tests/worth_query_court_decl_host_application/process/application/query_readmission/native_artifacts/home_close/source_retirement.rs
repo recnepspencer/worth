@@ -113,7 +113,7 @@ fn cold_and_materialized_original_sources_physically_close_while_metadata_and_re
                     panic!("original cold owner retirement: {reason:?}")
                 }
             };
-            assert_physical_lease_released(path.path(), &execution);
+            assert_physical_lease_released(path.path());
             if let Some((pin, alias, kind)) = pins {
                 assert_eq!(pin.live_kind(), Some(kind));
                 allocation.reclaim();
@@ -170,7 +170,7 @@ fn an_original_source_capable_fork_refuses_before_native_seal_and_same_home_retr
                 panic!("same original Home after fork release: {reason:?}")
             }
         };
-        assert_physical_lease_released(path.path(), &execution);
+        assert_physical_lease_released(path.path());
         allocation.reclaim();
     })
     .unwrap();

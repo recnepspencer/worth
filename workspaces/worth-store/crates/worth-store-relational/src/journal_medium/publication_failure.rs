@@ -176,6 +176,7 @@ fn settled(fate: &ProvenNoEffectPhysicalMutation) -> Medium {
         NoEffect::ScopeConflict => Stop::Busy,
         NoEffect::SourceChanged => Stop::PositionConflict,
         NoEffect::RetentionPressure => Stop::CapacityExhausted,
+        NoEffect::WalAppendDidNotStart => Stop::Storage,
     };
     match fate.admission_detail() {
         Some(detail) => Medium::caused_by(stop, detail.clone()),

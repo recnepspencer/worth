@@ -2,7 +2,9 @@
 use super::SeededCoverage;
 use std::collections::BTreeMap;
 
-pub(in super::super) const EXPECTED_CADENCE_KEYS: [&str; 5] = [
+const EXPECTED_CADENCE_KEYS: [&str; 7] = [
+    "global.relational.canonical-commits",
+    "home.global-reachability",
     "relational.branch-transitions",
     "relational.canonical-commits",
     "world.branches",
@@ -22,7 +24,7 @@ pub(in super::super) fn assert_cadence_discarded(
     assert_cadence_roster(journals, label);
     assert!(
         journals.values().all(|&(covered, _)| covered == 0),
-        "{label}: D14 discard requires covered==0 across all 5 journals: {journals:?}"
+        "{label}: D14 discard requires zero coverage across the admitted journals: {journals:?}"
     );
     for key in [
         "relational.canonical-commits",

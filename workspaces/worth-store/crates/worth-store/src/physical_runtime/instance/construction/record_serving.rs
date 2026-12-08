@@ -126,7 +126,7 @@ impl PhysicalRecordServingAssembly {
         // Durable pins restore against the prior roots open already loaded.
         read_protection
             .pins()
-            .stage_prior_roots(self.state.prior_roots);
+            .stage_prior_roots(self.state.prior_roots, recovering);
         let publication = RecordPublicationDirector::new(
             &work.runtime,
             read,

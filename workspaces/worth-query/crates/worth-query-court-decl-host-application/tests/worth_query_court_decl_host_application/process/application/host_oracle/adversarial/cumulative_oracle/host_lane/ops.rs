@@ -3,8 +3,8 @@
 //! post-cumulative custody release verified against the live MemoryOnly ref).
 use super::super::super::super::{protocol::Request, session::Session};
 use super::super::super::dimensions_matrix::verify::{close_normal, inspect_cadence};
-use super::super::super::recovery_fixtures::MutateSeamOrdinals;
-use super::super::super::recovery_interruption_oracle::{opening_stage_index, PHYSICAL_STAGES};
+use super::super::super::recovery_fixtures::{MutationCut, PRE_OPERATION_CUT};
+use super::super::super::recovery_interruption_oracle::opening_stage_index;
 use super::super::super::seam_kill_sweep::{kill_at_seam_with_ctx, ALL_SEAMS};
 use super::super::{SplitMix64, StepCtx};
 use super::release::kill_recovery_with_build_ctx;
@@ -22,17 +22,10 @@ use worth_store_application::{
 
 fn recovery_cut_spec(rng: &mut SplitMix64, has_dirty_wal: bool) -> String {
     if has_dirty_wal && rng.range(2) == 0 {
-        let stages: Vec<PhysStage> = PHYSICAL_STAGES
+        let stages = PhysStage::UNIFIED_OPEN
             .into_iter()
-            .filter(|s| {
-                !matches!(
-                    s,
-                    PhysStage::CleanupFreshnessRead
-                        | PhysStage::CleanupRemoval
-                        | PhysStage::ObligationDischarge
-                )
-            })
-            .collect();
+            .filter(|stage| *stage != PhysStage::OrphansRemoved)
+            .collect::<Vec<_>>();
         format!("phys:{}", rng.choose(&stages).label())
     } else {
         let stage = *rng.choose(&OpenStage::ALL);
@@ -136,22 +129,20 @@ pub(super) fn run_mid_op_seam_kill(
     mut session: Session,
     rng: &mut SplitMix64,
     step: usize,
-    ordinals: MutateSeamOrdinals,
+    committed_ordinal: usize,
     target_custody: bool,
     exec: &ExecutionRequest<'_, '_>,
 ) -> Session {
     let (key, value) = state.alloc_kv(rng);
-    let (ordinal, seam_name) = if target_custody {
-        (ordinals.custody_after_wal, "after_wal")
+    let before_wal = !target_custody && rng.range(3) == 0;
+    let cut = if target_custody {
+        MutationCut::AbandonedOriginal
+    } else if before_wal {
+        MutationCut::StoreSeam(PRE_OPERATION_CUT.to_owned())
     } else {
-        let choices = [
-            ordinals.pre_op_after_wal,
-            ordinals.custody_after_wal,
-            ordinals.committed_after_wal,
-        ];
-        (*rng.choose(&choices), rng.choose(&ALL_SEAMS).0)
+        MutationCut::StoreSeam(format!("mutate:{committed_ordinal}:after_wal"))
     };
-    let spec = format!("mutate:{ordinal}:{seam_name}");
+    let spec = cut.label().to_owned();
     if rng.range(2) == 0 {
         let pre_kill_ctx = state.ctx(
             step,
@@ -175,17 +166,15 @@ pub(super) fn run_mid_op_seam_kill(
         build: kill_build,
         ..state.ctx(step, format!("mid-op-kill({key:#x}={value})"), &spec)
     };
-    kill_at_seam_with_ctx(
+    cut.kill(
         &state.home_dir,
-        &spec,
-        key,
-        value,
+        (key, value),
         kill_build,
         &kill_ctx.to_string(),
     );
 
     let cut_desc = if rng.range(2) == 0 {
-        let rec_spec = recovery_cut_spec(rng, seam_name == "after_wal");
+        let rec_spec = recovery_cut_spec(rng, !before_wal);
         let rec_build = rng.next_other_build(kill_build);
         let rec_ctx = StepCtx {
             cut: format!("{spec}+{rec_spec}"),

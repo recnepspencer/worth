@@ -107,7 +107,7 @@ impl fmt::Display for ApplicationHomePhysicalRefusal {
 
 impl Error for ApplicationHomePhysicalRefusal {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
-        self.serving_open().map(|refusal| refusal as &dyn Error)
+        self.recovery_failure().map(|refusal| refusal as &dyn Error)
     }
 }
 

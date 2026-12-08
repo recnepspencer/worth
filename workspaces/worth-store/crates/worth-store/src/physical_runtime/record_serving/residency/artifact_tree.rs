@@ -363,7 +363,10 @@ impl RecordArtifactDirectories {
             .expect("encoded Store artifact names are portable")
     }
 
-    fn artifact_directory(&self, artifact: RecordArtifactFile) -> &ArtifactTreeDirectory {
+    pub(in crate::physical_runtime) fn artifact_directory(
+        &self,
+        artifact: RecordArtifactFile,
+    ) -> &ArtifactTreeDirectory {
         match artifact {
             RecordArtifactFile::BootstrapCatalog
             | RecordArtifactFile::CurrentRootSelector

@@ -81,7 +81,7 @@ fn killed_host_without_close_reopens_its_acknowledged_value_and_original_idempot
     let closed = home
         .close(&execution)
         .unwrap_or_else(|refused| panic!("reopened Host close: {refused:?}"));
-    assert_physical_lease_released(path.path(), &execution);
+    assert_physical_lease_released(path.path());
     closed.reclaim();
 }
 fn writer(path: &std::path::Path) {

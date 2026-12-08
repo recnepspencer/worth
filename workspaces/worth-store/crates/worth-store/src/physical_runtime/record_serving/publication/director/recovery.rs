@@ -1,5 +1,6 @@
 use worth_store_physical_format::{
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, RecordArtifactFile,
+    RecordFrameCoordinate,
 };
 
 use crate::physical_runtime::{
@@ -23,6 +24,7 @@ use super::{
     RecordPublicationDirector,
 };
 use crate::physical_runtime::integrity::CarriedManifestFrames;
+use crate::physical_runtime::record_serving::StagedCandidateFrame;
 
 mod data;
 mod group_projection;
@@ -37,6 +39,7 @@ pub(in crate::physical_runtime) struct AppliedWal {
     pub(in crate::physical_runtime) frames: u64,
     pub(in crate::physical_runtime) bytes: u64,
     pub(in crate::physical_runtime) blob_drops: usize,
+    pub(in crate::physical_runtime) arena_writes: Vec<RecordFrameCoordinate>,
 }
 
 impl RecordPublicationDirector {
@@ -69,18 +72,28 @@ impl RecordPublicationDirector {
         placement: AdmittedRecordPlacementPolicy,
         members: Vec<RedoMember>,
         checkpoint_cutoff: Option<u64>,
+        observe_arena_writes: bool,
     ) -> Result<AppliedWal, RecoveryFailureKind> {
         let frames = members.len() as u64;
         let mut bytes = 0;
         let mut blob_drops = 0;
+        let mut replayed_sources = Vec::new();
+        let mut arena_writes = Vec::new();
         for group in members.chunk_by(|left, right| {
             left.binding.group().group_identity() == right.binding.group().group_identity()
         }) {
             let first = &group[0];
             let group_bytes = group.iter().map(|member| member.encoded_bytes).sum();
-            let completions = self
-                .stage_recovered_group(serving, placement, group, group_bytes)
+            let (source, completions) = self
+                .stage_recovered_group(
+                    serving,
+                    placement,
+                    group,
+                    group_bytes,
+                    observe_arena_writes.then_some(&mut arena_writes),
+                )
                 .map_err(|failure| failure.report(first))?;
+            replayed_sources.push(source);
             bytes += group_bytes;
             for (member, completion) in group.iter().zip(completions) {
                 blob_drops += completion.blob_drops;
@@ -104,10 +117,12 @@ impl RecordPublicationDirector {
             .unwrap_or_else(|e| e.into_inner())
             .allocation_frontier =
             crate::physical_runtime::record_serving::RecordAllocationFrontier::new(&free);
+        serving.restore_root_pins_with_replayed_roots(replayed_sources);
         Ok(AppliedWal {
             frames,
             bytes,
             blob_drops,
+            arena_writes,
         })
     }
 
@@ -117,7 +132,14 @@ impl RecordPublicationDirector {
         placement: AdmittedRecordPlacementPolicy,
         group: &[RedoMember],
         wal_bytes: u64,
-    ) -> Result<Vec<group_projection::RecoveredCompletion>, StagingFailure> {
+        arena_writes: Option<&mut Vec<RecordFrameCoordinate>>,
+    ) -> Result<
+        (
+            DurablePhysicalRootManifest,
+            Vec<group_projection::RecoveredCompletion>,
+        ),
+        StagingFailure,
+    > {
         let (base, current_free_space) = self.root_owner.snapshot();
         let first = &group[0];
         let capacity = match &first.payload {
@@ -219,6 +241,17 @@ impl RecordPublicationDirector {
             Ok(staged) => staged,
             Err(failure) => return Err(discard(frames, failure)),
         };
+        if let Some(arena_writes) = arena_writes {
+            // The committed-chain collapse always writes staged arena frames.
+            arena_writes.extend(frames.iter().map(StagedCandidateFrame::coordinate).filter(
+                |coordinate| {
+                    matches!(
+                        coordinate.artifact(),
+                        RecordArtifactFile::ExtentArena { .. }
+                    )
+                },
+            ));
+        }
         frames.extend(root_frames);
         self.residency
             .carry_manifest_frames(CarriedManifestFrames::from_staged(carried));
@@ -248,7 +281,7 @@ impl RecordPublicationDirector {
                     identity,
                     group: basis,
                     members,
-                    source_root: base,
+                    source_root: base.clone(),
                     root: plan.manifest,
                     metadata_bytes,
                     allocations,
@@ -265,7 +298,7 @@ impl RecordPublicationDirector {
                 )
             })?;
         release::verify_recovered_drop_frames(serving, first)?;
-        Ok(completions)
+        Ok((base, completions))
     }
 }
 

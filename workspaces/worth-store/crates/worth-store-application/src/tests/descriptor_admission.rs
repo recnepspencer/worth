@@ -57,8 +57,9 @@ fn legacy_native_descriptor_refuses_application_adoption_without_advancing_its_i
         AnchoredRecordName, AnchoredRecordPublication, PhysicalMutationDeadline,
     };
     let directory = tempfile::tempdir().unwrap();
-    let serving =
-        physical_admission::initialize(directory.path(), PhysicalOpening::production()).unwrap();
+    let serving = physical_admission::open(directory.path(), PhysicalOpening::production())
+        .unwrap()
+        .serving;
     let definition = super::native_schema::definition();
     let config = definition.configuration();
     let mut legacy = Vec::new();

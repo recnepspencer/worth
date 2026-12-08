@@ -88,6 +88,7 @@ fn proven_no_effect_refusal(fate: &ProvenNoEffectPhysicalMutation) -> Dispositio
         | NoEffect::ScopeConflict
         | NoEffect::SourceChanged => Disposition::RetryableBeforeEffects,
         NoEffect::RetentionPressure => Disposition::PolicyOrBudgetDenied,
+        NoEffect::WalAppendDidNotStart => Disposition::MediaOrIntegrityFault,
         NoEffect::AdmissionDeniedBeforeGroupSeal => fate
             .admission_detail()
             .map_or(Disposition::MediaOrIntegrityFault, admission_detail_refusal),

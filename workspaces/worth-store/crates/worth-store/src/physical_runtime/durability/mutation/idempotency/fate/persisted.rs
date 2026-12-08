@@ -176,7 +176,7 @@ impl PersistedPhysicalMutationFate {
             1 => {
                 let cause = PhysicalMutationProvenNoEffectCause::decode(cursor.byte()?);
                 Ok(cause.map(|cause| {
-                    Self::proven_no_effect(ProvenNoEffectPhysicalMutation::before_group_seal(
+                    Self::proven_no_effect(ProvenNoEffectPhysicalMutation::settled(
                         basis.key().identity(),
                         basis.fingerprint(),
                         basis.mutation(),

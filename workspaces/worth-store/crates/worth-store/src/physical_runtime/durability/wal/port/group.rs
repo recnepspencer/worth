@@ -14,6 +14,9 @@ use crate::physical_runtime::{
 use std::collections::VecDeque;
 use worth_proof::NonEmpty;
 
+mod no_effect;
+pub(in crate::physical_runtime::durability) use no_effect::UnstartedWalAppend;
+
 pub enum PhysicalWalGroupAppendOutcome {
     Appended(SealedPhysicalDurabilityGroupMembers),
     NotAdmitted {
