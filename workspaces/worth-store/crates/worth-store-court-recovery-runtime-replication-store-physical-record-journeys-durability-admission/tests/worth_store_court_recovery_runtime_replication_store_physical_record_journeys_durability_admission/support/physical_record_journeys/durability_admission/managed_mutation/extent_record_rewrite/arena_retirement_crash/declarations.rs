@@ -1,4 +1,4 @@
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction, worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial, worth_store::physical_runtime::PhysicalRetirementDenial, crate::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::arena_retirement, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::manifest_fixture::current_extent_route, crate::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::evacuation, crate::durability_admission::managed_mutation::extent_record_rewrite::independent_arena_observer, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::request};
+pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction, worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial, worth_store::physical_runtime::PhysicalRetirementDenial, crate::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::arena_retirement, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::manifest_fixture::current_extent_route, crate::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::evacuation, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::request};
 pub(crate) use {std::path::Path, std::path::PathBuf, std::process::Command, std::process::Stdio, std::thread, std::time::Duration, std::time::Instant};
 pub(crate) use {worth_store::physical_runtime::ArenaEvacuationThreshold, worth_store::physical_runtime::ExtentArenaCapacity, worth_store::physical_runtime::PhysicalArenaEvacuationPreparationOutcome, worth_store::physical_runtime::PhysicalExtentCopyPhase, worth_store::physical_runtime::PhysicalRecordInitialization, worth_store::physical_runtime::PhysicalRecordPlacementPolicy};
 pub(crate) use {worth_store_physical_format::RecordArtifactFile};
@@ -21,46 +21,45 @@ pub(crate) fn small_wal_policy() -> worth_store::physical_runtime::PhysicalWalPo
     )
 }
 
-pub(crate) fn observe_arena_report(
-    root: &Path,
-    directory: &Path,
-    seam: u8,
-    stage: &str,
-) -> serde_json::Value {
-    crate::durability_admission::managed_mutation::extent_record_rewrite::independent_arena_observer::observe_arena_in_separate_process(
-        root,
-        directory,
-        "arena-retire",
-        &format!("{seam}-{stage}"),
-    )
-}
+pub(crate) fn copied_record(root: &Path) -> worth_store_physical_format::PersistedRecordIdentity {
+    use worth_store_physical_format::{
+        decode_extent_chunk, DurableExtentManifest, ExtentArenaFrameLayout, ExtentChunkFrame,
+        EXTENT_ARENA_MANIFEST_FRAME_BYTES,
+    };
+    use worth_store_testkit_store::{
+        durability_admission::independent_wal_oracle::copy_intent::produced_copy_intents,
+        physical_record_journeys::{
+            durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_range_bytes,
+            manifest_fixture::IndependentExtentRoute,
+        },
+    };
 
-pub(crate) fn assert_offline_arena_integrity(root: &Path, directory: &Path, seam: u8, stage: &str) {
-    let report = observe_arena_report(root, directory, seam, stage);
-    let artifacts = report["artifacts"].as_array().unwrap();
-    let non_intact = artifacts
-        .iter()
-        .filter(|artifact| artifact["outcome"]["posture"] != "intact")
-        .map(|artifact| (&artifact["path"], &artifact["outcome"]))
-        .collect::<Vec<_>>();
-    assert_eq!(
-        report["completeness"], "complete",
-        "seam {seam} {stage} offline observation was incomplete: {non_intact:?}"
-    );
-    let arenas = artifacts
-        .iter()
-        .filter(|artifact| artifact["path"].as_str().unwrap().contains("/arenas/"))
-        .collect::<Vec<_>>();
-    assert!(
-        !arenas.is_empty(),
-        "seam {seam} {stage} did not observe the surviving destination arena"
-    );
-    assert!(
-        arenas
-            .iter()
-            .all(|artifact| artifact["outcome"]["posture"] == "intact"),
-        "seam {seam} {stage} damaged arena observation: {arenas:#?}"
-    );
+    let intents = produced_copy_intents(root);
+    assert_eq!(intents.len(), 1);
+    let intent = intents[0];
+    let [arena, offset, length] = intent.destination;
+    let route = IndependentExtentRoute {
+        arena,
+        offset,
+        length,
+        extent: intent.extent,
+        generation: intent.destination_generation,
+    };
+    let bytes = arena_range_bytes(root, route);
+    let (manifest, manifest_format) =
+        DurableExtentManifest::decode(&bytes[..EXTENT_ARENA_MANIFEST_FRAME_BYTES]).unwrap();
+    assert_eq!(manifest.logical_bytes(), intent.payload_bytes);
+    assert_eq!(current_extent_route(root, manifest.record()), route);
+    let layout = ExtentArenaFrameLayout::new(manifest_format, manifest.alignment()).unwrap();
+    for ordinal in 1..=manifest.chunk_count() {
+        let chunk = ExtentChunkFrame::of(manifest, layout, ordinal).unwrap();
+        let start = chunk.offset() as usize;
+        let end = start + chunk.length() as usize;
+        let (payload, _) = decode_extent_chunk(&bytes[start..end], chunk.coordinate()).unwrap();
+        assert_eq!(payload.len(), chunk.payload_bytes() as usize);
+        assert!(payload.iter().all(|&byte| byte == 61));
+    }
+    manifest.record()
 }
 
 pub(crate) fn kill_at_seam(directory: &Path, seam: u8) {

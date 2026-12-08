@@ -1,9 +1,8 @@
 pub(crate) use {
-    crate::c11_arena_copy_crash::checkpoint_source,
-    crate::c11_arena_copy_crash::observation::observe_copy_media,
-    crate::c11_arena_copy_crash::recover, crate::c11_arena_copy_crash::selected_extent,
-    std::path::Path, std::path::PathBuf, std::process::Command, std::process::Stdio, std::thread,
-    std::time::Duration, std::time::Instant, worth_proof::TransitionOutcome,
+    crate::c11_arena_copy_crash::checkpoint_source, crate::c11_arena_copy_crash::recover,
+    crate::c11_arena_copy_crash::selected_extent, std::path::Path, std::path::PathBuf,
+    std::process::Command, std::process::Stdio, std::thread, std::time::Duration,
+    std::time::Instant, worth_proof::TransitionOutcome,
     worth_store::physical_runtime::PhysicalCheckpointDeadline,
     worth_store::physical_runtime::PhysicalCheckpointIdempotencyKey,
     worth_store::physical_runtime::PhysicalCheckpointOutcome,
@@ -43,17 +42,14 @@ pub(crate) fn verify_killed_copy(seam: &str) {
         std::fs::read(root.join("families/records/bootstrap.catalog")).unwrap(),
         baseline
     );
-    let intents = crate::pre_final::independent_copy_intent::produced_copy_intents(&root);
-    assert_eq!(intents.len(), 1);
-    let destination = intents[0].destination;
+    let intent = crate::c11_arena_copy_crash::staged_copy::assert_unpublished_copy(
+        &root,
+        generation(&baseline),
+        71,
+        seam == "ready",
+    );
+    let destination = intent.destination;
     assert_eq!(destination[1], 0);
-    assert!(root
-        .join(format!(
-            "families/records/arenas/arena-{:016x}.data",
-            destination[0]
-        ))
-        .exists());
-    observe_copy_media(&root, directory.path(), "killed");
     let recovered = recover(&root);
     assert_eq!(
         recovered

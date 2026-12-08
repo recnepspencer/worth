@@ -1,4 +1,4 @@
-pub(crate) use {worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, crate::durability_admission::managed_mutation::extent_record_rewrite::independent_arena_observer, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::request, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
+pub(crate) use {worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::request, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
 pub(crate) use {std::path::Path, std::path::PathBuf, std::process::Command, std::process::Stdio, std::thread, std::time::Duration, std::time::Instant};
 pub(crate) use {worth_store::physical_runtime::PhysicalExtentCopyPhase};
 
@@ -28,43 +28,11 @@ pub(crate) fn verify_killed_copy(seam: &str) {
         intent.destination[1], 0,
         "new arena is an unpublished reservation"
     );
-    assert!(
-        root.join(format!(
-            "families/records/arenas/arena-{:016x}.data",
-            intent.destination[0]
-        ))
-        .exists(),
-        "copied bytes exist without a published destination route"
-    );
-    let report = observe_after_kill(&root, directory.path());
-    assert_eq!(report["completeness"], "complete", "{report:#?}");
-    let artifacts = report["artifacts"].as_array().unwrap();
-    let stage = artifacts
-        .iter()
-        .find(|artifact| {
-            artifact["identity"]
-                .as_str()
-                .unwrap()
-                .starts_with("copy-staging:")
-        })
-        .expect("observer classifies exact WAL-held destination staging range");
-    assert_eq!(stage["range"]["offset"], intent.destination[1]);
-    assert_eq!(stage["range"]["length"], intent.destination[2]);
-    assert_eq!(stage["outcome"]["posture"], "unknown");
-    assert!(
-        artifacts.iter().any(|artifact| artifact["path"]
-            .as_str()
-            .unwrap()
-            .contains("arena-0000000000000001.data")
-            && artifact["family"] == "extent_manifest"
-            && artifact["identity"]
-                .as_str()
-                .unwrap()
-                .starts_with("arena:0000000000000001:extent:")
-            && !artifact["identity"].as_str().unwrap().contains(":chunk:")
-            && artifact["outcome"]["posture"] == "intact"),
-        "source remains independently readable at the crash boundary"
-    );
+    let data =
+        crate::durability_admission::managed_mutation::extent_record_rewrite::arena_inspection::recover_dry_run(&root);
+    assert_eq!(data["arena_ranges"]["selected_extents"], 1);
+    assert_eq!(data["arena_ranges"]["arenas_checked"], 1);
+    assert_staged_destination(&root, intent, seam == "ready");
     let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
     assert!(
         serving.certification_holds_recovered_copy_destination(
@@ -85,13 +53,63 @@ pub(crate) fn verify_killed_copy(seam: &str) {
     serving.close();
 }
 
-pub(crate) fn observe_after_kill(root: &Path, directory: &Path) -> serde_json::Value {
-    crate::durability_admission::managed_mutation::extent_record_rewrite::independent_arena_observer::observe_arena_in_separate_process(
+fn assert_staged_destination(
+    root: &Path,
+    intent: worth_store_testkit_store::durability_admission::independent_wal_oracle::copy_intent::IndependentCopyIntent,
+    ready: bool,
+) {
+    use worth_store_physical_format::{
+        decode_extent_chunk, DurableExtentManifest, ExtentArenaFrameLayout, ExtentChunkFrame,
+        PhysicalGeneration, EXTENT_ARENA_MANIFEST_FRAME_BYTES,
+    };
+    use worth_store_testkit_store::physical_record_journeys::{
+        durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_range_bytes,
+        manifest_fixture::{current_extent_route, IndependentExtentRoute},
+    };
+
+    let route = |[arena, offset, length], generation| IndependentExtentRoute {
+        arena,
+        offset,
+        length,
+        extent: intent.extent,
+        generation,
+    };
+    let source = route(intent.source, intent.source_generation);
+    let bytes = arena_range_bytes(root, source);
+    let (source_manifest, format) =
+        DurableExtentManifest::decode(&bytes[..EXTENT_ARENA_MANIFEST_FRAME_BYTES]).unwrap();
+    assert_eq!(current_extent_route(root, source_manifest.record()), source);
+
+    let destination = arena_range_bytes(
         root,
-        directory,
-        "copy-crash",
-        "killed",
+        route(intent.destination, intent.destination_generation),
+    );
+    let expected = DurableExtentManifest::new(
+        format,
+        source_manifest.record(),
+        source_manifest.extent_cell().with_extent_generation(
+            PhysicalGeneration::from_raw(intent.destination_generation).unwrap(),
+        ),
+        intent.payload_bytes,
+        source_manifest.maximum_frame_bytes(),
+        source_manifest.chunk_count(),
+        source_manifest.alignment(),
     )
+    .unwrap();
+    if ready {
+        assert_eq!(
+            DurableExtentManifest::decode(&destination[..EXTENT_ARENA_MANIFEST_FRAME_BYTES])
+                .unwrap(),
+            (expected, format),
+        );
+    }
+    let layout = ExtentArenaFrameLayout::new(format, expected.alignment()).unwrap();
+    let chunk = ExtentChunkFrame::of(expected, layout, 1).unwrap();
+    let start = chunk.offset() as usize;
+    let end = start + chunk.length() as usize;
+    let (payload, _) = decode_extent_chunk(&destination[start..end], chunk.coordinate()).unwrap();
+    assert_eq!(payload.len(), chunk.payload_bytes() as usize);
+    assert!(payload.iter().all(|&byte| byte == 73));
 }
 
 pub(crate) fn kill_after_copy_bytes(directory: &Path, seam: &str) {

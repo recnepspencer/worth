@@ -4,15 +4,8 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 
-pub const OFFLINE_ROOT_OBSERVER: IndependentExecutable = IndependentExecutable::new(
-    "worth-store-offline-integrity-observer",
-    "physical_store_integrity_observer",
-);
-
-pub const OFFLINE_RECOVERY_OBSERVER: IndependentExecutable = IndependentExecutable::new(
-    "worth-store-offline-verifier",
-    "physical_store_offline_observer",
-);
+pub const STORE_INSPECTOR: IndependentExecutable =
+    IndependentExecutable::new("worth-store-inspect", "worth-store-inspect");
 
 // These children are killed, never power-cut. Keep the existing volatile-sync
 // graph and certification admission; moving the build must not alter their I/O.

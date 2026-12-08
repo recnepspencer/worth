@@ -41,14 +41,14 @@ fn runtime_and_offline_topology_have_canonical_parity() {
     );
 
     let runtime = serving.certification_publication_summary().unwrap();
-    let offline = worth_store_offline_verifier::walk_current_durable_record_manifest(
+    let offline = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
         &root,
         format.declaration(),
     )
     .unwrap();
     let runtime = success(lower_record_publication_canonical_basis(&runtime));
     let offline = success(
-        worth_store_offline_verifier::lower_offline_record_publication_canonical_basis(&offline),
+        worth_store_testkit_store::physical_record_journeys::manifest_fixture::lower_observed_record_topology(&offline),
     );
     assert!(matches!(
         compare(runtime.clone(), offline),

@@ -1,3 +1,6 @@
+pub(crate) use crate::physical_blob_journeys::selected_media::assert_blob_counts;
+pub(crate) use worth_store_physical_format::BlobRecordKind;
+
 pub(crate) use {
     std::fs, std::num::NonZeroU64, std::path::Path, std::thread, std::time::Duration,
     std::time::Instant,
@@ -22,7 +25,6 @@ pub(crate) use {
     crate::physical_blob_journeys::blob_crash::marker_path,
     crate::physical_blob_journeys::blob_crash::resume_token_path,
     crate::physical_blob_journeys::blob_crash::write_marker,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     crate::physical_blob_journeys::blob_reclaim::abandoned_prefix,
     crate::physical_blob_journeys::blob_reclaim::request,
     worth_store_testkit_store::fixture::admitted_blob_scope,
@@ -154,34 +156,18 @@ pub(crate) fn assert_killed_reclaim(role: &'static str, dropped: bool) {
     }
     serving.close();
 
-    let report = observe_closed_store_named(&world.root, "c11-blob-reclaim-crash", role);
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let artifacts = report["artifacts"].as_array().unwrap();
-    let count = |family: &str| {
-        artifacts
-            .iter()
-            .filter(|row| row["family"] == family)
-            .count()
-    };
-    assert_eq!(count("blob_drop_set_manifest"), 1, "{report}");
-    assert_eq!(
-        count("blob_original_drop_reserved"),
-        usize::from(dropped || reservation_only),
-        "{report}"
+    assert_blob_counts(
+        &world.root,
+        &[
+            (BlobRecordKind::DropSetManifestV2, 1),
+            (
+                BlobRecordKind::OriginalDropReserved,
+                usize::from(dropped || reservation_only),
+            ),
+            (BlobRecordKind::ReclaimDescriptor, usize::from(dropped)),
+            (BlobRecordKind::Chunk, 2),
+        ],
     );
-    assert_eq!(
-        count("blob_reclaim_descriptor"),
-        usize::from(dropped),
-        "{report}"
-    );
-    assert_eq!(count("blob_chunk_frame"), 2, "{report}");
-    for row in artifacts.iter().filter(|row| {
-        row["family"]
-            .as_str()
-            .is_some_and(|family| family.starts_with("blob_"))
-    }) {
-        assert_eq!(row["outcome"]["posture"], "intact", "{row}");
-    }
     if !dropped {
         // Neither a selected NeverReserved manifest nor a recovered no-binding
         // reservation may strand the failed ingest's payload.

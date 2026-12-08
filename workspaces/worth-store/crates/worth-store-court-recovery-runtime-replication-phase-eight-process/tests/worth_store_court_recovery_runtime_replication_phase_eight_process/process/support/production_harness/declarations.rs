@@ -1,22 +1,5 @@
-pub(crate) use {std::path::Path, std::path::PathBuf};
+pub(crate) use std::path::Path;
 pub(crate) use {std::process::Command, std::process::Output};
-
-pub(crate) fn run_observer(root: &Path, output: PathBuf, temporary_root: &Path) -> (u32, Output) {
-    let mut command = std::process::Command::new(
-        crate::support_binaries::phase_eight_process_binaries()
-            .observer()
-            .path(),
-    );
-    command
-        .arg("c8-recovery-observe")
-        .arg(root)
-        .arg(output)
-        .args(["32768", "16384", "16384", "536870912"])
-        .env("TMP", temporary_root)
-        .env("TEMP", temporary_root)
-        .env("TMPDIR", temporary_root);
-    run_process(command)
-}
 
 pub(crate) fn run_recovery_with_profile(
     root: &Path,

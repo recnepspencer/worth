@@ -1,18 +1,20 @@
+use crate::process::support::inspection::{assert_matches_history, inspect_closed_store};
+
 #[test]
-fn independent_observers_converge_and_recovery_runtime_identity_changes() {
+fn independent_inspections_converge_and_recovery_runtime_identity_changes() {
     let world = crate::phase_eight_process::production::harness::ProcessWorld::start(
         "candidate-publication",
         0,
         1,
     );
     let first_runtime = world.recover("repeat-first");
-    let first_observer = world.observe("repeat-first");
-    let second_observer = world.observe("repeat-second");
-    crate::phase_eight_process::comparison::compare_independent_observers(
-        &first_observer.report,
-        &second_observer.report,
-    )
-    .expect("independent observer runs must converge on rich evidence");
+    let history = world.parent_history();
+    let (first_inspector_pid, first_inspection) = inspect_closed_store(&world.writer.root);
+    let (second_inspector_pid, second_inspection) = inspect_closed_store(&world.writer.root);
+    assert_ne!(first_inspector_pid, second_inspector_pid);
+    assert_matches_history(&first_inspection, &history);
+    assert_eq!(first_inspection, second_inspection);
+    assert_eq!(world.parent_history(), history);
 
     let second_runtime = world.recover("repeat-second");
     assert_ne!(first_runtime.process_id, second_runtime.process_id);

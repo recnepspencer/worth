@@ -15,7 +15,6 @@ pub(crate) use {
     crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_crash::SCOPE_KEY,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::serving_from_open,
     worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,

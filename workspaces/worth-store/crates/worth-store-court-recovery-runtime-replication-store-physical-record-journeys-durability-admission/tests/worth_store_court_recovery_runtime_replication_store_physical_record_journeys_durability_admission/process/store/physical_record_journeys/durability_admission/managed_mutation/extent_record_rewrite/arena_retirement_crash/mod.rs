@@ -8,7 +8,8 @@ fn process_kills_converge_whole_arena_retirement() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("store");
         kill_at_seam(directory.path(), seam);
-        assert_offline_arena_integrity(&root, directory.path(), seam, "killed");
+        let retained = copied_record(&root);
+        let destination = current_extent_route(&root, retained);
         let arena = arena_file(&root);
         assert_eq!(arena.exists(), seam != 2, "seam {seam} file state");
         let records = produced_retirement_payloads(&root);
@@ -53,7 +54,10 @@ fn process_kills_converge_whole_arena_retirement() {
             Err(worth_store::physical_runtime::PhysicalRetirementDenial::Absent)
         );
         reopened.close();
-        assert_offline_arena_integrity(&root, directory.path(), seam, "recovered");
+        assert_eq!(current_extent_route(&root, retained), destination);
+        let data =
+            crate::durability_admission::managed_mutation::extent_record_rewrite::arena_inspection::recover_dry_run(&root);
+        assert_eq!(data["arena_ranges"]["selected_extents"], 1, "seam {seam}");
     }
 }
 

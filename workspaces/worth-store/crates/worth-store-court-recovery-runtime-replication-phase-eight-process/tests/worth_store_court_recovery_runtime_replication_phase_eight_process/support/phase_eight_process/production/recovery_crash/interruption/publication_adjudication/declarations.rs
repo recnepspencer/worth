@@ -1,13 +1,11 @@
-pub(crate) use std::path::Path;
-
-pub(crate) use worth_store_offline_verifier::RecoveryObserverReport;
 pub(crate) use {
     worth_store_recovery_runtime::RecoveryReportDenialCause,
     worth_store_recovery_runtime::RecoveryReportEnvelope,
     worth_store_recovery_runtime::RecoveryReportOutcome,
 };
 
-pub(crate) use {crate::history, crate::phase_eight_process::comparison};
+pub(crate) use crate::phase_eight_process::comparison::assert_runtime_matches_history;
+pub(crate) use crate::phase_eight_process::production::recovery_crash::interruption::RECOVERY_INTERRUPTION_MEMORY_BUDGET_BYTES;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RawPublicationPosture {
@@ -16,11 +14,9 @@ pub(crate) enum RawPublicationPosture {
 }
 
 pub(crate) fn adjudicate(
-    root: &Path,
     report: &RecoveryReportEnvelope,
     before: &crate::phase_eight_process::history::physical_history::ParentPhysicalHistory,
     after: &crate::phase_eight_process::history::physical_history::ParentPhysicalHistory,
-    observer: &RecoveryObserverReport,
     label: &str,
 ) -> RawPublicationPosture {
     let changed_paths = after.changed_paths_from(before);
@@ -65,11 +61,6 @@ pub(crate) fn adjudicate(
             );
         }
     }
-    crate::phase_eight_process::comparison::compare_runtime_and_observer(report, observer, after).unwrap_or_else(|error| {
-        panic!(
-            "{label} publication adjudication disagreed with runtime, observer, or raw parent history at {}: {error:?}",
-            root.display()
-        )
-    });
+    assert_runtime_matches_history(report, after, RECOVERY_INTERRUPTION_MEMORY_BUDGET_BYTES);
     posture
 }

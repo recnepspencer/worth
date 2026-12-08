@@ -88,7 +88,7 @@ pub(super) fn decode_unverified_wal_frame_v1_header(
 
 /// An interrupted header must be a prefix of the current envelope. Refuse
 /// retired magic even when a full header did not survive.
-pub(crate) fn admit_magic_prefix(bytes: &[u8]) -> Result<(), WalFrameV1Denial> {
+pub fn admit_magic_prefix(bytes: &[u8]) -> Result<(), WalFrameV1Denial> {
     if bytes.starts_with(RETIRED_MAGIC) {
         let found = bytes.get(8..10).map_or(0, |version| {
             u16::from_le_bytes(version.try_into().expect("fixed version width"))

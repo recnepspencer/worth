@@ -1,11 +1,5 @@
 pub(crate) use std::path::Path;
 
-pub(crate) struct OfflineCompletion {
-    pub(crate) root_generation: u64,
-    pub(crate) records: usize,
-    pub(crate) payload_digest: String,
-}
-
 pub(crate) struct WriterCompletion {
     pub(crate) root_generation: u64,
     pub(crate) positioned_writes: u64,
@@ -62,16 +56,6 @@ pub(crate) fn reopener_completion(stdout: &str) -> ReopenerCompletion {
     }
 }
 
-pub(crate) fn offline_completion(stdout: &str) -> OfflineCompletion {
-    let fields = completion_fields(stdout, "C5_OFFLINE ");
-    assert_eq!(fields.len(), 10);
-    OfflineCompletion {
-        root_generation: fields[1].parse().unwrap(),
-        records: fields[2].parse().unwrap(),
-        payload_digest: fields[9].to_owned(),
-    }
-}
-
 pub(crate) fn completion_fields<'output>(stdout: &'output str, prefix: &str) -> Vec<&'output str> {
     stdout
         .lines()
@@ -92,7 +76,7 @@ pub(crate) fn locator_identities(path: &Path) -> Vec<String> {
 }
 
 pub(crate) fn placement_identities(
-    walk: &worth_store_offline_verifier::OfflineDurableManifestWalk,
+    walk: &worth_store_testkit_store::physical_record_journeys::manifest_fixture::RecordTopology,
 ) -> Vec<String> {
     let mut identities = walk
         .placements()
@@ -118,7 +102,7 @@ pub(crate) struct InlinePlacement {
 }
 
 pub(crate) fn inline_placement(
-    walk: &worth_store_offline_verifier::OfflineDurableManifestWalk,
+    walk: &worth_store_testkit_store::physical_record_journeys::manifest_fixture::RecordTopology,
     identity: ([u8; 16], u64),
 ) -> InlinePlacement {
     let placement = walk
@@ -130,17 +114,14 @@ pub(crate) fn inline_placement(
         })
         .unwrap();
     match placement {
-        worth_store_offline_verifier::OfflineRecordPlacement::Inline {
-            page,
-            page_generation,
-            slot,
-            ..
-        } => InlinePlacement {
-            page: *page,
-            page_generation: *page_generation,
-            slot: *slot,
-        },
-        worth_store_offline_verifier::OfflineRecordPlacement::Extent { .. } => {
+        worth_store_physical_format::CurrentPhysicalRecordPlacement::Inline(placement) => {
+            InlinePlacement {
+                page: placement.page().get(),
+                page_generation: placement.page_generation(),
+                slot: placement.slot().get(),
+            }
+        }
+        worth_store_physical_format::CurrentPhysicalRecordPlacement::Extent(_) => {
             panic!("first courtroom record must remain inline")
         }
     }

@@ -8,9 +8,6 @@
 "license" = { "workspace" = true }
 
 [dependencies]
-worth-store-physical-observations.workspace = true
-"serde" = { "version" = "^1", "features" = ["derive"] }
-"serde_json" = { "version" = "^1" }
 "sha2" = { "version" = "^0.10" }
 "stats_alloc" = { "version" = "^0.1" }
 "tempfile" = { "version" = "^3" }
@@ -20,8 +17,7 @@ worth-store-physical-observations.workspace = true
 "worth-signal" = { "path" = "../../../../crates/worth-signal" }
 "worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority"] }
 "worth-store-buffer-pool" = { "path" = "../worth-store-buffer-pool" }
-"worth-store-offline-integrity-observer" = { "path" = "../worth-store-offline-integrity-observer" }
-"worth-store-offline-verifier" = { "path" = "../worth-store-offline-verifier" }
+"worth-store-inspect" = { "path" = "../worth-store-inspect" }
 "worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["store-runtime-owner"] }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format", "features" = ["certification-test-authority"] }
 "worth-store-recovery-physics" = { "path" = "../worth-store-recovery-physics", "features" = ["test-support"] }

@@ -31,10 +31,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::physical_blob_journeys::blob_ingest_process::observed_without_damage,
-    crate::physical_blob_journeys::blob_ingest_process::selected_root,
-};
-pub(crate) use {
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
@@ -91,4 +87,44 @@ pub(crate) fn shared_format() -> AdmittedPhysicalRecordFormat {
             .admit()
             .unwrap(),
     )
+}
+
+pub(crate) fn assert_terminal_release_head(
+    root: &std::path::Path,
+    inspection: &worth_store_inspect::StoreInspection,
+    published: PublishedBlobGeneration,
+) {
+    use crate::physical_blob_journeys::selected_media::selected_record;
+    use sha2::{Digest, Sha256};
+    use worth_store_physical_format::{RecordArtifactFile, ReleaseCustodyHeadBlockV1};
+
+    let manifest = inspection.root_manifest();
+    let head = manifest
+        .release_custody_head_root()
+        .expect("selected release head");
+    let path = root.join("families/records/roots").join(
+        RecordArtifactFile::ReleaseCustodyHeadBlock {
+            generation: head.generation(),
+            block: head.block(),
+        }
+        .file_name(),
+    );
+    let (block, format) = ReleaseCustodyHeadBlockV1::decode(
+        &std::fs::read(path).unwrap(),
+        head,
+        manifest.tree_identity(),
+    )
+    .unwrap();
+    assert_eq!(format, inspection.record_format());
+    let [entry] = block.entries().expect("one release fits a head leaf") else {
+        panic!("fixture released exactly one object");
+    };
+    assert_eq!(entry.key().object(), published.object().bytes());
+    assert_eq!(entry.key().generation(), published.generation().sequence());
+    assert!(entry.terminal());
+    let descriptor = selected_record(inspection, entry.descriptor_record());
+    assert_eq!(
+        <[u8; 32]>::from(Sha256::digest(&descriptor.bytes)),
+        entry.descriptor_frame_sha256()
+    );
 }

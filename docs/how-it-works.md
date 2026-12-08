@@ -2067,9 +2067,8 @@ when something is corrupt or when an outcome is unknown.
 
 The same laws apply here as everywhere else. Recovery is an explicit path with
 its own types, not a silent retry. An indeterminate write is reported as
-indeterminate. Independent verifiers (`worth-store-offline-verifier`,
-`worth-store-offline-integrity-observer`) read persisted bytes without trusting
-the writer.
+indeterminate. The read-only `worth-store-inspect` tool uses the Store Format v1
+decoders to check persisted bytes and their selected references. [Inspect a Store directory](store-inspection.md)
 
 **Current state:** Query Host opens the application Home that Store
 Application (`worth-store-application`) owns. Each runtime owner publishes its

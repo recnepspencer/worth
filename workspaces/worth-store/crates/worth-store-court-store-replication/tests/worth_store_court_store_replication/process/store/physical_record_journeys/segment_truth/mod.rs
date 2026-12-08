@@ -203,12 +203,13 @@ fn dishonest_inline_tail_owner_is_denied_before_candidate_effects() {
         .copy_from_slice(&2_u64.to_le_bytes());
     worth_store_testkit_store::durable_frame_oracle::reseal(&mut bytes);
     std::fs::write(&manifest, bytes).unwrap();
+    let error = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
+        &root,
+        format.declaration(),
+    ).unwrap_err();
     assert_eq!(
-        worth_store_offline_verifier::walk_current_durable_record_manifest(
-            &root,
-            format.declaration()
-        ),
-        Err(worth_store_offline_verifier::OfflineDurableManifestDenial::InvalidTreeShape)
+        error.kind(),
+        worth_store_inspect::InspectionDenialKind::DamagedArtifact
     );
 
     let reopened = success(open_record_store!(media(&root), |durability| {

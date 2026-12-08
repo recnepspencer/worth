@@ -16,12 +16,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_with_limits,
-    crate::physical_blob_journeys::blob_ingest_process::observed_without_damage,
-    crate::physical_blob_journeys::blob_ingest_process::selected_root,
-};
-pub(crate) use {
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
@@ -34,31 +28,6 @@ pub(crate) use {
 };
 
 pub(crate) const REUSED_FILL: u8 = 63;
-
-/// An undamaged observation in which the selected root, which routes the
-/// reuse claims, and every blob claim are positively intact.
-pub(crate) fn observed_clean(root: &Path, scenario: &str) -> Vec<serde_json::Value> {
-    let artifacts = observed_without_damage(root, "c11-blob-frontier", scenario);
-    for artifact in selected_root(&artifacts) {
-        assert_eq!(artifact["outcome"]["posture"], "intact", "{artifact}");
-    }
-    for artifact in &artifacts {
-        if artifact["family"]
-            .as_str()
-            .is_some_and(|family| family.starts_with("blob_"))
-        {
-            assert_eq!(artifact["outcome"]["posture"], "intact", "{artifact}");
-        }
-    }
-    artifacts
-}
-
-pub(crate) fn count(artifacts: &[serde_json::Value], family: &str) -> usize {
-    artifacts
-        .iter()
-        .filter(|row| row["family"] == family)
-        .count()
-}
 
 pub(crate) fn publish_reused_chunk(serving: &ServingPhysicalRuntime, scope: &AdmittedBlobScope) {
     let blobs = serving.blobs().unwrap();

@@ -1,10 +1,8 @@
-pub(crate) const ARTIFACT_SET_DOMAIN: &[u8] = b"worth.store.recovery-observer.artifact-set.v1";
-pub(crate) const ARTIFACT_IDENTITY_DOMAIN: &[u8] =
-    b"worth.store.recovery-observer.artifact-identity.v1";
 pub(crate) const DEFAULT_OPERATION_COUNT: usize =
     crate::phase_eight_process::history::schedule::OPERATION_COUNT;
 
 pub(crate) use crate::phase_eight_process::history::persisted_fates::classify_persisted_fates;
+pub(crate) use crate::phase_eight_process::history::physical_history::ParentPhysicalHistory;
 pub(crate) use crate::phase_eight_process::history::raw_in_flight::InFlightMutationFate;
 pub(crate) use crate::phase_eight_process::history::writer_process::c8_writer_binary_path;
 pub(crate) use {
@@ -20,10 +18,6 @@ pub(crate) use {
 pub(crate) use {
     crate::history::schedule::in_flight_mutation::MutationCrashWorkload,
     crate::phase_eight_process::history::schedule::create_checkpoint_operation_program,
-};
-pub(crate) use {
-    crate::phase_eight_process::history::physical_history::ParentHistoryMismatch,
-    crate::phase_eight_process::history::physical_history::ParentPhysicalHistory,
 };
 pub(crate) use {
     crate::phase_eight_process::history::writer_history::expected_history::ExpectedWriterHistory,

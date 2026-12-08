@@ -164,12 +164,9 @@ fn selected_copy_releases_its_entire_source_arena() {
         releases[0].arena_range,
         Some([source_route.arena, source_route.offset, source_route.length])
     );
-    crate::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::arena_retirement_crash::assert_offline_arena_integrity(
-        &root,
-        parent.path(),
-        0,
-        "foreground-rebased-release",
-    );
+    let data =
+        crate::durability_admission::managed_mutation::extent_record_rewrite::arena_inspection::recover_dry_run(&root);
+    assert_eq!(data["arena_ranges"]["selected_extents"], 1);
     let serving = reopen_with_copy_policy(&root);
     let submission = serving.record_submission();
     let key = submission

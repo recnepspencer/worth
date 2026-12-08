@@ -1795,9 +1795,12 @@ name = "worth-devtools"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "spenstar-ui",
+ "tempfile",
  "worth-query-decl",
  "worth-query-host",
+ "worth-store-inspect",
 ]
 
 [[package]]
@@ -2504,6 +2507,19 @@ name = "worth-store-buffer-pool"
 version = "0.1.0"
 dependencies = [
  "worth-execution",
+ "worth-store-physical-format",
+]
+
+[[package]]
+name = "worth-store-inspect"
+version = "0.1.0"
+dependencies = [
+ "cap-fs-ext",
+ "cap-std",
+ "rustix 1.1.5",
+ "serde",
+ "serde_json",
+ "sha2",
  "worth-store-physical-format",
 ]
 

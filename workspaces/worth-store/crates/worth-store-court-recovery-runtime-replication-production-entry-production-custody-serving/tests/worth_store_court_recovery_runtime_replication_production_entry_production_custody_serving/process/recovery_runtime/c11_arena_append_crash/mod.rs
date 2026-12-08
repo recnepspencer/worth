@@ -12,7 +12,10 @@ use {
     worth_store_testkit_recovery_runtime::support::EXTENT_BYTES,
 };
 
-use crate::c11_arena_append_crash::observation::observe_arena;
+use worth_store_physical_format::{
+    DurableExtentManifest, RecordArtifactFile, EXTENT_ARENA_MANIFEST_FRAME_BYTES,
+};
+use worth_store_testkit_recovery_runtime::arena_inspection::recover_dry_run;
 
 #[test]
 fn killed_after_arena_data_settlement_replays_one_routed_extent() {
@@ -26,7 +29,17 @@ fn killed_after_arena_data_settlement_replays_one_routed_extent() {
         "the killed writer did not publish its root"
     );
     let unpublished_generation = generation(&catalog);
-    observe_arena(&root, directory.path(), "killed");
+    let dry_run = recover_dry_run(&root);
+    assert_eq!(dry_run["root_generation"], unpublished_generation);
+    assert_eq!(dry_run["arena_ranges"]["selected_extents"], 0);
+
+    let arena = root
+        .join("families/records/arenas")
+        .join(RecordArtifactFile::ExtentArena { arena: 1 }.file_name());
+    let staged = std::fs::read(arena).unwrap();
+    let (staged_manifest, _) =
+        DurableExtentManifest::decode(&staged[..EXTENT_ARENA_MANIFEST_FRAME_BYTES]).unwrap();
+    assert_eq!(staged_manifest.logical_bytes(), EXTENT_BYTES as u64);
 
     for _ in 0..2 {
         match worth_store_recovery_runtime::WorthStoreRecovery::recover(recovery_request(&root)) {
@@ -48,11 +61,16 @@ fn killed_after_arena_data_settlement_replays_one_routed_extent() {
         "durable WAL replays one append, not a duplicate"
     );
     assert!(rows.iter().any(|(_, payload)| payload == b"seed"));
-    assert!(rows
-        .iter()
-        .any(|(_, payload)| payload.as_slice() == [43; EXTENT_BYTES]));
+    let staged_record = staged_manifest.record();
+    assert!(rows.iter().any(|(id, payload)| {
+        id.allocation_epoch() == staged_record.allocation_epoch()
+            && id.ordinal() == staged_record.ordinal()
+            && payload.as_slice() == [43; EXTENT_BYTES]
+    }));
     serving.close();
-    observe_arena(&root, directory.path(), "recovered");
+    let dry_run = recover_dry_run(&root);
+    assert_eq!(dry_run["arena_ranges"]["selected_extents"], 1);
+    assert_eq!(dry_run["arena_ranges"]["arenas_checked"], 1);
 
     let reopened = open(&root);
     assert_eq!(
@@ -77,7 +95,9 @@ fn killed_after_arena_data_settlement_replays_one_routed_extent() {
         .iter()
         .any(|(_, payload)| payload.as_slice() == [44; EXTENT_BYTES]));
     reopened.close();
-    observe_arena(&root, directory.path(), "allocated-again");
+    let dry_run = recover_dry_run(&root);
+    assert_eq!(dry_run["arena_ranges"]["selected_extents"], 2);
+    assert_eq!(dry_run["arena_ranges"]["arenas_checked"], 1);
 }
 
 #[test]

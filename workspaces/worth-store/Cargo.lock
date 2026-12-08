@@ -323,16 +323,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "filetime"
-version = "0.2.29"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c287a33c7f0a620c38e641e7f60827713987b3c0f26e8ddc9462cc69cf75759"
-dependencies = [
- "cfg-if",
- "libc",
-]
-
-[[package]]
 name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2264,26 +2254,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-court-physical-backend"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "tempfile",
- "worth-store-offline-verifier",
- "worth-store-physical-format",
- "worth-store-testkit-executables",
-]
-
-[[package]]
 name = "worth-store-court-physical-format"
 version = "0.1.0"
 dependencies = [
  "proptest",
  "serde_json",
+ "sha2",
+ "tempfile",
  "worth-foundational",
- "worth-store-offline-integrity-observer",
+ "worth-store-inspect",
  "worth-store-physical-format",
- "worth-store-testkit-executables",
 ]
 
 [[package]]
@@ -2315,7 +2295,6 @@ dependencies = [
  "worth-foundational",
  "worth-proof",
  "worth-store",
- "worth-store-offline-verifier",
  "worth-store-physical-format",
  "worth-store-recovery-physics",
  "worth-store-recovery-runtime",
@@ -2392,8 +2371,6 @@ dependencies = [
 name = "worth-store-court-recovery-runtime-replication-store-physical-blob-journeys"
 version = "0.1.0"
 dependencies = [
- "serde",
- "serde_json",
  "sha2",
  "stats_alloc",
  "tempfile",
@@ -2403,11 +2380,9 @@ dependencies = [
  "worth-signal",
  "worth-store",
  "worth-store-buffer-pool",
- "worth-store-offline-integrity-observer",
- "worth-store-offline-verifier",
+ "worth-store-inspect",
  "worth-store-physical-backend",
  "worth-store-physical-format",
- "worth-store-physical-observations",
  "worth-store-recovery-physics",
  "worth-store-test-support",
  "worth-store-testkit-store",
@@ -2427,7 +2402,7 @@ dependencies = [
  "worth-proof",
  "worth-signal",
  "worth-store",
- "worth-store-offline-verifier",
+ "worth-store-inspect",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-test-support",
@@ -2444,7 +2419,6 @@ dependencies = [
  "worth-proof",
  "worth-signal",
  "worth-store",
- "worth-store-offline-verifier",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-test-support",
@@ -2481,7 +2455,7 @@ dependencies = [
  "worth-proof",
  "worth-signal",
  "worth-store",
- "worth-store-offline-verifier",
+ "worth-store-inspect",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2549,28 +2523,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-offline-integrity-observer"
+name = "worth-store-inspect"
 version = "0.1.0"
 dependencies = [
- "file-id",
+ "cap-fs-ext",
+ "cap-std",
+ "rustix 1.1.5",
  "serde",
  "serde_json",
- "worth-foundational",
- "worth-store-physical-format",
-]
-
-[[package]]
-name = "worth-store-offline-verifier"
-version = "0.1.0"
-dependencies = [
- "filetime",
  "sha2",
- "tempfile",
- "worth-execution",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-store-physical-backend",
  "worth-store-physical-format",
 ]
 
@@ -2763,7 +2724,7 @@ dependencies = [
  "worth-proof",
  "worth-signal",
  "worth-store",
- "worth-store-offline-verifier",
+ "worth-store-inspect",
  "worth-store-physical-backend",
  "worth-store-physical-format",
 ]

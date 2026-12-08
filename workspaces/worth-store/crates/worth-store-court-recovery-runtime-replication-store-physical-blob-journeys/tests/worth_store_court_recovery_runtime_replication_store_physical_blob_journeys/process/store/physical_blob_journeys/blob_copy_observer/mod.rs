@@ -5,7 +5,6 @@ use worth_store_physical_format::decode_blob_record;
 
 use {
     crate::physical_blob_journeys::blob_abort::unfinished,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
@@ -109,31 +108,14 @@ fn held_historical_blob_copy_is_not_a_second_selected_chunk() {
     drop(submission);
     serving.close();
 
-    let report = observe_closed_store_named(root, "c11-blob-copy", "held-source-provenance");
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let chunk_rows: Vec<_> = report["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| row["family"] == "blob_chunk_frame")
+    let chunks: Vec<_> = crate::physical_blob_journeys::selected_media::selected_blobs(root)
+        .into_iter()
+        .filter(|(_, kind)| *kind == worth_store_physical_format::BlobRecordKind::Chunk)
+        .map(|(placement, _)| placement)
         .collect();
     assert_eq!(
-        chunk_rows.len(),
-        1,
-        "proof-only old extent is not a selected claim: {report}"
-    );
-    let row = chunk_rows[0];
-    assert_eq!(
-        row["identity"],
-        format!("blob-record:{}", hex_record(chunk))
-    );
-    assert_eq!(row["outcome"]["posture"], "intact", "{row}");
-    assert_eq!(
-        row["path"],
-        format!(
-            "families/records/arenas/arena-{:016x}.data",
-            destination.arena_range().arena().get()
-        ),
-        "the blob claim must follow the selected destination"
+        chunks,
+        [worth_store_physical_format::CurrentPhysicalRecordPlacement::Extent(destination)],
+        "the selected chunk follows its destination while the old copy remains on media"
     );
 }

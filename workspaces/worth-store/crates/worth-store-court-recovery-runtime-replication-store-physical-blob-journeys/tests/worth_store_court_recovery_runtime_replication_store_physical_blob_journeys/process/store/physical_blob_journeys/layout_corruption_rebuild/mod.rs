@@ -1,8 +1,11 @@
+use crate::physical_blob_journeys::selected_media::{
+    assert_record_damaged, inspect, selected_catalog,
+};
+
 #[allow(unused_imports)]
 use crate::physical_blob_journeys::layout_corruption_rebuild::*;
 
 use {
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
@@ -53,18 +56,8 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
         (object, published, original)
     };
 
-    let before = observe_closed_store_named(root.path(), "c11-leaf-rebuild", "before");
-    assert_eq!(before["completeness"], "complete", "{before}");
-    let old_node_identity = corrupt_selected_catalog_leaf(root.path(), &before);
-    let damaged = observe_closed_store_named(root.path(), "c11-leaf-rebuild", "damaged");
-    let damaged_node = damaged["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["identity"] == old_node_identity)
-        .expect("same selected catalog node after mutation");
-    assert_eq!(damaged_node["family"], "btree_node");
-    assert_eq!(damaged_node["outcome"]["posture"], "damaged", "{damaged}");
+    let old_catalog = corrupt_selected_catalog_leaf(root.path());
+    assert_record_damaged(&inspect(root.path()), old_catalog, "btree_node");
 
     let serving = serving_from_open(root.path());
     let key = worth_store::physical_runtime::PhysicalIndexPointKey::blob_catalog(
@@ -187,24 +180,16 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
         Some(original)
     );
     serving.close();
-    let after = observe_closed_store_named(root.path(), "c11-leaf-rebuild", "rebuilt");
-    assert_eq!(after["completeness"], "complete", "{after}");
-    let new_node_identity = index_identity(rebuilt.catalog_root());
-    let new_node = after["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["identity"] == new_node_identity)
-        .expect("offline selected walk reaches replacement catalog root");
-    assert_eq!(new_node["outcome"]["posture"], "intact", "{after}");
-    assert!(
-        !after["artifacts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| row["identity"] == old_node_identity),
-        "offline selected-root walk must not present unreachable old residue as a live index node"
-    );
+    let inspection = inspect(root.path());
+    let new_catalog = selected_catalog(&inspection);
+    assert_eq!(new_catalog, rebuilt.catalog_root());
+    assert_ne!(new_catalog, old_catalog);
+    let summary = inspection
+        .blobs(&worth_store_inspect::BlobSelection::default(), true, |_| {
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(summary.matched_generations, 1);
     let reopened = serving_from_open(root.path());
     assert_eq!(
         reopened

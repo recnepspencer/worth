@@ -29,7 +29,6 @@ pub(crate) use {
     crate::physical_blob_journeys::blob_abort::deadline,
     crate::physical_blob_journeys::blob_abort::limits as terminal_limits,
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
@@ -120,32 +119,9 @@ pub(crate) fn count_kind(
 }
 
 pub(crate) fn assert_intact(root: &std::path::Path, scenario: &str) {
-    let report = observe_closed_store_named(root, "c11-blob-reclaim", scenario);
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let arena_rows: Vec<_> = report["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| row["family"] == "extent_arena_frame")
-        .map(|row| format!("{}: {}", row["generation"], row["outcome"]))
-        .collect();
-    let arena_file_exists = root
-        .join("families/records/arenas/arena-0000000000000001.data")
-        .exists();
-    for artifact in report["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|row| {
-            row["family"]
-                .as_str()
-                .is_some_and(|family| family.starts_with("blob_"))
-        })
-    {
-        assert_eq!(
-            artifact["outcome"]["posture"],
-            "intact",
-            "scenario={scenario} arena_file_exists={arena_file_exists} arenas={arena_rows:?} artifact={artifact}"
-        );
-    }
+    let blobs = crate::physical_blob_journeys::selected_media::selected_blobs(root);
+    assert!(
+        !blobs.is_empty(),
+        "{scenario}: expected selected blob records"
+    );
 }

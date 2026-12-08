@@ -2,13 +2,18 @@
 use crate::physical_blob_journeys::blob_ingest_process::*;
 
 #[cfg(not(all()))]
-use {sha2::Digest, sha2::Sha256};
+use {
+    crate::physical_blob_journeys::selected_media::{assert_blob_counts, inspect},
+    sha2::{Digest, Sha256},
+    worth_store_inspect::BlobSelection,
+    worth_store_physical_format::BlobRecordKind,
+};
 
 // The heap ceiling measures the production feature graph. Certification's
 // retained allocation trace is separately exercised by the crash/trace lane.
 #[cfg(not(all()))]
 #[test]
-fn eight_mib_blob_survives_fresh_reopen_and_independent_offline_observation() {
+fn eight_mib_blob_survives_fresh_reopen_and_independent_media_verification() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().to_path_buf();
     let negative_output = run_child("allocator_negative", &root, None);
@@ -30,38 +35,28 @@ fn eight_mib_blob_survives_fresh_reopen_and_independent_offline_observation() {
     let observed_digest = marked_line(&reader_output, READ_PREFIX);
     assert_eq!(observed_digest, expected_range_digest());
 
-    let report = observe_closed_store(&root);
-    assert_ne!(report["process"], writer_process);
-    assert_ne!(report["process"], reader_process);
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let artifacts = report["artifacts"].as_array().unwrap();
-    for (family, expected) in [
-        ("blob_resume_session", 1),
-        ("blob_chunk_frame", OBJECT_BYTES / CHUNK_BYTES),
-        ("blob_tree_node", 1),
-        ("blob_generation_publication", 1),
-    ] {
-        let members = artifacts
-            .iter()
-            .filter(|artifact| artifact["family"] == family)
-            .collect::<Vec<_>>();
-        assert_eq!(members.len(), expected, "{family}: {report}");
-        for member in members {
-            assert_eq!(member["outcome"]["posture"], "intact", "{member}");
-            assert!(
-                member["range"].is_null(),
-                "blob record is a routed composite: {member}"
-            );
-        }
-    }
-    let consumed_bytes = report["consumed"]["bytes"].as_u64().unwrap();
-    assert!(
-        consumed_bytes >= OBJECT_BYTES as u64,
-        "observer skipped blob bytes"
+    let inspected = inspect(&root);
+    let mut entries = Vec::new();
+    let summary = inspected
+        .blobs(&BlobSelection::default(), true, |entry| {
+            entries.push(entry);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(summary.logical_bytes, OBJECT_BYTES as u64);
+    assert_eq!(summary.matched_generations, 1);
+    assert_eq!(
+        entries[0].chunks_verified,
+        Some((OBJECT_BYTES / CHUNK_BYTES) as u64)
     );
-    assert!(
-        consumed_bytes <= 256 * SOURCE_WINDOW as u64,
-        "observer exceeded byte budget"
+    assert_blob_counts(
+        &root,
+        &[
+            (BlobRecordKind::SessionDeclared, 1),
+            (BlobRecordKind::Chunk, OBJECT_BYTES / CHUNK_BYTES),
+            (BlobRecordKind::TreeNode, 1),
+            (BlobRecordKind::GenerationPublished, 1),
+        ],
     );
 }
 
@@ -88,11 +83,6 @@ fn run_child(role: &str, root: &Path, publication: Option<&str>) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).unwrap()
-}
-
-#[cfg(not(all()))]
-pub(super) fn observe_closed_store(root: &Path) -> serde_json::Value {
-    observe_closed_store_named(root, "c11-blob-8mib", "fresh-reopen-and-offline-observe")
 }
 
 #[cfg(not(all()))]

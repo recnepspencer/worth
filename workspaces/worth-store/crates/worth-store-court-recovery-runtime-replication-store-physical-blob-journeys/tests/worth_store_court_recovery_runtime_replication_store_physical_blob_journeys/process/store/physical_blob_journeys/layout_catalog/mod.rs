@@ -1,4 +1,3 @@
-use crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named;
 use {
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
@@ -87,33 +86,22 @@ fn published_blob_catalog_point_uses_one_protected_leaf_after_fresh_reopen() {
     );
     reopened.close();
 
-    let report = observe_closed_store_named(root.path(), "c11-layout-catalog", "selected-point");
-    assert_eq!(report["completeness"], "complete", "observer incomplete");
-    let artifacts = report["artifacts"].as_array().unwrap();
-    for family in ["derived_family_root_directory", "btree_node"] {
-        let matching = artifacts
-            .iter()
-            .filter(|row| row["family"] == family)
-            .collect::<Vec<_>>();
-        if matching.is_empty() {
-            let roots = artifacts
-                .iter()
-                .filter(|row| row["family"] == "root_manifest")
-                .map(|row| (&row["generation"], &row["outcome"], &row["range"]))
-                .collect::<Vec<_>>();
-            let families = artifacts
-                .iter()
-                .map(|row| &row["family"])
-                .collect::<Vec<_>>();
-            panic!("missing {family}; roots={roots:?}; families={families:?}");
-        }
-        let non_intact = matching
-            .iter()
-            .filter(|row| row["outcome"]["posture"] != "intact")
-            .map(|row| (&row["identity"], &row["outcome"]))
-            .collect::<Vec<_>>();
-        assert!(non_intact.is_empty(), "{family}: {non_intact:?}");
-    }
+    let inspection = crate::physical_blob_journeys::selected_media::inspect(root.path());
+    let mut entries = Vec::new();
+    let summary = inspection
+        .blobs(
+            &worth_store_inspect::BlobSelection::default(),
+            true,
+            |entry| {
+                entries.push(entry);
+                Ok(())
+            },
+        )
+        .unwrap();
+    assert!(summary.catalog_present);
+    assert_eq!(summary.matched_generations, 1);
+    assert_eq!(entries[0].generation, published.generation().sequence());
+    assert_eq!(entries[0].chunks_verified, Some(2));
 }
 
 #[test]

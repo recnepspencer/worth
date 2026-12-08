@@ -11,15 +11,12 @@ pub(crate) use {
 pub(crate) use {
     worth_store_physical_format::decode_blob_record,
     worth_store_physical_format::decode_extent_chunk, worth_store_physical_format::BlobRecordV1,
-    worth_store_physical_format::BootstrapCatalog,
     worth_store_physical_format::CurrentPhysicalRecordPlacement,
     worth_store_physical_format::DurableExtentManifest,
     worth_store_physical_format::DurableExtentRecordPlacement,
-    worth_store_physical_format::DurablePhysicalRootManifest,
     worth_store_physical_format::ExtentArenaFrameLayout,
     worth_store_physical_format::ExtentChunkCoordinate,
     worth_store_physical_format::PersistedRecordIdentity,
-    worth_store_physical_format::PhysicalRootRoutingBlock,
     worth_store_physical_format::DURABLE_EXTENT_FRAME_HEADER_BYTES,
     worth_store_physical_format::EXTENT_ARENA_MANIFEST_FRAME_BYTES,
     worth_store_physical_format::EXTENT_CHUNK_METADATA_BYTES,
@@ -27,13 +24,14 @@ pub(crate) use {
 
 pub(crate) use {
     crate::physical_blob_journeys::blob_abort::unfinished,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
     worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
 };
 
+// Tier movement calls this while the writer holds an in-progress extent copy.
+// Read only its published route so unselected staging files do not affect the observation.
 pub(crate) fn current_extent_route(
     root: &Path,
     record: PhysicalRecordId,
@@ -87,15 +85,6 @@ pub(crate) fn current_extent_route(
         }
     }
     found.expect("exact selected blob extent route")
-}
-
-pub(crate) fn hex_record(record: PhysicalRecordId) -> String {
-    record
-        .allocation_epoch()
-        .into_iter()
-        .chain(record.ordinal().to_le_bytes())
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 pub(crate) fn extent_frame(root: &Path, placement: DurableExtentRecordPlacement) -> Vec<u8> {

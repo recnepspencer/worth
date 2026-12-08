@@ -30,8 +30,6 @@ pub(crate) use {
     worth_store_testkit_recovery_runtime::support::EXTENT_BYTES,
 };
 
-pub(crate) use crate::c11_arena_append_crash::observation::observe_arena;
-
 pub(crate) fn kill_after_data_settlement(directory: &Path) {
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", CHILD, "--ignored", "--nocapture"])

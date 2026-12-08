@@ -1,6 +1,6 @@
 pub(crate) use std::path::PathBuf;
 
-pub(crate) use worth_store_offline_verifier::OfflineDurableManifestWalk;
+pub(crate) use worth_store_testkit_store::physical_record_journeys::manifest_fixture::RecordTopology;
 pub(crate) use {
     worth_store::physical_runtime::AdmittedPhysicalRecordFormat,
     worth_store::physical_runtime::AdmittedRecordAccessPolicy,
@@ -37,7 +37,7 @@ pub(crate) struct SeededScaleWorld {
 
 pub(crate) struct RuntimeScaleWorld {
     pub(crate) observation: ScaleObservation,
-    pub(crate) walk: OfflineDurableManifestWalk,
+    pub(crate) walk: RecordTopology,
     pub(crate) process: ScenarioProcessEvidence,
 }
 
@@ -53,7 +53,7 @@ pub(crate) struct LiveScaleMeasurements {
 }
 
 impl LiveScaleMeasurements {
-    pub(crate) fn into_observation(self, walk: &OfflineDurableManifestWalk) -> ScaleObservation {
+    pub(crate) fn into_observation(self, walk: &RecordTopology) -> ScaleObservation {
         ScaleObservation {
             record_count: walk.placements().len() as u16,
             routing_level: walk.routing_level().unwrap(),
@@ -216,7 +216,7 @@ pub(crate) fn observe_runtime_world(
         seeded.last
     );
     let measurements = observe_live_reads(&serving, seeded.last);
-    let walk = worth_store_offline_verifier::walk_current_durable_record_manifest(
+    let walk = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
         &seeded.root,
         seeded.format.declaration(),
     )

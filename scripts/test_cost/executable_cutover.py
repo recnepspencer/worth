@@ -7,7 +7,7 @@ from workspace import sources
 from filesystem_path import filesystem_path
 
 
-CONSTANTS = ('OFFLINE_ROOT_OBSERVER', 'OFFLINE_RECOVERY_OBSERVER', 'FRESH_PROCESS_RECOVERY')
+CONSTANTS = ('STORE_INSPECTOR', 'FRESH_PROCESS_RECOVERY')
 CALL = re.compile(r'(\bworth_store_test_support::(?:' + '|'.join(CONSTANTS) + r')\s*\.path\(\))')
 
 

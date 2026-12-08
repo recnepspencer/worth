@@ -7,7 +7,6 @@ pub(crate) use {sha2::Digest, sha2::Sha256};
 
 pub(crate) use {
     crate::physical_blob_journeys::blob_crash::SCOPE_KEY,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_with_limits,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::serving_from_open,
 };
@@ -75,67 +74,28 @@ pub(crate) fn assert_fresh_stream(
 }
 
 pub(crate) fn assert_independent_offline(root: &Path) {
-    // The selected Store has more than 39,000 namespace files before the
-    // interior-root marker. Keep this scheduled offline walk finite without
-    // mistaking the smaller ordinary-journey budget for a completeness proof.
-    let report = observe_closed_store_with_limits(
+    use crate::physical_blob_journeys::selected_media::{assert_blob_counts, inspect};
+    use worth_store_inspect::BlobSelection;
+    use worth_store_physical_format::BlobRecordKind;
+
+    let inspection = inspect(root);
+    let mut chunks = Vec::new();
+    let summary = inspection
+        .blobs(&BlobSelection::default(), true, |entry| {
+            chunks.push(entry.chunks_verified);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(summary.matched_generations, 1);
+    assert_eq!(chunks, [Some(4097)]);
+    assert_blob_counts(
         root,
-        "c11-blob-resume",
-        "selected-interior-root",
-        131_072,
-        8 * 1024 * 1024 * 1024,
-        32 * 1024 * 1024,
-        1_800_000,
+        &[
+            (BlobRecordKind::SessionDeclared, 1),
+            (BlobRecordKind::SessionFrontier, 64),
+            (BlobRecordKind::Chunk, 4097),
+            (BlobRecordKind::TreeNode, 3),
+            (BlobRecordKind::GenerationPublished, 1),
+        ],
     );
-    if report["completeness"] != "complete" {
-        let rows = report["artifacts"].as_array().unwrap();
-        let mut reasons = std::collections::BTreeMap::new();
-        for row in rows {
-            if row["outcome"]["posture"] == "indeterminate" {
-                *reasons
-                    .entry(row["outcome"]["reason"].to_string())
-                    .or_insert(0_usize) += 1;
-            }
-        }
-        let examples = rows
-            .iter()
-            .filter(|row| row["outcome"]["posture"] != "intact")
-            .take(3)
-            .map(|row| (&row["family"], &row["identity"], &row["outcome"]))
-            .collect::<Vec<_>>();
-        panic!(
-            "offline observer incomplete: completeness={}, consumed={}, limits={}, indeterminate_reasons={reasons:?}, examples={examples:?}",
-            report["completeness"],
-            report["consumed"],
-            report["declared_limits"]
-        );
-    }
-    let artifacts = report["artifacts"].as_array().unwrap();
-    for (family, count) in [
-        ("blob_resume_session", 65),
-        ("blob_chunk_frame", 4097),
-        ("blob_tree_node", 3),
-        ("blob_generation_publication", 1),
-    ] {
-        let matching = artifacts
-            .iter()
-            .filter(|row| row["family"] == family)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            matching.len(),
-            count,
-            "{family} count differs; consumed={}",
-            report["consumed"]
-        );
-        assert!(
-            matching
-                .iter()
-                .all(|row| row["outcome"]["posture"] == "intact"),
-            "{family} has a non-intact artifact: {:?}",
-            matching
-                .iter()
-                .find(|row| row["outcome"]["posture"] != "intact")
-                .map(|row| (&row["identity"], &row["outcome"]))
-        );
-    }
 }

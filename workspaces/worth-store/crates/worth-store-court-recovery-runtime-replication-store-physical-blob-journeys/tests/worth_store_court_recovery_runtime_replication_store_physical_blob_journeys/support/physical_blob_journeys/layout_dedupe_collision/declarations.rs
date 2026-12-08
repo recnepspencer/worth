@@ -29,7 +29,6 @@ pub(crate) use {
 pub(crate) use {
     crate::physical_blob_journeys::blob_abort::limits as terminal_limits,
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     crate::physical_blob_journeys::blob_reclaim::request as reclaim_request,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,

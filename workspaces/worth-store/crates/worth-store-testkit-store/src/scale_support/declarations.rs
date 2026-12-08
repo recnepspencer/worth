@@ -49,13 +49,13 @@ pub fn complete_scan(
 
 pub fn assert_canonical_parity(
     serving: &ServingPhysicalRuntime,
-    offline: &worth_store_offline_verifier::OfflineDurableManifestWalk,
+    offline: &crate::physical_record_journeys::manifest_fixture::RecordTopology,
 ) {
     let runtime = transition_success(lower_record_publication_canonical_basis(
         &serving.certification_publication_summary().unwrap(),
     ));
     let offline = transition_success(
-        worth_store_offline_verifier::lower_offline_record_publication_canonical_basis(offline),
+        crate::physical_record_journeys::manifest_fixture::lower_observed_record_topology(offline),
     );
     let comparison = transition_success(prepare_canonical_comparison(
         worth_foundational::CanonicalEquivalenceBasis::ExactCanonicalBasis,

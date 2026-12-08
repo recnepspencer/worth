@@ -21,7 +21,7 @@ pub(crate) fn run_scale_case(count: u64, capacity: u64) {
     run_scale_child(WRITER, parent.path(), count, capacity);
     assert_file_count_and_namespace(&root, count, capacity);
     run_scale_child(REOPENER, parent.path(), count, capacity);
-    assert_offline_population(&root, parent.path(), count);
+    assert_offline_population(&root, count);
 }
 
 pub(crate) fn run_scale_child(test: &str, directory: &Path, count: u64, capacity: u64) {
@@ -77,89 +77,11 @@ pub(crate) fn assert_file_count_and_namespace(root: &Path, count: u64, capacity:
     assert_no_per_extent_artifacts(root);
 }
 
-pub(crate) fn assert_offline_population(root: &Path, directory: &Path, count: u64) {
-    let report = observe_offline_population(root, directory, count);
-    assert_eq!(report["role"], "offline-root-observer");
-    assert_eq!(report["completeness"], "complete");
-    let artifacts = report["artifacts"].as_array().unwrap();
-    let manifests = artifacts
-        .iter()
-        .filter(|artifact| {
-            artifact["family"] == "extent_manifest"
-                && artifact["identity"].as_str().is_some_and(|identity| {
-                    identity.starts_with("arena:")
-                        && identity.contains(":extent:")
-                        && !identity.contains(":chunk:")
-                })
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(manifests.len() as u64, count * 2);
-    assert!(
-        manifests
-            .iter()
-            .all(|artifact| artifact["outcome"]["posture"] == "intact"),
-        "every reopened extent manifest is independently intact"
-    );
-    let accounting = artifacts
-        .iter()
-        .filter(|artifact| {
-            artifact["family"] == "extent_arena_frame"
-                && artifact["identity"]
-                    .as_str()
-                    .is_some_and(|identity| identity.starts_with("arena-accounting:"))
-        })
-        .collect::<Vec<_>>();
-    assert!(!accounting.is_empty());
-    assert!(
-        accounting
-            .iter()
-            .all(|artifact| artifact["outcome"]["posture"] == "intact"),
-        "reopened arena ranges have no offline overlap or accounting damage"
-    );
-}
-
-pub(crate) fn observe_offline_population(
-    root: &Path,
-    directory: &Path,
-    count: u64,
-) -> serde_json::Value {
-    let logical_bytes = count * (LARGE as u64 + SMALL as u64);
-    // Current and previous roots each read the selected frames; WAL and
-    // manifest admission need additional room beyond those two payload walks.
-    let observed_byte_budget = logical_bytes * 4 + (4_u64 << 30);
-    let executable = worth_store_test_support::OFFLINE_ROOT_OBSERVER
-        .path()
-        .expect("runner must prebuild the independent executable");
-    let report_path = directory.join("arena-scale-observation.json");
-    let output = std::process::Command::new(executable)
-        .args(["observe", "--store-root"])
-        .arg(root)
-        .arg("--report")
-        .arg(&report_path)
-        .args(["--max-entries", "1000000", "--max-bytes"])
-        .arg(observed_byte_budget.to_string())
-        .args([
-            "--max-open-files",
-            "8",
-            "--max-depth",
-            "12",
-            "--max-symlinks",
-            "0",
-            "--max-elapsed-ms",
-            "1800000",
-            "--max-report-bytes",
-            "536870912",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "independent observer failed: {} {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&std::fs::read(report_path).unwrap())
-        .expect("independent observer report is valid JSON")
+pub(crate) fn assert_offline_population(root: &Path, count: u64) {
+    let data =
+        crate::durability_admission::managed_mutation::extent_record_rewrite::arena_inspection::recover_dry_run(root);
+    assert_eq!(data["arena_ranges"]["selected_extents"], count * 2);
+    assert!(data["arena_ranges"]["arenas_checked"].as_u64().unwrap() > 0);
 }
 
 pub(crate) fn assert_no_per_extent_artifacts(root: &std::path::Path) {

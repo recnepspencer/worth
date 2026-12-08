@@ -91,3 +91,5 @@ pub(crate) mod layout_dedupe_collision;
 #[allow(dead_code, unused_imports)]
 #[path = "layout_shape_corruption/mod.rs"]
 pub(crate) mod layout_shape_corruption;
+#[path = "selected_media.rs"]
+pub(crate) mod selected_media;

@@ -1,3 +1,6 @@
+use crate::phase_eight_process::production::harness::assert_recovered_frontier;
+use crate::process::support::inspection::{assert_matches_history, inspect_closed_store};
+
 #[allow(unused_imports)]
 use crate::phase_eight_process::production::writer_crash::*;
 
@@ -29,16 +32,8 @@ fn killed_writer_recovers_after_each_mutation_effect_boundary() {
             schedule_seed,
             perturbation_seed,
         );
-        let dead_observer = world.observe(&format!("{stage}-dead"));
-        world
-            .writer
-            .history
-            .compare_report(&dead_observer.report)
-            .unwrap_or_else(|error| {
-                panic!(
-                    "mutation crash stage {stage} schedule {schedule_seed} perturbation {perturbation_seed} dead-byte disagreement: {error:?}"
-                )
-            });
+        let (dead_inspector_pid, dead_bytes) = inspect_closed_store(&world.writer.root);
+        assert_matches_history(&dead_bytes, &world.writer.history);
 
         let candidate_generation = world
             .writer
@@ -53,18 +48,14 @@ fn killed_writer_recovers_after_each_mutation_effect_boundary() {
             &format!("{stage}-recovery"),
             "c8-phase8-fate-coverage-v1",
         );
-        let observer = world.observe(&format!("{stage}-reopened"));
+        let (reopened_inspector_pid, reopened_bytes) = inspect_closed_store(&world.writer.root);
         let history = world.parent_history_after_recovery(&world.writer.root);
-        crate::phase_eight_process::production::harness::compare_runtime_and_observer_with_budget(
-            &runtime,
-            &observer,
-            &history,
-            4 * 1024 * 1024,
-        );
+        assert_matches_history(&reopened_bytes, &history);
+        assert_recovered_frontier(&runtime, &history, 4 * 1024 * 1024);
 
-        assert_ne!(world.writer.process_id, dead_observer.process_id);
+        assert_ne!(world.writer.process_id, dead_inspector_pid);
         assert_ne!(world.writer.process_id, runtime.process_id);
-        assert_ne!(runtime.process_id, observer.process_id);
+        assert_ne!(runtime.process_id, reopened_inspector_pid);
         if stage == "during-root-publication" {
             assert_eq!(
                 candidate_before.as_ref().unwrap(),
@@ -76,14 +67,10 @@ fn killed_writer_recovers_after_each_mutation_effect_boundary() {
                 &format!("{stage}-second-recovery"),
                 "c8-phase8-fate-coverage-v1",
             );
-            let second_observer = world.observe(&format!("{stage}-second-reopened"));
+            let (second_inspector_pid, second_bytes) = inspect_closed_store(&world.writer.root);
             let second_history = world.parent_history_after_recovery(&world.writer.root);
-            crate::phase_eight_process::production::harness::compare_runtime_and_observer_with_budget(
-                &second,
-                &second_observer,
-                &second_history,
-                4 * 1024 * 1024,
-            );
+            assert_matches_history(&second_bytes, &second_history);
+            assert_recovered_frontier(&second, &second_history, 4 * 1024 * 1024);
             assert_eq!(
                 candidate_before.as_ref().unwrap(),
                 &candidate_topology(&world.writer.root, candidate_generation),
@@ -91,11 +78,11 @@ fn killed_writer_recovers_after_each_mutation_effect_boundary() {
             );
             let process_ids = std::collections::BTreeSet::from([
                 world.writer.process_id,
-                dead_observer.process_id,
+                dead_inspector_pid,
                 runtime.process_id,
-                observer.process_id,
+                reopened_inspector_pid,
                 second.process_id,
-                second_observer.process_id,
+                second_inspector_pid,
             ]);
             assert_eq!(
                 process_ids.len(),

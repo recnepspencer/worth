@@ -22,7 +22,6 @@ pub(crate) use {
     worth_store_physical_format::PersistedRecordIdentity,
 };
 
-pub(crate) use crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named;
 pub(crate) use {
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
@@ -34,26 +33,6 @@ pub(crate) const CHUNK_BYTES: usize = 64 * 1024;
 pub(crate) const C5_HEADER: usize = 48;
 pub(crate) const C5_EXTENT_METADATA: usize = 64;
 pub(crate) const C11_HEADER: usize = 48;
-
-pub(crate) fn assert_offline_damaged(root: &Path, record: PersistedRecordIdentity, family: &str) {
-    let report = observe_closed_store_named(root, "c11-selected-issuer", family);
-    let identity = format!("blob-record:{}", hex_record(record));
-    let row = report["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["identity"] == identity)
-        .unwrap_or_else(|| panic!("offline observer must report selected {family} {identity}"));
-    assert_eq!(row["family"], family, "{report}");
-    assert_eq!(row["outcome"]["posture"], "damaged", "{report}");
-}
-
-pub(crate) fn hex_record(record: PersistedRecordIdentity) -> String {
-    let mut bytes = [0_u8; 24];
-    bytes[..16].copy_from_slice(&record.allocation_epoch());
-    bytes[16..].copy_from_slice(&record.ordinal().to_le_bytes());
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
 
 pub(crate) fn assert_damaged_selected_target(
     serving: &worth_store::physical_runtime::ServingPhysicalRuntime,

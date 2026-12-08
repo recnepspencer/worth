@@ -13,7 +13,7 @@ fn recovery_work_is_independent_of_unrelated_persisted_store_size() {
     copy_persisted_store_root(&small_root, &large_root);
 
     let small_bytes = persisted_store_bytes(&small_root);
-    let small_observer = world.observe_root(&small_root, "size-small-before-recovery");
+    let small_history = world.parent_history_root(&small_root);
     let small_fates =
         crate::phase_eight_process::history::persisted_fates::classify_persisted_fates(
             &world.writer.expected,
@@ -28,7 +28,7 @@ fn recovery_work_is_independent_of_unrelated_persisted_store_size() {
         "paired fixture must substantially increase unrelated Store bytes: small={small_bytes}, large={large_bytes}, added={added_bytes}"
     );
 
-    let large_observer = world.observe_root(&large_root, "size-large-before-recovery");
+    let large_history = world.parent_history_root(&large_root);
     let large_fates =
         crate::phase_eight_process::history::persisted_fates::classify_persisted_fates(
             &world.writer.expected,
@@ -40,17 +40,25 @@ fn recovery_work_is_independent_of_unrelated_persisted_store_size() {
         "checkpoint/tail/damage scope changed"
     );
     assert_eq!(
-        large_observer.report.residue_bytes(),
-        small_observer
-            .report
-            .residue_bytes()
-            .saturating_add(added_bytes),
-        "independent observer did not see the planted persisted bytes as unrelated residue"
+        large_history.evidence.residue_bytes,
+        small_history.evidence.residue_bytes + added_bytes,
+        "raw media must account for every planted residue byte"
     );
-    assert!(large_observer.report.bytes_read() > small_observer.report.bytes_read());
     assert_eq!(
-        selected_recovery_basis(&small_observer.report),
-        selected_recovery_basis(&large_observer.report),
+        large_history.bytes_read,
+        small_history.bytes_read + added_bytes
+    );
+    assert!(
+        large_history
+            .changed_paths_from(&small_history)
+            .iter()
+            .all(|path| {
+                path.starts_with("families/records/roots/unrelated-") && path.ends_with(".residue")
+            }),
+        "only the unrelated artifacts may differ between the persisted twins"
+    );
+    assert!(
+        !large_history.publication_changed_from(&small_history),
         "selected checkpoint/tail basis changed with unrelated Store bytes"
     );
 

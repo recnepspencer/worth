@@ -1,24 +1,21 @@
+use crate::physical_blob_journeys::selected_media::{
+    assert_record_damaged, inspect, selected_record,
+};
+use worth_store_inspect::{BlobSelection, InspectionDenialKind};
+
 #[allow(unused_imports)]
 use crate::physical_blob_journeys::blob_digest_corruption::*;
 
-use {
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
-    worth_store_testkit_store::fixture::serving_from_open,
-};
+use worth_store_testkit_store::fixture::serving_from_open;
 
 #[test]
 fn damaged_inner_digest_field_localizes_without_inventing_an_observed_digest() {
     let (root, scope, published, limits) = one_chunk_store("c11.digest-field.corrupt");
-    let before = observe_closed_store_named(root.path(), "c11-digest-field", "before");
     let identity = mutate_selected_chunk(
         root.path(),
-        &before,
         crate::physical_blob_journeys::blob_digest_corruption::Mutation::StoredDigestField,
     );
-    let after = observe_closed_store_named(root.path(), "c11-digest-field", "damaged");
-    let row = selected_chunk(&after);
-    assert_eq!(row["identity"], identity);
-    assert_eq!(row["outcome"]["posture"], "damaged", "{after}");
+    assert_record_damaged(&inspect(root.path()), identity, "blob_record");
 
     let serving = serving_from_open(root.path());
     let blobs = serving.blobs().unwrap();
@@ -35,28 +32,17 @@ fn damaged_inner_digest_field_localizes_without_inventing_an_observed_digest() {
         .damaged_chunk_scrub_target()
         .unwrap()
         .expect("selected inner frame failure retains exact chunk identity");
-    assert_eq!(
-        format!(
-            "blob-record:{}",
-            hex_record(target.scope().blob_record_identity().unwrap().0)
-        ),
-        identity
-    );
+    assert_eq!(target.scope().blob_record_identity().unwrap().0, identity);
 }
 
 #[test]
 fn malformed_chunk_length_localizes_to_selected_chunk_record() {
     let (root, scope, published, limits) = one_chunk_store("c11.chunk-length.corrupt");
-    let before = observe_closed_store_named(root.path(), "c11-chunk-length", "before");
     let identity = mutate_selected_chunk(
         root.path(),
-        &before,
         crate::physical_blob_journeys::blob_digest_corruption::Mutation::ContentLengthField,
     );
-    let after = observe_closed_store_named(root.path(), "c11-chunk-length", "damaged");
-    let row = selected_chunk(&after);
-    assert_eq!(row["identity"], identity);
-    assert_eq!(row["outcome"]["posture"], "damaged", "{after}");
+    assert_record_damaged(&inspect(root.path()), identity, "blob_record");
 
     let serving = serving_from_open(root.path());
     let blobs = serving.blobs().unwrap();
@@ -70,36 +56,24 @@ fn malformed_chunk_length_localizes_to_selected_chunk_record() {
         "structurally malformed selected frame must identify its chunk: {error:?}"
     );
     let target = read.damaged_chunk_scrub_target().unwrap().unwrap();
-    assert_eq!(
-        format!(
-            "blob-record:{}",
-            hex_record(target.scope().blob_record_identity().unwrap().0)
-        ),
-        identity
-    );
+    assert_eq!(target.scope().blob_record_identity().unwrap().0, identity);
 }
 
 #[test]
 fn valid_chunk_with_resealed_changed_content_blames_parent_edge_not_chunk() {
     let (root, scope, published, limits) = one_chunk_store("c11.valid-chunk.wrong-edge");
-    let before = observe_closed_store_named(root.path(), "c11-edge-mismatch", "before");
     let identity = mutate_selected_chunk(
         root.path(),
-        &before,
         crate::physical_blob_journeys::blob_digest_corruption::Mutation::ValidChangedContent,
     );
-    let after = observe_closed_store_named(root.path(), "c11-edge-mismatch", "changed");
-    let chunk = selected_chunk(&after);
-    assert_eq!(chunk["identity"], identity);
-    assert_eq!(chunk["outcome"]["posture"], "intact", "{after}");
-    assert!(
-        after["artifacts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| row["family"] == "blob_tree_node" && row["outcome"]["posture"] == "damaged"),
-        "the selected parent edge, not the valid chunk, is inconsistent: {after}"
-    );
+    let inspected = inspect(root.path());
+    let chunk = selected_record(&inspected, identity);
+    assert!(DecodedBlobChunkFrameV1::decode(&chunk.bytes).is_ok());
+    let denial = inspected
+        .blobs(&BlobSelection::default(), true, |_| Ok(()))
+        .unwrap_err();
+    assert_eq!(denial.kind(), InspectionDenialKind::DamagedArtifact);
+    assert_eq!(denial.subject(), "blob_chunk_tree");
 
     let serving = serving_from_open(root.path());
     let blobs = serving.blobs().unwrap();

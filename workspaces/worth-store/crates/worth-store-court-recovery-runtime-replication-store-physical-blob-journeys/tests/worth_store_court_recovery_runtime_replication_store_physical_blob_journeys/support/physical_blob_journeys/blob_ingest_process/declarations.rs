@@ -1,4 +1,4 @@
-pub(crate) use {std::num::NonZeroU64, std::path::Path, std::process::Command};
+pub(crate) use {std::num::NonZeroU64, std::path::Path};
 
 pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 #[cfg(not(all()))]
@@ -99,98 +99,6 @@ pub(crate) fn allocator_negative_control() {
         std::hint::black_box(&whole);
     });
     println!("{NEGATIVE_PREFIX}{peak}");
-}
-
-pub(crate) fn observe_closed_store_named(
-    root: &Path,
-    run: &str,
-    scenario: &str,
-) -> serde_json::Value {
-    observe_closed_store_with_limits(root, run, scenario, 4096, 268_435_456, 2_097_152, 600_000)
-}
-
-/// A complete offline observation in which no artifact is damaged. Returns
-/// the artifacts. It says nothing about an artifact the observer did not
-/// reach: a caller that means "these rows are intact" asserts those rows.
-pub(crate) fn observed_without_damage(
-    root: &Path,
-    run: &str,
-    scenario: &str,
-) -> Vec<serde_json::Value> {
-    let report = observe_closed_store_named(root, run, scenario);
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let artifacts = report["artifacts"].as_array().unwrap().clone();
-    for artifact in &artifacts {
-        assert_ne!(artifact["outcome"]["posture"], "damaged", "{artifact}");
-    }
-    artifacts
-}
-
-/// The root a cleanly closed store selects: the newest root manifest, then the
-/// routing blocks of its generation. A superseded generation is no longer
-/// addressed and observes unknown.
-pub(crate) fn selected_root(artifacts: &[serde_json::Value]) -> Vec<&serde_json::Value> {
-    let of_family = |family: &'static str| {
-        artifacts
-            .iter()
-            .filter(move |artifact| artifact["family"] == family)
-    };
-    let manifest = of_family("root_manifest")
-        .max_by_key(|artifact| artifact["generation"].as_u64())
-        .expect("a root manifest is observed");
-    let routing_blocks = of_family("root_routing_block")
-        .filter(|artifact| artifact["generation"] == manifest["generation"]);
-    std::iter::once(manifest).chain(routing_blocks).collect()
-}
-
-pub(crate) fn observe_closed_store_with_limits(
-    root: &Path,
-    run: &str,
-    scenario: &str,
-    maximum_entries: u64,
-    maximum_bytes: u64,
-    maximum_report_bytes: u64,
-    maximum_elapsed_milliseconds: u64,
-) -> serde_json::Value {
-    let binary = worth_store_test_support::OFFLINE_ROOT_OBSERVER
-        .path()
-        .expect("runner must prebuild the independent executable");
-    let maximum_open_files = if cfg!(windows) { "6" } else { "5" };
-    let output = std::process::Command::new(&binary)
-        .arg("observe")
-        .arg("--store-root")
-        .arg(root)
-        .args([
-            "--report",
-            "-",
-            "--max-entries",
-            &maximum_entries.to_string(),
-            "--max-bytes",
-            &maximum_bytes.to_string(),
-            "--max-open-files",
-            maximum_open_files,
-            "--max-depth",
-            "8",
-            "--max-symlinks",
-            "0",
-            "--max-elapsed-ms",
-            &maximum_elapsed_milliseconds.to_string(),
-            "--max-report-bytes",
-            &maximum_report_bytes.to_string(),
-            "--run",
-            run,
-            "--scenario",
-            scenario,
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "standalone observer failed\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
 }
 
 pub(crate) fn fill_expected(start: usize, target: &mut [u8]) {

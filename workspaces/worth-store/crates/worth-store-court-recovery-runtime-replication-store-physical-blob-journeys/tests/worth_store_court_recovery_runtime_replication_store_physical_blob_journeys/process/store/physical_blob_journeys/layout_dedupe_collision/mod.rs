@@ -11,7 +11,6 @@ use {
 use {
     crate::physical_blob_journeys::blob_abort::limits as terminal_limits,
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     crate::physical_blob_journeys::blob_reclaim::request as reclaim_request,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
@@ -230,19 +229,13 @@ fn forced_unequal_candidate_is_durably_quarantined_and_rebuild_never_reuses_its_
     );
     reopened.close();
 
-    let report = observe_closed_store_named(
+    crate::physical_blob_journeys::selected_media::assert_blob_counts(
         root.path(),
-        "c11-dedupe-quarantine",
-        "forced-unequal-candidate-reopen-rebuild",
+        &[(
+            worth_store_physical_format::BlobRecordKind::DedupeQuarantine,
+            1,
+        )],
     );
-    let quarantines = report["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|artifact| artifact["family"] == "blob_dedupe_quarantine")
-        .collect::<Vec<_>>();
-    assert_eq!(quarantines.len(), 1, "{report}");
-    assert_eq!(quarantines[0]["outcome"]["posture"], "intact", "{report}");
 }
 
 #[path = "quarantine_crash_gap.rs"]

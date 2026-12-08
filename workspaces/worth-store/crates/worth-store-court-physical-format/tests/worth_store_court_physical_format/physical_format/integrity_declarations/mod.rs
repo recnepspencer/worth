@@ -32,7 +32,7 @@ fn every_frozen_current_family_has_an_exact_named_declaration() {
     let expected = [
         (
             worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifactFamily::NamespaceIdentity,
-            1,
+            2,
             None,
             1,
         ),

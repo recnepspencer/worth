@@ -1,3 +1,6 @@
+use crate::physical_blob_journeys::selected_media::assert_blob_counts;
+use worth_store_physical_format::BlobRecordKind;
+
 #[allow(unused_imports)]
 use crate::physical_blob_journeys::blob_resume_tree::*;
 
@@ -7,7 +10,6 @@ use {
     crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_crash::SCOPE_KEY,
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_open,
@@ -96,27 +98,15 @@ fn killed_partial_finish_leaf_is_reused_as_published_root() {
     drop(read);
     reopened.close();
 
-    let report = observe_closed_store_named(&world.root, "c11-blob-resume", "selected-leaf");
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let artifacts = report["artifacts"].as_array().unwrap();
-    for (family, count) in [
-        ("blob_resume_session", 1),
-        ("blob_chunk_frame", 2),
-        ("blob_tree_node", 1),
-        ("blob_generation_publication", 1),
-    ] {
-        let matching = artifacts
-            .iter()
-            .filter(|row| row["family"] == family)
-            .collect::<Vec<_>>();
-        assert_eq!(matching.len(), count, "{family}: {report}");
-        assert!(
-            matching
-                .iter()
-                .all(|row| row["outcome"]["posture"] == "intact"),
-            "{report}"
-        );
-    }
+    assert_blob_counts(
+        &world.root,
+        &[
+            (BlobRecordKind::SessionDeclared, 1),
+            (BlobRecordKind::Chunk, 2),
+            (BlobRecordKind::TreeNode, 1),
+            (BlobRecordKind::GenerationPublished, 1),
+        ],
+    );
 }
 
 #[test]

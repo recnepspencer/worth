@@ -14,8 +14,8 @@ pub(crate) mod independent_recoveries;
 #[path = "mutation_proof/mod.rs"]
 pub(crate) mod mutation_proof;
 #[allow(dead_code, unused_imports)]
-#[path = "observer_comparison/mod.rs"]
-pub(crate) mod observer_comparison;
+#[path = "recovery_comparison/mod.rs"]
+pub(crate) mod recovery_comparison;
 
 #[allow(dead_code, unused_imports)]
 #[path = "teardown/mod.rs"]

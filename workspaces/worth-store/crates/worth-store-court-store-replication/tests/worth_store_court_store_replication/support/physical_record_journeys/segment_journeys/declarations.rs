@@ -22,16 +22,16 @@ pub(crate) use {
     worth_store::physical_runtime::ServingPhysicalRuntime,
 };
 pub(crate) use {
-    worth_store_offline_verifier::OfflineAllocationClass,
-    worth_store_offline_verifier::OfflineRecordPlacement,
-};
-pub(crate) use {
     worth_store_physical_backend::MediaCounterSnapshot,
     worth_store_physical_backend::MediaOperationRole,
 };
 pub(crate) use {
     worth_store_physical_format::store_namespace::StableStoreIdentity,
     worth_store_physical_format::PhysicalRecordFormatDeclaration,
+};
+pub(crate) use {
+    worth_store_physical_format::CurrentPhysicalRecordPlacement,
+    worth_store_physical_format::RecordAllocationClass,
 };
 
 pub(crate) use {
@@ -189,18 +189,13 @@ pub(crate) fn assert_inline_placement_truth(root: &Path, format: PhysicalRecordF
             root, 2, format, 128,
         );
     for (index, entry) in root_manifest.placements().iter().enumerate() {
-        let worth_store_offline_verifier::OfflineRecordPlacement::Inline {
-            segment,
-            page,
-            slot,
-            ..
-        } = entry
+        let worth_store_physical_format::CurrentPhysicalRecordPlacement::Inline(placement) = entry
         else {
             panic!("the rollover fixture contains only inline records")
         };
-        assert_eq!(*segment, index as u64 / 4 + 1);
-        assert_eq!(*page, index as u64 / 2 + 1);
-        assert_eq!(*slot, index as u16 % 2 + 1);
+        assert_eq!(placement.segment().get(), index as u64 / 4 + 1);
+        assert_eq!(placement.page().get(), index as u64 / 2 + 1);
+        assert_eq!(placement.slot().get(), index as u16 % 2 + 1);
     }
 }
 

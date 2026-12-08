@@ -58,10 +58,11 @@ fn selected_catalog_issues_publication_before_decoding_damaged_target() {
             frame[C11_HEADER + 32] ^= 1;
         },
     );
-    assert_offline_damaged(
+    assert_damaged_binding(
         directory.path(),
         original_record,
-        "blob_generation_publication",
+        false,
+        "blob_catalog_reference",
     );
     let serving = serving_from_open(directory.path());
     let blobs = serving.blobs().unwrap();
@@ -130,7 +131,7 @@ fn selected_publication_issues_root_tree_target_before_decoding_wrong_index() {
             frame[C11_HEADER + 32] ^= 1;
         },
     );
-    assert_offline_damaged(directory.path(), original_record, "blob_tree_node");
+    assert_damaged_binding(directory.path(), original_record, true, "blob_chunk_tree");
     let serving = serving_from_open(directory.path());
     let blobs = serving.blobs().unwrap();
     let target = blobs
@@ -146,4 +147,27 @@ fn selected_publication_issues_root_tree_target_before_decoding_wrong_index() {
         original_record,
         worth_store_physical_format::BlobRecordKind::TreeNode,
     );
+}
+
+fn assert_damaged_binding(
+    root: &Path,
+    record: PersistedRecordIdentity,
+    verify_chunks: bool,
+    subject: &str,
+) {
+    use crate::physical_blob_journeys::selected_media::{inspect, selected_record};
+    use worth_store_inspect::{BlobSelection, InspectionDenialKind};
+
+    let inspector = inspect(root);
+    // The record decodes on its own. The selected catalog or publication
+    // supplies the independent binding that exposes the damage.
+    assert_eq!(
+        selected_record(&inspector, record).placement.record(),
+        record
+    );
+    let denial = inspector
+        .blobs(&BlobSelection::default(), verify_chunks, |_| Ok(()))
+        .unwrap_err();
+    assert_eq!(denial.kind(), InspectionDenialKind::DamagedArtifact);
+    assert_eq!(denial.subject(), subject);
 }

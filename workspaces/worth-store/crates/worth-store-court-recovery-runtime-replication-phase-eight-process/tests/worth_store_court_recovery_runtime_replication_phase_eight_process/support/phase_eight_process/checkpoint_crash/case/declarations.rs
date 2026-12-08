@@ -17,6 +17,6 @@ pub(crate) fn run_checkpoint_case(
     crate::phase_eight_process::checkpoint_crash::case::mutation_proof::prove(&crash);
     let recoveries =
         crate::phase_eight_process::checkpoint_crash::case::independent_recoveries::run(crash);
-    crate::phase_eight_process::checkpoint_crash::case::observer_comparison::compare(&recoveries);
+    crate::phase_eight_process::checkpoint_crash::case::recovery_comparison::compare(&recoveries);
     crate::phase_eight_process::checkpoint_crash::case::teardown::remove(recoveries);
 }

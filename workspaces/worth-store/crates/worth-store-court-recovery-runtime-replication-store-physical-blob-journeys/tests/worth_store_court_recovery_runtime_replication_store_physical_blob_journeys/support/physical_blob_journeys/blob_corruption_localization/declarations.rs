@@ -27,7 +27,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
@@ -40,13 +39,6 @@ pub(crate) const C5_EXTENT_METADATA: usize = 64;
 pub(crate) const C11_HEADER: usize = 48;
 pub(crate) const C11_CHUNK_CLAIM: usize = 80;
 pub(crate) const C11_CONTENT_PREFIX: usize = 12;
-
-pub(crate) fn hex_record(record: worth_store_physical_format::PersistedRecordIdentity) -> String {
-    let mut encoded = [0_u8; 24];
-    encoded[..16].copy_from_slice(&record.allocation_epoch());
-    encoded[16..].copy_from_slice(&record.ordinal().to_le_bytes());
-    encoded.iter().map(|byte| format!("{byte:02x}")).collect()
-}
 
 pub(crate) fn read_one_byte(
     blobs: &worth_store::physical_runtime::PhysicalBlobFacade<'_>,

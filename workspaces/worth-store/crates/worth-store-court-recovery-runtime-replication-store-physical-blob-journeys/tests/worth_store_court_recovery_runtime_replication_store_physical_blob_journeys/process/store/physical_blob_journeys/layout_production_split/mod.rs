@@ -1,4 +1,3 @@
-use crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named;
 use {
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::configuration,
@@ -127,46 +126,22 @@ fn production_catalog_split_answers_point_range_prefix_from_selected_pages() {
     drop(layouts);
     reopened.close();
 
-    let report = observe_closed_store_named(root.path(), "c11-layout-cost", "production-split");
-    assert_eq!(report["completeness"], "complete", "{report}");
-    let roots = report["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|artifact| {
-            artifact["family"] == "btree_node"
-                && artifact["index_family"] == "blob_catalog"
-                && artifact.get("expected_point_page_touches").is_some()
-        })
-        .collect::<Vec<_>>();
-    let node_postures = report["artifacts"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|artifact| {
-            artifact["family"] == "btree_node"
-                || artifact["family"] == "derived_family_root_directory"
-                || (artifact["family"] == "root_manifest"
-                    && artifact["outcome"]["posture"] == "intact")
-        })
-        .map(|artifact| {
-            (
-                &artifact["family"],
-                &artifact["identity"],
-                &artifact["generation"],
-                &artifact["path"],
-                &artifact["range"],
-                &artifact["outcome"],
-            )
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(
-        roots.len(),
-        1,
-        "one complete catalog root: {node_postures:?}"
-    );
-    assert_eq!(roots[0]["outcome"]["posture"], "intact");
-    let expected = roots[0]["expected_point_page_touches"].as_u64().unwrap();
+    use crate::physical_blob_journeys::selected_media::{
+        inspect, selected_catalog, selected_record,
+    };
+
+    let inspection = inspect(root.path());
+    let catalog = selected_record(&inspection, selected_catalog(&inspection));
+    let node = worth_store_physical_format::BTreeNodeV1::decode(&catalog.bytes).unwrap();
+    let expected = u64::from(node.level()) + 1;
     assert_eq!(ordinary.counters().page_touches(), expected);
     assert_eq!(injected.counters().page_touches(), expected + 1);
+    let summary = inspection
+        .blobs(
+            &worth_store_inspect::BlobSelection::default(),
+            false,
+            |_| Ok(()),
+        )
+        .unwrap();
+    assert_eq!(summary.matched_generations, model.len() as u64);
 }

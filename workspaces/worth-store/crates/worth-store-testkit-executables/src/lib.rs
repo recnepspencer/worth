@@ -24,18 +24,6 @@ pub fn physical_media_os_observer() -> &'static str {
         .as_str()
 }
 
-pub fn physical_store_integrity_observer() -> &'static str {
-    static PATH: OnceLock<String> = OnceLock::new();
-    PATH.get_or_init(|| executable("physical_store_integrity_observer"))
-        .as_str()
-}
-
-pub fn physical_store_offline_observer() -> &'static str {
-    static PATH: OnceLock<String> = OnceLock::new();
-    PATH.get_or_init(|| executable("physical_store_offline_observer"))
-        .as_str()
-}
-
 pub fn physical_store_recover() -> &'static str {
     static PATH: OnceLock<String> = OnceLock::new();
     PATH.get_or_init(|| executable("physical_store_recover"))
