@@ -104,7 +104,7 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
         .unwrap()
         .expect("selected D1 lookup issues exact damaged-node diagnostic target");
     let target_record = target.scope().btree_node_identity().unwrap().0;
-    assert_eq!(index_identity(target_record), old_node_identity);
+    assert_eq!(target_record, old_catalog);
     drop(layouts);
     let request = worth_store::physical_runtime::ManagedPhysicalIntegrityScrubRequest::new(
         serving.store_identity(),
@@ -163,7 +163,7 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
     let deferred_catalog = rebuilt
         .deferred_catalog_root()
         .expect("damaged old catalog root must be retained for later recovery");
-    assert_eq!(index_identity(deferred_catalog), old_node_identity);
+    assert_eq!(deferred_catalog, old_catalog);
     assert!(
         selected_record_ids(&serving).contains(&deferred_catalog),
         "unproved old derived closure must remain selected, not be dropped"

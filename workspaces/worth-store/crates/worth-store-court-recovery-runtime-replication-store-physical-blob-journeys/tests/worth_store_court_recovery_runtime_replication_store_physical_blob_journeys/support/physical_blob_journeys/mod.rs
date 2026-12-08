@@ -79,6 +79,7 @@ pub(crate) mod blob_tier_movement;
 #[allow(dead_code, unused_imports)]
 #[path = "blob_unread_record_observation/mod.rs"]
 pub(crate) mod blob_unread_record_observation;
+mod catalog_leaf_fixture;
 #[allow(dead_code, unused_imports)]
 #[path = "clean_reopen_custody/mod.rs"]
 pub(crate) mod clean_reopen_custody;
