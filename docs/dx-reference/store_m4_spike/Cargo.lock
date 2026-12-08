@@ -1608,10 +1608,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-budgets"
-version = "0.1.0"
-
-[[package]]
 name = "worth-store-buffer-pool"
 version = "0.1.0"
 dependencies = [
@@ -1663,7 +1659,6 @@ dependencies = [
  "worth-foundational",
  "worth-foundational-identities",
  "worth-proof",
- "worth-store-budgets",
 ]
 
 [[package]]

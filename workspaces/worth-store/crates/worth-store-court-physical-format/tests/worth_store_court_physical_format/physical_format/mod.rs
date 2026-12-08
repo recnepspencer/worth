@@ -4,10 +4,6 @@ pub(crate) mod blob_control_record_golden;
 pub(crate) mod c9_scope_identity_contracts;
 #[path = "integrity_declarations/mod.rs"]
 pub(crate) mod integrity_declarations;
-#[path = "manifest_access/mod.rs"]
-pub(crate) mod manifest_access;
-#[path = "physical_record_access/mod.rs"]
-pub(crate) mod physical_record_access;
 #[path = "physical_work_obligation_v6_golden/mod.rs"]
 pub(crate) mod physical_work_obligation_v6_golden;
 #[path = "property_laws/mod.rs"]

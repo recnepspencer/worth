@@ -23,9 +23,7 @@ macro_rules! physical_id {
 physical_id!(PhysicalSegmentId);
 physical_id!(PhysicalPageId);
 physical_id!(PhysicalExtentId);
-physical_id!(PhysicalFrameId);
 physical_id!(PhysicalGeneration);
-physical_id!(PhysicalEpoch);
 physical_id!(PhysicalRootReference);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
