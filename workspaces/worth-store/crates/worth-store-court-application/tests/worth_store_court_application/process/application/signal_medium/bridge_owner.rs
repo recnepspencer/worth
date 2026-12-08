@@ -165,7 +165,7 @@ fn bridge_definitions_reopen_from_store_with_cold_values_under_same_and_changed_
         reference.program.value,
         &execution,
         &calls,
-        expected.clone(),
+        expected,
     );
     assert_eq!(calls.load(Ordering::Relaxed), 3);
     drop(owner);
@@ -184,7 +184,7 @@ fn bridge_definitions_reopen_from_store_with_cold_values_under_same_and_changed_
             reference.program.value,
             &execution,
             &calls,
-            expected.clone(),
+            expected,
         );
         assert_eq!(
             calls.load(Ordering::Relaxed),
@@ -196,7 +196,7 @@ fn bridge_definitions_reopen_from_store_with_cold_values_under_same_and_changed_
             reference.program.value,
             &execution,
             &calls,
-            expected.clone(),
+            expected,
         );
         assert_eq!(
             calls.load(Ordering::Relaxed),

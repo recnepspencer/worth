@@ -37,7 +37,7 @@ check still guards. The on-disk identity layout is unchanged.
 python tools/lean/run_lean.py check specs/lean/generation_ordered_record_identity/GenerationOrderedRecordIdentity.lean
 python specs/proof_mirror_check.py
 cargo test --manifest-path workspaces/worth-store/Cargo.toml -p worth-store --lib record_serving::identity
-cargo test --manifest-path workspaces/worth-store/Cargo.toml -p worth-store-court-store-replication-physical-blob-journeys --test worth_store_court_store_replication_physical_blob_journeys -- identity_process
+cargo test --manifest-path workspaces/worth-store/Cargo.toml -p worth-store-court-blobs --test worth_store_court_blobs -- identity_process
 ```
 
 ## Theorems

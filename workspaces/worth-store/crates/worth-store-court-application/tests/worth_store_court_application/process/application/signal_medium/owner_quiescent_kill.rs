@@ -85,9 +85,8 @@ fn quiescent_kill_reopens_all_branch_sources_and_recomputes_values() {
     let funding = media::serial_request();
     let execution = ExecutionRequest::serial(&funding);
     let reference = fixture::memory_only(&execution);
-    let (serving, medium) = media::open_with_identity(
+    let (serving, medium) = media::recover_with_identity(
         directory.path(),
-        false,
         2,
         "22222222-2222-4222-8222-222222222222",
         &execution,

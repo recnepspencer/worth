@@ -168,13 +168,13 @@ fn smoke_plan_uses_exact_real_test_selectors() {
     let plan = TestPlan::build(&TestProduct::Smoke, workspace_root()).unwrap();
     let cases = [
         (
-            "worth-store-court-store-replication-physical-blob-journeys",
-            "worth_store_court_store_replication_physical_blob_journeys",
+            "worth-store-court-blobs",
+            "worth_store_court_blobs",
             "process::store::physical_record_journeys::baseline_admission::empty_bootstrap_create_and_reopen_converge",
         ),
         (
-            "worth-store-court-store-replication-physical-blob-journeys",
-            "worth_store_court_store_replication_physical_blob_journeys",
+            "worth-store-court-blobs",
+            "worth_store_court_blobs",
             "process::store::physical_record_journeys::scan_journeys::scan_batch_widths_converge_to_one_physical_sequence",
         ),
         (
@@ -193,8 +193,8 @@ fn smoke_plan_uses_exact_real_test_selectors() {
             "process::store::physical_record_journeys::record_chunk_views::borrowed_access::inline_view_exposes_only_the_record_payload_and_observational_basis",
         ),
         (
-            "worth-store-court-store-replication-physical-blob-journeys",
-            "worth_store_court_store_replication_physical_blob_journeys",
+            "worth-store-court-blobs",
+            "worth_store_court_blobs",
             "process::store::physical_record_journeys::record_chunk_views::bounded_copy::bounded_copies_and_views_share_one_cursor_with_exact_copy_evidence",
         ),
         (

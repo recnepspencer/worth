@@ -49,18 +49,6 @@ impl StoreColdSource {
         })
     }
     #[cfg(feature = "certification-test-authority")]
-    pub(crate) fn new_with_commit_read_observer(
-        serving: Arc<ServingPhysicalRuntime>,
-        observer: impl Fn(PatchStreamPosition, RelationalStoreColdReadCounters) + Send + Sync + 'static,
-    ) -> Arc<Self> {
-        Self::new_admitted(
-            serving,
-            None,
-            Some(Box::new(observer)),
-            RelationalStorePlacement::Branched,
-        )
-    }
-    #[cfg(feature = "certification-test-authority")]
     pub(crate) fn new_with_owned_observer_for_request(
         serving: Arc<ServingPhysicalRuntime>,
         observer: Box<dyn Fn(PatchStreamPosition, RelationalStoreColdReadCounters) + Send + Sync>,

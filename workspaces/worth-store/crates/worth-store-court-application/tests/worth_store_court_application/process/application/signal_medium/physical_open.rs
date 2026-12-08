@@ -2,8 +2,8 @@
 use std::path::Path;
 use worth_store::physical_runtime::{
     AdmittedRecordPlacementPolicy, FilesystemAccessPosture, FilesystemMediaAdmission,
-    MediaOwnedPhysicalRuntime, PhysicalRecordInitialization, PhysicalRecordOpen,
-    PhysicalRuntimeAdmission, PhysicalStore, ServingPhysicalRuntime,
+    MediaOwnedPhysicalRuntime, PhysicalOpenMode, PhysicalRecordInitialization, PhysicalRecordOpen,
+    PhysicalRuntimeAdmission, PhysicalStore, RecoveryOutcomeKind, ServingPhysicalRuntime,
 };
 use worth_store_ordered_journal::facade::OrderedJournalRegistry;
 use worth_store_testkit_store::physical_record_journeys as physical;
@@ -13,9 +13,7 @@ pub(super) fn open(
     fresh: bool,
 ) -> (Box<ServingPhysicalRuntime>, AdmittedRecordPlacementPolicy) {
     let (format, placement, access) = physical::configuration();
-    let registry =
-        OrderedJournalRegistry::declare(3, &["signal.definitions", "signal.advances"], &[])
-            .unwrap();
+    let registry = signal_journals();
     let media = admit_media(root);
     let durability = physical::durability(&media);
     let serving = if fresh {
@@ -31,6 +29,27 @@ pub(super) fn open(
         )))
     };
     (serving, placement)
+}
+
+pub(super) fn recover(root: &Path) -> (Box<ServingPhysicalRuntime>, AdmittedRecordPlacementPolicy) {
+    let (format, placement, access) = physical::configuration();
+    let media = admit_media(root);
+    let durability = physical::durability(&media);
+    let request = PhysicalRecordInitialization::new(format, placement, access, durability)
+        .with_journal_registry(signal_journals());
+    let recovered = media
+        .open_or_recover(request, PhysicalOpenMode::OpenExisting)
+        .expect("the killed writer's durable WAL must recover");
+    assert_eq!(
+        recovered.report.outcome,
+        RecoveryOutcomeKind::ReplayedWalTail
+    );
+    assert!(recovered.report.replayed_wal_frames > 0);
+    (Box::new(recovered.runtime), placement)
+}
+
+fn signal_journals() -> OrderedJournalRegistry {
+    OrderedJournalRegistry::declare(3, &["signal.definitions", "signal.advances"], &[]).unwrap()
 }
 
 fn admit_media(root: &Path) -> MediaOwnedPhysicalRuntime {

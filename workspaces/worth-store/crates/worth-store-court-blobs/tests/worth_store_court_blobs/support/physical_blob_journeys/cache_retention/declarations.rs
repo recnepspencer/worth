@@ -60,20 +60,11 @@ pub(crate) fn selected_record_id(
     }
 }
 
-pub(crate) fn read_ordinary(
-    serving: &worth_store::physical_runtime::ServingPhysicalRuntime,
-    record: worth_store::physical_runtime::PhysicalRecordId,
-) -> Vec<u8> {
-    read_ordinary_observed(serving, record).0
-}
-
 pub(crate) fn read_ordinary_observed(
-    serving: &worth_store::physical_runtime::ServingPhysicalRuntime,
+    reader: &worth_store::physical_runtime::PhysicalRecordReader,
     record: worth_store::physical_runtime::PhysicalRecordId,
 ) -> (Vec<u8>, u64) {
-    let mut read = serving
-        .records()
-        .unwrap()
+    let mut read = reader
         .open(
             record,
             worth_store::physical_runtime::RecordReadLimits::new(

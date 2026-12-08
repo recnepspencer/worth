@@ -233,7 +233,7 @@ fn cancelled_complete_capture_releases_the_staged_prefix_and_can_retry() {
         &records,
         AnchoredRecordName::new("home.checkpoint").unwrap(),
         0,
-        worth_store_testkit_store::fixture::placement(),
+        crate::cold_source::test_store::placement(),
         PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
     )
     .unwrap();

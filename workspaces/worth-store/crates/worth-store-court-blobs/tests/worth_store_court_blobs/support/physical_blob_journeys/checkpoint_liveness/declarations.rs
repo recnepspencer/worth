@@ -1,7 +1,7 @@
-//! Checkpoint liveness against foreign pool holds. A checkpoint draws only on
-//! the standing capture reservation, so an admitted drop's checkpoint, and the
-//! retirement waiting on it, still progress when another owner holds every
-//! byte the pool would grant to an ordinary scope but one. Ordinary reopen
+//! Checkpoint liveness against foreign pool holds. An admitted drop's
+//! checkpoint draws on the standing capture reservation while a foreign
+//! scope leaves only one ordinary byte. Retirement needs its own write
+//! allocation after the checkpoint. Ordinary reopen
 //! never holds released-drop custody (it requires C.8), so the entry
 //! reservation is proven on the C.8 rejoin in production_entry.
 
