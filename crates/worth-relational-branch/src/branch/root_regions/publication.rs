@@ -70,13 +70,16 @@ impl RelationalPersistentRegionSet {
         let mut live_counts = parent.live_counts;
         let mut materialization_unavailable_records = parent.materialization_unavailable_records;
         for (partition_id, region) in replacements {
-            kinds.replaced(
-                partition_id,
-                get_region(index_root.as_ref(), partition_id)
-                    .map(|region| region.directory.as_ref()),
-                Some(&region.directory),
-            );
-            if let Some(previous) = get_region(index_root.as_ref(), partition_id) {
+            let previous = get_region(index_root.as_ref(), partition_id);
+            if previous.is_none_or(|previous| !Arc::ptr_eq(&previous.directory, &region.directory))
+            {
+                kinds.replaced(
+                    partition_id,
+                    previous.map(|region| region.directory.as_ref()),
+                    Some(&region.directory),
+                );
+            }
+            if let Some(previous) = previous {
                 live_counts = live_counts
                     .checked_sub(previous.live_counts)
                     .ok_or(RelationalBranchRootCaptureDenial::SlotCountOverflow)?;

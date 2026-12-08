@@ -5,13 +5,18 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub(super) struct SymbolAdmissionBasis {
     partition: PartitionState,
+    predecessor: SymbolAdmissionPredecessor,
+    prepared: Option<Arc<RegionSymbolChanges>>,
+    publication: Option<SymbolPublicationKey>,
+}
+
+#[derive(Clone)]
+struct SymbolAdmissionPredecessor {
     inherited: Option<Arc<SymbolAdmissionInheritance>>,
     requirements: Option<Arc<required_symbols::CapturedSymbolRequirements>>,
     head: RelationalRegionSymbolAdmissionIdentity,
     owned: RelationalRegionSymbolAdmissionIdentity,
     full: RelationalRegionSymbolAdmissionIdentity,
-    prepared: Option<Arc<RegionSymbolChanges>>,
-    publication: Option<SymbolPublicationKey>,
 }
 #[derive(Debug, Clone)]
 pub(super) struct SymbolPublicationCertificate {
@@ -39,15 +44,7 @@ impl SymbolAdmissionBasis {
     fn from_lease<L>(lease: &RelationalResidencyLease<L>, complete: bool) -> Self {
         Self {
             partition: lease.resident_region().partition.clone(),
-            inherited: lease.cell().symbol_inheritance.get().cloned(),
-            requirements: lease.resident_region().symbol_requirements.get().cloned(),
-            head: lease.head_symbol_admission_identity(),
-            owned: if complete {
-                RelationalRegionSymbolAdmissionIdentity::full(lease.cell())
-            } else {
-                RelationalRegionSymbolAdmissionIdentity::owned(lease.cell())
-            },
-            full: RelationalRegionSymbolAdmissionIdentity::full(lease.cell()),
+            predecessor: SymbolAdmissionPredecessor::from_lease(lease, complete),
             prepared: None,
             publication: None,
         }
@@ -71,11 +68,34 @@ impl SymbolAdmissionBasis {
         let changes = self.prepared.unwrap_or_else(|| {
             RegionSymbolChanges::between(&self.partition, &lease.resident_region().partition)
         });
-        if let Some(requirements) = self
-            .requirements
-            .as_ref()
-            .filter(|_| self.publication.is_none())
-        {
+        self.predecessor
+            .install(lease, full, changes, self.publication);
+    }
+}
+
+impl SymbolAdmissionPredecessor {
+    fn from_lease<L>(lease: &RelationalResidencyLease<L>, complete: bool) -> Self {
+        Self {
+            inherited: lease.cell().symbol_inheritance.get().cloned(),
+            requirements: lease.resident_region().symbol_requirements.get().cloned(),
+            head: lease.head_symbol_admission_identity(),
+            owned: if complete {
+                RelationalRegionSymbolAdmissionIdentity::full(lease.cell())
+            } else {
+                RelationalRegionSymbolAdmissionIdentity::owned(lease.cell())
+            },
+            full: RelationalRegionSymbolAdmissionIdentity::full(lease.cell()),
+        }
+    }
+
+    fn install<L>(
+        self,
+        lease: &RelationalResidencyLease<L>,
+        full: bool,
+        changes: Arc<RegionSymbolChanges>,
+        publication: Option<SymbolPublicationKey>,
+    ) {
+        if let Some(requirements) = self.requirements.as_ref().filter(|_| publication.is_none()) {
             let retained = if changes.owned.visits == 0 && !changes.prefixes_changed {
                 Some(if full {
                     requirements.clone()
@@ -93,7 +113,7 @@ impl SymbolAdmissionBasis {
         }
         // All aliases resolve immediately to the original predicate owner;
         // metadata-only freezes create no predecessor chain or repeated bill.
-        if self.publication.is_none() && changes.unchanged() {
+        if publication.is_none() && changes.unchanged() {
             let _ = lease.cell().symbol_aliases.set(
                 symbol_admission_identity::SymbolAdmissionAliases {
                     head: self.head.clone(),
@@ -102,8 +122,7 @@ impl SymbolAdmissionBasis {
                 },
             );
         }
-        let certificate = self
-            .publication
+        let certificate = publication
             .map(|publication| SymbolPublicationCertificate {
                 publication,
                 full_at_birth: full,
@@ -172,18 +191,19 @@ impl PublishedRegionLease {
         scope: &operation_residency::OperationResidency,
         changes: Arc<RegionSymbolChanges>,
     ) {
-        let basis = if let Some(lease) = previous.admitted_full_lease(scope) {
-            Some(SymbolAdmissionBasis::full(&lease))
+        // The journal already selected these changed symbol carriers. Only
+        // the admission predecessor is needed when the delta is prepared.
+        let predecessor = if let Some(lease) = previous.admitted_full_lease(scope) {
+            Some(SymbolAdmissionPredecessor::from_lease(&lease, true))
         } else {
-            previous
-                .accepted_head_lease(scope)
-                .map(|lease| SymbolAdmissionBasis::head(&lease))
+            previous.accepted_head_lease(scope).map(|lease| {
+                SymbolAdmissionPredecessor::from_lease(&lease, lease.has_complete_history())
+            })
         };
-        if let Some(basis) = basis {
-            let basis = basis.prepared(changes, None);
+        if let Some(predecessor) = predecessor {
             match self {
-                Self::Full(lease) => basis.install_full(lease),
-                Self::Head(lease) => basis.install_head(lease),
+                Self::Full(lease) => predecessor.install(lease, true, changes, None),
+                Self::Head(lease) => predecessor.install(lease, false, changes, None),
             }
         }
     }

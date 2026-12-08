@@ -37,41 +37,23 @@ impl<K: RecordKind> RecordArena<K> {
         visitor: &mut dyn StorageAllocationVisitor,
     ) {
         self.slots.visit_new_allocations(&previous.slots, visitor);
-        self.partition_ids.visit_new_allocations(
-            &previous.partition_ids,
-            visitor,
-            &mut visit_new_inline_value,
-        );
-        self.generations.visit_new_allocations(
-            &previous.generations,
-            visitor,
-            &mut visit_new_inline_value,
-        );
-        self.lifecycle.visit_new_allocations(
-            &previous.lifecycle,
-            visitor,
-            &mut visit_new_inline_value,
-        );
-        self.kind_ids.visit_new_allocations(
-            &previous.kind_ids,
-            visitor,
-            &mut visit_new_inline_value,
-        );
+        self.partition_ids
+            .visit_new_node_allocations(&previous.partition_ids, visitor);
+        self.generations
+            .visit_new_node_allocations(&previous.generations, visitor);
+        self.lifecycle
+            .visit_new_node_allocations(&previous.lifecycle, visitor);
+        self.kind_ids
+            .visit_new_node_allocations(&previous.kind_ids, visitor);
         self.history_prefixes.visit_new_allocations(
             &previous.history_prefixes,
             visitor,
             &mut visit_new_history_prefix,
         );
-        self.created_at.visit_new_allocations(
-            &previous.created_at,
-            visitor,
-            &mut visit_new_inline_value,
-        );
-        self.retired_at.visit_new_allocations(
-            &previous.retired_at,
-            visitor,
-            &mut visit_new_inline_value,
-        );
+        self.created_at
+            .visit_new_node_allocations(&previous.created_at, visitor);
+        self.retired_at
+            .visit_new_node_allocations(&previous.retired_at, visitor);
         self.live_bitset
             .visit_new_allocations(&previous.live_bitset, visitor);
         self.reclaimable_bitset
@@ -98,8 +80,10 @@ impl<K: RecordKind> RecordArena<K> {
                 }
             },
         );
+        // The partition's extra collector accounts for shared payloads
+        // across metadata and current-row edges after this node walk.
         self.extra
-            .visit_new_allocations(&previous.extra, visitor, &mut |_, _, _, _| {});
+            .visit_new_node_allocations(&previous.extra, visitor);
         self.aspect_versions.visit_new_allocations(
             &previous.aspect_versions,
             visitor,

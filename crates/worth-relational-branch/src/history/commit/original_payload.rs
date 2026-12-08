@@ -8,7 +8,6 @@ use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
 use worth_relational_contracts::internal_port::durability::artifact_payload_emission::funded::{
     hash_polled_observed, FundedBytes, FundedEmissionDenial, FundedWriter,
 };
-use worth_relational_contracts::internal_port::durability::artifact_payload_emission::staged::StagedWrite;
 
 #[derive(Debug)]
 pub struct RelationalOriginalRootCommitEvidence {
@@ -58,13 +57,9 @@ impl RelationalOriginalRootCommitEvidence {
         let mut answer = None;
         let scope = request.run_native_with_checkpoint(|context| {
             let mut writer = FundedWriter::new(payload_memory, context);
-            let mut staged = StagedWrite::new(&mut writer);
-            let encoded = match envelope.write_authoritative_payload(&mut staged) {
-                Ok(field_spans) => staged.finish().map(|()| field_spans).map_err(drop),
-                Err(_) => Err(()),
-            };
+            let encoded = envelope.write_authoritative_payload(&mut writer);
             answer = Some(match encoded {
-                Err(()) => Err(match writer.into_refusal() {
+                Err(_) => Err(match writer.into_refusal() {
                     Some(cause) => emission_denial(cause),
                     None => Denial::CanonicalEnvelopeMismatch,
                 }),

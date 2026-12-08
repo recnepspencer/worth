@@ -17,6 +17,7 @@ pub struct StagedWrite<'a, W: Write + ?Sized> {
     inner: &'a mut W,
     staged: [u8; STAGED_CHUNK],
     len: usize,
+    emitted: usize,
 }
 
 impl<'a, W: Write + ?Sized> StagedWrite<'a, W> {
@@ -25,6 +26,7 @@ impl<'a, W: Write + ?Sized> StagedWrite<'a, W> {
             inner,
             staged: [0; STAGED_CHUNK],
             len: 0,
+            emitted: 0,
         }
     }
 
@@ -33,27 +35,49 @@ impl<'a, W: Write + ?Sized> StagedWrite<'a, W> {
         self.drain()
     }
 
+    /// Position in this stream, including bytes still in the inline stage.
+    pub fn position(&self) -> io::Result<usize> {
+        Self::end(self.emitted, self.len)
+    }
+
+    fn end(emitted: usize, buffered: usize) -> io::Result<usize> {
+        emitted
+            .checked_add(buffered)
+            .ok_or_else(|| io::Error::other("staged output exceeds the stream address space"))
+    }
+
     fn drain(&mut self) -> io::Result<()> {
         let len = std::mem::take(&mut self.len);
-        match len {
-            0 => Ok(()),
-            len => self.inner.write_all(&self.staged[..len]),
+        if len == 0 {
+            return Ok(());
         }
+        let end = Self::end(self.emitted, len)?;
+        self.inner.write_all(&self.staged[..len])?;
+        self.emitted = end;
+        Ok(())
     }
 }
 
 impl<W: Write + ?Sized> Write for StagedWrite<'_, W> {
     fn write(&mut self, input: &[u8]) -> io::Result<usize> {
+        self.write_all(input)?;
+        Ok(input.len())
+    }
+
+    fn write_all(&mut self, input: &[u8]) -> io::Result<()> {
         if input.len() > STAGED_CHUNK - self.len {
             self.drain()?;
             if input.len() >= STAGED_CHUNK {
+                let end = Self::end(self.emitted, input.len())?;
                 self.inner.write_all(input)?;
-                return Ok(input.len());
+                self.emitted = end;
+                return Ok(());
             }
         }
-        self.staged[self.len..self.len + input.len()].copy_from_slice(input);
-        self.len += input.len();
-        Ok(input.len())
+        let next = self.len + input.len();
+        self.staged[self.len..next].copy_from_slice(input);
+        self.len = next;
+        Ok(())
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -83,6 +107,18 @@ mod tests {
     }
 
     #[test]
+    fn staged_positions_preserve_platform_width_and_detect_overflow() {
+        let mut sink = std::io::sink();
+        let mut staged = StagedWrite::new(&mut sink);
+        staged.emitted = usize::MAX - 1;
+        staged.write_all(&[3]).unwrap();
+        assert_eq!(staged.position().unwrap(), usize::MAX);
+        staged.write_all(&[7]).unwrap();
+        assert!(staged.position().is_err());
+        assert!(staged.finish().is_err());
+    }
+
+    #[test]
     fn coalesced_writes_reach_the_sink_once_in_order_and_in_bounded_chunks() {
         let inputs: Vec<Vec<u8>> = (0..3000_u32)
             .map(|i| vec![(i % 251) as u8; 1 + (i % 7) as usize])
@@ -90,8 +126,11 @@ mod tests {
             .collect();
         let mut sink = Recorder::default();
         let mut staged = StagedWrite::new(&mut sink);
+        let mut position = 0;
         for input in &inputs {
             staged.write_all(input).unwrap();
+            position += input.len();
+            assert_eq!(staged.position().unwrap(), position);
         }
         staged.finish().unwrap();
         assert_eq!(sink.writes.concat(), inputs.concat());

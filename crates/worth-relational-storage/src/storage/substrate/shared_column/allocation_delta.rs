@@ -8,19 +8,37 @@ use crate::storage::substrate::{
     StorageAllocation, StorageAllocationVisitor, StoredValueObservation,
 };
 
+type ValueAllocations<'a, T> =
+    dyn FnMut(&T, Option<&T>, StoredValueObservation, &mut dyn StorageAllocationVisitor) + 'a;
+
 impl<T: super::StoredValue> SharedColumn<T> {
     pub fn visit_new_allocations(
         &self,
         previous: &Self,
         visitor: &mut dyn StorageAllocationVisitor,
-        value: &mut dyn FnMut(
-            &T::Value,
-            Option<&T::Value>,
-            StoredValueObservation,
-            &mut dyn StorageAllocationVisitor,
-        ),
+        value: &mut ValueAllocations<'_, T::Value>,
     ) {
-        if let Some(default) = &self.default
+        self.visit_new_backing(previous, visitor, &mut Some(value));
+    }
+
+    /// Report changed radix nodes and their arrays. The caller owns any
+    /// separate payload accounting, so entries of each leaf need no reads.
+    pub(in crate::internal_port::storage::substrate) fn visit_new_node_allocations(
+        &self,
+        previous: &Self,
+        visitor: &mut dyn StorageAllocationVisitor,
+    ) {
+        self.visit_new_backing(previous, visitor, &mut None);
+    }
+
+    fn visit_new_backing(
+        &self,
+        previous: &Self,
+        visitor: &mut dyn StorageAllocationVisitor,
+        value: &mut Option<&mut ValueAllocations<'_, T::Value>>,
+    ) {
+        if let Some(value) = value.as_deref_mut()
+            && let Some(default) = &self.default
             && previous
                 .default
                 .as_ref()
@@ -54,12 +72,7 @@ fn visit_node<T: super::StoredValue>(
     previous: &SharedColumn<T>,
     previous_path: ColumnPath<'_, T>,
     visitor: &mut dyn StorageAllocationVisitor,
-    value: &mut dyn FnMut(
-        &T::Value,
-        Option<&T::Value>,
-        StoredValueObservation,
-        &mut dyn StorageAllocationVisitor,
-    ),
+    value: &mut Option<&mut ValueAllocations<'_, T::Value>>,
 ) {
     let previous_node = previous_path.node(height);
     if previous_node.is_some_and(|old| old.id() == node.id()) {
@@ -72,6 +85,9 @@ fn visit_node<T: super::StoredValue>(
     }
     match &node.storage {
         ColumnStorage::Page(values) => {
+            let Some(value) = value.as_deref_mut() else {
+                return;
+            };
             for (offset, entry) in values.iter().enumerate() {
                 let Some(entry) = entry else {
                     continue;

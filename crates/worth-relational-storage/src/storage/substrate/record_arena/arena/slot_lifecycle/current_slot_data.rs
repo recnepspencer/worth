@@ -137,21 +137,31 @@ impl<K: RecordKind> CurrentSlotData<'_, K> {
                 last.effective_at() == version_id && last.retired_at().is_none()
             })
         };
-        if let Some(index) = same_version_index {
-            self.metadata_history
-                .carrier_mut_using(physical, request)?
-                .expect("existing metadata history")
-                .set_value_using(index, metadata, request)?;
-        } else {
-            let retired = self.prepare_retired_metadata(physical, version_id, prepare)?;
-            self.install_retired_metadata(physical, retired, request)?;
-            self.metadata_history
-                .carrier_mut_using(physical, request)?
-                .expect("existing metadata history")
-                .push_value_using(metadata, request)?;
-        }
-        self.extra.set_shared_using(physical, extra, request)?;
-        Ok(Some(()))
+        let (replacement, appended) = match same_version_index {
+            Some(index) => (Some((index, metadata)), None),
+            None => (
+                self.prepare_retired_metadata(physical, version_id, prepare)?,
+                Some(metadata),
+            ),
+        };
+        crate::storage::substrate::node_memory::shared(request, |scope| {
+            let history = self
+                .metadata_history
+                .carrier_mut_in(physical, scope)?
+                .expect("existing metadata history");
+            if let Some((index, metadata)) = replacement {
+                if let Some(scope) = scope {
+                    scope.consult()?;
+                }
+                history.set_shared_in(index, &mut Some(StorageAllocation::new(metadata)), scope)?;
+            }
+            if let Some(metadata) = appended {
+                history.push_value_in(metadata, scope)?;
+            }
+            self.extra
+                .set_shared_in(physical, &mut Some(extra), scope)?;
+            Ok(Some(()))
+        })
     }
 
     pub(super) fn retire_using(
