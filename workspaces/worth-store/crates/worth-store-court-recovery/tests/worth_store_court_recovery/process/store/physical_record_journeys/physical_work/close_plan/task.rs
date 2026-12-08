@@ -10,7 +10,7 @@ use worth_store::physical_runtime::{
     FilesystemMediaAdmission, PhysicalRuntimeAdmission, PhysicalStore, PhysicalStoreCloseOutcome,
     PhysicalStoreClosePhase, PhysicalStoreCloseTask, PhysicalStoreCloseTaskPoll,
 };
-use worth_store_testkit_store::physical_record_journeys::physical_work::fixture::{
+use worth_store_testkit::physical_record_journeys::physical_work::fixture::{
     runtime::{serving_from_initialization_with_work_profile, serving_from_open_with_work_profile},
     semantic_work::work_fixture,
 };

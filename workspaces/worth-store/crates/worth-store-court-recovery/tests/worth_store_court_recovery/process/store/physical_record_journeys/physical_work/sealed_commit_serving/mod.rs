@@ -2,14 +2,14 @@ use tempfile::tempdir;
 
 #[test]
 fn sealed_commit_wal_step_and_multi_page_root_publication_complete_while_serving() {
-    use worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::{
+    use worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::{
         completed, extent_record_rewrite::read_record, prepare, prepare_records,
     };
     let root = tempdir().unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_initialization(
         &root.path().join("store"),
     );
-    let (_, placement, _) = worth_store_testkit_store::physical_record_journeys::configuration();
+    let (_, placement, _) = worth_store_testkit::physical_record_journeys::configuration();
 
     // The WAL append and barrier follow the group seal: refusing either
     // would leave the sealed commit unresolved.

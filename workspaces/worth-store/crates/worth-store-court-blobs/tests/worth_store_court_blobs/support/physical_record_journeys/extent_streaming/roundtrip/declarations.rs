@@ -12,18 +12,17 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::durable_publication::root::publish_single,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::success,
-    worth_store_testkit_store::stream_fixture::hex,
-    worth_store_testkit_store::stream_fixture::pattern_digest,
-    worth_store_testkit_store::stream_fixture::PatternSource,
+    worth_store_testkit::durable_publication::root::publish_single,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::success,
+    worth_store_testkit::stream_fixture::hex, worth_store_testkit::stream_fixture::pattern_digest,
+    worth_store_testkit::stream_fixture::PatternSource,
 };
 
 pub(crate) const EXTENT_METADATA_BYTES: u64 = 64;
 pub(crate) const EXTENT_FRAME_OVERHEAD: u64 =
-    worth_store_testkit_store::durable_frame_oracle::HEADER_BYTES as u64 + EXTENT_METADATA_BYTES;
+    worth_store_testkit::durable_frame_oracle::HEADER_BYTES as u64 + EXTENT_METADATA_BYTES;
 
 pub(crate) fn assert_extent_artifact_and_fresh_read(
     root: &std::path::Path,
@@ -33,17 +32,15 @@ pub(crate) fn assert_extent_artifact_and_fresh_read(
 ) {
     let extent = root.join("families/records/arenas/arena-0000000000000001.data");
     let arena = std::fs::read(&extent).unwrap();
-    let last_chunk = worth_store_testkit_store::durable_frame_oracle::first_arena_chunk_offset(
-        &arena,
-        chunks - 1,
-    );
+    let last_chunk =
+        worth_store_testkit::durable_frame_oracle::first_arena_chunk_offset(&arena, chunks - 1);
     let last_payload = logical_bytes - (chunks - 1) * (16_384 - EXTENT_FRAME_OVERHEAD);
     assert_eq!(
         std::fs::metadata(extent).unwrap().len(),
         last_chunk + EXTENT_FRAME_OVERHEAD + last_payload
     );
     let output =
-        worth_store_testkit_store::physical_record_journeys::child_process::invocation::run_child(
+        worth_store_testkit::physical_record_journeys::child_process::invocation::run_child(
             "extent_reader",
             root,
             Some(&hex(&locator.encode())),

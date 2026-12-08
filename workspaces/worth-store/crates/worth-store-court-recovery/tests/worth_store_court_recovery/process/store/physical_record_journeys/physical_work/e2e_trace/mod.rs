@@ -1,13 +1,13 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::physical_work::e2e_trace::*;
 use tempfile::tempdir;
-use worth_store_testkit_store::physical_record_journeys::physical_work::dispatch::admitted_read;
+use worth_store_testkit::physical_record_journeys::physical_work::dispatch::admitted_read;
 
 use {
     crate::physical_record_journeys::physical_work::fixture::io_pressure::disjoint_io_pressure_fixture,
-    worth_store_testkit_store::physical_record_journeys::physical_work::dispatch::ready_read_work,
-    worth_store_testkit_store::physical_record_journeys::physical_work::executor::admitted_write,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
+    worth_store_testkit::physical_record_journeys::physical_work::dispatch::ready_read_work,
+    worth_store_testkit::physical_record_journeys::physical_work::executor::admitted_write,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
 };
 
 #[test]
@@ -58,8 +58,8 @@ fn joined_pressure_trace_covers_disjoint_io_blocking_dispatch_refusal_and_effect
         worth_proof::TransitionOutcome::Success(media) => media,
         _ => panic!("faulted media should admit"),
     };
-    let (format, _, access) = worth_store_testkit_store::physical_record_journeys::configuration();
-    let serving = worth_store_testkit_store::physical_record_journeys::success(open_record_store!(
+    let (format, _, access) = worth_store_testkit::physical_record_journeys::configuration();
+    let serving = worth_store_testkit::physical_record_journeys::success(open_record_store!(
         media,
         |durability| {
             worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)

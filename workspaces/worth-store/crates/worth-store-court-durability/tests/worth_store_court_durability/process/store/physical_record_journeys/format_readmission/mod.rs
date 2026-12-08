@@ -2,9 +2,9 @@
 use crate::physical_durability_fixtures::physical_record_journeys::format_readmission::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 #[test]
@@ -57,7 +57,7 @@ fn current_version_reopens_and_every_unimplemented_version_fails_typed() {
     let (format, _, access) = configuration();
     let current = parent.path().join("current");
     serving_from_initialization(&current).close();
-    worth_store_testkit_store::physical_record_journeys::success(open_record_store!(
+    worth_store_testkit::physical_record_journeys::success(open_record_store!(
         media(&current),
         |durability| {
             worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)
@@ -92,7 +92,7 @@ fn current_version_reopens_and_every_unimplemented_version_fails_typed() {
         let root = parent.path().join(name);
         serving_from_initialization(&root).close();
         let expected_read_bytes =
-            worth_store_testkit_store::durable_frame_oracle::artifact_bytes(&root, read_paths);
+            worth_store_testkit::durable_frame_oracle::artifact_bytes(&root, read_paths);
         let artifact = root.join(relative_path);
         let mut bytes = std::fs::read(&artifact).unwrap();
         bytes[10..12].copy_from_slice(&3_u16.to_le_bytes());
@@ -181,7 +181,7 @@ fn unsupported_catalog_format_dimensions_localize_before_root_traversal() {
         let root = parent.path().join(name);
         serving_from_initialization(&root).close();
         let catalog = root.join("families/records/bootstrap.catalog");
-        let expected_read_bytes = worth_store_testkit_store::durable_frame_oracle::artifact_bytes(
+        let expected_read_bytes = worth_store_testkit::durable_frame_oracle::artifact_bytes(
             &root,
             &["families/records/bootstrap.catalog"],
         );
@@ -231,7 +231,7 @@ fn selected_wrong_generation_root_is_damaged_before_foreign_store_rebind() {
     let catalog = root.join("families/records/bootstrap.catalog");
     let mut bytes = std::fs::read(&catalog).unwrap();
     bytes[28..36].copy_from_slice(&2_u64.to_le_bytes());
-    worth_store_testkit_store::durable_frame_oracle::payload_mut(&mut bytes)[16..24]
+    worth_store_testkit::durable_frame_oracle::payload_mut(&mut bytes)[16..24]
         .copy_from_slice(&2_u64.to_le_bytes());
     reseal(&mut bytes);
     std::fs::write(&catalog, bytes).unwrap();
@@ -260,7 +260,7 @@ fn selected_wrong_generation_root_is_damaged_before_foreign_store_rebind() {
     serving_from_initialization(&foreign_root).close();
     let catalog = foreign_root.join("families/records/bootstrap.catalog");
     let mut bytes = std::fs::read(&catalog).unwrap();
-    worth_store_testkit_store::durable_frame_oracle::payload_mut(&mut bytes)[..16]
+    worth_store_testkit::durable_frame_oracle::payload_mut(&mut bytes)[..16]
         .copy_from_slice(&[0x77; 16]);
     reseal(&mut bytes);
     std::fs::write(&catalog, bytes).unwrap();

@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 #[macro_use]
 mod record_store_admission_macros;
 #[allow(dead_code, unused_imports)]
@@ -43,3 +45,6 @@ pub mod scenario_process_evidence;
 #[allow(dead_code, unused_imports)]
 #[path = "stream_fixture/mod.rs"]
 pub mod stream_fixture;
+
+mod prebuilt_inspector;
+pub use prebuilt_inspector::STORE_INSPECTOR;

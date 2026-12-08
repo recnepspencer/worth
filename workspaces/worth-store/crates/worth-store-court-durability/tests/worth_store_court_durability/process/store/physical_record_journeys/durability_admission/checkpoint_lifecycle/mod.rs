@@ -1,4 +1,5 @@
-#[allow(unused_imports)] use worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_lifecycle::*;
+#[allow(unused_imports)]
+use worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_lifecycle::*;
 
 #[test]
 fn active_checkpoint_joins_same_key_and_defers_distinct_key_without_parallel_effects() {

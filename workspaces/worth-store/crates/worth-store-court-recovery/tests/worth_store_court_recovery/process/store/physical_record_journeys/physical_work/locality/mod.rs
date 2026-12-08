@@ -3,9 +3,9 @@ use crate::physical_record_journeys::physical_work::locality::*;
 use tempfile::tempdir;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::admitted_named_contract,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::custody_scope,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::authority::admitted_named_contract,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::authority::custody_scope,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
 };
 
 #[test]

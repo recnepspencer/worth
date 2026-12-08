@@ -2,9 +2,9 @@ use {
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
     crate::physical_blob_journeys::blob_reclaim::abandoned_prefix,
     crate::physical_blob_journeys::blob_reclaim::request,
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
+    worth_store_testkit::fixture::admitted_blob_scope,
+    worth_store_testkit::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::serving_from_open,
 };
 
 #[test]

@@ -2,11 +2,11 @@
 use crate::store_durability_fixtures::physical_record_journeys::durability_admission::closeout_handoff::*;
 use worth_store::physical_runtime::lower_physical_durability_performance_receipt;
 
-use worth_store_testkit_store::physical_record_journeys::durability;
+use worth_store_testkit::physical_record_journeys::durability;
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]

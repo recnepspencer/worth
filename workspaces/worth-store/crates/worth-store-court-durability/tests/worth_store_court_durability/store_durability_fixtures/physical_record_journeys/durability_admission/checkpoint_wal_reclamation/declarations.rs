@@ -26,10 +26,10 @@ pub(crate) use {
     worth_store_physical_backend::MediaOperationRole, worth_store_physical_backend::MediaPauseGate,
 };
 
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy, worth_store_testkit_store::physical_record_journeys::success};
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::durable_group, worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::publish_after_foreground_rotations, worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::rotation_world};
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::inspect_wal_inventory};
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::wal_rotation::append_group, worth_store_testkit_store::physical_record_journeys::durability_admission::wal_rotation::wal_policy};
+pub(crate) use {worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_with_wal_policy, worth_store_testkit::physical_record_journeys::success};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::durable_group, worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::publish_after_foreground_rotations, worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::rotation_world};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::inspect_wal_inventory};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::wal_rotation::append_group, worth_store_testkit::physical_record_journeys::durability_admission::wal_rotation::wal_policy};
 
 pub(crate) fn assert_unmaterialized_candidates(
     root: &std::path::Path,

@@ -34,25 +34,24 @@ fn conflicting_complete_groups_reject_reopen_before_owner_installation() {
     let access = worth_store::physical_runtime::PhysicalRecordAccessPolicy::builder()
         .admit(format)
         .unwrap();
-    let media = worth_store_testkit_store::physical_record_journeys::media(&root);
-    let durability =
-        worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy(
-            &media,
-            worth_store::physical_runtime::PhysicalWalPolicy::segmented(
-                worth_store::physical_runtime::WalSegmentByteLimit::new(
-                    std::num::NonZeroU64::new(512 * 1024).unwrap(),
-                ),
-                worth_store::physical_runtime::WalSegmentInventoryLimit::new(
-                    std::num::NonZeroU32::new(64).unwrap(),
-                ),
+    let media = worth_store_testkit::physical_record_journeys::media(&root);
+    let durability = worth_store_testkit::physical_record_journeys::durability_with_wal_policy(
+        &media,
+        worth_store::physical_runtime::PhysicalWalPolicy::segmented(
+            worth_store::physical_runtime::WalSegmentByteLimit::new(
+                std::num::NonZeroU64::new(512 * 1024).unwrap(),
             ),
-        );
+            worth_store::physical_runtime::WalSegmentInventoryLimit::new(
+                std::num::NonZeroU32::new(64).unwrap(),
+            ),
+        ),
+    );
     let result = media
         .open_record_store(
             worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)
-                .with_residency_policy(worth_store_testkit_store::physical_record_journeys::maintenance_interference::residency(
+                .with_residency_policy(worth_store_testkit::physical_record_journeys::maintenance_interference::residency(
                     format,
-                    worth_store_testkit_store::physical_record_journeys::maintenance_interference::RESIDENT_BYTES,
+                    worth_store_testkit::physical_record_journeys::maintenance_interference::RESIDENT_BYTES,
                 ))
                 .with_read_protection_policy(worth_store::physical_runtime::PhysicalReadProtectionPolicy::default()),
         )
@@ -114,14 +113,14 @@ fn namespace_durable_group_reopens_without_memory_advance() {
     let format = worth_store::physical_runtime::PhysicalRecordFormatDeclaration::builder()
         .admit()
         .unwrap();
-    let expected = worth_store_testkit_store::publication_metadata_oracle::wal_file_bytes(&root)
-        + worth_store_testkit_store::publication_metadata_oracle::actual_publication_metadata(
+    let expected = worth_store_testkit::publication_metadata_oracle::wal_file_bytes(&root)
+        + worth_store_testkit::publication_metadata_oracle::actual_publication_metadata(
             &root, 2, format,
         )
-        + worth_store_testkit_store::publication_metadata_oracle::actual_publication_metadata(
+        + worth_store_testkit::publication_metadata_oracle::actual_publication_metadata(
             &root, 3, format,
         );
-    let reopened = worth_store_testkit_store::physical_record_journeys::maintenance_interference::reopen::open_interference(&root);
+    let reopened = worth_store_testkit::physical_record_journeys::maintenance_interference::reopen::open_interference(&root);
     assert_eq!(
         reopened
             .observer()

@@ -1,9 +1,9 @@
 #[allow(unused_imports)]
 use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::retirement_wal_hold::*;
 
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare};
-use {worth_store_testkit_store::physical_record_journeys::retirement_charge_oracle::assert_one_page_released_net_of_wal, worth_store_testkit_store::physical_record_journeys::retirement_charge_oracle::wal_bytes};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare};
+use {worth_store_testkit::physical_record_journeys::retirement_charge_oracle::assert_one_page_released_net_of_wal, worth_store_testkit::physical_record_journeys::retirement_charge_oracle::wal_bytes};
 
 #[test]
 fn unresolved_retirement_survives_wal_rotation_and_checkpoint() {

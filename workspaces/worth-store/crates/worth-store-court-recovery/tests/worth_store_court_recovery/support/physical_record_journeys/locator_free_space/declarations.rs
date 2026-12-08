@@ -24,10 +24,9 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::durable_publication,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::durable_publication, worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 pub(crate) fn assert_mutation_fenced(
@@ -35,7 +34,7 @@ pub(crate) fn assert_mutation_fenced(
     placement: worth_store::physical_runtime::AdmittedRecordPlacementPolicy,
 ) {
     assert!(matches!(
-        worth_store_testkit_store::durable_publication::wal_data::prepare_single(
+        worth_store_testkit::durable_publication::wal_data::prepare_single(
             &serving.certification_record_submission(),
             placement,
             worth_store::physical_runtime::PhysicalManifestCapacityTransition::PreserveCurrent,

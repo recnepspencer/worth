@@ -21,34 +21,31 @@ fn a_home_killed_on_either_side_of_its_first_checkpoint_recovers() {
 
 #[test]
 fn a_commit_killed_at_each_mutation_seam_recovers_durable_before_live() {
-    let _: Vec<()> =
-        worth_store_testkit_sweep::run(IntoIterator::into_iter(SEAMS).collect(), |seam| {
-            assert_killed_home_recovers(crate::process_kill::Stop::Commit(seam));
-        });
+    let _: Vec<()> = sweep::run(IntoIterator::into_iter(SEAMS).collect(), |seam| {
+        assert_killed_home_recovers(crate::process_kill::Stop::Commit(seam));
+    });
 }
 
 #[test]
 fn a_checkpoint_killed_at_each_mutation_seam_keeps_one_selected() {
-    let _: Vec<()> =
-        worth_store_testkit_sweep::run(IntoIterator::into_iter(SEAMS).collect(), |seam| {
-            assert_killed_home_recovers(crate::process_kill::Stop::CheckpointMembers(seam));
-            assert_killed_home_recovers(crate::process_kill::Stop::Checkpoint(seam));
-        });
+    let _: Vec<()> = sweep::run(IntoIterator::into_iter(SEAMS).collect(), |seam| {
+        assert_killed_home_recovers(crate::process_kill::Stop::CheckpointMembers(seam));
+        assert_killed_home_recovers(crate::process_kill::Stop::Checkpoint(seam));
+    });
 }
 
 #[test]
 fn a_branch_transition_killed_at_each_mutation_seam_recovers() {
-    let _: Vec<()> =
-        worth_store_testkit_sweep::run(IntoIterator::into_iter(SEAMS).collect(), |seam| {
-            for stop in [
-                crate::process_kill::Stop::BranchTransition(seam),
-                crate::process_kill::Stop::Archive(seam),
-                crate::process_kill::Stop::RequestDeletion(seam),
-                crate::process_kill::Stop::Delete(seam),
-            ] {
-                assert_killed_home_recovers(stop);
-            }
-        });
+    let _: Vec<()> = sweep::run(IntoIterator::into_iter(SEAMS).collect(), |seam| {
+        for stop in [
+            crate::process_kill::Stop::BranchTransition(seam),
+            crate::process_kill::Stop::Archive(seam),
+            crate::process_kill::Stop::RequestDeletion(seam),
+            crate::process_kill::Stop::Delete(seam),
+        ] {
+            assert_killed_home_recovers(stop);
+        }
+    });
 }
 
 #[test]
@@ -92,19 +89,19 @@ fn a_late_mutation_seam_is_not_mistaken_for_a_finished_child() {
 
 #[test]
 fn carried_members_survive_a_kill_at_each_manifest_mutation_seam() {
-    let _: Vec<()> =
-        worth_store_testkit_sweep::run(IntoIterator::into_iter(SEAMS).collect(), |seam| {
-            assert_killed_home_recovers(crate::process_kill::Stop::CheckpointCarried(seam));
-        });
+    let _: Vec<()> = sweep::run(IntoIterator::into_iter(SEAMS).collect(), |seam| {
+        assert_killed_home_recovers(crate::process_kill::Stop::CheckpointCarried(seam));
+    });
 }
 
 #[test]
 fn acknowledged_locators_survive_each_physical_checkpoint_seam_and_return() {
-    let _: Vec<()> =
-        worth_store_testkit_sweep::run(IntoIterator::into_iter(PHYSICAL_STEPS).collect(), |step| {
-            assert_killed_home_recovers(crate::process_kill::Stop::CheckpointAcknowledged(step));
-        });
+    let _: Vec<()> = sweep::run(IntoIterator::into_iter(PHYSICAL_STEPS).collect(), |step| {
+        assert_killed_home_recovers(crate::process_kill::Stop::CheckpointAcknowledged(step));
+    });
     assert_killed_home_recovers(crate::process_kill::Stop::CheckpointReturned);
 }
 #[path = "child/mod.rs"]
 pub(crate) mod child;
+
+mod sweep;

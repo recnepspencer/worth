@@ -2,10 +2,10 @@
 use crate::physical_blob_journeys::layout_dedupe::*;
 
 use {
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::admitted_blob_scope_for_replay_boundary,
-    worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
+    worth_store_testkit::fixture::admitted_blob_scope,
+    worth_store_testkit::fixture::admitted_blob_scope_for_replay_boundary,
+    worth_store_testkit::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::serving_from_open,
 };
 
 #[test]

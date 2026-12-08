@@ -14,10 +14,10 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 pub(crate) fn exercise_cut(

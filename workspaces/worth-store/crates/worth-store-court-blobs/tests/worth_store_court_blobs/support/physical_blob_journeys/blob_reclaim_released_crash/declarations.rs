@@ -27,11 +27,10 @@ pub(crate) use {
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_crash::marker_path,
     crate::physical_blob_journeys::blob_crash::write_marker,
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::assert_released_open_requires_recovered_custody,
-    worth_store_testkit_store::fixture::configuration,
-    worth_store_testkit_store::fixture::placement,
-    worth_store_testkit_store::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::admitted_blob_scope,
+    worth_store_testkit::fixture::assert_released_open_requires_recovered_custody,
+    worth_store_testkit::fixture::configuration, worth_store_testkit::fixture::placement,
+    worth_store_testkit::fixture::serving_from_initialization,
 };
 
 pub(crate) const ROLE: &str = "crash-released-first-wal";

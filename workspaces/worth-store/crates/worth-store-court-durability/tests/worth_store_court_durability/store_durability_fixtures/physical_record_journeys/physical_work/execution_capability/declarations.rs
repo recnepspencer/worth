@@ -7,10 +7,10 @@ pub(crate) use {
     worth_store::physical_runtime::PhysicalWorkPreEffectDenial,
 };
 
-pub(crate) use worth_store_testkit_store::physical_record_journeys::physical_work::executor::admitted_write;
+pub(crate) use worth_store_testkit::physical_record_journeys::physical_work::executor::admitted_write;
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::mutation_pair::disjoint_mutation_fixture,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::mutation_pair::disjoint_mutation_fixture,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
 };
 
 pub(crate) fn write_commands(

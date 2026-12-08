@@ -7,9 +7,7 @@ use std::{
 
 use worth_store::physical_runtime::*;
 use worth_store_physical_format::{PhysicalArtifactReadTarget, RecordArtifactFile};
-use worth_store_testkit_store::fixture::{
-    admitted_blob_scope, placement, serving_from_initialization,
-};
+use worth_store_testkit::fixture::{admitted_blob_scope, placement, serving_from_initialization};
 
 const CHUNK_BYTES: usize = 64 * 1024;
 const BUDGET: ScrubBudget = ScrubBudget {

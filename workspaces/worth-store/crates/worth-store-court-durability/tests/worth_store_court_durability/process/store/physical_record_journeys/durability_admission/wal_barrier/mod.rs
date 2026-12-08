@@ -2,17 +2,16 @@
 use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::wal_barrier::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_with_group_limit,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability_with_group_limit,
 };
 
 #[test]
 fn exact_appended_member_crosses_the_scheduled_barrier_into_wal_durable_authority() {
     let parent = tempfile::tempdir().unwrap();
     let store_root = parent.path().join("store");
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
-        &store_root,
-    );
+    let serving =
+        worth_store_testkit::physical_record_journeys::serving_from_initialization(&store_root);
     let (_, placement, _) = configuration();
     let submission = serving.certification_record_submission();
     let appended = append(
@@ -58,8 +57,7 @@ fn exact_appended_member_crosses_the_scheduled_barrier_into_wal_durable_authorit
 fn denied_before_barrier_effect_returns_the_exact_append_and_retries_canonically() {
     let parent = tempfile::tempdir().unwrap();
     let store_root = parent.path().join("store");
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization(&store_root)
-        .close();
+    worth_store_testkit::physical_record_journeys::serving_from_initialization(&store_root).close();
     let (media, activation) = media_with_synchronization_fault(
         &store_root,
         worth_store::physical_runtime::certification::MediaFaultDirective::FailBefore {
@@ -69,10 +67,9 @@ fn denied_before_barrier_effect_returns_the_exact_append_and_retries_canonically
     );
     let policy = durability_with_group_limit(&media, std::num::NonZeroU32::new(32).unwrap());
     let (format, placement, access) = configuration();
-    let serving =
-        worth_store_testkit_store::physical_record_journeys::success(media.open_record_store(
-            worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, policy),
-        ));
+    let serving = worth_store_testkit::physical_record_journeys::success(media.open_record_store(
+        worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, policy),
+    ));
     let submission = serving.certification_record_submission();
     let appended = append(
         &submission,
@@ -119,18 +116,16 @@ fn denied_before_barrier_effect_returns_the_exact_append_and_retries_canonically
 fn post_effect_uncertainty_never_mints_wal_durable_authority_or_returns_retry_authority() {
     let parent = tempfile::tempdir().unwrap();
     let store_root = parent.path().join("store");
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization(&store_root)
-        .close();
+    worth_store_testkit::physical_record_journeys::serving_from_initialization(&store_root).close();
     let (media, activation) = media_with_synchronization_fault(
         &store_root,
         worth_store::physical_runtime::certification::MediaFaultDirective::IndeterminateAfterEffect,
     );
     let policy = durability_with_group_limit(&media, std::num::NonZeroU32::new(32).unwrap());
     let (format, placement, access) = configuration();
-    let serving =
-        worth_store_testkit_store::physical_record_journeys::success(media.open_record_store(
-            worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, policy),
-        ));
+    let serving = worth_store_testkit::physical_record_journeys::success(media.open_record_store(
+        worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, policy),
+    ));
     let submission = serving.certification_record_submission();
     let appended = append(
         &submission,

@@ -8,9 +8,8 @@ use worth_store_physical_format::arena_tier_at_epoch;
 
 use {
     crate::physical_blob_journeys::blob_copy_observer::current_extent_route,
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::placement,
-    worth_store_testkit_store::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::admitted_blob_scope, worth_store_testkit::fixture::placement,
+    worth_store_testkit::fixture::serving_from_initialization,
 };
 
 #[test]
@@ -73,19 +72,17 @@ fn selected_chunk_crosses_hot_and_cold_arenas_without_half_moved_reads() {
         ))
     ));
     let chunk_record =
-        worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records(
-            &serving,
-        )
-        .into_iter()
-        .find(|(_, bytes)| {
-            matches!(
-                worth_store_physical_format::decode_blob_record(bytes),
-                Ok(worth_store_physical_format::BlobRecordV1::Chunk(value))
-                    if value.occurrence().ordinal() == 0
-            )
-        })
-        .unwrap()
-        .0;
+        worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records(&serving)
+            .into_iter()
+            .find(|(_, bytes)| {
+                matches!(
+                    worth_store_physical_format::decode_blob_record(bytes),
+                    Ok(worth_store_physical_format::BlobRecordV1::Chunk(value))
+                        if value.occurrence().ordinal() == 0
+                )
+            })
+            .unwrap()
+            .0;
     let first = current_extent_route(directory.path(), chunk_record);
     assert_eq!(
         first.tier_class(),

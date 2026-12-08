@@ -1,12 +1,12 @@
 #[allow(unused_imports)]
 use crate::record_chunk_view_fixtures::physical_record_journeys::maintenance_interference::publication_charge::*;
 
-use worth_store_testkit_store::physical_record_journeys::maintenance_interference::reopen::open_interference;
-use worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::inspect_wal_inventory;
+use worth_store_testkit::physical_record_journeys::maintenance_interference::reopen::open_interference;
+use worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::inspect_wal_inventory;
 use {
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::append,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::residency,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::RESIDENT_BYTES,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::append,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::residency,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::RESIDENT_BYTES,
 };
 
 #[test]
@@ -25,20 +25,19 @@ fn branched_group_settles_one_actual_metadata_charge_and_reopens_exactly() {
     let access = worth_store::physical_runtime::PhysicalRecordAccessPolicy::builder()
         .admit(format)
         .unwrap();
-    let media = worth_store_testkit_store::physical_record_journeys::media(&root);
-    let durability =
-        worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy(
-            &media,
-            worth_store::physical_runtime::PhysicalWalPolicy::segmented(
-                worth_store::physical_runtime::WalSegmentByteLimit::new(
-                    std::num::NonZeroU64::new(512 * 1024).unwrap(),
-                ),
-                worth_store::physical_runtime::WalSegmentInventoryLimit::new(
-                    std::num::NonZeroU32::new(64).unwrap(),
-                ),
+    let media = worth_store_testkit::physical_record_journeys::media(&root);
+    let durability = worth_store_testkit::physical_record_journeys::durability_with_wal_policy(
+        &media,
+        worth_store::physical_runtime::PhysicalWalPolicy::segmented(
+            worth_store::physical_runtime::WalSegmentByteLimit::new(
+                std::num::NonZeroU64::new(512 * 1024).unwrap(),
             ),
-        );
-    let serving = worth_store_testkit_store::physical_record_journeys::success(
+            worth_store::physical_runtime::WalSegmentInventoryLimit::new(
+                std::num::NonZeroU32::new(64).unwrap(),
+            ),
+        ),
+    );
+    let serving = worth_store_testkit::physical_record_journeys::success(
         media.initialize_record_store(
             worth_store::physical_runtime::PhysicalRecordInitialization::new(
                 format, placement, access, durability,
@@ -47,7 +46,7 @@ fn branched_group_settles_one_actual_metadata_charge_and_reopens_exactly() {
         ),
     );
     let seeds = (0..8).map(|_| EXTENT_SEED.as_slice()).collect::<Vec<_>>();
-    let seeded = worth_store_testkit_store::durable_publication::root::publish_single(
+    let seeded = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
         worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([201; 32]),
@@ -111,7 +110,7 @@ fn branched_group_settles_one_actual_metadata_charge_and_reopens_exactly() {
     assert_eq!(completed.settled_members().len(), 2);
     assert_eq!(completed.current_root().record_count(), 10);
     let actual_metadata =
-        worth_store_testkit_store::publication_metadata_oracle::actual_publication_metadata(
+        worth_store_testkit::publication_metadata_oracle::actual_publication_metadata(
             &root,
             generation,
             format.declaration(),

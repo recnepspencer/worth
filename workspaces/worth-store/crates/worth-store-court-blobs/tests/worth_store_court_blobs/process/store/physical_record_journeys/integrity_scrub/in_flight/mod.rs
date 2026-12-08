@@ -1,15 +1,13 @@
 use {
-    worth_store_testkit_store::integrity_scrub::assert_released,
-    worth_store_testkit_store::integrity_scrub::request,
-    worth_store_testkit_store::integrity_scrub::target,
+    worth_store_testkit::integrity_scrub::assert_released,
+    worth_store_testkit::integrity_scrub::request, worth_store_testkit::integrity_scrub::target,
 };
 
 #[test]
 fn cancel_after_effect_keeps_live_resources_and_the_completed_window() {
     let parent = tempfile::tempdir().unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
-        parent.path(),
-    );
+    let serving =
+        worth_store_testkit::physical_record_journeys::serving_from_initialization(parent.path());
     let target = target(&serving, parent.path());
     let mut first = serving
         .start_physical_integrity_scrub(request(&serving, target))
@@ -72,9 +70,8 @@ fn cancel_after_effect_keeps_live_resources_and_the_completed_window() {
 #[test]
 fn close_waits_for_in_flight_window_before_releasing_media() {
     let parent = tempfile::tempdir().unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
-        parent.path(),
-    );
+    let serving =
+        worth_store_testkit::physical_record_journeys::serving_from_initialization(parent.path());
     let target = target(&serving, parent.path());
     let mut handle = serving
         .start_physical_integrity_scrub(request(&serving, target))
@@ -119,7 +116,7 @@ fn injected_monotonic_deadline_after_read_keeps_bytes_without_claiming_integrity
         time::{ControlledTime, TimeSampler},
         MonotonicClock,
     };
-    use worth_store_testkit_store::physical_record_journeys::{
+    use worth_store_testkit::physical_record_journeys::{
         configuration, durability, media_with_clock, success, PhysicalRecordInitialization,
     };
 

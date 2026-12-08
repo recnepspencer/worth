@@ -31,9 +31,9 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability_with_wal_policy,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 // The current recovery projection makes the two-member group 2_674 bytes:

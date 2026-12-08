@@ -40,7 +40,7 @@ pub(crate) use {
     crate::record_chunk_view_fixtures::physical_record_journeys::maintenance_interference::publication_charge::prepared,
     crate::record_chunk_view_fixtures::physical_record_journeys::maintenance_interference::publication_charge::require_dispatched,
     crate::record_chunk_view_fixtures::physical_record_journeys::maintenance_interference::publication_charge::EXTENT_SEED,
-    worth_store_testkit_store::publication_metadata_oracle as oracle,
+    worth_store_testkit::publication_metadata_oracle as oracle,
 };
 
 pub(crate) const CHILD_ROOT: &str = "WORTH_STORE_PUBLICATION_CUTOVER_CHILD_ROOT";
@@ -63,25 +63,24 @@ pub(crate) fn publish_conflicting_complete_groups(root: &Path) -> ! {
     let access = worth_store::physical_runtime::PhysicalRecordAccessPolicy::builder()
         .admit(format)
         .unwrap();
-    let media = worth_store_testkit_store::physical_record_journeys::media(root);
-    let durability =
-        worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy(
-            &media,
-            worth_store::physical_runtime::PhysicalWalPolicy::segmented(
-                worth_store::physical_runtime::WalSegmentByteLimit::new(
-                    std::num::NonZeroU64::new(512 * 1024).unwrap(),
-                ),
-                worth_store::physical_runtime::WalSegmentInventoryLimit::new(
-                    std::num::NonZeroU32::new(64).unwrap(),
-                ),
+    let media = worth_store_testkit::physical_record_journeys::media(root);
+    let durability = worth_store_testkit::physical_record_journeys::durability_with_wal_policy(
+        &media,
+        worth_store::physical_runtime::PhysicalWalPolicy::segmented(
+            worth_store::physical_runtime::WalSegmentByteLimit::new(
+                std::num::NonZeroU64::new(512 * 1024).unwrap(),
             ),
-        );
-    let serving = worth_store_testkit_store::physical_record_journeys::success(
+            worth_store::physical_runtime::WalSegmentInventoryLimit::new(
+                std::num::NonZeroU32::new(64).unwrap(),
+            ),
+        ),
+    );
+    let serving = worth_store_testkit::physical_record_journeys::success(
         media.initialize_record_store(
             worth_store::physical_runtime::PhysicalRecordInitialization::new(format, placement, access, durability)
-                .with_residency_policy(worth_store_testkit_store::physical_record_journeys::maintenance_interference::residency(
+                .with_residency_policy(worth_store_testkit::physical_record_journeys::maintenance_interference::residency(
                     format,
-                    worth_store_testkit_store::physical_record_journeys::maintenance_interference::RESIDENT_BYTES,
+                    worth_store_testkit::physical_record_journeys::maintenance_interference::RESIDENT_BYTES,
                 )),
         ),
     );
@@ -197,30 +196,29 @@ pub(crate) fn publish_durable_group_without_memory_advance(root: &Path) -> ! {
     let access = worth_store::physical_runtime::PhysicalRecordAccessPolicy::builder()
         .admit(format)
         .unwrap();
-    let media = worth_store_testkit_store::physical_record_journeys::media(root);
-    let durability =
-        worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy(
-            &media,
-            worth_store::physical_runtime::PhysicalWalPolicy::segmented(
-                worth_store::physical_runtime::WalSegmentByteLimit::new(
-                    std::num::NonZeroU64::new(512 * 1024).unwrap(),
-                ),
-                worth_store::physical_runtime::WalSegmentInventoryLimit::new(
-                    std::num::NonZeroU32::new(64).unwrap(),
-                ),
+    let media = worth_store_testkit::physical_record_journeys::media(root);
+    let durability = worth_store_testkit::physical_record_journeys::durability_with_wal_policy(
+        &media,
+        worth_store::physical_runtime::PhysicalWalPolicy::segmented(
+            worth_store::physical_runtime::WalSegmentByteLimit::new(
+                std::num::NonZeroU64::new(512 * 1024).unwrap(),
             ),
-        );
-    let serving = worth_store_testkit_store::physical_record_journeys::success(
+            worth_store::physical_runtime::WalSegmentInventoryLimit::new(
+                std::num::NonZeroU32::new(64).unwrap(),
+            ),
+        ),
+    );
+    let serving = worth_store_testkit::physical_record_journeys::success(
         media.initialize_record_store(
             worth_store::physical_runtime::PhysicalRecordInitialization::new(format, placement, access, durability)
-                .with_residency_policy(worth_store_testkit_store::physical_record_journeys::maintenance_interference::residency(
+                .with_residency_policy(worth_store_testkit::physical_record_journeys::maintenance_interference::residency(
                     format,
-                    worth_store_testkit_store::physical_record_journeys::maintenance_interference::RESIDENT_BYTES,
+                    worth_store_testkit::physical_record_journeys::maintenance_interference::RESIDENT_BYTES,
                 )),
         ),
     );
     let seeds = (0..8).map(|_| EXTENT_SEED.as_slice()).collect::<Vec<_>>();
-    let seeded = worth_store_testkit_store::durable_publication::root::publish_single(
+    let seeded = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
         worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([211; 32]),

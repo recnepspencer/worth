@@ -1,8 +1,8 @@
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads};
-use {worth_store_testkit_store::durability_admission::managed_mutation::published_segments::segment_names};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
-use {worth_store_testkit_store::physical_record_journeys::retirement_charge_oracle::assert_one_page_released_net_of_wal, worth_store_testkit_store::physical_record_journeys::retirement_charge_oracle::wal_bytes};
+use {worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads};
+use {worth_store_testkit::durability_admission::managed_mutation::published_segments::segment_names};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::serving_from_initialization};
+use {worth_store_testkit::physical_record_journeys::retirement_charge_oracle::assert_one_page_released_net_of_wal, worth_store_testkit::physical_record_journeys::retirement_charge_oracle::wal_bytes};
 
 #[test]
 fn another_segments_generation_does_not_drop_an_unresolved_retirement() {
@@ -16,13 +16,12 @@ fn another_segments_generation_does_not_drop_an_unresolved_retirement() {
         .manifest_capacity(worth_store::physical_runtime::ManifestEntryCapacity::new(64).unwrap())
         .admit(format)
         .unwrap();
-    let serving =
-        worth_store_testkit_store::physical_record_journeys::success(initialize_record_store!(
-            worth_store_testkit_store::physical_record_journeys::media(&root),
-            |durability| worth_store::physical_runtime::PhysicalRecordInitialization::new(
-                format, placement, access, durability
-            )
-        ));
+    let serving = worth_store_testkit::physical_record_journeys::success(initialize_record_store!(
+        worth_store_testkit::physical_record_journeys::media(&root),
+        |durability| worth_store::physical_runtime::PhysicalRecordInitialization::new(
+            format, placement, access, durability
+        )
+    ));
     let payload = vec![0x41_u8; 12_000];
     completed(prepare(&serving, placement, [11; 32], &payload).execute());
     completed(prepare_rewrite(&serving, placement, [12; 32]).execute());
@@ -42,7 +41,7 @@ fn another_segments_generation_does_not_drop_an_unresolved_retirement() {
         .all(|name| name != "segment-0000000000000001-0000000000000001.pages"));
     serving.close();
 
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert!(serving.records().is_ok());
     assert_eq!(segment_names(&root), retained);
     let held = serving.certification_charged_growth_bytes();
@@ -106,7 +105,7 @@ fn a_second_caller_cannot_resurrect_a_completed_retirement() {
         page_bytes,
     );
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     let reopened = serving.certification_charged_growth_bytes();
     assert_eq!(
         serving.retire_displaced_segment(),
@@ -114,7 +113,7 @@ fn a_second_caller_cannot_resurrect_a_completed_retirement() {
     );
     assert_eq!(serving.certification_charged_growth_bytes(), reopened);
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(serving.certification_charged_growth_bytes(), reopened);
     serving.close();
 }

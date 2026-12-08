@@ -1,5 +1,5 @@
 #[allow(unused_imports)] use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::independent_wal_oracle::canonical_redo::tests::*;
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::canonical_redo::inspect_recovery_projection, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::canonical_redo::CURRENT_PROJECTION_DOMAIN};
+use {worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::canonical_redo::inspect_recovery_projection, worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::canonical_redo::CURRENT_PROJECTION_DOMAIN};
 
 #[test]
 fn projection_oracle_admits_current_domain_and_both_physical_variants() {

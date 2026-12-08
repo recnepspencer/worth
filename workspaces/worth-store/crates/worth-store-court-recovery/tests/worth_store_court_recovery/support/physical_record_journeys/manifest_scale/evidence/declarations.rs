@@ -1,4 +1,4 @@
-pub(crate) use worth_store_testkit_store::physical_record_journeys::manifest_fixture::RecordTopology;
+pub(crate) use worth_store_testkit::physical_record_journeys::manifest_fixture::RecordTopology;
 pub(crate) use {
     worth_store::physical_runtime::ExternalPhysicalRecordLocator,
     worth_store::physical_runtime::PhysicalRecordId,
@@ -6,7 +6,7 @@ pub(crate) use {
 
 pub(crate) use crate::manifest_scale::ScaleObservation;
 pub(crate) use crate::physical_record_journeys::scale_invalid_worlds::InvalidScaleWorlds;
-pub(crate) use worth_store_testkit_store::scenario_process_evidence::ScenarioProcessEvidence;
+pub(crate) use worth_store_testkit::scenario_process_evidence::ScenarioProcessEvidence;
 
 pub(crate) struct ScaleCourtroomEvidence<'world> {
     pub(crate) record_count: u16,
@@ -44,7 +44,9 @@ pub(crate) fn emit(input: ScaleCourtroomEvidence<'_>) {
     assert!(input.invalid.stale_manifest_refused);
     assert!(input.invalid.format_drift_refused);
     assert!(input.invalid.residue_excluded);
-    worth_store_testkit_store::physical_record_journeys::scenario_evidence::assert_distinct_processes(input.processes);
+    worth_store_testkit::physical_record_journeys::scenario_evidence::assert_distinct_processes(
+        input.processes,
+    );
 }
 
 pub(crate) fn locator_record_ordinal(locator: ExternalPhysicalRecordLocator) -> u64 {

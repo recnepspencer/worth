@@ -1,13 +1,13 @@
 #[allow(unused_imports)]
-use worth_store_testkit_store::physical_record_journeys::durability_admission::wal_append::*;
+use worth_store_testkit::physical_record_journeys::durability_admission::wal_append::*;
 
 use sha2::Digest;
 use worth_store_physical_format::wal::artifact_store::verify_bounded_wal_segment;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_with_group_limit,
-    worth_store_testkit_store::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability_with_group_limit,
+    worth_store_testkit::physical_record_journeys::media,
 };
 
 #[test]
@@ -17,13 +17,12 @@ fn ordinary_prepared_mutation_appends_one_independently_verifiable_wal_frame() {
     let media = media(&store_root);
     let policy = durability_with_group_limit(&media, std::num::NonZeroU32::new(32).unwrap());
     let (format, placement, access) = configuration();
-    let serving = worth_store_testkit_store::physical_record_journeys::success(
-        media.initialize_record_store(
+    let serving =
+        worth_store_testkit::physical_record_journeys::success(media.initialize_record_store(
             worth_store::physical_runtime::PhysicalRecordInitialization::new(
                 format, placement, access, policy,
             ),
-        ),
-    );
+        ));
     let submission = serving.certification_record_submission();
     let key = submission
         .issue_idempotency_key(
@@ -134,15 +133,13 @@ fn ordinary_prepared_mutation_appends_one_independently_verifiable_wal_frame() {
 fn torn_wal_frame_is_indeterminate_and_seals_later_range_allocation() {
     let parent = tempfile::tempdir().unwrap();
     let store_root = parent.path().join("store");
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization(&store_root)
-        .close();
+    worth_store_testkit::physical_record_journeys::serving_from_initialization(&store_root).close();
     let (media, fault_activation) = media_with_write_prefix_fault(&store_root, 3);
     let policy = durability_with_group_limit(&media, std::num::NonZeroU32::new(32).unwrap());
     let (format, placement, access) = configuration();
-    let serving =
-        worth_store_testkit_store::physical_record_journeys::success(media.open_record_store(
-            worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, policy),
-        ));
+    let serving = worth_store_testkit::physical_record_journeys::success(media.open_record_store(
+        worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, policy),
+    ));
     let submission = serving.certification_record_submission();
     let first = prepared(
         &submission,
@@ -235,13 +232,12 @@ fn consecutive_mutations_receive_distinct_contiguous_wal_bindings() {
     let media = media(&store_root);
     let policy = durability_with_group_limit(&media, std::num::NonZeroU32::new(32).unwrap());
     let (format, placement, access) = configuration();
-    let serving = worth_store_testkit_store::physical_record_journeys::success(
-        media.initialize_record_store(
+    let serving =
+        worth_store_testkit::physical_record_journeys::success(media.initialize_record_store(
             worth_store::physical_runtime::PhysicalRecordInitialization::new(
                 format, placement, access, policy,
             ),
-        ),
-    );
+        ));
     let submission = serving.certification_record_submission();
 
     let first = prepared(

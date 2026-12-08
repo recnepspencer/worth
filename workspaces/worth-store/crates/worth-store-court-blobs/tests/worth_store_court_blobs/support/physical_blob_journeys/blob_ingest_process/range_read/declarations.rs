@@ -21,8 +21,8 @@ pub(crate) use {
     crate::physical_blob_journeys::blob_ingest_process::SCOPE_KEY,
     crate::physical_blob_journeys::blob_ingest_process::SELECTED_SCAN_LIMIT, std::num::NonZeroU64,
     std::path::Path, worth_store::physical_runtime::BlobReadLimits,
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::serving_from_open,
+    worth_store_testkit::fixture::admitted_blob_scope,
+    worth_store_testkit::fixture::serving_from_open,
 };
 
 pub(crate) fn reader(root: &Path) {

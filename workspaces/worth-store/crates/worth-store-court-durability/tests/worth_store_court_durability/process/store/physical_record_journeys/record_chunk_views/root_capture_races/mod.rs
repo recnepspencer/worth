@@ -6,7 +6,10 @@ use crate::record_chunk_view_fixtures::record_chunk_views::managed_append::appen
 #[test]
 fn publication_before_capture_registers_only_the_new_root() {
     let parent = tempfile::tempdir().unwrap();
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&parent.path().join("publish-first"));
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &parent.path().join("publish-first"),
+        );
     append(&serving, placement, 221, b"baseline");
     let old_root = serving.records().unwrap().protected_root();
     let observer = serving.read_protection_observer();
@@ -32,13 +35,18 @@ fn publication_before_capture_registers_only_the_new_root() {
         );
     });
     assert_eq!(observer.snapshot().live_acquisitions(), 0);
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }
 
 #[test]
 fn observed_root_is_registered_before_publication_can_cross_capture() {
     let parent = tempfile::tempdir().unwrap();
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&parent.path().join("capture-first"));
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &parent.path().join("capture-first"),
+        );
     append(&serving, placement, 223, b"baseline");
     let old_root = serving.records().unwrap().protected_root();
     let observer = serving.read_protection_observer();
@@ -71,5 +79,7 @@ fn observed_root_is_registered_before_publication_can_cross_capture() {
         assert_eq!(observer.acquisitions_for_root(old_root), 0);
     });
     assert_eq!(observer.snapshot().live_acquisitions(), 0);
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }

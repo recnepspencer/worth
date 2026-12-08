@@ -1,9 +1,9 @@
 use {
     crate::physical_record_journeys::physical_work::residency_pressure_projection::two_append_writebehind_policy,
     crate::physical_record_journeys::physical_work::writeback_pressure::fixture::coordinate as mutable_coordinate,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -17,7 +17,7 @@ fn arena_dirty_frame_pressure_repeatedly_preserves_prefix_and_neighbour_without_
             format, placement, access, durability,
         )
     }));
-    let neighbour = worth_store_testkit_store::durable_publication::root::publish_single(
+    let neighbour = worth_store_testkit::durable_publication::root::publish_single(
         &seeded,
         placement,
         worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([0xB1; 32]),

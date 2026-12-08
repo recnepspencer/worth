@@ -16,11 +16,11 @@ pub(crate) use {
     worth_store_physical_format::CHECKPOINT_STREAM_HEADER_RECORD_BYTES,
 };
 
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction};
-pub(crate) use {worth_store_testkit_store::durability_admission::managed_mutation::published_segments::segment_names};
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
-pub(crate) use {worth_store::physical_runtime::certification::CertificationPhysicalMutationCheckpoint, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare_records, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::retirement_charge_oracle::assert_one_page_released_net_of_wal, worth_store_testkit_store::physical_record_journeys::retirement_charge_oracle::wal_bytes};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads, worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction};
+pub(crate) use {worth_store_testkit::durability_admission::managed_mutation::published_segments::segment_names};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
+pub(crate) use {worth_store::physical_runtime::certification::CertificationPhysicalMutationCheckpoint, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare_records, worth_store_testkit::physical_record_journeys::serving_from_initialization};
+pub(crate) use {worth_store_testkit::physical_record_journeys::retirement_charge_oracle::assert_one_page_released_net_of_wal, worth_store_testkit::physical_record_journeys::retirement_charge_oracle::wal_bytes};
 
 pub(crate) fn checkpoint_root_generation(root: &Path) -> u64 {
     let bytes = std::fs::read(root.join("families").join("checkpoint.current")).unwrap();

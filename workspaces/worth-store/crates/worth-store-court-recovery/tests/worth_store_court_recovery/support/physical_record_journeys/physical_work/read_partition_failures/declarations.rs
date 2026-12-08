@@ -1,5 +1,5 @@
 use super::failure_accounting::{assert_failed_media_accounting, assert_failed_route};
-pub(crate) use worth_store_testkit_store::physical_work::record_read_cleanup::await_live_work_cleanup;
+pub(crate) use worth_store_testkit::physical_work::record_read_cleanup::await_live_work_cleanup;
 
 pub(crate) use {
     std::collections::BTreeMap, std::collections::BTreeSet, std::path::Path, std::time::Duration,
@@ -25,10 +25,10 @@ pub(crate) use {
     worth_store_physical_backend::MediaOperationRole,
 };
 
-pub(crate) use worth_store_testkit_store::durable_publication;
+pub(crate) use worth_store_testkit::durable_publication;
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 pub(crate) const PAYLOAD: &[u8] = b"four partition failure matrix";
@@ -59,7 +59,7 @@ pub(crate) fn calibrate(workload: Workload) -> Vec<RouteTarget> {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("calibration");
     let record = seed(&root);
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     let role = worth_store_physical_backend::MediaOperationRole::PositionedRead;
     let bootstrap_ordinal = serving
         .media_counters()
@@ -121,7 +121,7 @@ pub(crate) fn exercise(target: RouteTarget) {
         .path()
         .join(format!("{:?}", target.route).to_lowercase());
     let record = seed(&root);
-    let serving = worth_store_testkit_store::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_identified_positioned_read_fault(
+    let serving = worth_store_testkit::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_identified_positioned_read_fault(
         &root,
         target.bootstrap_ordinal + target.workload_ordinal,
         worth_store_physical_backend::MediaFaultDirective::FailBefore {
@@ -162,10 +162,10 @@ pub(crate) fn exercise(target: RouteTarget) {
 pub(crate) fn seed(root: &Path) -> PhysicalRecordId {
     let (_, placement, _) = configuration();
     let serving = serving_from_initialization(root);
-    let publication = worth_store_testkit_store::durable_publication::root::publish_single(
+    let publication = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "read-partition-failure-matrix",
             1,
         ),

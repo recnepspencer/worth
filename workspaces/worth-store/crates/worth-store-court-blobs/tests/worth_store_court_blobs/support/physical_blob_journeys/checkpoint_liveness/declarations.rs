@@ -22,8 +22,8 @@ pub(crate) use {
     worth_store::physical_runtime::ServingPhysicalRuntime,
 };
 
-pub(crate) use worth_store_testkit_store::fixture::serving_from_initialization;
-pub(crate) use worth_store_testkit_store::physical_blob_journeys::checkpoint_capture_envelope::release_one_batch;
+pub(crate) use worth_store_testkit::fixture::serving_from_initialization;
+pub(crate) use worth_store_testkit::physical_blob_journeys::checkpoint_capture_envelope::release_one_batch;
 
 /// Holds, in a foreign ordinary scope, every operation byte the pool would
 /// still grant except one. The bound is found against the real pool.

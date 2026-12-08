@@ -9,7 +9,7 @@ use std::sync::Mutex;
 /// Execute every case exactly once, including repeated equal case inputs.
 /// Cases may not share mutable fate. The compiler requires sendable inputs and
 /// results and a shared action; callers reduce returned witnesses after join.
-pub fn run<C: Send, R: Send>(cases: Vec<C>, action: impl Fn(C) -> R + Sync) -> Vec<R> {
+pub(super) fn run<C: Send, R: Send>(cases: Vec<C>, action: impl Fn(C) -> R + Sync) -> Vec<R> {
     run_with_worker_limit(cases, action, None)
 }
 
@@ -46,7 +46,7 @@ fn run_with_worker_limit<C: Send, R: Send>(
 
 #[expect(
     clippy::disallowed_methods,
-    reason = "category: independent certification harness; source: worth-store-testkit-sweep::run_jobs; one available_parallelism query, one thread::scope and one Scope::spawn site; bounded placement drains every independent case without introducing a leased semantic context"
+    reason = "category: independent certification harness; source: process_kill::sweep::run_jobs; one available_parallelism query, one thread::scope and one Scope::spawn site; bounded placement drains every independent case without introducing a leased semantic context"
 )]
 fn run_jobs(jobs: Vec<Box<dyn FnOnce() + Send + '_>>, worker_limit: Option<usize>) {
     // Match the existing home oracle's maximum worker footprint. Available

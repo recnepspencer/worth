@@ -7,8 +7,8 @@ pub(crate) use {sha2::Digest, sha2::Sha256};
 
 pub(crate) use {
     crate::physical_blob_journeys::blob_crash::SCOPE_KEY,
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::serving_from_open,
+    worth_store_testkit::fixture::admitted_blob_scope,
+    worth_store_testkit::fixture::serving_from_open,
 };
 
 /// Recomputes the child specification by absolute byte position, not from the

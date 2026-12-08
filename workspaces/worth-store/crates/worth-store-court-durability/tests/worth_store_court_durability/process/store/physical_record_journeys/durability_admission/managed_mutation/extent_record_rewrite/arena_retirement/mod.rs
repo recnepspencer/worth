@@ -1,6 +1,6 @@
 #[allow(unused_imports)] use crate::store_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::arena_retirement::*;
-use {worth_store_testkit_store::durability_admission::independent_wal_oracle::copy_intent::produced_copy_intents, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::manifest_fixture::current_extent_route, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::request};
+use {worth_store_testkit::durability_admission::independent_wal_oracle::copy_intent::produced_copy_intents, worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::manifest_fixture::current_extent_route, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::request};
 
 #[test]
 fn selected_copy_releases_its_entire_source_arena() {
@@ -16,15 +16,14 @@ fn selected_copy_releases_its_entire_source_arena() {
         )
         .admit(format)
         .unwrap();
-    let media = worth_store_testkit_store::physical_record_journeys::media(&root);
+    let media = worth_store_testkit::physical_record_journeys::media(&root);
     let durability = crate::store_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::evacuation::fill_durability(&media);
-    let serving = worth_store_testkit_store::physical_record_journeys::success(
-        media.initialize_record_store(
+    let serving =
+        worth_store_testkit::physical_record_journeys::success(media.initialize_record_store(
             worth_store::physical_runtime::PhysicalRecordInitialization::new(
                 format, placement, access, durability,
             ),
-        ),
-    );
+        ));
     let arena = root.join("families/records/arenas").join(
         worth_store_physical_format::RecordArtifactFile::ExtentArena { arena: 1 }.file_name(),
     );
@@ -106,7 +105,7 @@ fn selected_copy_releases_its_entire_source_arena() {
         )
         .unwrap();
     assert_eq!(
-        worth_store_testkit_store::physical_record_journeys::read_record(session, payload.len()).0,
+        worth_store_testkit::physical_record_journeys::read_record(session, payload.len()).0,
         payload
     );
     drop(reader);
@@ -150,8 +149,8 @@ fn selected_copy_releases_its_entire_source_arena() {
     let releases = produced_retirement_payloads(&root)
         .into_iter()
         .filter(|record| {
-            record.kind == worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Extent
-                && record.action == worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent
+            record.kind == worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Extent
+                && record.action == worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent
         })
         .collect::<Vec<_>>();
     assert_eq!(
@@ -201,7 +200,7 @@ fn selected_copy_releases_its_entire_source_arena() {
         )
         .unwrap();
     assert_eq!(
-        worth_store_testkit_store::physical_record_journeys::read_record(session, payload.len()).0,
+        worth_store_testkit::physical_record_journeys::read_record(session, payload.len()).0,
         payload
     );
     reopened.close();

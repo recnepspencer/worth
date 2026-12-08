@@ -1,5 +1,5 @@
 #[allow(unused_imports)] use crate::store_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::crash::*;
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_file, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::extent_payload, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::prepare_extent_rewrite, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_file, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::extent_payload, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::prepare_extent_rewrite, worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads, worth_store_testkit::physical_record_journeys::serving_from_initialization};
 
 use crate::store_durability_fixtures::durability_admission::managed_mutation::extent_record_rewrite::arena_inspection::recover_dry_run;
 use crate::store_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::crash::selected_free_ranges;
@@ -7,7 +7,7 @@ use worth_store_physical_format::{
     DurableExtentManifest, DurableRootSelector, EXTENT_ARENA_MANIFEST_FRAME_BYTES,
     ExtentArenaFrameLayout, ExtentChunkFrame,
 };
-use worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_retained_topology;
+use worth_store_testkit::physical_record_journeys::manifest_fixture::read_retained_topology;
 
 #[test]
 fn killed_extent_release_repeated_resume_keeps_one_original_intent() {
@@ -110,7 +110,7 @@ fn fresh_append_avoids_a_range_still_held_by_displaced_extent_history() {
         "the held source must remain outside the published free map"
     );
 
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     let (_, placement, _) = configuration();
     let appended = completed(prepare(&serving, placement, [120; 32], &extent_payload()).execute());
     serving.certification_publish_committed_root();
@@ -163,7 +163,7 @@ fn killed_extent_release_rejects_conflicting_candidate_without_publishing() {
     bytes[100] ^= 1;
     std::fs::write(&candidate, &bytes).unwrap();
     let catalog = std::fs::read(root.join("families/records/bootstrap.catalog")).unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert!(serving.retire_displaced_segment().is_err());
     assert_eq!(
         std::fs::read(candidate).unwrap(),
@@ -176,7 +176,7 @@ fn killed_extent_release_rejects_conflicting_candidate_without_publishing() {
     );
     assert!(produced_retirement_payloads(&root)
         .iter()
-        .all(|record| record.action == worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent));
+        .all(|record| record.action == worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent));
     assert!(serving.close_plan().execute().requires_inspection());
     drop(directory);
 }
@@ -218,7 +218,7 @@ fn chained_crash_inside_release_resume_never_double_frees_the_reallocated_range(
         range,
         "g' reuses the exact range"
     );
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     let mut scan = serving
         .records()
         .unwrap()
@@ -284,7 +284,7 @@ fn extent_release_child() {
         reallocate_then_park(&marker, &root);
     }
     let serving = if std::env::var_os(RESUME).is_some() {
-        worth_store_testkit_store::physical_record_journeys::serving_from_open(&root)
+        worth_store_testkit::physical_record_journeys::serving_from_open(&root)
     } else {
         let serving = serving_from_initialization(&root);
         let (_, placement, _) = configuration();

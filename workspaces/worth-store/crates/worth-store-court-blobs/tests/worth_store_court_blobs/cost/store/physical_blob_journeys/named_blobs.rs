@@ -5,8 +5,8 @@ use worth_store::physical_runtime::{
     BlobKey, BlobNamespace, PhysicalOpenMode, StorageBudgetConfig,
 };
 use worth_store_physical_backend::MediaOperationRole;
-use worth_store_testkit_store::allocation_probe::physical_blob_journeys::peak_live_bytes_by_allocation_size;
-use worth_store_testkit_store::fixture::{open_or_recover_with_budget, placement};
+use worth_store_testkit::allocation_probe::physical_blob_journeys::peak_live_bytes_by_allocation_size;
+use worth_store_testkit::fixture::{open_or_recover_with_budget, placement};
 
 const MIB: u64 = 1 << 20;
 const CHUNK: u64 = 256 << 10;

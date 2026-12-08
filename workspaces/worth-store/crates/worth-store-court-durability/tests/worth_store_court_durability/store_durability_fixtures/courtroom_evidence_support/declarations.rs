@@ -76,7 +76,7 @@ pub(crate) fn locator_identities(path: &Path) -> Vec<String> {
 }
 
 pub(crate) fn placement_identities(
-    walk: &worth_store_testkit_store::physical_record_journeys::manifest_fixture::RecordTopology,
+    walk: &worth_store_testkit::physical_record_journeys::manifest_fixture::RecordTopology,
 ) -> Vec<String> {
     let mut identities = walk
         .placements()
@@ -102,7 +102,7 @@ pub(crate) struct InlinePlacement {
 }
 
 pub(crate) fn inline_placement(
-    walk: &worth_store_testkit_store::physical_record_journeys::manifest_fixture::RecordTopology,
+    walk: &worth_store_testkit::physical_record_journeys::manifest_fixture::RecordTopology,
     identity: ([u8; 16], u64),
 ) -> InlinePlacement {
     let placement = walk

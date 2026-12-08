@@ -1,7 +1,7 @@
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 #[test]

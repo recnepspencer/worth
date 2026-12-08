@@ -21,13 +21,13 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::durable_publication,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::read_record,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::durable_publication,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::read_record,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 pub(crate) fn format_64k() -> AdmittedPhysicalRecordFormat {

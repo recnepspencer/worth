@@ -18,8 +18,8 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
 };
 
 pub(crate) const REPLACEMENT: [u8; 8] = [0x71, 0xc6, 0x93, 0x28, 0x45, 0xba, 0xd0, 0x1f];

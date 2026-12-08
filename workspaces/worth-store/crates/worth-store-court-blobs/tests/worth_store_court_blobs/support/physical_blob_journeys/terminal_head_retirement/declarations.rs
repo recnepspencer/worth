@@ -33,8 +33,8 @@ pub(crate) use {
     crate::physical_blob_journeys::terminal_head_retirement::publication::Published,
 };
 pub(crate) use {
-    worth_store_testkit_store::fixture::placement,
-    worth_store_testkit_store::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::placement,
+    worth_store_testkit::fixture::serving_from_initialization,
 };
 
 pub(crate) const SCOPE: &str = "c11.blob.terminal.head.retired.scope";

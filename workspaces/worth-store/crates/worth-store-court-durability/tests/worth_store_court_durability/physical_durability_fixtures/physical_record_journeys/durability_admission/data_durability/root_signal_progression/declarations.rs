@@ -13,11 +13,11 @@ pub(crate) use {
     worth_store::physical_runtime::RecordReadLimits,
 };
 
-pub(crate) use worth_store_testkit_store::physical_record_journeys::read_record;
+pub(crate) use worth_store_testkit::physical_record_journeys::read_record;
 pub(crate) use {
-    worth_store_testkit_store::durable_publication::wal_data::settle_single,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::durable_publication::wal_data::settle_single,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 pub(crate) const PAYLOAD: &[u8] = b"canonical root Signal progression";

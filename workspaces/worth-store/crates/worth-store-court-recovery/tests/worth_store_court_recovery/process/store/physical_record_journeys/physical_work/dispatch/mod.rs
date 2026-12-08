@@ -4,7 +4,7 @@ use worth_store::physical_runtime::{
     PhysicalDispatchDenial, PhysicalDispatchRoute, PhysicalEffectObligation,
     PhysicalWorkOperationFamily, PhysicalWorkPreEffectDenial,
 };
-use worth_store_testkit_store::physical_record_journeys::physical_work::{
+use worth_store_testkit::physical_record_journeys::physical_work::{
     dispatch::{admitted_write, ready_work},
     fixture::{
         mutation_pair::foreground_saturation_fixture,

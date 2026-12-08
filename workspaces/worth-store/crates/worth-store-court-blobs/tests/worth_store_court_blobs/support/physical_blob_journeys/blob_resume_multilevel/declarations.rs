@@ -10,9 +10,8 @@ pub(crate) use {
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_crash::resume_token_path,
     crate::physical_blob_journeys::blob_crash::SCOPE_KEY,
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::placement,
-    worth_store_testkit_store::fixture::serving_from_open,
+    worth_store_testkit::fixture::admitted_blob_scope, worth_store_testkit::fixture::placement,
+    worth_store_testkit::fixture::serving_from_open,
 };
 
 // This scheduled proof serially syncs 4,097 real C.5 chunk publications on

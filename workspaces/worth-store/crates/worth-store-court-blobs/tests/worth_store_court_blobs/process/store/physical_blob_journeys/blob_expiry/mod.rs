@@ -9,13 +9,13 @@ use worth_store_physical_format::decode_blob_record;
 use {
     crate::blob_crash::recovery::recover_with_durability,
     crate::physical_blob_journeys::blob_abort::assert_resume_abandoned,
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::placement,
-    worth_store_testkit_store::fixture::serving_from_initialization_with_wal_segment_bytes,
-    worth_store_testkit_store::fixture::{
+    worth_store_testkit::fixture::admitted_blob_scope,
+    worth_store_testkit::fixture::placement,
+    worth_store_testkit::fixture::serving_from_initialization_with_wal_segment_bytes,
+    worth_store_testkit::fixture::{
         durability_with_wal_segment_bytes, serving_from_open_with_wal_segment_bytes,
     },
-    worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
+    worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records,
 };
 
 #[test]

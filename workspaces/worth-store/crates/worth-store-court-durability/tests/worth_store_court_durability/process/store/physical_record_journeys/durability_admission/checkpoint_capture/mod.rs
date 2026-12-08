@@ -4,8 +4,8 @@ use crate::physical_durability_fixtures::physical_record_journeys::durability_ad
 use worth_store_physical_format::decode_checkpoint_certificate;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 #[test]
@@ -38,12 +38,13 @@ fn durable_wal_captures_through_the_ordinary_facade_into_verified_checkpoint_byt
     let serving = serving_from_initialization(&store_root);
     let (_, placement, _) = configuration();
     let submission = serving.certification_record_submission();
-    let prepared = worth_store_testkit_store::physical_record_journeys::durability_admission::wal_append::prepared(
-        &submission,
-        placement,
-        worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([101; 32]),
-        b"checkpoint-redo",
-    );
+    let prepared =
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_append::prepared(
+            &submission,
+            placement,
+            worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([101; 32]),
+            b"checkpoint-redo",
+        );
     let appended = match submission
         .append_prepared_wal_group(worth_proof::NonEmpty::new(prepared, Vec::new()))
     {

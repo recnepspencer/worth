@@ -133,7 +133,7 @@ fn alternate_adapters_require_released_unshared_serving_and_attachment_refusals_
         SerialRequest::from_memory(SerialMemoryBudget::new(None), cancellation.token(), None);
     cancellation.cancel();
     let placement: AdmittedRecordPlacementPolicy =
-        worth_store_testkit_store::physical_record_journeys::configuration().1;
+        worth_store_testkit::physical_record_journeys::configuration().1;
     let refused = match StoreSignalMedium::from_serving(
         serving,
         binding.clone(),

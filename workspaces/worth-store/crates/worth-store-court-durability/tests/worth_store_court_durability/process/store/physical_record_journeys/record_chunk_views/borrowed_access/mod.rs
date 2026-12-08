@@ -1,10 +1,13 @@
-use worth_store_testkit_store::durable_publication::root::publish_single;
+use worth_store_testkit::durable_publication::root::publish_single;
 
 #[test]
 fn inline_view_exposes_only_the_record_payload_and_observational_basis() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("inline-view");
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&root);
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &root,
+        );
     let expected = b"lease-scoped inline payload";
     let published = publish_single(
         &serving,
@@ -37,7 +40,8 @@ fn inline_view_exposes_only_the_record_payload_and_observational_basis() {
         assert_eq!(chunk.basis().record(), record);
         assert_eq!(
             chunk.basis().frame_coordinate().length(),
-            worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::FRAME_BYTES as u32
+            worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::FRAME_BYTES
+                as u32
         );
     }
     assert!(session.next_chunk().unwrap().is_none());
@@ -52,14 +56,19 @@ fn inline_view_exposes_only_the_record_payload_and_observational_basis() {
         copies_before.copy_operations()
     );
     assert_eq!(copies_after.copied_bytes(), copies_before.copied_bytes());
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }
 
 #[test]
 fn external_locator_view_retains_the_readmitted_record_basis_without_copying() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("external-locator-view");
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&root);
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &root,
+        );
     let expected = b"externally located lease-scoped payload";
     let published = publish_single(
         &serving,
@@ -93,7 +102,8 @@ fn external_locator_view_retains_the_readmitted_record_basis_without_copying() {
         assert_eq!(chunk.basis().record(), record);
         assert_eq!(
             chunk.basis().frame_coordinate().length(),
-            worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::FRAME_BYTES as u32
+            worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::FRAME_BYTES
+                as u32
         );
     }
     assert!(session.next_chunk().unwrap().is_none());
@@ -108,16 +118,21 @@ fn external_locator_view_retains_the_readmitted_record_basis_without_copying() {
         copies_before.copy_operations()
     );
     assert_eq!(copies_after.copied_bytes(), copies_before.copied_bytes());
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }
 
 #[test]
 fn extent_views_stream_one_resident_frame_at_a_time_without_pool_copies() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("extent-views");
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&root);
-    let expected = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::payload(5 * worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 37);
-    assert!(expected.len() as u64 > worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::RESIDENT_BYTES);
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &root,
+        );
+    let expected = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::payload(5 * worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 37);
+    assert!(expected.len() as u64 > worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::RESIDENT_BYTES);
     let published = publish_single(
         &serving,
         placement,
@@ -150,13 +165,13 @@ fn extent_views_stream_one_resident_frame_at_a_time_without_pool_copies() {
 
     while let Some(chunk) = session.next_chunk().unwrap() {
         let range = chunk.logical_range();
-        let decoded_payload_offset = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::FRAME_BYTES as usize - worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES;
-        let expected_payload_start = frame_index as usize * worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES;
+        let decoded_payload_offset = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::FRAME_BYTES as usize - worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES;
+        let expected_payload_start = frame_index as usize * worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES;
         let expected_payload_bytes =
-            (expected.len() - expected_payload_start).min(worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES);
+            (expected.len() - expected_payload_start).min(worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES);
         let coordinate = worth_store_physical_format::RecordFrameCoordinate::new(
             artifact,
-            worth_store_testkit_store::durable_frame_oracle::first_arena_chunk_offset(
+            worth_store_testkit::durable_frame_oracle::first_arena_chunk_offset(
                 &arena_bytes,
                 frame_index,
             ),
@@ -194,17 +209,22 @@ fn extent_views_stream_one_resident_frame_at_a_time_without_pool_copies() {
         copies_before.copy_operations()
     );
     assert_eq!(copies_after.copied_bytes(), copies_before.copied_bytes());
-    assert!(copies_after.peak_resident_bytes() <= worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::RESIDENT_BYTES);
+    assert!(copies_after.peak_resident_bytes() <= worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::RESIDENT_BYTES);
     assert!(copies_after.evictions() > 0);
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }
 
 #[test]
 fn dropping_a_partially_consumed_extent_releases_its_session_frame_and_allocation() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("partial-extent-drop");
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&root);
-    let expected = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::payload(3 * worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 19);
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &root,
+        );
+    let expected = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::payload(3 * worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 19);
     let published = publish_single(
         &serving,
         placement,
@@ -230,9 +250,9 @@ fn dropping_a_partially_consumed_extent_releases_its_session_frame_and_allocatio
         let first = session.next_chunk().unwrap().unwrap();
         assert_eq!(
             first.logical_range(),
-            0..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
+            0..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
         );
-        assert_eq!(first.bytes(), &expected[..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]);
+        assert_eq!(first.bytes(), &expected[..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]);
     }
     assert_eq!(serving.observer().record_counters().read_sessions_live(), 1);
     let residency = serving.residency_observation().counters();
@@ -250,5 +270,7 @@ fn dropping_a_partially_consumed_extent_releases_its_session_frame_and_allocatio
         residency.active_operation_bytes(),
         operation_bytes_before_read
     );
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }

@@ -4,7 +4,7 @@ use worth_store::physical_runtime::{
     PhysicalMutationIdempotencyMaterial, PhysicalMutationPreparationSuccess,
     PreparedPhysicalMutation, RecordAppendBatch, ServingPhysicalRuntime,
 };
-use worth_store_testkit_store::durable_publication::wal_data::prepare_single;
+use worth_store_testkit::durable_publication::wal_data::prepare_single;
 
 pub(crate) fn prepare_materialized_append(
     serving: &ServingPhysicalRuntime,

@@ -44,11 +44,7 @@ pub(super) fn evacuation_reader_child() {
         )
         .unwrap();
     assert_eq!(
-        worth_store_testkit_store::physical_record_journeys::read_record(
-            session,
-            LIVE_PAYLOAD_BYTES
-        )
-        .0,
+        worth_store_testkit::physical_record_journeys::read_record(session, LIVE_PAYLOAD_BYTES).0,
         vec![77; LIVE_PAYLOAD_BYTES]
     );
     drop(reader);

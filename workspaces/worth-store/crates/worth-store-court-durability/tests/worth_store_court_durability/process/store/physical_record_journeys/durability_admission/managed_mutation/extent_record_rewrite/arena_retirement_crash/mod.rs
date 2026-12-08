@@ -1,9 +1,9 @@
 #[allow(unused_imports)] use crate::store_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::arena_retirement_crash::*;
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::manifest_fixture::current_extent_route, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::request};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::manifest_fixture::current_extent_route, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::request};
 
 #[test]
 fn process_kills_converge_whole_arena_retirement() {
-    use worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads;
+    use worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads;
     for seam in [1_u8, 2, 3, 4] {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("store");
@@ -16,8 +16,8 @@ fn process_kills_converge_whole_arena_retirement() {
         let arena_intents = records
             .iter()
             .filter(|record| {
-                record.kind == worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Arena
-                    && record.action == worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent
+                record.kind == worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Arena
+                    && record.action == worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent
             })
             .count();
         assert_eq!(
@@ -35,16 +35,16 @@ fn process_kills_converge_whole_arena_retirement() {
         assert_eq!(
             records
                 .iter()
-                .filter(|record| record.kind == worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Arena
-                    && record.action == worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent)
+                .filter(|record| record.kind == worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Arena
+                    && record.action == worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent)
                 .count(),
             1
         );
         assert_eq!(
             records
                 .iter()
-                .filter(|record| record.kind == worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Arena
-                    && record.action == worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Completion)
+                .filter(|record| record.kind == worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Arena
+                    && record.action == worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Completion)
                 .count(),
             1
         );
@@ -77,22 +77,21 @@ fn arena_retirement_child() {
         )
         .admit(format)
         .unwrap();
-    let media = worth_store_testkit_store::physical_record_journeys::media(&root);
+    let media = worth_store_testkit::physical_record_journeys::media(&root);
     let durability = if std::env::var_os(SMALL_WAL).is_some() {
-        worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy(
+        worth_store_testkit::physical_record_journeys::durability_with_wal_policy(
             &media,
             small_wal_policy(),
         )
     } else {
         crate::store_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::evacuation::fill_durability(&media)
     };
-    let serving = worth_store_testkit_store::physical_record_journeys::success(
-        media.initialize_record_store(
+    let serving =
+        worth_store_testkit::physical_record_journeys::success(media.initialize_record_store(
             worth_store::physical_runtime::PhysicalRecordInitialization::new(
                 format, placement, access, durability,
             ),
-        ),
-    );
+        ));
     let payload = vec![61; 40_000];
     let append = completed(prepare(&serving, placement, [31; 32], &payload).execute());
     let identity = append.persisted_records()[0];

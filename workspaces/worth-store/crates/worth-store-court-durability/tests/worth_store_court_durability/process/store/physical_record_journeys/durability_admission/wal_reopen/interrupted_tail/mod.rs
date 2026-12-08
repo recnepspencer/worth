@@ -6,17 +6,17 @@ use {
 };
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::build_three_segment_inventory_with_limit,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::build_three_segment_inventory_with_policy,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::initialize_empty_store,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::reopen_failure,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::segment_path,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::wal_policy,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::SEGMENT_BYTES,
-    worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::build_three_segment_inventory_with_limit,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::build_three_segment_inventory_with_policy,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::initialize_empty_store,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::reopen_failure,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::segment_path,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::wal_policy,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::SEGMENT_BYTES,
+    worth_store_testkit::physical_record_journeys::durability_with_wal_policy,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]

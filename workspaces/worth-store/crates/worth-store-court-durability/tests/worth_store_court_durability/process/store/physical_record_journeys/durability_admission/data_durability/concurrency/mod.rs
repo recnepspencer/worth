@@ -1,14 +1,14 @@
 #[allow(unused_imports)]
 use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::data_durability::concurrency::*;
 
-use worth_store_testkit_store::physical_record_journeys::read_record;
+use worth_store_testkit::physical_record_journeys::read_record;
 use {
-    worth_store_testkit_store::durable_publication::root::publish_single,
-    worth_store_testkit_store::durable_publication::wal_data::prepare_single,
+    worth_store_testkit::durable_publication::root::publish_single,
+    worth_store_testkit::durable_publication::wal_data::prepare_single,
 };
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 #[test]
@@ -124,7 +124,7 @@ fn disjoint_data_effects_overlap_before_one_exact_group_root_publication() {
 #[test]
 fn paused_source_materialization_does_not_own_global_preparation_authority() {
     let parent = tempfile::tempdir().unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_initialization(
         &parent.path().join("store"),
     );
     let (_, placement, _) = configuration();

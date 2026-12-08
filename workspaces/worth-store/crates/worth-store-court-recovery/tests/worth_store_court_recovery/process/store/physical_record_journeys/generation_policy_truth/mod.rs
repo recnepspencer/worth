@@ -2,10 +2,10 @@
 use crate::physical_record_journeys::generation_policy_truth::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::read_record,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::read_record,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -19,10 +19,10 @@ fn multi_page_cow_preserves_untouched_page_generation_and_all_records() {
         )
     }));
     let first_payloads = [vec![1_u8; 3_000], vec![2_u8; 3_000], vec![3_u8; 3_000]];
-    let first = worth_store_testkit_store::durable_publication::root::publish_single(
+    let first = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "multi-page-cow-generation",
             1,
         ),
@@ -36,10 +36,10 @@ fn multi_page_cow_preserves_untouched_page_generation_and_all_records() {
         .certification_physical_residency()
         .drain_unpinned_clean_frames();
     let before_cow = serving.media_counters();
-    let fourth_publication = worth_store_testkit_store::durable_publication::root::publish_single(
+    let fourth_publication = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "multi-page-cow-generation",
             2,
         ),
@@ -152,10 +152,10 @@ fn segment_target_drift_opens_a_new_policy_honest_segment() {
             durability,
         )
     }));
-    let first = worth_store_testkit_store::durable_publication::root::publish_single(
+    let first = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         first_policy,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "segment-target-policy-drift",
             1,
         ),
@@ -164,7 +164,10 @@ fn segment_target_drift_opens_a_new_policy_honest_segment() {
     );
     let first = &first.settled_members()[0];
     let checkpoint =
-        worth_store_testkit_store::durable_publication::mutable_reopen::checkpoint_for_mutable_reopen(&serving, "segment-target-policy-drift");
+        worth_store_testkit::durable_publication::mutable_reopen::checkpoint_for_mutable_reopen(
+            &serving,
+            "segment-target-policy-drift",
+        );
     assert!(
         checkpoint
             .retained_wal_tail()
@@ -178,10 +181,10 @@ fn segment_target_drift_opens_a_new_policy_honest_segment() {
     let serving = success(open_record_store!(media(&root), |durability| {
         worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)
     }));
-    let second = worth_store_testkit_store::durable_publication::root::publish_single(
+    let second = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         second_policy,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "segment-target-policy-drift",
             2,
         ),
@@ -216,7 +219,13 @@ fn segment_target_drift_opens_a_new_policy_honest_segment() {
         (1, 1)
     );
 
-    let free = worth_store_testkit_store::physical_record_journeys::manifest_fixture::decode_free_space_tree(&root, 3, format.declaration(), 128);
+    let free =
+        worth_store_testkit::physical_record_journeys::manifest_fixture::decode_free_space_tree(
+            &root,
+            3,
+            format.declaration(),
+            128,
+        );
     let inline_ranges = free
         .entries
         .iter()
@@ -271,10 +280,10 @@ fn returning_to_an_older_policy_does_not_search_historical_segments() {
             durability,
         )
     }));
-    let first = worth_store_testkit_store::durable_publication::root::publish_single(
+    let first = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         two_page_policy,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "historical-segment-policy",
             1,
         ),
@@ -282,20 +291,20 @@ fn returning_to_an_older_policy_does_not_search_historical_segments() {
             .unwrap(),
     );
     let first = &first.settled_members()[0];
-    worth_store_testkit_store::durable_publication::root::publish_single(
+    worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         three_page_policy,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "historical-segment-policy",
             2,
         ),
         worth_store::physical_runtime::RecordAppendBatch::try_from_iter([b"second".as_slice()])
             .unwrap(),
     );
-    let third = worth_store_testkit_store::durable_publication::root::publish_single(
+    let third = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         two_page_policy,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "historical-segment-policy",
             3,
         ),

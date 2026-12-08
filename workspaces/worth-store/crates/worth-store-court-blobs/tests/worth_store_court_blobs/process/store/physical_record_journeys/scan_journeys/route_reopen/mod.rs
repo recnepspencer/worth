@@ -1,8 +1,8 @@
 use {
-    worth_store_testkit_store::durable_publication::root::publish_single,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::durable_publication::root::publish_single,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]

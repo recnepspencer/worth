@@ -4,12 +4,12 @@ use {
 };
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
-    worth_store_testkit_store::physical_record_journeys::serving_from_open,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::serving_from_open,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -63,7 +63,7 @@ fn empty_bootstrap_create_and_reopen_converge() {
     assert!(root
         .join("families/records/roots/root-0000000000000001.manifest")
         .is_file());
-    let expected_reopen_bytes = worth_store_testkit_store::durable_frame_oracle::artifact_bytes(
+    let expected_reopen_bytes = worth_store_testkit::durable_frame_oracle::artifact_bytes(
         &root,
         &[
             "families/records/bootstrap.catalog",
@@ -164,7 +164,7 @@ fn operational_policy_drift_reopens_but_format_drift_does_not() {
         .manifest_capacity(worth_store::physical_runtime::ManifestEntryCapacity::new(128).unwrap())
         .admit(format)
         .unwrap();
-    let completed = worth_store_testkit_store::durable_publication::root::publish_single_with_manifest_capacity_transition(
+    let completed = worth_store_testkit::durable_publication::root::publish_single_with_manifest_capacity_transition(
         &reopened,
         changed_placement,
         worth_store::physical_runtime::PhysicalManifestCapacityTransition::ReconstructToRequested,

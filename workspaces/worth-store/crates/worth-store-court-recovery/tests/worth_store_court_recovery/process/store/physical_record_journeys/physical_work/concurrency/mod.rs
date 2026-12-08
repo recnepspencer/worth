@@ -3,10 +3,10 @@ use crate::physical_record_journeys::physical_work::concurrency::*;
 use tempfile::tempdir;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::physical_work::executor::admitted_write,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::mutation_pair::disjoint_artifact_mutation_fixture,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
+    worth_store_testkit::physical_record_journeys::physical_work::executor::admitted_write,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::mutation_pair::disjoint_artifact_mutation_fixture,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
 };
 
 #[test]
@@ -49,8 +49,8 @@ fn independent_mutation_capabilities_execute_without_a_global_runtime_borrow() {
         worth_proof::TransitionOutcome::Success(media) => media,
         _ => panic!("faulted media should admit"),
     };
-    let (format, _, access) = worth_store_testkit_store::physical_record_journeys::configuration();
-    let serving = worth_store_testkit_store::physical_record_journeys::success(open_record_store!(
+    let (format, _, access) = worth_store_testkit::physical_record_journeys::configuration();
+    let serving = worth_store_testkit::physical_record_journeys::success(open_record_store!(
         media,
         |durability| {
             worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)
@@ -166,8 +166,8 @@ fn close_waits_for_a_dispatched_execution_capability_before_disposal() {
         worth_proof::TransitionOutcome::Success(media) => media,
         _ => panic!("faulted media should admit"),
     };
-    let (format, _, access) = worth_store_testkit_store::physical_record_journeys::configuration();
-    let serving = worth_store_testkit_store::physical_record_journeys::success(open_record_store!(
+    let (format, _, access) = worth_store_testkit::physical_record_journeys::configuration();
+    let serving = worth_store_testkit::physical_record_journeys::success(open_record_store!(
         media,
         |durability| {
             worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)

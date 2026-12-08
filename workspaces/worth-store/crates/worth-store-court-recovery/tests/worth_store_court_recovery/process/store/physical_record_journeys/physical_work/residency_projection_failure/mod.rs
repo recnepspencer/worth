@@ -1,6 +1,6 @@
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 #[test]
@@ -23,7 +23,7 @@ fn semantic_rejection_consumes_the_admitted_residency_projection_failure() {
     frame.reject_projection_failure();
 
     assert!(matches!(
-        worth_store_testkit_store::durable_publication::wal_data::prepare_single(
+        worth_store_testkit::durable_publication::wal_data::prepare_single(
             &serving.record_submission(),
             placement,
             worth_store::physical_runtime::PhysicalManifestCapacityTransition::PreserveCurrent,

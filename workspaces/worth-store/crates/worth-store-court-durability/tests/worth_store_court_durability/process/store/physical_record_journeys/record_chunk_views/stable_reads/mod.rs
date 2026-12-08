@@ -6,8 +6,11 @@ use crate::record_chunk_view_fixtures::record_chunk_views::managed_append::appen
 #[test]
 fn old_membership_and_cold_extent_survive_managed_publication() {
     let parent = tempfile::tempdir().unwrap();
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&parent.path().join("stable-root"));
-    let expected = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::payload(3 * worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 19);
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &parent.path().join("stable-root"),
+        );
+    let expected = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::payload(3 * worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 19);
     let first = append(&serving, placement, 201, b"first");
     let second = append(&serving, placement, 202, b"second");
     let extent = append(&serving, placement, 203, &expected);
@@ -29,7 +32,7 @@ fn old_membership_and_cold_extent_survive_managed_publication() {
     let mut session = old.open(extent, limits(expected.len())).unwrap();
     assert_eq!(
         session.next_chunk().unwrap().unwrap().bytes(),
-        &expected[..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]
+        &expected[..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]
     );
     let appended = append(&serving, placement, 204, b"new-root-only");
     assert!(
@@ -45,7 +48,7 @@ fn old_membership_and_cold_extent_survive_managed_publication() {
         .certification_physical_residency()
         .drain_unpinned_clean_frames();
     let before = session.observation().physical_work_count();
-    let mut offset = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES;
+    let mut offset = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES;
     {
         let second_chunk = session.next_chunk().unwrap().unwrap();
         assert_eq!(
@@ -76,18 +79,20 @@ fn old_membership_and_cold_extent_survive_managed_publication() {
     assert_eq!(collect_ids(&mut current_scan), new_membership);
     drop(current_scan);
     assert_eq!(observer.snapshot().live_acquisitions(), 0);
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }
 
 #[test]
 fn detached_session_owns_the_only_slot_until_final_release() {
     let parent = tempfile::tempdir().unwrap();
     let one = std::num::NonZeroU32::new(1).unwrap();
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize_with_protection(
+    let (serving, placement) = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize_with_protection(
         &parent.path().join("one-slot"),
         worth_store::physical_runtime::PhysicalReadProtectionPolicy::new(one, one),
     );
-    let expected = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::payload(2 * worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 7);
+    let expected = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::payload(2 * worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 7);
     let record = append(&serving, placement, 205, &expected);
     let observer = serving.read_protection_observer();
     assert_eq!(observer.snapshot().live_acquisitions(), 0);
@@ -104,7 +109,7 @@ fn detached_session_owns_the_only_slot_until_final_release() {
     assert_eq!(observer.acquisitions_for_root(root), 1);
     assert_eq!(
         session.next_chunk().unwrap().unwrap().bytes(),
-        &expected[..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]
+        &expected[..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]
     );
     drop(session);
     assert_eq!(observer.acquisitions_for_root(root), 0);
@@ -113,7 +118,9 @@ fn detached_session_owns_the_only_slot_until_final_release() {
     assert_eq!(observer.acquisitions_for_root(next.protected_root()), 1);
     drop(next);
     assert_eq!(observer.snapshot().releases(), 2);
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }
 
 #[test]
@@ -124,7 +131,7 @@ fn borrowed_chunk_survives_close_and_no_new_view_is_issued() {
 #[test]
 fn distinct_root_pressure_preserves_both_acquisitions_of_the_old_root() {
     let parent = tempfile::tempdir().unwrap();
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize_with_protection(
+    let (serving, placement) = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize_with_protection(
         &parent.path().join("root-budget"),
         worth_store::physical_runtime::PhysicalReadProtectionPolicy::new(std::num::NonZeroU32::new(3).unwrap(), std::num::NonZeroU32::new(1).unwrap()),
     );
@@ -152,13 +159,18 @@ fn distinct_root_pressure_preserves_both_acquisitions_of_the_old_root() {
     let current = serving.records().unwrap();
     assert_ne!(current.protected_root().root(), root.root());
     drop(current);
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }
 
 #[test]
 fn implicit_runtime_drop_revokes_sessions_without_releasing_borrowed_memory() {
     let parent = tempfile::tempdir().unwrap();
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&parent.path().join("implicit-drop"));
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &parent.path().join("implicit-drop"),
+        );
     let record = append(&serving, placement, 209, b"retained bytes");
     let observer = serving.read_protection_observer();
     let mut session = serving
@@ -189,7 +201,7 @@ fn reopen_issues_fresh_protection_while_old_incarnation_remains_revoked() {
     let path = parent.path().join("fresh-incarnation");
     let one = std::num::NonZeroU32::new(1).unwrap();
     let policy = worth_store::physical_runtime::PhysicalReadProtectionPolicy::new(one, one);
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize_with_protection(&path, policy);
+    let (serving, placement) = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize_with_protection(&path, policy);
     let record = append(&serving, placement, 210, b"reopened record");
     let old = serving.records().unwrap();
     let old_root = old.protected_root();
@@ -198,7 +210,7 @@ fn reopen_issues_fresh_protection_while_old_incarnation_remains_revoked() {
         serving.close().read_protection().disposition(),
         worth_store::physical_runtime::PhysicalReadProtectionDisposition::RetainedUntilReadersRelease
     );
-    let reopened = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::open_with_protection(&path, policy);
+    let reopened = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::open_with_protection(&path, policy);
     let reader = reopened.records().unwrap();
     let new_root = reader.protected_root();
     assert_eq!(old_root.root(), new_root.root());
@@ -220,5 +232,7 @@ fn reopen_issues_fresh_protection_while_old_incarnation_remains_revoked() {
     );
     drop((session, reader, old));
     assert_eq!(old_observer.snapshot().live_acquisitions(), 0);
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(reopened);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        reopened,
+    );
 }

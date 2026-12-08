@@ -1,4 +1,4 @@
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::EXTENT_PAYLOAD_BYTES, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction, std::path::Path, worth_store::physical_runtime::PhysicalRetirementDenial, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_file, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::manifest_fixture::current_extent_route, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::extent_payload, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::prepare_extent_rewrite, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::read_record, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::EXTENT_PAYLOAD_BYTES, worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction, std::path::Path, worth_store::physical_runtime::PhysicalRetirementDenial, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_file, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::manifest_fixture::current_extent_route, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::extent_payload, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::prepare_extent_rewrite, worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::read_record, worth_store_testkit::physical_record_journeys::serving_from_initialization};
 pub(crate) use {std::path::PathBuf, std::process::Command, std::process::Stdio, std::thread, std::time::Duration, std::time::Instant};
 
 pub(crate) const CHILD: &str =
@@ -14,7 +14,7 @@ pub(crate) fn finish_reopened_release(root: &Path) {
     let roots = intent.release_roots.unwrap();
     let range = intent.arena_range.unwrap();
     let arena = std::fs::read(arena_file(root, range[0])).unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(root);
     serving
         .retire_displaced_segment()
         .expect("durable exact release resumes");
@@ -27,13 +27,13 @@ pub(crate) fn finish_reopened_release(root: &Path) {
         "exactly the original intent and one completion remain"
     );
     let completion = after.last().unwrap();
-    assert_eq!(completion.action, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Completion);
+    assert_eq!(completion.action, worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Completion);
     assert_eq!(completion.release_roots, Some(roots));
     assert_eq!(completion.release_digest, intent.release_digest);
     assert_eq!(completion.arena_range, intent.arena_range);
     let completed_count = after
         .iter()
-        .filter(|record| record.action == worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Completion)
+        .filter(|record| record.action == worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Completion)
         .count();
     assert_eq!(completed_count, 1);
     use sha2::Digest;
@@ -46,7 +46,7 @@ pub(crate) fn finish_reopened_release(root: &Path) {
         Some(<[u8; 32]>::from(sha2::Sha256::digest(root_bytes))),
         intent.release_digest
     );
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(root);
     assert!(matches!(
         serving.retire_displaced_segment(),
         Ok(()) | Err(worth_store::physical_runtime::PhysicalRetirementDenial::Absent)
@@ -78,7 +78,7 @@ pub(crate) fn selected_free_ranges(
         maximum_current_root_entries, BootstrapCatalog, DurablePhysicalRootManifest,
         RecordArtifactFile,
     };
-    use worth_store_testkit_store::physical_record_journeys::manifest_fixture::decode_free_space_tree;
+    use worth_store_testkit::physical_record_journeys::manifest_fixture::decode_free_space_tree;
 
     let catalog = std::fs::read(root.join("families/records/bootstrap.catalog")).unwrap();
     let catalog = BootstrapCatalog::decode(&catalog).unwrap();
@@ -121,7 +121,7 @@ pub(crate) fn kill_after_reallocation(
 }
 
 pub(crate) fn reallocate_then_park(marker: &Path, root: &Path) -> ! {
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(root);
     serving
         .retire_displaced_segment()
         .expect("recovery settles the interrupted completion");

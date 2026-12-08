@@ -4,9 +4,8 @@ use crate::physical_blob_journeys::blob_reclaim_released::*;
 use worth_store_physical_format::decode_blob_record;
 
 use {
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::placement,
-    worth_store_testkit_store::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::admitted_blob_scope, worth_store_testkit::fixture::placement,
+    worth_store_testkit::fixture::serving_from_initialization,
 };
 
 #[test]
@@ -72,9 +71,7 @@ fn released_generation_one_record_batches_keep_post_order_custody_and_end_in_no_
     };
 
     let before_denials =
-        worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records(
-            &serving,
-        );
+        worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records(&serving);
     let held = serving.records().unwrap();
     assert!(matches!(
         serving.blobs().unwrap().reclaim(request()),
@@ -121,9 +118,7 @@ fn released_generation_one_record_batches_keep_post_order_custody_and_end_in_no_
         Err(worth_store::physical_runtime::BlobReclaimFailure::ForeignStore)
     ));
     assert_eq!(
-        worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records(
-            &serving
-        ),
+        worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records(&serving),
         before_denials,
         "all negative admissions must leave the selected root unchanged"
     );
@@ -142,7 +137,7 @@ fn released_generation_one_record_batches_keep_post_order_custody_and_end_in_no_
     assert_eq!(first.dropped_records(), &[marker.record()]);
     assert!(first.remaining_payload_records() > 0);
     assert!(
-        !worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records(
+        !worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records(
             &serving
         )
         .iter()
@@ -189,17 +184,15 @@ fn released_generation_one_record_batches_keep_post_order_custody_and_end_in_no_
     );
     assert!(repeated.dropped_records().is_empty());
     let released_descriptors =
-        worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records(
-            &serving,
-        )
-        .iter()
-        .filter(|(_, bytes)| {
-            matches!(
-                decode_blob_record(bytes),
-                Ok(worth_store_physical_format::BlobRecordV1::ReclaimDescriptorV3(_))
-            )
-        })
-        .count();
+        worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records(&serving)
+            .iter()
+            .filter(|(_, bytes)| {
+                matches!(
+                    decode_blob_record(bytes),
+                    Ok(worth_store_physical_format::BlobRecordV1::ReclaimDescriptorV3(_))
+                )
+            })
+            .count();
     assert!(
         released_descriptors > 0,
         "the completed release keeps its descriptor selected"

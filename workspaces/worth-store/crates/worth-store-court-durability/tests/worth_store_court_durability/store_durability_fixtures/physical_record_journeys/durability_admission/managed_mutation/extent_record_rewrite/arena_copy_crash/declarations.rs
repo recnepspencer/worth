@@ -1,4 +1,4 @@
-pub(crate) use {worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::request, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
+pub(crate) use {worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::request, worth_store_testkit::physical_record_journeys::serving_from_initialization};
 pub(crate) use {std::path::Path, std::path::PathBuf, std::process::Command, std::process::Stdio, std::thread, std::time::Duration, std::time::Instant};
 pub(crate) use {worth_store::physical_runtime::PhysicalExtentCopyPhase};
 
@@ -7,7 +7,7 @@ pub(crate) const DIRECTORY: &str = "C11_COPY_CRASH_DIRECTORY";
 pub(crate) const SEAM: &str = "C11_COPY_CRASH_SEAM";
 
 pub(crate) fn verify_killed_copy(seam: &str) {
-    use worth_store_testkit_store::durability_admission::independent_wal_oracle::copy_intent::produced_copy_intents;
+    use worth_store_testkit::durability_admission::independent_wal_oracle::copy_intent::produced_copy_intents;
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("store");
     kill_after_copy_bytes(directory.path(), seam);
@@ -33,7 +33,7 @@ pub(crate) fn verify_killed_copy(seam: &str) {
     assert_eq!(data["arena_ranges"]["selected_extents"], 1);
     assert_eq!(data["arena_ranges"]["arenas_checked"], 1);
     assert_staged_destination(&root, intent, seam == "ready");
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert!(
         serving.certification_holds_recovered_copy_destination(
             intent.destination[0],
@@ -55,14 +55,14 @@ pub(crate) fn verify_killed_copy(seam: &str) {
 
 fn assert_staged_destination(
     root: &Path,
-    intent: worth_store_testkit_store::durability_admission::independent_wal_oracle::copy_intent::IndependentCopyIntent,
+    intent: worth_store_testkit::durability_admission::independent_wal_oracle::copy_intent::IndependentCopyIntent,
     ready: bool,
 ) {
     use worth_store_physical_format::{
         decode_extent_chunk, DurableExtentManifest, ExtentArenaFrameLayout, ExtentChunkFrame,
         PhysicalGeneration, PhysicalGenerationAuthority, EXTENT_ARENA_MANIFEST_FRAME_BYTES,
     };
-    use worth_store_testkit_store::physical_record_journeys::{
+    use worth_store_testkit::physical_record_journeys::{
         durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_range_bytes,
         manifest_fixture::{current_extent_route, IndependentExtentRoute},
     };

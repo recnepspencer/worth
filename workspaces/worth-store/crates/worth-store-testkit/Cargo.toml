@@ -1,5 +1,5 @@
 [package]
-"name" = "worth-store-testkit-store"
+"name" = "worth-store-testkit"
 "autotests" = false
 "publish" = false
 "edition" = { "workspace" = true }

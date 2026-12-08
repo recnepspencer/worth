@@ -1,6 +1,6 @@
 pub(crate) use std::path::PathBuf;
 
-pub(crate) use worth_store_testkit_store::physical_record_journeys::manifest_fixture::RecordTopology;
+pub(crate) use worth_store_testkit::physical_record_journeys::manifest_fixture::RecordTopology;
 pub(crate) use {
     worth_store::physical_runtime::AdmittedPhysicalRecordFormat,
     worth_store::physical_runtime::AdmittedRecordAccessPolicy,
@@ -24,7 +24,7 @@ pub(crate) use {
 
 pub(crate) use crate::manifest_scale::ScaleObservation;
 pub(crate) use crate::physical_record_journeys::manifest_scale::evidence::ScaleCourtroomEvidence;
-pub(crate) use worth_store_testkit_store::scenario_process_evidence::ScenarioProcessEvidence;
+pub(crate) use worth_store_testkit::scenario_process_evidence::ScenarioProcessEvidence;
 
 pub(crate) struct SeededScaleWorld {
     pub(crate) _parent: tempfile::TempDir,
@@ -118,7 +118,7 @@ impl LiveScaleMeasurements {
 
 pub(crate) fn observe_scale_world(record_count: u16) -> ScaleObservation {
     let seeded = seed_scale_world(record_count);
-    let changed_access = worth_store_testkit_store::scale_support::access(seeded.format, 7);
+    let changed_access = worth_store_testkit::scale_support::access(seeded.format, 7);
     let mut runtime = observe_runtime_world(&seeded, changed_access);
     let (allocation_process, point_allocations, scan_allocations) =
         observe_allocation_probe(&seeded);
@@ -152,23 +152,22 @@ pub(crate) fn observe_scale_world(record_count: u16) -> ScaleObservation {
 pub(crate) fn seed_scale_world(record_count: u16) -> SeededScaleWorld {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("store");
-    let format = worth_store_testkit_store::scale_support::format();
-    let placement = worth_store_testkit_store::scale_support::placement(format, 2, 2, 50);
-    let initial_access = worth_store_testkit_store::scale_support::access(format, 17);
-    let serving =
-        worth_store_testkit_store::physical_record_journeys::success(initialize_record_store!(
-            worth_store_testkit_store::physical_record_journeys::media(&root),
-            |durability| worth_store::physical_runtime::PhysicalRecordInitialization::new(
-                format,
-                placement,
-                initial_access,
-                durability
-            ),
-        ));
+    let format = worth_store_testkit::scale_support::format();
+    let placement = worth_store_testkit::scale_support::placement(format, 2, 2, 50);
+    let initial_access = worth_store_testkit::scale_support::access(format, 17);
+    let serving = worth_store_testkit::physical_record_journeys::success(initialize_record_store!(
+        worth_store_testkit::physical_record_journeys::media(&root),
+        |durability| worth_store::physical_runtime::PhysicalRecordInitialization::new(
+            format,
+            placement,
+            initial_access,
+            durability
+        ),
+    ));
     let payloads = (0..record_count)
         .map(|ordinal| vec![(ordinal % 251) as u8; 100])
         .collect::<Vec<_>>();
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
         worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new(
@@ -198,8 +197,8 @@ pub(crate) fn observe_runtime_world(
     seeded: &SeededScaleWorld,
     changed_access: AdmittedRecordAccessPolicy,
 ) -> RuntimeScaleWorld {
-    let serving = worth_store_testkit_store::physical_record_journeys::success(open_record_store!(
-        worth_store_testkit_store::physical_record_journeys::media(&seeded.root),
+    let serving = worth_store_testkit::physical_record_journeys::success(open_record_store!(
+        worth_store_testkit::physical_record_journeys::media(&seeded.root),
         |durability| worth_store::physical_runtime::PhysicalRecordOpen::new(
             seeded.format,
             changed_access,
@@ -216,13 +215,18 @@ pub(crate) fn observe_runtime_world(
         seeded.last
     );
     let measurements = observe_live_reads(&serving, seeded.last);
-    let walk = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
-        &seeded.root,
-        seeded.format.declaration(),
-    )
-    .unwrap();
-    worth_store_testkit_store::scale_support::assert_canonical_parity(&serving, &walk);
-    let process = worth_store_testkit_store::scenario_process_evidence::ScenarioProcessEvidence::current_runtime("scale-reopener", &serving);
+    let walk =
+        worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
+            &seeded.root,
+            seeded.format.declaration(),
+        )
+        .unwrap();
+    worth_store_testkit::scale_support::assert_canonical_parity(&serving, &walk);
+    let process =
+        worth_store_testkit::scenario_process_evidence::ScenarioProcessEvidence::current_runtime(
+            "scale-reopener",
+            &serving,
+        );
     serving.close();
     RuntimeScaleWorld {
         observation: measurements.into_observation(&walk),
@@ -247,18 +251,17 @@ pub(crate) fn observe_live_reads(
             ),
         )
         .unwrap();
-    let (bytes, point) =
-        worth_store_testkit_store::physical_record_journeys::read_record(session, 100);
+    let (bytes, point) = worth_store_testkit::physical_record_journeys::read_record(session, 100);
     assert_eq!(
         bytes,
         vec![(last.ordinal().saturating_sub(1) % 251) as u8; 100]
     );
     let media_after_point = serving.media_counters();
     let residency_after_point = serving.residency_observation().counters();
-    let scan = worth_store_testkit_store::scale_support::complete_scan(serving, 7, 16_384);
+    let scan = worth_store_testkit::scale_support::complete_scan(serving, 7, 16_384);
     let media_after_scan = serving.media_counters();
     let residency_after_scan = serving.residency_observation().counters();
-    worth_store_testkit_store::physical_work::record_read_cleanup::await_live_work_cleanup(serving);
+    worth_store_testkit::physical_work::record_read_cleanup::await_live_work_cleanup(serving);
     LiveScaleMeasurements {
         media_before_point,
         media_after_point,
@@ -278,10 +281,10 @@ pub(crate) fn observe_allocation_probe(
         crate::process::store::physical_record_journeys::child_process::segment_dispatch::run_child(
             "scale_allocation_reader",
             &seeded.root,
-            &worth_store_testkit_store::child_process::locator_codec::hex(&seeded.locator.encode()),
+            &worth_store_testkit::child_process::locator_codec::hex(&seeded.locator.encode()),
         );
     let process =
-        worth_store_testkit_store::scenario_process_evidence::ScenarioProcessEvidence::parse_child(
+        worth_store_testkit::scenario_process_evidence::ScenarioProcessEvidence::parse_child(
             &stdout,
             "scale-allocation-probe",
         );

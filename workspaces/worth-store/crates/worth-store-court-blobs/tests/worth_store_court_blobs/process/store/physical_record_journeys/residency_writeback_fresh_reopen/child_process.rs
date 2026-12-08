@@ -1,5 +1,5 @@
-use worth_store_testkit_store::child_process::{LOCATOR_ENV, ROLE_ENV, ROOT_ENV};
-use worth_store_testkit_store::physical_record_journeys::residency_writeback_fresh_reopen;
+use worth_store_testkit::child_process::{LOCATOR_ENV, ROLE_ENV, ROOT_ENV};
+use worth_store_testkit::physical_record_journeys::residency_writeback_fresh_reopen;
 
 use std::path::Path;
 

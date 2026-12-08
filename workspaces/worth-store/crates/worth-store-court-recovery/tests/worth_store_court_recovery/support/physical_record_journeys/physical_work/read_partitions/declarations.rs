@@ -11,14 +11,14 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::durable_publication,
-    worth_store_testkit_store::physical_record_journeys::read_record,
-    worth_store_testkit_store::physical_record_journeys::scan_journeys::collect_scan,
-    worth_store_testkit_store::physical_record_journeys::serving_from_open,
+    worth_store_testkit::durable_publication,
+    worth_store_testkit::physical_record_journeys::read_record,
+    worth_store_testkit::physical_record_journeys::scan_journeys::collect_scan,
+    worth_store_testkit::physical_record_journeys::serving_from_open,
 };
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 pub(crate) const PAYLOAD: &[u8] = b"partition-native canonical record read";

@@ -16,8 +16,8 @@ pub(crate) use {
     worth_store_physical_format::CHECKPOINT_STREAM_HEADER_RECORD_BYTES,
 };
 
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::serving_from_initialization};
 
 pub(crate) fn newest_root(root: &std::path::Path) -> std::path::PathBuf {
     std::fs::read_dir(root.join("families/records/roots"))

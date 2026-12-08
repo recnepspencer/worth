@@ -22,23 +22,22 @@ pub(crate) use {
 pub(crate) fn writer(root: &Path, locators: std::path::PathBuf, oracle: std::path::PathBuf) {
     let records = crate::store_durability_fixtures::courtroom_oracle::read(&oracle);
     assert_eq!(records.len(), 1_402);
-    let (format, placement, access) = worth_store_testkit_store::physical_record_journeys::scenario_configuration::courtroom_configuration();
-    let serving =
-        worth_store_testkit_store::physical_record_journeys::success(initialize_record_store!(
-            worth_store_testkit_store::physical_record_journeys::media(root),
-            |durability| {
-                worth_store::physical_runtime::PhysicalRecordInitialization::new(
-                    format, placement, access, durability,
-                )
-            }
-        ));
+    let (format, placement, access) = worth_store_testkit::physical_record_journeys::scenario_configuration::courtroom_configuration();
+    let serving = worth_store_testkit::physical_record_journeys::success(initialize_record_store!(
+        worth_store_testkit::physical_record_journeys::media(root),
+        |durability| {
+            worth_store::physical_runtime::PhysicalRecordInitialization::new(
+                format, placement, access, durability,
+            )
+        }
+    ));
     let counters_before_workload = serving.media_counters();
     let mut publications =
         crate::store_durability_fixtures::physical_record_journeys::courtroom_child::PublicationBarriers::start(&serving);
-    let first = worth_store_testkit_store::durable_publication::root::publish_single(
+    let first = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "c5-mixed-record-courtroom",
             1,
         ),
@@ -48,20 +47,20 @@ pub(crate) fn writer(root: &Path, locators: std::path::PathBuf, oracle: std::pat
     publications.mark(&serving);
     let first_id = first.settled_members()[0].record_id(0).unwrap();
     let inline = records[1..1_400].iter().copied().map(payload);
-    let inline = worth_store_testkit_store::durable_publication::root::publish_single(
+    let inline = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "c5-mixed-record-courtroom",
             2,
         ),
         worth_store::physical_runtime::RecordAppendBatch::try_from_iter(inline).unwrap(),
     );
     publications.mark(&serving);
-    let boundary = worth_store_testkit_store::durable_publication::root::publish_single(
+    let boundary = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "c5-mixed-record-courtroom",
             3,
         ),
@@ -70,16 +69,16 @@ pub(crate) fn writer(root: &Path, locators: std::path::PathBuf, oracle: std::pat
     );
     publications.mark(&serving);
     let large = records[1_401];
-    let large = worth_store_testkit_store::durable_publication::root::publish_single(
+    let large = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "c5-mixed-record-courtroom",
             4,
         ),
         worth_store::physical_runtime::RecordAppendBatch::builder()
             .push_source(
-                worth_store_testkit_store::stream_fixture::RepeatedByteSource::new(
+                worth_store_testkit::stream_fixture::RepeatedByteSource::new(
                     large.payload_bytes as u64,
                     large.byte,
                 ),
@@ -111,7 +110,7 @@ pub(crate) fn writer(root: &Path, locators: std::path::PathBuf, oracle: std::pat
         large_member.record_id(0).unwrap(),
     );
     writer.flush().unwrap();
-    worth_store_testkit_store::scenario_process_evidence::emit_process("writer", &serving);
+    worth_store_testkit::scenario_process_evidence::emit_process("writer", &serving);
     publications.emit();
     let counters = serving.media_counters();
     println!(
@@ -195,9 +194,9 @@ impl PublicationBarriers {
 }
 
 pub(crate) fn reopener(root: &Path, evidence: std::path::PathBuf) {
-    let (format, _, access) = worth_store_testkit_store::physical_record_journeys::scenario_configuration::courtroom_configuration();
-    let serving = worth_store_testkit_store::physical_record_journeys::success(open_record_store!(
-        worth_store_testkit_store::physical_record_journeys::media(root),
+    let (format, _, access) = worth_store_testkit::physical_record_journeys::scenario_configuration::courtroom_configuration();
+    let serving = worth_store_testkit::physical_record_journeys::success(open_record_store!(
+        worth_store_testkit::physical_record_journeys::media(root),
         |durability| {
             worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)
         }
@@ -267,7 +266,7 @@ pub(crate) fn reopener(root: &Path, evidence: std::path::PathBuf) {
             }
         }
     };
-    worth_store_testkit_store::scenario_process_evidence::emit_process("reopener", &serving);
+    worth_store_testkit::scenario_process_evidence::emit_process("reopener", &serving);
     println!(
         "C5_COURTROOM_REOPEN {records} {deferred} {} {} {} {} {} {}",
         serving
@@ -294,13 +293,13 @@ pub(crate) fn write_locator(
     writeln!(
         writer,
         "{}",
-        worth_store_testkit_store::child_process::locator_codec::hex(&locator.encode())
+        worth_store_testkit::child_process::locator_codec::hex(&locator.encode())
     )
     .unwrap();
 }
 
 pub(crate) fn parse_locator(line: &str) -> ExternalPhysicalRecordLocator {
-    worth_store_testkit_store::child_process::locator_codec::decode_locator(line)
+    worth_store_testkit::child_process::locator_codec::decode_locator(line)
 }
 
 pub(crate) fn payload(

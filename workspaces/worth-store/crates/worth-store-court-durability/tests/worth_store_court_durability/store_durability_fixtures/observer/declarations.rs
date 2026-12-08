@@ -4,7 +4,7 @@ use std::{
 };
 
 pub(crate) fn verify(root: &Path) -> (u32, serde_json::Value) {
-    let binary = worth_store_test_support::STORE_INSPECTOR
+    let binary = worth_store_testkit::STORE_INSPECTOR
         .path()
         .expect("runner prebuilds the standalone inspector");
     let child = Command::new(binary)

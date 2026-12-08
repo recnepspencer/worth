@@ -4,11 +4,11 @@ mod task;
 
 use {
     crate::physical_record_journeys::physical_work::readiness::success,
-    worth_store_testkit_store::physical_record_journeys::physical_work::dispatch::ready_work,
-    worth_store_testkit_store::physical_record_journeys::physical_work::executor::admitted_write,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::mutation_pair::foreground_saturation_fixture,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
+    worth_store_testkit::physical_record_journeys::physical_work::dispatch::ready_work,
+    worth_store_testkit::physical_record_journeys::physical_work::executor::admitted_write,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::mutation_pair::foreground_saturation_fixture,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
 };
 
 #[test]
@@ -160,10 +160,15 @@ fn every_close_phase_survives_process_death_without_signal_replay_input() {
     for phase in phases {
         let parent = tempdir().unwrap();
         let root = parent.path().join("store");
-        worth_store_testkit_store::physical_record_journeys::close_phase_crash::kill_writer_at(
+        worth_store_testkit::physical_record_journeys::close_phase_crash::kill_writer_at(
             &root, phase,
         );
-        let reopened = worth_store_testkit_store::physical_record_journeys::child_process::invocation::run_child("close_phase_reopener", &root, None);
+        let reopened =
+            worth_store_testkit::physical_record_journeys::child_process::invocation::run_child(
+                "close_phase_reopener",
+                &root,
+                None,
+            );
         assert!(
             reopened
                 .lines()

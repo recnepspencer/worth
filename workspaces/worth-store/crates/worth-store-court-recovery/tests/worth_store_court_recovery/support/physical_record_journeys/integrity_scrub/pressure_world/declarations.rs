@@ -15,10 +15,10 @@ pub(crate) use {
     worth_store_physical_format::RecordArtifactFile,
 };
 pub(crate) use {
-    worth_store_testkit_store::durable_publication,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::durable_publication,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 pub(crate) const RESIDENT_BYTES: u64 = 64 * 1024;
@@ -44,10 +44,10 @@ impl PressureWorld {
         let mut records = Vec::new();
         for batch in 0..BATCHES {
             let payload = vec![batch as u8; RECORD_BYTES];
-            let publication = worth_store_testkit_store::durable_publication::root::publish_single(
+            let publication = worth_store_testkit::durable_publication::root::publish_single(
                 &producer,
                 placement,
-                worth_store_testkit_store::durable_publication::material::certification_material(
+                worth_store_testkit::durable_publication::material::certification_material(
                     "integrity-scrub-resident-pressure",
                     batch as u64 + 1,
                 ),
@@ -63,11 +63,12 @@ impl PressureWorld {
         assert!(!producer.close().residency().requires_inspection());
         // The clean published manifest supplies coordinates, not expected integrity
         // verdicts. The public scrub must acquire and inspect every requested page.
-        let published = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
-            root,
-            format.declaration(),
-        )
-        .unwrap();
+        let published =
+            worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
+                root,
+                format.declaration(),
+            )
+            .unwrap();
         assert!(published.payload_bytes() >= 32 * RESIDENT_BYTES);
         let serving = success(open_record_store!(media(root), |durability| {
             PhysicalRecordOpen::new(format, access, durability).with_residency_policy(policy)

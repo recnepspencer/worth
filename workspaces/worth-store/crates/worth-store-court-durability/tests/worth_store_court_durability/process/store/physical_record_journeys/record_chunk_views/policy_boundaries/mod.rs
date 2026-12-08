@@ -1,11 +1,14 @@
-use worth_store_testkit_store::durable_publication::root::publish_single;
+use worth_store_testkit::durable_publication::root::publish_single;
 
 #[test]
 fn caller_maximum_payload_denies_before_session_delivery_and_releases_allocation() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("caller-limit");
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&root);
-    let expected = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::payload(2 * worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 17);
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &root,
+        );
+    let expected = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::payload(2 * worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 17);
     let publication = publish_single(
         &serving,
         placement,
@@ -59,7 +62,7 @@ fn caller_maximum_payload_denies_before_session_delivery_and_releases_allocation
         .unwrap();
     {
         let first = admitted.next_chunk().unwrap().unwrap();
-        assert_eq!(first.bytes(), &expected[..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]);
+        assert_eq!(first.bytes(), &expected[..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]);
     }
     let cancellation = admitted.cancel();
     assert_eq!(
@@ -68,21 +71,26 @@ fn caller_maximum_payload_denies_before_session_delivery_and_releases_allocation
     );
     assert_eq!(
         cancellation.observation().bytes_completed(),
-        worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
     );
     assert_eq!(
         cancellation.unread_payload_bytes(),
-        (expected.len() - worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES) as u64
+        (expected.len() - worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES) as u64
     );
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }
 
 #[test]
 fn public_extent_views_preserve_exact_over_pin_pressure_without_revoking_store_health() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("public-over-pin");
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&root);
-    let expected = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::payload(2 * worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 17);
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &root,
+        );
+    let expected = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::payload(2 * worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 17);
     let publication = publish_single(
         &serving,
         placement,
@@ -146,9 +154,11 @@ fn public_extent_views_preserve_exact_over_pin_pressure_without_revoking_store_h
         .expect("pre-effect pressure must not revoke Store health");
     assert_eq!(
         retry.next_chunk().unwrap().unwrap().bytes(),
-        &expected[..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]
+        &expected[..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]
     );
     drop(retry);
     drop(reader);
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }

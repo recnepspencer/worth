@@ -5,7 +5,7 @@
 //! and outside this envelope.
 
 #[allow(unused_imports)]
-use worth_store_testkit_store::physical_blob_journeys::checkpoint_capture_envelope::*;
+use worth_store_testkit::physical_blob_journeys::checkpoint_capture_envelope::*;
 
 #[test]
 fn checkpoint_capture_runs_on_its_standing_reservation_and_its_heap_fits_the_envelope() {
@@ -46,5 +46,5 @@ fn checkpoint_capture_child_role() {
     let root = std::path::PathBuf::from(
         std::env::var_os("WORTH_STORE_C11_BLOB_CHILD_ROOT").expect("checkpoint child root"),
     );
-    worth_store_testkit_store::physical_blob_journeys::checkpoint_capture_envelope::child(&root);
+    worth_store_testkit::physical_blob_journeys::checkpoint_capture_envelope::child(&root);
 }

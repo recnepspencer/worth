@@ -1,10 +1,10 @@
 #[allow(unused_imports)]
-use worth_store_testkit_store::physical_record_journeys::scan_journeys::*;
+use worth_store_testkit::physical_record_journeys::scan_journeys::*;
 use {
-    worth_store_testkit_store::durable_publication::root::publish_single,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::durable_publication::root::publish_single,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -91,7 +91,9 @@ fn whole_extent_materialization_mutant_is_replaced_by_deferred_scan_payload() {
     }));
     let logical_bytes = 17 * 65_536 + 7;
     let batch = worth_store::physical_runtime::RecordAppendBatch::builder()
-        .push_source(worth_store_testkit_store::stream_fixture::PatternSource::exact(logical_bytes))
+        .push_source(worth_store_testkit::stream_fixture::PatternSource::exact(
+            logical_bytes,
+        ))
         .build()
         .unwrap();
     let publication = publish_single(

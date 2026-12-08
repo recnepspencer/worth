@@ -7,7 +7,7 @@ pub(crate) use {
 };
 
 pub(crate) fn run(root: &Path) {
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(root);
     let residue = serving.observed_non_authoritative_residue();
     assert!(!serving.physical_recovery_evidence_damaged());
     let recovery_count = serving.physical_recovery_obligations().len();
@@ -24,12 +24,12 @@ pub(crate) fn run(root: &Path) {
         ));
         0
     } else {
-        worth_store_testkit_store::physical_record_journeys::scan_journeys::collect_scan(
+        worth_store_testkit::physical_record_journeys::scan_journeys::collect_scan(
             &serving, 17, 64_000,
         )
         .len()
     };
-    worth_store_testkit_store::scenario_process_evidence::emit_process("fresh-reopener", &serving);
+    worth_store_testkit::scenario_process_evidence::emit_process("fresh-reopener", &serving);
     println!(
         "C5_PUBLICATION_REOPEN {} {} {} {} {}",
         serving

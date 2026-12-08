@@ -11,9 +11,9 @@ pub(crate) use {
     worth_store::physical_runtime::RecordBootstrapDenial,
 };
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 pub(crate) fn foreign_format_policy() -> AdmittedPhysicalRecordResidencyPolicy {

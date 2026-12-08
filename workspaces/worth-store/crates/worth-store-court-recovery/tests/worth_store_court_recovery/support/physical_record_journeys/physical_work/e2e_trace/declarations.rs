@@ -24,9 +24,9 @@ pub(crate) use {
 
 pub(crate) use {
     crate::physical_record_journeys::physical_work::fixture::io_pressure::disjoint_io_pressure_fixture,
-    worth_store_testkit_store::physical_record_journeys::physical_work::dispatch::ready_read_work,
-    worth_store_testkit_store::physical_record_journeys::physical_work::executor::admitted_write,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
+    worth_store_testkit::physical_record_journeys::physical_work::dispatch::ready_read_work,
+    worth_store_testkit::physical_record_journeys::physical_work::executor::admitted_write,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
 };
 
 pub(crate) fn assert_causal_trace(

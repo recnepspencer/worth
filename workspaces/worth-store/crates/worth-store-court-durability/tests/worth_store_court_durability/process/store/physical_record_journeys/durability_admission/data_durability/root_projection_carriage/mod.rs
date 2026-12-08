@@ -1,8 +1,8 @@
 #[allow(unused_imports)] use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::data_durability::root_projection_carriage::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 #[test]

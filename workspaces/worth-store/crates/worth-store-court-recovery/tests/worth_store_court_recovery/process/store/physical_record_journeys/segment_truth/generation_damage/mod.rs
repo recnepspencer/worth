@@ -1,7 +1,7 @@
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -14,10 +14,10 @@ fn checksum_valid_zero_generation_in_an_unrelated_slot_is_artifact_damage() {
             format, placement, access, durability,
         )
     }));
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "zero-unrelated-slot-generation",
             1,
         ),
@@ -34,10 +34,9 @@ fn checksum_valid_zero_generation_in_an_unrelated_slot_is_artifact_damage() {
         root.join("families/records/segments/segment-0000000000000001-0000000000000001.pages");
     let mut bytes = std::fs::read(&page).unwrap();
     let second_slot_generation = 96..104;
-    worth_store_testkit_store::durable_frame_oracle::payload_mut(&mut bytes)
-        [second_slot_generation]
+    worth_store_testkit::durable_frame_oracle::payload_mut(&mut bytes)[second_slot_generation]
         .copy_from_slice(&0_u64.to_le_bytes());
-    worth_store_testkit_store::durable_frame_oracle::reseal(&mut bytes);
+    worth_store_testkit::durable_frame_oracle::reseal(&mut bytes);
     std::fs::write(page, bytes).unwrap();
 
     let reopened = success(open_record_store!(media(&root), |durability| {
@@ -71,10 +70,10 @@ fn checksum_valid_zero_page_generation_is_artifact_damage() {
             format, placement, access, durability,
         )
     }));
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "zero-page-generation",
             1,
         ),
@@ -88,7 +87,7 @@ fn checksum_valid_zero_page_generation_is_artifact_damage() {
         root.join("families/records/segments/segment-0000000000000001-0000000000000001.pages");
     let mut bytes = std::fs::read(&page).unwrap();
     bytes[28..36].copy_from_slice(&0_u64.to_le_bytes());
-    worth_store_testkit_store::durable_frame_oracle::reseal(&mut bytes);
+    worth_store_testkit::durable_frame_oracle::reseal(&mut bytes);
     std::fs::write(page, bytes).unwrap();
 
     let reopened = success(open_record_store!(media(&root), |durability| {
@@ -126,10 +125,10 @@ fn checksum_valid_zero_page_owner_identities_are_artifact_damage() {
                 format, placement, access, durability,
             )
         }));
-        let published = worth_store_testkit_store::durable_publication::root::publish_single(
+        let published = worth_store_testkit::durable_publication::root::publish_single(
             &serving,
             placement,
-            worth_store_testkit_store::durable_publication::material::certification_material(
+            worth_store_testkit::durable_publication::material::certification_material(
                 certification,
                 1,
             ),
@@ -143,7 +142,7 @@ fn checksum_valid_zero_page_owner_identities_are_artifact_damage() {
             root.join("families/records/segments/segment-0000000000000001-0000000000000001.pages");
         let mut bytes = std::fs::read(&page).unwrap();
         bytes[identity_range].copy_from_slice(&0_u64.to_le_bytes());
-        worth_store_testkit_store::durable_frame_oracle::reseal(&mut bytes);
+        worth_store_testkit::durable_frame_oracle::reseal(&mut bytes);
         std::fs::write(page, bytes).unwrap();
 
         let reopened = success(open_record_store!(media(&root), |durability| {

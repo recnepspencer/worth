@@ -20,8 +20,7 @@ pub(crate) use {
     crate::physical_blob_journeys::terminal_head_retirement::SCOPE,
 };
 pub(crate) use {
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::placement,
+    worth_store_testkit::fixture::admitted_blob_scope, worth_store_testkit::fixture::placement,
 };
 
 /// One published generation: its admitted release, and what its ended

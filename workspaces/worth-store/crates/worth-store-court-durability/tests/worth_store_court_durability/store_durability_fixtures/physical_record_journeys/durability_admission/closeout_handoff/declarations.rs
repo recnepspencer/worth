@@ -22,11 +22,11 @@ pub(crate) use {
     worth_store::physical_runtime::RecordAppendBatch,
 };
 
-pub(crate) use worth_store_testkit_store::physical_record_journeys::durability;
+pub(crate) use worth_store_testkit::physical_record_journeys::durability;
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 pub(crate) fn initialized(

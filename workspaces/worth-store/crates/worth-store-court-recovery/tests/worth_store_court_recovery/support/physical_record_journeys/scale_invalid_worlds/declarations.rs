@@ -64,7 +64,7 @@ pub(crate) fn missing_catalog(
     let original = std::fs::read(&catalog).unwrap();
     std::fs::remove_file(&catalog).unwrap();
     let worth_proof::TransitionOutcome::Denied(denial) = open_record_store!(
-        worth_store_testkit_store::physical_record_journeys::media(source),
+        worth_store_testkit::physical_record_journeys::media(source),
         |durability| worth_store::physical_runtime::PhysicalRecordOpen::new(
             format, access, durability
         )
@@ -75,7 +75,7 @@ pub(crate) fn missing_catalog(
     };
     let matched = denial.reason()
         == worth_store::physical_runtime::RecordBootstrapDenial::AmbiguousRecordFamilyResidue
-        && worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
+        && worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
             source,
             format.declaration(),
         )
@@ -97,7 +97,7 @@ pub(crate) fn checksum_damage(
     bytes[last] ^= 1;
     std::fs::write(&root, bytes).unwrap();
     let worth_proof::TransitionOutcome::Denied(denial) = open_record_store!(
-        worth_store_testkit_store::physical_record_journeys::media(source),
+        worth_store_testkit::physical_record_journeys::media(source),
         |durability| worth_store::physical_runtime::PhysicalRecordOpen::new(
             format, access, durability
         )
@@ -108,7 +108,7 @@ pub(crate) fn checksum_damage(
     };
     let matched = denial.reason()
         == worth_store::physical_runtime::RecordBootstrapDenial::CurrentRootDamaged
-        && worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
+        && worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
             source,
             format.declaration(),
         )
@@ -128,7 +128,7 @@ pub(crate) fn stale_manifest(
     let stale = source.join("families/records/roots/root-0000000000000001.manifest");
     std::fs::copy(stale, &current).unwrap();
     let matched = match open_record_store!(
-        worth_store_testkit_store::physical_record_journeys::media(source),
+        worth_store_testkit::physical_record_journeys::media(source),
         |durability| worth_store::physical_runtime::PhysicalRecordOpen::new(
             format, access, durability
         )
@@ -142,7 +142,7 @@ pub(crate) fn stale_manifest(
                 == worth_store::physical_runtime::RecordBootstrapDenial::CurrentRootDamaged;
             denial.into_runtime().close();
             damaged
-                && worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
+                && worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
                     source,
                     format.declaration(),
                 )
@@ -173,7 +173,7 @@ pub(crate) fn format_drift(source: &Path) -> bool {
         .admit(format)
         .unwrap();
     let worth_proof::TransitionOutcome::Denied(denial) = open_record_store!(
-        worth_store_testkit_store::physical_record_journeys::media(source),
+        worth_store_testkit::physical_record_journeys::media(source),
         |durability| worth_store::physical_runtime::PhysicalRecordOpen::new(
             format, access, durability
         )
@@ -184,11 +184,12 @@ pub(crate) fn format_drift(source: &Path) -> bool {
     let matched = matches!(
         denial.reason(),
         worth_store::physical_runtime::RecordBootstrapDenial::PhysicalRecordFormatMismatch(_)
-    ) && worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
-        source,
-        format.declaration(),
     )
-    .is_err();
+        && worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
+            source,
+            format.declaration(),
+        )
+        .is_err();
     denial.into_runtime().close();
     matched
 }
@@ -203,18 +204,17 @@ pub(crate) fn unpublished_residue(
     let candidate = source.join("staging/records/bootstrap-deadbeefdeadbeef.candidate");
     let candidate_bytes = std::fs::copy(&catalog, &candidate).unwrap();
     assert_eq!(candidate_bytes, std::fs::metadata(catalog).unwrap().len());
-    let reopened =
-        worth_store_testkit_store::physical_record_journeys::success(open_record_store!(
-            worth_store_testkit_store::physical_record_journeys::media(source),
-            |durability| {
-                worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)
-            }
-        ));
+    let reopened = worth_store_testkit::physical_record_journeys::success(open_record_store!(
+        worth_store_testkit::physical_record_journeys::media(source),
+        |durability| {
+            worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)
+        }
+    ));
     let excluded = reopened.observed_staging_residue()
         && reopened.publication_residue().staging_catalog_candidate()
         && reopened.observed_non_authoritative_residue()
         && matches!(
-            worth_store_testkit_store::durable_publication::wal_data::prepare_single(
+            worth_store_testkit::durable_publication::wal_data::prepare_single(
                 &reopened.record_submission(),
                 placement,
                 worth_store::physical_runtime::PhysicalManifestCapacityTransition::PreserveCurrent,
@@ -232,11 +232,12 @@ pub(crate) fn unpublished_residue(
             )
         );
     reopened.close();
-    let offline_prior = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
-        source,
-        format.declaration(),
-    )
-    .is_ok_and(|walk| !walk.placements().is_empty());
+    let offline_prior =
+        worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
+            source,
+            format.declaration(),
+        )
+        .is_ok_and(|walk| !walk.placements().is_empty());
     std::fs::remove_file(candidate).unwrap();
     excluded && offline_prior
 }
@@ -245,12 +246,13 @@ pub(crate) fn current_root_path(
     root: &Path,
     format: AdmittedPhysicalRecordFormat,
 ) -> std::path::PathBuf {
-    let generation = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
-        root,
-        format.declaration(),
-    )
-    .unwrap()
-    .root_generation();
+    let generation =
+        worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
+            root,
+            format.declaration(),
+        )
+        .unwrap()
+        .root_generation();
     root.join(format!(
         "families/records/roots/root-{generation:016x}.manifest"
     ))

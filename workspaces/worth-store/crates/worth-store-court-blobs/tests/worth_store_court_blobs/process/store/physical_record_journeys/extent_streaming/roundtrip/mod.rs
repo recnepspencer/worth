@@ -2,10 +2,10 @@
 use crate::physical_record_journeys::extent_streaming::roundtrip::*;
 
 use {
-    worth_store_testkit_store::durable_publication::root::publish_single,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::durable_publication::root::publish_single,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -21,7 +21,9 @@ fn mixed_batch_streams_extent_and_a_fresh_process_reads_with_seventeen_widths() 
     let logical_bytes = 1_048_613_u64;
     let batch = worth_store::physical_runtime::RecordAppendBatch::builder()
         .push_bytes(b"inline")
-        .push_source(worth_store_testkit_store::stream_fixture::PatternSource::exact(logical_bytes))
+        .push_source(worth_store_testkit::stream_fixture::PatternSource::exact(
+            logical_bytes,
+        ))
         .build()
         .unwrap();
     let writeback_baseline = crate::physical_record_journeys::extent_streaming::roundtrip::ExtentWritebackBaseline::capture(&serving);

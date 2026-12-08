@@ -1,6 +1,6 @@
 #[allow(unused_imports)] use crate::store_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::evacuation::*;
-use worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads;
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::manifest_fixture::current_extent_route, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::prepare_extent_rewrite, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::request};
+use worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads;
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::manifest_fixture::current_extent_route, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::prepare_extent_rewrite, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::request};
 use {worth_store_physical_format::DURABLE_EXTENT_FRAME_HEADER_BYTES, worth_store_physical_format::EXTENT_CHUNK_METADATA_BYTES};
 
 /// Uses the public minimum arena geometry and ordinary append/rewrite/release.
@@ -20,15 +20,14 @@ fn sparse_arena_producer_moves_live_extent_under_compaction_queue_authority() {
         )
         .admit(format)
         .unwrap();
-    let media = worth_store_testkit_store::physical_record_journeys::media(&root);
+    let media = worth_store_testkit::physical_record_journeys::media(&root);
     let durability = fill_durability(&media);
-    let serving = worth_store_testkit_store::physical_record_journeys::success(
-        media.initialize_record_store(
+    let serving =
+        worth_store_testkit::physical_record_journeys::success(media.initialize_record_store(
             worth_store::physical_runtime::PhysicalRecordInitialization::new(
                 format, placement, access, durability,
             ),
-        ),
-    );
+        ));
     // Rewrite only the first three ceiling-sized records to make arena 1 sparse.
     // Every remaining live source is beyond that ceiling and requires SourceCopy.
     let rewrite_payload = vec![77; 256 * 1024];
@@ -227,7 +226,7 @@ fn sparse_arena_producer_moves_live_extent_under_compaction_queue_authority() {
         )
         .unwrap();
     assert_eq!(
-        worth_store_testkit_store::physical_record_journeys::read_record(session, payload.len()).0,
+        worth_store_testkit::physical_record_journeys::read_record(session, payload.len()).0,
         payload
     );
     drop(reader);
@@ -245,12 +244,12 @@ fn sparse_arena_producer_moves_live_extent_under_compaction_queue_authority() {
     serving.close();
     let retirements = produced_retirement_payloads(&root);
     for action in [
-        worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent,
-        worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Completion,
+        worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent,
+        worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Completion,
     ] {
         assert!(
             retirements.iter().any(|retirement| {
-                retirement.kind == worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Extent
+                retirement.kind == worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Extent
                     && retirement.action == action
                     && retirement.arena_range == Some([source.arena, source.offset, source.length])
             }),

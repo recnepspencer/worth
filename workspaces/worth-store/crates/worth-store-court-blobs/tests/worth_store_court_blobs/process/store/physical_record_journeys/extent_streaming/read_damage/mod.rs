@@ -1,9 +1,9 @@
 use {std::io::Seek, std::io::Write};
 
 use {
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -16,32 +16,32 @@ fn streamed_read_damage_retains_the_completed_logical_range() {
             format, placement, access, durability,
         )
     }));
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "extent-streamed-read-damage",
             1,
         ),
         worth_store::physical_runtime::RecordAppendBatch::builder()
-            .push_source(worth_store_testkit_store::stream_fixture::PatternSource::exact(40_000))
+            .push_source(worth_store_testkit::stream_fixture::PatternSource::exact(
+                40_000,
+            ))
             .build()
             .unwrap(),
     );
     let path = root.join("families/records/arenas/arena-0000000000000001.data");
     let arena = std::fs::read(&path).unwrap();
     let second_chunk =
-        worth_store_testkit_store::durable_frame_oracle::first_arena_chunk_offset(&arena, 1);
+        worth_store_testkit::durable_frame_oracle::first_arena_chunk_offset(&arena, 1);
     let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
     const EXTENT_METADATA_BYTES: usize = 64;
-    const EXTENT_PAYLOAD_CAPACITY: usize = 16_384
-        - worth_store_testkit_store::durable_frame_oracle::HEADER_BYTES
-        - EXTENT_METADATA_BYTES;
+    const EXTENT_PAYLOAD_CAPACITY: usize =
+        16_384 - worth_store_testkit::durable_frame_oracle::HEADER_BYTES - EXTENT_METADATA_BYTES;
     file.seek(std::io::SeekFrom::Start(
         second_chunk
-            + (worth_store_testkit_store::durable_frame_oracle::HEADER_BYTES
-                + EXTENT_METADATA_BYTES
-                + 8) as u64,
+            + (worth_store_testkit::durable_frame_oracle::HEADER_BYTES + EXTENT_METADATA_BYTES + 8)
+                as u64,
     ))
     .unwrap();
     file.write_all(&[0xa5]).unwrap();
@@ -99,15 +99,15 @@ fn streamed_read_damage_retains_the_completed_logical_range() {
         "the damaged range stays damaged; it is never served"
     );
     drop(reread);
-    worth_store_testkit_store::durable_publication::root::publish_single(
+    worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "extent-streamed-read-damage",
             2,
         ),
         worth_store::physical_runtime::RecordAppendBatch::builder()
-            .push_source(worth_store_testkit_store::stream_fixture::PatternSource::exact(5))
+            .push_source(worth_store_testkit::stream_fixture::PatternSource::exact(5))
             .build()
             .unwrap(),
     );

@@ -25,10 +25,10 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::durable_publication,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::durable_publication,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -46,10 +46,10 @@ pub(crate) fn exercise_routing_corruption(parent: &std::path::Path, corruption: 
             format, placement, access, durability,
         )
     }));
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "segment-stale-placement",
             1,
         ),
@@ -69,19 +69,19 @@ pub(crate) fn exercise_routing_corruption(parent: &std::path::Path, corruption: 
     let mut block = std::fs::read(&block_path).unwrap();
     match corruption {
         crate::physical_record_journeys::segment_truth::RoutingCorruption::Unsorted => {
-            let payload = worth_store_testkit_store::durable_frame_oracle::payload_mut(&mut block);
+            let payload = worth_store_testkit::durable_frame_oracle::payload_mut(&mut block);
             let second = payload[128..216].to_vec();
             let third = payload[216..304].to_vec();
             payload[128..216].copy_from_slice(&third);
             payload[216..304].copy_from_slice(&second);
         }
         crate::physical_record_journeys::segment_truth::RoutingCorruption::Duplicate => {
-            let payload = worth_store_testkit_store::durable_frame_oracle::payload_mut(&mut block);
+            let payload = worth_store_testkit::durable_frame_oracle::payload_mut(&mut block);
             let second = payload[128..216].to_vec();
             payload[216..304].copy_from_slice(&second);
         }
         crate::physical_record_journeys::segment_truth::RoutingCorruption::CrossRoot => {
-            let payload = worth_store_testkit_store::durable_frame_oracle::payload_mut(&mut block);
+            let payload = worth_store_testkit::durable_frame_oracle::payload_mut(&mut block);
             let tree_identity = u64::from_le_bytes(payload[..8].try_into().unwrap());
             payload[..8].copy_from_slice(&(tree_identity + 1).to_le_bytes());
         }
@@ -91,15 +91,17 @@ pub(crate) fn exercise_routing_corruption(parent: &std::path::Path, corruption: 
 
     let root_path = root.join("families/records/roots/root-0000000000000002.manifest");
     let mut root_bytes = std::fs::read(&root_path).unwrap();
-    worth_store_testkit_store::durable_frame_oracle::payload_mut(&mut root_bytes)[68..72]
+    worth_store_testkit::durable_frame_oracle::payload_mut(&mut root_bytes)[68..72]
         .copy_from_slice(&block[44..48]);
     reseal_frame(&mut root_bytes);
     std::fs::write(&root_path, root_bytes).unwrap();
 
-    let error = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
+    let error =
+        worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
             &root,
-            format.declaration()
-        ).unwrap_err();
+            format.declaration(),
+        )
+        .unwrap_err();
     assert_eq!(
         error.kind(),
         worth_store_inspect::InspectionDenialKind::DamagedArtifact
@@ -119,7 +121,7 @@ pub(crate) fn exercise_routing_corruption(parent: &std::path::Path, corruption: 
 }
 
 pub(crate) fn reseal_frame(bytes: &mut [u8]) {
-    worth_store_testkit_store::durable_frame_oracle::reseal(bytes);
+    worth_store_testkit::durable_frame_oracle::reseal(bytes);
 }
 
 pub(crate) fn assert_inspection_denies_preparation(
@@ -128,7 +130,7 @@ pub(crate) fn assert_inspection_denies_preparation(
     material: u8,
 ) {
     assert!(matches!(
-        worth_store_testkit_store::durable_publication::wal_data::prepare_single(
+        worth_store_testkit::durable_publication::wal_data::prepare_single(
             &serving.certification_record_submission(),
             placement,
             worth_store::physical_runtime::PhysicalManifestCapacityTransition::PreserveCurrent,

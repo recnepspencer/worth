@@ -1,8 +1,8 @@
-use worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads;
-use {worth_store_testkit_store::durability_admission::managed_mutation::published_segments::segment_identity, worth_store_testkit_store::durability_admission::managed_mutation::published_segments::segment_names};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare_records, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
-use {worth_store_testkit_store::physical_record_journeys::manifest_fixture::current_extent_route};
+use worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads;
+use {worth_store_testkit::durability_admission::managed_mutation::published_segments::segment_identity, worth_store_testkit::durability_admission::managed_mutation::published_segments::segment_names};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare_records, worth_store_testkit::physical_record_journeys::serving_from_initialization};
+use {worth_store_testkit::physical_record_journeys::manifest_fixture::current_extent_route};
 
 #[test]
 fn retirement_waits_for_the_source_reader_then_releases_charge() {
@@ -72,9 +72,9 @@ fn retirement_waits_for_the_source_reader_then_releases_charge() {
             .map(|record| (record.action, record.artifact_id, record.generation))
             .collect::<Vec<_>>(),
         [
-            (worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent, retired.0, retired.1),
+            (worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent, retired.0, retired.1),
             (
-                worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Completion,
+                worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Completion,
                 retired.0,
                 retired.1
             ),
@@ -93,7 +93,7 @@ fn retirement_waits_for_the_source_reader_then_releases_charge() {
             > 0
     );
     serving.close();
-    let reopened = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let reopened = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert!(reopened.records().is_ok());
     reopened.close();
 }
@@ -108,7 +108,7 @@ fn reopened_store_keeps_displaced_rewrite_garbage() {
     completed(prepare_rewrite(&serving, placement, [46; 32]).execute());
     let charged = serving.certification_charged_growth_bytes();
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         serving.certification_charged_growth_bytes(),
         charged,
@@ -128,7 +128,7 @@ fn reopened_store_keeps_displaced_garbage_after_a_later_append() {
     completed(prepare(&serving, placement, [49; 32], b"after-rewrite").execute());
     let charged = serving.certification_charged_growth_bytes();
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         serving.certification_charged_growth_bytes(),
         charged,
@@ -150,7 +150,7 @@ fn reopened_store_keeps_each_publication_routing_bound() {
     }
     let charged = serving.certification_charged_growth_bytes();
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         serving.certification_charged_growth_bytes(),
         charged,
@@ -168,15 +168,14 @@ fn reopened_store_keeps_a_rewrite_routing_bound_at_the_height_boundary() {
         .manifest_capacity(worth_store::physical_runtime::ManifestEntryCapacity::new(2).unwrap())
         .admit(format)
         .unwrap();
-    let media = worth_store_testkit_store::physical_record_journeys::media(&root);
-    let durability = worth_store_testkit_store::physical_record_journeys::durability(&media);
-    let serving = worth_store_testkit_store::physical_record_journeys::success(
-        media.initialize_record_store(
+    let media = worth_store_testkit::physical_record_journeys::media(&root);
+    let durability = worth_store_testkit::physical_record_journeys::durability(&media);
+    let serving =
+        worth_store_testkit::physical_record_journeys::success(media.initialize_record_store(
             worth_store::physical_runtime::PhysicalRecordInitialization::new(
                 format, placement, access, durability,
             ),
-        ),
-    );
+        ));
     for ordinal in 0_u8..2 {
         let mut material = [77_u8; 32];
         material[0] = ordinal;
@@ -185,7 +184,7 @@ fn reopened_store_keeps_a_rewrite_routing_bound_at_the_height_boundary() {
     completed(prepare_rewrite(&serving, placement, [78; 32]).execute());
     let charged = serving.certification_charged_growth_bytes();
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         serving.certification_charged_growth_bytes(),
         charged,
@@ -207,15 +206,14 @@ fn reopened_store_keeps_a_capacity_transition_routing_bound() {
         .manifest_capacity(worth_store::physical_runtime::ManifestEntryCapacity::new(2).unwrap())
         .admit(format)
         .unwrap();
-    let media = worth_store_testkit_store::physical_record_journeys::media(&root);
-    let durability = worth_store_testkit_store::physical_record_journeys::durability(&media);
-    let serving = worth_store_testkit_store::physical_record_journeys::success(
-        media.initialize_record_store(
+    let media = worth_store_testkit::physical_record_journeys::media(&root);
+    let durability = worth_store_testkit::physical_record_journeys::durability(&media);
+    let serving =
+        worth_store_testkit::physical_record_journeys::success(media.initialize_record_store(
             worth_store::physical_runtime::PhysicalRecordInitialization::new(
                 format, wide, access, durability,
             ),
-        ),
-    );
+        ));
     let mut records = Vec::new();
     for ordinal in 0_u8..8 {
         records.push(vec![ordinal, 9, 9, 9]);
@@ -251,7 +249,7 @@ fn reopened_store_keeps_a_capacity_transition_routing_bound() {
     completed(prepared.execute());
     let charged = serving.certification_charged_growth_bytes();
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         serving.certification_charged_growth_bytes(),
         charged,
@@ -292,7 +290,7 @@ fn reopened_store_keeps_every_segment_from_one_batch() {
     );
     let charged = serving.certification_charged_growth_bytes();
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         serving.certification_charged_growth_bytes(),
         charged,
@@ -312,7 +310,7 @@ fn reopened_store_keeps_a_multi_page_rewrite_charge() {
     completed(prepare_rewrite(&serving, placement, [72; 32]).execute());
     let charged = serving.certification_charged_growth_bytes();
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         serving.certification_charged_growth_bytes(),
         charged,
@@ -353,7 +351,7 @@ fn reopened_store_keeps_an_extent_published_after_a_denied_reservation() {
         "the later append must publish a routed arena range"
     );
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(serving.certification_charged_growth_bytes(), charged);
     serving.close();
 }
@@ -375,7 +373,7 @@ fn reopened_store_keeps_the_published_extent_charge() {
     ));
     assert!(arena.is_file(), "the payload must publish an arena range");
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         serving.certification_charged_growth_bytes(),
         charged,

@@ -34,4 +34,4 @@ pub(crate) mod segment_truth;
 #[allow(dead_code, unused_imports)]
 #[path = "successor_scope_admission/mod.rs"]
 pub(crate) mod successor_scope_admission;
-pub(crate) use worth_store_testkit_store::physical_record_journeys::maintenance_interference;
+pub(crate) use worth_store_testkit::physical_record_journeys::maintenance_interference;

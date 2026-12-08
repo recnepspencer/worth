@@ -1,10 +1,10 @@
-#[allow(unused_imports)] use worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::*;
+#[allow(unused_imports)] use worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::*;
 
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::rewrite_redo::produced_rewrite_payloads};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
-use worth_store_testkit_store::physical_record_journeys::manifest_fixture::current_extent_route;
+use {worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads, worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::rewrite_redo::produced_rewrite_payloads};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::serving_from_initialization};
+use worth_store_testkit::physical_record_journeys::manifest_fixture::current_extent_route;
 
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_file, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_range_bytes, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::extent_payload};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_file, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_range_bytes, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::extent_payload};
 #[test]
 fn extent_rewrite_preserves_identity_and_bytes_then_retires_the_source_generation() {
     let parent = tempfile::tempdir().unwrap();
@@ -102,14 +102,14 @@ fn extent_rewrite_preserves_identity_and_bytes_then_retires_the_source_generatio
             .collect::<Vec<_>>(),
         [
             (
-                worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent,
-                worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Extent,
+                worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent,
+                worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Extent,
                 1,
                 1
             ),
             (
-                worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Completion,
-                worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Extent,
+                worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Completion,
+                worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Extent,
                 1,
                 1
             ),
@@ -119,7 +119,7 @@ fn extent_rewrite_preserves_identity_and_bytes_then_retires_the_source_generatio
     let charged = serving.certification_charged_growth_bytes();
     serving.close();
 
-    let reopened = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let reopened = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         reopened.certification_charged_growth_bytes(),
         charged,
@@ -147,7 +147,7 @@ fn reopened_store_keeps_the_displaced_extent_charged_and_retirable() {
     let charged = serving.certification_charged_growth_bytes();
     serving.close();
 
-    let reopened = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let reopened = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         reopened.certification_charged_growth_bytes(),
         charged,
@@ -241,7 +241,7 @@ fn a_twice_rewritten_extent_reopens_charged_for_both_displaced_generations() {
     let charged = serving.certification_charged_growth_bytes();
     serving.close();
 
-    let reopened = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let reopened = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(reopened.certification_charged_growth_bytes(), charged);
     reopened.retire_displaced_segment().unwrap();
     reopened.retire_displaced_segment().unwrap();
@@ -272,7 +272,7 @@ fn rewriting_one_of_several_extents_charges_and_retires_only_its_source() {
     let charged = serving.certification_charged_growth_bytes();
     serving.close();
 
-    let reopened = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let reopened = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(reopened.certification_charged_growth_bytes(), charged);
     reopened.retire_displaced_segment().unwrap();
     assert_eq!(current_extent_route(&root, identities[1]).generation, 2);

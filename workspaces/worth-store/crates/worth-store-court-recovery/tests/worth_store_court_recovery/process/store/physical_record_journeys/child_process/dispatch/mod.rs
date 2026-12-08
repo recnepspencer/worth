@@ -1,5 +1,5 @@
-use worth_store_testkit_store::child_process::{ROLE_ENV, ROOT_ENV};
-use worth_store_testkit_store::physical_record_journeys::{close_phase_crash, physical_work};
+use worth_store_testkit::child_process::{ROLE_ENV, ROOT_ENV};
+use worth_store_testkit::physical_record_journeys::{close_phase_crash, physical_work};
 
 #[test]
 fn physical_record_child_role() {

@@ -16,10 +16,10 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::allocation_probe::physical_record_journeys::allocations_during,
-    worth_store_testkit_store::durable_publication,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::allocation_probe::physical_record_journeys::allocations_during,
+    worth_store_testkit::durable_publication,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 pub(crate) fn batch() {
@@ -51,14 +51,16 @@ pub(crate) fn geometry(root: &Path) {
         .unwrap();
     let serving = serving_from_initialization(root);
     let batch = worth_store::physical_runtime::RecordAppendBatch::builder()
-        .push_source(worth_store_testkit_store::stream_fixture::PatternSource::exact(200))
+        .push_source(worth_store_testkit::stream_fixture::PatternSource::exact(
+            200,
+        ))
         .build()
         .unwrap();
     let writes_before = serving
         .media_counters()
         .attempts_for(worth_store_physical_backend::MediaOperationRole::PositionedWrite);
     let (result, allocations) = allocations_during(|| {
-        worth_store_testkit_store::durable_publication::wal_data::prepare_single(
+        worth_store_testkit::durable_publication::wal_data::prepare_single(
             &serving.record_submission(),
             placement,
             worth_store::physical_runtime::PhysicalManifestCapacityTransition::PreserveCurrent,

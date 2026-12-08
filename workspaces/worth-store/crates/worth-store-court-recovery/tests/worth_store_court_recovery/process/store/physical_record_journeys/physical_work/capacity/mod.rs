@@ -1,11 +1,11 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::physical_work::capacity::*;
 use tempfile::tempdir;
-use worth_store_testkit_store::physical_record_journeys::physical_work::dispatch::admitted_write;
+use worth_store_testkit::physical_record_journeys::physical_work::dispatch::admitted_write;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
 };
 
 #[test]
@@ -209,7 +209,7 @@ fn aggregate_scope_and_per_work_semantic_budgets_defer_before_retention() {
 
     let semantic_limited =
         worth_store::physical_runtime::PhysicalWorkCapacity::new(4, 1, 1_024, 1, 4).unwrap();
-    let reopened = worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile(
+    let reopened = worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile(
         root.path(),
         profile.with_capacity(semantic_limited),
     );

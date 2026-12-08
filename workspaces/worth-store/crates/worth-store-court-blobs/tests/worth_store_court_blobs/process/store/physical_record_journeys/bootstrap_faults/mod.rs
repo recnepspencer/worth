@@ -2,10 +2,10 @@
 use crate::physical_record_journeys::bootstrap_faults::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -16,7 +16,7 @@ fn zero_store_identity_remains_catalog_damage_not_rebind_authority() {
     let catalog = root.join("families/records/bootstrap.catalog");
     let mut bytes = std::fs::read(&catalog).unwrap();
     bytes[48..64].fill(0);
-    worth_store_testkit_store::durable_frame_oracle::reseal(&mut bytes);
+    worth_store_testkit::durable_frame_oracle::reseal(&mut bytes);
     std::fs::write(catalog, bytes).unwrap();
 
     let (format, _, access) = configuration();

@@ -39,10 +39,9 @@ pub(crate) use {
 
 pub(crate) use {
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::configuration,
-    worth_store_testkit_store::fixture::serving_from_initialization_with_placement_and_tail,
-    worth_store_testkit_store::fixture::serving_from_open_with_retained_wal_tail,
+    worth_store_testkit::fixture::admitted_blob_scope, worth_store_testkit::fixture::configuration,
+    worth_store_testkit::fixture::serving_from_initialization_with_placement_and_tail,
+    worth_store_testkit::fixture::serving_from_open_with_retained_wal_tail,
 };
 
 pub(crate) const CHUNK_BYTES: usize = 64 * 1024;

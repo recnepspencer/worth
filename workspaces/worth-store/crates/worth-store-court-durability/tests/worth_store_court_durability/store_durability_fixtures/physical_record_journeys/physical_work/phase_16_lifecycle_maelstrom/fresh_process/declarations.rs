@@ -23,7 +23,11 @@ pub(crate) fn spawn(root: &Path) -> FreshReopener {
         .expect("Phase 16 Store root has a parent")
         .join("phase-16-a-reopen.gate");
     let _ = std::fs::remove_file(&gate);
-    let mut command = worth_store_testkit_store::physical_record_journeys::child_process::invocation::child_command("phase16_maelstrom_reopener", root);
+    let mut command =
+        worth_store_testkit::physical_record_journeys::child_process::invocation::child_command(
+            "phase16_maelstrom_reopener",
+            root,
+        );
     let child = command
         .env(GATE_ENV, &gate)
         .stdout(std::process::Stdio::piped())
@@ -63,20 +67,20 @@ pub(crate) fn reopener(root: &Path) {
         gate.is_file(),
         "Phase 16 reopener never received the post-close gate"
     );
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(root);
     let generation = serving
         .observer()
         .acquisition_snapshot()
         .unwrap()
         .root_generation();
-    let records = worth_store_testkit_store::physical_record_journeys::scan_journeys::collect_scan(
+    let records = worth_store_testkit::physical_record_journeys::scan_journeys::collect_scan(
         &serving, 8, 64_000,
     );
     println!("C5_PHASE16_A_REOPEN {} {generation}", std::process::id());
     for (_, bytes) in records {
         println!(
             "C5_PHASE16_A_RECORD {}",
-            worth_store_testkit_store::child_process::locator_codec::hex(&bytes)
+            worth_store_testkit::child_process::locator_codec::hex(&bytes)
         );
     }
     std::io::stdout().flush().unwrap();

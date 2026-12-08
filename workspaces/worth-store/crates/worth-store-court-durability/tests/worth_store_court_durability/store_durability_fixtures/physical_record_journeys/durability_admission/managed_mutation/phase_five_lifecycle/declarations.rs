@@ -15,13 +15,13 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
-    worth_store_testkit_store::physical_record_journeys::serving_from_open,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::serving_from_open,
 };
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare,
+    worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed,
+    worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare,
 };
 
 pub(crate) fn prepare_with_deadline(

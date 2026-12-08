@@ -2,8 +2,8 @@ pub(crate) use tempfile::tempdir;
 pub(crate) use worth_proof::TransitionOutcome;
 
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
 };
 
 pub(crate) fn reopen_ignores_external_state(prefix: &str, bytes: &[u8], predicate: &str) {
@@ -14,9 +14,9 @@ pub(crate) fn reopen_ignores_external_state(prefix: &str, bytes: &[u8], predicat
     serving_from_initialization_with_work_profile(root.path(), profile.clone()).close();
     std::fs::write(&probe, bytes).unwrap();
 
-    let (format, _, access) = worth_store_testkit_store::physical_record_journeys::configuration();
+    let (format, _, access) = worth_store_testkit::physical_record_journeys::configuration();
     let reopened = open_record_store!(
-        worth_store_testkit_store::physical_record_journeys::media(root.path()),
+        worth_store_testkit::physical_record_journeys::media(root.path()),
         |durability| {
             worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)
                 .with_physical_work_profile(profile)

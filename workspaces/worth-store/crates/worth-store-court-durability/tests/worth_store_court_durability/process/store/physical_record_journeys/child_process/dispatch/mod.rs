@@ -1,10 +1,7 @@
 #[allow(unused_imports)]
 use crate::store_durability_fixtures::physical_record_journeys::child_process::dispatch::*;
 
-use {
-    worth_store_testkit_store::child_process::ROLE_ENV,
-    worth_store_testkit_store::child_process::ROOT_ENV,
-};
+use {worth_store_testkit::child_process::ROLE_ENV, worth_store_testkit::child_process::ROOT_ENV};
 
 #[test]
 fn physical_record_child_role() {

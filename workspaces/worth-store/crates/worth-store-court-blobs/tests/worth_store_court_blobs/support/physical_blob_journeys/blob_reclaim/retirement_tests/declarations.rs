@@ -34,10 +34,9 @@ pub(crate) use {
     worth_store::physical_runtime::BlobReclaimRetirement,
     worth_store::physical_runtime::PhysicalMutationDeadline,
     worth_store::physical_runtime::ServingPhysicalRuntime,
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::placement,
-    worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
+    worth_store_testkit::fixture::admitted_blob_scope, worth_store_testkit::fixture::placement,
+    worth_store_testkit::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::serving_from_open,
 };
 
 pub(crate) fn continuation_budget() -> BlobReclaimRetirementBudget {

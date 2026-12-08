@@ -5,9 +5,9 @@ use {
     crate::physical_durability_fixtures::durability_admission::idempotency_reopen::support::reseal_record_crc,
 };
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability,
-    worth_store_testkit_store::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability,
+    worth_store_testkit::physical_record_journeys::media,
 };
 
 #[test]
@@ -66,7 +66,7 @@ fn damaged_dirty_basis_remains_selectively_skipped_during_ordinary_reopen() {
     bytes[offset + 16] ^= 0x80;
     std::fs::write(&path, bytes).unwrap();
 
-    let reopened = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let reopened = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     let observation = reopened
         .durability_observation()
         .reopen()

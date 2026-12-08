@@ -1,9 +1,9 @@
 pub(crate) use {
     worth_store::physical_runtime::certification::CertificationPhysicalMutationCheckpoint,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed,
+    worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 pub(crate) const DROP_BOUNDARIES: [CertificationPhysicalMutationCheckpoint; 6] = [

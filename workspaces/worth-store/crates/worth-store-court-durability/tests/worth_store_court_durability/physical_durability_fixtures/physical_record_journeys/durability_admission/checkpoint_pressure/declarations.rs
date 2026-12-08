@@ -25,8 +25,8 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 pub(crate) fn dispatch_dirty_data(
@@ -55,7 +55,10 @@ pub(crate) fn durable_wal(
     material: PhysicalMutationIdempotencyMaterial,
     payload: &[u8],
 ) -> (WalDurablePhysicalMutation, u64) {
-    let prepared = worth_store_testkit_store::physical_record_journeys::durability_admission::wal_append::prepared(submission, placement, material, payload);
+    let prepared =
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_append::prepared(
+            submission, placement, material, payload,
+        );
     let appended = match submission
         .append_prepared_wal_group(worth_proof::NonEmpty::new(prepared, Vec::new()))
     {

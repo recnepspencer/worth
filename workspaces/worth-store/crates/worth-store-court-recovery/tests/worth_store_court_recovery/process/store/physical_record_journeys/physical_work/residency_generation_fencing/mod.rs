@@ -4,8 +4,8 @@ use crate::physical_record_journeys::physical_work::residency_generation_fencing
 use crate::physical_record_journeys::physical_work::serving_frame_residency::coordinate as cached_coordinate;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
 };
 
 #[test]

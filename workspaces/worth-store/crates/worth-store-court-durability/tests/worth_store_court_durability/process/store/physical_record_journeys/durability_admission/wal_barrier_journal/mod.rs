@@ -2,12 +2,12 @@
 use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::wal_barrier_journal::*;
 
 use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::wal_barrier::append;
-use worth_store_testkit_store::physical_record_journeys::configuration;
+use worth_store_testkit::physical_record_journeys::configuration;
 
 #[test]
 fn neither_a_wal_append_nor_its_barrier_journals_a_recovery_record() {
     let parent = tempfile::tempdir().unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_initialization(
         &parent.path().join("store"),
     );
     let (_, placement, _) = configuration();
@@ -74,8 +74,7 @@ fn neither_a_wal_append_nor_its_barrier_journals_a_recovery_record() {
 fn failed_wal_flush_writes_its_record_and_reopen_fences_it() {
     let parent = tempfile::tempdir().unwrap();
     let store_root = parent.path().join("store");
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization(&store_root)
-        .close();
+    worth_store_testkit::physical_record_journeys::serving_from_initialization(&store_root).close();
     let (serving, activations) = serving_with_faults(
         &store_root,
         &[(
@@ -89,8 +88,7 @@ fn failed_wal_flush_writes_its_record_and_reopen_fences_it() {
     );
     assert!(serving.close_plan().execute().requires_inspection());
 
-    let reopened =
-        worth_store_testkit_store::physical_record_journeys::serving_from_open(&store_root);
+    let reopened = worth_store_testkit::physical_record_journeys::serving_from_open(&store_root);
     let obligations = reopened.physical_recovery_obligations();
     assert_eq!(obligations.len(), 1);
     assert_eq!(
@@ -112,8 +110,7 @@ fn failed_wal_flush_writes_its_record_and_reopen_fences_it() {
 fn failed_wal_flush_whose_record_write_also_fails_reports_both_failures() {
     let parent = tempfile::tempdir().unwrap();
     let store_root = parent.path().join("store");
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization(&store_root)
-        .close();
+    worth_store_testkit::physical_record_journeys::serving_from_initialization(&store_root).close();
     let (serving, activations) = serving_with_faults(
         &store_root,
         &[
@@ -142,8 +139,7 @@ fn failed_wal_flush_whose_record_write_also_fails_reports_both_failures() {
 
     assert!(serving.close_plan().execute().requires_inspection());
     // Only the failed runtime fenced the flush: no record reaches reopen.
-    let reopened =
-        worth_store_testkit_store::physical_record_journeys::serving_from_open(&store_root);
+    let reopened = worth_store_testkit::physical_record_journeys::serving_from_open(&store_root);
     assert!(reopened.physical_recovery_obligations().is_empty());
     reopened.close();
 }

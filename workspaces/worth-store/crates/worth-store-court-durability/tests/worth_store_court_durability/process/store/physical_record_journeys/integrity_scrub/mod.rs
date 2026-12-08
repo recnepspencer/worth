@@ -1,12 +1,11 @@
 #[allow(unused_imports)]
-use worth_store_testkit_store::integrity_scrub::*;
+use worth_store_testkit::integrity_scrub::*;
 
 #[test]
 fn managed_scrub_reads_real_bytes_once_and_settles_background_resources() {
     let parent = tempfile::tempdir().unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
-        parent.path(),
-    );
+    let serving =
+        worth_store_testkit::physical_record_journeys::serving_from_initialization(parent.path());
     let target = target(&serving, parent.path());
     let before = serving.physical_work_counters().count_under_pressure(
         worth_store::physical_runtime::PhysicalWorkOperationFamily::ArtifactRangeRead,
@@ -56,9 +55,8 @@ fn managed_scrub_reads_real_bytes_once_and_settles_background_resources() {
 #[test]
 fn cancellation_pause_and_cross_handle_resume_do_not_read_or_replay() {
     let parent = tempfile::tempdir().unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
-        parent.path(),
-    );
+    let serving =
+        worth_store_testkit::physical_record_journeys::serving_from_initialization(parent.path());
     let target = target(&serving, parent.path());
     let mut first = serving
         .start_physical_integrity_scrub(request(&serving, target))
@@ -98,9 +96,8 @@ fn cancellation_pause_and_cross_handle_resume_do_not_read_or_replay() {
 #[test]
 fn close_terminates_retained_handle_and_releases_registration_capacity() {
     let parent = tempfile::tempdir().unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
-        parent.path(),
-    );
+    let serving =
+        worth_store_testkit::physical_record_journeys::serving_from_initialization(parent.path());
     let target = target(&serving, parent.path());
     let mut retained_tokens = Vec::new();
     for _ in 0..20 {
@@ -128,9 +125,8 @@ fn close_terminates_retained_handle_and_releases_registration_capacity() {
 #[test]
 fn damaged_selector_observation_never_repairs_or_revokes_serving_authority() {
     let parent = tempfile::tempdir().unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
-        parent.path(),
-    );
+    let serving =
+        worth_store_testkit::physical_record_journeys::serving_from_initialization(parent.path());
     let target = target(&serving, parent.path());
     let path = parent.path().join("families/records/root-current.selector");
     let mut damaged = std::fs::read(&path).unwrap();
@@ -162,9 +158,8 @@ fn damaged_selector_observation_never_repairs_or_revokes_serving_authority() {
 #[test]
 fn explicit_scope_rejects_duplicate_and_byte_limit_before_start() {
     let parent = tempfile::tempdir().unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
-        parent.path(),
-    );
+    let serving =
+        worth_store_testkit::physical_record_journeys::serving_from_initialization(parent.path());
     let target = target(&serving, parent.path());
     assert!(matches!(
         worth_store::physical_runtime::ManagedPhysicalIntegrityScrubRequest::new(

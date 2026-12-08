@@ -1,16 +1,17 @@
 use {std::io::Seek, std::io::Write};
 
-use worth_store_testkit_store::durable_publication::root::publish_single;
+use worth_store_testkit::durable_publication::root::publish_single;
 
 #[test]
 fn later_extent_damage_through_a_view_stays_local_and_releases_read_authority() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("damaged-view");
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&root);
-    let expected =
-        worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::payload(
-            40_000,
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &root,
         );
+    let expected =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::payload(40_000);
     let publication = publish_single(
         &serving,
         placement,
@@ -26,7 +27,7 @@ fn later_extent_damage_through_a_view_stays_local_and_releases_read_authority() 
     let extent = root.join("families/records/arenas/arena-0000000000000001.data");
     let arena = std::fs::read(&extent).unwrap();
     let second_chunk =
-        worth_store_testkit_store::durable_frame_oracle::first_arena_chunk_offset(&arena, 1);
+        worth_store_testkit::durable_frame_oracle::first_arena_chunk_offset(&arena, 1);
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .open(extent)
@@ -56,9 +57,9 @@ fn later_extent_damage_through_a_view_stays_local_and_releases_read_authority() 
         let first = session.next_chunk().unwrap().unwrap();
         assert_eq!(
             first.logical_range(),
-            0..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
+            0..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
         );
-        assert_eq!(first.bytes(), &expected[..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]);
+        assert_eq!(first.bytes(), &expected[..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]);
     }
     let failure = match session.next_chunk() {
         Err(failure) => failure,
@@ -73,7 +74,7 @@ fn later_extent_damage_through_a_view_stays_local_and_releases_read_authority() 
     );
     assert_eq!(
         failure.completed_range(),
-        0..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
+        0..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
     );
     assert_eq!(session.observation().generation_checks(), 2);
     assert_eq!(session.observation().generation_rejections(), 0);
@@ -106,8 +107,11 @@ fn later_extent_damage_through_a_view_stays_local_and_releases_read_authority() 
 fn cancelling_after_a_view_reports_unread_bytes_and_releases_the_held_frame() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("cancelled-view");
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&root);
-    let expected = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::payload(3 * worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 19);
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &root,
+        );
+    let expected = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::payload(3 * worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 19);
     let publication = publish_single(
         &serving,
         placement,
@@ -133,7 +137,7 @@ fn cancelling_after_a_view_reports_unread_bytes_and_releases_the_held_frame() {
 
     {
         let first = session.next_chunk().unwrap().unwrap();
-        assert_eq!(first.bytes(), &expected[..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]);
+        assert_eq!(first.bytes(), &expected[..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]);
     }
     assert_eq!(serving.observer().record_counters().read_sessions_live(), 1);
     let residency = serving.residency_observation().counters();
@@ -146,11 +150,11 @@ fn cancelling_after_a_view_reports_unread_bytes_and_releases_the_held_frame() {
 
     assert_eq!(
         cancellation.observation().bytes_completed(),
-        worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
     );
     assert_eq!(
         cancellation.unread_payload_bytes(),
-        (expected.len() - worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES) as u64
+        (expected.len() - worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES) as u64
     );
     assert!(!cancellation.delivery_was_complete());
     assert_eq!(serving.media_counters(), media_before_cancel);
@@ -162,15 +166,20 @@ fn cancelling_after_a_view_reports_unread_bytes_and_releases_the_held_frame() {
         residency.active_operation_bytes(),
         operation_bytes_before_read
     );
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }
 
 #[test]
 fn abort_during_extent_read_reports_runtime_release_without_accusing_bytes() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("aborted-view");
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&root);
-    let expected = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::payload(3 * worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 19);
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &root,
+        );
+    let expected = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::payload(3 * worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 19);
     let publication = publish_single(
         &serving,
         placement,
@@ -191,7 +200,7 @@ fn abort_during_extent_read_reports_runtime_release_without_accusing_bytes() {
         .unwrap();
 
     let first = session.next_chunk().unwrap().unwrap();
-    assert_eq!(first.bytes(), &expected[..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]);
+    assert_eq!(first.bytes(), &expected[..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]);
 
     let _shutdown = serving.abort();
     let failure = match session.next_chunk() {
@@ -205,6 +214,6 @@ fn abort_during_extent_read_reports_runtime_release_without_accusing_bytes() {
     );
     assert_eq!(
         failure.completed_range(),
-        0..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
+        0..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
     );
 }

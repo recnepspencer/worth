@@ -2,11 +2,11 @@
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 #[macro_use]
-extern crate worth_store_testkit_store;
+extern crate worth_store_testkit;
 
 #[global_allocator]
 static ALLOCATOR: &stats_alloc::StatsAlloc<std::alloc::System> =
-    worth_store_testkit_store::allocation_probe::physical_record_journeys::ALLOCATOR;
+    worth_store_testkit::allocation_probe::physical_record_journeys::ALLOCATOR;
 
 #[path = "worth_store_court_durability/compile_fail/mod.rs"]
 mod compile_fail;
