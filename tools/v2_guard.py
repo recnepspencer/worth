@@ -54,11 +54,6 @@ PROC_MACRO = "worth-macros"
 SEAMS = frozenset({
     "Media", "NodeStore", "Index", "Producer", "FactReader", "ReadView",
     "EffectDriver", "KeyProvider", "Clock"})
-# Named exemptions awaiting a decision; each is reported on every run.
-SEAM_EXEMPTIONS = {
-    ("worth-merge", "RetainedHistory"):
-        "verified ancestry-walk read seam (Verus spec functions); not yet on the sanctioned list",
-}
 DYN_STD = frozenset({"Fn", "FnMut", "FnOnce", "Error", "Display", "Debug", "Write", "Read", "Iterator"})
 MAX_FILE_LINES = 400
 MAX_PUB_GENERICS = 6
@@ -334,7 +329,8 @@ class Guard:
         unsafe_exempt = (name, local) == UNSAFE_EXEMPT_FILE
         if not unsafe_exempt:
             each(r"\bunsafe\b|allow\s*\(\s*unsafe_code", "unsafe code is forbidden outside worth-store os_synchronization.rs")
-        each(r"\bdyn\s+(?:(?:std|core)::any::)?Any\b", "`dyn Any` is banned")
+        each(r"\bdyn\s+(?:::)?(?:\w+\s*::\s*)*Any\b", "`dyn Any` is banned")
+        each(r"\b(?:std|core)\s*::\s*any\s*::\s*(?:\{[^}]*\bAny\b[^}]*\}|Any\b)", "`Any` erasure is banned")
         each(r"serde_json", "serde_json is banned in the core")
         each(r"\w*_for_test(?:s|ing)?\b", "`*_for_test` items are banned in non-test code")
         each(r"\bpub\s+mod\b", "`pub mod` is banned; re-export a curated surface")
@@ -357,7 +353,7 @@ class Guard:
         if name == PROC_MACRO:
             each(r"macro_rules", "worth-macros must not emit or define `macro_rules!`")
         self.check_macros(rel, code)
-        self.check_traits(name, rel, raw, code)
+        self.check_traits(rel, raw, code)
         self.check_structs(rel, raw, code)
         self.check_fns(rel, code)
         for m in re.finditer(r"\bpub\s+(?:enum|struct)\s+(\w+Error)\b", code):
@@ -376,13 +372,10 @@ class Guard:
             if re.search(r"\b" + m.group(1) + r"\s*!", body) and re.search(r":\s*tt\b", body):
                 self.error(f"{rel}:{line_of(code, m.start())}", f"`{m.group(1)}!` is a recursive TT-muncher")
 
-    def check_traits(self, name: str, rel: str, raw: str, code: str) -> None:
+    def check_traits(self, rel: str, raw: str, code: str) -> None:
         for m in re.finditer(r"\bpub\s+trait\s+(\w+)", code):
             trait = m.group(1)
             if trait in SEAMS or marked(raw, m.start(), "v2-guard: law-trait"):
-                continue
-            if (name, trait) in SEAM_EXEMPTIONS:
-                self.warn(f"{rel}:{line_of(code, m.start())}", f"seam `{trait}` exempt: {SEAM_EXEMPTIONS[(name, trait)]}")
                 continue
             self.error(f"{rel}:{line_of(code, m.start())}",
                        f"pub trait `{trait}` is neither a sanctioned seam nor marked `v2-guard: law-trait`")
@@ -404,6 +397,8 @@ class Guard:
             close = "}" if opener.group() == "{" else ")"
             body = code[opener.start() + 1:matching(code, opener.start(), opener.group(), close)]
             if any(re.match(r"(?:#\[[^\]]*\]\s*)*pub\s", f) for f in split_top(body)):
+                if marked(raw, m.start(), "#[cfg(verus_keep_ghost)]"):
+                    continue  # the verifier's view; compiled builds use another declaration
                 if not marked(raw, m.start(), "v2-guard: plain-data"):
                     self.error(f"{rel}:{line_of(code, m.start())}",
                                f"`{m.group(1)}` has pub fields without `// v2-guard: plain-data`")

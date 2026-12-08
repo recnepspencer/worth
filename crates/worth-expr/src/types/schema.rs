@@ -263,10 +263,19 @@ pub struct ExpressionSchemaBuilder {
 impl ExpressionSchemaBuilder {
     /// Declares a record. Field types may reference only earlier declarations.
     pub fn record<'a>(
-        mut self,
+        self,
         name: &str,
         version: u32,
         fields: impl IntoIterator<Item = (&'a str, ExpressionType)>,
+    ) -> Result<Self, Error> {
+        self.declare_record(name, version, fields.into_iter().collect())
+    }
+
+    fn declare_record(
+        mut self,
+        name: &str,
+        version: u32,
+        fields: Vec<(&str, ExpressionType)>,
     ) -> Result<Self, Error> {
         let name = self.nominal_name(name, version)?;
         let mut declared: Vec<(Box<str>, ExpressionType)> = Vec::new();

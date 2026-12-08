@@ -14,9 +14,20 @@ verus_items! {
     ///
     /// Every 128-bit integer difference negates exactly: `i128::MIN` reverts to
     /// `+2^127`, which `i128` cannot hold. Build one with [`SignedDelta::new`],
-    /// which gives zero its one sign.
+    /// which gives zero its one sign. Its fields are private, so no caller
+    /// outside this crate can build a negative zero.
+    #[cfg(not(verus_keep_ghost))]
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    // v2-guard: plain-data
+    pub struct SignedDelta {
+        pub(crate) sign: Sign,
+        pub(crate) magnitude: u128,
+    }
+
+    /// The verifier's view of [`SignedDelta`]. Verus refuses `pub open spec`
+    /// functions over private fields, so only the verification build sees
+    /// them public; every compiled build uses the private declaration.
+    #[cfg(verus_keep_ghost)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct SignedDelta {
         pub sign: Sign,
         pub magnitude: u128,
@@ -115,6 +126,14 @@ impl SignedDelta {
     /// Exact for every delta, `i128::MIN` included.
     pub fn negate(self) -> Self {
         negated(self)
+    }
+
+    pub const fn sign(self) -> Sign {
+        self.sign
+    }
+
+    pub const fn magnitude(self) -> u128 {
+        self.magnitude
     }
 
     pub const fn is_zero(self) -> bool {

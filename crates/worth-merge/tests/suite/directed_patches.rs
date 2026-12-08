@@ -181,6 +181,6 @@ fn the_least_i128_is_compensated_exactly() {
     let [opposite] = events.as_slice() else {
         panic!("one event is compensated by one: {events:?}");
     };
-    assert_eq!((opposite.event, opposite.weight.magnitude), (1, 1 << 127));
+    assert_eq!((opposite.event, opposite.weight.magnitude()), (1, 1 << 127));
     assert_eq!(opposite.weight.to_i128(), None, "beyond i128, and exact");
 }

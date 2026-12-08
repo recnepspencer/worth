@@ -14,6 +14,9 @@ for part in ("crates", "tools", "proofs"):
 shutil.copy(ROOT / "Cargo.toml", S / "Cargo.toml")
 
 
+NET_MANIFEST = '[package]\nname = "worth-net"\nversion = "0.1.0"\nedition = "2024"\n'
+
+
 def run():
     return subprocess.run([sys.executable, str(S/'tools/v2_guard.py')], capture_output=True, text=True).stdout
 base = run(); assert ' 0 errors' in base, base
@@ -41,7 +44,13 @@ cases = [
  ("doctest", 'crates/worth-exec/src/lib.rs', '//! ```\n', '//! ```\n' + '//! let _ = 1;\n'*15, 'caller doc-test is'),
  ("test name", 'crates/worth-exec/tests/suite.rs', '\nmod suite', '\n#[test]\nfn hardening_r4() {}\nmod suite', 'not named for a behaviour'),
  ("cfg test", 'crates/worth-exec/src/budget.rs', '\nuse ', '\n#[cfg(test)]\nmod t {}\nuse ', 'cfg(test)'),
- ("layout", None, None, None, 'only tests/suite.rs'),
+ ("layout", None, {'crates/worth-exec/tests/other.rs': '#[test]\nfn some_behaviour_holds() {}\n'}, None,
+  'only tests/suite.rs'),
+ ("dyn any path", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nuse std::any;\nfn f(_: &dyn any::Any) {}\nuse ', '`dyn Any`'),
+ ("any import", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nuse core::any::Any;\nuse ', '`Any` erasure is banned'),
+ ("dyn any outside 1-13", None, {'crates/worth-net/Cargo.toml': NET_MANIFEST,
+                                 'crates/worth-net/src/lib.rs': 'fn f(_: Box<dyn ::std::any::Any + Send>) {}\n'},
+  'crates/worth-net', 'crates/worth-net/src/lib.rs:1: `dyn Any` is banned'),
  ("clock", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nfn f() { let _ = std::time::Instant::now(); }\nuse ', 'OS time'),
  ("rng", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nfn f() { let _ = rand::thread_rng(); }\nuse ', 'OS randomness'),
  ("hashmap", 'crates/worth-merge/src/plan.rs', '\nuse ', '\nuse std::collections::HashMap;\nuse ', 'hash collections'),
@@ -51,9 +60,19 @@ cases = [
 ]
 fails = 0
 for label, rel, old, new, expect in cases:
-    if rel is None:  # a stray integration test beside the suite
-        extra = P('crates/worth-exec/tests/other.rs'); extra.write_text('#[test]\nfn some_behaviour_holds() {}\n')
-        out = run(); extra.unlink()
+    if rel is None:  # files planted beside the tree, and optionally a new workspace member
+        manifest = P('Cargo.toml').read_text()
+        if new:
+            P('Cargo.toml').write_text(manifest.replace('members = [', f'members = [\n    "{new}",', 1))
+        for planted, content in old.items():
+            P(planted).parent.mkdir(parents=True, exist_ok=True)
+            P(planted).write_text(content)
+        out = run()
+        for planted in old:
+            P(planted).unlink()
+        if new:
+            shutil.rmtree(P(new))
+        P('Cargo.toml').write_text(manifest)
     else:
         path = P(rel); text = path.read_text(); assert old in text, (label, old)
         path.write_text(text.replace(old, new, 1)); out = run(); path.write_text(text)

@@ -1,5 +1,5 @@
-//! Exact numbers and civil dates keep one representation per value.
-use worth_value::{BigInt, CivilDate, Decimal, Error, Timestamp};
+//! Exact numbers, floats and civil dates keep one representation per value.
+use worth_value::{BigInt, CanonicalF32, CanonicalF64, CivilDate, Decimal, Error, Timestamp};
 
 #[test]
 fn decimals_normalize_and_order_numerically() {
@@ -63,4 +63,37 @@ fn civil_dates_convert_between_days_and_calendar_fields() {
         Timestamp::from_unix_micros(-1).utc_date().to_ymd(),
         (1969, 12, 31)
     );
+}
+
+#[test]
+fn floats_order_numerically_with_one_nan_above_everything() {
+    let wide: Vec<_> = [
+        f64::NEG_INFINITY,
+        -1.0,
+        -0.0,
+        0.0,
+        1.0,
+        f64::INFINITY,
+        f64::NAN,
+    ]
+    .map(CanonicalF64::from_f64)
+    .to_vec();
+    assert!(wide.windows(2).all(|pair| pair[0] < pair[1]), "{wide:?}");
+    let narrow: Vec<_> = [
+        f32::NEG_INFINITY,
+        -1.0,
+        -0.0,
+        0.0,
+        1.0,
+        f32::INFINITY,
+        f32::NAN,
+    ]
+    .map(CanonicalF32::from_f32)
+    .to_vec();
+    assert!(
+        narrow.windows(2).all(|pair| pair[0] < pair[1]),
+        "{narrow:?}"
+    );
+    let negative_nan = CanonicalF64::from_f64(-f64::NAN);
+    assert_eq!(negative_nan, CanonicalF64::from_f64(f64::NAN));
 }

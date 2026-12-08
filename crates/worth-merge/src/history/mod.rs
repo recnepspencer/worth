@@ -51,6 +51,7 @@ verus_items! {
 }
 
 /// The history a walk reads. The owner answers for every commit it retains.
+// v2-guard: law-trait
 #[cfg(not(verus_keep_ghost))]
 pub trait RetainedHistory {
     fn read(&self, commit: u64) -> Option<RetainedCommit>;
@@ -60,6 +61,7 @@ pub trait RetainedHistory {
 verus! {
     /// The history a walk reads. `generation`, `mainline` and `source` describe
     /// every commit that ever existed; `read` answers only for retained ones.
+    // v2-guard: law-trait
     pub trait RetainedHistory {
         spec fn retained(&self, commit: u64) -> bool;
         spec fn generation(&self, commit: u64) -> u64;
