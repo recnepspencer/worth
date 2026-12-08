@@ -351,6 +351,13 @@ impl<'media> PhysicalRecordArtifactTree<'media> {
     ) -> ArtifactTreeFile {
         self.directories.artifact(artifact)
     }
+
+    pub(in crate::physical_runtime) fn artifact_directory(
+        &self,
+        artifact: RecordArtifactFile,
+    ) -> &ArtifactTreeDirectory {
+        self.directories.artifact_directory(artifact)
+    }
 }
 
 impl RecordArtifactDirectories {
