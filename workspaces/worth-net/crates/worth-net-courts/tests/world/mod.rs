@@ -1,5 +1,6 @@
 mod program;
 mod schema;
+mod streaming;
 
 use std::{
     path::Path,
@@ -24,6 +25,7 @@ pub(super) use program::Documents;
 use program::{identity, Audience, MethodIdentity};
 use schema::ReadRestricted;
 pub(super) use schema::{ChangeDocument, DocumentSchema, ReadDocument};
+pub(super) use streaming::{DocumentStatus, SetGrant, SetPrivateRevision};
 
 pub(super) type Server = worth_http::facade::WorthHttpServer<DocumentSchema, Documents>;
 
@@ -59,6 +61,51 @@ pub(super) fn memory() -> Server {
         .unwrap()
 }
 
+pub(super) fn streaming(
+    policy: worth_http::facade::streaming::LiveStreamPolicy,
+) -> (
+    Server,
+    worth_query_host::facade::WorthQueryOwnedSession<DocumentSchema, Documents>,
+) {
+    use worth_http::facade::streaming::{
+        BackpressurePolicy, LiveStreamPolicy, WebSocketSubprotocol,
+    };
+
+    let home = program::open_documents(None, true, true);
+    let writer = home
+        .local_session(local_principal(), home.clock())
+        .unwrap()
+        .into_owned();
+    let disconnect = LiveStreamPolicy {
+        backpressure: BackpressurePolicy::DisconnectOnLag {
+            max_buffered_frames: 2,
+        },
+        ..policy
+    };
+    let router = WorthHttpRouter::builder()
+        .route_live_sse::<ReadRestricted, _>("/live/{document}", PathExtractor, policy)
+        .route_live_sse::<ReadRestricted, _>("/lag/{document}", PathExtractor, disconnect)
+        .websocket_query::<ReadRestricted>("documents")
+        .websocket_observed::<DocumentStatus>("status")
+        .route_websocket("/v1/ws", WebSocketSubprotocol::WorthReactiveV1, policy)
+        .route_websocket("/v1/lag", WebSocketSubprotocol::WorthReactiveV1, disconnect)
+        .build()
+        .unwrap();
+    let server = Server::builder(home, router)
+        .with_limits(HttpLimits {
+            request_timeout: Duration::from_secs(900),
+            ..HttpLimits::default()
+        })
+        .with_authentication(HttpAuthentication::new(
+            TokenVerifier,
+            WorthQueryAuthenticationAudience::of(Audience),
+            WorthQueryAuthenticationMethod::of(MethodIdentity),
+        ))
+        .build()
+        .unwrap();
+    (server, writer)
+}
+
 pub(super) fn local_principal() -> WorthQueryLocalProcessPrincipal {
     WorthQueryLocalProcessPrincipal::new(
         identity("writer"),
@@ -67,6 +114,24 @@ pub(super) fn local_principal() -> WorthQueryLocalProcessPrincipal {
         Duration::from_secs(600),
     )
     .unwrap()
+}
+
+pub(super) fn disable_writer(
+    writer: &worth_query_host::facade::WorthQueryOwnedSession<DocumentSchema, Documents>,
+) {
+    writer
+        .with_session(|session| {
+            let global = session.global();
+            let action = schema::accounts::SetPrincipalStatus {
+                directory: "writers".into(),
+                identity: identity("writer"),
+                enabled: false,
+            }
+            .action(&global)
+            .unwrap();
+            global.run(action).unwrap();
+        })
+        .unwrap();
 }
 
 impl HttpRpcProgram for Documents {

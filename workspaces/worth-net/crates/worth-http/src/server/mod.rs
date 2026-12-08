@@ -14,9 +14,11 @@ use worth_query_host::{Home, InstallableProgram};
 use crate::{
     auth::AdmittedHttpAuthentication,
     protocol::{BranchHeaderPolicy, HttpDisclosurePosture},
+    realtime::LiveWorker,
     router::WorthHttpRouter,
 };
 use admission::{AdmissionRefused, HttpAdmissionGate};
+pub(crate) use admission::{ConnectionLease, Phase, RequestLease};
 
 pub use config::{HttpLimits, HttpTlsPolicy, WorthHttpServerBuilder};
 pub use lifecycle::{HttpDrainError, HttpDrainReport, HttpServerHandle};
@@ -74,9 +76,10 @@ struct Server<S: ApplicationSchema, P: InstallableProgram<Schema = S>> {
     tls: HttpTlsPolicy,
     disclosure: HttpDisclosurePosture,
     branches: BranchHeaderPolicy,
-    opened_sessions: AtomicU64,
+    opened_sessions: Arc<AtomicU64>,
     drain: tokio::sync::Mutex<()>,
     closed: tokio::sync::Notify,
+    live_worker: Mutex<Option<LiveWorker>>,
 }
 
 impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpServer<S, P> {
@@ -112,9 +115,10 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpServer<S,
                 tls,
                 disclosure: config.disclosure,
                 branches: config.branches,
-                opened_sessions: AtomicU64::new(0),
+                opened_sessions: Arc::new(AtomicU64::new(0)),
                 drain: tokio::sync::Mutex::new(()),
                 closed: tokio::sync::Notify::new(),
+                live_worker: Mutex::new(None),
             }),
         })
     }

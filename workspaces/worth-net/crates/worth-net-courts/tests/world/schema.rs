@@ -13,7 +13,7 @@ use worth_query_host::facade::{
     primary_graph::WorthQueryOperationBodyDenial, worth_query_principal_registry,
 };
 
-const NAMESPACE: ApplicationIdentityNamespace =
+pub(super) const NAMESPACE: ApplicationIdentityNamespace =
     worth_query_identity_namespace!("worth.http.court.v1");
 
 #[derive(Clone, Copy, WorthQuerySchema)]
@@ -178,6 +178,7 @@ pub struct DocumentRow {
     #[worth_query(equality, unique, read_only)]
     pub document: u64,
     pub revision: u64,
+    pub private_revision: u64,
 }
 
 worth_query_ability!(pub DiscloseRestricted scoped_to Document, in DocumentSchema);
@@ -249,6 +250,7 @@ impl HttpQueryRoute<ReadDocument> for Documents {}
 #[worth_query(schema = DocumentSchema, context = Author, namespace = NAMESPACE, member,
     result = DocumentView, root = Document,
     scope = DocumentRow::COL.document, cardinality = ExactlyOne, limits = 1,
+    live = whole_result,
     ability = DiscloseRestricted::reference())]
 pub struct ReadRestricted {
     #[worth_query(scope)]

@@ -9,7 +9,7 @@ use worth_query_host::facade::admission::authenticated_principal::WorthQueryCanc
 use super::HttpLimits;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Phase {
+pub(crate) enum Phase {
     Serving,
     Draining,
     Forced,
@@ -167,10 +167,10 @@ impl HttpAdmissionGate {
     }
 }
 
-pub(super) struct RequestLease {
+pub(crate) struct RequestLease {
     gate: Arc<HttpAdmissionGate>,
     id: u64,
-    pub(super) cancellation: WorthQueryCancellationSource,
+    pub(crate) cancellation: WorthQueryCancellationSource,
     permit: Option<OwnedSemaphorePermit>,
 }
 
@@ -185,7 +185,7 @@ impl Drop for RequestLease {
     }
 }
 
-pub(super) struct ConnectionLease {
+pub(crate) struct ConnectionLease {
     gate: Arc<HttpAdmissionGate>,
     permit: Option<OwnedSemaphorePermit>,
 }

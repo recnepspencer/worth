@@ -118,6 +118,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> HttpServerHandle<S
 
     async fn close_home(&self) -> Result<(), HttpDrainError<P>> {
         let inner = &self.inner;
+        inner.live_worker.lock().unwrap().take();
         loop {
             let completed = inner.closed.notified();
             {

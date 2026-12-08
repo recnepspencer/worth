@@ -4,7 +4,7 @@ dev_only_dependencies = ["worth-dst"]
 [[source_dependency_allowlists]]
 workspace_manifest = "workspaces/worth-net/Cargo.toml"
 sources = ["worth-http"]
-allowed_targets = ["worth-foundational", "worth-query-decl", "worth-query-host", "bytes", "http", "http-body", "http-body-util", "hyper", "hyper-util", "rustls", "tokio", "tokio-rustls", "serde", "serde_json", "serde_urlencoded", "form_urlencoded", "percent-encoding", "x509-parser"]
+allowed_targets = ["worth-foundational", "worth-query-decl", "worth-query-host", "bytes", "data-encoding", "futures-util", "http", "http-body", "http-body-util", "hyper", "hyper-util", "ring", "rustls", "tokio", "tokio-rustls", "serde", "serde_json", "serde_urlencoded", "form_urlencoded", "percent-encoding", "x509-parser"]
 guidance = "HTTP serves the public Query facades directly over the bounded network stack."
 
 [[source_dependency_allowlists.dependency_contracts]]

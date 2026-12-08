@@ -8,7 +8,7 @@ use crate::protocol::ProblemDetails;
 pub struct HttpInput<'a> {
     pub uri: &'a Uri,
     pub body: &'a [u8],
-    pub(super) pattern: &'a str,
+    pub(crate) pattern: &'a str,
 }
 
 impl HttpInput<'_> {

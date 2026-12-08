@@ -18,13 +18,15 @@ use worth_query_host::{
 use super::HttpInput;
 use crate::protocol::{HttpDisclosurePosture, HttpResponse, ProblemDetails, ProtocolHeaders};
 
-pub(crate) enum RouteKind<S, P> {
+pub(crate) enum RouteKind<S: ApplicationSchema, P: InstallableProgram<Schema = S>> {
     Liveness,
     Readiness,
     Endpoint(Box<dyn Endpoint<S, P>>),
+    Sse(Box<dyn crate::realtime::SseEndpoint<S, P>>),
+    Socket(crate::realtime::SocketRoute<P>),
 }
 
-pub(crate) struct Route<S, P> {
+pub(crate) struct Route<S: ApplicationSchema, P: InstallableProgram<Schema = S>> {
     pub(crate) pattern: String,
     pub(crate) allow_anonymous: bool,
     pub(crate) kind: RouteKind<S, P>,
@@ -60,7 +62,7 @@ pub(crate) struct EndpointCall<'a, S, P: InstallableProgram<Schema = S>> {
 }
 
 impl<'a, S: ApplicationSchema, P: InstallableProgram<Schema = S>> EndpointCall<'a, S, P> {
-    pub(super) fn session(&self) -> Result<Session<'a, P>, ProblemDetails> {
+    pub(crate) fn session(&self) -> Result<Session<'a, P>, ProblemDetails> {
         crate::auth::check_interruption(self.scope)?;
         let principal = self.principal.ok_or_else(ProblemDetails::unauthenticated)?;
         self.opened_sessions.fetch_add(1, Ordering::Relaxed);

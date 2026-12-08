@@ -36,6 +36,29 @@ accepting custody.
   `HttpDisclosurePosture::HideExistence` uses one representation for
   denied access and missing resources.
 
+## Live subscriptions
+
+Use `route_live_sse` for an authenticated whole-result live query. Each
+event carries the current result as JSON and a signed event ID scoped to the
+admitted query, branch, principal, and route. Send that ID as
+`Last-Event-ID` to continue the sequence from a fresh snapshot. Reconnect
+without the cursor after a server process restart or an invalid cursor response.
+Heartbeat comments keep an idle stream open.
+
+Register typed sources with `websocket_query` and `websocket_observed`
+before mounting `route_websocket`. Clients offer `worth.reactive.v1` over
+HTTP/1.1 and use a numeric subscription ID to multiplex snapshots and
+observations. The route documentation specifies the JSON messages. The
+installed observation ability governs each keyed read.
+
+`LiveStreamPolicy` selects whether pending governed changes coalesce or end
+the connection on lag. Its frame capacity is 1 to 1024. Individual JSON
+messages are limited to the smaller of the HTTP body limit and 64 KiB.
+Lag and revocation end SSE with `lagged` or `revoked` and close WebSockets
+with codes 4008 or 4003. The transport re-admits authority before it encodes
+any snapshot, including the first frame. Idle streams also recheck independent
+global principal changes and process-local observations every 100 ms.
+
 ## Serving and shutdown
 
 Call `listen` on a Tokio runtime. Plaintext requires a loopback address
@@ -53,5 +76,8 @@ Call `server.handle().graceful_shutdown(grace).await` to fence admission,
 drain HTTP connections, and close the Home through the public Query close
 boundary. Late requests reaching the HTTP service receive a retryable 503.
 Hyper also closes or refuses new streams as its wire drain takes effect.
+The fence ends SSE bodies and sends WebSocket close code 1001. Upgraded
+sockets remain charged to their original connection and request limits
+until they settle.
 If grace expires, outstanding requests are cancelled and a subsequent call
 can await settlement. Home close refusals return the retained Query owner.
