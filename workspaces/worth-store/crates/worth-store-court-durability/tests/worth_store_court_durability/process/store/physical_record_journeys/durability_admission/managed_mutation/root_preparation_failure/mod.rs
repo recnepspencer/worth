@@ -1,8 +1,8 @@
 use {
     worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare_records,
     worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
 };
+use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::materialized_append::prepare_materialized_append;
 
 #[test]
 fn managed_root_preparation_preserves_cause_without_erasing_durable_wal() {
@@ -10,7 +10,8 @@ fn managed_root_preparation_preserves_cause_without_erasing_durable_wal() {
         let parent = tempfile::tempdir().unwrap();
         let serving = serving_from_initialization(&parent.path().join("store"));
         let (_, placement, _) = configuration();
-        let prepared = prepare_records(&serving, placement, [0xd8; 32], &[b"root-failure"]);
+        let prepared =
+            prepare_materialized_append(&serving, placement, [0xd8; 32], b"root-failure");
         let identity = prepared.mutation_identity();
         let gate = serving.certification_pause_physical_mutation_at(
             worth_store::physical_runtime::certification::CertificationPhysicalMutationCheckpoint::AfterDataSettlement,

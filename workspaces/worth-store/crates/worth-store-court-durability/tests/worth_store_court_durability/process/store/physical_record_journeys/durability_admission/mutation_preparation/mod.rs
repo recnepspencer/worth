@@ -216,12 +216,17 @@ fn source_failure_and_released_or_foreign_authority_remain_pre_effect() {
     assert!(matches!(
         submission
             .prepare_durable_append(
-                worth_store::physical_runtime::RecordAppendBatch::try_from_iter([b"closed".as_slice()]).unwrap(),
+                worth_store::physical_runtime::RecordAppendBatch::try_from_iter([
+                    b"closed".as_slice()
+                ])
+                .unwrap(),
                 placement,
                 request(key),
             )
             .into_raw(),
-        worth_proof::TransitionOutcome::Stale(worth_store::physical_runtime::PhysicalMutationPreparationStale::PublicationAuthorityReleased)
+        worth_proof::TransitionOutcome::Stale(
+            worth_store::physical_runtime::PhysicalMutationPreparationStale::AdmissionStopped
+        )
     ));
 }
 

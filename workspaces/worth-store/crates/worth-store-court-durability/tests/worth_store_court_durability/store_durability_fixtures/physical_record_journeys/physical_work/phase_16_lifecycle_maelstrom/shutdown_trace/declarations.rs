@@ -14,6 +14,7 @@ pub(crate) use {
     worth_store::physical_runtime::PhysicalWorkExecutionOutcome,
     worth_store::physical_runtime::PhysicalWorkIdentity,
     worth_store::physical_runtime::PhysicalWorkPreEffectDenial,
+    worth_store::physical_runtime::ServingPhysicalRuntime,
 };
 pub(crate) use {
     worth_store_physical_format::RecordArtifactFile,
@@ -38,15 +39,14 @@ pub(crate) fn close_and_finish(
     let abandoned = crate::store_durability_fixtures::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::workflows::ready_read(&world.serving, world.fixture.reads[0].clone());
     let abandoned_identity = abandoned.intent().identity();
     drop(abandoned);
-    let close = world.serving.close_plan();
     world.gates.close_read_activation.arm().unwrap();
-    let (closed, close_read) = execute_dispatched_close(
-        close,
+    let (plan, close_read) = drain_dispatched_read(
+        world.serving,
         close_execution,
         close_read,
         &world.gates.close_read,
-        hot_pin,
     );
+    let closed = execute_fenced_close(plan, hot_pin);
     assert!(world.gates.close_read_activation.is_consumed());
     assert_eq!(
         close_read.settled().evidence().fate(),
@@ -95,41 +95,47 @@ pub(crate) fn prewarmed_writeback_pin(
     }
 }
 
-pub(crate) fn execute_dispatched_close(
-    close: PhysicalStoreClosePlan,
+fn drain_dispatched_read(
+    serving: ServingPhysicalRuntime,
     execution: PhysicalWorkExecution,
     command: PhysicalExecutorCommand,
     media_gate: &MediaPauseGate,
-    hot_pin: HotPinFence,
-) -> (PhysicalStoreCloseOutcome, PhysicalWorkExecutionOutcome) {
-    let progress = close.observation();
+) -> (PhysicalStoreClosePlan, PhysicalWorkExecutionOutcome) {
+    use worth_store::physical_runtime::{
+        PhysicalMutationIdempotencyIssuanceDenial, PhysicalMutationIdempotencyMaterial,
+        ShutdownFenceDenial,
+    };
+
+    let submission = serving.record_submission();
     std::thread::scope(|scope| {
         let effect = scope.spawn(move || execution.execute_physical_work(command));
-        wait_until(|| media_gate.reached_context().is_some());
+        if !wait_until(|| media_gate.reached_context().is_some()) {
+            media_gate.release();
+            panic!("the admitted read never reached its backend gate");
+        }
         let gated_operation = media_gate
             .reached_context()
-            .and_then(|context| context.operation())
-            .expect("dispatched close gate must bind an identified operation");
-        let closing = scope.spawn(move || close.execute());
-        wait_until(|| {
-            progress
-                .reached(worth_store::physical_runtime::PhysicalStoreClosePhase::AdmissionStopped)
+            .and_then(|context| context.operation());
+        let closing = scope.spawn(move || serving.close_plan());
+        let fenced = wait_until(|| {
+            matches!(
+                submission
+                    .issue_idempotency_key(PhysicalMutationIdempotencyMaterial::new([0xf0; 32])),
+                Err(PhysicalMutationIdempotencyIssuanceDenial::Shutdown(
+                    ShutdownFenceDenial::ShuttingDown
+                ))
+            )
         });
-        assert!(matches!(
-            hot_pin.residency.pin_exact(hot_pin.coordinate),
-            Err(worth_store::physical_runtime::CertificationFrameReadFailure::PhysicalWork(
-                worth_store::physical_runtime::CertificationFrameWorkFailure::PreEffect(
-                    worth_store::physical_runtime::PhysicalWorkPreEffectDenial::AdmissionStopped
-                )
-            ))
-        ));
-        assert!(!progress.reached(
-            worth_store::physical_runtime::PhysicalStoreClosePhase::DispatchSettlementComplete
-        ));
-        assert!(!progress
-            .reached(worth_store::physical_runtime::PhysicalStoreClosePhase::MediaReleased));
+        // The serving fence drains the admitted read before handing media
+        // custody to the termination director.
+        let drain_pending = !closing.is_finished();
         media_gate.release();
-        let closed = closing.join().unwrap();
+        assert!(fenced, "close must fence new serving calls");
+        assert!(
+            drain_pending,
+            "close must drain the paused read before taking media"
+        );
+        let plan = closing.join().unwrap();
         let effect = effect.join().unwrap().unwrap();
         assert_eq!(
             effect
@@ -137,10 +143,35 @@ pub(crate) fn execute_dispatched_close(
                 .effect_identity()
                 .expect("dispatched close read must retain its backend identity")
                 .backend_operation(),
-            gated_operation
+            gated_operation.expect("dispatched close gate must bind an identified operation")
         );
-        (closed, effect)
+        (plan, effect)
     })
+}
+
+fn execute_fenced_close(
+    plan: PhysicalStoreClosePlan,
+    hot_pin: HotPinFence,
+) -> PhysicalStoreCloseOutcome {
+    let progress = plan.observation();
+    let admission_stopped = plan.certification_pause_at(PhysicalStoreClosePhase::AdmissionStopped);
+    let closing = std::thread::spawn(move || plan.execute());
+    let reached = admission_stopped.await_arrival();
+    let pin = hot_pin.residency.pin_exact(hot_pin.coordinate);
+    let settlement_complete = progress.reached(PhysicalStoreClosePhase::DispatchSettlementComplete);
+    let media_released = progress.reached(PhysicalStoreClosePhase::MediaReleased);
+    admission_stopped.release();
+    let closed = closing.join().unwrap();
+    assert!(reached, "shutdown must stop instance admission");
+    assert!(matches!(
+        pin,
+        Err(CertificationFrameReadFailure::PhysicalWork(
+            CertificationFrameWorkFailure::PreEffect(PhysicalWorkPreEffectDenial::AdmissionStopped)
+        ))
+    ));
+    assert!(!settlement_complete);
+    assert!(!media_released);
+    closed
 }
 
 pub(crate) fn assert_shutdown(
@@ -162,10 +193,10 @@ pub(crate) fn assert_shutdown(
     assert_eq!(closed.shutdown().work().residual(), 0);
 }
 
-pub(crate) fn wait_until(mut predicate: impl FnMut() -> bool) {
+fn wait_until(mut predicate: impl FnMut() -> bool) -> bool {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while !predicate() && std::time::Instant::now() < deadline {
         std::thread::yield_now();
     }
-    assert!(predicate(), "Phase 16 maelstrom missed a bounded event");
+    predicate()
 }

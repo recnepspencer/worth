@@ -2,6 +2,7 @@
 use crate::record_chunk_view_fixtures::physical_record_journeys::maintenance_interference::publication_charge::*;
 
 use worth_store_testkit_store::physical_record_journeys::maintenance_interference::reopen::open_interference;
+use worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::inspect_wal_inventory;
 use {
     worth_store_testkit_store::physical_record_journeys::maintenance_interference::append,
     worth_store_testkit_store::physical_record_journeys::maintenance_interference::residency,
@@ -55,7 +56,7 @@ fn branched_group_settles_one_actual_metadata_charge_and_reopens_exactly() {
     assert_eq!(seeded.current_root().record_count(), 8);
     assert!(seeded.current_root().routing_root().unwrap().level() >= 2);
     let before_charge = serving.certification_charged_growth_bytes();
-    let before_wal = worth_store_testkit_store::publication_metadata_oracle::wal_file_bytes(&root);
+    let before_wal = inspect_wal_inventory(&root).unwrap();
     let submission = serving.certification_record_submission();
     let left = prepared(&submission, placement, [202; 32], b"left");
     let right = prepared(&submission, placement, [203; 32], b"right");
@@ -115,10 +116,17 @@ fn branched_group_settles_one_actual_metadata_charge_and_reopens_exactly() {
             generation,
             format.declaration(),
         );
-    let wal_growth =
-        worth_store_testkit_store::publication_metadata_oracle::wal_file_bytes(&root) - before_wal;
+    // Read the sealed frames. Directory-entry lengths can lag writes made
+    // through the serving runtime's still-open WAL handle on Windows.
+    let after_wal = inspect_wal_inventory(&root).unwrap();
+    assert_eq!(after_wal.frame_count, before_wal.frame_count + 2);
+    let wal_growth = after_wal.byte_count - before_wal.byte_count;
     let charged = serving.certification_charged_growth_bytes();
-    assert_eq!(charged - before_charge, wal_growth + actual_metadata);
+    assert_eq!(
+        charged - before_charge,
+        wal_growth + actual_metadata,
+        "WAL grew by {wal_growth} bytes and published metadata occupied {actual_metadata} bytes"
+    );
     assert!(actual_metadata < 2 * full_member_metadata_ceiling(9));
     serving.close();
 

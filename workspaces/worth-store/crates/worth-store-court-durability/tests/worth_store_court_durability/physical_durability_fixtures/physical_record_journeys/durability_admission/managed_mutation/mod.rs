@@ -4,6 +4,7 @@ pub(crate) mod drop_boundaries;
 #[allow(dead_code, unused_imports)]
 #[path = "maintenance_capability/mod.rs"]
 pub(crate) mod maintenance_capability;
+pub(crate) mod materialized_append;
 #[allow(dead_code, unused_imports)]
 #[path = "retirement_reconstruction/mod.rs"]
 pub(crate) mod retirement_reconstruction;

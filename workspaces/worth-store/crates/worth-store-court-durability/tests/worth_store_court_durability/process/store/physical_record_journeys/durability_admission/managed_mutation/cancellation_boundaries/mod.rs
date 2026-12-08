@@ -1,10 +1,10 @@
 use {
     worth_store_testkit_store::physical_record_journeys::configuration,
     worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare,
     worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare_with_deadline,
     worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
 };
+use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::materialized_append::prepare_materialized_append;
 
 #[test]
 fn cancellation_after_each_possible_effect_boundary_remains_effectful() {
@@ -22,7 +22,7 @@ fn cancellation_after_each_possible_effect_boundary_remains_effectful() {
         let serving = serving_from_initialization(&parent.path().join("store"));
         let (_, placement, _) = configuration();
         let gate = serving.certification_pause_physical_mutation_at(checkpoint);
-        let handle = prepare(
+        let handle = prepare_materialized_append(
             &serving,
             placement,
             [200 + index as u8; 32],
