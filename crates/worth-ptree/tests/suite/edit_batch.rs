@@ -1,13 +1,37 @@
 //! A batch copies each shared node at most once and edits owned nodes in place.
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree};
+use worth_ptree::{CountAndMaxStamp, Edit, Node, NodeStore, PTree};
 
 use crate::{stamp, Seed};
 
-type Rows = PTree<u64, Stamp, CountAndMaxStamp>;
+type Rows = PTree<u64, Stamp, CountAndMaxStamp, CountingStore>;
 
-fn built(rows: u64) -> (Rows, HeapNodeStore) {
-    let store = HeapNodeStore::new();
+/// Heap nodes, counted through the public store seam. Clones share one count.
+#[derive(Clone, Default)]
+struct CountingStore(Rc<Cell<u64>>);
+
+impl CountingStore {
+    fn allocations(&self) -> u64 {
+        self.0.get()
+    }
+}
+
+impl NodeStore<u64, Stamp, CountAndMaxStamp> for CountingStore {
+    fn store(
+        &self,
+        node: Node<u64, Stamp, CountAndMaxStamp>,
+    ) -> Arc<Node<u64, Stamp, CountAndMaxStamp>> {
+        self.0.set(self.0.get() + 1);
+        Arc::new(node)
+    }
+}
+
+fn built(rows: u64) -> (Rows, CountingStore) {
+    let store = CountingStore::default();
     let mut tree = Rows::new(store.clone());
     tree.edit_batch((0..rows).map(|row| Edit::Put(row * 2, stamp(1))));
     (tree, store)
@@ -74,7 +98,7 @@ fn an_unshared_tree_is_edited_in_place() {
 
 #[test]
 fn the_later_of_two_edits_to_one_key_wins() {
-    let mut tree = Rows::new(HeapNodeStore::new());
+    let mut tree = Rows::new(CountingStore::default());
     tree.edit_batch([
         Edit::Put(1, stamp(1)),
         Edit::Remove(1),

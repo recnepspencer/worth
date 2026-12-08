@@ -1,6 +1,5 @@
 //! Tree nodes and the store every node is allocated through.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use crate::summary::Summary;
@@ -122,26 +121,18 @@ pub trait NodeStore<K, V, S> {
     fn store(&self, node: Node<K, V, S>) -> Arc<Node<K, V, S>>;
 }
 
-/// Nodes on the heap, counted. Clones share one count.
-#[derive(Clone, Debug, Default)]
-pub struct HeapNodeStore {
-    allocations: Arc<AtomicU64>,
-}
+/// Nodes on the heap.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HeapNodeStore;
 
 impl HeapNodeStore {
     pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// How many nodes this store has allocated.
-    pub fn allocations(&self) -> u64 {
-        self.allocations.load(Ordering::Relaxed)
+        Self
     }
 }
 
 impl<K, V, S> NodeStore<K, V, S> for HeapNodeStore {
     fn store(&self, node: Node<K, V, S>) -> Arc<Node<K, V, S>> {
-        self.allocations.fetch_add(1, Ordering::Relaxed);
         Arc::new(node)
     }
 }
