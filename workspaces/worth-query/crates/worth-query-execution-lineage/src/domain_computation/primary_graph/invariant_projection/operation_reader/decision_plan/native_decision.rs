@@ -65,7 +65,7 @@ impl<S> NativeDecision<'_, S> {
     ) -> Result<(), WorthQueryInvariantDecisionPlanDenial> {
         admit_value_target(self.contracts, self.source_query, target)
     }
-    pub fn record_outcome(
+    pub(in super::super) fn record_outcome(
         &mut self,
         key: WorthQueryApplicationFactKey,
         outcome: super::super::decision_reads::DecisionReadOutcome,

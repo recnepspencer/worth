@@ -60,14 +60,14 @@ fn assert_staged_destination(
 ) {
     use worth_store_physical_format::{
         decode_extent_chunk, DurableExtentManifest, ExtentArenaFrameLayout, ExtentChunkFrame,
-        PhysicalGeneration, EXTENT_ARENA_MANIFEST_FRAME_BYTES,
+        PhysicalGeneration, PhysicalGenerationAuthority, EXTENT_ARENA_MANIFEST_FRAME_BYTES,
     };
     use worth_store_testkit_store::physical_record_journeys::{
         durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_range_bytes,
         manifest_fixture::{current_extent_route, IndependentExtentRoute},
     };
 
-    let route = |[arena, offset, length], generation| IndependentExtentRoute {
+    let route = |[arena, offset, length]: [u64; 3], generation| IndependentExtentRoute {
         arena,
         offset,
         length,
@@ -87,9 +87,11 @@ fn assert_staged_destination(
     let expected = DurableExtentManifest::new(
         format,
         source_manifest.record(),
-        source_manifest.extent_cell().with_extent_generation(
-            PhysicalGeneration::from_raw(intent.destination_generation).unwrap(),
-        ),
+        PhysicalGenerationAuthority::for_canonical_physical_format()
+            .record_extent_cell(source_manifest.extent())
+            .with_extent_generation(
+                PhysicalGeneration::from_raw(intent.destination_generation).unwrap(),
+            ),
         intent.payload_bytes,
         source_manifest.maximum_frame_bytes(),
         source_manifest.chunk_count(),

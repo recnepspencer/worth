@@ -2,7 +2,8 @@ use std::path::Path;
 
 use worth_store_physical_format::{
     decode_extent_chunk, DurableExtentManifest, ExtentArenaFrameLayout, ExtentChunkFrame,
-    PhysicalGeneration, RecordArtifactFile, EXTENT_ARENA_MANIFEST_FRAME_BYTES,
+    PhysicalGeneration, PhysicalGenerationAuthority, RecordArtifactFile,
+    EXTENT_ARENA_MANIFEST_FRAME_BYTES,
 };
 use worth_store_testkit_recovery_runtime::arena_inspection::recover_dry_run;
 
@@ -33,9 +34,11 @@ pub(crate) fn assert_unpublished_copy(
     let staged_manifest = DurableExtentManifest::new(
         format,
         source_manifest.record(),
-        source_manifest.extent_cell().with_extent_generation(
-            PhysicalGeneration::from_raw(intent.destination_generation).unwrap(),
-        ),
+        PhysicalGenerationAuthority::for_canonical_physical_format()
+            .record_extent_cell(source_manifest.extent())
+            .with_extent_generation(
+                PhysicalGeneration::from_raw(intent.destination_generation).unwrap(),
+            ),
         intent.payload_bytes,
         source_manifest.maximum_frame_bytes(),
         source_manifest.chunk_count(),
