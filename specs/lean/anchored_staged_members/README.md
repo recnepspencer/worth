@@ -37,7 +37,10 @@ The proof shows:
   frame and the new chunk (`append_table_bound`). The predecessor link
   preserves the earlier roster (`append_preserves_reach`) and projects the
   same staged chunks as the abstract publication (`stage_chain_projection`).
-  Finalize and cleanup walk the authenticated chain under one protected root.
+  Copying the prior roster exceeds the two-locator bound at the second stage
+  (`flat_append_exceeds_table_bound`). The Rust court measures the persisted
+  frame length across appends. Finalize and cleanup walk the authenticated
+  chain under one protected root.
 - **Reclamation exactness.** `abort`, and the reclaim on the next `begin`
   (also after a crash), release exactly the ledgered records and keep every
   live member's route (`abort_releases_exactly`, `begin_releases_exactly`,

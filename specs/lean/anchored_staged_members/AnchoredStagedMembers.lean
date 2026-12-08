@@ -116,6 +116,12 @@ theorem append_table_bound (prior : LedgerChain) (frame chunk : Nat) :
   | empty head => cases head <;> simp [LedgerChain.table, LedgerChain.head]
   | step => simp [LedgerChain.table, LedgerChain.head]
 
+/-- A flat append that copies the previous frame and its chunk already
+exceeds the linked table's bound at the second stage. -/
+theorem flat_append_exceeds_table_bound :
+    ((LedgerChain.step 1 2 (.empty none)).roster ++ [3]).length > 2 := by
+  decide
+
 /-- Keeping the predecessor route preserves the entire roster it reaches. -/
 theorem append_preserves_reach (prior : LedgerChain) (frame chunk record : Nat)
     (h : record ∈ prior.roster) : record ∈ (LedgerChain.step frame chunk prior).roster :=
