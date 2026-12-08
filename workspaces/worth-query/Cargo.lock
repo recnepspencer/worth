@@ -1687,7 +1687,6 @@ dependencies = [
  "worth-store-ordered-journal",
  "worth-store-physical-format",
  "worth-store-relational",
- "worth-store-testkit-sweep",
 ]
 
 [[package]]
@@ -3089,10 +3088,6 @@ dependencies = [
  "worth-store-ordered-journal",
  "worth-store-physical-format",
 ]
-
-[[package]]
-name = "worth-store-testkit-sweep"
-version = "0.1.0"
 
 [[package]]
 name = "worth-testkit-compiler"

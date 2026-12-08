@@ -2,13 +2,13 @@
 use crate::store_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::phase_five_lifecycle::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
-    worth_store_testkit_store::physical_record_journeys::serving_from_open,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::serving_from_open,
 };
 use {
-    worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare,
+    worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed,
+    worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare,
 };
 
 #[test]

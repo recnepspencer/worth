@@ -20,10 +20,10 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_positioned_write_fault,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
+    worth_store_testkit::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_positioned_write_fault,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
 };
 
 pub(crate) const WRITEBACK: [u8; 8] = [0x51, 0xc6, 0x7a, 0x19, 0x84, 0x2f, 0xd0, 0x33];

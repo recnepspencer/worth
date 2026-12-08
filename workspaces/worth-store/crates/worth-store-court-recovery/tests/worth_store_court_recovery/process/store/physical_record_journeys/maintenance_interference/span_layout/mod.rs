@@ -1,7 +1,7 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::maintenance_interference::span_layout::*;
 
-use worth_store_testkit_store::physical_record_journeys::maintenance_interference::segment_files;
+use worth_store_testkit::physical_record_journeys::maintenance_interference::segment_files;
 use {
     crate::physical_record_journeys::maintenance_interference::rewrite_scope::open_wide,
     crate::physical_record_journeys::maintenance_interference::rewrite_scope::publish_span,

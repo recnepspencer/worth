@@ -922,15 +922,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "serde_spanned"
-version = "1.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e7523beb55eece201a2356bee0bbca0d1ab466c14c07703b2e0ee6d42cb0c2c"
-dependencies = [
- "serde_core",
-]
-
-[[package]]
 name = "serde_stacker"
 version = "0.1.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1074,21 +1065,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "toml"
-version = "1.1.8+spec-1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20489e00e4d8741d6be680764cc12e270655e375a20d1011e844a9c3379e678d"
-dependencies = [
- "indexmap",
- "serde_core",
- "serde_spanned",
- "toml_datetime",
- "toml_parser",
- "toml_writer",
- "winnow",
-]
-
-[[package]]
 name = "toml_datetime"
 version = "1.1.2+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1117,12 +1093,6 @@ checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
 dependencies = [
  "winnow",
 ]
-
-[[package]]
-name = "toml_writer"
-version = "1.1.3+spec-1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06bdbd8cfc056b8d2e2e85f29b56a3bdbecb527cef81eb39e3e7b98af4652770"
 
 [[package]]
 name = "tracking-allocator"
@@ -1847,7 +1817,7 @@ dependencies = [
  "worth-store",
  "worth-store-application",
  "worth-store-ordered-journal",
- "worth-store-testkit-store",
+ "worth-store-testkit",
 ]
 
 [[package]]
@@ -1868,7 +1838,7 @@ dependencies = [
  "worth-store-inspect",
  "worth-store-physical-backend",
  "worth-store-physical-format",
- "worth-store-testkit-store",
+ "worth-store-testkit",
  "worth-testkit-compiler",
 ]
 
@@ -1890,8 +1860,7 @@ dependencies = [
  "worth-store-inspect",
  "worth-store-physical-backend",
  "worth-store-physical-format",
- "worth-store-test-support",
- "worth-store-testkit-store",
+ "worth-store-testkit",
  "worth-testkit-compiler",
 ]
 
@@ -1914,7 +1883,7 @@ dependencies = [
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
- "worth-store-testkit-store",
+ "worth-store-testkit",
  "worth-testkit-compiler",
 ]
 
@@ -1997,26 +1966,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-test-support"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "toml",
- "worth-execution",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-store",
- "worth-store-ordered-journal",
- "worth-store-physical-backend",
- "worth-store-physical-format",
-]
-
-[[package]]
-name = "worth-store-testkit-store"
+name = "worth-store-testkit"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -2034,10 +1984,6 @@ dependencies = [
  "worth-store-physical-backend",
  "worth-store-physical-format",
 ]
-
-[[package]]
-name = "worth-store-testkit-sweep"
-version = "0.1.0"
 
 [[package]]
 name = "worth-testkit-compiler"

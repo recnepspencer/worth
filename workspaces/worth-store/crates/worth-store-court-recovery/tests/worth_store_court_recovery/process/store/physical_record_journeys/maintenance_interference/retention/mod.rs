@@ -2,10 +2,10 @@
 use crate::physical_record_journeys::maintenance_interference::retention::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::checkpoint,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::initialize_with_wal,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::limits,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::placement,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::checkpoint,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::initialize_with_wal,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::limits,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::placement,
 };
 
 #[test]

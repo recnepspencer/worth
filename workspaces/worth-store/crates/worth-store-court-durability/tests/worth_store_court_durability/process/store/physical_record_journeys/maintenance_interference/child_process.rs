@@ -1,8 +1,8 @@
 //! Child roles for reopening a checkpointed Store during maintenance.
 use std::{path::Path, process::Command};
 
-use worth_store_testkit_store::child_process::{LOCATOR_ENV, ROLE_ENV, ROOT_ENV};
-use worth_store_testkit_store::physical_record_journeys::maintenance_interference;
+use worth_store_testkit::child_process::{LOCATOR_ENV, ROLE_ENV, ROOT_ENV};
+use worth_store_testkit::physical_record_journeys::maintenance_interference;
 
 const CHILD: &str = "process::store::physical_record_journeys::maintenance_interference::child_process::physical_record_child_role";
 

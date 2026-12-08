@@ -1,5 +1,5 @@
 #[allow(unused_imports)] use crate::store_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::arena_file_scale::*;
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare_records};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare_records};
 
 /// Exact C11 file-count population: 32,768 records and over 4 GiB of logical
 /// payload, requiring multiple GiB of disk and a long certification window.
@@ -29,15 +29,14 @@ fn scale_writer_child() {
         .arena_index_bytes(worth_store::physical_runtime::RecordByteLimit::new(256 * 1024).unwrap())
         .admit(format)
         .unwrap();
-    let media = worth_store_testkit_store::physical_record_journeys::media(&root);
+    let media = worth_store_testkit::physical_record_journeys::media(&root);
     let durability = large_population_durability(&media);
-    let serving = worth_store_testkit_store::physical_record_journeys::success(
-        media.initialize_record_store(
+    let serving =
+        worth_store_testkit::physical_record_journeys::success(media.initialize_record_store(
             worth_store::physical_runtime::PhysicalRecordInitialization::new(
                 format, placement, access, durability,
             ),
-        ),
-    );
+        ));
     let mut published_records = 0_u64;
     let mut batch_number = 0_u64;
     let mut checkpoints = 0_u64;
@@ -78,12 +77,11 @@ fn scale_writer_child() {
 fn scale_reopener_child() {
     let (root, count, _) = case_from_env();
     let (format, _, access) = configuration();
-    let media = worth_store_testkit_store::physical_record_journeys::media(&root);
+    let media = worth_store_testkit::physical_record_journeys::media(&root);
     let durability = large_population_durability(&media);
-    let serving =
-        worth_store_testkit_store::physical_record_journeys::success(media.open_record_store(
-            worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability),
-        ));
+    let serving = worth_store_testkit::physical_record_journeys::success(media.open_record_store(
+        worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability),
+    ));
     let mut scan = serving
         .records()
         .unwrap()
@@ -123,10 +121,7 @@ fn scale_reopener_child() {
                     )
                     .unwrap();
                 assert_eq!(
-                    worth_store_testkit_store::physical_record_journeys::read_record(
-                        session, expected
-                    )
-                    .0,
+                    worth_store_testkit::physical_record_journeys::read_record(session, expected).0,
                     vec![value; expected]
                 );
             }

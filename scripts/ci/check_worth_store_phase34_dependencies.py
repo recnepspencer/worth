@@ -17,7 +17,7 @@ PHYSICAL_OWNERS = {
     "worth-store-physical-format",
 }
 UPWARD_CRATES = {
-    "worth-store-test-support",
+    "worth-store-testkit",
 }
 
 

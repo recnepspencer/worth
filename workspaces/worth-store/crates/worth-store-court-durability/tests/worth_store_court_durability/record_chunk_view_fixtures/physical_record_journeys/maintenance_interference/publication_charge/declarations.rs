@@ -25,10 +25,14 @@ pub(crate) use {
     worth_store_physical_format::ROOT_SELECTOR_BYTES,
 };
 
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::maintenance_interference::reopen::open_interference};
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::maintenance_interference::append, worth_store_testkit_store::physical_record_journeys::maintenance_interference::residency, worth_store_testkit_store::physical_record_journeys::maintenance_interference::RESIDENT_BYTES};
+pub(crate) use worth_store_testkit::physical_record_journeys::maintenance_interference::reopen::open_interference;
+pub(crate) use {
+    worth_store_testkit::physical_record_journeys::maintenance_interference::append,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::residency,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::RESIDENT_BYTES,
+};
 
-pub(crate) use worth_store_testkit_store::publication_metadata_oracle as oracle;
+pub(crate) use worth_store_testkit::publication_metadata_oracle as oracle;
 
 pub(crate) static EXTENT_SEED: [u8; 20_000] = [0x51; 20_000];
 
@@ -59,7 +63,7 @@ pub(crate) fn prepared(
     identity: [u8; 32],
     bytes: &[u8],
 ) -> worth_store::physical_runtime::PreparedPhysicalMutation {
-    let outcome = worth_store_testkit_store::durable_publication::wal_data::prepare_single(
+    let outcome = worth_store_testkit::durable_publication::wal_data::prepare_single(
         submission,
         placement,
         worth_store::physical_runtime::PhysicalManifestCapacityTransition::PreserveCurrent,

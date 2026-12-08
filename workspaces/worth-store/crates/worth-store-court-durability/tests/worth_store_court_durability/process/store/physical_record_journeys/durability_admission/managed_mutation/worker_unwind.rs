@@ -1,5 +1,5 @@
 use worth_store::physical_runtime::{PhysicalMutationIndeterminateStage, PhysicalMutationPoll};
-use worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::*;
+use worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::*;
 
 #[test]
 fn concurrent_worker_unwinds_settle_every_managed_attempt() {

@@ -2,20 +2,20 @@ use sha2::Digest;
 use worth_store_physical_format::wal::artifact_store::verify_bounded_wal_segment;
 
 use {
-    worth_store_testkit_store::durability_admission::independent_wal_oracle::independent_canonical_redo,
-    worth_store_testkit_store::durability_admission::independent_wal_oracle::independent_frame_payload,
-    worth_store_testkit_store::durability_admission::independent_wal_oracle::independent_recovery_projection,
-    worth_store_testkit_store::durability_admission::independent_wal_oracle::inspect_attempt_binding,
-    worth_store_testkit_store::durability_admission::independent_wal_oracle::inspect_member_payload,
-    worth_store_testkit_store::durability_admission::independent_wal_oracle::split_member_payload,
-    worth_store_testkit_store::durability_admission::independent_wal_oracle::target_claim::independent_target_claim,
-    worth_store_testkit_store::durability_admission::independent_wal_oracle::ExpectedAttemptBinding,
+    worth_store_testkit::durability_admission::independent_wal_oracle::independent_canonical_redo,
+    worth_store_testkit::durability_admission::independent_wal_oracle::independent_frame_payload,
+    worth_store_testkit::durability_admission::independent_wal_oracle::independent_recovery_projection,
+    worth_store_testkit::durability_admission::independent_wal_oracle::inspect_attempt_binding,
+    worth_store_testkit::durability_admission::independent_wal_oracle::inspect_member_payload,
+    worth_store_testkit::durability_admission::independent_wal_oracle::split_member_payload,
+    worth_store_testkit::durability_admission::independent_wal_oracle::target_claim::independent_target_claim,
+    worth_store_testkit::durability_admission::independent_wal_oracle::ExpectedAttemptBinding,
 };
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_with_group_limit,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability_with_group_limit,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -175,32 +175,31 @@ fn real_wal_attempt_binding_is_independently_decoded_and_substitution_hostile() 
     }
 
     for field in [
-        worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::Domain,
-        worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::Key,
-        worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::LeaseStore,
-        worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::Policy,
-        worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::Material,
-        worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::Fingerprint,
-        worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::Store,
-        worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::Group,
-        worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::Membership,
-        worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::Member,
-        worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::RedoDigest,
+        worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::Domain,
+        worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::Key,
+        worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::LeaseStore,
+        worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::Policy,
+        worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::Material,
+        worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::Fingerprint,
+        worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::Store,
+        worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::Group,
+        worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::Membership,
+        worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::Member,
+        worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::RedoDigest,
     ] {
         let span = inspected.span(field);
         let mut wrong_length = binding.to_vec();
         wrong_length[span.start - 8..span.start].copy_from_slice(&0_u64.to_le_bytes());
         assert_eq!(
             inspect_attempt_binding(&wrong_length, &expected),
-            Err(worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingInspectionDenial::InvalidFieldLength(field))
+            Err(worth_store_testkit::durability_admission::independent_wal_oracle::BindingInspectionDenial::InvalidFieldLength(field))
         );
     }
 
     let mut reordered = binding.to_vec();
-    let key_span = inspected.span(
-        worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::Key,
-    );
-    let fingerprint_span = inspected.span(worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::Fingerprint);
+    let key_span = inspected
+        .span(worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::Key);
+    let fingerprint_span = inspected.span(worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::Fingerprint);
     let key_bytes = reordered[key_span.clone()].to_vec();
     let fingerprint_bytes = reordered[fingerprint_span.clone()].to_vec();
     reordered[key_span].copy_from_slice(&fingerprint_bytes);
@@ -212,7 +211,7 @@ fn real_wal_attempt_binding_is_independently_decoded_and_substitution_hostile() 
     trailing.push(0);
     assert_eq!(
         inspect_attempt_binding(&trailing, &expected),
-        Err(worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingInspectionDenial::TrailingBytes)
+        Err(worth_store_testkit::durability_admission::independent_wal_oracle::BindingInspectionDenial::TrailingBytes)
     );
 
     let mut wrong_redo = redo.to_vec();
@@ -222,8 +221,8 @@ fn real_wal_attempt_binding_is_independently_decoded_and_substitution_hostile() 
     wrong_payload[redo_offset..].copy_from_slice(&wrong_redo);
     assert_eq!(
         inspect_member_payload(&wrong_payload, &expected, &expected_redo),
-        Err(worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingInspectionDenial::FieldMismatch(
-            worth_store_testkit_store::durability_admission::independent_wal_oracle::BindingField::RedoPayload
+        Err(worth_store_testkit::durability_admission::independent_wal_oracle::BindingInspectionDenial::FieldMismatch(
+            worth_store_testkit::durability_admission::independent_wal_oracle::BindingField::RedoPayload
         ))
     );
 }

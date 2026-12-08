@@ -17,10 +17,10 @@ pub(crate) use {
     worth_store::physical_runtime::WalSegmentInventoryLimit,
 };
 
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::file_retirement_payloads};
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare};
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::retirement_charge_oracle::assert_one_page_released_net_of_wal, worth_store_testkit_store::physical_record_journeys::retirement_charge_oracle::wal_bytes};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::file_retirement_payloads};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare};
+pub(crate) use {worth_store_testkit::physical_record_journeys::retirement_charge_oracle::assert_one_page_released_net_of_wal, worth_store_testkit::physical_record_journeys::retirement_charge_oracle::wal_bytes};
 
 pub(crate) const SEGMENT_BYTES: u64 = 35_268;
 
@@ -37,12 +37,10 @@ pub(crate) fn wal_policy() -> PhysicalWalPolicy {
 
 pub(crate) fn open_initialized(root: &Path, wal: PhysicalWalPolicy) -> ServingPhysicalRuntime {
     let (format, placement, access) = configuration();
-    let media = worth_store_testkit_store::physical_record_journeys::media(root);
+    let media = worth_store_testkit::physical_record_journeys::media(root);
     let durability =
-        worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy(
-            &media, wal,
-        );
-    worth_store_testkit_store::physical_record_journeys::success(media.initialize_record_store(
+        worth_store_testkit::physical_record_journeys::durability_with_wal_policy(&media, wal);
+    worth_store_testkit::physical_record_journeys::success(media.initialize_record_store(
         worth_store::physical_runtime::PhysicalRecordInitialization::new(
             format, placement, access, durability,
         ),
@@ -51,12 +49,10 @@ pub(crate) fn open_initialized(root: &Path, wal: PhysicalWalPolicy) -> ServingPh
 
 pub(crate) fn open_existing(root: &Path, wal: PhysicalWalPolicy) -> ServingPhysicalRuntime {
     let (format, _, access) = configuration();
-    let media = worth_store_testkit_store::physical_record_journeys::media(root);
+    let media = worth_store_testkit::physical_record_journeys::media(root);
     let durability =
-        worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy(
-            &media, wal,
-        );
-    worth_store_testkit_store::physical_record_journeys::success(media.open_record_store(
+        worth_store_testkit::physical_record_journeys::durability_with_wal_policy(&media, wal);
+    worth_store_testkit::physical_record_journeys::success(media.open_record_store(
         worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability),
     ))
 }
@@ -119,7 +115,7 @@ pub(crate) fn collect_files(path: &Path, names: &mut Vec<String>) {
 /// Every retirement record in the WAL, oldest segment first.
 pub(crate) fn retirement_records(
     root: &Path,
-) -> Vec<worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementRedo>{
+) -> Vec<worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementRedo>{
     wal_names(root)
         .iter()
         .flat_map(|name| file_retirement_payloads(std::path::Path::new(name)))
@@ -145,7 +141,7 @@ pub(crate) fn retirement_record_counts_by_file(
 pub(crate) fn retirement_records_since(
     root: &Path,
     before: &std::collections::BTreeMap<String, usize>,
-) -> Vec<worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementRedo>{
+) -> Vec<worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementRedo>{
     wal_names(root)
         .iter()
         .flat_map(|name| {
@@ -163,9 +159,9 @@ pub(crate) fn retirement_records_since(
 
 /// The retired generation a record names: family, source root, id, generation.
 pub(crate) fn retired_artifact(
-    record: &worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementRedo,
+    record: &worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementRedo,
 ) -> (u8, u64, u64, u64) {
-    use worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind as Kind;
+    use worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind as Kind;
     let family = match record.kind {
         Kind::Segment => 0,
         Kind::Extent => 1,

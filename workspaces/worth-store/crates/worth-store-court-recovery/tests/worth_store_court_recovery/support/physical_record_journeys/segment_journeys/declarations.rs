@@ -35,12 +35,12 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::durable_publication::root::publish_single,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::read_record,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::success,
-    worth_store_testkit_store::stream_fixture::hex,
+    worth_store_testkit::durable_publication::root::publish_single,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::read_record,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::success,
+    worth_store_testkit::stream_fixture::hex,
 };
 
 pub(crate) struct SegmentWritebackBaseline {
@@ -185,7 +185,7 @@ pub(crate) fn assert_segment_artifact_lengths(root: &Path) {
 
 pub(crate) fn assert_inline_placement_truth(root: &Path, format: PhysicalRecordFormatDeclaration) {
     let root_manifest =
-        worth_store_testkit_store::physical_record_journeys::manifest_fixture::decode_routing_tree(
+        worth_store_testkit::physical_record_journeys::manifest_fixture::decode_routing_tree(
             root, 2, format, 128,
         );
     for (index, entry) in root_manifest.placements().iter().enumerate() {

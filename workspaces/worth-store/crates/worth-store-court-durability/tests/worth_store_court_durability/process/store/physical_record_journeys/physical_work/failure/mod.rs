@@ -1,9 +1,9 @@
 use tempfile::tempdir;
 use {
-    worth_store_testkit_store::physical_record_journeys::physical_work::executor::admitted_write,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_positioned_write_fault,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
+    worth_store_testkit::physical_record_journeys::physical_work::executor::admitted_write,
+    worth_store_testkit::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_positioned_write_fault,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
 };
 
 #[test]
@@ -34,7 +34,7 @@ fn indeterminate_write_obligation_survives_orderly_close_and_reopen() {
     );
     assert!(serving.close_plan().execute().requires_inspection());
 
-    let reopened = worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile(root.path(), profile);
+    let reopened = worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile(root.path(), profile);
     assert!(
         reopened.close_plan().execute().requires_inspection(),
         "a restart must not erase the unresolved physical effect"
@@ -203,12 +203,12 @@ fn panic_after_dispatch_cannot_be_reclassified_as_a_safe_pre_effect_release() {
 fn health_revocation_fences_already_open_and_new_record_reads() {
     let root = tempdir().unwrap();
     let (profile, _, mutation_request) = work_fixture();
-    let (_, placement, _) = worth_store_testkit_store::physical_record_journeys::configuration();
+    let (_, placement, _) = worth_store_testkit::physical_record_journeys::configuration();
     let initial = serving_from_initialization_with_work_profile(root.path(), profile.clone());
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &initial,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "health-revocation-read-fence",
             1,
         ),

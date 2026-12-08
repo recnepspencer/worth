@@ -10,11 +10,9 @@ use worth_store::physical_runtime::{
     PhysicalRecordId, PhysicalRecordPlacementPolicy, RecordAppendBatch, RecordByteLimit,
     ServingPhysicalRuntime,
 };
-use worth_store_testkit_store::durable_publication::root::publish_single;
-use worth_store_testkit_store::fixture::{
-    serving_from_initialization_with_placement, serving_from_open,
-};
-use worth_store_testkit_store::physical_record_journeys::configuration;
+use worth_store_testkit::durable_publication::root::publish_single;
+use worth_store_testkit::fixture::{serving_from_initialization_with_placement, serving_from_open};
+use worth_store_testkit::physical_record_journeys::configuration;
 
 /// The smallest branching capacity, so a hundred records already make a
 /// six-level tree and a rebuild rewrites far more blocks than one path.

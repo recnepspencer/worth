@@ -1,4 +1,10 @@
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_lifecycle::await_checkpoint_admission_stop, worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_lifecycle::checkpoint_request, worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_lifecycle::pause_checkpoint_at_phase, worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_lifecycle::serving_with_durable_wal, worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_lifecycle::start};
+use {
+    worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_lifecycle::await_checkpoint_admission_stop,
+    worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_lifecycle::checkpoint_request,
+    worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_lifecycle::pause_checkpoint_at_phase,
+    worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_lifecycle::serving_with_durable_wal,
+    worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_lifecycle::start,
+};
 
 #[test]
 fn pending_disposal_abandons_only_observation_and_close_drains_the_attempt() {

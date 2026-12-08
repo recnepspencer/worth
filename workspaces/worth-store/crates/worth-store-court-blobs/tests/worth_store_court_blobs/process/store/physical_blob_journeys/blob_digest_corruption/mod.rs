@@ -6,7 +6,7 @@ use worth_store_inspect::{BlobSelection, InspectionDenialKind};
 #[allow(unused_imports)]
 use crate::physical_blob_journeys::blob_digest_corruption::*;
 
-use worth_store_testkit_store::fixture::serving_from_open;
+use worth_store_testkit::fixture::serving_from_open;
 
 #[test]
 fn damaged_inner_digest_field_localizes_without_inventing_an_observed_digest() {

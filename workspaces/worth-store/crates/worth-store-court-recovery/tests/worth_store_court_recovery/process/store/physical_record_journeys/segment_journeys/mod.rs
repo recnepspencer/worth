@@ -2,11 +2,11 @@
 use crate::physical_record_journeys::segment_journeys::*;
 
 use {
-    worth_store_testkit_store::durable_publication::root::publish_single,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::read_record,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::durable_publication::root::publish_single,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::read_record,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -52,9 +52,14 @@ fn one_batch_rolls_across_four_segments_and_routes_without_scans() {
     assert_segment_artifact_lengths(&root);
     assert_inline_placement_truth(&root, format.declaration());
     assert!(
-        worth_store_testkit_store::physical_record_journeys::manifest_fixture::decode_free_space_tree(&root, 2, format.declaration(), 128)
-            .entries
-            .is_empty(),
+        worth_store_testkit::physical_record_journeys::manifest_fixture::decode_free_space_tree(
+            &root,
+            2,
+            format.declaration(),
+            128
+        )
+        .entries
+        .is_empty(),
         "all eight inline pages are occupied, and C11 has no extent bump-frontier entry"
     );
     let epoch = member.record_id(0).unwrap().allocation_epoch();
@@ -94,7 +99,7 @@ fn multi_block_manifest_lookup_has_logarithmic_path_and_exact_parity() {
     );
     let member = &published.settled_members()[0];
     let offline =
-        worth_store_testkit_store::physical_record_journeys::manifest_fixture::decode_routing_tree(
+        worth_store_testkit::physical_record_journeys::manifest_fixture::decode_routing_tree(
             &root,
             2,
             format.declaration(),
@@ -136,7 +141,7 @@ fn multi_block_manifest_lookup_has_logarithmic_path_and_exact_parity() {
             observation.manifest_bytes(),
             (if index == 8 { 616 } else { 848 })
                 + observation.manifest_blocks()
-                    * worth_store_testkit_store::durable_frame_oracle::HEADER_BYTES as u64
+                    * worth_store_testkit::durable_frame_oracle::HEADER_BYTES as u64
         );
         assert_eq!(observation.touched_segments(), 1);
         assert_eq!(observation.touched_pages(), 1);

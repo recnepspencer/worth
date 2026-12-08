@@ -12,11 +12,10 @@ use {
     crate::physical_blob_journeys::blob_abort::limits as terminal_limits,
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
     crate::physical_blob_journeys::blob_reclaim::request as reclaim_request,
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::placement,
-    worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
-    worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
+    worth_store_testkit::fixture::admitted_blob_scope, worth_store_testkit::fixture::placement,
+    worth_store_testkit::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::serving_from_open,
+    worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records,
 };
 
 #[test]

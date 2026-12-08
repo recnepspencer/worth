@@ -8,12 +8,11 @@ use {
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_reclaim_released_crash::TIER_ROLE,
-    worth_store_testkit_store::fixture::assert_anchored_open_requires_recovered_custody,
-    worth_store_testkit_store::fixture::assert_released_open_requires_recovered_custody,
-    worth_store_testkit_store::fixture::configuration,
-    worth_store_testkit_store::fixture::placement,
-    worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
+    worth_store_testkit::fixture::assert_anchored_open_requires_recovered_custody,
+    worth_store_testkit::fixture::assert_released_open_requires_recovered_custody,
+    worth_store_testkit::fixture::configuration, worth_store_testkit::fixture::placement,
+    worth_store_testkit::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::serving_from_open,
 };
 
 #[test]

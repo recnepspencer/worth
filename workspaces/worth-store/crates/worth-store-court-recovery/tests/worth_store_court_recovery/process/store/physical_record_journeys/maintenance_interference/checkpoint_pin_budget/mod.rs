@@ -2,10 +2,10 @@
 use crate::physical_record_journeys::maintenance_interference::checkpoint_pin_budget::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::append,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::checkpoint,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::initialize,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::placement,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::append,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::checkpoint,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::initialize,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::placement,
 };
 
 #[test]
@@ -33,7 +33,7 @@ fn ordinary_record_checkpoint_preserves_nested_scan_headroom() {
         .unwrap()
         .open(
             first,
-            worth_store_testkit_store::physical_record_journeys::maintenance_interference::limits(),
+            worth_store_testkit::physical_record_journeys::maintenance_interference::limits(),
         )
         .unwrap();
     assert_eq!(

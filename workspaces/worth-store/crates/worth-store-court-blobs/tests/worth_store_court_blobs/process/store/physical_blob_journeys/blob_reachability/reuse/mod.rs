@@ -8,11 +8,11 @@ use {
     crate::physical_blob_journeys::blob_reachability::class_of,
     crate::physical_blob_journeys::blob_reachability::inspection_limits,
     crate::physical_blob_journeys::blob_reachability::persisted,
-    worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
+    worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records,
 };
 use {
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::serving_from_initialization_with_format_and_placement,
+    worth_store_testkit::fixture::admitted_blob_scope,
+    worth_store_testkit::fixture::serving_from_initialization_with_format_and_placement,
 };
 
 #[test]

@@ -9,9 +9,8 @@ use {
     crate::physical_blob_journeys::blob_reclaim::assert_intact,
     crate::physical_blob_journeys::blob_reclaim::request,
     crate::physical_blob_journeys::blob_reclaim::CHUNK,
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::placement,
-    worth_store_testkit_store::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::admitted_blob_scope, worth_store_testkit::fixture::placement,
+    worth_store_testkit::fixture::serving_from_initialization,
 };
 
 #[test]
@@ -284,7 +283,7 @@ fn isolated_range_index_pressure_keeps_exact_reclaim_retirement_pending() {
         "the old runtime's receipt cannot be reused after reopen"
     );
     assert_eq!(receipt.bytes_released(), credited);
-    let (format, _, _) = worth_store_testkit_store::fixture::configuration();
+    let (format, _, _) = worth_store_testkit::fixture::configuration();
     let larger = worth_store::physical_runtime::PhysicalRecordPlacementPolicy::builder()
         .manifest_capacity(worth_store::physical_runtime::ManifestEntryCapacity::new(64).unwrap())
         .arena_index_bytes(worth_store::physical_runtime::RecordByteLimit::new(256 * 1024).unwrap())

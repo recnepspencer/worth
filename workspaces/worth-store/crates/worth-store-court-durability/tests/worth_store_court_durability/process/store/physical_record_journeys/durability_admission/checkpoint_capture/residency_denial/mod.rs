@@ -1,7 +1,7 @@
 use {
     crate::physical_durability_fixtures::physical_record_journeys::durability_admission::checkpoint_capture::checkpoint_request,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 #[test]
@@ -11,12 +11,13 @@ fn live_operation_pressure_removes_created_candidate_without_capture_allocation_
     let serving = serving_from_initialization(&store_root);
     let (_, placement, _) = configuration();
     let submission = serving.certification_record_submission();
-    let prepared = worth_store_testkit_store::physical_record_journeys::durability_admission::wal_append::prepared(
-        &submission,
-        placement,
-        worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([0x6d; 32]),
-        b"dirty checkpoint capture under live operation pressure",
-    );
+    let prepared =
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_append::prepared(
+            &submission,
+            placement,
+            worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([0x6d; 32]),
+            b"dirty checkpoint capture under live operation pressure",
+        );
     let appended = match submission
         .append_prepared_wal_group(worth_proof::NonEmpty::new(prepared, Vec::new()))
     {

@@ -16,15 +16,15 @@ pub(crate) use {
     worth_store::physical_runtime::RecordReadLimits,
 };
 
-pub(crate) use worth_store_testkit_store::durable_publication;
+pub(crate) use worth_store_testkit::durable_publication;
 pub(crate) use {
     crate::physical_record_journeys::physical_work::residency_pressure_projection::nonzero,
     crate::physical_record_journeys::physical_work::residency_pressure_projection::nonzero_count,
 };
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 pub(crate) fn one_page_foreground_read_policy(

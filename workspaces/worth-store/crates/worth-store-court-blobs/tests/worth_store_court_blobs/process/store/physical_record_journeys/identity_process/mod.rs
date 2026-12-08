@@ -1,13 +1,13 @@
 mod generation_order;
 
 use {
-    worth_store_testkit_store::child_process::locator_codec::decode_locator,
-    worth_store_testkit_store::physical_record_journeys::child_process::invocation::run_child,
+    worth_store_testkit::child_process::locator_codec::decode_locator,
+    worth_store_testkit::physical_record_journeys::child_process::invocation::run_child,
 };
 use {
-    worth_store_testkit_store::durable_publication::root::publish_single,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::durable_publication::root::publish_single,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 #[test]

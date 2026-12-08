@@ -9,8 +9,8 @@ use {
 };
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 #[test]
@@ -20,19 +20,19 @@ fn runtime_and_offline_topology_have_canonical_parity() {
     let (format, placement, _) = configuration();
     let serving = serving_from_initialization(&root);
     let inline = (0..70).map(|ordinal| vec![ordinal as u8; 257]);
-    worth_store_testkit_store::durable_publication::root::publish_single(
+    worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "foundational-topology-parity",
             1,
         ),
         worth_store::physical_runtime::RecordAppendBatch::try_from_iter(inline).unwrap(),
     );
-    worth_store_testkit_store::durable_publication::root::publish_single(
+    worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "foundational-topology-parity",
             2,
         ),
@@ -41,14 +41,15 @@ fn runtime_and_offline_topology_have_canonical_parity() {
     );
 
     let runtime = serving.certification_publication_summary().unwrap();
-    let offline = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
-        &root,
-        format.declaration(),
-    )
-    .unwrap();
+    let offline =
+        worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
+            &root,
+            format.declaration(),
+        )
+        .unwrap();
     let runtime = success(lower_record_publication_canonical_basis(&runtime));
     let offline = success(
-        worth_store_testkit_store::physical_record_journeys::manifest_fixture::lower_observed_record_topology(&offline),
+        worth_store_testkit::physical_record_journeys::manifest_fixture::lower_observed_record_topology(&offline),
     );
     assert!(matches!(
         compare(runtime.clone(), offline),
@@ -101,10 +102,10 @@ fn counter_receipt_rejects_missing_duplicate_and_mismatched_rows() {
     let root = parent.path().join("store");
     let (_, placement, _) = configuration();
     let serving = serving_from_initialization(&root);
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "foundational-counter-receipt",
             1,
         ),
@@ -148,7 +149,7 @@ fn counter_receipt_rejects_missing_duplicate_and_mismatched_rows() {
                 payload_bytes: 15,
                 manifest: manifest_expectation(
                     2,
-                    208 + 2 * worth_store_testkit_store::durable_frame_oracle::HEADER_BYTES as u64,
+                    208 + 2 * worth_store_testkit::durable_frame_oracle::HEADER_BYTES as u64,
                     2,
                 ),
                 transfer: transfer_expectation(1, 16_384, 1, 15, 0),
@@ -183,7 +184,7 @@ fn counter_receipt_rejects_missing_duplicate_and_mismatched_rows() {
                 payload_bytes: 15,
                 manifest: manifest_expectation(
                     2,
-                    208 + 2 * worth_store_testkit_store::durable_frame_oracle::HEADER_BYTES as u64,
+                    208 + 2 * worth_store_testkit::durable_frame_oracle::HEADER_BYTES as u64,
                     1,
                 ),
                 transfer: transfer_expectation(1, 16_384, 1, 15, 0),

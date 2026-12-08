@@ -19,14 +19,14 @@ pub(crate) use {
     worth_store::physical_runtime::RecordWriteSourceError,
 };
 
-pub(crate) use worth_store_testkit_store::physical_record_journeys::read_record;
+pub(crate) use worth_store_testkit::physical_record_journeys::read_record;
 pub(crate) use {
-    worth_store_testkit_store::durable_publication::root::publish_single,
-    worth_store_testkit_store::durable_publication::wal_data::prepare_single,
+    worth_store_testkit::durable_publication::root::publish_single,
+    worth_store_testkit::durable_publication::wal_data::prepare_single,
 };
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 pub(crate) static SEED: [u8; 20_000] = [0x51; 20_000];

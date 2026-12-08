@@ -27,8 +27,8 @@ pub(crate) use {
     crate::physical_blob_journeys::blob_reclaim_released::SHARED_CHUNK as CHUNK,
 };
 pub(crate) use {
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::serving_from_initialization_with_format_and_placement,
+    worth_store_testkit::fixture::admitted_blob_scope,
+    worth_store_testkit::fixture::serving_from_initialization_with_format_and_placement,
 };
 
 pub(crate) fn source_first() {
@@ -198,15 +198,13 @@ pub(crate) fn multi_chunk_payload() -> Vec<u8> {
 
 pub(crate) fn assert_selected_reuse_claim(serving: &ServingPhysicalRuntime) {
     assert_eq!(
-        worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records(
-            serving
-        )
-        .iter()
-        .filter(|(_, bytes)| matches!(
-            decode_blob_record(bytes),
-            Ok(worth_store_physical_format::BlobRecordV1::ChunkReuseClaimV2(_))
-        ))
-        .count(),
+        worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records(serving)
+            .iter()
+            .filter(|(_, bytes)| matches!(
+                decode_blob_record(bytes),
+                Ok(worth_store_physical_format::BlobRecordV1::ChunkReuseClaimV2(_))
+            ))
+            .count(),
         2
     );
 }

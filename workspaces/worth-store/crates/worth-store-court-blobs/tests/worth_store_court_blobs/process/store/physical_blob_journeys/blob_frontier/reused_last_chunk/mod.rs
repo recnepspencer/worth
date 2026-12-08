@@ -7,14 +7,14 @@ use crate::physical_blob_journeys::blob_frontier::reused_last_chunk::*;
 use worth_store_physical_format::decode_blob_record;
 
 use {
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
+    worth_store_testkit::fixture::admitted_blob_scope,
+    worth_store_testkit::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::serving_from_open,
 };
 use {
-    worth_store_testkit_store::physical_blob_journeys::blob_frontier::assert_record_binding,
-    worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
-    worth_store_testkit_store::physical_blob_journeys::blob_frontier::CHUNK,
+    worth_store_testkit::physical_blob_journeys::blob_frontier::assert_record_binding,
+    worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records,
+    worth_store_testkit::physical_blob_journeys::blob_frontier::CHUNK,
 };
 
 #[test]

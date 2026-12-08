@@ -12,21 +12,20 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::durable_publication::root::publish_single,
-    worth_store_testkit_store::durable_publication::root::publish_single_with_manifest_capacity_transition,
-    worth_store_testkit_store::durable_publication::wal_data::prepare_single,
+    worth_store_testkit::durable_publication::root::publish_single,
+    worth_store_testkit::durable_publication::root::publish_single_with_manifest_capacity_transition,
+    worth_store_testkit::durable_publication::wal_data::prepare_single,
 };
 
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 pub(crate) use {
-    worth_store_testkit_store::scale_support::access,
-    worth_store_testkit_store::scale_support::assert_canonical_parity,
-    worth_store_testkit_store::scale_support::complete_scan,
-    worth_store_testkit_store::scale_support::format,
-    worth_store_testkit_store::scale_support::placement,
+    worth_store_testkit::scale_support::access,
+    worth_store_testkit::scale_support::assert_canonical_parity,
+    worth_store_testkit::scale_support::complete_scan, worth_store_testkit::scale_support::format,
+    worth_store_testkit::scale_support::placement,
 };
 
 pub(crate) fn prove() {
@@ -91,11 +90,12 @@ pub(crate) fn prove() {
         )
         .unwrap(),
     );
-    let wide = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
-        &root,
-        format.declaration(),
-    )
-    .unwrap();
+    let wide =
+        worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
+            &root,
+            format.declaration(),
+        )
+        .unwrap();
     assert_eq!(wide.node_capacity(), 8);
 
     let narrower = placement(format, 2, 1, 60);
@@ -118,11 +118,12 @@ pub(crate) fn prove() {
             .unwrap(),
         stable
     );
-    let narrow = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
-        &root,
-        format.declaration(),
-    )
-    .unwrap();
+    let narrow =
+        worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
+            &root,
+            format.declaration(),
+        )
+        .unwrap();
     assert_eq!(narrow.node_capacity(), 2);
     assert_eq!(narrow.placements().len(), 35);
     assert_canonical_parity(&serving, &narrow);

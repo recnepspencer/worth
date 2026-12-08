@@ -13,8 +13,8 @@ use {
     crate::physical_durability_fixtures::durability_admission::data_durability::mutation_world::synchronize,
 };
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 #[test]
@@ -23,10 +23,10 @@ fn materialized_inline_prior_advances_through_exact_wal_bound_copy_on_write() {
     let store_root = parent.path().join("store");
     let serving = serving_from_initialization(&store_root);
     let (format, placement, _) = configuration();
-    worth_store_testkit_store::durable_publication::root::publish_single(
+    worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "data-durability-materialized-prior",
             1,
         ),

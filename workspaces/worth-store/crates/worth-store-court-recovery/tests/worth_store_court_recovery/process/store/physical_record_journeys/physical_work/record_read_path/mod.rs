@@ -1,14 +1,14 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::physical_work::record_read_path::*;
 
-use worth_store_testkit_store::physical_work::record_read_cleanup::await_live_work_cleanup;
+use worth_store_testkit::physical_work::record_read_cleanup::await_live_work_cleanup;
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 use {
-    worth_store_testkit_store::physical_record_journeys::read_record,
-    worth_store_testkit_store::physical_record_journeys::serving_from_open,
+    worth_store_testkit::physical_record_journeys::read_record,
+    worth_store_testkit::physical_record_journeys::serving_from_open,
 };
 
 #[test]
@@ -17,10 +17,10 @@ fn cold_read_carries_artifact_proof_so_hot_read_creates_no_physical_work() {
     let root = parent.path().join("store");
     let (_, placement, _) = configuration();
     let initial = serving_from_initialization(&root);
-    let publication = worth_store_testkit_store::durable_publication::root::publish_single(
+    let publication = worth_store_testkit::durable_publication::root::publish_single(
         &initial,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "physical-work-record-read-path",
             1,
         ),

@@ -7,8 +7,8 @@ use {
     crate::physical_blob_journeys::blob_reclaim_released::shared_placement,
 };
 use {
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::serving_from_initialization_with_format_and_placement,
+    worth_store_testkit::fixture::admitted_blob_scope,
+    worth_store_testkit::fixture::serving_from_initialization_with_format_and_placement,
 };
 
 #[test]
@@ -58,13 +58,11 @@ fn destination_first_release_drops_claim_then_source_without_stranded_custody() 
     assert_eq!(destination.remaining_payload_records(), 0);
     assert_invisible(&serving, &scope, reused);
     assert!(
-        worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records(
-            &serving
-        )
-        .iter()
-        .any(|(record, _)| record.allocation_epoch()
-            == original_marker.record().allocation_epoch()
-            && record.ordinal() == original_marker.record().ordinal()),
+        worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records(&serving)
+            .iter()
+            .any(|(record, _)| record.allocation_epoch()
+                == original_marker.record().allocation_epoch()
+                && record.ordinal() == original_marker.record().ordinal()),
         "destination release must preserve the original publication's authoritative route",
     );
     assert_bytes_exact(&serving, &scope, original, &payload);

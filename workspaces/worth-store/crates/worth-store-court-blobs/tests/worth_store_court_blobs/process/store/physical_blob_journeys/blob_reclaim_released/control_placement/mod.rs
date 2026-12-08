@@ -3,9 +3,8 @@
 //! the directory watermark, before the first control's WAL or root effect.
 
 use {
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::configuration,
-    worth_store_testkit_store::fixture::serving_from_initialization_with_placement,
+    worth_store_testkit::fixture::admitted_blob_scope, worth_store_testkit::fixture::configuration,
+    worth_store_testkit::fixture::serving_from_initialization_with_placement,
 };
 
 #[test]

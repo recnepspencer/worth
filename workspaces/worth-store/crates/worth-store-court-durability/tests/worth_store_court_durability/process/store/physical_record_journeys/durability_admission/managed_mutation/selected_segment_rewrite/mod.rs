@@ -1,6 +1,6 @@
-#[allow(unused_imports)] use worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::*;
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::rewrite_redo::produced_rewrite_payloads};
-use {worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
+#[allow(unused_imports)] use worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::*;
+use {worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::rewrite_redo::produced_rewrite_payloads};
+use {worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::serving_from_initialization};
 
 #[test]
 fn selected_segment_rewrite_preserves_record_bytes_and_writes_rewrite_redo() {
@@ -69,7 +69,7 @@ fn reopened_store_keeps_the_published_page_charge() {
     serving.certification_publish_committed_root();
     let charged = serving.certification_charged_growth_bytes();
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         serving.certification_charged_growth_bytes(),
         charged,

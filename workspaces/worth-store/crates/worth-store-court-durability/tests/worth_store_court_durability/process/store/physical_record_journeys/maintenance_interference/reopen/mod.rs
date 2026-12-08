@@ -1,17 +1,15 @@
 #[allow(unused_imports)]
-use worth_store_testkit_store::physical_record_journeys::maintenance_interference::reopen::*;
+use worth_store_testkit::physical_record_journeys::maintenance_interference::reopen::*;
 
 #[test]
 fn serving_child_reopens_the_checkpointed_baseline() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("store");
     let serving =
-        worth_store_testkit_store::physical_record_journeys::maintenance_interference::initialize(
-            &root,
-        );
-    let id = worth_store_testkit_store::physical_record_journeys::maintenance_interference::append(
+        worth_store_testkit::physical_record_journeys::maintenance_interference::initialize(&root);
+    let id = worth_store_testkit::physical_record_journeys::maintenance_interference::append(
         &serving,
-        worth_store_testkit_store::physical_record_journeys::maintenance_interference::placement(),
+        worth_store_testkit::physical_record_journeys::maintenance_interference::placement(),
         1,
         BASELINE,
     );
@@ -20,12 +18,12 @@ fn serving_child_reopens_the_checkpointed_baseline() {
         .unwrap()
         .open(
             id,
-            worth_store_testkit_store::physical_record_journeys::maintenance_interference::limits(),
+            worth_store_testkit::physical_record_journeys::maintenance_interference::limits(),
         )
         .unwrap();
     assert_eq!(session.next_chunk().unwrap().unwrap().bytes(), BASELINE);
     drop(session);
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::checkpoint(
+    worth_store_testkit::physical_record_journeys::maintenance_interference::checkpoint(
         &serving, 1,
     );
     let generation = serving
@@ -47,7 +45,7 @@ fn serving_child_reopens_the_checkpointed_baseline() {
     assert_eq!(fields.next(), Some("phase6-baseline"));
     assert_eq!(child_generation, generation);
     assert!(
-        peak <= worth_store_testkit_store::physical_record_journeys::maintenance_interference::RESIDENT_BYTES,
+        peak <= worth_store_testkit::physical_record_journeys::maintenance_interference::RESIDENT_BYTES,
         "resident frames peaked at {peak}"
     );
 }

@@ -8,22 +8,21 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::child_process::locator_codec::hex,
-    worth_store_testkit_store::child_process::locator_codec::unhex,
-    worth_store_testkit_store::child_process::LOCATOR_ENV,
-    worth_store_testkit_store::durable_publication,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
-    worth_store_testkit_store::physical_record_journeys::serving_from_open,
+    worth_store_testkit::child_process::locator_codec::hex,
+    worth_store_testkit::child_process::locator_codec::unhex,
+    worth_store_testkit::child_process::LOCATOR_ENV, worth_store_testkit::durable_publication,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::serving_from_open,
 };
 
 pub(crate) fn writer(root: &Path) {
     let (_, placement, _) = configuration();
     let serving = serving_from_initialization(root);
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "cross-process-record-round-trip",
             1,
         ),
@@ -34,10 +33,10 @@ pub(crate) fn writer(root: &Path) {
         serving.store_identity(),
         published.settled_members()[0].record_id(0).unwrap(),
     );
-    let successor = worth_store_testkit_store::durable_publication::root::publish_single(
+    let successor = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "cross-process-record-round-trip",
             2,
         ),

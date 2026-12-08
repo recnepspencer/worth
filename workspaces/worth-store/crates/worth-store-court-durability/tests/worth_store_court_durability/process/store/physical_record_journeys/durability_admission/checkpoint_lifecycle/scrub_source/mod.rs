@@ -1,5 +1,5 @@
 #[allow(unused_imports)] use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::checkpoint_lifecycle::scrub_source::*;
-use worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_lifecycle::serving_with_durable_wal;
+use worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_lifecycle::serving_with_durable_wal;
 
 #[test]
 fn scrub_checkpoint_publication_between_windows_is_source_change_not_damage() {

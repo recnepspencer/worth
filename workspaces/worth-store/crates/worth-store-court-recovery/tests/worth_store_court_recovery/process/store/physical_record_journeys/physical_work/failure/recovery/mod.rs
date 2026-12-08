@@ -1,9 +1,9 @@
 use sha2::Digest;
 use tempfile::tempdir;
 #[allow(unused_imports)]
-use worth_store_testkit_store::physical_record_journeys::physical_work::failure::recovery::*;
+use worth_store_testkit::physical_record_journeys::physical_work::failure::recovery::*;
 
-use worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture;
+use worth_store_testkit::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture;
 
 #[test]
 fn crash_after_target_effect_leaves_a_durable_obligation_that_fences_reopen() {
@@ -42,7 +42,7 @@ fn corrupted_recovery_evidence_is_fenced_without_forging_a_locator() {
     bytes[56] ^= 0x80;
     std::fs::write(&entry, bytes).unwrap();
     let (profile, _, _) = work_fixture();
-    let serving = worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile(root.path(), profile);
+    let serving = worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile(root.path(), profile);
 
     assert!(serving.physical_recovery_obligations().is_empty());
     assert!(serving.physical_recovery_evidence_damaged());
@@ -67,7 +67,7 @@ fn checksum_valid_noncanonical_recovery_evidence_cannot_forge_a_locator() {
     bytes[128..].copy_from_slice(&checksum);
     std::fs::write(&entry, bytes).unwrap();
     let (profile, _, _) = work_fixture();
-    let serving = worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile(root.path(), profile);
+    let serving = worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile(root.path(), profile);
 
     assert!(serving.physical_recovery_obligations().is_empty());
     assert!(serving.physical_recovery_evidence_damaged());
@@ -96,7 +96,7 @@ fn checksum_valid_wrong_pending_scope_is_rejected_before_owner_interpretation() 
     let wrong_name = format!("{prefix}-{runtime}-{generation}-{other_operation:016x}.pending");
     std::fs::rename(&entry, journal.join(&wrong_name)).unwrap();
     let (profile, _, _) = work_fixture();
-    let serving = worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile(root.path(), profile);
+    let serving = worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile(root.path(), profile);
 
     assert!(serving.physical_recovery_obligations().is_empty());
     let observations = serving.physical_recovery_admission_observations();

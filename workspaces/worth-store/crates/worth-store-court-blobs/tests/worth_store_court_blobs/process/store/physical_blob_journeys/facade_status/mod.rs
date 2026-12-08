@@ -1,4 +1,4 @@
-use worth_store_testkit_store::fixture::serving_from_initialization;
+use worth_store_testkit::fixture::serving_from_initialization;
 
 #[test]
 fn constructed_serving_blob_facade_reports_only_installed_owners() {

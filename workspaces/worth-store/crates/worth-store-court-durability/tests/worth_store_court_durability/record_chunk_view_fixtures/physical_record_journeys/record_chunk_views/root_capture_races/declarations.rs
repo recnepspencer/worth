@@ -9,7 +9,7 @@ pub(crate) use {
 
 pub(crate) use {
     crate::record_chunk_view_fixtures::record_chunk_views::managed_append::append,
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture,
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture,
 };
 
 pub(crate) fn limits() -> RecordReadLimits {

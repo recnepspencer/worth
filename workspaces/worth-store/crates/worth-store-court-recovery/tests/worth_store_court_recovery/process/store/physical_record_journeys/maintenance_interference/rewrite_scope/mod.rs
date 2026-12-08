@@ -9,9 +9,9 @@ fn rewrite_scope_selects_one_four_and_sixteen_source_pages() {
         let serving = open_wide(&root);
         let policy = wide_placement();
         let ids = publish_span(&serving, &policy, pages);
-        let before = worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::rewrite_redo::produced_rewrite_payloads(&root).len();
+        let before = worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::rewrite_redo::produced_rewrite_payloads(&root).len();
         rewrite(&serving, &policy, 100 + u64::from(pages), pages);
-        let found = worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::rewrite_redo::produced_rewrite_payloads(&root);
+        let found = worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::rewrite_redo::produced_rewrite_payloads(&root);
         assert_eq!(found.len(), before + 1);
         assert_eq!(
             u64::from(found[found.len() - 1].source_length),

@@ -38,8 +38,8 @@ pub(crate) use {
     worth_store::physical_runtime::BlobTerminalHeadRetirementFailure as Failure,
 };
 pub(crate) use {
-    worth_store_testkit_store::fixture::placement,
-    worth_store_testkit_store::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::placement,
+    worth_store_testkit::fixture::serving_from_initialization,
 };
 
 /// One Store whose only release head is terminal and checkpoint-attested.

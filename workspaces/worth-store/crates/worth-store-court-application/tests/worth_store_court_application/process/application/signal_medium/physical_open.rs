@@ -6,7 +6,7 @@ use worth_store::physical_runtime::{
     PhysicalRuntimeAdmission, PhysicalStore, RecoveryOutcomeKind, ServingPhysicalRuntime,
 };
 use worth_store_ordered_journal::facade::OrderedJournalRegistry;
-use worth_store_testkit_store::physical_record_journeys as physical;
+use worth_store_testkit::physical_record_journeys as physical;
 
 pub(super) fn open(
     root: &Path,

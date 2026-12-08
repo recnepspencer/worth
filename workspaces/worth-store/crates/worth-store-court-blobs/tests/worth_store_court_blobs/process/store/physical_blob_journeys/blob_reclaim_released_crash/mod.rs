@@ -7,8 +7,8 @@ use crate::physical_blob_journeys::blob_reclaim_released_crash::*;
 use {
     crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_crash::kill_at,
-    worth_store_testkit_store::fixture::assert_released_open_requires_recovered_custody,
-    worth_store_testkit_store::fixture::configuration,
+    worth_store_testkit::fixture::assert_released_open_requires_recovered_custody,
+    worth_store_testkit::fixture::configuration,
 };
 
 #[test]

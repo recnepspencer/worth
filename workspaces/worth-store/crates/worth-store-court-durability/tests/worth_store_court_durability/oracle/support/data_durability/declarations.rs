@@ -17,11 +17,11 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::durability_admission::independent_wal_oracle::independent_canonical_redo,
-    worth_store_testkit_store::durability_admission::independent_wal_oracle::independent_frame_payload,
-    worth_store_testkit_store::durability_admission::independent_wal_oracle::independent_recovery_projection,
-    worth_store_testkit_store::durability_admission::independent_wal_oracle::split_member_payload,
-    worth_store_testkit_store::durability_admission::independent_wal_oracle::target_claim::independent_target_claim,
+    worth_store_testkit::durability_admission::independent_wal_oracle::independent_canonical_redo,
+    worth_store_testkit::durability_admission::independent_wal_oracle::independent_frame_payload,
+    worth_store_testkit::durability_admission::independent_wal_oracle::independent_recovery_projection,
+    worth_store_testkit::durability_admission::independent_wal_oracle::split_member_payload,
+    worth_store_testkit::durability_admission::independent_wal_oracle::target_claim::independent_target_claim,
 };
 
 pub(crate) fn assert_encoded_wal_matches_claims(

@@ -1,6 +1,6 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::integrity_scrub::pressure::*;
-use worth_store_testkit_store::integrity_scrub::assert_released;
+use worth_store_testkit::integrity_scrub::assert_released;
 use {
     crate::physical_record_journeys::integrity_scrub::pressure_world::read_record,
     crate::physical_record_journeys::integrity_scrub::pressure_world::snapshot,

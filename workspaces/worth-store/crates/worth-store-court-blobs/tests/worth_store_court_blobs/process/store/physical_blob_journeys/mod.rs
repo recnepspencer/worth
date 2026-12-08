@@ -31,9 +31,7 @@ fn blob_child_role() {
             crate::physical_blob_journeys::blob_reclaim_released_crash::child(&root, &role)
         }
         "checkpoint-envelope" => {
-            worth_store_testkit_store::physical_blob_journeys::checkpoint_capture_envelope::child(
-                &root,
-            )
+            worth_store_testkit::physical_blob_journeys::checkpoint_capture_envelope::child(&root)
         }
         "crash-expiry-wal" | "crash-expiry-root" => {
             crate::physical_blob_journeys::blob_expiry_crash::child(&root, &role)

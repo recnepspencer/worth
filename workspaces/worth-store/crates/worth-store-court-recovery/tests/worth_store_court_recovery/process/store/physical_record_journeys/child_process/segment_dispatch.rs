@@ -1,7 +1,7 @@
 //! Fresh-process segment and manifest-scale observers.
 use std::{path::Path, process::Command};
 
-use worth_store_testkit_store::{
+use worth_store_testkit::{
     child_process::{LOCATOR_ENV, ROLE_ENV, ROOT_ENV},
     physical_record_journeys::{child_process, serving_from_open},
 };

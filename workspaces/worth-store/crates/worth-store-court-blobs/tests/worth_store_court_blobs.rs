@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 #[macro_use]
-extern crate worth_store_testkit_store;
+extern crate worth_store_testkit;
 
 #[global_allocator]
 static ALLOCATOR: tracking_allocator::Allocator<std::alloc::System> =

@@ -1,15 +1,18 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::record_chunk_views::bounded_copy::*;
 
-use worth_store_testkit_store::durable_publication::root::publish_single;
+use worth_store_testkit::durable_publication::root::publish_single;
 
 #[test]
 fn bounded_copy_streams_the_complete_larger_than_memory_record_with_exact_evidence() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("complete-bounded-copy");
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&root);
-    let expected = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::payload(7 * worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 53);
-    assert!(expected.len() as u64 > worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::RESIDENT_BYTES);
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &root,
+        );
+    let expected = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::payload(7 * worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 53);
+    assert!(expected.len() as u64 > worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::RESIDENT_BYTES);
     let published = publish_single(
         &serving,
         placement,
@@ -63,18 +66,23 @@ fn bounded_copy_streams_the_complete_larger_than_memory_record_with_exact_eviden
         copies_after.maximum_copy_width(),
         copies_before.maximum_copy_width().max(caller.maximum_width)
     );
-    assert!(copies_after.peak_resident_bytes() <= worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::RESIDENT_BYTES);
+    assert!(copies_after.peak_resident_bytes() <= worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::RESIDENT_BYTES);
     assert!(copies_after.evictions() > copies_before.evictions());
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }
 
 #[test]
 fn bounded_copies_and_views_share_one_cursor_with_exact_copy_evidence() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("interleaved-view-copy");
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&root);
-    let expected = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::payload(5 * worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 37);
-    assert!(expected.len() as u64 > worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::RESIDENT_BYTES);
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &root,
+        );
+    let expected = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::payload(5 * worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 37);
+    assert!(expected.len() as u64 > worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::RESIDENT_BYTES);
     let published = publish_single(
         &serving,
         placement,
@@ -102,7 +110,7 @@ fn bounded_copies_and_views_share_one_cursor_with_exact_copy_evidence() {
         let chunk = session.next_chunk().unwrap().unwrap();
         assert_eq!(
             chunk.logical_range(),
-            73..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
+            73..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
         );
         reconstructed.extend_from_slice(chunk.bytes());
     }
@@ -111,7 +119,7 @@ fn bounded_copies_and_views_share_one_cursor_with_exact_copy_evidence() {
         let chunk = session.next_chunk().unwrap().unwrap();
         assert_eq!(
             chunk.logical_range(),
-            worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64 + 101..2 * worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
+            worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64 + 101..2 * worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES as u64
         );
         reconstructed.extend_from_slice(chunk.bytes());
     }
@@ -126,7 +134,10 @@ fn bounded_copies_and_views_share_one_cursor_with_exact_copy_evidence() {
     assert_eq!(observation.payload_bytes(), expected.len() as u64);
     assert_eq!(observation.explicit_copy_count(), caller.operations);
     assert_eq!(observation.copied_bytes(), caller.bytes);
-    assert_eq!(observation.peak_transfer_width(), worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::FRAME_BYTES);
+    assert_eq!(
+        observation.peak_transfer_width(),
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::FRAME_BYTES
+    );
     drop(session);
 
     let copies_after = serving.residency_observation().counters();
@@ -142,6 +153,8 @@ fn bounded_copies_and_views_share_one_cursor_with_exact_copy_evidence() {
         copies_after.maximum_copy_width(),
         copies_before.maximum_copy_width().max(caller.maximum_width)
     );
-    assert!(copies_after.peak_resident_bytes() <= worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::RESIDENT_BYTES);
-    worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(serving);
+    assert!(copies_after.peak_resident_bytes() <= worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::RESIDENT_BYTES);
+    worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::assert_clean_close(
+        serving,
+    );
 }

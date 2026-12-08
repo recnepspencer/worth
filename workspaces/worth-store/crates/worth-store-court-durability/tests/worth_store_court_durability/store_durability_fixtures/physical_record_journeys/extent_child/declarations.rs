@@ -11,14 +11,14 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::child_process::locator_codec::hex,
-    worth_store_testkit_store::child_process::locator_codec::unhex,
+    worth_store_testkit::child_process::locator_codec::hex,
+    worth_store_testkit::child_process::locator_codec::unhex,
 };
 pub(crate) use {
-    worth_store_testkit_store::durable_publication,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
-    worth_store_testkit_store::physical_record_journeys::serving_from_open,
+    worth_store_testkit::durable_publication,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::serving_from_open,
 };
 
 pub(crate) fn allocation_writer(root: &Path, logical_bytes: &str) {
@@ -26,13 +26,15 @@ pub(crate) fn allocation_writer(root: &Path, logical_bytes: &str) {
     let (_, placement, _) = configuration();
     let serving = serving_from_initialization(root);
     let batch = worth_store::physical_runtime::RecordAppendBatch::builder()
-        .push_source(worth_store_testkit_store::stream_fixture::PatternSource::exact(logical_bytes))
+        .push_source(worth_store_testkit::stream_fixture::PatternSource::exact(
+            logical_bytes,
+        ))
         .build()
         .unwrap();
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "cross-process-extent-allocation",
             1,
         ),
@@ -141,10 +143,10 @@ pub(crate) fn extent_reader(root: &Path, encoded_locator: &str) {
 }
 
 pub(crate) fn scale_allocation_reader(root: &Path, encoded_locator: &str) {
-    let format = worth_store_testkit_store::scale_support::format();
-    let access = worth_store_testkit_store::scale_support::access(format, 7);
-    let serving = worth_store_testkit_store::physical_record_journeys::success(open_record_store!(
-        worth_store_testkit_store::physical_record_journeys::media(root),
+    let format = worth_store_testkit::scale_support::format();
+    let access = worth_store_testkit::scale_support::access(format, 7);
+    let serving = worth_store_testkit::physical_record_journeys::success(open_record_store!(
+        worth_store_testkit::physical_record_journeys::media(root),
         |durability| {
             worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)
         }
@@ -176,7 +178,7 @@ pub(crate) fn scale_allocation_reader(root: &Path, encoded_locator: &str) {
         .peak_operation_bytes_for(
             worth_store::physical_runtime::PhysicalOperationAllocationScope::ForegroundRead,
         );
-    worth_store_testkit_store::scale_support::complete_scan(&serving, 7, 16_384);
+    worth_store_testkit::scale_support::complete_scan(&serving, 7, 16_384);
     let scan = serving
         .residency_observation()
         .counters()
@@ -192,7 +194,7 @@ pub(crate) fn scale_allocation_reader(root: &Path, encoded_locator: &str) {
     assert!(counters.peak_operation_bytes() <= policy.operation_bytes());
     assert!(counters.peak_operation_bytes_for(recovery) > 0);
     assert!(counters.peak_operation_bytes_for(recovery) <= policy.scope_bytes(recovery));
-    worth_store_testkit_store::scenario_process_evidence::emit_process(
+    worth_store_testkit::scenario_process_evidence::emit_process(
         "scale-allocation-probe",
         &serving,
     );

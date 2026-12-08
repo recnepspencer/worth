@@ -1,8 +1,8 @@
 use {
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::read_record,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::read_record,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -16,10 +16,10 @@ fn batch_packing_matches_an_independent_page_oracle() {
         )
     }));
     let payloads = [b"abc".as_slice(), b"12345".as_slice(), b"".as_slice()];
-    let completed = worth_store_testkit_store::durable_publication::root::publish_single(
+    let completed = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "page-packing-independent-oracle",
             0,
         ),
@@ -65,13 +65,13 @@ fn batch_packing_matches_an_independent_page_oracle() {
     );
     assert_eq!(
         u32::from_le_bytes(page[44..48].try_into().unwrap()),
-        worth_store_testkit_store::durable_frame_oracle::independent_crc32c(&[
+        worth_store_testkit::durable_frame_oracle::independent_crc32c(&[
             &page[..44],
-            &page[worth_store_testkit_store::durable_frame_oracle::HEADER_BYTES..],
+            &page[worth_store_testkit::durable_frame_oracle::HEADER_BYTES..],
         ])
     );
 
-    let frame_payload = worth_store_testkit_store::durable_frame_oracle::payload(&page);
+    let frame_payload = worth_store_testkit::durable_frame_oracle::payload(&page);
     assert_eq!(
         u64::from_le_bytes(frame_payload[..8].try_into().unwrap()),
         1
@@ -114,7 +114,7 @@ fn batch_packing_matches_an_independent_page_oracle() {
     }
     let directory_end = 24 + payloads.len() * 40;
     let expected_unoccupied_bytes =
-        16_384 - worth_store_testkit_store::durable_frame_oracle::HEADER_BYTES - 8 - directory_end;
+        16_384 - worth_store_testkit::durable_frame_oracle::HEADER_BYTES - 8 - directory_end;
     assert_eq!(
         expected_offsets[2] - directory_end,
         expected_unoccupied_bytes
@@ -132,17 +132,15 @@ fn inline_source_and_delivery_copies_are_counted_at_the_actual_copy_seams() {
             format, placement, access, durability,
         )
     }));
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "page-packing-copy-seams",
             0,
         ),
         worth_store::physical_runtime::RecordAppendBatch::builder()
-            .push_source(
-                worth_store_testkit_store::stream_fixture::PatternSource::fragmented(13, 4),
-            )
+            .push_source(worth_store_testkit::stream_fixture::PatternSource::fragmented(13, 4))
             .build()
             .unwrap(),
     );

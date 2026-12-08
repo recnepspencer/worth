@@ -17,10 +17,10 @@ pub(crate) use {
     worth_store::physical_runtime::ServingPhysicalRuntime,
 };
 
-pub(crate) use worth_store_testkit_store::fixture::placement;
+pub(crate) use worth_store_testkit::fixture::placement;
 pub(crate) use {
     crate::physical_blob_journeys::blob_reclaim_crash::persisted,
-    worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
+    worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records,
 };
 
 pub(crate) fn age_and_prune_original_reservation(

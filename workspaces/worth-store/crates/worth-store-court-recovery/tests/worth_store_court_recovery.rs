@@ -2,7 +2,7 @@
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 #[macro_use]
-extern crate worth_store_testkit_store;
+extern crate worth_store_testkit;
 
 #[path = "worth_store_court_recovery/sources/worth_store/physical_runtime_authority/support/durability.rs"]
 mod admitted_durability;

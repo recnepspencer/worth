@@ -1,11 +1,11 @@
 #[allow(unused_imports)]
-use worth_store_testkit_store::physical_record_journeys::maintenance_interference::sync::*;
+use worth_store_testkit::physical_record_journeys::maintenance_interference::sync::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::append,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::initialize,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::limits,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::placement,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::append,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::initialize,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::limits,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::placement,
 };
 
 #[test]
@@ -17,7 +17,7 @@ fn unwinding_releases_file_sync_before_joining_the_scoped_worker() {
     let completed = std::sync::atomic::AtomicBool::new(false);
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         std::thread::scope(|scope| {
-            let _release = worth_store_testkit_store::physical_record_journeys::maintenance_interference::sync::FileSyncPauseRelease::new(&gate);
+            let _release = worth_store_testkit::physical_record_journeys::maintenance_interference::sync::FileSyncPauseRelease::new(&gate);
             scope.spawn(|| {
                 gate.pause_for_certification();
                 completed.store(true, std::sync::atomic::Ordering::Release);
@@ -79,11 +79,10 @@ fn paused_file_sync_is_not_a_completed_barrier() {
     let access = worth_store::physical_runtime::PhysicalRecordAccessPolicy::builder()
         .admit(format)
         .unwrap();
-    let durability = worth_store_testkit_store::physical_record_journeys::durability(&media);
-    let serving =
-        worth_store_testkit_store::physical_record_journeys::success(media.open_record_store(
-            worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability),
-        ));
+    let durability = worth_store_testkit::physical_record_journeys::durability(&media);
+    let serving = worth_store_testkit::physical_record_journeys::success(media.open_record_store(
+        worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability),
+    ));
     activation.arm().unwrap();
     let finished = std::sync::atomic::AtomicBool::new(false);
     let id = std::thread::scope(|scope| {

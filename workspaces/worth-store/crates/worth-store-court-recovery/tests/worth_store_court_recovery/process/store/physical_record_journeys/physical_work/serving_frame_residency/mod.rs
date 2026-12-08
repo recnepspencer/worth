@@ -2,9 +2,9 @@
 use crate::physical_record_journeys::physical_work::serving_frame_residency::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -113,12 +113,11 @@ fn transient_cache_fill_failure_preserves_store_health_and_allows_a_warm_retry()
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("transient-cache-fill");
     let (_, placement, _) = configuration();
-    let initial =
-        worth_store_testkit_store::physical_record_journeys::serving_from_initialization(&root);
-    let publication = worth_store_testkit_store::durable_publication::root::publish_single(
+    let initial = worth_store_testkit::physical_record_journeys::serving_from_initialization(&root);
+    let publication = worth_store_testkit::durable_publication::root::publish_single(
         &initial,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "serving-frame-transient-fill",
             1,
         ),
@@ -127,11 +126,11 @@ fn transient_cache_fill_failure_preserves_store_health_and_allows_a_warm_retry()
     let record = publication.settled_members()[0].record_id(0).unwrap();
     assert!(!initial.close().residency().requires_inspection());
 
-    let calibration = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let calibration = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     let bootstrap_reads = positioned_reads(&calibration);
     assert!(!calibration.close().residency().requires_inspection());
     let (serving, gate) =
-        worth_store_testkit_store::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_paused_positioned_read_failure(
+        worth_store_testkit::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_paused_positioned_read_failure(
             &root,
             bootstrap_reads + 1,
         );

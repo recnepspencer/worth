@@ -2,7 +2,7 @@
 use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
 use worth_store::physical_runtime::*;
 use worth_store_ordered_journal::facade::{OrderedJournalName, OrderedJournalRegistry};
-use worth_store_testkit_store::fixture;
+use worth_store_testkit::fixture;
 mod admission;
 mod cut;
 mod damage;

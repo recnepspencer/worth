@@ -6,9 +6,9 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::append,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::initialize_protection,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::placement,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::append,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::initialize_protection,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::placement,
 };
 
 pub(crate) fn admit_live_leases(bound: u32) {
@@ -25,7 +25,13 @@ pub(crate) fn admit_live_leases(bound: u32) {
     for index in 0..bound {
         let reader = serving.records().unwrap();
         if index == 0 {
-            let mut session = reader.open(record, worth_store_testkit_store::physical_record_journeys::maintenance_interference::limits()).unwrap();
+            let mut session = reader
+                .open(
+                    record,
+                    worth_store_testkit::physical_record_journeys::maintenance_interference::limits(
+                    ),
+                )
+                .unwrap();
             assert_eq!(session.next_chunk().unwrap().unwrap().bytes(), b"lease");
         }
         readers.push(reader);

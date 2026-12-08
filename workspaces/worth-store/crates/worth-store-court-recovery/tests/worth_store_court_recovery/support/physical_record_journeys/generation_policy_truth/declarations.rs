@@ -15,15 +15,14 @@ pub(crate) use {
 };
 pub(crate) use {
     worth_store_physical_format::CurrentPhysicalRecordPlacement,
-    worth_store_testkit_store::physical_record_journeys::manifest_fixture::RecordTopology,
+    worth_store_testkit::physical_record_journeys::manifest_fixture::RecordTopology,
 };
 
 pub(crate) use {
-    worth_store_testkit_store::durable_publication,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::read_record,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::durable_publication, worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::read_record,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 pub(crate) fn placement(
@@ -44,7 +43,7 @@ pub(crate) fn decode_root(
     generation: u64,
     format: worth_store_physical_format::PhysicalRecordFormatDeclaration,
 ) -> RecordTopology {
-    worth_store_testkit_store::physical_record_journeys::manifest_fixture::decode_routing_tree(
+    worth_store_testkit::physical_record_journeys::manifest_fixture::decode_routing_tree(
         root, generation, format, 128,
     )
 }

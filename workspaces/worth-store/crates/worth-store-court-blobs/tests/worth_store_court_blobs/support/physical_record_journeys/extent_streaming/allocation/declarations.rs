@@ -26,7 +26,7 @@ pub(crate) fn measured_extent_append(logical_bytes: u64) -> ExtentAllocationObse
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("store");
     let output =
-        worth_store_testkit_store::physical_record_journeys::child_process::invocation::run_child(
+        worth_store_testkit::physical_record_journeys::child_process::invocation::run_child(
             "allocation_writer",
             &root,
             Some(&logical_bytes.to_string()),
@@ -44,7 +44,7 @@ pub(crate) fn measured_extent_append(logical_bytes: u64) -> ExtentAllocationObse
         "append scratch remains a bounded mutable frame"
     );
     let output =
-        worth_store_testkit_store::physical_record_journeys::child_process::invocation::run_child(
+        worth_store_testkit::physical_record_journeys::child_process::invocation::run_child(
             "allocation_reader",
             &root,
             Some(locator),

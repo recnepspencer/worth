@@ -10,8 +10,8 @@ use {
     crate::store_durability_fixtures::courtroom_evidence_support::writer_completion,
 };
 use {
-    worth_store_testkit_store::physical_record_journeys::child_process::invocation::run_courtroom_reopener,
-    worth_store_testkit_store::physical_record_journeys::child_process::invocation::run_courtroom_writer,
+    worth_store_testkit::physical_record_journeys::child_process::invocation::run_courtroom_reopener,
+    worth_store_testkit::physical_record_journeys::child_process::invocation::run_courtroom_writer,
 };
 
 #[test]
@@ -23,7 +23,7 @@ fn record_world_survives_fresh_processes() {
     let oracle = crate::store_durability_fixtures::courtroom_oracle::seal(&oracle_path);
     let writer_stdout = run_courtroom_writer(&root, &locators, &oracle_path);
     let writer =
-        worth_store_testkit_store::scenario_process_evidence::ScenarioProcessEvidence::parse_child(
+        worth_store_testkit::scenario_process_evidence::ScenarioProcessEvidence::parse_child(
             &writer_stdout,
             "writer",
         );
@@ -42,37 +42,39 @@ fn record_world_survives_fresh_processes() {
 
     let reopener_stdout = run_courtroom_reopener(&root, &locators);
     let reopener =
-        worth_store_testkit_store::scenario_process_evidence::ScenarioProcessEvidence::parse_child(
+        worth_store_testkit::scenario_process_evidence::ScenarioProcessEvidence::parse_child(
             &reopener_stdout,
             "reopener",
         );
     let reopened = reopener_completion(&reopener_stdout);
 
     let (inspector_pid, verified) = crate::store_durability_fixtures::observer::verify(&root);
-    let format = worth_store_testkit_store::physical_record_journeys::scenario_configuration::courtroom_configuration().0;
-    let walk = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
-        &root,
-        format.declaration(),
-    )
-    .unwrap();
+    let format = worth_store_testkit::physical_record_journeys::scenario_configuration::courtroom_configuration().0;
+    let walk =
+        worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
+            &root,
+            format.declaration(),
+        )
+        .unwrap();
     let first_locator = std::fs::read_to_string(&locators)
         .unwrap()
         .lines()
         .next()
-        .map(worth_store_testkit_store::child_process::locator_codec::decode_locator)
+        .map(worth_store_testkit::child_process::locator_codec::decode_locator)
         .unwrap();
     let first_identity = (
         first_locator.encode()[16..32].try_into().unwrap(),
         u64::from_le_bytes(first_locator.encode()[32..40].try_into().unwrap()),
     );
-    let prior = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_retained_topology(
-        &root,
-        format.declaration(),
-        2,
-    )
-    .unwrap();
+    let prior =
+        worth_store_testkit::physical_record_journeys::manifest_fixture::read_retained_topology(
+            &root,
+            format.declaration(),
+            2,
+        )
+        .unwrap();
     let current_residue_refused = matches!(
-        worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_retained_topology(
+        worth_store_testkit::physical_record_journeys::manifest_fixture::read_retained_topology(
             &root,
             format.declaration(),
             walk.root_generation(),
@@ -148,5 +150,7 @@ fn record_world_survives_fresh_processes() {
 
     assert_ne!(inspector_pid, writer.process_id());
     assert_ne!(inspector_pid, reopener.process_id());
-    worth_store_testkit_store::physical_record_journeys::scenario_evidence::assert_distinct_processes(&[writer, reopener]);
+    worth_store_testkit::physical_record_journeys::scenario_evidence::assert_distinct_processes(&[
+        writer, reopener,
+    ]);
 }

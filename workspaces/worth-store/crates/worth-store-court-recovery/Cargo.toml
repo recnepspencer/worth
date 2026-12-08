@@ -23,7 +23,7 @@ worth-store-inspect = { path = "../worth-store-inspect" }
 worth-store-ordered-journal = { workspace = true }
 worth-store-physical-backend = { path = "../worth-store-physical-backend", features = ["store-runtime-owner", "volatile-sync-for-tests"] }
 worth-store-physical-format = { path = "../worth-store-physical-format", features = ["certification-test-authority"] }
-worth-store-testkit-store = { path = "../worth-store-testkit-store" }
+worth-store-testkit = { path = "../worth-store-testkit" }
 worth-testkit-compiler = { path = "../../../../crates/worth-testkit-compiler" }
 
 [[test]]

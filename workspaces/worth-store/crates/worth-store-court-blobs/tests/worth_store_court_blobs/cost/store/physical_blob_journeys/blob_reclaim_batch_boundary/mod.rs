@@ -4,8 +4,8 @@ use crate::physical_blob_journeys::blob_reclaim_batch_boundary::*;
 use {
     crate::blob_crash::recovery::recover_with_durability,
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::serving_from_initialization_with_placement_and_tail,
+    worth_store_testkit::fixture::admitted_blob_scope,
+    worth_store_testkit::fixture::serving_from_initialization_with_placement_and_tail,
 };
 
 /// Scheduled: 1,025 real C.5 appends and two multiscanned reclamations.
@@ -98,7 +98,7 @@ fn recover_batch_store(
     root: &std::path::Path,
 ) -> worth_store::physical_runtime::ServingPhysicalRuntime {
     recover_with_durability(root, |media| {
-        worth_store_testkit_store::fixture::durability_with_limits(
+        worth_store_testkit::fixture::durability_with_limits(
             media,
             16 * 1024 * 1024,
             BATCH_RETAINED_WAL_TAIL_BYTES,

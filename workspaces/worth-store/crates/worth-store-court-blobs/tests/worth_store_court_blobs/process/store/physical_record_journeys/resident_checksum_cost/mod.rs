@@ -2,9 +2,9 @@
 use crate::physical_record_journeys::resident_checksum_cost::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
-    worth_store_testkit_store::physical_record_journeys::serving_from_open,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::serving_from_open,
 };
 
 #[test]
@@ -14,10 +14,10 @@ fn ordinary_resident_lookup_hashes_cold_and_evicted_frames_but_not_warm_hits() {
     let (_, placement, _) = configuration();
     let serving = serving_from_initialization(&root);
     let payload = b"resident checksum mechanism evidence";
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "resident-checksum-cost",
             1,
         ),

@@ -1,9 +1,9 @@
 use {
-    worth_store_testkit_store::durable_publication::root::publish_single,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::durable_publication::root::publish_single,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -66,13 +66,14 @@ fn serving_observers_stale_before_media_release_can_block() {
         panic!("media admission must succeed")
     };
     let (format, placement, access) = configuration();
-    let serving = worth_store_testkit_store::physical_record_journeys::success(
-        initialize_record_store!(media, |durability| {
+    let serving = worth_store_testkit::physical_record_journeys::success(initialize_record_store!(
+        media,
+        |durability| {
             worth_store::physical_runtime::PhysicalRecordInitialization::new(
                 format, placement, access, durability,
             )
-        }),
-    );
+        }
+    ));
     let observer = serving.observer();
     let serving_generation = observer
         .acquisition_snapshot()
@@ -214,16 +215,17 @@ fn consuming_record_admission_stales_media_observation_and_advances_lifecycle() 
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("phase-store");
     let (format, placement, access) = configuration();
-    let media = worth_store_testkit_store::physical_record_journeys::media(&root);
+    let media = worth_store_testkit::physical_record_journeys::media(&root);
     let media_observer = media.observer();
     let media_generation = media_observer.snapshot().unwrap().generation();
-    let serving = worth_store_testkit_store::physical_record_journeys::success(
-        initialize_record_store!(media, |durability| {
+    let serving = worth_store_testkit::physical_record_journeys::success(initialize_record_store!(
+        media,
+        |durability| {
             worth_store::physical_runtime::PhysicalRecordInitialization::new(
                 format, placement, access, durability,
             )
-        }),
-    );
+        }
+    ));
 
     assert!(matches!(
         media_observer.snapshot(),
@@ -240,10 +242,10 @@ fn consuming_record_admission_stales_media_observation_and_advances_lifecycle() 
     );
     serving.close();
 
-    let media = worth_store_testkit_store::physical_record_journeys::media(&root);
+    let media = worth_store_testkit::physical_record_journeys::media(&root);
     let media_observer = media.observer();
     let media_generation = media_observer.snapshot().unwrap().generation();
-    let serving = worth_store_testkit_store::physical_record_journeys::success(open_record_store!(
+    let serving = worth_store_testkit::physical_record_journeys::success(open_record_store!(
         media,
         |durability| {
             worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)
@@ -311,12 +313,11 @@ fn serving_concurrency_contract_is_enforced_at_runtime_boundaries() {
     assert_eq!(first.store_identity(), second.store_identity());
     drop((first, second));
     assert_eq!(observer.record_counters().readers_live(), 0);
-    let child =
-        worth_store_testkit_store::physical_record_journeys::child_process::invocation::run_child(
-            "second_owner",
-            &root,
-            None,
-        );
+    let child = worth_store_testkit::physical_record_journeys::child_process::invocation::run_child(
+        "second_owner",
+        &root,
+        None,
+    );
     assert!(child.lines().any(|line| line == "C5_SECOND_OWNER denied"));
     serving.close();
 }

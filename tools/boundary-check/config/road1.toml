@@ -501,7 +501,7 @@ allowed_sources = [
   "worth-store-court-blobs",
   "worth-store-court-durability",
   "worth-store-court-recovery",
-  "worth-store-testkit-store",
+  "worth-store-testkit",
 ]
 guidance = "physical Signal composition remains behind Store-owned construction ports; Store Application composes the actual InitialEmpty Signal/Bridge assembly, and Store courts consume vocabulary"
 

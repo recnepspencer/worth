@@ -1,8 +1,8 @@
 #[allow(unused_imports)]
-use worth_store_testkit_store::physical_record_journeys::durability_admission::wal_rotation::*;
+use worth_store_testkit::physical_record_journeys::durability_admission::wal_rotation::*;
 
-use {worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy, worth_store_testkit_store::physical_record_journeys::media, worth_store_testkit_store::physical_record_journeys::success};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::inspect_wal_inventory};
+use {worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_with_wal_policy, worth_store_testkit::physical_record_journeys::media, worth_store_testkit::physical_record_journeys::success};
+use {worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::inspect_wal_inventory};
 
 #[test]
 fn whole_groups_rotate_twice_and_reopen_reconstructs_the_exact_bounded_inventory() {

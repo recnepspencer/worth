@@ -7,13 +7,13 @@ use worth_store_ordered_journal::facade::PHYSICAL_ROOT_PINS;
 use worth_store::physical_runtime::{PhysicalMutationDeadline, PhysicalReclaimBudget, PhysicalReclaimPass, PhysicalReclaimPassEnd, PhysicalRecordInitialization, PhysicalRetirementDenial, ServingPhysicalRuntime};
 use worth_store_ordered_journal::facade::OrderedJournalRegistry;
 use worth_store::pin_table::{RootPinDropPolicy, RootPinState};
-use worth_store_testkit_store::durability_admission::managed_mutation::published_segments::segment_names;
-use worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::read_from_reader;
-use worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite;
-use worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::{
+use worth_store_testkit::durability_admission::managed_mutation::published_segments::segment_names;
+use worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::read_from_reader;
+use worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite;
+use worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::{
     completed, prepare,
 };
-use worth_store_testkit_store::physical_record_journeys::{
+use worth_store_testkit::physical_record_journeys::{
     configuration, durability, media, success,
 };
 

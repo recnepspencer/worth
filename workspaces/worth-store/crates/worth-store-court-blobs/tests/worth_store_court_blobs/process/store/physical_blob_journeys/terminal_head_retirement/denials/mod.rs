@@ -5,7 +5,7 @@
 #[allow(unused_imports)]
 use crate::physical_blob_journeys::terminal_head_retirement::denials::*;
 
-use worth_store_testkit_store::fixture::serving_from_initialization;
+use worth_store_testkit::fixture::serving_from_initialization;
 use {
     crate::physical_blob_journeys::terminal_head_retirement::checkpoint,
     crate::physical_blob_journeys::terminal_head_retirement::denied,

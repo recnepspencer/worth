@@ -25,11 +25,11 @@ pub(crate) use {
     worth_store_physical_backend::MediaOperationRole,
 };
 
-pub(crate) use worth_store_testkit_store::durable_publication;
-pub(crate) use worth_store_testkit_store::physical_work::record_read_cleanup::await_live_work_cleanup;
+pub(crate) use worth_store_testkit::durable_publication;
+pub(crate) use worth_store_testkit::physical_work::record_read_cleanup::await_live_work_cleanup;
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 pub(crate) const PAYLOAD: &[u8] = b"scan continuation damage";
@@ -47,7 +47,7 @@ pub(crate) fn open_faulted(
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("faulted");
     seed(&root);
-    let serving = worth_store_testkit_store::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_identified_positioned_read_fault(
+    let serving = worth_store_testkit::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_identified_positioned_read_fault(
         &root,
         calibration.after_scan_admission + 1,
         worth_store_physical_backend::MediaFaultDirective::AllowPrefix { bytes: 3 },
@@ -150,7 +150,7 @@ pub(crate) fn assert_mutation_fenced(serving: &ServingPhysicalRuntime) {
     let (_, placement, _) = configuration();
     let before_blocked_append = serving.media_counters();
     assert!(matches!(
-        worth_store_testkit_store::durable_publication::wal_data::prepare_single(
+        worth_store_testkit::durable_publication::wal_data::prepare_single(
             &serving.record_submission(),
             placement,
             worth_store::physical_runtime::PhysicalManifestCapacityTransition::PreserveCurrent,
@@ -178,7 +178,7 @@ pub(crate) fn calibrate() -> ScanCalibration {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("calibration");
     seed(&root);
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     let after_open = identified_reads(&serving);
     let mut scan = serving
         .records()
@@ -210,10 +210,10 @@ pub(crate) fn calibrate() -> ScanCalibration {
 pub(crate) fn seed(root: &Path) {
     let (_, placement, _) = configuration();
     let serving = serving_from_initialization(root);
-    worth_store_testkit_store::durable_publication::root::publish_single(
+    worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "scan-continuation-damage",
             1,
         ),

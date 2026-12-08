@@ -4,7 +4,7 @@
 #[allow(unused_imports)]
 use crate::physical_blob_journeys::terminal_head_retirement::*;
 
-use worth_store_testkit_store::fixture::serving_from_initialization;
+use worth_store_testkit::fixture::serving_from_initialization;
 
 #[test]
 fn retirement_removes_exactly_the_attested_head_and_the_next_checkpoint_ratchets_the_roster() {

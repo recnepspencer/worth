@@ -23,8 +23,8 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_with_group_limit,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability_with_group_limit,
 };
 
 pub(crate) fn append(
@@ -32,7 +32,13 @@ pub(crate) fn append(
     placement: worth_store::physical_runtime::AdmittedRecordPlacementPolicy,
     material: PhysicalMutationIdempotencyMaterial,
 ) -> SealedPhysicalDurabilityGroupMembers {
-    let prepared = worth_store_testkit_store::physical_record_journeys::durability_admission::wal_append::prepared(submission, placement, material, b"barrier-redo");
+    let prepared =
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_append::prepared(
+            submission,
+            placement,
+            material,
+            b"barrier-redo",
+        );
     match submission.append_prepared_wal_group(worth_proof::NonEmpty::new(prepared, Vec::new())) {
         worth_store::physical_runtime::PhysicalWalGroupAppendOutcome::Appended(appended) => {
             appended

@@ -24,8 +24,8 @@ pub(crate) use {
 
 pub(crate) use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::wal_barrier::append;
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_with_group_limit,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability_with_group_limit,
 };
 
 pub(crate) fn commit(
@@ -116,10 +116,9 @@ pub(crate) fn serving_with_faults(
     };
     let policy = durability_with_group_limit(&media, std::num::NonZeroU32::new(32).unwrap());
     let (format, _, access) = configuration();
-    let serving =
-        worth_store_testkit_store::physical_record_journeys::success(media.open_record_store(
-            worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, policy),
-        ));
+    let serving = worth_store_testkit::physical_record_journeys::success(media.open_record_store(
+        worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, policy),
+    ));
     (serving, activations)
 }
 

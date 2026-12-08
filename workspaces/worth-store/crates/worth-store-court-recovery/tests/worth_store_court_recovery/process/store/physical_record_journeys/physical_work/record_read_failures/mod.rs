@@ -1,11 +1,11 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::physical_work::record_read_failures::*;
 
-use worth_store_testkit_store::physical_record_journeys::serving_from_open;
-use worth_store_testkit_store::physical_work::record_read_cleanup::await_live_work_cleanup;
+use worth_store_testkit::physical_record_journeys::serving_from_open;
+use worth_store_testkit::physical_work::record_read_cleanup::await_live_work_cleanup;
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 #[test]
@@ -14,10 +14,10 @@ fn denied_before_effect_read_releases_work_and_allows_same_runtime_retry() {
     let root = parent.path().join("store");
     let (_, placement, _) = configuration();
     let initial = serving_from_initialization(&root);
-    let publication = worth_store_testkit_store::durable_publication::root::publish_single(
+    let publication = worth_store_testkit::durable_publication::root::publish_single(
         &initial,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "record-read-failure-cleanup",
             1,
         ),
@@ -32,7 +32,7 @@ fn denied_before_effect_read_releases_work_and_allows_same_runtime_retry() {
         .attempts_for(worth_store_physical_backend::MediaOperationRole::PositionedRead);
     calibration.close();
 
-    let serving = worth_store_testkit_store::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_positioned_read_fault(
+    let serving = worth_store_testkit::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_positioned_read_fault(
         &root,
         bootstrap_reads + 1,
         worth_store_physical_backend::MediaFaultDirective::FailBefore {

@@ -2,9 +2,9 @@
 use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::wal_group_continuation::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability_with_wal_policy,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]

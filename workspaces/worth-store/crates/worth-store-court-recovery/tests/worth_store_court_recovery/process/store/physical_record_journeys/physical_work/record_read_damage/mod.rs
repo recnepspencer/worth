@@ -1,11 +1,11 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::physical_work::record_read_damage::*;
 
-use worth_store_testkit_store::physical_record_journeys::serving_from_open;
-use worth_store_testkit_store::physical_work::record_read_cleanup::await_live_work_cleanup;
+use worth_store_testkit::physical_record_journeys::serving_from_open;
+use worth_store_testkit::physical_work::record_read_cleanup::await_live_work_cleanup;
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 #[test]
@@ -14,10 +14,10 @@ fn partial_backend_read_is_denied_at_the_public_read_boundary_and_revokes_health
     let root = parent.path().join("store");
     let (_, placement, _) = configuration();
     let initial = serving_from_initialization(&root);
-    let publication = worth_store_testkit_store::durable_publication::root::publish_single(
+    let publication = worth_store_testkit::durable_publication::root::publish_single(
         &initial,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "record-read-partial-damage",
             1,
         ),
@@ -32,7 +32,7 @@ fn partial_backend_read_is_denied_at_the_public_read_boundary_and_revokes_health
         .attempts_for(worth_store_physical_backend::MediaOperationRole::PositionedRead);
     calibration.close();
 
-    let serving = worth_store_testkit_store::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_positioned_read_fault(
+    let serving = worth_store_testkit::physical_record_journeys::physical_work::fault_fixture::serving_from_open_with_positioned_read_fault(
         &root,
         bootstrap_reads + 1,
         worth_store_physical_backend::MediaFaultDirective::AllowPrefix { bytes: 3 },
@@ -109,10 +109,10 @@ fn truncated_segment_is_structural_damage_before_range_dispatch_and_revokes_heal
     let root = parent.path().join("store");
     let (_, placement, _) = configuration();
     let initial = serving_from_initialization(&root);
-    let publication = worth_store_testkit_store::durable_publication::root::publish_single(
+    let publication = worth_store_testkit::durable_publication::root::publish_single(
         &initial,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "record-read-indeterminate-damage",
             1,
         ),
@@ -190,7 +190,7 @@ fn truncated_segment_is_structural_damage_before_range_dispatch_and_revokes_heal
                 .attempts_for(worth_store_physical_backend::MediaOperationRole::ReadMetadata)
     );
     assert!(matches!(
-        worth_store_testkit_store::durable_publication::wal_data::prepare_single(
+        worth_store_testkit::durable_publication::wal_data::prepare_single(
             &serving.record_submission(),
             placement,
             worth_store::physical_runtime::PhysicalManifestCapacityTransition::PreserveCurrent,

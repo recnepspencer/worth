@@ -9,8 +9,8 @@ use crate::physical_blob_journeys::terminal_head_retirement::non_reissue::*;
 
 use worth_store_physical_format::decode_blob_record;
 
-use worth_store_testkit_store::fixture::serving_from_initialization;
-use worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records;
+use worth_store_testkit::fixture::serving_from_initialization;
+use worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records;
 use {
     crate::physical_blob_journeys::terminal_head_retirement::checkpoint,
     crate::physical_blob_journeys::terminal_head_retirement::denied,

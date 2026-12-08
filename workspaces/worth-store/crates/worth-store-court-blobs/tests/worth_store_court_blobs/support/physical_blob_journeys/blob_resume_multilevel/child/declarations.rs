@@ -25,9 +25,8 @@ pub(crate) use {
     crate::physical_blob_journeys::blob_crash::resume_token_path,
     crate::physical_blob_journeys::blob_crash::write_marker,
     crate::physical_blob_journeys::blob_crash::SCOPE_KEY,
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::placement,
-    worth_store_testkit_store::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::admitted_blob_scope, worth_store_testkit::fixture::placement,
+    worth_store_testkit::fixture::serving_from_initialization,
 };
 
 pub(crate) const CHUNK_BYTES: usize = 64 * 1024;

@@ -1,4 +1,4 @@
-#[allow(unused_imports)] use worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::*;
+#[allow(unused_imports)] use worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::*;
 
 #[test]
 fn published_checkpoint_carries_the_exact_original_multi_rotation_wal_tail() {

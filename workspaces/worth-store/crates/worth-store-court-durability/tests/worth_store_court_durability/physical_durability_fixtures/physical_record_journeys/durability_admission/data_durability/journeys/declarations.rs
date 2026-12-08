@@ -25,9 +25,9 @@ pub(crate) use {
     worth_store_physical_format::DurableFrameKind, worth_store_physical_format::PhysicalPageLsn,
 };
 pub(crate) use {
-    worth_store_testkit_store::durable_publication,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::durable_publication,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 pub(crate) fn only_data_artifact(store_root: &std::path::Path, family: &str) -> std::path::PathBuf {

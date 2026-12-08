@@ -2,8 +2,8 @@
 
 use worth_store_physical_format::CHECKPOINT_STREAM_HEADER_RECORD_BYTES;
 
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::serving_from_initialization};
 
 #[test]
 fn a_rewrite_publishes_maintenance_protocol_metadata() {
@@ -45,7 +45,7 @@ fn a_rewrite_publishes_maintenance_protocol_metadata() {
     );
 
     drop(serving);
-    let reopened = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let reopened = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert!(reopened.records().is_ok());
 }
 

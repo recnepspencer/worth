@@ -1,10 +1,10 @@
 use crate::store_durability_fixtures::durability_admission::managed_mutation::extent_record_rewrite::arena_inspection::recover_dry_run;
 use crate::store_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::arena_retirement_crash::copied_record;
 use worth_store_physical_format::{CurrentPhysicalRecordPlacement, DurableRootSelector};
-use worth_store_testkit_store::physical_record_journeys::manifest_fixture::{current_extent_route, read_retained_topology};
+use worth_store_testkit::physical_record_journeys::manifest_fixture::{current_extent_route, read_retained_topology};
 
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::inspect_wal_inventory, worth_store_testkit_store::durability_admission::independent_wal_oracle::copy_intent::produced_copy_intents, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_file, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare};
+use {worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::inspect_wal_inventory, worth_store_testkit::durability_admission::independent_wal_oracle::copy_intent::produced_copy_intents, worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_file, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare};
 
 #[test]
 fn deleted_arena_with_pruned_wal_is_not_claimed_from_unaddressed_root() {
@@ -18,8 +18,8 @@ fn deleted_arena_with_pruned_wal_is_not_claimed_from_unaddressed_root() {
     assert_eq!(
         produced_retirement_payloads(&root)
             .iter()
-            .filter(|record| record.kind == worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Arena
-                && record.action == worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent)
+            .filter(|record| record.kind == worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind::Arena
+                && record.action == worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent)
             .count(),
         1,
         "the killed deletion originally retained one arena retirement intent"

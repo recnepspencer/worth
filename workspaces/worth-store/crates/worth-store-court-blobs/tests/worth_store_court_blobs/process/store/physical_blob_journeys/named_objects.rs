@@ -6,9 +6,7 @@ use worth_store::physical_runtime::{
     BlobError, BlobKey, BlobNamespace, BlobPutOptions, BlobWritePrecondition,
     PhysicalReclaimBudget, PhysicalReclaimPassEnd,
 };
-use worth_store_testkit_store::fixture::{
-    placement, serving_from_initialization, serving_from_open,
-};
+use worth_store_testkit::fixture::{placement, serving_from_initialization, serving_from_open};
 
 #[test]
 fn mixed_width_object_keys_fit_across_leaf_and_interior_splits() {

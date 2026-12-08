@@ -1,7 +1,7 @@
 #[allow(unused_imports)] use crate::store_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::candidate_verification::*;
 
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
-use worth_store_testkit_store::physical_record_journeys::configuration;
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
+use worth_store_testkit::physical_record_journeys::configuration;
 
 #[test]
 fn a_candidate_corrupted_before_publication_is_never_published() {
@@ -10,7 +10,7 @@ fn a_candidate_corrupted_before_publication_is_never_published() {
     let record = published_source(&root);
     let source_segments = segment_files(&root);
 
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     // The sealed WAL group record is the rewrite's first positioned write;
     // the candidate page is the second.
     let candidate_write = serving
@@ -66,7 +66,7 @@ fn a_candidate_corrupted_before_publication_is_never_published() {
 
     // The durable rewrite redo without a verified candidate is recovery-owner
     // work: a fresh serving open fails closed instead of guessing its fate.
-    let reopened = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let reopened = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         reopened
             .records()

@@ -1,6 +1,6 @@
 [workspace]
 "resolver" = "3"
-"members" = ["crates/worth-store-application", "crates/worth-store", "crates/worth-store-court-application", "crates/worth-store-court-blobs", "crates/worth-store-court-durability", "crates/worth-store-court-recovery", "crates/worth-store-inspect", "crates/worth-store-physical-backend", "crates/worth-store-physical-format", "crates/worth-store-relational", "crates/worth-store-test-support", "crates/worth-store-testkit-store", "crates/worth-store-testkit-sweep", "crates/worth-store-ordered-journal", "tools/store-test-runner"]
+"members" = ["crates/worth-store-application", "crates/worth-store", "crates/worth-store-court-application", "crates/worth-store-court-blobs", "crates/worth-store-court-durability", "crates/worth-store-court-recovery", "crates/worth-store-inspect", "crates/worth-store-physical-backend", "crates/worth-store-physical-format", "crates/worth-store-relational", "crates/worth-store-testkit", "crates/worth-store-ordered-journal", "tools/store-test-runner"]
 
 
 [workspace.package]
@@ -15,7 +15,6 @@ worth-store = { path = "crates/worth-store" }
 worth-store-physical-backend = { path = "crates/worth-store-physical-backend" }
 worth-store-physical-format = { path = "crates/worth-store-physical-format" }
 worth-store-relational = { path = "crates/worth-store-relational" }
-worth-store-test-support = { path = "crates/worth-store-test-support", default-features = false }
 worth-store-ordered-journal = { path = "crates/worth-store-ordered-journal" }
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -84,9 +83,7 @@ worth-store-application.opt-level = 2
 worth-store-physical-backend.opt-level = 2
 worth-store-physical-format.opt-level = 2
 worth-store-relational.opt-level = 2
-worth-store-test-support.opt-level = 2
-worth-store-testkit-store.opt-level = 2
-worth-store-testkit-sweep.opt-level = 2
+worth-store-testkit.opt-level = 2
 
 [profile.ci-test]
 inherits = "test"

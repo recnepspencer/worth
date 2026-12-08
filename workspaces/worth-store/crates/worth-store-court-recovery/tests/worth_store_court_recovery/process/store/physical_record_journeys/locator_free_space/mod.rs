@@ -2,9 +2,9 @@
 use crate::physical_record_journeys::locator_free_space::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -17,10 +17,10 @@ fn locator_readmission_and_free_space_truth_survive_reopen() {
             format, placement, access, durability,
         )
     }));
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "locator-free-space-reopen",
             1,
         ),
@@ -32,7 +32,13 @@ fn locator_readmission_and_free_space_truth_survive_reopen() {
         published.settled_members()[0].record_id(0).unwrap(),
     );
     serving.close();
-    let free = worth_store_testkit_store::physical_record_journeys::manifest_fixture::decode_free_space_tree(&root, 2, format.declaration(), 128);
+    let free =
+        worth_store_testkit::physical_record_journeys::manifest_fixture::decode_free_space_tree(
+            &root,
+            2,
+            format.declaration(),
+            128,
+        );
     assert_eq!(free.header.next_segment(), 2);
     assert_eq!(free.header.next_page(), 2);
     assert_eq!(free.entries.len(), 1);
@@ -116,10 +122,10 @@ fn locator_readmission_damage_revokes_the_shared_serving_authority() {
             format, placement, access, durability,
         )
     }));
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "locator-artifact-damage",
             1,
         ),
@@ -203,10 +209,10 @@ fn unreferenced_extra_free_space_block_denies_bootstrap() {
             format, placement, access, durability,
         )
     }));
-    worth_store_testkit_store::durable_publication::root::publish_single(
+    worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "free-space-tree-damage",
             1,
         ),
@@ -215,7 +221,13 @@ fn unreferenced_extra_free_space_block_denies_bootstrap() {
     );
     serving.close();
 
-    let free = worth_store_testkit_store::physical_record_journeys::manifest_fixture::decode_free_space_tree(&root, 2, format.declaration(), 128);
+    let free =
+        worth_store_testkit::physical_record_journeys::manifest_fixture::decode_free_space_tree(
+            &root,
+            2,
+            format.declaration(),
+            128,
+        );
     let mut entries = free.entries;
     entries.push(
         worth_store_physical_format::RecordFreeSpaceManifestEntry::inline_frontier(999, 1, 1, 1)
@@ -238,10 +250,10 @@ fn unreferenced_free_range_or_generation_edit_denies_bootstrap() {
                 format, placement, access, durability,
             )
         }));
-        worth_store_testkit_store::durable_publication::root::publish_single(
+        worth_store_testkit::durable_publication::root::publish_single(
             &serving,
             placement,
-            worth_store_testkit_store::durable_publication::material::certification_material(
+            worth_store_testkit::durable_publication::material::certification_material(
                 "free-space-tree-entry-damage",
                 1,
             ),
@@ -251,7 +263,12 @@ fn unreferenced_free_range_or_generation_edit_denies_bootstrap() {
         serving.close();
 
         let free =
-            worth_store_testkit_store::physical_record_journeys::manifest_fixture::decode_free_space_tree(&root, 2, format.declaration(), 128);
+            worth_store_testkit::physical_record_journeys::manifest_fixture::decode_free_space_tree(
+                &root,
+                2,
+                format.declaration(),
+                128,
+            );
         let mut entries = free.entries;
         let inline = entries
             .iter_mut()

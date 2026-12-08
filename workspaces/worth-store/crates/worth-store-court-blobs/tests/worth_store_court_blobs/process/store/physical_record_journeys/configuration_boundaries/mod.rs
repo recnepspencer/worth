@@ -2,12 +2,12 @@
 use crate::physical_record_journeys::configuration_boundaries::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::read_record,
-    worth_store_testkit_store::physical_record_journeys::scenario_configuration::dense_configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::read_record,
+    worth_store_testkit::physical_record_journeys::scenario_configuration::dense_configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -76,7 +76,7 @@ fn cross_format_placement_cannot_publish_an_unreopenable_root() {
     let serving = serving_from_initialization(&root);
     let before = serving.media_counters();
     assert!(matches!(
-        worth_store_testkit_store::durable_publication::wal_data::prepare_single(
+        worth_store_testkit::durable_publication::wal_data::prepare_single(
             &serving.record_submission(),
             placement_64k,
             worth_store::physical_runtime::PhysicalManifestCapacityTransition::PreserveCurrent,
@@ -121,10 +121,10 @@ fn extent_geometry_is_format_owned_and_survives_access_policy_narrowing() {
         )
     }));
     let payload = vec![0x5a; 40_000];
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "extent-geometry-access-narrowing",
             1,
         ),

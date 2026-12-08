@@ -20,8 +20,8 @@ pub(crate) use {
     worth_store_physical_backend::MediaOperationRole, worth_store_physical_backend::MediaPauseGate,
 };
 
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::serving_from_initialization};
 
 pub(crate) const PAYLOAD: &[u8] = b"candidate-verified-before-publication";
 /// The candidate byte the interposer flips: the middle of its only page, so the
@@ -74,7 +74,7 @@ pub(crate) fn serving_paused_after_write(
         _ => panic!("paused media should admit"),
     };
     let (format, _, access) = configuration();
-    let serving = worth_store_testkit_store::physical_record_journeys::success(open_record_store!(
+    let serving = worth_store_testkit::physical_record_journeys::success(open_record_store!(
         media,
         |durability| {
             worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)

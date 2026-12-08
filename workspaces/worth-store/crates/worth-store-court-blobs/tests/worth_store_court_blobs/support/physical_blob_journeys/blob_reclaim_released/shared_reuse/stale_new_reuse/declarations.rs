@@ -66,7 +66,7 @@ pub(crate) fn claims_sourced_from(
     serving: &ServingPhysicalRuntime,
     source: PersistedRecordIdentity,
 ) -> usize {
-    worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records(serving)
+    worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records(serving)
         .iter()
         .filter(|(_, bytes)| match decode_blob_record(bytes) {
             Ok(worth_store_physical_format::BlobRecordV1::ChunkReuseClaimV2(value)) => {

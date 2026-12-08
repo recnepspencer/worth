@@ -17,7 +17,7 @@ pub(crate) use {
     worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress as Progress,
     worth_store::physical_runtime::ManagedPhysicalIntegrityScrubRequest as Request,
     worth_store::physical_runtime::PhysicalIntegrityScrubTarget as Target,
-    worth_store_testkit_store::integrity_scrub::assert_released,
+    worth_store_testkit::integrity_scrub::assert_released,
 };
 
 pub(crate) fn single_request(serving: &ServingPhysicalRuntime, target: Target) -> Request {

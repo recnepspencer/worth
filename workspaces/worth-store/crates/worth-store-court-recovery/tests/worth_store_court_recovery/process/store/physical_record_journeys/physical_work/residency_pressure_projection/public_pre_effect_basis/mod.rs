@@ -2,9 +2,9 @@
 use {worth_store::physical_runtime::PhysicalResidencyAllocationSnapshot, worth_store::physical_runtime::PhysicalResidencyCounterSnapshot};
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -17,10 +17,10 @@ fn public_read_pressure_retains_exact_pre_effect_basis() {
             format, placement, access, durability,
         )
     }));
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &seeded,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "public-read-pressure",
             1,
         ),

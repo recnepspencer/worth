@@ -133,7 +133,7 @@ pub(crate) fn maelstrom_fixture() -> MaelstromFixture {
 }
 
 pub(crate) fn admitted_bindings() -> MaelstromBindings {
-    let (contract, identity, admission, witness) = worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::admitted_named_contract(
+    let (contract, identity, admission, witness) = worth_store_testkit::physical_record_journeys::physical_work::fixture::authority::admitted_named_contract(
         "store.physical.work.phase-16-read-left",
         961,
         1,
@@ -143,7 +143,7 @@ pub(crate) fn admitted_bindings() -> MaelstromBindings {
         identity,
         admission,
     };
-    let (contract, identity, admission, _) = worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::admitted_named_contract(
+    let (contract, identity, admission, _) = worth_store_testkit::physical_record_journeys::physical_work::fixture::authority::admitted_named_contract(
         "store.physical.work.phase-16-read-right",
         962,
         1,
@@ -153,7 +153,7 @@ pub(crate) fn admitted_bindings() -> MaelstromBindings {
         identity,
         admission,
     };
-    let (contract, identity, admission, _) = worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::admitted_named_contract(
+    let (contract, identity, admission, _) = worth_store_testkit::physical_record_journeys::physical_work::fixture::authority::admitted_named_contract(
         "store.physical.work.phase-16-write",
         963,
         1,
@@ -167,7 +167,7 @@ pub(crate) fn admitted_bindings() -> MaelstromBindings {
             admission,
         },
         witness,
-        security: worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::custody_scope(witness),
+        security: worth_store_testkit::physical_record_journeys::physical_work::fixture::authority::custody_scope(witness),
     }
 }
 
@@ -236,7 +236,7 @@ pub(crate) fn read_basis(
     let state =
         match aspects()
             .authoritative_state()
-            .admit([worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::validated_value(
+            .admit([worth_store_testkit::physical_record_journeys::physical_work::fixture::authority::validated_value(
                 &binding.contract,
                 value,
             )]) {
@@ -263,7 +263,7 @@ pub(crate) fn write_basis(
     let patch = match aspects()
         .patch()
         .whole_aspect()
-        .set(worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::validated_value(
+        .set(worth_store_testkit::physical_record_journeys::physical_work::fixture::authority::validated_value(
             &binding.contract,
             "eligible",
         ))
@@ -304,8 +304,8 @@ pub(crate) fn open_with_maelstrom_faults(
         worth_proof::TransitionOutcome::Success(media) => media,
         _ => panic!("Phase 16 faulted media should admit"),
     };
-    let (format, _, access) = worth_store_testkit_store::physical_record_journeys::configuration();
-    let serving = worth_store_testkit_store::physical_record_journeys::success(open_record_store!(
+    let (format, _, access) = worth_store_testkit::physical_record_journeys::configuration();
+    let serving = worth_store_testkit::physical_record_journeys::success(open_record_store!(
         media,
         |durability| {
             worth_store::physical_runtime::PhysicalRecordOpen::new(format, access, durability)

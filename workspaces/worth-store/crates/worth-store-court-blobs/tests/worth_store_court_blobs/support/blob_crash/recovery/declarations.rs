@@ -5,7 +5,7 @@ use worth_store::physical_runtime::{
     PhysicalOpenOutcome, PhysicalRecordInitialization, PhysicalStore, RecoveryFailureReport,
     ServingPhysicalRuntime,
 };
-use worth_store_testkit_store::fixture::{configuration, durability, media};
+use worth_store_testkit::fixture::{configuration, durability, media};
 
 pub(crate) fn open_for_recovery(
     root: &Path,

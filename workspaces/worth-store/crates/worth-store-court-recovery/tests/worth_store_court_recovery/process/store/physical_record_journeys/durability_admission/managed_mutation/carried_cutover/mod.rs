@@ -11,16 +11,16 @@ use worth_store::physical_runtime::{
     PhysicalCheckpointOutcome, PhysicalCheckpointRequest, PhysicalMutationDeadline,
     PhysicalMutationProvenNoEffectCause, ServingPhysicalRuntime,
 };
-use worth_store_testkit_store::fixture::{
+use worth_store_testkit::fixture::{
     placement, serving_from_initialization, serving_from_open,
 };
-use worth_store_testkit_store::physical_blob_journeys::checkpoint_capture_envelope::{
+use worth_store_testkit::physical_blob_journeys::checkpoint_capture_envelope::{
     admitted_blob_scope, release_one_batch, BlobCheckpointLimit, BlobChunkSize,
     BlobIngestDeclaration, BlobReadLimits, BlobReclaimDisposition, BlobReclaimLimits,
     BlobReclaimRequest,
 };
-use worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite;
-use worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::{
+use worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite;
+use worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::{
     completed, prepare_records,
 };
 

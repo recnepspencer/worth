@@ -4,8 +4,8 @@ use crate::physical_blob_journeys::layout_dedupe_routed::*;
 use worth_store_physical_format::PersistedRecordIdentity;
 
 use {
-    worth_store_testkit_store::fixture::admitted_blob_scope,
-    worth_store_testkit_store::fixture::serving_from_initialization,
+    worth_store_testkit::fixture::admitted_blob_scope,
+    worth_store_testkit::fixture::serving_from_initialization,
 };
 
 /// Two concurrent ingests of the same bytes both write original

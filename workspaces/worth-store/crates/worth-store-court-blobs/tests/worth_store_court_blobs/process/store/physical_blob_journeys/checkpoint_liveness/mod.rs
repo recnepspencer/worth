@@ -8,8 +8,8 @@
 #[allow(unused_imports)]
 use crate::physical_blob_journeys::checkpoint_liveness::*;
 
-use worth_store_testkit_store::fixture::serving_from_initialization;
-use worth_store_testkit_store::physical_blob_journeys::checkpoint_capture_envelope::release_one_batch;
+use worth_store_testkit::fixture::serving_from_initialization;
+use worth_store_testkit::physical_blob_journeys::checkpoint_capture_envelope::release_one_batch;
 
 #[test]
 fn admitted_drop_checkpoints_and_retires_under_a_foreign_hold() {

@@ -1,9 +1,9 @@
 #[allow(unused_imports)]
 use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::rewrite_integrity::*;
 
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::rewrite_redo::produced_rewrite_payloads};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
-use worth_store_testkit_store::physical_record_journeys::configuration;
+use {worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::rewrite_redo::produced_rewrite_payloads};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
+use worth_store_testkit::physical_record_journeys::configuration;
 
 #[test]
 fn a_damaged_source_page_denies_the_rewrite_before_any_write() {
@@ -18,7 +18,7 @@ fn a_damaged_source_page_denies_the_rewrite_before_any_write() {
     bytes[damage_offset] ^= 0xFF;
     std::fs::write(&segment, &bytes).unwrap();
 
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     let (effects, refusals) = baseline(&serving);
     match prepare_rewrite(&serving, placement, [62; 32]).execute() {
         worth_store::physical_runtime::PhysicalMutationOutcome::ProvenNoEffect(fate) => assert_eq!(
@@ -55,7 +55,7 @@ fn the_same_source_undamaged_is_rewritten_after_reopen() {
     let source_bytes = std::fs::read(&segment).unwrap();
     let (_, placement, _) = configuration();
 
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     let (effects, refusals) = baseline(&serving);
     match prepare_rewrite(&serving, placement, [62; 32]).execute() {
         worth_store::physical_runtime::PhysicalMutationOutcome::Completed(_) => {}

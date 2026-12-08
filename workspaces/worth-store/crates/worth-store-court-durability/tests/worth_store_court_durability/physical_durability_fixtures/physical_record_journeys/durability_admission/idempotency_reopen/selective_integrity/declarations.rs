@@ -21,10 +21,10 @@ pub(crate) use {
     crate::physical_durability_fixtures::durability_admission::idempotency_reopen::support::success_checkpoint,
 };
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 
 pub(crate) fn binding_fingerprint_range(record: &[u8]) -> std::ops::Range<usize> {

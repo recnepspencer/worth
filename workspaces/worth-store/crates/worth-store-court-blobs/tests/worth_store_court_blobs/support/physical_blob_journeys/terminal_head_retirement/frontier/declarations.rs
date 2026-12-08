@@ -7,8 +7,8 @@ pub(crate) use {
     worth_store_physical_format::decode_blob_record, worth_store_physical_format::BlobRecordV1,
 };
 
-pub(crate) use worth_store_testkit_store::fixture::serving_from_initialization;
-pub(crate) use worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records;
+pub(crate) use worth_store_testkit::fixture::serving_from_initialization;
+pub(crate) use worth_store_testkit::physical_blob_journeys::blob_frontier::selected_blob_records;
 pub(crate) use {
     crate::physical_blob_journeys::terminal_head_retirement::checkpoint,
     crate::physical_blob_journeys::terminal_head_retirement::denied,

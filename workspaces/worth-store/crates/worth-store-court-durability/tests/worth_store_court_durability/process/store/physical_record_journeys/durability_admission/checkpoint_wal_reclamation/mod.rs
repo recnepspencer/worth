@@ -1,10 +1,10 @@
 #[allow(unused_imports)]
 use crate::store_durability_fixtures::physical_record_journeys::durability_admission::checkpoint_wal_reclamation::*;
 
-use {worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy, worth_store_testkit_store::physical_record_journeys::success};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::durable_group, worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::publish_after_foreground_rotations, worth_store_testkit_store::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::rotation_world};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::inspect_wal_inventory};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::wal_rotation::append_group, worth_store_testkit_store::physical_record_journeys::durability_admission::wal_rotation::wal_policy};
+use {worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_with_wal_policy, worth_store_testkit::physical_record_journeys::success};
+use {worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::durable_group, worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::publish_after_foreground_rotations, worth_store_testkit::physical_record_journeys::durability_admission::checkpoint_retained_wal_tail::rotation_world};
+use {worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::inspect_wal_inventory};
+use {worth_store_testkit::physical_record_journeys::durability_admission::wal_rotation::append_group, worth_store_testkit::physical_record_journeys::durability_admission::wal_rotation::wal_policy};
 
 #[test]
 fn reclaimed_wal_prefix_remains_absent_after_fresh_process_reopen() {
@@ -42,7 +42,7 @@ fn reclaimed_wal_prefix_remains_absent_after_fresh_process_reopen() {
         inspect_wal_inventory(&store_root).unwrap().segments(),
         &[(2, 1), (3, 1)]
     );
-    let media_owner = worth_store_testkit_store::physical_record_journeys::media(&store_root);
+    let media_owner = worth_store_testkit::physical_record_journeys::media(&store_root);
     let durability = durability_with_wal_policy(&media_owner, wal_policy(6));
     let (format, placement, access) = configuration();
     let reopened = success(media_owner.open_record_store(

@@ -2,11 +2,11 @@
 use crate::physical_record_journeys::read_boundaries::*;
 
 use {
-    worth_store_testkit_store::durable_publication::root::publish_single,
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::durable_publication::root::publish_single,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -65,7 +65,7 @@ fn permissive_access_policy_cannot_expand_fixed_page_reads() {
             - before.completed_bytes_for(
                 worth_store_physical_backend::MediaOperationRole::PositionedRead
             ),
-        208 + 2 * worth_store_testkit_store::durable_frame_oracle::HEADER_BYTES as u64,
+        208 + 2 * worth_store_testkit::durable_frame_oracle::HEADER_BYTES as u64,
         "the oversized data artifact is rejected by length before a frame allocation or page read",
     );
     reopened.close();
@@ -76,7 +76,7 @@ fn permissive_access_policy_cannot_expand_current_root_bootstrap() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("store");
     serving_from_initialization(&root).close();
-    let expected_catalog_bytes = worth_store_testkit_store::durable_frame_oracle::artifact_bytes(
+    let expected_catalog_bytes = worth_store_testkit::durable_frame_oracle::artifact_bytes(
         &root,
         &["families/records/bootstrap.catalog"],
     );

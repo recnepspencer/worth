@@ -16,12 +16,15 @@ pub(crate) use {
 };
 
 pub(crate) use crate::record_chunk_view_fixtures::record_chunk_views::managed_append::append;
-pub(crate) use worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture;
+pub(crate) use worth_store_testkit::physical_record_journeys::record_chunk_views::fixture;
 
 pub(crate) fn borrowed_shutdown(abort: bool) {
     let parent = tempfile::tempdir().unwrap();
-    let (serving, placement) = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::initialize(&parent.path().join("borrowed-shutdown"));
-    let expected = worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::payload(2 * worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 5);
+    let (serving, placement) =
+        worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::initialize(
+            &parent.path().join("borrowed-shutdown"),
+        );
+    let expected = worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::payload(2 * worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES + 5);
     let record = append(&serving, placement, 206, &expected);
     let observer = serving.read_protection_observer();
     let mut session = serving
@@ -41,7 +44,7 @@ pub(crate) fn borrowed_shutdown(abort: bool) {
     );
     assert_eq!(shutdown.observation().live_acquisitions(), 1);
     assert!(observer.snapshot().revoked());
-    assert_eq!(chunk.bytes(), &expected[..worth_store_testkit_store::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]);
+    assert_eq!(chunk.bytes(), &expected[..worth_store_testkit::physical_record_journeys::record_chunk_views::fixture::CHUNK_PAYLOAD_BYTES]);
     let before = session.observation();
     assert!(
         matches!(session.next_chunk(), Err(error) if error.kind() == worth_store::physical_runtime::RecordStreamFailureKind::RuntimeReleased)

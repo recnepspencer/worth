@@ -1,4 +1,4 @@
-pub(crate) use {worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::canonical_redo::inspect_recovery_projection, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::canonical_redo::write_field, worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::canonical_redo::CURRENT_PROJECTION_DOMAIN};
+pub(crate) use {worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::canonical_redo::inspect_recovery_projection, worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::canonical_redo::write_field, worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::canonical_redo::CURRENT_PROJECTION_DOMAIN};
 
 pub(crate) fn projection(domain: &[u8], source_copy: bool, operation: Option<&[u8]>) -> Vec<u8> {
     let mut bytes = Vec::new();

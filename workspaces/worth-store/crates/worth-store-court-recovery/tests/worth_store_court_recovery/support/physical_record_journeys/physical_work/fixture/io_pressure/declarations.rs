@@ -24,8 +24,8 @@ pub(crate) fn disjoint_io_pressure_fixture() -> (
     [PhysicalReadWorkRequest; 2],
     [PhysicalMutationWorkRequest; 2],
 ) {
-    let (contract, identity, contract_admission, witness) = worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::admitted_contract(1);
-    let security = worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::custody_scope(witness);
+    let (contract, identity, contract_admission, witness) = worth_store_testkit::physical_record_journeys::physical_work::fixture::authority::admitted_contract(1);
+    let security = worth_store_testkit::physical_record_journeys::physical_work::fixture::authority::custody_scope(witness);
     let profile = worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
         security,
         [contract_admission.clone()],
@@ -33,7 +33,7 @@ pub(crate) fn disjoint_io_pressure_fixture() -> (
     .unwrap();
     let read_state = match aspects()
         .authoritative_state()
-        .admit([worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::validated_value(&contract, "pressure-read")])
+        .admit([worth_store_testkit::physical_record_journeys::physical_work::fixture::authority::validated_value(&contract, "pressure-read")])
     {
         worth_proof::TransitionOutcome::Success(state) => state,
         outcome => panic!("pressure read state should admit: {outcome:?}"),
@@ -51,7 +51,7 @@ pub(crate) fn disjoint_io_pressure_fixture() -> (
     let patch = match aspects()
         .patch()
         .whole_aspect()
-        .set(worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::validated_value(&contract, "pressure-write"))
+        .set(worth_store_testkit::physical_record_journeys::physical_work::fixture::authority::validated_value(&contract, "pressure-write"))
         .finish()
     {
         worth_proof::TransitionOutcome::Success(patch) => patch,

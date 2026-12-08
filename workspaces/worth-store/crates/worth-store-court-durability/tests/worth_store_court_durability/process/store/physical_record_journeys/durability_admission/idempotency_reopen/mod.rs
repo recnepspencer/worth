@@ -8,12 +8,12 @@ use {
 };
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_with_idempotency_limits,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
-    worth_store_testkit_store::physical_record_journeys::serving_from_open,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability_with_idempotency_limits,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::serving_from_open,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -32,12 +32,13 @@ fn fresh_process_rebuild_joins_checkpoint_compaction_with_the_retained_wal_suffi
     let target = prepare(&submission, placement, target_key.clone(), b"tail-target");
     let target_mutation = target.mutation_identity();
 
-    let anchor = worth_store_testkit_store::physical_record_journeys::durability_admission::wal_append::prepared(
-        &submission,
-        placement,
-        worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([182; 32]),
-        b"checkpoint-anchor",
-    );
+    let anchor =
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_append::prepared(
+            &submission,
+            placement,
+            worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([182; 32]),
+            b"checkpoint-anchor",
+        );
     let appended = append_one(&submission, anchor);
     synchronize(&submission, appended);
 
@@ -48,7 +49,7 @@ fn fresh_process_rebuild_joins_checkpoint_compaction_with_the_retained_wal_suffi
     let appended = append_one(&submission, target);
     synchronize(&submission, appended);
     let expected_checkpoint = inspect_checkpoint_reopen(&root);
-    let expected_wal = worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::inspect_wal_inventory(&root).unwrap();
+    let expected_wal = worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::inspect_wal_inventory(&root).unwrap();
     assert_eq!(expected_wal.frame_count(), 2);
     assert_eq!(expected_wal.lsn_range(), Some((1, 3)));
     serving.close();
@@ -143,12 +144,13 @@ fn terminal_fate_reopens_from_namespace_durable_compaction() {
         submission.cancel_prepared_before_group_seal(terminal),
         worth_store::physical_runtime::PhysicalPreSealCancellationOutcome::ProvenNoEffect(_)
     ));
-    let anchor = worth_store_testkit_store::physical_record_journeys::durability_admission::wal_append::prepared(
-        &submission,
-        placement,
-        worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([187; 32]),
-        b"retained-wal-anchor",
-    );
+    let anchor =
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_append::prepared(
+            &submission,
+            placement,
+            worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([187; 32]),
+            b"retained-wal-anchor",
+        );
     let appended = append_one(&submission, anchor);
     synchronize(&submission, appended);
     let first = success_checkpoint(&serving, 188);
@@ -319,12 +321,13 @@ fn expired_terminal_fate_is_omitted_only_by_a_subsequent_durable_compaction() {
         submission.cancel_prepared_before_group_seal(terminal),
         worth_store::physical_runtime::PhysicalPreSealCancellationOutcome::ProvenNoEffect(_)
     ));
-    let anchor = worth_store_testkit_store::physical_record_journeys::durability_admission::wal_append::prepared(
-        &submission,
-        placement,
-        worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([193; 32]),
-        b"expiry-wal-anchor",
-    );
+    let anchor =
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_append::prepared(
+            &submission,
+            placement,
+            worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial::new([193; 32]),
+            b"expiry-wal-anchor",
+        );
     let appended = append_one(&submission, anchor);
     synchronize(&submission, appended);
 

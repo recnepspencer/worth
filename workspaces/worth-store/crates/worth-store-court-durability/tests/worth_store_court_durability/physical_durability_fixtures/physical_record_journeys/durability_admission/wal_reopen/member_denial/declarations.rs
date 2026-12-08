@@ -10,14 +10,14 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::build_three_segment_inventory,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::read_u64,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::reopen_failure,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::reseal_frame,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::segment_path,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::shift_segment_lsns,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::wal_policy,
-    worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::SEGMENT_BYTES,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::build_three_segment_inventory,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::read_u64,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::reopen_failure,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::reseal_frame,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::segment_path,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::shift_segment_lsns,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::wal_policy,
+    worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::SEGMENT_BYTES,
 };
 
 pub(crate) fn reseal_with_invalid_inner_redo(path: &Path) {

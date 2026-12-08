@@ -1,10 +1,10 @@
 #[allow(unused_imports)] use crate::physical_durability_fixtures::physical_record_journeys::durability_admission::managed_mutation::retirement_reconstruction::*;
 
-use worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads;
-use {worth_store_testkit_store::durability_admission::managed_mutation::published_segments::segment_names};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
-use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare_records, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
-use {worth_store_testkit_store::physical_record_journeys::retirement_charge_oracle::assert_one_page_released_net_of_wal, worth_store_testkit_store::physical_record_journeys::retirement_charge_oracle::wal_bytes};
+use worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::produced_retirement_payloads;
+use {worth_store_testkit::durability_admission::managed_mutation::published_segments::segment_names};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::selected_segment_rewrite::prepare_rewrite};
+use {worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit::physical_record_journeys::configuration, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit::physical_record_journeys::durability_admission::managed_mutation::prepare_records, worth_store_testkit::physical_record_journeys::serving_from_initialization};
+use {worth_store_testkit::physical_record_journeys::retirement_charge_oracle::assert_one_page_released_net_of_wal, worth_store_testkit::physical_record_journeys::retirement_charge_oracle::wal_bytes};
 
 #[test]
 fn reopened_store_keeps_cleanup_until_retirement_completion() {
@@ -25,7 +25,7 @@ fn reopened_store_keeps_cleanup_until_retirement_completion() {
         "the seam stops after unlink"
     );
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert!(serving.records().is_ok());
     let held = serving.certification_charged_growth_bytes();
     let wal_before = wal_bytes(&root);
@@ -33,7 +33,7 @@ fn reopened_store_keeps_cleanup_until_retirement_completion() {
     let released = serving.certification_charged_growth_bytes();
     assert_one_page_released_net_of_wal(&root, wal_before, held, released, page_bytes);
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         serving.retire_displaced_segment(),
         Err(worth_store::physical_runtime::PhysicalRetirementDenial::Absent)
@@ -58,10 +58,10 @@ fn retirement_intent_survives_reopen_before_delete() {
     assert_eq!(segment_names(&root), before);
     assert_eq!(
         retirement_actions(&root),
-        [worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent]
+        [worth_store_testkit::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent]
     );
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert!(serving.records().is_ok());
     serving.retire_displaced_segment().unwrap();
     assert!(before
@@ -118,7 +118,7 @@ fn retirement_namespace_sync_follows_unlink_before_completion() {
         "unlink happened and the segment directory sync did not complete"
     );
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert!(serving.records().is_ok());
     let held = serving.certification_charged_growth_bytes();
     let wal_before = wal_bytes(&root);
@@ -131,7 +131,7 @@ fn retirement_namespace_sync_follows_unlink_before_completion() {
         page_bytes,
     );
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         serving.retire_displaced_segment(),
         Err(worth_store::physical_runtime::PhysicalRetirementDenial::Absent)
@@ -177,13 +177,12 @@ fn shared_generation_pages_stay_readable_after_a_tail_rewrite() {
         .manifest_capacity(worth_store::physical_runtime::ManifestEntryCapacity::new(64).unwrap())
         .admit(format)
         .unwrap();
-    let serving =
-        worth_store_testkit_store::physical_record_journeys::success(initialize_record_store!(
-            worth_store_testkit_store::physical_record_journeys::media(&root),
-            |durability| worth_store::physical_runtime::PhysicalRecordInitialization::new(
-                format, placement, access, durability
-            )
-        ));
+    let serving = worth_store_testkit::physical_record_journeys::success(initialize_record_store!(
+        worth_store_testkit::physical_record_journeys::media(&root),
+        |durability| worth_store::physical_runtime::PhysicalRecordInitialization::new(
+            format, placement, access, durability
+        )
+    ));
     let first = vec![0x31_u8; 7_500];
     let second = vec![0x32_u8; 7_500];
     let appended =
@@ -217,7 +216,7 @@ fn shared_generation_pages_stay_readable_after_a_tail_rewrite() {
         assert_eq!(bytes, *payload);
     }
     serving.close();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_open(&root);
     assert_eq!(
         serving.retire_displaced_segment(),
         Err(worth_store::physical_runtime::PhysicalRetirementDenial::Absent)

@@ -1,17 +1,17 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::maintenance_interference::reopen_charge::*;
 
-use worth_store_testkit_store::physical_record_journeys::maintenance_interference::reopen::open_interference;
+use worth_store_testkit::physical_record_journeys::maintenance_interference::reopen::open_interference;
 use {
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::append,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::checkpoint,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::initialize,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::placement,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::segment_files,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::append,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::checkpoint,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::initialize,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::placement,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::segment_files,
 };
 use {
-    worth_store_testkit_store::physical_record_journeys::retirement_charge_oracle::assert_one_page_released_net_of_wal,
-    worth_store_testkit_store::physical_record_journeys::retirement_charge_oracle::wal_bytes,
+    worth_store_testkit::physical_record_journeys::retirement_charge_oracle::assert_one_page_released_net_of_wal,
+    worth_store_testkit::physical_record_journeys::retirement_charge_oracle::wal_bytes,
 };
 
 /// A retirement stopped after its unlink is reconstructed on reopen from both
@@ -24,7 +24,7 @@ fn reopen_with_pending_retirement_charges_the_displaced_page_once() {
     let policy = placement();
     append(&serving, policy, 1, b"reopen-charge");
     checkpoint(&serving, 1);
-    match worth_store_testkit_store::physical_record_journeys::maintenance_interference::interleave::rewrite(&serving, policy, 2).execute() {
+    match worth_store_testkit::physical_record_journeys::maintenance_interference::interleave::rewrite(&serving, policy, 2).execute() {
         worth_store::physical_runtime::PhysicalMutationOutcome::Completed(_) => {}
         worth_store::physical_runtime::PhysicalMutationOutcome::ProvenNoEffect(fate) => {
             panic!("rewrite had no effect: {:?}", fate.cause())

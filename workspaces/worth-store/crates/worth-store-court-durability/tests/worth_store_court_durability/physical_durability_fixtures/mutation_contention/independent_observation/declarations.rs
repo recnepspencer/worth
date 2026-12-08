@@ -26,13 +26,12 @@ pub(crate) fn create_file_link(target: &Path, link: &Path) {
 }
 
 pub(crate) fn observe_tree(root: &Path) -> String {
-    let output = std::process::Command::new(
-        worth_store_testkit_store::executables::physical_media_os_observer(),
-    )
-    .arg("--tree")
-    .arg(root)
-    .output()
-    .unwrap();
+    let output =
+        std::process::Command::new(worth_store_testkit::executables::physical_media_os_observer())
+            .arg("--tree")
+            .arg(root)
+            .output()
+            .unwrap();
     assert!(
         output.status.success(),
         "{}",

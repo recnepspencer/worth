@@ -1,12 +1,12 @@
-pub(crate) use worth_store_testkit_store::durable_publication::root::publish_single;
+pub(crate) use worth_store_testkit::durable_publication::root::publish_single;
 
 #[test]
 fn canonical_single_member_driver_reaches_namespace_durable_current_root() {
     let parent = tempfile::tempdir().unwrap();
-    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
+    let serving = worth_store_testkit::physical_record_journeys::serving_from_initialization(
         &parent.path().join("store"),
     );
-    let (_, placement, _) = worth_store_testkit_store::physical_record_journeys::configuration();
+    let (_, placement, _) = worth_store_testkit::physical_record_journeys::configuration();
     let completed = publish_single(
         &serving,
         placement,

@@ -2,13 +2,13 @@
 use crate::physical_record_journeys::physical_work::read_partitions::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::serving_from_initialization,
 };
 use {
-    worth_store_testkit_store::physical_record_journeys::read_record,
-    worth_store_testkit_store::physical_record_journeys::scan_journeys::collect_scan,
-    worth_store_testkit_store::physical_record_journeys::serving_from_open,
+    worth_store_testkit::physical_record_journeys::read_record,
+    worth_store_testkit::physical_record_journeys::scan_journeys::collect_scan,
+    worth_store_testkit::physical_record_journeys::serving_from_open,
 };
 
 #[test]
@@ -17,10 +17,10 @@ fn ordinary_read_and_scan_select_their_exact_store_native_signal_partitions() {
     let root = parent.path().join("store");
     let (_, placement, _) = configuration();
     let initial = serving_from_initialization(&root);
-    let publication = worth_store_testkit_store::durable_publication::root::publish_single(
+    let publication = worth_store_testkit::durable_publication::root::publish_single(
         &initial,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "physical-work-read-partitions",
             1,
         ),

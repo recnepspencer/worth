@@ -1,25 +1,25 @@
 #[allow(unused_imports)]
-use worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::*;
+use worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::durability_with_wal_policy,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::durability_with_wal_policy,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
 fn hostile_wal_inventories_fail_with_the_exact_reopen_denial() {
     for case in [
-        worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::InventoryLimit,
-        worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::NonCanonicalName,
-        worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::EmptySegment,
-        worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::SegmentIdentityMismatch,
-        worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::TornFrame,
-        worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::SealMismatch,
-        worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::SegmentGap,
-        worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::LsnGap,
-        worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::GenerationMismatch,
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::InventoryLimit,
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::NonCanonicalName,
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::EmptySegment,
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::SegmentIdentityMismatch,
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::TornFrame,
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::SealMismatch,
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::SegmentGap,
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::LsnGap,
+        worth_store_testkit::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::GenerationMismatch,
     ] {
         let parent = tempfile::tempdir().unwrap();
         let store_root = parent.path().join("store");

@@ -2,9 +2,9 @@
 use crate::physical_record_journeys::segment_truth::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::configuration,
-    worth_store_testkit_store::physical_record_journeys::media,
-    worth_store_testkit_store::physical_record_journeys::success,
+    worth_store_testkit::physical_record_journeys::configuration,
+    worth_store_testkit::physical_record_journeys::media,
+    worth_store_testkit::physical_record_journeys::success,
 };
 
 #[test]
@@ -25,10 +25,10 @@ fn segment_filename_and_header_disagreement_is_denied_before_record_decode() {
         )
     }));
     let payloads = [vec![1_u8; 4_000], vec![2_u8; 4_000], vec![3_u8; 4_000]];
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "segment-header-disagreement",
             1,
         ),
@@ -78,10 +78,10 @@ fn checksum_valid_slot_generation_drift_preserves_exact_read_observation() {
             format, placement, access, durability,
         )
     }));
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "slot-generation-drift",
             1,
         ),
@@ -94,9 +94,9 @@ fn checksum_valid_slot_generation_drift_preserves_exact_read_observation() {
     let page =
         root.join("families/records/segments/segment-0000000000000001-0000000000000001.pages");
     let mut bytes = std::fs::read(&page).unwrap();
-    worth_store_testkit_store::durable_frame_oracle::payload_mut(&mut bytes)[56..64]
+    worth_store_testkit::durable_frame_oracle::payload_mut(&mut bytes)[56..64]
         .copy_from_slice(&2_u64.to_le_bytes());
-    worth_store_testkit_store::durable_frame_oracle::reseal(&mut bytes);
+    worth_store_testkit::durable_frame_oracle::reseal(&mut bytes);
     std::fs::write(page, bytes).unwrap();
 
     let reopened = success(open_record_store!(media(&root), |durability| {
@@ -133,10 +133,10 @@ fn checksum_valid_extent_generation_drift_is_stale_membership() {
         )
     }));
     let payload = vec![7_u8; 40_000];
-    let published = worth_store_testkit_store::durable_publication::root::publish_single(
+    let published = worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "extent-generation-drift",
             1,
         ),
@@ -149,7 +149,7 @@ fn checksum_valid_extent_generation_drift_is_stale_membership() {
     let manifest = root.join("families/records/arenas/arena-0000000000000001.data");
     let mut bytes = std::fs::read(&manifest).unwrap();
     bytes[28..36].copy_from_slice(&2_u64.to_le_bytes());
-    worth_store_testkit_store::durable_frame_oracle::reseal(&mut bytes[..104]);
+    worth_store_testkit::durable_frame_oracle::reseal(&mut bytes[..104]);
     std::fs::write(manifest, bytes).unwrap();
 
     let reopened = success(open_record_store!(media(&root), |durability| {
@@ -185,10 +185,10 @@ fn dishonest_inline_tail_owner_is_denied_before_candidate_effects() {
             format, placement, access, durability,
         )
     }));
-    worth_store_testkit_store::durable_publication::root::publish_single(
+    worth_store_testkit::durable_publication::root::publish_single(
         &serving,
         placement,
-        worth_store_testkit_store::durable_publication::material::certification_material(
+        worth_store_testkit::durable_publication::material::certification_material(
             "segment-manifest-damage",
             1,
         ),
@@ -199,14 +199,16 @@ fn dishonest_inline_tail_owner_is_denied_before_candidate_effects() {
 
     let manifest = root.join("families/records/roots/root-0000000000000002.manifest");
     let mut bytes = std::fs::read(&manifest).unwrap();
-    worth_store_testkit_store::durable_frame_oracle::payload_mut(&mut bytes)[320..328]
+    worth_store_testkit::durable_frame_oracle::payload_mut(&mut bytes)[320..328]
         .copy_from_slice(&2_u64.to_le_bytes());
-    worth_store_testkit_store::durable_frame_oracle::reseal(&mut bytes);
+    worth_store_testkit::durable_frame_oracle::reseal(&mut bytes);
     std::fs::write(&manifest, bytes).unwrap();
-    let error = worth_store_testkit_store::physical_record_journeys::manifest_fixture::read_current_topology(
-        &root,
-        format.declaration(),
-    ).unwrap_err();
+    let error =
+        worth_store_testkit::physical_record_journeys::manifest_fixture::read_current_topology(
+            &root,
+            format.declaration(),
+        )
+        .unwrap_err();
     assert_eq!(
         error.kind(),
         worth_store_inspect::InspectionDenialKind::DamagedArtifact
@@ -217,7 +219,7 @@ fn dishonest_inline_tail_owner_is_denied_before_candidate_effects() {
     }));
     let before = reopened.media_counters();
     let submission = reopened.certification_record_submission();
-    let prepared = match worth_store_testkit_store::durable_publication::wal_data::prepare_single(
+    let prepared = match worth_store_testkit::durable_publication::wal_data::prepare_single(
         &submission,
         placement,
         worth_store::physical_runtime::PhysicalManifestCapacityTransition::PreserveCurrent,

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use serde_json::Value;
-use worth_store_test_support::STORE_INSPECTOR;
+use worth_store_testkit::STORE_INSPECTOR;
 
 pub(crate) fn recover_dry_run(root: &Path) -> Value {
     let executable = STORE_INSPECTOR

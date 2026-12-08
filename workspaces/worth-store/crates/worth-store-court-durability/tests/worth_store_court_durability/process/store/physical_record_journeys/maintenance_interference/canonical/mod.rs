@@ -1,14 +1,14 @@
 #[allow(unused_imports)]
-use worth_store_testkit_store::physical_record_journeys::maintenance_interference::canonical::*;
+use worth_store_testkit::physical_record_journeys::maintenance_interference::canonical::*;
 
 use {
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::append,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::append_copies,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::checkpoint,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::initialize,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::placement,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::segment_ids,
-    worth_store_testkit_store::physical_record_journeys::maintenance_interference::RESIDENT_BYTES,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::append,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::append_copies,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::checkpoint,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::initialize,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::placement,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::segment_ids,
+    worth_store_testkit::physical_record_journeys::maintenance_interference::RESIDENT_BYTES,
 };
 
 #[test]
@@ -70,10 +70,9 @@ fn canonical_world_reopens_into_the_cold_extent_interleave() {
     let format = worth_store::physical_runtime::PhysicalRecordFormatDeclaration::builder()
         .admit()
         .unwrap();
-    let walk =
-        worth_store_testkit_store::physical_record_journeys::manifest_fixture::decode_routing_tree(
-            &root, generation, format, 4,
-        );
+    let walk = worth_store_testkit::physical_record_journeys::manifest_fixture::decode_routing_tree(
+        &root, generation, format, 4,
+    );
     let level = walk.routing_level().unwrap_or(0);
     assert!(level >= 1, "routing height {level} is not multilevel");
 

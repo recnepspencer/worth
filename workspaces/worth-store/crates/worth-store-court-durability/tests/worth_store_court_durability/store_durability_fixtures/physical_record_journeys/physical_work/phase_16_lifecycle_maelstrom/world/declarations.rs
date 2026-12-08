@@ -26,13 +26,13 @@ pub(crate) fn open() -> MaelstromWorld {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("store");
     let fixture = crate::store_durability_fixtures::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::fixture::maelstrom_fixture();
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile(
+    worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile(
         &root,
         fixture.profile.clone(),
     )
     .close();
     let calibration =
-        worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile(&root, fixture.profile.clone());
+        worth_store_testkit::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile(&root, fixture.profile.clone());
     let calibration_counters = calibration.media_counters();
     let identified_reads_after_open = calibration_counters.identified_operation_attempts_for(
         worth_store_physical_backend::MediaOperationRole::PositionedRead,

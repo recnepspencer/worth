@@ -18,7 +18,7 @@ worth-runtime-bridge = { path = "../../../../crates/worth-runtime-bridge" }
 worth-signal = { path = "../../../../crates/worth-signal" }
 worth-store = { path = "../worth-store", features = ["certification-test-authority"] }
 worth-store-application = { path = "../worth-store-application", features = ["certification-test-authority"] }
-worth-store-testkit-store = { path = "../worth-store-testkit-store" }
+worth-store-testkit = { path = "../worth-store-testkit" }
 
 [[test]]
 name = "worth_store_court_application"
