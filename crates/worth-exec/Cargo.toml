@@ -1,0 +1,17 @@
+[package]
+name = "worth-exec"
+description = "Deterministic budgeted work: ordered parallel map, reduce and fork-join with cancellation."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

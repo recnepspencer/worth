@@ -1,0 +1,164 @@
+//! The one value representation stored in rows.
+
+use worth_id::{EntityId, Stamp};
+
+use crate::codec::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
+use crate::{
+    BigInt, BlobRef, CanonicalF64, CivilDate, Decimal, Error, InlineBytes, PersistentNameId,
+    SecretEnvelope, Timestamp,
+};
+
+/// One stored value. Each semantic kind is its own variant: identities,
+/// names, blob references, sealed secrets, exact numbers and stamps are never
+/// carried as text or raw bytes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Value {
+    Bool(bool),
+    Int(i64),
+    UInt(u64),
+    Float(CanonicalF64),
+    Decimal(Decimal),
+    BigInt(BigInt),
+    Text(String),
+    Bytes(InlineBytes),
+    Date(CivilDate),
+    Timestamp(Timestamp),
+    Entity(EntityId),
+    Name(PersistentNameId),
+    Blob(BlobRef),
+    Secret(SecretEnvelope),
+    Stamp(Stamp),
+}
+
+/// The kind of a [`Value`], as a schema declares it. The discriminant is the
+/// value's canonical wire tag.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[repr(u8)]
+pub enum ValueKind {
+    Bool = 0,
+    Int = 1,
+    UInt = 2,
+    Float = 3,
+    Decimal = 4,
+    BigInt = 5,
+    Text = 6,
+    Bytes = 7,
+    Date = 8,
+    Timestamp = 9,
+    Entity = 10,
+    Name = 11,
+    Blob = 12,
+    Secret = 13,
+    Stamp = 14,
+}
+
+impl ValueKind {
+    const ALL: [Self; 15] = [
+        Self::Bool,
+        Self::Int,
+        Self::UInt,
+        Self::Float,
+        Self::Decimal,
+        Self::BigInt,
+        Self::Text,
+        Self::Bytes,
+        Self::Date,
+        Self::Timestamp,
+        Self::Entity,
+        Self::Name,
+        Self::Blob,
+        Self::Secret,
+        Self::Stamp,
+    ];
+
+    fn from_tag(tag: u8) -> Result<Self, Error> {
+        Self::ALL
+            .get(usize::from(tag))
+            .copied()
+            .ok_or(Error::UnknownTag {
+                tag: u16::from(tag),
+            })
+    }
+}
+
+impl Value {
+    pub fn kind(&self) -> ValueKind {
+        match self {
+            Self::Bool(_) => ValueKind::Bool,
+            Self::Int(_) => ValueKind::Int,
+            Self::UInt(_) => ValueKind::UInt,
+            Self::Float(_) => ValueKind::Float,
+            Self::Decimal(_) => ValueKind::Decimal,
+            Self::BigInt(_) => ValueKind::BigInt,
+            Self::Text(_) => ValueKind::Text,
+            Self::Bytes(_) => ValueKind::Bytes,
+            Self::Date(_) => ValueKind::Date,
+            Self::Timestamp(_) => ValueKind::Timestamp,
+            Self::Entity(_) => ValueKind::Entity,
+            Self::Name(_) => ValueKind::Name,
+            Self::Blob(_) => ValueKind::Blob,
+            Self::Secret(_) => ValueKind::Secret,
+            Self::Stamp(_) => ValueKind::Stamp,
+        }
+    }
+}
+
+impl WorthBinaryValue for ValueKind {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.value_kind", 1);
+    const MIN_WIRE_BYTES: usize = 1;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.write_tag_u8(*self as u8);
+        Ok(())
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        Self::from_tag(input.read_tag_u8()?)
+    }
+}
+
+impl WorthBinaryValue for Value {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.value", 1);
+    const MIN_WIRE_BYTES: usize = 2;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.write(&self.kind())?;
+        match self {
+            Self::Bool(value) => out.write(value),
+            Self::Int(value) => out.write(value),
+            Self::UInt(value) => out.write(value),
+            Self::Float(value) => out.write(value),
+            Self::Decimal(value) => out.write(value),
+            Self::BigInt(value) => out.write(value),
+            Self::Text(value) => out.write(value),
+            Self::Bytes(value) => out.write(value),
+            Self::Date(value) => out.write(value),
+            Self::Timestamp(value) => out.write(value),
+            Self::Entity(value) => out.write(value),
+            Self::Name(value) => out.write(value),
+            Self::Blob(value) => out.write(value),
+            Self::Secret(value) => out.write(value),
+            Self::Stamp(value) => out.write(value),
+        }
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        Ok(match input.read::<ValueKind>()? {
+            ValueKind::Bool => Self::Bool(input.read()?),
+            ValueKind::Int => Self::Int(input.read()?),
+            ValueKind::UInt => Self::UInt(input.read()?),
+            ValueKind::Float => Self::Float(input.read()?),
+            ValueKind::Decimal => Self::Decimal(input.read()?),
+            ValueKind::BigInt => Self::BigInt(input.read()?),
+            ValueKind::Text => Self::Text(input.read()?),
+            ValueKind::Bytes => Self::Bytes(input.read()?),
+            ValueKind::Date => Self::Date(input.read()?),
+            ValueKind::Timestamp => Self::Timestamp(input.read()?),
+            ValueKind::Entity => Self::Entity(input.read()?),
+            ValueKind::Name => Self::Name(input.read()?),
+            ValueKind::Blob => Self::Blob(input.read()?),
+            ValueKind::Secret => Self::Secret(input.read()?),
+            ValueKind::Stamp => Self::Stamp(input.read()?),
+        })
+    }
+}

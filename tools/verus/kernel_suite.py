@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Verify every WORTH v2 Verus production kernel and kill its body mutants.
+
+Usage:
+  python3 tools/verus/kernel_suite.py check            # every kernel, exact counts
+  python3 tools/verus/kernel_suite.py mutants [label]  # body mutation gate
+  python3 tools/verus/kernel_suite.py all
+
+`check` runs `tools/verus/run_verus.py check <kernel> --crate-type lib` with
+`--min-verified` set to the kernel's recorded count and fails on any error.
+
+`mutants` copies a kernel's directory to a temporary directory, applies one
+mutation to a production body there, and requires `run_verus.py` to refuse the
+copy with Verus errors and no Rust compile error. The checkout is never edited.
+"""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+RUNNER = ROOT / "tools/verus/run_verus.py"
+RESULT_RE = re.compile(r"verification results::\s*(\d+)\s+verified,\s*(\d+)\s+errors")
+
+# name -> (kernel root file, exact verified count)
+KERNELS: dict[str, tuple[str, int]] = {
+    "value_codec": ("crates/worth-value/src/codec/kernel/mod.rs", 15),
+    "merge": ("crates/worth-merge/src/lib.rs", 217),
+    "ptree_plan": ("crates/worth-ptree/src/kernel/mod.rs", 32),
+}
+
+# (label, kernel, file relative to the kernel's directory, production text, mutant text)
+MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("codec: span end overflows past the input", "value_codec", "mod.rs",
+     "if at <= total && length <= total - at {", "if at <= total {"),
+    ("codec: forged count admitted beyond the remaining bytes", "value_codec", "mod.rs",
+     "if (count as usize) <= limit {", "if true {"),
+    ("codec: forged count preallocates without a ceiling", "value_codec", "mod.rs",
+     "if count < PREALLOCATION_LIMIT { count }", "if true { count }"),
+    ("codec: non-canonical bool byte admitted", "value_codec", "mod.rs",
+     "            _ => None,\n        }\n    }\n}", "            _ => Some(true),\n        }\n    }\n}"),
+    ("merge: counter ignores a foreign source ledger", "merge", "algebra/reconciler/counter.rs",
+     "if !is_ledger(target) || !is_ledger(source) {", "if !is_ledger(target) {"),
+    ("merge: equal sides decided without comparing bytes", "merge", "algebra/reconciler/field.rs",
+     "if same_image(&sides.target, &sides.source) {", "if true {"),
+    ("merge: compensation does not negate", "merge", "algebra/signed_delta.rs",
+     "Sign::Positive => signed(Sign::Negative, delta.magnitude),",
+     "Sign::Positive => signed(Sign::Positive, delta.magnitude),"),
+    ("merge: emergency elevation persists", "merge", "algebra/rebac_merge_gate.rs",
+     "body { carries_elevation }", "body { false }"),
+    ("merge: affected causal edge dropped", "merge", "algebra/causal_recompute.rs",
+     "affected = affected || selected[parent];", "affected = affected;"),
+    ("merge: inactive conditional arm kept", "merge", "algebra/conditional_node_merge.rs",
+     "if Some(row.0) == selected {", "if true {"),
+    ("merge: custody program revision ignored", "merge", "algebra/custody_gate.rs",
+     "            || (target.rostered && target.rank != source.rank)\n", ""),
+    ("merge: orphaned child kept", "merge", "algebra/structural_merge.rs",
+     "        child_kept && parent_kept\n    }", "        child_kept\n    }"),
+    ("merge: unresolved restoration conflict admitted", "merge", "algebra/lifecycle_resolution.rs",
+     "ready = ready && chosen;", "ready = ready;"),
+    ("merge: restoration parent indexed without a bounds check", "merge", "algebra/lifecycle_resolution.rs",
+     "if child_in_range && parent_in_range {", "if child_in_range {"),
+    ("merge: disclosure grant not checked", "merge", "algebra/disclosure.rs",
+     "while (index < declared.len() && discloses(granted, declared[index]))",
+     "while (index < declared.len())"),
+    ("merge: naming split wins over amend", "merge", "algebra/naming_replay.rs",
+     "            !is_target && amended,\n", "            false,\n"),
+    ("history: duplicate merge parent admitted", "merge", "history/merge_parents.rs",
+     "if claim.mainline == claim.source {", "if false {"),
+    ("history: dominated common ancestor reported", "merge", "history/lca_walker.rs",
+     "if common && !newest.below_common {", "if common {"),
+    ("history: second-parent ancestry fast-forwards", "merge", "history/first_parent.rs",
+     "} else if current == target {", "} else if true {"),
+    ("ptree: short runs cut into zero nodes", "ptree_plan", "mod.rs",
+     "let chunks = n / MAX_WIDTH + if n % MAX_WIDTH == 0 { 0 } else { 1 };", "let chunks = n / MAX_WIDTH;"),
+    ("ptree: remainder spread past the run", "ptree_plan", "mod.rs",
+     "n / chunks + if index < n % chunks { 1 } else { 0 }", "n / chunks + 1"),
+    ("ptree: height ceiling one level short", "ptree_plan", "mod.rs",
+     "while (rest > 0)", "while (rest > 1)"),
+    ("ptree: newest stamp loses to an older one", "ptree_plan", "mod.rs",
+     "    body {\n        match (left, right) {\n            (Some(a), Some(b)) => Some(if a >= b { a } else { b }),",
+     "    body {\n        match (left, right) {\n            (Some(a), Some(b)) => Some(if a >= b { b } else { a }),"),
+    ("ptree: entry counts wrap instead of saturating", "ptree_plan", "mod.rs",
+     "left.saturating_add(right)", "left.wrapping_add(right)"),
+]
+
+
+def run_verus(target: pathlib.Path, min_verified: int) -> tuple[int, str]:
+    proc = subprocess.run(
+        [sys.executable, str(RUNNER), "check", str(target), "--min-verified", str(min_verified),
+         "--crate-type", "lib"],
+        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    return proc.returncode, proc.stdout + "\n" + proc.stderr
+
+
+def results(output: str) -> tuple[int, int] | None:
+    found = RESULT_RE.findall(output)
+    return (int(found[-1][0]), int(found[-1][1])) if found else None
+
+
+def check() -> bool:
+    ok = True
+    print("| Kernel | Root | Verified | Errors |\n|---|---|---|---|")
+    for name, (target, expected) in KERNELS.items():
+        code, output = run_verus(ROOT / target, expected)
+        counted = results(output)
+        verified, errors = counted if counted else ("-", "-")
+        if code != 0 or counted is None or counted[0] != expected or counted[1] != 0:
+            ok = False
+            print(output, file=sys.stderr)
+        print(f"| `{name}` | `{target}` | {verified} | {errors} |")
+    return ok
+
+
+def kill(label: str, kernel: str, relative: str, production: str, mutant: str) -> bool:
+    target = ROOT / KERNELS[kernel][0]
+    with tempfile.TemporaryDirectory(prefix="verus-mutant-") as scratch:
+        copy = pathlib.Path(scratch) / target.parent.name
+        shutil.copytree(target.parent, copy, ignore=shutil.ignore_patterns("target"))
+        mutated = copy / relative
+        source = mutated.read_text(encoding="utf-8")
+        if source.count(production) != 1:
+            print(f"{label}: production text occurs {source.count(production)} times in {relative}",
+                  file=sys.stderr)
+            return False
+        mutated.write_text(source.replace(production, mutant), encoding="utf-8")
+        code, output = run_verus(copy / target.name, 1)
+    counted = results(output)
+    killed = code != 0 and "error[E" not in output and counted is not None and counted[1] >= 1
+    if not killed:
+        print(f"{label}: survived or failed to compile\n{output}", file=sys.stderr)
+    print(f"| {label} | `{kernel}` | {'killed' if killed else 'SURVIVED'} "
+          f"| {counted[1] if counted else '-'} |")
+    return killed
+
+
+def mutants(only: str | None) -> bool:
+    print("| Mutant | Kernel | Result | Verus errors |\n|---|---|---|---|")
+    selected = [m for m in MUTANTS if only is None or only in m[0]]
+    return bool(selected) and all([kill(*mutant) for mutant in selected])
+
+
+def main(argv: list[str]) -> int:
+    command = argv[1] if len(argv) > 1 else "all"
+    only = argv[2] if len(argv) > 2 else None
+    if command == "check":
+        return 0 if check() else 1
+    if command == "mutants":
+        return 0 if mutants(only) else 1
+    if command == "all":
+        return 0 if check() & mutants(None) else 1
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 665887fcaa8de291388c570a6fe9a92fc9b6ace286f50cd33303632764d40f4d # shrinks to source = "sum(xs.map(x, x * sum(xs.map(x, x * a))))", a = 0, b = 0, xs = [], quantum = 0

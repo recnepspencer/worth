@@ -1,0 +1,20 @@
+[package]
+name = "worth-ptree"
+description = "One copy-on-write persistent B+tree with monoidal summaries, batch edits and pruned search."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-id.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
