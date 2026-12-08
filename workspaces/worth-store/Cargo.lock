@@ -1783,6 +1783,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-store-court-durability"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "stats_alloc",
+ "tempfile",
+ "worth-execution",
+ "worth-foundational",
+ "worth-proof",
+ "worth-signal",
+ "worth-store",
+ "worth-store-inspect",
+ "worth-store-physical-backend",
+ "worth-store-physical-format",
+ "worth-store-test-support",
+ "worth-store-testkit-store",
+]
+
+[[package]]
 name = "worth-store-court-physical-format"
 version = "0.1.0"
 dependencies = [
@@ -1847,23 +1868,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-court-store-replication-physical-record-journeys-durability-admission"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "sha2",
- "tempfile",
- "worth-execution",
- "worth-foundational",
- "worth-proof",
- "worth-signal",
- "worth-store",
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-testkit-store",
-]
-
-[[package]]
 name = "worth-store-court-store-replication-physical-record-journeys-physical-work"
 version = "0.1.0"
 dependencies = [
@@ -1897,43 +1901,6 @@ dependencies = [
  "worth-store",
  "worth-store-buffer-pool",
  "worth-store-inspect",
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-test-support",
- "worth-store-testkit-store",
-]
-
-[[package]]
-name = "worth-store-court-store-replication-store-physical-record-journeys-durability-admission"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2",
- "stats_alloc",
- "tempfile",
- "worth-execution",
- "worth-foundational",
- "worth-proof",
- "worth-signal",
- "worth-store",
- "worth-store-inspect",
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-test-support",
- "worth-store-testkit-store",
-]
-
-[[package]]
-name = "worth-store-court-store-replication-store-physical-record-journeys-record-chunk-views"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "tempfile",
- "worth-foundational",
- "worth-proof",
- "worth-signal",
- "worth-store",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-test-support",

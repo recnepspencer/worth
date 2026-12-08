@@ -161,17 +161,10 @@ pub fn check(input: &Inputs) -> Vec<Diagnostic> {
                     ));
                 }
                 let frontier = frontiers.get(&p.id).cloned().unwrap_or_default();
-                let base = format!("{stem}-court-{}", surface(stem, &frontier));
                 let split = table(&splits, "splits")
                     .into_iter()
                     .find(|s| string(s, "court") == p.name);
-                let expected = split.map_or(base.clone(), |s| {
-                    if base == p.name {
-                        base.clone()
-                    } else {
-                        format!("{base}-{}", string(s, "area"))
-                    }
-                });
+                let expected = splits::court_name(stem, &surface(stem, &frontier), &p.name, split);
                 if let Some(split) = split {
                     registered.insert(p.name.clone());
                     if strings(split, "frontier") != frontier

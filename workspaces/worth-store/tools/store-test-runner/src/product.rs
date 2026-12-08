@@ -98,8 +98,8 @@ const SMOKE_CASES: &[SmokeCase] = &[
         "process::store::physical_record_journeys::scan_journeys::scan_batch_widths_converge_to_one_physical_sequence",
     ),
     smoke(
-        "worth-store-court-store-replication-store-physical-record-journeys-durability-admission",
-        "worth_store_court_store_replication_store_physical_record_journeys_durability_admission",
+        "worth-store-court-durability",
+        "worth_store_court_durability",
         "process::store::physical_record_journeys::physical_work::failure::indeterminate_write_obligation_survives_orderly_close_and_reopen",
     ),
     smoke(
@@ -108,8 +108,8 @@ const SMOKE_CASES: &[SmokeCase] = &[
         "process::store::physical_record_journeys::physical_work::serving_frame_residency::pins_distinguish_faults_hits_overpin_and_refault_without_another_runtime",
     ),
     smoke(
-        "worth-store-court-store-replication-store-physical-record-journeys-record-chunk-views",
-        "worth_store_court_store_replication_store_physical_record_journeys_record_chunk_views",
+        "worth-store-court-durability",
+        "worth_store_court_durability",
         "process::store::physical_record_journeys::record_chunk_views::borrowed_access::inline_view_exposes_only_the_record_payload_and_observational_basis",
     ),
     smoke(

@@ -106,8 +106,8 @@ const COURTS: &[(&str, &str)] = &[
     ),
     ("worth-store-court-store", "worth_store_court_store"),
     (
-        "worth-store-court-store-replication-physical-record-journeys-durability-admission",
-        "worth_store_court_store_replication_physical_record_journeys_durability_admission",
+        "worth-store-court-durability",
+        "worth_store_court_durability",
     ),
     (
         "worth-store-court-store-replication-physical-record-journeys-physical-work",
@@ -132,13 +132,5 @@ const COURTS: &[(&str, &str)] = &[
     (
         "worth-store-court-store-replication-store-physical-blob-journeys",
         "worth_store_court_store_replication_store_physical_blob_journeys",
-    ),
-    (
-        "worth-store-court-store-replication-store-physical-record-journeys-durability-admission",
-        "worth_store_court_store_replication_store_physical_record_journeys_durability_admission",
-    ),
-    (
-        "worth-store-court-store-replication-store-physical-record-journeys-record-chunk-views",
-        "worth_store_court_store_replication_store_physical_record_journeys_record_chunk_views",
     ),
 ];
