@@ -118,8 +118,4 @@ const COURTS: &[(&str, &str)] = &[
         "worth-store-court-store-replication",
         "worth_store_court_store_replication",
     ),
-    (
-        "worth-store-court-store-replication-store-physical-blob-journeys",
-        "worth_store_court_store_replication_store_physical_blob_journeys",
-    ),
 ];

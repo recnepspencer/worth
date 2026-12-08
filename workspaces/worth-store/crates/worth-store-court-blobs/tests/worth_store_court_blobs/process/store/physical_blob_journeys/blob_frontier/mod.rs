@@ -225,3 +225,5 @@ fn sixty_fourth_chunk_auto_publishes_one_frontier_not_one_per_chunk() {
     assert_eq!(frontier.last_chunk_digest(), last_chunk.stored_digest());
     reopened.close();
 }
+#[path = "reused_last_chunk/mod.rs"]
+pub(crate) mod reused_last_chunk;

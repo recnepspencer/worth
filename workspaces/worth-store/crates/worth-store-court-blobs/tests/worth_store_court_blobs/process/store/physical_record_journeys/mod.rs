@@ -25,6 +25,7 @@ pub(crate) mod read_boundaries;
 pub(crate) mod record_chunk_views;
 #[path = "residency_pressure_processes/mod.rs"]
 pub(crate) mod residency_pressure_processes;
+mod residency_writeback_fresh_reopen;
 #[path = "resident_checksum_cost/mod.rs"]
 pub(crate) mod resident_checksum_cost;
 #[path = "scan_journeys/mod.rs"]

@@ -162,15 +162,82 @@ court = "worth-store-court-blobs"
 frontier = ["worth-store"]
 area = "blobs"
 name_by_area = true
-owners = ["store/physical_blob_journeys/blob_admission", "store/physical_blob_journeys/blob_claim", "store/physical_blob_journeys/blob_frontier", "store/physical_blob_journeys/blob_outer_corruption", "store/physical_blob_journeys/blob_read", "store/physical_blob_journeys/blob_reclaim_released/control_placement", "store/physical_blob_journeys/blob_relocation", "store/physical_blob_journeys/blob_resume", "store/physical_blob_journeys/blob_resume_admission", "store/physical_blob_journeys/blob_tier_epoch_wal", "store/physical_blob_journeys/cache_retention", "store/physical_blob_journeys/checkpoint_capture_envelope", "store/physical_blob_journeys/checkpoint_liveness", "store/physical_blob_journeys/facade_status", "store/physical_blob_journeys/layout_dedupe", "store/physical_blob_journeys/layout_dedupe_routed", "store/physical_blob_journeys/layout_node_fixture", "store/physical_blob_journeys/layout_range", "store/physical_blob_journeys/layout_rebuild", "store/physical_blob_journeys/layout_reuse_claim_admission", "store/physical_blob_journeys/terminal_head_retirement", "store/physical_media_authority_ui/physical_media_authority_ui", "store/physical_record_journeys/baseline_admission", "store/physical_record_journeys/batch_admission", "store/physical_record_journeys/bootstrap_faults", "store/physical_record_journeys/configuration_boundaries", "store/physical_record_journeys/durable_publication", "store/physical_record_journeys/extent_streaming", "store/physical_record_journeys/identity_process", "store/physical_record_journeys/integrity_scrub/in_flight", "store/physical_record_journeys/integrity_scrub/report", "store/physical_record_journeys/live_scrub", "store/physical_record_journeys/page_packing_oracle", "store/physical_record_journeys/read_boundaries", "store/physical_record_journeys/record_chunk_views/bounded_copy", "store/physical_record_journeys/residency_pressure_processes", "store/physical_record_journeys/resident_checksum_cost", "store/physical_record_journeys/scan_journeys"]
-delegates = ["reused_last_chunk"]
-
-[[splits]]
-court = "worth-store-court-store-replication-store-physical-blob-journeys"
-frontier = ["worth-store"]
-area = "replication-store-physical-blob-journeys"
-owners = ["store/physical_blob_journeys/blob_abort", "store/physical_blob_journeys/blob_abort_crash", "store/physical_blob_journeys/blob_copy_observer", "store/physical_blob_journeys/blob_corruption_localization", "store/physical_blob_journeys/blob_crash", "store/physical_blob_journeys/blob_digest_corruption", "store/physical_blob_journeys/blob_expiry", "store/physical_blob_journeys/blob_expiry_crash", "store/physical_blob_journeys/blob_frontier/reused_last_chunk", "store/physical_blob_journeys/blob_frontier_crash", "store/physical_blob_journeys/blob_ingest_process", "store/physical_blob_journeys/blob_occurrence_corruption", "store/physical_blob_journeys/blob_reachability", "store/physical_blob_journeys/blob_reclaim", "store/physical_blob_journeys/blob_reclaim_batch_boundary", "store/physical_blob_journeys/blob_reclaim_cleanup_crash", "store/physical_blob_journeys/blob_reclaim_contention", "store/physical_blob_journeys/blob_reclaim_crash", "store/physical_blob_journeys/blob_reclaim_multiple_orphans", "store/physical_blob_journeys/blob_reclaim_released", "store/physical_blob_journeys/blob_reclaim_released_crash", "store/physical_blob_journeys/blob_resume_crash", "store/physical_blob_journeys/blob_resume_multilevel", "store/physical_blob_journeys/blob_resume_tree", "store/physical_blob_journeys/blob_scrub_issuers", "store/physical_blob_journeys/blob_tier_movement", "store/physical_blob_journeys/blob_unread_record_observation", "store/physical_blob_journeys/clean_reopen_custody", "store/physical_blob_journeys/layout_catalog", "store/physical_blob_journeys/layout_corruption_rebuild", "store/physical_blob_journeys/layout_dedupe_collision", "store/physical_blob_journeys/layout_production_split", "store/physical_blob_journeys/layout_shape_corruption", "store/physical_blob_journeys/physical_blob_journeys", "store/physical_blob_journeys/reopened_drop_retirement", "store/physical_record_journeys/physical_record_journeys", "store/physical_record_journeys/residency_writeback_fresh_reopen"]
-delegates = ["control_placement"]
+owners = [
+  "store/physical_blob_journeys/blob_abort",
+  "store/physical_blob_journeys/blob_abort_crash",
+  "store/physical_blob_journeys/blob_admission",
+  "store/physical_blob_journeys/blob_claim",
+  "store/physical_blob_journeys/blob_copy_observer",
+  "store/physical_blob_journeys/blob_corruption_localization",
+  "store/physical_blob_journeys/blob_crash",
+  "store/physical_blob_journeys/blob_digest_corruption",
+  "store/physical_blob_journeys/blob_expiry",
+  "store/physical_blob_journeys/blob_expiry_crash",
+  "store/physical_blob_journeys/blob_frontier",
+  "store/physical_blob_journeys/blob_frontier_crash",
+  "store/physical_blob_journeys/blob_ingest_process",
+  "store/physical_blob_journeys/blob_occurrence_corruption",
+  "store/physical_blob_journeys/blob_outer_corruption",
+  "store/physical_blob_journeys/blob_reachability",
+  "store/physical_blob_journeys/blob_read",
+  "store/physical_blob_journeys/blob_reclaim",
+  "store/physical_blob_journeys/blob_reclaim_batch_boundary",
+  "store/physical_blob_journeys/blob_reclaim_cleanup_crash",
+  "store/physical_blob_journeys/blob_reclaim_contention",
+  "store/physical_blob_journeys/blob_reclaim_crash",
+  "store/physical_blob_journeys/blob_reclaim_multiple_orphans",
+  "store/physical_blob_journeys/blob_reclaim_released",
+  "store/physical_blob_journeys/blob_reclaim_released_crash",
+  "store/physical_blob_journeys/blob_relocation",
+  "store/physical_blob_journeys/blob_resume",
+  "store/physical_blob_journeys/blob_resume_admission",
+  "store/physical_blob_journeys/blob_resume_crash",
+  "store/physical_blob_journeys/blob_resume_multilevel",
+  "store/physical_blob_journeys/blob_resume_tree",
+  "store/physical_blob_journeys/blob_scrub_issuers",
+  "store/physical_blob_journeys/blob_tier_epoch_wal",
+  "store/physical_blob_journeys/blob_tier_movement",
+  "store/physical_blob_journeys/blob_unread_record_observation",
+  "store/physical_blob_journeys/cache_retention",
+  "store/physical_blob_journeys/checkpoint_capture_envelope",
+  "store/physical_blob_journeys/checkpoint_liveness",
+  "store/physical_blob_journeys/clean_reopen_custody",
+  "store/physical_blob_journeys/facade_status",
+  "store/physical_blob_journeys/layout_catalog",
+  "store/physical_blob_journeys/layout_corruption_rebuild",
+  "store/physical_blob_journeys/layout_dedupe",
+  "store/physical_blob_journeys/layout_dedupe_collision",
+  "store/physical_blob_journeys/layout_dedupe_routed",
+  "store/physical_blob_journeys/layout_node_fixture",
+  "store/physical_blob_journeys/layout_production_split",
+  "store/physical_blob_journeys/layout_range",
+  "store/physical_blob_journeys/layout_rebuild",
+  "store/physical_blob_journeys/layout_reuse_claim_admission",
+  "store/physical_blob_journeys/layout_shape_corruption",
+  "store/physical_blob_journeys/physical_blob_journeys",
+  "store/physical_blob_journeys/reopened_drop_retirement",
+  "store/physical_blob_journeys/terminal_head_retirement",
+  "store/physical_media_authority_ui/physical_media_authority_ui",
+  "store/physical_record_journeys/baseline_admission",
+  "store/physical_record_journeys/batch_admission",
+  "store/physical_record_journeys/bootstrap_faults",
+  "store/physical_record_journeys/configuration_boundaries",
+  "store/physical_record_journeys/durable_publication",
+  "store/physical_record_journeys/extent_streaming",
+  "store/physical_record_journeys/identity_process",
+  "store/physical_record_journeys/integrity_scrub/in_flight",
+  "store/physical_record_journeys/integrity_scrub/report",
+  "store/physical_record_journeys/live_scrub",
+  "store/physical_record_journeys/page_packing_oracle",
+  "store/physical_record_journeys/physical_record_journeys",
+  "store/physical_record_journeys/read_boundaries",
+  "store/physical_record_journeys/record_chunk_views/bounded_copy",
+  "store/physical_record_journeys/residency_pressure_processes",
+  "store/physical_record_journeys/residency_writeback_fresh_reopen",
+  "store/physical_record_journeys/resident_checksum_cost",
+  "store/physical_record_journeys/scan_journeys",
+]
+delegates = []
 
 [[splits]]
 court = "worth-store-court-store"
