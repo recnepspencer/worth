@@ -196,3 +196,32 @@ fn row_reader_wakes_only_for_written_aspects_and_presence_changes() {
     );
     assert_eq!(graph.get(reader, &serial()).expect("get"), Some(&-1));
 }
+
+#[test]
+fn aspect_write_visits_only_that_aspects_readers_among_a_thousand() {
+    let mut graph: Graph<u64, i64> = Graph::new();
+    let rows = graph.add_source();
+    let price = graph.aspect(SchemaAspectId::new(1)).expect("aspect");
+    let label = graph.aspect(SchemaAspectId::new(2)).expect("aspect");
+    let mut batch = Batch::new();
+    batch.put(rows, 7, 1, AspectMask::ALL);
+    graph.commit(stamp(1), batch).expect("commit");
+    let mut pricers = Vec::new();
+    for reader in 0..1000 {
+        let aspect = if reader % 20 == 0 { price } else { label };
+        let node = FreshNode::new(move |reads| Ok(*reads.row(rows, &7, aspect)?.unwrap_or(&0)));
+        let node = graph.add(node).expect("reader");
+        if aspect == price {
+            pricers.push(node);
+        }
+    }
+    graph.settle_eager(&serial()).expect("settle");
+    let mut batch = Batch::new();
+    batch.put(rows, 7, 2, price);
+    let invalidation = graph.commit(stamp(2), batch).expect("commit");
+    assert_eq!(invalidation.entered(), pricers);
+    // One reverse-index visit per price reader; the 950 label readers cost nothing.
+    assert_eq!(invalidation.cost().index(), 50);
+    let report = graph.settle_eager(&serial()).expect("settle");
+    assert_eq!(report.evaluated(), 50);
+}

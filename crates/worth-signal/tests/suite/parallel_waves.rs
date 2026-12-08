@@ -79,7 +79,7 @@ fn snapshot(
 }
 
 type Step = (
-    Result<SettleReport, Error>,
+    Result<SettleReport<i64>, Error>,
     WorkLedger,
     Vec<(Option<i64>, bool, Explanation<u64>)>,
 );

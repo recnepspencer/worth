@@ -39,28 +39,47 @@ where
     /// Charges one work unit per evaluation attempt. A cancelled or
     /// exhausted `work` stops between waves with every settled node
     /// consistent; the rest stay dirty for the next call.
-    pub fn settle_eager(&mut self, work: &Work) -> Result<SettleReport, Error> {
+    ///
+    /// The report carries every command owed to the host since the last
+    /// settlement; a stopped settlement keeps them for the next.
+    pub fn settle_eager(&mut self, work: &Work) -> Result<SettleReport<V>, Error> {
         let mut report = SettleReport::default();
-        let result = self.settle_waves(work, &mut report);
+        let mut ready = std::mem::take(&mut self.scratch.ready);
+        let mut settled = std::mem::take(&mut self.scratch.settled);
+        let result = self.settle_waves(work, &mut report, &mut ready, &mut settled);
+        ready.clear();
+        settled.clear();
+        (self.scratch.ready, self.scratch.settled) = (ready, settled);
         self.assert_structure();
-        result.map(|()| report)
+        result?;
+        report.commands = self.obligations.take_commands();
+        Ok(report)
     }
 
-    fn settle_waves(&mut self, work: &Work, report: &mut SettleReport) -> Result<(), Error> {
+    /// Settles wave after wave, reusing `ready` and `settled` as the queue
+    /// of the next wave and the nodes the last one settled.
+    fn settle_waves(
+        &mut self,
+        work: &Work,
+        report: &mut SettleReport<V>,
+        ready: &mut Vec<usize>,
+        settled: &mut Vec<usize>,
+    ) -> Result<(), Error> {
         work.checkpoint()?;
         let mut waves = self.plan_waves();
-        let mut ready: Vec<usize> = waves
-            .waiting
-            .iter()
-            .filter(|(_, count)| **count == 0)
-            .map(|(node, _)| *node)
-            .collect();
+        ready.extend(
+            waves
+                .waiting
+                .iter()
+                .filter(|(_, count)| **count == 0)
+                .map(|(node, _)| *node),
+        );
         while !ready.is_empty() {
-            let outcomes = work.map_ordered(&ready, |piece, node| {
+            let outcomes = work.map_ordered(ready, |piece, node| {
                 piece.charge(1, ChargedBytes::ZERO)?;
                 Ok::<_, Error>(self.evaluate(*node))
             })?;
-            let mut settled = Vec::new();
+            settled.clear();
             for (node, outcome) in ready.iter().zip(outcomes) {
                 // A pull for an earlier node of this wave may have settled it.
                 if !self.marks[*node] {
@@ -71,18 +90,16 @@ where
                         self.apply(*node, outcome, report);
                         settled.push(*node);
                     }
-                    Err(Interrupt::Blocked(_)) => self.pull(*node, work, report, &mut settled)?,
+                    Err(Interrupt::Blocked(_)) => self.pull(*node, work, report, settled)?,
                     Err(Interrupt::Failed(error)) => return Err(error),
                 }
             }
-            ready = waves
-                .release(&settled)
-                .into_iter()
-                .filter(|node| self.marks[*node])
-                .collect();
+            ready.clear();
+            waves.release(settled, ready);
+            ready.retain(|node| self.marks[*node]);
         }
-        for node in self.eager_marked.clone() {
-            self.pull(node, work, report, &mut Vec::new())?;
+        while let Some(&node) = self.eager_marked.first() {
+            self.pull(node, work, report, settled)?;
         }
         Ok(())
     }
@@ -117,11 +134,27 @@ where
         &mut self,
         root: usize,
         work: &Work,
-        report: &mut SettleReport,
+        report: &mut SettleReport<V>,
         settled: &mut Vec<usize>,
     ) -> Result<(), Error> {
-        let mut stack = vec![root];
-        let mut on_stack = BTreeSet::from([root]);
+        let mut stack = std::mem::take(&mut self.scratch.stack);
+        stack.push(root);
+        let result = self.pull_stack(work, report, settled, &mut stack);
+        stack.clear();
+        self.scratch.stack = stack;
+        result
+    }
+
+    /// Settles the top of `stack` until it is empty, pushing each dirty
+    /// node an evaluation turns out to need first.
+    fn pull_stack(
+        &mut self,
+        work: &Work,
+        report: &mut SettleReport<V>,
+        settled: &mut Vec<usize>,
+        stack: &mut Vec<usize>,
+    ) -> Result<(), Error> {
+        let mut on_stack: BTreeSet<usize> = stack.iter().copied().collect();
         while let Some(&top) = stack.last() {
             if !self.marks[top] {
                 stack.pop();
@@ -152,21 +185,20 @@ where
 }
 
 impl Waves {
-    /// Records that `settled` nodes are done and returns the nodes that
-    /// thereby stopped waiting, in node order.
-    fn release(&mut self, settled: &[usize]) -> Vec<usize> {
-        let mut ready = BTreeSet::new();
+    /// Records that `settled` nodes are done and appends the nodes that
+    /// thereby stopped waiting to `ready`, in node order.
+    fn release(&mut self, settled: &[usize], ready: &mut Vec<usize>) {
         for node in settled {
             self.waiting.remove(node);
             for downstream in self.downstream.remove(node).unwrap_or_default() {
                 if let Some(count) = self.waiting.get_mut(&downstream) {
                     *count -= 1;
                     if *count == 0 {
-                        ready.insert(downstream);
+                        ready.push(downstream);
                     }
                 }
             }
         }
-        ready.into_iter().collect()
+        ready.sort_unstable();
     }
 }

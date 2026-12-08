@@ -7,9 +7,11 @@
 use std::num::NonZeroU32;
 
 use worth_signal::{
-    AsyncPolicy, AttemptId, Backoff, Event, Gate, ObligationId, ObligationParts, ObligationTable,
-    Outcome, Phase, RetryPolicy, Supersede, Temporal, TemporalState, Tick, TickSpan, WaiterId,
+    AsyncPolicy, AttemptId, Backoff, Batch, Completion, Gate, Phase, RetryPolicy, Temporal,
+    TemporalState, Tick, TickSpan,
 };
+
+use crate::Fetch;
 
 const OBLIGATION_TRACE: &str =
     include_str!("../../../../proofs/quint/conformance/obligation_lifecycle.itf.json");
@@ -54,13 +56,10 @@ fn same_as_committed(name: &str, committed: &str, produced: &str) {
     );
 }
 
-/// The model's view of one record after `event`.
-fn obligation_state(
-    event: &str,
-    arg: i64,
-    ok: bool,
-    part: &ObligationParts,
-) -> Vec<(&'static str, String)> {
+/// The model's view of `fetch`'s record after `event`, its waiters
+/// numbered from 1 in reader order.
+fn obligation_state(event: &str, arg: i64, ok: bool, fetch: &Fetch) -> Vec<(&'static str, String)> {
+    let part = fetch.obligation();
     let (phase, running, tries) = match part.phase {
         Phase::Idle => ("Idle", -1, 0),
         Phase::Running {
@@ -76,16 +75,16 @@ fn obligation_state(
     let waiters: Vec<String> = part
         .waiters
         .iter()
-        .map(|waiter| int(waiter.get() as i64))
+        .map(|waiter| {
+            let number = fetch.readers.iter().position(|reader| reader == waiter);
+            int(number.expect("waiters are readers") as i64 + 1)
+        })
         .collect();
     vec![
         ("event", format!("\"{event}\"")),
         ("arg", int(arg)),
         ("ok", ok.to_string()),
-        (
-            "restart",
-            (part.policy.supersede == Supersede::Restart).to_string(),
-        ),
+        ("restart", "true".to_string()),
         ("phase", format!("\"{phase}\"")),
         ("running", int(running)),
         ("tries", int(i64::from(tries))),
@@ -94,16 +93,27 @@ fn obligation_state(
             "waiters",
             format!("{{ \"#set\": [{}] }}", waiters.join(", ")),
         ),
-        ("published", part.published.to_string()),
+        ("published", part.result.is_some().to_string()),
         ("stale", part.stale_since.is_some().to_string()),
         ("rerun", part.rerun.to_string()),
         ("staleAccepted", "false".to_string()),
     ]
 }
 
+/// One step of the model's script, carried out on the graph.
+enum Step {
+    /// A new request: `query` set to this.
+    Request(i64),
+    /// Reader `.0` (from 0) starts or stops reading.
+    Reader(usize, bool),
+    /// Attempt `.0` ends, successfully or not.
+    Complete(u64, bool),
+    /// Only the clock moves.
+    Clock,
+}
+
 #[test]
 fn obligation_lifecycle_trace_matches_the_committed_model_trace() {
-    let id = ObligationId::new(1);
     let retry = RetryPolicy {
         max_attempts: NonZeroU32::new(3).expect("nonzero"),
         backoff: Backoff::Fixed(TickSpan::ONE),
@@ -113,80 +123,53 @@ fn obligation_lifecycle_trace_matches_the_committed_model_trace() {
         timeout: TickSpan::new(5),
         ..AsyncPolicy::once()
     };
-    let mut table = ObligationTable::new();
-    table.register(id, policy).expect("register");
-    let settled = |attempt, ok: bool| Event::Settled {
-        attempt: AttemptId::new(attempt),
-        outcome: if ok {
-            Outcome::Succeeded
-        } else {
-            Outcome::Failed
-        },
-    };
-    let script: Vec<(Event, &str, i64, bool, u64)> = vec![
-        (Event::Invalidate, "invalidate", 0, true, 0),
-        (
-            Event::Await {
-                waiter: WaiterId::new(1),
-            },
-            "await",
-            1,
-            true,
-            0,
-        ),
-        (
-            Event::Await {
-                waiter: WaiterId::new(2),
-            },
-            "await",
-            2,
-            true,
-            0,
-        ),
-        (Event::Invalidate, "invalidate", 0, true, 1),
-        (settled(0, true), "settle", 0, true, 2),
-        (Event::Elapse, "timeout", 0, true, 6),
-        (Event::Elapse, "retry", 0, true, 7),
-        (settled(2, false), "settle", 2, false, 8),
-        (Event::Elapse, "retry", 0, true, 9),
-        (settled(3, false), "settle", 3, false, 10),
-        (Event::Invalidate, "invalidate", 0, true, 11),
-        (
-            Event::Release {
-                waiter: WaiterId::new(1),
-            },
-            "release",
-            1,
-            true,
-            12,
-        ),
-        (
-            Event::Release {
-                waiter: WaiterId::new(2),
-            },
-            "release",
-            2,
-            true,
-            12,
-        ),
-        (
-            Event::Await {
-                waiter: WaiterId::new(1),
-            },
-            "await",
-            1,
-            true,
-            13,
-        ),
-        (settled(5, true), "settle", 5, true, 14),
+    let mut fetch = Fetch::declare(policy, 2);
+    let mut idle = Batch::new();
+    idle.set(fetch.flags[0], 0).set(fetch.flags[1], 0);
+    fetch.commit(idle).expect("no reader reads yet");
+    let script: Vec<(Step, &str, i64, bool, u64)> = vec![
+        (Step::Request(2), "invalidate", 0, true, 0),
+        (Step::Reader(0, true), "await", 1, true, 0),
+        (Step::Reader(1, true), "await", 2, true, 0),
+        (Step::Request(3), "invalidate", 0, true, 1),
+        (Step::Complete(0, true), "settle", 0, true, 2),
+        (Step::Clock, "timeout", 0, true, 6),
+        (Step::Clock, "retry", 0, true, 7),
+        (Step::Complete(2, false), "settle", 2, false, 8),
+        (Step::Clock, "retry", 0, true, 9),
+        (Step::Complete(3, false), "settle", 3, false, 10),
+        (Step::Request(4), "invalidate", 0, true, 11),
+        (Step::Reader(0, false), "release", 1, true, 12),
+        (Step::Reader(1, false), "release", 2, true, 12),
+        (Step::Reader(0, true), "await", 1, true, 13),
+        (Step::Complete(5, true), "settle", 5, true, 14),
     ];
-    let mut states = vec![obligation_state("start", 0, true, &table.export()[0])];
-    for (event, name, arg, ok, now) in script {
-        // A refused settlement leaves the record as it was, as in the model.
-        let _ = table.apply(id, event, Tick::new(now));
-        states.push(obligation_state(name, arg, ok, &table.export()[0]));
+    let mut states = vec![obligation_state("start", 0, true, &fetch)];
+    for (step, name, arg, ok, now) in script {
+        fetch.now = now;
+        let mut batch = Batch::new();
+        match step {
+            Step::Request(query) => {
+                batch.set(fetch.query, query);
+            }
+            Step::Reader(reader, reads) => {
+                batch.set(fetch.flags[reader], i64::from(reads));
+            }
+            Step::Complete(attempt, succeeded) => {
+                let completion = if succeeded {
+                    Completion::Succeeded(1)
+                } else {
+                    Completion::Failed
+                };
+                batch.complete(fetch.fetch, AttemptId::new(attempt), completion);
+            }
+            Step::Clock => {}
+        }
+        // A refused completion leaves the record as it was, as in the model.
+        let _ = fetch.commit(batch);
+        states.push(obligation_state(name, arg, ok, &fetch));
     }
-    assert_eq!(table.phase(id).expect("phase"), Phase::Ready);
+    assert_eq!(fetch.phase(), Phase::Ready);
     same_as_committed(
         "obligation_lifecycle.itf.json",
         OBLIGATION_TRACE,

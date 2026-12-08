@@ -10,7 +10,10 @@
 // Conformance: `tests/suite/quint_traces.rs` drives production through
 // fixed scenarios and requires its ITF traces to equal the files under
 // `conformance/`; `run_quint.py trace` replays those files through
-// `ObligationTrace` and `DebounceTrace`.
+// `ObligationTrace` and `DebounceTrace`. The obligation scenario runs on a
+// graph: one async node read by two nodes, each model event carried out
+// as a commit (a new request, a reader starting or stopping to read it,
+// an attempt ending, the clock moving) and a settlement.
 module AsyncAndTemporalLifecycle {
   const CHECK_ATTEMPT: bool
   const RESET_ON_CHANGE: bool

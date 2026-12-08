@@ -39,7 +39,7 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                         .readers
                         .entry(key.clone())
                         .or_default()
-                        .push((node, *aspects));
+                        .add(node, *aspects);
                 }
                 Dep::Range {
                     source, low, high, ..
@@ -75,11 +75,7 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 } => {
                     let readers = &mut self.sources[*source].readers;
                     if let Some(entries) = readers.get_mut(key) {
-                        if let Some(at) =
-                            entries.iter().position(|entry| *entry == (node, *aspects))
-                        {
-                            entries.swap_remove(at);
-                        }
+                        entries.remove(node, *aspects);
                         if entries.is_empty() {
                             readers.remove(key);
                         }

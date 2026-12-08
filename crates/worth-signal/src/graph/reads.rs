@@ -10,6 +10,7 @@ use crate::graph::dependency::Dep;
 use crate::graph::node::NodeId;
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
+use crate::obligation::Serving;
 
 /// Why a read could not answer now. Return it with `?`: the graph settles
 /// what the read waited for and evaluates the node again, or records that
@@ -46,9 +47,20 @@ impl<'g, K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Reads
     }
 
     /// The exact current output of `node`: any change to it re-evaluates
-    /// the reader.
+    /// the reader. An async node's output is its result while it may be
+    /// served, fresh or stale.
     pub fn get(&mut self, node: NodeId) -> Result<&'g V, Pending> {
         self.node(node, false)
+    }
+
+    /// What `node` serves now, which for an async node tells a loading or
+    /// failed result from a ready or stale one. Reading an async node makes
+    /// the reader wait on it: the graph asks the host to run it.
+    pub fn serving(&mut self, node: NodeId) -> Result<Serving<'g, V>, Pending> {
+        match self.node(node, false) {
+            Ok(_) | Err(Pending(Wait::Unavailable)) => Ok(self.graph.served(node.index())),
+            Err(pending) => Err(pending),
+        }
     }
 
     /// The current output of `node`, re-evaluating the reader only when the

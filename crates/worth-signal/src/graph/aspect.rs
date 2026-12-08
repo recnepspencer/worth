@@ -42,7 +42,16 @@ impl AspectMask {
 
     /// The interned bit positions in this mask, lowest first.
     pub(crate) fn positions(self) -> impl Iterator<Item = u8> {
-        (0..AspectInterner::CAPACITY).filter(move |bit| self.0 & (1u128 << bit) != 0)
+        let mut rest = self.0;
+        std::iter::from_fn(move || {
+            let bit = rest.trailing_zeros();
+            rest &= rest.wrapping_sub(1);
+            (bit < u128::BITS).then_some(bit as u8)
+        })
+    }
+
+    pub(crate) const fn has_bit(self, bit: u8) -> bool {
+        self.0 & (1u128 << bit) != 0
     }
 }
 

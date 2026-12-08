@@ -1,6 +1,7 @@
 //! The structural invariants every public operation leaves the graph in,
 //! checked in debug builds after each one.
 
+use crate::graph::aspect::AspectMask;
 use crate::graph::dependency::Dep;
 use crate::graph::edges::upstream_nodes;
 use crate::graph::Graph;
@@ -32,7 +33,14 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
             for dep in &slot.deps {
                 match dep {
                     Dep::Node { .. } => {}
-                    Dep::Row { .. } => row_reads += 1,
+                    // One bucket entry per aspect read, or one for the whole row
+                    // or its mere presence.
+                    Dep::Row { aspects, .. } => {
+                        row_reads += match *aspects {
+                            AspectMask::ALL | AspectMask::EMPTY => 1,
+                            some => some.positions().count(),
+                        }
+                    }
                     Dep::Range { low, high, .. } => range_reads += usize::from(low <= high),
                 }
             }
@@ -56,7 +64,7 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
             .sources
             .iter()
             .flat_map(|source| source.readers.values())
-            .map(Vec::len)
+            .map(|readers| readers.len())
             .sum();
         let indexed_ranges: usize = self.sources.iter().map(|source| source.ranges.len()).sum();
         assert_eq!(
@@ -68,5 +76,10 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
             .wakes
             .iter()
             .all(|(tick, node)| self.nodes[*node].wake == Some(*tick)));
+        self.obligations.assert_waiters(|waiter| {
+            self.nodes
+                .get(waiter)
+                .is_some_and(|slot| slot.derived().is_some())
+        });
     }
 }

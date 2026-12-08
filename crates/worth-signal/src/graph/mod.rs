@@ -8,9 +8,15 @@
 //! [`Work::map_ordered`]; [`Graph::get`] brings one node up to date on
 //! demand. Either way a node evaluates only after every node it reads has
 //! settled, so no evaluation ever sees a mix of old and new inputs.
+//!
+//! Async nodes live in the same graph. Settling one recomputes its request
+//! and keeps its obligation in step with who reads it; the host is told what
+//! to start and cancel through [`SettleReport::commands`] and reports how
+//! attempts end through [`Batch::complete`].
 
 mod apply;
 mod aspect;
+mod asynchronous;
 mod batch;
 mod dependency;
 mod edges;
@@ -34,7 +40,9 @@ pub use aspect::AspectMask;
 pub use batch::Batch;
 pub use explain::{Cause, Explanation, Reading};
 pub use memo::{RecipeId, TierTwoCache};
-pub use node::{Condition, EvaluationMode, FreshNode, HistoryNode, NodeId, NodeSpec, Settlement};
+pub use node::{
+    AsyncNode, Condition, EvaluationMode, FreshNode, HistoryNode, NodeId, NodeSpec, Settlement,
+};
 pub use reads::{Pending, Reads};
 pub use report::{Invalidation, InvalidationCost, SettleReport};
 pub use source::SourceId;
@@ -44,6 +52,7 @@ use crate::graph::node::Derived;
 use crate::graph::slot::{Kind, Slot};
 use crate::graph::source::Source;
 use crate::kernel::MAX_NODES;
+use crate::obligation::ObligationTable;
 use crate::time::Tick;
 use crate::Error;
 
@@ -67,6 +76,17 @@ pub struct Graph<K, V> {
     pub(crate) wakes: BTreeSet<(Tick, usize)>,
     aspects: AspectInterner,
     pub(crate) cache: Option<TierTwoCache<K, V>>,
+    pub(crate) obligations: ObligationTable<V>,
+    pub(crate) scratch: Scratch,
+}
+
+/// Buffers settlement reuses from call to call, empty between calls.
+#[derive(Clone, Default)]
+pub(crate) struct Scratch {
+    pub(crate) seeds: Vec<usize>,
+    pub(crate) ready: Vec<usize>,
+    pub(crate) settled: Vec<usize>,
+    pub(crate) stack: Vec<usize>,
 }
 
 impl<K, V> Default for Graph<K, V>
@@ -98,6 +118,8 @@ where
             wakes: BTreeSet::new(),
             aspects: AspectInterner::default(),
             cache: None,
+            obligations: ObligationTable::new(),
+            scratch: Scratch::default(),
         }
     }
 
@@ -128,7 +150,11 @@ where
             self.slot(node)?;
         }
         let eager = derived.settlement == Settlement::Eager;
+        let policy = derived.asynchronous;
         let node = self.push(Slot::new(Kind::Derived(derived), None, self.revision))?;
+        if let Some(policy) = policy {
+            self.obligations.register(node.index(), policy);
+        }
         self.marks[node.index()] = true;
         if eager {
             self.eager_marked.insert(node.index());
@@ -220,11 +246,17 @@ where
         Ok(rows.get(key).map(|row| &row.value))
     }
 
-    /// The current output of `node`, settling it and whatever it reads first.
+    /// The current output of `node`, settling it and whatever it reads
+    /// first. Commands this owes the host are reported by the next
+    /// [`Graph::settle_eager`].
     pub fn get(&mut self, node: NodeId, work: &Work) -> Result<Option<&V>, Error> {
         self.slot(node)?;
         let mut report = SettleReport::default();
-        self.pull(node.index(), work, &mut report, &mut Vec::new())?;
+        let mut settled = std::mem::take(&mut self.scratch.settled);
+        let result = self.pull(node.index(), work, &mut report, &mut settled);
+        settled.clear();
+        self.scratch.settled = settled;
+        result?;
         self.assert_structure();
         Ok(self.nodes[node.index()].value.as_ref())
     }

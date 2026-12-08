@@ -7,7 +7,7 @@ use worth_id::Stamp;
 use crate::graph::{NodeId, SourceId};
 use crate::time::Tick;
 
-/// Why a graph, obligation table or delivery window refused an operation.
+/// Why a graph or delivery window refused an operation.
 /// A refused operation changes nothing, except that settlement keeps the
 /// nodes it settled before work ran out.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,15 +46,17 @@ pub enum Error {
         current: Option<u64>,
         presented: u64,
     },
-    UnknownObligation {
-        obligation: u64,
+    /// `node` is not an async node, so it has no obligation.
+    NotAsync {
+        node: NodeId,
     },
+    /// One hydration carried two records for `node`.
     DuplicateObligation {
-        obligation: u64,
+        node: NodeId,
     },
-    /// A hydrated obligation record contradicts itself.
+    /// A hydrated obligation record contradicts itself or the graph.
     InvalidRecord {
-        obligation: u64,
+        node: NodeId,
     },
     UnknownSubscriber {
         subscriber: u64,
@@ -97,15 +99,15 @@ impl fmt::Display for Error {
                 formatter,
                 "attempt {presented} is no longer current (current: {current:?}); drop its result",
             ),
-            Self::UnknownObligation { obligation } => {
-                write!(formatter, "obligation {obligation} is not in this table; register it first")
+            Self::NotAsync { node } => {
+                write!(formatter, "{node} is not an async node; complete or hydrate only async nodes")
             }
-            Self::DuplicateObligation { obligation } => {
-                write!(formatter, "obligation {obligation} is already in this table")
+            Self::DuplicateObligation { node } => {
+                write!(formatter, "the obligation of {node} was given twice; hydrate each node once")
             }
-            Self::InvalidRecord { obligation } => write!(
+            Self::InvalidRecord { node } => write!(
                 formatter,
-                "the record of obligation {obligation} contradicts itself; export records only from a table",
+                "the obligation record of {node} contradicts itself or the graph; hydrate only exported records",
             ),
             Self::UnknownSubscriber { subscriber } => {
                 write!(formatter, "subscriber {subscriber} is not subscribed to this window")

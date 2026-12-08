@@ -124,6 +124,11 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
         }
         chain.push(Cause::Node { node: id, at });
         let newest = slot.deps.iter().max_by_key(|dep| self.changed_at(dep))?;
+        // An async node that changed after everything it read changed by a
+        // result or the clock, not by a read.
+        if self.obligations.get(node).is_some() && self.changed_at(newest) < at {
+            return None;
+        }
         let at = self.changed_at(newest);
         match newest {
             Dep::Node { node, .. } => return Some(*node),

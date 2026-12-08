@@ -13,7 +13,8 @@
 //! history: two graphs, or two forks, can remove different rows in the same
 //! commit and be left with equal summaries over different content. Within a
 //! graph, scans stay cheap to keep current through their Tier-1 range
-//! dependency.
+//! dependency. Nor is an evaluation that read an async node: what an async
+//! node serves is more than its value.
 //!
 //! [`FreshNode`]: crate::FreshNode
 
@@ -130,7 +131,7 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> TierTwoCa
     }
 
     /// The entry recording that `deps`, as `graph` holds them now, produced
-    /// `output`; none if they include a range scan.
+    /// `output`; none if they include a range scan or an async node.
     pub(crate) fn entry(
         graph: &Graph<K, V>,
         deps: &[Dep<K>],
@@ -147,6 +148,7 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> TierTwoCa
 impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Observed<K, V> {
     fn of(graph: &Graph<K, V>, dep: &Dep<K>) -> Option<Self> {
         Some(match dep {
+            Dep::Node { node, .. } if graph.obligations.get(*node).is_some() => return None,
             Dep::Node { node, tolerant, .. } => Self::Node {
                 node: *node,
                 tolerant: *tolerant,
@@ -177,6 +179,7 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Observed<
             Self::Node { node, value, .. } => {
                 *node < graph.nodes.len()
                     && !graph.marks[*node]
+                    && graph.obligations.get(*node).is_none()
                     && graph.nodes[*node].value == *value
             }
             Self::Row {

@@ -4,13 +4,16 @@
 //! [`RecipeId`] and so consult or fill a [`TierTwoCache`](crate::TierTwoCache).
 //! A [`HistoryNode`] also sees its own previous output, so its output is a
 //! fact about its history, not its inputs: it is materialized in its graph
-//! and never shared by content. The type of the builder enforces the split.
+//! and never shared by content. An [`AsyncNode`] computes a request from its
+//! reads; its output is the result the host reports for that request. The
+//! type of the builder enforces the split.
 
 use std::fmt;
 use std::sync::Arc;
 
 use crate::graph::memo::RecipeId;
 use crate::graph::reads::{Pending, Reads};
+use crate::obligation::AsyncPolicy;
 use crate::time::Temporal;
 
 /// A node of a [`Graph`](crate::Graph): an input or a derived value.
@@ -51,6 +54,8 @@ pub enum EvaluationMode {
     Fresh,
     /// Its reads and its own previous output.
     HistoryDependent,
+    /// The result the host reports for the request its reads make.
+    Async,
 }
 
 /// What must hold before a derived node evaluates.
@@ -97,13 +102,16 @@ pub(crate) struct Derived<K, V> {
     pub(crate) within: Option<fn(&V, &V) -> bool>,
     pub(crate) condition: Option<Condition<V>>,
     pub(crate) recipe: Option<RecipeId>,
+    /// The policy of an async node, whose computation makes its request.
+    pub(crate) asynchronous: Option<AsyncPolicy>,
 }
 
 impl<K, V> Derived<K, V> {
     pub(crate) fn mode(&self) -> EvaluationMode {
-        match self.compute {
-            Compute::Fresh(_) => EvaluationMode::Fresh,
-            Compute::History(_) => EvaluationMode::HistoryDependent,
+        match (&self.compute, self.asynchronous) {
+            (_, Some(_)) => EvaluationMode::Async,
+            (Compute::Fresh(_), None) => EvaluationMode::Fresh,
+            (Compute::History(_), None) => EvaluationMode::HistoryDependent,
         }
     }
 }
@@ -116,6 +124,13 @@ pub struct FreshNode<K, V>(Derived<K, V>);
 
 /// A derived node that also sees its own previous output.
 pub struct HistoryNode<K, V>(Derived<K, V>);
+
+/// A node whose output comes from outside the graph. Its computation makes
+/// a request from its reads; while any node reads it, the graph asks the
+/// host to run attempts on that request under its policy, and serves the
+/// result the host reports. Readers see it through
+/// [`Reads::serving`](crate::Reads::serving).
+pub struct AsyncNode<K, V>(Derived<K, V>);
 
 macro_rules! node_builder {
     ($builder:ident) => {
@@ -159,6 +174,7 @@ fn derived<K, V>(compute: Compute<K, V>) -> Derived<K, V> {
         within: None,
         condition: None,
         recipe: None,
+        asynchronous: None,
     }
 }
 
@@ -185,5 +201,23 @@ impl<K, V> HistoryNode<K, V> {
         F: Fn(&mut Reads<'_, K, V>, Option<&V>) -> Result<V, Pending> + Send + Sync + 'static,
     {
         Self(derived(Compute::History(Arc::new(compute))))
+    }
+}
+
+impl<K, V> AsyncNode<K, V> {
+    pub fn new<F>(policy: AsyncPolicy, request: F) -> Self
+    where
+        F: Fn(&mut Reads<'_, K, V>) -> Result<V, Pending> + Send + Sync + 'static,
+    {
+        Self(Derived {
+            asynchronous: Some(policy),
+            ..derived(Compute::Fresh(Arc::new(request)))
+        })
+    }
+}
+
+impl<K, V> From<AsyncNode<K, V>> for NodeSpec<K, V> {
+    fn from(node: AsyncNode<K, V>) -> Self {
+        NodeSpec(node.0)
     }
 }

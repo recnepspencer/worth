@@ -1,5 +1,7 @@
 //! Settling one evaluation outcome into the graph. Outcomes apply one at a
-//! time, in a fixed order, whatever evaluated them.
+//! time, in a fixed order, whatever evaluated them. An async node's
+//! computation makes its request, not its output: what it serves is settled
+//! from its obligation instead.
 
 use crate::graph::dependency::{pack, unpack};
 use crate::graph::evaluate::{Outcome, Verdict};
@@ -17,12 +19,18 @@ where
     V: Clone + PartialEq + Send + Sync,
 {
     /// Settles `outcome` for `node`, which leaves the dirty cone.
-    pub(crate) fn apply(&mut self, node: usize, outcome: Outcome<K, V>, report: &mut SettleReport) {
+    pub(crate) fn apply(
+        &mut self,
+        node: usize,
+        outcome: Outcome<K, V>,
+        report: &mut SettleReport<V>,
+    ) {
         report.range_checks += outcome.range_checks;
         if let Some((timing, wake)) = outcome.timing {
             self.nodes[node].timing = timing;
             self.retime(node, wake);
         }
+        let mut request_changed = false;
         match outcome.verdict {
             Verdict::Clean => report.verified += 1,
             Verdict::Held { deps, closed } => {
@@ -37,7 +45,11 @@ where
                 deps,
                 memo_hit,
             } => {
-                self.settle_output(node, value, report);
+                if self.obligations.get(node).is_some() {
+                    request_changed = self.take_request(node, value);
+                } else {
+                    self.settle_output(node, value, report);
+                }
                 self.relink(node, deps);
                 if memo_hit {
                     report.memo_hits += 1;
@@ -52,13 +64,15 @@ where
         }
         self.marks[node] = false;
         self.eager_marked.remove(&node);
+        self.settle_waits(node);
+        self.settle_async(node, request_changed, report);
     }
 
     /// Takes a recomputed output. An equal output is cut off: its change
     /// stamps stand, so nothing that read it re-evaluates. A change within
     /// the node's tolerance moves only the exact stamp, so exact readers see
     /// it and tolerant ones do not.
-    fn settle_output(&mut self, node: usize, value: Option<V>, report: &mut SettleReport) {
+    fn settle_output(&mut self, node: usize, value: Option<V>, report: &mut SettleReport<V>) {
         let now = self.revision;
         let slot = &mut self.nodes[node];
         let equal = slot.evaluated && slot.value == value;

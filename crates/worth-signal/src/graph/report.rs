@@ -4,6 +4,7 @@ use worth_id::Stamp;
 
 use crate::graph::node::NodeId;
 use crate::kernel::ConeFuel;
+use crate::obligation::Command;
 
 /// The work one invalidation cost, each kind counted on its own: reverse
 /// index hits, nodes entering the dirty cone, dependent edges followed, and
@@ -73,9 +74,9 @@ impl Invalidation {
     }
 }
 
-/// What bringing nodes up to date did.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct SettleReport {
+/// What bringing nodes up to date did, and what it owes the host.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SettleReport<V> {
     pub(crate) verified: u64,
     pub(crate) evaluated: u64,
     pub(crate) memo_hits: u64,
@@ -83,9 +84,25 @@ pub struct SettleReport {
     pub(crate) held: u64,
     pub(crate) range_checks: u64,
     pub(crate) changed: Vec<NodeId>,
+    pub(crate) commands: Vec<Command<V>>,
 }
 
-impl SettleReport {
+impl<V> Default for SettleReport<V> {
+    fn default() -> Self {
+        Self {
+            verified: 0,
+            evaluated: 0,
+            memo_hits: 0,
+            cut_off: 0,
+            held: 0,
+            range_checks: 0,
+            changed: Vec::new(),
+            commands: Vec::new(),
+        }
+    }
+}
+
+impl<V> SettleReport<V> {
     /// Nodes found clean without evaluating: every dependency held.
     pub fn verified(&self) -> u64 {
         self.verified
@@ -119,5 +136,12 @@ impl SettleReport {
     /// Nodes whose output changed, in settlement order.
     pub fn changed(&self) -> &[NodeId] {
         &self.changed
+    }
+
+    /// What the host must start and cancel for async nodes, in the order
+    /// it arose, including what commits and reads since the last
+    /// settlement owed. A start the same settlement cancels is left out.
+    pub fn commands(&self) -> &[Command<V>] {
+        &self.commands
     }
 }

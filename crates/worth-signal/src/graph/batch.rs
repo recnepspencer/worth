@@ -1,5 +1,6 @@
 //! Atomic batches: every write of one commit applied together under one
-//! stamp, then one dirty-cone walk over everything they touched.
+//! stamp, then one dirty-cone walk over everything they touched. Writes are
+//! inputs, rows, the clock, and the ends of async attempts.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -7,12 +8,14 @@ use worth_id::Stamp;
 use worth_ptree::Edit;
 
 use crate::graph::aspect::AspectMask;
+use crate::graph::asynchronous::AsyncWrites;
 use crate::graph::node::NodeId;
 use crate::graph::report::{Invalidation, InvalidationCost};
 use crate::graph::slot::{ChangeStamps, Kind};
 use crate::graph::source::{Row, SourceId};
 use crate::graph::Graph;
 use crate::kernel::extend_cone;
+use crate::obligation::{AttemptId, Completion, ObligationParts};
 use crate::time::Tick;
 use crate::Error;
 
@@ -21,7 +24,9 @@ use crate::Error;
 pub struct Batch<K, V> {
     inputs: Vec<(NodeId, V)>,
     rows: Vec<(SourceId, K, Option<(V, AspectMask)>)>,
-    clock: Option<Tick>,
+    pub(crate) clock: Option<Tick>,
+    pub(crate) completions: Vec<(NodeId, AttemptId, Completion<V>)>,
+    pub(crate) restores: Vec<ObligationParts<V>>,
 }
 
 impl<K, V> Default for Batch<K, V> {
@@ -36,6 +41,8 @@ impl<K, V> Batch<K, V> {
             inputs: Vec::new(),
             rows: Vec::new(),
             clock: None,
+            completions: Vec::new(),
+            restores: Vec::new(),
         }
     }
 
@@ -68,8 +75,25 @@ impl<K, V> Batch<K, V> {
         self
     }
 
+    /// Reports how `attempt` of async node `node` ended. The commit is
+    /// refused unless `attempt` is the one running then: the result of an
+    /// attempt the node has moved past is never taken.
+    pub fn complete(
+        &mut self,
+        node: NodeId,
+        attempt: AttemptId,
+        completion: Completion<V>,
+    ) -> &mut Self {
+        self.completions.push((node, attempt, completion));
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.inputs.is_empty() && self.rows.is_empty() && self.clock.is_none()
+        self.inputs.is_empty()
+            && self.rows.is_empty()
+            && self.clock.is_none()
+            && self.completions.is_empty()
+            && self.restores.is_empty()
     }
 }
 
@@ -118,22 +142,13 @@ where
 {
     /// Applies `batch` atomically at `stamp` and marks everything it may
     /// have changed. Refuses, with no effect, a stamp not newer than the
-    /// revision, a clock moving backwards, or a write to anything but an
-    /// input or a known source.
+    /// revision, a clock moving backwards, a write to anything but an input
+    /// or a known source, or the end of an attempt that is not running.
     pub fn commit(&mut self, stamp: Stamp, batch: Batch<K, V>) -> Result<Invalidation, Error> {
         self.admit(stamp, &batch)?;
         self.revision = stamp;
-        let mut seeds = Vec::new();
-        for (input, value) in batch.inputs {
-            self.write_input(input.index(), value, &mut seeds);
-        }
-        for (source, fates) in Self::row_fates(batch.rows) {
-            self.write_rows(source, fates, &mut seeds);
-        }
-        if let Some(to) = batch.clock {
-            self.clock = to;
-        }
-        self.wake_due(&mut seeds);
+        let mut seeds = std::mem::take(&mut self.scratch.seeds);
+        self.write(batch, &mut seeds);
         let nodes = &self.nodes;
         let marking = Marking {
             dependents: &self.dependents,
@@ -142,8 +157,30 @@ where
             eager_marked: &mut self.eager_marked,
         };
         let invalidation = marking.mark(stamp, &seeds, &|node| nodes[node].is_eager());
+        seeds.clear();
+        self.scratch.seeds = seeds;
         self.assert_structure();
         Ok(invalidation)
+    }
+
+    /// Applies every write of an admitted batch, collecting the nodes they
+    /// may invalidate into `seeds`.
+    fn write(&mut self, batch: Batch<K, V>, seeds: &mut Vec<usize>) {
+        for (input, value) in batch.inputs {
+            self.write_input(input.index(), value, seeds);
+        }
+        for (source, fates) in Self::row_fates(batch.rows) {
+            self.write_rows(source, fates, seeds);
+        }
+        if let Some(to) = batch.clock {
+            self.clock = to;
+        }
+        let writes = AsyncWrites {
+            completions: batch.completions,
+            restores: batch.restores,
+        };
+        self.write_async(writes, seeds);
+        self.wake_due(seeds);
     }
 
     fn admit(&self, stamp: Stamp, batch: &Batch<K, V>) -> Result<(), Error> {
@@ -169,7 +206,7 @@ where
                 return Err(Error::UnknownSource { source: *source });
             }
         }
-        Ok(())
+        self.admit_async(batch)
     }
 
     fn write_input(&mut self, input: usize, value: V, seeds: &mut Vec<usize>) {
@@ -252,8 +289,8 @@ where
         self.sources[source].rows.edit_batch(edits);
     }
 
-    /// The nodes whose reads of `key` a write may invalidate: exact readers
-    /// that consumed a written aspect (all of them if the row appeared or
+    /// The nodes whose reads of `key` a write may invalidate: readers that
+    /// consumed a written aspect (all of them if the row appeared or
     /// vanished), and every scanned range containing the key.
     fn seed_readers(
         &self,
@@ -265,12 +302,7 @@ where
     ) {
         let source = &self.sources[source];
         if let Some(readers) = source.readers.get(key) {
-            seeds.extend(
-                readers
-                    .iter()
-                    .filter(|(_, consumed)| presence_changed || consumed.intersects(written))
-                    .map(|(node, _)| *node),
-            );
+            readers.visit(written, presence_changed, |node| seeds.push(node));
         }
         source.ranges.stab(key, |(node, _), _, _| seeds.push(*node));
     }

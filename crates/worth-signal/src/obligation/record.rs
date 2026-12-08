@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::obligation::policy::{AsyncPolicy, AttemptId, Supersede, WaiterId};
+use crate::obligation::policy::{AsyncPolicy, AttemptId, Supersede};
 use crate::time::Tick;
 use crate::Error;
 
@@ -27,53 +27,34 @@ pub enum Phase {
     Cancelled,
 }
 
-/// Something that happened to an obligation.
+/// Something that happened to an obligation. A waiter is the index of a
+/// node whose last evaluation read the obligation's node.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Event {
+pub(crate) enum Event {
     /// `waiter` needs the result.
-    Await { waiter: WaiterId },
+    Await { waiter: usize },
     /// `waiter` no longer needs it.
-    Release { waiter: WaiterId },
-    /// The inputs changed: any result so far is stale.
+    Release { waiter: usize },
+    /// The request changed: any result so far is stale.
     Invalidate,
-    /// `attempt` finished.
-    Settled {
-        attempt: AttemptId,
-        outcome: Outcome,
-    },
     /// The clock moved: timeouts and backoffs may be due.
     Elapse,
 }
 
+/// What the host must do about an attempt after a transition.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Outcome {
-    Succeeded,
-    Failed,
+pub(crate) enum Effect {
+    Start(AttemptId),
+    Abort(AttemptId),
 }
 
-/// What the host must do after a transition.
+/// Whether the published result may be served now.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Command {
-    /// Run `attempt`; report it with [`Event::Settled`].
-    Start { attempt: AttemptId },
-    /// Stop `attempt`; its settlement, if one comes, will be refused.
-    Abort { attempt: AttemptId },
-    /// Publish the result `attempt` produced.
-    Publish { attempt: AttemptId },
-    /// Report failure to every waiter.
-    Fail { tries: u32 },
-    /// Send [`Event::Elapse`] at `at`.
-    Wake { at: Tick },
-}
-
-/// What a reader may be served now.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Serving {
-    /// The published result, current.
+pub(crate) enum Freshness {
+    /// Current.
     Fresh,
-    /// The last published result, stale but within its revalidation window.
+    /// Stale but within its revalidation window.
     Stale,
-    /// Nothing may be served.
     Nothing,
 }
 
@@ -83,7 +64,7 @@ pub(crate) struct Record {
     pub(crate) phase: Phase,
     /// The id the next start takes.
     pub(crate) next_attempt: u64,
-    pub(crate) waiters: BTreeSet<WaiterId>,
+    pub(crate) waiters: BTreeSet<usize>,
     /// Whether some result was ever published.
     pub(crate) published: bool,
     /// When the published result went stale, if it has.
@@ -105,30 +86,41 @@ impl Record {
         }
     }
 
-    /// The record after `event` at `now`, and the commands it owes.
-    pub(crate) fn step(&self, event: Event, now: Tick) -> Result<(Self, Vec<Command>), Error> {
+    /// The record after `event` at `now`, and what the host owes it.
+    pub(crate) fn step(&self, event: Event, now: Tick) -> (Self, Vec<Effect>) {
         let mut next = self.clone();
-        let mut commands = Vec::new();
+        let mut effects = Vec::new();
         match event {
             Event::Await { waiter } => {
                 next.waiters.insert(waiter);
                 if next.needs_start() {
-                    next.start(1, now, &mut commands);
+                    next.start(1, now, &mut effects);
                 }
             }
             Event::Release { waiter } => {
                 next.waiters.remove(&waiter);
                 if next.waiters.is_empty() {
-                    next.cancel(&mut commands);
+                    next.cancel(&mut effects);
                 }
             }
-            Event::Invalidate => next.invalidate(now, &mut commands),
-            Event::Settled { attempt, outcome } => {
-                next.settle(attempt, outcome, now, &mut commands)?
-            }
-            Event::Elapse => next.elapse(now, &mut commands),
+            Event::Invalidate => next.invalidate(now, &mut effects),
+            Event::Elapse => next.elapse(now, &mut effects),
         }
-        Ok((next, commands))
+        (next, effects)
+    }
+
+    /// The record after `attempt` finished at `now`, refusing an attempt
+    /// that is not the one running.
+    pub(crate) fn complete(
+        &self,
+        attempt: AttemptId,
+        succeeded: bool,
+        now: Tick,
+    ) -> Result<(Self, Vec<Effect>), Error> {
+        let mut next = self.clone();
+        let mut effects = Vec::new();
+        next.settle(attempt, succeeded, now, &mut effects)?;
+        Ok((next, effects))
     }
 
     fn running(&self) -> Option<AttemptId> {
@@ -148,7 +140,7 @@ impl Record {
         }
     }
 
-    fn start(&mut self, try_number: u32, now: Tick, commands: &mut Vec<Command>) {
+    fn start(&mut self, try_number: u32, now: Tick, effects: &mut Vec<Effect>) {
         let attempt = AttemptId::new(self.next_attempt);
         self.next_attempt += 1;
         let deadline = self.policy.timeout.map(|timeout| now.after(timeout));
@@ -157,16 +149,13 @@ impl Record {
             try_number,
             deadline,
         };
-        commands.push(Command::Start { attempt });
-        if let Some(at) = deadline {
-            commands.push(Command::Wake { at });
-        }
+        effects.push(Effect::Start(attempt));
     }
 
-    fn cancel(&mut self, commands: &mut Vec<Command>) {
+    fn cancel(&mut self, effects: &mut Vec<Effect>) {
         match self.phase {
             Phase::Running { attempt, .. } => {
-                commands.push(Command::Abort { attempt });
+                effects.push(Effect::Abort(attempt));
                 self.phase = Phase::Cancelled;
             }
             Phase::Backoff { .. } => self.phase = Phase::Cancelled,
@@ -176,19 +165,19 @@ impl Record {
     }
 
     /// An idle obligation has nothing computed or published to go stale.
-    fn invalidate(&mut self, now: Tick, commands: &mut Vec<Command>) {
+    fn invalidate(&mut self, now: Tick, effects: &mut Vec<Effect>) {
         if self.phase == Phase::Idle {
             return;
         }
         self.stale_since.get_or_insert(now);
         match (self.phase, self.policy.supersede) {
             (Phase::Running { attempt, .. }, Supersede::Restart) => {
-                commands.push(Command::Abort { attempt });
-                self.start(1, now, commands);
+                effects.push(Effect::Abort(attempt));
+                self.start(1, now, effects);
             }
             (Phase::Running { .. }, Supersede::AfterCurrent) => self.rerun = true,
-            (Phase::Backoff { .. }, _) => self.start(1, now, commands),
-            _ if !self.waiters.is_empty() && self.needs_start() => self.start(1, now, commands),
+            (Phase::Backoff { .. }, _) => self.start(1, now, effects),
+            _ if !self.waiters.is_empty() && self.needs_start() => self.start(1, now, effects),
             _ => {}
         }
     }
@@ -196,9 +185,9 @@ impl Record {
     fn settle(
         &mut self,
         attempt: AttemptId,
-        outcome: Outcome,
+        succeeded: bool,
         now: Tick,
-        commands: &mut Vec<Command>,
+        effects: &mut Vec<Effect>,
     ) -> Result<(), Error> {
         let Phase::Running {
             attempt: current,
@@ -217,25 +206,23 @@ impl Record {
                 presented: attempt.get(),
             });
         }
-        match outcome {
-            Outcome::Succeeded => {
-                commands.push(Command::Publish { attempt });
-                self.published = true;
-                if std::mem::take(&mut self.rerun) {
-                    self.start(1, now, commands);
-                } else {
-                    self.stale_since = None;
-                    self.phase = Phase::Ready;
-                }
+        if succeeded {
+            self.published = true;
+            if std::mem::take(&mut self.rerun) {
+                self.start(1, now, effects);
+            } else {
+                self.stale_since = None;
+                self.phase = Phase::Ready;
             }
-            Outcome::Failed => self.fail_try(try_number, now, commands),
+        } else {
+            self.fail_try(try_number, now, effects);
         }
         Ok(())
     }
 
-    fn fail_try(&mut self, try_number: u32, now: Tick, commands: &mut Vec<Command>) {
+    fn fail_try(&mut self, try_number: u32, now: Tick, effects: &mut Vec<Effect>) {
         if std::mem::take(&mut self.rerun) {
-            return self.start(1, now, commands);
+            return self.start(1, now, effects);
         }
         if try_number < self.policy.retry.max_attempts.get() {
             let retry_at = self.policy.retry.backoff.retry_at(try_number, now);
@@ -243,48 +230,56 @@ impl Record {
                 failed: try_number,
                 retry_at,
             };
-            commands.push(Command::Wake { at: retry_at });
         } else {
             self.phase = Phase::Failed { tries: try_number };
-            commands.push(Command::Fail { tries: try_number });
         }
     }
 
-    fn elapse(&mut self, now: Tick, commands: &mut Vec<Command>) {
+    fn elapse(&mut self, now: Tick, effects: &mut Vec<Effect>) {
         match self.phase {
             Phase::Running {
                 attempt,
                 try_number,
                 deadline: Some(deadline),
             } if deadline <= now => {
-                commands.push(Command::Abort { attempt });
-                self.fail_try(try_number, now, commands);
+                effects.push(Effect::Abort(attempt));
+                self.fail_try(try_number, now, effects);
             }
             Phase::Backoff { failed, retry_at } if retry_at <= now => {
-                self.start(failed + 1, now, commands)
+                self.start(failed + 1, now, effects)
             }
             _ => {}
         }
     }
 
-    pub(crate) fn serving(&self, now: Tick) -> Serving {
+    pub(crate) fn freshness(&self, now: Tick) -> Freshness {
         if !self.published {
-            return Serving::Nothing;
+            return Freshness::Nothing;
         }
         match (self.stale_since, self.policy.stale_while_revalidate) {
-            (None, _) => Serving::Fresh,
-            (Some(since), Some(window)) if now < since.after(window) => Serving::Stale,
-            _ => Serving::Nothing,
+            (None, _) => Freshness::Fresh,
+            (Some(since), Some(window)) if now < since.after(window) => Freshness::Stale,
+            _ => Freshness::Nothing,
         }
     }
 
-    /// The tick at which the record next wants [`Event::Elapse`].
-    pub(crate) fn wake(&self) -> Option<Tick> {
-        match self.phase {
+    /// The tick after `now` at which the record next wants
+    /// [`Event::Elapse`] or its stale result stops being servable.
+    pub(crate) fn wake(&self, now: Tick) -> Option<Tick> {
+        let elapse = match self.phase {
             Phase::Running { deadline, .. } => deadline,
             Phase::Backoff { retry_at, .. } => Some(retry_at),
             _ => None,
-        }
+        };
+        let expiry = match (
+            self.freshness(now),
+            self.stale_since,
+            self.policy.stale_while_revalidate,
+        ) {
+            (Freshness::Stale, Some(since), Some(window)) => Some(since.after(window)),
+            _ => None,
+        };
+        elapse.into_iter().chain(expiry).min()
     }
 
     /// Whether the record could have come from transitions.
