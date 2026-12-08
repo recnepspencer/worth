@@ -162,11 +162,12 @@ fn independent_observer_reads_closed_media_without_runtime_authority() {
         worth_store::physical_runtime::MediaShutdownOutcome::Released(_)
     ));
 
-    let output =
-        std::process::Command::new(worth_store_testkit_executables::physical_media_os_observer())
-            .arg(&root)
-            .output()
-            .unwrap();
+    let output = std::process::Command::new(
+        worth_store_testkit_store::executables::physical_media_os_observer(),
+    )
+    .arg(&root)
+    .output()
+    .unwrap();
     assert!(output.status.success());
     let observed = String::from_utf8(output.stdout).unwrap();
     let expected = expected
@@ -217,7 +218,7 @@ fn independent_observer_rejects_every_identity_grammar_corruption_class() {
         }
         std::fs::write(&identity_path, bytes).unwrap();
         let output = std::process::Command::new(
-            worth_store_testkit_executables::physical_media_os_observer(),
+            worth_store_testkit_store::executables::physical_media_os_observer(),
         )
         .arg(&root)
         .output()

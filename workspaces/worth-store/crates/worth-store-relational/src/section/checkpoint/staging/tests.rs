@@ -2,17 +2,14 @@
 //! reopen, leaves the previous checkpoint untouched and its chunks released;
 //! bad chunks and a session of an earlier incarnation are refused.
 use super::*;
+use crate::cold_source::test_store;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use worth_store::physical_runtime::{
     AnchoredRecordMemberLocator, AnchoredRecordPublicationFailure as Failure,
-    AnchoredRecordStagingRefusal, PhysicalRecordOpen, RecordByteLimit, RecordReadDenial,
-    RecordReadLimits, ServingPhysicalRuntime,
+    AnchoredRecordStagingRefusal, RecordByteLimit, RecordReadDenial, RecordReadLimits,
+    ServingPhysicalRuntime,
 };
-use worth_store_ordered_journal::facade::{
-    OrderedJournalRegistry, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
-};
-use worth_store_testkit_store::physical_record_journeys as physical;
 
 const CHUNK: usize = 512 << 10;
 
@@ -36,20 +33,6 @@ fn chunk(seed: u8) -> (Key, ExecutionImmutableBytes) {
     (locator, bytes)
 }
 
-fn reopen(root: &std::path::Path) -> ServingPhysicalRuntime {
-    let (format, _, access) = physical::configuration();
-    let media = physical::media(root);
-    let registry = OrderedJournalRegistry::declare(
-        3,
-        &[RELATIONAL_CANONICAL_COMMITS, RELATIONAL_BRANCH_TRANSITIONS],
-        &["home.checkpoint"],
-    )
-    .unwrap();
-    let admission = PhysicalRecordOpen::new(format, access, physical::durability(&media))
-        .with_journal_registry(registry);
-    physical::success(media.open_record_store(admission))
-}
-
 /// Publishes the previous checkpoint and returns its locators.
 fn publish_previous(serving: &ServingPhysicalRuntime) -> Vec<AnchoredRecordMemberLocator> {
     let (locator, bytes) = chunk(90);
@@ -58,7 +41,7 @@ fn publish_previous(serving: &ServingPhysicalRuntime) -> Vec<AnchoredRecordMembe
         anchor(),
         0,
         b"previous checkpoint".to_vec(),
-        worth_store_testkit_store::fixture::placement(),
+        test_store::placement(),
         deadline(),
     )
     .with_members(vec![AnchoredRecordMember::SharedIsolated {
@@ -70,14 +53,8 @@ fn publish_previous(serving: &ServingPhysicalRuntime) -> Vec<AnchoredRecordMembe
 
 fn begin(serving: &ServingPhysicalRuntime) -> RelationalCheckpointStaging {
     let records = serving.anchored_records().unwrap();
-    RelationalCheckpointStaging::begin(
-        &records,
-        anchor(),
-        1,
-        worth_store_testkit_store::fixture::placement(),
-        deadline(),
-    )
-    .unwrap()
+    RelationalCheckpointStaging::begin(&records, anchor(), 1, test_store::placement(), deadline())
+        .unwrap()
 }
 
 /// Stages two chunks and returns the records the Store placed them in.
@@ -134,7 +111,7 @@ fn assert_previous_untouched(
 #[test]
 fn an_aborted_checkpoint_staging_releases_its_chunks_and_keeps_the_previous_checkpoint() {
     let directory = tempfile::tempdir().unwrap();
-    let serving = crate::cold_source::test_store::initialize(directory.path());
+    let serving = test_store::initialize(directory.path());
     let previous = publish_previous(&serving);
     let mut staging = begin(&serving);
     let staged = stage_two(&serving, &mut staging);
@@ -169,13 +146,13 @@ fn an_aborted_checkpoint_staging_releases_its_chunks_and_keeps_the_previous_chec
 #[test]
 fn a_reopen_before_finalization_keeps_the_previous_checkpoint_and_reclaims_staged_chunks() {
     let directory = tempfile::tempdir().unwrap();
-    let serving = crate::cold_source::test_store::initialize(directory.path());
+    let serving = test_store::initialize(directory.path());
     let previous = publish_previous(&serving);
     let mut stale = begin(&serving);
     let staged = stage_two(&serving, &mut stale);
     drop(serving.abort());
 
-    let serving = reopen(directory.path());
+    let serving = test_store::reopen(directory.path());
     assert_previous_untouched(&serving, &previous);
     let records = serving.anchored_records().unwrap();
     let (locator, bytes) = chunk(5);
@@ -198,7 +175,7 @@ fn a_reopen_before_finalization_keeps_the_previous_checkpoint_and_reclaims_stage
 #[test]
 fn a_finalized_checkpoint_retains_permanent_and_isolated_members_across_reopen() {
     let directory = tempfile::tempdir().unwrap();
-    let serving = crate::cold_source::test_store::initialize(directory.path());
+    let serving = test_store::initialize(directory.path());
     publish_previous(&serving);
     let mut staging = begin(&serving);
     stage_two(&serving, &mut staging);
@@ -211,14 +188,14 @@ fn a_finalized_checkpoint_retains_permanent_and_isolated_members_across_reopen()
         anchor(),
         1,
         b"next checkpoint".to_vec(),
-        worth_store_testkit_store::fixture::placement(),
+        test_store::placement(),
         deadline(),
     )
     .with_members(members.into());
     let published = staging.finalize(&records, publication).unwrap();
     drop(serving.close());
 
-    let serving = reopen(directory.path());
+    let serving = test_store::reopen(directory.path());
     let records = serving.anchored_records().unwrap();
     let checkpoint = records.read(anchor(), 1 << 20).unwrap().unwrap();
     assert_eq!(checkpoint.version().generation(), 2);

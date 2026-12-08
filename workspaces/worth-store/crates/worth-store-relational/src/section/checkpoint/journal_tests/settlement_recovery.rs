@@ -11,7 +11,7 @@ use worth_relational::facade::{
 
 mod directory;
 mod settlement;
-use directory::{initialize_store, reopen_store};
+use directory::reopen_store;
 use settlement::{meaning, publish};
 
 const PRODUCER: &str = "settlement.output";
@@ -72,7 +72,7 @@ fn crash_after_settlement(
     directory: &std::path::Path,
     schema: &RelationalSchemaRegistry,
 ) -> ! {
-    let serving = Arc::new(initialize_store(directory));
+    let serving = Arc::new(test_store::initialize(directory));
     let source = StoreColdSource::new(serving.clone());
     let selected = Arc::new(Selected::default());
     let mut runtime = runtime(&serving, &source, &selected, schema);
@@ -208,7 +208,7 @@ fn checkpoint(
                 AnchoredRecordName::new("home.checkpoint").unwrap(),
                 0,
                 prepared.bytes().to_vec(),
-                worth_store_testkit_store::fixture::placement(),
+                crate::cold_source::test_store::placement(),
                 PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
             )
             .with_members(members),

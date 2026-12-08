@@ -12,3 +12,6 @@
 worth-execution = { path = "../../../../crates/worth-execution" }
 serde_json = "1"
 
+[lints]
+workspace = true
+

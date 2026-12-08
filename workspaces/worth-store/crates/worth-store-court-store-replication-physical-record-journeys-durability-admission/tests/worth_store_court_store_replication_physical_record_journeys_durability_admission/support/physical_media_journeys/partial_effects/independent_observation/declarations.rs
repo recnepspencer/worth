@@ -11,12 +11,13 @@ pub(crate) fn observe_namespace(root: &Path) -> String {
 }
 
 pub(crate) fn observer_output(mode: &str, root: &Path) -> String {
-    let output =
-        std::process::Command::new(worth_store_testkit_executables::physical_media_os_observer())
-            .arg(mode)
-            .arg(root)
-            .output()
-            .unwrap();
+    let output = std::process::Command::new(
+        worth_store_testkit_store::executables::physical_media_os_observer(),
+    )
+    .arg(mode)
+    .arg(root)
+    .output()
+    .unwrap();
     assert!(
         output.status.success(),
         "{}",

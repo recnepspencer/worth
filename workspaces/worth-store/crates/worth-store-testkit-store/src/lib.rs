@@ -15,6 +15,7 @@ pub mod durable_frame_oracle;
 #[allow(dead_code, unused_imports)]
 #[path = "durable_publication/mod.rs"]
 pub mod durable_publication;
+pub mod executables;
 #[allow(dead_code, unused_imports)]
 #[path = "fixture/mod.rs"]
 pub mod fixture;

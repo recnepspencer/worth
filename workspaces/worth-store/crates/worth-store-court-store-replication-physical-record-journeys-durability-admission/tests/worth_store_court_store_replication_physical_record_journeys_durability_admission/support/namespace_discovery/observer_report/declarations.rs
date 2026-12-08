@@ -27,12 +27,13 @@ impl ObserverReport {
 }
 
 pub(crate) fn observe_namespace(root: &Path) -> ObserverReport {
-    let output =
-        std::process::Command::new(worth_store_testkit_executables::physical_media_os_observer())
-            .arg("--namespace")
-            .arg(root)
-            .output()
-            .unwrap();
+    let output = std::process::Command::new(
+        worth_store_testkit_store::executables::physical_media_os_observer(),
+    )
+    .arg("--namespace")
+    .arg(root)
+    .output()
+    .unwrap();
     assert!(
         output.status.success(),
         "{}",

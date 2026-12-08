@@ -39,7 +39,7 @@ fn publish_journal(
         .publish(OrderedJournalPublication::new(
             position,
             bytes.to_vec(),
-            worth_store_testkit_store::fixture::placement(),
+            crate::cold_source::test_store::placement(),
             PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
         ))
         .unwrap();
@@ -53,7 +53,7 @@ fn publish_member(serving: &ServingPhysicalRuntime, generation: u64, bytes: &[u8
                 AnchoredRecordName::new("home.checkpoint").unwrap(),
                 generation,
                 b"opaque Native selection".to_vec(),
-                worth_store_testkit_store::fixture::placement(),
+                crate::cold_source::test_store::placement(),
                 PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
             )
             .with_members(vec![AnchoredRecordMember::New {
@@ -305,7 +305,7 @@ fn journal_only_protected_cut_skips_unrelated_checkpoint_membership_under_tight_
                 AnchoredRecordName::new("home.checkpoint").unwrap(),
                 0,
                 b"opaque checkpoint selection".to_vec(),
-                worth_store_testkit_store::fixture::placement(),
+                crate::cold_source::test_store::placement(),
                 PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
             )
             .with_members(members),

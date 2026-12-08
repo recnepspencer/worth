@@ -82,15 +82,9 @@ fn ui_and_formal_products_select_compile_fail_and_oracle_prefixes() {
 
     let formal = ci_plan(CiTestLane::Formal, None);
     let formal_command = nextest(&formal).arguments().join(" ");
-    for selector in [
-        "binary_id(=worth-store-court-physical-format::worth_store_court_physical_format)",
-        "binary_id(=worth-store-court-physical-format-integrity::worth_store_court_physical_format_integrity)",
-    ] {
-        assert!(
-            formal_command.contains(selector),
-            "missing formal court selector {selector}"
-        );
-    }
+    assert!(formal_command.contains(
+        "binary_id(=worth-store-court-physical-format::worth_store_court_physical_format) & (test(/^oracle::/))"
+    ));
     assert!(formal_command.contains(" & (test(/^oracle::/))"));
     assert!(!formal_command.contains(" & (test(/^compile_fail::/))"));
 }

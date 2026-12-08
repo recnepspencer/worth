@@ -24,7 +24,7 @@ fn begin(serving: &ServingPhysicalRuntime, generation: u64) -> RelationalCheckpo
         &records,
         anchor(),
         generation,
-        worth_store_testkit_store::fixture::placement(),
+        crate::cold_source::test_store::placement(),
         deadline(),
     )
     .unwrap()
@@ -59,7 +59,7 @@ fn publication(generation: u64, members: Vec<AnchoredRecordMember>) -> AnchoredR
         anchor(),
         generation,
         b"checkpoint section".to_vec(),
-        worth_store_testkit_store::fixture::placement(),
+        crate::cold_source::test_store::placement(),
         deadline(),
     )
     .with_members(members)

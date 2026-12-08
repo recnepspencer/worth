@@ -25,7 +25,7 @@ fn publish(
                 AnchoredRecordName::new("home.checkpoint").unwrap(),
                 generation,
                 b"opaque selecting payload".to_vec(),
-                worth_store_testkit_store::fixture::placement(),
+                crate::cold_source::test_store::placement(),
                 PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
             )
             .with_members(members),

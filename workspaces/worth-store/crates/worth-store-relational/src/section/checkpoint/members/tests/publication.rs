@@ -1,14 +1,11 @@
 //! Shared checkpoint members publish, survive reopen and verify exactly as
 //! copied members did; a member whose key does not hash its bytes is refused.
 use super::*;
+use crate::cold_source::test_store;
 use worth_store::physical_runtime::{
     AnchoredRecordName, AnchoredRecordPublication, AnchoredRecordPublicationFailure,
-    PhysicalMutationDeadline, PhysicalRecordOpen, ServingPhysicalRuntime,
+    PhysicalMutationDeadline, ServingPhysicalRuntime,
 };
-use worth_store_ordered_journal::facade::{
-    OrderedJournalRegistry, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
-};
-use worth_store_testkit_store::physical_record_journeys as physical;
 
 fn anchor() -> AnchoredRecordName {
     AnchoredRecordName::new("home.checkpoint").unwrap()
@@ -25,31 +22,17 @@ fn publish(
             anchor(),
             generation,
             b"checkpoint section".to_vec(),
-            worth_store_testkit_store::fixture::placement(),
+            test_store::placement(),
             PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
         )
         .with_members(members),
     )
 }
 
-fn reopen(root: &std::path::Path) -> ServingPhysicalRuntime {
-    let (format, _, access) = physical::configuration();
-    let media = physical::media(root);
-    let registry = OrderedJournalRegistry::declare(
-        3,
-        &[RELATIONAL_CANONICAL_COMMITS, RELATIONAL_BRANCH_TRANSITIONS],
-        &["home.checkpoint"],
-    )
-    .unwrap();
-    let admission = PhysicalRecordOpen::new(format, access, physical::durability(&media))
-        .with_journal_registry(registry);
-    physical::success(media.open_record_store(admission))
-}
-
 #[test]
 fn shared_checkpoint_members_reopen_with_identical_locators_and_bytes() {
     let directory = tempfile::tempdir().unwrap();
-    let serving = crate::cold_source::test_store::initialize(directory.path());
+    let serving = test_store::initialize(directory.path());
     let (host, budget) = serial(None);
     let execution = &ExecutionRequest::serial(&host);
     // Extent-backed multi-MiB members, an isolated managed index and an
@@ -77,7 +60,7 @@ fn shared_checkpoint_members_reopen_with_identical_locators_and_bytes() {
     assert_eq!(locators(published.membership().members()), expected);
     drop(serving.close());
 
-    let serving = reopen(directory.path());
+    let serving = test_store::reopen(directory.path());
     let records = serving.anchored_records().unwrap();
     let record = records.read(anchor(), 1 << 20).unwrap().unwrap();
     assert_eq!(locators(record.members()), expected);
@@ -102,7 +85,7 @@ fn shared_checkpoint_members_reopen_with_identical_locators_and_bytes() {
 #[test]
 fn shared_member_whose_key_does_not_hash_its_bytes_is_refused_before_any_effect() {
     let directory = tempfile::tempdir().unwrap();
-    let serving = crate::cold_source::test_store::initialize(directory.path());
+    let serving = test_store::initialize(directory.path());
     let (host, _) = serial(None);
     let execution = &ExecutionRequest::serial(&host);
     let honest = funded(*execution, 5, MIB);

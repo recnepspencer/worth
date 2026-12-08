@@ -18,7 +18,6 @@
 "worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority"] }
 "worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["store-runtime-owner"] }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format", "features" = ["certification-test-authority"] }
-"worth-store-testkit-executables" = { "path" = "../worth-store-testkit-executables" }
 "worth-store-testkit-store" = { "path" = "../worth-store-testkit-store" }
 
 [dev-dependencies]

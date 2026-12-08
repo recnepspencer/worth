@@ -31,7 +31,7 @@ fn stage_home_section(
         &records,
         AnchoredRecordName::new("home.checkpoint").unwrap(),
         0,
-        worth_store_testkit_store::fixture::placement(),
+        crate::cold_source::test_store::placement(),
         PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
     )
     .unwrap();
@@ -168,7 +168,7 @@ fn genuine_complete_section_retains_capture_and_resumes_same_selection_ack() {
                 AnchoredRecordName::new("home.checkpoint").unwrap(),
                 0,
                 admission.clone(),
-                worth_store_testkit_store::fixture::placement(),
+                crate::cold_source::test_store::placement(),
                 PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
             )
             .with_members(members),
