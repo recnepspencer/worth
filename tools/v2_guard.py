@@ -4,6 +4,12 @@
 Usage:
   python3 tools/v2_guard.py            # check; exit 1 on any error
   python3 tools/v2_guard.py --table    # also print the prod LOC table as Markdown
+  python3 tools/v2_guard.py --blast-radius  # also print rebuild blast radius and critical path
+
+Blast LOC of a package is its prod LOC plus that of every package depending on
+it, transitively, through the dependencies its Cargo.toml actually declares:
+the code an edit to it can force to rebuild. The critical path is the deepest
+chain of dependencies, measured in packages and in prod LOC.
 
 Core packages live in crates/<name>. Tier-2 courts live in courts/ and are
 outside the core; no core package may depend on one. Token rules run on source
@@ -31,7 +37,7 @@ CORE: dict[str, tuple[frozenset[str], int]] = {
     "worth-value": (frozenset({"worth-id"}), 12_000),
     "worth-expr": (frozenset({"worth-value"}), 12_000),
     "worth-ptree": (frozenset({"worth-id"}), 8_000),
-    "worth-exec": (frozenset({"worth-id", "worth-value"}), 7_000),
+    "worth-exec": (frozenset({"worth-id"}), 7_000),
     "worth-merge": (frozenset({"worth-id"}), 7_000),
     "worth-signal": (frozenset({"worth-id", "worth-ptree", "worth-exec"}), 20_000),
     "worth-store": (frozenset({"worth-id", "worth-exec"}), 42_000),
@@ -235,6 +241,8 @@ class Guard:
         self.errors: list[str] = []
         self.warnings: list[str] = []
         self.loc: dict[str, int] = {}
+        # Core packages each package declares as a prod dependency.
+        self.deps: dict[str, set[str]] = {}
 
     def error(self, where: str, msg: str) -> None:
         self.errors.append(f"{where}: {msg}")
@@ -258,6 +266,7 @@ class Guard:
         allowed, _ = CORE[name]
         prod = self.dependencies(manifest, ("dependencies", "build-dependencies"))
         every = self.dependencies(manifest, ("dependencies", "build-dependencies", "dev-dependencies"))
+        self.deps[name] = {dep for dep in prod if dep in CORE}
         for dep in prod:
             if dep.startswith("worth-") and dep not in allowed:
                 self.error(where, f"{dep} is not an allowed dependency of {name} (allowed: {sorted(allowed) or 'none'})")
@@ -520,12 +529,54 @@ class Guard:
         return 1 if self.errors else 0
 
     def table(self) -> None:
-        print("| # | package | prod LOC | ceiling |\n|---|---|---:|---:|")
+        print("| # | package | prod LOC | ceiling | Blast LOC |\n|---|---|---:|---:|---:|")
         for index, (name, (_, ceiling)) in enumerate(CORE.items(), 1):
             if name in self.loc:
-                print(f"| {index} | {name} | {self.loc[name]:,} | {ceiling:,} |")
+                print(f"| {index} | {name} | {self.loc[name]:,} | {ceiling:,} | {self.blast(name):,} |")
         total = sum(c for _, c in CORE.values())
-        print(f"| | **total** | **{sum(self.loc.values()):,}** | {total:,} |")
+        print(f"| | **total** | **{sum(self.loc.values()):,}** | {total:,} | |")
+
+    # -- rebuild cost --------------------------------------------------------
+    def dependents(self, name: str) -> set[str]:
+        """Every present package that depends on `name`, transitively."""
+        seen: set[str] = set()
+        todo = [name]
+        while todo:
+            upstream = todo.pop()
+            for package, deps in self.deps.items():
+                if upstream in deps and package not in seen:
+                    seen.add(package)
+                    todo.append(package)
+        return seen
+
+    def blast(self, name: str) -> int:
+        return self.loc.get(name, 0) + sum(self.loc.get(package, 0) for package in self.dependents(name))
+
+    def critical_path(self) -> tuple[list[str], list[str]]:
+        """The deepest dependency chain by package count, and by prod LOC."""
+        deepest: dict[str, list[str]] = {}
+        heaviest: dict[str, list[str]] = {}
+
+        def walk(name: str, best: dict[str, list[str]], weight) -> list[str]:
+            if name not in best:
+                below = [walk(dep, best, weight) for dep in sorted(self.deps.get(name, ())) if dep in self.loc]
+                best[name] = max(below, key=weight, default=[]) + [name]
+            return best[name]
+
+        loc = lambda path: sum(self.loc[package] for package in path)
+        by_depth = max((walk(name, deepest, len) for name in self.loc), key=len, default=[])
+        by_loc = max((walk(name, heaviest, loc) for name in self.loc), key=loc, default=[])
+        return by_depth, by_loc
+
+    def blast_radius(self) -> None:
+        print("| package | prod LOC | dependents | Blast LOC |\n|---|---:|---:|---:|")
+        for name in CORE:
+            if name in self.loc:
+                print(f"| {name} | {self.loc[name]:,} | {len(self.dependents(name))} | {self.blast(name):,} |")
+        by_depth, by_loc = self.critical_path()
+        heaviest = sum(self.loc[package] for package in by_loc)
+        print(f"critical path (depth): {' -> '.join(by_depth)} ({len(by_depth)} packages)")
+        print(f"critical path (LOC): {' -> '.join(by_loc)} ({heaviest:,} prod LOC)")
 
 
 def main() -> int:
@@ -533,6 +584,8 @@ def main() -> int:
     status = guard.run()
     if "--table" in sys.argv[1:]:
         guard.table()
+    if "--blast-radius" in sys.argv[1:]:
+        guard.blast_radius()
     return status
 
 
