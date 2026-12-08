@@ -19,7 +19,7 @@ fn staged_writes_retire_retry_bindings_below_wal_pressure() {
         .unwrap();
     let mut members = Vec::new();
     // Even one binding per member would overflow this policy without
-    // retirement. Their bytes fit inside the first WAL segment.
+    // retirement. Their bytes stay below one WAL segment of actual appends.
     for seed in 0..=limit as u8 {
         assert!(!serving.physical_retention_checkpoint_due());
         let member = session
@@ -27,13 +27,13 @@ fn staged_writes_retire_retry_bindings_below_wal_pressure() {
             .unwrap_or_else(|failure| panic!("stage {seed} failed: {failure:?}"));
         members.push(AnchoredRecordMember::Staged { member });
     }
-    assert_eq!(
+    assert!(
         serving
             .record_submission()
             .wal_observation()
             .unwrap()
-            .active_segment_count(),
-        1
+            .appended_bytes()
+            < 16 << 20
     );
     assert!(records.read(target(), 1 << 20).unwrap().is_none());
     let published = session

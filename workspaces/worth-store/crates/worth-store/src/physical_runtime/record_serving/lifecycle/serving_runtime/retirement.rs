@@ -122,7 +122,9 @@ impl ServingPhysicalRuntime {
             ) {
                 pass.end = End::Denied(denial);
             }
-        } else if pending && pass.end == End::Drained {
+        } else if pending && matches!(pass.end, End::Drained | End::Denied(Denial::Protected)) {
+            // Discovery still has a bounded next slice even when none of
+            // the already-discovered artifacts can retire under current holds.
             pass.end = End::BudgetExhausted;
         }
         Ok(())
