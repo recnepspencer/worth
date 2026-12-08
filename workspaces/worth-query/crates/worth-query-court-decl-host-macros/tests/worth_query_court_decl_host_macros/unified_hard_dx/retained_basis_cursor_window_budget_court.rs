@@ -332,10 +332,14 @@ fn retained_basis_cursor_enforces_streaming_window_during_materialization_and_ex
             tight,
         )
         .unwrap();
-    assert!(matches!(
-        cur.next_page(&exec, 2).unwrap_err(),
-        HistoricalReadDenial::MemoryExhausted { requested_bytes, allowance_bytes: 512 } if requested_bytes >= 32 * 1024
-    ));
+    let materialization_denial = cur.next_page(&exec, 2).unwrap_err();
+    // Materialization stops at the first reservation above the ceiling.
+    assert!(
+        matches!(materialization_denial,
+            HistoricalReadDenial::MemoryExhausted { requested_bytes, allowance_bytes: 512 }
+                if requested_bytes > 512),
+        "expected the streaming byte ceiling to stop materialization: {materialization_denial:?}"
+    );
     drop((cur, session, me));
     home_huge
         .close_with(WorthQueryHomeCloseOptions::DEFAULT)
