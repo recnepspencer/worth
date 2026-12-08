@@ -17,9 +17,15 @@ mod conditional_execution;
 mod conditional_owned_async;
 mod durable_advance;
 mod durable_coordinates;
+mod observed_channels;
 mod volatile_input;
 mod workspace;
 use conditional_capture::SignalPublishedConditionalExecutionBasis;
+use observed_channels::ObservedChannels;
+pub use observed_channels::{
+    InstalledSignalObservedChannel, SignalObservedIngestRefusal, SignalObservedPublication,
+    SignalObservedSample, SignalObservedValue,
+};
 
 /// The one canonical mutable state payload for a sealed live branch.
 ///
@@ -42,6 +48,7 @@ where
     restore_snapshot_id: Option<SignalSnapshotId>,
     conditional_execution_basis: Option<SignalPublishedConditionalExecutionBasis>,
     durable_coordinates: Option<durable_coordinates::SignalDurableCellCoordinates>,
+    observed: ObservedChannels,
     cross_branch_selected: bool,
     cross_branch_definition:
         Option<worth_foundational::facade::SignalDefinitionTransitionReference>,
@@ -110,6 +117,7 @@ where
             restore_snapshot_id,
             conditional_execution_basis: None,
             durable_coordinates: None,
+            observed: ObservedChannels::default(),
             cross_branch_selected: false,
             cross_branch_definition: None,
         }
@@ -204,6 +212,7 @@ where
 
     pub(crate) fn commit_restore(&mut self, prepared: SignalPreparedBranchRestore<D, I, T>) {
         self.state = prepared.state;
+        self.observed = ObservedChannels::default();
         self.handle.head_snapshot_id = Some(prepared.snapshot_id);
         self.head_generation = prepared.generation;
         self.issued_generation = prepared.generation;

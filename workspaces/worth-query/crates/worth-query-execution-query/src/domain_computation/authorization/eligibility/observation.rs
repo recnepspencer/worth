@@ -26,7 +26,9 @@ use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternal
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
-use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
+use worth_query_execution_runtime::facade::ports::{
+    ProductBranchInternalPort as _, ProductBranchLeaseInternalPort as _,
+};
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use {
     crate::domain_computation::primary_graph::{
@@ -131,6 +133,52 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
             Ok(verdicts)
         })
+    }
+
+    /// Resolve the current branch and exact scope admitted for a live observation.
+    pub(crate) fn admit_observed_subject<C, A, F>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        branch: crate::basis::WorthQueryProductBranch,
+        asker: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+        request: &WorthQueryRequestScope,
+        question: &WorthQueryEligibilityQuestion<Schema, C, A, F>,
+    ) -> Result<
+        Option<(
+            crate::basis::WorthQueryProductBranchLease,
+            worth_relational::facade::identity::EntityId,
+        )>,
+        Denial,
+    >
+    where
+        C: ApplicationBindingContext<Schema>,
+        F: RecordSelection,
+        F::Value: Clone,
+    {
+        self.with_eligibility_question(
+            phase,
+            WorthQueryEligibilityBasis::Current(branch),
+            request,
+            question,
+            |prepared, native| {
+                let principal = prepared
+                    .resolve_asker(native, asker)
+                    .map_err(Denial::Asker)?;
+                let head = prepared.basis_on(native, prepared.head)?;
+                let allowed = prepared.decide(
+                    native,
+                    &head,
+                    principal.principal_entity_id(),
+                    prepared.requirement,
+                )?;
+                Ok(allowed.then(|| {
+                    (
+                        prepared.head.product().retained_clone(),
+                        head.scope_entity(),
+                    )
+                }))
+            },
+        )
     }
 
     /// Whether the recorded `identity` holds the question's ability in live

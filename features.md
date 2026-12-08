@@ -175,6 +175,12 @@ A single metered, deterministic expression language powers query filters and wor
 
 ## 3. Reactive Engine, Live Streams & Async Resources
 
+### Ephemeral Observed Channels
+
+Install a `WorthObservedChannel` for keyed samples such as liveness and queue depth. On Memory and Directory Homes, `session.observed().publish::<Channel>(sample)` uses the declared ability on the sample's entity key. A channel keeps the latest compact payload per key and refuses new keys at its declared capacity. Reads report `Fresh`, `Stale`, or `Absent` using the Home's monotonic clock. Equal payloads renew the deadline without changing the payload dependency, and timestamp readers see a later observation time.
+
+An `ObservedReader` lends read-only access. A key-scoped watch wakes on change or when the controlled Home clock reaches the scheduled deadline. Samples are process-local Signal inputs. Directory reopen starts each channel empty.
+
 ### Glitch-Free Reactive Graph & Aspect-Level Invalidation
 Under the hood, WORTH tracks exactly which fields and aspects each derived computation or query reads. When a commit changes an unrelated field on a record, downstream computations and listeners that don't depend on that field are skipped automatically without intermediate "glitch" states.
 - **Tie in when:** Adding new derived views, conditional rules, or indexes — declare exact read/aspect dependencies so invalidation stays narrow.

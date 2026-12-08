@@ -43,6 +43,7 @@ pub enum SignalError {
         declared: u64,
     },
     EvaluationStorageUnavailable,
+    ObservedClockUnavailable,
     SnapshotIndexUnavailable,
     ConditionalEvaluationWorkExhausted {
         maximum_visits: usize,
@@ -266,6 +267,7 @@ impl fmt::Display for SignalError {
                 f,
                 "branch transfer denied while {bound_queue_count} managed resource queue binding(s) remain live"
             ),
+            Self::ObservedClockUnavailable => write!(f, "observed input clock unavailable"),
             Self::InvalidInput { message, .. } => write!(f, "invalid input: {message}"),
             Self::Internal { message, .. } => write!(f, "internal error: {message}"),
         }
@@ -313,6 +315,7 @@ impl ChargedBytes for SignalError {
             | Self::EvaluationStorageCapacityExhausted
             | Self::CheckedResultCapacityExceeded { .. }
             | Self::EvaluationStorageUnavailable
+            | Self::ObservedClockUnavailable
             | Self::SnapshotIndexUnavailable
             | Self::ConditionalEvaluationWorkExhausted { .. }
             | Self::UpstreamDependencyWorkExhausted { .. }

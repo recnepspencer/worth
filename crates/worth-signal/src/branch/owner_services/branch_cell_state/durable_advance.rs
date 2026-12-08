@@ -35,6 +35,7 @@ where
             ))),
             Err(denial) => return Ok(Err(D::Frame(denial))),
         };
+        let replaces_programme = programme.is_some();
         let mut candidate = match programme {
             Some(programme) if programme.source == predecessor => {
                 self.state.stage_programme_successor(*programme)
@@ -125,6 +126,7 @@ where
             observation,
             generation,
             restore_snapshot,
+            replaces_programme,
             source_changed,
             source_definition: self.cross_branch_definition,
             transaction,
@@ -173,6 +175,9 @@ where
                 prepared.predecessor.branch()
             );
             std::mem::swap(&mut self.state, &mut prepared.state);
+            if prepared.replaces_programme {
+                self.observed = Default::default();
+            }
             self.head_generation = prepared.generation;
             self.issued_generation = prepared.generation;
             self.restore_snapshot_id = prepared.restore_snapshot;

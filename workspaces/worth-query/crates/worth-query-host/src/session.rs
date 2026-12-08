@@ -73,6 +73,10 @@ mod live_subscription;
 mod managed_index;
 mod naming;
 pub use naming::{SessionNaming, SessionNamingReadDenial};
+mod observed;
+pub use observed::{
+    ObservedDenial, ObservedIngestReceipt, ObservedReader, ObservedWatch, SessionObserved,
+};
 mod owned_live_subscription;
 mod owned_session;
 pub(crate) mod page;

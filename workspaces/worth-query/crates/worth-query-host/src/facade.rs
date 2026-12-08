@@ -314,3 +314,16 @@ pub mod workspace {
 pub mod connectivity {
     pub use crate::session::connectivity::*;
 }
+pub mod observed {
+    pub use crate::session::ObservedWatch;
+    pub use crate::session::{
+        ObservedDenial, ObservedIngestReceipt, ObservedReader, SessionObserved,
+    };
+    pub use worth_query_declaration::facade::application_schema::observed::{
+        ObservedCapacityPolicy, ObservedCoalesce, ObservedPublication, ObservedValue,
+        WorthObservedChannel,
+    };
+    pub use worth_query_execution::facade::observed::{
+        ObservedReadingChannel, ObservedReadingDenial,
+    };
+}

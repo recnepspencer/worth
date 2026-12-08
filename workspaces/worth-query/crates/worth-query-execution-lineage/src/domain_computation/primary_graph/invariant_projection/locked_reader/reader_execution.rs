@@ -36,6 +36,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         decode_work: &std::cell::Cell<Option<WorthQueryInvariantProjectionWork>>,
     ) -> ProjectionExecution<Output> {
         let mut reader = WorthQueryApplicationInvariantProjectionReader {
+                    observed_sample: None,
                     value_bindings: &self.value_bindings,
                     value_decode,
                     execution,

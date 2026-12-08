@@ -68,7 +68,10 @@ where
             (point.snapshot, point.restored, point.coordinates.clone());
         let generation = target.observation().generation().get();
         Ok(move |cell: &mut Self| {
+            // The retained graph can contain old slot revisions. The live payloads
+            // belong to the abandoned graph, so they cannot follow this selection.
             cell.state = *state;
+            cell.observed = Default::default();
             cell.handle.head_snapshot_id = snapshot;
             cell.restore_snapshot_id = restored;
             cell.head_generation = generation;
@@ -96,6 +99,7 @@ where
         let foreign_definition = point.coordinates.as_ref().map(|c| c.definition());
         Ok(move |cell: &mut Self| {
             cell.state = state;
+            cell.observed = Default::default();
             cell.conditional_execution_basis = None;
             cell.cross_branch_selected = true;
             cell.cross_branch_definition = foreign_definition;
