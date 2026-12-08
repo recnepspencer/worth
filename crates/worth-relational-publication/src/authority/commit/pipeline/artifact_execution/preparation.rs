@@ -16,6 +16,7 @@ use contracts::transactions::data::aspect_traces::AspectEvaluationTrace;
 use contracts::transactions::data::commit_log::CommitAspectSummary;
 use contracts::transactions::data::commit_log::CommitChangeSummary;
 use contracts::transactions::data::commit_log::CommitPublicationSummary;
+use contracts::transactions::data::outcomes::plan_artifacts::MergedCommitPlan;
 use contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 use contracts::transactions::data::primitives::RecordRef;
 use worth_relational_mutation::internal_port::authority::commit::semantic_plan::meaning::RelationalSemanticPlan;
@@ -60,6 +61,7 @@ pub(super) struct PublicationPreparationInput<'a> {
     pub(super) branch_id: &'a contracts::history::data::coordinates::BranchId,
     pub(super) version_id: contracts::identity::data::primitives::VersionId,
     pub(super) merged_plan: RelationalSemanticPlan<'a>,
+    pub(super) publication_commands: MergedCommitPlan,
     pub(super) created_entities: &'a contracts::transactions::data::outcomes::created_entity_bindings::CommitCreatedEntityBindings,
     pub(super) created_relations: &'a contracts::transactions::data::outcomes::created_relation_bindings::CommitCreatedRelationBindings,
     pub(super) naming_plan: Option<&'a contracts::lineage::data::postures::CommitNamingPlan>,
@@ -90,6 +92,7 @@ pub(super) fn prepare_publication_artifacts(
         branch_id,
         version_id,
         merged_plan,
+        publication_commands,
         created_entities,
         created_relations,
         naming_plan,
@@ -144,7 +147,7 @@ pub(super) fn prepare_publication_artifacts(
         &catalog,
         selected_branch_state,
         working_state,
-        merged_plan,
+        merged_plan.with_commands(&publication_commands),
         record_allocations.canonical(),
         schema_continuity.schema_transition.is_none(),
         *execution,
@@ -177,7 +180,8 @@ pub(super) fn prepare_publication_artifacts(
             commit_reference,
             branch_id,
             version_id,
-            merged_plan,
+            authority_kind: merged_plan.canonical_authority_kind(),
+            publication_commands,
             created_entities,
             created_relations,
             naming_plan,
