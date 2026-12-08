@@ -1,6 +1,6 @@
 //! Conformance with the Quint model `proofs/quint/AsyncAndTemporalLifecycle.qnt`:
 //! production transitions, written as ITF traces, must equal the traces
-//! committed under `proofs/quint/traces/`, which `tools/quint/run_quint.py
+//! committed under `proofs/quint/conformance/`, which `tools/quint/run_quint.py
 //! trace` replays through the model. Set `WORTH_BLESS_TRACES=1` to rewrite
 //! them after an intended change.
 
@@ -12,9 +12,9 @@ use worth_signal::{
 };
 
 const OBLIGATION_TRACE: &str =
-    include_str!("../../../../proofs/quint/traces/obligation_lifecycle.itf.json");
+    include_str!("../../../../proofs/quint/conformance/obligation_lifecycle.itf.json");
 const DEBOUNCE_TRACE: &str =
-    include_str!("../../../../proofs/quint/traces/debounce_burst.itf.json");
+    include_str!("../../../../proofs/quint/conformance/debounce_burst.itf.json");
 
 fn int(value: i64) -> String {
     format!("{{ \"#bigint\": \"{value}\" }}")
@@ -42,7 +42,7 @@ fn itf(states: &[Vec<(&str, String)>]) -> String {
 fn same_as_committed(name: &str, committed: &str, produced: &str) {
     if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
         let path = format!(
-            "{}/../../proofs/quint/traces/{name}",
+            "{}/../../proofs/quint/conformance/{name}",
             env!("CARGO_MANIFEST_DIR")
         );
         std::fs::write(path, produced).expect("bless trace");

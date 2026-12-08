@@ -9,7 +9,7 @@
 //
 // Conformance: `tests/suite/quint_traces.rs` drives production through
 // fixed scenarios and requires its ITF traces to equal the files under
-// `traces/`; `run_quint.py trace` replays those files through
+// `conformance/`; `run_quint.py trace` replays those files through
 // `ObligationTrace` and `DebounceTrace`.
 module AsyncAndTemporalLifecycle {
   const CHECK_ATTEMPT: bool
