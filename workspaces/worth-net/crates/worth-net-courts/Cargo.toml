@@ -1,0 +1,34 @@
+[package]
+name = "worth-net-courts"
+description = "Wire and lifecycle courts for WORTH HTTP"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+
+[[test]]
+name = "http"
+path = "tests/http.rs"
+
+[dev-dependencies]
+worth-http.workspace = true
+worth-query-decl.workspace = true
+worth-query-host.workspace = true
+bytes.workspace = true
+http.workspace = true
+http-body.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["client"] }
+hyper-util.workspace = true
+rustls.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
+tokio-rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+tempfile = "3"
+
+[lints]
+workspace = true
