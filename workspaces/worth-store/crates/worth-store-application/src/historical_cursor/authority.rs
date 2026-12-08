@@ -14,15 +14,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
-use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{HomeIncarnationDomain, HomeSeparatedIdentity};
 use worth_relational::facade::identity::{EntityId, PartitionId};
-use worth_runtime_world::facade::{
-    CanonicalCursorKey, HistoricalReadDenial, RetainedBasisTokenFields,
-};
+use worth_runtime_world::facade::{CanonicalCursorKey, RetainedBasisTokenFields};
 
 use super::cursor::{
-    ClosureCursorStream, HistoricalCursor, OwnedLoanGuard, ReaderLoan, StoreLoanCustody,
+    ClosureCursorStream, HistoricalCursor, OwnedLoanGuard, PageReadClosure, ReaderLoan,
+    StoreLoanCustody,
 };
 use super::token::RetainedBasisToken;
 
@@ -183,16 +181,7 @@ impl HistoricalCursorAuthority {
         token: RetainedBasisToken,
         loan_custody: StoreLoanCustody<'a>,
         loan_active: Arc<AtomicBool>,
-        read_page: Box<
-            dyn FnMut(
-                    &ExecutionRequest<'_, '_>,
-                    &CanonicalCursorKey,
-                    usize,
-                )
-                    -> Result<(Vec<(CanonicalCursorKey, Row)>, bool), HistoricalReadDenial>
-                + Send
-                + 'a,
-        >,
+        read_page: PageReadClosure<'a, Row>,
     ) -> HistoricalCursor<'a, Row> {
         let loan = ReaderLoan::from_guard(Box::new(OwnedLoanGuard::new(loan_custody, loan_active)));
         let stream = Box::new(ClosureCursorStream::new(read_page));

@@ -134,7 +134,7 @@ fn decode_cont_node(bytes: &[u8]) -> Result<ContManifestNode, HistoricalReadDeni
                 return Err(corrupt());
             }
             let mut entries = Vec::with_capacity(count);
-            for chunk in payload.chunks_exact(LEAF_ENTRY_BYTES) {
+            for chunk in payload.as_chunks::<LEAF_ENTRY_BYTES>().0 {
                 entries.push(ContRefEntry {
                     member: ChunkMemberId {
                         sha256: chunk[0..32].try_into().expect("32"),
@@ -150,7 +150,7 @@ fn decode_cont_node(bytes: &[u8]) -> Result<ContManifestNode, HistoricalReadDeni
                 return Err(corrupt());
             }
             let mut children = Vec::with_capacity(count);
-            for chunk in payload.chunks_exact(INDEX_ENTRY_BYTES) {
+            for chunk in payload.as_chunks::<INDEX_ENTRY_BYTES>().0 {
                 children.push(ContIndexChild {
                     max_member: ChunkMemberId {
                         sha256: chunk[0..32].try_into().expect("32"),

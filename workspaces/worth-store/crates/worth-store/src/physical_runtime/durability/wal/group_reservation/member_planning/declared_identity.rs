@@ -28,7 +28,7 @@ pub(super) fn render(
         let (text, rest) = target.split_at_mut(prefix.len());
         text.copy_from_slice(prefix);
         let (hex, rest) = rest.split_at_mut(64);
-        for (pair, byte) in hex.chunks_exact_mut(2).zip(digest) {
+        for (pair, byte) in hex.as_chunks_mut::<2>().0.iter_mut().zip(digest) {
             pair[0] = DIGITS[usize::from(byte >> 4)];
             pair[1] = DIGITS[usize::from(byte & 0x0f)];
         }

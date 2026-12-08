@@ -20,14 +20,13 @@ pub(super) fn publish(
         >,
     >,
 ) -> SignalPublicationObservation {
-    if let Some(proof) = retry {
-        if let Err(cause) =
+    if let Some(proof) = retry
+        && let Err(cause) =
             proof
                 .original()
                 .admit_retry(&medium.admission, subject.journal(), subject.digest())
-        {
-            return no_effect(cause);
-        }
+    {
+        return no_effect(cause);
     }
     let task = match medium.publications.task(subject, execution) {
         Ok(task) => task,

@@ -109,14 +109,11 @@ where
         let retained = slot
             .retain_initial(task, request)
             .map_err(D::SignalMedium)?;
-        loop {
-            match retained
-                .advance(request)
-                .map_err(|cause| D::SignalInitialProgress(Box::new(cause)))?
-            {
-                SignalInitialSourceProgress::Pending => request.consult().map_err(D::Execution)?,
-                SignalInitialSourceProgress::Published => break,
-            }
+        while let SignalInitialSourceProgress::Pending = retained
+            .advance(request)
+            .map_err(|cause| D::SignalInitialProgress(Box::new(cause)))?
+        {
+            request.consult().map_err(D::Execution)?;
         }
         let task = retained
             .take_published()

@@ -78,7 +78,7 @@ impl PhysicalEffectJournal {
     ) -> Result<PreparedPhysicalEffect<'_>, ()> {
         let artifact = self
             .directory
-            .file(&format!(
+            .file(format!(
                 "effect-{:016x}-{:016x}-{:016x}.pending",
                 identity.runtime().get(),
                 identity.generation().lifecycle().get(),
@@ -159,10 +159,10 @@ impl PhysicalEffectJournal {
         media: &QualifiedFilesystemMedia,
         mut prepared: PreparedPhysicalEffect<'_>,
     ) -> Result<(), ()> {
-        if let Some(stream) = &mut prepared.stream {
-            if let Some(sequence) = stream.role.open_sequence() {
-                stream.streams.remove(&sequence);
-            }
+        if let Some(stream) = &mut prepared.stream
+            && let Some(sequence) = stream.role.open_sequence()
+        {
+            stream.streams.remove(&sequence);
         }
         match prepared.record {
             PreparedObligationRecord::Deferred(record) => {

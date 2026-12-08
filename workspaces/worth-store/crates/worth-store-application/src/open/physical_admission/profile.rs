@@ -181,10 +181,11 @@ fn residency(
         };
         policy = policy.scope_bytes(scope, bytes(declared));
     }
-    for kind in [Speculation::WriteBehind] {
-        policy = policy.speculative_frames(kind, count(canonical.speculative_frames(kind)));
-    }
     policy
+        .speculative_frames(
+            Speculation::WriteBehind,
+            count(canonical.speculative_frames(Speculation::WriteBehind)),
+        )
         .admit(record_format())
         .into_result()
         .map_err(|denial| {

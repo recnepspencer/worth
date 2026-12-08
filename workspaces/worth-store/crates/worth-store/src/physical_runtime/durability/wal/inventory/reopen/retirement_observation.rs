@@ -65,6 +65,6 @@ impl RetirementObservations {
             }
             _ => retirement_spans.push((range.start().get(), range.end_exclusive().get())),
         }
-        return Ok(());
+        Ok(())
     }
 }

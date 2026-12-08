@@ -13,9 +13,6 @@ pub(crate) use profile::placement;
 #[cfg(feature = "certification-test-authority")]
 pub use profile::ApplicationHomeCertificationProfile;
 
-// The output catalog encodes its member layout with the default chunk size.
-pub(crate) const BUDGET: StorageBudgetEnvelope = StorageBudgetEnvelope::DEFAULT;
-
 use std::path::Path;
 
 use worth_proof::TransitionOutcome;

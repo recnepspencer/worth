@@ -117,7 +117,7 @@ pub(crate) fn accept(
         }
         let next = completion.next.checked_add(1).ok_or(Denial::Incomplete)?;
         completion.source = Some(CompletedStepSource {
-            world: after.selected_commit().clone(),
+            world: *after.selected_commit(),
             native: after
                 .basis()
                 .relational_basis()
@@ -153,7 +153,7 @@ pub(super) fn resume(
     }
     completion.next = durable;
     completion.source = Some(CompletedStepSource {
-        world: head.selected_commit().clone(),
+        world: *head.selected_commit(),
         native: head.basis().relational_basis().admission_identity().clone(),
     });
     Ok(())
