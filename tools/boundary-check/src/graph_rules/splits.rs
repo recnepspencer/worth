@@ -1,6 +1,27 @@
 //! Registered court areas must be disjoint or explicitly delegated.
 use crate::config::*;
 use std::collections::BTreeSet;
+
+pub(super) fn court_name(
+    stem: &str,
+    surface: &str,
+    actual: &str,
+    split: Option<&toml::Value>,
+) -> String {
+    let base = format!("{stem}-court-{surface}");
+    let Some(split) = split else {
+        return base;
+    };
+    let area = string(split, "area");
+    if split.get("name_by_area").and_then(toml::Value::as_bool) == Some(true) {
+        return format!("{stem}-court-{area}");
+    }
+    if actual == base {
+        return base;
+    }
+    format!("{base}-{area}")
+}
+
 pub fn check(config: &toml::Value) -> Vec<Diagnostic> {
     let splits = table(config, "splits");
     let mut names = BTreeSet::new();
@@ -18,6 +39,7 @@ pub fn check(config: &toml::Value) -> Vec<Diagnostic> {
         if !names.insert(string(split, "court"))
             || owners.is_empty()
             || string(split, "area").is_empty()
+            || split.get("name_by_area").is_some_and(|v| !v.is_bool())
             || !string(split, "area")
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -74,6 +96,31 @@ pub fn check(config: &toml::Value) -> Vec<Diagnostic> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn area_names_require_an_explicit_registration() {
+        let normal = toml::from_str("area = 'durability'").unwrap();
+        let by_area = toml::from_str("area = 'durability'\nname_by_area = true").unwrap();
+        assert_eq!(
+            court_name(
+                "worth-store",
+                "store",
+                "worth-store-court-durability",
+                Some(&normal)
+            ),
+            "worth-store-court-store-durability"
+        );
+        assert_eq!(
+            court_name(
+                "worth-store",
+                "store",
+                "worth-store-court-durability",
+                Some(&by_area)
+            ),
+            "worth-store-court-durability"
+        );
+    }
+
     #[test]
     fn area_splits_require_explicit_delegation_of_nested_owners() {
         let text = "[[splits]]\ncourt='a'\nfrontier=['product']\narea='root'\nowners=['root']\ndelegates=['child']\n[[splits]]\ncourt='b'\nfrontier=['product']\narea='child'\nowners=['root/child']\n";

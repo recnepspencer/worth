@@ -36,7 +36,7 @@ fn scenario_plan_selects_ordinary_process_and_determinism_courts_by_prefix() {
 
     for selector in [
         "binary_id(=worth-store-court-application::worth_store_court_application)",
-        "binary_id(=worth-store-court-store-replication-physical-record-journeys-durability-admission::worth_store_court_store_replication_physical_record_journeys_durability_admission)",
+        "binary_id(=worth-store-court-durability::worth_store_court_durability)",
         "binary_id(=worth-store-court-store-replication-store-physical-blob-journeys::worth_store_court_store_replication_store_physical_blob_journeys)",
     ] {
         assert!(command.contains(selector), "missing court selector {selector}");
@@ -176,8 +176,8 @@ fn smoke_plan_uses_exact_real_test_selectors() {
             "process::store::physical_record_journeys::scan_journeys::scan_batch_widths_converge_to_one_physical_sequence",
         ),
         (
-            "worth-store-court-store-replication-store-physical-record-journeys-durability-admission",
-            "worth_store_court_store_replication_store_physical_record_journeys_durability_admission",
+            "worth-store-court-durability",
+            "worth_store_court_durability",
             "process::store::physical_record_journeys::physical_work::failure::indeterminate_write_obligation_survives_orderly_close_and_reopen",
         ),
         (
@@ -186,8 +186,8 @@ fn smoke_plan_uses_exact_real_test_selectors() {
             "process::store::physical_record_journeys::physical_work::serving_frame_residency::pins_distinguish_faults_hits_overpin_and_refault_without_another_runtime",
         ),
         (
-            "worth-store-court-store-replication-store-physical-record-journeys-record-chunk-views",
-            "worth_store_court_store_replication_store_physical_record_journeys_record_chunk_views",
+            "worth-store-court-durability",
+            "worth_store_court_durability",
             "process::store::physical_record_journeys::record_chunk_views::borrowed_access::inline_view_exposes_only_the_record_payload_and_observational_basis",
         ),
         (
@@ -224,7 +224,7 @@ fn smoke_plan_uses_exact_real_test_selectors() {
 
     assert_eq!(observed.len(), cases.len());
     assert_eq!(observed.into_iter().collect::<BTreeSet<_>>(), expected);
-    assert_eq!(plan.units().len(), 4);
+    assert_eq!(plan.units().len(), 3);
     for unit in plan.units() {
         let package = unit.identity().strip_prefix("smoke::").unwrap();
         let target = cases.iter().find(|case| case.0 == package).unwrap().1;

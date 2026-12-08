@@ -50,7 +50,7 @@ model=specs/quint/store/worker_admission.qnt
 python3 tools/quint/run_quint.py check "$model" worker_admission safe --samples 256 --verify 10
 export WORTH_STORE_WORKER_ITF_DIR="$(mktemp -d)"
 cargo nextest run -j 4 --manifest-path workspaces/worth-store/Cargo.toml \
-  -p worth-store -p worth-store-court-store-replication-physical-record-journeys-durability-admission \
+  -p worth-store -p worth-store-court-durability \
   -E 'test(worker_pool_tests) | test(worker_unwind) | test(batch_reservation)'
 python3 tools/quint/run_quint.py trace "$model" "$WORTH_STORE_WORKER_ITF_DIR"/*.itf.json
 ```
