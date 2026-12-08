@@ -19,7 +19,6 @@ mod store_authority;
 mod store_contract;
 
 mod arena_frame;
-mod backup_bundle;
 mod binary_format;
 mod blob_manifest;
 mod blob_manifest_residue_cleanup;
@@ -27,10 +26,8 @@ mod blob_manifest_residue_cleanup_v2;
 mod blob_record;
 mod bootstrap;
 mod btree_node;
-mod canonical_basis;
 mod canonical_redo;
 mod checkpoint;
-mod checksum;
 #[cfg(feature = "certification-test-authority")]
 pub use record_framing::certification_crc32c_invocations;
 mod compile_fail;
@@ -39,12 +36,8 @@ mod derived_family_root_directory;
 mod extent_record;
 mod format_identity;
 mod generation;
-mod header;
-mod in_memory_physical_format_model;
 mod manifest;
-mod offline_verifier;
 mod page_record;
-mod payload;
 mod physical_artifact_read_range;
 mod physical_data_frame_identity;
 mod tier_epoch_activation;
@@ -80,32 +73,11 @@ pub use arena_frame::{
     ArenaExtentFrameIdentity, ExtentAllocationGeneration, ExtentArenaFrameLayout, ExtentArenaId,
     ExtentArenaRange, ExtentChunkFrame, EXTENT_ARENA_MANIFEST_FRAME_BYTES,
 };
-pub use backup_bundle::{
-    backup_canonical_artifact_closure_digest, BackupBundleArtifactCoverage,
-    BackupBundleArtifactFamily, BackupBundleArtifactFormat, BackupBundleArtifactManifestRow,
-    BackupBundleFormatAuthority, BackupBundleFormatDenial, BackupBundleManifest,
-    BackupBundleManifestConstructionDenial, BackupBundleManifestDeclaration,
-    BackupBundleManifestIdentity, BackupBundleManifestReadLimits,
-    BackupBundleManifestReadObservation, BackupBundlePhysicalOwner,
-    BackupBundleRecoveryCoordinates, MaterializedBackupBundle,
-};
 pub use binary_format::{
-    AllocationClassKind, FreeSpaceMapVocabulary, PhysicalAlgorithmReviewConclusion,
-    PhysicalAlgorithmReviewEvidence, PhysicalAlignmentClass, PhysicalAlignmentSite,
-    PhysicalBinaryEncodingWitness, PhysicalBinaryFormatError, PhysicalByteOrder,
-    PhysicalByteOrderDeclaration, PhysicalComplexityStatus, PhysicalFieldWidth,
-    PhysicalFieldWidthKind, PhysicalForegroundBoundednessOutcome,
-    PhysicalForegroundBoundednessReport, PhysicalFormatAuthoritySource, PhysicalFormatDeclaration,
-    PhysicalFormatDeclarationBuilder, PhysicalFormatEvolutionPosture, PhysicalFormatIdentity,
-    PhysicalForwardCompatibilityDeclaration, PhysicalForwardCompatibilityPolicy,
-    PhysicalFragmentationPressureReport, PhysicalFreeSpaceSearchPolicy,
-    PhysicalGoldenFormatHeaderFixture, PhysicalLocalityClass, PhysicalOperationComplexityContract,
-    PhysicalOperationCounterRow, PhysicalOperationCounterSnapshot,
-    PhysicalOperationEvidenceRequirement, PhysicalOperationKind, PhysicalPageSizeClass,
-    PhysicalRecordByteOrder, PhysicalRecordFormatDeclaration,
+    AllocationClassKind, PhysicalAlignmentClass, PhysicalAlignmentSite, PhysicalBinaryFormatError,
+    PhysicalPageSizeClass, PhysicalRecordByteOrder, PhysicalRecordFormatDeclaration,
     PhysicalRecordFormatDeclarationBuilder, PhysicalRecordFormatDenial,
     PhysicalRecordFormatVersion, PhysicalRecordIntegrity, PhysicalRecordRootProtocol,
-    PhysicalReservedFieldPolicy, PhysicalReservedFieldPolicyDeclaration,
 };
 pub use blob_manifest::{
     BlobPhysicalManifestDenial, BlobPhysicalManifestDenialKind, BlobPhysicalManifestRow,
@@ -137,17 +109,12 @@ pub use blob_record::{
     BLOB_RECORD_VERSION, BLOB_TREE_NODE_FRAME_MAX_BYTES, MAXIMUM_DROP_SET_RECORDS,
 };
 pub use bootstrap::{
-    physical_bootstrap_catalog, BootstrapCatalog, BootstrapCatalogDenial, CurrentRootCatalogEntry,
-    CurrentRootCatalogGeneration, PhysicalBootstrapCatalogAuthority,
-    PhysicalBootstrapCatalogDenial, PhysicalBootstrapCatalogIdentity,
-    PhysicalBootstrapCatalogOpenWitness, PhysicalBootstrapCatalogWitness, BOOTSTRAP_CATALOG_BYTES,
+    BootstrapCatalog, BootstrapCatalogDenial, CurrentRootCatalogEntry,
+    CurrentRootCatalogGeneration, BOOTSTRAP_CATALOG_BYTES,
 };
 pub use btree_node::{
     BTreeNodeCellV1, BTreeNodeDenial, BTreeNodeKind, BTreeNodeV1, BTREE_NODE_HEADER_BYTES,
     BTREE_NODE_VERSION, NAMED_BLOB_CHUNK_TREE, NAMED_BLOB_OBJECT_TREE,
-};
-pub use canonical_basis::{
-    prepare_physical_page_header_canonical_basis, PhysicalPageHeaderCanonicalBasisOutcome,
 };
 pub use canonical_redo::{
     decode_canonical_redo_v3, decode_canonical_redo_v3_with_distinct_and_storage,
@@ -185,20 +152,7 @@ pub use checkpoint::{
     RELEASE_CHECKPOINT_BATCH_WIRE_BYTES, RELEASE_CHECKPOINT_NO_RELEASE_WIRE_BYTES,
     RELEASE_CHECKPOINT_TIP_WIRE_BYTES, TIER_EPOCH_CHECKPOINT_CERTIFICATE_WIRE_BYTES,
 };
-pub use checksum::{
-    physical_format_required_covered_header_fields, ChecksumCompatibilityFieldPosture,
-    ChecksumCoverageAuthoritySource, ChecksumCoverageDisposition, ChecksumCoverageEncoding,
-    ChecksumCoverageMap, ChecksumCoverageMapBuilder, ChecksumCoverageMapDenial,
-    ChecksumCoverageRegion, ChecksumFieldHandling, ChecksumGenerationFieldPosture,
-    ChecksumHeaderField, ChecksumLengthFieldPosture, ChecksumPaddingPosture, ChecksumPayloadRegion,
-    ChecksumReservedFieldPosture, ChecksumUnknownFieldPosture, PhysicalChunkChecksum,
-    PhysicalChunkChecksumAlgorithm, PhysicalChunkChecksumAuthority, PhysicalChunkChecksumDenial,
-    PhysicalChunkChecksumWitness, PhysicalChunkPayloadIntegrityWitness,
-    StorePhysicalChunkWriteReceipt, StorePhysicalChunkWriteSource,
-};
-pub use denial::{
-    PhysicalShortcutBoundary, PhysicalShortcutBoundaryDenial, PhysicalVocabularyError,
-};
+pub use denial::PhysicalVocabularyError;
 pub use derived_family_root_directory::{
     DerivedFamilyDirectoryDenial, DerivedFamilyRootDirectoryV1, DerivedFamilyRootEntry,
     ValidatedDerivedFamilyRootDirectoryHeader, MAX_DERIVED_FAMILY_ROOTS,
@@ -206,16 +160,12 @@ pub use derived_family_root_directory::{
 pub use extent_record::{
     decode_extent_chunk, decode_extent_chunk_with_page_lsn, encode_extent_chunk,
     extent_payload_digest, prepare_extent_chunk, prepare_extent_chunk_reusing,
-    ExtentBackedRecordPlacement, ExtentBackedRecordView, ExtentChunkCoordinate, ExtentFrameDenial,
-    ExtentMembership, ExtentPayloadDigestCalculator, ExtentRecordAppendReport,
-    ExtentRecordAppendRequest, ExtentRecordCounterSnapshot, ExtentRecordDenial,
-    ExtentRecordDenialKind, ExtentRecordLocateReport, PhysicalExtentRecordAuthority,
+    ExtentChunkCoordinate, ExtentFrameDenial, ExtentPayloadDigestCalculator,
     DURABLE_EXTENT_FRAME_HEADER_BYTES, EXTENT_CHUNK_METADATA_BYTES,
 };
 pub use format_identity::{
-    PhysicalEpoch, PhysicalExtentId, PhysicalFormatMagic, PhysicalFormatVersion,
-    PhysicalFormatVocabulary, PhysicalFrameId, PhysicalGeneration, PhysicalPageId,
-    PhysicalRecordSlot, PhysicalRootReference, PhysicalSegmentId, PhysicalVocabularyTerm,
+    PhysicalExtentId, PhysicalGeneration, PhysicalPageId, PhysicalRecordSlot,
+    PhysicalRootReference, PhysicalSegmentId,
 };
 pub use generation::{
     ExtentGenerationCell, ExtentGenerationCellBuilder, FreeSpaceReuseAddress, FreeSpaceReuseCell,
@@ -225,87 +175,43 @@ pub use generation::{
     RootPublicationCell, RootPublicationCellBuilder, SegmentGenerationCell,
     SegmentGenerationCellBuilder, SlotGenerationCell, SlotGenerationCellBuilder,
 };
-pub use header::{
-    PhysicalDecodedHeader, PhysicalFrameHeader, PhysicalFrameKind, PhysicalHeaderAuthority,
-    PhysicalHeaderAuthorityScope, PhysicalHeaderDecodeCounterSnapshot, PhysicalHeaderDecodeDenial,
-    PhysicalHeaderDecodeDenialKind, PhysicalHeaderDecodeReport, PhysicalHeaderDecodeWitness,
-    PhysicalHeaderKind, PhysicalHeaderReservedField, PhysicalHeaderReservedFields,
-    PhysicalPageHeader, PhysicalPageKind, PhysicalPublicationState, PHYSICAL_HEADER_LENGTH,
-};
-pub use in_memory_physical_format_model::{
-    InMemoryPhysicalFormatModel, InMemoryPhysicalFormatModelCounterSnapshot,
-    InMemoryPhysicalFormatModelDenial, InMemoryPhysicalFormatModelDenialKind,
-    InMemoryPhysicalFormatModelEvidence, InMemoryPhysicalFormatModelOperation,
-    InMemoryPhysicalFormatModelRequest, InMemoryPhysicalFormatModelVocabulary,
-    InMemoryPhysicalFormatReplayArtifact, PhysicalStoreIdentity, PlatformPhysicalAppendReport,
-    PlatformPhysicalAppendRequest, PlatformPhysicalDegradedExactScanReady,
-    PlatformPhysicalDegradedExactScanReceipt, PlatformPhysicalDegradedExecutionObservation,
-    PlatformPhysicalFramedRecord, PlatformPhysicalHiddenScanDenialReceipt,
-    PlatformPhysicalLayoutAccessIntent, PlatformPhysicalLayoutAccessRequest,
-    PlatformPhysicalModelLayoutReport, PlatformPhysicalModelOperation,
-    PlatformPhysicalModelOutcome, PlatformPhysicalModelReceipt, PlatformPhysicalModelReceiptDenial,
-    PlatformPhysicalModelStrategy, PlatformPhysicalOperationAdmissionDenial,
-    PlatformPhysicalRecordTarget, PlatformPhysicalRootPublicationObservation,
-    PlatformPhysicalRootPublicationReady, PlatformPhysicalRootPublicationReport,
-    PlatformPhysicalScanReport,
-};
 pub use manifest::{
     arena_tier_at_epoch, durable_root_manifest_frame_digest, maximum_current_root_entries,
     maximum_segment_manifest_pages, required_tree_level, verify_release_custody_head_controls,
     verify_release_custody_head_controls_view, verify_release_custody_head_successor,
-    verify_release_custody_head_successor_view, AllocationClassManifestEntry,
-    BoundedFreeSpaceMembershipBlockDecodeDenial, BoundedRootRoutingBlockDecodeDenial,
-    BoundedSegmentMembershipBlockDecodeDenial, CurrentPhysicalRecordPlacement,
-    DerivedFamilyRootDirectoryBinding, DurableArtifactCrc32c, DurableExtentManifest,
-    DurableExtentRecordPlacement, DurableFreeSpaceManifestHeader, DurableInlineRecordPlacement,
-    DurablePhysicalRootManifest, DurablePhysicalRootManifestBuilder, ExtentManifestEntry,
-    ExtentManifestVocabulary, FreeSpaceBlockReference, FreeSpaceHeaderScopeIdentity, FreeSpaceKey,
-    FreeSpaceManifestEntry, FreeSpaceMembershipBlockDecodeLimits,
-    FreeSpaceMembershipBlockScopeIdentity, FreeSpaceRoutingDenial, IndexedThroughBlobPublication,
-    InlinePageFreeFrontier, ManifestBlockReference, ManifestDiscoveryAuthority,
-    ManifestDiscoveryCounterSnapshot, ManifestDiscoveryDenial, ManifestDiscoveryDenialKind,
-    ManifestDiscoveryReport, ManifestVocabularyKind, MembershipManifestDenial,
-    PhysicalCurrentReachabilitySource, PhysicalFreeSpaceMembershipBlock,
+    verify_release_custody_head_successor_view, BoundedFreeSpaceMembershipBlockDecodeDenial,
+    BoundedRootRoutingBlockDecodeDenial, BoundedSegmentMembershipBlockDecodeDenial,
+    CurrentPhysicalRecordPlacement, DerivedFamilyRootDirectoryBinding, DurableArtifactCrc32c,
+    DurableExtentManifest, DurableExtentRecordPlacement, DurableFreeSpaceManifestHeader,
+    DurableInlineRecordPlacement, DurablePhysicalRootManifest, DurablePhysicalRootManifestBuilder,
+    FreeSpaceBlockReference, FreeSpaceHeaderScopeIdentity, FreeSpaceKey,
+    FreeSpaceMembershipBlockDecodeLimits, FreeSpaceMembershipBlockScopeIdentity,
+    FreeSpaceRoutingDenial, IndexedThroughBlobPublication, InlinePageFreeFrontier,
+    ManifestBlockReference, MembershipManifestDenial, PhysicalFreeSpaceMembershipBlock,
     PhysicalInventoryTranscriptBuilderV1, PhysicalInventoryTranscriptDenial,
-    PhysicalInventoryTranscriptV1, PhysicalManifestUniverseBuilder, PhysicalReclaimRegion,
-    PhysicalReclaimRegionDenial, PhysicalRootManifest, PhysicalRootManifestRebuildRow,
-    PhysicalRootManifestRebuildSource, PhysicalRootManifestRebuildWitness,
-    PhysicalRootManifestVocabulary, PhysicalRootRoutingBlock, PhysicalRootRoutingBlockView,
-    PhysicalSegmentMembershipBlock, PhysicalTierClass, PhysicalTreeIdentity,
-    ReclaimedByteInterpretation, RecordAllocationClass, RecordAnchor, RecordAnchorAdvance,
-    RecordAnchorAdvanceDenial, RecordAnchorName, RecordAnchorTable, RecordFreeSpaceManifestEntry,
-    RecordFreeSpaceRegion, RecordSegmentPageManifestEntry, ReleaseCustodyHeadBlockReferenceV1,
-    ReleaseCustodyHeadBlockV1, ReleaseCustodyHeadBlockViewV1, ReleaseCustodyHeadControlIdentityV1,
-    ReleaseCustodyHeadDenial, ReleaseCustodyHeadEntryV1, ReleaseCustodyHeadKeyV1,
-    ReleaseCustodyHeadMutationV1, ReleaseCustodyHeadNodeWriteV1, ReleaseCustodyHeadPathNodeV1,
-    ReleaseCustodyHeadRosterDigestV1, ReleaseCustodyHeadTransitionLimitsV1,
-    ReleaseCustodyHeadTransitionV1, RootManifestDenial, RootRoutingBlockDecodeLimits,
-    RootRoutingBlockDenial, RootRoutingBlockPreflight, RootRoutingBlockScopeIdentity,
-    RootRoutingCoordinateKey, SegmentManifestBlockReference, SegmentManifestEntry,
-    SegmentManifestVocabulary, SegmentMembershipBlockDecodeLimits, SegmentMembershipBlockDenial,
-    SegmentMembershipBlockScopeIdentity, SegmentPageKey, SegmentPageManifestEntry,
-    SelectedRecordContentClass, SelectedRecordRouteMetadata, MAXIMUM_RECORD_ANCHORS,
-    MAXIMUM_ROOT_MANIFEST_FRAME_BYTES, RECORD_ANCHOR_NAME_BYTES,
-};
-pub use offline_verifier::{
-    InMemoryModelLayoutObservation, InMemoryModelLayoutObservationSource, ManifestTraversalReport,
-    MinimalManifestVerifierReport, OfflineManifestCodec, OfflinePhysicalVerifier,
-    OfflineVerifierCounterSnapshot, OfflineVerifierDenial, OfflineVerifierDenialKind,
-    OfflineVerifierLayoutObservation, OfflineVerifierObservationSource, PersistedExtentBytes,
-    PersistedPageBytes, PersistedPhysicalLayout, PersistedPhysicalLayoutBuilder,
-    PhysicalLayoutReport,
+    PhysicalInventoryTranscriptV1, PhysicalRootRoutingBlock, PhysicalRootRoutingBlockView,
+    PhysicalSegmentMembershipBlock, PhysicalTierClass, PhysicalTreeIdentity, RecordAllocationClass,
+    RecordAnchor, RecordAnchorAdvance, RecordAnchorAdvanceDenial, RecordAnchorName,
+    RecordAnchorTable, RecordFreeSpaceManifestEntry, RecordFreeSpaceRegion,
+    RecordSegmentPageManifestEntry, ReleaseCustodyHeadBlockReferenceV1, ReleaseCustodyHeadBlockV1,
+    ReleaseCustodyHeadBlockViewV1, ReleaseCustodyHeadControlIdentityV1, ReleaseCustodyHeadDenial,
+    ReleaseCustodyHeadEntryV1, ReleaseCustodyHeadKeyV1, ReleaseCustodyHeadMutationV1,
+    ReleaseCustodyHeadNodeWriteV1, ReleaseCustodyHeadPathNodeV1, ReleaseCustodyHeadRosterDigestV1,
+    ReleaseCustodyHeadTransitionLimitsV1, ReleaseCustodyHeadTransitionV1, RootManifestDenial,
+    RootRoutingBlockDecodeLimits, RootRoutingBlockDenial, RootRoutingBlockPreflight,
+    RootRoutingBlockScopeIdentity, RootRoutingCoordinateKey, SegmentManifestBlockReference,
+    SegmentMembershipBlockDecodeLimits, SegmentMembershipBlockDenial,
+    SegmentMembershipBlockScopeIdentity, SegmentPageKey, SelectedRecordContentClass,
+    SelectedRecordRouteMetadata, MAXIMUM_RECORD_ANCHORS, MAXIMUM_ROOT_MANIFEST_FRAME_BYTES,
+    RECORD_ANCHOR_NAME_BYTES,
 };
 pub use page_record::{
     append_inline_records_owned, append_unsealed_inline_records, decode_inline_record,
     encode_inline_page, encode_unsealed_inline_page, inspect_inline_page,
     inspect_inline_page_records, rebase_inline_page_generation, AppendedInlineRecord,
     InlinePageDenial, InlinePageGeometry, InlinePageRecordDescriptor, InlineRecordAppend,
-    InlineRecordRange, PageRecordCounterSnapshot, PageRecordDenial, PageRecordDenialKind,
-    PhysicalPageRecordAuthority, RecordAppendReport, RecordLocateReport, SlotAppendRequest,
-    SlotDirectory, SlotDirectoryEntry, SlotDirectoryEntryState, DURABLE_INLINE_PAGE_PREFIX_BYTES,
-    DURABLE_INLINE_SLOT_BYTES,
+    InlineRecordRange, DURABLE_INLINE_PAGE_PREFIX_BYTES, DURABLE_INLINE_SLOT_BYTES,
 };
-pub use payload::{PhysicalPayloadView, PhysicalPayloadViewAdmission};
 pub use physical_data_frame_identity::{
     certified_absent_prior_image_digest, write_persisted_physical_data_frame_identity,
     PersistedPhysicalDataFrameSubject,
@@ -314,10 +220,9 @@ pub use physical_work_obligation::PhysicalWorkObligationIdentity;
 pub use placement::{RecordArtifactFile, RecordArtifactFileName, RecordFrameCoordinate};
 pub use record_framing::{
     decode_data_frame_page_lsn, durable_artifact_checksum, durable_frame_seal,
-    encode_data_frame_page_lsn, DurableFrameDenial, DurableFrameKind, FramedRecordPayload,
-    FramedRecordView, PhysicalPageLsn, RecordPagePayload, RecordPlacementClass,
-    RecordPlacementWitness, SealedDataFrame, UnsealedDataFrame, DURABLE_FRAME_HEADER_BYTES,
-    FRAME_SCHEMA, STORE_FORMAT_VERSION,
+    encode_data_frame_page_lsn, DurableFrameDenial, DurableFrameKind, PhysicalPageLsn,
+    SealedDataFrame, UnsealedDataFrame, DURABLE_FRAME_HEADER_BYTES, FRAME_SCHEMA,
+    STORE_FORMAT_VERSION,
 };
 pub use record_identity::PersistedRecordIdentity;
 pub use recovery_projection::{
@@ -336,11 +241,10 @@ pub use recovery_projection::{
     SourceCopyPublicationWireDenial, MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES,
 };
 pub use reference::{
-    CheckpointAdjacencyPosture, CurrentRootManifestAdmission, ManifestMembershipDenial,
-    ManifestMembershipProof, PhysicalFutureChunkId, PhysicalFutureChunkReference,
-    PhysicalReference, PhysicalReferenceAdmissionWitness, PhysicalReferenceAuthority,
-    PhysicalReferenceAuthorityScope, PhysicalReferenceDenialKind, PhysicalReferenceKind,
-    PhysicalReferenceScope, PhysicalReferenceValidationCounterSnapshot,
+    CheckpointAdjacencyPosture, CurrentRootManifestAdmission, PhysicalFutureChunkId,
+    PhysicalFutureChunkReference, PhysicalReference, PhysicalReferenceAdmissionWitness,
+    PhysicalReferenceAuthority, PhysicalReferenceAuthorityScope, PhysicalReferenceDenialKind,
+    PhysicalReferenceKind, PhysicalReferenceScope, PhysicalReferenceValidationCounterSnapshot,
     PhysicalReferenceValidationDenial, PhysicalReferenceValidationWitness, PhysicalScopeFamily,
     RootManifestIntegrityPosture, RootPublicationValidationWitness, StalePhysicalReference,
 };

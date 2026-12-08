@@ -9,7 +9,7 @@
 //! remain behind their owning boundaries.
 //!
 //! ```compile_fail
-//! use worth_store::physical_format::InMemoryPhysicalFormatModel;
+//! use worth_store::physical_format::BootstrapCatalog;
 //! ```
 
 mod directory_scrub;

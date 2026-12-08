@@ -6,10 +6,7 @@ use worth_store::physical_runtime::{
     ProcessRuntimeCounterSnapshot, RuntimeIdentity, StoreRecordPerformanceReceipt,
 };
 use worth_store_physical_backend::QualifiedFilesystemMedia;
-use worth_store_physical_format::{
-    store_namespace::StableStoreIdentity, InMemoryPhysicalFormatModel,
-    InMemoryPhysicalFormatReplayArtifact, PersistedPhysicalLayout, PhysicalBinaryEncodingWitness,
-};
+use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
 fn admit_identity(identity: RuntimeIdentity) {
     let _runtime = PhysicalStore::admit(identity);
@@ -23,42 +20,8 @@ fn admit_diagnostics(diagnostics: ProcessRuntimeCounterSnapshot) {
     let _runtime = PhysicalStore::admit(diagnostics);
 }
 
-fn admit_model(model: InMemoryPhysicalFormatModel) {
-    let _runtime = PhysicalStore::admit(model);
-}
-
-fn admit_replay(replay: InMemoryPhysicalFormatReplayArtifact) {
-    let _runtime = PhysicalStore::admit(replay);
-}
-
-fn admit_layout(layout: PersistedPhysicalLayout) {
-    let _runtime = PhysicalStore::admit(layout);
-}
-
-fn serve_model(model: InMemoryPhysicalFormatModel, request: PhysicalRecordInitialization) {
-    let _serving = model.initialize_record_store(request);
-}
-
-fn serve_replay(
-    replay: InMemoryPhysicalFormatReplayArtifact,
-    request: PhysicalRecordInitialization,
-) {
-    let _serving = replay.initialize_record_store(request);
-}
-
-fn serve_layout(layout: PersistedPhysicalLayout, request: PhysicalRecordInitialization) {
-    let _serving = layout.initialize_record_store(request);
-}
-
 fn serve_backend(media: QualifiedFilesystemMedia, request: PhysicalRecordInitialization) {
     let _serving = media.initialize_record_store(request);
-}
-
-fn serve_format_witness(
-    witness: PhysicalBinaryEncodingWitness,
-    request: PhysicalRecordInitialization,
-) {
-    let _serving = witness.initialize_record_store(request);
 }
 
 fn serve_digest(digest: CanonicalDigestId, request: PhysicalRecordInitialization) {

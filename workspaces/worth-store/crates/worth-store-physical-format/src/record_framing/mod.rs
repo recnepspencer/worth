@@ -5,7 +5,6 @@ mod data_frame;
 mod durable_frame;
 #[cfg(test)]
 mod durable_frame_canonicality;
-mod framing;
 
 pub use data_frame::{SealedDataFrame, UnsealedDataFrame};
 pub use durable_frame::{
@@ -26,4 +25,3 @@ pub(crate) use durable_frame::{
 pub fn durable_artifact_checksum(bytes: &[u8]) -> u32 {
     crc32c::checksum(&[bytes])
 }
-pub use framing::*;
