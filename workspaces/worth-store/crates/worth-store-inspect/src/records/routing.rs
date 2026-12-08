@@ -41,6 +41,7 @@ impl Records<'_> {
         &self,
         visit: &mut dyn FnMut(CurrentPhysicalRecordPlacement) -> Result<(), Denial>,
     ) -> Result<u64, Denial> {
+        self.verify_inline_tail()?;
         let mut remaining = self.root.manifest.record_count();
         let blocks = if let Some(reference) = self.root.manifest.routing_root() {
             self.visit_manifest_blocks(
@@ -65,6 +66,21 @@ impl Records<'_> {
             return Err(Denial::damaged("root_record_count"));
         }
         Ok(blocks)
+    }
+
+    fn verify_inline_tail(&self) -> Result<(), Denial> {
+        let root = &self.root.manifest;
+        let Some(record) = root.last_inline_record() else {
+            return Ok(());
+        };
+        match self.lookup(record)? {
+            Some(CurrentPhysicalRecordPlacement::Inline(placement))
+                if Some(placement.segment_cell()) == root.last_inline_segment() =>
+            {
+                Ok(())
+            }
+            _ => Err(Denial::damaged("inline_tail_reference")),
+        }
     }
 
     fn read_routing(
