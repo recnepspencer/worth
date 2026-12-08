@@ -1,0 +1,20 @@
+[package]
+name = "worth-authz"
+description = "Pure relationship-based authorization, a maintained reachability closure, S8 row and field disclosure, and branch governance over a borrowed fact reader."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-id.workspace = true
+worth-value.workspace = true
+worth-expr.workspace = true
+worth-ptree.workspace = true
+
+[lints]
+workspace = true
