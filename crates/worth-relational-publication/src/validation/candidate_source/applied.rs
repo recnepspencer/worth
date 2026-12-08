@@ -331,6 +331,7 @@ fn prepare(
             views: logical,
             availability,
             home_target,
+            read_only: false,
         });
         let roots = participant.prepare_managed_source(&execution, &source)?;
         source.check_complete(&roots)?;
@@ -361,7 +362,7 @@ struct SourcePlan<'a> {
 
 /// Routing reads Native metadata, then grants projection only to the installed
 /// Source audience. Unrelated kinds in a mixed mutation are not Source reads.
-fn changed_source_records(
+pub fn changed_source_records(
     program: &contracts::validation::candidate_source::program::ManagedIndexSourceProgram,
     records: &[RecordRef],
     before: &InvariantStateView<'_>,

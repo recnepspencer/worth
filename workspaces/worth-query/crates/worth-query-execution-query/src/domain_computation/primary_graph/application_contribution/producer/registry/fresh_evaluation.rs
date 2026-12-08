@@ -180,9 +180,7 @@ where
         )
     });
     let external = operation.external_effect().is_declared();
-    let operation_admitted = operation.managed_index_reads().is_empty()
-        && !operation.has_shared_owner_managed_index_reads()
-        && admits_operation(reads, external);
+    let operation_admitted = admits_operation(reads, external);
     let expanded_source = B::MERGE_ONLY
         && (query.managed_index_selection().is_some()
             || query.component_selection().is_some()

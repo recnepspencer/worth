@@ -57,7 +57,13 @@ pub struct Mapping;
 #[worth_query(
     entity,
     aspects(PartFacts),
-    relations(PartFootprint, ChildFrame, PlacedOn, UsesGauge),
+    relations(
+        PartFootprint,
+        ChildFrame,
+        PlacedOn,
+        UsesGauge,
+        super::spatial_settlement_court::index::ItemMembership
+    ),
     reference(PartSchema, Records)
 )]
 pub struct Part;

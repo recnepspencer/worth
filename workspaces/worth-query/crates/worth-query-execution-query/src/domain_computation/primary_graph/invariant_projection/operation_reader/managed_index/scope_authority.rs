@@ -29,6 +29,7 @@ impl DeclaredScopeAuthority {
     pub(super) fn admit<Schema: ApplicationSchema, Operation, B>(
         reader: &WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,
         contracts: &WorthQueryCompiledApplicationOperationContracts,
+        own_only: bool,
     ) -> Result<Self, Failure>
     where
         B: ApplicationQueryBinding<Schema>,
@@ -37,6 +38,7 @@ impl DeclaredScopeAuthority {
             worth_query_declaration::facade::application_query::ApplicationQueryBindingReference::of::<Schema, B>();
         let peers: Vec<_> = contracts
             .shared_owner_managed_index_reads(&parent)
+            .filter(|_| !own_only)
             .cloned()
             .collect();
         let own =

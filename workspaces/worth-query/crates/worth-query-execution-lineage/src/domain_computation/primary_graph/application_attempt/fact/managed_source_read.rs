@@ -3,6 +3,7 @@ use crate::domain_computation::primary_graph::access_strategy::realized_footprin
     CapturedManagedInfluence, CheckedRealizedSource,
 };
 use std::sync::Arc;
+use worth_execution::ExecutionRequest;
 use worth_query_execution_contracts::facade::ManagedHistoryRelevanceDenial as HistoryDenial;
 use worth_relational::facade::{
     history::{
@@ -12,6 +13,7 @@ use worth_relational::facade::{
     identity::EntityId,
     runtime::{ManagedIndexSourceObservation, RelationalRuntime},
     snapshots::SnapshotHandle,
+    transactions::RelationalExecutionDenialCause,
 };
 
 /// Descriptive locator within the already checked schema/runtime/branch affinity.
@@ -22,6 +24,8 @@ pub struct ManagedSourceReadKey {
     pub authorization: [u8; 32],
     pub scope: EntityId,
     pub influence: Option<ManagedInfluenceOrigin>,
+    pub previous_output: bool,
+    pub applied_prefix: bool,
 }
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ManagedInfluenceOrigin {
@@ -39,8 +43,15 @@ pub struct ManagedSourceRead {
     /// Candidate support of a read a coupled decision took from this
     /// committed observation; never part of the observation's identity.
     alignment: Option<Arc<super::AppliedSourceAlignment>>,
+    candidate: Option<Arc<CandidateSource>>,
     _allocation: Arc<crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation>,
 }
+struct CandidateSource {
+    publication:
+        Arc<worth_query_execution_runtime::facade::provider_session::WorthQueryAppliedSourceRead>,
+    positioned: std::sync::OnceLock<Arc<ManagedIndexSourceObservation>>,
+}
+
 pub struct CheckedManagedSource(CheckedSource);
 enum CheckedSource {
     Whole(Arc<ManagedIndexSourceObservation>),
@@ -73,6 +84,8 @@ impl ManagedSourceRead {
             key: ManagedSourceReadKey {
                 obligation,
                 authorization: authorization.identity(),
+                previous_output: false,
+                applied_prefix: false,
                 scope,
                 influence: influence.as_ref().map(|capture| ManagedInfluenceOrigin {
                     parameters,
@@ -84,6 +97,7 @@ impl ManagedSourceRead {
             authorization,
             influence,
             alignment: None,
+            candidate: None,
             _allocation: allocation,
         }
     }
@@ -93,6 +107,33 @@ impl ManagedSourceRead {
         self.alignment = Some(alignment);
         self
     }
+    /// The decision read the settled input basis even if its own output or
+    /// another coupled member subsequently writes the indexed Source.
+    pub fn for_previous_output(mut self) -> Self {
+        self.key.previous_output = true;
+        self
+    }
+
+    /// Read the maintained root prepared over this candidate, and retain
+    /// custody to position that observation only after its own publication.
+    pub fn with_applied_root(
+        mut self,
+        execution: &ExecutionRequest<'_, '_>,
+        alignment: Arc<super::AppliedSourceAlignment>,
+        publication: Arc<
+            worth_query_execution_runtime::facade::provider_session::WorthQueryAppliedSourceRead,
+        >,
+    ) -> Result<Self, RelationalExecutionDenialCause> {
+        self._allocation.claim_arc::<CandidateSource>(execution)?;
+        self.key.applied_prefix = true;
+        self.alignment = Some(alignment);
+        self.candidate = Some(Arc::new(CandidateSource {
+            publication,
+            positioned: std::sync::OnceLock::new(),
+        }));
+        Ok(self)
+    }
+
     pub fn applied_alignment(&self) -> Option<&Arc<super::AppliedSourceAlignment>> {
         self.alignment.as_ref()
     }
@@ -224,9 +265,16 @@ impl ManagedSourceRead {
         self.authorization
             .validate_current(runtime, execution, snapshot)
             .map_err(super::WorthQuerySourceCurrentnessFailure::OutputObservation)?;
-        if self.whole_source_is_current(runtime, execution, snapshot)? {
+        let native = match &self.candidate {
+            Some(candidate) => match candidate.positioned.get() {
+                Some(native) => native,
+                None => return Ok(None),
+            },
+            None => &self.native,
+        };
+        if Self::whole_source_is_current(runtime, execution, snapshot, native)? {
             return Ok(Some(CheckedManagedSource(CheckedSource::Whole(
-                Arc::clone(&self.native),
+                Arc::clone(native),
             ))));
         }
         match &self.influence {
@@ -238,16 +286,40 @@ impl ManagedSourceRead {
             None => Ok(None),
         }
     }
-    fn whole_source_is_current(
+    pub(crate) fn position_applied_root(
         &self,
+        runtime: &RelationalRuntime,
+        execution: &ExecutionRequest<'_, '_>,
+        snapshot: &SnapshotHandle,
+    ) -> Result<(), worth_relational::facade::runtime::ManagedIndexSourcePreparationDenial> {
+        use worth_relational::facade::runtime::{
+            DerivedRelationReadDenial, ManagedIndexSourcePreparationDenial as Stop,
+        };
+        let Some(candidate) = &self.candidate else {
+            return Ok(());
+        };
+        if candidate.positioned.get().is_none() {
+            let positioned = candidate
+                .publication
+                .observe_published(execution, runtime, snapshot)?;
+            self._allocation
+                .claim_arc::<ManagedIndexSourceObservation>(execution)
+                .map_err(|cause| Stop::Source(DerivedRelationReadDenial::Request(cause)))?;
+            let _ = candidate.positioned.set(Arc::new(positioned));
+        }
+        Ok(())
+    }
+
+    fn whole_source_is_current(
         runtime: &RelationalRuntime,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         snapshot: &SnapshotHandle,
+        native: &ManagedIndexSourceObservation,
     ) -> Result<bool, super::WorthQuerySourceCurrentnessFailure> {
         use super::WorthQuerySourceCurrentnessFailure as Stop;
         runtime
             .read_truth()
-            .managed_index_source_is_current(execution, snapshot, &self.native)
+            .managed_index_source_is_current(execution, snapshot, native)
             .map_err(|cause| match cause {
                 worth_relational::facade::runtime::ManagedIndexSourcePreparationDenial::Source(
                     worth_relational::facade::runtime::DerivedRelationReadDenial::Request(cause),

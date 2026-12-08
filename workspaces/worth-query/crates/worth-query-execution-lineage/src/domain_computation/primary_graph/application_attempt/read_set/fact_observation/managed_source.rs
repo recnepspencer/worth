@@ -11,6 +11,8 @@ fn retained_managed_source_fact_is_unbounded_for_the_comparator() {
         authorization: [2; 32],
         scope: EntityId::new(PartitionId::new(1), 1, 1),
         influence: None,
+        previous_output: false,
+        applied_prefix: false,
     });
     // An unbounded observation sends an accounted producer run in full; an
     // unaccounted run marks every call that read it. Neither carries it.

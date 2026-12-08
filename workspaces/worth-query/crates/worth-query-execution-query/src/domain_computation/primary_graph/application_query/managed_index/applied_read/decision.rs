@@ -25,7 +25,7 @@ use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 
 use super::super::{
-    admitted_read::DecisionSource,
+    admitted_read::{DecisionRows, DecisionSource},
     receiver::{BoundPlan, ResultValue},
     AppliedManagedIndexRead,
 };
@@ -38,12 +38,14 @@ pub(in super::super) fn read_decision<S, B>(
     association: WorthQueryInstalledManagedIndexParent,
     allocation: &Arc<SourceFactsAllocation>,
     native: &mut ApplicationQueryNativeAccess<'_>,
-) -> Result<(Vec<ResultValue<S, B>>, DecisionSource), Denial>
+    entities: bool,
+) -> Result<(DecisionRows<ResultValue<S, B>>, DecisionSource), Denial>
 where
     S: ApplicationSchema,
     B: ApplicationQueryBinding<S>,
     ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
 {
+    let source_name = association.definition().parts().name.clone();
     let lease = select_parent::<S, B>(
         execution,
         access,
@@ -52,6 +54,7 @@ where
         applied.candidate,
         applied.assembly,
         association,
+        entities,
         allocation,
         native,
     )?;
@@ -95,6 +98,13 @@ where
     })?;
     let (values, selection, tree) =
         projected.map_err(|cause| cause.into_source_query_stop(plan.query.name()))?;
+    let values = DecisionRows::new(
+        values,
+        tree.rows.iter().map(|row| row.entity_id()),
+        entities,
+        execution,
+        allocation,
+    )?;
     lease.rows(&plan.graph_work, request, identity)?;
     let support = lease.retain_support(execution)?;
 
@@ -103,7 +113,7 @@ where
         .ok_or(Denial::ForeignAssociation)?;
     let control =
         fact_conversion::SourceFactExpansionControl::in_request(*execution, Some(request));
-    let facts = retain_decision_facts(
+    let mut facts = retain_decision_facts(
         execution,
         &plan,
         applied,
@@ -116,6 +126,12 @@ where
         allocation,
         control,
     )?;
+    if let Some(fact) = support.retained_decision_source(execution, || {
+        applied.retain_candidate_read::<S, B>(execution, access, &plan, &source_name, allocation)
+    })? {
+        reserve_facts(execution, allocation, &mut facts, 1)?;
+        facts.push(fact);
+    }
     let authorization = Arc::clone(support.authorization());
     plan.graph_work
         .complete_query_read(

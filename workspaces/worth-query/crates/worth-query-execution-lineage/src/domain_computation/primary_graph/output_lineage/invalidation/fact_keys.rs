@@ -73,6 +73,7 @@ where
                 projection.key(|| Key::PersistentNameBirth(digest))?;
             }
         }
+        Fact::ManagedIndexSource { observation } if observation.key().previous_output => {}
         Fact::Aggregate { .. }
         | Fact::PersistentGroup { .. }
         | Fact::ManagedIndexSource { .. }

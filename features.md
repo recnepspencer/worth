@@ -205,6 +205,24 @@ In domains like CAD, biology, or legal documents, an object can split into two p
 WORTH maintains history-independent balanced tree indexes for ordered keys, text prefixes, 1D intervals, and 2D/3D spatial bounding boxes (including exact geometric refinement and non-poisoning infinite/unbounded bounds), multi-key 1→N posting-list managed indexes (`WorthQueryMultikeyIndexDomain` / `WorthQueryMultikeyIndexAdapter`) with exact, AND, OR, ordered range, and deterministic quantized integer BM25 top-k ranked probes (with branch-and-bound block upper-bound pruning and authorized-only corpus statistics), and also lets apps inject runtime-configured custom index providers through `HomeConfig`. Those same trees maintain associative **monoidal summary folds** (such as running inventory totals or bounding boxes) readable in `O(log N)` time — including over uncommitted candidate edits and over **pinned historical snapshots** via `snapshot.query(..)` and `snapshot.index::<I>()`. Directory checkpoints seal posting-list pages with content digests and basis, branch, and domain stamps, store each page body as one binary string, and write one index image per live branch head (an older root a reader still holds rebuilds its index from Source if it is read after a cold reopen) as bounded chunks made durable one at a time, so a checkpoint holds one index image and one chunk at a time rather than every index image plus a copy of all of them; a cold reopen reads back only the chunks of the indexes it opens. The first authorized read can use those pages and restore a flat inline Source directly from the checkpoint. Rejected posting material is rebuilt from available authoritative Source data (Arch Law 18).
 - **Tie in when:** Running 2-parent branch merges, pinning historical snapshots, or enforcing row-level authorization — index updates must stay incremental across merges, pinned reads must authorize at current branch head while serving the pinned root, top-k statistics must exclude unauthorized rows, and summary folds must refuse partial-visibility subtrees rather than leaking hidden rows.
 
+#### Decision reads and producer index bases
+
+An operation that declares a managed-index read can use
+`DecisionReader::index_query_entities::<Binding>(intent)` to receive typed
+entity handles and projections in canonical entity-key order. The decision
+observes its selected committed or applied basis, including an empty selection
+that a staged insert, move, or deletion changes. A ready native index can
+apply the candidate's Source delta to its maintained root before probing.
+
+A producer can declare `authored_source_managed_index_reads(...)` for fresh
+evaluation over approved authored Sources. An ordinary incremental producer
+can declare `prior_committed_output_index_reads(...)` to read its own
+operation's prior committed output alongside the authored Source delta
+observed during commit-invariant preparation. A merge-only producer can declare
+`settled_parent_basis_index_reads(...)` to read the target parent's committed
+output in a two-parent causal merge. Home opening checks the installed Source,
+Parent, and producer together for each declared read.
+
 ### Shared Expression Language
 A single metered, deterministic expression language powers query filters and workflow rules — supporting numbers, decimals, dates, booleans, and fast case-insensitive text search — without requiring apps to embed an external scripting engine.
 - **Tie in when:** Adding new filter rules, computed conditions, or workflow guards — reuse the shared expression engine rather than inventing a separate evaluator.

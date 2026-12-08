@@ -38,6 +38,7 @@ impl DeclaredProducerBinding {
                     .to_vec(),
             output_role: <Binding::OutputRole as WorthQueryApplicationOutputRole>::NAME.to_owned(),
             operation: Binding::Operation::IDENTITY.to_owned(),
+            operation_name: Binding::Operation::descriptor().operation_name().to_owned(),
             handler_identity: Binding::Operation::HANDLER_IDENTITY.to_owned(),
             provider_identity: Binding::Provider::SEMANTIC_IDENTITY.to_owned(),
             applicability: Binding::APPLICABILITY.to_vec(),
@@ -54,6 +55,10 @@ impl DeclaredProducerBinding {
             fresh_evaluation: Binding::FRESH_EVALUATION,
             merge_only: Binding::MERGE_ONLY,
             settled_upstream_families: Binding::SETTLED_UPSTREAM_FAMILIES.iter().copied().collect(),
+            managed_index_reads: Binding::MANAGED_INDEX_READS
+                .iter()
+                .map(|read| (read.basis, (read.reference)()))
+                .collect(),
             source_scope: {
                 type Source<S, B> = <<B as WorthQueryApplicationProducerBinding<S>>::OutputFamily as WorthQueryProducerOutputFamily<S>>::Source;
                 let field =
@@ -119,12 +124,14 @@ impl DeclaredProducerBinding {
             && self.fresh_evaluation == expected.fresh_evaluation
             && self.merge_only == expected.merge_only
             && self.settled_upstream_families == expected.settled_upstream_families
+            && self.managed_index_reads == expected.managed_index_reads
             && self.input_capture == expected.input_capture
             && self.output_equivalence == expected.output_equivalence
             && self.binding_type == expected.binding_type
             && self.source_type == expected.source_type
             && self.operation_binding_type == expected.operation_binding_type
             && self.operation_type == expected.operation_type
+            && self.operation_name == expected.operation_name
             && self.output_contract_type == expected.output_contract_type
             && self.provider_type == expected.provider_type
     }

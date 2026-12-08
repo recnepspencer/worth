@@ -3434,11 +3434,9 @@ worth_query_execution_lineage::domain_computation::primary_graph::invariant_proj
 worth_query_execution_lineage::domain_computation::primary_graph::invariant_projection::operation_reader::decision_plan::body_retirement
 worth_query_execution_lineage::domain_computation::primary_graph::invariant_projection::operation_reader::decision_plan::body_selection
 worth_query_execution_lineage::domain_computation::primary_graph::invariant_projection::operation_reader::decision_plan::indexed_selection::selection_denial
-worth_query_execution_lineage::domain_computation::primary_graph::invariant_projection::operation_reader::decision_plan::native_decision
 worth_query_execution_lineage::domain_computation::primary_graph::invariant_projection::operation_reader::decision_plan::native_decision::NativeDecision
 worth_query_execution_lineage::domain_computation::primary_graph::invariant_projection::operation_reader::decision_plan::native_decision::NativeDecision::observe_declared_writes
 worth_query_execution_lineage::domain_computation::primary_graph::invariant_projection::operation_reader::decision_plan::native_decision::NativeDecision::tracked_field
-worth_query_execution_lineage::domain_computation::primary_graph::invariant_projection::operation_reader::decision_plan::native_decision::admit_target
 worth_query_execution_lineage::domain_computation::primary_graph::invariant_projection::operation_reader::decision_plan::operation_body
 worth_query_execution_lineage::domain_computation::primary_graph::invariant_projection::operation_reader::decision_plan::orbit
 worth_query_execution_lineage::domain_computation::primary_graph::invariant_projection::operation_reader::decision_plan::owned_children
@@ -5090,7 +5088,6 @@ worth_query_execution_query::domain_computation::primary_graph::application_quer
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::admitted_read::decision::DecisionSource
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::admitted_read::decision::fold
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::admitted_read::decision::fold::fold_decision
-worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::admitted_read::decision::read_decision
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::admitted_read::read_source_admitted
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::applied_alignment
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::applied_alignment::AppliedManagedIndexRead

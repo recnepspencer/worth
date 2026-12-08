@@ -54,6 +54,9 @@ pub struct SourceQueryReaderAccess<'a, Schema: 'static> {
     pub request: &'a WorthQueryRequestScope,
     pub applied_participants: Option<&'a dyn crate::domain_computation::primary_graph::provider::AppliedOutputParticipants>,
     pub(in super::super) authored_prefix: bool,
+    pub(in super::super) producer_index_reads: &'static [
+        super::managed_index::WorthQueryProducerManagedIndexRead
+    ],
     pub applied_source_publication: Option<applied::AppliedSourcePublicationLoan>,
     /// The live coupled assembly a producer decision's applied candidate came
     /// from; it certifies alignment and lends the actual applied Source.
@@ -178,5 +181,16 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
         self.with_resolved_plan::<Binding, _, _>(
             execution, &installed, parameters, &principal, &scope, None, native, consume,
         )
+    }
+}
+
+impl<S: worth_query_installation::facade::ApplicationSchema> SourceQueryReaderAccess<'_, S> {
+    pub(in super::super) fn producer_index_basis<B: worth_query_declaration::facade::application_query::ApplicationQueryBinding<S>>(
+        &self,
+    ) -> Option<super::managed_index::ProducerIndexBasis> {
+        self.producer_index_reads
+            .iter()
+            .find(|read| read.binding == B::IDENTITY)
+            .map(|read| read.basis)
     }
 }

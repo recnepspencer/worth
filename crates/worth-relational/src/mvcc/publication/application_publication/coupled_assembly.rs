@@ -30,6 +30,7 @@ mod candidate_names;
 mod continuation;
 mod managed_source;
 mod managed_source_alignment;
+mod managed_source_root;
 mod settlement_roster;
 pub use continuation::RelationalCoupledProducerContinuation;
 pub use managed_source_alignment::ManagedIndexParentReadFootprint;

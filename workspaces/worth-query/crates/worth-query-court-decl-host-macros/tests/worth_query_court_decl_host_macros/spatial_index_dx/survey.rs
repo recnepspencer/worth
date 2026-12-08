@@ -103,12 +103,14 @@ fn survey(
     reader: &mut DecisionReader<'_, '_, '_, SpatialSchema, SurveyModelBinding>,
 ) -> Result<Target<SpatialSchema, Model>, HandlerExecutionDenial> {
     let model = reader.resolve_entity(ModelRow::COL.model_id, input.model.clone())?;
-    let whole = reader.index_root_summary::<EdgeBoxes, _>(everywhere())?;
-    let range =
-        reader.index_range_summary::<EdgeBoxes, _>(everywhere(), input.first..=input.last)?;
-    observe(|observed| {
-        observed.decision = Some((whole.into_summary(), range.into_summary()));
-    });
+    if !super::decision_hits::observe(reader)? {
+        let whole = reader.index_root_summary::<EdgeBoxes, _>(everywhere())?;
+        let range =
+            reader.index_range_summary::<EdgeBoxes, _>(everywhere(), input.first..=input.last)?;
+        observe(|observed| {
+            observed.decision = Some((whole.into_summary(), range.into_summary()));
+        });
+    }
     reader.entity(&model, Model::reference())?;
     reader.field(&model, ModelRow::COL.surveyed)?;
     reader.mutation_target(&model)

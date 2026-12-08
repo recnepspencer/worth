@@ -171,7 +171,7 @@ pub struct EdgeView {
 #[worth_query(
     schema = SpatialSchema, context = Studio, namespace = SPATIAL, member,
     result = EdgeView, public = true, root = Edge, scope = ModelRow::COL.model_id, root_path(ModelEdges),
-    order_by(EdgeView::id(), Ascending), limits = 4096,
+    order_by(EdgeView::id(), Ascending), limits = 8192,
 )]
 pub struct ReadEdges {
     #[worth_query(scope)]
@@ -184,6 +184,9 @@ pub struct ReadEdges {
     schema = SpatialSchema, record = Edge, source = ReadEdgesBinding,
     probe = WorthQueryBox3DF64, namespace = "spatial.dx.edge_boxes", version = 1,
     summary = WorthQuerySpatialBox3D,
+    maintenance = worth_query_decl::facade::application_query::ApplicationManagedIndexMaintenance::Native {
+        cold: worth_query_decl::facade::application_query::ApplicationManagedIndexColdSource::AdmitRebuild,
+    },
 )]
 pub struct EdgeBoxes;
 

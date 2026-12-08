@@ -150,6 +150,25 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>
     }
 }
 impl<S: ApplicationSchema> WorthQueryInstalledApplicationSchema<S> {
+    #[doc(hidden)]
+    pub fn managed_index_parent_meaning(
+        &self,
+        parent: &worth_query_declaration::facade::application_query::ApplicationQueryBindingReference,
+    ) -> Option<Arc<WorthQueryInstalledManagedIndexAccessContract>> {
+        let identity = parent.parts().binding.as_str();
+        let binding = self.query_catalog.get_binding(identity)?;
+        if !parent.matches_descriptor(binding.descriptor()) {
+            return None;
+        }
+        let query = binding.query();
+        let selection = query.read_graph().managed_index_selection()?;
+        let compiled = self
+            .query_catalog
+            .get_managed_index(&selection.parts().index)?;
+        let installed = compiled.parents.get(identity)?;
+        Arc::ptr_eq(&query, &installed.query()).then(|| Arc::clone(&installed.access))
+    }
+
     /// Erase marker types only after resolving the actual typed Parent and its selector.
     pub fn installed_managed_index_parent<Q: ApplicationQueryBinding<S>, Stop>(
         &self,

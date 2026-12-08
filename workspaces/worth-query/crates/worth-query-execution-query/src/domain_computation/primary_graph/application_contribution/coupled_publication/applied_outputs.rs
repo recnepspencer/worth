@@ -7,6 +7,10 @@ use crate::domain_computation::primary_graph::{
     provider::AppliedOutputParticipants,
 };
 impl<S: ApplicationSchema> AppliedOutputParticipants for CoupledApplicationAssembly<'_, '_, '_, S> {
+    fn has_settled_parent_basis(&self) -> bool {
+        self.causal_merge
+    }
+
     fn verified_upstream(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

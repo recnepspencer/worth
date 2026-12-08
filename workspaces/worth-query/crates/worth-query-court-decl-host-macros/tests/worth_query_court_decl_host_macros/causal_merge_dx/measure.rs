@@ -340,6 +340,7 @@ impl OperationHandler<PartSchema, RemeasureBinding> for Measurer {
     ) -> Result<Target<Footprint>, Failure> {
         measuring()?;
         self.record(MeasureEvent::Preserved(input.part));
+        super::spatial_settlement_court::incremental::probe(input.part, reader)?;
         if self.trace.is_some() {
             let part = reader
                 .resolve_entity(PartRow::COL.id, input.part)

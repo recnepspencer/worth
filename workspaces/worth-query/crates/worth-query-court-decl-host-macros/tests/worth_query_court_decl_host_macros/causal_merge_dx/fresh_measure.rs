@@ -25,7 +25,7 @@ use worth_query_host::facade::{application_contribution::*, primary_graph::*};
     outputs = FreshRemeasureOutputs, require_from_query = ReadPartQuery,
     access(
         read_entities: [Part, Frame, Footprint, Gauge];
-        read_fields: [PartRow::COL.id, FootprintRow::COL.area, GaugeRow::COL.part, GaugeRow::COL.adjustment];
+        read_fields: [PartRow::COL.id, FootprintRow::COL.area, GaugeRow::COL.part, GaugeRow::COL.adjustment, PartRow::COL.depth, PartRow::COL.width];
         read_relations: [PlacedOn, ChildFrame, PartFootprint, UsesGauge, GaugePart];
         writes: [FootprintRow::COL.area];
         reads_one_of: [MeasureOutcomeCases];
@@ -191,6 +191,7 @@ impl OperationHandler<PartSchema, FreshRemeasureBinding> for FreshMeasurer {
             }
             None => {}
         }
+        super::spatial_settlement_court::probe(input.part, reader)?;
         let mut area = input.area;
         if self.settled_inputs {
             let part = reader

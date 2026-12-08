@@ -211,6 +211,8 @@ where
     /// read through `DecisionReader::current_output` during settlement.
     const SETTLED_UPSTREAM_FAMILIES: &'static [&'static str] = &[];
 
+    const MANAGED_INDEX_READS: &'static [WorthQueryProducerManagedIndexRead] = &[];
+
     /// The pure input preparation owned by this family. Configuration installs
     /// its original handler through `producer_with_input_capture`.
     fn input_capture() -> Option<WorthQueryProducerInputCaptureContract<Schema>> {
@@ -225,6 +227,8 @@ where
     }
 }
 
+pub(crate) use super::super::application_query::managed_index::ProducerIndexBasis;
+pub use super::super::application_query::managed_index::WorthQueryProducerManagedIndexRead;
 pub mod input_capture;
 pub use input_capture::InputCaptureMeaning;
 pub use input_capture::{

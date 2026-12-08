@@ -8,6 +8,7 @@ use worth_query_execution_lineage::facade::primary_graph::output_lineage::consum
 };
 /// Borrow the actual assembly roster; descriptors never admit a provider attempt.
 pub trait AppliedOutputParticipants {
+    fn has_settled_parent_basis(&self) -> bool;
     /// Borrow the settled strict prerequisites of the deciding route.
     fn verified_upstream(
         &self,

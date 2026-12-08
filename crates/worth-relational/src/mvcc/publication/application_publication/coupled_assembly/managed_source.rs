@@ -51,6 +51,7 @@ impl RelationalAuthoredCoupledCandidate<'_> {
             return Err(Denial::ForeignSource);
         }
         ManagedIndexAppliedSourceRead::issue(execution, self.identity, pin.clone(), program, scope)
+            .map(|loan| loan.with_assembly(self))
     }
 }
 

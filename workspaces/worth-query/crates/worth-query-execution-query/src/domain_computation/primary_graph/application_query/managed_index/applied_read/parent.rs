@@ -39,6 +39,7 @@ where
         candidate,
         assembly,
         association,
+        false,
         allocation,
         native,
     )
@@ -52,6 +53,7 @@ pub(super) fn select_parent<'a, 'request, 'authority, S, B>(
     candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
     assembly: &RelationalAuthoredCoupledCandidate<'_>,
     association: WorthQueryInstalledManagedIndexParent,
+    compact_decision: bool,
     allocation: &Arc<SourceFactsAllocation>,
     native: &mut ApplicationQueryNativeAccess<'_>,
 ) -> Result<AppliedManagedSelectionLease<'a, 'request, 'authority>, Denial>
@@ -95,6 +97,7 @@ where
         &selector,
         before,
         &loan,
+        compact_decision,
         probe,
         allocation,
         native,

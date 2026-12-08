@@ -78,6 +78,7 @@ pub struct CoupledApplicationAssembly<
     settlement_demands: Option<&'a SettlementDemandPlanner<'a>>,
     settlement_roster: RefCell<BTreeSet<SettlementRoute>>,
     settlement_consumed_fresh: Cell<bool>,
+    causal_merge: bool,
     root: crate::domain_computation::primary_graph::provider::WorthQueryCoupledRoot, // attempt or settlement
     rounds: RefCell<synchronous_outputs::rounds::limits::ProducerRoundBudget>,
     writers: RefCell<Vec<CoupledWriter<'run, S>>>,
@@ -169,7 +170,12 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
     fn applied_position(&self) -> usize {
         self.authored.borrow().len() + self.writers.borrow().len() + self.successors.get()
     }
-    pub fn with_settlement_demands(mut self, planner: &'a SettlementDemandPlanner<'a>) -> Self {
+    pub fn with_settlement_demands(
+        mut self,
+        planner: &'a SettlementDemandPlanner<'a>,
+        causal_merge: bool,
+    ) -> Self {
+        self.causal_merge = causal_merge;
         assert!(self.root.settlement_root().is_some());
         self.settlement_demands = Some(planner);
         self
@@ -214,6 +220,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             demands,
             authored_captures,
             settlement_demands: None,
+            causal_merge: false,
             settlement_roster: RefCell::new(Default::default()),
             settlement_consumed_fresh: Cell::new(false),
             root,

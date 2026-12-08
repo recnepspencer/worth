@@ -79,3 +79,5 @@ pub use worth_query_execution_query::facade::primary_graph::ErasedProducerFragme
 pub use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 
 pub use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
+
+pub use worth_query_execution_query::facade::primary_graph::application_contribution::WorthQueryProducerManagedIndexRead;

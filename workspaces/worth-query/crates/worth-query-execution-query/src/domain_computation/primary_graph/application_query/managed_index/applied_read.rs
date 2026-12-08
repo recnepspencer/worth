@@ -135,6 +135,7 @@ pub fn select<'a, 'request, 'authority, S, I>(
     adapter: &Arc<dyn InstalledIndexProvider<S, I>>,
     before: &worth_relational::facade::runtime::RelationalPinnedRead,
     loan: &ManagedIndexAppliedSourceRead<'_>,
+    compact_decision: bool,
     probe: &AspectValue,
     allocation: &Arc<SourceFactsAllocation>,
     native: &mut ApplicationQueryNativeAccess<'_>,
@@ -152,6 +153,7 @@ where
         adapter,
         before,
         loan,
+        compact_decision,
         allocation,
         native,
     )?;

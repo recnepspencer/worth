@@ -74,13 +74,13 @@ pub use producer::{
     WorthQueryProducerDenialValue, WorthQueryProducerEvaluationIneligibility,
     WorthQueryProducerInputCaptureContract, WorthQueryProducerInputCaptureHandler,
     WorthQueryProducerInputReader, WorthQueryProducerInvariantRequirement,
-    WorthQueryProducerLifecyclePosture, WorthQueryProducerObservationReadContract,
-    WorthQueryProducerObservationReadDenial, WorthQueryProducerObservationReadOperation,
-    WorthQueryProducerOutputEquivalence, WorthQueryProducerOutputFamily, WorthQueryProducerSpec,
-    WorthQueryProjectedProducerDenial, WorthQueryRecordedProducerDenialEncodingRefusal,
-    WorthQueryRecordedProducerDenialValue, WorthQuerySelectedApplicationProducer,
-    WorthQueryUndeclaredProducerDenial, WorthQueryWorkflowAssessmentOutputFamily,
-    WorthQueryWorkflowAssessmentPosture,
+    WorthQueryProducerLifecyclePosture, WorthQueryProducerManagedIndexRead,
+    WorthQueryProducerObservationReadContract, WorthQueryProducerObservationReadDenial,
+    WorthQueryProducerObservationReadOperation, WorthQueryProducerOutputEquivalence,
+    WorthQueryProducerOutputFamily, WorthQueryProducerSpec, WorthQueryProjectedProducerDenial,
+    WorthQueryRecordedProducerDenialEncodingRefusal, WorthQueryRecordedProducerDenialValue,
+    WorthQuerySelectedApplicationProducer, WorthQueryUndeclaredProducerDenial,
+    WorthQueryWorkflowAssessmentOutputFamily, WorthQueryWorkflowAssessmentPosture,
 };
 pub use request_execution::query_test_execution_authority_for_test;
 pub use request_execution::WorthQueryForeignAdvancementPhase;

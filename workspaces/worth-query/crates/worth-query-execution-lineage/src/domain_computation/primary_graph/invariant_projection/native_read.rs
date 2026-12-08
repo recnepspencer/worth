@@ -68,6 +68,27 @@ impl<S, E> WorthQueryInvariantEntityIdentity<S, E> {
     }
 }
 impl NativeRead<'_, '_> {
+    /// Types a root already admitted and projected by the managed Parent.
+    pub fn managed_index_entity<S, E>(
+        &mut self,
+        id: EntityId,
+        entity: &Arc<str>,
+        kind: KindId,
+    ) -> WorthQueryInvariantEntityIdentity<S, E> {
+        self.scope.record(id);
+        WorthQueryInvariantEntityIdentity {
+            entity_id: id,
+            kind,
+            entity: Arc::clone(entity),
+            authority_identity: self.authority,
+            phase: self
+                .native
+                .candidate_identity()
+                .map(|id| id.qualification()),
+            _marker: PhantomData,
+        }
+    }
+
     pub fn local(&self, identity: NativeIdentity<'_>, entity: &str) -> bool {
         identity.local_to(
             self.authority,

@@ -48,6 +48,46 @@ def check (dir : System.FilePath) : IO (Except String Unit) := do
     replay (← Json.parse memory) false
     replay (← Json.parse directory) true
 
+private def hits (row : Json) : Except String (List Nat) := do
+  let values ← (← row.getObjVal? "hits").getArr?
+  values.toList.mapM Json.getNat?
+
+private def replayManaged (trace : Json) : Except String Unit := do
+  let rows ← (← trace.getObjVal? "states").getArr?
+  let [init, read, returned] := rows.toList | throw "expected one decision and its returned head"
+  if (← took init) ≠ "Init" || (← took read) ≠ "Read" || (← took returned) ≠ "Return" then
+    throw "unexpected managed settlement steps"
+  let basis ← (read.getObjVal? "basis").bind Json.getStr?
+  let selected : SemanticGit.CausalMergeSoundness.ManagedReadBasis ←
+    match basis with
+    | "authored" => pure .authored
+    | "parent" => pure .settledParent
+    | _ => throw "unadmitted managed read basis"
+  let beforeDepth ← number read "beforeDepth"
+  let beforeOutput ← number read "beforeOutput"
+  let candidate ← number read "candidateDepth"
+  let width ← number read "beforeWidth"
+  let probe ← number read "probe"
+  let some expected := spatialProbe selected true [beforeOutput] [candidate] (· == probe)
+    | throw "model refused the managed read"
+  if (← hits read) ≠ expected || (← hits returned) ≠ expected ||
+      (← number read "commits") ≠ 0 || (← number read "headDepth") ≠ beforeDepth ||
+      (← number read "headOutput") ≠ beforeOutput then
+    throw "the observed probe or its input head differs from the model"
+  let allowed ← (read.getObjVal? "allowed").bind Json.getBool?
+  let published := attempt 0 [width, candidate] (if allowed then some [width * candidate] else none)
+  if (← number returned "commits") ≠ head 0 published ||
+      (← number returned "headDepth") ≠ (if allowed then candidate else beforeDepth) ||
+      (← number returned "headOutput") ≠ (if allowed then width * candidate else beforeOutput) then
+    throw "the returned head differs from the model"
+
+def checkManaged (dir : System.FilePath) : IO (Except String Unit) := do
+  for name in ["authored", "parent", "refusal"] do
+    let trace ← IO.FS.readFile (dir / s!"managed_index_settlement_{name}.itf.json")
+    if let .error cause := (Json.parse trace).bind replayManaged then
+      return .error s!"{name}: {cause}"
+  return .ok ()
+
 open SemanticGit.CausalMergeSoundness in
 /-- The Rust courts retain an output before the settlement in the first
 three cases, and publish a fresh replacement before the later ordinary edit.
