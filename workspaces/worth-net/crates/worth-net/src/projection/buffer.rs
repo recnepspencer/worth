@@ -4,7 +4,7 @@ use tokio::sync::Notify;
 
 use super::{
     source::{DisclosedView, SourceClosed},
-    BackpressurePolicy, ProjectionDiffer,
+    BackpressurePolicy,
 };
 
 pub(super) enum BufferedProjection {
@@ -42,7 +42,7 @@ impl ProjectionBuffer {
     /// Returns false when the peer must reopen with a fresh snapshot.
     pub(super) fn observe(&self, next: DisclosedView) -> bool {
         let mut pending = self.pending.lock().unwrap();
-        if ProjectionDiffer::between(&pending.latest, &next).is_empty() {
+        if pending.latest.as_ref() == &next {
             return true;
         }
         if matches!(self.policy, BackpressurePolicy::Lagged { capacity } if pending.changes == capacity.get())
