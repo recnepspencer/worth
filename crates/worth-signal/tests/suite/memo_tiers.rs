@@ -5,7 +5,10 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_signal::{EvaluationMode, FreshNode, Graph, HistoryNode, NodeId, RecipeId, TierTwoCache};
+use worth_signal::{
+    AspectMask, Batch, Condition, EvaluationMode, FreshNode, Graph, HistoryNode, NodeId, Reading,
+    RecipeId, TierTwoCache,
+};
 
 use crate::{serial, set_inputs};
 
@@ -123,4 +126,102 @@ fn history_dependent_outputs_never_enter_the_memo() {
         ),
         (Some(&13), Some(&3))
     );
+}
+
+const SUM: RecipeId = RecipeId::new(2);
+
+/// Rows `writes` committed at stamp 1, and a memoized node summing keys 1..=2.
+fn summing(
+    cache: TierTwoCache<u64, i64>,
+    writes: &[(u64, i64)],
+) -> (Graph<u64, i64>, NodeId, worth_signal::SourceId) {
+    let mut graph = Graph::with_cache(cache);
+    let rows = graph.add_source();
+    let sum = FreshNode::new(move |reads| {
+        let mut total = 0;
+        reads.scan(rows, &1..=&2, |_, value| total += value)?;
+        Ok(total)
+    });
+    let sum = graph.add(sum.memoized(SUM)).expect("sum");
+    let mut batch = Batch::new();
+    for (key, value) in writes {
+        batch.put(rows, *key, *value, AspectMask::ALL);
+    }
+    graph.commit(crate::stamp(1), batch).expect("commit");
+    graph.settle_eager(&serial()).expect("settle");
+    (graph, sum, rows)
+}
+
+fn cache() -> TierTwoCache<u64, i64> {
+    TierTwoCache::new(NonZeroUsize::new(4).expect("nonzero"))
+}
+
+/// Two graphs whose scanned ranges have equal row counts and newest stamps
+/// but different rows: a range summary does not identify content across
+/// graphs, so the memo must never answer one scan with the other's output.
+#[test]
+fn shared_memo_never_answers_a_scan_over_different_rows_with_an_equal_summary() {
+    let (first, _, _) = summing(cache(), &[(1, 10)]);
+    let (second, sum, _) = summing(first.cache().expect("cache").clone(), &[(1, 20)]);
+    assert_eq!(second.peek(sum).expect("peek"), Some(&20));
+}
+
+/// Two graphs with one history that then remove different rows in the same
+/// commit are left with equal range summaries over different rows.
+#[test]
+fn graphs_removing_different_rows_never_share_a_memoized_scan() {
+    let (mut first, _, rows) = summing(cache(), &[(1, 10), (2, 20)]);
+    let mut batch = Batch::new();
+    batch.remove(rows, 1);
+    first.commit(crate::stamp(2), batch).expect("commit");
+    first.settle_eager(&serial()).expect("settle");
+
+    let (mut second, sum, rows) =
+        summing(first.cache().expect("cache").clone(), &[(1, 10), (2, 20)]);
+    let mut batch = Batch::new();
+    batch.remove(rows, 2);
+    second.commit(crate::stamp(2), batch).expect("commit");
+    second.settle_eager(&serial()).expect("settle");
+    assert_eq!(second.peek(sum).expect("peek"), Some(&10));
+}
+
+/// A memoized node gated by `When` records its gate once, also on a memo
+/// hit, and a node sharing its recipe under another gate never inherits it.
+#[test]
+fn memoized_when_gated_node_records_its_gate_once_and_never_lends_it() {
+    let mut graph: Graph<u64, i64> = Graph::with_cache(cache());
+    let input = graph.add_input(3).expect("input");
+    let gated = |graph: &mut Graph<u64, i64>| {
+        let flag = graph.add_input(1).expect("flag");
+        let node = FreshNode::new(move |reads| Ok(reads.get(input)? * 2)).memoized(DOUBLE);
+        let node = graph
+            .add(node.gated(Condition::When {
+                node: flag,
+                holds: |on| *on == 1,
+            }))
+            .expect("gated");
+        (flag, node)
+    };
+    let (first_flag, first) = gated(&mut graph);
+    graph.settle_eager(&serial()).expect("settle");
+    let (second_flag, second) = gated(&mut graph);
+    assert_eq!(
+        graph.settle_eager(&serial()).expect("settle").memo_hits(),
+        1
+    );
+
+    let read_nodes = |graph: &Graph<u64, i64>, node| -> Vec<NodeId> {
+        let explained = graph.explain(node).expect("explain");
+        explained
+            .readings
+            .iter()
+            .map(|reading| match reading {
+                Reading::Node { node, .. } => *node,
+                other => panic!("unexpected reading {other:?}"),
+            })
+            .collect()
+    };
+    assert_eq!(read_nodes(&graph, first), [first_flag, input]);
+    assert_eq!(read_nodes(&graph, second), [second_flag, input]);
+    assert_eq!(graph.peek(second).expect("peek"), Some(&6));
 }

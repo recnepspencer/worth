@@ -2,11 +2,18 @@
 //! what they read rather than by where they ran.
 //!
 //! An entry records a recipe's exact reads — each read's target and the
-//! value, row or range summary it saw — and the output they produced. A
-//! fresh node naming the recipe reuses the output when every recorded read
-//! would see the same content now, in its own graph. Only [`FreshNode`]s can
-//! name a recipe, so a history-dependent output, which is a fact about one
-//! node's past rather than about its reads, never enters or leaves the memo.
+//! value or row it saw — and the output they produced. A fresh node naming
+//! the recipe reuses the output when every recorded read would see the same
+//! content now, in its own graph. Only [`FreshNode`]s can name a recipe, so a
+//! history-dependent output, which is a fact about one node's past rather
+//! than about its reads, never enters or leaves the memo.
+//!
+//! An evaluation that scanned a range is never memoized. A range summary
+//! (row count and newest stamp) identifies the rows only within one graph's
+//! history: two graphs, or two forks, can remove different rows in the same
+//! commit and be left with equal summaries over different content. Within a
+//! graph, scans stay cheap to keep current through their Tier-1 range
+//! dependency.
 //!
 //! [`FreshNode`]: crate::FreshNode
 
@@ -77,13 +84,6 @@ enum Observed<K, V> {
         aspects: AspectMask,
         value: Option<V>,
     },
-    Range {
-        source: usize,
-        low: K,
-        high: K,
-        count: u64,
-        newest: Option<Stamp>,
-    },
 }
 
 impl<K, V> TierTwoCache<K, V> {
@@ -130,18 +130,23 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> TierTwoCa
     }
 
     /// The entry recording that `deps`, as `graph` holds them now, produced
-    /// `output`.
-    pub(crate) fn entry(graph: &Graph<K, V>, deps: &[Dep<K>], output: Option<V>) -> Entry<K, V> {
-        Entry {
-            reads: deps.iter().map(|dep| Observed::of(graph, dep)).collect(),
-            output,
-        }
+    /// `output`; none if they include a range scan.
+    pub(crate) fn entry(
+        graph: &Graph<K, V>,
+        deps: &[Dep<K>],
+        output: Option<V>,
+    ) -> Option<Entry<K, V>> {
+        let reads = deps
+            .iter()
+            .map(|dep| Observed::of(graph, dep))
+            .collect::<Option<_>>()?;
+        Some(Entry { reads, output })
     }
 }
 
 impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Observed<K, V> {
-    fn of(graph: &Graph<K, V>, dep: &Dep<K>) -> Self {
-        match dep {
+    fn of(graph: &Graph<K, V>, dep: &Dep<K>) -> Option<Self> {
+        Some(match dep {
             Dep::Node { node, tolerant, .. } => Self::Node {
                 node: *node,
                 tolerant: *tolerant,
@@ -161,19 +166,8 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Observed<
                     .get(key)
                     .map(|row| row.value.clone()),
             },
-            Dep::Range {
-                source, low, high, ..
-            } => {
-                let now = graph.sources[*source].rows.range_summary(low..=high);
-                Self::Range {
-                    source: *source,
-                    low: low.clone(),
-                    high: high.clone(),
-                    count: now.count(),
-                    newest: now.max_stamp(),
-                }
-            }
-        }
+            Dep::Range { .. } => return None,
+        })
     }
 
     /// Whether reading again in `graph` would see this content. A node not
@@ -191,16 +185,6 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Observed<
                 .sources
                 .get(*source)
                 .is_some_and(|rows| rows.rows.get(key).map(|row| &row.value) == value.as_ref()),
-            Self::Range {
-                source,
-                low,
-                high,
-                count,
-                newest,
-            } => graph.sources.get(*source).is_some_and(|rows| {
-                let now = rows.rows.range_summary(low..=high);
-                now.count() == *count && now.max_stamp() == *newest
-            }),
         }
     }
 
@@ -222,14 +206,6 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Observed<
                 aspects: *aspects,
                 read_at: Stamp::ZERO,
                 present: value.is_some(),
-            },
-            Self::Range {
-                source, low, high, ..
-            } => Dep::Range {
-                source: *source,
-                low: low.clone(),
-                high: high.clone(),
-                seen: Default::default(),
             },
         };
         graph.reobserved(&dep)

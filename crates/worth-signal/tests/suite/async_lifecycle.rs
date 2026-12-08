@@ -310,3 +310,13 @@ fn unknown_and_duplicate_obligations_are_refused() {
     );
     assert_eq!(table.remove(FETCH), Ok(Vec::new()));
 }
+
+#[test]
+fn invalidating_an_idle_obligation_changes_nothing_and_still_hydrates() {
+    let mut table = table(AsyncPolicy::once());
+    assert_eq!(at(&mut table, 4, Event::Invalidate), []);
+    assert_eq!(table.phase(FETCH).expect("phase"), Phase::Idle);
+    let hydrated = ObligationTable::hydrate(table.export()).expect("hydrate");
+    assert!(hydrated == table);
+    assert_eq!(at(&mut table, 5, waiter(1)), [start(0)]);
+}

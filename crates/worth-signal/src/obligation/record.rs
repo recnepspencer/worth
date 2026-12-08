@@ -175,7 +175,11 @@ impl Record {
         self.rerun = false;
     }
 
+    /// An idle obligation has nothing computed or published to go stale.
     fn invalidate(&mut self, now: Tick, commands: &mut Vec<Command>) {
+        if self.phase == Phase::Idle {
+            return;
+        }
         self.stale_since.get_or_insert(now);
         match (self.phase, self.policy.supersede) {
             (Phase::Running { attempt, .. }, Supersede::Restart) => {

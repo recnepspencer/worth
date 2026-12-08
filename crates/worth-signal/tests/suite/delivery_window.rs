@@ -133,3 +133,67 @@ fn unsubscribed_reader_is_refused_and_owed_no_wake() {
         Err(Error::UnknownSubscriber { subscriber: 0 })
     );
 }
+
+/// A callback that unwinds must not leave its signal marked as running:
+/// the next wake still runs it.
+#[test]
+fn unwinding_dirty_callback_still_runs_on_the_next_wake() {
+    let mut window = window(4);
+    let reader = window.subscribe();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
+    window
+        .on_dirty(reader, move || {
+            if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+                panic!("first wake unwinds");
+            }
+        })
+        .expect("on_dirty");
+    let wakes = window.publish(1);
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| wakes.notify()));
+    assert!(unwound.is_err());
+    window.poll(reader).expect("poll");
+    window.publish(2).notify();
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+/// Four threads publish 2,000 items each while the subscriber's callback,
+/// run on whichever thread delivers the wake, drains the window. Every item
+/// must reach the subscriber: a lost wake would strand the last ones.
+#[test]
+fn concurrent_publishers_never_lose_a_dirty_wake() {
+    const PER_THREAD: u64 = 2_000;
+    let shared = Arc::new(Mutex::new(DeliveryWindow::new(
+        NonZeroUsize::new(1 << 14).expect("nonzero"),
+    )));
+    let reader = shared.lock().expect("lock").subscribe();
+    let received = Arc::new(AtomicUsize::new(0));
+    let (inner, count) = (Arc::clone(&shared), Arc::clone(&received));
+    let drain = move || {
+        let delivery = inner.lock().expect("lock").poll(reader).expect("poll");
+        match delivery {
+            Delivery::Items(items) => count.fetch_add(items.len(), Ordering::SeqCst),
+            Delivery::Lagged { missed } => panic!("lagged by {missed}"),
+        };
+    };
+    shared
+        .lock()
+        .expect("lock")
+        .on_dirty(reader, drain)
+        .expect("on_dirty");
+    let publishers: Vec<_> = (0..4)
+        .map(|_| {
+            let shared = Arc::clone(&shared);
+            std::thread::spawn(move || {
+                for item in 0..PER_THREAD {
+                    let wakes = shared.lock().expect("lock").publish(item);
+                    wakes.notify();
+                }
+            })
+        })
+        .collect();
+    for publisher in publishers {
+        publisher.join().expect("publisher");
+    }
+    assert_eq!(received.load(Ordering::SeqCst), 4 * PER_THREAD as usize);
+}

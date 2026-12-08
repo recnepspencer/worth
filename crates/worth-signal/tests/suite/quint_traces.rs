@@ -124,6 +124,7 @@ fn obligation_lifecycle_trace_matches_the_committed_model_trace() {
         },
     };
     let script: Vec<(Event, &str, i64, bool, u64)> = vec![
+        (Event::Invalidate, "invalidate", 0, true, 0),
         (
             Event::Await {
                 waiter: WaiterId::new(1),

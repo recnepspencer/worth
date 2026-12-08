@@ -243,6 +243,7 @@ class Guard:
         self.loc: dict[str, int] = {}
         # Core packages each package declares as a prod dependency.
         self.deps: dict[str, set[str]] = {}
+        self.cycles: set[str] = set()
 
     def error(self, where: str, msg: str) -> None:
         self.errors.append(f"{where}: {msg}")
@@ -553,22 +554,29 @@ class Guard:
         return self.loc.get(name, 0) + sum(self.loc.get(package, 0) for package in self.dependents(name))
 
     def critical_path(self) -> tuple[list[str], list[str]]:
-        """The deepest dependency chain by package count, and by prod LOC."""
+        """The deepest dependency chain by package count, and by prod LOC.
+        A dependency cycle (already refused by the DAG check) is reported
+        and cut where it closes, so the walk always ends."""
         deepest: dict[str, list[str]] = {}
         heaviest: dict[str, list[str]] = {}
 
-        def walk(name: str, best: dict[str, list[str]], weight) -> list[str]:
+        def walk(name: str, best: dict[str, list[str]], weight, active: set[str]) -> list[str]:
+            if name in active:
+                self.cycles.add(name)
+                return []
             if name not in best:
-                below = [walk(dep, best, weight) for dep in sorted(self.deps.get(name, ())) if dep in self.loc]
+                active.add(name)
+                below = [walk(dep, best, weight, active) for dep in sorted(self.deps.get(name, ())) if dep in self.loc]
+                active.discard(name)
                 best[name] = max(below, key=weight, default=[]) + [name]
             return best[name]
 
         loc = lambda path: sum(self.loc[package] for package in path)
-        by_depth = max((walk(name, deepest, len) for name in self.loc), key=len, default=[])
-        by_loc = max((walk(name, heaviest, loc) for name in self.loc), key=loc, default=[])
+        by_depth = max((walk(name, deepest, len, set()) for name in self.loc), key=len, default=[])
+        by_loc = max((walk(name, heaviest, loc, set()) for name in self.loc), key=loc, default=[])
         return by_depth, by_loc
 
-    def blast_radius(self) -> None:
+    def blast_radius(self) -> int:
         print("| package | prod LOC | dependents | Blast LOC |\n|---|---:|---:|---:|")
         for name in CORE:
             if name in self.loc:
@@ -577,6 +585,9 @@ class Guard:
         heaviest = sum(self.loc[package] for package in by_loc)
         print(f"critical path (depth): {' -> '.join(by_depth)} ({len(by_depth)} packages)")
         print(f"critical path (LOC): {' -> '.join(by_loc)} ({heaviest:,} prod LOC)")
+        for name in sorted(self.cycles):
+            print(f"error: dependency cycle through {name}")
+        return 1 if self.cycles else 0
 
 
 def main() -> int:
@@ -585,7 +596,7 @@ def main() -> int:
     if "--table" in sys.argv[1:]:
         guard.table()
     if "--blast-radius" in sys.argv[1:]:
-        guard.blast_radius()
+        status |= guard.blast_radius()
     return status
 
 

@@ -4,7 +4,7 @@
 use crate::graph::dependency::{pack, unpack};
 use crate::graph::evaluate::{Outcome, Verdict};
 use crate::graph::memo::TierTwoCache;
-use crate::graph::node::{Compute, NodeId};
+use crate::graph::node::{Compute, Condition, NodeId};
 use crate::graph::report::SettleReport;
 use crate::graph::slot::ChangeStamps;
 use crate::graph::Graph;
@@ -88,7 +88,9 @@ where
         report.changed.push(NodeId::new(node));
     }
 
-    /// Records a fresh memoized output in the Tier-2 memo.
+    /// Records a fresh memoized output in the Tier-2 memo. A `When` gate's
+    /// read is the node's own, not its recipe's: it stays out of the entry,
+    /// and a node reusing the entry records its own gate in front of it.
     fn remember(&mut self, node: usize) {
         let Some(derived) = self.nodes[node].derived() else {
             return;
@@ -99,9 +101,11 @@ where
         if self.cache.is_none() {
             return;
         }
-        let entry =
-            TierTwoCache::entry(self, &self.nodes[node].deps, self.nodes[node].value.clone());
-        if let Some(cache) = &mut self.cache {
+        let gated = matches!(derived.condition, Some(Condition::When { .. }));
+        let deps = &self.nodes[node].deps;
+        let reads = &deps[usize::from(gated).min(deps.len())..];
+        let entry = TierTwoCache::entry(self, reads, self.nodes[node].value.clone());
+        if let (Some(entry), Some(cache)) = (entry, &mut self.cache) {
             cache.insert(entry, recipe);
         }
     }

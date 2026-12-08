@@ -3,7 +3,7 @@
 //! during settlement, leaves the same graph and the same ledger.
 
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work, WorkLedger};
-use worth_signal::{Error, Explanation, FreshNode, Graph, NodeId, SettleReport};
+use worth_signal::{AspectMask, Batch, Error, Explanation, FreshNode, Graph, NodeId, SettleReport};
 
 use crate::{policies, set_inputs, work, Seed};
 
@@ -230,6 +230,67 @@ fn budget_capped_settlement_stops_identically_and_resumes_to_the_full_result() {
         assert!(
             stopped.iter().all(|state| *state == stopped[0]),
             "policies stopped apart at {ceiling}"
+        );
+    }
+}
+
+/// Nodes that read through every `Reads` getter — exact and tolerant node
+/// reads, row reads, range scans and the revision — settle bit-identically
+/// under every policy across 30 commits.
+#[test]
+fn every_kind_of_read_settles_bit_identically_under_every_policy() {
+    let run = |policy| {
+        let mut graph: Graph<u64, i64> = Graph::new();
+        let rows = graph.add_source();
+        let input = graph.add_input(0).expect("input");
+        let level = FreshNode::new(move |reads| Ok(*reads.get(input)?))
+            .within(|anchor: &i64, next: &i64| (anchor - next).abs() < 50);
+        let level = graph.add(level).expect("level");
+        let mut nodes = vec![level];
+        for column in 0..24u64 {
+            let node = FreshNode::new(move |reads| {
+                let tolerant = *reads.get_within_tolerance(level)?;
+                let row = reads
+                    .row(rows, &column, AspectMask::ALL)?
+                    .copied()
+                    .unwrap_or(0);
+                let mut scanned = 0;
+                reads.scan(rows, &column..=&(column + 8), |_, value| scanned += value)?;
+                let revision = reads.revision().seq().get() as i64;
+                Ok(tolerant + row * 3 + scanned + revision % 2)
+            });
+            nodes.push(graph.add(node).expect("node"));
+        }
+        let mut seed = Seed(0xD1CE);
+        let mut steps = Vec::new();
+        for seq in 0..=30u64 {
+            if seq > 0 {
+                let mut batch = Batch::new();
+                batch.set(input, seed.below(200) as i64);
+                for _ in 0..seed.below(4) {
+                    batch.put(
+                        rows,
+                        seed.below(32),
+                        seed.below(100) as i64,
+                        AspectMask::ALL,
+                    );
+                }
+                if seed.below(3) == 0 {
+                    batch.remove(rows, seed.below(32));
+                }
+                graph.commit(crate::stamp(seq), batch).expect("commit");
+            }
+            let work = work(policy);
+            let report = graph.settle_eager(&work);
+            steps.push((report, work.ledger(), snapshot(&graph, &nodes)));
+        }
+        steps
+    };
+    let serial = run(ExecutionRequestPolicy::Serial);
+    for policy in &policies()[1..] {
+        assert!(
+            run(*policy) == serial,
+            "{policy:?} diverged from serial settlement"
         );
     }
 }

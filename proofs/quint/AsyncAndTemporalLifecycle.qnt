@@ -50,9 +50,11 @@ module AsyncAndTemporalLifecycle {
     else if (o.phase == "Running" or o.phase == "Backoff") { ...left, phase: "Cancelled", running: -1, tries: 0, rerun: false }
     else { ...left, rerun: false }
 
+  // An idle obligation has nothing computed or published to go stale.
   pure def invalidate(o: Ob): Ob =
     val stale = { ...o, stale: true }
-    if (o.phase == "Running" and o.restart) startTry(stale, 1)
+    if (o.phase == "Idle") o
+    else if (o.phase == "Running" and o.restart) startTry(stale, 1)
     else if (o.phase == "Running") { ...stale, rerun: true }
     else if (o.phase == "Backoff") startTry(stale, 1)
     else if (stale.waiters.size() > 0 and needsStart(stale)) startTry(stale, 1)
@@ -142,9 +144,11 @@ module AsyncAndTemporalLifecycle {
   /// An attempt runs or waits to retry only while someone waits on it.
   val aliveOnlyWithWaiters = (ob.phase == "Running" or ob.phase == "Backoff") implies ob.waiters.size() > 0
   val triesBounded = ob.tries <= MAX_TRIES
+  /// Only something started can go stale (production `Record::is_consistent`).
+  val staleOnlyAfterStart = ob.stale implies ob.next > 0
   /// A gate fires only after its inputs were quiet for QUIET ticks.
   val debounceNeverEarly = not(db.early)
-  val safety = noStaleAcceptance and aliveOnlyWithWaiters and triesBounded and debounceNeverEarly
+  val safety = noStaleAcceptance and aliveOnlyWithWaiters and triesBounded and staleOnlyAfterStart and debounceNeverEarly
 }
 
 module Production {
