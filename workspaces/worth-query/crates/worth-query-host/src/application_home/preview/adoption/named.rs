@@ -85,10 +85,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             let _ = self.owned.finish_branch_close(fork, closed);
             Ok((
                 SettledPreview {
-                    head: WorkspaceHeadReceipt {
-                        branch: parent_branch,
-                        commit: *moved.selected_commit(),
-                    },
+                    head: WorkspaceHeadReceipt::of(&moved),
                     previous: None,
                     changed: true,
                     pending_cleanup: None,

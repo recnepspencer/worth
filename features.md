@@ -283,7 +283,7 @@ Because real-world side effects (emails, payments, hardware commands) cannot be 
 ### Modal Workspace Gestures (Interactive Drag / Edit Previews)
 An owned workspace gesture opens a private branch for repeated edits and live preview subscriptions. Batches settle their required outputs on that branch, so callers can query each preview while the parent head stays untouched. Cancelling retires the fork, and a Directory Home reaps abandoned forks on reopen.
 
-When the parent head still matches the fork base, `adopt_and_pin()` publishes the gesture as one labeled undo step and tries to retain an owned read snapshot at the adopted revision. If the pin is unavailable, `CommittedWithoutPin` carries the exact committed receipt for a fresh read. Undo and redo navigate the whole gesture, including its settled outputs.
+When the parent head still matches the fork base, `adopt_and_pin()` publishes a changed gesture as one labeled undo step and tries to retain an owned snapshot at the exact settled head. The receipt's `head_token()` is available from both adoption methods and can drive a keyed write, undo, or redo on the settled branch. A returned snapshot exposes that same head with branch-read disclosure. If the pin is unavailable after adoption commits, `CommittedWithoutPin` carries the receipt for a fresh pin request. Undo and redo navigate the whole gesture, including its settled outputs.
 - **Tie in when:** Merging branches or running disk cleanup — active gestures must stay pinned against reclamation and block branch merges until accepted or cancelled.
 
 ### Query Post-Read Shaping (Keyset Paging, Aggregates & Rollups)

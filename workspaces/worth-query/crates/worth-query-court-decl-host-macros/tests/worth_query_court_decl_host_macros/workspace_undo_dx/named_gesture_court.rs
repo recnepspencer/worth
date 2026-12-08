@@ -176,6 +176,7 @@ fn a_concurrent_commit_on_the_named_parent_refuses_adoption() {
         };
         assert_eq!(actual.branch, named.branch());
         assert_eq!(&actual.commit, concurrent.selected_commit());
+        assert_eq!(actual.head_token(), concurrent);
         assert_eq!(named.undo().cursor().unwrap().head, concurrent);
         assert_eq!(on_hand(&named), 101);
         assert_eq!(desk.on_hand("bolt"), 100);

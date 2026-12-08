@@ -78,6 +78,11 @@ fn head_tokens_require_branch_disclosure_and_owned_calls_refuse_after_close() {
             snapshot.head_token(),
             Err(UndoDenial::Unauthorized)
         ));
+        let owned_snapshot = counsel.clone().into_owned().pin_snapshot().unwrap();
+        assert!(matches!(
+            owned_snapshot.head_token(),
+            Err(UndoDenial::Unauthorized)
+        ));
         let denial = counsel
             .snapshot_at_head(expected, |_| panic!("unauthorized callback ran"))
             .unwrap_err();
@@ -92,6 +97,7 @@ fn head_tokens_require_branch_disclosure_and_owned_calls_refuse_after_close() {
         );
         assert!(!denial.user_message().contains("undo"));
         drop(snapshot);
+        drop(owned_snapshot);
         drop(counsel);
 
         let owned = desk.session().into_owned();

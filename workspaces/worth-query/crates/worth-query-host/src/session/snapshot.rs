@@ -155,6 +155,22 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
     }
 }
 
+#[expect(
+    clippy::result_large_err,
+    reason = "Shares the snapshot API's UndoDenial"
+)]
+pub(super) fn disclosed_snapshot_head<P: InstallableProgram>(
+    session: &WorthQueryHostSession<'_, P::Schema, P>,
+    observation: &WorthQueryApplicationReadObservation,
+    pinned_serving_head: bool,
+) -> Result<Option<UndoHeadToken>, UndoDenial> {
+    if !pinned_serving_head {
+        return Ok(None);
+    }
+    admit_workspace_head_read(session)?;
+    Ok(Some(UndoHeadToken::of_read(observation)))
+}
+
 impl<'home, Schema: ApplicationSchema, Program>
     WorthQuerySessionSnapshot<'_, 'home, Schema, Program>
 {
@@ -183,11 +199,7 @@ impl<'home, Schema: ApplicationSchema, Program>
     where
         Program: InstallableProgram<Schema = Schema>,
     {
-        if !self.pinned_serving_head {
-            return Ok(None);
-        }
-        admit_workspace_head_read(self.session)?;
-        Ok(Some(UndoHeadToken::of_read(&self.observation)))
+        disclosed_snapshot_head(self.session, &self.observation, self.pinned_serving_head)
     }
 
     /// The commit every query of this snapshot reads.

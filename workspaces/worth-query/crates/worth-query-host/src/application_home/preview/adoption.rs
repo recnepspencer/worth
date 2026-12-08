@@ -120,7 +120,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             let adopted = preview
                 .expected
                 .adopt_product_root(&phase, Some(preview.label()));
-            if let Some(head) = adopted.adopted_head() {
+            let head = adopted.adopted_head().map(|head| {
                 if let (Some(tip), Ok(execution)) = (
                     observed_tip,
                     phase.checked_execution_request_for(graph.product_runtime()),
@@ -146,14 +146,12 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                         WorkLedgerSummary::default(),
                     );
                 }
-            }
+                WorkspaceHeadReceipt::of(head)
+            });
             adopted
                 .into_outcome()
-                .map(|(previous, commit)| SettledPreview {
-                    head: WorkspaceHeadReceipt {
-                        branch: preview.selected_branch(),
-                        commit,
-                    },
+                .map(|(previous, _)| SettledPreview {
+                    head: head.expect("successful root adoption retains its new head"),
                     previous: Some(previous),
                     changed: true,
                     pending_cleanup: None,
@@ -222,6 +220,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                 abilities: Default::default(),
             },
         );
+        let head = WorkspaceHeadReceipt::of(&parent);
         drop((candidate, parent));
         let retired = graph
             .on_branch(branch)
@@ -247,10 +246,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             }
         };
         Ok(Some(SettledPreview {
-            head: WorkspaceHeadReceipt {
-                branch: expected.product_branch(),
-                commit: *expected.selected_commit(),
-            },
+            head,
             previous: None,
             changed: false,
             pending_cleanup,

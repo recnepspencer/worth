@@ -340,7 +340,7 @@
 //! // Ordinary code must receive this context from Query's reconstruction owner.
 //! let forged = WorthQueryDependentPairReadContext::new();
 //! ```
-
+#![forbid(unsafe_code)]
 #![doc = include_str!("../../../docs/execution/storage-retention.md")]
 
 mod access_fragment_contract;
