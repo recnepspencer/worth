@@ -95,6 +95,13 @@ impl<S: ApplicationSchema> GlobalQueryInstallation<S> {
         let Some(declaration) = S::global_declaration().map_err(Denial::Declaration)? else {
             return Ok(None);
         };
+        if declaration.declares_secret_fields() {
+            return Err(Denial::Declaration(
+                ApplicationSchemaDeclarationDenial::InvalidRecord {
+                    path: format!("{}.global_fragments", S::NAME),
+                },
+            ));
+        }
         let schema = (|| {
             let package = WorthQueryPortableDomainPackage::new(
                 WorthQueryPortableDomainIdentity::new(S::OWNER, S::MAJOR, S::MINOR),

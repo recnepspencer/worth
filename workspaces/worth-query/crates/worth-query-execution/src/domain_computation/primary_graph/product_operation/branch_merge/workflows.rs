@@ -191,6 +191,7 @@ impl WorkflowDraft<'_, '_, '_, '_> {
                 .target
                 .as_ref()
                 .or(sides.source.as_ref())
+                .or_else(|| sides.bases.iter().flatten().next())
                 .is_some_and(|state| {
                     super::secret_projection::is_secret(self.basis.layout, state.kind, column)
                 })

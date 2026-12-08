@@ -291,6 +291,16 @@ fn directory_commit_and_reopen_preserve_only_the_sealed_payload() {
             ..authored(1)
         })
         .unwrap();
+    let newly_created =
+        WorthQueryEligibilityQuestion::new(VaultContext, Read::reference(), AccountRow::COL.id, 3);
+    assert_eq!(
+        owner
+            .secrets()
+            .reveal_field(&newly_created, AccountRow::COL.token)
+            .unwrap()
+            .expose(),
+        CANARY
+    );
     let batch = tap.drain_since(0);
     assert!(!batch.events.is_empty());
     assert!(!batch.refusals.is_empty());
@@ -322,6 +332,14 @@ fn directory_commit_and_reopen_preserve_only_the_sealed_payload() {
         owner
             .secrets()
             .reveal_field(&asker, AccountRow::COL.token)
+            .unwrap()
+            .expose(),
+        CANARY
+    );
+    assert_eq!(
+        owner
+            .secrets()
+            .reveal_field(&newly_created, AccountRow::COL.token)
             .unwrap()
             .expose(),
         CANARY

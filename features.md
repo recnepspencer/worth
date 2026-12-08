@@ -20,7 +20,7 @@ crash cannot expose half of the seed.
 
 ### Envelope-encrypted secret fields
 
-Declare `SecretField<T>` for a record column containing a credential or other
+Declare `SecretField<T>` for a branched record column containing a credential or other
 secret. The Home requires a key provider and seals the value before publication.
 Ordinary reads, diffs, and merge reviews expose a salted commitment, key
 version, and scope. A reveal requires both the entity's Read ability and the

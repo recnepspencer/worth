@@ -22,7 +22,7 @@ pub use contracts::transactions::data::primitives;
 
 pub use contracts::transactions::data::aspect_field_patch::planned_aspect_field_locator;
 pub use contracts::transactions::data::aspect_field_patch::planned_single_field_locator;
-pub use contracts::transactions::data::aspect_field_patch::AspectFieldPatch;
+pub use contracts::transactions::data::aspect_field_patch::{AspectFieldPatch, PendingSecretField};
 pub use contracts::transactions::data::aspect_reports::AspectTagAccuracyReport;
 pub use contracts::transactions::data::aspect_reports::PatchVsTruthDeltaReport;
 pub use contracts::transactions::data::aspect_traces::AspectEmissionTrace;

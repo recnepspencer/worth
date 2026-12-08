@@ -27,8 +27,18 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for Codecs {
 }
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(AccountFacts), reference(VaultSchema, Records))]
+#[worth_query(
+    entity,
+    aspects(AccountFacts),
+    relations(Owns),
+    reference(VaultSchema, Records)
+)]
 pub struct Account;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(from = Account, to = Account, reference(VaultSchema, Records),
+    cross_context = ApplicationRelationCrossContextPolicy::AllowExplicit)]
+pub struct Owns;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
 #[worth_query(
@@ -93,12 +103,14 @@ impl Registration<VaultSchema> for ReadAccess {
     {
         let account = Account::reference();
         let own = || ApplicationAuthorizationPathBuilder::from_principal(account);
-        let reader = own()
-            .where_equal(
-                AccountRow::COL.id,
-                ApplicationEncodedScalarValue::try_new(1).unwrap(),
-            )
-            .unwrap();
+        let reader = || {
+            own()
+                .where_equal(
+                    AccountRow::COL.id,
+                    ApplicationEncodedScalarValue::try_new(1).unwrap(),
+                )
+                .unwrap()
+        };
         let revoked = own()
             .where_equal(
                 AccountRow::COL.secret_revoked,
@@ -113,20 +125,27 @@ impl Registration<VaultSchema> for ReadAccess {
             .ability_policy(
                 Read::reference(),
                 ReadPolicy::reference(),
-                [own().allow(account)],
+                [
+                    own().allow(account),
+                    own().forward(Owns::reference()).allow(account),
+                ],
             )
             .ability_policy(
                 ReadSecret::reference(),
                 SecretPolicy::reference(),
-                [reader.allow(account), revoked.deny(account)],
+                [
+                    reader().allow(account),
+                    reader().forward(Owns::reference()).allow(account),
+                    revoked.deny(account),
+                ],
             ))
     }
 }
 
 #[derive(Clone, Debug, Serialize, WorthQueryAction)]
 #[worth_query(schema = VaultSchema, context = VaultContext, namespace = VAULT, member, program,
-    decision = Option<Target>,
-    access(creates: [Account]; init_records: [AccountRow]; read_fields: [AccountRow::COL.id]; write_records: [AccountRow];))]
+    decision = TokenTarget,
+    access(creates: [Account]; init_records: [AccountRow]; read_fields: [AccountRow::COL.id]; write_records: [AccountRow]; links: [Owns];))]
 pub struct SetToken {
     #[worth_query(scope = AccountRow::COL.id)]
     pub actor: u64,
@@ -138,6 +157,11 @@ pub struct SetToken {
 type Target = WorthQueryInvariantMutationTarget<VaultSchema, Account>;
 type Failure = HandlerFailure<WorthQueryOperationBodyDenial>;
 
+pub enum TokenTarget {
+    Existing(Target),
+    Fresh(Target),
+}
+
 #[derive(Default)]
 pub struct SetTokenHandler;
 
@@ -146,39 +170,49 @@ impl OperationHandler<VaultSchema, SetTokenBinding> for SetTokenHandler {
         &self,
         input: &SetToken,
         reader: &mut DecisionReader<'_, '_, '_, VaultSchema, SetTokenBinding>,
-    ) -> Result<Option<Target>, Failure> {
-        let target = reader.resolve_optional_entity(AccountRow::COL.id, input.id)?;
-        target
-            .map(|row| reader.mutation_target(&row).map_err(Into::into))
-            .transpose()
+    ) -> Result<TokenTarget, Failure> {
+        if let Some(target) = reader.resolve_optional_entity(AccountRow::COL.id, input.id)? {
+            return Ok(TokenTarget::Existing(reader.mutation_target(&target)?));
+        }
+        let owner = reader.resolve_entity(AccountRow::COL.id, input.actor)?;
+        Ok(TokenTarget::Fresh(reader.mutation_target(&owner)?))
     }
 
     fn build_candidate(
         &self,
         input: &SetToken,
-        target: Option<Target>,
+        target: TokenTarget,
         writer: &mut CandidateWriter<'_, VaultSchema, SetTokenBinding>,
     ) -> Result<(), Failure> {
         let write = || -> Result<(), WorthQueryApplicationAttemptDenial> {
-            if let Some(target) = target {
-                let entity = writer.projected_entity(&target)?;
-                if input.revoke_secret {
-                    writer.write_optional_field(
+            let owner = match target {
+                TokenTarget::Existing(target) => {
+                    let entity = writer.projected_entity(&target)?;
+                    if input.revoke_secret {
+                        writer.write_optional_field(
+                            &entity,
+                            AccountRow::WRITABLE_COLS.secret_revoked,
+                            Some(true),
+                        )?;
+                    }
+                    return writer.write_secret_field(
                         &entity,
-                        AccountRow::WRITABLE_COLS.secret_revoked,
-                        Some(true),
-                    )?;
+                        AccountRow::WRITABLE_COLS.token,
+                        &input.token,
+                    );
                 }
-                return writer.write_secret_field(
-                    &entity,
-                    AccountRow::WRITABLE_COLS.token,
-                    &input.token,
-                );
-            }
+                TokenTarget::Fresh(owner) => writer.projected_entity(&owner)?,
+            };
             let key = WorthQueryApplicationEntityKey::new(input.id.to_string()).unwrap();
             let entity = writer.create_entity(Account::reference(), key)?;
             writer.initialize_field(&entity, AccountRow::COL.id, input.id)?;
-            writer.initialize_secret_field(&entity, AccountRow::COL.token, &input.token)
+            writer.initialize_secret_field(&entity, AccountRow::COL.token, &input.token)?;
+            writer.link(
+                Owns::reference(),
+                format!("owns-{}", input.id),
+                &owner,
+                &entity,
+            )
         };
         write().map_err(|cause| HandlerExecutionDenial::new(cause).into())
     }

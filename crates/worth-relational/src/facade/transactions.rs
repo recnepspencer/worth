@@ -26,8 +26,8 @@ pub use crate::transactions::data::{
     ConflictClass, CreateIntent, CreatedEntityRef, CreatedRelationRef, CrossContextEndpointClass,
     DeleteEntityIntent, DeleteRelationIntent, EntityAspectCreateIntent, EntityMutationIntent,
     EntityReference, EntitySpec, ExistingRecordTarget, MergedCommitPlan, MutationIntent,
-    PatchVsTruthDeltaReport, RecordAspectPatchDenial, RecordAspectPatchTarget, RecordRef,
-    RelationAspectCreateIntent, RelationMutationIntent, RelationScope, RelationSpec,
+    PatchVsTruthDeltaReport, PendingSecretField, RecordAspectPatchDenial, RecordAspectPatchTarget,
+    RecordRef, RelationAspectCreateIntent, RelationMutationIntent, RelationScope, RelationSpec,
     ReplaceEntityIntent, RevalidateEntityIntent, RevalidateRelationIntent, RollbackEffect,
     RollbackOutcome, RollbackSummary, SavepointId, SelectedBranchRootDenialReason,
     TransactionCommitError, TransactionId, UndoRecord, UpdateEntityFieldsIntent,
@@ -40,5 +40,4 @@ pub use crate::validation::data::{
 };
 pub use worth_foundational::facade::AspectFieldLocator;
 
-pub use crate::transactions::data::aspect_field_patch::PendingSecretField;
 pub use crate::transactions::data::{AspectMutationMode, FieldAuthoringPatch};

@@ -55,12 +55,18 @@ impl EffectCore<'_> {
             )
         };
         let created = target.created_effect.ok_or_else(foreign)?;
-        let Some(WorthQueryApplicationRealizedEffect::CreateEntity { fields, .. }) =
-            self.effects.get(created)
+        let Some(WorthQueryApplicationRealizedEffect::CreateEntity {
+            fields,
+            secret_fields,
+            ..
+        }) = self.effects.get(created)
         else {
             return Err(foreign());
         };
-        self.require_exclusive_initialization(target, &locator, fields)?;
+        let occupied = fields
+            .keys()
+            .chain(secret_fields.iter().flat_map(|pending| pending.keys()));
+        self.require_exclusive_initialization(target, &locator, occupied)?;
         let presence = self.layout.record_presence_locator(&locus).cloned();
         self.revise_effect(created);
         let WorthQueryApplicationRealizedEffect::CreateEntity {
