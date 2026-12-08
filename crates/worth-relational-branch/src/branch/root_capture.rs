@@ -117,6 +117,7 @@ pub(super) fn build_incremental_regions(
         let (overlay, journal) = published_delta
             .publication(partition_id)
             .ok_or(RelationalBranchRootCaptureDenial::PublishedPartitionMissing(partition_id))?;
+        let failure = |failure| super::super::root_region::capture_failure(partition_id, failure);
         let prepared = if let Some(prior) = previous.regions.get(partition_id) {
             replaced_prior_regions += 1;
             crate::storage::residency::PreparedResidentRegion::incremental(
@@ -147,25 +148,26 @@ pub(super) fn build_incremental_regions(
                     })
                     .transpose()?,
             )
+            .map_err(failure)?
         } else {
-            crate::storage::substrate::maintenance::ReconstructionLane::enter_reconstruction(
-                |lane| {
-                    crate::storage::residency::PreparedResidentRegion::initial(
-                        lane,
-                        execution,
-                        overlay.clone().project_new_region(),
-                        &symbols.interner_snapshot(),
-                    )
-                },
-            )
-        }
-        .map_err(|failure| super::super::root_region::capture_failure(partition_id, failure))?;
-        prepared
-            .retention
-            .admit_published_symbols(execution, symbols)
-            .map_err(|failure| {
-                super::super::root_region::capture_failure(partition_id, failure.into())
-            })?;
+            let prepared =
+                crate::storage::substrate::maintenance::ReconstructionLane::enter_reconstruction(
+                    |lane| {
+                        crate::storage::residency::PreparedResidentRegion::initial(
+                            lane,
+                            execution,
+                            overlay.clone().project_new_region(),
+                            &symbols.interner_snapshot(),
+                        )
+                    },
+                )
+                .map_err(failure)?;
+            prepared
+                .retention
+                .admit_published_symbols(execution, symbols)
+                .map_err(|cause| failure(cause.into()))?;
+            prepared
+        };
         let new_payload_bytes = prepared.new_payload_bytes;
         copied_truth_bytes = copied_truth_bytes.saturating_add(prepared.copied_truth_bytes);
         let region = Arc::new(RelationalRootRegion::from_prepared(

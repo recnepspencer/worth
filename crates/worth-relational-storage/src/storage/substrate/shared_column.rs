@@ -20,6 +20,7 @@ mod selection;
 mod tests;
 pub mod traits;
 pub mod value_delta;
+use super::node_memory::NodeScope;
 pub use iteration::SharedColumnIter;
 use node::ColumnNode;
 const PAGE_LEN: usize = 32;
@@ -115,6 +116,21 @@ impl<T: StoredValue> SharedColumn<T> {
         if index >= self.len {
             return Ok(None);
         }
+        super::node_memory::scoped(request, |scope| self.carrier_mut_in(index, scope).map(drop))?;
+        // The scoped write left each selected node exclusive and the carrier
+        // materialized. This borrow detaches nothing and needs no admission.
+        self.carrier_mut_in(index, None)
+    }
+
+    /// Edit a carrier within a scope shared by the owning multi-column write.
+    pub(in crate::internal_port::storage::substrate) fn carrier_mut_in(
+        &mut self,
+        index: usize,
+        scope: Option<NodeScope<'_>>,
+    ) -> Result<Option<&mut T>, Cause> {
+        if index >= self.len {
+            return Ok(None);
+        }
         let mut value = if self
             .root
             .as_ref()
@@ -130,28 +146,17 @@ impl<T: StoredValue> SharedColumn<T> {
         } else {
             None
         };
-        super::node_memory::scoped(request, |scope| {
-            if value.is_some() {
-                self.set_shared_in(index, &mut value, scope)?;
-            }
-            ColumnNode::carrier_mut(
-                self.root.as_mut().expect("materialized root"),
-                index,
-                self.height,
-                &mut 0,
-                scope,
-            )
-            .map(drop)
-        })?;
-        // Proof: the scoped write above left every node on this path uniquely
-        // owned, so this borrow detaches nothing and needs no admission.
-        Ok(Some(ColumnNode::carrier_mut(
+        if value.is_some() {
+            self.set_shared_in(index, &mut value, scope)?;
+        }
+        ColumnNode::carrier_mut(
             self.root.as_mut().expect("materialized root"),
             index,
             self.height,
             &mut 0,
-            None,
-        )?))
+            scope,
+        )
+        .map(Some)
     }
     pub(in crate::internal_port::storage::substrate) fn push_value_using(
         &mut self,
@@ -267,7 +272,7 @@ impl<T: StoredValue> SharedColumn<T> {
         })
     }
     /// Detach (or allocate) the selected path inside one write's node scope.
-    fn set_shared_in(
+    pub(in crate::internal_port::storage::substrate) fn set_shared_in(
         &mut self,
         index: usize,
         value: &mut Option<T>,

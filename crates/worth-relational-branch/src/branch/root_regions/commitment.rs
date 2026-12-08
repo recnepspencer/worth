@@ -2,7 +2,9 @@
 use super::*;
 pub(super) fn empty_commitment() -> [u8; 32] {
     use sha2::{Digest, Sha256};
-    Sha256::digest(b"worth.relational.branch-region.empty.v5\0").into()
+    // Every absent child has the same canonical v5 domain and no inputs.
+    static EMPTY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+    *EMPTY.get_or_init(|| Sha256::digest(b"worth.relational.branch-region.empty.v5\0").into())
 }
 
 pub(super) fn node_commitment(

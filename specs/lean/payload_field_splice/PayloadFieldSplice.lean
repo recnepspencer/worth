@@ -40,11 +40,11 @@ every `key ++ value`.
     neighbouring field's span.
 -/
 
--- proof-mirror: crates/worth-relational-branch/src/history/data/canonical_commit_envelope/payload_encoding/field_splice.rs:54-63 sha256:3f29ff97ae01c9ead0c066f37c4e94f1ff38be629bed877459ca1394d7ff0481
--- proof-mirror: crates/worth-relational-branch/src/history/data/canonical_commit_envelope/payload_encoding/field_splice.rs:92-104 sha256:aaf80b0771b10698caa300e6aaf646431cf91b29efa69fbb1ee309e4b47d28a3
--- proof-mirror: crates/worth-relational-branch/src/history/data/canonical_commit_envelope/payload_encoding/field_splice.rs:71-79 sha256:0061f41fb00a4d9e1224f786576abc7c0d0ff662aa59b22fceef784445b45d23
--- proof-mirror: crates/worth-relational-branch/src/history/data/canonical_commit_envelope/payload_encoding/field_splice.rs:106-140 sha256:f8ea73c83e1d3cf9bfe9f2c19a9a149d3fd1ef4beb2a3c3abc7fe5823b65f149
--- proof-mirror: crates/worth-relational-branch/src/history/data/canonical_commit_envelope/payload_encoding/field_splice.rs:174-215 sha256:63b1c136310508de90f344e35f5abe7d70bde558291af2bd89905e803b7ee29d
+-- proof-mirror: crates/worth-relational-branch/src/history/data/canonical_commit_envelope/payload_encoding/field_splice.rs:55-64 sha256:3f29ff97ae01c9ead0c066f37c4e94f1ff38be629bed877459ca1394d7ff0481
+-- proof-mirror: crates/worth-relational-contracts/src/durability/artifact_payload_emission/staged.rs:38-59 sha256:c5e0c60f9c7e0cbedc2c2d0163ed4a4ad162450629b9c043b98765a57323984b
+-- proof-mirror: crates/worth-relational-branch/src/history/data/canonical_commit_envelope/payload_encoding/field_splice.rs:72-80 sha256:0061f41fb00a4d9e1224f786576abc7c0d0ff662aa59b22fceef784445b45d23
+-- proof-mirror: crates/worth-relational-branch/src/history/data/canonical_commit_envelope/payload_encoding/field_splice.rs:82-127 sha256:780bb501d201838fac145731360e741fc7e71ed6e9e9c8260091e646230038f3
+-- proof-mirror: crates/worth-relational-branch/src/history/data/canonical_commit_envelope/payload_encoding/field_splice.rs:155-202 sha256:b53fdb2afc5cf57dbc1dc7d44e7378887761c18d2ee30051a74d3b39820df764
 -- proof-mirror: crates/worth-relational-branch/src/history/data/canonical_commit_envelope/payload_encoding.rs:130-147 sha256:15914182c999610546c206c0028d16c126bd66e8e2a1dd12aca953275f760279
 -- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/prepared_payload.rs:39-54 sha256:f4e93c1e9b5f0f4f33f17e17605b55c324a8c2c6ac063ac87d5c1e19359f0da3
 namespace PayloadFieldSplice

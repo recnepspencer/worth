@@ -208,7 +208,7 @@ fn field_splice_matches_lean_conformance_vectors() {
     recorder.owned("d").unwrap();
     recorder.shared(PayloadField::Commit, &5_u8).unwrap();
     recorder.shared(PayloadField::Patch, "ab").unwrap();
-    let spans = recorder.finish();
+    let spans = recorder.finish().unwrap();
     assert_eq!(payload, [147, 161, 100, 5, 162, 97, 98]);
     assert_eq!(spans.span(PayloadField::Commit), Some(3..4));
     assert_eq!(spans.span(PayloadField::Patch), Some(4..7));
@@ -231,20 +231,4 @@ fn field_splice_matches_lean_conformance_vectors() {
     let mut neighbour = spans;
     neighbour.0[PayloadField::Patch as usize] = spans.0[PayloadField::Commit as usize];
     assert_ne!(map(&neighbour), expected);
-}
-
-#[test]
-#[cfg(target_pointer_width = "64")]
-fn original_span_records_values_beyond_the_four_gibibyte_offset() {
-    let mut output = std::io::sink();
-    let mut recorder = super::SpanRecorder::new(&mut output);
-    // Advance the counter without materializing the preceding bytes. The
-    // serializer emits the small value through the real counted writer.
-    let offset = usize::try_from(u64::from(u32::MAX) + 1).unwrap();
-    recorder.out.position = offset;
-    recorder.shared(PayloadField::Patch, &42_u8).unwrap();
-    assert_eq!(
-        recorder.finish().span(PayloadField::Patch),
-        Some(offset..offset + 1),
-    );
 }

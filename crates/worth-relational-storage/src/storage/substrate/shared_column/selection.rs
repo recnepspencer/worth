@@ -3,6 +3,9 @@ use super::{fanout::branch_index, node::ColumnPath, SharedColumn, StoredValue, P
 
 impl<T: StoredValue> SharedColumn<T> {
     pub fn copy_value_from(&mut self, index: usize, source: &Self, source_index: usize) -> u64 {
+        if index == source_index && index < self.len && self.same_storage(source) {
+            return 0;
+        }
         let value = source
             .get_shared(source_index)
             .expect("selected source carrier");

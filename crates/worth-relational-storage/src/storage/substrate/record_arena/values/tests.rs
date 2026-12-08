@@ -307,10 +307,12 @@ fn same_version_extra_updates_coalesce_to_single_history_entry() {
     let execution = ExecutionRequest::serial(&host);
     let mut sequential = arena(extra(&execution, "v1"));
     sequential
-        .apply_extra_update(0, extra(&execution, "v2-first"), VersionId(2))
+        .apply_extra_update_for_request(&execution, 0, extra(&execution, "v2-first"), VersionId(2))
+        .unwrap()
         .unwrap();
     sequential
-        .apply_extra_update(0, extra(&execution, "v2-final"), VersionId(2))
+        .apply_extra_update_for_request(&execution, 0, extra(&execution, "v2-final"), VersionId(2))
+        .unwrap()
         .unwrap();
     let mut single = arena(extra(&execution, "v1"));
     single

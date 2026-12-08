@@ -1,10 +1,11 @@
 import Lean
 
--- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:304-314 sha256:3c9f5781aee7c6aa0b31523a9e1442587ea8c00824ffff4275d13f72080adf85
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:309-319 sha256:3c9f5781aee7c6aa0b31523a9e1442587ea8c00824ffff4275d13f72080adf85
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/node.rs:231-282 sha256:69fd6b30c4aad2c6068081660d94f951365a66bbb743348d1e8e060a36a9b53f
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/value_delta.rs:25-116 sha256:41120b3ed7986b598b6d7e1dc7db6d52f3309d9c1ff1203aa2003725ba172970
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/allocation_delta.rs:12-106 sha256:35ffd405b48d922999a4b19062d4dab92485a7b18ee3b60affd3a7e8a18fb165
--- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/selection.rs:4-91 sha256:db571d59755bb11c5d4d8ae8eb5c11a49a65f2be68b8d9936bf4e6e32abcb2f1
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/selection.rs:4-94 sha256:98c1dd8848ac9f64f356ea5af0fb19af49be20a8d53b5726848bb40faa77b2da
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:369-378 sha256:be9c5af59f320cf5ea99cfc5b1fc289f86fcc7031a6081d60c0f4b62128f8453
 namespace ColumnPageReuse
 
 inductive Column (α : Type) where

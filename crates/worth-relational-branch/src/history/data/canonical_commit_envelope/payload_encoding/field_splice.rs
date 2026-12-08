@@ -12,6 +12,7 @@ use crate::schema::data::SchemaAuthoritySnapshot;
 use serde::ser::{SerializeStruct as _, SerializeTuple as _};
 use serde::Serialize;
 use std::io::Write;
+use worth_relational_contracts::internal_port::durability::artifact_payload_emission::staged::StagedWrite;
 
 /// The envelope field values both projections carry. Optional values are
 /// recorded as the tuple's `Option`, whose `Some` bytes are its inner value.
@@ -80,33 +81,18 @@ impl Serialize for Header {
 
 /// Writes the v4 tuple through `rmp_serde`, recording shared value spans.
 pub(crate) struct SpanRecorder<'w, W: Write + ?Sized> {
-    out: Counted<'w, W>,
+    out: StagedWrite<'w, W>,
     spans: [Option<(usize, usize)>; FIELDS],
 }
 
-struct Counted<'w, W: Write + ?Sized> {
-    inner: &'w mut W,
-    position: usize,
-}
-
-impl<W: Write + ?Sized> Write for Counted<'_, W> {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        let written = self.inner.write(bytes)?;
-        self.position = self
-            .position
-            .checked_add(written)
-            .ok_or_else(|| std::io::Error::other("field span exceeds the payload address space"))?;
-        Ok(written)
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.inner.flush()
-    }
+fn output_error(error: std::io::Error) -> rmp_serde::encode::Error {
+    <rmp_serde::encode::Error as serde::ser::Error>::custom(error)
 }
 
 impl<'w, W: Write + ?Sized> SpanRecorder<'w, W> {
     pub fn new(inner: &'w mut W) -> Self {
         Self {
-            out: Counted { inner, position: 0 },
+            out: StagedWrite::new(inner),
             spans: [None; FIELDS],
         }
     }
@@ -127,15 +113,16 @@ impl<'w, W: Write + ?Sized> SpanRecorder<'w, W> {
         field: PayloadField,
         value: &T,
     ) -> Result<(), rmp_serde::encode::Error> {
-        let start = self.out.position;
-        rmp_serde::encode::write_named(&mut self.out, value)?;
-        let end = self.out.position;
+        let start = self.out.position().map_err(output_error)?;
+        self.owned(value)?;
+        let end = self.out.position().map_err(output_error)?;
         self.spans[field as usize] = Some((start, end));
         Ok(())
     }
 
-    pub fn finish(self) -> PayloadFieldSpans {
-        PayloadFieldSpans(self.spans)
+    pub fn finish(self) -> Result<PayloadFieldSpans, rmp_serde::encode::Error> {
+        self.out.finish().map_err(output_error)?;
+        Ok(PayloadFieldSpans(self.spans))
     }
 }
 

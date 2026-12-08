@@ -122,7 +122,7 @@ impl CanonicalCommitEnvelope {
         if !cancelled_record_allocations.is_empty() {
             out.shared(F::CancelledRecordAllocations, cancelled_record_allocations)?;
         }
-        Ok(out.finish())
+        out.finish()
     }
 
     /// Emit the Authoritative artifact map, splicing every shared value from
