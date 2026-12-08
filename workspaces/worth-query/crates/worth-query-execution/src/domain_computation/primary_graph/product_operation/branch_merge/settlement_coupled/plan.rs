@@ -191,7 +191,9 @@ impl RecomputePlan {
             }
             for fact in output.facts.postconditions().iter() {
                 // Consumed publications are edges of the lineage graph.
-                if matches!(fact, Fact::SourcePublication { .. }) {
+                if matches!(fact, Fact::SourcePublication { .. })
+                    || matches!(fact, Fact::ManagedIndexSource { observation } if observation.key().previous_output)
+                {
                     continue;
                 }
                 match fact.remains_equal_in_image(runtime, execution, snapshot, Some(staged)) {

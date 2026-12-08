@@ -1,6 +1,7 @@
 //! A spatial index whose curved edges stay reachable beside tight boxes, a
 //! stock box index with a row refinement, and one fold read three ways.
 mod broadphase_court;
+mod decision_hits;
 mod edge_boxes;
 mod exact;
 mod fold_court;

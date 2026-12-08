@@ -42,6 +42,37 @@ impl NativeManagedSourceInterpretation {
             })
             .map_err(|_| Denial::EncodingInconsistency)
     }
+    /// Bind the live prefix's own content without touching the interpretation
+    /// that the final publication will bind and prepare.
+    pub fn for_applied_read(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        root: &worth_relational_branch::internal_port::branch::root::RelationalBranchRoot,
+    ) -> Result<Option<Arc<Self>>, Denial> {
+        if self.materialization_mode().is_some() {
+            return Ok(None);
+        }
+        let interpretation = Self::issue(
+            ManagedSourceIssueInputs {
+                physical_basis: self.physical_basis.clone(),
+                posture: None,
+                materialization: None,
+                restoration: None,
+                home_target_step: None,
+                home_coverage: None,
+                catalog_receipt: None,
+            },
+            self.proposed_version,
+            Arc::clone(&self.registration),
+        );
+        interpretation.bind_content(
+            execution,
+            root.retained_content().clone(),
+            &root.retained_schema_authority(),
+        )?;
+        Ok(Some(interpretation))
+    }
+
     pub(crate) fn content_view(
         &self,
         before: bool,

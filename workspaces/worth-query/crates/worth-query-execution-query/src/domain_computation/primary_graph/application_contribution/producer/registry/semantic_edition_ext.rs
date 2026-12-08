@@ -245,6 +245,22 @@ impl InstalledProducerEditionExt for InstalledProducerEdition {
             .map_err(|_| mismatch())?
             .identity()
         };
+        let digest = if declaration.managed_index_reads.is_empty() {
+            digest
+        } else {
+            let reads = declaration
+                .managed_index_reads
+                .iter()
+                .map(|(basis, parent)| (basis.identity(), parent.canonical_fields()))
+                .collect::<Vec<_>>();
+            application_value_identity(
+                ApplicationValueIdentityDomain::ProducerImplementationEdition,
+                &declaration.identity,
+                &("producer-managed-index-reads.v1", digest, reads),
+            )
+            .map_err(|_| mismatch())?
+            .identity()
+        };
         let digest = application_value_identity(
             ApplicationValueIdentityDomain::ProducerImplementationEdition,
             &declaration.identity,

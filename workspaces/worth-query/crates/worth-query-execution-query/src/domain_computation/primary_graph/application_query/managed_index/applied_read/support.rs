@@ -12,7 +12,7 @@ use worth_relational::facade::{
 pub struct AppliedManagedSourceSupport {
     source: Arc<WorthQueryAppliedSourceRead>,
     association: WorthQueryInstalledManagedIndexParent,
-    acquisition: super::super::source::projection_support::AppliedSourceAcquisitionSupport,
+    acquisition: source::AcquiredSourceSupport,
     authorization: Fact,
     parameters: [u8; 32],
     published: std::sync::OnceLock<
@@ -70,7 +70,16 @@ impl AppliedManagedSourceSupport {
         observation
     }
     pub fn commitment(&self) -> [u8; 32] {
-        self.acquisition.commitment()
+        match &self.acquisition {
+            source::AcquiredSourceSupport::Physical(support) => support.commitment(),
+            source::AcquiredSourceSupport::Maintained(before, _) => {
+                // This scope observation lives only in the originating decision.
+                // Actual snapshot equality is proved by the retained Native contact.
+                let mut descriptor = [0_u8; 32];
+                descriptor[..8].copy_from_slice(&before.source_revision().0.to_be_bytes());
+                descriptor
+            }
+        }
     }
     pub fn published(
         &self,
@@ -84,7 +93,49 @@ impl AppliedManagedSourceSupport {
         self.source.candidate()
     }
     pub fn facts(&self) -> &[Fact] {
-        self.acquisition.facts()
+        match &self.acquisition {
+            source::AcquiredSourceSupport::Physical(support) => support.facts(),
+            source::AcquiredSourceSupport::Maintained(..) => &[],
+        }
+    }
+
+    pub(super) fn decision_source_delta(
+        &self,
+    ) -> Option<Arc<worth_relational::facade::runtime::ManagedIndexSourceChanges>> {
+        match &self.acquisition {
+            source::AcquiredSourceSupport::Maintained(_, changes) => Some(Arc::clone(changes)),
+            source::AcquiredSourceSupport::Physical(_) => None,
+        }
+    }
+
+    pub(super) fn retained_decision_source(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        align: impl FnOnce() -> Result<Arc<crate::domain_computation::primary_graph::application_attempt::AppliedSourceAlignment>, Denial>,
+    ) -> Result<Option<Fact>, Denial> {
+        let source::AcquiredSourceSupport::Maintained(before, _) = &self.acquisition else {
+            return Ok(None);
+        };
+        use crate::domain_computation::primary_graph::application_attempt::ManagedSourceRead;
+        self._allocation.claim_arc::<ManagedSourceRead>(execution)?;
+        let observation = ManagedSourceRead::new(
+            *self
+                .association
+                .access_contract()
+                .graph_obligations()
+                .identity()
+                .bytes(),
+            self.source.scope(),
+            Arc::clone(before),
+            Arc::clone(&self._allocation),
+            None,
+            self.parameters,
+            Arc::clone(self.authorization()),
+        )
+        .with_applied_root(execution, align()?, Arc::clone(&self.source))?;
+        Ok(Some(Fact::ManagedIndexSource {
+            observation: Arc::new(observation),
+        }))
     }
     pub fn authorization_fact(&self) -> &Fact {
         &self.authorization
@@ -99,7 +150,8 @@ impl AppliedManagedSourceSupport {
     ) -> Result<(), worth_relational::facade::transactions::RelationalExecutionDenialCause> {
         use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
         if self.candidate().qualification() != candidate.qualification()
-            || self.acquisition.candidate().qualification() != candidate.qualification()
+            || !matches!(&self.acquisition, source::AcquiredSourceSupport::Physical(support)
+                if support.candidate().qualification() == candidate.qualification())
         {
             return Err(Cause::ExpectedIdentitiesNotCanonical);
         }

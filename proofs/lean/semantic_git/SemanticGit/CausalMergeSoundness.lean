@@ -3,12 +3,14 @@ import SemanticGit.DiffNonInterference
 /-!
 # Currency of original causal reads and conditional projections
 
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/admitted_read/decision.rs:101-110 sha256:c60dde7f623d2a2be67940d348071223aae4689544c627ec6cfd6a88d6eeb981
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/managed_index_reads.rs:14-221 sha256:2895f2ef672fd6063f45cc451c9e844e2fddaa6b8b53bbd9d0aa073bd13dc3e0
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:15-66 sha256:052a171c685b9138cf8656dc43749cb8474beac5a0ce46da802d18387d55807b
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:113-140 sha256:3f25cf5ebd1138ccc4b51bce102bd61b7a43b8d757b7acd8f5005f04b9aef7e4
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:182-185 sha256:0f3d497de0290a82018a6df2e0e6bf786a8cea2cb48c594c73b030492e8c7d9b
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:245-291 sha256:f8d78f4e0f75c768c66c20f8f185c0ca3f0b0b45ea5cba8e0e901664669c06a0
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:182-183 sha256:21cf0295c4ba6cd41727aeab19a6a4a1e88936e7348c12f411a7e9e7cb4da7dd
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:243-289 sha256:f8d78f4e0f75c768c66c20f8f185c0ca3f0b0b45ea5cba8e0e901664669c06a0
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/settled_upstream.rs:17-81 sha256:8e9be5b0fcbfb4bdfb99c83e33c3e849bcf543a71eaf0c907383438281e40ae7
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/coupled_publication/applied_outputs.rs:69-76 sha256:9e6833516e7adc7875b6a5474d41c60ac93fb86a8f5db6d07e625f3f316d4680
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/coupled_publication/applied_outputs.rs:73-80 sha256:9e6833516e7adc7875b6a5474d41c60ac93fb86a8f5db6d07e625f3f316d4680
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/provider_binding/registration/provider_registration/candidate_read_support/verified_publication.rs:34-59 sha256:4ea1e961cad27788b1aeb8bddd095ee686e52dfe2118ebce5eb19525cdd28648
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/invariant_projection/operation_reader/settled_upstream.rs:17-75 sha256:8fc194c5593daffe82cd3d3fbe0745d06aab480af50a6b543e93fb9a637f322a
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution.rs:167-185 sha256:a8e9ae0a0e2f66561ea3c0e488d3148f62ea00b597b4a8ff78324ffcd4b31eb6
@@ -332,16 +334,54 @@ written in. -/
 def admitsOperation (reads : List (OutputRead × (Nat → Bool))) (external : Bool) : Bool :=
   !external && reads.all (fun read => admitsRead read.2 read.1)
 
-def admitsDecisionReads (reads : List (OutputRead × (Nat → Bool)))
-    (external ownIndex peerIndex : Bool) : Bool :=
-  !ownIndex && !peerIndex && admitsOperation reads external
+/-- The producer's declaration distinguishes the candidate from a past output. -/
+inductive ManagedReadBasis
+  | authored | priorOutput | settledParent
+  deriving DecidableEq
 
-theorem FreshAdmissionRefusesManagedReads (reads : List (OutputRead × (Nat → Bool)))
-    (external ownIndex peerIndex : Bool)
-    (admitted : admitsDecisionReads reads external ownIndex peerIndex = true) :
-    ownIndex = false ∧ peerIndex = false := by
+def admitsManagedRead (basis : ManagedReadBasis)
+    (fresh mergeOnly authored ownOutput : Bool) : Bool :=
+  match basis with
+  | .authored => authored
+  | .priorOutput => !fresh && !mergeOnly && ownOutput
+  | .settledParent => fresh && mergeOnly && ownOutput
+
+def admitsDecisionReads (reads : List (OutputRead × (Nat → Bool)))
+    (external undeclaredIndex peerIndex : Bool) : Bool :=
+  !undeclaredIndex && !peerIndex && admitsOperation reads external
+
+theorem FreshAdmissionRefusesUndeclaredManagedReads (reads : List (OutputRead × (Nat → Bool)))
+    (external undeclaredIndex peerIndex : Bool)
+    (admitted : admitsDecisionReads reads external undeclaredIndex peerIndex = true) :
+    undeclaredIndex = false ∧ peerIndex = false := by
   simp only [admitsDecisionReads, Bool.and_eq_true, Bool.not_eq_true'] at admitted
   exact admitted.1
+
+theorem AuthoredIndexAdmissionRefusesGeneratedRows (fresh mergeOnly ownOutput : Bool) :
+    admitsManagedRead .authored fresh mergeOnly false ownOutput = false := by
+  simp [admitsManagedRead]
+
+theorem FreshIndexAdmissionRefusesPriorOutput (mergeOnly authored ownOutput : Bool) :
+    admitsManagedRead .priorOutput true mergeOnly authored ownOutput = false := by
+  simp [admitsManagedRead]
+
+theorem IncrementalAdmissionCombinesAuthoredAndPriorReads :
+    admitsManagedRead .authored false false true false = true ∧
+    admitsManagedRead .priorOutput false false false true = true :=
+  ⟨rfl, rfl⟩
+
+/-- An incremental or merge producer must establish this equality for its
+chosen basis and delta. Commuting from either settled parent yields the same
+result under the shared authored interpretation. -/
+theorem SettledParentCommutationAgrees
+    {State Delta Output : Type} (fresh : State → Output)
+    (commute : Output → Delta → Output) (apply : State → Delta → State)
+    (a b : State) (deltaA deltaB : Delta)
+    (left : commute (fresh a) deltaB = fresh (apply a deltaB))
+    (right : commute (fresh b) deltaA = fresh (apply b deltaA))
+    (merged : apply a deltaB = apply b deltaA) :
+    commute (fresh a) deltaB = commute (fresh b) deltaA := by
+  rw [left, right, merged]
 
 /-- An admitted fresh evaluation has no external effect, reads no edge or
 closure of its output, and of its output's fields reads only ones it writes

@@ -340,6 +340,10 @@ def main (args : List String) : IO UInt32 := do
     match ← SemanticGit.Conformance.AtomicDerivedSettlement.check dir with
     | .error why => IO.eprintln s!"REFUTED: {why}"; return 1
     | .ok () => IO.println "conformance OK: Memory and Directory atomic settlement"; return 0
+  if let ["managed-index-settlement", dir] := args then
+    match ← SemanticGit.Conformance.AtomicDerivedSettlement.checkManaged dir with
+    | .error why => IO.eprintln s!"REFUTED: {why}"; return 1
+    | .ok () => IO.println "conformance OK: managed index reads and settlement refusal"; return 0
   if let ["workspace-undo", path] := args then
     let contents ← IO.FS.readFile path
     match (Json.parse contents).bind SemanticGit.Conformance.WorkspaceUndo.check with

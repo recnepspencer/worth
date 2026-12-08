@@ -138,6 +138,12 @@ where
             contract.validate(installed, Binding::OWNERSHIP)?;
         }
         super::fresh_evaluation::check_observation_contract(declared)?;
+        super::managed_index_reads::check(
+            declared,
+            &self.declared,
+            mutation.operation().contracts(),
+            installed,
+        )?;
         super::fresh_evaluation::check_operation::<Schema, Binding>(
             &mutation,
             &source_query,

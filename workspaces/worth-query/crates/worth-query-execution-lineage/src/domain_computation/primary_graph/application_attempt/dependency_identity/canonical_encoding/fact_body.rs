@@ -76,6 +76,11 @@ pub fn append_fact(
                     CanonicalBasisValue::BytesDigest(CanonicalDigestId::new(origin.parameters)),
                 );
             }
+            if observation.key().previous_output {
+                kind(entries, &format!("{prefix}.basis"), "previous-output");
+            } else if observation.key().applied_prefix {
+                kind(entries, &format!("{prefix}.basis"), "applied-prefix");
+            }
             entity(entries, prefix, "scope", observation.key().scope);
             push(
                 entries,

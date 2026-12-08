@@ -47,14 +47,14 @@ where
         native,
         applied,
         |plan, association, basis, native, allocation| {
-            let alignment = match basis {
-                DecisionBasis::Committed(alignment) => alignment,
+            let basis = match basis {
                 // An unaligned candidate retains no maintained root to fold.
                 DecisionBasis::Applied(_) => {
                     return Err(Denial::NativeSource(
                         worth_relational::facade::runtime::ManagedIndexSourcePreparationDenial::RootUnavailable,
                     ));
                 }
+                basis => basis,
             };
             let adapter = access
                 .application
@@ -84,7 +84,7 @@ where
             )?;
             Ok((
                 folded.fold,
-                committed_source(execution, allocation, &folded.source, alignment)?,
+                committed_source(execution, allocation, &folded.source, basis)?,
             ))
         },
     )

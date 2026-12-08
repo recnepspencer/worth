@@ -75,6 +75,15 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
         return Ok(CoupledSettlementResult::Uncoupled(transaction));
     }
     let admitted_head = admit_reference_move(application, head, admitted)?;
+    let moves = product
+        .reference_move_authority()
+        .ok_or(Denial::NotAdmissible)?;
+    let settle_coupling = provider
+        .admit_settlement_coupling(&moves, admitted)
+        .ok_or(Denial::NotAdmissible)?;
+    let causal_merge = admitted_head
+        .settlement_merge_source(settle_coupling.decision())
+        .is_some();
     let binding = settlement_merge_publication_binding(application, phase, admitted_head.clone())?;
 
     let target_branch = home_product_branch(target.lifecycle_incarnation());
@@ -133,15 +142,8 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
         &demands,
         WorthQueryCoupledRoot::settlement(),
     )
-    .with_settlement_demands(&plan_demands);
+    .with_settlement_demands(&plan_demands, causal_merge);
 
-    let moves = application
-        .product_runtime()
-        .reference_move_authority()
-        .ok_or(Denial::NotAdmissible)?;
-    let settle_coupling = provider
-        .admit_settlement_coupling(&moves, admitted)
-        .ok_or(Denial::NotAdmissible)?;
     let factory = provider.begin_predicate_preparation(&execution, target)?;
     let candidate = match provider.admit_settlement_coupled_candidate(
         &execution,

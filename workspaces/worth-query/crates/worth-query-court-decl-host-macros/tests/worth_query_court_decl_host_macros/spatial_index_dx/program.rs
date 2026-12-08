@@ -13,6 +13,7 @@ use worth_query_host::facade::{
 };
 use worth_query_host::{Home, InstallableProgram};
 
+use super::decision_hits::{EditItemBinding, EditItemHandler, ItemEdited};
 use super::edge_boxes::{provider, EdgeBoxProvider, ProviderState};
 use super::indexed_scope::{self, IndexedScope};
 use super::ordinary_scope::{self, *};
@@ -72,6 +73,7 @@ worth_query_application_program! {
             body_action(CurveEdgeBinding, EdgeCurved) { operation: curve_edge_operation(); };
             body_action(SetRealizationBinding, RealizationSet) { operation: set_realization_operation(); };
             action survey(SurveyModelBinding, ModelSurveyed, Surveyor) {};
+            action edit_item(EditItemBinding, ItemEdited, EditItemHandler) {};
             invariant(FoldsAtCommit) {
                 definition: survey::definition();
                 rule: survey::resolve;
@@ -209,6 +211,7 @@ pub(super) fn configured(
 ) -> WorthQueryHomeConfig<'static, SpatialSchema, SpatialProgram> {
     let runtime = SpatialRuntime::builder()
         .survey(Surveyor)
+        .edit_item(EditItemHandler)
         .edge_boxes(provider(state))
         .build()
         .expect("every handler and provider is supplied");

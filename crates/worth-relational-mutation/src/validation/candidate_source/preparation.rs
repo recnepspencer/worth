@@ -47,11 +47,16 @@ pub struct ManagedIndexSourceScope<'a> {
     inverse_membership: &'a [InverseMembershipReads; 2],
     pub(crate) availability: ManagedIndexSourceAvailability,
     pub(crate) committed_available: bool,
+    read_only: bool,
 }
 
 impl<'a> ManagedIndexSourceScope<'a> {
     pub fn preparation_metadata(&self) -> Option<super::ManagedIndexSourcePreparationMetadata<'_>> {
-        self.interpretation.preparation_metadata()
+        if self.read_only {
+            None
+        } else {
+            self.interpretation.preparation_metadata()
+        }
     }
     /// Native proved complete logical equality at this actual reconstruction.
     /// This returns proposed backing only; the committed physical view stays
@@ -265,6 +270,7 @@ pub struct ManagedIndexSourcePreparationInputs<'a> {
     pub views: SourceViews<'a>,
     pub availability: ManagedIndexSourceAvailability,
     pub home_target: bool,
+    pub read_only: bool,
 }
 
 pub fn prepare_source_loan<'a>(
@@ -282,6 +288,7 @@ pub fn prepare_source_loan<'a>(
         availability: inputs.availability,
         basis,
         committed_available: !inputs.home_target && basis.materialization_is_complete(),
+        read_only: inputs.read_only,
     }
 }
 
@@ -298,6 +305,7 @@ pub struct ManagedIndexSourcePreparation<'a> {
     pub(crate) basis:
         &'a worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasis,
     pub(crate) committed_available: bool,
+    read_only: bool,
 }
 
 impl ManagedIndexSourcePreparation<'_> {
@@ -330,6 +338,7 @@ impl ManagedIndexSourcePreparation<'_> {
                 inverse_membership: &self.inverse_membership,
                 availability: self.availability,
                 committed_available: self.committed_available,
+                read_only: self.read_only,
             })
     }
 
@@ -371,15 +380,6 @@ impl ManagedIndexSourcePreparation<'_> {
     }
 }
 
-#[doc(hidden)]
-pub trait ManagedIndexSourcePreparationOwnerPort: Sized {
-    fn check_complete(&self, roots: &[PreparedManagedIndexSourceRoot]) -> Result<(), Denial>;
-}
-
-impl ManagedIndexSourcePreparationOwnerPort for ManagedIndexSourcePreparation<'_> {
-    fn check_complete(&self, roots: &[PreparedManagedIndexSourceRoot]) -> Result<(), Denial> {
-        self.check_complete(roots)
-    }
-}
-
+mod owner_port;
+pub use owner_port::ManagedIndexSourcePreparationOwnerPort;
 pub mod invariant_views;

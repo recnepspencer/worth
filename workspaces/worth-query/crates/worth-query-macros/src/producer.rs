@@ -1,6 +1,6 @@
 //! WorthQueryProducer lowers to its existing declaration contract.
 use crate::facade_paths::host;
-use crate::grammar::{unknown_key, value, visit_keys, Header, Once};
+use crate::grammar::{type_list, unknown_key, value, visit_keys, Header, Once};
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, Expr, Type};
@@ -21,6 +21,9 @@ const KEYS: &[&str] = &[
     "fresh_evaluation",
     "merge_only",
     "settled_upstream_families",
+    "authored_source_managed_index_reads",
+    "prior_committed_output_index_reads",
+    "settled_parent_basis_index_reads",
 ];
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
@@ -38,6 +41,9 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut upstream = Once::<Expr>::new("settled_upstream_families");
     let mut merge_only = Once::<Expr>::new("merge_only");
     let mut fresh_evaluation = Once::<Expr>::new("fresh_evaluation");
+    let mut authored_source = Once::new("authored_source_managed_index_reads");
+    let mut prior_committed_output = Once::new("prior_committed_output_index_reads");
+    let mut settled_parent = Once::new("settled_parent_basis_index_reads");
     visit_keys(&input.attrs, |key, meta| match key {
         "schema" => schema.set(meta, value(meta)?),
         "identity" => identity.set(meta, value(meta)?),
@@ -51,6 +57,9 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         "ownership" => ownership.set(meta, value(meta)?),
         "predecessor_reads" => predecessor_reads.set(meta, value(meta)?),
         "settled_upstream_families" => upstream.set(meta, value(meta)?),
+        "authored_source_managed_index_reads" => authored_source.set(meta, type_list(meta)?),
+        "prior_committed_output_index_reads" => prior_committed_output.set(meta, type_list(meta)?),
+        "settled_parent_basis_index_reads" => settled_parent.set(meta, type_list(meta)?),
         "merge_only" => merge_only.set(meta, value(meta)?),
         "fresh_evaluation" => fresh_evaluation.set(meta, value(meta)?),
         _ => Err(unknown_key(meta, DERIVE, KEYS)),
@@ -93,6 +102,22 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let upstream = upstream.optional().map(|families| {
         quote! { const SETTLED_UPSTREAM_FAMILIES: &'static [&'static str] = #families; }
     });
+    let index_reads = [
+        (quote!(authored_source), authored_source.optional()),
+        (
+            quote!(prior_committed_output),
+            prior_committed_output.optional(),
+        ),
+        (quote!(settled_parent), settled_parent.optional()),
+    ]
+    .into_iter()
+    .flat_map(|(basis, parents)| {
+        let schema = &schema;
+        let contribution = &contribution;
+        parents.into_iter().flatten().map(move |parent| {
+            quote!(#contribution::WorthQueryProducerManagedIndexRead::#basis::<#schema, #parent>())
+        })
+    });
     Ok(quote! {
         impl #parameters #contribution::WorthQueryApplicationProducerBinding<#schema>
             for #name #arguments #constraints
@@ -112,6 +137,8 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             #fresh_evaluation
             #merge_only
             #upstream
+            const MANAGED_INDEX_READS: &'static [#contribution::WorthQueryProducerManagedIndexRead] =
+                &[#(#index_reads),*];
         }
     })
 }

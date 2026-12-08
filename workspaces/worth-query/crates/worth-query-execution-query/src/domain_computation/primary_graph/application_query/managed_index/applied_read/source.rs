@@ -12,10 +12,18 @@ use crate::domain_computation::primary_graph::application_query::{
 pub struct AdmittedSource {
     pub read: Arc<WorthQueryAppliedSourceRead>,
     pub material: Payload,
-    pub support: super::super::source::projection_support::AppliedSourceAcquisitionSupport,
+    pub support: AcquiredSourceSupport,
     pub authorization: Arc<SourceReadAuthorization>,
     pub parameters: [u8; 32],
 }
+use crate::domain_computation::provider_session::WorthQueryObservedGraphReadWork;
+use worth_relational::facade::runtime::{ManagedIndexSourceChanges, ManagedIndexSourceObservation};
+
+pub(super) enum AcquiredSourceSupport {
+    Physical(super::super::source::projection_support::AppliedSourceAcquisitionSupport),
+    Maintained(Arc<ManagedIndexSourceObservation>, Arc<ManagedIndexSourceChanges>),
+}
+
 pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
     execution: &ExecutionRequest<'_, '_>,
     access: &SourceQueryReaderAccess<'_, S>,
@@ -25,6 +33,7 @@ pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
     adapter: &Arc<dyn InstalledIndexProvider<S, I>>,
     before: &worth_relational::facade::runtime::RelationalPinnedRead,
     loan: &ManagedIndexAppliedSourceRead<'_>,
+    compact_decision: bool,
     allocation: &Arc<SourceFactsAllocation>,
     native: &mut ApplicationQueryNativeAccess<'_>,
 ) -> Result<AdmittedSource, Denial> {
@@ -77,7 +86,39 @@ pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                 application,
                 &plan,
                 native,
-                |_, _, source_plan| {
+                |runtime, _, source_plan| {
+                    if compact_decision {
+                        let snapshot = source_plan.basis.snapshot_handle();
+                        let root = (|| {
+                            let Some(before) =
+                                runtime.read_truth().observe_managed_index_source_if_ready(
+                                    execution,
+                                    snapshot,
+                                    program,
+                                    loan.scope(),
+                                )?
+                            else {
+                                return Ok(None);
+                            };
+                            Ok(loan
+                                .prepare_maintained_root(execution)?
+                                .map(|(material, changes)| (material, before, changes)))
+                        })();
+                        match root {
+                            Ok(Some((material, before, changes))) => {
+                                return Ok((|| {
+                                    allocation.claim_arc::<ManagedIndexSourceObservation>(execution)?;
+                                    allocation.claim_arc::<ManagedIndexSourceChanges>(execution)?;
+                                    let count = changes.side(true).len().checked_add(changes.side(false).len())
+                                        .ok_or(worth_relational::facade::transactions::RelationalExecutionDenialCause::ChargedBytesOverflow)?;
+                                    allocation.claim_slice::<worth_relational::facade::identity::EntityId>(execution, count)?;
+                                    Ok(AcquiredMaterial::Maintained(material, Arc::new(before), Arc::new(changes)))
+                                })());
+                            }
+                            Ok(None) => {}
+                            Err(cause) => return Ok(Err(Denial::NativeSource(cause))),
+                        }
+                    }
                     // READ admits this SourceBinding/principal/scope. Physical
                     // truth comes exclusively from the compiled applied loan.
                     Ok(loan
@@ -91,6 +132,7 @@ pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                                 source_plan.query.read_graph(),
                                 source_plan.controls.maximum_result_count().get(),
                             )
+                            .map(AcquiredMaterial::Physical)
                             .map_err(|cause| Denial::NativeSource(cause.into_native()))
                         }))
                 },
@@ -98,26 +140,9 @@ pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
             .map_err(|stop| {
                 SourceQueryObservationStop::Read(map_selected_read_stop(stop, plan.query.name()))
             })?;
-            let (rows, work, support) = physical?;
-            let support = support
-                .seal(execution, loan.candidate_pin())
-                .map_err(|cause| Denial::NativeSource(cause.into_native()))?;
-            let nodes = adapter
-                .build(
-                    execution,
-                    rows.owner(),
-                    rows.view(application.installed_schema.value_bindings(), None),
-                    None,
-                )
-                .map_err(Denial::Work)?;
-            let material = super::super::source::service::retain_root(
-                execution,
-                adapter.clone(),
-                application.installed_schema.value_bindings().clone(),
-                rows,
-                nodes,
-            )
-            .map_err(Denial::NativeSource)?;
+            let (material, work, support) = physical?.complete(
+                execution, adapter, application.installed_schema.value_bindings(), loan,
+            )?;
             let completion = plan
                 .graph_work
                 .complete_query_read(proof, work, plan.basis.release())
@@ -146,4 +171,63 @@ pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
             })
         },
     )
+}
+
+enum AcquiredMaterial {
+    Maintained(Payload, Arc<ManagedIndexSourceObservation>, Arc<ManagedIndexSourceChanges>),
+    Physical(
+        (
+            PersistentSourceRows,
+            WorthQueryObservedGraphReadWork,
+            super::super::source::projection_support::SourceProjectionSupport,
+        ),
+    ),
+}
+
+impl AcquiredMaterial {
+    fn complete<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
+        self,
+        execution: &ExecutionRequest<'_, '_>,
+        adapter: &Arc<dyn InstalledIndexProvider<S, I>>,
+        bindings: &worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
+        loan: &ManagedIndexAppliedSourceRead<'_>,
+    ) -> Result<
+        (
+            Payload,
+            WorthQueryObservedGraphReadWork,
+            AcquiredSourceSupport,
+        ),
+        Denial,
+    > {
+        match self {
+            Self::Maintained(material, before, changes) => Ok((
+                material,
+                WorthQueryObservedGraphReadWork {
+                    examined_candidates: 0,
+                    projected_records: 0,
+                    projected_fields: 0,
+                    relation_records_examined: 0,
+                    ordering_comparisons: 0,
+                },
+                AcquiredSourceSupport::Maintained(before, changes),
+            )),
+            Self::Physical((rows, work, support)) => {
+                let support = support
+                    .seal(execution, loan.candidate_pin())
+                    .map_err(|cause| Denial::NativeSource(cause.into_native()))?;
+                let nodes = adapter
+                    .build(execution, rows.owner(), rows.view(bindings, None), None)
+                    .map_err(Denial::Work)?;
+                let material = super::super::source::service::retain_root(
+                    execution,
+                    adapter.clone(),
+                    bindings.clone(),
+                    rows,
+                    nodes,
+                )
+                .map_err(Denial::NativeSource)?;
+                Ok((material, work, AcquiredSourceSupport::Physical(support)))
+            }
+        }
+    }
 }

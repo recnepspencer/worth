@@ -24,6 +24,7 @@ use worth_execution::ExecutionRequest;
 /// the caller's original request and the compiled Source projection machinery.
 pub struct ManagedIndexAppliedSourceRead<'candidate> {
     _owner: &'candidate RelationalMutationProposalIdentity,
+    assembly: Option<&'candidate crate::mvcc::RelationalAuthoredCoupledCandidate<'candidate>>,
     pub(crate) projection: VisibilityProjectionView,
     pin: RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
     pub(super) affinity: Arc<AppliedSourceAffinity>,
@@ -56,6 +57,7 @@ impl<'candidate> ManagedIndexAppliedSourceRead<'candidate> {
             .map_err(|cause| DerivedRelationReadDenial::Request(cause.into()))?;
         let source = Self {
             _owner: owner,
+            assembly: None,
             projection,
             affinity: Arc::new(AppliedSourceAffinity {
                 proposal: pin.candidate_identity().proposal().clone(),
@@ -72,6 +74,46 @@ impl<'candidate> ManagedIndexAppliedSourceRead<'candidate> {
             return Err(Definition::InvalidMemberDomain.into());
         }
         Ok(source)
+    }
+
+    pub(crate) fn with_assembly(
+        mut self,
+        assembly: &'candidate crate::mvcc::RelationalAuthoredCoupledCandidate<'candidate>,
+    ) -> Self {
+        self.assembly = Some(assembly);
+        self
+    }
+
+    /// Borrow the maintained work of this exact prefix. A historical prefix
+    /// can still supply its own rows, but cannot use the live delta.
+    pub fn prepare_maintained_root(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<
+        Option<(
+            Arc<dyn std::any::Any + Send + Sync>,
+            super::ManagedIndexSourceChanges,
+        )>,
+        Denial,
+    > {
+        match self.assembly {
+            Some(assembly) => assembly.prepare_managed_read_root(execution, self),
+            None => Ok(None),
+        }
+    }
+
+    pub(crate) fn read_interpretation(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<Option<Arc<NativeManagedSourceInterpretation>>, Denial> {
+        use worth_relational_branch::internal_port::branch::root_snapshot_custody::VisibilityProjectionViewOwnerPort as _;
+        let root = self
+            .projection
+            .selected_root()
+            .ok_or(Denial::ForeignSource)?;
+        self.interpretation
+            .for_applied_read(execution, root)
+            .map_err(Denial::Content)
     }
 
     /// Retain the real loan's publication affinity. This is still unpublished

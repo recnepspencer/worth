@@ -63,6 +63,40 @@ where
 }
 
 impl AppliedManagedIndexRead<'_> {
+    /// Retain the exact candidate scope whose maintained Source supplied the
+    /// probe. Later appends must preserve it before the decision can publish.
+    pub(super) fn retain_candidate_read<S, B>(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        access: &SourceQueryReaderAccess<'_, S>,
+        plan: &BoundPlan<'_, S, B>,
+        name: &str,
+        allocation: &SourceFactsAllocation,
+    ) -> Result<Arc<AppliedSourceAlignment>, Denial>
+    where
+        S: ApplicationSchema,
+        B: worth_query_declaration::facade::application_query::ApplicationQueryBinding<S>,
+    {
+        let graph = access
+            .application
+            .primary_graph()
+            .ok_or(Denial::ForeignAssociation)?;
+        let footprint = parent_footprint(
+            graph.layout_ref(), plan.query.read_graph(),
+            &worth_query_declaration::facade::application_query::ApplicationQueryBindingReference::of::<S, B>(),
+        )?;
+        allocation.claim_arc::<AppliedSourceAlignment>(execution)?;
+        let alignment = Arc::new(AppliedSourceAlignment::new(
+            name,
+            plan.scope.entity_id(),
+            footprint,
+            Some(self.candidate.candidate_identity().clone()),
+        ));
+        self.participants
+            .retain_source_alignment(Arc::clone(&alignment), self.candidate);
+        Ok(alignment)
+    }
+
     /// The retained claim when the selected before basis can supply the whole
     /// Parent read: the coupled owner marks every later append that changes
     /// it, so the committed read keeps exact candidate support.

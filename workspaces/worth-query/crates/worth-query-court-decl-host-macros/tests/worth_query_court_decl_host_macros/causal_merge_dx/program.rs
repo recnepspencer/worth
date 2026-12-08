@@ -122,6 +122,7 @@ impl Registration<PartSchema> for Contracts {
         let path = ApplicationAuthorizationPathBuilder::from_principal(Owner::reference());
         let schema = FrameSource::register(FrameConsumer::register(schema)?)?;
         let schema = super::fresh_index_installation_court::declare(schema);
+        let schema = super::spatial_settlement_court::declare(schema);
         let schema = super::published_outcome_court::declare(gauge_cycle_operation(schema));
         let schema = if super::settled_upstream_court::diff::NAMING.get() {
             let scheme =
@@ -202,10 +203,17 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
     fn contracts(
         contracts: &mut WorthQueryApplicationContributionContracts<PartSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-        contracts.feature::<FootprintFeatureRequiredPair>()?;
+        use super::spatial_settlement_court::incremental::{active, RequiredPair};
+        if active() {
+            contracts.feature::<RequiredPair>()?;
+        } else {
+            contracts.feature::<FootprintFeatureRequiredPair>()?;
+        }
         declare_gauge(contracts)?;
-        contracts.producer::<FreshRemeasureProducer>()?;
-        contracts.conditional::<FreshReadiness>()?;
+        if !super::spatial_settlement_court::declare_producer(contracts)? {
+            contracts.producer::<FreshRemeasureProducer>()?;
+            contracts.conditional::<FreshReadiness>()?;
+        }
         Ok(())
     }
     fn configure(
@@ -244,12 +252,22 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
             settled_inputs: config.settled_inputs,
         };
         setup.handler::<FreshRemeasureBinding, _>(fresh.clone())?;
-        setup.producer::<FreshRemeasureProducer>(fresh)?;
-        setup.conditional::<FreshReadiness>(())?;
-        setup.feature::<FootprintFeatureRequiredPair>(WorthQueryFeatureRuntime::new(
+        if !super::spatial_settlement_court::install_producer(setup, &fresh)? {
+            setup.producer::<FreshRemeasureProducer>(fresh)?;
+            setup.conditional::<FreshReadiness>(())?;
+        }
+        let runtime = WorthQueryFeatureRuntime::new(
             WorthQueryFeatureRoleRuntime::new(initial.clone(), initial, ()),
             WorthQueryFeatureRoleRuntime::new(ordinary.clone(), ordinary, ()),
-        ))
+        );
+        use super::spatial_settlement_court::incremental::{active, RequiredPair};
+        if active() {
+            super::spatial_settlement_court::index::install_items(setup)?;
+            super::spatial_settlement_court::index::install_outputs(setup)?;
+            setup.feature::<RequiredPair>(runtime)
+        } else {
+            setup.feature::<FootprintFeatureRequiredPair>(runtime)
+        }
     }
 }
 
@@ -353,6 +371,7 @@ pub(super) fn seed(
             seed
         };
         graph.bind_entity(seed)?;
+        super::spatial_settlement_court::seed_membership(graph, id)?;
     }
     Ok(())
 }

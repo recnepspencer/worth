@@ -5,7 +5,8 @@ pub mod applied_alignment;
 pub use applied_alignment::AppliedManagedIndexRead;
 pub mod certification;
 pub use admitted_read::read_source_admitted;
-pub use admitted_read::{fold_decision, read_decision, DecisionSource};
+pub use admitted_read::{fold_decision, DecisionSource};
+pub(crate) use admitted_read::{read_decision, DecisionEntityRoot, DecisionRows};
 mod build;
 mod candidates;
 pub mod configuration;
@@ -94,3 +95,7 @@ pub use receiver::{
 };
 pub use source_rows::{WorthQueryManagedIndexSourceRows, WorthQueryManagedIndexSourceSlot};
 pub use stop::{WorthQueryManagedIndexProviderStop, WorthQueryManagedIndexStop};
+
+mod producer_basis;
+pub(crate) use producer_basis::ProducerIndexBasis;
+pub use producer_basis::WorthQueryProducerManagedIndexRead;

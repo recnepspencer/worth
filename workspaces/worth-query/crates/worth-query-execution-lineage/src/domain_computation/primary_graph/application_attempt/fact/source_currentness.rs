@@ -168,6 +168,24 @@ impl WorthQueryApplicationObservedFact {
     {
         check_request(execution)?;
         super::super::super::fact_verification_observation::source_currentness();
+        if matches!(self, Self::ManagedIndexSource { observation } if observation.key().previous_output)
+        {
+            return comparison_result(Ok(true));
+        }
+        if let Self::ManagedIndexSource { observation } = self
+            && observation.key().applied_prefix
+            && let Err(cause) = observation.position_applied_root(runtime, execution, snapshot)
+        {
+            use worth_relational::facade::runtime::{
+                DerivedRelationReadDenial, ManagedIndexSourcePreparationDenial as Managed,
+            };
+            return comparison_result(Err(match cause {
+                Managed::Source(DerivedRelationReadDenial::Request(cause)) => {
+                    Failure::Execution(cause)
+                }
+                _ => Failure::Unavailable,
+            }));
+        }
         comparison_result(self.comparison(runtime, execution, snapshot))
     }
 }

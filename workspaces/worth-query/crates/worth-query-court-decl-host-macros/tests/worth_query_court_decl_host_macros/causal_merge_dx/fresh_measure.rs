@@ -25,7 +25,7 @@ use worth_query_host::facade::{application_contribution::*, primary_graph::*};
     outputs = FreshRemeasureOutputs, require_from_query = ReadPartQuery,
     access(
         read_entities: [Part, Frame, Footprint, Gauge];
-        read_fields: [PartRow::COL.id, FootprintRow::COL.area, GaugeRow::COL.part, GaugeRow::COL.adjustment];
+        read_fields: [PartRow::COL.id, FootprintRow::COL.area, GaugeRow::COL.part, GaugeRow::COL.adjustment, PartRow::COL.depth, PartRow::COL.width];
         read_relations: [PlacedOn, ChildFrame, PartFootprint, UsesGauge, GaugePart];
         writes: [FootprintRow::COL.area];
         reads_one_of: [MeasureOutcomeCases];
@@ -192,6 +192,12 @@ impl OperationHandler<PartSchema, FreshRemeasureBinding> for FreshMeasurer {
             None => {}
         }
         let mut area = input.area;
+        if let Some(prior_area) = super::spatial_settlement_court::probe(input.part, reader)? {
+            let item = reader.resolve_entity(PartRow::COL.id, input.part).map_err(execution)?;
+            let depth = reader.field(&item, PartRow::COL.depth).map_err(execution)?.unwrap();
+            // The target retained its original depth. The side changed only depth.
+            area = (prior_area / super::program::DEPTH) * depth;
+        }
         if self.settled_inputs {
             let part = reader
                 .resolve_entity(PartRow::COL.id, input.part)

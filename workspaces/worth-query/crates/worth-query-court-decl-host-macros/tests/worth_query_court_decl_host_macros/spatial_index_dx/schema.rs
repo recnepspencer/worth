@@ -171,7 +171,7 @@ pub struct EdgeView {
 #[worth_query(
     schema = SpatialSchema, context = Studio, namespace = SPATIAL, member,
     result = EdgeView, public = true, root = Edge, scope = ModelRow::COL.model_id, root_path(ModelEdges),
-    order_by(EdgeView::id(), Ascending), limits = 4096,
+    order_by(EdgeView::id(), Ascending), limits = 8192,
 )]
 pub struct ReadEdges {
     #[worth_query(scope)]

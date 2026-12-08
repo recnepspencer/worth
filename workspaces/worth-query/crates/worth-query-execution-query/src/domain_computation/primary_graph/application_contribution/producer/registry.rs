@@ -11,6 +11,7 @@ pub mod checkpoint;
 mod codec_transition;
 mod coupled_selection;
 mod declaration;
+mod managed_index_reads;
 mod seal_refusal;
 pub use seal_refusal::RefusedProducerSeal;
 
@@ -47,6 +48,7 @@ pub struct DeclaredProducerBinding
         Vec<ApplicationMutationOutputRoleFamilyDescriptor>,
     pub output_role: String,
     pub operation: String,
+    pub(crate) operation_name: String,
     pub handler_identity:
         String,
     pub provider_identity:
@@ -61,6 +63,10 @@ pub struct DeclaredProducerBinding
     pub fresh_evaluation: bool,
     pub merge_only: bool,
     pub settled_upstream_families: std::collections::BTreeSet<&'static str>,
+    pub(crate) managed_index_reads: Vec<(
+        super::ProducerIndexBasis,
+        worth_query_declaration::facade::application_query::ApplicationQueryBindingReference,
+    )>,
     /// The column the source query is scoped by: entity, aspect and field.
     pub source_scope: (String, String, String),
     pub ownership:

@@ -30,6 +30,7 @@ mod settled_gauge;
 mod settled_upstream_court;
 mod settlement_publication_court;
 mod sizing;
+mod spatial_settlement_court;
 
 use std::path::{Path, PathBuf};
 

@@ -55,9 +55,14 @@ impl ApplicationFeatureDefinition<PartSchema> for FootprintFeature {
     }
 
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
-        vec![ApplicationFeatureSpec::root::<PartSchema, Self>()
-            .provides::<FrameOutput>()
-            .required_pair::<FootprintFeatureRequiredPair>()
+        use super::spatial_settlement_court::incremental::{active, RequiredPair};
+        let spec = ApplicationFeatureSpec::root::<PartSchema, Self>().provides::<FrameOutput>();
+        let spec = if active() {
+            spec.required_pair::<RequiredPair>()
+        } else {
+            spec.required_pair::<FootprintFeatureRequiredPair>()
+        };
+        vec![spec
             .conditional_mutation::<FreshRemeasureBinding>()
             .finish()]
     }

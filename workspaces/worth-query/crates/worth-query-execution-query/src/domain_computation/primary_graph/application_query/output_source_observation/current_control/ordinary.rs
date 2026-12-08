@@ -41,6 +41,7 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
         access: Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ProducerPredecessorReadAccess<S>>,
     ) -> Self{
         self.original = B::ORIGINAL_READS;
+        self.producer_index_reads = B::MANAGED_INDEX_READS;
         if access.is_some() || self.original.is_some() {
             self.read_authorization = authorization;
         }

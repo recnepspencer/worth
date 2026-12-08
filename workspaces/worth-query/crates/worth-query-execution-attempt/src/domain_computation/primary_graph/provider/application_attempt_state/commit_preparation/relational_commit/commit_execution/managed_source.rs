@@ -20,6 +20,15 @@ pub(super) fn bind(
             continue;
         };
         if let Fact::ManagedIndexSource { observation } = fact.as_ref() {
+            // An applied read has exact candidate support checked by the
+            // coupled member validator. Pin its original maintained root
+            // against preflight races while Native installs the new one.
+            if observation.key().applied_prefix {
+                candidate
+                    .require_managed_source(execution, observation.native())
+                    .map_err(ManagedSourcePreparationDenial::Native)?;
+                continue;
+            }
             let checked = provider.graph.with_runtime(execution, |runtime| observation.checked_at(runtime, execution, snapshot))
                 .map_err(ManagedSourcePreparationDenial::Currentness)?
                 .ok_or_else(|| ManagedSourcePreparationDenial::Native(worth_relational::facade::mvcc::CompanionPreflightStop::ManagedSourceChanged))?;

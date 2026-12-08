@@ -1,5 +1,7 @@
 /-
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/plan.rs:104-212 sha256:37525b1f457eb4238b80f7b3bc2b59c5460268705d7eb1bd8f19414f678da811
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/admitted_read/decision.rs:211-261 sha256:4c4563058a12c13262ff2b8d138957655d68dd56f4a20a59efc33cf30cae10c8
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/execute.rs:77-87 sha256:e941768316ef5e61ab0961ed09de4bebd378c8e6f640c5a2e4e168b7f36592af
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/plan.rs:104-214 sha256:3fb235df1c002b513ddb531c71462c821d3d9f41fd993c53cb49d29a23947cbb
 -/
 
 /-
@@ -22,7 +24,7 @@ proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/po
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled.rs:151-183 sha256:87e372b51fddc61eeb2e950e50c89fd5648842e7c65b75e2455383a2570bb2fe
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled.rs:192-207 sha256:a5ca249d0fce2b3843e408b4118fed504c82bc14c54d0e8ce8e90d10dada9508
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled.rs:233-260 sha256:ecafb5f94f26bea237803028aa7de03bbaf84387a95bbb7bc7cd7faff3a350fc
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/execute.rs:146-182 sha256:8be3a8c4eba57d34fdd24a6702ff160ffd081b7145b801d44ff8da0dcdff63ce
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/execute.rs:148-184 sha256:8be3a8c4eba57d34fdd24a6702ff160ffd081b7145b801d44ff8da0dcdff63ce
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/provider/branch_commit_coordination.rs:26-31 sha256:3b6d0c0111a7552d9870ba41a9cb497f3dc0e016956ca0bf117af88e0ab3da32
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/provider/branch_commit_coordination.rs:128-139 sha256:3b53faa04f73500259649b700daecf726446eab93f8e0054aa2732042a0ff9cf
 -/
@@ -92,6 +94,28 @@ theorem wakes_require_release (p : Publication) (fresh : p.cutover ≠ .notified
     (wake p).cutover = .notified ↔ p.cutover = .released := by
   cases p with
   | mk commit cutover => cases cutover <;> simp_all [wake]
+
+/-- The authenticated move selects whether target-parent read custody exists.
+An authored probe uses the candidate rows in every settlement. -/
+def spatialProbe (basis : CausalMergeSoundness.ManagedReadBasis)
+    (causalMerge : Bool) (parent candidate : List Nat) (accepts : Nat → Bool) :
+    Option (List Nat) :=
+  match basis with
+  | .authored => some (candidate.filter accepts)
+  | .settledParent => if causalMerge then some (parent.filter accepts) else none
+  | .priorOutput => none
+
+theorem AuthoredProbeFindsPreviouslyAbsentHit (parent candidate : List Nat)
+    (accepts : Nat → Bool) (hit : Nat) (absent : hit ∉ parent) (present : hit ∈ candidate)
+    (accepted : accepts hit = true) :
+    ∃ hits, spatialProbe .authored true parent candidate accepts = some hits ∧
+      hit ∈ hits ∧ hit ∉ parent.filter accepts := by
+  exact ⟨_, rfl, List.mem_filter.mpr ⟨present, accepted⟩,
+    fun previous => absent (List.mem_filter.mp previous).1⟩
+
+theorem DirectedPatchCannotReadSettledParent (parent candidate : List Nat)
+    (accepts : Nat → Bool) :
+    spatialProbe .settledParent false parent candidate accepts = none := rfl
 
 /-- Assemble the selected lineage in dependency order, then move the target
     once. If a selected producer refuses, the branch still holds its parent. -/
