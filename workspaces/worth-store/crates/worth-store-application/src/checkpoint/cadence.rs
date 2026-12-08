@@ -152,21 +152,9 @@ fn home_trigger_due(
     uncovered_wal_bytes: u64,
     limits: Limits,
 ) -> bool {
-    // Live idempotency bindings are reclaimed only after `retention` subsequent
-    // checkpoints commit. Space checkpoints across the remaining binding budget
-    // by counting bindings newly admitted since the last checkpoint (regardless
-    // of key issuance generation), so a finished checkpoint resets this trigger
-    // without allowing earlier-issued keys or reopened saturated registries to
-    // exhaust `live_limit`.
-    let idempotency = serving.durability_observation().idempotency_policy();
-    let live_limit = u64::from(idempotency.live_binding_limit().get().get());
-    let retention = idempotency.retention().get().get();
-    let (live_bindings, admitted_since_checkpoint) = serving.idempotency_binding_counts();
-    let remaining_bindings = live_limit.saturating_sub(live_bindings);
-    let generation_budget = (remaining_bindings / retention.saturating_add(1)).max(1);
     // Physical WAL bytes grow several times faster than journal payload, so
     // the WAL written since the last completed checkpoint has its own bound.
-    admitted_since_checkpoint >= generation_budget
+    serving.idempotency_binding_checkpoint_due()
         || serving.physical_retention_checkpoint_due()
         || uncovered_wal_bytes >= limits.wal_bytes().get()
 }

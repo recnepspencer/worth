@@ -18,6 +18,10 @@ Extent retirement retains a memory bound for the index. WAL wire-byte
 admission is independent of its range count. Checkpoint maintenance may drain
 dense arenas whose holes would otherwise fill the range index.
 
+Staged publications also advance physical checkpoints when the idempotency
+registry needs capacity. A durable generation change lets the registry
+compact expired terminal bindings while retaining their live retry window.
+
 Durable managed runs still record handoff and discharge. A resource-free
 atomic execution holds a process-local lease until completion, with no
 journal transition on the clean path.
@@ -34,7 +38,10 @@ journal transition on the clean path.
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-runtime/src/domain_computation/managed_run/durable_custody.rs:270-279 sha256:f136cde9e41f7341a17d1e59e8cfb75fd4ed692e1ea4b2956d4d4bab1a502107
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/checkpoint/mod.rs:85-88 sha256:d96b571b062b1afa260aabf54fd4c1f8af7548b5a1d920f24cb43350301318fe
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/retention/publication_group.rs:112-139 sha256:103541f419f47dd83176d5c1f793e45ad5a16e85e0f5a2b4a56a8416f634545a
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_publication/retention.rs:14-146 sha256:60da4fea3e5ee2ec60ece8a086f00f797f52b4c7fd0042ac10ce775515a52d54
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_publication/retention.rs:14-157 sha256:4b4745a64df983ab5050ef7cfb2cd857af2c3baf938f7e117ad85ec601f0ed60
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/mutation/idempotency/runtime_owner/binding_cadence.rs:8-21 sha256:ac346bd7fb53e1d5fc85b6ba2effe14e24ac9ea2c8aef29b61b03e2342aae601
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/mutation/idempotency/runtime_owner/binding_cadence.rs:33-56 sha256:53e54a4a91eb5a360f4ad28eb32193c439bb27f05f6c217455f9a41b72ffa3be
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/mutation/idempotency/binding_compaction.rs:198-235 sha256:24c771660b207b876c657070305145e62c874e0c5fe3dc5ccdfe15c6e7b16361
 namespace SustainedCommitRetention
 
 /-! ## WAL growth between staged writes -/
@@ -58,6 +65,37 @@ theorem reclaimed_step_fits (charged reclaimed next limit : Nat)
     Reclaiming a covered prefix admits it without changing the ceiling. -/
 theorem staging_without_reclaim_exhausts_growth :
     11 + 2 > 12 ∧ growthAfterReclaim 11 4 2 ≤ 12 := by decide
+
+/-! ## Binding pressure between staged writes -/
+
+/-- The registry schedules a checkpoint by remaining binding capacity and
+    admissions since the last checkpoint, with a full-registry recovery case. -/
+def bindingCheckpointDue (limit live admitted retention : Nat) (retirable : Bool) : Bool :=
+  decide (max ((limit - live) / (retention + 1)) 1 ≤ admitted) ||
+    (decide (limit ≤ live) && retirable)
+
+theorem full_registry_with_retirable_bindings_needs_checkpoint (limit live admitted retention : Nat)
+    (full : limit ≤ live) : bindingCheckpointDue limit live admitted retention true = true := by
+  simp [bindingCheckpointDue, full]
+
+theorem staging_without_binding_pressure_would_refuse :
+    bindingCheckpointDue 24 4 4 4 true = true ∧
+    ¬ 24 < 24 ∧ bindingCheckpointDue 24 24 0 4 true = true := by decide
+
+/-- Settled, unpinned bindings with a previously compacted terminal fate
+    remain in the registry until their lease expires at a durable cut. -/
+def compactedLeases (cut : Nat) (expiryGenerations : List Nat) : List Nat :=
+  expiryGenerations.filter (fun expiry => decide (cut < expiry))
+
+theorem compaction_keeps_live_retry (cut expiry : Nat) (leases : List Nat)
+    (held : expiry ∈ leases) (live : cut < expiry) :
+    expiry ∈ compactedLeases cut leases := by
+  simp [compactedLeases, held, live]
+
+theorem compaction_retires_expired_retry (cut expiry : Nat) (leases : List Nat)
+    (expired : expiry ≤ cut) : expiry ∉ compactedLeases cut leases := by
+  have inactive : ¬ cut < expiry := by omega
+  simp [compactedLeases, inactive]
 
 /-! ## TimeM -/
 

@@ -20,6 +20,12 @@ pub(in crate::physical_runtime) enum CaptureWait {
     StagedMember,
 }
 
+impl CaptureWait {
+    fn binding_checkpoint_due(self, runtime: &ServingPhysicalRuntime) -> bool {
+        matches!(self, Self::StagedMember) && runtime.idempotency_binding_checkpoint_due()
+    }
+}
+
 pub(in crate::physical_runtime) enum ReclamationFailure {
     Interrupted(MapKernelStop),
     Unavailable(Option<Box<PhysicalCheckpointOutcome>>),
@@ -32,7 +38,9 @@ pub(in crate::physical_runtime) fn reclaim_before_write(
     policy: CaptureWait,
     mut request: impl FnMut(PhysicalMutationDeadline) -> PhysicalCheckpointRequest,
 ) -> Result<(), ReclamationFailure> {
-    if !runtime.physical_retention_checkpoint_due() {
+    let mut wal_due = runtime.physical_retention_checkpoint_due();
+    let mut binding_due = policy.binding_checkpoint_due(runtime);
+    if !wal_due && !binding_due {
         return Ok(());
     }
     let clock = runtime.monotonic_clock();
@@ -46,7 +54,7 @@ pub(in crate::physical_runtime) fn reclaim_before_write(
         interruption,
     };
     let checkpoints = runtime.checkpoints();
-    while runtime.physical_retention_checkpoint_due() {
+    while wal_due || binding_due {
         let remaining = wait.remaining()?;
         let capture_deadline = match policy {
             CaptureWait::JournalChunk => deadline,
@@ -68,15 +76,16 @@ pub(in crate::physical_runtime) fn reclaim_before_write(
                         outcome
                     }
                 };
-                if completed_reclamation(runtime, &outcome) {
+                let completed = matches!(outcome, PhysicalCheckpointOutcome::Completed(_));
+                if !completed || wal_due && !completed_reclamation(runtime, &outcome) {
+                    if matches!(policy, CaptureWait::JournalChunk) && !completed {
+                        wait.remaining()?;
+                    }
+                    return Err(ReclamationFailure::Unavailable(Some(Box::new(outcome))));
+                }
+                if !policy.binding_checkpoint_due(runtime) {
                     return Ok(());
                 }
-                if matches!(policy, CaptureWait::JournalChunk)
-                    && !matches!(outcome, PhysicalCheckpointOutcome::Completed(_))
-                {
-                    wait.remaining()?;
-                }
-                return Err(ReclamationFailure::Unavailable(Some(Box::new(outcome))));
             }
             TransitionOutcome::Deferred(PhysicalCheckpointStartDeferred::CaptureAlreadyActive) => {
                 if let Some(active) = checkpoints.active_capture() {
@@ -94,6 +103,8 @@ pub(in crate::physical_runtime) fn reclaim_before_write(
                 return Err(ReclamationFailure::Unavailable(None));
             }
         }
+        wal_due = runtime.physical_retention_checkpoint_due();
+        binding_due = policy.binding_checkpoint_due(runtime);
     }
     Ok(())
 }

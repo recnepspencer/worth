@@ -17,6 +17,8 @@ use super::{
     PhysicalMutationIdempotencyKey, PhysicalMutationIdempotencyMaterial,
 };
 
+#[path = "runtime_owner/binding_cadence.rs"]
+mod binding_cadence;
 #[path = "runtime_owner/original_drop.rs"]
 mod original_drop;
 #[path = "runtime_owner/terminal_head_retirement.rs"]
@@ -70,42 +72,6 @@ impl PhysicalMutationIdempotencyRuntimeOwner {
         Arc::new(Self {
             registry: Mutex::new(registry),
         })
-    }
-
-    /// Returns `(live_bindings, admitted_since_checkpoint)` under one lock:
-    /// total live bindings held against the policy's live-binding limit, and
-    /// how many bindings were newly admitted since the last durable physical
-    /// checkpoint (regardless of key issuance generation). When a reopened or
-    /// saturated registry already fills `live_limit` with expirable terminal
-    /// or recovered bindings that can expire, reports at least `1` so cadence
-    /// advances checkpoints until their leases expire and headroom returns.
-    pub(in crate::physical_runtime) fn binding_counts(&self) -> (usize, usize) {
-        let registry = self
-            .registry
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let live = registry.bindings.len();
-        let mut admitted = registry.admitted_since_checkpoint;
-        if admitted == 0
-            && live >= registry.live_limit.get().get() as usize
-            && registry.bindings.values().any(|state| {
-                matches!(
-                    state,
-                    super::registry::PhysicalMutationIdempotencyBindingState::Terminal { .. }
-                        | super::registry::PhysicalMutationIdempotencyBindingState::WalBound {
-                            recovered: true,
-                            ..
-                        }
-                        | super::registry::PhysicalMutationIdempotencyBindingState::RebuiltUnresolved {
-                            prior: super::registry::RebuiltPhysicalMutationBindingState::Unsealed,
-                            ..
-                        }
-                )
-            })
-        {
-            admitted = 1;
-        }
-        (live, admitted)
     }
 
     pub(in crate::physical_runtime) fn authority(
