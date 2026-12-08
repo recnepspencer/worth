@@ -27,6 +27,7 @@ use worth_store_application::ApplicationHomeCheckpointLimits;
 use super::DEFAULT_HOST_EXECUTION_POLICY;
 
 mod program_defaults;
+mod storage;
 
 type InitialStateFn<'authoring, Schema> = Box<
     dyn FnOnce(
@@ -66,6 +67,7 @@ where
     limits: Option<WorthQueryApplicationLimits>,
     pub(super) checkpoint_limits: ApplicationHomeCheckpointLimits,
     pub(super) commit_durability: worth_store_application::StoreCommitDurability,
+    pub(super) storage_budget: worth_store_application::StorageBudgetEnvelope,
     pub(super) opening_control:
         Option<worth_store_application::ApplicationHomeOpeningControlForTest>,
     pub(super) wal_group_commit_policy: worth_store_application::WalGroupCommitPolicy,
@@ -123,6 +125,7 @@ where
             limits: None,
             checkpoint_limits: ApplicationHomeCheckpointLimits::default(),
             commit_durability: worth_store_application::StoreCommitDurability::StrictFullSync,
+            storage_budget: worth_store_application::StorageBudgetEnvelope::DEFAULT,
             opening_control: None,
             wal_group_commit_policy: Default::default(),
             roster: WorthQueryApplicationProgramRoster::new(),

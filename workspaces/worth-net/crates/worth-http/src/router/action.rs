@@ -8,7 +8,10 @@ use worth_query_decl::facade::{
     },
     application_schema::ApplicationSchema,
 };
-use worth_query_host::{facade::WorthQueryAutoIdempotencyKey, InstallableProgram};
+use worth_query_host::{
+    facade::{WorthQueryAutoIdempotencyKey, WorthQuerySessionCommit, WorthQuerySessionRunDenial},
+    InstallableProgram, Session,
+};
 
 use super::{
     endpoint::{Endpoint, EndpointCall},
@@ -30,8 +33,12 @@ impl<A, E> ActionEndpoint<A, E> {
     }
 }
 
-type Binding<S, A> = <A as ApplicationMutationIntent<S>>::Binding;
+pub(crate) type Binding<S, A> = <A as ApplicationMutationIntent<S>>::Binding;
 type Key<S, A> = <Binding<S, A> as ApplicationMutationBinding<S>>::IdempotencyKey;
+type ActionResult<S, A> = Result<
+    WorthQuerySessionCommit<<Binding<S, A> as ApplicationMutationBinding<S>>::Result>,
+    WorthQuerySessionRunDenial<<Binding<S, A> as ApplicationMutationBinding<S>>::Denial>,
+>;
 
 impl<S, P, A, E> Endpoint<S, P> for ActionEndpoint<A, E>
 where
@@ -55,23 +62,52 @@ where
     }
 
     fn validate_headers(&self, headers: &ProtocolHeaders) -> Result<(), ProblemDetails> {
-        if headers.as_of.is_some() || (headers.head.is_some() && headers.key.is_none()) {
-            return Err(ProblemDetails::bad_request());
-        }
-        parse_key::<S, A>(headers).map(|_| ())
+        validate_action_headers::<S, A>(headers)
     }
 
     fn execute(&self, call: EndpointCall<'_, S, P>) -> Result<HttpResponse, ProblemDetails> {
-        let key = parse_key::<S, A>(call.headers)?;
         let intent = self.extractor.extract(call.input())?;
         let session = call.session()?;
-        let result = match (key, call.headers.head) {
-            (Some(key), Some(head)) => session.run_with_key_at_head(intent, &key, head),
-            (Some(key), None) => session.run_with_key(intent, &key),
-            (None, _) => session.run(intent),
-        };
+        let result = run_action(&session, call.headers, intent)?;
         Ok(settle(result, call.disclosure))
     }
+}
+
+pub(crate) fn validate_action_headers<S, A>(headers: &ProtocolHeaders) -> Result<(), ProblemDetails>
+where
+    S: ApplicationSchema,
+    A: ApplicationMutationIntent<S>,
+    Key<S, A>: FromStr,
+{
+    if headers.as_of.is_some() || (headers.head.is_some() && headers.key.is_none()) {
+        return Err(ProblemDetails::bad_request());
+    }
+    parse_key::<S, A>(headers).map(|_| ())
+}
+
+pub(crate) fn run_action<S, P, A>(
+    session: &Session<'_, P>,
+    headers: &ProtocolHeaders,
+    intent: A,
+) -> Result<ActionResult<S, A>, ProblemDetails>
+where
+    S: ApplicationSchema,
+    P: InstallableProgram<Schema = S>,
+    A: ApplicationMutationIntent<S> + Clone + Send + Sync + 'static,
+    Binding<S, A>: BranchedMutationBinding<S, SourceExpectation = NoApplicationMutationSource>,
+    <Binding<S, A> as ApplicationMutationBinding<S>>::Input: Clone + Send + Sync,
+    Key<S, A>: WorthQueryAutoIdempotencyKey + FromStr,
+    <Binding<S, A> as ApplicationMutationBinding<S>>::ScopeBinding:
+        ApplicationMutationScopeResolution<
+            S,
+            <Binding<S, A> as ApplicationMutationBinding<S>>::PrincipalIdentity,
+        >,
+{
+    Ok(match (parse_key::<S, A>(headers)?, headers.head) {
+        (Some(key), Some(head)) => session.run_with_key_at_head(intent, &key, head),
+        (Some(key), None) => session.run_with_key(intent, &key),
+        (None, _) => session.run(intent),
+    })
 }
 
 fn parse_key<S, A>(headers: &ProtocolHeaders) -> Result<Option<Key<S, A>>, ProblemDetails>

@@ -39,6 +39,9 @@ pub enum HttpRouteBuildError {
     DuplicateInboundVerifier,
     InvalidStreamPolicy,
     DuplicateWebSocketSource,
+    DownloadExtractorReadsBody,
+    InvalidUploadLimits,
+    InvalidMultipartLimits,
 }
 
 /// Declares a program's RPC routes relative to the selected HTTP mount.
@@ -52,7 +55,7 @@ pub trait HttpRpcProgram: InstallableProgram {
 pub struct WorthHttpRouterBuilder<S: ApplicationSchema, P: InstallableProgram<Schema = S>> {
     routes: Vec<(Method, Route<S, P>)>,
     inbound: BTreeMap<TypeId, WorthQueryInboundVerifierHandle>,
-    pub(super) error: Option<HttpRouteBuildError>,
+    pub(crate) error: Option<HttpRouteBuildError>,
     pub(super) socket_sources: SocketSources<P>,
 }
 
@@ -186,7 +189,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpRouterBui
         Ok(WorthHttpRouter { routes })
     }
 
-    pub(super) fn push(mut self, method: Method, path: &str, kind: RouteKind<S, P>) -> Self {
+    pub(crate) fn push(mut self, method: Method, path: &str, kind: RouteKind<S, P>) -> Self {
         self.routes.push((
             method,
             Route {

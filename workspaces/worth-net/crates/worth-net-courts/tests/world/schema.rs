@@ -182,6 +182,8 @@ pub struct DocumentRow {
     pub private_revision: u64,
     #[worth_query(secret, kms_scope = "documents.token", read_secret_ability = ReadSecret)]
     pub token: Option<SecretField<String>>,
+    #[worth_query(optional_record)]
+    pub asset: Option<worth_query_decl::facade::blobs::BlobField>,
 }
 
 worth_query_ability!(pub Read scoped_to Document, in DocumentSchema);

@@ -1,7 +1,7 @@
 // proof-mirror: crates/worth-runtime-world/src/global_relational/blobs/promotion.rs:32-64 sha256:11f8603215ff408a394f9f0279ed8ed7f6f50b674112b19fc4192135e0d0c9e3
 // proof-mirror: crates/worth-runtime-world/src/lifecycle/owner/execution_service/occurrence_follower.rs:173-187 sha256:55ccbd927f5a1a8e1059a98fb8ce8ffb50f759408f02043b10480e48f9cb6640
 // proof-mirror: crates/worth-runtime-world/src/global_relational/blobs/reachability.rs:43-76 sha256:022fbe1e44c17bb3f34b71f32d1e338ea7e86f2bb0208154fde535169a730bbd
-// proof-mirror: crates/worth-runtime-world/src/global_relational/blobs/expiry.rs:24-63 sha256:178a7847f78c990e2dc0149b20e6f660d5e9fce1fcad1f82ac48bebfd7612706
+// proof-mirror: crates/worth-runtime-world/src/global_relational/blobs/expiry.rs:24-108 sha256:ce31549492a4be921beca84787ed2624c9c944cb92ca3dc42477118a3e65a894
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/provider/application_attempt_state/commit_preparation/relational_commit/commit_execution/durable/progression/native_completion.rs:23-37 sha256:393b2f985d6cf6a425d1be9f939706387f99441a9edb28dea804ae91ae24121f
 // A finite model of one blob field on each of two branches. The custody
 // ledger counts branch holders while snapshots and readers hold independent
@@ -115,6 +115,15 @@ module BlobStagingGc {
     },
   }
 
+  action abortStaged(blob, principal) = all {
+    s.staged.exists(lease => lease.blob == blob and lease.principal == principal),
+    s' = {
+      ...s,
+      present: s.present.exclude(Set(blob)),
+      staged: s.staged.filter(lease => lease.blob != blob),
+    },
+  }
+
   action step = {
     nondet blob = blobs.oneOf()
     nondet principal = people.oneOf()
@@ -131,6 +140,7 @@ module BlobStagingGc {
       s' = { ...s, snapshots: s.snapshots.exclude(Set(blob)) },
       all { s.tick < 3, s' = { ...s, tick: s.tick + 1 } },
       reclaim(blob),
+      abortStaged(blob, principal),
     }
   }
 

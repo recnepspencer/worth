@@ -4,6 +4,7 @@ mod inbound;
 mod problem;
 mod settlement;
 
+pub(crate) use headers::single;
 pub use headers::BranchHeaderPolicy;
 pub(crate) use headers::ProtocolHeaders;
 pub(crate) use inbound::inbound_refusal;

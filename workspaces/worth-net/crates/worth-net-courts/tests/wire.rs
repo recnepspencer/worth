@@ -156,6 +156,18 @@ impl Client {
         Ok(Self::run_h2(sender, driver))
     }
 
+    pub(super) async fn upload_h2<I>(io: I) -> Result<Self, hyper::Error>
+    where
+        I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        // The allocation court measures both ends in one process.
+        let (sender, driver) = http2::Builder::new(TokioExecutor::new())
+            .max_send_buf_size(32 << 10)
+            .handshake(TokioIo::new(io))
+            .await?;
+        Ok(Self::run_h2(sender, driver))
+    }
+
     fn run_h2(
         sender: http2::SendRequest<Body>,
         driver: impl Future<Output = Result<(), hyper::Error>> + Send + 'static,

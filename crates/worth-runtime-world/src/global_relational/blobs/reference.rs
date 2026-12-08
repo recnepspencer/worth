@@ -10,6 +10,11 @@ pub struct BlobRef {
 }
 
 impl BlobRef {
+    /// Whether this committed reference was issued for the given staging.
+    pub fn was_staged_as(&self, id: super::StagedBlobId) -> bool {
+        self.object == id.object_bytes()
+    }
+
     pub const fn digest(&self) -> [u8; 32] {
         self.digest
     }
@@ -32,6 +37,12 @@ pub(super) struct CommittedBlob {
 }
 
 impl BlobStaging {
+    #[doc(hidden)]
+    pub fn observe_blob_reader_opens(&self) -> impl Fn() -> u64 + Send + Sync + use<> {
+        let opens = self.reader_opens.clone();
+        move || opens.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     #[doc(hidden)]
     pub fn note_blob_reader_open(&self) {
         let _ = self.reader_opens.try_update(

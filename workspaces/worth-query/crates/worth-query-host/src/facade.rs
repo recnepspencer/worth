@@ -250,7 +250,8 @@ pub mod blobs {
         BlobWritePrecondition,
     };
     pub use crate::session::blobs::{
-        AuthorizedBlobReader, BlobAccessDenial, SessionBlobs, StagedBlobWriter,
+        AuthorizedBlobReader, BlobAccessDenial, ResumableStagePatch, ResumableUpload,
+        ResumableUploadDenial, SessionBlobs, StagedBlobWriter,
     };
     pub use worth_query_declaration::facade::blobs::{BlobField, BlobFieldColumnSelector};
     pub use worth_query_execution::facade::blobs::PendingBlobAttachment;

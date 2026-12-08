@@ -1,5 +1,7 @@
+mod allocations;
 mod daemon;
 mod lifecycle;
+mod media;
 mod mtls;
 mod projection_cache;
 mod projection_diff;

@@ -1,7 +1,7 @@
 //! Home-wide custody and space accounting for uncommitted blob extents.
 
 use std::collections::BTreeMap;
-use std::sync::{atomic::AtomicU64, Condvar, Mutex, MutexGuard};
+use std::sync::{atomic::AtomicU64, Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
 use worth_foundational::time::MonotonicInstant;
@@ -12,13 +12,15 @@ mod reachability;
 pub(crate) use reachability::BlobHeadMoveHold;
 pub use reachability::{BlobCollection, BlobSnapshotHold};
 mod expiry;
-pub use expiry::ExpiredBlobStaging;
+pub use expiry::BlobStagingDeletion;
 mod promotion;
 pub use promotion::BlobPromotion;
 mod readmission;
 pub use readmission::reachability_entry;
 mod reference;
 pub use reference::BlobRef;
+mod resumable;
+pub use resumable::ResumableStageClaim;
 #[cfg(test)]
 mod tests;
 
@@ -38,6 +40,12 @@ impl super::GlobalRelationalWorld {
 pub struct StagedBlobId([u8; 32]);
 
 impl StagedBlobId {
+    /// Decode an untrusted staging coordinate. Attaching still requires
+    /// current, principal-bound staging custody in the target Home.
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
     #[doc(hidden)]
     pub const fn object_bytes(self) -> [u8; 32] {
         self.0
@@ -78,11 +86,12 @@ pub struct BlobStaging {
     home: HomeIdentity,
     state: Mutex<State>,
     collection_released: Condvar,
-    reader_opens: AtomicU64,
+    reader_opens: Arc<AtomicU64>,
 }
 
 #[derive(Default)]
 struct State {
+    resumable: resumable::ResumableReservations,
     next: u64,
     used_bytes: u64,
     leases: BTreeMap<StagedBlobId, Lease>,
@@ -117,7 +126,7 @@ impl BlobStaging {
             home,
             state: Mutex::default(),
             collection_released: Condvar::new(),
-            reader_opens: AtomicU64::new(0),
+            reader_opens: Arc::default(),
         }
     }
 
@@ -131,11 +140,28 @@ impl BlobStaging {
         now: MonotonicInstant,
         quota: u64,
     ) -> Result<BlobStageUpload<'_>, BlobStageDenial> {
+        self.reserve_with_credit(incarnation, principal, now, quota, 0)
+    }
+
+    fn reserve_with_credit(
+        &self,
+        incarnation: HomeIncarnation,
+        principal: [u8; 32],
+        now: MonotonicInstant,
+        quota: u64,
+        credit: u64,
+    ) -> Result<BlobStageUpload<'_>, BlobStageDenial> {
         let expires = now
             .checked_add(LEASE_DURATION)
             .ok_or(BlobStageDenial::Unavailable)?;
         let mut state = self.lock()?;
-        if state.used_bytes >= quota || state.leases.len() == MAX_STAGINGS {
+        let resumed = usize::from(credit != 0);
+        if state
+            .used_bytes
+            .saturating_add(state.resumable.bytes.saturating_sub(credit))
+            >= quota
+            || state.leases.len() + state.resumable.uploads.len() - resumed >= MAX_STAGINGS
+        {
             return Err(BlobStageDenial::QuotaExceeded);
         }
         let sequence = state
@@ -157,7 +183,7 @@ impl BlobStaging {
                 phase: LeasePhase::Uploading,
             },
         );
-        Ok(BlobStageUpload::new(self, id, quota))
+        Ok(BlobStageUpload::new(self, id, quota, credit))
     }
 
     /// Observes a sealed staging under its original principal and timeline.

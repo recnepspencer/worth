@@ -1,4 +1,6 @@
 //! The public HTTP configuration, route authoring and serving interface.
+pub use crate::multipart::{MultipartFile, MultipartInput, MultipartPartLimits};
+pub use crate::uploads::ResumableUploadLimits;
 pub mod streaming {
     pub use crate::realtime::{BackpressurePolicy, LiveStreamPolicy, WebSocketSubprotocol};
 }

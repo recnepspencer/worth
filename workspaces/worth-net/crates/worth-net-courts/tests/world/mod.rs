@@ -1,3 +1,4 @@
+pub(super) mod media;
 mod observed_document;
 mod private_document;
 mod program;

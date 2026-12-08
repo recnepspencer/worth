@@ -70,7 +70,7 @@ impl ProtocolHeaders {
     }
 }
 
-pub(super) fn single<'a>(
+pub(crate) fn single<'a>(
     headers: &'a HeaderMap,
     name: &str,
 ) -> Result<Option<&'a str>, ProblemDetails> {

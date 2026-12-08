@@ -11,6 +11,7 @@ use super::HttpLimits;
 pub(super) fn check_limits(
     request: &Request<Incoming>,
     limits: HttpLimits,
+    bounded: bool,
 ) -> Result<(), ProblemDetails> {
     let head_start = request.method().as_str().len().saturating_add(
         request
@@ -46,8 +47,9 @@ pub(super) fn check_limits(
         return Err(ProblemDetails::bad_request());
     }
     let maximum = limits.max_json_body_bytes as u64;
-    if declared.is_some_and(|length| length > maximum)
-        || request.body().size_hint().lower() > maximum
+    if bounded
+        && (declared.is_some_and(|length| length > maximum)
+            || request.body().size_hint().lower() > maximum)
     {
         return Err(ProblemDetails::too_large());
     }

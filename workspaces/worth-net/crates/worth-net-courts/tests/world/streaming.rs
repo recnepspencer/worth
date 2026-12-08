@@ -23,6 +23,7 @@ use worth_query_host::facade::{
     worth_query_application_program,
 };
 
+use super::media::{AssetChanged, ChangeAssetBinding, ChangeAssetHandler};
 use super::{observed_document::DocumentObserved, private_document::*, schema::*};
 
 pub struct DocumentFeature;
@@ -43,6 +44,7 @@ worth_query_application_program! {
             operation: private_revision_operation();
         };
         body_action(SetGrantBinding, GrantSet) { operation: set_grant_operation(); };
+        action change_asset(ChangeAssetBinding, AssetChanged, ChangeAssetHandler) {};
     }
 }
 

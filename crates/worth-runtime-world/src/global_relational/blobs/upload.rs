@@ -7,15 +7,22 @@ pub struct BlobStageUpload<'home> {
     owner: &'home BlobStaging,
     id: StagedBlobId,
     quota: u64,
+    credit: u64,
     finished: bool,
 }
 
 impl<'home> BlobStageUpload<'home> {
-    pub(super) fn new(owner: &'home BlobStaging, id: StagedBlobId, quota: u64) -> Self {
+    pub(super) fn new(
+        owner: &'home BlobStaging,
+        id: StagedBlobId,
+        quota: u64,
+        credit: u64,
+    ) -> Self {
         Self {
             owner,
             id,
             quota,
+            credit,
             finished: false,
         }
     }
@@ -30,7 +37,10 @@ impl<'home> BlobStageUpload<'home> {
         let total = state
             .used_bytes
             .checked_add(bytes)
-            .filter(|&total| total <= self.quota)
+            .filter(|&total| {
+                total.saturating_add(state.resumable.bytes.saturating_sub(self.credit))
+                    <= self.quota
+            })
             .ok_or(BlobStageDenial::QuotaExceeded)?;
         let lease = state
             .leases

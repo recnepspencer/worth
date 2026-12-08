@@ -17,7 +17,8 @@ pub use crate::durability::{
 };
 pub use crate::global_relational::blobs::{
     reachability_entry, BlobAttachment, BlobCollection, BlobPromotion, BlobRef, BlobSnapshotHold,
-    BlobStageDenial, BlobStageUpload, BlobStaging, ExpiredBlobStaging, StagedBlob, StagedBlobId,
+    BlobStageDenial, BlobStageUpload, BlobStaging, BlobStagingDeletion, ResumableStageClaim,
+    StagedBlob, StagedBlobId,
 };
 
 pub use worth_global_substrate::{
