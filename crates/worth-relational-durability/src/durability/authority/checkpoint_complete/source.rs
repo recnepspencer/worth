@@ -2,6 +2,7 @@
 use crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifact as Artifact;
 use crate::durability::checkpoint_history::inventory::CanonicalCheckpointMember;
 use crate::durability::checkpoint_history::payload::{self, CanonicalPayloads};
+use crate::durability::data::RelationalCheckpointMemberPlacement;
 use crate::durability::source_initial_inputs::producer_roster::{
     OriginalBranchSchemaInputs, OriginalBranchSchemaInputsDenial,
 };
@@ -216,6 +217,7 @@ impl FrozenOriginalInputs {
         &self,
         execution: &ExecutionRequest<'_, '_>,
         limit: u64,
+        placement: &mut RelationalCheckpointMemberPlacement<'_>,
     ) -> Result<ExecutionArray<OriginalCanonicalCommit>, Denial> {
         let covered = self
             .base
@@ -262,8 +264,13 @@ impl FrozenOriginalInputs {
             };
             let original_payload_digest = *frame.payload_digest().as_bytes();
             let mut frame_members = CanonicalPayloads::default();
-            let frame_row =
-                payload::capture(position, frame.into_bytes(), &mut frame_members, execution)?;
+            let frame_row = payload::capture(
+                position,
+                frame.into_bytes(),
+                &mut frame_members,
+                placement,
+                execution,
+            )?;
             commits
                 .push(OriginalCanonicalCommit {
                     original_payload_digest,

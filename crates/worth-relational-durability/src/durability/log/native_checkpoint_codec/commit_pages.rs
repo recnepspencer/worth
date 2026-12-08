@@ -6,12 +6,10 @@
 //! destination does not hold is copied by re-encoding its faulted rows,
 //! which reproduces its exact member.
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use crate::durability::data::{
     CheckpointCommitIndex, DurabilityError, RecoveryFailureClass, RelationalCheckpointMember,
 };
-use worth_execution::ExecutionImmutableBytes;
 use worth_relational_branch::internal_port::history::commit::index_entry::RelationalCommitIndexEntry as Entry;
 use worth_relational_branch::internal_port::history::commit::paged_index::builder::CommitIndexBuilder;
 use worth_relational_branch::internal_port::history::commit::paged_index::page::CommitIndexPage;
@@ -23,6 +21,9 @@ use worth_relational_storage::internal_port::storage::residency::chunked::cold_m
 use worth_relational_storage::internal_port::storage::residency::chunked::member_frame::{
     encode_member, ChunkMemberKind,
 };
+
+use super::page_emission::{self, PageEmission};
+use worth_relational_storage::internal_port::storage::residency::chunked::member_io::ChunkMemberSink;
 
 fn corrupt(detail: impl Into<String>) -> DurabilityError {
     DurabilityError::new(RecoveryFailureClass::CorruptCheckpoint, detail)
@@ -69,11 +70,31 @@ pub(crate) fn page_commit_rows(
     roots: &BTreeSet<CommitId>,
     carry: CommitPageCarry<'_>,
 ) -> Result<(CheckpointCommitIndex, Vec<RelationalCheckpointMember>), DurabilityError> {
+    let mut sink = CollectedMembers::default();
+    let index = emit_commit_rows(prior, rows, roots, carry, &mut sink)?;
+    let members = page_emission::retained(index.page_members(), sink.members);
+    Ok((index, members))
+}
+
+pub(crate) fn emit_commit_rows(
+    prior: Option<&ColdCommitIndex>,
+    rows: &[Entry],
+    roots: &BTreeSet<CommitId>,
+    carry: CommitPageCarry<'_>,
+    sink: &mut dyn ChunkMemberSink,
+) -> Result<CheckpointCommitIndex, DurabilityError> {
     let descriptor = prior.map(|prior| prior.descriptor().as_ref());
     let carried = descriptor.map_or(&[][..], |prior| {
         &prior.pages[..prior.pages.len().saturating_sub(1)]
     });
-    let mut sink = CollectedMembers::default();
+    let prior_pages = descriptor
+        .map(|prior| prior.page_members().collect::<BTreeSet<_>>())
+        .unwrap_or_default();
+    let held = |locator| match carry {
+        CommitPageCarry::Held(members) => members.contains(&locator),
+        CommitPageCarry::Prior(carry) => carry && prior_pages.contains(&locator),
+    };
+    let mut sink = PageEmission::new(sink, &held);
     let mut builder = CommitIndexBuilder::resume(&mut sink, carried, roots.clone())
         .map_err(|cause| corrupt(format!("commit index carry: {cause:?}")))?;
     for row in rows {
@@ -95,28 +116,9 @@ pub(crate) fn page_commit_rows(
     let index = builder
         .finish(prior_tail, carried_heads)
         .map_err(|cause| corrupt(format!("commit index page: {cause:?}")))?;
-    let written = sink
-        .members
-        .into_iter()
-        .collect::<std::collections::BTreeMap<_, _>>();
-    let prior_pages = descriptor
-        .map(|prior| prior.page_members().collect::<BTreeSet<_>>())
-        .unwrap_or_default();
-    let mut members = Vec::with_capacity(index.pages.len());
     for (ordinal, page) in index.pages.iter().enumerate() {
         let locator = page.member;
-        let held = match carry {
-            CommitPageCarry::Held(members) => members.contains(&locator),
-            CommitPageCarry::Prior(carry) => carry && prior_pages.contains(&locator),
-        };
-        let member = if held {
-            RelationalCheckpointMember::Carried { locator }
-        } else if let Some(bytes) = written.get(&locator) {
-            RelationalCheckpointMember::New {
-                locator,
-                bytes: immutable(bytes.clone()),
-            }
-        } else {
+        if !held(locator) && !sink.emitted(locator) {
             let prior = prior.ok_or_else(|| corrupt("commit page has no source"))?;
             let rows = prior.page(ordinal).map_err(unavailable)?.page.rows.clone();
             let encoded = encode_member(
@@ -131,18 +133,10 @@ pub(crate) fn page_commit_rows(
             if encoded.locator != locator {
                 return Err(corrupt("carried commit page differs from its rows"));
             }
-            RelationalCheckpointMember::New {
-                locator,
-                bytes: immutable(encoded.bytes),
-            }
-        };
-        members.push(member);
+            sink.put(locator, encoded.bytes).map_err(unavailable)?;
+        }
     }
-    Ok((index, members))
-}
-
-fn immutable(bytes: Vec<u8>) -> ExecutionImmutableBytes {
-    ExecutionImmutableBytes::from_external_bytes(Arc::new(bytes.into_boxed_slice()))
+    Ok(index)
 }
 
 /// Every entry of `directory`'s index, in position order. Only the complete

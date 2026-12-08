@@ -1,8 +1,9 @@
 //! One move-only result retains every real member and intrinsic directory owner.
 pub mod dictionary_pages;
 pub mod lineage_pages;
+use super::super::permanent_members::PermanentMembers;
 use super::super::symbols::OriginalSymbolDictionary;
-use super::{array_stop, encode_indexes, map_stop, OriginalCheckpointLineage};
+use super::{array_stop, encode_indexes, OriginalCheckpointLineage};
 use crate::durability::data::*;
 use worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableMemberLocator;
 use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::checkpoint_inputs::OriginalCheckpointIndexes;
@@ -34,16 +35,17 @@ pub(in crate::internal_port::durability::authority::checkpoint_complete) fn capt
     ) -> bool,
     retained: &dyn Fn(&worth_relational_contracts::internal_port::indexes::data::basis_checkpoint::IndexBasisCheckpoint) -> bool,
     prior: Option<&RelationalCheckpointManifest>,
+    placement: &mut RelationalCheckpointMemberPlacement<'_>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<CheckpointMetadataMembers, Denial> {
     let mut members = ExecutionOrderedMap::default();
+    let mut capture = PermanentMembers::new(&mut members, placement, *request);
     let (symbols, symbol_buckets) =
-        dictionary_pages::capture(dictionary, prior, request, &mut members)?;
-    let (nodes, events) = lineage_pages::capture(lineage, prior, request, &mut members)?;
+        dictionary_pages::capture(dictionary, prior, request, &mut capture)?;
+    let (nodes, events) = lineage_pages::capture(lineage, prior, request, &mut capture)?;
     let derived_indexes = add(
-        &mut members,
+        &mut capture,
         encode_indexes(indexes, issued, retained, request).map_err(stop)?,
-        request,
     )?;
     Ok(CheckpointMetadataMembers {
         symbols,
@@ -56,19 +58,10 @@ pub(in crate::internal_port::durability::authority::checkpoint_complete) fn capt
     })
 }
 fn add(
-    members: &mut ExecutionOrderedMap<RelationalDurableMemberLocator, RelationalCheckpointMember>,
+    members: &mut PermanentMembers<'_, '_, '_, '_>,
     (locator, bytes): (RelationalDurableMemberLocator, ExecutionImmutableBytes),
-    request: &ExecutionRequest<'_, '_>,
 ) -> Result<RelationalDurableMemberLocator, Denial> {
-    if members.get(&locator).is_none() {
-        members
-            .insert_cloned_native_for_request(
-                &locator,
-                &RelationalCheckpointMember::New { locator, bytes },
-                *request,
-            )
-            .map_err(map_stop)?;
-    }
+    members.emit(locator, bytes)?;
     Ok(locator)
 }
 fn stop(cause: RelationalRecoveryStop) -> Denial {

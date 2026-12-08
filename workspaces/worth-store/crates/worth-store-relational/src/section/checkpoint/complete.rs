@@ -4,7 +4,7 @@ use std::sync::Weak;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
 use worth_relational::facade::durability::{
     CompleteRelationalCheckpointPreparation, CompleteRelationalNativeCheckpoint,
-    RelationalCheckpointArtifactPolicy, RelationalIsolatedMemberPlacement,
+    RelationalCheckpointArtifactPolicy, RelationalCheckpointMemberPlacement,
 };
 use worth_store::physical_runtime::{
     AnchoredRecordMember, AnchoredRecordMemberLocator, AnchoredRecords,
@@ -41,7 +41,7 @@ impl RelationalSectionCompleteCheckpointPreparation {
     pub(super) fn capture_native(
         &self,
         execution: &ExecutionRequest<'_, '_>,
-        isolated: RelationalIsolatedMemberPlacement<'_>,
+        member_placement: RelationalCheckpointMemberPlacement<'_>,
     ) -> Result<
         (
             CompleteRelationalNativeCheckpoint,
@@ -66,7 +66,7 @@ impl RelationalSectionCompleteCheckpointPreparation {
                     current_members: &members,
                     source: Some(source.clone()),
                 },
-                isolated,
+                member_placement,
             )
             .map_err(Denial::Capture)?;
         Ok((complete, source, selection))

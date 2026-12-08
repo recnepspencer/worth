@@ -95,6 +95,7 @@ pub(crate) fn populate_expanded_canonical_members(
             commit.position(),
             artifact.into_bytes(),
             &mut payloads,
+            &mut crate::durability::data::RelationalCheckpointMemberPlacement::Retained,
             execution,
         )?);
     }

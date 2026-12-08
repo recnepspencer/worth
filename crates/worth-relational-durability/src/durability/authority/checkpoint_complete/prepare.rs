@@ -19,9 +19,11 @@ pub fn prepare(
     medium: Option<Arc<RelationalDurableMediumBinding>>,
     execution: &ExecutionRequest<'_, '_>,
     placement: RelationalCheckpointArtifactPolicy<'_>,
-    mut isolated: RelationalIsolatedMemberPlacement<'_>,
+    mut member_placement: RelationalCheckpointMemberPlacement<'_>,
 ) -> Result<CompleteRelationalNativeCheckpoint, Denial> {
-    let commits = frozen.original.read_canonical(execution, 1 << 30)?;
+    let commits = frozen
+        .original
+        .read_canonical(execution, 1 << 30, &mut member_placement)?;
     let dictionary =
         OriginalSymbolDictionary::capture(&frozen.original.symbols, &commits, execution)?;
     let roots = CapturedRoots::capture(frozen.components.observations(), execution)?;
@@ -59,6 +61,7 @@ pub fn prepare(
         &issued,
         &super::metadata::retained_selection(&roots, &issued),
         base.map(|directory| &directory.manifest),
+        &mut member_placement,
         execution,
     )?;
     let canonical = CanonicalOutput::prepare(
@@ -76,20 +79,19 @@ pub fn prepare(
         frozen.original.base.as_ref(),
         &schemas,
         &dictionary,
-        &mut metadata.members,
+        &mut super::permanent_members::PermanentMembers::new(
+            &mut metadata.members,
+            &mut member_placement,
+            *execution,
+        ),
         execution,
     )?;
-    // A streamed placement makes each managed-index chunk durable as it is
-    // encoded, and an abandoned capture does not return the retained storage
-    // those chunks consume. Stage them only after the canonical output and
-    // the regions, the stages whose memory grows with the Home, so a capture
-    // those refuse leaves no durable residue.
     metadata.managed_indexes = super::managed_indexes::capture(
         &frozen.components,
         &branches,
         base.map(|directory| &directory.manifest),
         &placement,
-        &mut isolated,
+        &mut member_placement,
         &mut metadata.members,
         execution,
     )?;
@@ -123,11 +125,17 @@ pub fn prepare(
         schema_images,
         lineage.basis.clone(),
         metadata,
+        &mut member_placement,
         execution,
     )?;
     super::contracts::install(&main_schema, &mut draft, execution)?;
     let region_custody = region_output.install_into(&mut draft);
     let mut member_map = member_map;
+    let mut permanent = super::permanent_members::PermanentMembers::new(
+        &mut member_map,
+        &mut member_placement,
+        *execution,
+    );
     super::commit_members::install(
         &mut draft,
         &canonical.rows,
@@ -137,15 +145,13 @@ pub fn prepare(
             .as_ref()
             .map(|base| base.directory.commit_index().as_ref()),
         &placement,
-        &mut member_map,
-        execution,
+        &mut permanent,
     )?;
     super::commit_members::install_naming(
         &mut draft,
         &frozen.lineage_naming,
         &placement,
-        &mut member_map,
-        execution,
+        &mut permanent,
     )?;
     super::destination_members::require(&placement, &member_map, execution)?;
     let canonical_publication = canonical.publication(&draft, execution)?;

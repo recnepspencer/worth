@@ -1,5 +1,5 @@
 use super::{mutations::*, schema::*, search::*};
-use std::{path::Path, time::Duration};
+use std::{num::NonZeroU64, path::Path, time::Duration};
 use worth_query_decl::facade::{
     application_schema::{
         fragment::{entity, Registration},
@@ -12,7 +12,8 @@ use worth_query_host::{
         admission::authenticated_principal::*, application_installation::ApplicationBuildIdentity,
         branches::BranchAuthorization, domain::WorthQueryInstalledApplicationSchema,
         eligibility::WorthQueryEligibilityQuestion, primary_graph::*,
-        worth_query_application_program, WorthQueryHomeConfig,
+        worth_query_application_program, WorthQueryApplicationHomeCheckpointLimits,
+        WorthQueryHomeConfig,
     },
     Home, InstallableProgram,
 };
@@ -100,7 +101,11 @@ pub(super) fn local_owner() -> WorthQueryLocalProcessPrincipal {
     .unwrap()
 }
 
-pub(super) fn open(path: &Path, clock: &WorthQueryAdmissionClock) -> Home<DocumentProgram> {
+pub(super) fn open(
+    path: &Path,
+    clock: &WorthQueryAdmissionClock,
+    close_checkpoint_only: bool,
+) -> Home<DocumentProgram> {
     let runtime = DocumentRuntime::builder()
         .ingest(DocumentWriter)
         .edit(DocumentWriter)
@@ -110,6 +115,15 @@ pub(super) fn open(path: &Path, clock: &WorthQueryAdmissionClock) -> Home<Docume
     let config = WorthQueryHomeConfig::new(build, (runtime,))
         .with_clock(clock.clone())
         .with_initial_state(|_, graph, installed| seed(graph, installed));
+    let config = if close_checkpoint_only {
+        let trigger = NonZeroU64::new(512 << 20).unwrap();
+        config.with_checkpoint_limits(
+            WorthQueryApplicationHomeCheckpointLimits::new(NonZeroU64::MAX, trigger)
+                .with_wal_bytes(trigger),
+        )
+    } else {
+        config
+    };
     Home::open_directory(path, config).unwrap_or_else(|denial| {
         let mut chain = format!("{denial:?}");
         let mut source = std::error::Error::source(&denial);

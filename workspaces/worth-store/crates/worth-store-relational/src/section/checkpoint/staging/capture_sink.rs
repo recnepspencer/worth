@@ -1,15 +1,16 @@
-//! A capture's isolated chunks, staged the moment the capture encodes them.
+//! Stages each Complete checkpoint member as the capture emits it.
 use super::{RelationalCheckpointStaging, RelationalCheckpointStagingDenial};
 use crate::section::checkpoint::RelationalSectionCheckpointDenial as Denial;
 use worth_execution::ExecutionImmutableBytes;
 use worth_relational::facade::durability::{
-    RelationalDurableMemberLocator, RelationalIsolatedMemberRefusal, RelationalIsolatedMemberSink,
+    RelationalCheckpointMemberKind, RelationalCheckpointMemberRefusal,
+    RelationalCheckpointMemberSink, RelationalDurableMemberLocator,
     RelationalNativeCheckpointCaptureDenial,
 };
 use worth_store::physical_runtime::AnchoredRecords;
 
-/// Stages each chunk through one checkpoint's session and keeps the first
-/// refusal, which the capture reports only as `IsolatedMemberPlacement`.
+/// Stages each member through one checkpoint's session and keeps the first
+/// refusal, which the capture reports only as `MemberPlacement`.
 pub(in crate::section::checkpoint) struct StagingCaptureSink<'staging, 'records, 'runtime> {
     staging: &'staging mut RelationalCheckpointStaging,
     records: &'records AnchoredRecords<'runtime>,
@@ -34,7 +35,7 @@ impl StagingCaptureSink<'_, '_, '_> {
     pub(in crate::section::checkpoint) fn attribute(self, denial: Denial) -> Denial {
         match (denial, self.refusal) {
             (
-                Denial::Capture(RelationalNativeCheckpointCaptureDenial::IsolatedMemberPlacement),
+                Denial::Capture(RelationalNativeCheckpointCaptureDenial::MemberPlacement),
                 Some(refusal),
             ) => Denial::Staging(refusal),
             (denial, _) => denial,
@@ -42,17 +43,26 @@ impl StagingCaptureSink<'_, '_, '_> {
     }
 }
 
-impl RelationalIsolatedMemberSink for StagingCaptureSink<'_, '_, '_> {
+impl RelationalCheckpointMemberSink for StagingCaptureSink<'_, '_, '_> {
     fn place(
         &mut self,
+        kind: RelationalCheckpointMemberKind,
         locator: RelationalDurableMemberLocator,
         bytes: ExecutionImmutableBytes,
-    ) -> Result<(), RelationalIsolatedMemberRefusal> {
-        self.staging
-            .stage_isolated_chunk(self.records, locator, bytes, None)
-            .map_err(|refusal| {
-                self.refusal.get_or_insert(refusal);
-                RelationalIsolatedMemberRefusal
-            })
+    ) -> Result<(), RelationalCheckpointMemberRefusal> {
+        let staged = match kind {
+            RelationalCheckpointMemberKind::Permanent => self
+                .staging
+                .stage_member(self.records, locator, bytes, None)
+                .map(drop),
+            RelationalCheckpointMemberKind::Isolated => {
+                self.staging
+                    .stage_isolated_chunk(self.records, locator, bytes, None)
+            }
+        };
+        staged.map_err(|refusal| {
+            self.refusal.get_or_insert(refusal);
+            RelationalCheckpointMemberRefusal
+        })
     }
 }

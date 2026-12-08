@@ -9,7 +9,7 @@ use worth_execution::ExecutionRequest;
 use worth_foundational::facade::HomeIdentity;
 use worth_relational::facade::durability::{
     CompleteRelationalNativeCheckpoint, RelationalCheckpointAdmissionArtifact,
-    RelationalIsolatedMemberPlacement,
+    RelationalCheckpointMemberPlacement,
 };
 use worth_store::physical_runtime::AnchoredRecords;
 
@@ -22,9 +22,9 @@ pub struct CapturedHomeRelationalSection {
 }
 
 impl RelationalSectionCompleteCheckpointPreparation {
-    /// Captures the Home's Complete section, staging each managed-index
-    /// chunk through `staging` as soon as it is encoded, so the capture
-    /// holds one chunk at a time. Finalizing `staging` publishes them.
+    /// Captures the Home's Complete section, staging each newly encoded
+    /// member through `staging`. Finalization adopts these records alongside
+    /// the selected section. A refused attempt is released by its session owner.
     pub fn prepare_home(
         &self,
         home: HomeIdentity,
@@ -37,7 +37,7 @@ impl RelationalSectionCompleteCheckpointPreparation {
         let mut sink = staging.capture_sink(records);
         let captured = self.capture_native(
             request,
-            RelationalIsolatedMemberPlacement::Streamed(&mut sink),
+            RelationalCheckpointMemberPlacement::Streamed(&mut sink),
         );
         let (complete, source, selection) = captured.map_err(|denial| sink.attribute(denial))?;
         let mut custody =
@@ -71,7 +71,7 @@ impl RelationalStoreSection {
             Some(complete) => complete,
             None => {
                 self.complete_checkpoint_preparation()
-                    .capture_native(request, RelationalIsolatedMemberPlacement::Retained)?
+                    .capture_native(request, RelationalCheckpointMemberPlacement::Retained)?
                     .0
             }
         };

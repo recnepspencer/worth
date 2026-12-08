@@ -68,7 +68,7 @@ pub fn capture(
                 current_members: &[],
                 source: None,
             },
-            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
+            worth_relational::facade::durability::RelationalCheckpointMemberPlacement::Retained,
         )
         .unwrap()
 }
@@ -87,7 +87,7 @@ pub fn capture_external(
                 current_members: &[],
                 source: Some(source),
             },
-            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
+            worth_relational::facade::durability::RelationalCheckpointMemberPlacement::Retained,
         )
         .unwrap()
 }
@@ -107,7 +107,7 @@ pub fn capture_selected_external(
                 current_members: selected_members,
                 source: Some(source),
             },
-            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
+            worth_relational::facade::durability::RelationalCheckpointMemberPlacement::Retained,
         )
         .unwrap()
 }

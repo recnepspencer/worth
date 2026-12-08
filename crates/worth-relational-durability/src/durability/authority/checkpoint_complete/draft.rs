@@ -21,6 +21,7 @@ pub(super) fn assemble(
     schemas: CheckpointSchemaImages,
     lineage_basis: CheckpointLineageBasis,
     metadata: CheckpointMetadataMembers,
+    placement: &mut RelationalCheckpointMemberPlacement<'_>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<
     (
@@ -50,7 +51,7 @@ pub(super) fn assemble(
     let record_identity = super::identity_members::capture(
         source.identity,
         source.destination,
-        &mut members,
+        &mut super::permanent_members::PermanentMembers::new(&mut members, placement, *request),
         request,
     )?;
     let draft = RelationalCheckpointManifestDraft {

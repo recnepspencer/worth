@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use super::inventory::CanonicalCheckpointMember;
 use crate::durability::data::{
-    RelationalCheckpointMember, RelationalNativeCheckpointCaptureDenial as Denial,
+    RelationalCheckpointMember, RelationalCheckpointMemberKind as Kind,
+    RelationalCheckpointMemberPlacement, RelationalNativeCheckpointCaptureDenial as Denial,
 };
 use contracts::publication::patch::data::patch_position::PatchStreamPosition;
 use worth_execution::{
@@ -28,6 +29,7 @@ pub(crate) fn capture(
     position: PatchStreamPosition,
     bytes: ExecutionImmutableBytes,
     payloads: &mut CanonicalPayloads,
+    placement: &mut RelationalCheckpointMemberPlacement<'_>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<CanonicalCheckpointMember, Denial> {
     let member = locator_for_request(request, bytes.bytes()).map_err(Denial::Request)?;
@@ -38,14 +40,10 @@ pub(crate) fn capture(
         parts_memory: None,
     };
     if bytes.len() <= MEMBER_BYTES {
-        insert(
-            payloads,
-            &RelationalCheckpointMember::New {
-                locator: member,
-                bytes,
-            },
-            request,
-        )?;
+        if !payloads.contains_key(&member) {
+            let placed = placement.place(Kind::Permanent, member, bytes, request)?;
+            insert(payloads, &placed, request)?;
+        }
         return Ok(row);
     }
 
@@ -75,11 +73,8 @@ pub(crate) fn capture(
             let bytes = output
                 .seal_immutable_bytes()
                 .map_err(super::capture::array_capture_stop)?;
-            insert(
-                payloads,
-                &RelationalCheckpointMember::New { locator, bytes },
-                request,
-            )?;
+            let placed = placement.place(Kind::Permanent, locator, bytes, request)?;
+            insert(payloads, &placed, request)?;
         }
         parts.push(locator);
     }

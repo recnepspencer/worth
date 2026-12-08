@@ -147,7 +147,7 @@ fn complete_capture_stopped_request_precedes_proven_selected_damage() {
                         current_members: &[],
                         source: None,
                     },
-                    worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
+                    worth_relational::facade::durability::RelationalCheckpointMemberPlacement::Retained,
                 ) {
                     Err(RelationalNativeCheckpointCaptureDenial::Request(cause)) => {
                         assert_eq!(cause, stopped.into())
@@ -266,7 +266,7 @@ fn complete_preserves_partial_update_without_demanding_untouched_aspect_referenc
                 current_members: &[],
                 source: None,
             },
-            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
+            worth_relational::facade::durability::RelationalCheckpointMemberPlacement::Retained,
         )
         .unwrap();
     let image = partition_image(

@@ -13,7 +13,7 @@ pub(super) fn capture(
     roots: &CapturedRoots,
     base: Option<&crate::durability::checkpoint_admission::FrozenSelectedCaptureBase>,
     dictionary: &dyn SymbolTextLookup,
-    members: &mut ExecutionOrderedMap<RelationalDurableMemberLocator, RelationalCheckpointMember>,
+    members: &mut PermanentMembers<'_, '_, '_, '_>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<RegionOutput, Denial> {
     let covered = super::covered::CoveredRegions::capture(base, request)?;
@@ -69,13 +69,7 @@ pub(super) fn capture(
                 let captured = match covered.get(*commit, region.partition_id, group.carrier) {
                     Some(leaf) => {
                         for locator in leaf.leaf_members() {
-                            if members.get(&locator).is_none() {
-                                members.insert_cloned_native_for_request(
-                                    &locator,
-                                    &RelationalCheckpointMember::Carried { locator },
-                                    *request,
-                                ).map_err(map_stop)?;
-                            }
+                            members.record(RelationalCheckpointMember::Carried { locator })?;
                         }
                         Cached { leaf: leaf.clone(), publication: None }
                     }
@@ -88,24 +82,14 @@ pub(super) fn capture(
                             &|member| covered.is_durable(member),
                         ) {
                             for member in carried {
-                                let locator = member.locator();
-                                if members.get(&locator).is_none() {
-                                    members.insert_cloned_native_for_request(&locator, &member, *request)
-                                        .map_err(map_stop)?;
-                                }
+                                members.record(member)?;
                             }
                             Cached { leaf, publication: None }
                         } else {
                             let captured = region.cell.capture_complete_for_request(
-                                request, group.schema.as_ref(), *group.carrier.bytes(), dictionary,
-                            ).map_err(contracts::durability::data::native_checkpoint_capture_denial::capture_stop)?;
-                            for member in captured.members {
-                                let locator = member.locator();
-                                if members.get(&locator).is_none() {
-                                    members.insert_cloned_native_for_request(&locator, &member, *request)
-                                        .map_err(map_stop)?;
-                                }
-                            }
+                                request, group.schema.as_ref(), *group.carrier.bytes(), dictionary, members,
+                            );
+                            let captured = members.page_result(captured)?;
                             Cached { leaf: captured.leaf, publication: Some(captured.publication) }
                         }
                     }
@@ -148,11 +132,7 @@ pub(super) fn capture(
             .push(
                 root.finish(
                     *group.carrier.bytes(),
-                    crate::durability::checkpoints::content::root_capture::capture(
-                        request,
-                        source.retained_content(),
-                        members,
-                    )?,
+                    super::content::capture(request, source.retained_content(), members)?,
                 )
                 .map_err(request_stop)?,
             )
