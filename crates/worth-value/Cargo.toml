@@ -1,0 +1,24 @@
+[package]
+name = "worth-value"
+description = "One value model, one schema descriptor and the canonical Law-17 binary codecs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-id.workspace = true
+chacha20poly1305.workspace = true
+getrandom.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

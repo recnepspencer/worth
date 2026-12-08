@@ -1,0 +1,67 @@
+//! One value model, one schema descriptor, and the canonical binary codecs
+//! every stored byte goes through, plus the secret-custody, clock and civil
+//! calendar leaves that values depend on.
+//!
+//! Column bytes are little-endian, carry their type's compile-time
+//! fingerprint, and obey Law 17: `decode(encode(v)) == Ok(v)` and every
+//! accepted byte string is the canonical encoding of what it decodes to.
+//! Ordered index keys are a separate big-endian grammar that cannot be mixed
+//! with columns.
+//!
+//! ```
+//! use worth_value::{
+//!     decode_column, encode_column, ColumnReader, ColumnWriter, Error, TypeFingerprint,
+//!     WorthBinaryValue,
+//! };
+//!
+//! #[derive(Debug, PartialEq)]
+//! struct Point { x: i64, y: i64 }
+//!
+//! impl WorthBinaryValue for Point {
+//!     const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("acme.point", 1)
+//!         .field("x", i64::FINGERPRINT).field("y", i64::FINGERPRINT);
+//!     const MIN_WIRE_BYTES: usize = 16;
+//!     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+//!         out.write(&self.x)?;
+//!         out.write(&self.y)
+//!     }
+//!     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+//!         Ok(Point { x: input.read()?, y: input.read()? })
+//!     }
+//! }
+//!
+//! let bytes = encode_column(&Point { x: 3, y: -4 })?;
+//! assert_eq!(bytes.decode()?, Point { x: 3, y: -4 });
+//! assert!(matches!(decode_column::<(i64, i64)>(bytes.as_bytes()), Err(Error::FingerprintMismatch { .. })));
+//! # Ok::<(), Error>(())
+//! ```
+
+#![forbid(unsafe_code)]
+
+mod calendar;
+mod clock;
+mod codec;
+mod error;
+mod scalar;
+mod schema;
+mod secrets;
+mod value;
+
+pub use calendar::{TimeZone, UtcOffset};
+pub use clock::{Clock, ManualClock, MonotonicInstant, SystemClock};
+pub use codec::{
+    decode_column, decode_key, encode_column, encode_key, ColumnBytes, ColumnReader,
+    ColumnWriter, KeyBytes, KeyReader, KeyWriter, OrderedKey, TypeFingerprint, WorthBinaryValue,
+};
+pub use error::Error;
+pub use scalar::{
+    BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, Decimal, InlineBytes,
+    PersistentNameId, Timestamp,
+};
+pub use schema::{FieldDescriptor, SchemaDescriptor};
+pub use secrets::{
+    reveal_secret, rotate_secret, seal_secret, DataKey, KeyProvider, KeyVersion, KmsScope,
+    LocalKmsProvider, PreparedSeal, RevealedSecret, SecretBinding, SecretDigest, SecretEnvelope,
+    SecretField, SecretInput, SecretSummary,
+};
+pub use value::{Value, ValueKind};
