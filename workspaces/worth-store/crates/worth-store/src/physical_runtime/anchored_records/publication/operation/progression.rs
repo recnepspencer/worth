@@ -1,101 +1,44 @@
-//! A caller performs one preparation or observes one accepted physical step.
+//! Prepare one append or apply one actual terminal fact to the member prefix.
 use super::super::super::membership::SelectedRecord;
 use super::*;
+use crate::physical_runtime::anchored_publication::retention::{
+    reclaim_before_write, CaptureWait, ReclamationFailure,
+};
 use crate::physical_runtime::record_serving::{
     DurableRecordAppendFailure, PreparedDurableRecordAppend,
 };
 use crate::physical_runtime::{PhysicalMutationOutcome, PhysicalRecordId};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-type OpFailure = AnchoredRecordOperationFailure;
-
-impl AnchoredRecordPublicationOperation {
-    pub fn step(
-        self,
-        records: &AnchoredRecords<'_>,
-        custody: &dyn AnchoredRecordStepCustodyPort,
-    ) -> AnchoredRecordPublicationStep {
-        self.drive(records, Some(custody))
-    }
-
-    pub(in crate::physical_runtime::anchored_records) fn drive(
-        mut self,
-        records: &AnchoredRecords<'_>,
-        custody: Option<&dyn AnchoredRecordStepCustodyPort>,
-    ) -> AnchoredRecordPublicationStep {
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            self.shared.require_receiver(records)?;
-            if self.shared.state().accepted.is_some() {
-                if !settle_accepted(&self.shared, records)? {
-                    if self.shared.state().stopped {
-                        return Err(AnchoredRecordOperationFailure::Stopped);
-                    }
-                    return Ok(false);
-                }
-                return Ok(true);
-            }
-            if self.shared.state().stopped {
-                return Err(AnchoredRecordOperationFailure::Stopped);
-            }
-            submit_next(&self.shared, records, custody)?;
-            Ok(false)
-        }));
-        match result {
-            Ok(Ok(ready)) => {
-                let terminal = self.shared.state().terminal.clone();
-                if let Some(receipt) = terminal {
-                    if let Some(custody) = self.custody.take() {
-                        let _receipt = custody.terminate(PublicationDisposition::Published);
-                    }
-                    AnchoredRecordPublicationStep::Completed(receipt)
-                } else if ready {
-                    AnchoredRecordPublicationStep::Ready(self)
-                } else {
-                    AnchoredRecordPublicationStep::Pending(self)
-                }
-            }
-            result => {
-                let cause = match result {
-                    Ok(Err(cause)) => cause,
-                    Err(_) => {
-                        let staging_open = {
-                            let mut state = self.shared.state();
-                            state.accepted.is_none().then(|| retire_failed(&mut state))
-                        };
-                        drop(staging_open);
-                        OpFailure::Panicked
-                    }
-                    Ok(Ok(_)) => unreachable!(),
-                };
-                AnchoredRecordPublicationStep::Failed(AnchoredRecordPublicationFailureCustody {
-                    stopped: self.stop(),
-                    cause,
-                })
-            }
-        }
-    }
-}
-
-fn submit_next(
+pub(super) fn submit_next(
     shared: &Arc<PublicationShared>,
     records: &AnchoredRecords<'_>,
     port: Option<&dyn AnchoredRecordStepCustodyPort>,
+    mut plan: PublicationPlan,
+    interruption: Option<Arc<ExecutionInterruptionView>>,
 ) -> Result<(), OpFailure> {
-    let fail = |cause| retire_before_acceptance(shared, cause);
-    let interruption = shared.state().interruption.clone();
-    if let Some(stop) = interruption.as_ref().and_then(|v| v.check_live().err()) {
-        return Err(fail(OpFailure::OriginalRequestStopped(stop)));
-    }
-    let (plan, index, staging) = {
-        let mut state = shared.state();
-        let staging = state.staging_open.is_some()
+    let (index, staging) = {
+        let state = shared.state();
+        let staging = state.progress.staging_open.is_some()
             || shared.identity.name == super::super::super::staging::ledger_name();
-        (state.plan.take(), state.written_batches, staging)
+        (state.progress.written_batches, staging)
     };
-    let mut plan = plan.ok_or(OpFailure::Stopped).map_err(fail)?;
     if staging {
-        super::retention::reclaim_before_write(records.runtime, &plan, interruption.as_ref())
-            .map_err(fail)?;
+        reclaim_before_write(
+            records.runtime,
+            plan.deadline,
+            interruption.as_ref(),
+            CaptureWait::StagedMember,
+            |deadline| {
+                super::super::release_basis::request(plan.name, plan.header.generation, deadline)
+            },
+        )
+        .map_err(|failure| match failure {
+            ReclamationFailure::Interrupted(stop) => OpFailure::OriginalRequestStopped(stop),
+            ReclamationFailure::Unavailable(outcome) => {
+                OpFailure::RetentionCheckpointUnavailable(outcome)
+            }
+        })?;
     }
     let (append, contents, kind, next_plan, final_selection) = if let Some((append, contents)) =
         plan.members
@@ -109,9 +52,8 @@ fn submit_next(
             None,
         )
     } else {
-        let prefix = shared.state().prefix.clone();
-        let (append, selection) = super::anchor_step::prepare(&mut plan, shared.identity, &prefix)
-            .map_err(|cause| fail(cause.into()))?;
+        let prefix = shared.state().progress.prefix.clone();
+        let (append, selection) = super::anchor_step::prepare(&mut plan, shared.identity, &prefix)?;
         (
             append,
             Vec::new(),
@@ -122,9 +64,9 @@ fn submit_next(
     };
     let retired = {
         let mut state = shared.state();
-        state.final_selection = final_selection;
-        state.kind = kind;
-        state.contents = contents;
+        state.progress.final_selection = final_selection;
+        state.progress.kind = kind;
+        state.progress.contents = contents;
         if state.stopped {
             next_plan
         } else {
@@ -135,18 +77,12 @@ fn submit_next(
     drop(retired);
     let prepared = append
         .prepare_with_interruption(&records.runtime.record_submission(), interruption)
-        .map_err(|failure| fail(append_failure(shared, failure)))?;
-    let identity = match &prepared {
-        PreparedDurableRecordAppend::Prepared(prepared) => prepared.mutation_identity(),
-        PreparedDurableRecordAppend::Terminal(fact) => match fact.outcome() {
-            PhysicalMutationOutcome::Completed(done) => done.mutation_identity(),
-            PhysicalMutationOutcome::ProvenNoEffect(fate) => fate.mutation_identity(),
-            PhysicalMutationOutcome::Indeterminate(fate) => fate.mutation_identity(),
-        },
-    };
+        .map_err(|failure| append_failure(&shared.state().progress, failure))?;
+    let identity = prepared_identity(&prepared);
     let companion = {
         let state = shared.state();
         state
+            .progress
             .final_selection
             .as_ref()
             .filter(|_| kind == AnchoredRecordStepKind::Anchor)
@@ -166,34 +102,25 @@ fn submit_next(
     let stopped = {
         let mut state = shared.state();
         let stopped = state.stopped;
-        state.accepted = Some(step.clone());
+        state.progress.accepted = Some(step.clone());
         stopped
     };
-    if stopped {
-        match prepared {
-            PreparedDurableRecordAppend::Prepared(prepared) => {
-                settle_unstarted(records, prepared, &step)?
+    let refusal = if stopped {
+        Some(OpFailure::Stopped)
+    } else {
+        port.and_then(|port| retain(&step, port).err())
+    };
+    if let Some(cause) = refusal {
+        match cancel_unstarted(records.runtime, prepared) {
+            UnstartedCancellation::Terminal(fact) => step.finish(&fact, None),
+            UnstartedCancellation::Refused { prepared, cause } => {
+                step.refuse_unstarted(prepared, cause);
+                return Err(OpFailure::StepSettlement(
+                    AnchoredRecordStepSettlementFailure::UnstartedCancellationRefused(cause),
+                ));
             }
-            PreparedDurableRecordAppend::Terminal(fact) => step.finish(&fact, None),
         }
-        return Err(AnchoredRecordOperationFailure::Stopped);
-    }
-    if let Some(port) = port {
-        let retained = catch_unwind(AssertUnwindSafe(|| step.retain(port)));
-        let cause = match retained {
-            Ok(Ok(())) => None,
-            Ok(Err(cause)) => Some(AnchoredRecordOperationFailure::StepCustody(cause)),
-            Err(_) => Some(AnchoredRecordOperationFailure::Panicked),
-        };
-        if let Some(cause) = cause {
-            match prepared {
-                PreparedDurableRecordAppend::Prepared(prepared) => {
-                    settle_unstarted(records, prepared, &step)?
-                }
-                PreparedDurableRecordAppend::Terminal(fact) => step.finish(&fact, None),
-            }
-            return Err(cause);
-        }
+        return Err(cause);
     }
     match prepared {
         PreparedDurableRecordAppend::Prepared(prepared) => {
@@ -204,194 +131,178 @@ fn submit_next(
     Ok(())
 }
 
-fn settle_unstarted(
-    records: &AnchoredRecords<'_>,
-    prepared: crate::physical_runtime::PreparedPhysicalMutation,
-    step: &AcceptedStep,
-) -> Result<(), AnchoredRecordOperationFailure> {
-    match records
-        .runtime
-        .record_submission()
-        .cancel_prepared_before_group_seal(prepared)
-    {
-        crate::physical_runtime::PhysicalPreSealCancellationOutcome::ProvenNoEffect(fate) => step
-            .finish(
-                &crate::physical_runtime::PhysicalMutationTerminalFact::from_outcome(
-                    PhysicalMutationOutcome::ProvenNoEffect(fate),
-                ),
-                None,
-            ),
-        crate::physical_runtime::PhysicalPreSealCancellationOutcome::NotCancelled {
-            prepared,
-            cause,
-        } => {
-            step.refuse_unstarted(prepared, cause);
-            return Err(AnchoredRecordOperationFailure::StepSettlement(
-                AnchoredRecordStepSettlementFailure::UnstartedCancellationRefused(cause),
-            ));
-        }
+fn retain(
+    step: &Arc<AcceptedStep>,
+    port: &dyn AnchoredRecordStepCustodyPort,
+) -> Result<(), OpFailure> {
+    match catch_unwind(AssertUnwindSafe(|| step.retain(port))) {
+        Ok(result) => result.map_err(OpFailure::StepCustody),
+        Err(_) => Err(OpFailure::Panicked),
     }
-    Ok(())
 }
 
 pub(super) fn settle_accepted(
     shared: &PublicationShared,
     records: &AnchoredRecords<'_>,
-) -> Result<bool, AnchoredRecordOperationFailure> {
-    let step = shared.state().accepted.clone();
-    let Some(step) = step else {
-        return Ok(true);
+) -> Result<Settlement, OpFailure> {
+    let step = {
+        let state = shared.state();
+        match state.progress.accepted.clone() {
+            Some(step) => step,
+            None if state.preparing => return Ok(Settlement::Pending),
+            None => return Ok(Settlement::Settled),
+        }
     };
     let Some(terminal) = step.terminal() else {
         if let Some(cause) = step.unstarted_refusal_without_attempt() {
-            return Err(AnchoredRecordOperationFailure::StepSettlement(
+            return Err(OpFailure::StepSettlement(
                 AnchoredRecordStepSettlementFailure::UnstartedCancellationRefused(cause),
             ));
         }
-        return Ok(false);
+        return Ok(Settlement::Pending);
     };
     let mut state = shared.state();
-    state.last_terminal = Some(terminal.clone());
-    let completed = match terminal.outcome() {
-        PhysicalMutationOutcome::Completed(done) => done,
+    let progress = &mut state.progress;
+    if !progress
+        .accepted
+        .as_ref()
+        .is_some_and(|accepted| Arc::ptr_eq(accepted, &step))
+    {
+        // Another endpoint applied this terminal while it was being observed.
+        return Ok(Settlement::Settled);
+    }
+    progress.last_terminal = Some(terminal.clone());
+    let selected = match terminal.outcome() {
+        PhysicalMutationOutcome::Completed(done) => done.persisted_records(),
         PhysicalMutationOutcome::ProvenNoEffect(fate) => {
-            let failure = append_failure_locked(
-                &state,
-                crate::physical_runtime::record_serving::DurableRecordAppendFailure::ProvenNoEffect(
-                    fate.clone(),
-                ),
+            let cause = append_failure(
+                progress,
+                DurableRecordAppendFailure::ProvenNoEffect(fate.clone()),
             );
-            let staging_open = retire_failed(&mut state);
-            drop(state);
-            drop(staging_open);
-            return Err(failure.into());
+            return retire_with(state, cause);
         }
         PhysicalMutationOutcome::Indeterminate(fate) => {
-            let failure = append_failure_locked(
-                &state,
-                crate::physical_runtime::record_serving::DurableRecordAppendFailure::Indeterminate(
-                    fate.clone(),
-                ),
+            let cause = append_failure(
+                progress,
+                DurableRecordAppendFailure::Indeterminate(fate.clone()),
             );
-            let staging_open = retire_failed(&mut state);
-            drop(state);
-            drop(staging_open);
-            return Err(failure.into());
+            return retire_with(state, cause);
         }
     };
-    match state.kind {
+    match progress.kind {
         AnchoredRecordStepKind::Members { .. } => {
-            if completed.persisted_records().len() != state.contents.len() {
-                let failure = append_failure_locked(
-                    &state,
-                    crate::physical_runtime::record_serving::DurableRecordAppendFailure::CompletedWithoutRecords,
+            if selected.len() != progress.contents.len() {
+                let cause = append_failure(
+                    progress,
+                    DurableRecordAppendFailure::CompletedWithoutRecords,
                 );
-                let staging_open = retire_failed(&mut state);
-                drop(state);
-                drop(staging_open);
-                return Err(failure.into());
+                return retire_with(state, cause);
             }
-            let contents = std::mem::take(&mut state.contents);
-            state
-                .prefix
-                .extend(completed.persisted_records().iter().zip(contents).map(
-                    |(record, (sha256, length))| {
-                        AnchoredRecordMemberLocator::new(
-                            PhysicalRecordId::from_persisted(*record),
-                            sha256,
-                            length,
-                        )
-                    },
-                ));
-            state.written_batches += 1;
-            state.accepted = None;
+            let contents = std::mem::take(&mut progress.contents);
+            progress.prefix.extend(selected.iter().zip(contents).map(
+                |(record, (sha256, length))| {
+                    AnchoredRecordMemberLocator::new(
+                        PhysicalRecordId::from_persisted(*record),
+                        sha256,
+                        length,
+                    )
+                },
+            ));
+            progress.written_batches += 1;
+            progress.accepted = None;
+            if let Some(cause) = terminal.settlement_failure() {
+                return retire_with(state, OpFailure::StepSettlement(cause));
+            }
         }
         AnchoredRecordStepKind::Anchor => {
-            let ledger = state
+            let ledger = progress
                 .final_selection
                 .as_ref()
                 .is_some_and(|plan| plan.ledger.is_some());
-            let selected = completed.persisted_records();
             if selected.len() != super::anchor_step::anchor_records(ledger) {
-                let staging_open = retire_failed(&mut state);
-                drop(state);
-                drop(staging_open);
-                return Err(AnchoredRecordPublicationFailure::CompletedWithoutRecord.into());
+                return retire_with(
+                    state,
+                    AnchoredRecordPublicationFailure::CompletedWithoutRecord.into(),
+                );
             }
-            let Some(plan) = state.final_selection.take() else {
-                let staging_open = retire_failed(&mut state);
-                drop(state);
-                drop(staging_open);
-                return Err(AnchoredRecordOperationFailure::Stopped);
+            let Some(plan) = progress.final_selection.take() else {
+                return retire_with(state, OpFailure::Stopped);
             };
-            let membership = plan.membership.bind_selected(SelectedRecord {
-                record: selected[0],
-                record_sha256: plan.record_sha256,
-                generation: shared.identity.generation,
-            });
-            let emptied_ledger = plan.ledger.map(|ledger| {
-                ledger.membership.bind_selected(SelectedRecord {
-                    record: selected[1],
-                    record_sha256: ledger.record_sha256,
-                    generation: ledger.generation,
-                })
-            });
-            let receipt = AnchoredRecordPublished::Published(membership.described(plan.name));
-            // Save the actual selected identity before cache insertion or any subsequent work.
-            state.terminal = Some(receipt);
-            state.live = false;
-            state.interruption = None;
-            state.accepted = None;
-            let staging_open = state.staging_open.take();
-            drop(state);
-            drop(staging_open);
-            records.remember(plan.name, membership);
-            if let Some(ledger) = emptied_ledger {
-                records.remember(super::super::super::staging::ledger_name(), ledger);
-            }
+            finish_anchor(shared, records, state, plan, selected);
             if let Some(cause) = terminal.settlement_failure() {
-                return Err(AnchoredRecordOperationFailure::StepSettlement(cause));
+                return Err(OpFailure::StepSettlement(cause));
             }
-            return Ok(true);
         }
     }
-    if let Some(cause) = terminal.settlement_failure() {
-        let staging_open = retire_failed(&mut state);
-        drop(state);
-        drop(staging_open);
-        return Err(AnchoredRecordOperationFailure::StepSettlement(cause));
+    Ok(Settlement::Settled)
+}
+
+fn finish_anchor(
+    shared: &PublicationShared,
+    records: &AnchoredRecords<'_>,
+    mut state: std::sync::MutexGuard<'_, State<RecordPublication>>,
+    plan: FinalSelection,
+    selected: &[worth_store_physical_format::PersistedRecordIdentity],
+) {
+    let membership = plan.membership.bind_selected(SelectedRecord {
+        record: selected[0],
+        record_sha256: plan.record_sha256,
+        generation: shared.identity.generation,
+    });
+    let emptied_ledger = plan.ledger.map(|ledger| {
+        ledger.membership.bind_selected(SelectedRecord {
+            record: selected[1],
+            record_sha256: ledger.record_sha256,
+            generation: ledger.generation,
+        })
+    });
+    // Save actual selection before cache insertion or guard release.
+    state.progress.terminal = Some(AnchoredRecordPublished::Published(
+        membership.described(plan.name),
+    ));
+    state.live = false;
+    let retired = (
+        state.interruption.take(),
+        state.progress.accepted.take(),
+        state.progress.staging_open.take(),
+    );
+    drop(state);
+    drop(retired);
+    records.remember(plan.name, membership);
+    if let Some(ledger) = emptied_ledger {
+        records.remember(super::super::super::staging::ledger_name(), ledger);
     }
-    Ok(true)
 }
-fn append_failure(shared: &PublicationShared, failure: DurableRecordAppendFailure) -> OpFailure {
-    append_failure_locked(&shared.state(), failure).into()
-}
-fn append_failure_locked(
-    state: &PublicationState,
-    failure: DurableRecordAppendFailure,
-) -> AnchoredRecordPublicationFailure {
-    match state.kind {
+
+fn append_failure(progress: &RecordProgress, failure: DurableRecordAppendFailure) -> OpFailure {
+    match progress.kind {
         AnchoredRecordStepKind::Members { .. } => AnchoredRecordPublicationFailure::MemberWrite {
-            written_batches: state.written_batches,
+            written_batches: progress.written_batches,
             failure: super::super::member_writes::member_failure(failure),
         },
         AnchoredRecordStepKind::Anchor => super::super::door_failure(failure),
     }
+    .into()
 }
 
-fn retire_before_acceptance(shared: &PublicationShared, failure: OpFailure) -> OpFailure {
-    let staging_open = retire_failed(&mut shared.state());
-    drop(staging_open);
-    failure
+fn retire_with(
+    state: std::sync::MutexGuard<'_, State<RecordPublication>>,
+    cause: OpFailure,
+) -> Result<Settlement, OpFailure> {
+    retire(state);
+    Err(cause)
 }
 
-fn retire_failed(
-    state: &mut PublicationState,
-) -> Option<super::super::super::staging::OpenStaging> {
+/// Claim what is retired under the lock, then release it without that lock.
+pub(super) fn retire(mut state: std::sync::MutexGuard<'_, State<RecordPublication>>) {
     state.stopped = true;
     state.live = false;
-    state.interruption = None;
-    state.plan = None;
-    state.accepted = None;
-    state.staging_open.take()
+    let retired = (
+        state.plan.take(),
+        state.interruption.take(),
+        state.progress.accepted.take(),
+        state.progress.staging_open.take(),
+    );
+    drop(state);
+    drop(retired);
 }

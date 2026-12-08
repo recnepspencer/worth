@@ -1,5 +1,6 @@
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/chunks.rs:94-123 sha256:4dbaa88ccd8ce968b334765d69eec3b90b25477feee5b95a463e9b42f604e1f0
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/chunks/checkpoint.rs:15-157 sha256:b2cda1c33f8d271788cca668c1faeed3253cc0cf51156217828cd731a4a2f739
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_publication/retention.rs:14-146 sha256:60da4fea3e5ee2ec60ece8a086f00f797f52b4c7fd0042ac10ce775515a52d54
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/chunks/checkpoint.rs:16-47 sha256:9996a02c7dc8524c89cfcd00640f18397637babb3769b6e4b179cb4d8cfe8575
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/checkpoint/capture/execution.rs:118-131 sha256:0f819b7606f9ed42dfaad2656499fafb57ce78d3c0e22cf81b0405d14ea70cbe
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/staging/flush.rs:291-304 sha256:10a84c9f368c61eb096b0a1709e8eb7a7471efae6c156b8a3f1b6432f3dacdec
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/chunks/read.rs:29-82 sha256:42a4c593b69ed13df898d8fbf78bebcde8b7ccbf49fdaf216d432242a73807b3

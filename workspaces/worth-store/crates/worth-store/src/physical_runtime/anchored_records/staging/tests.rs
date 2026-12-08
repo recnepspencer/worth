@@ -7,5 +7,6 @@ mod authority;
 mod checkpoint_manifest_pins;
 mod fixture;
 mod lifecycle;
+mod publication;
 mod reclamation;
 mod retention;

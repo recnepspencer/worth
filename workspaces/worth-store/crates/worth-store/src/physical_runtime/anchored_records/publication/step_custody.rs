@@ -3,6 +3,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use super::super::AnchoredRecordName;
+use crate::physical_runtime::anchored_publication::AcceptedMutation;
 use crate::physical_runtime::{PhysicalMutationAttempt, PhysicalMutationTerminalFact};
 use crate::physical_runtime::{PhysicalMutationIdentity, PhysicalMutationOutcome, RuntimeIdentity};
 
@@ -153,13 +154,8 @@ impl ManagedStepCustody {
     }
 }
 struct AcceptedStepState {
-    attempt: Weak<PhysicalMutationAttempt>,
+    mutation: AcceptedMutation<AnchoredRecordStepTerminal>,
     retention: Option<AnchoredRecordStepRetention>,
-    terminal: Option<Arc<AnchoredRecordStepTerminal>>,
-    settled: bool,
-    fact: Option<PhysicalMutationTerminalFact>,
-    unstarted_refusal: Option<crate::physical_runtime::PhysicalPreSealCancellationDenial>,
-    existing: Option<Arc<crate::physical_runtime::durability::ExistingPhysicalMutationObservation>>,
     owner: Weak<Mutex<super::super::AnchoredRecordState>>,
 }
 impl AcceptedStep {
@@ -180,13 +176,8 @@ impl AcceptedStep {
             completed_batches,
             publication_owner,
             state: Mutex::new(AcceptedStepState {
-                attempt: Weak::new(),
+                mutation: AcceptedMutation::new(mutation),
                 retention: None,
-                terminal: None,
-                settled: false,
-                fact: None,
-                unstarted_refusal: None,
-                existing: None,
                 owner,
             }),
         })
@@ -209,29 +200,27 @@ impl AcceptedStep {
         Ok(())
     }
     pub(in crate::physical_runtime) fn bind(&self, attempt: &Arc<PhysicalMutationAttempt>) {
-        self.state().attempt = Arc::downgrade(attempt);
+        self.state().mutation.bind(attempt);
     }
     pub(in crate::physical_runtime) fn preserve_fact(&self, fact: &PhysicalMutationTerminalFact) {
-        self.state().fact = Some(fact.clone());
+        self.state().mutation.fact = Some(fact.clone());
     }
     pub(in crate::physical_runtime) fn finish(
         &self,
         fact: &PhysicalMutationTerminalFact,
         failure: Option<AnchoredRecordStepSettlementFailure>,
     ) {
-        let (terminal, retention) = {
+        let retention = {
             let mut state = self.state();
-            if state.terminal.is_some() {
+            if !state.mutation.begin_settlement(fact) {
                 return;
             }
-            let terminal = Arc::new(AnchoredRecordStepTerminal {
-                mutation: self.mutation,
-                outcome: fact.outcome(),
-                failure,
-            });
-            // Preserve the exact physical fact before calling a foreign owner.
-            state.terminal = Some(terminal.clone());
-            (terminal, state.retention.take())
+            state.retention.take()
+        };
+        let mut terminal = AnchoredRecordStepTerminal {
+            mutation: self.mutation,
+            outcome: fact.outcome(),
+            failure,
         };
         let uncertain_anchor = self.kind == AnchoredRecordStepKind::Anchor
             && (failure.is_some()
@@ -247,7 +236,6 @@ impl AcceptedStep {
             owner.unresolved.insert(self.publication.name.anchor());
             owner.unresolved.extend(self.companion);
         }
-        let mut settlement_failure = failure;
         if let Some(retention) = retention {
             let delivered = catch_unwind(AssertUnwindSafe(|| {
                 retention.destination.record_terminal(&terminal)
@@ -259,35 +247,24 @@ impl AcceptedStep {
                 }
                 Err(_) => Some(AnchoredRecordStepSettlementFailure::TerminalDeliveryPanicked),
             };
-            settlement_failure = settlement_failure.or(delivery_failure);
+            terminal.failure = terminal.failure.or(delivery_failure);
             // A destination panic is caught before releasing its owned guard,
             // so a release panic cannot become a double unwind of the callback.
             let released = catch_unwind(AssertUnwindSafe(|| drop(retention)));
             if released.is_err() {
-                settlement_failure = settlement_failure.or(Some(
+                terminal.failure = terminal.failure.or(Some(
                     AnchoredRecordStepSettlementFailure::ProtectionReleasePanicked,
                 ));
             }
         }
         let mut state = self.state();
-        if settlement_failure != failure {
-            state.terminal = Some(Arc::new(AnchoredRecordStepTerminal {
-                mutation: self.mutation,
-                outcome: fact.outcome(),
-                failure: settlement_failure,
-            }));
-        }
         // Saved physical fact is not settled delivery. Public observation only
         // becomes terminal after both destination and protection have settled.
-        state.settled = true;
+        state.mutation.record_terminal(Arc::new(terminal));
+        state.mutation.publish_terminal();
     }
     pub(super) fn observed_terminal(&self) -> Option<Arc<AnchoredRecordStepTerminal>> {
-        let state = self.state();
-        if state.settled {
-            state.terminal.clone()
-        } else {
-            None
-        }
+        self.state().mutation.visible_terminal()
     }
     pub(super) fn refuse_unstarted(
         &self,
@@ -295,11 +272,7 @@ impl AcceptedStep {
         cause: crate::physical_runtime::PhysicalPreSealCancellationDenial,
     ) {
         let existing = prepared.observe_existing_execution().map(Arc::new);
-        {
-            let mut state = self.state();
-            state.unstarted_refusal = Some(cause);
-            state.existing = existing;
-        }
+        self.state().mutation.retain_existing(existing, Some(cause));
         // No execution uses this duplicate input. Retire its bytes and view
         // outside every owner lock; the original attempt owns its own input.
         drop(prepared);
@@ -308,21 +281,18 @@ impl AcceptedStep {
         &self,
     ) -> Option<crate::physical_runtime::PhysicalPreSealCancellationDenial> {
         let state = self.state();
-        state.unstarted_refusal.filter(|_| state.existing.is_none())
+        state
+            .mutation
+            .refusal
+            .filter(|_| !state.mutation.has_existing())
     }
     fn observe_existing_terminal(&self) {
-        let (existing, refusal) = {
-            let state = self.state();
-            (state.existing.clone(), state.unstarted_refusal)
-        };
-        if let Some(existing) = existing
+        let existing = self.state().mutation.existing_settlement();
+        if let Some((existing, failure)) = existing
             && let Some(fact) = existing.terminal()
         {
-            self.finish(
-                &fact,
-                refusal.map(AnchoredRecordStepSettlementFailure::UnstartedCancellationRefused),
-            );
-            let retired = self.state().existing.take();
+            self.finish(&fact, failure);
+            let retired = self.state().mutation.take_existing();
             drop(retired);
         }
     }
@@ -330,27 +300,20 @@ impl AcceptedStep {
         self.mutation
     }
     pub(super) fn wait(&self) {
-        let attempt = self.state().attempt.upgrade();
+        let attempt = self.state().mutation.worker();
         if let Some(attempt) = attempt {
             crate::physical_runtime::PhysicalMutationHandle::new(&attempt).wait();
         }
     }
     pub(super) fn terminal(&self) -> Option<Arc<AnchoredRecordStepTerminal>> {
         self.observe_existing_terminal();
-        let attempt = self.state().attempt.upgrade();
+        let attempt = self.state().mutation.worker();
         if let Some(attempt) = attempt.as_ref()
             && let Some(fact) = attempt.visible_terminal_fact()
         {
             self.finish(&fact, None);
         }
-        let lost = {
-            let state = self.state();
-            if state.terminal.is_none() && state.attempt.upgrade().is_none() {
-                state.fact.clone()
-            } else {
-                None
-            }
-        };
+        let lost = self.state().mutation.worker_lost_fact();
         if let Some(fact) = lost {
             self.finish(
                 &fact,
@@ -360,7 +323,7 @@ impl AcceptedStep {
         self.observed_terminal()
     }
     pub(super) fn cancel(&self) {
-        let attempt = self.state().attempt.upgrade();
+        let attempt = self.state().mutation.worker();
         if let Some(attempt) = attempt {
             crate::physical_runtime::PhysicalMutationHandle::new(&attempt).request_cancellation();
         }

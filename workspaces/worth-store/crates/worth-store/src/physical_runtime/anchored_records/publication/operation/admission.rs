@@ -16,7 +16,7 @@ use crate::physical_runtime::{
 };
 use sha2::{Digest, Sha256};
 
-pub(super) struct PublicationPlan {
+pub(in crate::physical_runtime) struct PublicationPlan {
     pub(super) name: super::super::super::AnchoredRecordName,
     pub(super) expected_generation: u64,
     pub(super) payload: Vec<u8>,
@@ -34,7 +34,7 @@ pub(super) struct PublicationPlan {
     pub(super) ledger: Option<super::super::super::staging::LedgerAdvance>,
     pub(super) _payload_memory: Option<worth_execution::ExecutionMemoryReservation>,
 }
-pub(super) struct FinalSelection {
+pub(in crate::physical_runtime) struct FinalSelection {
     pub(super) name: super::super::super::AnchoredRecordName,
     pub(super) membership: super::super::super::membership::PreparedValueMembership,
     pub(super) record_sha256: [u8; 32],
@@ -90,12 +90,9 @@ impl AnchoredRecords<'_> {
         staging_open: Option<&mut Option<OpenStaging>>,
     ) -> Result<AnchoredRecordPublicationStart, AnchoredRecordOperationFailure> {
         type Failure = AnchoredRecordPublicationFailure;
-        if let Some(stop) = interruption
-            .as_ref()
-            .and_then(|view| view.check_live().err())
-        {
-            return Err(AnchoredRecordOperationFailure::OriginalRequestStopped(stop));
-        }
+        let _operation = enter_admission(self.runtime).map_err(Failure::Idempotency)?;
+        check_request(interruption.as_deref())
+            .map_err(AnchoredRecordOperationFailure::OriginalRequestStopped)?;
         if self
             .runtime
             .journal_registry()
@@ -202,50 +199,32 @@ impl AnchoredRecords<'_> {
             generation: target,
             content,
         };
-        let shared = Arc::new(PublicationShared {
+        let (operation, recovery) = PublicationShared::admit(
             identity,
-            owner: Arc::downgrade(&owner),
-            state: Mutex::new(PublicationState {
-                plan: Some(PublicationPlan {
-                    name,
-                    expected_generation: publication.expected_generation,
-                    payload: publication.payload,
-                    header,
-                    members,
-                    resolution,
-                    placement: publication.placement,
-                    deadline: publication.deadline,
-                    locators: Vec::new(),
-                    record_sha256: [0; 32],
-                    released: Arc::from(released),
-                    ledger,
-                    _payload_memory: publication.payload_memory,
-                }),
-                final_selection: None,
-                recovery_alive: true,
-                prefix: Vec::new(),
-                written_batches: 0,
-                accepted: None,
-                contents: Vec::new(),
-                kind: AnchoredRecordStepKind::Members { batch_index: 0 },
-                last_terminal: None,
-                terminal: None,
-                stopped: false,
-                live: true,
-                interruption,
-                staging_open: staging_open.and_then(Option::take),
-                returned_custody: None,
-            }),
-        });
-        owner.lock().unwrap_or_else(|p| p.into_inner()).active = Some(Arc::downgrade(&shared));
-        let custody =
-            LinearResource::mint(identity, &AnchoredPublicationCustodyAuthority::witness());
-        Ok(AnchoredRecordPublicationStart::Ready {
-            operation: AnchoredRecordPublicationOperation {
-                shared: shared.clone(),
-                custody: Some(custody),
+            Arc::downgrade(&owner),
+            PublicationPlan {
+                name,
+                expected_generation: publication.expected_generation,
+                payload: publication.payload,
+                header,
+                members,
+                resolution,
+                placement: publication.placement,
+                deadline: publication.deadline,
+                locators: Vec::new(),
+                record_sha256: [0; 32],
+                released: Arc::from(released),
+                ledger,
+                _payload_memory: publication.payload_memory,
             },
-            recovery: AnchoredRecordPublicationRecovery { shared },
+            interruption,
+            RecordProgress::new(staging_open.and_then(Option::take)),
+        );
+        owner.lock().unwrap_or_else(|p| p.into_inner()).active =
+            Some(Arc::downgrade(&operation.publication));
+        Ok(AnchoredRecordPublicationStart::Ready {
+            operation: AnchoredRecordPublicationOperation(operation),
+            recovery: AnchoredRecordPublicationRecovery(recovery),
         })
     }
 }
