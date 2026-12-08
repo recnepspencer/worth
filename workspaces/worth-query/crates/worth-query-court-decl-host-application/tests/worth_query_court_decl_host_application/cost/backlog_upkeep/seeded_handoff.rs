@@ -241,6 +241,7 @@ fn start_drainer<'scope>(
             Ok(true) => "publishedTwice",
             Err(PhysicalCommittedBacklogFailure::PublicationStopped) => "publicationStopped",
             Err(PhysicalCommittedBacklogFailure::WalFlush) => "walFlush",
+            Err(PhysicalCommittedBacklogFailure::Shutdown(_)) => "shutdown",
         };
         results.send((actor, outcome)).unwrap();
     });

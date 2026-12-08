@@ -113,10 +113,7 @@ pub(super) fn prepared(
         None,
     )
     .unwrap();
-    let expected = query
-        .admitted_home_binding()
-        .unwrap()
-        .consume(|owner| owner.into_description());
+    let expected = query.admitted_home_binding().unwrap().into_description();
     let request = phase.execution_request();
     let physical = ApplicationHomeRequest::new(
         path.to_path_buf(),

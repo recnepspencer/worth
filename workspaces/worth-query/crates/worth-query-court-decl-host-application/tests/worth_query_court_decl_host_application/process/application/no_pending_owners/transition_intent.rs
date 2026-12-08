@@ -88,7 +88,7 @@ fn intent_boundary(committed_native_predecessor: bool) {
     let description = reserved.description().clone();
     let assignments = reserved.assignments().to_vec();
     let expected_binding = worth_query_testkit_installation::facade::installation::application_home_binding::admitted_home_binding()
-        .consume(|admitted| admitted.into_description());
+        .into_description();
     home.stage_home_program_transition_intent(reserved,
         worth_query_testkit_installation::facade::installation::application_home_binding::admitted_transition_successor_binding(), &execution).unwrap();
     assert!(home
@@ -102,7 +102,7 @@ fn intent_boundary(committed_native_predecessor: bool) {
     assert_eq!(intent.plan(), &description);
     assert_eq!(intent.assignments(), assignments.as_slice());
     assert_eq!(intent.predecessor(), &expected_binding);
-    let expected_successor = worth_query_testkit_installation::facade::installation::application_home_binding::admitted_transition_successor_binding().consume(|admitted| admitted.into_description());
+    let expected_successor = worth_query_testkit_installation::facade::installation::application_home_binding::admitted_transition_successor_binding().into_description();
     assert_eq!(intent.successor(), &expected_successor);
     assert_eq!(intent.native_predecessor(), &native_predecessor);
     loop {
