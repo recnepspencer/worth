@@ -190,6 +190,8 @@ impl<Next: FnMut() -> Result<Option<Bytes>, ProblemDetails>> Scanner<Next> {
 
     fn refill(&mut self) -> Result<bool, ProblemDetails> {
         while self.position == self.frame.len() {
+            self.frame = Bytes::new();
+            self.position = 0;
             let Some(frame) = (self.next)()? else {
                 return Ok(false);
             };
@@ -197,7 +199,6 @@ impl<Next: FnMut() -> Result<Option<Bytes>, ProblemDetails>> Scanner<Next> {
                 .remaining
                 .checked_sub(frame.len() as u64)
                 .ok_or_else(ProblemDetails::too_large)?;
-            self.position = 0;
             self.frame = frame;
         }
         Ok(true)

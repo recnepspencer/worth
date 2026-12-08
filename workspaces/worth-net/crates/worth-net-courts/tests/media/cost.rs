@@ -23,6 +23,7 @@ use super::multipart::{command, END, START_COMMAND, START_FILE};
 
 const SIZE: u64 = 256 << 20;
 const WINDOW: usize = 256 << 10;
+const H2_DATA_FRAME: usize = 16 << 10;
 
 #[tokio::test]
 #[ignore = "run alone in release to measure the complete Directory upload"]
@@ -36,9 +37,9 @@ async fn directory_multipart_memory_is_bounded_and_the_asset_survives_cold_reope
     let mut json = command(false);
     json.push_str(&" ".repeat(2048 - json.len()));
     let prefix = std::iter::once(Bytes::from_static(START_FILE));
-    let payload = (0..SIZE).step_by(WINDOW).map(|offset| {
+    let payload = (0..SIZE).step_by(H2_DATA_FRAME).map(|offset| {
         Bytes::from(
-            (offset..offset + WINDOW as u64)
+            (offset..offset + H2_DATA_FRAME as u64)
                 .map(byte)
                 .collect::<Vec<_>>(),
         )

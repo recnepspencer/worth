@@ -22,6 +22,10 @@ use super::{
 
 pub(super) type PeerCertificates = Arc<[CertificateDer<'static>]>;
 
+// Bound Hyper's receive queue while a streamed request waits on Store I/O.
+const H2_STREAM_RECEIVE_WINDOW: u32 = 128 * 1024;
+const H2_CONNECTION_RECEIVE_WINDOW: u32 = 256 * 1024;
+
 impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpServer<S, P> {
     /// Serve an owned HTTP connection over caller-supplied asynchronous I/O.
     pub async fn serve_io<I>(&self, io: I, peer: SocketAddr) -> Result<(), HttpServerError>
@@ -103,6 +107,8 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
                 builder
                     .auto_date_header(false)
                     .timer(TokioTimer::new())
+                    .initial_stream_window_size(H2_STREAM_RECEIVE_WINDOW)
+                    .initial_connection_window_size(H2_CONNECTION_RECEIVE_WINDOW)
                     .max_header_list_size(header_bytes as u32)
                     .max_concurrent_streams(requests);
                 let connection = builder.serve_connection(io, service);
@@ -147,6 +153,8 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
             .http2()
             .auto_date_header(false)
             .timer(TokioTimer::new())
+            .initial_stream_window_size(H2_STREAM_RECEIVE_WINDOW)
+            .initial_connection_window_size(H2_CONNECTION_RECEIVE_WINDOW)
             .max_header_list_size(self.limits.max_header_bytes as u32)
             .max_concurrent_streams(u32::try_from(self.limits.max_requests).unwrap_or(u32::MAX));
         builder
