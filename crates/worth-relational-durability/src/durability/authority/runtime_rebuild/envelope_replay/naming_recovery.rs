@@ -16,6 +16,7 @@ use crate::durability::authority::lineage_allocation::{
     entity_allocation_bindings, CommitAllocationView,
 };
 use contracts::durability::data::recovery_errors::{DurabilityError, RecoveryFailureClass};
+use contracts::durability::data::recovery_stop::RelationalRecoveryStop;
 use contracts::identity::data::primitives::LineageId;
 use contracts::identity::data::record_ids::{EntityId, RelationId};
 use contracts::lineage::data::birth_wire::PersistedBirthClaim;
@@ -31,19 +32,23 @@ use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage
 #[path = "regenerated_births.rs"]
 mod regenerated_births;
 
+use super::retirement_claims::ReplayRetirementClaims;
 use regenerated_births::regenerated_births;
 
 pub fn reconstruct_replay_naming_plan(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
     lineage: &LineageSubsystem,
     envelope: &CanonicalCommitEnvelope,
-) -> Result<Option<CommitNamingPlan>, DurabilityError> {
+) -> Result<Option<CommitNamingPlan>, RelationalRecoveryStop> {
     let events = envelope.lineage_events();
+    let retirements = ReplayRetirementClaims::readmit(execution, lineage, envelope)?;
     let group_transitions = super::group_recovery::replay_group_transitions(envelope)?;
     let has_naming_or_postures = !group_transitions.is_empty()
-        || events.iter().any(|event| {
+        || events.iter().enumerate().any(|(index, event)| {
             event.name_birth().is_some()
                 || event.kept_name().is_some()
                 || event.subject() == LineageSubject::Relation
+                || (event.kind() == LineageEventKind::Retire && retirements.contains(index, event))
                 || matches!(
                     event.kind(),
                     LineageEventKind::Split | LineageEventKind::Merge | LineageEventKind::Restore
@@ -194,7 +199,7 @@ pub fn reconstruct_replay_naming_plan(
     let mut consumed_create_lineages = BTreeSet::<LineageId>::new();
     let mut postures = Vec::new();
 
-    for event in events {
+    for (index, event) in events.iter().enumerate() {
         match event.kind() {
             LineageEventKind::Split => {
                 let Some(&parent_lineage) = event.sources().first() else {
@@ -275,17 +280,10 @@ pub fn reconstruct_replay_naming_plan(
                     });
                 }
             }
-            LineageEventKind::Retire => {
+            LineageEventKind::Retire if retirements.contains(index, event) => {
                 if let Some(&source_lineage) = event.sources().first() {
-                    match resolve_basis_target(source_lineage) {
-                        Ok((target, name)) => {
-                            postures.push(LineagePostureClaim::Retire { target, name });
-                        }
-                        Err(err) if err.class == RecoveryFailureClass::ColdStorageUnavailable => {
-                            return Err(err);
-                        }
-                        Err(_) => {}
-                    }
+                    let (target, name) = resolve_basis_target(source_lineage)?;
+                    postures.push(LineagePostureClaim::Retire { target, name });
                 }
             }
             LineageEventKind::Restore => {
@@ -296,7 +294,7 @@ pub fn reconstruct_replay_naming_plan(
                     postures.push(LineagePostureClaim::Restore { target, name: kept });
                 }
             }
-            LineageEventKind::Create | LineageEventKind::Replace => {}
+            LineageEventKind::Create | LineageEventKind::Replace | LineageEventKind::Retire => {}
         }
     }
     // In-commit regeneration: the kept name re-minted from its recorded birth.
@@ -336,7 +334,7 @@ pub fn reconstruct_replay_naming_plan(
     }))
 }
 
-fn naming_unavailable_error(
+pub(super) fn naming_unavailable_error(
     denial: worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::NamingBasisUnavailable,
 ) -> DurabilityError {
     use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::NamingBasisUnavailable;

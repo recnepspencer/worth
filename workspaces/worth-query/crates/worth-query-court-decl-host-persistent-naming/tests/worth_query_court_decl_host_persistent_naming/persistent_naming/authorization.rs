@@ -15,8 +15,50 @@ impl Relation for MemberEditor {
 }
 
 struct NamingPolicy;
-struct EditModel;
+pub(super) struct EditModel;
 struct EditMember;
+
+pub(super) fn replay_fixture_ability(
+) -> worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion<
+    Schema,
+    NamingContext,
+    EditModel,
+    impl worth_query_decl::facade::application_schema::fragment::RecordSelection<
+        Entity = Model,
+        Value = String,
+    >,
+> {
+    worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion::new(
+        NamingContext,
+        ApplicationAbilityRef::from_schema_identifiers("EditModel", Model::reference().name()),
+        ModelFactsRow::COL.modelkey,
+        "a".into(),
+    )
+}
+
+pub(super) struct NamingContext;
+
+impl ApplicationBindingContext<Schema> for NamingContext {
+    type PrincipalBinding = Actor;
+    type Mapping = Mapping;
+    type Principal = Principal;
+    type PrincipalIdentity = u64;
+    type PrincipalIdentityBinding = U64ApplicationValueBinding;
+    type IdempotencyKey = String;
+    type DenialBinding = edit::DenialBinding;
+    const IDEMPOTENCY_IDENTITY: &'static str = "persistent-naming.sculpt-key.v1";
+
+    fn principal_binding() -> ApplicationPrincipalBindingRef<
+        Schema,
+        Actor,
+        Mapping,
+        Principal,
+        u64,
+        U64ApplicationValueBinding,
+    > {
+        Actor::reference()
+    }
+}
 
 impl worth_query_decl::facade::application_schema::OperationRequiresAbility<edit::model::PatchModel>
     for EditModel

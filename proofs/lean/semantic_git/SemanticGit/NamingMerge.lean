@@ -15,7 +15,8 @@ proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:22-27 s
 proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:245-252 sha256:317227dcfb873034ae2baa325b104e5899fc5c1de81d77c56a71e13c4b54772e
 proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:315-329 sha256:f25aa45e471ac706c5a3cd4b3e55362571542ae23fd946d8b30f645b2780bdec
 proof-mirror: crates/worth-relational-lineage/src/lineage/access/name_resolution.rs:92-107 sha256:75e30505cceebb56e8f27df402f566cb59d886ca7fb805d51fecfb64a073cec4
-proof-mirror: crates/worth-relational-durability/src/durability/authority/runtime_rebuild/history_parity.rs:91-92 sha256:c313863422331790e1d3e5a604e3085e48eb26d6cde9de60b9b2792edc012631
+proof-mirror: crates/worth-relational-durability/src/durability/authority/runtime_rebuild/history_parity.rs:91-95 sha256:7fdffc23825a8043efca7c9191240e5740cc8f70d5fd1d36643573d78efe7106
+proof-mirror: crates/worth-relational-contracts/src/lineage/data/artifacts/published_artifact.rs:118-145 sha256:65bd7b5f3f2d8b437091369b2f130e823d46666841290d84db11c13838b01124
 -/
 
 namespace SemanticGit.NamingMerge

@@ -25,6 +25,10 @@ pub struct PublishedLineageArtifact {
     /// Canonical group lineage frame (`durability::naming` group codec).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     group_lineage: Vec<u8>,
+    /// `None` for journals written before retirement claims were recorded,
+    /// or commits with no retirements. An empty list records ordinary deletes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retirement_claim_event_ids: Option<Vec<u64>>,
 }
 
 impl PublishedLineageArtifact {
@@ -45,6 +49,7 @@ impl PublishedLineageArtifact {
             counters,
             relation_lineages: Vec::new(),
             group_lineage: Vec::new(),
+            retirement_claim_event_ids: None,
         }
     }
 
@@ -80,6 +85,63 @@ impl PublishedLineageArtifact {
 
     pub fn lineage_events(&self) -> &[LineageEventRecord] {
         &self.lineage_events
+    }
+
+    pub(super) fn with_retirement_claim_event_ids(mut self, event_ids: Option<Vec<u64>>) -> Self {
+        self.retirement_claim_event_ids = event_ids;
+        self
+    }
+
+    pub fn retirement_claim_event_ids(&self) -> Option<&[u64]> {
+        self.retirement_claim_event_ids.as_deref()
+    }
+
+    pub fn has_valid_retirement_claim_event_ids(&self) -> bool {
+        let Some(claims) = self.retirement_claim_event_ids() else {
+            return true;
+        };
+        let mut claims = claims.iter().copied().peekable();
+        let mut has_retirement = false;
+        for event in self.lineage_events() {
+            if event.kind() == crate::lineage::data::LineageEventKind::Retire {
+                has_retirement = true;
+                if claims.peek() == Some(&event.event_id()) {
+                    claims.next();
+                }
+            }
+        }
+        has_retirement && claims.peek().is_none()
+    }
+
+    /// Historical envelopes have no claim provenance to compare. Their
+    /// complete canonical effects still have to match replay.
+    pub fn matches_replayed(&self, replayed: &Self) -> bool {
+        self.same_effect(replayed)
+            && self
+                .retirement_claim_event_ids()
+                .is_none_or(|recorded| replayed.retirement_claim_event_ids() == Some(recorded))
+    }
+
+    pub fn same_effect(&self, other: &Self) -> bool {
+        let Self {
+            branch_id,
+            lineage_event_ids,
+            lineage_events,
+            lineage_decision_log,
+            digest_basis,
+            counters,
+            relation_lineages,
+            group_lineage,
+            retirement_claim_event_ids: _,
+        } = self;
+        *branch_id == other.branch_id
+            && *lineage_event_ids == other.lineage_event_ids
+            && *lineage_events == other.lineage_events
+            && *lineage_decision_log == other.lineage_decision_log
+            && *digest_basis == other.digest_basis
+            && *counters == other.counters
+            && *relation_lineages == other.relation_lineages
+            && *group_lineage == other.group_lineage
     }
 
     pub fn lineage_decision_log(&self) -> &[LineageDecisionRecord] {
@@ -139,6 +201,11 @@ impl PublishedLineageArtifact {
             .saturating_add(vector_capacity_bytes(&self.lineage_events))
             .saturating_add(vector_capacity_bytes(&self.lineage_decision_log))
             .saturating_add(vector_capacity_bytes(&self.group_lineage))
+            .saturating_add(
+                self.retirement_claim_event_ids
+                    .as_ref()
+                    .map_or(0, vector_capacity_bytes),
+            )
     }
 
     pub(crate) fn lineage_events_mut(&mut self) -> &mut Vec<LineageEventRecord> {

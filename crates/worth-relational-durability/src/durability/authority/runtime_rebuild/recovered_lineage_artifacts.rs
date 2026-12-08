@@ -123,7 +123,8 @@ fn validate_envelope_lineage(
     .with_relation_lineages(relation_lineages.to_vec())
     .with_group_lineage(envelope.published_lineage().group_lineage().to_vec())
     .publish();
-    if &observed != envelope.published_lineage() {
+    let published = envelope.published_lineage();
+    if !observed.same_effect(published) || !published.has_valid_retirement_claim_event_ids() {
         return Err(DurabilityError::new(
             failure_class,
             format!(

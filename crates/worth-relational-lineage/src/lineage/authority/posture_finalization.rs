@@ -67,7 +67,7 @@ pub fn prepare_posture_finalization(
         graph_selection,
         &mut validated,
     )?;
-    let (drafts, required_lineage_ids) = build_posture_drafts(
+    let drafts = build_posture_drafts(
         staged,
         commit,
         merged_plan,
@@ -77,9 +77,9 @@ pub fn prepare_posture_finalization(
     )
     .map_err(TransactionCommitError::lineage_name_denial)?;
 
-    let lineage_width = u64::try_from(required_lineage_ids)
+    let lineage_width = u64::try_from(drafts.required_lineage_ids)
         .map_err(|_| lineage_error("lineage id batch capacity exceeded u64".to_owned()))?;
-    let event_width = u64::try_from(drafts.len())
+    let event_width = u64::try_from(drafts.events.len())
         .map_err(|_| lineage_error("lineage event batch capacity exceeded u64".to_owned()))?;
     let (lineage_start, event_start) = allocator
         .reserve(lineage_width, event_width)
@@ -88,7 +88,7 @@ pub fn prepare_posture_finalization(
 
     let assigned = assign_posture_drafts(
         staged,
-        drafts,
+        drafts.events,
         lineage_start..lineage_end,
         &mut validated.minted_births,
     )
@@ -106,6 +106,7 @@ pub fn prepare_posture_finalization(
     let mut decisions = Vec::with_capacity(assigned.len());
     let mut new_nodes = Vec::new();
     let mut new_relation_lineages = BTreeMap::new();
+    let mut retirement_claim_event_ids = None;
 
     for (offset, item) in assigned.into_iter().enumerate() {
         if let Some((entity_id, lineage_id, install)) = item.entity_node {
@@ -117,11 +118,18 @@ pub fn prepare_posture_finalization(
         if let Some((relation_id, lineage_id)) = item.relation_lineage {
             new_relation_lineages.insert(relation_id, lineage_id);
         }
+        let claimed_transition = offset < drafts.first_default_transition;
         let offset = u64::try_from(offset)
             .map_err(|_| lineage_error("lineage event batch capacity exceeded u64".to_owned()))?;
         let event_id = event_start
             .checked_add(offset)
             .ok_or_else(|| lineage_error("lineage event id allocator exhausted".to_owned()))?;
+        if item.kind == LineageEventKind::Retire {
+            let claims = retirement_claim_event_ids.get_or_insert_with(Vec::new);
+            if claimed_transition {
+                claims.push(event_id);
+            }
+        }
         let entity_id = rematerialized_entity(staged, commit.version_id, item.entity_node);
         let decision_kind = item.decision_kind.clone();
         let event = item.into_record(event_id, commit, entity_id);
@@ -144,7 +152,8 @@ pub fn prepare_posture_finalization(
         FinalizedLineageEventBatch::new(events),
         LineageDecisionLog::new(decisions),
     )
-    .with_relation_lineages(relation_lineage_vec);
+    .with_relation_lineages(relation_lineage_vec)
+    .with_retirement_claim_event_ids(retirement_claim_event_ids);
     Ok(PreparedLineageFinalization::with_relation_lineages(
         artifact,
         new_nodes,
