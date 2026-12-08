@@ -13,16 +13,6 @@ impl PhysicalWorkSettlementEvidence {
             Self::Write { .. } | Self::Publication { .. } | Self::NewArtifact { .. } => {
                 Some(MediaOperationRole::PositionedWrite)
             }
-            #[cfg(feature = "recovery-runtime-owner")]
-            Self::RecoveryStaging { physical, .. } => {
-                if physical.created().is_some() {
-                    Some(MediaOperationRole::PositionedWrite)
-                } else if physical.appended().is_some() {
-                    Some(MediaOperationRole::Append)
-                } else {
-                    Some(MediaOperationRole::PositionedRead)
-                }
-            }
             Self::WalAppend { .. } | Self::WalSegmentCreate { .. } => {
                 Some(MediaOperationRole::PositionedWrite)
             }

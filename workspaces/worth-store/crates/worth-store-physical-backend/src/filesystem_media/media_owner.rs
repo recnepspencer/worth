@@ -69,21 +69,6 @@ impl ObservedMediaOwnerAdmissionFailure {
 }
 
 impl FilesystemMediaOwner {
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(crate) fn enter_serving_boundary(
-        &mut self,
-        request: &super::FilesystemQualificationRequest,
-    ) {
-        self.artifact_handles.invalidate();
-        self.boundary = super::media_boundary::MediaOperationBoundary::new(
-            request.fault_schedule.clone(),
-            Arc::new(super::operation_counters::MediaCounterCells::default()),
-        );
-        if let Some(runtime) = request.runtime_incarnation {
-            self.boundary.bind_runtime_incarnation(runtime);
-        }
-    }
-
     pub const fn identity(&self) -> MediaOwnerIdentity {
         self.namespace.owner_identity()
     }

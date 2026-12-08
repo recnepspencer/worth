@@ -1,6 +1,4 @@
 mod diagnostics;
-#[cfg(feature = "recovery-runtime-owner")]
-mod recovery_wal_admission;
 pub(in crate::physical_runtime) mod resident_admission;
 mod root_protocol_admission_denial;
 mod scrub;
@@ -10,12 +8,6 @@ pub use diagnostics::{
 };
 pub(in crate::physical_runtime) use diagnostics::{
     ResidentAdmissionCounterCells, RootProtocolRouteCounterCells,
-};
-#[cfg(feature = "recovery-runtime-owner")]
-pub use recovery_wal_admission::{
-    IntegrityAdmittedRecoveryWalFrame, IntegrityAdmittedRecoveryWalSegment,
-    IntegrityAdmittedRecoveryWalSegmentBuilder, PhysicalRecoveryWalInventoryBacking,
-    RecoveryWalAllocationDenial, RecoveryWalIntegrityAdmissionDenial,
 };
 pub(in crate::physical_runtime) use resident_admission::carried_manifest::CarriedManifestFrames;
 pub(in crate::physical_runtime) use resident_admission::carried_page::{

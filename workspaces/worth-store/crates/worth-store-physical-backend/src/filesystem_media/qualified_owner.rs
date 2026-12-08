@@ -31,8 +31,6 @@ impl Deref for QualifiedOwnerGuard<'_> {
 #[derive(Clone, Copy)]
 pub(super) enum ArtifactMediaAccess<'media> {
     Qualified(&'media super::QualifiedFilesystemMedia),
-    #[cfg(feature = "recovery-runtime-owner")]
-    Recovery(&'media FilesystemMediaOwner),
 }
 
 impl ArtifactMediaAccess<'_> {
@@ -46,16 +44,12 @@ impl ArtifactMediaAccess<'_> {
                         super::ArtifactTreeFailureKind::DeniedBeforeEffect,
                     )
                 }),
-            #[cfg(feature = "recovery-runtime-owner")]
-            Self::Recovery(owner) => Ok(ArtifactMediaOwner::Recovery(owner)),
         }
     }
 }
 
 pub(super) enum ArtifactMediaOwner<'media> {
     Qualified(QualifiedOwnerGuard<'media>),
-    #[cfg(feature = "recovery-runtime-owner")]
-    Recovery(&'media FilesystemMediaOwner),
 }
 
 impl Deref for ArtifactMediaOwner<'_> {
@@ -64,8 +58,6 @@ impl Deref for ArtifactMediaOwner<'_> {
     fn deref(&self) -> &Self::Target {
         match self {
             Self::Qualified(owner) => owner,
-            #[cfg(feature = "recovery-runtime-owner")]
-            Self::Recovery(owner) => owner,
         }
     }
 }

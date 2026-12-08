@@ -49,16 +49,6 @@ fn ci_requires_a_partition_and_validates_shards() {
         "3".into(),
     ])
     .is_err());
-
-    let process =
-        Arguments::parse(["ci".into(), "--partition".into(), "process-scenario".into()]).unwrap();
-    assert_eq!(
-        process.product,
-        TestProduct::Ci {
-            lane: CiTestLane::ProcessScenario,
-            shard: None,
-        }
-    );
 }
 
 #[test]

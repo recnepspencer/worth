@@ -74,29 +74,6 @@ pub(in crate::physical_runtime) fn try_admit(
     finish_admission(core, qualified)
 }
 
-#[cfg(feature = "recovery-runtime-owner")]
-pub(in crate::physical_runtime) fn admit_recovered(
-    runtime: AdmittedPhysicalRuntime,
-    admission: FilesystemMediaAdmission,
-    media: worth_store_physical_backend::AdmittedRecoveryFilesystemMedia,
-) -> MediaAdmissionOutcome {
-    let core = runtime.into_core();
-    let request = admission.into_request(&core);
-    let qualified = media.qualify_serving(request);
-    finish_admission(core, qualified)
-}
-
-#[cfg(feature = "recovery-runtime-owner")]
-pub(in crate::physical_runtime) fn admit_home(
-    runtime: AdmittedPhysicalRuntime,
-    admission: FilesystemMediaAdmission,
-    home: worth_store_physical_backend::QualifiedRecoveryFilesystemMedia,
-) -> MediaAdmissionOutcome {
-    let core = runtime.into_core();
-    let request = admission.into_request(&core);
-    finish_admission(core, home.qualify_serving(request))
-}
-
 impl FilesystemMediaAdmission {
     fn into_request(
         self,
@@ -105,18 +82,6 @@ impl FilesystemMediaAdmission {
         self.into_request_at(
             core.declared_store_root().as_path().to_owned(),
             Some(core.runtime_identity().get()),
-        )
-    }
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub fn qualify_home(
-        &self,
-        root: impl Into<std::path::PathBuf>,
-    ) -> Result<
-        worth_store_physical_backend::QualifiedRecoveryFilesystemMedia,
-        worth_store_physical_backend::RecoveryFilesystemQualificationError,
-    > {
-        worth_store_physical_backend::QualifiedRecoveryFilesystemMedia::qualify_home(
-            self.clone().into_request_at(root.into(), None),
         )
     }
     fn into_request_at(

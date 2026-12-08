@@ -1,6 +1,4 @@
 use crate::physical_runtime::PhysicalDispatchCompletion;
-#[cfg(feature = "recovery-runtime-owner")]
-use worth_store_physical_backend::CompletedRecoveryStagingWrite;
 use worth_store_physical_backend::{
     ArtifactTreeFailure, CompletedArtifactAppend, CompletedArtifactMetadataRead,
     CompletedArtifactNewWrite, CompletedArtifactRangeRead, CompletedArtifactRangeWrite,
@@ -66,11 +64,6 @@ pub enum PhysicalWorkSettlementEvidence {
     NewArtifact {
         physical: CompletedArtifactNewWrite,
         coordinate: worth_store_physical_format::RecordFrameCoordinate,
-        completion: PhysicalDispatchCompletion,
-    },
-    #[cfg(feature = "recovery-runtime-owner")]
-    RecoveryStaging {
-        physical: CompletedRecoveryStagingWrite,
         completion: PhysicalDispatchCompletion,
     },
     PublicationEffect {
@@ -245,14 +238,6 @@ impl PhysicalWorkSettlementEvidence {
                     PhysicalWorkEffectFate::WrittenButCompletionContradicted
                 }
             }
-            #[cfg(feature = "recovery-runtime-owner")]
-            Self::RecoveryStaging { completion, .. } => {
-                if matches!(completion, PhysicalDispatchCompletion::Bound) {
-                    PhysicalWorkEffectFate::PublicationCompleted
-                } else {
-                    PhysicalWorkEffectFate::WrittenButCompletionContradicted
-                }
-            }
             Self::WalAppend { completion, .. } | Self::WalSegmentCreate { completion, .. } => {
                 if matches!(completion, PhysicalDispatchCompletion::Bound) {
                     PhysicalWorkEffectFate::WriteCompleted
@@ -296,8 +281,6 @@ impl PhysicalWorkSettlementEvidence {
                 physical.completed_bytes()
             }
             Self::NewArtifact { physical, .. } => physical.completed_bytes(),
-            #[cfg(feature = "recovery-runtime-owner")]
-            Self::RecoveryStaging { physical, .. } => physical.byte_count(),
             Self::WalAppend { physical, .. } => physical.range().byte_count(),
             Self::WalSegmentCreate { physical, .. } => physical.completed_bytes(),
             Self::WalBarrier { .. } => 0,
@@ -327,8 +310,6 @@ impl PhysicalWorkSettlementEvidence {
             | Self::WalAppend { .. }
             | Self::WalSegmentCreate { .. }
             | Self::WalBarrier { .. } => PhysicalWorkRecoveryDisposition::ContinueSettlement,
-            #[cfg(feature = "recovery-runtime-owner")]
-            Self::RecoveryStaging { .. } => PhysicalWorkRecoveryDisposition::ContinueSettlement,
             Self::Checkpoint { .. } | Self::WalReclamation { .. } => {
                 PhysicalWorkRecoveryDisposition::ContinueSettlement
             }

@@ -46,16 +46,6 @@ impl SettledPhysicalWork {
             PhysicalWorkSettlementEvidence::NewArtifact { physical, .. } => {
                 physical.write_operation()
             }
-            #[cfg(feature = "recovery-runtime-owner")]
-            PhysicalWorkSettlementEvidence::RecoveryStaging { physical, .. } => {
-                if let Some(created) = physical.created() {
-                    created.write_operation()
-                } else if let Some(appended) = physical.appended() {
-                    appended.operation()
-                } else {
-                    physical.verified()?.operation()
-                }
-            }
             PhysicalWorkSettlementEvidence::PublicationEffect { physical, .. } => {
                 physical.physical().operation()
             }

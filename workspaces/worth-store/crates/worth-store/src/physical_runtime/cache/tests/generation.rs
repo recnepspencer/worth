@@ -21,7 +21,7 @@ fn generation_fence_survives_eviction_and_rejects_stale_loads_and_invalidation()
     drop(load_byte(&cache, competitor, &permit, 0x03));
     assert!(cache.pin(old, &permit).unwrap().is_none());
     cache
-        .invalidate_address_generation(old.address(), next)
+        .invalidate_extent_range(old.extent_range().unwrap(), next)
         .unwrap();
     assert!(matches!(
         cache.pin_or_load(old, &permit, |_| panic!("stale request reached media")),
@@ -30,12 +30,15 @@ fn generation_fence_survives_eviction_and_rejects_stale_loads_and_invalidation()
     ));
 
     drop(load_byte(&cache, current_key, &permit, 0x02));
-    assert!(cache.invalidate(old).is_err());
+    cache.evict_clean(old);
     assert!(cache
-        .invalidate_address_generation(old.address(), ExtentAllocationGeneration::OPENED)
+        .invalidate_extent_range(
+            old.extent_range().unwrap(),
+            ExtentAllocationGeneration::OPENED
+        )
         .is_err());
     cache
-        .invalidate_address_generation(old.address(), next)
+        .invalidate_extent_range(old.extent_range().unwrap(), next)
         .unwrap();
     assert_eq!(
         cache.pin(current_key, &permit).unwrap().unwrap().bytes(),
@@ -61,7 +64,7 @@ fn advancing_an_address_invalidates_all_lengths_and_releases_old_pins_on_drop() 
     let pinned = load_byte(&cache, old, &permit, 0x01);
     drop(load_byte(&cache, old_short, &permit, 0x03));
     cache
-        .invalidate_address_generation(old.address(), next)
+        .invalidate_extent_range(old.extent_range().unwrap(), next)
         .unwrap();
 
     assert!(cache.pin(old, &permit).is_err());
@@ -77,7 +80,7 @@ fn advancing_an_address_invalidates_all_lengths_and_releases_old_pins_on_drop() 
 }
 
 #[test]
-fn invalidating_a_loading_key_prevents_late_publication() {
+fn recovered_range_invalidation_prevents_late_publication() {
     let cache = PhysicalFrameCache::new(2 * PAGE_BYTES * SHARD_COUNT);
     let permit = permit(&permit_gate(1));
     let key = page(0);
@@ -87,7 +90,9 @@ fn invalidating_a_loading_key_prevents_late_publication() {
             cache.pin_or_load(key, &permit, |_| panic!("duplicate issued a load")),
             Err(FrameCacheDenial::LoadInProgress)
         ));
-        assert!(cache.invalidate(key).unwrap());
+        cache
+            .invalidate_recovered_extent_range(key.extent_range().unwrap(), key.generation())
+            .unwrap();
         bytes.fill(0x01);
         drop(load_byte(&cache, key, &permit, 0x02));
         Ok(())
@@ -96,11 +101,52 @@ fn invalidating_a_loading_key_prevents_late_publication() {
         result,
         Err(FrameCacheDenial::InvalidatedDuringLoad)
     ));
+    assert!(cache.require_current(key).is_ok());
     assert_eq!(
         cache.pin(key, &permit).unwrap().unwrap().bytes(),
         &[0x02; PAGE_BYTES]
     );
     assert_eq!(cache.stats().resident_bytes, PAGE_BYTES as u64);
+}
+
+#[test]
+fn clean_eviction_keeps_an_in_flight_load_visible() {
+    let cache = PhysicalFrameCache::new(PAGE_BYTES * SHARD_COUNT);
+    let permit = permit(&permit_gate(1));
+    let key = page(0);
+
+    let loaded = cache
+        .pin_or_load(key, &permit, |bytes| {
+            cache.evict_clean(key);
+            bytes.fill(0x28);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(loaded.bytes(), &[0x28; PAGE_BYTES]);
+    assert_eq!(
+        cache.pin(key, &permit).unwrap().unwrap().bytes(),
+        loaded.bytes()
+    );
+}
+
+#[test]
+fn close_refuses_an_in_flight_load_at_an_advanced_extent_generation() {
+    let cache = PhysicalFrameCache::new(PAGE_BYTES * SHARD_COUNT);
+    let permit = permit(&permit_gate(1));
+    let generation = ExtentAllocationGeneration::at_durable_barrier(1, 7).unwrap();
+    let key = frame(0, PAGE_BYTES, generation);
+    cache
+        .invalidate_extent_range(key.extent_range().unwrap(), generation)
+        .unwrap();
+
+    let result = cache.pin_or_load(key, &permit, |bytes| {
+        cache.close();
+        bytes.fill(0x48);
+        Ok(())
+    });
+    assert!(matches!(result, Err(FrameCacheDenial::Closed)));
+    assert!(cache.require_current(key).is_ok());
+    assert_eq!(cache.stats().resident_bytes, 0);
 }
 
 #[test]

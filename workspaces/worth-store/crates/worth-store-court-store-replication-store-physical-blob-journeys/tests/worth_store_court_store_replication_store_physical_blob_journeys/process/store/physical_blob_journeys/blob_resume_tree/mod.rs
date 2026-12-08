@@ -7,7 +7,6 @@ use crate::physical_blob_journeys::blob_resume_tree::*;
 use worth_store_physical_format::decode_blob_record;
 
 use {
-    crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_crash::SCOPE_KEY,
     worth_store_testkit_store::fixture::admitted_blob_scope,
@@ -20,8 +19,7 @@ use {
 fn killed_partial_finish_leaf_is_reused_as_published_root() {
     let world = kill_at("crash-leaf-selected", std::time::Duration::from_secs(210));
     let token = token_from_sidecar(&world.root);
-    recover_closed_store(&world.root);
-    let serving = serving_from_open(&world.root);
+    let serving = crate::blob_crash::recovery::recover_store(&world.root);
     let before = selected_nodes(&serving, world.session);
     assert_eq!(before.len(), 1, "C8 must select exactly the partial leaf");
     assert_eq!(
@@ -113,8 +111,7 @@ fn killed_partial_finish_leaf_is_reused_as_published_root() {
 fn non_prefix_selected_node_denies_before_any_resumed_write() {
     let world = kill_at("crash-leaf-selected", std::time::Duration::from_secs(210));
     let token = token_from_sidecar(&world.root);
-    recover_closed_store(&world.root);
-    let serving = serving_from_open(&world.root);
+    let serving = crate::blob_crash::recovery::recover_store(&world.root);
     let leaf = selected_nodes(&serving, world.session);
     assert_eq!(
         leaf.len(),

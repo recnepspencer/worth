@@ -1,13 +1,7 @@
-#[cfg(feature = "recovery-runtime-owner")]
-mod allocated_listing;
-#[cfg(feature = "recovery-runtime-owner")]
-mod allocated_open;
 mod append_handle;
 mod artifact_append;
 mod artifact_append_outcome;
 mod artifact_write_payload;
-#[cfg(feature = "recovery-runtime-owner")]
-mod backed_path;
 mod bounded_listing;
 mod directory_listing;
 mod durable_truncation;
@@ -40,8 +34,6 @@ mod read_handle;
 mod read_only;
 pub use read_only::{ArtifactDirectoryScan, ReadOnlyArtifactTree};
 mod remove_directory;
-#[cfg(feature = "recovery-runtime-owner")]
-mod resident_read;
 mod sealed_wal_frame_write;
 mod storage_allocator;
 
@@ -51,12 +43,8 @@ pub use artifact_append_outcome::{
     ArtifactAppendOutcome, ArtifactAppendRange, CompletedArtifactAppend,
     CompletedScheduledArtifactAppend, IndeterminateArtifactAppend, ScheduledArtifactAppendOutcome,
 };
-#[cfg(feature = "recovery-runtime-owner")]
-pub(crate) use backed_path::{backed_directory, backed_file, ArtifactTreeBackedPath};
 pub use bounded_listing::ArtifactTreeDirectoryEntry;
 pub use failure::{ArtifactTreeAccessLimit, ArtifactTreeFailure, ArtifactTreeFailureKind};
-#[cfg(feature = "recovery-runtime-owner")]
-pub(crate) use listing_admission::ArtifactTreeAllocatedListingFailure;
 pub use listing_admission::{
     ArtifactTreeListingAllocationBoundary, ArtifactTreeListingAllocator,
     ArtifactTreeListingStorageChange,
@@ -92,6 +80,4 @@ pub use range_write_outcome::{
 };
 pub use read_allocator::ArtifactTreeReadAllocator;
 pub(in crate::filesystem_media) use read_handle::ArtifactHandleCaches;
-#[cfg(feature = "recovery-runtime-owner")]
-pub(crate) use resident_read::ArtifactTreeAllocatedReadFailure;
 pub use storage_allocator::ArtifactTreeStorageAllocator;

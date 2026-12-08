@@ -25,7 +25,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_abort::deadline,
     crate::physical_blob_journeys::blob_abort::limits as terminal_limits,
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,

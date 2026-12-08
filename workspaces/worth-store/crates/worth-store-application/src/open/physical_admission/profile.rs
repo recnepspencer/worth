@@ -6,13 +6,13 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use worth_store::physical_runtime::{
     AdmittedPhysicalRecordFormat, AdmittedPhysicalRecordResidencyPolicy,
-    AdmittedRecordPlacementPolicy, CheckpointMemoryLimit, ConfiguredPhysicalDurabilityDeclaration,
-    GroupCommitDelay, GroupCommitLimit, IdempotencyRetentionGenerations,
-    LiveIdempotencyBindingLimit, ManifestEntryCapacity, PendingUnresolvedMutationLimit,
-    PhysicalCheckpointPolicy, PhysicalDurabilityDeclaration, PhysicalIdempotencyPolicy,
-    PhysicalOperationAllocationScope, PhysicalRecordAccessPolicy, PhysicalRecordFormatDeclaration,
-    PhysicalRecordPlacementPolicy, PhysicalRecordResidencyPolicy, PhysicalSpeculativeWorkKind,
-    PhysicalWalPolicy, RecordByteLimit, RetainedWalTailLimit, StorageBudgetConfig,
+    AdmittedRecordAccessPolicy, AdmittedRecordPlacementPolicy, CheckpointMemoryLimit,
+    ConfiguredPhysicalDurabilityDeclaration, GroupCommitDelay, GroupCommitLimit,
+    IdempotencyRetentionGenerations, LiveIdempotencyBindingLimit, ManifestEntryCapacity,
+    PendingUnresolvedMutationLimit, PhysicalCheckpointPolicy, PhysicalDurabilityDeclaration,
+    PhysicalIdempotencyPolicy, PhysicalOperationAllocationScope, PhysicalRecordAccessPolicy,
+    PhysicalRecordFormatDeclaration, PhysicalRecordPlacementPolicy, PhysicalRecordResidencyPolicy,
+    PhysicalSpeculativeWorkKind, PhysicalWalPolicy, RecordByteLimit, RetainedWalTailLimit,
     StorageBudgetEnvelope, WalSegmentByteLimit, WalSegmentInventoryLimit,
 };
 #[cfg(feature = "certification-test-authority")]
@@ -20,21 +20,28 @@ mod certification;
 #[cfg(feature = "certification-test-authority")]
 pub use certification::ApplicationHomeCertificationProfile;
 
-/// The coupled storage budget every Home is created and recovered under.
-/// Its WAL segment, append limit, retained tail and chunk size feed the
-/// policies below, so the Home can never declare budgets that disagree.
-pub(crate) const BUDGET: StorageBudgetEnvelope = StorageBudgetEnvelope::DEFAULT;
-/// Bytes one WAL segment may hold before the WAL rolls to the next.
-pub(crate) const WAL_SEGMENT_BYTES: u64 = BUDGET.wal_segment_bytes();
-/// Bytes recovery may admit along each byte-bounded dimension.
-const RECOVERY_BYTES: u64 = BUDGET.hard_wal_backpressure_bytes();
 /// Retained-memory budget for the Home's free extent index. Store evacuates
 /// fragmented arenas during checkpoint maintenance to keep entries reusable.
 const ARENA_INDEX_BYTES: u32 = 1 << 20;
-/// WAL bytes the Home retains uncheckpointed before writes meet retention
-/// pressure. The window includes both the original journal redo and new
-/// checkpoint members until the checkpoint publishes and retires that tail.
-const RETAINED_WAL_TAIL_BYTES: u64 = BUDGET.checkpoint_trigger_wal_bytes();
+
+use super::{Refusal, Stage};
+
+pub(super) struct AdmittedHomePhysicalProfile {
+    pub(super) budget: StorageBudgetEnvelope,
+    pub(super) access: AdmittedRecordAccessPolicy,
+    pub(super) residency: AdmittedPhysicalRecordResidencyPolicy,
+}
+
+impl AdmittedHomePhysicalProfile {
+    pub(super) fn admit(budget: StorageBudgetEnvelope) -> Result<Self, Refusal> {
+        let budget = active_budget(budget)?;
+        Ok(Self {
+            budget,
+            access: access(budget)?,
+            residency: residency(budget)?,
+        })
+    }
+}
 
 pub(crate) fn record_format() -> AdmittedPhysicalRecordFormat {
     AdmittedPhysicalRecordFormat::admit(
@@ -52,48 +59,48 @@ pub(crate) fn placement() -> AdmittedRecordPlacementPolicy {
         .expect("the home placement admits under the default format")
 }
 
-/// The coupled storage budget configuration active for this Home open.
-pub(crate) fn budget_config() -> StorageBudgetConfig {
+fn active_budget(budget: StorageBudgetEnvelope) -> Result<StorageBudgetEnvelope, Refusal> {
     #[cfg(feature = "certification-test-authority")]
     if let Some(segment) = certification::wal_segment_bytes() {
-        let wal_segment_bytes = segment.get();
-        let wal_append_limit_bytes = BUDGET.wal_append_limit_bytes().min(wal_segment_bytes / 2);
-        let max_chunk_bytes = BUDGET.max_chunk_bytes().min(wal_append_limit_bytes);
-        let checkpoint_trigger_wal_bytes =
-            BUDGET.checkpoint_trigger_wal_bytes().max(wal_segment_bytes);
-        let hard_wal_backpressure_bytes = BUDGET
-            .hard_wal_backpressure_bytes()
-            .max(checkpoint_trigger_wal_bytes.saturating_add(wal_segment_bytes));
-        return StorageBudgetConfig {
-            wal_segment_bytes,
-            wal_append_limit_bytes,
-            max_chunk_bytes,
-            checkpoint_trigger_wal_bytes,
-            hard_wal_backpressure_bytes,
-            frame_cache_bytes: BUDGET.frame_cache_bytes(),
-        };
+        let mut config = budget.to_config();
+        config.wal_segment_bytes = segment.get();
+        config.wal_append_limit_bytes = config.wal_append_limit_bytes.min(segment.get() / 2);
+        config.max_chunk_bytes = config.max_chunk_bytes.min(config.wal_append_limit_bytes);
+        config.checkpoint_trigger_wal_bytes =
+            config.checkpoint_trigger_wal_bytes.max(segment.get());
+        config.hard_wal_backpressure_bytes = config.hard_wal_backpressure_bytes.max(
+            config
+                .checkpoint_trigger_wal_bytes
+                .saturating_add(segment.get()),
+        );
+        return StorageBudgetEnvelope::validate(config)
+            .map_err(|denial| Refusal::new(Stage::RuntimeAdmission, denial.to_string()));
     }
-    BUDGET.to_config()
-}
-
-pub(crate) fn active_budget() -> StorageBudgetEnvelope {
-    StorageBudgetEnvelope::validate(budget_config())
-        .expect("the Home storage budget satisfies every coupled inequality")
+    Ok(budget)
 }
 
 /// The append budget applies to one physical batch. Large journal entries
 /// are written in several batches before their manifest is published.
-pub(crate) fn access() -> worth_store::physical_runtime::AdmittedRecordAccessPolicy {
-    let append_limit = u32::try_from(active_budget().wal_append_limit_bytes())
-        .expect("the Home WAL append limit fits in u32");
+fn access(budget: StorageBudgetEnvelope) -> Result<AdmittedRecordAccessPolicy, Refusal> {
+    let append_limit = u32::try_from(budget.wal_append_limit_bytes()).map_err(|_| {
+        Refusal::new(
+            Stage::RuntimeAdmission,
+            "Home WAL append limit exceeds the physical record limit",
+        )
+    })?;
     PhysicalRecordAccessPolicy::builder()
         .append_byte_limit(RecordByteLimit::new(append_limit).expect("nonzero append limit"))
         .admit(record_format())
-        .expect("the default access policy admits")
+        .map_err(|denial| {
+            Refusal::new(
+                Stage::RuntimeAdmission,
+                format!("Home record access refused: {denial:?}"),
+            )
+        })
 }
 
-pub(crate) fn durability() -> ConfiguredPhysicalDurabilityDeclaration {
-    let wal_segment_bytes = NonZeroU64::new(active_budget().wal_segment_bytes()).expect("nonzero");
+pub(super) fn durability(budget: StorageBudgetEnvelope) -> ConfiguredPhysicalDurabilityDeclaration {
+    let wal_segment_bytes = NonZeroU64::new(budget.wal_segment_bytes()).expect("nonzero");
     PhysicalDurabilityDeclaration::builder()
         .group_commit(
             GroupCommitLimit::new(NonZeroU32::new(32).expect("nonzero")),
@@ -110,30 +117,46 @@ pub(crate) fn durability() -> ConfiguredPhysicalDurabilityDeclaration {
         ))
         .checkpoint(PhysicalCheckpointPolicy::fuzzy(
             CheckpointMemoryLimit::new(NonZeroU64::new(64 << 20).expect("nonzero")),
-            RetainedWalTailLimit::new(NonZeroU64::new(RETAINED_WAL_TAIL_BYTES).expect("nonzero")),
+            RetainedWalTailLimit::new(
+                NonZeroU64::new(budget.checkpoint_trigger_wal_bytes()).expect("nonzero"),
+            ),
         ))
 }
 
 /// The Home's physical memory envelope: the canonical Store envelope with
-/// recovery working memory widened to the `RECOVERY_BYTES` this profile
-/// declares. Reopen decodes the retained WAL tail (an active segment plus each
-/// publication member's redo) inside the Recovery scope, so a narrower scope
-/// would refuse a tail the Home lawfully wrote and retained. Initialization,
-/// recovery and recovered serving all bind this same policy.
-pub(crate) fn residency() -> AdmittedPhysicalRecordResidencyPolicy {
+/// recovery working memory widened when the Home declares a larger WAL
+/// backpressure bound. Reopen decodes the retained WAL tail inside the
+/// Recovery scope, and checkpoint capture needs the canonical scope even
+/// with a small WAL budget. Initialization, recovery and recovered serving
+/// all bind this same policy.
+fn residency(
+    budget: StorageBudgetEnvelope,
+) -> Result<AdmittedPhysicalRecordResidencyPolicy, Refusal> {
     use PhysicalOperationAllocationScope as Scope;
     use PhysicalSpeculativeWorkKind as Speculation;
     let bytes = |value: u64| NonZeroU64::new(value).expect("nonzero residency bytes");
     let count = |value: u32| NonZeroU32::new(value).expect("nonzero residency count");
     let canonical = AdmittedPhysicalRecordResidencyPolicy::canonical(record_format());
-    let frame_cache_bytes = BUDGET.frame_cache_bytes();
+    let frame_cache_bytes = budget.frame_cache_bytes();
+    let recovery_bytes = canonical
+        .scope_bytes(Scope::Recovery)
+        .max(budget.hard_wal_backpressure_bytes());
+    let operation_bytes = canonical.operation_bytes().max(recovery_bytes);
+    let other_pool_bytes =
+        canonical.total_bytes() - canonical.resident_bytes() - canonical.operation_bytes();
+    let total_bytes = other_pool_bytes
+        .checked_add(frame_cache_bytes)
+        .and_then(|value| value.checked_add(operation_bytes))
+        .filter(|_| usize::try_from(frame_cache_bytes).is_ok())
+        .ok_or_else(|| {
+            Refusal::new(
+                Stage::RuntimeAdmission,
+                "Home storage budget exceeds the supported residency size",
+            )
+        })?;
     let mut policy = PhysicalRecordResidencyPolicy::builder()
         // Frames come from the coupled storage budget beside the widened recovery bytes.
-        .total_bytes(bytes(
-            canonical.total_bytes() - canonical.resident_bytes() - canonical.operation_bytes()
-                + frame_cache_bytes
-                + RECOVERY_BYTES,
-        ))
+        .total_bytes(bytes(total_bytes))
         .resident_bytes(bytes(frame_cache_bytes))
         .metadata_bytes(bytes(canonical.metadata_bytes()))
         .frame_entries(count(canonical.frame_entries()))
@@ -141,7 +164,7 @@ pub(crate) fn residency() -> AdmittedPhysicalRecordResidencyPolicy {
         .pin_leases(count(canonical.pin_leases()))
         .dirty_frames(count(canonical.dirty_frames()))
         .dirty_replacement_bytes(bytes(canonical.dirty_replacement_bytes()))
-        .operation_bytes(bytes(RECOVERY_BYTES))
+        .operation_bytes(bytes(operation_bytes))
         .progress_headroom_bytes(canonical.progress_headroom_bytes());
     for scope in [
         Scope::ForegroundRead,
@@ -153,7 +176,7 @@ pub(crate) fn residency() -> AdmittedPhysicalRecordResidencyPolicy {
         Scope::Blob,
     ] {
         let declared = match scope {
-            Scope::Recovery => RECOVERY_BYTES,
+            Scope::Recovery => recovery_bytes,
             other => canonical.scope_bytes(other),
         };
         policy = policy.scope_bytes(scope, bytes(declared));
@@ -168,7 +191,12 @@ pub(crate) fn residency() -> AdmittedPhysicalRecordResidencyPolicy {
     policy
         .admit(record_format())
         .into_result()
-        .expect("the Home residency widens only admitted canonical ceilings")
+        .map_err(|denial| {
+            Refusal::new(
+                Stage::RuntimeAdmission,
+                format!("Home residency refused: {denial:?}"),
+            )
+        })
 }
 
 #[cfg(test)]
@@ -180,11 +208,15 @@ mod tests {
     /// scope reopen decodes it in must not be narrower than that declaration.
     #[test]
     fn recovery_working_memory_covers_the_declared_retained_wal_tail() {
-        assert!(RECOVERY_BYTES >= RETAINED_WAL_TAIL_BYTES + WAL_SEGMENT_BYTES);
-        let residency = residency();
+        let budget = StorageBudgetEnvelope::DEFAULT;
+        let recovery_bytes = budget.hard_wal_backpressure_bytes();
+        assert!(
+            recovery_bytes >= budget.checkpoint_trigger_wal_bytes() + budget.wal_segment_bytes()
+        );
+        let residency = residency(budget).unwrap();
         let recovery = PhysicalOperationAllocationScope::Recovery;
-        assert_eq!(residency.scope_bytes(recovery), RECOVERY_BYTES);
-        assert!(residency.operation_bytes() >= RECOVERY_BYTES);
+        assert_eq!(residency.scope_bytes(recovery), recovery_bytes);
+        assert!(residency.operation_bytes() >= recovery_bytes);
         assert!(
             residency.total_bytes() >= residency.operation_bytes() + residency.resident_bytes()
         );
@@ -197,6 +229,6 @@ mod tests {
         );
         assert_eq!(residency.dirty_frames(), canonical.dirty_frames());
         assert_eq!(residency.resident_bytes(), canonical.resident_bytes());
-        assert_eq!(residency.resident_bytes(), BUDGET.frame_cache_bytes());
+        assert_eq!(residency.resident_bytes(), budget.frame_cache_bytes());
     }
 }

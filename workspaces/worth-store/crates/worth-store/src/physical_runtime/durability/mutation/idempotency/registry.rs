@@ -3,7 +3,6 @@ use std::{collections::BTreeMap, sync::Arc};
 mod admission;
 mod binding_state;
 mod closeout;
-mod recovered_release;
 mod wal_binding;
 
 pub(super) use binding_state::{

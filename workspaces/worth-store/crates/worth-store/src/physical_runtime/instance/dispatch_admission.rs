@@ -9,8 +9,6 @@
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-#[cfg(feature = "recovery-runtime-owner")]
-use worth_store_physical_backend::AdmittedRecoveryFilesystemMedia;
 use worth_store_physical_backend::{
     BackendCapabilityAdmissionDenial, BackendCapabilityClaimWitness, CapabilityEvidenceClass,
     QualifiedFilesystemMedia,
@@ -35,22 +33,6 @@ pub(in crate::physical_runtime) struct PhysicalDispatchAdmissionOwner {
 impl PhysicalDispatchAdmissionOwner {
     pub(super) fn new(
         media: &QualifiedFilesystemMedia,
-        capacity: crate::physical_runtime::PhysicalWorkCapacity,
-    ) -> Result<Self, BackendCapabilityAdmissionDenial> {
-        Self::from_claims(
-            |requirement| {
-                media.scheduler_capability_claim(
-                    requirement.capability_kind(),
-                    requirement.required_evidence(),
-                )
-            },
-            capacity,
-        )
-    }
-
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(in crate::physical_runtime) fn new_recovery(
-        media: &AdmittedRecoveryFilesystemMedia,
         capacity: crate::physical_runtime::PhysicalWorkCapacity,
     ) -> Result<Self, BackendCapabilityAdmissionDenial> {
         Self::from_claims(

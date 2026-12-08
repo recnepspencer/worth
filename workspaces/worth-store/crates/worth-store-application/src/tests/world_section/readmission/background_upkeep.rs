@@ -120,7 +120,6 @@ fn hard_wal_debt_waits_for_a_relieving_background_checkpoint() {
     // is four bytes, which every commit's WAL frame exceeds.
     let limits =
         crate::ApplicationHomeCheckpointLimits::default().with_wal_bytes(std::num::NonZeroU64::MIN);
-    assert_eq!(limits.hard_wal_backpressure_bytes().get(), 4);
     let operation = home.checkpoint_operation(limits).unwrap();
     operation.install_home_checkpoint_maintenance().unwrap();
     for commit in 1..=COMMITS {

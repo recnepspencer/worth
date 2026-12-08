@@ -12,6 +12,7 @@ pub struct ApplicationHomeRequest {
     pub(crate) opening_observation: crate::ApplicationHomeOpeningObservation,
     pub(crate) predecessor: Option<HomeTransitionPredecessorInput>,
     pub(crate) commit_durability: worth_store::physical_runtime::StoreCommitDurability,
+    pub(crate) storage_budget: worth_store::physical_runtime::StorageBudgetEnvelope,
     pub(crate) wal_group_commit_policy: crate::WalGroupCommitPolicy,
     #[cfg(feature = "certification-test-authority")]
     pub(crate) controls: crate::home_controls_for_test::HomeControlsForTest,
@@ -32,6 +33,7 @@ impl ApplicationHomeRequest {
             opening_observation: Default::default(),
             predecessor: None,
             commit_durability: Default::default(),
+            storage_budget: Default::default(),
             wal_group_commit_policy: Default::default(),
             #[cfg(feature = "certification-test-authority")]
             controls: Default::default(),
@@ -56,6 +58,15 @@ impl ApplicationHomeRequest {
     /// Sets the bundle count, byte budget and leader linger for WAL cohorts.
     pub fn with_wal_group_commit_policy(mut self, policy: crate::WalGroupCommitPolicy) -> Self {
         self.wal_group_commit_policy = policy;
+        self
+    }
+
+    /// Sets the validated physical storage budget for this Directory Home.
+    pub fn with_storage_budget(
+        mut self,
+        budget: worth_store::physical_runtime::StorageBudgetEnvelope,
+    ) -> Self {
+        self.storage_budget = budget;
         self
     }
 

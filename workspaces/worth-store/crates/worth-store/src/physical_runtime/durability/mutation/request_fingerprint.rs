@@ -182,7 +182,5 @@ const fn operation_code(family: PhysicalMutationOperationFamily) -> u8 {
     }
 }
 
-#[cfg(all(test, feature = "recovery-runtime-owner"))]
-mod allocation_probe;
 #[cfg(test)]
 mod tests;

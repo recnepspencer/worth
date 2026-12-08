@@ -1,6 +1,5 @@
 mod arguments;
 mod execution;
-mod phase_eight_process_suite;
 mod plan;
 mod product;
 
@@ -20,11 +19,6 @@ pub fn run_from_environment() -> Result<(), String> {
 
 fn run(arguments: Arguments, workspace_root: &Path) -> Result<(), String> {
     run_planned_product(arguments, workspace_root)
-}
-
-#[doc(hidden)]
-pub fn run_process_scenario_from_environment() -> Result<(), String> {
-    phase_eight_process_suite::run(&workspace_root(), None)
 }
 
 fn run_planned_product(arguments: Arguments, workspace_root: &Path) -> Result<(), String> {

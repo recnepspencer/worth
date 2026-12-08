@@ -39,6 +39,16 @@ pub struct ApplicationHomeScrub {
 }
 
 impl<'home> ApplicationHomeStorage<'home> {
+    /// Activity and residency of the live physical frame cache.
+    pub fn cache_stats(&self) -> worth_store::physical_runtime::FrameCacheStats {
+        self.context.serving.cache_stats()
+    }
+
+    /// The storage budget admitted when this Directory Home opened.
+    pub fn storage_budget(&self) -> worth_store::physical_runtime::StorageBudgetEnvelope {
+        self.context.serving.storage_budget()
+    }
+
     /// Read-only causal counters of the Store media this Home serves:
     /// files created, full and barrier file flushes, directory flushes,
     /// replacements and per-role bytes. The observer grants no authority and

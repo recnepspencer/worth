@@ -80,7 +80,7 @@ fn initialization(
         .with_journal_registry(registry)
 }
 
-pub(super) fn placement(
+pub(in crate::physical_runtime) fn placement(
     format: AdmittedPhysicalRecordFormat,
 ) -> crate::physical_runtime::AdmittedRecordPlacementPolicy {
     PhysicalRecordPlacementPolicy::builder()
@@ -89,7 +89,7 @@ pub(super) fn placement(
         .unwrap()
 }
 
-pub(super) fn initialize(root: &Path) -> ServingPhysicalRuntime {
+pub(in crate::physical_runtime) fn initialize(root: &Path) -> ServingPhysicalRuntime {
     let media = admit_media(root);
     let request = initialization(&media);
     let TransitionOutcome::Success(serving) = media.initialize_record_store(request).into_raw()
@@ -97,6 +97,18 @@ pub(super) fn initialize(root: &Path) -> ServingPhysicalRuntime {
         panic!("record store initialization must succeed");
     };
     serving
+}
+
+pub(in crate::physical_runtime) fn reopen(root: &Path) -> ServingPhysicalRuntime {
+    let media = admit_media(root);
+    let request = initialization(&media);
+    PhysicalStore::open_or_recover(
+        media,
+        request,
+        crate::physical_runtime::PhysicalOpenMode::OpenExisting,
+    )
+    .expect("the fixture has released directory ownership")
+    .runtime
 }
 
 #[test]

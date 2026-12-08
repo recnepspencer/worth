@@ -76,6 +76,16 @@ At the physical Store boundary, fencing closes admission before draining active 
 WORTH bans ambient system clocks (`now()`) inside core code and threads a single controlled clock plus explicit work, memory, and cancellation budgets through every operation. It also includes a full local civil calendar engine (supporting TZif, POSIX rules, Windows time zones, and fixed UTC offsets without silently falling back to UTC) that travels with the Home's trusted clock so capability windows and business-day schedules evaluate deterministically.
 - **Tie in when:** Adding deadlines, expiries, business-day rules, retries, or loops — always use the platform clock/calendar and check the caller's budget and cancellation token.
 
+### Directory Store Cache and Budgets
+
+Directory Home integrators can set `frame_cache_bytes` in `StorageBudgetConfig`
+and supply the validated `StorageBudgetEnvelope` when opening the Home. The
+default is 64 MiB. The sharded physical frame cache serves materialized record
+reads and invalidates extent ranges when the allocator releases them for reuse.
+`storage().cache_stats()` reports capacity, resident bytes, pinned frames,
+hits, misses and evictions. `storage().storage_budget()` reports the admitted
+frame and WAL budgets. [API entry points](docs/capability-index.md#home-handles)
+
 ### WAL Group Commit
 
 Directory Store coalesces concurrent ordered-journal bundles into one WAL write

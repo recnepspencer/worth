@@ -62,6 +62,11 @@ impl FrameLoadPort for BoundedFrameLoader {
             }
         }
         let key = PhysicalFrameKey::new(self.pool.store_identity(), coordinate);
+        if let Some(canonical) = source.serving_cache(artifact)
+            && u64::from(length) <= allocation.bytes()
+        {
+            return canonical.load_cached_exact(key, source_extent);
+        }
         let access = self
             .pool
             .access_frame(allocation, key)
@@ -88,6 +93,11 @@ impl FrameLoadPort for BoundedFrameLoader {
         let limit = std::num::NonZeroU32::new(limit).ok_or(FrameLoadFailure::new(
             FrameLoadFailureKind::AccessLimitExceeded,
         ))?;
+        if let Some(canonical) = source.serving_cache(artifact)
+            && u64::from(limit.get()) <= allocation.bytes()
+        {
+            return canonical.load_cached_bounded(self.pool.store_identity(), artifact, limit);
+        }
         let key = PhysicalBoundedFrameKey::new(self.pool.store_identity(), artifact, limit);
         let access = self
             .pool
@@ -252,7 +262,7 @@ fn allocation_operation(
     )
 }
 
-fn validate_source_extent(
+pub(super) fn validate_source_extent(
     source: &dyn FrameReadSource,
     artifact: RecordArtifactFile,
     source_extent: ExactFrameSourceExtent,

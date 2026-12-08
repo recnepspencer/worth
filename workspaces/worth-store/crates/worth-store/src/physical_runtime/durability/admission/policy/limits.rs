@@ -1,6 +1,4 @@
 //! Idempotency and checkpoint limits of one durability declaration.
-#[cfg(feature = "recovery-runtime-owner")]
-use std::num::{NonZeroU32, NonZeroU64};
 
 use super::{
     CheckpointMemoryLimit, IdempotencyRetentionGenerations, LiveIdempotencyBindingLimit,
@@ -37,15 +35,6 @@ impl PhysicalIdempotencyPolicy {
 
     pub const fn live_binding_limit(self) -> LiveIdempotencyBindingLimit {
         self.live_bindings
-    }
-
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(in crate::physical_runtime) fn from_recovery_binding(retention: NonZeroU64) -> Self {
-        Self::new(
-            IdempotencyRetentionGenerations::new(retention),
-            PendingUnresolvedMutationLimit::new(NonZeroU32::MIN),
-            LiveIdempotencyBindingLimit::new(NonZeroU32::MIN),
-        )
     }
 }
 

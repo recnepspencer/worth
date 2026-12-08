@@ -23,9 +23,6 @@ pub(crate) mod blob_expiry;
 #[path = "blob_expiry_crash/mod.rs"]
 pub(crate) mod blob_expiry_crash;
 #[allow(dead_code, unused_imports)]
-#[path = "blob_expiry_recovery_negative/mod.rs"]
-pub(crate) mod blob_expiry_recovery_negative;
-#[allow(dead_code, unused_imports)]
 #[path = "blob_frontier/mod.rs"]
 pub(crate) mod blob_frontier;
 #[allow(dead_code, unused_imports)]

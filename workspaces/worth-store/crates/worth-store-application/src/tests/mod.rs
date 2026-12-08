@@ -8,5 +8,6 @@ pub(crate) mod lifecycle;
 pub(crate) mod native_schema;
 pub(crate) mod program;
 mod source_format_predecessors;
+mod storage_budget;
 mod storage_maintenance;
 mod uncheckpointed_reopen;

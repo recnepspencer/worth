@@ -20,18 +20,6 @@ pub(in super::super) fn accumulator_digest_with_resident(
     )
 }
 
-#[cfg(feature = "recovery-runtime-owner")]
-pub(in super::super) fn marker_digest_with_resident(
-    marker: worth_store_physical_format::ReleaseCheckpointNoReleaseV1,
-    resident: &mut StoreRejoinResidentLedger,
-) -> Result<[u8; 32], RecoveredReleaseLedgerDenial> {
-    digest_encoded(
-        worth_store_physical_format::RELEASE_CHECKPOINT_NO_RELEASE_WIRE_BYTES,
-        resident,
-        |reserved| marker.encode_in_reserved(reserved),
-    )
-}
-
 fn digest_encoded(
     exact_wire_bytes: usize,
     resident: &mut StoreRejoinResidentLedger,

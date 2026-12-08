@@ -7,7 +7,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::blob_crash::recovery::recover_closed_store_with_profile,
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_crash::resume_token_path,
     crate::physical_blob_journeys::blob_crash::SCOPE_KEY,

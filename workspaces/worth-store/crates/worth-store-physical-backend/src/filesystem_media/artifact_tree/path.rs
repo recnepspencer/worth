@@ -48,10 +48,6 @@ pub enum ArtifactTreePathDenial {
 }
 
 impl ArtifactTreeDirectory {
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(crate) fn validate_file_component(component: &str) -> Result<(), ArtifactTreePathDenial> {
-        validate_component(component)
-    }
     /// Retained path backing, excluding the inline directory value.
     pub fn owned_heap_bytes(&self) -> Option<u64> {
         if self.components.is_empty() {

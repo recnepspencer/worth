@@ -81,9 +81,5 @@ mod io_capability;
 mod offline_media;
 #[cfg(not(feature = "certification-test-authority"))]
 pub mod ordinary_authority_compile_fail;
-#[cfg(feature = "recovery-runtime-owner")]
-mod recovery_media;
-#[cfg(feature = "recovery-runtime-owner")]
-pub mod recovery_read_compile_fail;
 pub(crate) use execution::queue::BackendQueueExecutionAuthority;
 pub use facade::*;

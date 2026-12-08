@@ -5,9 +5,6 @@ use super::super::*;
 use worth_proof::TransitionOutcome;
 use worth_store_physical_format::store_namespace::NamespaceEntryType;
 
-#[cfg(feature = "recovery-runtime-owner")]
-mod admitted_storage;
-
 #[test]
 fn empty_artifact_directory_is_listed_but_absent_child_never_reaches_listing() {
     let parent = tempfile::tempdir().unwrap();

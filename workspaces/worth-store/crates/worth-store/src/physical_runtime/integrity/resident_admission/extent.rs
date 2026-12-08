@@ -1,4 +1,4 @@
-use worth_store_buffer_pool::PhysicalFrameLease;
+use super::frame_image::ResidentFrameImage;
 use worth_store_physical_format::integrity::{
     validate_extent_arena_frame, ExtentArenaFrameExpectation, ExtentArenaFrameIntegrityValidation,
     ExtentChunkProjectionDenial, IntegrityValidatedExtentChunkFrame,
@@ -26,12 +26,12 @@ pub(in crate::physical_runtime) struct IntegrityAdmittedResidentExtentManifestVi
 }
 
 pub(in crate::physical_runtime) struct IntegrityAdmittedResidentExtentChunkView<'frame> {
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
 }
 
 pub(in crate::physical_runtime) fn admit_resident_extent_manifest<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
     context: ResidentAdmissionContext<'_>,
 ) -> Result<IntegrityAdmittedResidentExtentManifest<'frame>, ResidentIntegrityAdmissionDenial> {
@@ -58,7 +58,7 @@ pub(in crate::physical_runtime) fn admit_resident_extent_manifest<'frame>(
 }
 
 pub(in crate::physical_runtime) fn admit_resident_extent_chunk<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     scope: PhysicalArtifactScope,
     manifest: IntegrityValidatedExtentMembership,
     context: ResidentAdmissionContext<'_>,
@@ -88,7 +88,7 @@ pub(in crate::physical_runtime) fn admit_resident_extent_chunk<'frame>(
 }
 
 fn bind_extent_manifest<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     input: UntrustedPhysicalArtifact<'frame>,
     validated: IntegrityValidatedExtentManifest<'frame>,
     context: ResidentAdmissionContext<'_>,
@@ -103,7 +103,7 @@ fn bind_extent_manifest<'frame>(
 }
 
 fn bind_extent_chunk<'frame>(
-    lease: &'frame PhysicalFrameLease,
+    lease: &'frame dyn ResidentFrameImage,
     input: UntrustedPhysicalArtifact<'frame>,
     validated: IntegrityValidatedExtentChunkFrame<'frame>,
     context: ResidentAdmissionContext<'_>,

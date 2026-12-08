@@ -25,7 +25,7 @@ Mirrors (worth-store)
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication.rs:182-200 sha256:38847688b686232a8dd3fa2270930b452e0de52f971814848916ff50b1e42347
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication/frame_writes.rs:151-173 sha256:64dca5fe95ab703c5f44f3cf82bf3ccf58b5290d33f41d78a6a42194652c8d23
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/root_candidate_execution.rs:131-170 sha256:bf5901c43ef7fc3287061034801958a6b570748725ddc3ac70cc8a473fe01f97
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/qualified.rs:85-90 sha256:51630cddef4cc4ecae02bf7aca1f1fe0c6e13335de8a964dd4fd794d802e2b57
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/qualified.rs:83-88 sha256:51630cddef4cc4ecae02bf7aca1f1fe0c6e13335de8a964dd4fd794d802e2b57
 
 Model.
 

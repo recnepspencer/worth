@@ -204,7 +204,6 @@ impl PhysicalStoreInstanceParts {
         let selected_recovery_allocation = residency.recovery_allocation_admission();
         let serving_custody = match ServingCheckpointCustody::reserve(
             durability_reopen.checkpoint_custody_origin(),
-            checkpoint_custody.recovered,
             frame_ports.clone(),
             selected_recovery_allocation,
             runtime_identity,

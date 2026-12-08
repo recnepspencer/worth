@@ -23,11 +23,17 @@ impl<'a> PinnedFrameGuard<'a> {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::physical_runtime) fn bytes(&self) -> &[u8] {
         self.bytes
             .as_ref()
             .expect("a held pin has bytes")
             .as_slice()
+    }
+
+    /// Shares the pinned image with an operation that has its own byte grant.
+    pub(in crate::physical_runtime) fn share_bytes(&self) -> Arc<FrameBytes> {
+        Arc::clone(self.bytes.as_ref().expect("a held pin has bytes"))
     }
 }
 
@@ -90,13 +96,16 @@ impl<'a> FrameLoad<'a> {
                 .read()
                 .expect("extent generation ledger poisoned")
         });
-        if let Some(ledger) = ledger.as_ref() {
-            ledger.check_key(self.key)?;
-        }
         let mut state = self.shard.lock();
         // Clone only after the loader's exclusive access to the slab has ended.
         let bytes = Arc::clone(self.bytes.as_ref().expect("loaded buffer"));
-        state.finish_load(id, self.key, self.shard.counters, &mut self.bytes)?;
+        state.finish_load(
+            id,
+            self.key,
+            self.shard.counters,
+            &mut self.bytes,
+            ledger.as_deref(),
+        )?;
         drop(state);
         drop(ledger);
         self.id = None;

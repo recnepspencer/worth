@@ -54,16 +54,6 @@ pub enum PhysicalMutationIdempotencyIssuanceDenial {
 }
 
 impl PhysicalMutationIdempotencyRuntimeOwner {
-    pub(in crate::physical_runtime) fn reconcile_verified_pending_release(
-        &self,
-        pending: &worth_store_recovery_physics::VerifiedPendingWalReleaseCustody,
-    ) -> Result<(), ()> {
-        self.registry
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .reconcile_verified_pending_release(pending)
-    }
-
     pub(super) fn from_rebuilt_registry(
         registry: PhysicalMutationIdempotencyRegistry,
     ) -> Arc<Self> {

@@ -24,7 +24,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_abort::assert_resume_abandoned,
     crate::physical_blob_journeys::blob_abort::deadline,
     crate::physical_blob_journeys::blob_abort::limits,
@@ -38,7 +37,6 @@ pub(crate) use {
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
     worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
 };
 
@@ -51,9 +49,7 @@ pub(crate) fn assert_killed_terminal(role: &'static str) {
     )
     .expect("child wrote one syntactically valid token before abort");
     assert_eq!(&token.encode()[24..40], world.session.as_slice());
-    recover_closed_store(&world.root);
-
-    let serving = serving_from_open(&world.root);
+    let serving = crate::blob_crash::recovery::recover_store(&world.root);
     let scope = admitted_blob_scope(SCOPE_KEY);
     let blobs = serving.blobs().unwrap();
     assert!(matches!(

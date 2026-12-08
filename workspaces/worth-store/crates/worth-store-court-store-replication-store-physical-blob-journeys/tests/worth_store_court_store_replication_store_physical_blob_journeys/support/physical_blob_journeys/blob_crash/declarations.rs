@@ -35,12 +35,6 @@ pub(crate) use {
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
-};
-
-pub(crate) use {
-    crate::blob_crash::recovery::recover_closed_store,
-    crate::blob_crash::recovery::recover_closed_store_with_profile,
 };
 
 pub(crate) use {
@@ -224,14 +218,14 @@ pub(crate) fn establish_recovery_frontier(
     let worth_proof::TransitionOutcome::Success(checkpoint) =
         serving.checkpoints().start(request).into_raw()
     else {
-        panic!("baseline C8 recovery checkpoint must admit before blob effects");
+        panic!("baseline recovery checkpoint must admit before blob effects");
     };
     assert!(
         matches!(
             checkpoint.wait(),
             worth_store::physical_runtime::PhysicalCheckpointOutcome::Completed(_)
         ),
-        "baseline C8 recovery checkpoint must complete before blob effects"
+        "baseline recovery checkpoint must complete before blob effects"
     );
 }
 
@@ -295,49 +289,21 @@ pub(crate) fn kill_child_at(
 }
 
 pub(crate) fn assert_reopened(world: &KilledBlobWorld, published: bool, chunks: usize) {
-    recover_closed_store(&world.root);
-    let serving = serving_from_open(&world.root);
+    let reopened = crate::blob_crash::recovery::open_for_recovery(&world.root)
+        .unwrap_or_else(|failure| panic!("blob recovery refused: {failure:?}"));
+    assert!(reopened.report.blob_catalog_verified);
+    if published {
+        assert!(reopened.report.replayed_wal_frames > 0);
+    }
+    let serving = reopened.runtime;
     let scope = admitted_blob_scope(SCOPE_KEY);
     let limits = worth_store::physical_runtime::BlobReadLimits::new(
         std::num::NonZeroU64::new(1024).unwrap(),
     );
     let blobs = serving.blobs().unwrap();
-    if published {
-        let latest = serving
-            .certification_selected_latest_blob_publication()
-            .unwrap()
-            .expect("C8 must restore the generation marker");
-        assert!(
-            matches!(
-                blobs.resolve_publication(world.object, 1, &scope, limits),
-                Err(worth_store::physical_runtime::BlobReadOpenFailure::Layout(
-                    worth_store::physical_runtime::PhysicalLayoutDenial::IndexStaleRequiresRebuild { indexed: None, .. }
-                ))
-            ),
-            "C8 publishes authority before the derived catalog exists"
-        );
-        let rebuilt = serving
-            .blobs()
-            .unwrap()
-            .certification_catalog()
-            .unwrap()
-            .rebuild(
-                worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog,
-                worth_store::physical_runtime::LayoutRebuildLimits::new(
-                    std::num::NonZeroU64::new(1024).unwrap(),
-                    std::num::NonZeroU64::new(1024).unwrap(),
-                ),
-                placement(),
-                worth_store::physical_runtime::PhysicalMutationDeadline::after_milliseconds(30_000)
-                    .unwrap(),
-            )
-            .expect("Store rebuild must be reachable despite a stale catalog");
-        assert_eq!(rebuilt.source(), latest);
-        assert_eq!(rebuilt.validated_chunks(), CRASH_OBJECT_CHUNKS as u64);
-    }
     let resolved = blobs.resolve_publication(world.object, 1, &scope, limits);
     if published {
-        let generation = resolved.expect("C8 must roll durable generation WAL forward");
+        let generation = resolved.expect("recovery must publish readable blob bytes from WAL");
         assert_eq!(generation.session().bytes(), world.session);
         assert_eq!(generation.object().bytes(), world.object);
         assert_eq!(generation.generation().sequence(), 1);

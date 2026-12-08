@@ -48,15 +48,6 @@ impl FilesystemMediaOwner {
         Self::admit_with_policy(root, boundary, counters, OrdinaryNamespaceAdmission)
     }
 
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(in crate::filesystem_media) fn admit_existing_with_boundary(
-        root: &Path,
-        boundary: super::super::media_boundary::MediaOperationBoundary,
-        counters: Arc<super::super::operation_counters::MediaCounterCells>,
-    ) -> Result<Self, ObservedMediaOwnerAdmissionFailure> {
-        Self::admit_with_policy(root, boundary, counters, ExistingRecoveryNamespaceAdmission)
-    }
-
     fn admit_with_policy<P: NamespaceAdmissionPolicy>(
         root: &Path,
         boundary: super::super::media_boundary::MediaOperationBoundary,
@@ -141,10 +132,6 @@ trait NamespaceAdmissionPolicy: Copy {
 #[derive(Clone, Copy)]
 struct OrdinaryNamespaceAdmission;
 
-#[cfg(feature = "recovery-runtime-owner")]
-#[derive(Clone, Copy)]
-struct ExistingRecoveryNamespaceAdmission;
-
 impl NamespaceAdmissionPolicy for OrdinaryNamespaceAdmission {
     fn open_namespace(
         self,
@@ -168,37 +155,6 @@ impl NamespaceAdmissionPolicy for OrdinaryNamespaceAdmission {
         super::super::owner_admission_effect::MutationOwnershipAcquisitionFailure,
     > {
         MutationOwnershipLease::try_acquire_or_create(
-            namespace.owner_identity(),
-            directory,
-            boundary,
-        )
-    }
-}
-
-#[cfg(feature = "recovery-runtime-owner")]
-impl NamespaceAdmissionPolicy for ExistingRecoveryNamespaceAdmission {
-    fn open_namespace(
-        self,
-        root: &Path,
-        boundary: &super::super::media_boundary::MediaOperationBoundary,
-        counters: &Arc<super::super::operation_counters::MediaCounterCells>,
-    ) -> Result<super::super::AdmittedStoreNamespace, ObservedMediaOwnerAdmissionFailure> {
-        map_namespace_admission(
-            super::super::namespace_admission::open_existing(root, boundary),
-            counters,
-        )
-    }
-
-    fn acquire_mutation_lease(
-        self,
-        namespace: &super::super::AdmittedStoreNamespace,
-        directory: &super::super::NamespaceDirectoryHandle,
-        boundary: &super::super::media_boundary::MediaOperationBoundary,
-    ) -> Result<
-        MutationOwnershipLease,
-        super::super::owner_admission_effect::MutationOwnershipAcquisitionFailure,
-    > {
-        MutationOwnershipLease::try_acquire_existing(
             namespace.owner_identity(),
             directory,
             boundary,

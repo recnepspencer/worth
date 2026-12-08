@@ -69,13 +69,6 @@ pub(super) fn admit_fixture_store_identity(
     admit_store_identity(owner, profile.root_identity())
 }
 
-#[cfg(feature = "recovery-runtime-owner")]
-pub(crate) fn admit_existing_store_identity(
-    owner: &FilesystemMediaOwner,
-) -> Result<AdmittedStoreIdentity, MediaQualificationPostOwnershipCause> {
-    admit_store_identity_with_policy(owner, ExistingRecoveryIdentityAdmission)
-}
-
 fn admit_store_identity_with_policy<P: IdentityAdmissionPolicy>(
     owner: &FilesystemMediaOwner,
     policy: P,
@@ -152,28 +145,6 @@ impl IdentityAdmissionPolicy for OrdinaryIdentityAdmission {
         owner: &FilesystemMediaOwner,
     ) -> Result<AdmittedStoreIdentity, MediaQualificationPostOwnershipCause> {
         publish_store_identity(owner, self.0)
-    }
-}
-
-#[cfg(feature = "recovery-runtime-owner")]
-#[derive(Clone, Copy)]
-struct ExistingRecoveryIdentityAdmission;
-
-#[cfg(feature = "recovery-runtime-owner")]
-impl IdentityAdmissionPolicy for ExistingRecoveryIdentityAdmission {
-    fn reconcile_existing(
-        self,
-        _owner: &FilesystemMediaOwner,
-        _identity: &AdmittedStoreIdentity,
-    ) -> Result<(), MediaQualificationPostOwnershipCause> {
-        Ok(())
-    }
-
-    fn admit_missing(
-        self,
-        owner: &FilesystemMediaOwner,
-    ) -> Result<AdmittedStoreIdentity, MediaQualificationPostOwnershipCause> {
-        Err(identity_read(owner))
     }
 }
 

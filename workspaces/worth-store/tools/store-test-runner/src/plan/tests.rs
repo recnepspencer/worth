@@ -37,7 +37,7 @@ fn scenario_plan_selects_ordinary_process_and_determinism_courts_by_prefix() {
     for selector in [
         "binary_id(=worth-store-court-application::worth_store_court_application)",
         "binary_id(=worth-store-court-store-replication-physical-record-journeys-durability-admission::worth_store_court_store_replication_physical_record_journeys_durability_admission)",
-        "binary_id(=worth-store-court-store-replication-recovery::worth_store_court_store_replication_recovery)",
+        "binary_id(=worth-store-court-store-replication-store-physical-blob-journeys::worth_store_court_store_replication_store_physical_blob_journeys)",
     ] {
         assert!(command.contains(selector), "missing court selector {selector}");
     }
@@ -83,8 +83,8 @@ fn ui_and_formal_products_select_compile_fail_and_oracle_prefixes() {
     let formal = ci_plan(CiTestLane::Formal, None);
     let formal_command = nextest(&formal).arguments().join(" ");
     for selector in [
-        "binary_id(=worth-store-court-store-replication-phase-eight-process::worth_store_court_store_replication_phase_eight_process)",
-        "binary_id(=worth-store-court-store-replication-production-entry-production-custody-serving::worth_store_court_store_replication_production_entry_production_custody_serving)",
+        "binary_id(=worth-store-court-physical-format::worth_store_court_physical_format)",
+        "binary_id(=worth-store-court-physical-format-integrity::worth_store_court_physical_format_integrity)",
     ] {
         assert!(
             formal_command.contains(selector),
@@ -129,17 +129,6 @@ fn duplicate_execution_unit_identities_are_rejected() {
 
     assert!(denial.contains("smoke"));
     assert!(denial.contains("duplicate"));
-}
-
-#[test]
-fn fresh_process_recovery_keeps_its_direct_phase_eight_dispatcher() {
-    let process = ci_plan(CiTestLane::ProcessScenario, None);
-
-    assert_eq!(process.units().len(), 1);
-    assert!(process.units()[0]
-        .arguments()
-        .iter()
-        .any(|argument| argument == "store_process_scenario"));
 }
 
 #[test]

@@ -70,7 +70,7 @@ fn exercise_cache(
             let sequence = counter.load(Ordering::Relaxed);
             let old = frame(index, PAGE_BYTES, generation(sequence));
             cache
-                .invalidate_address_generation(old.address(), generation(sequence + 1))
+                .invalidate_extent_range(old.extent_range().unwrap(), generation(sequence + 1))
                 .unwrap();
             counter.store(sequence + 1, Ordering::Release);
             assert!(matches!(

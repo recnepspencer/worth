@@ -44,19 +44,7 @@ pub enum PhysicalRecoveryYieldpointStage {
     WalStaged,
     OrphansRemoved,
     RootPublicationComplete,
-    StagingMaterialization,
-    StagingSynchronization,
-    CandidateMaterialization,
-    CandidateSynchronization,
-    RootProtocolReplacement,
-    RecordNamespaceSynchronization,
-    FreshReopenCurrentSelector,
-    FreshReopenRootManifest,
-    FreshReopenExactBinding,
-    CleanupFreshnessRead,
-    CleanupRemoval,
-    /// After recovery adjudicated the dead runtime's obligations and made the
-    /// selected checkpoint's publication durable, before it discharges any.
+    /// Recovery has durably settled obligations and is about to remove their markers.
     ObligationDischarge,
 }
 
@@ -75,17 +63,6 @@ impl PhysicalRecoveryYieldpointStage {
             "wal-staged" => Self::WalStaged,
             "orphans-removed" => Self::OrphansRemoved,
             "root-publication-complete" => Self::RootPublicationComplete,
-            "staging-materialization" => Self::StagingMaterialization,
-            "staging-synchronization" => Self::StagingSynchronization,
-            "candidate-materialization" => Self::CandidateMaterialization,
-            "candidate-synchronization" => Self::CandidateSynchronization,
-            "root-protocol-replacement" => Self::RootProtocolReplacement,
-            "record-namespace-synchronization" => Self::RecordNamespaceSynchronization,
-            "fresh-reopen-current-selector" => Self::FreshReopenCurrentSelector,
-            "fresh-reopen-root-manifest" => Self::FreshReopenRootManifest,
-            "fresh-reopen-exact-binding" => Self::FreshReopenExactBinding,
-            "cleanup-freshness-read" => Self::CleanupFreshnessRead,
-            "cleanup-removal" => Self::CleanupRemoval,
             "obligation-discharge" => Self::ObligationDischarge,
             _ => return None,
         })
@@ -97,17 +74,6 @@ impl PhysicalRecoveryYieldpointStage {
             Self::WalStaged => "wal-staged",
             Self::OrphansRemoved => "orphans-removed",
             Self::RootPublicationComplete => "root-publication-complete",
-            Self::StagingMaterialization => "staging-materialization",
-            Self::StagingSynchronization => "staging-synchronization",
-            Self::CandidateMaterialization => "candidate-materialization",
-            Self::CandidateSynchronization => "candidate-synchronization",
-            Self::RootProtocolReplacement => "root-protocol-replacement",
-            Self::RecordNamespaceSynchronization => "record-namespace-synchronization",
-            Self::FreshReopenCurrentSelector => "fresh-reopen-current-selector",
-            Self::FreshReopenRootManifest => "fresh-reopen-root-manifest",
-            Self::FreshReopenExactBinding => "fresh-reopen-exact-binding",
-            Self::CleanupFreshnessRead => "cleanup-freshness-read",
-            Self::CleanupRemoval => "cleanup-removal",
             Self::ObligationDischarge => "obligation-discharge",
         }
     }
@@ -245,21 +211,21 @@ mod tests {
         std::fs::write(&cancel, "cancel").expect("arm cancellation");
         let yieldpoint = PhysicalRecoveryProcessYieldpoint::new(
             worth_execution::MonotonicClock::system(),
-            PhysicalRecoveryYieldpointStage::StagingMaterialization,
+            PhysicalRecoveryYieldpointStage::WalStaged,
             reached.clone(),
             release,
             cancel,
         );
 
         assert_eq!(
-            yieldpoint.pause_after(PhysicalRecoveryYieldpointStage::StagingMaterialization),
+            yieldpoint.pause_after(PhysicalRecoveryYieldpointStage::WalStaged),
             PhysicalRecoveryYieldpointWaitResult::Cancelled {
                 partial_effect_possible: true,
             }
         );
         assert_eq!(
             std::fs::read_to_string(reached).expect("read reached marker"),
-            "staging-materialization"
+            "wal-staged"
         );
     }
 
@@ -272,21 +238,18 @@ mod tests {
         std::fs::write(&cancel, "cancel").expect("arm cancel marker");
         let yieldpoint = PhysicalRecoveryProcessYieldpoint::new(
             worth_execution::MonotonicClock::system(),
-            PhysicalRecoveryYieldpointStage::StagingMaterialization,
+            PhysicalRecoveryYieldpointStage::WalStaged,
             reached.clone(),
             release,
             cancel.clone(),
         );
         assert_eq!(
-            yieldpoint.pause_after(PhysicalRecoveryYieldpointStage::StagingMaterialization),
+            yieldpoint.pause_after(PhysicalRecoveryYieldpointStage::WalStaged),
             PhysicalRecoveryYieldpointWaitResult::Cancelled {
                 partial_effect_possible: true,
             }
         );
-        assert_eq!(
-            std::fs::read_to_string(&reached).unwrap(),
-            "staging-materialization"
-        );
+        assert_eq!(std::fs::read_to_string(&reached).unwrap(), "wal-staged");
         assert_eq!(std::fs::read_to_string(&cancel).unwrap(), "cancel");
     }
 
@@ -295,7 +258,7 @@ mod tests {
         let (reached, release, cancel) = test_paths("deadline");
         let yieldpoint = PhysicalRecoveryProcessYieldpoint::new(
             worth_execution::MonotonicClock::system(),
-            PhysicalRecoveryYieldpointStage::StagingSynchronization,
+            PhysicalRecoveryYieldpointStage::OrphansRemoved,
             reached,
             release,
             cancel,
@@ -303,7 +266,7 @@ mod tests {
 
         assert_eq!(
             yieldpoint.pause_after_with_deadline(
-                PhysicalRecoveryYieldpointStage::StagingSynchronization,
+                PhysicalRecoveryYieldpointStage::OrphansRemoved,
                 Duration::ZERO,
             ),
             PhysicalRecoveryYieldpointWaitResult::DeadlineExceeded {
@@ -317,7 +280,7 @@ mod tests {
         let (reached, release, cancel) = test_paths("configured-deadline");
         let yieldpoint = PhysicalRecoveryProcessYieldpoint::new_with_wait_deadline(
             worth_execution::MonotonicClock::system(),
-            PhysicalRecoveryYieldpointStage::CandidateMaterialization,
+            PhysicalRecoveryYieldpointStage::RootPublicationComplete,
             reached,
             release,
             cancel,
@@ -325,7 +288,7 @@ mod tests {
         );
 
         assert_eq!(
-            yieldpoint.pause_after(PhysicalRecoveryYieldpointStage::CandidateMaterialization),
+            yieldpoint.pause_after(PhysicalRecoveryYieldpointStage::RootPublicationComplete),
             PhysicalRecoveryYieldpointWaitResult::DeadlineExceeded {
                 partial_effect_possible: true,
             }

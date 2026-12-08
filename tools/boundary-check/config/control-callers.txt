@@ -4210,26 +4210,13 @@ workspaces/worth-store/crates/worth-store-application/ workspaces/worth-query/cr
 workspaces/worth-store/crates/worth-store-application/ workspaces/worth-query/crates/worth-query-testkit-application-oracle/src/home_opening.rs
 workspaces/worth-store/crates/worth-store-application/ workspaces/worth-query/crates/worth-query-testkit-application-oracle/src/host_interruption/opening.rs
 workspaces/worth-store/crates/worth-store-application/ workspaces/worth-query/crates/worth-query-testkit-application-oracle/src/host_observation/opening.rs
-workspaces/worth-store/crates/worth-store-physical-backend/ workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/discovery/observation/wal_observation/allocation.rs
-workspaces/worth-store/crates/worth-store-physical-backend/ workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/reader_limit.rs
 workspaces/worth-store/crates/worth-store-physical-backend/ workspaces/worth-store/crates/worth-store/src/physical_runtime/mod.rs
-workspaces/worth-store/crates/worth-store-physical-format/ workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/completion/blob_reclaim/selected_release_gate/head_v2_tests.rs
-workspaces/worth-store/crates/worth-store-recovery-physics/ workspaces/worth-store/crates/worth-store-recovery-runtime/src/entry/outcome/block_cause.rs
-workspaces/worth-store/crates/worth-store-recovery-physics/ workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/completion/blob_reclaim/released/historical_redo_tests.rs
-workspaces/worth-store/crates/worth-store-recovery-physics/ workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/completion/blob_reclaim/selected_release_gate/head_v2_tests.rs
-workspaces/worth-store/crates/worth-store-recovery-physics/ workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/completion/blob_reclaim/selected_release_gate/pending_wal/head_replay.rs
-workspaces/worth-store/crates/worth-store-recovery-physics/ workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/completion/blob_reclaim/selected_release_gate/pending_wal/ordered/denial.rs
-workspaces/worth-store/crates/worth-store-recovery-physics/ workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/page_observation/ordered_history/head_replay.rs
-workspaces/worth-store/crates/worth-store-recovery-physics/ workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/page_observation/ordered_history/walk_failure_tests.rs
-workspaces/worth-store/crates/worth-store-recovery-physics/ workspaces/worth-store/crates/worth-store-recovery-runtime/src/progression/planned/basis/publication_candidate/historical_result/tests.rs
-workspaces/worth-store/crates/worth-store-recovery-physics/ workspaces/worth-store/crates/worth-store/src/physical_runtime/recovery_construction/selected_rejoin/pending_wal_release/delta.rs
 workspaces/worth-store/crates/worth-store-relational/ workspaces/worth-store/crates/worth-store-application/src/open/mod.rs
 workspaces/worth-store/crates/worth-store-relational/ workspaces/worth-store/crates/worth-store-application/src/open/native_source.rs
 workspaces/worth-store/crates/worth-store-relational/ workspaces/worth-store/crates/worth-store-application/src/relational_preparation/attachment.rs
 workspaces/worth-store/crates/worth-store-relational/ workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/controls_for_test.rs
 workspaces/worth-store/crates/worth-store/ workspaces/worth-store/crates/worth-store-application/src/close/start.rs
 workspaces/worth-store/crates/worth-store/ workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/world_durable_release/child.rs
-workspaces/worth-store/crates/worth-store/ workspaces/worth-store/crates/worth-store-court-store-replication-production-entry-production-custody-serving/tests/worth_store_court_store_replication_production_entry_production_custody_serving/process/recovery_runtime/production_entry/anchored_records/owned_publication/fixture.rs
 workspaces/worth-store/crates/worth-store/ workspaces/worth-store/crates/worth-store-court-store-replication-physical-record-journeys-physical-work/tests/worth_store_court_store_replication_physical_record_journeys_physical_work/process/store/physical_record_journeys/physical_work/close_plan/task.rs
 
 # Existing Runtime merge verification courts use Merge-owned controls.

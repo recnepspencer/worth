@@ -58,17 +58,10 @@ class CompilerPrebuildInputTests(unittest.TestCase):
                  'sources': [root / 'two.rs']}])
             self.assertNotEqual(original, recipe_identity(root, manifest, row))
 
-    def test_real_recovery_fixture_keeps_format_suggestion_without_backend_import_authority(self):
+    def test_real_production_store_fixture_does_not_enable_certification_authority(self):
         root = repository_root(Path(__file__).parent)
         rows, orphaned = environments(root, 'store')
         self.assertEqual(orphaned, [])
-        selected = [package for package in rows['certification']['packages']
-                    if any(source.name == 'ordinary_backend_qualification_is_not_a_recovery_dependency.rs'
-                           for source in package['sources'])]
-        self.assertEqual(len(selected), 1)
-        self.assertIn('worth-store-physical-format', selected[0]['dependencies'])
-        self.assertNotIn('worth-store-physical-backend', selected[0]['dependencies'])
-        self.assertNotIn('worth-store-testkit-recovery-runtime', selected[0]['dependencies'])
         absence = [package for package in rows['production']['packages']
                    if any(source.name == 'certification_authority_is_absent.rs' for source in package['sources'])]
         self.assertEqual(len(absence), 1)

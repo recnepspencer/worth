@@ -9,9 +9,12 @@ pub use serving_open_refusal::{
     ApplicationHomeServingOpenCause, ApplicationHomeServingOpenRefusal,
 };
 
+pub(crate) use profile::placement;
 #[cfg(feature = "certification-test-authority")]
 pub use profile::ApplicationHomeCertificationProfile;
-pub(crate) use profile::{active_budget, placement, BUDGET, WAL_SEGMENT_BYTES};
+
+// The output catalog encodes its member layout with the default chunk size.
+pub(crate) const BUDGET: StorageBudgetEnvelope = StorageBudgetEnvelope::DEFAULT;
 
 use std::path::Path;
 
@@ -21,7 +24,8 @@ use worth_store::physical_runtime::PhysicalRecoveryProcessYieldpoint;
 use worth_store::physical_runtime::{
     FilesystemAccessPosture, FilesystemMediaAdmission, MediaOwnedPhysicalRuntime, PhysicalOpenMode,
     PhysicalOpenOutcome, PhysicalRecordInitialization, PhysicalStore, RecoveryFailureReport,
-    RecoveryOutcomeKind, RecoveryReportEnvelope, ServingPhysicalRuntime, StoreCommitDurability,
+    RecoveryOutcomeKind, RecoveryReportEnvelope, ServingPhysicalRuntime, StorageBudgetEnvelope,
+    StoreCommitDurability,
 };
 
 /// Which physical step refused, so a caller can tell an unusable location
@@ -108,6 +112,7 @@ pub(crate) struct PhysicalOpening {
     #[cfg(feature = "certification-test-authority")]
     recovery_yieldpoint: Option<PhysicalRecoveryProcessYieldpoint>,
     commit_durability: StoreCommitDurability,
+    storage_budget: StorageBudgetEnvelope,
 }
 
 impl PhysicalOpening {
@@ -119,6 +124,7 @@ impl PhysicalOpening {
             #[cfg(feature = "certification-test-authority")]
             recovery_yieldpoint: None,
             commit_durability: Default::default(),
+            storage_budget: Default::default(),
         }
     }
 
@@ -128,6 +134,11 @@ impl PhysicalOpening {
         durability: StoreCommitDurability,
     ) -> Self {
         self.commit_durability = durability;
+        self
+    }
+
+    pub(crate) const fn with_storage_budget(mut self, budget: StorageBudgetEnvelope) -> Self {
+        self.storage_budget = budget;
         self
     }
 
@@ -153,8 +164,9 @@ pub(crate) struct OpenedPhysicalHome {
 }
 
 pub(crate) fn open(root: &Path, opening: PhysicalOpening) -> Result<OpenedPhysicalHome, Refusal> {
-    let media = media_admission::admit(root, opening.media)?;
-    let request = record_request(&media, opening.commit_durability)?;
+    let profile = profile::AdmittedHomePhysicalProfile::admit(opening.storage_budget)?;
+    let media = media_admission::admit(root, opening.media, profile.budget)?;
+    let request = record_request(&media, opening.commit_durability, profile)?;
     #[cfg(feature = "certification-test-authority")]
     let media = match opening.recovery_yieldpoint {
         Some(yieldpoint) => media.with_recovery_yieldpoint(yieldpoint),
@@ -175,15 +187,20 @@ pub(crate) fn open(root: &Path, opening: PhysicalOpening) -> Result<OpenedPhysic
 fn record_request(
     media: &MediaOwnedPhysicalRuntime,
     commit: StoreCommitDurability,
+    profile: profile::AdmittedHomePhysicalProfile,
 ) -> Result<PhysicalRecordInitialization, Refusal> {
-    let durability = admit_durability(media.physical_durability_admission_basis(), commit)?;
+    let durability = admit_durability(
+        media.physical_durability_admission_basis(),
+        commit,
+        profile.budget,
+    )?;
     Ok(PhysicalRecordInitialization::new(
         profile::record_format(),
         profile::placement(),
-        profile::access(),
+        profile.access,
         durability,
     )
-    .with_residency_policy(profile::residency())
+    .with_residency_policy(profile.residency)
     .with_journal_registry(crate::registry::registry()))
 }
 
@@ -220,6 +237,7 @@ fn admit_durability(
         worth_store::physical_runtime::BackendCapabilityAdmissionDenial,
     >,
     commit: StoreCommitDurability,
+    budget: StorageBudgetEnvelope,
 ) -> Result<worth_store::physical_runtime::AdmittedPhysicalDurabilityPolicy, Refusal> {
     let basis = basis.map_err(|_| {
         Refusal::new(
@@ -227,7 +245,7 @@ fn admit_durability(
             "Store durability basis unavailable",
         )
     })?;
-    match profile::durability()
+    match profile::durability(budget)
         .commit_durability(commit)
         .admit(basis)
         .into_raw()

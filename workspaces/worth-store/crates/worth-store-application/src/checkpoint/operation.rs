@@ -311,4 +311,8 @@ impl ApplicationHomeCheckpointOperation {
         }
         self.checkpoint(request).map(Some)
     }
+
+    pub(super) fn storage_budget(&self) -> worth_store::physical_runtime::StorageBudgetEnvelope {
+        self.serving.storage_budget()
+    }
 }

@@ -6,7 +6,6 @@ use crate::product::{CiTestLane, TestProduct};
 mod execution_unit;
 mod integration_product;
 mod owner_product;
-mod process_scenario_product;
 mod smoke_product;
 mod structural_product;
 
@@ -14,7 +13,6 @@ use execution_unit::apply_ci_profiles;
 pub(crate) use execution_unit::TestExecutionUnit;
 use integration_product::{cost, formal, scenario, ui};
 use owner_product::{owner, owner_ci};
-use process_scenario_product::process_scenario;
 use smoke_product::smoke;
 use structural_product::structural;
 
@@ -36,8 +34,7 @@ impl TestPlan {
             } => match selected {
                 CiTestLane::OwnerUnit if shard.is_none() => owner_ci(workspace_root),
                 CiTestLane::Structural if shard.is_none() => structural(workspace_root)?,
-                CiTestLane::ProcessScenario if shard.is_none() => process_scenario(workspace_root),
-                CiTestLane::OwnerUnit | CiTestLane::ProcessScenario | CiTestLane::Structural => {
+                CiTestLane::OwnerUnit | CiTestLane::Structural => {
                     return Err(format!("the {selected} partition is not shardable"));
                 }
                 CiTestLane::Scenario => scenario(*shard, workspace_root),
