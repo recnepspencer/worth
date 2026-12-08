@@ -371,7 +371,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                     run.refused = cause.persistent_name_denial().map(Refusal::of);
                 }
                 Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
-                    cause,
+                    *cause,
                 )))
             }
         }
