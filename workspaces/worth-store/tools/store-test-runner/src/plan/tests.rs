@@ -37,9 +37,12 @@ fn scenario_plan_selects_ordinary_process_and_determinism_courts_by_prefix() {
     for selector in [
         "binary_id(=worth-store-court-application::worth_store_court_application)",
         "binary_id(=worth-store-court-durability::worth_store_court_durability)",
-        "binary_id(=worth-store-court-store-replication-store-physical-blob-journeys::worth_store_court_store_replication_store_physical_blob_journeys)",
+        "binary_id(=worth-store-court-blobs::worth_store_court_blobs)",
     ] {
-        assert!(command.contains(selector), "missing court selector {selector}");
+        assert!(
+            command.contains(selector),
+            "missing court selector {selector}"
+        );
     }
     assert!(command.contains(" & (test(/^process::/))"));
     assert!(command.contains(" & (test(/^determinism::/))"));

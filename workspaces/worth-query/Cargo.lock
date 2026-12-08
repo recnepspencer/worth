@@ -1684,7 +1684,6 @@ dependencies = [
  "worth-runtime-world",
  "worth-store",
  "worth-store-application",
- "worth-store-buffer-pool",
  "worth-store-ordered-journal",
  "worth-store-physical-format",
  "worth-store-relational",
@@ -3004,7 +3003,6 @@ dependencies = [
  "worth-foundational",
  "worth-foundational-identities",
  "worth-proof",
- "worth-store-buffer-pool",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -3029,14 +3027,6 @@ dependencies = [
  "worth-store-ordered-journal",
  "worth-store-physical-format",
  "worth-store-relational",
-]
-
-[[package]]
-name = "worth-store-buffer-pool"
-version = "0.1.0"
-dependencies = [
- "worth-execution",
- "worth-store-physical-format",
 ]
 
 [[package]]
