@@ -64,7 +64,7 @@ impl<Schema: ApplicationSchema + 'static> PreparedContinuationWave<'_, Schema> {
     /// Fund both the future comparison/write and its physical backing before
     /// preparation can replace an interest. Applying a completed member cannot
     /// need an allocation, a capacity admission or another work admission.
-    pub fn reserve_one(
+    pub(crate) fn reserve_one(
         &mut self,
         registry: &WorthQueryOutputDemandRegistry,
     ) -> Result<(), WorthQueryOutputDemandDenial> {

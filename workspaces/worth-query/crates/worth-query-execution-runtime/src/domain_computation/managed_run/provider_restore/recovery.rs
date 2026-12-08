@@ -108,7 +108,7 @@ impl WorthQueryManagedGraphRestoreRecoveryRequired {
         &self.detail
     }
 
-    pub fn checkpoint_evidence(&self) -> &WorthQueryProviderCheckpointEvidence {
+    pub(crate) fn checkpoint_evidence(&self) -> &WorthQueryProviderCheckpointEvidence {
         match &self.resource {
             WorthQueryManagedGraphRestoreRecoveryResource::Retained(retained)
             | WorthQueryManagedGraphRestoreRecoveryResource::RetainedAfterRestoredRelease {
