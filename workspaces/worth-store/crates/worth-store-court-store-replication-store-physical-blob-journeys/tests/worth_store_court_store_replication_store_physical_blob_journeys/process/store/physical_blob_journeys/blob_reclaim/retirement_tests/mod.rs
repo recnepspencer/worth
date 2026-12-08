@@ -12,7 +12,6 @@ use {
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
 };
 
 #[test]
@@ -275,11 +274,7 @@ fn isolated_range_index_pressure_keeps_exact_reclaim_retirement_pending() {
 
     // Seventeen chunk/checkpoint pairs exceed the three-chunk crash profile's
     // rejoin envelope; this world is admitted by the multilevel profile.
-    crate::blob_crash::recovery::recover_closed_store_with_profile(
-        directory.path(),
-        "c11-blob-multilevel-v1",
-    );
-    let reopened = serving_from_open(directory.path());
+    let reopened = crate::blob_crash::recovery::recover_store(directory.path());
     assert_eq!(
         reopened
             .blobs()

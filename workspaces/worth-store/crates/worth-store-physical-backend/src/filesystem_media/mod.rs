@@ -68,8 +68,6 @@ mod qualification_transaction;
 mod qualified;
 mod qualified_capabilities;
 mod qualified_owner;
-#[cfg(feature = "recovery-runtime-owner")]
-pub(crate) mod recovery_qualification;
 mod staged_namespace_write;
 mod synchronization;
 mod transfer;
@@ -80,12 +78,6 @@ pub use allocation::{
     AllocationRequest, MediaAllocationMode, MediaAllocationObservation, MediaAllocationOutcome,
     MediaAllocationResult, MediaPhysicalAllocationPosture,
 };
-#[cfg(feature = "recovery-runtime-owner")]
-pub(crate) use artifact_tree::ArtifactTreeAllocatedListingFailure;
-#[cfg(feature = "recovery-runtime-owner")]
-pub(crate) use artifact_tree::ArtifactTreeAllocatedReadFailure;
-#[cfg(feature = "recovery-runtime-owner")]
-pub(crate) use artifact_tree::{backed_directory, backed_file, ArtifactTreeBackedPath};
 pub use artifact_tree::{
     ArtifactAppendOutcome, ArtifactAppendRange, ArtifactDirectoryScan, ArtifactNewWriteOutcome,
     ArtifactNewWriteRange, ArtifactRangeReadOutcome, ArtifactRangeWriteDurability,
@@ -138,11 +130,6 @@ pub use fault_activation::{CertificationMediaFaultActivation, MediaFaultActivati
 pub use fault_schedule::{
     MediaFaultDirective, MediaFaultRule, MediaFaultSchedule, MediaFaultScheduleDenial,
 };
-#[cfg(all(
-    feature = "certification-test-authority",
-    feature = "recovery-runtime-owner"
-))]
-pub(crate) use file_handle::CertificationRetainedMediaFileHandle;
 pub use file_handle::{
     MutableFileAccess, NamespaceFileHandle, NamespaceFileOpenKind, NamespaceFileOpenOutcome,
     NamespaceFileOpenResult, ReadOnlyFileAccess,

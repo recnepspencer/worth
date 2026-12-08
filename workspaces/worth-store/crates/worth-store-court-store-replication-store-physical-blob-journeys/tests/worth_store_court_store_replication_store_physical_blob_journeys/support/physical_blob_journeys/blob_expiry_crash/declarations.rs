@@ -22,7 +22,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_abort::assert_resume_abandoned,
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
     crate::physical_blob_journeys::blob_crash::kill_at,
@@ -37,7 +36,6 @@ pub(crate) use {
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
     worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
 };
 
@@ -52,9 +50,7 @@ pub(crate) fn assert_killed_expiry(role: &'static str) {
     let wire = token.encode();
     assert_eq!(&wire[24..40], world.session.as_slice());
     let declared_max = u64::from_le_bytes(wire[108..116].try_into().unwrap());
-    recover_closed_store(&world.root);
-
-    let serving = serving_from_open(&world.root);
+    let serving = crate::blob_crash::recovery::recover_store(&world.root);
     let scope = admitted_blob_scope(SCOPE_KEY);
     let blobs = serving.blobs().unwrap();
     assert!(matches!(

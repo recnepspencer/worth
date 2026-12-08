@@ -2,14 +2,12 @@
 use crate::physical_blob_journeys::blob_reclaim::*;
 
 use {
-    crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_abort::deadline,
     crate::physical_blob_journeys::blob_abort::limits as terminal_limits,
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
     worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
 };
 
@@ -96,8 +94,7 @@ fn held_reader_defers_failed_ingest_reclaim_and_one_record_batches_preserve_fron
     assert_intact(directory.path(), "frontier-removed");
 
     for remaining in [1, 0] {
-        recover_closed_store(directory.path());
-        let serving = serving_from_open(directory.path());
+        let serving = crate::blob_crash::recovery::recover_store(directory.path());
         let receipt = serving
             .blobs()
             .unwrap()
@@ -127,8 +124,7 @@ fn held_reader_defers_failed_ingest_reclaim_and_one_record_batches_preserve_fron
         );
     }
 
-    recover_closed_store(directory.path());
-    let serving = serving_from_open(directory.path());
+    let serving = crate::blob_crash::recovery::recover_store(directory.path());
     let before = selected_blob_records(&serving);
     let repeated = serving
         .blobs()

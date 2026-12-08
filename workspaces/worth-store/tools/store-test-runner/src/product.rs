@@ -5,7 +5,6 @@ use std::str::FromStr;
 pub(crate) enum CiTestLane {
     OwnerUnit,
     Scenario,
-    ProcessScenario,
     Ui,
     Formal,
     Cost,
@@ -17,7 +16,6 @@ impl CiTestLane {
         match self {
             Self::OwnerUnit => "owner-unit",
             Self::Scenario => "scenario",
-            Self::ProcessScenario => "process-scenario",
             Self::Ui => "ui",
             Self::Formal => "formal",
             Self::Cost => "cost",
@@ -39,13 +37,12 @@ impl FromStr for CiTestLane {
         match value {
             "owner-unit" => Ok(Self::OwnerUnit),
             "scenario" => Ok(Self::Scenario),
-            "process-scenario" => Ok(Self::ProcessScenario),
             "ui" => Ok(Self::Ui),
             "formal" => Ok(Self::Formal),
             "cost" => Ok(Self::Cost),
             "structural" => Ok(Self::Structural),
             _ => Err(format!(
-                "unknown CI lane `{value}`; expected owner-unit, scenario, process-scenario, ui, formal, cost, or structural"
+                "unknown CI lane `{value}`; expected owner-unit, scenario, ui, formal, cost, or structural"
             )),
         }
     }

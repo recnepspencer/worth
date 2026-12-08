@@ -61,22 +61,6 @@ forbidden_identifiers = [
 guidance = "The Store layout owner must not restore removed historical compatibility imports or planners; keep current format identity, typed refusal and recovery authority in their existing owners"
 
 [[source_identifier_denials]]
-root = "workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning"
-exclude_paths = [
-  "workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/page_observation/historical_drop/media_controls.rs",
-  "workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/selected_source_inventory.rs",
-  "workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/selected_source_inventory/routes.rs",
-  "workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/successor_candidate_observation/artifact_read.rs",
-  "workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/page_observation/ordered_history/head_replay.rs",
-  "workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/completion/historical_publication.rs",
-  "workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/completion/historical_rewrite/inline_membership.rs",
-  "workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/completion/blob_reclaim/selected_release_gate/head_v2.rs",
-  "workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/completion/blob_reclaim/selected_release_gate/pending_wal/head_replay.rs",
-]
-forbidden_identifiers = ["PageAddress", "ArtifactCeiling"]
-guidance = "C.11 K3: a manifest page is read only by a wrapper that takes the walk's charge token, or admits its point lookup, before the read; another planning module calls that wrapper instead of addressing a page"
-
-[[source_identifier_denials]]
 root = "workspaces/worth-store/crates/worth-store/src/physical_runtime"
 exclude_paths = [
   "workspaces/worth-store/crates/worth-store/src/physical_runtime/stability",
@@ -470,7 +454,6 @@ sources = [
   "worth-store-buffer-pool",
   "worth-store-physical-backend",
   "worth-store-physical-format",
-  "worth-store-recovery-physics",
 ]
 forbidden_targets = ["worth-signal"]
 guidance = "only the worth-store composition owner may bind physical mechanisms into the private physical Signal runtime"

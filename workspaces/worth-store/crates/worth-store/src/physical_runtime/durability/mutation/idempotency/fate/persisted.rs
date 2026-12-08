@@ -84,19 +84,6 @@ impl PersistedPhysicalMutationFate {
                 && completed.fact.persisted_records() == fact.persisted_records())
     }
 
-    pub(in crate::physical_runtime) fn indeterminate_wal_binding(
-        &self,
-    ) -> Option<&PersistedPhysicalMutationAttemptBinding> {
-        let Self::Indeterminate(indeterminate) = self else {
-            return None;
-        };
-        let PersistedIndeterminatePhysicalMutationBasis::WalBound(binding) = &indeterminate.basis
-        else {
-            return None;
-        };
-        Some(binding)
-    }
-
     pub(in crate::physical_runtime) const fn proven_no_effect(
         terminal: ProvenNoEffectPhysicalMutation,
     ) -> Self {

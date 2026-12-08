@@ -34,7 +34,6 @@ pub(super) fn initialize_serving(admission: ServingAdmission) -> RecordStoreInit
     let checkpoint_custody = OpenedCheckpointCustody {
         checkpoint: reopen_binding_compaction(runtime.record_serving_media()),
         candidate: CheckpointCustodyCandidate::FreshGenesis,
-        recovered: None,
     };
     let (termination, media, core) = runtime.into_record_serving_parts();
     core.progress_to_record_serving();

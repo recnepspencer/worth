@@ -1,27 +1,44 @@
-pub(crate) use {std::path::Path, std::process::Command};
+use std::path::Path;
 
-pub(crate) fn recover_closed_store(root: &Path) {
-    recover_closed_store_with_profile(root, "c11-blob-crash-v1");
+use worth_store::physical_runtime::{
+    AdmittedPhysicalDurabilityPolicy, MediaOwnedPhysicalRuntime, PhysicalOpenMode,
+    PhysicalOpenOutcome, PhysicalRecordInitialization, PhysicalStore, RecoveryFailureReport,
+    ServingPhysicalRuntime,
+};
+use worth_store_testkit_store::fixture::{configuration, durability, media};
+
+pub(crate) fn open_for_recovery(
+    root: &Path,
+) -> Result<PhysicalOpenOutcome, Box<RecoveryFailureReport>> {
+    open_with_durability(root, durability)
 }
 
-pub(crate) fn recover_closed_store_with_profile(root: &Path, profile: &str) {
-    let binary = worth_store_test_support::FRESH_PROCESS_RECOVERY
-        .path()
-        .expect("runner must prebuild the independent executable");
-    let output = std::process::Command::new(binary)
-        .arg(root)
-        .arg(format!("--bounded-profile={profile}"))
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "fresh C8 recovery failed\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("C8_RECOVERY_RUNTIME "),
-        "fresh C8 process did not report completed recovery: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+fn open_with_durability(
+    root: &Path,
+    admit: impl FnOnce(&MediaOwnedPhysicalRuntime) -> AdmittedPhysicalDurabilityPolicy,
+) -> Result<PhysicalOpenOutcome, Box<RecoveryFailureReport>> {
+    let (format, placement, access) = configuration();
+    let media = media(root);
+    let policy = admit(&media);
+    let request = PhysicalRecordInitialization::new(format, placement, access, policy);
+    PhysicalStore::open_or_recover(media, request, PhysicalOpenMode::OpenExisting).map_err(Box::new)
+}
+
+pub(crate) fn recover_store(root: &Path) -> ServingPhysicalRuntime {
+    recover_with_durability(root, durability)
+}
+
+pub(crate) fn recover_with_durability(
+    root: &Path,
+    admit: impl FnOnce(&MediaOwnedPhysicalRuntime) -> AdmittedPhysicalDurabilityPolicy,
+) -> ServingPhysicalRuntime {
+    let opened = open_with_durability(root, admit)
+        .unwrap_or_else(|failure| panic!("physical recovery refused: {failure:?}"));
+    assert!(opened.report.blob_catalog_verified);
+    opened.runtime
+}
+
+pub(crate) fn recover_closed_store(root: &Path) {
+    // Release the lease without publishing a separate close checkpoint.
+    drop(recover_store(root));
 }

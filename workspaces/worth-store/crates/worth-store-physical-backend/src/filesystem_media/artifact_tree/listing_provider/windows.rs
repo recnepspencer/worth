@@ -1,10 +1,3 @@
-#[cfg(feature = "recovery-runtime-owner")]
-use super::super::{
-    listing_admission::change, listing_storage::provider_iterator_storage,
-    ArtifactTreeAllocatedListingFailure, ArtifactTreeFailure, ArtifactTreeFailureKind,
-    ArtifactTreeListingAllocationBoundary, ArtifactTreeListingAllocator,
-    ArtifactTreeListingStorageChange,
-};
 use cap_std::fs::Dir;
 use std::{fs, io, os::windows::ffi::OsStrExt, path::Path};
 
@@ -42,48 +35,6 @@ fn require_extended_absolute_path(path: &Path) -> io::Result<()> {
     } else {
         Err(io::ErrorKind::InvalidData.into())
     }
-}
-
-#[cfg(feature = "recovery-runtime-owner")]
-pub(in crate::filesystem_media::artifact_tree) fn open_with_allocator<
-    A: ArtifactTreeListingAllocator,
->(
-    directory: Dir,
-    allocator: &mut A,
-) -> Result<(DirectoryEntries, u64), ArtifactTreeAllocatedListingFailure<A::Denial>> {
-    let directory = directory.into_std_file();
-    // The transient handle-path conversion lives inside the caller's admitted
-    // operation envelope; only the iterator storage it seeds is admitted here.
-    let path = winx::file::get_file_path(&directory).map_err(provider_failure)?;
-    require_extended_absolute_path(&path).map_err(provider_failure)?;
-    let (required_bytes, retained_bytes) = provider_iterator_storage(&path).ok_or_else(|| {
-        ArtifactTreeFailure::structural(ArtifactTreeFailureKind::AccessLimitExceeded)
-    })?;
-    change(
-        allocator,
-        ArtifactTreeListingStorageChange::Admit {
-            boundary: ArtifactTreeListingAllocationBoundary::ProviderIterator,
-            required_bytes,
-        },
-    )?;
-    let entries = fs::read_dir(&path).map_err(provider_failure)?;
-    drop(path);
-    change(
-        allocator,
-        ArtifactTreeListingStorageChange::Settle { retained_bytes },
-    )?;
-    Ok((
-        DirectoryEntries {
-            entries,
-            _directory: directory,
-        },
-        retained_bytes,
-    ))
-}
-
-#[cfg(feature = "recovery-runtime-owner")]
-fn provider_failure(error: io::Error) -> ArtifactTreeFailure {
-    ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
 }
 
 impl Iterator for DirectoryEntries {

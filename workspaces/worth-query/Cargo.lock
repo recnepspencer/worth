@@ -2924,7 +2924,6 @@ dependencies = [
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
- "worth-store-recovery-physics",
 ]
 
 [[package]]
@@ -3005,15 +3004,6 @@ dependencies = [
  "worth-foundational-identities",
  "worth-proof",
  "worth-store-budgets",
-]
-
-[[package]]
-name = "worth-store-recovery-physics"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "worth-foundational",
- "worth-store-physical-format",
 ]
 
 [[package]]

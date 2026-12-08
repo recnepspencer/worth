@@ -113,24 +113,6 @@ impl CompletedPhysicalMutation {
 }
 
 impl CompletedPhysicalMutationFact {
-    /// The private C.8 pending claim and Store's fresh media rejoin prove that
-    /// this exact durable descriptor is selected after redo. The original
-    /// publication's performance counters were not retained by WAL, so this
-    /// recovered fact carries no synthetic append observation.
-    pub(in crate::physical_runtime) fn from_verified_pending_release(
-        binding: &crate::physical_runtime::durability::PersistedPhysicalMutationAttemptBinding,
-        descriptor: PersistedRecordIdentity,
-        published_root_generation: u64,
-    ) -> Arc<Self> {
-        Self::from_persisted_terminal(
-            binding,
-            1,
-            published_root_generation,
-            vec![descriptor].into_boxed_slice(),
-            RecordAppendObservation::unobserved_recovery(),
-        )
-    }
-
     pub(in crate::physical_runtime) fn from_root_member(
         member: &RootPublicationPhysicalMutationMember,
         fingerprint: PhysicalMutationRequestFingerprint,

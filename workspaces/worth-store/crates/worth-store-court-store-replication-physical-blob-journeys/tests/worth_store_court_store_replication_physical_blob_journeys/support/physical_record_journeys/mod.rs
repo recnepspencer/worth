@@ -19,6 +19,3 @@ pub(crate) mod record_chunk_views;
 #[allow(dead_code, unused_imports)]
 #[path = "resident_checksum_cost/mod.rs"]
 pub(crate) mod resident_checksum_cost;
-#[allow(dead_code, unused_imports)]
-#[path = "scheduled_reopen_admission/mod.rs"]
-pub(crate) mod scheduled_reopen_admission;

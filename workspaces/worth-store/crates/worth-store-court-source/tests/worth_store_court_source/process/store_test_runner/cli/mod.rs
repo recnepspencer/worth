@@ -25,12 +25,12 @@ fn unknown_command_fails_on_stderr() {
 }
 
 #[test]
-fn process_scenario_rejects_sharding_before_execution() {
+fn structural_lane_rejects_sharding_before_execution() {
     let output = std::process::Command::new(worth_store_testkit_executables::store_test_runner())
         .args([
             "ci",
             "--partition",
-            "process-scenario",
+            "structural",
             "--shard-index",
             "0",
             "--shard-count",
@@ -43,7 +43,7 @@ fn process_scenario_rejects_sharding_before_execution() {
     assert!(!output.status.success());
     assert!(String::from_utf8(output.stderr)
         .unwrap()
-        .contains("process-scenario partition is not shardable"));
+        .contains("structural partition is not shardable"));
 }
 
 #[test]

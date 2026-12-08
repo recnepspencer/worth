@@ -30,8 +30,6 @@ pub(in crate::physical_runtime) use maintenance::{
 };
 pub(in crate::physical_runtime) use terminal_head_retirement_authority::TerminalHeadRetirementAuthority;
 
-#[cfg(feature = "recovery-runtime-owner")]
-pub(in crate::physical_runtime) use current_root_owner::RecoveredReleaseLedgerDenial;
 pub(in crate::physical_runtime) use current_root_owner::{
     AdmittedFailedIngestDrop, AdmittedManifestResidueRetirement, AdmittedReleasedGenerationDrop,
     CheckpointCertificateFrame, CheckpointCustodyCandidate, CheckpointCustodyDenial,
@@ -40,10 +38,9 @@ pub(in crate::physical_runtime) use current_root_owner::{
     ManifestResidueDisplacement, ManifestResidueProof, PhysicalBlobReclaimAdmissionDenial,
     PhysicalBlobSessionClaim, PhysicalBlobSessionClaimDenial, PhysicalBlobTerminalAdmissionDenial,
     PhysicalCurrentRootOwner, PhysicalReclaimAttempt, PhysicalReconciledReclaimDescriptorFate,
-    PreparedRecoveredCheckpointCustody, ReleaseCertificateCapacityLease, ReleaseHeadCapacityCharge,
-    ReleasedDropSourceCaptureDenial, RetirementClaim, SelectedCheckpointCustodySnapshot,
-    SelectedOriginalDropProof, SelectedReleaseHeadBasis, ServingCheckpointCustody,
-    SupersededCommittedFrames,
+    ReleaseCertificateCapacityLease, ReleaseHeadCapacityCharge, ReleasedDropSourceCaptureDenial,
+    RetirementClaim, SelectedCheckpointCustodySnapshot, SelectedOriginalDropProof,
+    SelectedReleaseHeadBasis, ServingCheckpointCustody, SupersededCommittedFrames,
 };
 pub use current_root_owner::{
     CompletedPhysicalRootPublication, IndeterminatePhysicalCurrentRootAdvance,

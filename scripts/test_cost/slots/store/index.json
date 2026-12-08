@@ -10,8 +10,8 @@
   "failed_child_samples": 166,
   "sample_count": 12883,
   "measured_identities": 5074,
-  "policy_identities": 119,
-  "retired_identities": 451,
+  "policy_identities": 107,
+  "retired_identities": 463,
   "inventory_basis": {
     "scope": "explicit complete current inventory",
     "identities": 4408,
@@ -31,9 +31,9 @@
       "records": 12883
     },
     "rules": {
-      "file": "rules-01-000000-25510287af00c659.jsonl",
-      "sha256": "25510287af00c65930a49edb7a88fd2f9f49b9ef87d9b2bec3c5d00321ca6edd",
-      "records": 119
+      "file": "rules-01-000000-e16dccc2c22bbbf6.jsonl",
+      "sha256": "e16dccc2c22bbbf6f2df58df0d586a32c59be5d999587c85ea0140cfc3359060",
+      "records": 107
     },
     "baselines": {
       "file": "baselines-01-000000-aa75a66aa83c2573.jsonl",
@@ -41,9 +41,9 @@
       "records": 5074
     },
     "retired": {
-      "file": "retired-01-000000-cf6dddf3cc0096e8.jsonl",
-      "sha256": "cf6dddf3cc0096e86928f45a3edc1efd35e48eee0274305bf2a524c8bc26df66",
-      "records": 451
+      "file": "retired-01-000000-a472f18736575e54.jsonl",
+      "sha256": "a472f18736575e547b2fd9960520f5166bec1a0db7fae32eede8ae2d0431b28f",
+      "records": 463
     },
     "pending": {
       "file": "pending-00-000000-646c58e7dd066d8d.jsonl",

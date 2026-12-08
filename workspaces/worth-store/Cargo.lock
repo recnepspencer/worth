@@ -1723,7 +1723,6 @@ dependencies = [
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
- "worth-store-recovery-physics",
 ]
 
 [[package]]
@@ -1847,24 +1846,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-court-store-replication-phase-eight-process"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "sha2",
- "tempfile",
- "worth-foundational",
- "worth-proof",
- "worth-store",
- "worth-store-physical-format",
- "worth-store-recovery-physics",
- "worth-store-recovery-runtime",
- "worth-store-test-support",
- "worth-store-testkit-recovery-runtime",
- "worth-store-testkit-sweep",
-]
-
-[[package]]
 name = "worth-store-court-store-replication-physical-blob-journeys"
 version = "0.1.0"
 dependencies = [
@@ -1924,80 +1905,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-court-store-replication-production-entry-accumulator-only-pending-wal"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "sha2",
- "tempfile",
- "worth-execution",
- "worth-foundational",
- "worth-proof",
- "worth-relational",
- "worth-store",
- "worth-store-ordered-journal",
- "worth-store-physical-format",
- "worth-store-recovery-physics",
- "worth-store-recovery-runtime",
- "worth-store-test-support",
- "worth-store-testkit-recovery-runtime",
- "worth-store-testkit-sweep",
-]
-
-[[package]]
-name = "worth-store-court-store-replication-production-entry-certified-release-serving"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "sha2",
- "tempfile",
- "tracking-allocator",
- "worth-execution",
- "worth-foundational",
- "worth-proof",
- "worth-relational",
- "worth-store",
- "worth-store-physical-format",
- "worth-store-recovery-physics",
- "worth-store-recovery-runtime",
- "worth-store-test-support",
- "worth-store-testkit-recovery-runtime",
-]
-
-[[package]]
-name = "worth-store-court-store-replication-production-entry-production-custody-serving"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "sha2",
- "tempfile",
- "worth-execution",
- "worth-foundational",
- "worth-proof",
- "worth-relational",
- "worth-store",
- "worth-store-ordered-journal",
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-recovery-physics",
- "worth-store-recovery-runtime",
- "worth-store-test-support",
- "worth-store-testkit-executables",
- "worth-store-testkit-recovery-runtime",
- "worth-store-testkit-sweep",
-]
-
-[[package]]
-name = "worth-store-court-store-replication-recovery"
-version = "0.1.0"
-dependencies = [
- "worth-store",
- "worth-store-recovery-runtime",
- "worth-store-testkit-recovery-runtime",
- "worth-testkit-compiler",
-]
-
-[[package]]
 name = "worth-store-court-store-replication-store-physical-blob-journeys"
 version = "0.1.0"
 dependencies = [
@@ -2013,7 +1920,6 @@ dependencies = [
  "worth-store-inspect",
  "worth-store-physical-backend",
  "worth-store-physical-format",
- "worth-store-recovery-physics",
  "worth-store-test-support",
  "worth-store-testkit-store",
 ]
@@ -2119,31 +2025,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-recovery-physics"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "worth-foundational",
- "worth-store-physical-format",
-]
-
-[[package]]
-name = "worth-store-recovery-runtime"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "tempfile",
- "worth-execution",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-store",
- "worth-store-physical-format",
- "worth-store-recovery-physics",
- "worth-store-test-support",
-]
-
-[[package]]
 name = "worth-store-relational"
 version = "0.1.0"
 dependencies = [
@@ -2157,7 +2038,6 @@ dependencies = [
  "worth-store",
  "worth-store-ordered-journal",
  "worth-store-physical-format",
- "worth-store-recovery-runtime",
  "worth-store-testkit-store",
 ]
 
@@ -2183,33 +2063,11 @@ dependencies = [
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
- "worth-store-recovery-physics",
- "worth-store-recovery-runtime",
 ]
 
 [[package]]
 name = "worth-store-testkit-executables"
 version = "0.1.0"
-
-[[package]]
-name = "worth-store-testkit-recovery-runtime"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "sha2",
- "tempfile",
- "worth-execution",
- "worth-foundational",
- "worth-proof",
- "worth-relational",
- "worth-store",
- "worth-store-ordered-journal",
- "worth-store-physical-format",
- "worth-store-recovery-physics",
- "worth-store-recovery-runtime",
- "worth-store-test-support",
- "worth-store-testkit-executables",
-]
 
 [[package]]
 name = "worth-store-testkit-store"

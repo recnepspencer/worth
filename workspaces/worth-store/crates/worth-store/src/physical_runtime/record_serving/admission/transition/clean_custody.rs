@@ -1,7 +1,7 @@
 //! Ordinary reopen's own checkpoint custody (the clean case): the selected
 //! tag-7 certificate must bind the loaded root and the checkpoint source.
 //! Durability reopen later joins this candidate to the retained WAL, whose
-//! released-drop members alone still require the C.8 handoff.
+//! released-drop members alone still require unified recovery.
 
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{DurablePhysicalRootManifest, TierEpochCheckpointCertificateV1};
@@ -19,15 +19,9 @@ type CheckpointRead =
     Result<ReopenedPhysicalBindingCompaction, PhysicalBindingCompactionReopenFailure>;
 
 pub(super) fn prepare(
-    recovered: bool,
     checkpoint: &CheckpointRead,
     state: &RecordServingState,
 ) -> CheckpointCustodyCandidate {
-    // A release custody head never opens without C.8: the recovered custody
-    // gate denies it before Serving, so only recovery decides here.
-    if recovered {
-        return CheckpointCustodyCandidate::ReopenRequiresC8;
-    }
     let clean = match checkpoint {
         Err(_) => None,
         Ok(ReopenedPhysicalBindingCompaction::GenerationZero) => {

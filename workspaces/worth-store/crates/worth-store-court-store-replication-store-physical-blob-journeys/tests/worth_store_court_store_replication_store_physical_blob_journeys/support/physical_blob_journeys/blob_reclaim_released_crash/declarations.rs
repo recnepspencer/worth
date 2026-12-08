@@ -23,7 +23,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_crash::marker_path,

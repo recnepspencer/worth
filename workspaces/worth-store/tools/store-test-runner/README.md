@@ -12,7 +12,6 @@ cargo run -q -p store-test-runner -- owner -p worth-store
 cargo run -q -p store-test-runner -- smoke
 cargo run -q -p store-test-runner -- ui
 cargo run -q -p store-test-runner -- ci --partition scenario
-cargo run -q -p store-test-runner -- ci --partition process-scenario
 ```
 
 Use `--list` to inspect the planned Cargo commands without running them.
@@ -33,7 +32,6 @@ on `PATH`. The full Cargo lanes also run directly:
 
 ```text
 cargo test --workspace --no-fail-fast
-cargo test -p worth-store-recovery-runtime --features certification-test-authority --no-fail-fast
 cargo test -p worth-store-relational --features certification-test-authority --no-fail-fast
 cargo clippy --workspace --all-targets
 ```
@@ -208,65 +206,7 @@ left at least 53% of its CI guard unused; checkpoint replacement left 77% and
 the lifecycle matrices left 74%. The actual CI home executable was scanned after
 execution and contained no temporary profiling token.
 
-The weekly `Store certificate roster scale` workflow runs the explicitly
-ignored `maximum_certificate_roster_checkpoints_recovers_and_rejoins` test.
-It ingests 64 chunks at the production minimum of 64 KiB each (4 MiB total).
-A receiver-owned retirement pause keeps all 63 real partial V3 drops pending
-until the fixture checkpoints the full
-63-Batch-plus-Accumulator roster, recovers through C8 and rejoins Serving,
-then checks every certificate before a further checkpoint folds the Batches
-into the same cumulative custody. Its separate
-30-minute guard funds that complete scale world; it is excluded from ordinary
-scenario runs. Under continuous builds it passed in 732.58 seconds: 195.99
-for ingest, 525.67 for 63 drops (8.34 per drop), 1.75 for checkpoint,
-0.76 for C8, and 6.77 for rejoin/carry. The 1,800-second guard left 59% unused.
-Run the scheduled selection locally with the exact nextest
-command in `.github/workflows/store-certificate-roster-scale.yml`.
-
 Windows confinement tests create real file and directory symlinks. Run with
 Windows Developer Mode enabled
 or an account holding the symbolic-link creation privilege; fixture creation
 must succeed before those tests can exercise confinement.
-
-## Fresh-process recovery
-
-The C8 process suite runs the recovery scenarios against a production writer,
-offline observer, and recovery executable that the suite builds itself, each
-independently of the test image:
-
-```text
-cargo run -q -p store-test-runner -- ci --partition process-scenario
-```
-
-C8 writer setup reports its phase and completed durable operations to the
-parent. Setup includes all 96 operations and three checkpoints, not merely
-process creation. A 60-second inactivity guard diagnoses stalled work; an
-aggregate ceiling allows 120 seconds of fixed setup plus five seconds per
-submitted operation. The history, exact crash seams, and recovery comparisons
-are unchanged.
-
-The checkpoint crash writer uses the same thirty-second checkpoint deadline
-as its ordinary setup checkpoints. A loaded qualification found capture still
-pending when one five-second pause probe expired. The writer now observes the
-full operation envelope in bounded probe windows, fails early on a terminal
-outcome, and reports the requested seam and stalled progress. It still pauses
-at that exact seam; the parent marker guard and recovery assertions are unchanged.
-
-Before milestone integration, under continuous eight-job boundary-check rebuilds,
-the complete C8 process target passed 40 tests in 495.53 seconds; its largest
-recorded writer setup was 39.38 seconds. The aggregate target includes all sixteen checkpoint crash
-scenarios and the independent writer, observer and recovery builds.
-
-After integration, the complete C8 process target passed all 40 tests in
-760.98 seconds (1,118.56 seconds including the runner and builds) while
-workspace and tooling verification ran alongside. The size-independence
-reproducer also passed twenty consecutive loaded runs after correcting its
-checkpoint-seam wait. The one
-ignored focused diagnostic remains covered by the required sixteen-case matrix.
-
-The same suite runs under plain `cargo test`; the runner only bounds it. The
-suite's builds use their own target directory beside the test's, so repeated
-runs keep the normal compilation cache. There is no source inventory,
-executable digest report, proof report, or retained certification bundle. Git
-identifies the source revision, Cargo builds the binaries, and the process
-tests decide whether the behavior passes.

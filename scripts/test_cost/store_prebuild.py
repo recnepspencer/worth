@@ -19,9 +19,6 @@ REQUESTS = [
     {'package': 'worth-store-inspect', 'binary': 'worth-store-inspect', 'features': []},
     {'package': 'worth-store', 'binary': 'physical_store_c8_writer',
      'features': ['worth-store/volatile-sync-for-tests']},
-    {'package': 'worth-store-recovery-runtime', 'binary': 'physical_store_recover',
-     'features': ['worth-store-recovery-runtime/certification-test-authority',
-                  'worth-store/volatile-sync-for-tests']},
 ]
 
 

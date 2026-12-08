@@ -1,5 +1,5 @@
 //! Real process kill after the released V3 drop descriptor WAL is durable,
-//! before its root is published. C8 must roll the exact release forward.
+//! before its root is published. Recovery must roll the exact release forward.
 
 #[allow(unused_imports)]
 use crate::physical_blob_journeys::blob_reclaim_released_crash::*;
@@ -40,11 +40,11 @@ fn durable_released_v3_descriptor_replays_exact_publication_drop_and_retirement(
         "dropped native extent is still owed retirement, not already published free"
     );
     assert!(
-        after_root.requires_maintenance_protocol(),
-        "C8 drop root must retain displaced native extent retirement protocol"
+        after_root.release_custody_head_root().is_some(),
+        "the recovered root must keep custody of the released drop"
     );
     // A released drop leaves a release-custody head, so the only path to
-    // Serving is C8's handoff; an ordinary reopen must deny before effects.
+    // Serving is unified recovery; an ordinary reopen must deny before effects.
     assert_released_open_requires_recovered_custody(&world.root, configuration().0);
     let placements = crate::blob_reclaim_released_crash::retirement_witness::selected_placements(
         &world.root,
@@ -94,7 +94,7 @@ fn durable_released_v3_descriptor_replays_exact_publication_drop_and_retirement(
     assert_eq!(
         count(worth_store_physical_format::BlobRecordKind::ReclaimDescriptorV3),
         1,
-        "C8 must publish the durable V3 descriptor"
+        "Recovery must publish the durable V3 descriptor"
     );
     // The dropped publication was the indexed watermark: the same root binds a
     // replacement directory that no longer names it, rather than clearing it.
@@ -109,7 +109,7 @@ fn durable_released_v3_descriptor_replays_exact_publication_drop_and_retirement(
     );
     let after_directory = after_root
         .derived_family_directory()
-        .expect("C8 drop root binds the replacement directory");
+        .expect("Recovered drop root binds the replacement directory");
     assert_ne!(
         after_directory.directory_record(),
         before_directory.directory_record()

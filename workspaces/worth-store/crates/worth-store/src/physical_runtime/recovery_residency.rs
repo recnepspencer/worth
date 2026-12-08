@@ -34,36 +34,6 @@ pub(in crate::physical_runtime) struct StoreRejoinResidentLedger {
 }
 
 impl StoreRejoinResidentLedger {
-    /// The pending head observer's existing local allowance, clamped to the
-    /// original admission. This does not account for surrounding C8/Store
-    /// backing; V2 must consume its carried coordination basis instead.
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(super) fn pending_head_walk_window(
-        allocation: PhysicalRecoveryAllocationAdmission,
-        maximum_resident_bytes: u64,
-    ) -> Result<Self, StoreRejoinResidentDenial> {
-        Self::new(allocation, 0, maximum_resident_bytes)
-    }
-
-    #[cfg(all(test, feature = "recovery-runtime-owner"))]
-    pub(super) fn for_test(
-        allocation: PhysicalRecoveryAllocationAdmission,
-        already_live: u64,
-        maximum_additional: u64,
-    ) -> Result<Self, StoreRejoinResidentDenial> {
-        Self::new(allocation, already_live, maximum_additional)
-    }
-
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(in crate::physical_runtime) fn from_coordination(
-        coordination: &mut crate::physical_runtime::PhysicalRecoveryCoordination,
-    ) -> Result<Self, StoreRejoinResidentDenial> {
-        let (allocation, already_live) = coordination
-            .take_rejoin_resident_basis()
-            .ok_or(StoreRejoinResidentDenial::MissingResidentAdmission)?;
-        Self::new(allocation, already_live, u64::MAX)
-    }
-
     pub(in crate::physical_runtime) fn from_retained_with_limit(
         allocation: PhysicalRecoveryAllocationAdmission,
         already_live: u64,
@@ -97,7 +67,7 @@ impl StoreRejoinResidentLedger {
         })
     }
 
-    #[cfg(any(test, feature = "recovery-runtime-owner"))]
+    #[cfg(test)]
     pub(in crate::physical_runtime) const fn remaining(&self) -> u64 {
         if self.failed.is_some() {
             0
@@ -167,7 +137,7 @@ impl StoreRejoinResidentLedger {
         Ok(values)
     }
 
-    #[cfg(any(test, feature = "recovery-runtime-owner"))]
+    #[cfg(test)]
     pub(in crate::physical_runtime) fn reserve_bytes(
         &mut self,
         count: usize,
@@ -189,30 +159,6 @@ impl StoreRejoinResidentLedger {
             .checked_add(additional)
             .ok_or_else(|| self.overflow())?;
         self.grow_to_capacity(values, needed)
-    }
-
-    /// Streaming frame rosters need amortized growth, not one reallocation per
-    /// admitted frame. A larger capacity is still admitted with the old backing
-    /// live; an insufficient budget denies instead of silently changing cost.
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(in crate::physical_runtime) fn grow_vec_geometrically<T>(
-        &mut self,
-        values: &mut Vec<T>,
-        additional: usize,
-    ) -> Result<(), StoreRejoinResidentDenial> {
-        self.transient(0)?;
-        let needed = values
-            .len()
-            .checked_add(additional)
-            .ok_or_else(|| self.overflow())?;
-        if needed <= values.capacity() {
-            return Ok(());
-        }
-        let doubled_capacity = values
-            .capacity()
-            .checked_mul(2)
-            .ok_or_else(|| self.overflow())?;
-        self.grow_to_capacity(values, needed.max(doubled_capacity))
     }
 
     fn grow_to_capacity<T>(

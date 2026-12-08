@@ -19,7 +19,7 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::blob_crash::recovery::recover_closed_store,
+    crate::blob_crash::recovery::{recover_store, recover_with_durability},
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_crash::marker_path,
@@ -28,10 +28,10 @@ pub(crate) use {
     crate::physical_blob_journeys::blob_reclaim::abandoned_prefix,
     crate::physical_blob_journeys::blob_reclaim::request,
     worth_store_testkit_store::fixture::admitted_blob_scope,
+    worth_store_testkit_store::fixture::durability_with_wal_segment_bytes,
     worth_store_testkit_store::fixture::serving_from_initialization,
     worth_store_testkit_store::fixture::serving_from_initialization_with_wal_segment_bytes,
     worth_store_testkit_store::fixture::serving_from_open,
-    worth_store_testkit_store::fixture::serving_from_open_with_wal_segment_bytes,
     worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
 };
 
@@ -43,11 +43,12 @@ pub(crate) fn assert_killed_reclaim(role: &'static str, dropped: bool) {
     let aged = role == AGED_RESERVATION;
     let reservation_only = role == "crash-reclaim-reservation" || aged;
     let world = kill_at(role, std::time::Duration::from_secs(180));
-    recover_closed_store(&world.root);
     let serving = if aged {
-        serving_from_open_with_wal_segment_bytes(&world.root, SHORT_WAL_SEGMENT_BYTES)
+        recover_with_durability(&world.root, |media| {
+            durability_with_wal_segment_bytes(media, SHORT_WAL_SEGMENT_BYTES)
+        })
     } else {
-        serving_from_open(&world.root)
+        recover_store(&world.root)
     };
     let scope = admitted_blob_scope(SCOPE_KEY);
     assert!(matches!(
@@ -176,7 +177,9 @@ pub(crate) fn assert_killed_reclaim(role: &'static str, dropped: bool) {
         )
         .unwrap();
         let serving = if aged {
-            serving_from_open_with_wal_segment_bytes(&world.root, SHORT_WAL_SEGMENT_BYTES)
+            recover_with_durability(&world.root, |media| {
+                durability_with_wal_segment_bytes(media, SHORT_WAL_SEGMENT_BYTES)
+            })
         } else {
             serving_from_open(&world.root)
         };
@@ -188,8 +191,9 @@ pub(crate) fn assert_killed_reclaim(role: &'static str, dropped: bool) {
                 reserved_record.expect("selected reservation has an identity"),
             );
             serving.close();
-            recover_closed_store(&world.root);
-            serving_from_open_with_wal_segment_bytes(&world.root, SHORT_WAL_SEGMENT_BYTES)
+            recover_with_durability(&world.root, |media| {
+                durability_with_wal_segment_bytes(media, SHORT_WAL_SEGMENT_BYTES)
+            })
         } else {
             serving
         };

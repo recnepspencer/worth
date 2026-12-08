@@ -36,7 +36,7 @@ impl QualifiedFilesystemMedia {
 
 /// The one construction of a durability admission basis, shared by ordinary
 /// open and recovery so both derive the same identity from the same media.
-#[cfg(any(feature = "store-runtime-owner", feature = "recovery-runtime-owner"))]
+#[cfg(feature = "store-runtime-owner")]
 pub(super) fn durability_admission_basis(
     store: worth_store_physical_format::store_namespace::StableStoreIdentity,
     binding: &super::qualification_basis::RootProfileBinding,

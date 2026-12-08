@@ -62,8 +62,6 @@ pub(crate) mod blob_digest_corruption;
 pub(crate) mod blob_expiry;
 #[path = "blob_expiry_crash/mod.rs"]
 pub(crate) mod blob_expiry_crash;
-#[path = "blob_expiry_recovery_negative/mod.rs"]
-pub(crate) mod blob_expiry_recovery_negative;
 #[path = "blob_frontier/mod.rs"]
 pub(crate) mod blob_frontier;
 #[path = "blob_frontier_crash/mod.rs"]

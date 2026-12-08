@@ -135,26 +135,6 @@ const COURTS: &[(&str, &str)] = &[
         "worth_store_court_physical_format_integrity",
     ),
     (
-        "worth-store-court-store-replication-recovery",
-        "worth_store_court_store_replication_recovery",
-    ),
-    (
-        "worth-store-court-store-replication-phase-eight-process",
-        "worth_store_court_store_replication_phase_eight_process",
-    ),
-    (
-        "worth-store-court-store-replication-production-entry-certified-release-serving",
-        "worth_store_court_store_replication_production_entry_certified_release_serving",
-    ),
-    (
-        "worth-store-court-store-replication-production-entry-accumulator-only-pending-wal",
-        "worth_store_court_store_replication_production_entry_accumulator_only_pending_wal",
-    ),
-    (
-        "worth-store-court-store-replication-production-entry-production-custody-serving",
-        "worth_store_court_store_replication_production_entry_production_custody_serving",
-    ),
-    (
         "worth-store-court-store-replication-store-physical-blob-journeys",
         "worth_store_court_store_replication_store_physical_blob_journeys",
     ),

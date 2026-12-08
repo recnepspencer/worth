@@ -16,8 +16,6 @@ use crate::physical_runtime::work::{
 
 mod checkpoint;
 pub(in crate::physical_runtime::work::execution::settlement) mod publication;
-#[cfg(feature = "recovery-runtime-owner")]
-mod recovery;
 mod wal;
 mod wal_reclamation;
 
@@ -89,16 +87,6 @@ pub(super) fn classify(
                 dispatched, physical, coordinate, completion,
             )
         }
-        #[cfg(feature = "recovery-runtime-owner")]
-        PhysicalExecutorOutcome::RecoveryStagingCompleted {
-            physical,
-            completion,
-        } if dispatched.matches_recovery_staging(&physical) => {
-            PhysicalWorkSettlementEvidence::RecoveryStaging {
-                physical,
-                completion,
-            }
-        }
         PhysicalExecutorOutcome::PublicationEffectCompleted {
             physical,
             completion,
@@ -145,15 +133,6 @@ pub(super) fn classify(
             coordinate,
         } if dispatched.matches_new_artifact_indeterminate(&physical, coordinate) => {
             publication::indeterminate_new_artifact(dispatched, physical, coordinate)
-        }
-        #[cfg(feature = "recovery-runtime-owner")]
-        PhysicalExecutorOutcome::RecoveryStagingIndeterminate(physical)
-            if dispatched.matches_recovery_staging_indeterminate(&physical) =>
-        {
-            let coordinate = dispatched
-                .coordinate()
-                .expect("recovery staging work has one exact coordinate");
-            recovery::indeterminate_recovery_staging(dispatched, physical, coordinate)
         }
         PhysicalExecutorOutcome::PublicationEffectIndeterminate(physical)
             if dispatched.matches_publication_effect_indeterminate(&physical) =>

@@ -155,7 +155,7 @@ impl RecordFramePorts {
         self.pool.begin_operation(scope, bytes)
     }
 
-    #[cfg(any(test, feature = "recovery-runtime-owner"))]
+    #[cfg(test)]
     pub(in crate::physical_runtime) fn restrict_recovery_operation_bytes(
         &self,
         ceiling: u64,

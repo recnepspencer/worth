@@ -196,7 +196,7 @@ Lint-allowance qualification is a separate refusal probe. Adding `-A unreachable
 | Nested compiler-call source boundary | `test_source_scan.py`, `test_rust_calls.py`, `test_workspace.py` |
 | LLVM totals and helper attribution | `test_llvm_measure.py`, `test_llvm_artifacts.py`, `test_llvm_bulk.py`, `llvm_probe.py`, `test_logs.py` |
 | CPU/slots and generated policy | `test_account.py`, `test_account_windows.py`, `test_telemetry.py`, `test_measured_slots.py`, `test_policy_catalog.py`, `test_slot_policy_catalog.py`, `test_reservations.py` |
-| Repeated construction observations | `test_telemetry.py`; Store recovery-runtime court setup recorder tests |
+| Repeated construction observations | `test_telemetry.py` |
 | Sleep, timeout and polling census | `test_source_scan.py` |
 | Exact nonignored selection and execution | `test_coverage.py`, `test_complete_coverage.py`, `test_executed_coverage.py`, `test_doc_contracts.py` |
 | Full attempt history and selective repair provenance | `test_capture_report.py`, `test_verification_lineage.py`, `test_evidence_index.py` |

@@ -4,7 +4,6 @@ use open_serving::{initialize_serving, open_serving, ServingAdmission};
 mod clean_custody;
 #[path = "transition/recovered_custody.rs"]
 mod recovered_custody;
-mod recovered_residency;
 
 use crate::physical_runtime::MediaOwnedPhysicalRuntime;
 
@@ -168,7 +167,6 @@ pub(in crate::physical_runtime) fn open(
     mut recovery: Option<&mut crate::physical_runtime::recovery::RecoveryOpen>,
 ) -> RecordStoreOpenOutcome {
     let PhysicalRecordOpen {
-        recovered_checkpoint_custody,
         journal_registry,
         read_protection,
         format,
@@ -190,14 +188,14 @@ pub(in crate::physical_runtime) fn open(
     if let Err(reason) = runtime.enforce_storage_budget(access, &residency_policy, &durability) {
         return TransitionOutcome::denied(RecordStoreOpenDenial::new(runtime, reason)).into();
     }
-    let (residency, recovered_checkpoint_custody) = match recovered_residency::admit(
-        recovered_checkpoint_custody,
+    let residency = match crate::physical_runtime::instance::PhysicalResidencyOwner::admit(
         runtime.store_identity(),
         residency_policy,
     ) {
-        Ok(parts) => parts,
-        Err(reason) => {
-            return TransitionOutcome::denied(RecordStoreOpenDenial::new(runtime, reason)).into()
+        Ok(owner) => owner,
+        Err(denial) => {
+            let reason = super::super::RecordBootstrapDenial::from_residency(denial);
+            return TransitionOutcome::denied(RecordStoreOpenDenial::new(runtime, reason)).into();
         }
     };
     let read_protection =
@@ -230,7 +228,7 @@ pub(in crate::physical_runtime) fn open(
         }
     };
     let frame_ports = residency.ports().clone();
-    let mut bootstrap_allocation =
+    let bootstrap_allocation =
         match bootstrap_allocation(&frame_ports, residency.available_recovery_operation_bytes()) {
             Ok(allocation) => allocation,
             Err(reason) => {
@@ -274,23 +272,12 @@ pub(in crate::physical_runtime) fn open(
                     Err(reason) => return TransitionOutcome::denied(RecordStoreOpenDenial::new(runtime, reason)).into(),
                 }
             }
-            let candidate =
-                clean_custody::prepare(recovered_checkpoint_custody.is_some(), &checkpoint, &state);
-            let recovered = match recovered_custody::prepare(
-                recovered_checkpoint_custody,
-                candidate,
-                &runtime,
-                &state,
-                &residency,
-                &mut bootstrap_allocation,
-                recovery.as_deref(),
-            ) {
-                Ok(prepared) => prepared,
-                Err(reason) => {
-                    return TransitionOutcome::denied(RecordStoreOpenDenial::new(runtime, reason))
-                        .into()
-                }
-            };
+            let candidate = clean_custody::prepare(&checkpoint, &state);
+            if let Err(reason) = recovered_custody::validate(candidate, &state, recovery.as_deref())
+            {
+                return TransitionOutcome::denied(RecordStoreOpenDenial::new(runtime, reason))
+                    .into();
+            }
             drop(bootstrap_allocation);
             open_serving(
                 ServingAdmission {
@@ -305,7 +292,6 @@ pub(in crate::physical_runtime) fn open(
                 crate::physical_runtime::instance::OpenedCheckpointCustody {
                     checkpoint,
                     candidate,
-                    recovered,
                 },
                 recovery,
             )

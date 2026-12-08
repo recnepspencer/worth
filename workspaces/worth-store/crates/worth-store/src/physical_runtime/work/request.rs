@@ -86,24 +86,6 @@ impl PhysicalMutationWorkRequest {
         )
     }
 
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(in crate::physical_runtime) fn recovery_exact_write(
-        scope: PhysicalWorkScope,
-        semantic_basis: PhysicalWorkSemanticBasis,
-        custody: AdmittedStoreCustodyScope,
-        durability: ArtifactRangeWriteDurabilityRequirement,
-    ) -> Result<Self, PhysicalWorkSubmissionDenial> {
-        Self::new(
-            PhysicalWorkOperationFamily::ArtifactRangeWrite,
-            scope,
-            semantic_basis,
-            custody,
-            PhysicalWorkEffectClass::IdempotentExactWrite,
-            super::PhysicalWorkDurabilityRequirement::ArtifactRangeWrite(durability),
-            PhysicalWorkRecoveryDisposition::InspectionRequired,
-        )
-    }
-
     pub fn publication(
         scope: PhysicalWorkScope,
         semantic_basis: PhysicalWorkSemanticBasis,
@@ -218,23 +200,6 @@ impl PhysicalMutationWorkRequest {
         Self::new(
             PhysicalWorkOperationFamily::RootPublication,
             PhysicalWorkScope::root_publication(scope),
-            semantic_basis,
-            custody,
-            PhysicalWorkEffectClass::PublicationBoundary,
-            super::PhysicalWorkDurabilityRequirement::RootPublication,
-            PhysicalWorkRecoveryDisposition::InspectionRequired,
-        )
-    }
-
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(in crate::physical_runtime) fn recovery_root_publication(
-        scope: PhysicalWorkScope,
-        semantic_basis: PhysicalWorkSemanticBasis,
-        custody: AdmittedStoreCustodyScope,
-    ) -> Result<Self, PhysicalWorkSubmissionDenial> {
-        Self::new(
-            PhysicalWorkOperationFamily::RootPublication,
-            scope,
             semantic_basis,
             custody,
             PhysicalWorkEffectClass::PublicationBoundary,

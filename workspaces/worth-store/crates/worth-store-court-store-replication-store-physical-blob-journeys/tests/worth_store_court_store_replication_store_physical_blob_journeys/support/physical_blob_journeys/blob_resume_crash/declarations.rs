@@ -17,7 +17,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_crash::resume_token_path,
     crate::physical_blob_journeys::blob_crash::SCOPE_KEY,
@@ -37,9 +36,7 @@ pub(crate) fn resume_killed_prefix(role: &'static str) {
     .expect("caller sidecar carries one syntactically valid token");
     let wire = token.encode();
     assert_eq!(&wire[24..40], world.session.as_slice());
-    recover_closed_store(&world.root);
-
-    let serving = serving_from_open(&world.root);
+    let serving = crate::blob_crash::recovery::recover_store(&world.root);
     let scope = admitted_blob_scope(SCOPE_KEY);
     let limits =
         worth_store::physical_runtime::BlobReadLimits::new(std::num::NonZeroU64::new(128).unwrap());

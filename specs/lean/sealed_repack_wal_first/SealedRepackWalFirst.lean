@@ -8,12 +8,6 @@ Mirrors (worth-store)
                                   `commits_wal_first`          -> `commitsWalFirst`
   record_serving/publication/director/committed_staging.rs
                                   `stage_wal_durable_data`     -> `stageFrames`
-  worth-store-recovery-runtime  progression/planned/basis/derivation/pending.rs
-                                  `terminal_generation`        -> `terminal`
-  worth-store-recovery-runtime  progression/planned/basis/derivation/materialization.rs
-                                  `collect` + `compact_last`   -> `lastWriter`
-  worth-store-recovery-physics  operation_reconciliation/materialized_join.rs
-                                  `extend_published_repacks`   -> `extendPublishedRepacks`
   record_serving/publication/director/retirement_progression.rs
                                   `reclaim_pass_checked`, `retire_displaced_artifact_step`
                                                                -> `pass`
@@ -24,10 +18,6 @@ Mirrors (worth-store)
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/durable_preparation/prepared/wal_first.rs:22-100 sha256:799a80570bd22d76fcc905f02b1706d7f84c8ab72e713ed0160b91571ebee2fd
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_staging.rs:82-92 sha256:197fb7f756748b7a5596253bd576dd8845fe5e33fa4d1582ef0ffeb691af3aa5
--- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/progression/planned/basis/derivation/pending.rs:93-120 sha256:50737bb9619c28dace3ae84a68dffb02232835aa4f5ce62f5fa72cf4e65ddb02
--- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/progression/planned/basis/derivation/materialization.rs:138-143 sha256:bbfc7fa6538d755bb960a6947ef27ec3b7b9a28e924274a43820182d8bfb45ef
--- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/progression/planned/basis/derivation/materialization.rs:173-185 sha256:2094da9720e2b07427e25df61d9f40eba00fc23ce5574ff0efa56bb860a9efa8
--- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-physics/src/operation_reconciliation/materialized_join.rs:44-82 sha256:ac30debf9f98817c86b05113296c5c747084e8ca28fe80637f78cfd6c8f02793
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/displaced_retirement/retirement_progression.rs:40-64 sha256:88c96a9e7d288c8d438b0533db088be6dad6e14f24528c0cf29c5a276d383ee3
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/displaced_retirement/retirement_progression.rs:145-154 sha256:de216634497921b23f8f9095ce8967aa53fca18099e92eed954c92d9164b633c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/checkpoint/mod.rs:65-76 sha256:e8ebf2078e42f24c837c08dd83d1cf46a8df0b24299c4d0cb3b2ce4786dd3d07
