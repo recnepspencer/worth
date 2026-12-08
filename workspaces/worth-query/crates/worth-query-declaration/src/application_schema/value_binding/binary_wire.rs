@@ -36,18 +36,9 @@ pub const fn worth_binary_checked_wire_bytes(base: usize, add: usize) -> usize {
 
 mod sealed {
     pub trait Sealed {}
-    impl<T: super::DerivedBinaryWireField> Sealed for T {}
 }
 
-/// Implementation hook for the fixed-width codec emitted by `WorthBinaryValue`.
-#[doc(hidden)]
-pub trait DerivedBinaryWireField: WorthQueryDefaultValueBinding {}
-
-/// Sealed canonical fixed-width little-endian wire encoding for one field of a
-/// `#[derive(WorthBinaryValue)]` struct.
-///
-/// Implemented for fixed-width scalar carriers and structs derived from them
-/// with `WorthBinaryValue`.
+/// Sealed canonical fixed-width little-endian encoding for scalar fields.
 pub trait WorthBinaryWireField: sealed::Sealed + Sized + 'static {
     const WIRE_BYTES: usize;
 
@@ -126,30 +117,13 @@ impl_le_int_wire_field!(
     u16 => 2,
     u32 => 4,
     u64 => 8,
+    u128 => 16,
     i8 => 1,
     i16 => 2,
     i32 => 4,
     i64 => 8,
+    i128 => 16,
 );
-
-impl<const N: usize> sealed::Sealed for [u8; N] {}
-impl<const N: usize> WorthBinaryWireField for [u8; N] {
-    const WIRE_BYTES: usize = N;
-
-    fn encode_binary_field(
-        &self,
-        writer: &mut dyn BinaryValueWriter,
-    ) -> Result<(), ValueCodecDenial> {
-        writer.write(self)
-    }
-
-    fn decode_binary_field(
-        bytes: &[u8],
-        _admission: &mut ValueDecodeAdmission<'_>,
-    ) -> Result<Self, ValueCodecDenial> {
-        <[u8; N]>::try_from(bytes).map_err(|_| ValueCodecDenial::Malformed)
-    }
-}
 
 impl sealed::Sealed for CanonicalDigestId {}
 impl WorthBinaryWireField for CanonicalDigestId {

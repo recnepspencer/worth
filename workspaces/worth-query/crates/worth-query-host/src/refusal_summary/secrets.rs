@@ -51,6 +51,10 @@ impl WorthQueryUserFacingRefusal for SecretRotationDenial {
     fn user_summary(&self) -> Summary {
         match self {
             Self::AccessDenied | Self::Authorization(_) => Summary::of(Category::PermissionDenied),
+            Self::RotationAuthorizationMissing => Summary::with_message(
+                Category::Unsupported,
+                "Declare InstallableProgram::secret_rotation_authorization before rotating secret keys.",
+            ),
             Self::Execution(cause) => cause.user_summary(),
             Self::Custody(cause) => cause.user_summary(),
             Self::TargetVersionInactive => Summary::with_message(

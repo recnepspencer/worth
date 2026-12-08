@@ -23,6 +23,7 @@ mod runtime_custody;
 mod secret_custody;
 mod secret_reveal;
 use secret_custody::HomeSecretCustody;
+pub(crate) mod blob_authoring;
 
 pub mod certification_controls;
 pub mod certification_cost;
@@ -136,6 +137,7 @@ pub struct WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
     pub(crate) principal_read_reuse: super::resolution::principal_read_reuse::PrincipalReadReuse,
     pub(crate) global_principals: std::sync::OnceLock<super::resolution::GlobalPrincipalSource>,
     secrets: std::sync::OnceLock<HomeSecretCustody>,
+    blob_authoring: std::sync::OnceLock<blob_authoring::HomeBlobAuthoring<Schema>>,
     /// The Home's judge of a scoped fork's authority at each contact.
     pub(crate) scoped_effect_authority:
         std::sync::OnceLock<WorthQueryScopedEffectAuthority<Schema>>,
@@ -148,6 +150,7 @@ impl<Schema: 'static> WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
             principal_read_reuse: Default::default(),
             global_principals: std::sync::OnceLock::new(),
             secrets: std::sync::OnceLock::new(),
+            blob_authoring: std::sync::OnceLock::new(),
             scoped_effect_authority: std::sync::OnceLock::new(),
         }
     }

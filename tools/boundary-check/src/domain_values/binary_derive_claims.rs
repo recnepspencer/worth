@@ -92,7 +92,7 @@ pub(super) fn inspect_worth_binary_derive(
             && path.segments.len() == 1
             && aliases.contains(&path.segments[0].ident.to_string());
         let mut is_binary_claim = direct || local_alias;
-        if !is_binary_claim {
+        if !is_binary_claim && (has_worth_binary || has_worth_query_identity) {
             let contexts = contexts_cache.get_or_insert_with(|| {
                 sources.find_sources(source).map(|ctxs| {
                     ctxs.into_iter()
@@ -120,7 +120,7 @@ pub(super) fn inspect_worth_binary_derive(
                         }
                     }
                 }
-                Err(err) if has_worth_binary || has_worth_query_identity => {
+                Err(err) if has_worth_binary => {
                     return Err(err.clone());
                 }
                 Err(_) => {}
@@ -244,9 +244,12 @@ fn is_non_binary_known_derive(path: &syn::Path) -> bool {
     )
 }
 
-pub(super) fn derived_binary_binding_name(item: &syn::ItemStruct) -> Result<String, String> {
+pub(super) fn derived_binary_binding_name(
+    ident: &syn::Ident,
+    attrs: &[syn::Attribute],
+) -> Result<String, String> {
     let mut explicit: Option<String> = None;
-    for attr in &item.attrs {
+    for attr in attrs {
         if !attr.path().is_ident("worth_binary") && !attr.path().is_ident("worth_query") {
             continue;
         }
@@ -266,12 +269,7 @@ pub(super) fn derived_binary_binding_name(item: &syn::ItemStruct) -> Result<Stri
             }
             Ok(())
         })
-        .map_err(|error| {
-            format!(
-                "invalid WorthBinaryValue attribute on `{}`: {error}",
-                item.ident
-            )
-        })?;
+        .map_err(|error| format!("invalid WorthBinaryValue attribute on `{}`: {error}", ident))?;
     }
-    Ok(explicit.unwrap_or_else(|| format!("{}Binding", item.ident)))
+    Ok(explicit.unwrap_or_else(|| format!("{}Binding", ident)))
 }

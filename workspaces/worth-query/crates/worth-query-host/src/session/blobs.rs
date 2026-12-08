@@ -106,8 +106,7 @@ impl<'home, P: InstallableProgram> SessionBlobs<'_, 'home, P> {
             .world()
             .blob_staging()
             .abort_staged(id, blob_principal(self.session))?;
-        home.relational_blob_store()?
-            .delete(&staging_namespace(), &object_key(&id.object_bytes()))?;
+        remove_staging_entry(&home.relational_blob_store()?, &deleting)?;
         deleting.deleted();
         Ok(())
     }
@@ -141,7 +140,10 @@ impl<'home, P: InstallableProgram> SessionBlobs<'_, 'home, P> {
             home.clock().sampler().monotonic(),
             home.relational_blob_staging_bytes(),
         )?;
-        options.precondition.check(None)?;
+        options
+            .precondition
+            .check(None)
+            .map_err(super::super::application_home::storage::BlobError::from)?;
         options.precondition = BlobWritePrecondition::IfAbsent;
         let upload = store.begin_put(
             &staging_namespace(),
@@ -152,11 +154,11 @@ impl<'home, P: InstallableProgram> SessionBlobs<'_, 'home, P> {
     }
 }
 
-fn staging_namespace() -> BlobNamespace {
+pub(crate) fn staging_namespace() -> BlobNamespace {
     BlobNamespace::parse("_worth.staged").expect("the reserved staging namespace is valid")
 }
 
-fn object_key(object: &[u8; 32]) -> BlobKey {
+pub(crate) fn object_key(object: &[u8; 32]) -> BlobKey {
     use std::fmt::Write;
 
     let mut key = String::with_capacity(64);
@@ -164,4 +166,18 @@ fn object_key(object: &[u8; 32]) -> BlobKey {
         write!(&mut key, "{byte:02x}").expect("writing to a String is infallible");
     }
     BlobKey::parse(&key).expect("a hexadecimal object coordinate is a valid key")
+}
+
+pub(super) fn remove_staging_entry(
+    store: &crate::application_home::storage::BlobStore<'_>,
+    staging: &worth_runtime_world::facade::BlobStagingDeletion<'_>,
+) -> Result<(), crate::application_home::storage::BlobError> {
+    let id = staging.id();
+    let key = if staging.attempt_owned() {
+        crate::application_home::blob_authoring::lease_key(id)
+    } else {
+        object_key(&id.object_bytes())
+    };
+    store.delete(&staging_namespace(), &key)?;
+    Ok(())
 }

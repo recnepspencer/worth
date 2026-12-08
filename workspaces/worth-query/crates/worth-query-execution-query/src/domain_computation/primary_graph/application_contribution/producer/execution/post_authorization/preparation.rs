@@ -240,6 +240,7 @@ where
         None,
         None,
         None,
+        move |runtime, branch, request| runtime.producer_blob_staging(Binding::IDENTITY, phase, branch, request),
         || {
             *producer_contacts += 1;
             input_execution.record_work(WorkLedgerEvent::ProducerEvaluated, Binding::IDENTITY);

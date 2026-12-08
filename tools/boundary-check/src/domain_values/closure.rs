@@ -158,12 +158,12 @@ impl Walk<'_> {
                 match self.sources.resolve(context, &names, 0)? {
                     Definition::Builtin(name) => {
                         let kind = builtin_name(&name).ok_or("unknown builtin")?.to_owned();
-                        if arguments.len()
-                            != usize::from(matches!(
-                                kind.as_str(),
-                                "Vec" | "Box" | "Option" | "PhantomData"
-                            ))
-                        {
+                        let arity = match kind.as_str() {
+                            "Vec" | "Box" | "Option" | "PhantomData" | "BTreeSet" => 1,
+                            "BTreeMap" => 2,
+                            _ => 0,
+                        };
+                        if arguments.len() != arity {
                             return Err(format!("wrong generic arity for {name}"));
                         }
                         Ok(Term::Builtin(kind, arguments))

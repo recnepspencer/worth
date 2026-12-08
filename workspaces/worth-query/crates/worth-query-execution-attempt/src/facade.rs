@@ -21,7 +21,7 @@ pub mod ports {
 }
 
 pub mod blobs {
-    pub use crate::domain_computation::primary_graph::application_attempt::effect_program::blobs::PendingBlobAttachment;
+    pub use crate::domain_computation::primary_graph::application_attempt::effect_program::blobs::{AuthoredBlobStaging, AuthoredBlobStagings, PendingBlobAttachment};
 }
 
 pub mod read_denial {

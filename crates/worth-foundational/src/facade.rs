@@ -299,6 +299,7 @@ pub use crate::transitions::{
     FoundationalTransitionWORTHProofApiEvidence, FoundationalTransitionWORTHProofForbiddenSurface,
     FoundationalTransitionWORTHProofSurface,
 };
+pub use crate::values::blob_put::{BlobEtag, BlobPutOptions, BlobPutOptionsDenial, BlobWritePrecondition};
 pub use crate::values::{
     decode_canonical_text_hex, encode_canonical_text_hex, AggregateDefinitionIdentity,
     AggregateIdentity, AggregateLineageKind, AspectValue, CanonicalBigInt, CanonicalDate,

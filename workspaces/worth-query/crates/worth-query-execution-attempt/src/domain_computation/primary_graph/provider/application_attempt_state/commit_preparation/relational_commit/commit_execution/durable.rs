@@ -54,8 +54,8 @@ pub(super) fn commit(
     query: QueryPreparingApplicationCommit,
     allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
 ) -> Result<ApplicationCommitExecution, Stop> {
-    if query.attempt.has_blob_promotion()
-        && (query.attempt.has_conditional_definition() || !query.members.is_empty())
+    if query.attempt.has_conditional_definition()
+        && (query.attempt.has_blob_promotion() || super::coupled::blobs::has_promotions(&query.members))
     {
         return Err(Stop::PreEffectDenied(failure(
             "blob attachment requires ordinary relational publication",

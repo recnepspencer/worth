@@ -28,7 +28,8 @@ fn canonical_wire_fields_round_trip_exact_widths() {
     round_trip(-1024i16);
     round_trip(-100_000i32);
     round_trip(-9_000_000_000i64);
-    round_trip([7u8; 16]);
+    round_trip(u128::MAX);
+    round_trip(i128::MIN);
     round_trip(CanonicalDigestId::new([0x5Au8; 32]));
     round_trip(CanonicalDate {
         days_from_unix_epoch: -365,

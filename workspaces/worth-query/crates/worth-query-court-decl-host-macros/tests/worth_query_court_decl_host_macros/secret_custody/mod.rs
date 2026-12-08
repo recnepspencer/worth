@@ -1,3 +1,5 @@
+mod attachment;
+mod preferences;
 mod review;
 mod rotation;
 mod schema;
@@ -19,6 +21,7 @@ use worth_query_host::facade::{
 use worth_query_host::{Home, HomeConfig, InstallableProgram, Session};
 
 use crate::test_directory::TestDirectory;
+use preferences::AttachmentPreferences;
 use schema::*;
 
 const CANARY: &str = "vault court canary with unique plaintext";
@@ -26,7 +29,7 @@ const CANARY: &str = "vault court canary with unique plaintext";
 worth_query_authentication_method!(VaultMethod);
 worth_query_authentication_audience!(VaultAudience);
 worth_query_principal_issuer!(VaultIssuer);
-fixture_owner_authorization!(Writes for VaultSchema in Records, Account; SetTokenOp);
+fixture_owner_authorization!(Writes for VaultSchema in Records, Account; SetTokenOp, SetAttachmentOp);
 
 #[derive(Debug, WorthQuerySchema)]
 #[worth_query(
@@ -48,6 +51,7 @@ worth_query_application_program! {
             identity: "vault.v1.feature",
             query(ReadTokenBinding) { definition: ReadTokenQuery::definition(); };
             action set_token(SetTokenBinding, SetTokenDelivery, SetTokenHandler) {};
+            action set_attachment(SetAttachmentBinding, SetAttachmentDelivery, SetAttachmentHandler) {};
         }
     }
 }
@@ -76,6 +80,7 @@ impl InstallableProgram for Vault {
         };
         Some(
             BranchAuthorization::reading(owner())
+                .staging_blobs(owner())
                 .creating(owner())
                 .merging(owner()),
         )
@@ -178,6 +183,8 @@ fn authored(id: u64) -> SetToken {
 #[test]
 fn reveal_requires_both_abilities_before_opening_key_custody() {
     let refused = Home::open_memory(config()).err().unwrap();
+    use worth_query_host::facade::WorthQueryUserFacingRefusal;
+    assert!(refused.user_summary().user_message().contains("HomeConfig::with_kms_provider"));
     assert_eq!(
         refused
             .home_refusal()

@@ -129,6 +129,17 @@ impl<S, O, I, Scope> WritePort for Builder<S, O, I, Scope> {
         self.native_effects().remove_aspect_fragment(target, aspect)
     }
 
+    fn stage_blob(
+        &mut self,
+        target: &ErasedCandidate,
+        field: worth_query_declaration::facade::application_schema::fragment::ColumnIdentity,
+        bytes: &[u8],
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<(), FragmentDenial> {
+        use super::core::EffectEntityBorrowedExt as _;
+        Ok(self.stage_blob_at(target.borrowed(), field, bytes, execution)?)
+    }
+
     fn attach_content(
         &mut self,
         target: &ErasedCandidate,

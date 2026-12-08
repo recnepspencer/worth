@@ -18,7 +18,7 @@ impl BlobStaging {
         let mut state = self.lock()?;
         let mut parsed = Vec::new();
         for entry in records.chunks_exact(BLOB_RECORD_BYTES).map(record) {
-            if entry.object[..16] != self.home.bytes()
+            if (entry.object != entry.blob.digest && entry.object[..16] != self.home.bytes())
                 || parsed
                     .last()
                     .is_some_and(|prior: &BlobRecord| prior.object >= entry.object)

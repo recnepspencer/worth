@@ -4,6 +4,7 @@
 pub mod blobs {
     pub use crate::application_schema::fragment::BlobFieldColumnSelector;
     pub use crate::blobs::{BlobField, BlobFieldBinding};
+    pub use worth_foundational::facade::BlobPutOptions;
 }
 
 /// Typed entity mapping, key reduction and explicit ability declarations.

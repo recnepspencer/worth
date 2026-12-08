@@ -131,6 +131,42 @@ impl Discovery<'_> {
             origin,
         });
     }
+    fn visit_binary_value(
+        &mut self,
+        ident: &syn::Ident,
+        attrs: &[syn::Attribute],
+        generics: &syn::Generics,
+    ) {
+        let aliases = self.current_aliases();
+        match inspect_worth_binary_derive(attrs, &aliases, self.sources, self.source, &self.modules)
+        {
+            Ok(Some(origin)) => {
+                if !generics.params.is_empty() {
+                    self.refusal = Some(format!(
+                        "{}: derived domain binary value `{}` must be a concrete non-generic type",
+                        self.source, ident
+                    ));
+                    return;
+                }
+                match derived_binary_binding_name(ident, attrs) {
+                    Ok(binding) => {
+                        let value = syn::parse_str::<Type>(&ident.to_string())
+                            .expect("item ident is a valid type");
+                        self.push(binding, value, Some(origin));
+                    }
+                    Err(error) => {
+                        self.refusal = Some(format!("{}: {error}", self.source));
+                        return;
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(error) => {
+                self.refusal = Some(format!("{}: `{}`: {error}", self.source, ident));
+                return;
+            }
+        }
+    }
 }
 impl<'ast> Visit<'ast> for Discovery<'_> {
     fn visit_file(&mut self, file: &'ast syn::File) {
@@ -180,41 +216,12 @@ impl<'ast> Visit<'ast> for Discovery<'_> {
         }
     }
     fn visit_item_struct(&mut self, item: &'ast syn::ItemStruct) {
-        let aliases = self.current_aliases();
-        match inspect_worth_binary_derive(
-            &item.attrs,
-            &aliases,
-            self.sources,
-            self.source,
-            &self.modules,
-        ) {
-            Ok(Some(origin)) => {
-                if !item.generics.params.is_empty() {
-                    self.refusal = Some(format!(
-                        "{}: derived domain binary value `{}` must be a concrete non-generic struct",
-                        self.source, item.ident
-                    ));
-                    return;
-                }
-                match derived_binary_binding_name(item) {
-                    Ok(binding) => {
-                        let value = syn::parse_str::<Type>(&item.ident.to_string())
-                            .expect("struct ident is a valid type");
-                        self.push(binding, value, Some(origin));
-                    }
-                    Err(error) => {
-                        self.refusal = Some(format!("{}: {error}", self.source));
-                        return;
-                    }
-                }
-            }
-            Ok(None) => {}
-            Err(error) => {
-                self.refusal = Some(format!("{}: `{}`: {error}", self.source, item.ident));
-                return;
-            }
-        }
+        self.visit_binary_value(&item.ident, &item.attrs, &item.generics);
         syn::visit::visit_item_struct(self, item);
+    }
+    fn visit_item_enum(&mut self, item: &'ast syn::ItemEnum) {
+        self.visit_binary_value(&item.ident, &item.attrs, &item.generics);
+        syn::visit::visit_item_enum(self, item);
     }
     fn visit_item_impl(&mut self, item: &'ast ItemImpl) {
         let claim = canonical_binding(item) || item.items.iter().any(|member| match member {

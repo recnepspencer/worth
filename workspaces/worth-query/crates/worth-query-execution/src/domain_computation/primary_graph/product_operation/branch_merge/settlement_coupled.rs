@@ -175,9 +175,13 @@ pub(super) fn publish_settlement_coupled_with<Schema: ApplicationSchema>(
         let ready = binding
             .prepare_relational_candidate(candidate, scope, true)
             .map_err(publication_refusal)?;
-        let reserved = qualified
+        let mut reserved = qualified
             .prepare_lineage(provider, ready.planned_successor(), binding)
             .map_err(map_settlement_denial)?;
+        let ready = match reserved.take_blob_promotion() {
+            Some(promotion) => ready.with_blob_promotion(promotion),
+            None => ready,
+        };
         (
             ready.execute(execution).map_err(publication_refusal)?,
             reserved,
@@ -190,7 +194,7 @@ pub(super) fn publish_settlement_coupled_with<Schema: ApplicationSchema>(
             .bind_unsubmitted_query_proposal(proposal)
             .map_err(|_| Denial::NotAdmissible)?;
         let (candidate, qualified) = qualify(proposal)?;
-        let reserved = qualified
+        let mut reserved = qualified
             .prepare_lineage(provider, &pending.planned_successor(), binding)
             .map_err(map_settlement_denial)?;
         let rows = reserved
@@ -234,6 +238,10 @@ pub(super) fn publish_settlement_coupled_with<Schema: ApplicationSchema>(
                 Ok(()) => return Err(Denial::NotAdmissible.into()),
                 Err(effects) => return Err(unpublished(effects, reserved)),
             },
+        };
+        let ready = match reserved.take_blob_promotion() {
+            Some(promotion) => ready.with_blob_promotion(promotion),
+            None => ready,
         };
         let outcome = execute_durable(
             binding.publication().clone(),

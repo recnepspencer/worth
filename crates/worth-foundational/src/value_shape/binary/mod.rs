@@ -17,6 +17,8 @@ pub trait BinaryValueWriter {
 /// a platform trait on that value. No Serde or Query trait is required.
 pub trait BinaryValueDelegate {
     type Value: 'static;
+    /// Minimum size of an admitted payload. A zero-width descriptor must declare it.
+    const MINIMUM_WIRE_BYTES: usize = 1;
     const MAXIMUM_WIRE_BYTES: usize;
 
     /// Emit only the owner's canonical, versioned representation.
@@ -30,7 +32,9 @@ pub trait BinaryValueDelegate {
 
 fn maximum<Delegate: BinaryValueDelegate>() -> Result<usize, D> {
     let maximum = Delegate::MAXIMUM_WIRE_BYTES;
-    if maximum == 0 || maximum > crate::values::InlineBytes::MAXIMUM_LENGTH {
+    if maximum < Delegate::MINIMUM_WIRE_BYTES
+        || maximum > crate::values::InlineBytes::MAXIMUM_LENGTH
+    {
         return Err(D::UnsupportedShape);
     }
     Ok(maximum)

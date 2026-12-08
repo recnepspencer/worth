@@ -143,3 +143,19 @@ macro_rules! __worth_query_native_scalars {
         )+
     };
 }
+
+/// Registers the canonical bindings emitted by `#[derive(WorthBinaryValue)]`
+/// on a fragment's binding set.
+#[macro_export]
+macro_rules! worth_query_binary_bindings {
+    ($Codecs:ty; $($Value:ty),+ $(,)?) => {
+        $(
+            impl $crate::facade::application_schema::fragment::Scalar<$Value> for $Codecs
+            where
+                $Value: $crate::facade::application_schema::DerivedBinaryColumn,
+            {
+                type Binding = <$Value as $crate::facade::application_schema::WorthQueryDefaultValueBinding>::Binding;
+            }
+        )+
+    };
+}

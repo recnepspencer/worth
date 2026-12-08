@@ -49,7 +49,7 @@ fn malformed_binary_values_are_refused() {
         ),
         (
             "#[worth_query(identity = \"a.v1\")] enum NotStruct { A }",
-            "enums are not supported",
+            "needs an explicit #[worth_binary(tag = N)]",
         ),
         (
             "#[worth_query(identity = \"a.v1\")] union NotStruct { a: u32 }",
@@ -73,26 +73,25 @@ fn malformed_binary_values_are_refused() {
 #[test]
 fn valid_binary_value_expands_with_version_hygiene_and_default_binding() {
     let input = syn::parse_str(
-        "#[worth_query(identity = \"shopfloor.query_box.v1\", version = 2, validate = check_box)] \
-         pub struct QueryBox2D { pub min_x: i64, pub min_y: i64, pub max_x: i64, pub max_y: i64 }",
+        "#[worth_query(identity = \"shipping.window.v2\", version = 2, validate = check_window)] \
+         pub struct ShippingWindow { pub start: i64, pub duration: i64 }",
     )
     .unwrap();
     let expanded = expand(&input).unwrap().to_string();
     assert!(
-        expanded.contains("pub struct QueryBox2DBinding"),
+        expanded.contains("pub struct ShippingWindowBinding"),
         "{expanded}"
     );
-    assert!(expanded.contains("BinaryValueDelegate"), "{expanded}");
+    assert!(expanded.contains("DerivedBinaryDelegate"), "{expanded}");
     assert!(
         expanded.contains("WorthQueryDefaultValueBinding"),
         "{expanded}"
     );
-    assert!(expanded.contains("UnsupportedVersion"), "{expanded}");
     assert!(
-        expanded.contains("worth_binary_checked_wire_bytes"),
+        expanded.contains("MAXIMUM_WIRE_BYTES"),
         "{expanded}"
     );
-    assert!(expanded.contains("check_box"), "{expanded}");
+    assert!(expanded.contains("check_window"), "{expanded}");
 
     let target_dx = syn::parse_str(
         "#[worth_binary(namespace = \"daymark.focus_window\", version = 3)] \
@@ -119,7 +118,7 @@ fn raw_identifier_and_tuple_struct_expand_cleanly() {
         "{expanded}"
     );
     assert!(
-        expanded.contains("0 :") && expanded.contains("1 :") && expanded.contains(". 0"),
+        expanded.contains("0 :") && expanded.contains("1 :"),
         "{expanded}"
     );
     let unit = syn::parse_str(

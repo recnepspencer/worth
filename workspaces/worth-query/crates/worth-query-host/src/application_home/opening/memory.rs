@@ -103,6 +103,7 @@ where
                 transaction_taps: std::sync::Arc::default(),
                 durable_historical_bases: std::sync::OnceLock::new(),
                 memory_historical_bases: std::sync::OnceLock::new(),
+                blob_staging_bytes: request.storage_budget.relational_blob_staging_bytes(),
                 memory_blobs: std::sync::OnceLock::new(),
                 retained_branch_custody: std::sync::Mutex::default(),
                 branch_authorization: request.branch_authorization,

@@ -19,7 +19,7 @@
 //! ```
 //!
 //! `#[derive(WorthBinaryValue)]` round-trips named, tuple, and unit structs over
-//! sealed fixed-width canonical fields, version bytes, admission metering, and
+//! sealed fixed-width canonical fields, admission metering, and
 //! domain validators:
 //!
 //! ```
@@ -53,7 +53,7 @@
 //! }
 //!
 //! #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-//! #[worth_query(identity = "doc.binary.box2d.v1", version = 2, validate = check_box)]
+//! #[worth_query(identity = "doc.binary.box2d.v2", version = 2, validate = check_box)]
 //! pub struct QueryBox2D {
 //!     pub min_x: i64,
 //!     pub min_y: i64,
@@ -85,21 +85,9 @@
 //! };
 //! let raw = QueryBox2DBinding::encode(&sample).unwrap();
 //! let ApplicationValue::InlineBytes(ref ib) = raw else { panic!("expected InlineBytes") };
-//! assert_eq!(ib.as_bytes()[0], 2u8);
-//! assert_eq!(ib.as_bytes().len(), 1 + 4 * 8 + 8 + 4 + 8 + 12 + 4 + 8 + 16 + 1);
+//! assert_eq!(&ib.as_bytes()[..8], &(-10i64).to_le_bytes());
+//! assert_eq!(ib.as_bytes().len(), 4 * 8 + 8 + 4 + 8 + 12 + 4 + 8 + 16 + 1);
 //! assert_eq!(QueryBox2DBinding::decode(&raw).unwrap(), sample);
-//!
-//! // Version mismatch refuses with UnsupportedVersion.
-//! let mut wrong_ver = ib.as_bytes().to_vec();
-//! wrong_ver[0] = 3;
-//! let wrong_ver = ApplicationValue::InlineBytes(InlineBytes::try_new(wrong_ver).unwrap());
-//! assert!(matches!(
-//!     QueryBox2DBinding::decode(&wrong_ver),
-//!     Err(ApplicationValueDecodeDenial::Canonical {
-//!         cause: ValueCodecDenial::UnsupportedVersion { expected: 2, observed: 3 },
-//!         ..
-//!     })
-//! ));
 //!
 //! // Truncated bytes refuse with Malformed.
 //! let short = ApplicationValue::InlineBytes(
@@ -182,7 +170,7 @@
 //! }
 //! ```
 //!
-//! Unbounded `String` fields fail to compile:
+//! Variable-length fields require an explicit `max_bytes` ceiling:
 //!
 //! ```compile_fail,E0277
 //! use worth_query_decl::facade::WorthBinaryValue;

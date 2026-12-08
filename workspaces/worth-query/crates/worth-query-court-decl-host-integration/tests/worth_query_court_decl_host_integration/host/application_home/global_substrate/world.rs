@@ -125,6 +125,20 @@ impl World {
         clock: WorthQueryAdmissionClock,
         authorization: Option<BranchAuthorization<SettingsSchema>>,
     ) -> Self {
+        Self::open_configured(path, initialize, clock, authorization, false)
+    }
+
+    pub(super) fn open_with_projection(path: Option<&Path>, initialize: bool) -> Self {
+        Self::open_configured(path, initialize, WorthQueryAdmissionClock::system(), None, true)
+    }
+
+    fn open_configured(
+        path: Option<&Path>,
+        initialize: bool,
+        clock: WorthQueryAdmissionClock,
+        authorization: Option<BranchAuthorization<SettingsSchema>>,
+        install_projection: bool,
+    ) -> Self {
         let assets = AttachAssetHandler::default();
         let (projection, reclaimed) = super::cross_branch::projection::declare();
         let config = WorthQueryHomeConfig::new(
@@ -143,6 +157,11 @@ impl World {
         let config = match authorization {
             Some(authorization) => config.with_branch_authorization(authorization),
             None => config,
+        };
+        let config = if install_projection {
+            config.with_cross_branch_projection(&projection)
+        } else {
+            config
         };
         let home = match path {
             Some(path) => Home::open_directory(path, config),

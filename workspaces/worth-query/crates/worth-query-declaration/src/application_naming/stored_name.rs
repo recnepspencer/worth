@@ -62,6 +62,12 @@ impl std::fmt::Display for StoredNameDenial {
 
 impl std::error::Error for StoredNameDenial {}
 
+impl<K: WorthQueryNamedKind> WorthQueryName<K> {
+    /// Width of the versioned stored name for this kind, in UTF-8 bytes.
+    pub const MAXIMUM_WIRE_BYTES: usize =
+        NAME_FAMILY.len() + 5 + subject_name_of::<K>().len() + Self::BYTE_LEN * 2;
+}
+
 /// The stored text of `name` as a name of kind `K`.
 pub(crate) fn encode_name<K: WorthQueryNamedKind>(
     name: &WorthQueryName<K>,

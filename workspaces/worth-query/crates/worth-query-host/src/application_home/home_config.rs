@@ -82,6 +82,7 @@ where
     pub(super) external_effect_transport:
         Option<std::sync::Arc<dyn WorthQueryExternalEffectTransport>>,
     pub(super) kms_provider: super::secret_custody::HomeKeyProvider,
+    pub(super) cross_branch: super::cross_branch::ConfiguredProjections<Schema, Program>,
     pub(super) branch_authorization: Option<super::branch_catalog::BranchAuthorization<Schema>>,
     pub(super) fork_authorization: Option<super::environment_fork::ForkAuthorization<Schema>>,
     pub(super) initial_state: InitialStateFn<'authoring, Schema>,
@@ -134,6 +135,7 @@ where
             merge_policies: None,
             external_effect_transport: None,
             kms_provider: None,
+            cross_branch: Default::default(),
             branch_authorization: None,
             fork_authorization: None,
             initial_state: Box::new(|_, _, _| Ok(())),

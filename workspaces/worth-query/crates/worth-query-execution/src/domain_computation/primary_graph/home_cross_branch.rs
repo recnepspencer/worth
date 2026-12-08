@@ -40,8 +40,13 @@ pub fn install_cross_branch_projection<S, P>(
     projection: &Arc<WorthQueryCrossBranchProjection<P>>,
     journaled: Vec<Vec<u8>>,
     execution: &ExecutionRequest<'_, '_>,
+    register: impl FnOnce(
+        Arc<dyn worth_runtime_world::facade::RuntimeWorldHeadMoveProvider>,
+        Box<dyn FnOnce() + 'static>,
+    ) -> bool,
 ) -> Result<CrossBranchJournalCheck, WorthQueryCrossBranchInstallDenial>
 where
+    S: 'static,
     P: WorthCrossBranchProjectionSpec + Send + Sync + 'static,
 {
     use WorthQueryCrossBranchInstallDenial as Denial;
@@ -52,7 +57,6 @@ where
         return Err(Denial::KeyScopeMismatch);
     }
     let heads = installed_heads(application, execution)?;
-    let ports = home_world_ports(application);
     let handle = application
         .inner
         .retain_primary_graph_integration_handle()
@@ -98,18 +102,18 @@ where
         ),
     };
     // Dropped unconfirmed on any refusal below, the install is withdrawn.
-    let pending: PendingCrossBranchInstall<'_, P> = projection
+    let pending: PendingCrossBranchInstall<P> = projection
         .install(heads, port, loader)
         .map_err(Denial::Rebuild)?;
-    if !ports
-        .branch_port()
-        .install_head_move_provider(projection.clone())
-    {
+    let projection = Arc::clone(projection);
+    let global = global.filter(|_| projection.key_scope_names().is_some()).cloned();
+    if !register(projection.clone(), Box::new(move || {
+        pending.confirm();
+        if let Some(global) = global {
+            global.register_cross_branch_custody(projection);
+        }
+    })) {
         return Err(Denial::WorldAlreadyAdmitting);
-    }
-    pending.confirm();
-    if let Some(global) = global.filter(|_| projection.key_scope_names().is_some()) {
-        global.register_cross_branch_custody(projection.clone());
     }
     Ok(checked)
 }

@@ -20,6 +20,7 @@ pub(super) struct ServingHomeState<Schema, Program> {
     environments: Arc<crate::application_home::environment_fork::EnvironmentForks>,
     durable_historical_bases: OnceLock<DurableHistoricalBasisStore>,
     memory_historical_bases: OnceLock<MemoryHistoricalBasisStore>,
+    blob_staging_bytes: u64,
     memory_blobs: OnceLock<worth_store_application::MemoryBlobStore>,
     retained_branch_custody: Mutex<super::super::historical_cursor::RetainedBranchCustody>,
 }
@@ -50,6 +51,7 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
             environments,
             durable_historical_bases,
             memory_historical_bases,
+            blob_staging_bytes,
             memory_blobs,
             retained_branch_custody,
             branch_authorization,
@@ -74,7 +76,8 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
                 environments,
                 durable_historical_bases,
                 memory_historical_bases,
-                memory_blobs,
+                blob_staging_bytes,
+            memory_blobs,
                 retained_branch_custody,
             },
         )
@@ -101,6 +104,7 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
             environments,
             durable_historical_bases,
             memory_historical_bases,
+            blob_staging_bytes,
             memory_blobs,
             retained_branch_custody,
         } = self;
@@ -121,6 +125,7 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
             environments,
             durable_historical_bases,
             memory_historical_bases,
+            blob_staging_bytes,
             memory_blobs,
             retained_branch_custody,
             branch_authorization,

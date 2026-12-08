@@ -147,6 +147,7 @@ where
             None,
             runtime.installed_schema().value_bindings(),
             runtime.secret_custody(),
+            None,
         )
         .map_err(WorkflowApprovalBodyDenial::Handler)?,
     )?;

@@ -101,15 +101,20 @@ pub mod application_naming {
     pub use worth_query_declaration::facade::application_naming::*;
     pub use worth_query_macros::{ApplicationNameDiscriminator, WorthQueryNameRole};
 }
+pub use application_naming::{
+    ApplicationNameDiscriminator, OccurrencePath, WorthQueryName, WorthQueryNameRole,
+};
+pub use application_schema::{CanonicalF32, CanonicalF64, InlineBytes};
 pub use worth_query_declaration::facade::cross_branch_projection;
+pub use blobs::{BlobField, BlobPutOptions};
 
 /// Declare and select a relational blob field.
 pub mod blobs {
-    pub use worth_query_declaration::facade::blobs::{BlobField, BlobFieldColumnSelector};
+    pub use worth_query_declaration::facade::blobs::{BlobField, BlobFieldColumnSelector, BlobPutOptions};
 }
 pub use worth_query_declaration::{
     worth_query_ability, worth_query_access_fragment, worth_query_application_query,
-    worth_query_authentication_audience, worth_query_authentication_method, worth_query_capability,
+    worth_query_authentication_audience, worth_query_authentication_method, worth_query_binary_bindings, worth_query_capability,
     worth_query_capability_context, worth_query_capability_context_entity_slot,
     worth_query_capability_provenance, worth_query_conditional_node, worth_query_default_build_id,
     worth_query_disclosure_classification, worth_query_effect, worth_query_feature_spec,

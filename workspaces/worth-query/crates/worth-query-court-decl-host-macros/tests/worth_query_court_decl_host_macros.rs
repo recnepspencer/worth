@@ -1,6 +1,10 @@
 //! A small task board declared through the Query derives and run end to end.
 #![forbid(unsafe_code)]
 #![recursion_limit = "256"]
+#[path = "worth_query_court_decl_host_macros/binary_columns.rs"]
+mod binary_columns;
+#[path = "worth_query_court_decl_host_macros/binary_columns_compile.rs"]
+mod binary_columns_compile;
 #[path = "worth_query_court_decl_host_macros/fresh_relation_dx/mod.rs"]
 mod fresh_relation_dx;
 #[path = "worth_query_court_decl_host_macros/gate_zero_cad_feature.rs"]

@@ -9,6 +9,7 @@ use worth_foundational::time::MonotonicInstant;
 pub struct BlobStagingDeletion<'home> {
     owner: &'home BlobStaging,
     id: StagedBlobId,
+    attempt_owned: bool,
     deleted: bool,
 }
 
@@ -46,6 +47,7 @@ impl BlobStaging {
             }
             _ => None,
         };
+        let attempt_owned = lease.attempt_owned;
         state.sweep_cursor = Some(id);
         let Some(digest) = selected else {
             return Ok(None);
@@ -54,6 +56,7 @@ impl BlobStaging {
         Ok(Some(BlobStagingDeletion {
             owner: self,
             id,
+            attempt_owned,
             deleted: false,
         }))
     }
@@ -74,10 +77,12 @@ impl BlobStaging {
         let LeasePhase::Ready(digest) = lease.phase else {
             return Err(BlobStageDenial::Unavailable);
         };
+        let attempt_owned = lease.attempt_owned;
         lease.phase = LeasePhase::Sweeping(digest);
         Ok(BlobStagingDeletion {
             owner: self,
             id,
+            attempt_owned,
             deleted: false,
         })
     }
@@ -86,6 +91,10 @@ impl BlobStaging {
 impl BlobStagingDeletion<'_> {
     pub const fn id(&self) -> StagedBlobId {
         self.id
+    }
+
+    pub const fn attempt_owned(&self) -> bool {
+        self.attempt_owned
     }
 
     pub fn deleted(mut self) {

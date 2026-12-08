@@ -171,6 +171,7 @@ pub(in crate::application_home) fn finish_service<
         attachment: Default::default(),
         query,
         global,
+        blob_staging_bytes: dir_home.storage().storage_budget().relational_blob_staging_bytes(),
         directory: Some(super::super::runtime::ErasedDirectoryHome::new(dir_home)),
         directory_path: std::sync::OnceLock::new(),
         checkpoint_limits,

@@ -40,7 +40,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> SessionSecrets<'_,
         new_version: KeyVersion,
     ) -> Result<SecretRotationReport, SecretRotationDenial> {
         use SecretRotationDenial as Denial;
-        let authorization = P::secret_rotation_authorization().ok_or(Denial::AccessDenied)?;
+        let authorization = P::secret_rotation_authorization().ok_or(Denial::RotationAuthorizationMissing)?;
         let global = self.session.home.global().ok_or(Denial::AccessDenied)?;
         let principal = self.session.call_principal();
         let environment = self

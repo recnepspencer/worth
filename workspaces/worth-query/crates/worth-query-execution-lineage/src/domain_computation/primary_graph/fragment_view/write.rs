@@ -7,6 +7,7 @@ use worth_query_declaration::facade::application_schema::fragment::{
     Record, Relation,
 };
 
+mod blobs;
 mod content;
 mod one_of;
 

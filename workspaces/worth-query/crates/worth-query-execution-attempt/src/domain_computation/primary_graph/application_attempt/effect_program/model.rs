@@ -176,6 +176,8 @@ pub struct WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, S
 
 pub(crate) struct EffectAuthoringCore {
     pub(crate) blob_stagings: super::blobs::AuthoredBlobStagings,
+    pub(super) attempt_blob_staging: Option<worth_runtime_world::facade::AttemptBlobStaging>,
+    pub(super) attempt_blobs: Vec<super::blobs::AuthoredBlobField>,
     pub(super) savepoints: super::savepoint::AuthoringSavepoints,
     pub(crate) layout: Arc<super::super::super::schema_layout::WorthQueryPrimaryGraphLayout>,
     pub(crate) program: Arc<()>,
@@ -214,6 +216,8 @@ impl EffectAuthoringCore {
             content_attachments: Default::default(),
             content_denial: None,
             blob_stagings: Default::default(),
+            attempt_blob_staging: None,
+            attempt_blobs: Vec::new(),
         }
     }
 }

@@ -88,9 +88,9 @@ mod vocabulary_tests;
 
 /// Declares a versioned, fixed-width, metered `BinaryValueDelegate`,
 /// `ApplicationScalarValueBinding`, `ApplicationReadableScalarValueBinding`,
-/// `WorthQueryDefaultValueBinding`, and `WorthBinaryWireField` from a struct.
-/// For variable-length binary record columns, see the `binary: Delegate`
-/// pattern in the `worth_query_decl::worth_query_value_binding!` rustdoc.
+/// and `WorthQueryDefaultValueBinding` from a struct or explicitly tagged enum.
+/// Variable-length fields require `#[worth_binary(max_bytes = N)]`.
+/// Register the generated binding with `worth_query_binary_bindings!`.
 #[proc_macro_derive(WorthBinaryValue, attributes(worth_binary, worth_query))]
 pub fn derive_worth_binary_value(input: TokenStream) -> TokenStream {
     expand(input, binary_value::expand)

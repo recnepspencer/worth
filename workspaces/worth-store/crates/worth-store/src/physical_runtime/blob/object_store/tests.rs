@@ -36,6 +36,6 @@ fn metadata_limit_counts_key_and_value_bytes() {
     options.metadata.insert("c".to_owned(), String::new());
     assert!(matches!(
         options.validate(),
-        Err(BlobError::MetadataLimitExceeded)
+        Err(worth_foundational::facade::BlobPutOptionsDenial::MetadataLimitExceeded)
     ));
 }

@@ -12,7 +12,7 @@ pub struct ValueDecodeBounds {
 impl ValueDecodeBounds {
     /// A binary owner's finite wire policy, with no invented component limits.
     pub const fn wire_bytes(maximum: usize) -> Self {
-        assert!(maximum > 0 && maximum < usize::MAX);
+        assert!(maximum < usize::MAX);
         Self {
             maximum_wire_bytes: Some(maximum),
             maximum_string_bytes: None,
@@ -52,14 +52,11 @@ impl ValueDecodeBounds {
         maximum_sequence_length: Option<usize>,
         maximum_depth: Option<usize>,
     ) -> Option<Self> {
-        if [
-            maximum_wire_bytes,
-            maximum_string_bytes,
-            maximum_sequence_length,
-        ]
-        .into_iter()
-        .flatten()
-        .any(|maximum| maximum == 0 || maximum == usize::MAX)
+        if maximum_wire_bytes == Some(usize::MAX)
+            || [maximum_string_bytes, maximum_sequence_length]
+                .into_iter()
+                .flatten()
+                .any(|maximum| maximum == 0 || maximum == usize::MAX)
             || maximum_depth == Some(usize::MAX)
         {
             return None;
@@ -130,6 +127,8 @@ pub enum ValueCodecDenial {
     Allocation,
     Malformed,
     NonCanonical,
+    NonCanonicalEncoding,
+    TrailingBytes,
     Admission,
     UnsupportedAdmission,
     UnsupportedShape,
@@ -153,7 +152,8 @@ impl std::fmt::Display for ValueCodecDenial {
             Self::Depth => "canonical value exceeds its nesting depth bound",
             Self::Allocation => "canonical value allocation refused",
             Self::Malformed => "canonical value does not match its declared wire grammar",
-            Self::NonCanonical => "canonical value bytes are not in their declared canonical form",
+            Self::TrailingBytes => "bytes follow the complete canonical value",
+            Self::NonCanonical | Self::NonCanonicalEncoding => "canonical value bytes are not in their declared canonical form",
             Self::Admission => "canonical value request admission refused",
             Self::UnsupportedAdmission => {
                 "canonical value owner does not provide admitted decoding"

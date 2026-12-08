@@ -62,7 +62,7 @@ pub fn publish(
                 PublicationDenial::Stopped(stop) => publication_request_stop(stop),
                 PublicationDenial::Refused(no_effect) => world_no_effect(no_effect),
             })?;
-        let promotion = attempt.take_blob_promotion();
+        let promotion = super::coupled::blobs::take_promotions(attempt.take_blob_promotion(), members);
         let blob_source = promotion
             .as_ref()
             .map(|promotion| promotion.publication_source());
@@ -134,7 +134,7 @@ pub fn publish(
         };
     };
 
-    if attempt.take_blob_promotion().is_some() {
+    if attempt.has_blob_promotion() || super::coupled::blobs::has_promotions(members) {
         return Err(denied(
             "blob attachment requires ordinary relational publication",
         ));

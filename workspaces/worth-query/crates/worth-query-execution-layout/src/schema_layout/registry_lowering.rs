@@ -187,6 +187,11 @@ pub fn register_relation_to_kinds(
     integrity: &ApplicationRelationIntegrityRecord,
     entity_kinds: Option<&BTreeMap<String, KindId>>,
 ) -> Result<RelationalSchemaRegistry, WorthQuerySchemaLayoutDenial> {
+    // These platform relations only target application entities. Keep the
+    // reserved coordinate unregistered when the schema has no legal target.
+    if to_kinds.is_empty() {
+        return Ok(registry);
+    }
     register_relation_to_kinds_with_contracts(
         registry,
         schema_id,

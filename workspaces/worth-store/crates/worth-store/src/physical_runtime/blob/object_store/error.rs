@@ -69,3 +69,13 @@ impl From<BlobError> for io::Error {
         Self::new(kind, error)
     }
 }
+
+impl From<worth_foundational::facade::BlobPutOptionsDenial> for BlobError {
+    fn from(denial: worth_foundational::facade::BlobPutOptionsDenial) -> Self {
+        use worth_foundational::facade::BlobPutOptionsDenial;
+        match denial {
+            BlobPutOptionsDenial::PreconditionFailed => Self::PreconditionFailed,
+            BlobPutOptionsDenial::MetadataLimitExceeded => Self::MetadataLimitExceeded,
+        }
+    }
+}

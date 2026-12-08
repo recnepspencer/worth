@@ -108,6 +108,7 @@ where
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<P::Schema, P>> {
         let config = config
             .checking_merge_policies()
+            .with_program_branch_authorization()
             .with_program_fork_authorization();
         WorthQueryApplicationHome::open_directory(path, config).map(|home| Self { home })
     }
@@ -117,6 +118,7 @@ where
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<P::Schema, P>> {
         let config = config
             .checking_merge_policies()
+            .with_program_branch_authorization()
             .with_program_fork_authorization();
         WorthQueryApplicationHome::open_memory(config).map(|home| Self { home })
     }

@@ -254,14 +254,14 @@ fn qbox(min_x: i64, min_y: i64, max_x: i64, max_y: i64) -> QueryBox2D {
 }
 
 #[test]
-fn derived_binary_value_enforces_version_length_admission_canonical_and_validation() {
+fn derived_binary_value_validates_fixed_width_and_admission() {
     let valid = qbox(-10, -20, 30, 40);
     let encoded = QueryBox2DBinding::encode(&valid).unwrap();
     let ApplicationValue::InlineBytes(ref raw) = encoded else {
         panic!("expected InlineBytes");
     };
-    assert_eq!(raw.as_bytes().len(), 33);
-    assert_eq!(raw.as_bytes()[0], 1);
+    assert_eq!(raw.as_bytes().len(), 32);
+    assert_eq!(&raw.as_bytes()[..8], &(-10i64).to_le_bytes());
     assert_eq!(QueryBox2DBinding::decode(&encoded).unwrap(), valid);
 
     // Admission refusal propagates cleanly.
@@ -275,28 +275,13 @@ fn derived_binary_value_enforces_version_length_admission_canonical_and_validati
         })
     ));
 
-    // Version mismatch -> UnsupportedVersion.
-    let mut bad_ver = raw.as_bytes().to_vec();
-    bad_ver[0] = 9;
-    let bad_ver = ApplicationValue::InlineBytes(InlineBytes::try_new(bad_ver).unwrap());
-    assert!(matches!(
-        QueryBox2DBinding::decode(&bad_ver),
-        Err(ApplicationValueDecodeDenial::Canonical {
-            cause: ValueCodecDenial::UnsupportedVersion {
-                expected: 1,
-                observed: 9
-            },
-            ..
-        })
-    ));
-
     // Invalid domain value refused on both encode and decode.
     assert!(matches!(
         QueryBox2DBinding::encode(&qbox(5, 0, 5, 10)),
         Err(ApplicationValueEncodeDenial::Validation(v))
             if v.reason() == "box must have positive area"
     ));
-    let mut bad_payload = vec![1u8];
+    let mut bad_payload = Vec::new();
     for n in [5i64, 0, 5, 10] {
         bad_payload.extend_from_slice(&n.to_le_bytes());
     }

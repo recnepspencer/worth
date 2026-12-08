@@ -29,7 +29,9 @@ impl<Schema: ApplicationSchemaComposition, Program> WorthQueryUserFacingRefusal
             Self::SchemaDeclaration(_)
             | Self::ProgramValidation(_)
             | Self::MergePolicies(_)
+            | Self::CrossBranch(_)
             | Self::Limits(_) => INTERNAL,
+            Self::BlobCustody(_) => STORAGE,
             Self::Advancement(cause) => cause.user_summary(),
             Self::Home(refused) => refused.user_summary(),
         }

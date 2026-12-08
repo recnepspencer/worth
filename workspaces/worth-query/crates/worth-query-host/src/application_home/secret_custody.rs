@@ -33,7 +33,7 @@ impl SecretHomeOpenDenial {
     pub(crate) fn summary(self) -> &'static str {
         match self {
             Self::MissingKmsProvider => {
-                "The schema declares secret fields and requires a key provider."
+                "Configure HomeConfig::with_kms_provider to open a schema with SecretField columns."
             }
             Self::EntropyUnavailable => {
                 "The memory Home could not acquire its secret custody identity."

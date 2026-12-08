@@ -87,7 +87,7 @@ impl BlobStaging {
         byte_len: u64,
     ) -> Result<BlobRef, BlobStageDenial> {
         let mut state = self.lock()?;
-        if object[..16] != self.home.bytes()
+        if (object != digest && object[..16] != self.home.bytes())
             || state.leases.contains_key(&super::StagedBlobId(object))
         {
             return Err(BlobStageDenial::Unavailable);

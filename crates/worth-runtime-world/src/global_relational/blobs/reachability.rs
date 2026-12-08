@@ -124,7 +124,8 @@ impl BlobCollection {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .leases
-                .contains_key(&super::StagedBlobId(object));
+                .values()
+                .any(|lease| lease.object == object);
             if !staged {
                 retire(object)?;
                 staging

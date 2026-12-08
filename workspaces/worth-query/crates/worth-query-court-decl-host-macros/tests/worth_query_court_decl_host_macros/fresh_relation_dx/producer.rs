@@ -52,7 +52,8 @@ preserve_action!(Update, UpdateInput, UpdateOp, UpdateBinding,
     read_relations: [Link]; links: [Link]; unlinks: [Link];
     read_fields: [NodeRow::COL.score]; writes: [NodeRow::COL.score];
     creates: [Graph]; writes_records: [GraphFacts];);
-preserve_action!(Replace, ReplaceInput, ReplaceOp, ReplaceBinding, links: [Link]; unlinks: [Link];);
+preserve_action!(Replace, ReplaceInput, ReplaceOp, ReplaceBinding,
+    links: [Link]; unlinks: [Link]; writes: [NodeRow::COL.payload];);
 
 impl OperationReads<ReplaceOp> for Link {}
 
@@ -227,6 +228,7 @@ impl OperationHandler<GraphSchema, InitialBinding> for Deriver {
                     key,
                     note: 0,
                     score: 0,
+                    payload: None,
                 },
                 &mut |_, _| Ok(()),
             )
@@ -374,6 +376,11 @@ impl OperationHandler<GraphSchema, ReplaceBinding> for Deriver {
             writer
                 .link(Link::reference(), "ac", &a, &c)
                 .map_err(execution)?;
+            if input.graph == 1 && input.left == 1 {
+                let mut view = writer.fragment(Records).map_err(execution)?;
+                view.stage_and_write_blob(&a.for_fragment(), NodeRow::COL.payload, &vec![42; 2 * 1024 * 1024])
+                    .map_err(execution)?;
+            }
         }
         writer.preserve_output::<KeptA>(&a).map_err(execution)?;
         writer.preserve_output::<KeptB>(&b).map_err(execution)?;

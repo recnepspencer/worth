@@ -10,7 +10,7 @@ use worth_query_execution_lineage::facade::ports::ApplicationInvariantProjection
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     #[allow(clippy::too_many_arguments)]
-    pub fn prepare_mutation_handler_plan_on_basis<'advance: 'authority, 'authority, Binding>(
+    pub(crate) fn prepare_mutation_handler_plan_on_basis<'advance: 'authority, 'authority, Binding>(
         &self,
         phase: &'advance WorthQueryAdvancementPhase<'advance>,
         identities: &ApplicationMutationIdentities<'_, Schema, Binding>,
@@ -39,6 +39,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             >,
         >,
         prepared_inputs: Option<PreparedMutationInputs<Schema, Binding>>,
+        blob_staging: impl FnOnce(
+            &Self,
+            crate::basis::WorthQueryProductBranch,
+            &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
+        ) -> Option<worth_runtime_world::facade::AttemptBlobStaging> + 'advance,
         on_contact: impl FnOnce(),
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, 'authority>,
     ) -> Result<
@@ -300,6 +305,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         })
                         .transpose()
                         .map_err(MutationHandlerExecutionDenial::Attempt)?;
+                    use worth_query_execution_attempt::facade::ports::CompleteReadSetInternalPort as _;
+                    let blob_staging = blob_staging(
+                        runtime,
+                        reads.lease().product().product_branch(),
+                        reads.admission().publication_request(),
+                    );
                     super::build_handler_candidate(
                         reads,
                         handler.as_ref(),
@@ -309,6 +320,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         Some(&|| runtime.issue_application_mutation_partition()),
                         runtime.installed_schema().value_bindings(),
                         runtime.secret_custody(),
+                        blob_staging,
                     )
                 })();
                 if let Ok(HandlerResult::Completed(completed)) = &mut outcome {

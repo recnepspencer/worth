@@ -100,11 +100,11 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
     /// installed. It judges commits at once; no principal reads it until the
     /// returned install is confirmed, and dropping it unconfirmed withdraws it.
     pub fn install(
-        &self,
+        self: &Arc<Self>,
         heads: CrossBranchProjectionHeads<P>,
         global: Arc<dyn CrossBranchGlobalPort>,
         loader: ProjectedHeadLoader,
-    ) -> Result<PendingCrossBranchInstall<'_, P>, CrossBranchInvariantRefusal> {
+    ) -> Result<PendingCrossBranchInstall<P>, CrossBranchInvariantRefusal> {
         let mut state = self.state();
         if state.heads.is_some() || state.installed.is_some() {
             return Err(CrossBranchInvariantRefusal {
@@ -118,7 +118,7 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
             loader: Arc::new(loader),
             admitting: false,
         });
-        Ok(PendingCrossBranchInstall::new(self))
+        Ok(PendingCrossBranchInstall::new(Arc::clone(self)))
     }
 
     /// Judges a proposed commit before Relational writes it, and keeps its

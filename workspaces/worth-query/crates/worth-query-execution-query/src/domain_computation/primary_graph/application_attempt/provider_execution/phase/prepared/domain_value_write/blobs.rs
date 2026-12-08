@@ -1,6 +1,6 @@
 //! Resolve linear attachment intents only after the retained idempotency lookup.
 use super::Denial;
-use std::collections::BTreeMap;
+use worth_query_execution_attempt::facade::blobs::{AuthoredBlobStaging, AuthoredBlobStagings};
 use std::sync::Arc;
 use worth_foundational::{facade::AspectValue, time::MonotonicInstant};
 use worth_query_declaration::facade::{
@@ -9,20 +9,21 @@ use worth_query_declaration::facade::{
 };
 use worth_query_installation::facade::WorthQueryInstalledApplicationValueBinding;
 use worth_runtime_world::facade::{
-    BlobAttachment, BlobPromotion, GlobalRelationalWorld, StagedBlobId,
+    AttemptStagingGuard, BlobAttachment, BlobPromotion, GlobalRelationalWorld,
 };
 
 pub(in super::super) struct BlobWriteAdmission {
-    staging: BTreeMap<[u8; 32], StagedBlobId>,
+    staging: AuthoredBlobStagings,
     principal: Option<[u8; 32]>,
     world: Option<Arc<GlobalRelationalWorld>>,
     now: MonotonicInstant,
     attachments: Vec<BlobAttachment>,
+    guards: Vec<AttemptStagingGuard>,
 }
 
 impl BlobWriteAdmission {
     pub(in super::super) fn new(
-        staging: BTreeMap<[u8; 32], StagedBlobId>,
+        staging: AuthoredBlobStagings,
         principal: Option<[u8; 32]>,
         world: Option<Arc<GlobalRelationalWorld>>,
         now: MonotonicInstant,
@@ -33,6 +34,7 @@ impl BlobWriteAdmission {
             world,
             now,
             attachments: Vec::new(),
+            guards: Vec::new(),
         }
     }
 
@@ -52,12 +54,18 @@ impl BlobWriteAdmission {
             .staging
             .remove(BlobFieldBinding::stored_object(&marker))
             .ok_or_else(unavailable)?;
-        let principal = self.principal.ok_or_else(unavailable)?;
-        let world = self.world.as_ref().ok_or_else(unavailable)?;
-        let attachment = world
-            .blob_staging()
-            .observe_attachment(staged, principal, self.now)
-            .map_err(|_| unavailable())?;
+        let attachment = match staged {
+            AuthoredBlobStaging::Upload(id) => {
+                let principal = self.principal.ok_or_else(unavailable)?;
+                let world = self.world.as_ref().ok_or_else(unavailable)?;
+                world.blob_staging().observe_attachment(id, principal, self.now)
+            }
+            AuthoredBlobStaging::Attempt(guard) => {
+                let attachment = guard.observe(self.now);
+                self.guards.push(guard);
+                attachment
+            }
+        }.map_err(|_| unavailable())?;
         let (object, digest, byte_len) = attachment.parts();
         *value = BlobFieldBinding::encode(&BlobFieldBinding::describe(object, digest, byte_len))
             .map_err(|_| unavailable())?;
@@ -72,7 +80,10 @@ impl BlobWriteAdmission {
         self.world
             .ok_or_else(unavailable)?
             .claim_blob_promotion(&self.attachments, self.now)
-            .map(Some)
+            .map(|mut promotion| {
+                promotion.retain_attempt_leases(self.guards);
+                Some(promotion)
+            })
             .map_err(|_| unavailable())
     }
 }

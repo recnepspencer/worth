@@ -52,18 +52,23 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         ) {
             return refused(denial);
         }
+        let staging_principal = principal.clone();
         if admission
             .allowed_graph_contract()
             .managed_index_reads()
             .is_empty()
         {
-            return self.execute_mutation_handler_report::<B>(
-                phase,
-                identities,
-                principal_identity,
-                admission,
-                allocation,
-            );
+            return match self.prepare_mutation_handler_plan_on_basis::<B>(
+                phase, identities, principal_identity, None, admission, None, None, None,
+                move |runtime, branch, request| runtime.attempt_blob_staging(
+                crate::domain_computation::primary_graph::application_runtime::blob_authoring::BlobAuthor::Action(staging_principal),
+                phase, branch, request,
+            ),
+                || {}, allocation,
+            ) {
+                Ok(prepared) => prepared.run(self, identities),
+                Err(report) => report.into_uncompleted_report(),
+            };
         }
         if let Err(denial) = admission.validate_installed_mutation_binding(
             self.installed_schema
@@ -89,6 +94,10 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             None,
             None,
             None,
+            move |runtime, branch, request| runtime.attempt_blob_staging(
+                crate::domain_computation::primary_graph::application_runtime::blob_authoring::BlobAuthor::Action(staging_principal),
+                phase, branch, request,
+            ),
             || {},
             allocation,
         ) {
@@ -183,6 +192,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 (None, access)
             }
         };
+        let staging_principal = principal.clone();
         let report = match self.prepare_mutation_handler_plan_on_basis::<B>(
             phase,
             identities,
@@ -192,6 +202,10 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             applied,
             None,
             None,
+            move |runtime, branch, request| runtime.attempt_blob_staging(
+                crate::domain_computation::primary_graph::application_runtime::blob_authoring::BlobAuthor::Action(staging_principal),
+                phase, branch, request,
+            ),
             || {},
             allocation,
         ) {

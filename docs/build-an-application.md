@@ -20,6 +20,26 @@ For a new feature, start with the **unified Target DX** (`worth_query_applicatio
 `home.session(me)`, `fork_preview` / `adopt_preview`). The lower-level builders later in this guide
 explain the underlying contracts and support specialized composition.
 
+## Choosing binary storage
+
+| Data to store | Use | How to write it |
+|---|---|---|
+| A structured value that changes as one column | `#[derive(WorthBinaryValue)]` | Register it with `worth_query_binary_bindings!(Codecs; Type)`, then write the typed value. |
+| A small buffer of raw bytes | `InlineBytes` | Construct it with `InlineBytes::try_new` and write it as a native scalar. |
+| A large payload with governed reads and chunk deduplication | `BlobField` | Call `stage_and_write_blob(&target, Row::COL.payload, &bytes)` inside the action or producer. |
+
+A structured column uses little-endian fields in declaration order. Give
+every enum variant a stable `#[worth_binary(tag = N)]`. The default tag
+representation is `u8`, and `tag_repr = u16` selects a wider field. Specify
+`max_bytes` for variable-length values. Collection counts are little-endian
+`u32`, and map and set keys must arrive in strictly ascending order.
+Use `CanonicalF32` and `CanonicalF64` for floating-point fields.
+
+An action needs the installed `StageBlob` branch ability as well as its
+ordinary write grant. A producer uses its installed output write authority.
+Matching bytes leave the target column untouched. Read a committed payload
+through `session.blobs().open_field_read((key_column, key), blob_column)`.
+
 ### Unified Application Quickstart (Target DX #1–#8)
 
 The runnable end-to-end court in
@@ -394,8 +414,8 @@ thread and must not block or move heads, and a reopened Home does not repeat
 notifications.
 
 Declare the commit boundary as an invariant member that carries the
-projection as a configured value, then install the projection right after the
-Home opens and before it serves requests:
+projection as a configured value, then pass that same projection to
+`HomeConfig::with_cross_branch_projection` so the Home installs it before serving:
 
 ```rust,ignore
 invariant(SlotCommits) {
@@ -404,8 +424,9 @@ invariant(SlotCommits) {
     configured: slot_projection: Arc<WorthQueryCrossBranchProjection<SlotsInUse>>;
 };
 
-let home = Home::open_directory(path, config_with(SlotRuntime::new(projection.clone())))?;
-home.install_cross_branch_projection(&projection)?;
+let config = config_with(SlotRuntime::new(projection.clone()))
+    .with_cross_branch_projection(&projection);
+let home = Home::open_directory(path, config)?;
 ```
 
 A refused commit fails with the invariant's domain refusal and writes nothing.
@@ -414,9 +435,7 @@ cross-branch refusal and leave the head unchanged; an undo or redo refusal is
 `UndoDenial::CrossBranchRefused { code }`. Directory Homes journal each move's
 reachability change with the move in one WAL member; installing on a reopened
 Home rebuilds the projection from every live and archived branch head and
-checks it against that journal. The rebuild is authoritative: the returned
-`CrossBranchJournalCheck` counts heads whose journaled branch count it superseded,
-which happens when a head moved while no projection was installed. A later undo, redo or fork that selects an
+checks it against that journal. The rebuild reflects the current branch inventory. A later undo, redo or fork that selects an
 older retained head maps that head's rows when it is first selected.
 
 Principals read a key's cross-branch result through the global session:
@@ -1402,49 +1421,6 @@ counter's conditional predicate is an actual consumer of this contract; the
 ratio binding is a standalone atomic example and the broken binary binding is
 a refusal fixture. See the [full ownership review and inventory](inline-atomic-content-boundary.md).
 
-Import `ContentRef` or `ContentRefId` from `worth_query_host::facade::primary_graph`.
-Use Native ContentRef for ordered identity-free numerical data, including
-splines at every size. Its digest requires the installed format and real Native
-resolver authority. The 16 MiB content frame limit refuses at admission before
-effects; it never redirects the value to InlineBytes. Representation follows
-meaning and authority, never a size threshold.
-
-The typed content door is `content(entity, content_field(Row::COL.field, Format))`.
-It returns `Result<Option<AdmittedContent<Format>>, ContentReadDenial>` on
-`DecisionReader`, `WorthQueryApplicationInvariantProjectionReader`,
-`WorthQueryApplicationOperationInvariantProjectionReader`,
-`WorthQueryComputationReader`, and `WorthQueryApplicationInvariantReadView`.
-For the invariant view, pass its own `WorthQueryApplicationInvariantEntity`;
-other readers use their resolved `WorthQueryInvariantEntityIdentity`.
-`payload()` borrows the admitted immutable bytes. An absent optional aspect or
-field returns `None`; a missing required field, missing content, mismatched
-format or invalid frame is a typed refusal. The installed field remains the
-dependency, so replacing its content identity invalidates consumers. Each read
-uses its reader's original request and work allowance. Refusals remain sticky
-through projection and invariant completion even if a callback catches them.
-The Host `primary_graph`, `application_invariants` and
-`application_contribution` facades export the content custody and denial types.
-
-A fragment view authors content without a second write path.
-`View<Writing>::attach_content(&entity, content_field(Row::COL.field, Format), &value)`
-stages the frame under the column's write grant (`writes`, `writes_records` or
-`writes_one_of`) and returns the reference the column stores. An existing
-entity's column must be writable and must have been read. Put the reference in
-the row, `EntityEdit` or one-of case field you then write; the commit publishes
-the frame with it, and a refused candidate or rolled-back savepoint discards both.
-`attach_content` adopts the frame immediately, and commit refuses an unreferenced
-attachment with `UnreferencedAttachment`, so propagate a failed write or roll
-back its savepoint.
-A content-backed `WorthQueryOneOf` case therefore switches and clears like any
-other case. `View<Reading>::read_content(&entity, content_field(..))` is the
-view's typed content door under the column's read grant. A raw candidate loan
-opened without a handler refuses with `FragmentDenial::ContentScopeUnavailable`.
-
-To author a child of an [owned relation](../workspaces/worth-query/docs/modeling/relation-laws.md#own-keyed-children),
-find it in the decision with `View<Reading>::owned_child_by_key(&owner, ElementOf, &key)`,
-return `view.target(&child)` from the decision, and pass the writing view's
-`target(&observed)` to `attach_content`, `write_one_of`, `apply_edit` or `delete`.
-
 The immutable
 `InlineBytes` carrier admits at most **4,294,967,290 payload bytes**
 (`u32::MAX - 5`). The existing native scalar frame uses a 32-bit body length;
@@ -1469,7 +1445,7 @@ Choose a representation by ownership and change granularity:
 | Link to another object | Typed relation to its actual entity |
 | Fact with an existing scalar meaning | Native scalar field |
 | Complete canonical atomic value used by pure observations | Versioned domain-value binding; one native scalar atom |
-| Ordered identity-free numerical dataset | Format-bound Native ContentRef at every size |
+| Large binary payload | Governed `BlobField` |
 
 Declare a binary atom with `worth_query_value_binding!` and `binary: OwnerDelegate`,
 plus its intrinsic `unit:` and `frame:` when applicable. The delegate implements
@@ -1565,17 +1541,14 @@ Unresolved external opaque types require a source representation the guard can
 inspect; they receive no automatic exemption. Installation independently refuses
 a mismatch between the declared domain posture, carrier and executable binding.
 
-### Canonical nested values and derived readiness
+### Canonical action inputs and derived readiness
 
-Choose [native fields, entities and typed relations](native-representations.md)
-for durable application structure first. A nested Rust value does not make its
-members independently readable or patchable. The canonical binding below is for
-an intentional identity-free, reference-free atom, an opaque owner-admitted leaf
-or a named document boundary. Record each durable exception's owner, policy,
-reason and reference guard; keep independently edited objects and links native.
-See [source subgraphs](source-subgraphs.md) for partial edits and prior state.
+Persist structured column values with [binary bindings](#choosing-binary-storage).
+Use native fields, entities and typed relations when the application needs to
+read or update their members independently. See [source subgraphs](source-subgraphs.md)
+for partial edits and prior state.
 
-An application value owner can derive
+An owner of an action input, refusal or canonical document can derive
 `worth_query_decl::facade::application_schema::WorthValue` to emit
 Serde serialization, portable wire shape, and a checked deserialization seed
 from one definition. Use those generated serialization implementations. Supported
@@ -1609,45 +1582,6 @@ external pack owner's declared input format.
 Nullable optional payloads, such as `Option<Option<T>>` or `Option<()>`, are
 refused because Serde's `null` would erase the distinction between absence and
 a present null payload. Use an externally tagged enum for that meaning.
-
-For that whole-value atom, the existing entry uses
-`worth_query_decl::facade::worth_query_value_binding!` with `scalar: String`,
-`canonical,` and an optional `validate: domain_validator` returning
-`Result<(), &'static str>`. Domain validation runs on encode and decode. Fixed
-arrays and pairs retain their actual type cardinality. Encoding checks
-structure before emitting bytes; decoding uses generated seeds and requires the
-exact canonical JSON form. There are no omitted fields or permissive defaults.
-The installed field's `canonical_contract()` exposes its shape, bounds and wire
-protocol. Nested field, enum, rename and bound changes participate in portable
-schema identity; semantic aspect revisions remain explicit. An existing domain
-representation policy may use `canonical: DOMAIN_BOUNDS`; absent policies use
-`ValueDecodeBounds::unrestricted()`, without sentinel ceilings. Known codec
-failures retain their exact `ValueCodecDenial` in
-`Canonical { binding_identity, cause }`; native cancellation retains its original
-request's stop at the owning handoff.
-
-This canonical grammar remains one native String field. Inner members have no
-native read/patch, touch, conflict or invalidation path, and serialization emits
-the complete atom. Current structured canonical bindings install in Struct
-fields; `ApplicationSchemaDeclarationBuilder::scalar_aspect_field` refuses that
-carrier. Fine native field reads also do not imply independent sibling-write
-transactions. See the [actual grain contract](../plans/worth-store/storage-foundation-aspect-native-gate.md#current-value-grain-contract).
-
-The [canonical binding example](../workspaces/worth-query/crates/worth-query-declaration/src/application_schema/value_binding/canonical_tests.rs)
-derives a nondefault `Span`, validates positive length in both directions and
-distinguishes grammar refusal from explicit policy refusal:
-
-<!-- illustrative -->
-```rust,ignore
-// Illustrative: not compiled.
-// The linked owner test compiles the complete binding.
-worth_query_decl::facade::worth_query_value_binding!(SpanBinding for Span {
-    identity: "tests.span.v1",
-    scalar: String,
-    canonical,
-    validate: positive,
-});
-```
 
 A field whose concrete value belongs elsewhere can use
 `#[worth_value(delegate = DomainDelegate)]`. Its existing `ValueSeedDelegate`
@@ -2146,14 +2080,11 @@ also names `::worth_query_host`.
   supported for `id` or `identity` on `WorthQueryDerivedRelation`,
   `WorthQueryFeature`, `WorthQueryProducer`, `WorthQueryReading`, and
   `WorthQuery`, and for `member = ..` on derives that accept that form.
-- `WorthBinaryValue` (`#[worth_binary(namespace = "...", version = 1)]` or
-  `#[worth_query(identity = "...")]`) on a fixed-width struct declares a
-  versioned, metered `BinaryValueDelegate`, `ApplicationScalarValueBinding`,
-  `ApplicationReadableScalarValueBinding`, `WorthQueryDefaultValueBinding`, and
-  `WorthBinaryWireField` (`worth.domain-binary.v1`), rejecting raw `f32`/`f64`,
-  unbounded fields, non-canonical field bits, version mismatches, and sizes
-  exceeding `InlineBytes::MAXIMUM_LENGTH` at compile time, with optional
-  `validate = fn_path`.
+- `WorthBinaryValue` declares a metered binary column binding for a struct or
+  explicitly tagged enum. Use `#[worth_binary(namespace = "...", version = 1)]`
+  or `#[worth_query(identity = "...")]` to name the binding. Add `max_bytes`
+  for variable-length fields and `validate = fn_path` for domain validation.
+  Register the generated binding with `worth_query_binary_bindings!`.
 - `WorthManagedIndex` (`#[worth_index(schema = ..., record = ..., source = ..., probe = ..., kind = ..., namespace = "...", version = 1)]`
   or `#[worth_query(...)]`) on a unit marker declares
   `ApplicationManagedIndexBinding<Schema>` with checked `BinarySourceTree`,

@@ -97,6 +97,22 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         self.inner.install_secret_custody(home, provider);
     }
 
+    #[doc(hidden)]
+    pub fn install_blob_authoring(
+        &self,
+        media: std::sync::Arc<dyn worth_runtime_world::facade::AttemptBlobMedia>,
+        incarnation: worth_foundational::facade::HomeIncarnation,
+        quota: u64,
+        authorize: impl Fn(
+            &worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal<Schema>,
+            &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
+            crate::facade::product::WorthQueryProductBranch,
+            &crate::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
+        ) -> bool + Send + Sync + 'static,
+    ) {
+        self.inner.install_blob_authoring(media, incarnation, quota, Box::new(authorize));
+    }
+
     pub(crate) fn inner(&self) -> &WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
         &self.inner
     }

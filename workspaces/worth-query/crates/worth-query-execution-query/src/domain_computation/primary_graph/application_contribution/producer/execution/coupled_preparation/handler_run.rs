@@ -183,6 +183,7 @@ where
             Some((before_pin, candidate)),
             own_outputs,
             prepared_inputs,
+            move |runtime, branch, request| runtime.producer_blob_staging(Binding::IDENTITY, phase, branch, request),
             || {
                 execution.record_work(WorkLedgerEvent::ProducerEvaluated, Binding::IDENTITY);
                 contact_observation::record(runtime.authority_identity().as_u64(), source.root());

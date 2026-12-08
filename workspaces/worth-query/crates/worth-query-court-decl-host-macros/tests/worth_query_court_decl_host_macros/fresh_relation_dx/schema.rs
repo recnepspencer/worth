@@ -115,6 +115,7 @@ pub struct NodeRow {
     pub key: u64,
     pub note: u64,
     pub score: u64,
+    pub payload: Option<worth_query_decl::facade::BlobField>,
 }
 
 pub const REMOVE_BASE_LINK: u64 = 3;

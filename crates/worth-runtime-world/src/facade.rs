@@ -16,7 +16,7 @@ pub use crate::durability::{
     WorldReadmissionDenial, WorldRelationalCommitEvidence,
 };
 pub use crate::global_relational::blobs::{
-    reachability_entry, BlobAttachment, BlobCollection, BlobPromotion, BlobRef, BlobSnapshotHold,
+    reachability_entry, AttemptBlobMedia, AttemptBlobStaging, AttemptStagingGuard, BlobAttachment, BlobCollection, BlobPromotion, BlobRef, BlobSnapshotHold,
     BlobStageDenial, BlobStageUpload, BlobStaging, BlobStagingDeletion, ResumableStageClaim,
     StagedBlob, StagedBlobId,
 };

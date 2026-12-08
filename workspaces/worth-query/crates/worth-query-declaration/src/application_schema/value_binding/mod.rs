@@ -23,6 +23,7 @@ pub use worth_foundational::facade::{
 mod admitted;
 #[cfg(test)]
 mod admitted_tests;
+mod binary_column;
 mod binary_wire;
 #[cfg(test)]
 mod canonical_tests;
@@ -38,7 +39,10 @@ mod scalar;
 mod structured;
 
 #[doc(hidden)]
-pub use binary_wire::DerivedBinaryWireField;
+pub use binary_column::{
+    BinaryColumnField, BinaryColumnReader, BinaryColumnShape, BinaryColumnWriter,
+    DerivedBinaryColumn, DerivedBinaryDelegate,
+};
 pub use binary_wire::{
     worth_binary_checked_wire_bytes, WorthBinaryWireField, WorthQueryDefaultValueBinding,
 };

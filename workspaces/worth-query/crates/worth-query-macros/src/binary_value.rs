@@ -1,7 +1,4 @@
-//! `#[derive(WorthBinaryValue)]`: generates a versioned, fixed-width, metered
-//! `BinaryValueDelegate`, `ApplicationScalarValueBinding`,
-//! `ApplicationReadableScalarValueBinding`, `WorthQueryDefaultValueBinding`,
-//! and `WorthBinaryWireField` from a plain Rust struct.
+//! Derives a canonical, metered binding for binary column values.
 mod emit;
 mod grammar;
 mod hygiene;

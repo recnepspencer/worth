@@ -2,19 +2,20 @@
 //! through the projection. Only the installing Home holds it.
 use super::engine::WorthQueryCrossBranchProjection;
 use super::validated::ValidatedCommits;
+use std::sync::Arc;
 use worth_query_declaration::facade::cross_branch_projection::WorthCrossBranchProjectionSpec;
 
 /// Confirm after the World installs the projection as its admission; dropped
 /// unconfirmed, nothing of the install remains and it may be installed again.
 /// A confirmed install is never withdrawn.
 #[must_use = "an unconfirmed install is withdrawn when dropped"]
-pub struct PendingCrossBranchInstall<'projection, P: WorthCrossBranchProjectionSpec> {
-    projection: &'projection WorthQueryCrossBranchProjection<P>,
+pub struct PendingCrossBranchInstall<P: WorthCrossBranchProjectionSpec> {
+    projection: Arc<WorthQueryCrossBranchProjection<P>>,
     confirmed: bool,
 }
 
-impl<'projection, P: WorthCrossBranchProjectionSpec> PendingCrossBranchInstall<'projection, P> {
-    pub(super) fn new(projection: &'projection WorthQueryCrossBranchProjection<P>) -> Self {
+impl<P: WorthCrossBranchProjectionSpec> PendingCrossBranchInstall<P> {
+    pub(super) fn new(projection: Arc<WorthQueryCrossBranchProjection<P>>) -> Self {
         Self {
             projection,
             confirmed: false,
@@ -31,7 +32,7 @@ impl<'projection, P: WorthCrossBranchProjectionSpec> PendingCrossBranchInstall<'
     }
 }
 
-impl<P: WorthCrossBranchProjectionSpec> Drop for PendingCrossBranchInstall<'_, P> {
+impl<P: WorthCrossBranchProjectionSpec> Drop for PendingCrossBranchInstall<P> {
     fn drop(&mut self) {
         if self.confirmed {
             return;

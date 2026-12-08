@@ -18,14 +18,20 @@ impl<Schema: ApplicationSchema + 'static, Program> WorthQueryApplicationHome<Sch
         authentication: WorthQueryAuthenticationEventSigningOwner<Schema>,
     ) -> Result<Self, WorthQueryWorkflowHomeBindingRefused<Schema, Spec, Program>> {
         worth_execution::run_with_execution_stack(move || {
-            let registered = match self.exclusive_inner() {
-                Some(inner) => inner.query.register_home_workflow(workflow, authentication),
-                None => Err((
-                    workflow,
-                    authentication,
-                    WorthQueryWorkflowRuntimeBindingDenial::RuntimeKeepaliveRetained,
-                )),
-            };
+            let registered = self
+                .with_exclusive_inner(
+                    (workflow, authentication),
+                    |inner, (workflow, authentication)| {
+                        inner.query.register_home_workflow(workflow, authentication)
+                    },
+                )
+                .unwrap_or_else(|(workflow, authentication)| {
+                    Err((
+                        workflow,
+                        authentication,
+                        WorthQueryWorkflowRuntimeBindingDenial::RuntimeKeepaliveRetained,
+                    ))
+                });
             match registered {
                 Ok(()) => Ok(self),
                 Err((workflow, authentication, denial)) => Err(
@@ -64,13 +70,15 @@ impl<Schema: ApplicationSchema + 'static, Program> WorthQueryApplicationHome<Sch
             WorthQueryWorkflowRuntimeBindingDenial,
         ),
     > {
-        match self.exclusive_inner() {
-            Some(inner) => inner.query.support_home_workflow(workflow),
-            None => Err((
+        self.with_exclusive_inner(workflow, |inner, workflow| {
+            inner.query.support_home_workflow(workflow)
+        })
+        .unwrap_or_else(|workflow| {
+            Err((
                 workflow,
                 WorthQueryWorkflowRuntimeBindingDenial::RuntimeKeepaliveRetained,
-            )),
-        }
+            ))
+        })
     }
 }
 

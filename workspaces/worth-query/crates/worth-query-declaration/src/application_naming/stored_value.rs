@@ -90,3 +90,24 @@ pub type WorthQueryNameDelegate<K> = ValueDelegate<WorthQueryName<K>>;
 /// The admitted delegate of a held target field in a `#[derive(WorthValue)]`
 /// struct: `#[worth_value(delegate = NamedTargetDelegate<Edge>)]`.
 pub type NamedTargetDelegate<K> = ValueDelegate<NamedTarget<K>>;
+
+impl<K: WorthQueryNamedKind> crate::application_schema::BinaryColumnField for WorthQueryName<K> {
+    const SHAPE: crate::application_schema::BinaryColumnShape =
+        crate::application_schema::BinaryColumnShape::fixed(Self::MAXIMUM_WIRE_BYTES);
+
+    fn write_field(
+        &self,
+        writer: &mut dyn crate::application_schema::BinaryValueWriter,
+    ) -> Result<(), ValueCodecDenial> {
+        writer.write(encode_name(self).map_err(codec_denial)?.as_bytes())
+    }
+
+    fn read_field(
+        input: &mut crate::application_schema::BinaryColumnReader<'_, '_, '_>,
+    ) -> Result<Self, ValueCodecDenial> {
+        let bytes = input.take(Self::MAXIMUM_WIRE_BYTES)?;
+        let text = std::str::from_utf8(bytes).map_err(|_| ValueCodecDenial::Malformed)?;
+        input.admit_allocation(Self::BYTE_LEN)?;
+        decode_name(text).map_err(codec_denial)
+    }
+}

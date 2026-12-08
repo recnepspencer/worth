@@ -51,30 +51,9 @@ fn fresh_settlement_replaces_owned_links_while_keyed_nodes_survive() {
         assert_eq!(annotation.endpoints, (c, a));
 
         let main = session.branch();
+        let side = edit_separate_branches(&session).branch();
         let branches = session.branches();
         let head = || branches.observe(main).unwrap().revision();
-        let side = branches
-            .create_branch(main, &BranchName::new("side").unwrap(), head())
-            .unwrap()
-            .branch();
-        session
-            .run(EditGraph {
-                graph: 1,
-                left: true,
-                value: 1,
-                add_link: false,
-            })
-            .unwrap();
-        session
-            .clone()
-            .on_branch(side)
-            .run(EditGraph {
-                graph: 1,
-                left: false,
-                value: 1,
-                add_link: false,
-            })
-            .unwrap();
         let before = head();
         let preview = match branches.preview_merge(main, side) {
             Ok(PreviewOutcome::Preview(preview)) => preview,
@@ -93,6 +72,7 @@ fn fresh_settlement_replaces_owned_links_while_keyed_nodes_survive() {
             merged => panic!("the graph settles: {merged:?}"),
         };
         drop(preview);
+        assert_payload(&session);
         assert_eq!(revision.get(), before.get() + 1);
         let expected = actions::Observation {
             nodes: initial.nodes,
@@ -118,6 +98,7 @@ fn fresh_settlement_replaces_owned_links_while_keyed_nodes_survive() {
                 session.run(Inspect { graph: 1 }).unwrap().into_result(),
                 expected
             );
+            assert_payload(&session);
             drop(session);
             reopened
                 .close_with(WorthQueryHomeCloseOptions::DEFAULT)
@@ -125,6 +106,88 @@ fn fresh_settlement_replaces_owned_links_while_keyed_nodes_survive() {
                 .reclaim();
         }
     }
+}
+
+#[test]
+fn merge_only_producer_refuses_the_blob_quota_without_leaking_a_lease() {
+    use worth_query_host::facade::storage::{StorageBudgetConfig, StorageBudgetEnvelope};
+
+    let clock = WorthQueryAdmissionClock::system();
+    let budget = StorageBudgetEnvelope::validate(StorageBudgetConfig {
+        wal_segment_bytes: 256 << 10,
+        wal_append_limit_bytes: 128 << 10,
+        max_chunk_bytes: 64 << 10,
+        checkpoint_trigger_wal_bytes: 256 << 10,
+        hard_wal_backpressure_bytes: 1 << 20,
+        frame_cache_bytes: 256 << 10,
+    })
+    .unwrap();
+    let home =
+        program::Home::open_memory(program::config(&clock).with_storage_budget(budget)).unwrap();
+    let session = home.local_session(program::local_owner(), &clock).unwrap();
+    settle(&home, &session);
+    let main = session.branch();
+    let side = edit_separate_branches(&session).branch();
+    let branches = session.branches();
+    let before = branches.observe(main).unwrap().revision();
+    let preview = match branches.preview_merge(main, side).unwrap() {
+        PreviewOutcome::Preview(preview) => preview,
+        outcome => panic!("disjoint edits must preview: {outcome:?}"),
+    };
+    let refusal = branches
+        .merge(main, side, preview.review().unwrap())
+        .unwrap_err();
+    assert!(
+        matches!(
+            refusal,
+            worth_query_host::facade::branches::BranchDenial::Merge(_)
+        ),
+        "{refusal:?}"
+    );
+    assert_eq!(branches.observe(main).unwrap().revision(), before);
+    assert_eq!(
+        home.storage().blob_attempt_lease_activity(),
+        Some((0, 0, 0))
+    );
+}
+
+fn edit_separate_branches<'home>(session: &Session<'home>) -> Session<'home> {
+    let main = session.branch();
+    let branches = session.branches();
+    let head = || branches.observe(main).unwrap().revision();
+    let side = branches
+        .create_branch(main, &BranchName::new("side").unwrap(), head())
+        .unwrap()
+        .branch();
+    session
+        .run(EditGraph {
+            graph: 1,
+            left: true,
+            value: 1,
+            add_link: false,
+        })
+        .unwrap();
+    let side_session = session.clone().on_branch(side);
+    side_session
+        .run(EditGraph {
+            graph: 1,
+            left: false,
+            value: 1,
+            add_link: false,
+        })
+        .unwrap();
+    side_session
+}
+
+fn assert_payload(session: &Session<'_>) {
+    use std::io::Read;
+    let mut reader = session
+        .blobs()
+        .open_field_read((schema::NodeRow::COL.key, 1), schema::NodeRow::COL.payload)
+        .unwrap();
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, vec![42; 2 * 1024 * 1024]);
 }
 
 #[test]

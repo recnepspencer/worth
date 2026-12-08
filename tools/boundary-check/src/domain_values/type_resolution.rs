@@ -281,6 +281,8 @@ pub(super) fn builtin_name(path: &str) -> Option<&str> {
         "Box" | "std::boxed::Box" | "alloc::boxed::Box" => Some("Box"),
         "Option" | "std::option::Option" | "core::option::Option" => Some("Option"),
         "String" | "std::string::String" | "alloc::string::String" => Some("String"),
+        "std::collections::BTreeMap" | "alloc::collections::BTreeMap" => Some("BTreeMap"),
+        "std::collections::BTreeSet" | "alloc::collections::BTreeSet" => Some("BTreeSet"),
         "std::marker::PhantomData" | "core::marker::PhantomData" => Some("PhantomData"),
         "bool" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "i8" | "i16" | "i32" | "i64"
         | "i128" | "isize" | "f32" | "f64" | "char" => Some(path),

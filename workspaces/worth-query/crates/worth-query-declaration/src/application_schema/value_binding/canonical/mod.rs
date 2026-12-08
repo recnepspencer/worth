@@ -94,8 +94,7 @@ impl ApplicationCanonicalValueContract {
     pub fn binary<Delegate: BinaryValueDelegate>() -> Self {
         const {
             assert!(
-                Delegate::MAXIMUM_WIRE_BYTES > 0
-                    && Delegate::MAXIMUM_WIRE_BYTES
+                Delegate::MAXIMUM_WIRE_BYTES
                         <= worth_foundational::facade::InlineBytes::MAXIMUM_LENGTH
             );
         }

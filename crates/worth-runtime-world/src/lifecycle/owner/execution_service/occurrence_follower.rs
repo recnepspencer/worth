@@ -1,7 +1,8 @@
 //! A plain Relational attempt's occurrence, offered to its canonical commit.
 //!
-//! The attempt's open is staged, so its open, its canonical commit and its
-//! occurrence can share one WAL member. Before the Relational leg publishes,
+//! When the original open is staged, it shares the canonical commit and
+//! occurrence's WAL member. Blob custody shares that member even when the
+//! original open was already acknowledged. Before the Relational leg publishes,
 //! World lends the prepared occurrence to this follower. When the commit is
 //! framed the follower finalizes the occurrence over that commit's exact
 //! evidence and takes the product movement permit against the expected head;

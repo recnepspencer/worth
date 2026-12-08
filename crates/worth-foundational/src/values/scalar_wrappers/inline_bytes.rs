@@ -1,9 +1,9 @@
-use serde::{de, Deserialize, Deserializer, Serialize};
+use serde::{de, Deserialize, Deserializer};
 
 /// Opaque inline payload with a carried proof that its native scalar body fits
 /// the existing u32 frame. This proves width, not domain canonicality.
 /// Ordering and hashing are representation mechanics, not domain comparisons.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 #[serde(transparent)]
 pub struct InlineBytes(Vec<u8>);
 

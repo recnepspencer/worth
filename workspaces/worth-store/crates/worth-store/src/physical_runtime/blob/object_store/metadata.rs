@@ -5,57 +5,7 @@ use worth_store_physical_format::PhysicalGeneration;
 
 use super::{BlobError, BlobKey, BlobNamespace};
 
-/// The SHA-256 digest of the complete object.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BlobEtag([u8; 32]);
-
-impl BlobEtag {
-    pub const fn from_bytes(digest: [u8; 32]) -> Self {
-        Self(digest)
-    }
-
-    pub const fn bytes(self) -> [u8; 32] {
-        self.0
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum BlobWritePrecondition {
-    #[default]
-    Always,
-    IfAbsent,
-    IfEtagMatches(BlobEtag),
-}
-
-impl BlobWritePrecondition {
-    pub fn check(self, current: Option<BlobEtag>) -> Result<(), BlobError> {
-        let matches = match self {
-            Self::Always => true,
-            Self::IfAbsent => current.is_none(),
-            Self::IfEtagMatches(expected) => current == Some(expected),
-        };
-        matches.then_some(()).ok_or(BlobError::PreconditionFailed)
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BlobPutOptions {
-    pub content_type: Option<String>,
-    pub metadata: BTreeMap<String, String>,
-    pub precondition: BlobWritePrecondition,
-}
-
-impl BlobPutOptions {
-    pub fn validate(&self) -> Result<(), BlobError> {
-        let used = self.metadata.iter().fold(0_usize, |bytes, (key, value)| {
-            bytes.saturating_add(key.len()).saturating_add(value.len())
-        });
-        if used > 8192 {
-            return Err(BlobError::MetadataLimitExceeded);
-        }
-        Ok(())
-    }
-}
+pub use worth_foundational::facade::{BlobEtag, BlobPutOptions, BlobWritePrecondition};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlobHead {

@@ -13,7 +13,7 @@ where
     Program: ApplicationProgramDefinition<Schema>,
     Program::Contributions: WorthQueryApplicationContributionTuple<Schema>,
 {
-    /// Set the validated physical storage budget for a Directory Home.
+    /// Set a Home's blob staging quota and the Directory Home's physical storage budget.
     pub fn with_storage_budget(mut self, budget: StorageBudgetEnvelope) -> Self {
         self.storage_budget = budget;
         self

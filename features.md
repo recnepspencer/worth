@@ -154,7 +154,8 @@ their invariants refuse any head move that would break them: commits, merges,
 undo and redo, forks, fast-forwards and deletes. A fork shares its parent's
 contributions without copying them and costs the same whatever it inherits,
 a commit maps only the entities it touched, and Directory Homes rebuild the
-projection from branch heads on reopen. Results are disclosed only to
+projection from branch heads on reopen. Register the projection before open
+with `HomeConfig::with_cross_branch_projection`. Results are disclosed only to
 principals holding the projection's ability on the key's global record; a
 global record cannot be deleted while a live branch references its key; and
 promoting a fork, then discarding it, never reports a promoted key as
@@ -166,8 +167,12 @@ Records in WORTH are entities whose fields are grouped into typed "aspects" (sup
 - **Tie in when:** Referencing records across branches or restarts — use declared unique keys or Persistent Names rather than raw internal slot IDs.
 
 ### Consumer-Extensible Types (Wired All the Way to Foundational Values)
-Applications aren't locked into built-in scalar types. Consumers can define their own domain types — custom vocabularies/enums, typed newtypes, order-preserving binary index keys, custom binary `ContentFormat` payloads, custom persistent-name roles and discriminators, custom index/summary domains, and custom merge policies — and wire them all the way down into WORTH's foundational value, canonicalization, and wire-shape layer (alongside built-in exact math types like big integers and rationals, and bounded vector/surface geometry primitives). That lets domain-specific types participate natively in storage, unique keys, ordered/spatial indexes, expression filters, persistent naming, and branch merges without dropping down to opaque byte blobs.
-- **Tie in when:** Adding a new foundational value family, index key encoding, or serialization rule — ensure consumer-extensible types keep deterministic canonical bytes, order-preserving binary keys, and strict decode validation across every layer.
+Applications can declare structured record columns with `WorthBinaryValue`,
+including tagged enums and bounded collections. The canonical little-endian
+codec gives each value one byte representation. Ordered indexes use their own
+key codecs. Use `InlineBytes` for small raw buffers and `BlobField` for large
+payloads that actions and producers stage and write in a single call.
+[Choosing binary storage](docs/build-an-application.md#choosing-binary-storage)
 
 ### Mutually Exclusive Variants (One-Of Aspect Groups)
 When a record can be in exactly one of several typed shapes (like a CAD curve being either a Line, Arc, or Spline, or an order being Draft vs. Shipped), WORTH enforces at commit time that zero or multiple shapes can never coexist on the same record, and switches between shapes atomically. A one-of delta skips equal values and can retract the active case in an optional group with an admitted removal grant. Schema-only fragment loans let several operation and capture bindings share typed readers and writers under their own grants.

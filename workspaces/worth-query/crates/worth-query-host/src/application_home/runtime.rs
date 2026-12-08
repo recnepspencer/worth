@@ -104,6 +104,7 @@ pub struct HomeInner<Schema, Program> {
     /// Shared Home-owned memory retained-basis cursor store (Memory Homes).
     pub(super) memory_historical_bases:
         OnceLock<worth_store_application::MemoryHistoricalBasisStore>,
+    pub(super) blob_staging_bytes: u64,
     pub(super) memory_blobs: OnceLock<worth_store_application::MemoryBlobStore>,
     /// Active ReaderLoan refcounts and deferred retirement for retained Query branches.
     pub(super) retained_branch_custody: Mutex<super::historical_cursor::RetainedBranchCustody>,
@@ -141,6 +142,10 @@ impl<S, P> HomeAttachment<S, P> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .upgrade()
+    }
+
+    fn is_observed(&self) -> bool {
+        Arc::strong_count(&self.0) > 1 || Arc::weak_count(&self.0) != 0
     }
 
     fn bind(&self, inner: &Arc<HomeInner<S, P>>) {
@@ -213,7 +218,7 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
             },
         );
         let inner = Arc::new(inner);
-        if Arc::strong_count(&inner.attachment.0) > 1 {
+        if inner.attachment.is_observed() {
             inner.attachment.bind(&inner);
         }
         Self { inner }
@@ -229,17 +234,35 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
         self.attachment.clone()
     }
 
+    /// An internal port borrows the serving Home without issuing an owned handle.
+    pub(super) fn internal_home_loan(&self) -> impl Fn() -> Option<Self> + use<Schema, Program> {
+        self.attachment.bind(&self.inner);
+        let source = Arc::downgrade(&self.attachment.0);
+        move || HomeAttachment(source.upgrade()?).attached()
+    }
+
     /// Before the Home lends calls, workflow installation owns its interior.
-    pub(super) fn exclusive_inner(&mut self) -> Option<&mut HomeInner<Schema, Program>> {
+    pub(super) fn with_exclusive_inner<Input, Output>(
+        &mut self,
+        input: Input,
+        act: impl FnOnce(&mut HomeInner<Schema, Program>, Input) -> Output,
+    ) -> Result<Output, Input> {
         if Arc::strong_count(&self.attachment.0) != 1 {
-            return None;
+            return Err(input);
         }
         *self
             .attachment
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Weak::new();
-        Arc::get_mut(&mut self.inner)
+        let result = match Arc::get_mut(&mut self.inner) {
+            Some(inner) => Ok(act(inner, input)),
+            None => Err(input),
+        };
+        if self.attachment.is_observed() {
+            self.attachment.bind(&self.inner);
+        }
+        result
     }
 
     /// A reference an owned handle keeps until its Home closes.

@@ -14,6 +14,10 @@ pub trait BindingSet: Sized + 'static {
     ) -> Output;
 }
 
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` has no scalar binding for `{T}`",
+    note = "use CanonicalF32 or CanonicalF64 for floats, InlineBytes or BlobField for raw bytes, or derive WorthBinaryValue and register it with worth_query_binary_bindings! for structured values"
+)]
 pub trait Scalar<T: 'static>: BindingSet {
     type Binding: ApplicationReadableScalarValueBinding<Value = T>;
     /// Legacy default for declarations that omit a per-column posture.

@@ -197,6 +197,14 @@ pub trait WritePort {
         target: &ErasedCandidate,
         aspect: &AspectDefinition,
     ) -> Result<(), FragmentDenial>;
+    fn stage_blob(
+        &mut self,
+        target: &ErasedCandidate,
+        field: worth_query_declaration::facade::application_schema::fragment::ColumnIdentity,
+        bytes: &[u8],
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<(), FragmentDenial>;
+
     /// Stages content under the field's write grant and returns its reference.
     fn attach_content(
         &mut self,

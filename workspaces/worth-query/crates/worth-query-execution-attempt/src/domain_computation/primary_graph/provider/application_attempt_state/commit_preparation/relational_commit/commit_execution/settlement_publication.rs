@@ -276,6 +276,13 @@ impl WorthQueryPreparedSettlementCommit {
     }
 }
 
+impl WorthQueryReservedSettlementCommit {
+    /// Carries the settlement members' leases into the same World publication.
+    pub fn take_blob_promotion(&mut self) -> Option<worth_runtime_world::facade::BlobPromotion> {
+        coupled::blobs::take_promotions(None, &mut self.qualified.prepared.members)
+    }
+}
+
 impl WorthQueryQualifiedSettlementCommit {
     /// Reserve each coupled producer's output lineage slot against World's
     /// planned successor before World commits.

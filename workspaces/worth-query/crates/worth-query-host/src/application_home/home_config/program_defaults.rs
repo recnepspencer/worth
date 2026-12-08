@@ -24,4 +24,10 @@ where
         }
         self
     }
+    pub(crate) fn with_program_branch_authorization(mut self) -> Self {
+        if self.branch_authorization.is_none() {
+            self.branch_authorization = Program::branch_authorization();
+        }
+        self
+    }
 }

@@ -1,3 +1,4 @@
+use super::AttachmentPreferences;
 use serde::Serialize;
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace, application_schema::fragment::*,
@@ -18,6 +19,7 @@ pub const VAULT: ApplicationIdentityNamespace = worth_query_identity_namespace!(
 pub struct Records;
 
 worth_query_native_scalar_bindings!(pub Codecs);
+worth_query_binary_bindings!(Codecs; AttachmentPreferences);
 impl Scalar<WorthQueryExternalPrincipalIdentity> for Codecs {
     type Binding = WorthQueryExternalPrincipalIdentityBinding;
     const WRITABLE: bool = false;
@@ -62,6 +64,8 @@ pub struct AccountRow {
     pub secret_revoked: Option<bool>,
     #[worth_query(secret, kms_scope = "vault.token", read_secret_ability = ReadSecret)]
     pub token: Option<SecretField<String>>,
+    pub attachment: Option<BlobField>,
+    pub preferences: Option<AttachmentPreferences>,
 }
 
 #[derive(WorthQueryRecord)]
@@ -221,6 +225,8 @@ impl OperationHandler<VaultSchema, SetTokenBinding> for SetTokenHandler {
 pub struct TokenSummary {
     #[worth_query(field = AccountRow::COL.token)]
     pub token: Option<SecretField<String>>,
+    #[worth_query(field = AccountRow::COL.preferences)]
+    pub preferences: Option<AttachmentPreferences>,
 }
 
 #[derive(Clone, Debug, WorthQuery)]
@@ -230,4 +236,67 @@ pub struct TokenSummary {
 pub struct ReadToken {
     #[worth_query(scope)]
     pub id: u64,
+}
+
+#[derive(Clone, Debug, Serialize, WorthQueryAction)]
+#[worth_query(
+    schema = VaultSchema, context = VaultContext, namespace = VAULT, member, program,
+    decision = Target,
+    access(
+        read_entities: [Account];
+        reads_records: [AccountFacts];
+        writes: [AccountRow::COL.attachment, AccountRow::COL.preferences];
+    )
+)]
+pub struct SetAttachment {
+    #[worth_query(scope = AccountRow::COL.id)]
+    pub id: u64,
+    pub byte: u8,
+    pub replace: Option<u8>,
+    pub refuse: bool,
+    pub write_preferences: bool,
+    pub exit_after_staging: bool,
+}
+
+#[derive(Default)]
+pub struct SetAttachmentHandler;
+
+impl OperationHandler<VaultSchema, SetAttachmentBinding> for SetAttachmentHandler {
+    fn decide(
+        &self,
+        input: &SetAttachment,
+        reader: &mut DecisionReader<'_, '_, '_, VaultSchema, SetAttachmentBinding>,
+    ) -> Result<Target, Failure> {
+        let entity = reader.resolve_entity(AccountRow::COL.id, input.id)?;
+        Ok(reader.write_target(&entity)?)
+    }
+
+    fn build_candidate(
+        &self,
+        input: &SetAttachment,
+        decision: Target,
+        writer: &mut CandidateWriter<'_, VaultSchema, SetAttachmentBinding>,
+    ) -> Result<(), Failure> {
+        let target = writer.projected_entity(&decision)?;
+        let bytes = vec![input.byte; 2 * 1024 * 1024];
+        writer.stage_and_write_blob(&target, AccountRow::COL.attachment, &bytes)?;
+        if let Some(byte) = input.replace {
+            let mut view = writer.fragment(Records).map_err(HandlerExecutionDenial::new)?;
+            let target = target.for_fragment();
+            view.stage_and_write_blob(&target, AccountRow::COL.attachment, &vec![byte; bytes.len()]).map_err(HandlerExecutionDenial::new)?;
+        }
+        if input.write_preferences {
+            writer.write_optional_field(
+                &target, AccountRow::COL.preferences,
+                Some(AttachmentPreferences::Retain { labels: vec!["report".into()], urgent: true }),
+            )?;
+        }
+        if input.exit_after_staging {
+            std::process::exit(77);
+        }
+        if input.refuse {
+            return Err(HandlerFailure::domain_refusal("attachment_refused", "The attachment was refused."));
+        }
+        Ok(())
+    }
 }

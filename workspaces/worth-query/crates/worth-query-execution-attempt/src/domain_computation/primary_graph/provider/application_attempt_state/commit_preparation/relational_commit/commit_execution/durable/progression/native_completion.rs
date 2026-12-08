@@ -23,7 +23,11 @@ pub(super) fn advance(
     match complete_query_candidate(preparation, candidate, &execution) {
         Ok(QueryPreparedWorldPublication::Relational(prepared)) => {
             let retained = guard.preparation_mut();
-            let prepared = match retained.query.attempt.take_blob_promotion() {
+            let promotion = coupled::blobs::take_promotions(
+                retained.query.attempt.take_blob_promotion(),
+                &mut retained.query.members,
+            );
+            let prepared = match promotion {
                 Some(promotion) => {
                     retained
                         .terminal

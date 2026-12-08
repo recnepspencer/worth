@@ -300,7 +300,7 @@ fn expand_signing_and_readmit_basis<Schema, Operation, Input, Scope>(
     facts: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
     effect_routes: crate::domain_computation::primary_graph::application_attempt::dependency_identity::content_tree::CompletedFactRoutes,
     content_attachments: worth_relational::facade::content::RelationalContentAttachments,
-    blob_stagings: std::collections::BTreeMap<[u8; 32], worth_runtime_world::facade::StagedBlobId>,
+    blob_stagings: worth_query_execution_attempt::facade::blobs::AuthoredBlobStagings,
     idempotency: &WorthQueryApplicationIdempotencyBinding,
     aftermath_causality: Option<&WorthQueryPendingAftermathCausality>,
 ) -> Result<

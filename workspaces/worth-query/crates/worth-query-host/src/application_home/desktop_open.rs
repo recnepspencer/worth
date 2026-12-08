@@ -64,6 +64,8 @@ pub enum WorthQueryDirectoryOpenDenial<Schema: ApplicationSchemaComposition, Pro
     ProgramValidation(ApplicationProgramValidationDenial),
     /// The program declares a merge policy its schema cannot hold.
     MergePolicies(WorthQueryBranchMergeDenial),
+    CrossBranch(super::WorthQueryCrossBranchHomeDenial),
+    BlobCustody(super::storage::BlobError),
     Limits(RuntimeWorldBudgetDenial),
     Advancement(WorthQueryAdvancementDenial),
     Home(WorthQueryApplicationHomeOpenRefused<Schema, Program>),
@@ -109,6 +111,8 @@ impl<Schema: ApplicationSchemaComposition, Program> fmt::Debug
                 f.debug_tuple("ProgramValidation").field(cause).finish()
             }
             Self::MergePolicies(cause) => f.debug_tuple("MergePolicies").field(cause).finish(),
+            Self::CrossBranch(cause) => f.debug_tuple("CrossBranch").field(cause).finish(),
+            Self::BlobCustody(cause) => f.debug_tuple("BlobCustody").field(cause).finish(),
             Self::Limits(cause) => f.debug_tuple("Limits").field(cause).finish(),
             Self::Advancement(cause) => f.debug_tuple("Advancement").field(cause).finish(),
             Self::Home(cause) => f.debug_tuple("Home").field(cause).finish(),
@@ -149,6 +153,7 @@ where
         mut config: WorthQueryHomeConfig<'authoring, Schema, Program>,
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<Schema, Program>> {
         use WorthQueryDirectoryOpenDenial as Denial;
+        let cross_branch = std::mem::take(&mut config.cross_branch);
         let declaration =
             ApplicationSchemaDeclaration::from_schema_owner().map_err(Denial::SchemaDeclaration)?;
         if let Some(check) = config.merge_policies {
@@ -200,6 +205,8 @@ where
             with_bootstrap_advancement(opening_policy, |phase| request.open_in_advancement(&phase))
                 .map_err(Denial::Advancement)?
                 .map_err(Denial::Home)?;
+        home.install_blob_authoring().map_err(Denial::BlobCustody)?;
+        cross_branch.install(&home).map_err(Denial::CrossBranch)?;
         Ok(home)
     }
 }
@@ -210,6 +217,8 @@ worth_query_admission::query_denial_report!(
     match {
         Self::SchemaDeclaration(_) | Self::ProgramValidation(_) => (InvalidInput),
         Self::MergePolicies(cause) => (from cause),
+        Self::CrossBranch(cause) => (from cause),
+        Self::BlobCustody(_) => (Indeterminate),
         Self::Limits(cause) => (from cause),
         Self::Advancement(cause) => (from cause),
         Self::Home(cause) => (from cause),

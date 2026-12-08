@@ -54,8 +54,7 @@ pub struct EffectProgramParts<Schema, Operation, Input, Scope> {
     pub retain_client_observation: bool,
     pub producer_required_invariants: &'static [WorthQueryProducerInvariantRequirement],
     pub output_currentness_facts: Option<OutputCurrentnessFacts>,
-    pub blob_stagings:
-        std::collections::BTreeMap<[u8; 32], worth_runtime_world::facade::StagedBlobId>,
+    pub blob_stagings: crate::facade::blobs::AuthoredBlobStagings,
     pub content_attachments: RelationalContentAttachments,
 }
 

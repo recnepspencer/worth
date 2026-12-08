@@ -48,6 +48,7 @@ impl<S: ApplicationSchema> SecretRotationAuthorization<S> {
 #[derive(Debug)]
 pub enum SecretRotationDenial {
     AccessDenied,
+    RotationAuthorizationMissing,
     Authorization(GlobalQueryDenial),
     Execution(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial),
     Custody(SecretCustodyDenial),

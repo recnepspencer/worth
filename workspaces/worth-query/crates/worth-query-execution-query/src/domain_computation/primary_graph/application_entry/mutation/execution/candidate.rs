@@ -31,6 +31,7 @@ pub fn build_handler_candidate<Schema, Binding>(
         worth_foundational::facade::HomeIdentity,
         &std::sync::Arc<dyn worth_foundational::facade::KeyManagementProvider>,
     )>,
+    blob_staging: Option<worth_runtime_world::facade::AttemptBlobStaging>,
 ) -> Result<
     HandlerResult<WorthQueryCompletedMutationCandidate<Schema, Binding>, Binding::Denial>,
     MutationHandlerExecutionDenial,
@@ -40,6 +41,7 @@ where
     Binding: ApplicationMutationBinding<Schema>,
 {
     let mut candidate = reads.begin_effect_program();
+    candidate.install_attempt_blob_staging(blob_staging);
     candidate
         .prepare_output_contract::<Binding>()
         .map_err(MutationHandlerExecutionDenial::Attempt)?;

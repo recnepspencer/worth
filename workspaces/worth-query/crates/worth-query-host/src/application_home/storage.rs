@@ -62,13 +62,7 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
     }
 
     pub(crate) fn relational_blob_staging_bytes(&self) -> u64 {
-        self.directory
-            .as_ref()
-            .map_or(
-                worth_store_application::StorageBudgetEnvelope::DEFAULT,
-                |home| home.storage().storage_budget(),
-            )
-            .relational_blob_staging_bytes()
+        self.inner.blob_staging_bytes
     }
 
     pub fn storage(&self) -> HomeStorage<'_, Schema, Program> {
@@ -100,6 +94,11 @@ impl<'home, Schema, Program> HomeStorage<'home, Schema, Program> {
     pub fn media_counter_observer(&self) -> Option<MediaCounterObserver> {
         self.directory()
             .map(|storage| storage.media_counter_observer())
+    }
+
+    /// Active blob leases, attempt staging I/O entries, and leases reaped at open.
+    pub fn blob_attempt_lease_activity(&self) -> Option<(usize, u64, usize)> {
+        self.home.global.as_ref()?.world().blob_staging().attempt_lease_activity()
     }
 
     /// Number of governed field reads admitted to the Store blob endpoint.

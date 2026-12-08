@@ -304,9 +304,8 @@ where
         self.publish_settled_progress(attempt, progress, cancellation)
     }
 
-    /// A plain Relational attempt whose open is staged offers its occurrence
-    /// to the canonical commit, so open, commit and occurrence share one WAL
-    /// member. Any other attempt keeps its multi-step publication.
+    /// A plain Relational attempt offers its occurrence to the canonical commit
+    /// when the open is staged or its blob custody must publish atomically.
     fn offer_bundled_occurrence(
         &self,
         attempt: &mut ReservedCompositePublicationAttempt,
@@ -335,7 +334,12 @@ where
         {
             return None;
         }
-        let open = attempt.custody_mut().staged_open()?;
+        let custody = attempt.custody_mut();
+        let open = if custody.has_blob_promotion() {
+            custody.durable_open()
+        } else {
+            custody.staged_open()
+        }?;
         let cell = self
             .state
             .branches

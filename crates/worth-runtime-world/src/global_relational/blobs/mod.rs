@@ -6,6 +6,8 @@ use std::time::Duration;
 use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
 use worth_foundational::time::MonotonicInstant;
 
+mod attempt;
+pub use attempt::{AttemptBlobMedia, AttemptBlobStaging, AttemptStagingGuard};
 mod upload;
 pub use upload::BlobStageUpload;
 mod reachability;
@@ -93,6 +95,8 @@ pub struct BlobStaging {
 struct State {
     resumable: resumable::ResumableReservations,
     next: u64,
+    attempt_stage_io: u64,
+    reaped_attempt_leases: usize,
     used_bytes: u64,
     leases: BTreeMap<StagedBlobId, Lease>,
     sweep_cursor: Option<StagedBlobId>,
@@ -106,6 +110,8 @@ struct State {
 }
 
 struct Lease {
+    attempt_owned: bool,
+    object: [u8; 32],
     principal: [u8; 32],
     expires: MonotonicInstant,
     bytes: u64,
@@ -177,6 +183,8 @@ impl BlobStaging {
         state.leases.insert(
             id,
             Lease {
+                attempt_owned: false,
+                object,
                 principal,
                 expires,
                 bytes: 0,
@@ -206,6 +214,7 @@ impl BlobStaging {
         };
         Ok(BlobAttachment {
             id,
+            object: lease.object,
             digest,
             byte_len: lease.bytes,
             principal,
@@ -244,6 +253,7 @@ impl Lease {
 #[derive(Debug)]
 pub struct BlobAttachment {
     id: StagedBlobId,
+    object: [u8; 32],
     digest: [u8; 32],
     byte_len: u64,
     principal: [u8; 32],
@@ -252,6 +262,6 @@ pub struct BlobAttachment {
 impl BlobAttachment {
     #[doc(hidden)]
     pub const fn parts(&self) -> ([u8; 32], [u8; 32], u64) {
-        (self.id.object_bytes(), self.digest, self.byte_len)
+        (self.object, self.digest, self.byte_len)
     }
 }

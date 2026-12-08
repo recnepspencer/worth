@@ -6,6 +6,7 @@ mod capability_calendar;
 mod checkpoint;
 mod close;
 mod close_policy;
+pub(crate) mod blob_authoring;
 mod cross_branch;
 pub use cross_branch::WorthQueryCrossBranchHomeDenial;
 mod desktop_open;

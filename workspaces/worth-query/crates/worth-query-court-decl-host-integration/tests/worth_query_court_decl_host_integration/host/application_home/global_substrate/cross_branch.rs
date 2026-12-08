@@ -67,6 +67,20 @@ fn enabled_grants(world: &World) -> usize {
 }
 
 #[test]
+fn configured_projection_guards_the_first_commit_after_open() {
+    for path in [None, Some(super::directory())] {
+        let world = World::open_with_projection(path.as_deref(), true);
+        assert_eq!(enabled_grants(&world), 0);
+        let branch = cut(&world, BRANCH).unwrap().branch();
+        let owner = world.session(BRANCH_ONLY);
+        enable(&owner.clone().on_branch(branch), true).unwrap();
+        assert_eq!(enabled_grants(&world), 1);
+        let refused = enable(&owner, true).unwrap_err();
+        assert!(refused.contains("capacity_exceeded"), "{refused}");
+    }
+}
+
+#[test]
 fn a_commit_that_exceeds_capacity_across_branches_is_refused() {
     for path in [None, Some(super::directory())] {
         let world = opened(path.as_deref(), true);
