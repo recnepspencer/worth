@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use worth_query_decl::facade::application_schema::ApplicationSchema;
 use worth_query_host::{
     facade::admission::authenticated_principal::{
@@ -11,13 +13,18 @@ use worth_query_host::{
     Home, InstallableProgram,
 };
 
-use super::{HttpAuthOutcome, HttpAuthParts, HttpAuthRefusal, HttpAuthenticator};
+use super::{AsyncHttpAuthenticator, HttpAuthOutcome, HttpAuthRefusal, HttpAuthenticator};
 use crate::protocol::ProblemDetails;
 
 pub struct HttpAuthentication<Schema> {
-    verifier: Box<dyn HttpAuthenticator<Schema>>,
+    verifier: HttpVerifier<Schema>,
     audience: WorthQueryAuthenticationAudience,
     method: WorthQueryAuthenticationMethod,
+}
+
+pub(crate) enum HttpVerifier<S> {
+    Synchronous(Arc<dyn HttpAuthenticator<S>>),
+    Asynchronous(Box<dyn AsyncHttpAuthenticator<S>>),
 }
 
 impl<Schema: ApplicationSchema> HttpAuthentication<Schema> {
@@ -27,7 +34,19 @@ impl<Schema: ApplicationSchema> HttpAuthentication<Schema> {
         method: WorthQueryAuthenticationMethod,
     ) -> Self {
         Self {
-            verifier: Box::new(verifier),
+            verifier: HttpVerifier::Synchronous(Arc::new(verifier)),
+            audience,
+            method,
+        }
+    }
+
+    pub fn new_async(
+        verifier: impl AsyncHttpAuthenticator<Schema>,
+        audience: WorthQueryAuthenticationAudience,
+        method: WorthQueryAuthenticationMethod,
+    ) -> Self {
+        Self {
+            verifier: HttpVerifier::Asynchronous(Box::new(verifier)),
             audience,
             method,
         }
@@ -38,7 +57,11 @@ impl<Schema: ApplicationSchema> HttpAuthentication<Schema> {
         home: &Home<P>,
     ) -> Result<AdmittedHttpAuthentication<Schema>, WorthQueryAuthenticationAdapterAdmissionDenial>
     {
-        let adapter = VerifiedHttpCredential(self.verifier.configuration_identity().to_owned());
+        let identity = match &self.verifier {
+            HttpVerifier::Synchronous(verifier) => verifier.configuration_identity(),
+            HttpVerifier::Asynchronous(verifier) => verifier.configuration_identity(),
+        };
+        let adapter = VerifiedHttpCredential(identity.to_owned());
         let proof = admit_synchronous_authentication_adapter(
             home.installed_schema(),
             WorthQueryAuthenticationAdapterAdmission::new(
@@ -79,22 +102,22 @@ pub(crate) struct AdmittedHttpAuthentication<Schema> {
 }
 
 impl<Schema: ApplicationSchema> AdmittedHttpAuthentication<Schema> {
-    pub(crate) fn authenticate(
+    pub(crate) fn verifier(&self) -> &HttpVerifier<Schema> {
+        &self.authentication.verifier
+    }
+
+    pub(crate) fn finish_verification(
         &self,
-        parts: HttpAuthParts<'_>,
+        outcome: Result<HttpAuthOutcome, HttpAuthRefusal>,
         scope: &WorthQueryRequestScope,
     ) -> Result<Option<WorthQueryAuthenticatedExternalPrincipal<Schema>>, ProblemDetails> {
         check_interruption(scope)?;
         let auth = &self.authentication;
-        let outcome = auth
-            .verifier
-            .authenticate(parts)
-            .map_err(|denial| match denial {
-                HttpAuthRefusal::InvalidCredential => ProblemDetails::unauthenticated(),
-                HttpAuthRefusal::Unavailable => ProblemDetails::authentication_unavailable(),
-                HttpAuthRefusal::KmsUnavailable => ProblemDetails::kms_unavailable(),
-            })?;
-        check_interruption(scope)?;
+        let outcome = outcome.map_err(|denial| match denial {
+            HttpAuthRefusal::InvalidCredential => ProblemDetails::unauthenticated(),
+            HttpAuthRefusal::Unavailable => ProblemDetails::authentication_unavailable(),
+            HttpAuthRefusal::KmsUnavailable => ProblemDetails::kms_unavailable(),
+        })?;
 
         let HttpAuthOutcome::Principal {
             identity,

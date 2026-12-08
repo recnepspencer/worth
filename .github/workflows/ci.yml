@@ -119,6 +119,10 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-consumer-debug-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', '.cargo/config*', 'workspaces/worth-query/Cargo.toml', 'workspaces/worth-query/.cargo/config*', 'workspaces/worth-query-bank-world/Cargo.toml', 'workspaces/worth-query-bank-world/.cargo/config*', 'workspaces/worth-query/crates/worth-query-certification/fixtures/consumer_entry/Cargo.toml', 'workspaces/worth-query/crates/worth-query-certification/fixtures/consumer_entry/.cargo/config*') }}-
       - name: Test build identity issuance
         run: python -m unittest discover -s scripts/ci -p test_application_build.py
+      - name: Compile and run HTTP and network doctests
+        run: >-
+          env -u CARGO_INCREMENTAL cargo test --locked --manifest-path workspaces/worth-net/Cargo.toml
+          --doc -p worth-http -p worth-net
       - name: Compile and run configured Query and Bank doctests
         run: env -u CARGO_INCREMENTAL python scripts/ci/query_gate.py doc
       - name: Build consumer facade API docs

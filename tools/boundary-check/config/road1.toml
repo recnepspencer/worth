@@ -16,7 +16,7 @@ features = ["http1", "http2", "server"]
 [[dependency_denials]]
 workspace_manifest = "workspaces/worth-net/Cargo.toml"
 sources = ["worth-http", "worth-net", "worth-net-courts"]
-forbidden_targets = ["axum", "tower", "multer", "tonic", "prost", "actix-web", "warp", "reqwest"]
+forbidden_targets = ["axum", "tower", "tower-http", "multer", "tonic", "prost", "actix-web", "warp", "reqwest"]
 guidance = "The native HTTP engine and its courts use Hyper directly."
 
 [[source_dependency_allowlists]]
@@ -551,21 +551,21 @@ guidance = "Store packages depend only downward. Query Host composes the Store a
 workspace_manifest = "Cargo.toml"
 sources = []
 source_roots = ["crates"]
-forbidden_targets = ["tokio", "hyper", "hyper-util", "rustls", "tokio-rustls"]
+forbidden_targets = ["worth-http", "worth-net", "tokio", "hyper", "hyper-util", "rustls", "tokio-rustls"]
 guidance = "Core crates do not depend on the HTTP transport or an async runtime."
 
 [[dependency_denials]]
 workspace_manifest = "workspaces/worth-store/Cargo.toml"
 sources = []
 source_roots = ["workspaces/worth-store"]
-forbidden_targets = ["tokio", "hyper", "hyper-util", "rustls", "tokio-rustls"]
+forbidden_targets = ["worth-http", "worth-net", "tokio", "hyper", "hyper-util", "rustls", "tokio-rustls"]
 guidance = "Store stays independent of the HTTP transport and async runtime."
 
 [[dependency_denials]]
 workspace_manifest = "workspaces/worth-query/Cargo.toml"
 sources = []
 source_roots = ["workspaces/worth-query"]
-forbidden_targets = ["tokio", "hyper", "hyper-util", "rustls", "tokio-rustls"]
+forbidden_targets = ["worth-http", "worth-net", "tokio", "hyper", "hyper-util", "rustls", "tokio-rustls"]
 guidance = "Query stays independent of the HTTP transport and async runtime."
 
 [[source_identifier_denials]]

@@ -6,9 +6,14 @@ use std::{
 
 use http::{header, StatusCode};
 use serde_json::json;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 use worth_http::facade::{
-    HttpExtract, HttpInput, HttpLimits, HttpServerError, JsonBodyExtractor, ProblemDetails,
+    AsyncHttpAuthenticator, HttpAuthFuture, HttpAuthParts, HttpAuthentication, HttpDrainError,
+    HttpExtract, HttpInput, HttpLimits, HttpServerError, JsonBodyExtractor, PathExtractor,
+    ProblemDetails, WorthHttpRouter,
+};
+use worth_query_host::facade::admission::authenticated_principal::{
+    WorthQueryAuthenticationAudience, WorthQueryAuthenticationMethod, WorthQueryRequestScope,
 };
 
 use super::{
@@ -18,6 +23,66 @@ use super::{
 };
 
 const WAIT: Duration = Duration::from_secs(10);
+
+#[tokio::test]
+async fn forced_h2_drain_releases_a_pending_async_verifier() {
+    let entered = Arc::new(Notify::new());
+    let router = WorthHttpRouter::builder()
+        .route_query::<world::ReadDocument, _>(
+            http::Method::GET,
+            "/documents/{document}",
+            PathExtractor,
+        )
+        .build()
+        .unwrap();
+    let server = world::Server::builder(world::home(None, false), router)
+        .with_authentication(HttpAuthentication::new_async(
+            PendingVerifier(entered.clone()),
+            WorthQueryAuthenticationAudience::of(world::Audience),
+            WorthQueryAuthenticationMethod::of(world::MethodIdentity),
+        ))
+        .build()
+        .unwrap();
+    let handle = server.handle();
+    let (mut client, _) = Client::duplex(&server, Protocol::H2, 41).await;
+    let exchange = tokio::spawn(async move {
+        client
+            .send(request("GET", "/documents/1", Some("writer"), ""))
+            .await
+    });
+    tokio::time::timeout(WAIT, entered.notified())
+        .await
+        .unwrap();
+    assert_eq!(handle.in_flight(), 1);
+    assert!(matches!(
+        handle.graceful_shutdown(Duration::ZERO).await,
+        Err(HttpDrainError::GraceElapsed(_)),
+    ));
+    let drained = handle
+        .graceful_shutdown(Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert_eq!(drained.in_flight, 0);
+    assert_eq!(handle.opened_sessions(), 0);
+    let _ = tokio::time::timeout(WAIT, exchange).await.unwrap().unwrap();
+}
+
+struct PendingVerifier(Arc<Notify>);
+
+impl AsyncHttpAuthenticator<world::DocumentSchema> for PendingVerifier {
+    fn configuration_identity(&self) -> &str {
+        "worth.court.http.pending-token.v1"
+    }
+
+    fn authenticate<'a>(
+        &'a self,
+        _: HttpAuthParts<'a>,
+        _: &'a WorthQueryRequestScope,
+    ) -> HttpAuthFuture<'a> {
+        self.0.notify_one();
+        Box::pin(std::future::pending())
+    }
+}
 
 #[tokio::test]
 async fn disconnect_cancels_the_token_and_keeps_admission_until_the_worker_leaves() {

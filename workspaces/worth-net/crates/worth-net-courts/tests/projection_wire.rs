@@ -97,11 +97,11 @@ async fn removing_a_branch_grant_withdraws_a_record_that_still_exists() {
 }
 
 #[tokio::test]
-async fn projection_snapshot_crosses_256_authenticated_fragmentations() {
+async fn projection_snapshot_crosses_authenticated_fragmentations() {
     let authority = CertificateAuthority::new();
     let home = ProjectionHome::new(1, &authority, signer(), BackpressurePolicy::CoalesceLatest);
     let mut expected = None;
-    for seed in 0..256 {
+    for seed in 0..crate::wire::FRAGMENTATION_SEEDS {
         let (client, server) = home.connect(&authority, "writer", seed).await;
         let mut stream = raw_projection(&client).await;
         let frame = next(&mut stream).await;

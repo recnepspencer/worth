@@ -23,6 +23,7 @@ use worth_query_host::facade::{
     worth_query_application_program,
 };
 
+use super::inbound_notice::{notice_operation, NoticeSent, SendNoticeBinding, SendNoticeHandler};
 use super::media::{AssetChanged, ChangeAssetBinding, ChangeAssetHandler};
 use super::{observed_document::DocumentObserved, private_document::*, schema::*};
 
@@ -40,6 +41,9 @@ worth_query_application_program! {
         query(ReadPrivateDocumentBinding) { definition: ReadPrivateDocumentQuery::definition(); };
         action set_document_secret(SetDocumentSecretBinding, SetDocumentSecretDelivery, SetDocumentSecretHandler) {};
         body_action(ChangeBinding, Changed) { operation: change_operation(); };
+        action send_notice(SendNoticeBinding, NoticeSent, SendNoticeHandler) {
+            operation: notice_operation();
+        };
         body_action(PrivateRevisionBinding, PrivateRevisionSet) {
             operation: private_revision_operation();
         };

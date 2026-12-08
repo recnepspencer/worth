@@ -9,13 +9,14 @@ use worth_query_host::{
         eligibility::WorthQueryEligibilityQuestion,
         primary_graph::{
             WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
-            WorthQueryApplicationRelationSeed,
+            WorthQueryApplicationRelationSeed, WorthQueryExternalEffectTransport,
         },
         worth_query_application_program, LocalSealedKmsProvider, WorthQueryHomeConfig,
     },
     Home, InstallableProgram,
 };
 
+use super::inbound_notice::{NoticeEffectRegistration, SendNoticeHandler};
 use super::private_document::*;
 use super::schema::*;
 use super::streaming::{DocumentRuntime, ObservedDocuments};
@@ -29,7 +30,7 @@ worth_query_application_program! {
         identity: "worth.http.court.program.v1",
         contribution: DocumentContribution {
             identity: "worth.http.court.contribution.v1",
-            members: [Records, Author, RestrictedAccess, SecretAccess],
+            members: [Records, Author, RestrictedAccess, SecretAccess, NoticeEffectRegistration],
         },
         feature_definition: ObservedDocuments,
     }
@@ -59,7 +60,7 @@ pub(super) fn open_documents(
     )
 }
 
-pub(super) fn open_with_documents(
+pub(crate) fn open_with_documents(
     directory: Option<&Path>,
     last_document: u64,
     writers: u64,
@@ -78,11 +79,32 @@ pub(super) fn open_on_clock(
     writers: u64,
     clock: WorthQueryAdmissionClock,
 ) -> Home<Documents> {
-    open_program(directory, last_document, writers, clock, false)
+    open_program(directory, last_document, writers, clock, false, None)
 }
 
 pub(super) fn open_with_assets(directory: Option<&Path>) -> Home<Documents> {
-    open_program(directory, 2, 1, WorthQueryAdmissionClock::system(), true)
+    open_program(
+        directory,
+        2,
+        1,
+        WorthQueryAdmissionClock::system(),
+        true,
+        None,
+    )
+}
+
+pub(crate) fn open_with_notice_transport(
+    directory: &Path,
+    transport: Arc<dyn WorthQueryExternalEffectTransport>,
+) -> Home<Documents> {
+    open_program(
+        Some(directory),
+        1,
+        0,
+        WorthQueryAdmissionClock::system(),
+        false,
+        Some(transport),
+    )
 }
 
 fn open_program(
@@ -91,12 +113,14 @@ fn open_program(
     writers: u64,
     clock: WorthQueryAdmissionClock,
     media: bool,
+    transport: Option<Arc<dyn WorthQueryExternalEffectTransport>>,
 ) -> Home<Documents> {
     let build = ApplicationBuildIdentity::parse("a92d09e9-c13f-4488-a220-8ff8ddf57f98").unwrap();
     let config = WorthQueryHomeConfig::new(
         build,
         (DocumentRuntime::new(
             SetDocumentSecretHandler,
+            SendNoticeHandler,
             super::media::ChangeAssetHandler,
         ),),
     )
@@ -191,6 +215,10 @@ fn open_program(
         )
     } else {
         config
+    };
+    let config = match transport {
+        Some(transport) => config.with_external_effect_transport(transport),
+        None => config,
     };
     match directory {
         Some(directory) => Home::open_directory(directory, config),

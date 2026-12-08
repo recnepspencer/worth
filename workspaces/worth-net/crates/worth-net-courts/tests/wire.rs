@@ -25,6 +25,7 @@ use super::world::Server;
 pub(super) const PEER: SocketAddr =
     SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), 12345);
 pub(super) const PROTOCOLS: [Protocol; 2] = [Protocol::H1, Protocol::H2];
+pub(super) const FRAGMENTATION_SEEDS: usize = 1_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Protocol {
@@ -306,7 +307,8 @@ impl<I: AsyncRead + Unpin> AsyncRead for GatedRead<I> {
 pub(super) struct Fragmented<I> {
     inner: I,
     capture: Capture,
-    split: usize,
+    read_sequence: u32,
+    write_sequence: u32,
 }
 
 impl<I> Fragmented<I> {
@@ -314,7 +316,8 @@ impl<I> Fragmented<I> {
         Self {
             inner,
             capture,
-            split: seed + 1,
+            read_sequence: seed as u32,
+            write_sequence: !(seed as u32),
         }
     }
 }
@@ -326,9 +329,13 @@ impl<I: AsyncRead + Unpin> AsyncRead for Fragmented<I> {
         into: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let mut scratch = [0; 256];
-        let limit = into.remaining().min(self.split);
+        let next = next_fragment(self.read_sequence);
+        let limit = into.remaining().min(fragment_size(next));
         let mut read = ReadBuf::new(&mut scratch[..limit]);
         std::task::ready!(Pin::new(&mut self.inner).poll_read(cx, &mut read))?;
+        if !read.filled().is_empty() {
+            self.read_sequence = next;
+        }
         self.capture
             .down
             .lock()
@@ -345,8 +352,12 @@ impl<I: AsyncWrite + Unpin> AsyncWrite for Fragmented<I> {
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let bytes = &bytes[..bytes.len().min(self.split)];
+        let next = next_fragment(self.write_sequence);
+        let bytes = &bytes[..bytes.len().min(fragment_size(next))];
         let written = std::task::ready!(Pin::new(&mut self.inner).poll_write(cx, bytes))?;
+        if written != 0 {
+            self.write_sequence = next;
+        }
         self.capture
             .up
             .lock()
@@ -362,4 +373,14 @@ impl<I: AsyncWrite + Unpin> AsyncWrite for Fragmented<I> {
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         Pin::new(&mut self.inner).poll_shutdown(cx)
     }
+}
+
+// A wrapping sequence gives each seed a reproducible series of 1–256 byte
+// fragments. Pending I/O leaves the current fragment choice in place.
+fn next_fragment(sequence: u32) -> u32 {
+    sequence.wrapping_mul(1_664_525).wrapping_add(1_013_904_223)
+}
+
+fn fragment_size(sequence: u32) -> usize {
+    (sequence >> 24) as usize + 1
 }

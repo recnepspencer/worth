@@ -22,7 +22,7 @@ pub use extract::{
     HttpExtract, HttpInput, JsonBodyExtractor, PathAndJsonExtractor, PathExtractor, QueryExtractor,
 };
 pub use framed::{HttpStreamResponse, HttpStreamRoute};
-pub use inbound::HttpInboundRoute;
+pub use inbound::{HttpInboundOutcome, HttpInboundRoute};
 pub(crate) use request_stream::{IncomingBody, StreamingRequestEndpoint};
 
 /// The program explicitly opts each action into its HTTP surface.

@@ -2,7 +2,7 @@
 
 A plain-language map of what WORTH can do. Use this when planning new features, designing apps, or reviewing changes so you know what the platform already gives you and which existing systems a new change needs to coordinate with.
 
-Each entry explains **what the feature is for**, **how it works at a high level**, and **when other work needs to tie into it**. When a change adds a public capability, update this catalog and the [Capability Index](docs/capability-index.md) together. Use the index for exact entry points, [Build an Application](docs/build-an-application.md) for runnable examples, and [Use an Application Home](docs/application-home.md) for persistence and lifecycle.
+Each entry explains **what the feature is for**, **how it works at a high level**, and **when other work needs to tie into it**. When a change adds a public capability, update this catalog and the [Capability Index](docs/capability-index.md) together. Use the index for exact entry points, [Build an Application](docs/build-an-application.md) and [Build a Web Service](docs/build-a-web-service.md) for runnable examples, and [Use an Application Home](docs/application-home.md) for persistence and lifecycle.
 
 ---
 
@@ -88,7 +88,7 @@ reader keeps its selected bytes available until it closes.
 
 WORTH HTTP accepts multipart actions and durable, principal-owned resumable
 uploads. Download routes stream relational fields with conditional requests
-and byte ranges under the same field disclosure rules. [Serve files over HTTP](workspaces/worth-net/crates/worth-http/README.md#files)
+and byte ranges under the same field disclosure rules. [Serve files over HTTP](docs/build-a-web-service.md#upload-files-and-serve-byte-ranges)
 
 - **Tie in when:** Merging branches, exporting offline review bundles, or running disk cleanup — blob references must stay reachable across merges and be bundled when moving data to another database.
 
@@ -240,6 +240,18 @@ A single metered, deterministic expression language powers query filters and wor
 ---
 
 ## 3. Reactive Engine, Live Streams & Async Resources
+
+### Native HTTP services
+
+`WorthHttpServer` serves an installed Home over HTTP/1.1 or HTTP/2. Register
+typed REST actions, queries, and verified inbound envelopes with
+`WorthHttpRouter`. Verify headers before body collection using a synchronous
+or asynchronous authenticator. Inbound routes can format authenticated custody
+results as protocol-specific responses. The server bounds connections and
+request bodies and drains admitted work on shutdown. A shared Home remains
+available to its other owners. Use SSE for a resumable stream of current
+results or WebSockets to multiplex live queries and keyed observations.
+[Build a Web Service](docs/build-a-web-service.md)
 
 ### Mutually Authenticated Projection Streams
 
