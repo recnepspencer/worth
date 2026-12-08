@@ -6,6 +6,8 @@ impl ServingPhysicalRuntime {
     pub fn certification_release_head_observation(
         &self,
     ) -> Option<crate::physical_runtime::durability::CertificationReleaseHeadObservation> {
-        self.parts.publication.release_head_observation()
+        self.certification_parts()
+            .publication
+            .release_head_observation()
     }
 }

@@ -1,3 +1,4 @@
+use crate::filesystem_media::FilesystemMediaOwner;
 use std::io::{Read, Seek, SeekFrom, Write};
 
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
@@ -10,16 +11,17 @@ use super::{
     ArtifactNewFileWriteOutcome, ArtifactTreeFailure, ArtifactTreeFailureKind, ArtifactTreeFile,
     ArtifactTreeMedia,
 };
-use crate::filesystem_media::{FilesystemMediaOwner, MediaOperationRole};
+use crate::filesystem_media::artifact_mutation_coordinator::ArtifactPathReservation;
+use crate::filesystem_media::qualified_owner::ArtifactMediaAccess;
+use crate::filesystem_media::MediaOperationRole;
 
 /// A newly-created artifact whose bytes may be supplied in bounded chunks.
 pub struct ArtifactTreeNewFile<'media> {
-    owner: &'media FilesystemMediaOwner,
+    owner: ArtifactMediaAccess<'media>,
     create_operation: crate::filesystem_media::MediaOperationIdentity,
     file: cap_std::fs::File,
     mutation_sequence: crate::filesystem_media::file_mutation_sequence::FileMutationSequence,
-    _coordination:
-        crate::filesystem_media::artifact_mutation_coordinator::CoordinatedArtifactMutation<'media>,
+    _reservation: ArtifactPathReservation,
     completed_bytes: u64,
 }
 
@@ -38,8 +40,18 @@ impl ArtifactTreeNewFile<'_> {
     }
 
     pub fn write_chunk(&mut self, bytes: &[u8]) -> Result<(), ArtifactTreeFailure> {
+        let access = self.owner;
+        let owner = access.borrow()?;
+        self.write_chunk_owned(&owner, bytes)
+    }
+
+    pub(super) fn write_chunk_owned(
+        &mut self,
+        owner: &FilesystemMediaOwner,
+        bytes: &[u8],
+    ) -> Result<(), ArtifactTreeFailure> {
         let _sequence = self.mutation_sequence.lock();
-        write_all_interposed(self.owner, &mut self.file, bytes)?;
+        write_all_interposed(owner, &mut self.file, bytes)?;
         self.completed_bytes = self
             .completed_bytes
             .checked_add(bytes.len() as u64)
@@ -53,6 +65,7 @@ impl ArtifactTreeNewFile<'_> {
 
     pub(super) fn write_exact_artifact_chunk(
         &mut self,
+        owner: &FilesystemMediaOwner,
         offset: u64,
         bytes: &[u8],
     ) -> ArtifactNewFileWriteOutcome {
@@ -68,7 +81,7 @@ impl ArtifactTreeNewFile<'_> {
                 &error,
             ));
         }
-        match super::exact_write_effect::execute(self.owner, &mut self.file, bytes) {
+        match super::exact_write_effect::execute(owner, &mut self.file, bytes) {
             super::exact_write_effect::ExactWriteEffect::DeniedBeforeEffect(failure) => {
                 ArtifactNewFileWriteOutcome::DeniedBeforeEffect(failure)
             }
@@ -91,10 +104,14 @@ impl ArtifactTreeNewFile<'_> {
         }
     }
 
-    fn write_obligation_record(&mut self, bytes: &[u8]) -> Result<(), ArtifactTreeFailure> {
+    fn write_obligation_record(
+        &mut self,
+        owner: &FilesystemMediaOwner,
+        bytes: &[u8],
+    ) -> Result<(), ArtifactTreeFailure> {
         let _sequence = self.mutation_sequence.lock();
         let requested = bytes.len() as u64;
-        let attempt = begin(self.owner, MediaOperationRole::Append, requested);
+        let attempt = begin(owner, MediaOperationRole::Append, requested);
         if let Some(error) = attempt.fail_before_error() {
             attempt.denied();
             return Err(ArtifactTreeFailure::io(
@@ -118,7 +135,7 @@ impl ArtifactTreeNewFile<'_> {
         }
         self.completed_bytes = requested;
         attempt.completed(requested);
-        super::super::artifact_tree_effects::synchronize_file(self.owner, &self.file)
+        super::super::artifact_tree_effects::synchronize_file(owner, &self.file)
     }
 }
 
@@ -128,15 +145,25 @@ impl ArtifactTreeMedia<'_> {
         artifact: &ArtifactTreeFile,
         bytes: &[u8],
     ) -> Result<(), ArtifactTreeFailure> {
-        let mut file = self.create_new_file(artifact)?;
-        file.write_obligation_record(bytes)
+        let owner = self.operation_owner()?;
+        let mut file = self.create_new_file_owned(&owner, artifact)?;
+        file.write_obligation_record(&owner, bytes)
     }
 
     pub fn create_new_file(
         &self,
         artifact: &ArtifactTreeFile,
     ) -> Result<ArtifactTreeNewFile<'_>, ArtifactTreeFailure> {
-        match self.create_new_file_observed(artifact) {
+        let owner = self.operation_owner()?;
+        self.create_new_file_owned(&owner, artifact)
+    }
+
+    pub(super) fn create_new_file_owned(
+        &self,
+        owner: &FilesystemMediaOwner,
+        artifact: &ArtifactTreeFile,
+    ) -> Result<ArtifactTreeNewFile<'_>, ArtifactTreeFailure> {
+        match self.create_new_file_observed(owner, artifact) {
             ArtifactTreeCreateFileOutcome::Created(file) => Ok(file),
             ArtifactTreeCreateFileOutcome::DeniedBeforeEffect(failure)
             | ArtifactTreeCreateFileOutcome::Indeterminate { failure, .. } => Err(failure),
@@ -145,10 +172,10 @@ impl ArtifactTreeMedia<'_> {
 
     pub(super) fn create_new_file_observed(
         &self,
+        owner: &FilesystemMediaOwner,
         artifact: &ArtifactTreeFile,
     ) -> ArtifactTreeCreateFileOutcome<'_> {
-        let coordination = self
-            .owner
+        let coordination = owner
             .begin_artifact_namespace_mutation(vec![artifact.coordination_key()])
             .map_err(|_| {
                 ArtifactTreeFailure::structural(ArtifactTreeFailureKind::DeniedBeforeEffect)
@@ -159,7 +186,7 @@ impl ArtifactTreeMedia<'_> {
                 return ArtifactTreeCreateFileOutcome::DeniedBeforeEffect(failure);
             }
         };
-        let directory = match self.open_directory(&artifact.directory) {
+        let directory = match self.open_directory(owner, &artifact.directory) {
             Ok(directory) => directory,
             Err(failure) => {
                 return ArtifactTreeCreateFileOutcome::DeniedBeforeEffect(failure);
@@ -172,7 +199,7 @@ impl ArtifactTreeMedia<'_> {
             .create_new(true)
             .follow(FollowSymlinks::No);
         let Some((create_operation, create)) =
-            begin_identified(self.owner, MediaOperationRole::CreateNew, 0)
+            begin_identified(owner, MediaOperationRole::CreateNew, 0)
         else {
             return ArtifactTreeCreateFileOutcome::DeniedBeforeEffect(
                 ArtifactTreeFailure::structural(ArtifactTreeFailureKind::DeniedBeforeEffect),
@@ -199,7 +226,7 @@ impl ArtifactTreeMedia<'_> {
                         };
                     }
                 };
-                let mutation_sequence = match self.owner.mutation_sequence_for(&sequence_file) {
+                let mutation_sequence = match owner.mutation_sequence_for(&sequence_file) {
                     Ok(sequence) => sequence,
                     Err(_) => {
                         create.indeterminate(0);
@@ -217,7 +244,7 @@ impl ArtifactTreeMedia<'_> {
                     create_operation,
                     file,
                     mutation_sequence,
-                    _coordination: coordination.release_namespace(),
+                    _reservation: coordination.release_namespace(),
                     completed_bytes: 0,
                 })
             }
@@ -236,9 +263,10 @@ impl ArtifactTreeMedia<'_> {
     }
 
     pub fn file_length(&self, artifact: &ArtifactTreeFile) -> Result<u64, ArtifactTreeFailure> {
-        let directory = self.open_directory(&artifact.directory)?;
-        let file = self.open_readable_file(&directory, &artifact.file_name)?;
-        artifact_file_length(self.owner, &file)
+        let owner = self.operation_owner()?;
+        let directory = self.open_directory(&owner, &artifact.directory)?;
+        let file = self.open_readable_file(&owner, &directory, &artifact.file_name)?;
+        artifact_file_length(&owner, &file)
     }
 
     pub fn read_exact_at(
@@ -247,12 +275,13 @@ impl ArtifactTreeMedia<'_> {
         offset: u64,
         target: &mut [u8],
     ) -> Result<(), ArtifactTreeFailure> {
-        let directory = self.open_directory(&artifact.directory)?;
-        let mut file = self.open_readable_file(&directory, &artifact.file_name)?;
+        let owner = self.operation_owner()?;
+        let directory = self.open_directory(&owner, &artifact.directory)?;
+        let mut file = self.open_readable_file(&owner, &directory, &artifact.file_name)?;
         let end = offset.checked_add(target.len() as u64).ok_or_else(|| {
             ArtifactTreeFailure::structural(ArtifactTreeFailureKind::AccessLimitExceeded)
         })?;
-        if end > artifact_file_length(self.owner, &file)? {
+        if end > artifact_file_length(&owner, &file)? {
             return Err(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::Damaged,
             ));
@@ -260,7 +289,7 @@ impl ArtifactTreeMedia<'_> {
         file.seek(SeekFrom::Start(offset))
             .map_err(|error| ArtifactTreeFailure::io(ArtifactTreeFailureKind::Damaged, &error))?;
         let read = begin(
-            self.owner,
+            &owner,
             MediaOperationRole::PositionedRead,
             target.len() as u64,
         );

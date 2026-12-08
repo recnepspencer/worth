@@ -59,6 +59,11 @@ impl<Key: Ord, Event> BridgeLivePublicationGroup<Key, Event> {
     pub fn dispatch(&self) -> BridgeLivePublicationDispatch<Event> {
         BridgeLivePublicationDispatch(self.windows.values().cloned().collect())
     }
+
+    /// Retain only the window of the publication's exact scope.
+    pub fn dispatch_scope(&self, key: &Key) -> Option<Arc<BridgeLivePublicationWindow<Event>>> {
+        self.windows.get(key).cloned()
+    }
 }
 
 pub struct BridgeLivePublicationDispatch<Event>(Vec<Arc<BridgeLivePublicationWindow<Event>>>);

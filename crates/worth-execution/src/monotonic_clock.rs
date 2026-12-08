@@ -9,6 +9,10 @@ use crate::time::{
     next_boot, system_deadline_origin, system_time_sampler, RawClockAdapter, TimeSampler,
 };
 
+mod deadline_wakes;
+use deadline_wakes::ControlledDeadlineWakes;
+pub use deadline_wakes::{ControlledDeadlineRegistration, ControlledDeadlineRegistrationDenial};
+
 /// Observe-only clock. OS instants are a projection for callers of the
 /// request API; deadlines retain the original boot-local coordinate.
 #[derive(Clone)]
@@ -16,6 +20,7 @@ pub struct MonotonicClock {
     sampler: Arc<TimeSampler>,
     anchor: MonotonicInstant,
     origin: Instant,
+    controlled_deadlines: Option<Arc<ControlledDeadlineWakes>>,
 }
 
 impl std::fmt::Debug for MonotonicClock {
@@ -34,6 +39,7 @@ impl MonotonicClock {
                     sampler: system_time_sampler().clone(),
                     anchor,
                     origin,
+                    controlled_deadlines: None,
                 }
             })
             .clone()
@@ -49,6 +55,7 @@ impl MonotonicClock {
             sampler,
             anchor,
             origin,
+            controlled_deadlines: None,
         }
     }
 
@@ -160,7 +167,8 @@ impl MonotonicTimeController {
             origin: system_time_sampler().monotonic(),
             held: Mutex::new(None),
         });
-        let clock = MonotonicClock::from_sampler(Arc::new(TimeSampler::new(source.clone())));
+        let mut clock = MonotonicClock::from_sampler(Arc::new(TimeSampler::new(source.clone())));
+        clock.controlled_deadlines = Some(Arc::default());
         Ok(Self { clock, source })
     }
 
@@ -188,6 +196,12 @@ impl MonotonicTimeController {
             .ok_or(MonotonicTimeAdvanceDenial::InstantOverflow)?;
         *ticks += u64::try_from(elapsed.as_nanos())
             .map_err(|_| MonotonicTimeAdvanceDenial::InstantOverflow)?;
+        drop(held);
+        self.clock
+            .controlled_deadlines
+            .as_ref()
+            .expect("the controller installs its deadline queue")
+            .wake_due(projected);
         Ok(projected)
     }
 }

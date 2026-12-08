@@ -3,8 +3,7 @@ use worth_proof::TransitionOutcome;
 use super::PhysicalRecordSubmission;
 use crate::physical_runtime::{
     record_serving::{
-        publication::{PhysicalMutationPreparationOutcome, PhysicalMutationPreparationStale},
-        AdmittedRecordPlacementPolicy,
+        publication::PhysicalMutationPreparationOutcome, AdmittedRecordPlacementPolicy,
     },
     PhysicalMutationRequest,
 };
@@ -16,11 +15,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
-            return TransitionOutcome::stale(
-                PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-            )
-            .into();
+        let director = match self.admitted_director() {
+            Ok(director) => director,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_blob_record_append(encoded, placement, request)
     }
@@ -33,11 +30,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
-            return TransitionOutcome::stale(
-                PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-            )
-            .into();
+        let director = match self.admitted_director() {
+            Ok(director) => director,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_blob_reuse_claim_append(
             encoded,
@@ -56,11 +51,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
-            return TransitionOutcome::stale(
-                PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-            )
-            .into();
+        let director = match self.admitted_director() {
+            Ok(director) => director,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_blob_dedupe_quarantine_append(
             encoded,
@@ -79,11 +72,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
-            return TransitionOutcome::stale(
-                PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-            )
-            .into();
+        let director = match self.admitted_director() {
+            Ok(director) => director,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_blob_derived_directory_append(
             encoded,
@@ -101,11 +92,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
-            return TransitionOutcome::stale(
-                PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-            )
-            .into();
+        let director = match self.admitted_director() {
+            Ok(director) => director,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_btree_node_append(encoded, expected_family, placement, request)
     }

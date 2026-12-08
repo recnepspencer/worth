@@ -18,7 +18,8 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::durability::SelectedReleaseHeadBasis,
         crate::physical_runtime::durability::SelectedReleaseHeadDenial,
     > {
-        self.parts
+        let parts = self.admit_parts().map_err(|_| crate::physical_runtime::durability::SelectedReleaseHeadDenial::SelectedLedgerUnavailable)?;
+        parts
             .publication
             .selected_release_head_for_root(inspector, key)
     }
@@ -26,7 +27,8 @@ impl ServingPhysicalRuntime {
     pub(in crate::physical_runtime) fn released_head_capacity_charge(
         &self,
     ) -> Option<crate::physical_runtime::durability::ReleaseHeadCapacityCharge> {
-        self.parts.publication.released_head_capacity_charge()
+        let parts = self.admit_parts().ok()?;
+        parts.publication.released_head_capacity_charge()
     }
 
     pub(in crate::physical_runtime) fn capture_released_reclaim_candidate(
@@ -35,12 +37,15 @@ impl ServingPhysicalRuntime {
         completed: &crate::physical_runtime::CompletedPhysicalMutation,
     ) -> Result<PhysicalRecordReader, crate::physical_runtime::blob::reclaim::BlobReclaimFailure>
     {
-        let (root, protection) = self
-            .parts
+        let parts = self
+            .admit_parts()
+            .map_err(|_| crate::physical_runtime::blob::reclaim::BlobReclaimFailure::FenceLost)?;
+        let (root, protection) = parts
             .publication
             .capture_selected_released_drop_candidate(attempt, completed)
             .map_err(|_| crate::physical_runtime::blob::reclaim::BlobReclaimFailure::FenceLost)?;
         Ok(self.reader_from_captured_root(
+            &parts,
             std::sync::Arc::new(crate::physical_runtime::durability::CommittedRoot::on_media(root)),
             protection,
         ))
@@ -57,7 +62,8 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::durability::ReleaseCertificateCapacityLease,
         crate::physical_runtime::durability::ReleaseCertificateCapacityDenial,
     > {
-        self.parts.publication.reserve_release_certificate_capacity(
+        let parts = self.admit_parts().map_err(|_| crate::physical_runtime::durability::ReleaseCertificateCapacityDenial::SelectedLedgerUnavailable)?;
+        parts.publication.reserve_release_certificate_capacity(
             attempt,
             key,
             needed_records,
@@ -72,7 +78,8 @@ impl ServingPhysicalRuntime {
         selected: &crate::physical_runtime::blob::reclaim::released::SelectedReleasedDescriptorObservation,
         completed: &crate::physical_runtime::CompletedPhysicalMutation,
     ) -> Result<(), crate::physical_runtime::durability::ReleaseCertificateCapacityDenial> {
-        self.parts
+        let parts = self.admit_parts().map_err(|_| crate::physical_runtime::durability::ReleaseCertificateCapacityDenial::SelectedLedgerUnavailable)?;
+        parts
             .publication
             .commit_selected_release_certificate(attempt, selected, completed)
     }
@@ -84,16 +91,19 @@ impl ServingPhysicalRuntime {
         (PhysicalRecordReader, [u8; 32], [u8; 32]),
         crate::physical_runtime::blob::reclaim::BlobReclaimFailure,
     > {
-        let (root, protection, free_space) = self
-            .parts
+        let parts = self
+            .admit_parts()
+            .map_err(|_| crate::physical_runtime::blob::reclaim::BlobReclaimFailure::FenceLost)?;
+        let (root, protection, free_space) = parts
             .publication
             .capture_released_drop_source(attempt)
             .map_err(|_| crate::physical_runtime::blob::reclaim::BlobReclaimFailure::FenceLost)?;
-        let declaration = self.parts.format.declaration();
+        let declaration = parts.format.declaration();
         let root_sha256 = Sha256::digest(root.encode(declaration)).into();
         let free_sha256 = Sha256::digest(free_space.encode(declaration)).into();
         Ok((
             self.reader_from_captured_root(
+                &parts,
                 std::sync::Arc::new(
                     crate::physical_runtime::durability::CommittedRoot::on_media(root),
                 ),
@@ -112,7 +122,8 @@ impl ServingPhysicalRuntime {
         selected_root: worth_store_physical_format::RootPublicationCell,
     ) -> Option<crate::physical_runtime::durability::PhysicalRecoveredOriginalDropNoDurableEffect>
     {
-        self.parts
+        let parts = self.admit_parts().ok()?;
+        parts
             .publication
             .discover_recovered_original_drop_no_durable_effect(
                 reservation_record,
@@ -127,7 +138,8 @@ impl ServingPhysicalRuntime {
         store: [u8; 16],
         attempt: [u8; 16],
     ) -> Option<bool> {
-        self.parts
+        let parts = self.admit_parts().ok()?;
+        parts
             .publication
             .original_drop_binding_absent(store, attempt)
     }
@@ -139,7 +151,8 @@ impl ServingPhysicalRuntime {
         idempotency: [u8; 32],
         fingerprint: [u8; 32],
     ) -> Option<crate::physical_runtime::durability::PhysicalOriginalDropCompleted> {
-        self.parts.publication.discover_manifest_residue_completed(
+        let parts = self.admit_parts().ok()?;
+        parts.publication.discover_manifest_residue_completed(
             store,
             attempt,
             idempotency,
@@ -152,7 +165,8 @@ impl ServingPhysicalRuntime {
         store: [u8; 16],
         attempt: [u8; 16],
     ) -> Option<crate::physical_runtime::durability::PhysicalOriginalDropNoEffect> {
-        self.parts
+        let parts = self.admit_parts().ok()?;
+        parts
             .publication
             .discover_manifest_residue_no_effect(store, attempt)
     }
@@ -173,7 +187,8 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::durability::AdmittedManifestResidueRetirement,
         crate::physical_runtime::durability::PhysicalBlobReclaimAdmissionDenial,
     > {
-        self.parts.publication.admit_manifest_residue_cleanup(
+        let parts = self.admit_parts().map_err(|_| crate::physical_runtime::durability::PhysicalBlobReclaimAdmissionDenial::RouteUnavailable)?;
+        parts.publication.admit_manifest_residue_cleanup(
             claim,
             reader,
             allocation,
@@ -196,9 +211,10 @@ impl ServingPhysicalRuntime {
         ),
         crate::physical_runtime::PhysicalRetirementDenial,
     > {
-        self.parts
-            .publication
-            .publish_manifest_residue_cleanup(admitted)
+        let parts = self
+            .admit_parts()
+            .map_err(|_| crate::physical_runtime::PhysicalRetirementDenial::Waiting)?;
+        parts.publication.publish_manifest_residue_cleanup(admitted)
     }
 
     pub(in crate::physical_runtime) fn claimed_blob_reclaim_reader(
@@ -224,14 +240,14 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::durability::AdmittedFailedIngestDrop,
         crate::physical_runtime::durability::PhysicalBlobReclaimAdmissionDenial,
     > {
+        let parts = self.admit_parts().map_err(|_| crate::physical_runtime::durability::PhysicalBlobReclaimAdmissionDenial::RouteUnavailable)?;
         use crate::physical_runtime::durability::PhysicalBlobReclaimAdmissionDenial as Denial;
         let (reader, basis, dropped, remaining, occupied_attempts, recovered_reservations) =
             selected.into_reclaim_parts();
-        let displaced = self
-            .parts
+        let displaced = parts
             .publication
             .resolve_reclaim_extents(&reader, allocation, &dropped)?;
-        let attempt = self.parts.publication.admit_blob_reclaim(
+        let attempt = parts.publication.admit_blob_reclaim(
             claim,
             reader.protected_root(),
             &displaced,
@@ -253,6 +269,7 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::durability::AdmittedReleasedGenerationDrop,
         crate::physical_runtime::durability::PhysicalBlobReclaimAdmissionDenial,
     > {
+        let parts = self.admit_parts().map_err(|_| crate::physical_runtime::durability::PhysicalBlobReclaimAdmissionDenial::RouteUnavailable)?;
         use crate::physical_runtime::durability::PhysicalBlobReclaimAdmissionDenial as Denial;
         let (
             reader,
@@ -265,11 +282,10 @@ impl ServingPhysicalRuntime {
             cumulative_dropped,
             terminal,
         ) = selected.into_reclaim_parts();
-        let displaced = self
-            .parts
+        let displaced = parts
             .publication
             .resolve_reclaim_extents(&reader, allocation, &dropped)?;
-        let attempt = self.parts.publication.admit_blob_reclaim(
+        let attempt = parts.publication.admit_blob_reclaim(
             claim,
             reader.protected_root(),
             &displaced,
@@ -288,7 +304,7 @@ impl ServingPhysicalRuntime {
             terminal,
         )
         .ok_or(Denial::SelectedResidueInvalid)?;
-        self.parts
+        parts
             .publication
             .require_release_certificate_for_attempt(admitted.attempt())
             .map_err(|cause| match cause {
@@ -304,7 +320,12 @@ impl ServingPhysicalRuntime {
         &self,
         claim: &mut PhysicalBlobSessionClaim,
     ) -> Result<(), PhysicalBlobTerminalAdmissionDenial> {
-        self.parts.publication.promote_blob_terminal(claim)
+        let parts = self.read_parts().map_err(|denial| {
+            PhysicalBlobTerminalAdmissionDenial::Claim(PhysicalBlobSessionClaimDenial::Protection(
+                denial,
+            ))
+        })?;
+        parts.publication.promote_blob_terminal(claim)
     }
 
     /// The checkpoint witness is checked on both sides of the atomic
@@ -334,14 +355,17 @@ impl ServingPhysicalRuntime {
         ),
         PhysicalBlobSessionClaimDenial,
     > {
+        let parts = self
+            .read_parts()
+            .map_err(PhysicalBlobSessionClaimDenial::Protection)?;
         for _ in 0..2 {
-            let before = self.selected_completed_checkpoint();
-            let (root, protection, claim) =
-                self.parts.publication.capture_blob_inspection(session)?;
-            let after = self.selected_completed_checkpoint();
+            let before = parts.checkpoint.selected_completed_checkpoint();
+            let (root, protection, claim) = parts.publication.capture_blob_inspection(session)?;
+            let after = parts.checkpoint.selected_completed_checkpoint();
             if before == after {
                 return Ok((
                     self.reader_from_captured_root(
+                        &parts,
                         std::sync::Arc::new(
                             crate::physical_runtime::durability::CommittedRoot::on_media(root),
                         ),

@@ -57,10 +57,12 @@ impl WorthQueryProductRuntime {
         };
         let owner_cleanup =
             owner_cleanup::WorthQueryProductBranchOwnerCleanupRegistry::new(cleanup_capacity);
-        let activations = activation::WorthQueryProductActivationRegistry::new(
-            budgets.live_product_branches(),
-        )
-        .map_err(|cause| home_denial("Home activation registry initialization refused").with_activation(cause))?;
+        let activations =
+            activation::WorthQueryProductActivationRegistry::new(budgets.live_product_branches())
+                .map_err(|cause| {
+                home_denial("Home activation registry initialization refused")
+                    .with_activation(cause)
+            })?;
         if !branches.branches().iter().any(|branch| branch == &root) {
             return Err(home_denial(
                 "selected Home root is absent from its actual World inventory",
@@ -69,7 +71,9 @@ impl WorthQueryProductRuntime {
         for branch in branches.branches() {
             activations
                 .reserve()
-                .map_err(|cause| home_denial("Home branch activation admission refused").with_activation(cause))?
+                .map_err(|cause| {
+                    home_denial("Home branch activation admission refused").with_activation(cause)
+                })?
                 .commit(branch);
         }
         let signal = bridge.signal_owner();
@@ -81,6 +85,7 @@ impl WorthQueryProductRuntime {
             services.lifecycle_port(),
             signal.basis_port(),
             super::signal_lifecycle::SignalLifecycleServices::AuthoredHome,
+            super::observed::ObservedSignalWriter::Directory(signal.mutation_port()),
             owner_cleanup,
             root.branch_identity().clone(),
             root.lifecycle_incarnation(),

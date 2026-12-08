@@ -21,10 +21,10 @@ use worth_query_decl::facade::{worth_query_identity_namespace, WorthQuery};
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     historical_cursor::{
-        AdmittedQueryWindowBinding, AdmittedQueryWindowPage, AdmittedQueryWindowSource,
-        CancellationSource, CanonicalKeyDomain, ExecutionRequest, HistoricalBasisRetentionKind,
-        HistoricalQueryContract, HistoricalReadDenial, KnownProjectedHeapBytes,
-        SchemaVersionIdentity, SerialMemoryBudget, SerialRequest, PROJECTION_QUERY_ROWS,
+        AdmittedQueryWindowBinding, CancellationSource, CanonicalKeyDomain, ExecutionRequest,
+        HistoricalBasisRetentionKind, HistoricalQueryContract, HistoricalReadDenial,
+        KnownProjectedHeapBytes, SchemaVersionIdentity, SerialMemoryBudget, SerialRequest,
+        PROJECTION_QUERY_ROWS,
     },
     primary_graph::*,
     WorthQuerySessionQuery,
@@ -34,23 +34,9 @@ use super::courts::temp_home_path;
 use super::program::{owner, DaymarkProgram};
 use super::queries::{BacklogTasks, ReadyTasks};
 use super::retained_basis_cursor_security_court::{
-    budget_with_window, open_custom_daymark, security_schema_version,
+    budget_with_window, open_custom_daymark, security_schema_version, OneShotPageSource,
 };
 use super::schema::*;
-
-struct OneShotPageSource<Row>(Option<WorthQueryApplicationRootWindowPage<Row>>);
-
-impl<Row: KnownProjectedHeapBytes + Send> AdmittedQueryWindowSource<Row>
-    for OneShotPageSource<Row>
-{
-    fn read_window(
-        &mut self,
-        _execution: &ExecutionRequest<'_, '_>,
-        _window: WorthQueryApplicationRootWindow,
-    ) -> Result<AdmittedQueryWindowPage<Row>, HistoricalReadDenial> {
-        AdmittedQueryWindowPage::from_executed_page(self.0.take().expect("one-shot page"))
-    }
-}
 
 fn expected_contract<Intent: WorthQuerySessionQuery<DaymarkSchema> + Clone>(
     session: &worth_query_host::facade::WorthQueryHostSession<'_, DaymarkSchema, DaymarkProgram>,

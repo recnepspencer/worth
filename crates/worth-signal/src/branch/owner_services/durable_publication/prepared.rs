@@ -15,6 +15,7 @@ where
     pub(in crate::branch::owner_services) observation: SignalBranchObservation,
     pub(in crate::branch::owner_services) generation: u64,
     pub(in crate::branch::owner_services) restore_snapshot: Option<SignalSnapshotId>,
+    pub(in crate::branch::owner_services) replaces_programme: bool,
     pub(in crate::branch::owner_services) source_changed: bool,
     pub(in crate::branch::owner_services) source_definition:
         Option<worth_foundational::facade::SignalDefinitionTransitionReference>,

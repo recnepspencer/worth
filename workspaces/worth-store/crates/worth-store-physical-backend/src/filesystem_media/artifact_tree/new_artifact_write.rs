@@ -116,13 +116,17 @@ impl ArtifactTreeMedia<'_> {
         range: ArtifactNewWriteRange,
         payload: ArtifactWritePayload<'_>,
     ) -> ArtifactNewWriteOutcome {
+        let owner = match self.operation_owner() {
+            Ok(owner) => owner,
+            Err(failure) => return ArtifactNewWriteOutcome::DeniedBeforeEffect(failure),
+        };
         let bytes = payload.bytes();
         if range.byte_count() != bytes.len() as u64 {
             return ArtifactNewWriteOutcome::DeniedBeforeEffect(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::AccessLimitExceeded,
             ));
         }
-        let mut file = match self.create_new_file_observed(artifact) {
+        let mut file = match self.create_new_file_observed(&owner, artifact) {
             ArtifactTreeCreateFileOutcome::Created(file) => file,
             ArtifactTreeCreateFileOutcome::DeniedBeforeEffect(failure) => {
                 return ArtifactNewWriteOutcome::DeniedBeforeEffect(failure);
@@ -131,7 +135,7 @@ impl ArtifactTreeMedia<'_> {
                 return ArtifactNewWriteOutcome::Indeterminate(
                     IndeterminateArtifactNewWrite::after_create(
                         failure,
-                        self.owner.identity(),
+                        owner.identity(),
                         self.store,
                         artifact.clone(),
                         range,
@@ -142,10 +146,10 @@ impl ArtifactTreeMedia<'_> {
             }
         };
         let create_operation = file.create_operation();
-        match file.write_exact_artifact_chunk(range.offset(), bytes) {
+        match file.write_exact_artifact_chunk(&owner, range.offset(), bytes) {
             ArtifactNewFileWriteOutcome::Completed(write_operation) => {
                 ArtifactNewWriteOutcome::Completed(CompletedArtifactNewWrite::new(
-                    self.owner.identity(),
+                    owner.identity(),
                     self.store,
                     artifact.clone(),
                     range,
@@ -157,7 +161,7 @@ impl ArtifactTreeMedia<'_> {
             ArtifactNewFileWriteOutcome::DeniedBeforeEffect(failure) => {
                 ArtifactNewWriteOutcome::Indeterminate(IndeterminateArtifactNewWrite::new(
                     failure,
-                    self.owner.identity(),
+                    owner.identity(),
                     self.store,
                     artifact.clone(),
                     range,
@@ -173,7 +177,7 @@ impl ArtifactTreeMedia<'_> {
                 operation,
             } => ArtifactNewWriteOutcome::Indeterminate(IndeterminateArtifactNewWrite::new(
                 failure,
-                self.owner.identity(),
+                owner.identity(),
                 self.store,
                 artifact.clone(),
                 range,

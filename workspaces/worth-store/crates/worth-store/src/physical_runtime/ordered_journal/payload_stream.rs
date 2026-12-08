@@ -130,12 +130,16 @@ impl OrderedJournal<'_> {
             .head_anchor(reader)
             .filter(|anchor| anchor.generation() == entry.position())
             .map(|anchor| anchor.record_payload_sha256());
-        let chunks = (header.chunk_count != 0).then(|| {
-            super::chunks::ChunkRead::new(
-                self.runtime.retain_record_reader(reader),
+        let chunks = if header.chunk_count == 0 {
+            None
+        } else {
+            Some(super::chunks::ChunkRead::new(
+                self.runtime
+                    .retain_record_reader(reader)
+                    .map_err(Failure::Protection)?,
                 header.chunk_count,
-            )
-        });
+            ))
+        };
         Ok(OrderedJournalPayloadStream {
             request: execution.copied(),
             refused: false,

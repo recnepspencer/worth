@@ -72,6 +72,12 @@ impl ArtifactTreeMedia<'_> {
         binding: BackendQueueExecutionPlanBinding,
         adaptation: BackendQueueExecutionAdaptation,
     ) -> ScheduledArtifactMetadataReadOutcome {
+        let owner = match self.operation_owner() {
+            Ok(owner) => owner,
+            Err(failure) => {
+                return ScheduledArtifactMetadataReadOutcome::DeniedBeforeEffect(failure)
+            }
+        };
         if file.file_name != artifact.file_name() {
             return denied(ArtifactTreeFailureKind::AccessLimitExceeded);
         }
@@ -83,25 +89,23 @@ impl ArtifactTreeMedia<'_> {
             Ok(ticket) => ticket,
             Err(_) => return denied(ArtifactTreeFailureKind::DeniedBeforeEffect),
         };
-        let directory = match self.open_directory(&file.directory) {
+        let directory = match self.open_directory(&owner, &file.directory) {
             Ok(directory) => directory,
             Err(failure) => {
                 return ScheduledArtifactMetadataReadOutcome::DeniedBeforeEffect(failure)
             }
         };
-        let file = match self.open_readable_file(&directory, &file.file_name) {
+        let file = match self.open_readable_file(&owner, &directory, &file.file_name) {
             Ok(file) => file,
             Err(failure) => {
                 return ScheduledArtifactMetadataReadOutcome::DeniedBeforeEffect(failure)
             }
         };
-        match super::super::artifact_tree_effects::identified_artifact_file_length(
-            self.owner, &file,
-        ) {
+        match super::super::artifact_tree_effects::identified_artifact_file_length(&owner, &file) {
             Ok((operation, file_length)) => ScheduledArtifactMetadataReadOutcome::Completed(
                 CompletedScheduledArtifactMetadataRead {
                     physical: CompletedArtifactMetadataRead {
-                        owner: self.owner.identity(),
+                        owner: owner.identity(),
                         store: self.store,
                         artifact,
                         file_length,

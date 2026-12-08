@@ -22,15 +22,8 @@ fn invalid_home2_with_real_ordinary_native(
     // Independent Home2 transport framing. The Native section is ACTUAL ordinary
     // producer output, not a fabricated Complete capture or a format-marker claim.
     let signal_image = signal.capture_authored_home_image(request).unwrap();
-    let forks = home.context.forks.checkpoint(request).unwrap();
-    let custody = home
-        .context
-        .branch_custody
-        .checkpoint(&world_image, request)
-        .unwrap();
-    let mut query = (forks.bytes.len() as u64).to_le_bytes().to_vec();
-    query.extend_from_slice(&forks.bytes);
-    query.extend_from_slice(&custody.bytes);
+    // This Standalone World fixture has no application-owned sections.
+    let query = 0u64.to_le_bytes();
     let mut bytes = b"WAPHCKP1".to_vec();
     bytes.extend_from_slice(&5u32.to_le_bytes());
     bytes.extend_from_slice(&4u16.to_le_bytes());
@@ -118,15 +111,8 @@ fn home2_with_real_complete_native(
     // neither constructs Native Complete authority nor certifies selection.
     let signal_image = signal.capture_authored_home_image(request).unwrap();
     let native_section = ordinary_native.admission_section().concat();
-    let forks = home.context.forks.checkpoint(request).unwrap();
-    let custody = home
-        .context
-        .branch_custody
-        .checkpoint(&world_image, request)
-        .unwrap();
-    let mut query = (forks.bytes.len() as u64).to_le_bytes().to_vec();
-    query.extend_from_slice(&forks.bytes);
-    query.extend_from_slice(&custody.bytes);
+    // This Standalone World fixture has no application-owned sections.
+    let query = 0u64.to_le_bytes();
     let mut bytes = b"WAPHCKP1".to_vec();
     bytes.extend_from_slice(&5u32.to_le_bytes());
     bytes.extend_from_slice(&4u16.to_le_bytes());

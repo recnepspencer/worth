@@ -26,6 +26,10 @@ where
         node: NodeId,
         advance: ClockAdvanceRequest,
     ) -> Result<Option<ReadyTemporalWake>, SignalError> {
-        self.state.take_volatile_input_wake(node, advance)
+        let wake = self.state.take_volatile_input_wake(node, advance)?;
+        if wake.is_some() {
+            self.conditional_execution_basis = None;
+        }
+        Ok(wake)
     }
 }

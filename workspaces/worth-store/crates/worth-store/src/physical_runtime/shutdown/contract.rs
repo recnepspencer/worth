@@ -35,3 +35,30 @@ impl ShutdownFenceDenial {
         }
     }
 }
+
+/// The runtime released its resources, but durable state requires inspection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShutdownFailure {
+    InspectionRequired,
+    ReleaseUnconfirmed(worth_store_physical_backend::OwnershipReleaseOutcome),
+}
+
+impl ShutdownFailure {
+    pub const fn disposition(self) -> RefusalDisposition {
+        RefusalDisposition::MediaOrIntegrityFault
+    }
+}
+
+impl std::fmt::Display for ShutdownFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InspectionRequired => formatter.write_str("Store shutdown requires inspection"),
+            Self::ReleaseUnconfirmed(release) => write!(
+                formatter,
+                "Store media release was unconfirmed: {release:?}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ShutdownFailure {}

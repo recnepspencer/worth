@@ -24,6 +24,7 @@ impl ServingPhysicalRuntime {
         &self,
         scope: &MaintenanceScope<'_>,
     ) -> Option<CompletedPhysicalCheckpoint> {
+        let parts = self.admit_parts().ok()?;
         let interruption = scope.interruption();
         if interruption.is_some_and(|view| view.check_live().is_err()) {
             return None;
@@ -42,7 +43,7 @@ impl ServingPhysicalRuntime {
         };
         match handle.wait() {
             PhysicalCheckpointOutcome::Completed(completed) => {
-                let publication = &self.parts.publication;
+                let publication = &parts.publication;
                 publication.note_maintenance_checkpoint(&completed);
                 publication.retain_covering_checkpoint(&completed);
                 Some(completed)

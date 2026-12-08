@@ -42,7 +42,7 @@ fn units(
             "--manifest-path".into(),
             "../worth-query/Cargo.toml".into(),
             "--config-file".into(),
-            ".config/nextest.toml".into(),
+            "../worth-query/.config/nextest.toml".into(),
             "-p".into(),
             APPLICATION_COURT.0.into(),
             "--test".into(),

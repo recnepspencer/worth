@@ -50,7 +50,7 @@ pub enum QueryJournalPublicationOutcome {
 pub struct ApplicationQueryJournal {
     serving: Weak<ServingPhysicalRuntime>,
     stream: QueryJournalStreamId,
-    checkpoint_source: Option<crate::checkpoint::SelectedHomeSource>,
+    checkpoint_source: Mutex<checkpoint::CheckpointSource>,
     admitted: std::sync::atomic::AtomicBool,
     publication: Mutex<Option<Box<QueryJournalPublication>>>,
     staged: Mutex<Vec<staging::StagedFrame>>,
@@ -61,7 +61,7 @@ impl ApplicationQueryJournal {
         Self {
             serving: Arc::downgrade(serving),
             stream,
-            checkpoint_source: None,
+            checkpoint_source: Mutex::new(checkpoint::CheckpointSource::Empty),
             admitted: std::sync::atomic::AtomicBool::new(false),
             publication: Mutex::new(None),
             staged: Mutex::new(Vec::new()),
@@ -72,7 +72,7 @@ impl ApplicationQueryJournal {
         mut self,
         source: crate::checkpoint::SelectedHomeSource,
     ) -> Self {
-        self.checkpoint_source = Some(source);
+        self.checkpoint_source = Mutex::new(checkpoint::CheckpointSource::Selected(source));
         self
     }
 
@@ -101,6 +101,7 @@ impl ApplicationQueryJournal {
         self.admit_prefix(position, digest, request)?;
         self.admitted
             .store(true, std::sync::atomic::Ordering::Release);
+        self.release_checkpoint_source();
         Ok(())
     }
 

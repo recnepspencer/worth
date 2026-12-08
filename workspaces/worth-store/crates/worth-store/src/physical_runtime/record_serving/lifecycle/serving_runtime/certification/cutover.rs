@@ -12,7 +12,7 @@ impl ServingPhysicalRuntime {
         &self,
     ) -> Option<(bool, Vec<[u8; 16]>, Vec<[u8; 16]>, u64, u64)> {
         let audit = self
-            .parts
+            .certification_parts()
             .publication
             .certification_cutover_pin_audit(4_096, 64 << 20)
             .ok()?;

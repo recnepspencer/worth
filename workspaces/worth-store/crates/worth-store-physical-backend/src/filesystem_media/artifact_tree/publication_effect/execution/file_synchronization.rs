@@ -8,6 +8,7 @@ use crate::filesystem_media::artifact_tree::{
     ArtifactTreeFailure, ArtifactTreeFailureKind, ArtifactTreeFile, ArtifactTreeMedia,
 };
 use crate::filesystem_media::artifact_tree_effects::begin_identified;
+use crate::filesystem_media::FilesystemMediaOwner;
 use crate::{
     filesystem_media::{MediaOperationRole, SyncStrength},
     BackendQueueExecutionAdaptation, BackendQueueExecutionPlanBinding,
@@ -41,12 +42,18 @@ impl ArtifactTreeMedia<'_> {
         artifact: &ArtifactTreeFile,
         strength: SyncStrength,
     ) -> ArtifactTreePublicationEffectOutcome {
+        let owner = match self.operation_owner() {
+            Ok(owner) => owner,
+            Err(failure) => {
+                return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure)
+            }
+        };
         let key = artifact.coordination_key();
-        let _coordination = match self.owner.begin_artifact_append_mutation(key.clone()) {
+        let _coordination = match owner.begin_artifact_append_mutation(key.clone()) {
             Ok(coordination) => coordination,
             Err(_) => return denied(),
         };
-        let cache = self.owner.artifact_handles();
+        let cache = owner.artifact_handles();
         let (lease, cached) = cache.map_or((None, None), |cache| {
             let (lease, cached) = cache.take_append(&key);
             (Some(lease), cached)
@@ -55,14 +62,14 @@ impl ArtifactTreeMedia<'_> {
         // synchronization alone and leaves the cached handle in place.
         let (open, hit) = match cached {
             Some(cached) => (cached, true),
-            None => match self.open_appendable(artifact, key) {
+            None => match self.open_appendable(&owner, artifact, key) {
                 Ok(open) => (open, false),
                 Err(failure) => {
                     return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure);
                 }
             },
         };
-        let outcome = self.synchronize_open(&open, artifact, strength);
+        let outcome = self.synchronize_open(&owner, &open, artifact, strength);
         if let (true, Some(cache), Some(lease)) = (hit, cache, lease)
             && matches!(outcome, ArtifactTreePublicationEffectOutcome::Completed(_))
         {
@@ -73,6 +80,7 @@ impl ArtifactTreeMedia<'_> {
 
     fn synchronize_open(
         &self,
+        owner: &FilesystemMediaOwner,
         open: &CachedArtifactAppend,
         artifact: &ArtifactTreeFile,
         strength: SyncStrength,
@@ -81,7 +89,7 @@ impl ArtifactTreeMedia<'_> {
         let CachedArtifactAppend { file, sequence, .. } = open;
         let _sequence = sequence.lock();
         let Some((operation, attempt)) =
-            begin_identified(self.owner, MediaOperationRole::SynchronizeFileState, 0)
+            begin_identified(owner, MediaOperationRole::SynchronizeFileState, 0)
         else {
             return denied();
         };
@@ -97,16 +105,16 @@ impl ArtifactTreeMedia<'_> {
         match crate::filesystem_media::os_synchronization::synchronize_state(file, strength) {
             Ok(()) if attempt.effect_observation_is_indeterminate() => {
                 attempt.indeterminate(0);
-                self.indeterminate(effect, operation, None)
+                self.indeterminate(owner, effect, operation, None)
             }
             Ok(()) => {
-                self.owner.boundary().counters().file_sync(strength);
+                owner.boundary().counters().file_sync(strength);
                 attempt.completed(0);
-                self.completed(effect, operation)
+                self.completed(owner, effect, operation)
             }
             Err(error) => {
                 attempt.indeterminate(0);
-                self.indeterminate(effect, operation, Some(&error))
+                self.indeterminate(owner, effect, operation, Some(&error))
             }
         }
     }

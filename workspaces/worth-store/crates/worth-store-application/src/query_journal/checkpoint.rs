@@ -4,6 +4,13 @@ use crate::{ApplicationHomeCheckpointDenial, EncodedHomeFrame};
 use worth_execution::{report::Reportable, ExecutionRequest};
 use worth_runtime_world::facade::PreparedWorldCheckpoint;
 
+#[derive(Clone)]
+pub(super) enum CheckpointSource {
+    Empty,
+    Selected(crate::checkpoint::SelectedHomeSource),
+    Released,
+}
+
 /// Application-owned captures included in one Store checkpoint transaction.
 pub trait ApplicationJournalCheckpoints: Send + Sync {
     fn capture_forks(
@@ -26,14 +33,29 @@ impl ApplicationQueryJournal {
         visit: impl FnOnce(Option<&[u8]>) -> T,
     ) -> Result<T, ApplicationHomeCheckpointDenial> {
         use ApplicationHomeCheckpointDenial as Denial;
-        let source = self
-            .checkpoint_source
-            .as_ref()
-            .ok_or(Denial::WorldSectionRequired)?;
+        if !matches!(
+            self.stream,
+            QueryJournalStreamId::Forks | QueryJournalStreamId::BranchCustody
+        ) {
+            return Err(Denial::WorldSectionRequired);
+        }
         let serving = self
             .serving
             .upgrade()
             .ok_or(Denial::HomePreparationIncomplete)?;
+        let source = self
+            .checkpoint_source
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let source = match source {
+            CheckpointSource::Empty => {
+                request.consult().map_err(Denial::Execution)?;
+                return Ok(visit(None));
+            }
+            CheckpointSource::Selected(source) => source,
+            CheckpointSource::Released => return Err(Denial::WorldSectionRequired),
+        };
         let selected = source.selected(&serving, request)?;
         let bytes = match self.stream {
             QueryJournalStreamId::Forks => selected.as_ref().map(|manifest| manifest.forks()),
@@ -43,5 +65,12 @@ impl ApplicationQueryJournal {
             _ => return Err(Denial::WorldSectionRequired),
         };
         Ok(visit(bytes.filter(|section| !section.is_empty())))
+    }
+
+    pub(crate) fn release_checkpoint_source(&self) {
+        *self
+            .checkpoint_source
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = CheckpointSource::Released;
     }
 }

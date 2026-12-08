@@ -28,6 +28,7 @@ pub(crate) struct WorthQueryProductRuntimeFields {
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
     pub(crate) relational_lifecycle: RelationalBranchLifecyclePort,
     pub(crate) signal_basis: worth_signal::facade::branch::SignalBranchBasisPort<(), (), ()>,
+    pub(super) observed: super::observed::ObservedSignal,
     pub(crate) signal_lifecycle: super::signal_lifecycle::SignalLifecycleServices,
     pub(crate) default_branch: ProductBranchIdentity,
     pub(crate) default_occurrence: ProductBranchIncarnation,
@@ -89,7 +90,7 @@ impl WorthQueryProductRuntime {
         query.managed_run_admission(bridge, self.source())
     }
 
-    pub(crate) fn from_parts(
+    pub(super) fn from_parts(
         owner: super::world_ports::WorthQueryProductWorldPorts,
         source: RuntimeBridgeRelationalSource,
         activations: WorthQueryProductActivationRegistry,
@@ -97,6 +98,7 @@ impl WorthQueryProductRuntime {
         relational_lifecycle: RelationalBranchLifecyclePort,
         signal_basis: worth_signal::facade::branch::SignalBranchBasisPort<(), (), ()>,
         signal_lifecycle: super::signal_lifecycle::SignalLifecycleServices,
+        observed_writer: super::observed::ObservedSignalWriter,
         owner_cleanup: WorthQueryProductBranchOwnerCleanupRegistry,
         default_branch: ProductBranchIdentity,
         default_occurrence: ProductBranchIncarnation,
@@ -115,6 +117,7 @@ impl WorthQueryProductRuntime {
                 owner,
                 named_read_probe: Arc::default(),
                 activations: Arc::new(activations),
+                observed: super::observed::ObservedSignal::new(&clock, observed_writer),
                 clock,
                 relational_lifecycle,
                 signal_basis,

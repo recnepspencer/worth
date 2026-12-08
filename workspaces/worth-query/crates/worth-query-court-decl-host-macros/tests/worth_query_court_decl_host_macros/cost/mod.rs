@@ -14,3 +14,5 @@ mod review_resolution;
 
 mod indexed_neighbors;
 mod owned_graph_reads;
+
+mod observed;

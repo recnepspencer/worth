@@ -31,7 +31,7 @@ pub(in crate::physical_runtime::record_serving) use data_image::ExistingDataFram
 #[cfg(feature = "certification-test-authority")]
 pub use director::CertificationPhysicalRecordSubmission;
 #[cfg(feature = "certification-test-authority")]
-pub(in crate::physical_runtime) use director::RetirementLaneClaim;
+pub(in crate::physical_runtime) use director::OwnedRetirementLaneClaim;
 pub(in crate::physical_runtime) use director::{
     checkpoint_pin_scan_bytes, AdmittedPublicationRetention, RecordPublicationDirector,
     RecordPublicationFoundation, SelectedBlobManifestPins,

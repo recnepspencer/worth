@@ -46,7 +46,7 @@ impl PhysicalStoreCloseTask {
     /// Allocation and OS thread creation are cooperative substrate safe points;
     /// this operation provides no hard deadline bound.
     pub fn start(serving: ServingPhysicalRuntime) -> Result<Self, PhysicalStoreCloseStartRefused> {
-        Self::start_observing(serving, worker::PlanObserver::None)
+        Self::start_owned(serving, worker::PlanObserver::None)
     }
 
     /// Forward the existing control to the actual worker-owned plan.
@@ -55,20 +55,47 @@ impl PhysicalStoreCloseTask {
         serving: ServingPhysicalRuntime,
         observe: impl FnOnce(&super::PhysicalStoreClosePlan) + Send + 'static,
     ) -> Result<Self, PhysicalStoreCloseStartRefused> {
+        Self::start_owned(serving, worker::PlanObserver::Observe(Box::new(observe)))
+    }
+
+    /// Start a fenced clean close while other owners may retain the runtime.
+    pub fn start_shared(serving: &Arc<ServingPhysicalRuntime>) -> std::io::Result<Self> {
+        Self::start_observing(serving, worker::PlanObserver::None)
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub fn start_shared_observing(
+        serving: &Arc<ServingPhysicalRuntime>,
+        observe: impl FnOnce(&super::PhysicalStoreClosePlan) + Send + 'static,
+    ) -> std::io::Result<Self> {
         Self::start_observing(serving, worker::PlanObserver::Observe(Box::new(observe)))
     }
 
-    fn start_observing(
+    fn start_owned(
         serving: ServingPhysicalRuntime,
         observer: worker::PlanObserver,
     ) -> Result<Self, PhysicalStoreCloseStartRefused> {
-        // A clean close publishes every staged journal entry first.
-        serving.flush_staged_journal_entries(None);
+        let serving = Arc::new(serving);
+        Self::start_observing(&serving, observer).map_err(|error| {
+            let serving = Arc::into_inner(serving)
+                .unwrap_or_else(|| unreachable!("refused spawn returns the only owner"));
+            PhysicalStoreCloseStartRefused::new(serving, error)
+        })
+    }
+
+    fn start_observing(
+        serving: &Arc<ServingPhysicalRuntime>,
+        observer: worker::PlanObserver,
+    ) -> std::io::Result<Self> {
         let identity = serving.runtime_identity();
         let observation = Arc::new(OnceLock::new());
         let (sender, receiver) = mpsc::channel();
-        let worker =
-            worker::spawn_close_worker(serving, sender, Arc::clone(&observation), observer)?;
+        let worker = worker::spawn_close_worker(
+            Arc::clone(serving),
+            sender,
+            Arc::clone(&observation),
+            observer,
+        )?;
         Ok(Self {
             custody: PhysicalCloseTaskCustody::accepted(identity),
             receiver,
@@ -96,6 +123,20 @@ impl PhysicalStoreCloseTask {
         self.observation.get()
     }
 
+    /// Wait for worker notification or for the caller's next interruption check.
+    pub fn wait_for(mut self, timeout: std::time::Duration) -> PhysicalStoreCloseTaskPoll {
+        if self.received.is_none() {
+            match self.receiver.recv_timeout(timeout) {
+                Ok(outcome) => self.received = Some(outcome),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    return PhysicalStoreCloseTaskPoll::Pending(self)
+                }
+            }
+        }
+        self.join()
+    }
+
     /// Consume caller custody and return the same task while it remains pending.
     /// Check the original request only after Pending, so observed terminal facts
     /// win over a late cancellation/deadline. A finished-worker join is expected
@@ -107,6 +148,10 @@ impl PhysicalStoreCloseTask {
         if !self.worker.is_finished() {
             return PhysicalStoreCloseTaskPoll::Pending(self);
         }
+        self.join()
+    }
+
+    fn join(self) -> PhysicalStoreCloseTaskPoll {
         let Self {
             custody,
             receiver,

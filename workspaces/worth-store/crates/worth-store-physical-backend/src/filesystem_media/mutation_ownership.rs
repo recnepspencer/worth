@@ -128,15 +128,6 @@ impl<'owner> CoordinatedNamespaceMutation<'owner> {
     pub(super) fn belongs_to(&self, owner: MediaOwnerIdentity) -> bool {
         self.ownership.belongs_to(owner)
     }
-
-    pub(super) fn into_ownership(self) -> MutationAuthority<'owner> {
-        let Self {
-            ownership,
-            _sequence,
-        } = self;
-        drop(_sequence);
-        ownership
-    }
 }
 
 const LEASE_LIVE: u8 = 0;

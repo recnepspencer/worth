@@ -33,6 +33,8 @@ pub trait WorthQueryReadingMeta<S: ApplicationSchema>: Send + Sync + 'static {
 pub trait WorthQueryReading<S: ApplicationSchema>: WorthQueryReadingMeta<S> {
     /// The optional authored graph for persistent derived branch readings.
     const SIGNAL_TOPOLOGY: Option<super::SignalReadingTopology> = None;
+    /// An optional live input on this reading's authorized root.
+    const OBSERVED_CHANNEL: Option<super::observed::ObservedReadingChannel<S, Self::Scope>> = None;
 
     type Observation: Send + 'static;
     type Value;

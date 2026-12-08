@@ -67,6 +67,17 @@ impl<'graph, Ctx> EvaluationContext<'graph, Ctx> {
         Ok(value)
     }
 
+    /// Read the live sample with its freshness and subscribe to changes in either.
+    pub fn observe_volatile_input(
+        &mut self,
+        source: NodeId,
+    ) -> Result<crate::logic::transaction::VolatileInputObservation, SignalError> {
+        use crate::logic::transaction::{observe_freshness, VOLATILE_OBSERVATION_REVISION};
+        let observation = observe_freshness(self.graph, source)?;
+        self.capture_dependency(source, VOLATILE_OBSERVATION_REVISION);
+        Ok(observation)
+    }
+
     pub fn read_aspect_version(
         &mut self,
         source: NodeId,

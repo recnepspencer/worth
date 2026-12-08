@@ -20,12 +20,12 @@ class StructuredStorePlanTests(unittest.TestCase):
                                 '--filterset', 'test(=claim)'])
         self.assertEqual(result, '((test(=claim)) & (package(=court))) & (kind(test))')
 
-    def test_application_court_uses_query_build_and_store_scheduler_policy(self):
+    def test_application_court_uses_query_build_and_scheduler_policy(self):
         with tempfile.TemporaryDirectory() as temporary, patch('store_plan.execute') as execute:
             root = Path(temporary)
             store = root / 'workspaces/worth-store'
             application = ['nextest', 'run', '--manifest-path', '../worth-query/Cargo.toml',
-                           '--config-file', '.config/nextest.toml', '--cargo-profile', 'test',
+                           '--config-file', '../worth-query/.config/nextest.toml', '--cargo-profile', 'test',
                            '-p', 'application-court', '--test', 'application_court']
             execute_plan(root, [('native', store, 'cargo', ['nextest', 'run']),
                                 ('application', store, 'cargo', application)], root)
@@ -33,7 +33,7 @@ class StructuredStorePlanTests(unittest.TestCase):
             native, moved = execute.call_args_list
             self.assertEqual(native.args[1:3], ('store', ()))
             self.assertEqual(moved.args[1:], ('query', (), root / 'application', 'test'))
-            self.assertEqual(moved.kwargs['nextest_config'], store / '.config/nextest.toml')
+            self.assertEqual(moved.kwargs['nextest_config'], store / '../worth-query/.config/nextest.toml')
             self.assertEqual(moved.kwargs['native_selection'], {
                 'packages': ['application-court'], 'targets': {'test': ['application_court']},
             })

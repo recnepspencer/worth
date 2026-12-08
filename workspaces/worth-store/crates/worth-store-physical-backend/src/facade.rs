@@ -166,3 +166,6 @@ pub use crate::recovery_media::{
     RecoveryWalReadStorage, RecoveryWalSelectionMismatch, StreamArtifact, Uncharged, UnchargedRead,
     UnchargedReadAuthority, WalInventoryOutcome,
 };
+
+#[cfg(feature = "store-runtime-owner")]
+pub use crate::filesystem_media::ServingFilesystemMedia;

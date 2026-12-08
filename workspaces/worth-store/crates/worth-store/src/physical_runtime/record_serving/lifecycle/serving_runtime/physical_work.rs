@@ -7,23 +7,20 @@ mod execution;
 mod settlement_revocation;
 
 impl ServingPhysicalRuntime {
-    fn physical_work_lifecycle(&self) -> crate::physical_runtime::instance::PhysicalWorkLifecycle {
-        crate::physical_runtime::instance::PhysicalWorkLifecycle::new(
-            &self.parts.work_runtime,
-            self.parts.work_admission,
-        )
+    fn physical_work_lifecycle(&self) -> &crate::physical_runtime::instance::PhysicalWorkLifecycle {
+        &self.observations.work_lifecycle
     }
 
     pub fn physical_signal_profile_identity(
         &self,
     ) -> crate::physical_runtime::PhysicalSignalProfileIdentity {
-        self.parts.work_runtime.readiness.profile()
+        self.observations.signal_bindings.profile()
     }
 
     pub fn physical_signal_aspect_binding_observations(
         &self,
     ) -> Box<[crate::physical_runtime::PhysicalSignalAspectBindingObservation]> {
-        self.parts.work_runtime.readiness.binding_observations()
+        self.observations.signal_bindings.observations()
     }
 
     pub fn physical_read_submission(&self) -> crate::physical_runtime::PhysicalReadSubmission {
@@ -41,7 +38,10 @@ impl ServingPhysicalRuntime {
     }
 
     pub fn physical_work_counters(&self) -> crate::physical_runtime::PhysicalWorkCounterSnapshot {
-        self.parts.work_runtime.submission.counters()
+        self.admit_parts().map_or_else(
+            |_| Default::default(),
+            |parts| parts.work_runtime.submission.counters(),
+        )
     }
 
     pub fn admit_physical_work(
@@ -51,6 +51,10 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::AdmittedPhysicalWork,
         crate::physical_runtime::PhysicalWorkPreEffectDenial,
     > {
+        let _operation = self
+            .fence
+            .enter_op()
+            .map_err(|_| crate::physical_runtime::PhysicalWorkPreEffectDenial::AdmissionStopped)?;
         self.physical_work_lifecycle().admit(receipt)
     }
 
@@ -61,6 +65,10 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::ReadyPhysicalWork,
         crate::physical_runtime::PhysicalWorkPreEffectDenial,
     > {
+        let _operation = self
+            .fence
+            .enter_op()
+            .map_err(|_| crate::physical_runtime::PhysicalWorkPreEffectDenial::AdmissionStopped)?;
         self.physical_work_lifecycle().request(admitted)
     }
 
@@ -74,13 +82,18 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::ResourceAdmittedPhysicalWork,
         crate::physical_runtime::PhysicalDispatchDenial,
     > {
+        let parts = self.admit_parts().map_err(|_| {
+            crate::physical_runtime::PhysicalDispatchDenial::PreEffect(
+                crate::physical_runtime::PhysicalWorkPreEffectDenial::AdmissionStopped,
+            )
+        })?;
         crate::physical_runtime::PhysicalWorkAdmission::require_current(
-            &self.parts.work_runtime.submission,
+            &parts.work_runtime.submission,
             ready.intent(),
-            &self.parts.work_runtime.health,
+            &parts.work_runtime.health,
         )
         .map_err(crate::physical_runtime::PhysicalDispatchDenial::PreEffect)?;
-        self.parts.dispatch_admission.admit(ready, route)
+        parts.dispatch_admission.admit(ready, route)
     }
 
     pub fn execute_physical_work(
@@ -95,32 +108,29 @@ impl ServingPhysicalRuntime {
     }
 
     pub fn physical_work_execution(&self) -> crate::physical_runtime::PhysicalWorkExecution {
-        crate::physical_runtime::instance::PhysicalStoreWorkRuntime::execution(
-            &self.parts.work_runtime,
-            self.parts.core.lifecycle_generation(),
-        )
+        self.observations.execution.clone().fenced(&self.fence)
     }
 
     pub fn physical_recovery_obligations(
         &self,
     ) -> &[crate::physical_runtime::PhysicalWorkRecoveryLocator] {
-        self.parts.work_runtime.recovery.obligations()
+        self.observations.recovery.obligations()
     }
 
     pub fn physical_recovery_evidence_damaged(&self) -> bool {
-        self.parts.work_runtime.recovery.evidence_damaged()
+        self.observations.recovery.evidence_damaged()
     }
 
     pub fn physical_recovery_admission_observations(
         &self,
     ) -> &[crate::physical_runtime::PhysicalWorkRecoveryAdmissionObservation] {
-        self.parts.work_runtime.recovery.admission_observations()
+        self.observations.recovery.admission_observations()
     }
 
     pub fn physical_recovery_admission_counters(
         &self,
     ) -> crate::physical_runtime::PhysicalWorkRecoveryAdmissionCounters {
-        self.parts.work_runtime.recovery.admission_counters()
+        self.observations.recovery.admission_counters()
     }
 
     pub fn cancel_physical_work(
@@ -130,13 +140,19 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::PhysicalEffectObligation,
         crate::physical_runtime::PhysicalWorkCancellationFailure,
     > {
+        let _operation = self.fence.enter_op().map_err(|_| {
+            crate::physical_runtime::PhysicalWorkCancellationFailure::RuntimeReleased
+        })?;
         self.physical_work_lifecycle().cancel(consumer)
     }
 
     /// Returns `(live_bindings, current_generation_bindings)` held against the
     /// policy's live-binding limit.
     pub fn idempotency_binding_counts(&self) -> (u64, u64) {
-        let (live, current) = self.parts.durability.idempotency_binding_counts();
+        let Ok(parts) = self.admit_parts() else {
+            return (0, 0);
+        };
+        let (live, current) = parts.durability.idempotency_binding_counts();
         (
             u64::try_from(live).unwrap_or(u64::MAX),
             u64::try_from(current).unwrap_or(u64::MAX),
@@ -146,6 +162,7 @@ impl ServingPhysicalRuntime {
     /// True when closed WAL segments can be reclaimed by a physical checkpoint
     /// and retained publication growth has reached half its physical ceiling.
     pub fn physical_retention_checkpoint_due(&self) -> bool {
-        self.parts.publication.retention_checkpoint_due()
+        self.admit_parts()
+            .is_ok_and(|parts| parts.publication.retention_checkpoint_due())
     }
 }

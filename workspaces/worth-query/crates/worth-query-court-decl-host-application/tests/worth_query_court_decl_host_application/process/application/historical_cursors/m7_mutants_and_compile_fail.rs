@@ -390,7 +390,7 @@ pub fn try_custom_producer(store: &DurableHistoricalBasisStore, mem: &MemoryHist
     let _ = AdmittedQueryWindowPage::<u8>::from_progress;
 }
 pub fn try_forge_page(page: AdmittedQueryWindowPage<u8>) {
-    let _ = page.inner;
+    let _ = page.rows;
 }
 "#,
         &["E0599", "E0624", "E0616", "from_progress"],

@@ -202,6 +202,8 @@ pub(in crate::physical_runtime) use observation::{
     PhysicalMutationCancellationClass, PhysicalMutationObservationCounters,
     PhysicalMutationTerminalClass,
 };
+#[cfg(feature = "certification-test-authority")]
+pub use publication::CertificationReleaseHeadObservation;
 #[cfg(feature = "recovery-runtime-owner")]
 pub(in crate::physical_runtime) use publication::RecoveredReleaseLedgerDenial;
 pub(in crate::physical_runtime) use publication::SupersededCommittedFrames;
@@ -232,11 +234,8 @@ pub(in crate::physical_runtime) use publication::{
     TerminalHeadAttestationDenial, TerminalHeadPublicationExcluded,
     TerminalHeadRetirementAdmissionDenial, TerminalHeadRetirementAuthority,
 };
-#[cfg(feature = "certification-test-authority")]
-pub use publication::{
-    CertificationReadRootCapturePauseGate, CertificationReadRootCaptureStage,
-    CertificationReleaseHeadObservation,
-};
+#[cfg(any(test, feature = "certification-test-authority"))]
+pub use publication::{CertificationReadRootCapturePauseGate, CertificationReadRootCaptureStage};
 pub use publication::{
     CompletedPhysicalRootPublication, IndeterminatePhysicalCurrentRootAdvance,
     IndeterminatePhysicalRootNamespaceDurability, IndeterminatePhysicalRootPublicationPreparation,

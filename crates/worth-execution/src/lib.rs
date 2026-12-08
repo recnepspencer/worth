@@ -14,8 +14,8 @@ pub use execution_stack::{run_with_execution_stack, run_with_read_execution_stac
 mod monotonic_clock;
 mod monotonic_deadline;
 pub use monotonic_clock::{
-    MonotonicClock, MonotonicTimeAdvanceDenial, MonotonicTimeConstructionDenial,
-    MonotonicTimeController,
+    ControlledDeadlineRegistration, ControlledDeadlineRegistrationDenial, MonotonicClock,
+    MonotonicTimeAdvanceDenial, MonotonicTimeConstructionDenial, MonotonicTimeController,
 };
 pub use monotonic_deadline::MonotonicDeadline;
 

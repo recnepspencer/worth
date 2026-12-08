@@ -47,6 +47,7 @@ fn opens(media: &QualifiedFilesystemMedia) -> u64 {
 fn cached(media: &QualifiedFilesystemMedia) -> Option<String> {
     media
         .artifact_tree_owner()
+        .unwrap()
         .artifact_handles()
         .and_then(ArtifactHandleCaches::cached_range_key)
 }
@@ -143,7 +144,10 @@ fn lost_ownership_closes_the_range_handle() {
     let media = qualified(&parent.path().join("lost"), MediaFaultSchedule::default());
     let file = arena(&media);
     assert!(write(&media, &file, 8));
-    media.artifact_tree_owner().invalidate_mutation_authority();
+    media
+        .artifact_tree_owner()
+        .unwrap()
+        .invalidate_mutation_authority();
     assert_eq!(cached(&media), None);
     assert!(!write(&media, &file, 12), "no authority, no write");
     assert_eq!(cached(&media), None);
@@ -169,7 +173,8 @@ fn a_range_write_closes_a_related_append_handle_and_keeps_an_unrelated_one() {
             ArtifactAppendOutcome::Completed(_)
         )
     };
-    let cache = media.artifact_tree_owner().artifact_handles().unwrap();
+    let owner = media.artifact_tree_owner().unwrap();
+    let cache = owner.artifact_handles().unwrap();
     assert!(appended(&segment, 4));
     assert!(write(&media, &file, 8));
     assert_eq!(

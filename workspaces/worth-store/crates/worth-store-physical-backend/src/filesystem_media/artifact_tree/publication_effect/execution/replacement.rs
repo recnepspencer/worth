@@ -8,6 +8,7 @@ use crate::filesystem_media::artifact_tree::{
 };
 use crate::filesystem_media::artifact_tree_effects::begin_identified;
 use crate::filesystem_media::file_mutation_sequence::FileMutationSequence;
+use crate::filesystem_media::FilesystemMediaOwner;
 use crate::{
     filesystem_media::MediaOperationRole, BackendQueueExecutionAdaptation,
     BackendQueueExecutionPlanBinding,
@@ -39,44 +40,51 @@ impl ArtifactTreeMedia<'_> {
         source: &ArtifactTreeFile,
         destination: &ArtifactTreeFile,
     ) -> ArtifactTreePublicationEffectOutcome {
+        let owner = match self.operation_owner() {
+            Ok(owner) => owner,
+            Err(failure) => {
+                return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure)
+            }
+        };
         let effect = ArtifactTreePublicationEffect::Replacement {
             source: source.clone(),
             destination: destination.clone(),
         };
-        let _coordination = match self.owner.begin_artifact_namespace_mutation(vec![
+        let _coordination = match owner.begin_artifact_namespace_mutation(vec![
             source.coordination_key(),
             destination.coordination_key(),
         ]) {
             Ok(coordination) => coordination,
             Err(_) => return denied(),
         };
-        let source_directory = match self.open_directory(&source.directory) {
+        let source_directory = match self.open_directory(&owner, &source.directory) {
             Ok(directory) => directory,
             Err(failure) => {
                 return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure);
             }
         };
-        let destination_directory = match self.open_directory(&destination.directory) {
+        let destination_directory = match self.open_directory(&owner, &destination.directory) {
             Ok(directory) => directory,
             Err(failure) => {
                 return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure);
             }
         };
-        let source_file = match self.open_mutable_file(&source_directory, &source.file_name) {
+        let source_file = match self.open_mutable_file(&owner, &source_directory, &source.file_name)
+        {
             Ok(file) => file,
             Err(failure) => {
                 return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure);
             }
         };
-        let source_sequence = match mutation_sequence(self, &source_file) {
+        let source_sequence = match mutation_sequence(&owner, &source_file) {
             Ok(sequence) => sequence,
             Err(failure) => {
                 return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure);
             }
         };
         let destination_sequence =
-            match self.open_mutable_file(&destination_directory, &destination.file_name) {
-                Ok(file) => match mutation_sequence(self, &file) {
+            match self.open_mutable_file(&owner, &destination_directory, &destination.file_name) {
+                Ok(file) => match mutation_sequence(&owner, &file) {
                     Ok(sequence) => Some(sequence),
                     Err(failure) => {
                         return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure);
@@ -88,7 +96,7 @@ impl ArtifactTreeMedia<'_> {
                 }
             };
         let Some((operation, attempt)) =
-            begin_identified(self.owner, MediaOperationRole::AtomicReplace, 0)
+            begin_identified(&owner, MediaOperationRole::AtomicReplace, 0)
         else {
             return denied();
         };
@@ -111,25 +119,25 @@ impl ArtifactTreeMedia<'_> {
             rename,
         ) {
             Ok(()) if attempt.effect_observation_is_indeterminate() => {
-                self.owner.boundary().counters().replacement();
+                owner.boundary().counters().replacement();
                 attempt.indeterminate(0);
-                self.indeterminate(effect, operation, None)
+                self.indeterminate(&owner, effect, operation, None)
             }
             Ok(()) => {
-                self.owner.boundary().counters().replacement();
+                owner.boundary().counters().replacement();
                 attempt.completed(0);
-                self.completed(effect, operation)
+                self.completed(&owner, effect, operation)
             }
             Err(error) => {
                 attempt.indeterminate(0);
-                self.indeterminate(effect, operation, Some(&error))
+                self.indeterminate(&owner, effect, operation, Some(&error))
             }
         }
     }
 }
 
 pub(super) fn mutation_sequence(
-    media: &ArtifactTreeMedia<'_>,
+    owner: &FilesystemMediaOwner,
     file: &cap_std::fs::File,
 ) -> Result<
     crate::filesystem_media::file_mutation_sequence::FileMutationSequence,
@@ -141,8 +149,7 @@ pub(super) fn mutation_sequence(
         .map_err(|error| {
             ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
         })?;
-    media
-        .owner
+    owner
         .mutation_sequence_for(&sequence_file)
         .map_err(|error| {
             ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)

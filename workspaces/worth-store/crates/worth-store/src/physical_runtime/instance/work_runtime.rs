@@ -16,12 +16,13 @@ pub(in crate::physical_runtime) struct PhysicalStoreWorkRuntime {
     pub(in crate::physical_runtime) executor: PhysicalWorkExecutor,
     pub(in crate::physical_runtime) health: ServingHealth,
     pub(in crate::physical_runtime) recovery:
-        crate::physical_runtime::work::PhysicalEffectRecoveryInventory,
+        Arc<crate::physical_runtime::work::PhysicalEffectRecoveryInventory>,
     gate: Arc<PhysicalExecutionGate>,
 }
 
 #[derive(Clone)]
 pub struct PhysicalWorkExecution {
+    fence: Option<Arc<crate::physical_runtime::shutdown::ShutdownFence>>,
     runtime: Weak<PhysicalStoreWorkRuntime>,
     gate: Arc<PhysicalExecutionGate>,
     generation: LifecycleGeneration,
@@ -41,6 +42,7 @@ struct PhysicalExecutionGateState {
 
 pub(in crate::physical_runtime) struct PhysicalExecutionCall {
     gate: Arc<PhysicalExecutionGate>,
+    _operation: Option<crate::physical_runtime::shutdown::OwnedInFlightOpGuard>,
 }
 
 impl PhysicalStoreWorkRuntime {
@@ -58,7 +60,7 @@ impl PhysicalStoreWorkRuntime {
             readiness,
             executor,
             health,
-            recovery,
+            recovery: Arc::new(recovery),
             gate: Arc::new(PhysicalExecutionGate {
                 state: Mutex::new(PhysicalExecutionGateState {
                     accepting: true,
@@ -80,6 +82,7 @@ impl PhysicalStoreWorkRuntime {
         generation: LifecycleGeneration,
     ) -> PhysicalWorkExecution {
         PhysicalWorkExecution {
+            fence: None,
             runtime: Arc::downgrade(runtime),
             gate: Arc::clone(&runtime.gate),
             generation,
@@ -122,11 +125,29 @@ impl PhysicalStoreWorkRuntime {
 }
 
 impl PhysicalWorkExecution {
+    pub(in crate::physical_runtime) fn owns_runtime(
+        &self,
+        runtime: &Weak<PhysicalStoreWorkRuntime>,
+    ) -> bool {
+        self.runtime.ptr_eq(runtime)
+    }
+
+    pub(in crate::physical_runtime) fn fenced(
+        mut self,
+        fence: &Arc<crate::physical_runtime::shutdown::ShutdownFence>,
+    ) -> Self {
+        self.fence = Some(fence.clone());
+        self
+    }
+
     #[cfg(feature = "certification-test-authority")]
     pub(in crate::physical_runtime) fn await_read_call_drain(
         &self,
         timeout: std::time::Duration,
     ) -> bool {
+        if let Some(fence) = &self.fence {
+            return fence.await_observed_drain(timeout);
+        }
         let state = self.gate.state.lock().unwrap_or_else(|p| p.into_inner());
         let (state, _) = self
             .gate
@@ -208,6 +229,12 @@ impl PhysicalWorkExecution {
     pub(in crate::physical_runtime) fn admit_call(
         &self,
     ) -> Result<PhysicalExecutionCall, PhysicalWorkPreEffectDenial> {
+        let operation = self
+            .fence
+            .as_ref()
+            .map(|fence| fence.enter_owned())
+            .transpose()
+            .map_err(|_| PhysicalWorkPreEffectDenial::AdmissionStopped)?;
         let mut state = self
             .gate
             .state
@@ -229,6 +256,7 @@ impl PhysicalWorkExecution {
         drop(runtime);
         Ok(PhysicalExecutionCall {
             gate: Arc::clone(&self.gate),
+            _operation: operation,
         })
     }
 }

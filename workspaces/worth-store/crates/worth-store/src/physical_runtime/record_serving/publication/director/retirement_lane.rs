@@ -22,16 +22,39 @@ pub(in crate::physical_runtime) struct RetirementLaneClaim<'lane> {
 impl RetirementLane {
     /// Claims the lane, or `None` while another pass holds it.
     pub(super) fn claim(&self) -> Option<RetirementLaneClaim<'_>> {
+        self.claim_latch()?;
+        Some(RetirementLaneClaim { lane: self })
+    }
+
+    fn claim_latch(&self) -> Option<()> {
         self.claimed
             .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
             .ok()
-            .map(|_| RetirementLaneClaim { lane: self })
+            .map(drop)
     }
 }
 
 impl Drop for RetirementLaneClaim<'_> {
     fn drop(&mut self) {
         self.lane.claimed.store(false, Ordering::Release);
+    }
+}
+
+#[cfg(feature = "certification-test-authority")]
+pub(in crate::physical_runtime) struct OwnedRetirementLaneClaim(std::sync::Arc<RetirementLane>);
+
+#[cfg(feature = "certification-test-authority")]
+impl RetirementLane {
+    pub(super) fn claim_owned(self: &std::sync::Arc<Self>) -> Option<OwnedRetirementLaneClaim> {
+        self.claim_latch()?;
+        Some(OwnedRetirementLaneClaim(self.clone()))
+    }
+}
+
+#[cfg(feature = "certification-test-authority")]
+impl Drop for OwnedRetirementLaneClaim {
+    fn drop(&mut self) {
+        self.0.claimed.store(false, Ordering::Release);
     }
 }
 

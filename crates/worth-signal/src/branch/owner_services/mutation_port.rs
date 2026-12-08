@@ -17,6 +17,7 @@ use super::{SignalOwner, SignalOwnerCancellationToken, SignalOwnerUnavailable};
 mod denials;
 #[path = "mutation_port/fork_reservation.rs"]
 mod fork_reservation;
+mod observed;
 
 pub use fork_reservation::SignalBranchForkReservation;
 

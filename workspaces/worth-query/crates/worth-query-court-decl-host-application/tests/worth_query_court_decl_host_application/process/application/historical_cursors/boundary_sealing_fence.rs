@@ -5,7 +5,7 @@
 //!    `after_boundary`, or read private ordering values.
 //! 2. No external crate can name Store's crate-private `HistoricalCursorAuthority`.
 //! 3. No external crate can plug an un-accounted handwritten row (missing
-//!    `KnownProjectedHeapBytes`) into `AdmittedQueryWindowSource`.
+//!    `KnownProjectedHeapBytes`) into the Host historical page adapter.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -32,6 +32,7 @@ fn run_external_probe(
     deps_dir: &std::path::Path,
     exec_rlib: &std::path::Path,
     store_rlib: &std::path::Path,
+    host_rlib: &std::path::Path,
     name: &str,
     source: &str,
 ) -> String {
@@ -59,6 +60,10 @@ fn run_external_probe(
             "--extern",
             &format!("worth_store_application={}", store_rlib.display()),
         ])
+        .args([
+            "--extern",
+            &format!("worth_query_host={}", host_rlib.display()),
+        ])
         .arg(&src_path)
         .output()
         .expect("invoke rustc for compile-fail fence");
@@ -76,11 +81,13 @@ fn external_crate_cannot_seal_window_boundary_with_chosen_key_or_extract_withhel
     let deps_dir = exe.parent().expect("deps directory").to_path_buf();
     let exec_rlib = find_rlib(&deps_dir, "worth_query_execution");
     let store_rlib = find_rlib(&deps_dir, "worth_store_application");
+    let host_rlib = find_rlib(&deps_dir, "worth_query_host");
 
     let stderr = run_external_probe(
         &deps_dir,
         &exec_rlib,
         &store_rlib,
+        &host_rlib,
         "boundary_key_forgery",
         r#"
 use worth_query_execution::facade::primary_graph::{
@@ -181,13 +188,18 @@ pub fn try_call_removed_branch_reconcile<S>(
         &deps_dir,
         &exec_rlib,
         &store_rlib,
+        &host_rlib,
         "unaccounted_row_rejected",
         r#"
 pub struct UnaccountedHandwrittenRow {
     pub hidden_buf: String,
 }
 
-pub fn require_known_heap_bytes<S: worth_store_application::AdmittedQueryWindowSource<UnaccountedHandwrittenRow>>(_: S) {}
+pub fn require_known_heap_bytes(
+    page: worth_query_host::facade::primary_graph::WorthQueryApplicationRootWindowPage<UnaccountedHandwrittenRow>,
+) {
+    let _ = worth_query_host::facade::historical_cursor::admit_executed_historical_page(page);
+}
 "#,
     );
     assert!(

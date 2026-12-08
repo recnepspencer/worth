@@ -9,11 +9,8 @@ use crate::physical_runtime::{
 impl ServingPhysicalRuntime {
     pub(in crate::physical_runtime) fn owns_reader(&self, reader: &PhysicalRecordReader) -> bool {
         reader.store == self.store_identity()
-            && reader.generation == self.parts.core.lifecycle_generation()
-            && std::sync::Weak::ptr_eq(
-                &reader.runtime,
-                &std::sync::Arc::downgrade(&self.parts.work_runtime),
-            )
+            && reader.generation == self.observations.generation
+            && self.observations.execution.owns_runtime(&reader.runtime)
     }
 
     /// Retain the exact same protected root for an owned stream that resolves
@@ -21,20 +18,29 @@ impl ServingPhysicalRuntime {
     pub(in crate::physical_runtime) fn retain_record_reader(
         &self,
         reader: &PhysicalRecordReader,
-    ) -> PhysicalRecordReader {
+    ) -> Result<PhysicalRecordReader, PhysicalReadProtectionDenial> {
         assert!(self.owns_reader(reader));
-        self.reader_from_captured_root(Arc::clone(&reader.current_root), reader.protection.clone())
+        let parts = self.read_parts()?;
+        Ok(self.reader_from_captured_root(
+            &parts,
+            reader.current_root.clone(),
+            reader.protection.clone(),
+        ))
     }
 
     pub(in crate::physical_runtime) fn recovery_retained_record_reader(
         &self,
     ) -> Result<Option<PhysicalRecordReader>, PhysicalReadProtectionDenial> {
-        Ok(self
-            .parts
+        let parts = self.read_parts()?;
+        Ok(parts
             .publication
             .capture_recovery_retained_root()?
             .map(|(root, lease)| {
-                self.reader_from_captured_root(Arc::new(CommittedRoot::on_media(root)), lease)
+                self.reader_from_captured_root(
+                    &parts,
+                    Arc::new(CommittedRoot::on_media(root)),
+                    lease,
+                )
             }))
     }
 
@@ -44,14 +50,18 @@ impl ServingPhysicalRuntime {
         &self,
         maximum_roots: usize,
     ) -> Result<Vec<PhysicalRecordReader>, PhysicalReadProtectionDenial> {
-        let retained = self
-            .parts
+        let parts = self.read_parts()?;
+        let retained = parts
             .read_protection
             .registry()
             .snapshot_retained_roots(maximum_roots)?
             .into_iter()
             .map(|(root, lease)| {
-                self.reader_from_captured_root(Arc::new(CommittedRoot::on_media(root)), lease)
+                self.reader_from_captured_root(
+                    &parts,
+                    Arc::new(CommittedRoot::on_media(root)),
+                    lease,
+                )
             })
             .collect();
         Ok(retained)
@@ -59,8 +69,9 @@ impl ServingPhysicalRuntime {
 
     /// Atomically captures and protects the current root for this acquisition.
     pub fn records(&self) -> Result<PhysicalRecordReader, PhysicalReadProtectionDenial> {
-        let (current_root, protection) = self.parts.publication.capture_read_root()?;
-        Ok(self.reader_from_captured_root(current_root, protection))
+        let parts = self.read_parts()?;
+        let (current_root, protection) = parts.publication.capture_read_root()?;
+        Ok(self.reader_from_captured_root(&parts, current_root, protection))
     }
 
     /// Admit one actual protected reader without waiting for any capture lock.
@@ -72,50 +83,58 @@ impl ServingPhysicalRuntime {
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<PhysicalRecordReader, crate::physical_runtime::PhysicalCheckpointReadProtectionDenial>
     {
-        let (root, protection) = self.parts.publication.try_capture_read_root(request)?;
-        Ok(self.reader_from_captured_root(root, protection))
+        let parts = self
+            .read_parts()
+            .map_err(crate::physical_runtime::PhysicalCheckpointReadProtectionDenial::Protection)?;
+        let (root, protection) = parts.publication.try_capture_read_root(request)?;
+        Ok(self.reader_from_captured_root(&parts, root, protection))
+    }
+
+    pub(super) fn read_parts(
+        &self,
+    ) -> Result<super::ServingParts<'_>, PhysicalReadProtectionDenial> {
+        self.admit_parts()
+            .map_err(PhysicalReadProtectionDenial::Shutdown)
     }
 
     /// Consumes an already captured root without selecting a newer root.
     pub(super) fn reader_from_captured_root(
         &self,
+        parts: &super::PhysicalStoreInstanceParts,
         current_root: Arc<CommittedRoot>,
         protection: PhysicalRootReadLease,
     ) -> PhysicalRecordReader {
         let read = super::super::super::CanonicalRecordReadPort::new(
-            &self.parts.work_runtime,
-            self.parts.core.lifecycle_generation(),
-            self.parts.work_admission,
-            self.parts.dispatch_admission.clone(),
-            self.parts.record_work.clone(),
+            &parts.work_runtime,
+            parts.core.lifecycle_generation(),
+            parts.work_admission,
+            parts.dispatch_admission.clone(),
+            parts.record_work.clone(),
         );
         let mutation = super::super::super::CanonicalRecordMutationPort::new(
-            &self.parts.work_runtime,
-            self.parts.core.lifecycle_generation(),
-            self.parts.work_admission,
-            self.parts.dispatch_admission.clone(),
-            self.parts.record_work.clone(),
+            &parts.work_runtime,
+            parts.core.lifecycle_generation(),
+            parts.work_admission,
+            parts.dispatch_admission.clone(),
+            parts.record_work.clone(),
         );
-        let frame_ports = self.parts.residency.ports().clone();
+        let frame_ports = parts.residency.ports().clone();
         let writeback = mutation.frame_writeback_port(frame_ports.clone());
         PhysicalRecordReader {
-            execution: crate::physical_runtime::instance::PhysicalStoreWorkRuntime::execution(
-                &self.parts.work_runtime,
-                self.parts.core.lifecycle_generation(),
-            ),
+            execution: self.physical_work_execution(),
             store: self.store_identity(),
-            format: self.parts.format,
-            access: self.parts.access,
+            format: parts.format,
+            access: parts.access,
             current_root,
             protection,
-            generation: self.parts.core.lifecycle_generation(),
-            runtime: std::sync::Arc::downgrade(&self.parts.work_runtime),
-            lifecycle: self.parts.record_owner.reader(),
+            generation: parts.core.lifecycle_generation(),
+            runtime: std::sync::Arc::downgrade(&parts.work_runtime),
+            lifecycle: parts.record_owner.reader(),
             residency: super::super::super::residency::PhysicalResidencyWorkPort::new(
                 frame_ports,
                 super::super::super::residency::frame_loading::CanonicalFrameReadSource::new(read),
                 writeback,
-                self.parts.core.lifecycle_state(),
+                parts.core.lifecycle_state(),
             ),
         }
     }

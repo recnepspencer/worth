@@ -10,18 +10,18 @@ impl ArtifactTreeMedia<'_> {
         &self,
         directory: &ArtifactTreeDirectory,
     ) -> Result<(), ArtifactTreeFailure> {
+        let owner = self.operation_owner()?;
         let (name, parent) = directory
             .components
             .split_last()
             .ok_or_else(|| ArtifactTreeFailure::structural(ArtifactTreeFailureKind::Damaged))?;
-        let _coordination = self
-            .owner
+        let _coordination = owner
             .begin_artifact_namespace_mutation(vec![directory.coordination_key()])
             .map_err(|_| {
                 ArtifactTreeFailure::structural(ArtifactTreeFailureKind::DeniedBeforeEffect)
             })?;
-        let parent = self.open_components(directory.root, parent)?;
-        let attempt = begin(self.owner, MediaOperationRole::Delete, 0);
+        let parent = self.open_components(&owner, directory.root, parent)?;
+        let attempt = begin(&owner, MediaOperationRole::Delete, 0);
         if let Some(error) = attempt.fail_before_error() {
             attempt.denied();
             return Err(ArtifactTreeFailure::io(
@@ -37,9 +37,9 @@ impl ArtifactTreeMedia<'_> {
                 ))
             }
             Ok(()) => {
-                self.owner.boundary().counters().deletion();
+                owner.boundary().counters().deletion();
                 attempt.completed(0);
-                synchronize_directory(self.owner, &parent)
+                synchronize_directory(&owner, &parent)
             }
             Err(error) => {
                 attempt.denied();

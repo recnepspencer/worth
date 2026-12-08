@@ -82,5 +82,8 @@ pub use runtime::{
 
 pub use runtime::SignalRuntimeDiagnosticsSummary;
 
-pub use runtime::VolatileInputValue;
-pub(crate) use runtime::{observe_volatile_input, VOLATILE_INPUT_REVISION};
+pub(crate) use runtime::{
+    observe_freshness, observe_volatile_input, VOLATILE_INPUT_REVISION,
+    VOLATILE_OBSERVATION_REVISION,
+};
+pub use runtime::{VolatileInputObservation, VolatileInputValue};

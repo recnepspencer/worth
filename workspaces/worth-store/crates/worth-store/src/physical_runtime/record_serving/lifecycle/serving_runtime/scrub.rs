@@ -13,6 +13,9 @@ impl ServingPhysicalRuntime {
         &self,
         request: ManagedPhysicalIntegrityScrubRequest,
     ) -> Result<ManagedPhysicalIntegrityScrubHandle, PhysicalIntegrityScrubRequestDenial> {
+        let parts = self
+            .read_parts()
+            .map_err(PhysicalIntegrityScrubRequestDenial::RootProtection)?;
         if request.store != self.store_identity()
             || request
                 .targets()
@@ -42,20 +45,25 @@ impl ServingPhysicalRuntime {
             None
         };
         let read = crate::physical_runtime::record_serving::CanonicalRecordReadPort::new(
-            &self.parts.work_runtime,
-            self.parts.core.lifecycle_generation(),
-            self.parts.work_admission,
-            self.parts.dispatch_admission.clone(),
-            self.parts.record_work.clone(),
+            &parts.work_runtime,
+            parts.core.lifecycle_generation(),
+            parts.work_admission,
+            parts.dispatch_admission.clone(),
+            parts.record_work.clone(),
         );
+        let scrub = self
+            .scrub
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let scrub = scrub.as_ref().expect("admitted scrub precedes shutdown");
         ManagedPhysicalIntegrityScrubHandle::start(
             self.monotonic_clock().clone(),
             request,
-            &self.scrub,
+            scrub,
             read,
             selected_reader,
-            self.parts.residency.ports().clone(),
-            self.parts.core.lifecycle_state(),
+            parts.residency.ports().clone(),
+            parts.core.lifecycle_state(),
             self.runtime_identity(),
         )
     }

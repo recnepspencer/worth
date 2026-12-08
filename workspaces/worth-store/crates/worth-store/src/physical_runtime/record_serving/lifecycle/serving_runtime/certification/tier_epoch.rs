@@ -8,7 +8,7 @@ impl ServingPhysicalRuntime {
         &self,
         placement: crate::physical_runtime::AdmittedRecordPlacementPolicy,
     ) -> Result<u64, String> {
-        self.parts
+        self.certification_parts()
             .publication
             .activate_tier_epoch(placement)
             .map_err(|denial| format!("{denial:?}"))

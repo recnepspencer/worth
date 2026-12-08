@@ -9,9 +9,8 @@ use super::PhysicalRecordSubmission;
 use crate::physical_runtime::{
     durability::{AdmittedFailedIngestDrop, AdmittedReleasedGenerationDrop},
     record_serving::{
-        publication::{PhysicalMutationPreparationOutcome, PhysicalMutationPreparationStale},
-        AdmittedRecordPlacementPolicy, ReleasedControlArenaPlacement,
-        ReleasedControlArenaReservations,
+        publication::PhysicalMutationPreparationOutcome, AdmittedRecordPlacementPolicy,
+        ReleasedControlArenaPlacement, ReleasedControlArenaReservations,
     },
     PhysicalMutationIdempotencyKey, PhysicalMutationRequest,
 };
@@ -25,12 +24,9 @@ impl PhysicalRecordSubmission {
         allocation: &crate::physical_runtime::BlobPhysicalAllocation<'_>,
         directory_encoded_bytes: Option<u64>,
     ) -> Result<ReleasedControlArenaReservations, PhysicalMutationPreparationOutcome> {
-        let Some(director) = self.director.upgrade() else {
-            return Err(TransitionOutcome::stale(
-                PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-            )
-            .into());
-        };
+        let director = self.admitted_director().map_err(|denial| {
+            PhysicalMutationPreparationOutcome::from(TransitionOutcome::stale(denial))
+        })?;
         director.reserve_released_control_placements(
             admitted,
             manifest,
@@ -48,11 +44,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
-            return TransitionOutcome::stale(
-                PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-            )
-            .into();
+        let director = match self.admitted_director() {
+            Ok(director) => director,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_released_reclaim_manifest(
             admitted,
@@ -71,11 +65,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
-            return TransitionOutcome::stale(
-                PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-            )
-            .into();
+        let director = match self.admitted_director() {
+            Ok(director) => director,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_released_reclaim_reservation(
             admitted,
@@ -92,9 +84,8 @@ impl PhysicalRecordSubmission {
         descriptor: BlobReclaimDescriptorV2,
         placement: AdmittedRecordPlacementPolicy,
     ) -> Option<OriginalDropReservationRequestV1> {
-        self.director
-            .upgrade()?
-            .describe_released_original_drop_request(key, descriptor, placement)
+        let director = self.admitted_director().ok()?;
+        director.describe_released_original_drop_request(key, descriptor, placement)
     }
 
     pub(in crate::physical_runtime) fn drop_released_generation_records(
@@ -111,11 +102,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
-            return TransitionOutcome::stale(
-                PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-            )
-            .into();
+        let director = match self.admitted_director() {
+            Ok(director) => director,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.drop_released_generation_records(
             admitted,
@@ -134,9 +123,8 @@ impl PhysicalRecordSubmission {
         descriptor: BlobReclaimDescriptorV1,
         placement: AdmittedRecordPlacementPolicy,
     ) -> Option<[u8; 32]> {
-        self.director
-            .upgrade()?
-            .expected_original_drop_fingerprint(descriptor, placement)
+        let director = self.admitted_director().ok()?;
+        director.expected_original_drop_fingerprint(descriptor, placement)
     }
 
     pub(in crate::physical_runtime) fn prepare_blob_reclaim_manifest(
@@ -146,11 +134,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
-            return TransitionOutcome::stale(
-                PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-            )
-            .into();
+        let director = match self.admitted_director() {
+            Ok(director) => director,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_blob_reclaim_manifest(admitted, manifest, placement, request)
     }
@@ -161,9 +147,8 @@ impl PhysicalRecordSubmission {
         descriptor: BlobReclaimDescriptorV1,
         placement: AdmittedRecordPlacementPolicy,
     ) -> Option<OriginalDropReservationRequestV1> {
-        self.director
-            .upgrade()?
-            .describe_original_drop_request(key, descriptor, placement)
+        let director = self.admitted_director().ok()?;
+        director.describe_original_drop_request(key, descriptor, placement)
     }
 
     pub(in crate::physical_runtime) fn prepare_blob_reclaim_reservation(
@@ -173,11 +158,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
-            return TransitionOutcome::stale(
-                PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-            )
-            .into();
+        let director = match self.admitted_director() {
+            Ok(director) => director,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_blob_reclaim_reservation(admitted, reserved, placement, request)
     }
@@ -189,11 +172,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
-            return TransitionOutcome::stale(
-                PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-            )
-            .into();
+        let director = match self.admitted_director() {
+            Ok(director) => director,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.drop_reclaimed_records(admitted, descriptor, placement, request)
     }
@@ -204,11 +185,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
-            return TransitionOutcome::stale(
-                PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-            )
-            .into();
+        let director = match self.admitted_director() {
+            Ok(director) => director,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_terminal_head_retirement(authority, placement, request)
     }

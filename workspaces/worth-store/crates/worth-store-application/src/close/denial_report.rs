@@ -25,7 +25,7 @@ impl Denial {
             Self::UnsupportedHomeMaintenance => {
                 Local(DenialClass::InvalidInput, Disposition::CorrectInput)
             }
-            Self::WorldCompositionRetained | Self::PhysicalCustodyRetained(_) => Local(
+            Self::WorldCompositionRetained => Local(
                 DenialClass::Unavailable,
                 Disposition::Retry(RetryHint::AfterBackoff),
             ),

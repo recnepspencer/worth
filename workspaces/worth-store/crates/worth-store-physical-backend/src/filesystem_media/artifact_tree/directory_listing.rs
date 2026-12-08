@@ -26,7 +26,8 @@ impl ArtifactTreeMedia<'_> {
         limit: usize,
         mut visit: impl FnMut(String),
     ) -> Result<(), ArtifactTreeFailure> {
-        let directory = self.open_directory(directory)?;
+        let owner = self.operation_owner()?;
+        let directory = self.open_directory(&owner, directory)?;
         let entries = directory.entries().map_err(|error| {
             ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
         })?;

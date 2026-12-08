@@ -59,6 +59,12 @@ pub(super) struct SelectedBasis<'a, 'runtime, Schema, Scope> {
     scope: WorthQueryApplicationEntityIdentity<Schema, Scope>,
 }
 
+impl<Schema, Scope> SelectedBasis<'_, '_, Schema, Scope> {
+    pub(super) fn scope_entity(&self) -> EntityId {
+        self.scope.entity_id()
+    }
+}
+
 pub(super) struct PreparedEligibility<'a, 'runtime, Schema: ApplicationSchema, Context, Field>
 where
     Context: ApplicationBindingContext<Schema>,

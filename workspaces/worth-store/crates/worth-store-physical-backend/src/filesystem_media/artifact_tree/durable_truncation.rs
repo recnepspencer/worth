@@ -16,13 +16,13 @@ impl ArtifactTreeMedia<'_> {
         artifact: &ArtifactTreeFile,
         retained_bytes: u64,
     ) -> Result<(), ArtifactTreeFailure> {
-        let _coordination = self
-            .owner
+        let owner = self.operation_owner()?;
+        let _coordination = owner
             .begin_artifact_mutation(vec![artifact.coordination_key()])
             .map_err(|_| denied())?;
-        let directory = self.open_directory(&artifact.directory)?;
-        let file = self.open_mutable_file(&directory, &artifact.file_name)?;
-        let observed_bytes = artifact_file_length(self.owner, &file)?;
+        let directory = self.open_directory(&owner, &artifact.directory)?;
+        let file = self.open_mutable_file(&owner, &directory, &artifact.file_name)?;
+        let observed_bytes = artifact_file_length(&owner, &file)?;
         if retained_bytes >= observed_bytes {
             return Err(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::AccessLimitExceeded,
@@ -34,14 +34,13 @@ impl ArtifactTreeMedia<'_> {
             .map_err(|error| {
                 ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
             })?;
-        let sequence = self
-            .owner
+        let sequence = owner
             .mutation_sequence_for(&sequence_file)
             .map_err(|error| {
                 ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
             })?;
         let _sequence = sequence.lock();
-        let attempt = begin(self.owner, MediaOperationRole::Truncate, 0);
+        let attempt = begin(&owner, MediaOperationRole::Truncate, 0);
         if let Some(error) = attempt.fail_before_error() {
             attempt.denied();
             return Err(ArtifactTreeFailure::io(
@@ -58,7 +57,7 @@ impl ArtifactTreeMedia<'_> {
             }
             Ok(()) => {
                 attempt.completed(0);
-                synchronize_file(self.owner, &file)
+                synchronize_file(&owner, &file)
             }
             Err(error) => {
                 attempt.indeterminate(0);

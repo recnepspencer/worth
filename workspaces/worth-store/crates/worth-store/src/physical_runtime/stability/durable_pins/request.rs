@@ -25,6 +25,7 @@ impl fmt::Display for PhysicalRootPinRequestDenial {
             Self::Request(cause) => cause.fmt(f),
             Self::Allocation(cause) => cause.fmt(f),
             Self::Pin(cause) => f.write_str(match cause {
+                RootPinDenial::Shutdown(_) => "the physical runtime is shutting down",
                 RootPinDenial::PinNotFound => "Store pin was not found",
                 RootPinDenial::DuplicatePin => "Store pin identity is already present",
                 RootPinDenial::ParentPinNotActive => "Store parent pin is not active",

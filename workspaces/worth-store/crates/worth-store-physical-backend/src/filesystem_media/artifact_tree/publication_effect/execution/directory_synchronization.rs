@@ -35,27 +35,33 @@ impl ArtifactTreeMedia<'_> {
         &self,
         directory: &ArtifactTreeDirectory,
     ) -> ArtifactTreePublicationEffectOutcome {
-        let effect = ArtifactTreePublicationEffect::DirectorySynchronization(directory.clone());
-        let _coordination = match self
-            .owner
-            .begin_artifact_namespace_mutation(vec![directory.coordination_key()])
-        {
-            Ok(coordination) => coordination,
-            Err(_) => return denied(),
+        let owner = match self.operation_owner() {
+            Ok(owner) => owner,
+            Err(failure) => {
+                return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure)
+            }
         };
+        let effect = ArtifactTreePublicationEffect::DirectorySynchronization(directory.clone());
+        let _coordination =
+            match owner.begin_artifact_namespace_mutation(vec![directory.coordination_key()]) {
+                Ok(coordination) => coordination,
+                Err(_) => return denied(),
+            };
         let opened = if directory.components.is_empty() {
             None
         } else {
-            match self.open_directory(directory) {
+            match self.open_directory(&owner, directory) {
                 Ok(directory) => Some(directory),
                 Err(failure) => {
                     return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure);
                 }
             }
         };
-        let opened = opened.as_ref().unwrap_or_else(|| self.root(directory.root));
+        let opened = opened
+            .as_ref()
+            .unwrap_or_else(|| Self::root(&owner, directory.root));
         let Some((operation, attempt)) = begin_identified(
-            self.owner,
+            &owner,
             MediaOperationRole::SynchronizeDirectoryPublication,
             0,
         ) else {
@@ -75,16 +81,16 @@ impl ArtifactTreeMedia<'_> {
         ) {
             Ok(()) if attempt.effect_observation_is_indeterminate() => {
                 attempt.indeterminate(0);
-                self.indeterminate(effect, operation, None)
+                self.indeterminate(&owner, effect, operation, None)
             }
             Ok(()) => {
-                self.owner.boundary().counters().directory_sync();
+                owner.boundary().counters().directory_sync();
                 attempt.completed(0);
-                self.completed(effect, operation)
+                self.completed(&owner, effect, operation)
             }
             Err(error) => {
                 attempt.indeterminate(0);
-                self.indeterminate(effect, operation, Some(&error))
+                self.indeterminate(&owner, effect, operation, Some(&error))
             }
         }
     }

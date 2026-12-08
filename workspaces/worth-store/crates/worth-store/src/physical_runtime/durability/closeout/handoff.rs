@@ -6,7 +6,10 @@ use super::{
     PhysicalRecoveryWalTail,
 };
 
-pub struct PhysicalDurabilityRecoveryHandoff {
+#[derive(Clone)]
+pub struct PhysicalDurabilityRecoveryHandoff(std::sync::Arc<RecoveryHandoffFacts>);
+
+struct RecoveryHandoffFacts {
     policy: crate::physical_runtime::AdmittedPhysicalDurabilityPolicy,
     roots: PhysicalRecoveryRootBasis,
     checkpoint: PhysicalRecoveryCheckpointBasis,
@@ -21,6 +24,7 @@ pub enum PhysicalDurabilityCloseoutDenial {
     LiveIdempotencyCompactionAuthority,
 }
 
+#[derive(Clone)]
 pub enum PhysicalDurabilityCloseoutOutcome {
     RecoveryHandoff(PhysicalDurabilityRecoveryHandoff),
     InspectionRequired(PhysicalDurabilityCloseoutDenial),
@@ -42,7 +46,7 @@ impl PhysicalDurabilityRecoveryHandoff {
             recovery_allocation.store_identity(),
             "closeout facts must remain bound to one Store"
         );
-        Self {
+        Self(std::sync::Arc::new(RecoveryHandoffFacts {
             policy,
             roots,
             checkpoint,
@@ -50,47 +54,45 @@ impl PhysicalDurabilityRecoveryHandoff {
             operations,
             recovery_allocation,
             residue,
-        }
+        }))
     }
 
-    pub const fn store_identity(&self) -> StableStoreIdentity {
-        self.policy.store_identity()
+    pub fn store_identity(&self) -> StableStoreIdentity {
+        self.0.policy.store_identity()
     }
 
-    pub const fn durability_policy(
-        &self,
-    ) -> &crate::physical_runtime::AdmittedPhysicalDurabilityPolicy {
-        &self.policy
+    pub fn durability_policy(&self) -> &crate::physical_runtime::AdmittedPhysicalDurabilityPolicy {
+        &self.0.policy
     }
 
-    pub const fn roots(&self) -> &PhysicalRecoveryRootBasis {
-        &self.roots
+    pub fn roots(&self) -> &PhysicalRecoveryRootBasis {
+        &self.0.roots
     }
 
-    pub const fn checkpoint(&self) -> &PhysicalRecoveryCheckpointBasis {
-        &self.checkpoint
+    pub fn checkpoint(&self) -> &PhysicalRecoveryCheckpointBasis {
+        &self.0.checkpoint
     }
 
-    pub const fn wal_tail(&self) -> &PhysicalRecoveryWalTail {
-        &self.wal_tail
+    pub fn wal_tail(&self) -> &PhysicalRecoveryWalTail {
+        &self.0.wal_tail
     }
 
-    pub const fn operation_fates(&self) -> &PhysicalRecoveryOperationFates {
-        &self.operations
+    pub fn operation_fates(&self) -> &PhysicalRecoveryOperationFates {
+        &self.0.operations
     }
 
-    pub const fn recovery_allocation(&self) -> PhysicalRecoveryAllocationAdmission {
-        self.recovery_allocation
+    pub fn recovery_allocation(&self) -> PhysicalRecoveryAllocationAdmission {
+        self.0.recovery_allocation
     }
 
-    pub const fn residue(&self) -> PhysicalArtifactResidueClassification {
-        self.residue
+    pub fn residue(&self) -> PhysicalArtifactResidueClassification {
+        self.0.residue
     }
 
     pub fn requires_inspection(&self) -> bool {
-        self.wal_tail.requires_inspection()
-            || self.residue.requires_inspection()
-            || self.operations.counts().indeterminate() != 0
+        self.0.wal_tail.requires_inspection()
+            || self.0.residue.requires_inspection()
+            || self.0.operations.counts().indeterminate() != 0
     }
 }
 

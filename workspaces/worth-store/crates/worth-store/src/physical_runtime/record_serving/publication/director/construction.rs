@@ -1,9 +1,9 @@
 #[cfg(feature = "certification-test-authority")]
 use super::{retirement, AtomicBool, AtomicU8};
 use super::{
-    retirement_lane, CanonicalRecordMutationPort, CanonicalRecordReadPort,
-    PhysicalResidencyWorkPort, PhysicalStoreWorkRuntime, RecordPreparationState,
-    RecordPublicationDirector, RecordPublicationFoundation,
+    CanonicalRecordMutationPort, CanonicalRecordReadPort, PhysicalResidencyWorkPort,
+    PhysicalStoreWorkRuntime, RecordPreparationState, RecordPublicationDirector,
+    RecordPublicationFoundation,
 };
 use crate::physical_runtime::record_serving::residency::frame_loading::CanonicalFrameReadSource;
 use std::sync::{Arc, Mutex};
@@ -76,7 +76,7 @@ impl RecordPublicationDirector {
                 recovered_retiring_arena: None,
                 recovered_copy_destination: None,
             }),
-            retirement_owner: retirement_lane::RetirementLane::default(),
+            retirement_owner: Arc::default(),
             retirement_release: Mutex::new(None),
             arena_evacuation: Mutex::new(None),
             extent_copy: Mutex::new(None),

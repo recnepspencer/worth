@@ -23,6 +23,10 @@ use super::reading::WorthQueryReadingMeta;
 use super::reading_memo::{InstalledReadingMemo, WorthQueryReadingDisclosure};
 use crate::equality_type_id::EqualityTypeId;
 
+mod observed;
+use observed::ObservedChannelDeclarations;
+pub use observed::ObservedRegistrationDenial;
+
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct ReadingKey {
     contribution: String,
@@ -51,6 +55,7 @@ pub struct WorthQueryReadingTable {
     entries: BTreeMap<ReadingKey, Entry>,
     /// Point lookup only; canonical order is the declared key's.
     by_type: HashMap<EqualityTypeId, ReadingKey>,
+    observed: ObservedChannelDeclarations,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -86,6 +91,7 @@ impl WorthQueryReadingTable {
             epochs: Arc::default(),
             entries: BTreeMap::new(),
             by_type: HashMap::new(),
+            observed: ObservedChannelDeclarations::default(),
         }
     }
 
@@ -209,7 +215,7 @@ impl WorthQueryReadingTable {
             let nodes = installed.get_or_init(|| binding);
             debug_assert_eq!(nodes.dependencies(), topology.dependencies());
         }
-        Ok(())
+        self.observed.install(builder)
     }
 
     /// Digest of the installed reading inventory, in canonical key order.
@@ -234,6 +240,7 @@ impl WorthQueryReadingTable {
                 }
             }
         }
+        self.observed.add_to_digest(&mut digest);
         CanonicalDigestId::new(digest.finish())
     }
 }

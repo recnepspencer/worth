@@ -8,6 +8,7 @@ use worth_store::physical_runtime::{
     PhysicalStoreCloseOutcome, PhysicalStoreCloseTask, PhysicalStoreCloseTaskPoll,
     ServingPhysicalRuntime, ServingShutdownOutcome,
 };
+mod lifecycle;
 mod native_retirement;
 mod physical_retirement;
 mod storage;
@@ -38,10 +39,11 @@ struct ApplicationHomeRecoveryCustodyBody {
     descriptor: crate::descriptor::HomeDescriptor,
     checkpoint: super::checkpoint_result::HomeCloseCheckpointResult,
     physical: Option<PhysicalCloseCustody>,
-    signal_medium: Option<std::sync::Weak<crate::signal_medium::StoreSignalMedium>>,
     signal_owner_retirement:
         Option<worth_signal::facade::durability::SignalRetainedAuthoredHomeAllocation>,
     native: NativeCloseCustody,
+    global_relational: Option<Arc<crate::global_relational::DirectoryGlobalRelationalWorld>>,
+    world_slot: Option<crate::world_section::UnclaimedWorldSlot>,
     world_owner: WorldOwnerCloseCustody,
     world_origin_retirement: Option<worth_runtime_world::facade::WorldCheckpointOriginRetirement>,
     world_close_report: Option<worth_runtime_world::facade::RuntimeWorldCloseReport>,
@@ -63,6 +65,7 @@ impl ApplicationHomeRecoveryCustody {
     }
 
     pub(crate) fn from_never_attached_home(context: crate::home_context::HomeContext) -> Self {
+        context.release_application_checkpoint_sources();
         let mut checkpoint = context
             .world_close_checkpoint
             .into_inner()
@@ -78,13 +81,11 @@ impl ApplicationHomeRecoveryCustody {
             location: context.location,
             descriptor: context.descriptor,
             checkpoint,
-            signal_medium: context
-                .signal_close_probe
-                .into_inner()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
             signal_owner_retirement: context.signal_owner_retirement,
             physical: Some(PhysicalCloseCustody::Retained(context.serving)),
             native: NativeCloseCustody::NeverAttached,
+            global_relational: context.global_relational,
+            world_slot: context.world_slot,
             world_owner: WorldOwnerCloseCustody::from_original(context.world_owner_retirement),
             world_origin_retirement: context.world_origin_retirement,
             world_close_report: None,
@@ -102,6 +103,7 @@ impl ApplicationHomeRecoveryCustody {
             crate::ApplicationHomeCheckpointDenial,
         >,
     ) -> Self {
+        context.release_application_checkpoint_sources();
         let mut stored = context
             .world_close_checkpoint
             .into_inner()
@@ -115,13 +117,11 @@ impl ApplicationHomeRecoveryCustody {
             location: context.location,
             descriptor: context.descriptor,
             checkpoint: stored,
-            signal_medium: context
-                .signal_close_probe
-                .into_inner()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
             signal_owner_retirement: context.signal_owner_retirement,
             physical: Some(PhysicalCloseCustody::Retained(context.serving)),
             native: NativeCloseCustody::Prepared(native),
+            global_relational: context.global_relational,
+            world_slot: context.world_slot,
             world_owner: WorldOwnerCloseCustody::from_original(context.world_owner_retirement),
             world_origin_retirement: context.world_origin_retirement,
             world_close_report: context.world_close_report,
@@ -139,6 +139,7 @@ impl ApplicationHomeRecoveryCustody {
             context,
             relational,
         } = home;
+        context.release_application_checkpoint_sources();
         let checkpoint = context
             .world_close_checkpoint
             .into_inner()
@@ -154,13 +155,11 @@ impl ApplicationHomeRecoveryCustody {
             location: context.location,
             descriptor: context.descriptor,
             checkpoint,
-            signal_medium: context
-                .signal_close_probe
-                .into_inner()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
             signal_owner_retirement: context.signal_owner_retirement,
             physical: Some(PhysicalCloseCustody::Retained(context.serving)),
             native: NativeCloseCustody::Serving(relational),
+            global_relational: context.global_relational,
+            world_slot: context.world_slot,
             world_owner: WorldOwnerCloseCustody::from_original(context.world_owner_retirement),
             world_origin_retirement: context.world_origin_retirement,
             world_close_report: context.world_close_report,
@@ -296,6 +295,16 @@ impl ApplicationHomeRecoveryCustody {
         if let Err(cause) = interrupted(execution) {
             return self.refused(ApplicationHomeCloseDenial::Execution(cause));
         }
+        match lifecycle::shutdown(&mut self, execution, start) {
+            Ok(()) => self.into_closed(),
+            Err(cause) => self.refused(cause),
+        }
+    }
+
+    fn advance_bridge_close(
+        &mut self,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), ApplicationHomeCloseDenial> {
         loop {
             let Some(composition) = self.body_mut().world_composition.take() else {
                 break;
@@ -309,7 +318,7 @@ impl ApplicationHomeRecoveryCustody {
             }
             let NativeCloseCustody::Serving(native) = &self.body().native else {
                 self.body_mut().world_composition = Some(composition);
-                return self.refused(ApplicationHomeCloseDenial::WorldCompositionRetained);
+                return Err(ApplicationHomeCloseDenial::WorldCompositionRetained);
             };
             match composition.advance(execution, native.runtime()) {
                 Ok((composition, progress)) => {
@@ -322,18 +331,11 @@ impl ApplicationHomeRecoveryCustody {
                 }
                 Err((composition, cause)) => {
                     self.body_mut().world_composition = Some(composition);
-                    return self.refused(cause);
+                    return Err(cause);
                 }
             }
         }
-        if let Err(cause) = self.advance_world_owner_close(execution) {
-            return self.refused(cause);
-        }
-        self = match self.advance_native_close(execution) {
-            Ok(home) => home,
-            Err((home, cause)) => return home.refused(cause),
-        };
-        self.finish_physical_release(execution, start)
+        Ok(())
     }
 
     fn settle_retained_checkpoint(

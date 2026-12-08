@@ -60,8 +60,6 @@ pub(crate) struct StoreColdSource {
         Option<Box<dyn Fn(PatchStreamPosition, RelationalStoreColdReadCounters) + Send + Sync>>,
     // Local selected readers/pins retire before a possible final pool-owner Drop.
     serving: Option<Arc<ServingPhysicalRuntime>>,
-    #[cfg(debug_assertions)]
-    physical_owner_label: Option<Arc<()>>,
     _allocation_memory: Option<worth_execution::ExecutionMemoryReservation>,
 }
 

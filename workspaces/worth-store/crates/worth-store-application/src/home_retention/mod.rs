@@ -355,7 +355,8 @@ pub(crate) const fn denial(denial: RootPinDenial) -> RetentionPortDenial {
         RootPinDenial::LeaseExpired => RetentionPortDenial::LeaseExpired,
         RootPinDenial::PinnedByChild => RetentionPortDenial::PinnedByChild,
         RootPinDenial::StorageIndeterminate => RetentionPortDenial::StorageIndeterminate,
-        RootPinDenial::CounterOverflow
+        RootPinDenial::Shutdown(_)
+        | RootPinDenial::CounterOverflow
         | RootPinDenial::PinIdentityExhausted
         | RootPinDenial::PayloadTooLarge
         | RootPinDenial::PinsUnavailable

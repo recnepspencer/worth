@@ -21,6 +21,12 @@ mod history;
 mod home_attachment;
 mod installation_denial;
 mod maintenance;
+mod observed;
+pub use observed::{
+    ObservedIngestReceipt, WorthQueryObservedRuntimeDenial, WorthQueryObservedSample,
+};
+mod observed_watch;
+pub use observed_watch::WorthQueryObservedSignalWatch;
 mod owned_async;
 pub mod owner_cleanup;
 pub mod publication_binding;

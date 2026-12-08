@@ -241,9 +241,16 @@ pub fn admit_home(
         let query_corrections = journal(crate::QueryJournalStreamId::Corrections);
         let query_dispatch = journal(crate::QueryJournalStreamId::Dispatch);
         let checkpoint_journal = |stream| {
+            let journal = crate::ApplicationQueryJournal::new(&recovered.serving, stream);
             Arc::new(
-                crate::ApplicationQueryJournal::new(&recovered.serving, stream)
-                    .with_checkpoint_source(selected_source.clone()),
+                if selected
+                    .as_ref()
+                    .is_some_and(|manifest| !manifest.forks().is_empty())
+                {
+                    journal.with_checkpoint_source(selected_source.clone())
+                } else {
+                    journal
+                },
             )
         };
         let forks = checkpoint_journal(crate::QueryJournalStreamId::Forks);
@@ -257,7 +264,6 @@ pub fn admit_home(
             query_obligations,
             query_dispatch,
             query_journal_owners_claimed: std::sync::OnceLock::new(),
-            signal_close_probe: std::sync::Mutex::new(None),
             world_preparation: None,
             opening_observation,
             transition,

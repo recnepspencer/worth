@@ -5,6 +5,7 @@ use crate::filesystem_media::artifact_tree::publication_effect::{
 };
 use crate::filesystem_media::artifact_tree::{ArtifactTreeFailure, ArtifactTreeFailureKind};
 use crate::filesystem_media::file_mutation_sequence::FileMutationSequence;
+use crate::filesystem_media::FilesystemMediaOwner;
 use crate::{
     filesystem_media::{MediaOperationCoordinates, MediaOperationRole, MediaPathRole},
     ArtifactTreeMedia, BackendQueueExecutionAdaptation, BackendQueueExecutionPlanBinding,
@@ -30,6 +31,12 @@ impl ArtifactTreeMedia<'_> {
         current_selector: ArtifactTreeReplacement,
         bootstrap_catalog: ArtifactTreeReplacement,
     ) -> ArtifactTreePublicationEffectOutcome {
+        let owner = match self.operation_owner() {
+            Ok(owner) => owner,
+            Err(failure) => {
+                return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure)
+            }
+        };
         let effect = ArtifactTreePublicationEffect::RootProtocolReplacement {
             previous_selector: previous_selector.clone(),
             current_selector: current_selector.clone(),
@@ -45,13 +52,13 @@ impl ArtifactTreeMedia<'_> {
                 ]
             })
             .collect();
-        let _coordination = match self.owner.begin_artifact_namespace_mutation(keys) {
+        let _coordination = match owner.begin_artifact_namespace_mutation(keys) {
             Ok(coordination) => coordination,
             Err(_) => return denied(),
         };
         let prepared = match replacements
             .iter()
-            .map(|replacement| prepare(self, replacement))
+            .map(|replacement| prepare(self, &owner, replacement))
             .collect::<Result<Vec<_>, _>>()
         {
             Ok(prepared) => prepared,
@@ -59,11 +66,11 @@ impl ArtifactTreeMedia<'_> {
                 return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure)
             }
         };
-        let Some(operation) = self.owner.issue_operation_identity() else {
+        let Some(operation) = owner.issue_operation_identity() else {
             return denied();
         };
         for (index, replacement) in prepared.iter().enumerate() {
-            let attempt = self.owner.boundary().begin_operation(
+            let attempt = owner.boundary().begin_operation(
                 MediaOperationRole::AtomicReplace,
                 0,
                 MediaOperationCoordinates::for_path(operation, MediaPathRole::ArtifactOwned, None),
@@ -78,21 +85,21 @@ impl ArtifactTreeMedia<'_> {
                         ),
                     )
                 } else {
-                    self.indeterminate(effect, operation, Some(&error))
+                    self.indeterminate(&owner, effect, operation, Some(&error))
                 };
             }
             if let Err(error) = replacement.execute() {
                 attempt.indeterminate(0);
-                return self.indeterminate(effect, operation, Some(&error));
+                return self.indeterminate(&owner, effect, operation, Some(&error));
             }
-            self.owner.boundary().counters().replacement();
+            owner.boundary().counters().replacement();
             if attempt.effect_observation_is_indeterminate() {
                 attempt.indeterminate(0);
-                return self.indeterminate(effect, operation, None);
+                return self.indeterminate(&owner, effect, operation, None);
             }
             attempt.completed(0);
         }
-        self.completed(effect, operation)
+        self.completed(&owner, effect, operation)
     }
 }
 
@@ -123,18 +130,23 @@ impl PreparedReplacement {
 
 fn prepare(
     media: &ArtifactTreeMedia<'_>,
+    owner: &FilesystemMediaOwner,
     replacement: &ArtifactTreeReplacement,
 ) -> Result<PreparedReplacement, ArtifactTreeFailure> {
-    let source_directory = media.open_directory(&replacement.source.directory)?;
-    let destination_directory = media.open_directory(&replacement.destination.directory)?;
-    let source_file = media.open_mutable_file(&source_directory, &replacement.source.file_name)?;
-    let source_sequence = mutation_sequence(media, &source_file)?;
-    let destination_sequence =
-        match media.open_mutable_file(&destination_directory, &replacement.destination.file_name) {
-            Ok(file) => Some(mutation_sequence(media, &file)?),
-            Err(failure) if failure.kind() == ArtifactTreeFailureKind::Absent => None,
-            Err(failure) => return Err(failure),
-        };
+    let source_directory = media.open_directory(owner, &replacement.source.directory)?;
+    let destination_directory = media.open_directory(owner, &replacement.destination.directory)?;
+    let source_file =
+        media.open_mutable_file(owner, &source_directory, &replacement.source.file_name)?;
+    let source_sequence = mutation_sequence(owner, &source_file)?;
+    let destination_sequence = match media.open_mutable_file(
+        owner,
+        &destination_directory,
+        &replacement.destination.file_name,
+    ) {
+        Ok(file) => Some(mutation_sequence(owner, &file)?),
+        Err(failure) if failure.kind() == ArtifactTreeFailureKind::Absent => None,
+        Err(failure) => return Err(failure),
+    };
     Ok(PreparedReplacement {
         source_directory,
         destination_directory,

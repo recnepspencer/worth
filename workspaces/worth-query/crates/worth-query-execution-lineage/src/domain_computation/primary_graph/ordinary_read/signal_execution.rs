@@ -1,6 +1,7 @@
 //! The installed projection admits both its source and its Signal topology
 //! before evaluating or consulting a scoped derived page.
 use super::super::application_contribution::computation::unplaced::run_unplaced_computation;
+use super::observed::ObservedReadingSite;
 use super::reading_execution::{foreign_phase, AdmittedReading};
 use super::signal_reading::WorthQuerySignalReadingEvaluator;
 use super::{
@@ -37,9 +38,9 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         A: TypedAdmittedOperationPort<Schema, Operation = R::Operation, Scope = R::Scope>,
     {
         use WorthQueryReadingDenial as Denial;
-        let installed = self
-            .readings()
-            .and_then(|table| table.installed::<Schema, R>())
+        let readings = self.readings().ok_or(Denial::NotInstalled)?;
+        let installed = readings
+            .installed::<Schema, R>()
             .ok_or(Denial::NotInstalled)?;
         let layout = installed.signal.ok_or(Denial::SignalTopology)?;
         let evaluator = installed
@@ -102,10 +103,32 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             schema: SchemaVersionDigest::from_program(schema, revision),
             slot: layout.nodes().last().expect("reading root").index(),
         };
-        let observed = self
-            .observe_admitted(&execution, &admission, product, None, |reader, root| {
-                installed.reading.observe(reader, root, parameters)
+        let observed_channel = R::OBSERVED_CHANNEL;
+        let observed_sample = observed_channel
+            .as_ref()
+            .map(|channel| {
+                channel.sample(
+                    &ObservedReadingSite {
+                        readings,
+                        runtime,
+                        execution: &execution,
+                        product,
+                        admission: &admission,
+                    },
+                    retained.is_none(),
+                )
             })
+            .transpose()
+            .map_err(Denial::Observed)?;
+        let observed = self
+            .observe_admitted(
+                &execution,
+                &admission,
+                product,
+                None,
+                observed_sample,
+                |reader, root| installed.reading.observe(reader, root, parameters),
+            )
             .map_err(Denial::Projection)?;
         drop(admission);
         let observed = observed.observation.map_err(Denial::Observation)?;
@@ -143,9 +166,11 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             .map_err(Denial::Computation)
         };
         let mut cached = None;
-        overlay.cache.inspect(&page, &execution, &mut |stored| {
-            cached = Some(evaluate(Some(&stored)));
-        });
+        if observed_channel.is_none() {
+            overlay.cache.inspect(&page, &execution, &mut |stored| {
+                cached = Some(evaluate(Some(&stored)));
+            });
+        }
         let had_page = cached.is_some();
         let evaluated = match cached {
             Some(result) => result?,
@@ -161,7 +186,10 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                 (evaluated, value)
             }
         };
-        if evaluated.recomputed() > 0 && (!had_page || overlay.reuse.overlay().is_some()) {
+        if observed_channel.is_none()
+            && evaluated.recomputed() > 0
+            && (!had_page || overlay.reuse.overlay().is_some())
+        {
             let mut entries: Vec<_> = evaluated.local_entries().collect();
             entries.sort_unstable_by_key(|(key, _)| *key);
             overlay.cache.persist(&page, &execution, &entries);

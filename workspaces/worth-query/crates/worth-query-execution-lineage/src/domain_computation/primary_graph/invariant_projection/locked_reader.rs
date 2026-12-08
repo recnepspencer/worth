@@ -40,6 +40,7 @@ pub use requirement_collection::ObservedRequirementItems;
 /// It resolves entities by identity field, reads fields, traverses relations,
 /// and summarizes aggregates. Every read is charged to the projection's work.
 pub struct WorthQueryApplicationInvariantProjectionReader<'runtime, Schema> {
+    pub(crate) observed_sample: Option<crate::domain_computation::primary_graph::ordinary_read::observed::ObservedReadingSample>,
     pub(crate) value_bindings: &'runtime worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
     pub(crate) value_decode: &'runtime super::super::value_decode::ValueDecodeSession<'runtime>,
     pub(crate) execution: &'runtime worth_execution::ExecutionRequest<'runtime, 'runtime>,

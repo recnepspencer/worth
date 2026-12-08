@@ -82,6 +82,7 @@ pub enum OrderedJournalStagedFate {
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum OrderedJournalStageDenial {
+    Shutdown(crate::physical_runtime::ShutdownFenceDenial),
     EmptyPayload,
     /// The journal holds an indeterminate entry until reopen.
     Unresolved {
@@ -174,6 +175,11 @@ impl OrderedJournal<'_> {
     /// The position the next staged or published entry of this journal takes:
     /// one past its last staged entry, or past its durable head.
     pub fn next_staged_position(&self) -> Result<u64, OrderedJournalReadFailure> {
+        let _operation = self.runtime.enter_serving_operation().map_err(|denial| {
+            OrderedJournalReadFailure::Protection(
+                crate::physical_runtime::PhysicalReadProtectionDenial::Shutdown(denial),
+            )
+        })?;
         let staged = self
             .runtime
             .ordered_journal_state()
@@ -197,12 +203,16 @@ impl OrderedJournal<'_> {
         publication: OrderedJournalPublication,
     ) -> Result<OrderedJournalStagedTicket, OrderedJournalStageDenial> {
         use OrderedJournalStageDenial as Denial;
+        let _operation = self
+            .runtime
+            .enter_serving_operation()
+            .map_err(Denial::Shutdown)?;
         if publication.payload.is_empty() {
             return Err(Denial::EmptyPayload);
         }
         let payload_sha256: [u8; 32] = Sha256::digest(&publication.payload).into();
         let mut state = self.runtime.ordered_journal_state();
-        if state.coalescing_disabled {
+        if state.coalescing_disabled || state.stage_sealed_for_close {
             return Err(Denial::CoalescingDisabled);
         }
         if let Some(position) = state.unresolved_first(self.name) {
@@ -289,8 +299,26 @@ impl ServingPhysicalRuntime {
         }
     }
 
+    pub(in crate::physical_runtime) fn flush_stage_for_close(&self) {
+        let Ok(_operation) = self.enter_serving_operation() else {
+            return;
+        };
+        // Freeze the accepted prefix before publishing it. A concurrent
+        // coalescing preference may still change, but cannot reopen the stage.
+        self.ordered_journal_state().stage_sealed_for_close = true;
+        self.flush_staged_journal_entries(None);
+    }
+
     /// Entries staged and not yet settled, including those a writer is
     /// publishing now, for drains and inspection.
+    pub(in crate::physical_runtime) fn discard_uncommitted_staged_journal_entries(&self) {
+        let mut state = self.ordered_journal_state();
+        for entry in state.staged.drain(..) {
+            *entry.cell.lock().unwrap_or_else(|error| error.into_inner()) =
+                OrderedJournalStagedFate::ProvenNoEffect;
+        }
+    }
+
     pub fn staged_journal_entries(&self) -> usize {
         let state = self.ordered_journal_state();
         state.staged.len() + state.in_flight.map_or(0, |taken| taken.entries)

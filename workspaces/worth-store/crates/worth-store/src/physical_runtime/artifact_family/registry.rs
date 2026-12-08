@@ -188,6 +188,7 @@ const REGISTERED_FAMILIES: [RegisteredDerivedFamily; 2] = [
 
 /// Live construction-owned inventory. Durable roots are intentionally absent:
 /// they are selected and protected from the C.5 root on each read.
+#[derive(Clone)]
 pub(in crate::physical_runtime) struct PhysicalArtifactFamilyRegistry {
     families: [RegisteredDerivedFamily; REGISTERED_FAMILIES.len()],
 }

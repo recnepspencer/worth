@@ -12,6 +12,7 @@ mod authored_capture;
 mod fresh_bindings;
 pub use fresh_bindings::BridgeFreshAuthoredBindings;
 pub(super) mod authored_readmission;
+mod observed;
 mod preservation;
 pub use preservation::BridgeAuthoredPreservationDenial;
 mod initial_source;

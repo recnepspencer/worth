@@ -36,7 +36,7 @@ impl PhysicalCurrentRootOwner {
             runtime_identity: runtime.submission.runtime_identity(),
             recovery_allocation,
             release_allocation,
-            #[cfg(feature = "certification-test-authority")]
+            #[cfg(any(test, feature = "certification-test-authority"))]
             capture_pause: Mutex::new(None),
             blob_claims: Arc::new(blob_claim::BlobClaimRegistry::new(blob_claim_capacity)),
             reclaim: Arc::new(Mutex::new(None)),

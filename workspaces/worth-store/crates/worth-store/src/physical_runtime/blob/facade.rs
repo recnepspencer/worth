@@ -17,6 +17,7 @@ pub struct PhysicalBlobFacade<'runtime> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlobFacadeDenial {
+    Shutdown(crate::physical_runtime::ShutdownFenceDenial),
     ServingRequiresInspection,
 }
 

@@ -78,7 +78,6 @@ pub(crate) struct HomeContext {
     pub(crate) query_journal_owners_claimed: std::sync::OnceLock<()>,
     pub(crate) forks: Arc<crate::ApplicationQueryJournal>,
     pub(crate) branch_custody: Arc<crate::ApplicationQueryJournal>,
-    pub(crate) signal_close_probe: Mutex<Option<std::sync::Weak<crate::StoreSignalMedium>>>,
     pub(crate) world_preparation:
         Option<crate::world_section::native_selection::HomeWorldPreparation>,
     pub(crate) opening_observation: crate::ApplicationHomeOpeningObservation,
@@ -108,6 +107,11 @@ pub(crate) struct HomeContext {
 }
 
 impl HomeContext {
+    pub(crate) fn release_application_checkpoint_sources(&self) {
+        self.forks.release_checkpoint_source();
+        self.branch_custody.release_checkpoint_source();
+    }
+
     pub(crate) fn frontier_retention(&self) -> crate::home_retention::DurableHomeRetention {
         crate::home_retention::DurableHomeRetention::new(
             Arc::clone(&self.serving),

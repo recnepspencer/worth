@@ -39,6 +39,41 @@ where
         })
     }
 
+    /// Deliver a keyed sample through the same exact-cell admission as scalar input.
+    pub fn publish_observed<Value>(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        expected: &AdmittedSignalBranchBasis,
+        channel: &super::super::InstalledSignalObservedChannel,
+        key: worth_foundational::facade::EntityId,
+        value: Value,
+        sample_clock: &dyn Fn() -> Option<ClockAdvanceRequest>,
+    ) -> Result<
+        Result<super::super::SignalObservedPublication, super::super::SignalObservedIngestRefusal>,
+        Denial,
+    >
+    where
+        Value: Copy + Eq + Send + Sync + 'static,
+    {
+        self.with_live_input_state(execution, expected, |cell| {
+            cell.publish_observed(execution, channel, key, value, sample_clock)
+        })
+    }
+
+    /// Settle the existing Signal freshness wake for an admitted key.
+    pub fn take_observed_wake(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        expected: &AdmittedSignalBranchBasis,
+        channel: &super::super::InstalledSignalObservedChannel,
+        key: worth_foundational::facade::EntityId,
+        sample_clock: &dyn Fn() -> Option<ClockAdvanceRequest>,
+    ) -> Result<Option<ReadyTemporalWake>, Denial> {
+        self.with_live_input_state(execution, expected, |cell| {
+            cell.take_observed_wake(channel, key, sample_clock)
+        })
+    }
+
     fn with_live_input_state<R>(
         &self,
         execution: &ExecutionRequest<'_, '_>,

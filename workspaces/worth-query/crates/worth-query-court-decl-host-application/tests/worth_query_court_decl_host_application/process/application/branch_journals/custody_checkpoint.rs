@@ -61,6 +61,11 @@ fn a_checkpointed_audit_prefix_does_not_enlarge_the_branch_custody_snapshot() {
     journals.forks().readmit(request).unwrap();
     let custody = journals.branch_custody();
     custody.readmit(request).unwrap();
+    let journal = reopened.query_journal(QueryJournalStreamId::BranchCustody);
+    assert!(matches!(
+        journal.with_selected_checkpoint(request, |_| ()),
+        Err(worth_store_application::ApplicationHomeCheckpointDenial::WorldSectionRequired)
+    ));
     append(&journals, 80);
     let page = custody.audit_after(request, 78, 3).unwrap();
     assert_eq!(

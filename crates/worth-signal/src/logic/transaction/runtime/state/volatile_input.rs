@@ -7,7 +7,7 @@ use crate::data::handle::NodeId;
 use crate::data::node::EvaluationCondition;
 use crate::data::output::NodeEvaluationResult;
 use crate::data::temporal::{
-    ClockAdvanceRequest, ReadyTemporalWake, ScheduledTemporalWake, TemporalCondition,
+    ClockAdvanceRequest, ClockTick, ReadyTemporalWake, ScheduledTemporalWake, TemporalCondition,
     TemporalDuration, TemporalWakeOwner, TemporalWakeRetirementReason,
 };
 use crate::logic::evaluation::{
@@ -17,6 +17,10 @@ use crate::logic::evaluation::{
 use worth_execution::ExecutionRequest;
 
 use super::{SignalRuntime, TemporalRuntimeState};
+
+mod observation;
+pub use observation::VolatileInputObservation;
+pub(crate) use observation::{observe_freshness, VOLATILE_OBSERVATION_REVISION};
 
 // All reads subscribe to the monotone revision, including reads of Absent.
 pub(crate) const VOLATILE_INPUT_REVISION: Aspect = Aspect::new(0);
@@ -57,6 +61,17 @@ pub(in crate::logic::transaction::runtime) fn update(
     node: NodeId,
     value: u64,
 ) -> Result<ScheduledTemporalWake, SignalError> {
+    publish(graph, temporal, execution, node, value, None)
+}
+
+pub(in crate::logic::transaction::runtime) fn publish(
+    graph: &mut SignalGraph,
+    temporal: &mut TemporalRuntimeState,
+    execution: &ExecutionRequest<'_, '_>,
+    node: NodeId,
+    value: u64,
+    advance: Option<ClockAdvanceRequest>,
+) -> Result<ScheduledTemporalWake, SignalError> {
     execution
         .consult()
         .map_err(SignalError::execution_scope_denied)?;
@@ -68,82 +83,140 @@ pub(in crate::logic::transaction::runtime) fn update(
             "volatile input requires the monotonic Signal clock",
         ));
     }
-    let due = condition.first_due_tick(clock.current_tick());
-    let owner = TemporalWakeOwner::Node(node);
-    publish_sample(graph, node, value)?;
+    let validated = advance
+        .map(|advance| temporal.validate_clock_advance(advance))
+        .transpose()?;
+    let observed_at =
+        advance.map_or_else(|| clock.current_tick(), ClockAdvanceRequest::target_tick);
+    let due = observed_at
+        .get()
+        .checked_add(duration.get())
+        .map(ClockTick::new)
+        .ok_or_else(|| SignalError::invalid_input("volatile input freshness deadline overflow"))?;
+    publish_sample(graph, node, value, observed_at)?;
+    if let Some(validated) = validated {
+        temporal.apply_clock_advance(validated);
+    }
+    Ok(arm_freshness(
+        temporal,
+        TemporalWakeOwner::Node(node),
+        condition,
+        due,
+    ))
+}
+
+fn arm_freshness(
+    temporal: &mut TemporalRuntimeState,
+    owner: TemporalWakeOwner,
+    condition: TemporalCondition,
+    due: ClockTick,
+) -> ScheduledTemporalWake {
     // An admitted source owns at most one active wake. The same clock and
     // owner remain exclusively borrowed from validation through publication.
-    Ok(match temporal.active_wake_for_owner(owner) {
-        Some(wake) => temporal
-            .supersede_wake_with_condition(wake, condition, due, None)
-            .expect("the active wake and freshness deadline were admitted")
-            .scheduled()
-            .clone(),
+    match temporal.active_wake_for_owner(owner) {
+        Some(wake) => {
+            if let Some(scheduled) = temporal.scheduled_wake(wake)
+                && scheduled.due_tick() == due
+            {
+                return scheduled.clone();
+            }
+            let replacement = temporal
+                .supersede_wake_with_condition(wake, condition, due, None)
+                .expect("the active wake and freshness deadline were admitted");
+            temporal.forget_retired_wake(wake);
+            replacement.scheduled().clone()
+        }
         None => temporal
             .schedule_owned_wake(owner, condition, due, None)
             .expect("the freshness deadline was admitted"),
-    })
+    }
 }
 
-fn publish_sample(graph: &mut SignalGraph, node: NodeId, value: u64) -> Result<(), SignalError> {
+fn publish_sample(
+    graph: &mut SignalGraph,
+    node: NodeId,
+    value: u64,
+    observed_at: ClockTick,
+) -> Result<(), SignalError> {
     let current = graph.node_aspect_version(node)?;
-    if observe_volatile_input(graph, node)? != VolatileInputValue::Present(value) {
-        let revision = current
-            .get(VOLATILE_INPUT_REVISION)
-            .checked_add(1)
-            .ok_or_else(|| SignalError::invalid_input("volatile input revision exhausted"))?;
-        let next =
-            AspectVersion::from_updates([(VOLATILE_INPUT_REVISION, revision), (VALUE, value)]);
-        let result = NodeEvaluationResult::from_version(next);
-        let mut comparator = DefaultComparatorPolicyResolver::default();
-        let boundary =
-            resolve_reuse_boundary_authority(graph, node, &comparator, Some(&result), None)?;
-        apply_effect_with_policy_and_condition(
-            graph,
-            node,
-            result,
-            &mut comparator,
-            None,
-            EvaluationVerdict::Recomputed,
-            true,
-            boundary,
-            None,
-            None,
-            None,
-            None,
-            None,
-            false,
-            None,
-            &mut EvaluationWork::Ordinary,
-        )?;
-    }
+    let next = VolatileInputObservation::Fresh { value, observed_at };
+    publish_observation(graph, node, current, next)
+}
+
+fn publish_observation(
+    graph: &mut SignalGraph,
+    node: NodeId,
+    current: AspectVersion,
+    observation: VolatileInputObservation,
+) -> Result<(), SignalError> {
+    let Some(next) = observation.prepare(&current)? else {
+        return Ok(());
+    };
+    let result = NodeEvaluationResult::from_version(next);
+    let mut comparator = DefaultComparatorPolicyResolver::default();
+    let boundary = resolve_reuse_boundary_authority(graph, node, &comparator, Some(&result), None)?;
+    apply_effect_with_policy_and_condition(
+        graph,
+        node,
+        result,
+        &mut comparator,
+        None,
+        EvaluationVerdict::Recomputed,
+        true,
+        boundary,
+        None,
+        None,
+        None,
+        None,
+        None,
+        false,
+        None,
+        &mut EvaluationWork::Ordinary,
+    )?;
     Ok(())
 }
 
 pub(in crate::logic::transaction::runtime) fn take_due(
-    graph: &SignalGraph,
+    graph: &mut SignalGraph,
     temporal: &mut TemporalRuntimeState,
     node: NodeId,
     advance: ClockAdvanceRequest,
 ) -> Result<Option<ReadyTemporalWake>, SignalError> {
     require_input(graph, node)?;
     let validated = temporal.validate_clock_advance(advance)?;
-    temporal.apply_clock_advance(validated);
     let owner = TemporalWakeOwner::Node(node);
     let Some(id) = temporal.active_wake_for_owner(owner) else {
+        temporal.apply_clock_advance(validated);
         return Ok(None);
     };
-    let ready = match temporal.ready_wake_for_owner(owner) {
-        Some(ready) => ready,
-        None => {
-            let wake = temporal.scheduled_wake(id).expect("the wake is active");
-            if wake.due_tick() > temporal.clock_basis().current_tick() {
-                return Ok(None);
-            }
-            temporal.promote_wake_ready(id, None)?
-        }
+    let ready = temporal.ready_wake_for_owner(owner);
+    let due = ready.as_ref().map_or_else(
+        || {
+            temporal
+                .scheduled_wake(id)
+                .expect("active scheduled wake")
+                .due_tick()
+        },
+        ReadyTemporalWake::due_tick,
+    );
+    if due > advance.target_tick() {
+        temporal.apply_clock_advance(validated);
+        return Ok(None);
+    }
+    let current = graph.node_aspect_version(node)?;
+    let expired = VolatileInputObservation::Stale {
+        last_value: current.get(VALUE),
+        expired_at: due,
     };
-    temporal.retire_wake(ready.id(), TemporalWakeRetirementReason::Consumed, None)?;
+    publish_observation(graph, node, current, expired)?;
+    temporal.apply_clock_advance(validated);
+    // Under the exclusive borrow the admitted wake is still active and due.
+    let ready =
+        ready.unwrap_or_else(|| temporal.promote_wake_ready(id, None).expect("wake is due"));
+    temporal
+        .retire_wake(ready.id(), TemporalWakeRetirementReason::Consumed, None)
+        .expect("ready wake is active");
+    temporal.forget_retired_wake(ready.id());
     Ok(Some(ready))
 }
 
@@ -174,6 +247,6 @@ where
         node: NodeId,
         advance: ClockAdvanceRequest,
     ) -> Result<Option<ReadyTemporalWake>, SignalError> {
-        take_due(&self.graph, &mut self.temporal, node, advance)
+        take_due(&mut self.graph, &mut self.temporal, node, advance)
     }
 }
