@@ -13,7 +13,7 @@ use worth_query_host::{
         branches::BranchAuthorization, domain::WorthQueryInstalledApplicationSchema,
         eligibility::WorthQueryEligibilityQuestion, primary_graph::*,
         worth_query_application_program, WorthQueryApplicationHomeCheckpointLimits,
-        WorthQueryHomeConfig,
+        WorthQueryHomeConfig, DEFAULT_HOST_EXECUTION_WORK_CEILING,
     },
     Home, InstallableProgram,
 };
@@ -117,10 +117,12 @@ pub(super) fn open(
         .with_initial_state(|_, graph, installed| seed(graph, installed));
     let config = if close_checkpoint_only {
         let trigger = NonZeroU64::new(512 << 20).unwrap();
-        config.with_checkpoint_limits(
-            WorthQueryApplicationHomeCheckpointLimits::new(NonZeroU64::MAX, trigger)
-                .with_wal_bytes(trigger),
-        )
+        let limits = WorthQueryApplicationHomeCheckpointLimits::new(NonZeroU64::MAX, trigger)
+            .with_wal_bytes(trigger);
+        config.with_checkpoint_limits(limits.with_maintenance_allowance(
+            NonZeroU64::new(DEFAULT_HOST_EXECUTION_WORK_CEILING).unwrap(),
+            limits.maintenance_memory_bytes(),
+        ))
     } else {
         config
     };
