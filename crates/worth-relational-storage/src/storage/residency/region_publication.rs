@@ -92,7 +92,7 @@ impl PreparedResidentRegion {
             absent(RelationalStorageUnavailableCause::MissingResidentPublicationCommitment)
         })?;
         let mut partition = previous.partition.clone();
-        let copied_truth_bytes = partition.merge_overlay_from_owned(&mut overlay.clone(), journal);
+        let copied_truth_bytes = partition.merge_overlay_from_owned(overlay, journal);
         let prior_kind = previous.kind_indexes.as_ref().ok_or_else(|| {
             absent(RelationalStorageUnavailableCause::MissingResidentPublicationKindIndexes)
         })?;

@@ -31,6 +31,12 @@ pub(super) struct CommitSample {
     pub(super) publish: StageSample,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Sampling {
+    MeasuredAllocations,
+    LatencyOnly,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Edit {
     Update,
@@ -73,18 +79,31 @@ fn batch(edit: Edit, target: EntityId, ordinal: usize) -> WorkerIntentBatch {
 }
 
 /// Allocations are counted on this serial request thread only.
-fn stage<T>(work: impl FnOnce() -> T) -> (T, StageSample) {
+fn stage<T>(sampling: Sampling, work: impl FnOnce() -> T) -> (T, StageSample) {
     let started = std::time::Instant::now();
-    let (allocations, value) = super::allocation_attribution::measure_total(work);
-    let nanos = started.elapsed().as_nanos();
-    (
-        value,
-        StageSample {
-            allocations: allocations.count,
-            bytes: allocations.bytes,
-            nanos,
-        },
-    )
+    match sampling {
+        Sampling::MeasuredAllocations => {
+            let (allocations, value) = super::allocation_attribution::measure_total(work);
+            (
+                value,
+                StageSample {
+                    allocations: allocations.count,
+                    bytes: allocations.bytes,
+                    nanos: started.elapsed().as_nanos(),
+                },
+            )
+        }
+        Sampling::LatencyOnly => {
+            let value = tracking_allocator::AllocationRegistry::untracked(work);
+            (
+                value,
+                StageSample {
+                    nanos: started.elapsed().as_nanos(),
+                    ..StageSample::default()
+                },
+            )
+        }
+    }
 }
 
 /// Commit one edit, measuring validation, preparation and publication.
@@ -93,6 +112,7 @@ pub(super) fn commit_one(
     populated: &Populated,
     edit: Edit,
     ordinal: usize,
+    sampling: Sampling,
 ) -> CommitSample {
     let runtime = &populated.runtime;
     let target = populated.rows[ordinal % populated.rows.len()];
@@ -100,17 +120,17 @@ pub(super) fn commit_one(
     transaction
         .push_batch(batch(edit, target, ordinal), execution.allocation_policy())
         .unwrap();
-    let (proposal, validate) = stage(|| {
+    let (proposal, validate) = stage(sampling, || {
         runtime
             .validate_branch_transaction(execution, transaction)
             .unwrap()
     });
-    let (candidate, prepare) = stage(|| {
+    let (candidate, prepare) = stage(sampling, || {
         runtime
             .prepare_validated_proposal(execution, proposal)
             .unwrap()
     });
-    let (committed, publish) = stage(|| fixture::publish(execution, runtime, candidate));
+    let (committed, publish) = stage(sampling, || fixture::publish(execution, runtime, candidate));
     fixture::release_test_commit_snapshot(runtime, &committed);
     CommitSample {
         validate,
@@ -126,12 +146,13 @@ pub(super) fn measure(
     edit: Edit,
     warmup: usize,
     samples: usize,
+    sampling: Sampling,
 ) -> Vec<CommitSample> {
     for ordinal in 0..warmup {
-        commit_one(execution, populated, edit, ordinal);
+        commit_one(execution, populated, edit, ordinal, sampling);
     }
     (warmup..warmup + samples)
-        .map(|ordinal| commit_one(execution, populated, edit, ordinal))
+        .map(|ordinal| commit_one(execution, populated, edit, ordinal, sampling))
         .collect()
 }
 
@@ -159,7 +180,7 @@ fn summarize(
     )
 }
 
-pub(super) fn report(label: &str, samples: &[CommitSample]) {
+pub(super) fn report(label: &str, samples: &[CommitSample], sampling: Sampling) {
     for (name, pick) in [
         (
             "validate",
@@ -174,6 +195,11 @@ pub(super) fn report(label: &str, samples: &[CommitSample]) {
         ("publish", |s: &CommitSample| s.publish),
     ] {
         let (allocations, bytes, p50, p95) = summarize(samples, pick);
-        eprintln!("{label} {name}: allocs={allocations} bytes={bytes} p50={p50}us p95={p95}us");
+        match sampling {
+            Sampling::MeasuredAllocations => eprintln!(
+                "{label} {name}: allocs={allocations} bytes={bytes} p50={p50}us p95={p95}us"
+            ),
+            Sampling::LatencyOnly => eprintln!("{label} {name}: p50={p50}us p95={p95}us"),
+        }
     }
 }

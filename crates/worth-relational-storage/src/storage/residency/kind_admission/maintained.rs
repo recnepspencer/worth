@@ -40,12 +40,6 @@ impl<'a, 'request, 'lease> KindMaintainer<'a, 'request, 'lease> {
         journal: &PartitionMutationJournal,
         work: &mut ChangeWork<'_>,
     ) -> Result<Arc<RegionKindIndexes>, KindMaintenanceError> {
-        if journal.adjacency_slots.is_empty()
-            && journal.reverse_adjacency_slots.is_empty()
-            && journal.relation_slots.is_empty()
-        {
-            return Ok(Arc::clone(previous));
-        }
         controlled(
             self.execution,
             &mut |units, bytes| work.prepare(units, bytes),

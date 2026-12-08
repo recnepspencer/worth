@@ -52,7 +52,7 @@ impl HistorySubsystem {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         partitions: &P,
-        published_delta: &crate::storage::RelationalPublishedPartitionDelta,
+        published_delta: &crate::storage::RelationalPublishedPartitionDelta<'_>,
         previous: Option<&Arc<RelationalBranchRoot>>,
         previous_residency: &crate::storage::residency::OperationResidency,
         envelope: Arc<CanonicalCommitEnvelope>,

@@ -96,7 +96,7 @@ pub(super) fn build_incremental_regions(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     issuer: &RelationalBranchRootIdentityIssuer,
     root_id: u64,
-    published_delta: &RelationalPublishedPartitionDelta,
+    published_delta: &RelationalPublishedPartitionDelta<'_>,
     previous: &super::RelationalRootRead<'_>,
     symbols: &crate::runtime::state::subsystems::services::symbol_table::RuntimeSymbolTable,
     schema: &Arc<super::RelationalBranchRootSchemaAuthority>,

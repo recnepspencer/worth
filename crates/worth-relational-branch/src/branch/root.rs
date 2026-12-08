@@ -171,7 +171,7 @@ impl RelationalBranchRoot {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         issuer: &RelationalBranchRootIdentityIssuer,
         partitions: &impl PartitionAccess,
-        published_delta: &RelationalPublishedPartitionDelta,
+        published_delta: &RelationalPublishedPartitionDelta<'_>,
         previous: Option<&Arc<Self>>,
         previous_residency: &crate::storage::residency::OperationResidency,
         envelope: Arc<CanonicalCommitEnvelope>,

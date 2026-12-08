@@ -36,7 +36,7 @@ pub(super) fn prepare(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     issuer: &RelationalBranchRootIdentityIssuer,
     partitions: &impl PartitionAccess,
-    published_delta: &RelationalPublishedPartitionDelta,
+    published_delta: &RelationalPublishedPartitionDelta<'_>,
     previous: Option<&Arc<RelationalBranchRoot>>,
     previous_residency: &crate::storage::residency::OperationResidency,
     envelope: Arc<CanonicalCommitEnvelope>,
@@ -158,7 +158,7 @@ fn prepare_regions(
     issuer: &RelationalBranchRootIdentityIssuer,
     root_id: u64,
     partitions: &impl PartitionAccess,
-    published_delta: &RelationalPublishedPartitionDelta,
+    published_delta: &RelationalPublishedPartitionDelta<'_>,
     previous: Option<&Arc<RelationalBranchRoot>>,
     previous_residency: &crate::storage::residency::OperationResidency,
     symbols: &crate::runtime::state::subsystems::services::symbol_table::RuntimeSymbolTable,
@@ -206,7 +206,7 @@ fn prepare_regions(
 pub(super) fn root_slot_counts(
     regions: &RelationalPersistentRegionSet,
     previous: Option<&Arc<RelationalBranchRoot>>,
-    published_delta: &RelationalPublishedPartitionDelta,
+    published_delta: &RelationalPublishedPartitionDelta<'_>,
 ) -> (usize, usize) {
     let Some(previous) = previous.filter(|root| root.committed.is_some()) else {
         return regions

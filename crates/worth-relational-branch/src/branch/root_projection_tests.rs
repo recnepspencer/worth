@@ -223,9 +223,8 @@ fn selected_images(
         envelope.body_mut_for_test().schema_authority = registry.authority_snapshot();
         let mut journal = crate::storage::overlay::PartitionMutationJournal::default();
         journal.entity_slots.insert(entity.slot_index());
-        let delta = crate::storage::RelationalPublishedPartitionDelta::from_committed_partitions(
-            &BTreeMap::from([(partition_id, (partition.clone(), journal))]),
-        );
+        let committed = BTreeMap::from([(partition_id, (partition.clone(), journal))]);
+        let delta = crate::storage::RelationalPublishedPartitionDelta::from_committed_partitions(&committed);
         RelationalBranchRoot::prepare_capture(
             execution,
             &issuer,

@@ -10,7 +10,7 @@ impl RelationalPublicationAuthority<'_> {
         commit_id: CommitId,
         commit_reference: RelationalCommitReceipt,
         binding: &AdmittedRelationalBranchBasis,
-        published_partition_delta: worth_relational_storage::internal_port::storage::overlay::published_delta::RelationalPublishedPartitionDelta,
+        published_partition_delta: worth_relational_storage::internal_port::storage::overlay::published_delta::RelationalPublishedPartitionDelta<'_>,
         envelope: Arc<CanonicalCommitEnvelope>,
     ) -> Result<PreparedRecoveredRelationalPublication, PublicationPreparationDenial> {
         let selected_branch_state = SelectedRelationalBranchState::from_owner_basis(

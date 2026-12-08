@@ -57,7 +57,7 @@ impl RelationalPreparationRuntime {
         commit_reference: crate::history::data::RelationalCommitReceipt,
         binding: &crate::branch::basis::AdmittedRelationalBranchBasis,
         selected_branch_state: &crate::branch::root_selection::SelectedRelationalBranchState,
-        published_partition_delta: crate::storage::RelationalPublishedPartitionDelta,
+        published_partition_delta: crate::storage::RelationalPublishedPartitionDelta<'_>,
         envelope: Arc<crate::history::data::CanonicalCommitEnvelope>,
         schema_registry: &crate::schema::data::RelationalSchemaRegistry,
         output_positions: Option<crate::history::data::RequiredOutputPublicationPositions>,

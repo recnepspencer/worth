@@ -1,5 +1,5 @@
 //! Warm one-row commit stages over live-row and untouched-schema growth.
-use super::{measure, populate, report, CommitSample, Edit};
+use super::{measure, populate, report, CommitSample, Edit, Sampling};
 use worth_execution::{
     CancellationToken, ExecutionAuthority, ExecutionAuthorityConfig, ExecutionRequest,
 };
@@ -16,7 +16,8 @@ const SCALES: [(usize, u32); 4] = [
 ];
 
 /// Release stage profile (p50/p95 wall time is meaningful only in `--release`):
-/// `cargo test --release ... commit_cpu -- --ignored --nocapture`.
+/// `cargo test --locked --release -p worth-court-relational-certification warm_one_row_commit_stage_profile -- --ignored --nocapture`.
+/// Set `WORTH_RELATIONAL_LATENCY_ONLY` to omit the allocation tracker from timing.
 #[test]
 #[ignore = "release-only timing profile; run with --release --nocapture"]
 fn warm_one_row_commit_stage_profile() {
@@ -35,22 +36,43 @@ fn warm_one_row_commit_stage_profile() {
             ),
         )
         .unwrap();
+    use worth_foundational::{DeterminismContract, ExecutionPosture, ExecutionRequestPolicy};
+    let native_host = worth_execution::SerialRequest::from_policy(
+        &ExecutionRequestPolicy::for_workers(
+            ExecutionPosture::Serial,
+            DeterminismContract::CanonicalBitwise,
+            std::num::NonZeroUsize::MIN,
+        ),
+        CancellationToken::new(),
+        None,
+    );
+    let sampling = if std::env::var_os("WORTH_RELATIONAL_LATENCY_ONLY").is_some() {
+        Sampling::LatencyOnly
+    } else {
+        Sampling::MeasuredAllocations
+    };
     for (lane, execution, durable) in [
-        ("native", ExecutionRequest::serial(&host), false),
+        (
+            "native-unaccounted",
+            ExecutionRequest::serial(&native_host),
+            false,
+        ),
+        ("native-accounted", ExecutionRequest::serial(&host), false),
         ("leased-durable", ExecutionRequest::leased(&lease), true),
     ] {
-        profile(&execution, lane, durable);
+        profile(&execution, lane, durable, sampling);
     }
 }
 
-fn profile(execution: &ExecutionRequest<'_, '_>, lane: &str, durable: bool) {
+fn profile(execution: &ExecutionRequest<'_, '_>, lane: &str, durable: bool, sampling: Sampling) {
     for (rows, kinds) in SCALES {
         let populated = populate(execution, rows, kinds, durable);
         for edit in [Edit::Update, Edit::Create] {
-            let samples = measure(execution, &populated, edit, 50, 400);
+            let samples = measure(execution, &populated, edit, 50, 400, sampling);
             report(
                 &format!("{lane} rows={rows} untouched_kinds={kinds} {edit:?}"),
                 &samples,
+                sampling,
             );
         }
     }
@@ -72,8 +94,16 @@ fn warm_one_row_commit_allocations_are_delta_bounded() {
     let execution = &ExecutionRequest::serial(&host);
     let measurements = SCALES.map(|(rows, kinds)| {
         let populated = populate(execution, rows, kinds, false);
-        [Edit::Update, Edit::Create]
-            .map(|edit| allocation_totals(&measure(execution, &populated, edit, 32, 64)))
+        [Edit::Update, Edit::Create].map(|edit| {
+            allocation_totals(&measure(
+                execution,
+                &populated,
+                edit,
+                32,
+                64,
+                Sampling::MeasuredAllocations,
+            ))
+        })
     });
     for (axis, small, large) in [
         ("rows with few types", 0, 1),

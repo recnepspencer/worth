@@ -74,8 +74,9 @@ fn prepared_publication_rejects_an_existing_envelope_before_any_effect() {
     let before_cells = runtime.history.branch_cells_snapshot();
     let before_catalog = runtime.history.catalog_len();
     let preparation_runtime = runtime.preparation_runtime_snapshot();
+    let committed_partitions = std::collections::BTreeMap::new();
     let delta = crate::storage::RelationalPublishedPartitionDelta::from_committed_partitions(
-        &std::collections::BTreeMap::new(),
+        &committed_partitions,
     );
 
     let error = preparation_runtime
@@ -140,8 +141,10 @@ fn root_capture_sabotage_leaves_storage_index_history_and_reference_unchanged() 
         .insert(crate::symbols::data::Symbol(u32::MAX), 1);
     let mut journal = crate::storage::overlay::PartitionMutationJournal::default();
     journal.entity_slots.insert(0);
+    let committed_partitions =
+        std::collections::BTreeMap::from([(partition_id, (malformed_partition, journal))]);
     let delta = crate::storage::RelationalPublishedPartitionDelta::from_committed_partitions(
-        &std::collections::BTreeMap::from([(partition_id, (malformed_partition, journal))]),
+        &committed_partitions,
     );
 
     let before_storage = runtime

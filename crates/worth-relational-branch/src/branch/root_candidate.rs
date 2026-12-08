@@ -7,7 +7,7 @@ impl RelationalBranchRoot {
         issuer: &RelationalBranchRootIdentityIssuer,
         previous: &Arc<Self>,
         previous_residency: &crate::storage::residency::OperationResidency,
-        delta: &RelationalPublishedPartitionDelta,
+        delta: &RelationalPublishedPartitionDelta<'_>,
         symbols: &crate::runtime::state::subsystems::services::symbol_table::RuntimeSymbolTable,
         content: crate::content::ContentDirectory,
     ) -> Result<Arc<Self>, RelationalBranchRootCaptureDenial> {
