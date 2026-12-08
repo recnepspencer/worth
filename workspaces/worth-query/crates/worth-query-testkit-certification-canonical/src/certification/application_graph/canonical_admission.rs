@@ -33,7 +33,7 @@ pub mod retained_snapshot;
 pub mod schema;
 
 pub use model::{authored_value, NestedValue};
-pub use operation::{observed, Reads};
+pub use operation::{observed_reads as observed, Reads};
 pub use worth_query_host::facade::application_entry::WorthQueryApplicationMutationOutcome;
 
 pub const FUNDED_WORK: u64 = 8_000_000;
