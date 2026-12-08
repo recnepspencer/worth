@@ -12,6 +12,17 @@ fn a_moved_expected_head_requires_refresh() {
 }
 
 #[test]
+fn a_missing_staged_blob_requires_operator_attention() {
+    assert_eq!(
+        commit_denial(WorthQueryApplicationCommitDenialKind::StagedBlobUnavailable),
+        BankHttpDenial::new(
+            BankHttpDenialKind::Unavailable,
+            BankHttpNextAction::ContactOperator,
+        ),
+    );
+}
+
+#[test]
 fn preparation_and_pending_execution_next_actions_are_explicit_per_cause() {
     let released = BankHttpDenial::new(
         BankHttpDenialKind::OriginalEffectReleased,

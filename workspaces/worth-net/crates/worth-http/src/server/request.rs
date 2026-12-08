@@ -1,27 +1,26 @@
 use std::{sync::Arc, time::Instant};
 
 use bytes::Bytes;
-use http::{header, request::Parts, Request, StatusCode};
+use http::{header, Request, StatusCode};
 use hyper::body::Incoming;
 use hyper::upgrade::OnUpgrade;
 use worth_query_decl::facade::application_schema::ApplicationSchema;
 use worth_query_host::{
     facade::admission::authenticated_principal::{
-        WorthQueryAuthenticatedExternalPrincipal, WorthQueryCancellationSource,
-        WorthQueryRequestScope,
+        WorthQueryCancellationSource, WorthQueryRequestScope,
     },
     InstallableProgram,
 };
 
 use crate::{
-    auth::{check_interruption, HttpAuthParts},
+    auth::check_interruption,
     protocol::{json, ProblemDetails, ProtocolHeaders},
     realtime::{StreamContext, StreamLease},
     router::{EndpointCall, HttpInput, Route, RouteKind},
 };
 
 use super::{
-    admission::{AdmissionRefused, ConnectionLease, RequestLease},
+    admission::{AdmissionRefused, ConnectionLease},
     connection::PeerCertificates,
     media::MediaRequest,
     payload, streaming, wire, HttpTlsPolicy, Server, WireResponse,
@@ -274,34 +273,6 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
                 .await
                 .map_err(|_| ProblemDetails::internal())?,
         }
-    }
-
-    async fn authenticate(
-        self: &Arc<Self>,
-        parts: Arc<Parts>,
-        certificates: Option<PeerCertificates>,
-        scope: WorthQueryRequestScope,
-        lease: Arc<RequestLease>,
-    ) -> Result<Option<WorthQueryAuthenticatedExternalPrincipal<S>>, ProblemDetails> {
-        if self.auth.is_none() {
-            return Ok(None);
-        }
-        let inner = self.clone();
-        tokio::task::spawn_blocking(move || {
-            let _lease = lease;
-            let auth = inner.auth.as_ref().expect("configured authentication");
-            auth.authenticate(
-                HttpAuthParts {
-                    method: &parts.method,
-                    path: parts.uri.path(),
-                    headers: &parts.headers,
-                    peer_tls_cert_chain: certificates.as_deref(),
-                },
-                &scope,
-            )
-        })
-        .await
-        .map_err(|_| ProblemDetails::internal())?
     }
 }
 

@@ -7,6 +7,7 @@ mod media;
 mod mtls;
 mod payload;
 mod request;
+mod request_authentication;
 mod streaming;
 mod wire;
 
@@ -23,6 +24,7 @@ use crate::{
 };
 use admission::{AdmissionRefused, HttpAdmissionGate};
 pub(crate) use admission::{ConnectionLease, Phase, RequestLease};
+use config::ServerOwner;
 pub(crate) use wire::WireResponse;
 
 pub use config::{HttpLimits, HttpTlsPolicy, WorthHttpServerBuilder};
@@ -92,18 +94,35 @@ struct Server<S: ApplicationSchema, P: InstallableProgram<Schema = S>> {
 
 impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpServer<S, P> {
     pub fn builder(home: Home<P>, router: WorthHttpRouter<S, P>) -> WorthHttpServerBuilder<S, P> {
-        WorthHttpServerBuilder::new(home, router)
+        WorthHttpServerBuilder::new(ServerOwner::Owned(home), router)
+    }
+
+    /// Serve a Home retained by the caller. HTTP shutdown drops its share after draining.
+    pub fn builder_shared(
+        home: Arc<Home<P>>,
+        router: WorthHttpRouter<S, P>,
+    ) -> WorthHttpServerBuilder<S, P> {
+        WorthHttpServerBuilder::new(ServerOwner::Shared(home), router)
     }
 
     pub(super) fn from_builder(
         config: WorthHttpServerBuilder<S, P>,
     ) -> Result<Self, HttpServerError> {
         let limits = config.limits.validate()?;
+        let (home, shared) = match config.owner {
+            ServerOwner::Owned(home) => (Arc::new(home), false),
+            ServerOwner::Shared(home) => (home, true),
+        };
         let auth = config
             .auth
-            .map(|auth| auth.admit(&config.home))
+            .map(|auth| auth.admit(&home))
             .transpose()
             .map_err(|_| HttpServerError::AuthenticationConfiguration)?;
+        let home = if shared {
+            lifecycle::HomeCustody::Shared(home)
+        } else {
+            lifecycle::HomeCustody::Owned(home)
+        };
         let tls = match config.tls {
             HttpTlsPolicy::Tls13(config) => {
                 let mut config = (*config).clone();
@@ -115,7 +134,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpServer<S,
         };
         Ok(Self {
             inner: Arc::new(Server {
-                home: Mutex::new(lifecycle::HomeCustody::Serving(Arc::new(config.home))),
+                home: Mutex::new(home),
                 router: config.router,
                 limits,
                 gate: HttpAdmissionGate::new(limits),
@@ -153,7 +172,9 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpServer<S,
 impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
     fn home(&self) -> Option<Arc<Home<P>>> {
         match &*self.home.lock().unwrap() {
-            lifecycle::HomeCustody::Serving(home) => Some(home.clone()),
+            lifecycle::HomeCustody::Owned(home) | lifecycle::HomeCustody::Shared(home) => {
+                Some(home.clone())
+            }
             _ => None,
         }
     }

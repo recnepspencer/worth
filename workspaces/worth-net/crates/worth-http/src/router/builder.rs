@@ -22,12 +22,15 @@ use worth_query_host::{
 use super::{
     action::ActionEndpoint,
     endpoint::{Route, RouteKind},
-    inbound::InboundEndpoint,
+    inbound::{json_receipt, HttpInboundOutcome, InboundEndpoint},
     query::QueryEndpoint,
     radix::{valid_pattern, Radix},
     HttpActionRoute, HttpExtract, HttpInboundRoute, HttpQueryRoute, WorthHttpRouter,
 };
-use crate::{protocol::IntoHttpProblem, realtime::SocketSources};
+use crate::{
+    protocol::{HttpResponse, IntoHttpProblem, ProblemDetails},
+    realtime::SocketSources,
+};
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum HttpRouteBuildError {
@@ -129,7 +132,24 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpRouterBui
         self
     }
 
-    pub fn route_inbound<I: 'static>(mut self, method: Method, path: &str) -> Self
+    pub fn route_inbound<I: 'static>(self, method: Method, path: &str) -> Self
+    where
+        P: HttpInboundRoute<I>,
+    {
+        self.route_inbound_with_responder::<I>(method, path, json_receipt)
+    }
+
+    /// Adapt an admitted Query receipt to an application protocol, such as a
+    /// signed binary acknowledgement. Query owns verification and custody.
+    pub fn route_inbound_with_responder<I: 'static>(
+        mut self,
+        method: Method,
+        path: &str,
+        responder: impl Fn(HttpInboundOutcome<'_>) -> Result<HttpResponse, ProblemDetails>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self
     where
         P: HttpInboundRoute<I>,
     {
@@ -141,7 +161,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpRouterBui
         self.push(
             method,
             path,
-            RouteKind::Endpoint(Box::new(InboundEndpoint(verifier))),
+            RouteKind::Endpoint(Box::new(InboundEndpoint::new(verifier, responder))),
         )
     }
 
