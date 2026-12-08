@@ -83,6 +83,20 @@ impl RecordSlotDirectory {
             .map(|slot| *slot as usize)
     }
 
+    /// Both images prove a complete dense prefix. The selected next slot has
+    /// the same appended physical position, so both indexes can be retained.
+    pub(super) fn adopt_dense_append(&mut self, source: &Self, logical: usize) -> bool {
+        if logical != self.len()
+            || self.dense_prefix != logical
+            || source.dense_prefix.checked_sub(1) != Some(logical)
+            || source.dense_prefix != source.len()
+        {
+            return false;
+        }
+        *self = source.clone();
+        true
+    }
+
     /// Insert one slot and return the bytes of index paths actually copied.
     pub fn insert(&mut self, logical_slot: u64) -> Result<u64, &'static str> {
         if self.physical_by_logical.contains_key(&logical_slot) {

@@ -79,10 +79,12 @@ impl<K: RecordKind> RecordArena<K> {
                 self.snapshot_pins.set(physical, 0);
             }
         } else {
-            copied_bytes = self
-                .slots
-                .insert(slot as u64)
-                .expect(/* Proof: The immediately preceding physical_index(slot) branch selected None from this same destination SlotDirectory under exclusive &mut self. SlotDirectory::insert rejects only an existing key; neither the directory nor slot changes between lookup and insert. */ "new publication slot must be unique");
+            if !self.slots.adopt_dense_append(&overlay.slots, slot) {
+                copied_bytes = self
+                    .slots
+                    .insert(slot as u64)
+                    .expect(/* Proof: The immediately preceding physical_index(slot) branch selected None from this same destination SlotDirectory under exclusive &mut self. SlotDirectory::insert rejects only an existing key; neither the directory nor slot changes between lookup and insert. */ "new publication slot must be unique");
+            }
             self.branch_pins.push(0);
             self.replay_pins.push(0);
             self.snapshot_pins.push(0);

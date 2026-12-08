@@ -154,3 +154,93 @@ fn sparse_and_dense_edits_match_flat_sequence_and_report_exact_changes() {
         assert_eq!(original.to_vec().len(), len);
     }
 }
+
+#[test]
+fn differing_root_heights_preserve_value_and_allocation_deltas() {
+    use crate::storage::substrate::{
+        visit_inline_value, visit_new_inline_value, StorageAllocationObservation,
+        StorageAllocationVisitor,
+    };
+    use std::collections::BTreeSet;
+
+    #[derive(Default)]
+    struct Owners(BTreeSet<u64>);
+    impl StorageAllocationVisitor for Owners {
+        fn visit(&mut self, allocation: StorageAllocationObservation) -> bool {
+            self.0.insert(allocation.id)
+        }
+    }
+
+    for len in [PAGE_LEN, span(1)] {
+        let original: SharedColumn<u64> = (0..len as u64).collect();
+        let mut extended = original.clone();
+        extended.push(3);
+        extended.set(0, 9);
+
+        for (current, previous) in [(&extended, &original), (&original, &extended)] {
+            let mut actual = Vec::new();
+            current.visit_changed_values(previous, &mut |index, new, old| {
+                actual.push((index, new.copied(), old.copied()));
+            });
+            assert_eq!(
+                actual,
+                [0, len].map(|index| (
+                    index,
+                    current.get(index).copied(),
+                    previous.get(index).copied()
+                ))
+            );
+
+            let owners = |column: &SharedColumn<u64>| {
+                let mut ids = Owners::default();
+                column.visit_allocations(false, &mut ids, &mut visit_inline_value);
+                ids.0
+            };
+            let mut actual = Owners::default();
+            current.visit_new_allocations(previous, &mut actual, &mut visit_new_inline_value);
+            assert_eq!(
+                actual.0,
+                owners(current)
+                    .difference(&owners(previous))
+                    .copied()
+                    .collect()
+            );
+        }
+    }
+}
+
+#[test]
+fn append_reuses_an_exact_source_column_and_refuses_an_unselected_change() {
+    for len in [
+        1,
+        PAGE_LEN - 1,
+        PAGE_LEN,
+        PAGE_LEN + 1,
+        span(1),
+        span(1) + 1,
+    ] {
+        let previous: SharedColumn<u64> = (0..len as u64).collect();
+        let mut appended = previous.clone();
+        appended.push(100_000);
+
+        let mut selected = previous.clone();
+        assert_eq!(selected.copy_value_from(len, &appended, len), 0);
+        assert_eq!(selected.to_vec(), appended.to_vec());
+        assert_eq!(
+            selected.root.as_ref().unwrap().id(),
+            appended.root.as_ref().unwrap().id()
+        );
+
+        for unrelated in [0, len - 1] {
+            let mut source = appended.clone();
+            source.set(unrelated, 200_000);
+            let mut selected = previous.clone();
+            selected.copy_value_from(len, &source, len);
+            assert_eq!(selected.to_vec(), appended.to_vec());
+            assert_ne!(
+                selected.root.as_ref().unwrap().id(),
+                source.root.as_ref().unwrap().id()
+            );
+        }
+    }
+}

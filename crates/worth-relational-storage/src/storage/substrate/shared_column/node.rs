@@ -225,3 +225,58 @@ impl<T: StoredValue> ColumnNode<T> {
         }
     }
 }
+
+/// A smaller root occupies child zero at each missing level. A larger root
+/// can be lowered along child zero to match the comparison's starting height.
+pub(super) struct ColumnPath<'a, T: StoredValue> {
+    node: Option<&'a Arc<ColumnNode<T>>>,
+    height: usize,
+}
+
+impl<'a, T: StoredValue> ColumnPath<'a, T> {
+    pub(super) fn root(column: &'a super::SharedColumn<T>, height: usize) -> Self {
+        let mut path = Self {
+            node: column.root.as_ref(),
+            height: column.height,
+        };
+        for parent_height in (height + 1..=column.height).rev() {
+            path = path.child(parent_height, 0);
+        }
+        path
+    }
+
+    pub(super) fn node(&self, height: usize) -> Option<&'a Arc<ColumnNode<T>>> {
+        if self.height == height {
+            self.node
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn same_subtree(&self, previous: &Self) -> bool {
+        match (self.node, previous.node) {
+            (None, None) => true,
+            (Some(current), Some(previous_node)) => {
+                self.height == previous.height && current.id() == previous_node.id()
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn child(&self, height: usize, direction: usize) -> Self {
+        if self.height < height && direction == 0 {
+            return Self {
+                node: self.node,
+                height: self.height,
+            };
+        }
+        let node = self.node(height).and_then(|node| match &node.storage {
+            ColumnStorage::Branch(children) => children[direction].as_ref(),
+            ColumnStorage::Page(_) => None,
+        });
+        Self {
+            node,
+            height: height - 1,
+        }
+    }
+}

@@ -1,8 +1,8 @@
 //! Compare retained owners by exact allocation identity, pruning reused subtrees.
 use super::{
-    fanout::{branch_index, pages_below, span},
-    node::{ColumnNode, ColumnStorage},
-    SharedColumn, PAGE_LEN,
+    fanout::span,
+    node::{ColumnNode, ColumnPath, ColumnStorage},
+    SharedColumn,
 };
 use crate::storage::substrate::{
     StorageAllocation, StorageAllocationVisitor, StoredValueObservation,
@@ -34,28 +34,16 @@ impl<T: super::StoredValue> SharedColumn<T> {
             );
         }
         if let Some(root) = &self.root {
-            visit_node(root, self.height, 0, previous, visitor, value);
+            visit_node(
+                root,
+                self.height,
+                0,
+                previous,
+                ColumnPath::root(previous, self.height),
+                visitor,
+                value,
+            );
         }
-    }
-
-    pub(super) fn node_at(
-        &self,
-        index: usize,
-        height: usize,
-    ) -> Option<&StorageAllocation<ColumnNode<T>>> {
-        if height > self.height || index / PAGE_LEN >= pages_below(self.height) {
-            return None;
-        }
-        let mut current = self.root.as_ref()?;
-        let mut remaining = self.height;
-        while remaining > height {
-            let ColumnStorage::Branch(children) = &current.storage else {
-                return None;
-            };
-            current = children[branch_index(index, remaining)].as_ref()?;
-            remaining -= 1;
-        }
-        Some(current)
     }
 }
 
@@ -64,6 +52,7 @@ fn visit_node<T: super::StoredValue>(
     height: usize,
     start: usize,
     previous: &SharedColumn<T>,
+    previous_path: ColumnPath<'_, T>,
     visitor: &mut dyn StorageAllocationVisitor,
     value: &mut dyn FnMut(
         &T::Value,
@@ -72,7 +61,7 @@ fn visit_node<T: super::StoredValue>(
         &mut dyn StorageAllocationVisitor,
     ),
 ) {
-    let previous_node = previous.node_at(start, height);
+    let previous_node = previous_path.node(height);
     if previous_node.is_some_and(|old| old.id() == node.id()) {
         return;
     }
@@ -106,6 +95,7 @@ fn visit_node<T: super::StoredValue>(
                         height - 1,
                         start + direction * span(height - 1),
                         previous,
+                        previous_path.child(height, direction),
                         visitor,
                         value,
                     );

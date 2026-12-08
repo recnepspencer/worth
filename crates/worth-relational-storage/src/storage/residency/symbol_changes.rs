@@ -1,6 +1,6 @@
 //! One change projection for both publication and its later mirror handoff.
 use super::{required_symbols::CollectedSymbols, *};
-use crate::storage::overlay::PartitionState;
+use crate::storage::overlay::{PartitionState, TouchedSlots};
 use crate::storage::substrate::maintenance::{ChangeWork, MaintenanceRefusal};
 use std::sync::Arc;
 #[derive(Debug)]
@@ -11,20 +11,16 @@ pub struct RegionSymbolChanges {
 }
 impl RegionSymbolChanges {
     pub(super) fn between(previous: &PartitionState, current: &PartitionState) -> Arc<Self> {
-        let mut prefixes_changed = false;
-        current
-            .entity_arena
-            .history_prefixes
-            .visit_changed_values(&previous.entity_arena.history_prefixes, &mut |_, _, _| {
-                prefixes_changed = true
-            });
-        current
-            .relation_arena
-            .history_prefixes
-            .visit_changed_values(&previous.relation_arena.history_prefixes, &mut |_, _, _| {
-                prefixes_changed = true
-            });
-        let (head, owned) = required_symbols::collect_delta(previous, current);
+        Self::collect(previous, current, None)
+    }
+
+    fn collect(
+        previous: &PartitionState,
+        current: &PartitionState,
+        selected_entities: Option<&TouchedSlots>,
+    ) -> Arc<Self> {
+        let (head, owned, prefixes_changed) =
+            required_symbols::collect_delta(previous, current, selected_entities);
         Arc::new(Self {
             head: Arc::new(head),
             owned: Arc::new(owned),
@@ -35,9 +31,10 @@ impl RegionSymbolChanges {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         previous: &PartitionState,
         current: &PartitionState,
+        entity_slots: &TouchedSlots,
     ) -> Result<Arc<Self>, RegionContentFailure> {
         ChangeWork::run_phase(execution, "symbol_admission", |work| {
-            let changes = Self::between(previous, current);
+            let changes = Self::collect(previous, current, Some(entity_slots));
             work.prepare(changes.head.visits.saturating_add(changes.owned.visits), 0)?;
             Ok::<_, MaintenanceRefusal>(changes)
         }).map_err(|cause| match cause {

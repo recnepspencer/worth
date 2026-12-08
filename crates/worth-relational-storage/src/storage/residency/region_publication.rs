@@ -117,8 +117,12 @@ impl PreparedResidentRegion {
             change,
         )
         .map_err(|error| error.into_content_failure(partition.partition_id))?;
-        let symbol_changes =
-            super::RegionSymbolChanges::derive(execution, &previous.partition, &partition)?;
+        let symbol_changes = super::RegionSymbolChanges::derive(
+            execution,
+            &previous.partition,
+            &partition,
+            &journal.entity_slots,
+        )?;
         symbols
             .demand_symbol_ids(execution, symbol_changes.owned.ids.iter().copied())
             .map_err(RegionContentFailure::from)?;

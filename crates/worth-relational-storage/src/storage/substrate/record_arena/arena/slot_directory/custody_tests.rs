@@ -57,3 +57,22 @@ fn controlled_scalar_directory_preserves_bijection_and_final_owner_refund() {
     drop(old);
     assert_eq!(budget.charged_memory_bytes(), 0);
 }
+
+#[test]
+fn dense_append_uses_the_exact_complete_directory() {
+    let mut prior = RecordSlotDirectory::default();
+    for slot in 0..33 {
+        prior.insert(slot).unwrap();
+    }
+    let mut source = prior.clone();
+    source.insert(33).unwrap();
+    let mut published = prior.clone();
+    assert!(published.adopt_dense_append(&source, 33));
+    assert_eq!(published.occupied_slots(), source.occupied_slots());
+    assert_eq!(published.physical_index(33), Some(33));
+    assert_eq!(prior.physical_index(33), None);
+
+    source.remove(0).unwrap();
+    assert!(!prior.adopt_dense_append(&source, 33));
+    assert_eq!(prior.physical_index(0), Some(0));
+}

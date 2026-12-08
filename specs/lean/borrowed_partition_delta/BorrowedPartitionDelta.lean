@@ -5,7 +5,7 @@ import Lean
 -- proof-mirror: crates/worth-relational-storage/src/storage/overlay/published_delta.rs:66-74 sha256:84d5f6fc2732bfc30bd0a31bb456325429657c26af74709c243ec1e6c0f8cd75
 -- proof-mirror: crates/worth-relational-storage/src/storage/overlay/partition.rs:211-227 sha256:4674257ebc32d6f6b630c53f2d1059bd6357607ee688e2b19400fa456af16a60
 -- proof-mirror: crates/worth-relational-storage/src/storage/residency/region_publication.rs:94-95 sha256:a316c4db94442df7f7a90a03b0b3d94e1dc73e3755137355132c45f93d60e756
--- proof-mirror: crates/worth-relational-storage/src/storage/residency/region_publication.rs:125-125 sha256:9a164e8e9c2b8fd234e8d3fecae4e8f447fce393bfa0cf2ec961264bbbddfce6
+-- proof-mirror: crates/worth-relational-storage/src/storage/residency/region_publication.rs:129-129 sha256:9a164e8e9c2b8fd234e8d3fecae4e8f447fce393bfa0cf2ec961264bbbddfce6
 -- proof-mirror: crates/worth-relational-storage/src/storage/residency/region_initialization.rs:50-50 sha256:9a164e8e9c2b8fd234e8d3fecae4e8f447fce393bfa0cf2ec961264bbbddfce6
 -- proof-mirror: crates/worth-relational-durability/src/storage/residency/region_load/layered/page_edit.rs:187-187 sha256:b207e3b12c472946149f358824eb3e712064644cab695f245241f36d0eb3652e
 namespace BorrowedPartitionDelta

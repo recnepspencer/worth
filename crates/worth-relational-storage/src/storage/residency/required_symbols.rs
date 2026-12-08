@@ -7,6 +7,9 @@ use std::sync::Arc;
 use worth_foundational::facade::{
     AspectValue, AuthoritativeRecordAspectState, ContractValidatedAspectValueView, InternedString,
 };
+mod delta;
+pub(super) use delta::collect_delta;
+
 type Failure = super::RelationalResidencyDemandFailure;
 type Checkpoint<'a> = dyn FnMut(usize) -> Result<(), Failure> + 'a;
 #[derive(Debug, Default)]
@@ -189,106 +192,6 @@ fn visit_value(
     }
     Ok(())
 }
-/// Only values whose persistent owners changed can introduce new meanings.
-pub(super) fn collect_delta(
-    previous: &PartitionState,
-    current: &PartitionState,
-) -> (CollectedSymbols, CollectedSymbols) {
-    let mut result = CollectedSymbols::default();
-    arena_keys(&previous.entity_arena, &current.entity_arena, &mut result);
-    arena_keys(
-        &previous.relation_arena,
-        &current.relation_arena,
-        &mut result,
-    );
-    current.entity_arena.extra.visit_changed_values(
-        &previous.entity_arena.extra,
-        &mut |_, new, _| {
-            result.visits += 1;
-            if let Some(new) = new {
-                if let Some(fingerprint) = new.structural_fingerprint {
-                    result.insert(fingerprint.family);
-                }
-                if let Some(state) = new.authoritative_aspect_state() {
-                    visit_state(state, &mut result);
-                }
-            }
-        },
-    );
-    current.relation_arena.extra.visit_changed_values(
-        &previous.relation_arena.extra,
-        &mut |_, new, _| {
-            result.visits += 1;
-            if let Some(state) = new.and_then(|extra| extra.authoritative_aspect_state()) {
-                visit_state(state, &mut result);
-            }
-        },
-    );
-    let head = result;
-    let mut owned = CollectedSymbols {
-        ids: head.ids.clone(),
-        visits: head.visits,
-        _memory: None,
-    };
-    history(
-        &previous.entity_arena.metadata_history,
-        &current.entity_arena.metadata_history,
-        |meta| meta.authoritative_aspect_state(),
-        &mut owned,
-    );
-    history(
-        &previous.relation_arena.metadata_history,
-        &current.relation_arena.metadata_history,
-        |meta| meta.authoritative_aspect_state(),
-        &mut owned,
-    );
-    (head, owned)
-}
-fn arena_keys<K: crate::storage::substrate::RecordKind>(
-    previous: &crate::storage::substrate::RecordArena<K>,
-    current: &crate::storage::substrate::RecordArena<K>,
-    result: &mut CollectedSymbols,
-) {
-    current
-        .aspect_versions
-        .visit_changed_values(&previous.aspect_versions, &mut |_, new, _| {
-            result.visits += 1;
-            if let Some(new) = new {
-                result.extend(new.keys().copied());
-            }
-        });
-    current
-        .field_revisions
-        .visit_changed_values(&previous.field_revisions, &mut |_, new, _| {
-            result.visits += 1;
-            if let Some(Some(new)) = new {
-                for (aspect, field) in new.keys() {
-                    result.insert(*aspect);
-                    result.insert(*field);
-                }
-            }
-        });
-}
-fn history<M: crate::storage::substrate::StoredValue>(
-    previous: &crate::storage::substrate::SharedColumn<crate::storage::substrate::SharedColumn<M>>,
-    current: &crate::storage::substrate::SharedColumn<crate::storage::substrate::SharedColumn<M>>,
-    state: impl Fn(&M::Value) -> Option<&AuthoritativeRecordAspectState>,
-    result: &mut CollectedSymbols,
-) {
-    current.visit_changed_values(previous, &mut |_, new, old| {
-        result.visits += 1;
-        if let Some(new) = new {
-            let empty = crate::storage::substrate::SharedColumn::with_capacity(0);
-            new.visit_changed_values(old.unwrap_or(&empty), &mut |_, new, _| {
-                result.visits += 1;
-                if let Some(state) = new.and_then(&state) {
-                    visit_state(state, result);
-                }
-            });
-        }
-    });
-}
-
 /// Only admitted cold/initial images may create a complete requirement seed.
 #[derive(Debug)]
 pub struct CapturedSymbolRequirements {

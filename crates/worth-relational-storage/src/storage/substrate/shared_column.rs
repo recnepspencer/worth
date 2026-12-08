@@ -15,6 +15,7 @@ pub mod iteration_observation;
 pub use iteration_observation::observe_history_prefix_traversal;
 pub mod node;
 pub mod preallocation;
+mod selection;
 #[cfg(test)]
 mod tests;
 pub mod traits;
@@ -232,24 +233,6 @@ impl<T: StoredValue> SharedColumn<T> {
         let copied = self.set_shared_in(self.len, value, scope)?;
         self.len = next;
         Ok(copied)
-    }
-    pub fn copy_value_from(&mut self, index: usize, source: &Self, source_index: usize) -> u64 {
-        let value = source
-            .get_shared(source_index)
-            .expect("selected source carrier");
-        if self
-            .get_shared(index)
-            .is_some_and(|current| current.same_storage(value))
-        {
-            return 0;
-        }
-        let value = value.clone();
-        if index == self.len {
-            self.push_shared(value)
-        } else {
-            assert!(index < self.len, "column index out of bounds");
-            self.set_shared(index, value)
-        }
     }
     fn get_shared(&self, index: usize) -> Option<&T> {
         if index >= self.len {

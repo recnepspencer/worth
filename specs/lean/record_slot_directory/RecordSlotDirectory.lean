@@ -1,8 +1,10 @@
 import Lean
 
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/record_arena/arena/slot_directory.rs:71-78 sha256:6bacdcdca1e018cacc40c189d8ffcbd4ba451eb26234fa8729bedd5d158b5953
--- proof-mirror: crates/worth-relational-storage/src/storage/substrate/record_arena/arena/slot_directory.rs:87-133 sha256:887b47380af7b9703a406a8c7480947e417374e97016ab8aece3cf88c204bcf5
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/record_arena/arena/slot_directory.rs:101-147 sha256:887b47380af7b9703a406a8c7480947e417374e97016ab8aece3cf88c204bcf5
 
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/record_arena/arena/slot_directory.rs:88-98 sha256:34d8417ae76f44bd0640e4654e94e994545e4da2d74165a61bbef72ebe865e56
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/record_arena/arena/merge.rs:82-87 sha256:c911842a45fbef781f71036fe22b6ca5eae46eb2f7a51c3889ac3a22f0671291
 namespace RecordSlotDirectory
 
 /-- Model map lookup by its point semantics. The physical column supplies its length. -/
@@ -111,5 +113,29 @@ example : lookup { withdrawn with densePrefix := twoRows.densePrefix } 0 ≠
 /-- Physical length cannot stand in for the prefix of an explicitly sparse arena. -/
 example : lookup { (insert empty 40) with densePrefix := 1 } 0 ≠
     (insert empty 40).mapped 0 := by decide
+
+
+/-- A complete dense directory has exactly its zero-based physical coordinates. -/
+def CompleteDense (d : Directory) : Prop :=
+  d.densePrefix = d.physicalLength ∧
+    ∀ key, d.mapped key = if key < d.physicalLength then some key else none
+
+theorem dense_source_matches_canonical_append (prior source : Directory)
+    (old : CompleteDense prior) (new : CompleteDense source)
+    (successorLength : source.physicalLength = prior.physicalLength + 1) (key : Nat) :
+    source.mapped key = (insert prior prior.physicalLength).mapped key := by
+  rw [new.2 key, successorLength]
+  simp only [insert]
+  by_cases hit : key = prior.physicalLength
+  · simp [hit]
+  · simp only [hit, ite_false, old.2 key]
+    by_cases before : key < prior.physicalLength
+    · simp [before, Nat.lt_succ_of_lt before]
+    · have beyond : ¬key < prior.physicalLength + 1 := by omega
+      simp [before, beyond]
+
+/-- An overlay with the same length but a different active mapping is ineligible. -/
+example : (remove twoRows 0).densePrefix ≠ (remove twoRows 0).physicalLength := by decide
+
 
 end RecordSlotDirectory

@@ -1,8 +1,10 @@
 import Lean
 
--- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:321-331 sha256:3c9f5781aee7c6aa0b31523a9e1442587ea8c00824ffff4275d13f72080adf85
--- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/value_delta.rs:38-53 sha256:f5c7eccd6366f82da398e227667433868d3e8532303ea78748f4dfb93193ef9c
--- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/allocation_delta.rs:75-100 sha256:f37d21d16c492f082a0a28516a7d012665531fe62ca0466f819e097817d468af
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:304-314 sha256:3c9f5781aee7c6aa0b31523a9e1442587ea8c00824ffff4275d13f72080adf85
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/node.rs:231-282 sha256:69fd6b30c4aad2c6068081660d94f951365a66bbb743348d1e8e060a36a9b53f
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/value_delta.rs:25-116 sha256:41120b3ed7986b598b6d7e1dc7db6d52f3309d9c1ff1203aa2003725ba172970
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/allocation_delta.rs:12-106 sha256:35ffd405b48d922999a4b19062d4dab92485a7b18ee3b60affd3a7e8a18fb165
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/selection.rs:4-91 sha256:db571d59755bb11c5d4d8ae8eb5c11a49a65f2be68b8d9936bf4e6e32abcb2f1
 namespace ColumnPageReuse
 
 inductive Column (α : Type) where
@@ -51,5 +53,86 @@ theorem reuse_saves_repeated_descents (depth additional : Nat) :
 
 example : readPage (none : Option (Nat → Option Nat)) 42 41 9 (some 2) = some 2 := by decide
 example : readPage (none : Option (Nat → Option Nat)) 42 42 10 (some 2) = none := by decide
+
+/-- Align a shorter root by occupying child zero at each missing level. -/
+def embed : Nat → Column α → Column α
+  | 0, root => root
+  | height + 1, root =>
+      .branch fun digit => if digit = 0 then embed height root else .absent
+
+def follow : Column α → List Nat → Column α
+  | root, [] => root
+  | .branch children, digit :: rest => follow (children digit) rest
+  | _, _ :: _ => .absent
+
+theorem follow_absent (path : List Nat) : follow (.absent : Column α) path = .absent := by
+  cases path <;> rfl
+
+/-- Retaining a node at a prefix selects the same descendant as a fresh lookup. -/
+theorem follow_append (root : Column α) (prefixPath suffixPath : List Nat) :
+    follow root (prefixPath ++ suffixPath) = follow (follow root prefixPath) suffixPath := by
+  induction prefixPath generalizing root with
+  | nil => simp [follow]
+  | cons digit rest ih =>
+      cases root with
+      | absent => simp [follow, follow_absent]
+      | page entries => simp [follow, follow_absent]
+      | branch children => exact ih (children digit)
+
+theorem embedded_first_child (root : Column α) (height : Nat) (path : List Nat) :
+    follow (embed (height + 1) root) (0 :: path) = follow (embed height root) path := by
+  simp [embed, follow]
+
+theorem embedded_other_child (root : Column α) (height digit : Nat) (path : List Nat)
+    (nonzero : digit ≠ 0) :
+    follow (embed (height + 1) root) (digit :: path) = .absent := by
+  simp [embed, follow, nonzero, follow_absent]
+
+/-- At a changed parent, visiting n children takes one descent per child.
+    Restarting at the root pays the entire parent path for each child. -/
+theorem carried_parent_steps (parentDepth childCount : Nat) :
+    childCount * (parentDepth + 1) = childCount + childCount * parentDepth := by
+  simp only [Nat.mul_add, Nat.mul_one]
+  omega
+
+
+/-- Each child index below the selected digit denotes a complete unchanged
+    sibling. The selected digit recurses through only its prefix. -/
+theorem verified_branch_prefix (previous appended : Nat → Column α) (digit child : Nat)
+    (path : List Nat) (covered : child ≤ digit)
+    (left : ∀ i, i < digit → previous i = appended i)
+    (selected : follow (previous digit) path = follow (appended digit) path) :
+    follow (.branch previous) (child :: path) = follow (.branch appended) (child :: path) := by
+  rcases Nat.lt_or_eq_of_le covered with before | equal
+  · simp [follow, left child before]
+  · simpa [follow, equal] using selected
+
+/-- Within the one selected page, every occupied prefix cell is compared. -/
+theorem verified_page_prefix (previous appended : Nat → Option α) (offset limit : Nat)
+    (within : offset < limit) (same : ∀ row, row < limit → previous row = appended row) :
+    readPage (some previous) limit offset offset none =
+      readPage (some appended) limit offset offset none := by
+  simp [readPage, within, same offset within]
+
+theorem one_append_keeps_selected_value (previous appended : Nat → Option α)
+    (row limit : Nat) (inRange : row ≤ limit)
+    (same : ∀ cell, cell < limit → previous cell = appended cell) :
+    appended row = (if row < limit then previous row else appended limit) := by
+  rcases Nat.lt_or_eq_of_le inRange with before | equal
+  · simp [before, same row before]
+  · simp [equal]
+
+/-- The prefix check visits one branch per level and at most one page. -/
+def prefixComparisons (height : Nat) : Nat :=
+  height * 32 + 32
+
+theorem append_prefix_bound (height : Nat) : prefixComparisons height = 32 * (height + 1) := by
+  simp [prefixComparisons, Nat.mul_add]
+  omega
+
+/-- Checking only the selected cell would let an unrelated change through. -/
+example : (fun i : Nat => if i == 0 then 9 else 3) 0 ≠
+    (fun i : Nat => if i == 0 then 1 else 3) 0 := by decide
+
 
 end ColumnPageReuse

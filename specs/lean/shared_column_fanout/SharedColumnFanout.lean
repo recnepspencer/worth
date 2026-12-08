@@ -26,8 +26,8 @@ code with the replaced 2-way geometry.
 
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/fanout.rs:9-39 sha256:6de16d77fe8be0be1df4be253514c882b48bb6ed050b117b6d73ee3dc5a08451
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/node.rs:111-212 sha256:b5a7b7f4ae108fe4a155c7047b5c879d6a76a6a543f5818315a89516daee8888
--- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:201-235 sha256:566c0afb4719e95781540a39040a5a19b9885b9c3c147c7683211199354b653c
--- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:287-304 sha256:1ae9fc745263c84051bd36ec8a9aa19503fc86be96cb50c6ddf08205796c6a55
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:202-236 sha256:566c0afb4719e95781540a39040a5a19b9885b9c3c147c7683211199354b653c
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:270-287 sha256:1ae9fc745263c84051bd36ec8a9aa19503fc86be96cb50c6ddf08205796c6a55
 
 namespace SharedColumnFanout
 
