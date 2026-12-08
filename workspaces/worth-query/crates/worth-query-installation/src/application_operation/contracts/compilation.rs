@@ -4,7 +4,7 @@ use worth_query_declaration::facade::domain_computation::{
 };
 
 use super::compiled_contract::WorthQueryCompiledApplicationOperationContracts;
-use super::invariant_compilation::mutation_contracts;
+use super::invariant_compilation::{mutation_contracts, static_invariant_mask};
 use crate::application_operation::WorthQuerySealedOperationContractCompilation;
 use crate::domain_computation::{
     WorthQueryExecutionAccessProductFamily, WorthQueryExecutionAllocatorFamily,
@@ -57,6 +57,7 @@ impl WorthQueryCompiledApplicationOperationContracts {
             .ok_or(())?;
         let (effects, invariants, invariant_execution) =
             mutation_contracts(graph_mutation_count, &invariant_invocations)?;
+        let static_invariant_mask = static_invariant_mask(&invariant_execution);
         let overlap_index = WorthQueryOperationReadTouchOverlapIndex::new(
             graph_reads.roles().to_vec(),
             signing_lifecycle.publication_touches.scopes().to_vec(),
@@ -78,6 +79,7 @@ impl WorthQueryCompiledApplicationOperationContracts {
             invariants,
             decision_facts,
             invariant_execution,
+            static_invariant_mask,
             resources,
             projection_work_budget,
             additional_authorization_fact_count,

@@ -68,13 +68,13 @@ fn authored_patches_and_emissions_keep_their_relative_order() {
         patch(b, "b-last"),
         mutation(delete(single)),
     ];
-    let (intents, emissions, _) = materialize_commit_projections(effects).unwrap();
+    let (batch, emissions, _) = materialize_commit_projections(effects.into_iter()).unwrap();
     let intent = |id, name| match patch(id, name) {
         WorthQueryLoweredProviderEffect::Mutation { intent, .. } => intent,
         _ => unreachable!(),
     };
     assert_eq!(
-        intents,
+        batch.intents,
         vec![
             intent(a, "a-first"),
             delete(deleted),

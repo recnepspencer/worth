@@ -55,7 +55,6 @@ use worth_query_declaration::facade::application_schema::{
 pub struct WorthQueryInstalledApplicationSchema<Schema> {
     pub(crate) identity_budget: worth_foundational::facade::CanonicalDigestWorkBudget,
     pub(crate) operation_catalog: Arc<crate::application_operation::InstalledOperationCatalog>,
-    pub(crate) installed_operations: crate::application_operation::InstalledOperationReuse,
     pub(crate) mutation_bindings:
         crate::application_operation::binding::InstalledMutationBindingReuse,
     pub(crate) query_bindings: crate::application_query::InstalledQueryBindingReuse,

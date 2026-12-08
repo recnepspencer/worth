@@ -1,10 +1,9 @@
-mod backing;
-mod instance_reuse;
+mod compiled_plan;
 mod operation_compilation;
 mod reinstallation_match;
 mod retention;
 mod view;
-pub(crate) use instance_reuse::InstalledOperationReuse;
+pub(crate) use retention::OperationSlotId;
 pub use retention::{InstalledOperationCatalog, InstalledOperationSource};
 pub use view::InstalledOperationView;
 
@@ -85,7 +84,7 @@ pub(crate) trait WorthQueryOperationAftermathInstallationSource:
 }
 
 pub struct WorthQueryInstalledApplicationOperation<Schema, Operation, Input> {
-    core: Arc<backing::InstalledOperationBacking>,
+    core: Arc<compiled_plan::CompiledOperationPlan>,
     _marker: PhantomData<fn(Input) -> (Schema, Operation)>,
 }
 
@@ -138,17 +137,19 @@ impl<Schema, Operation, Input> WorthQueryInstalledApplicationOperation<Schema, O
         Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
         Input: 'static,
     {
-        if let Some(reused) = Self::reused(&schema.installed_operations, operation) {
-            return Ok(reused);
-        }
         let declaration =
             resolve_operation_declaration::<Schema, Operation, Input>(schema, operation)?;
-        let installed = Self::install_executable_operation(schema, &declaration)?;
-        schema
-            .operation_catalog
-            .register(installed.retain_for_reentry())?;
-        installed.remember_in(&schema.installed_operations, operation);
-        Ok(installed)
+        let slot = schema.operation_catalog.slot(operation).ok_or_else(|| {
+            super::installed_contract_support::operation_denial(
+                super::WorthQueryApplicationOperationInstallationDenialKind::OperationNotInstalled,
+                operation,
+            )
+        })?;
+        let plan = schema.operation_catalog.install(slot, || {
+            Self::install_executable_operation(schema, &declaration, slot)
+                .map(|operation| operation.core)
+        })?;
+        Self::from_plan(plan)
     }
 
     pub(crate) fn graph_authority_from_installed_schema<Capability>(
@@ -205,6 +206,7 @@ impl<Schema, Operation, Input> WorthQueryInstalledApplicationOperation<Schema, O
     fn install_executable_operation(
         schema: &WorthQueryInstalledApplicationSchema<Schema>,
         declaration: &ResolvedApplicationOperationDeclaration,
+        slot: OperationSlotId,
     ) -> Result<Self, WorthQueryApplicationOperationInstallationDenial>
     where
         Schema: ApplicationSchema,
@@ -277,7 +279,8 @@ impl<Schema, Operation, Input> WorthQueryInstalledApplicationOperation<Schema, O
             std::any::TypeId::of::<Input>(),
         );
         Ok(Self {
-            core: Arc::new(backing::InstalledOperationBacking {
+            core: Arc::new(compiled_plan::CompiledOperationPlan {
+                slot,
                 binding_identity,
                 owner: schema.owner().to_string(),
                 schema_name: schema.schema_name().to_string(),

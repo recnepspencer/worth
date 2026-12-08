@@ -39,20 +39,9 @@ impl<'a> InstalledOperationView<'a> {
     pub fn input_type_id(&self) -> std::any::TypeId {
         self.input_type
     }
-
-    pub(super) fn same_installation(&self, other: InstalledOperationView<'_>) -> bool {
-        self.binding == other.binding
-            && self.operation == other.operation
-            && self.input == other.input
-            && self.seal == other.seal
-            && self.definition == other.definition
-            && self.operation_type == other.operation_type
-            && self.input_type == other.input_type
-            && self.contracts == other.contracts
-    }
 }
 
-impl super::backing::InstalledOperationBacking {
+impl super::compiled_plan::CompiledOperationPlan {
     pub(super) fn view(&self) -> InstalledOperationView<'_> {
         InstalledOperationView {
             binding: &self.binding_identity,

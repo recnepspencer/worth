@@ -12,8 +12,8 @@ Mirrors
     installed_index/application_schema_record.rs
         a new record starts with an empty memo          -> `fresh`
 
-Every warm commit validates its installed operation against the package
-index (`validate_application_operation`), whose last step recompiled the
+Cold candidates without an exact catalog slot validate operation meaning against the package
+index (`validate_application_operation`), whose last step recompiles the
 operation's whole contract from the record's declaration and compared it
 with the operation's own (`meaning_matches`). A record's declaration and an
 installed backing are both immutable, so that answer is a fixed function of
@@ -37,9 +37,10 @@ remembered backing is confirmed by the record and sits under its own name):
     replays.
 -/
 
--- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_operation/installed/meaning_reuse.rs:33-79 sha256:a81653ca7f5ed8f9ee8e4c102c405d10dfed74492e14bf88e3addbc60b86f91f
--- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/installed_index/application_schema/validation/operation.rs:56-64 sha256:1b90750d413f2900d284bd35bc8a2a119073cddef9ad98bfa4ccf083c57301bc
--- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/installed_index/application_schema_record.rs:26-44 sha256:ce239344f0159daf04ec45d102adb5e3b2bd560f99e86ffc7110e9ac762570ec
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_operation/installed/meaning_reuse.rs:33-79 sha256:c564150df496f198ee71ecb141ddabbdf2bae6f7faf57cb2c3e7ca5afa5255b9
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_operation/installed/retention.rs:108-122 sha256:93971e909f12388927e8bb3bd614f80f9aca0f9b7a2275d369c8fc76aab710e2
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/installed_index/application_schema/validation/operation.rs:9-69 sha256:8bc2a78f0de852134397b0b440ebdbce18314fd1aed68cdef9557cad35623770
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/installed_index/application_schema_record.rs:26-46 sha256:7e7957d7f4ecbcca545df4d84302390b7af34eb72614b2385355e6397c68eda5
 
 namespace ConfirmedOperationMeanings
 
@@ -202,5 +203,15 @@ theorem vector_eviction :
     confirms (fastM 1 own (fastM 1 own (fastM 1 own fresh first).val.2 first).val.2
       rebound).val.2 first = false := by
   decide
+
+def catalogAdmission (catalog : Array (Option Backing)) (slot : Nat) (backing : Backing) : Bool :=
+  decide (catalog[slot]?.join = some backing)
+
+theorem exact_slot_entails_meaning (record : Record) (catalog : Array (Option Backing))
+    (owned : ∀ (slot : Nat) (backing : Backing),
+      catalog[slot]?.join = some backing → record.meaning backing = true)
+    (slot : Nat) (backing : Backing)
+    (hit : catalogAdmission catalog slot backing = true) : record.meaning backing = true := by
+  exact owned slot backing (of_decide_eq_true hit)
 
 end ConfirmedOperationMeanings

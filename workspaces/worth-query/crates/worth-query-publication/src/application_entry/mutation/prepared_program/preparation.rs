@@ -9,6 +9,7 @@ use super::{
     WorthQueryPreparedProgramMutation, WorthQueryProgramApplicationRuntime,
 };
 use crate::application_entry::mutation::recorded_replay::RecordedReplay;
+use worth_query_execution::publication_boundary::WarmSessionAdmissionCache;
 
 impl<'application, 'principal, 'scope, 'key, Schema, Intent, SourcePreparation>
     WorthQueryApplicationMutationRequestWithIdempotency<
@@ -175,17 +176,75 @@ where
         'principal: 'request,
         'key: 'request,
     {
+        self.prepare_in_advancement(phase, application, allocation_policy, None)
+    }
+
+    /// Host session entry that lends the selected Product owner its principal slot.
+    pub fn prepare_in_warm_session<'request, Program>(
+        self,
+        phase: &AdvancementPhase<'_>,
+        application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
+        allocation_policy: ExecutionAllocationPolicy<'_, '_>,
+        cache: &WarmSessionAdmissionCache,
+    ) -> WorthQueryApplicationMutationAttemptReport<
+        Result<
+            WorthQueryApplicationProgramMutationPreparation<
+                'request,
+                'application,
+                Schema,
+                Intent::Binding,
+                Program,
+            >,
+            WorthQueryApplicationRequestMutationDenial,
+        >,
+    >
+    where
+        Program: ApplicationProgramDefinition<Schema>,
+        'principal: 'request,
+        'key: 'request,
+    {
+        self.prepare_in_advancement(phase, application, allocation_policy, Some(cache))
+    }
+
+    fn prepare_in_advancement<'request, Program>(
+        self,
+        phase: &AdvancementPhase<'_>,
+        application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
+        allocation_policy: ExecutionAllocationPolicy<'_, '_>,
+        cache: Option<&WarmSessionAdmissionCache>,
+    ) -> WorthQueryApplicationMutationAttemptReport<
+        Result<
+            WorthQueryApplicationProgramMutationPreparation<
+                'request,
+                'application,
+                Schema,
+                Intent::Binding,
+                Program,
+            >,
+            WorthQueryApplicationRequestMutationDenial,
+        >,
+    >
+    where
+        Program: ApplicationProgramDefinition<Schema>,
+        'principal: 'request,
+        'key: 'request,
+    {
         let mut work =
             worth_query_execution::facade::primary_graph::WorthQueryMutationHandlerWork::NotStarted;
         let outcome = match phase
             .checked_execution_request_for(self.request.application.product_runtime())
         {
-            Ok(_) => self.prepare_in_program_with_work(
+            Ok(_) => self.prepare_in_program_using(
                 phase,
                 application,
                 &mut work,
                 allocation_policy,
                 None,
+                |request, identities, staged, selected| {
+                    super::super::authorization::prepare_selected_with_admission(
+                        phase, request, identities, staged, selected, cache,
+                    )
+                },
             ),
             Err(cause) => Err(WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause)),
         };

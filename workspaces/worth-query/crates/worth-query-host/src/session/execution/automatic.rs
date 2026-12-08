@@ -155,10 +155,11 @@ where
                             .mutate(intent.clone())
                             .without_source()
                             .idempotency(&key)
-                            .prepare_in_program_report_in_advancement(
+                            .prepare_in_warm_session(
                                 &phase,
                                 self.home.runtime(),
                                 allocation,
+                                &self.settings.admission_cache,
                             )
                             .into_outcome();
                         let candidate = match prepared {

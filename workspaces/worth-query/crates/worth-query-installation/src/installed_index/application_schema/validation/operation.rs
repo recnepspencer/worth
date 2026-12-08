@@ -35,6 +35,9 @@ impl WorthQueryInstalledPackageIndex {
                     installed,
                 )
             })?;
+        if schema.operation_catalog().contains_plan(installed) {
+            return Ok(());
+        }
         let package = self.domain(installed.owner()).map_err(|_| {
             application_operation_denial(
                 WorthQueryApplicationOperationInstallationDenialKind::PackageIdentityChanged,

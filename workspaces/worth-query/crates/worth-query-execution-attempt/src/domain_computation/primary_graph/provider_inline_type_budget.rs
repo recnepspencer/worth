@@ -32,6 +32,9 @@ pub(crate) fn collect(census: &mut crate::inline_type_sizes::Census) {
             "receipt_basis_retention",
         );
         owner.field::<outstanding_dispatch::OutstandingDispatchOwner>("outstanding_dispatch");
+        owner.field::<super::super::application_attempt::provider_binding::AttemptScratchArena>(
+            "attempt_scratch",
+        );
         owner.field::<inbound_terminal_index::WorthQueryInboundTerminalIndex>(
             "inbound_terminal_index",
         );

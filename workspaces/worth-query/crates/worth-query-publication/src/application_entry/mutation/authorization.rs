@@ -131,7 +131,7 @@ where
         ApplicationMutationScopeResolution<Schema, IntentPrincipal<Schema, Intent>>,
 {
     let preconditions = std::mem::take(&mut request.preconditions);
-    authorize_selected(phase, request, &preconditions, selected)
+    authorize_selected(phase, request, &preconditions, selected, None)
         .map(|authorized| authorized.admission)
 }
 
@@ -160,14 +160,17 @@ where
         .on_branch(request.branch)
         .select(phase)
         .map_err(WorthQueryApplicationRequestMutationDenial::ProductSelection)?;
-    authorize_selected(phase, request, preconditions, &selected)
+    authorize_selected(phase, request, preconditions, &selected, None)
 }
 
+use worth_query_execution::publication_boundary::WarmSessionAdmissionCache;
+
 fn authorize_selected<Schema, Intent, SourcePreparation>(
-    _phase: &AdvancementPhase<'_>,
+    phase: &AdvancementPhase<'_>,
     request: &WorthQueryApplicationMutationRequest<'_, '_, '_, Schema, Intent, SourcePreparation>,
     preconditions: &Preconditions<Schema, Intent>,
     selected: &WorthQuerySelectedProductOperation<'_, Schema>,
+    cache: Option<&WarmSessionAdmissionCache>,
 ) -> Result<
     AuthorizedMutation<Schema, IntentBinding<Schema, Intent>>,
     WorthQueryApplicationRequestMutationDenial,
@@ -183,15 +186,24 @@ where
         .installed_schema()
         .installed_mutation_binding::<IntentBinding<Schema, Intent>>()
         .map_err(WorthQueryApplicationRequestMutationDenial::BindingInstallation)?;
-    let principal = selected
-        .resolve_authenticated_principal(
-            _phase,
+    let principal = match cache {
+        Some(cache) => selected.resolve_warm_session_principal(
+            &worth_query_execution::publication_boundary::program_publication_access(),
+            phase,
+            binding.principal_binding(),
+            request.principal,
+            request.scope,
+            cache,
+        ),
+        None => selected.resolve_authenticated_principal(
+            phase,
             binding.principal_binding(),
             request.principal,
             request.scope,
             WorthQueryPrincipalResolutionMode::Ordinary,
-        )
-        .map_err(WorthQueryApplicationRequestMutationDenial::PrincipalResolution)?;
+        ),
+    }
+    .map_err(WorthQueryApplicationRequestMutationDenial::PrincipalResolution)?;
     let (scope_field, scope_value) = request
         .intent
         .scope_binding()
@@ -199,7 +211,7 @@ where
     let principal_identity = principal.principal_identity().clone();
     let scope = selected
         .resolve_entity(
-            _phase,
+            phase,
             scope_field,
             scope_value,
             request.scope,
@@ -208,7 +220,7 @@ where
         .map_err(WorthQueryApplicationRequestMutationDenial::ScopeResolution)?;
     let admission = selected
         .authorize_borrowed_operation(
-            _phase,
+            phase,
             &principal,
             &scope,
             binding.operation(),
@@ -278,6 +290,26 @@ where
             <IntentBinding<Schema, Intent> as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
         >,
 {
+    prepare_selected_with_admission(phase, request, identities, staged, selected, None)
+}
+
+pub(in crate::application_entry::mutation) fn prepare_selected_with_admission<Schema, Intent, SourcePreparation>(
+    phase: &AdvancementPhase<'_>,
+    request: &Request<'_, '_, '_, '_, Schema, Intent, SourcePreparation>,
+    identities: &Identities<'_, Schema, Intent>,
+    staged: WorthQueryStagedMutation<Schema, Intent>,
+    selected: &WorthQuerySelectedProductOperation<'_, Schema>,
+    cache: Option<&WarmSessionAdmissionCache>,
+) -> Result<PreparedMutation<Schema, IntentBinding<Schema, Intent>>, WorthQueryApplicationRequestMutationDenial>
+where
+    Schema: ApplicationSchema,
+    Intent: ApplicationMutationIntent<Schema>,
+    <IntentBinding<Schema, Intent> as ApplicationMutationBinding<Schema>>::ScopeBinding:
+        ApplicationMutationScopeResolution<
+            Schema,
+            <IntentBinding<Schema, Intent> as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
+        >,
+{
     let authorized = authorize_selected(
         phase,
         &request.request,
@@ -285,6 +317,7 @@ where
             .borrowed_preconditions
             .unwrap_or(&staged.preconditions),
         selected,
+        cache,
     )?;
     prepare_authorized(phase, request, identities, staged.source, authorized)
 }

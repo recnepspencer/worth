@@ -245,11 +245,7 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
                 .requires_capability_revocation()
             || operation.body().is_some()
             || !contracts.mutation_preconditions().is_empty()
-            || contracts
-                .invariant_execution()
-                .requirements()
-                .iter()
-                .any(|requirement| requirement.application_invariant().is_some())
+            || contracts.has_static_application_invariants()
             || contracts.external_effect().is_declared()
             || contracts.emissions().is_declared()
             || contracts.aftermath().is_some()

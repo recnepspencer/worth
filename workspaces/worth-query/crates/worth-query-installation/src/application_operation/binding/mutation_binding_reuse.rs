@@ -11,6 +11,7 @@
 use super::{
     WorthQueryCompiledApplicationMutationBinding, WorthQueryInstalledBoundMutationPrincipal,
 };
+use crate::application_operation::OperationSlotId;
 use std::any::{Any, TypeId};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -28,12 +29,14 @@ struct RememberedMutationBinding {
     binding_type: TypeId,
     meaning: Arc<WorthQueryCompiledApplicationMutationBinding>,
     principal: Arc<dyn Any + Send + Sync>,
+    operation_slot: OperationSlotId,
 }
 
 /// A remembered binding's catalog entry and its shared principal binding.
 pub(super) type ReusedMutationBinding<Schema, Binding> = (
     Arc<WorthQueryCompiledApplicationMutationBinding>,
     Arc<WorthQueryInstalledBoundMutationPrincipal<Schema, Binding>>,
+    OperationSlotId,
 );
 
 impl InstalledMutationBindingReuse {
@@ -52,7 +55,11 @@ impl InstalledMutationBindingReuse {
             .get(Binding::IDENTITY)
             .filter(|remembered| remembered.binding_type == TypeId::of::<Binding>())?;
         let principal = Arc::clone(&remembered.principal).downcast().ok()?;
-        Some((Arc::clone(&remembered.meaning), principal))
+        Some((
+            Arc::clone(&remembered.meaning),
+            principal,
+            remembered.operation_slot,
+        ))
     }
 
     /// Remembers a binding whose full validation against this schema succeeded.
@@ -64,6 +71,7 @@ impl InstalledMutationBindingReuse {
         &self,
         meaning: &Arc<WorthQueryCompiledApplicationMutationBinding>,
         principal: &Arc<WorthQueryInstalledBoundMutationPrincipal<Schema, Binding>>,
+        operation_slot: OperationSlotId,
     ) where
         Schema: ApplicationSchema,
         Binding: ApplicationMutationBinding<Schema>,
@@ -77,6 +85,7 @@ impl InstalledMutationBindingReuse {
                 binding_type: TypeId::of::<Binding>(),
                 meaning: Arc::clone(meaning),
                 principal,
+                operation_slot,
             });
     }
 }

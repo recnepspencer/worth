@@ -102,6 +102,36 @@ impl PosixRule {
         let Some(daylight) = &self.daylight else {
             return self.standard;
         };
+        let (transitions, count, _) = self.transitions(second, daylight);
+        let transitions = &transitions[..count];
+        let in_daylight = match transitions.iter().rev().find(|(at, _)| *at <= second) {
+            Some(&(_, is_start)) => is_start,
+            None => transitions.first().is_some_and(|&(_, is_start)| !is_start),
+        };
+        if in_daylight {
+            daylight.offset
+        } else {
+            self.standard
+        }
+    }
+
+    pub(super) fn next_boundary(&self, second: i64) -> Option<i64> {
+        let (transitions, count, year) = self.transitions(second, self.daylight.as_ref()?);
+        // Also stop when offset_at advances the set of candidate years.
+        let year_end = Transition {
+            day: DayRule::ZeroBased(0),
+            local_second: 0,
+        }
+        .utc_second(year.checked_add(1)?, self.standard)?;
+        Some(
+            transitions[..count]
+                .iter()
+                .find(|(at, _)| *at > second)
+                .map_or(year_end, |&(at, _)| at.min(year_end)),
+        )
+    }
+
+    fn transitions(&self, second: i64, daylight: &Daylight) -> ([(i64, bool); 6], usize, i32) {
         let local = second.saturating_add(i64::from(self.standard.seconds_east()));
         let year = year_of(local);
         let mut transitions = [(i64::MAX, false); 6];
@@ -120,18 +150,9 @@ impl PosixRule {
                 }
             }
         }
-        let transitions = &mut transitions[..count];
         // On a tie an end precedes a start, so permanent daylight time holds.
-        transitions.sort_unstable();
-        let in_daylight = match transitions.iter().rev().find(|(at, _)| *at <= second) {
-            Some(&(_, is_start)) => is_start,
-            None => transitions.first().is_some_and(|&(_, is_start)| !is_start),
-        };
-        if in_daylight {
-            daylight.offset
-        } else {
-            self.standard
-        }
+        transitions[..count].sort_unstable();
+        (transitions, count, year)
     }
 }
 

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+mod authority_aspects;
 
 use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
 use worth_query_installation::facade::{

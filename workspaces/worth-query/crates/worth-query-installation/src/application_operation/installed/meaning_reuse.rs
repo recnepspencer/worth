@@ -10,7 +10,7 @@
 //! confirmed; a hit requires that exact `Arc`, and the record holds it, so its
 //! address cannot be reused by another backing. Refusals are never remembered,
 //! and a rebuilt record starts empty.
-use super::backing::InstalledOperationBacking;
+use super::compiled_plan::CompiledOperationPlan;
 use super::WorthQueryInstalledApplicationOperation;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -19,7 +19,7 @@ use worth_query_declaration::facade::application_schema::ApplicationSchemaMember
 /// Per schema record; at most one remembered backing per operation name.
 #[derive(Default)]
 pub(crate) struct ConfirmedOperationMeanings {
-    confirmed: Mutex<BTreeMap<String, Arc<InstalledOperationBacking>>>,
+    confirmed: Mutex<BTreeMap<String, Arc<CompiledOperationPlan>>>,
 }
 
 impl std::fmt::Debug for ConfirmedOperationMeanings {
@@ -45,7 +45,7 @@ impl ConfirmedOperationMeanings {
     }
 
     /// Replaces the operation name's slot with a newly confirmed backing.
-    fn remember(&self, backing: &Arc<InstalledOperationBacking>) {
+    fn remember(&self, backing: &Arc<CompiledOperationPlan>) {
         let mut confirmed = self
             .confirmed
             .lock()

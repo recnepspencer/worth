@@ -10,6 +10,8 @@ mod batch_ceiling_court;
 mod batch_reach_court;
 mod branch_catalog_court;
 mod branch_protection_court;
+#[path = "../cost/warm_session_prep.rs"]
+mod cost;
 mod dual_control_court;
 mod eligibility_court;
 mod fork_ceiling_court;

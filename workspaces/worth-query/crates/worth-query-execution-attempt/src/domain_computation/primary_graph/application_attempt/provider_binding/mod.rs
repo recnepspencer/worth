@@ -169,7 +169,13 @@ pub fn installed_preimage_demand(
     None
 }
 
+mod attempt_scratch;
+pub(crate) use attempt_scratch::AttemptScratchArena;
+
 pub fn prepare_provider_attempt<'layout>(
+    provider: Option<
+        &crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider,
+    >,
     contracts: &'layout effect_lowering::AspectContracts<'layout>,
     mutation_partition: worth_relational::facade::identity::PartitionId,
     application_effect_count: usize,
@@ -208,6 +214,9 @@ pub fn prepare_provider_attempt<'layout>(
         mutation_partition,
         application_effect_count,
         effect_routes,
+        provider.map_or_else(Default::default, |provider| {
+            provider.attempt_scratch.checkout()
+        }),
     );
     for effect in effects {
         accumulator.add_effect(effect)?;
@@ -260,6 +269,7 @@ pub(super) fn prepare_savepoint_batch<'layout>(
         partition,
         effects.len(),
         routes,
+        Default::default(),
     );
     for effect in effects {
         accumulator.add_effect(effect.clone())?;
@@ -284,6 +294,7 @@ pub fn prepare_program_migration_batch<'layout>(
         mutation_partition,
         effects.len(),
         routes,
+        Default::default(),
     );
     for effect in effects {
         accumulator.add_effect(effect)?;

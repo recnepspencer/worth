@@ -37,6 +37,7 @@ pub struct WorthQueryCompiledApplicationOperationContracts {
     pub(super) invariants: WorthQueryOperationInvariantContract,
     pub(super) decision_facts: WorthQueryOperationDecisionFactContract,
     pub(super) invariant_execution: WorthQueryInvariantExecutionContract,
+    pub(super) static_invariant_mask: u8,
     pub(super) resources: WorthQueryExecutionResourceContract,
     pub(super) projection_work_budget: Option<usize>,
     pub(super) additional_authorization_fact_count: usize,
@@ -51,6 +52,10 @@ pub struct WorthQueryCompiledApplicationOperationContracts {
 }
 
 impl WorthQueryCompiledApplicationOperationContracts {
+    pub const fn has_static_application_invariants(&self) -> bool {
+        self.static_invariant_mask != 0
+    }
+
     /// Exact Parent bindings declared by this operation; these describe reads,
     /// while each invocation still admits its current principal and Source.
     pub fn managed_index_reads(&self) -> super::WorthQueryOperationManagedIndexReadView<'_> {

@@ -22,6 +22,13 @@ pub trait WorthQueryCapabilityCalendar: Send + Sync + 'static {
         &self,
         instant: CanonicalTimestamp,
     ) -> Result<CanonicalDate, WorthQueryCapabilityCalendarDenial>;
+
+    /// An exclusive upper bound on retaining the local date of `instant`.
+    /// Every instant in `[instant, bound)` must have the same local date.
+    /// The default requires a fresh calendar decision for each admission.
+    fn exclusive_date_boundary(&self, _instant: CanonicalTimestamp) -> Option<CanonicalTimestamp> {
+        None
+    }
 }
 
 impl<Calendar> WorthQueryCapabilityCalendar for Calendar
