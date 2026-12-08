@@ -285,7 +285,7 @@ proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_com
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions/shared_derivation.rs:1-178 sha256:f854f73fa07f00816eb8d5b67b8a1830d61c1cd1475a48e894f9b8e593ff4f21
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/draft.rs:255-258 sha256:9303223aba275da0e38374c0c3ad33fd0e7c8c9025b898da859795e0f871b7f0
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/commit_patch.rs:206-210 sha256:ce3c38f948cdb7d24a84a1e3802fd856f067542301aa46b0a08c93eb37d247c8
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/adoption.rs:225-227 sha256:f0804ba9d5ff3ed32e45ca20428a02606ec2df5cc09c5c33cf3fa79e77dafd3f
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/adoption.rs:227-229 sha256:f0804ba9d5ff3ed32e45ca20428a02606ec2df5cc09c5c33cf3fa79e77dafd3f
 
 This models classification of a touched record with its installed kind and
 review-type evidence. For a shared review link the runtime obtains that

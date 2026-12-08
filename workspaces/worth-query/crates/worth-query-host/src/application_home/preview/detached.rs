@@ -19,6 +19,7 @@ use super::{
 pub(crate) struct DetachedPreviewFork<Schema> {
     label: String,
     mode: PreviewMode,
+    named_gesture: bool,
     handle: OnceLock<BridgePreviewSessionHandle>,
     expected: WorthQueryDetachedExpectedProductBranch,
     source: WorthQueryProductBranchReadIdentity,
@@ -31,6 +32,7 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
         DetachedPreviewFork {
             label: self.label,
             mode: self.mode,
+            named_gesture: self.named_gesture,
             handle: self.handle,
             expected: self.expected.detach(),
             source,
@@ -42,6 +44,10 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
 impl<Schema: ApplicationSchema> DetachedPreviewFork<Schema> {
     pub(crate) fn branch(&self) -> WorthQueryProductBranch {
         self.expected.branch()
+    }
+
+    pub(crate) fn is_named_gesture(&self) -> bool {
+        self.named_gesture
     }
 
     /// [`WorthQueryPreviewFork::bridge_handle_on`] for a held fork.
@@ -63,6 +69,7 @@ impl<Schema: ApplicationSchema> DetachedPreviewFork<Schema> {
         let Self {
             label,
             mode,
+            named_gesture,
             handle,
             expected,
             source,
@@ -72,12 +79,14 @@ impl<Schema: ApplicationSchema> DetachedPreviewFork<Schema> {
             Ok(expected) => Ok(WorthQueryPreviewFork {
                 label,
                 mode,
+                named_gesture,
                 handle,
                 expected,
             }),
             Err(expected) => Err(Self {
                 label,
                 mode,
+                named_gesture,
                 handle,
                 expected,
                 source,

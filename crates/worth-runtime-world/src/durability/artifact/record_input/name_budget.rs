@@ -21,13 +21,14 @@ impl WorldArtifactInput<'_> {
                 expected,
                 selected,
                 principal,
+                group_label,
                 ..
             } => movement_name_bytes(
                 expected,
                 selected,
                 principal.as_ref().map_or(0, |principal| {
                     principal.issuer().len() + principal.subject().len()
-                }),
+                }) + group_label.as_ref().map_or(0, |label| label.len()),
             ),
             Self::HistoryRetired { commits, .. } => commits
                 .len()

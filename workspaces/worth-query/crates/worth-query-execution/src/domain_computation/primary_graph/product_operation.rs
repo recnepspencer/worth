@@ -87,8 +87,9 @@ pub use transaction::{
     WorthQueryProductTransactionCommitError,
 };
 pub use workspace_undo::{
-    admit_workspace_step, observe_workspace_step, select_reviewed_merge, step_workspace,
-    with_workspace_branch_custody, with_workspace_cursor_custody, WorthQueryWorkspaceStepDenial,
+    admit_workspace_step, observe_workspace_step, select_reviewed_merge, select_workspace_gesture,
+    step_workspace, with_workspace_branch_custody, with_workspace_cursor_custody,
+    WorthQueryWorkspaceStepDenial,
 };
 #[cfg(test)]
 #[path = "product_operation_inline_type_budget.rs"]

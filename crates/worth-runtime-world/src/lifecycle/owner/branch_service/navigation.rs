@@ -40,6 +40,7 @@ where
         expected: &ProductBranchObservation,
         target: &ProductBranchObservation,
         principal: Option<crate::lifecycle::ProductNavigationPrincipal>,
+        group_label: Option<std::sync::Arc<str>>,
     ) -> Result<ProductBranchObservation, Denial> {
         let kind = navigation_kind(expected, target, principal.as_ref())?;
         self.require_first_parent_line(request, expected, target, kind)?;
@@ -107,7 +108,13 @@ where
             self.navigate_relational(request, expected, target, |relational| {
                 let successor = self.navigated_head(expected, target, relational.clone())?;
                 let observation = self.observe_navigation_successor(&successor)?;
-                match self.journal_navigation(request, expected, target, principal) {
+                match self.journal_navigation(
+                    request,
+                    expected,
+                    target,
+                    principal,
+                    group_label.clone(),
+                ) {
                     Ok(recorded) => {
                         journaled.set(recorded);
                         if recorded
@@ -158,9 +165,81 @@ where
                 return Err(denial);
             }
         };
+        if let Some(label) = group_label {
+            self.state
+                .adopted_groups
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(
+                    target.selected_commit().ordinal(),
+                    crate::lifecycle::workspace_metadata::AdoptedWorkspaceGroup {
+                        base: expected.selected_commit().ordinal(),
+                        label: Some(label),
+                    },
+                );
+        }
         permit.install(successor, &admission);
         admission.published();
         Ok(observation)
+    }
+
+    pub(super) fn adopt_workspace_gesture(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        expected: &ProductBranchObservation,
+        candidate: &ProductBranchObservation,
+        label: &str,
+    ) -> Result<ProductBranchObservation, Denial> {
+        use crate::branch::ProductBranchPurpose;
+        use crate::lifecycle::ports::RuntimeWorldAncestryService as _;
+        use crate::lifecycle::workspace_metadata::{
+            group_label_is_valid, selects_workspace_gesture,
+        };
+        let branches = &self.state.branches;
+        // Serialize with retirement so an unresolved move retains its fork
+        // until readmission can install the selected components.
+        let _lifecycle = branches
+            .root_movement
+            .try_lock()
+            .map_err(|cause| match cause {
+                std::sync::TryLockError::Poisoned(_) => Denial::RecoveryRequired,
+                std::sync::TryLockError::WouldBlock => Denial::Busy,
+            })?;
+        let fork = branches
+            .branch_cell_by_lifecycle(candidate.lifecycle_incarnation())
+            .ok_or(Denial::HeadMoved)?;
+        if branches.root_occurrence() == Some(expected.lifecycle_incarnation())
+            || fork.purpose()
+                != (ProductBranchPurpose::WorkspaceGesture {
+                    parent_ordinal: expected.lifecycle_incarnation().ordinal(),
+                })
+            || !branches.is_fork_of(candidate, expected)
+            || candidate.selected_commit().ordinal() <= expected.selected_commit().ordinal()
+        {
+            return Err(Denial::NotOnFirstParentLine);
+        }
+        if !group_label_is_valid(label)
+            || !expected.move_decision().is_some_and(|decision| {
+                selects_workspace_gesture(decision, candidate.selected_commit().ordinal(), label)
+            })
+        {
+            return Err(Denial::Protection(
+                crate::branch::BranchProtectionDenial::PermitMismatch,
+            ));
+        }
+        self.admit_product_branch_currentness(candidate)
+            .map_err(Denial::Branch)?
+            .while_current((), |(), _| ())
+            .map_err(|_| Denial::HeadMoved)?;
+        let target = self
+            .observe_redo_step(
+                request,
+                expected,
+                candidate.selected_commit(),
+                std::num::NonZeroUsize::MAX,
+            )
+            .map_err(|_| Denial::NotOnFirstParentLine)?;
+        self.navigate_product_branch(request, expected, &target, None, Some(label.into()))
     }
 
     /// Record the step before any component moves. `Ok(false)` is a Home
@@ -172,6 +251,7 @@ where
         expected: &ProductBranchObservation,
         target: &ProductBranchObservation,
         principal: Option<crate::lifecycle::ProductNavigationPrincipal>,
+        group_label: Option<std::sync::Arc<str>>,
     ) -> Result<bool, Result<Denial, Denial>> {
         let Some(binding) = self.state.durable.as_ref() else {
             return Ok(false);
@@ -193,6 +273,7 @@ where
                         publishing_incarnation: binding.binding().incarnation(),
                         movement: super::reference_policy::recorded_decision(expected),
                         principal,
+                        group_label,
                     },
                     request,
                 )

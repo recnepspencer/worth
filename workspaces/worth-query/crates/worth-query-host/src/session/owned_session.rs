@@ -73,11 +73,21 @@ enum OwnedSessionView<Schema, Program> {
     Home(HomeAttachment<Schema, Program>),
     Fork {
         runtime: WorthQueryProgramApplicationRuntime<Schema, Program>,
-        global: Option<Arc<worth_query_execution::facade::application_installation::GlobalQueryApplication<Schema>>>,
+        global: Option<
+            Arc<
+                worth_query_execution::facade::application_installation::GlobalQueryApplication<
+                    Schema,
+                >,
+            >,
+        >,
     },
 }
 
 impl<Schema, Program> OwnedRuntime<Schema, Program> {
+    pub(super) const fn is_fork(&self) -> bool {
+        self.fork
+    }
+
     /// The Home to lend for one call, or `None` once it closed.
     pub(crate) fn attached(&self) -> Option<WorthQueryApplicationHome<Schema, Program>> {
         match self

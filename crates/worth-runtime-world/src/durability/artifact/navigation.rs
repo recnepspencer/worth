@@ -16,6 +16,7 @@ pub(crate) struct WorldNavigationRecord {
     /// The decision the step was admitted under. Recovery replays it.
     pub(crate) movement: Option<ReferenceMoveDecision>,
     pub(crate) principal: Option<crate::lifecycle::ProductNavigationPrincipal>,
+    pub(crate) group_label: Option<std::sync::Arc<str>>,
 }
 
 impl WorldNavigationRecord {
@@ -41,6 +42,17 @@ impl WorldNavigationRecord {
             || selected.incarnation != expected.incarnation
             || Some(selected.generation.get()) != next
             || selected.commit == expected.commit
+            || self.group_label.as_ref().is_some_and(|label| {
+                selected.commit.ordinal() <= expected.commit.ordinal()
+                    || !crate::lifecycle::workspace_metadata::group_label_is_valid(label)
+                    || !self.movement.is_some_and(|decision| {
+                        crate::lifecycle::workspace_metadata::selects_workspace_gesture(
+                            &decision,
+                            selected.commit.ordinal(),
+                            label,
+                        )
+                    })
+            })
             || self.principal.as_ref().is_some_and(|principal| {
                 !self.movement.is_some_and(|decision| {
                     decision.principal == principal.digest() && decision.abilities.merge

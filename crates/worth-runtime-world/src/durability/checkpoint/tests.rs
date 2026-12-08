@@ -244,17 +244,83 @@ fn selected_checkpoint_rebuilds_expected_reclaim_only_for_unsettled_opens() {
 }
 
 #[test]
-fn world_artifact_rejects_the_format_without_typed_branch_purpose() {
+fn world_artifact_rejects_the_format_without_navigation_group_metadata() {
     use crate::durability::{WorldDurableFrameDenial as Frame, WorldDurableMediumDenial as Medium};
     let funding = crate::test_execution_policy::serial_request();
     let request = ExecutionRequest::serial(&funding);
     let (_, head) = records::origin(&request);
     let (bytes, _) = records::wire(&WorldRecord::OpenAttempt(records::open(&head, 2)), &request);
     let mut bytes = bytes.as_ref().to_vec();
-    assert_eq!(&bytes[8..12], &11u32.to_le_bytes());
-    bytes[8..12].copy_from_slice(&10u32.to_le_bytes());
+    assert_eq!(&bytes[8..12], &12u32.to_le_bytes());
+    bytes[8..12].copy_from_slice(&11u32.to_le_bytes());
     assert!(matches!(
         crate::durability::codec::decode(&bytes, head.branch.owner().home(), &request),
         Err(Medium::Frame(Frame::UnsupportedVersion(_)))
     ));
+}
+
+#[test]
+fn a_navigation_group_round_trips_only_on_a_forward_reference_move() {
+    use crate::durability::WorldNavigationRecord;
+    use worth_foundational::facade::{
+        DurableCompositeCommitIdentity, DurableProductReferenceGeneration, HomeIncarnation,
+    };
+    use worth_proof::{
+        ReferenceMoveAbilities, ReferenceMoveDecision, ReferenceMoveKind, ReferenceMoveScope,
+    };
+
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let (_, expected) = records::origin(&request);
+    let owner = expected.branch.owner();
+    let label = "Receive stock";
+    let mut digest = worth_foundational::Sha256Digest::default();
+    digest.update(&8u64.to_le_bytes());
+    digest.update(&2u64.to_le_bytes());
+    digest.update(&(label.len() as u64).to_le_bytes());
+    digest.update(label.as_bytes());
+    let mut navigation = WorldNavigationRecord {
+        selected: super::super::DurableWorldHead {
+            generation: DurableProductReferenceGeneration::from_recorded(1),
+            commit: DurableCompositeCommitIdentity::from_recorded(owner, 2),
+            commit_generation: 1,
+            ..expected.clone()
+        },
+        expected,
+        publishing_incarnation: HomeIncarnation::initial(),
+        movement: Some(ReferenceMoveDecision {
+            scope: ReferenceMoveScope {
+                home_incarnation: HomeIncarnation::initial().get(),
+                ref_incarnation: 1,
+                expected_revision: 0,
+                move_kind: ReferenceMoveKind::Navigate,
+                authority_ref: 1,
+                auth_epoch: 0,
+                protection_epoch: 0,
+            },
+            draft_digest: digest.finish(),
+            principal: [0; 32],
+            abilities: ReferenceMoveAbilities {
+                merge: true,
+                ..Default::default()
+            },
+        }),
+        principal: None,
+        group_label: Some(label.into()),
+    };
+    let (bytes, _) = records::wire(&WorldRecord::Navigated(navigation.clone()), &request);
+    let decoded = crate::durability::codec::decode(&bytes, owner.home(), &request).unwrap();
+    assert!(matches!(&decoded.record, WorldRecord::Navigated(step) if step == &navigation));
+
+    navigation.group_label = Some("Other label".into());
+    assert!(navigation.validate_description().is_err());
+    navigation.group_label = Some(label.into());
+
+    std::mem::swap(
+        &mut navigation.expected.commit,
+        &mut navigation.selected.commit,
+    );
+    assert!(navigation.validate_description().is_err());
+    navigation.group_label = None;
+    navigation.validate_description().unwrap();
 }

@@ -63,6 +63,12 @@ A step is one commit, or one adopted modal group.
   leaves the undo history as it was. While a group is open, an undo refuses
   with `RewindBlocked(ActiveGroupInFlight)`.
 
+Select a live personal named branch with `session.on_branch(branch)` before
+opening a group. Adoption advances that same reference, retires the gesture
+fork, and records the group and its label with the move. Undo and redo use
+that group boundary after Directory reopen. The Home continues serving its
+active branch throughout.
+
 ### Workspace publication lineage
 
 World indexes adopted workspace predecessors in

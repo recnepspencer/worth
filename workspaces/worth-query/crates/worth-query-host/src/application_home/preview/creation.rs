@@ -160,6 +160,7 @@ pub(super) fn fork_expected_from_active_with_scope<'home, Schema: ApplicationSch
         None,
         |_| Ok(()),
     )
+    .map(|(branch, _)| branch)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -172,17 +173,20 @@ pub(super) fn fork_expected_from_branch<'home, Schema, Program, Denial>(
     mode: PreviewMode,
     gesture: Option<WorthQueryWorkspaceGestureFork>,
     admit: impl FnOnce(&WorthQueryAdvancementPhase<'_>) -> Result<(), Denial>,
-) -> Result<WorthQueryExpectedProductBranch<'home, Schema>, Denial>
+) -> Result<(WorthQueryExpectedProductBranch<'home, Schema>, bool), Denial>
 where
     Schema: ApplicationSchema,
     Denial: From<WorthQueryPreviewForkDenial>,
 {
     let graph = home.graph_runtime();
-    let initial = graph
+    let (initial, named_gesture) = graph
         .with_funded_application_completion(
             scope,
             ExecutionAllocationPolicy::Execution(lease),
             |phase| {
+                let _lifecycle = gesture.map(|_| home.environments.lifecycle());
+                let _root_change = gesture.map(|_| home.lock_root_change());
+                let named_gesture = gesture.is_some() && source != home.active_branch();
                 let selected = graph
                     .on_branch(source)
                     .select(&phase)
@@ -198,14 +202,17 @@ where
                 if let Some(gesture) = gesture {
                     fork = fork.as_workspace_gesture(gesture);
                 }
-                Ok::<_, Denial>(fork.components(|_| mode.components()).create(&phase))
+                let created = fork.components(|_| mode.components()).create(&phase);
+                Ok::<_, Denial>((created, named_gesture))
             },
         )
         .map_err(WorthQueryPreviewForkDenial::Advancement)??;
     match initial {
-        Ok(candidate) => Ok(candidate),
+        Ok(candidate) => Ok((candidate, named_gesture)),
         Err(WorthQueryProductBranchCreateError::ProductUnpublished(recovery)) => {
-            continue_under_lease(home, recovery, scope, lease).map_err(Denial::from)
+            continue_under_lease(home, recovery, scope, lease)
+                .map(|candidate| (candidate, named_gesture))
+                .map_err(Denial::from)
         }
         Err(cause) => Err(Denial::from(WorthQueryPreviewForkDenial::Create(cause))),
     }

@@ -268,7 +268,7 @@ pub(super) fn read_policy(input: &mut Read<'_>) -> Result<WorldReferencePolicyRe
 
 const LEGACY_PROTECTION_MASK: u16 = 0b11_1111;
 
-/// Both heads, the publishing incarnation, the decision and attribution.
+/// Both heads, the publishing incarnation, the decision and workspace metadata.
 pub(super) fn write_navigation(
     out: &mut Emit<'_>,
     navigation: &WorldNavigationRecord,
@@ -278,7 +278,8 @@ pub(super) fn write_navigation(
     head(out, &navigation.selected)?;
     number(out, navigation.publishing_incarnation.get())?;
     write_decision(out, navigation.movement.as_ref())?;
-    super::workspace_metadata::write_principal(out, navigation.principal.as_ref())
+    super::workspace_metadata::write_principal(out, navigation.principal.as_ref())?;
+    super::workspace_metadata::write_group_label(out, navigation.group_label.as_deref())
 }
 
 pub(super) fn read_navigation(input: &mut Read<'_>) -> Result<WorldNavigationRecord, Frame> {
@@ -289,6 +290,7 @@ pub(super) fn read_navigation(input: &mut Read<'_>) -> Result<WorldNavigationRec
             .ok_or(Frame::Malformed)?,
         movement: read_decision(input)?,
         principal: super::workspace_metadata::read_principal(input)?,
+        group_label: super::workspace_metadata::read_group_label(input)?,
     };
     navigation.validate_description()?;
     Ok(navigation)
