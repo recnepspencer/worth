@@ -1,8 +1,8 @@
 //! The existing journal tail/codec algorithm, outside short admission locks.
 use super::successor::JournalSuccessor;
 use super::{operation::*, outcome::*, recovery::*, *};
+use crate::physical_runtime::anchored_publication::{check_request, enter_admission};
 use std::sync::{Arc, Mutex, Weak};
-use worth_proof::LinearResource;
 
 use worth_store_physical_format::MAXIMUM_RECORD_ANCHORS;
 
@@ -120,16 +120,9 @@ impl OrderedJournal<'_> {
         publication: &mut Option<OrderedJournalPublication>,
         interruption: &mut Option<Arc<worth_execution::ExecutionInterruptionView>>,
     ) -> Result<OrderedJournalPublicationStart, OrderedJournalOperationFailure> {
-        let _operation = self.runtime.enter_serving_operation().map_err(|denial| {
-            Failure::Idempotency(
-                crate::physical_runtime::PhysicalMutationIdempotencyIssuanceDenial::Shutdown(
-                    denial,
-                ),
-            )
-        })?;
-        if let Some(stop) = interruption.as_ref().and_then(|v| v.check_live().err()) {
-            return Err(OrderedJournalOperationFailure::OriginalRequestStopped(stop));
-        }
+        let _operation = enter_admission(self.runtime).map_err(Failure::Idempotency)?;
+        check_request(interruption.as_deref())
+            .map_err(OrderedJournalOperationFailure::OriginalRequestStopped)?;
         let owner = self.runtime.ordered_journal_owner();
         {
             let mut state = owner.lock().unwrap_or_else(|p| p.into_inner());
@@ -215,38 +208,18 @@ impl OrderedJournal<'_> {
             publication.placement,
             publication.deadline,
         );
-        let shared = Arc::new(JournalPublicationShared {
+        let (operation, recovery) = JournalPublicationShared::admit(
             source,
-            owner: Arc::downgrade(&owner),
-            state: Mutex::new(JournalProgress {
-                plan: Some(plan),
-                input: publication.input_memory.take(),
-                interruption,
-                preparing: false,
-                stopped: false,
-                live: true,
-                recovery_alive: true,
-                endpoint_live: true,
-                returned: None,
-                mutation: None,
-                attempt: Weak::new(),
-                existing: None,
-                refusal: None,
-                unresolved_duplicate: false,
-                fact: None,
-                settling: false,
-                terminal: None,
-                visibility: JournalTerminalVisibility::AwaitingBasePublication,
-            }),
-        });
-        owner.lock().unwrap_or_else(|p| p.into_inner()).active = Some(Arc::downgrade(&shared));
-        let custody = LinearResource::mint(source, &OrderedJournalPublicationAuthority::witness());
+            Arc::downgrade(&owner),
+            plan,
+            interruption,
+            JournalProgress::new(publication.input_memory.take()),
+        );
+        owner.lock().unwrap_or_else(|p| p.into_inner()).active =
+            Some(Arc::downgrade(&operation.publication));
         Ok(OrderedJournalPublicationStart::Ready {
-            operation: OrderedJournalPublicationOperation {
-                shared: shared.clone(),
-                custody: Some(custody),
-            },
-            recovery: OrderedJournalPublicationRecovery { shared },
+            operation: OrderedJournalPublicationOperation(operation),
+            recovery: OrderedJournalPublicationRecovery(recovery),
         })
     }
 }

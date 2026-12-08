@@ -1,34 +1,17 @@
-//! Move-only journal progression, retained independently of an execution result.
+//! Journal-specific correlation and publication of a single tail successor.
 use super::{outcome::*, recovery::*, *};
+use crate::physical_runtime::anchored_publication::*;
 use crate::physical_runtime::{
-    PhysicalMutationAttempt, PhysicalMutationIdentity, PhysicalMutationTerminalFact,
+    record_serving::PreparedDurableRecordAppend, AnchoredRecordStepSettlementFailure,
+    PhysicalMutationAttempt, PhysicalMutationTerminalFact,
 };
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use worth_proof::{LinearResource, TerminalState};
-pub(super) enum Disposition {
-    Published,
-    Stopped,
-    Abandoned,
-}
-impl TerminalState for Disposition {
-    fn label(&self) -> &'static str {
-        match self {
-            Self::Published => "published",
-            Self::Stopped => "stopped",
-            Self::Abandoned => "abandoned",
-        }
-    }
-}
-pub(super) type Resource = LinearResource<
-    OrderedJournalPublicationSource,
-    Disposition,
-    OrderedJournalPublicationAuthority,
->;
+use std::sync::{Arc, Weak};
+use worth_execution::{ExecutionInterruptionView, ExecutionMemoryReservation, MapKernelStop};
+
+type OpFailure = OrderedJournalOperationFailure;
+
 #[must_use]
-pub struct OrderedJournalPublicationOperation {
-    pub(super) shared: Arc<JournalPublicationShared>,
-    pub(super) custody: Option<Resource>,
-}
+pub struct OrderedJournalPublicationOperation(pub(super) AnchoredPublicationOp<JournalPublication>);
 pub enum OrderedJournalPublicationStart {
     Ready {
         operation: OrderedJournalPublicationOperation,
@@ -42,177 +25,234 @@ pub enum OrderedJournalPublicationStep {
     Completed(OrderedJournalCommitted),
     Failed(OrderedJournalPublicationFailureCustody),
 }
-pub(in crate::physical_runtime) struct JournalPublicationShared {
-    pub(super) source: OrderedJournalPublicationSource,
-    pub(super) owner: Weak<Mutex<OrderedJournalState>>,
-    pub(super) state: Mutex<JournalProgress>,
-}
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum JournalTerminalVisibility {
-    AwaitingBasePublication,
-    Published,
-    WorkerLost,
-}
-pub(super) struct JournalProgress {
-    pub(super) plan: Option<crate::physical_runtime::record_serving::AnchoredRecordAppend>,
-    pub(super) input: Option<worth_execution::ExecutionMemoryReservation>,
-    pub(super) interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
-    pub(super) preparing: bool,
-    pub(super) stopped: bool,
-    pub(super) live: bool,
-    pub(super) recovery_alive: bool,
-    pub(super) endpoint_live: bool,
-    pub(super) returned: Option<Resource>,
-    pub(super) mutation: Option<PhysicalMutationIdentity>,
-    pub(super) attempt: Weak<PhysicalMutationAttempt>,
-    pub(super) existing:
-        Option<Arc<crate::physical_runtime::durability::ExistingPhysicalMutationObservation>>,
-    pub(super) refusal: Option<crate::physical_runtime::PhysicalPreSealCancellationDenial>,
+
+pub(in crate::physical_runtime) struct JournalPublication;
+pub(in crate::physical_runtime) type JournalPublicationShared = Publication<JournalPublication>;
+
+pub(in crate::physical_runtime) struct JournalProgress {
+    pub(super) input: Option<ExecutionMemoryReservation>,
+    pub(super) accepted: Option<AcceptedMutation<OrderedJournalPublicationTerminal>>,
     pub(super) unresolved_duplicate: bool,
-    pub(super) fact: Option<PhysicalMutationTerminalFact>,
-    pub(super) settling: bool,
-    pub(super) terminal: Option<Arc<OrderedJournalPublicationTerminal>>,
-    pub(super) visibility: JournalTerminalVisibility,
 }
-impl JournalPublicationShared {
-    pub(super) fn state(&self) -> MutexGuard<'_, JournalProgress> {
-        self.state.lock().unwrap_or_else(|p| p.into_inner())
+
+impl JournalProgress {
+    pub(super) fn new(input: Option<ExecutionMemoryReservation>) -> Self {
+        Self {
+            input,
+            accepted: None,
+            unresolved_duplicate: false,
+        }
     }
-    pub(super) fn require_receiver(
-        &self,
+}
+
+impl AnchoredPublicationKind for JournalPublication {
+    type Identity = OrderedJournalPublicationSource;
+    type Owner = OrderedJournalState;
+    type Plan = AnchoredRecordAppend;
+    type Progress = JournalProgress;
+    type Retired = Option<ExecutionMemoryReservation>;
+    type Receiver<'a> = OrderedJournal<'a>;
+    type Context<'a> = ();
+    type Completion = OrderedJournalCommitted;
+    type Failure = OpFailure;
+
+    const POLL_AFTER_SUBMIT: bool = true;
+    const PENDING_WHEN_STOPPED: bool = true;
+
+    fn require_receiver(
+        shared: &JournalPublicationShared,
         journal: &OrderedJournal<'_>,
-    ) -> Result<(), OrderedJournalOperationFailure> {
+    ) -> Result<(), OpFailure> {
         let owner = journal.runtime.ordered_journal_owner();
-        if journal.name != self.source.journal
-            || journal.runtime.runtime_identity() != self.source.runtime
-            || !Weak::ptr_eq(&self.owner, &Arc::downgrade(&owner))
+        if journal.name != shared.identity.journal
+            || journal.runtime.runtime_identity() != shared.identity.runtime
+            || !Weak::ptr_eq(&shared.owner, &Arc::downgrade(&owner))
         {
-            return Err(OrderedJournalOperationFailure::ForeignReceiver);
+            return Err(OpFailure::ForeignReceiver);
         }
         let inert = {
-            let state = self.state();
-            state.terminal.is_some()
-                || (state.stopped && state.mutation.is_none() && !state.preparing)
+            let state = shared.state();
+            state.progress.recorded_or_visible()
+                || (state.stopped && state.progress.accepted.is_none() && !state.preparing)
         };
-        if inert {
-            return Ok(());
-        }
-        let state = owner.lock().unwrap_or_else(|p| p.into_inner());
-        if !state
-            .active
-            .as_ref()
-            .is_some_and(|p| std::ptr::eq(p.as_ptr(), self))
+        if inert
+            || owner
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .active
+                .as_ref()
+                .is_some_and(|active| std::ptr::eq(active.as_ptr(), shared))
         {
-            return Err(OrderedJournalOperationFailure::OwnerReleased);
+            Ok(())
+        } else {
+            Err(OpFailure::OwnerReleased)
+        }
+    }
+
+    fn has_accepted(progress: &JournalProgress) -> bool {
+        progress.accepted.is_some()
+    }
+
+    fn submit(
+        shared: &Arc<JournalPublicationShared>,
+        journal: &OrderedJournal<'_>,
+        (): (),
+        plan: AnchoredRecordAppend,
+        interruption: Option<Arc<ExecutionInterruptionView>>,
+    ) -> Result<(), OpFailure> {
+        let prepared = plan
+            .into_durable_append()
+            .map_err(journal_failure)?
+            .prepare_with_interruption(&journal.runtime.record_submission(), interruption)
+            .map_err(journal_failure)?;
+        let stopped = {
+            let mut state = shared.state();
+            state.progress.accepted = Some(AcceptedMutation::new(prepared_identity(&prepared)));
+            state.stopped
+        };
+        match prepared {
+            PreparedDurableRecordAppend::Prepared(prepared)
+                if prepared.disposition() == crate::physical_runtime::PhysicalMutationAdmissionDisposition::DuplicateUnresolved =>
+            {
+                shared.retain_unstarted(prepared, None);
+                return Err(OpFailure::UnresolvedDuplicate);
+            }
+            prepared if stopped => match cancel_unstarted(journal.runtime, prepared) {
+                UnstartedCancellation::Terminal(fact) => shared.finish_visible(&fact),
+                UnstartedCancellation::Refused { prepared, cause } => {
+                    shared.retain_unstarted(prepared, Some(cause));
+                    return Err(OpFailure::Settlement(AnchoredRecordStepSettlementFailure::UnstartedCancellationRefused(cause)));
+                }
+            },
+            PreparedDurableRecordAppend::Prepared(prepared) => {
+                prepared.start_ordered_journal(shared.clone());
+            }
+            PreparedDurableRecordAppend::Terminal(fact) => shared.finish_visible(&fact),
         }
         Ok(())
     }
-    pub(super) fn observe(&self) -> OrderedJournalPublicationObservation {
-        self.observe_existing();
-        let terminal = self.visible_terminal();
-        let state = self.state();
-        OrderedJournalPublicationObservation {
-            source: self.source,
-            mutation: state.mutation,
-            stopped: state.stopped,
-            terminal,
+
+    fn poll(
+        shared: &JournalPublicationShared,
+        _: &OrderedJournal<'_>,
+    ) -> Result<Settlement, OpFailure> {
+        shared.poll_terminal()
+    }
+
+    fn completion(
+        shared: &JournalPublicationShared,
+        settlement: Settlement,
+    ) -> Result<Option<OrderedJournalCommitted>, OpFailure> {
+        match settlement {
+            Settlement::Pending => Ok(None),
+            Settlement::Settled => shared
+                .readmit_committed()
+                .map(Some)
+                .ok_or(OpFailure::CompletionReadmissionMismatch),
         }
     }
-    pub(super) fn stop(&self) {
-        let retired = {
-            let mut s = self.state();
-            s.stopped = true;
-            let plan = s.plan.take();
-            let view = s.interruption.take();
-            let input = if s.mutation.is_none() && !s.preparing {
-                s.live = false;
-                s.input.take()
-            } else {
-                None
-            };
-            (plan, view, input)
-        };
-        drop(retired);
+
+    fn retire_on_stop(state: &mut State<Self>) -> Self::Retired {
+        if state.progress.accepted.is_none() && !state.preparing {
+            state.live = false;
+            state.progress.input.take()
+        } else {
+            None
+        }
     }
-    pub(in crate::physical_runtime) fn bind(&self, attempt: &Arc<PhysicalMutationAttempt>) {
-        let mut s = self.state();
-        assert_eq!(
-            s.mutation,
-            Some(attempt.identity()),
-            "one exact journal mutation"
-        );
-        s.attempt = Arc::downgrade(attempt);
+
+    fn retire(_: &JournalPublicationShared) {}
+    fn stopped() -> OpFailure {
+        OpFailure::Stopped
     }
-    pub(in crate::physical_runtime) fn preserve_fact(&self, fact: &PhysicalMutationTerminalFact) {
-        self.state().fact = Some(fact.clone());
+    fn panicked() -> OpFailure {
+        OpFailure::Panicked
+    }
+    fn request_stopped(cause: MapKernelStop) -> OpFailure {
+        OpFailure::OriginalRequestStopped(cause)
     }
 }
+
+impl JournalPublicationShared {
+    pub(super) fn observe(&self) -> OrderedJournalPublicationObservation {
+        self.observe_existing();
+        let state = self.state();
+        OrderedJournalPublicationObservation {
+            source: self.identity,
+            mutation: state.progress.accepted.as_ref().map(|step| step.identity),
+            stopped: state.stopped,
+            terminal: state.progress.visible_terminal(),
+        }
+    }
+
+    pub(in crate::physical_runtime) fn bind(&self, attempt: &Arc<PhysicalMutationAttempt>) {
+        self.state()
+            .progress
+            .accepted
+            .as_mut()
+            .expect("journal mutation accepted")
+            .bind(attempt);
+    }
+
+    pub(in crate::physical_runtime) fn preserve_fact(&self, fact: &PhysicalMutationTerminalFact) {
+        self.state()
+            .progress
+            .accepted
+            .as_mut()
+            .expect("journal mutation accepted")
+            .fact = Some(fact.clone());
+    }
+}
+
 impl OrderedJournalPublicationOperation {
     /// The submitted original has a live worker and no visible terminal yet.
-    /// Pollers can return Pending without entering a new execution scope.
     pub fn worker_is_pending(&self) -> bool {
-        let state = self.shared.state();
+        let state = self.0.publication.state();
         !state.stopped
             && state.live
-            && state.visibility == JournalTerminalVisibility::AwaitingBasePublication
-            && state.attempt.strong_count() != 0
+            && state
+                .progress
+                .accepted
+                .as_ref()
+                .is_some_and(AcceptedMutation::has_worker)
+    }
+
+    /// Stopped, refused, and lost-worker originals still need `step`.
+    pub fn awaiting_worker(&self) -> bool {
+        let state = self.0.publication.state();
+        state.live
+            && !state.stopped
+            && !state.progress.unresolved_duplicate
+            && state
+                .progress
+                .accepted
+                .as_ref()
+                .is_some_and(|step| step.refusal.is_none() && step.has_worker())
     }
 
     pub fn observe(&self) -> OrderedJournalPublicationObservation {
-        self.shared.observe()
-    }
-    /// The registered worker still owns this step. Polling callers may
-    /// consult their request controls until the worker publishes its terminal.
-    /// Stopped, refused, and lost-worker originals still need `step`.
-    pub fn awaiting_worker(&self) -> bool {
-        let state = self.shared.state();
-        state.mutation.is_some()
-            && state.live
-            && !state.stopped
-            && !state.unresolved_duplicate
-            && state.refusal.is_none()
-            && state.attempt.strong_count() != 0
+        self.0.publication.observe()
     }
 
-    pub fn stop(mut self) -> OrderedJournalStoppedPublication {
-        self.shared.stop();
-        OrderedJournalStoppedPublication {
-            shared: self.shared.clone(),
-            custody: self.custody.take(),
-        }
+    pub fn stop(self) -> OrderedJournalStoppedPublication {
+        OrderedJournalStoppedPublication(self.0.stop())
     }
-}
-impl Drop for OrderedJournalPublicationOperation {
-    fn drop(&mut self) {
-        if let Some(resource) = self.custody.take() {
-            if std::thread::panicking() {
-                self.shared.stop();
+
+    pub fn step(self, journal: &OrderedJournal<'_>) -> OrderedJournalPublicationStep {
+        match self.0.step(journal, ()) {
+            Step::Pending(operation) => OrderedJournalPublicationStep::Pending(Self(operation)),
+            Step::Completed(committed) => OrderedJournalPublicationStep::Completed(committed),
+            Step::Failed(stopped, cause) => {
+                OrderedJournalPublicationStep::Failed(OrderedJournalPublicationFailureCustody {
+                    stopped: OrderedJournalStoppedPublication(stopped),
+                    cause,
+                })
             }
-            let abandoned = {
-                let mut s = self.shared.state();
-                s.endpoint_live = false;
-                s.returned = Some(resource);
-                !s.recovery_alive
-            };
-            if abandoned {
-                self.shared.stop();
-            }
+            Step::Ready(_) => unreachable!("a journal has one publication step"),
         }
     }
 }
-impl Drop for JournalPublicationShared {
-    fn drop(&mut self) {
-        if let Some(r) = self
-            .state
-            .get_mut()
-            .unwrap_or_else(|p| p.into_inner())
-            .returned
-            .take()
-        {
-            let _ = r.terminate(Disposition::Abandoned);
-        }
-    }
-}
+
 impl std::fmt::Debug for OrderedJournalPublicationOperation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("OrderedJournalPublicationOperation")

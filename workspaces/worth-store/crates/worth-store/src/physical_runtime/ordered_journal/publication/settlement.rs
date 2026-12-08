@@ -1,31 +1,58 @@
-//! Save actual physical facts before releasing input custody or publishing completion.
+//! Journal selection becomes visible after base publication.
 use super::{operation::*, outcome::*, *};
+use crate::physical_runtime::anchored_publication::{AcceptedMutation, Settlement};
 use crate::physical_runtime::{
-    AnchoredRecordStepSettlementFailure, PhysicalMutationOutcome, PhysicalMutationTerminalFact,
-    PhysicalRecordId,
+    AnchoredRecordStepSettlementFailure, PhysicalMutationAttempt, PhysicalMutationOutcome,
+    PhysicalMutationTerminalFact, PhysicalPreSealCancellationDenial, PhysicalRecordId,
+    PreparedPhysicalMutation,
 };
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
+
+type SettlementFailure = AnchoredRecordStepSettlementFailure;
+type OpFailure = OrderedJournalOperationFailure;
+
+impl JournalProgress {
+    pub(super) fn visible_terminal(&self) -> Option<Arc<OrderedJournalPublicationTerminal>> {
+        self.accepted.as_ref()?.visible_terminal()
+    }
+
+    pub(super) fn recorded_or_visible(&self) -> bool {
+        self.accepted
+            .as_ref()
+            .is_some_and(AcceptedMutation::has_terminal)
+    }
+}
+
 impl JournalPublicationShared {
     pub(in crate::physical_runtime) fn mark_terminal_visible(&self) {
         let mut state = self.state();
-        state.visibility = JournalTerminalVisibility::Published;
-        state.live = false;
-    }
-    pub(super) fn visible_terminal(&self) -> Option<Arc<OrderedJournalPublicationTerminal>> {
-        let s = self.state();
-        if s.visibility == JournalTerminalVisibility::AwaitingBasePublication {
-            None
-        } else {
-            s.terminal.clone()
+        if state
+            .progress
+            .accepted
+            .as_mut()
+            .is_some_and(AcceptedMutation::publish_terminal)
+        {
+            state.live = false;
         }
     }
+
+    pub(super) fn finish_visible(&self, fact: &PhysicalMutationTerminalFact) {
+        self.finish(fact, None);
+        self.mark_terminal_visible();
+    }
+
     pub(super) fn readmit_committed(&self) -> Option<OrderedJournalCommitted> {
-        let terminal = self.visible_terminal()?;
-        let expected = self.state().mutation;
-        if self.state().visibility != JournalTerminalVisibility::Published
-            || terminal.failure.is_some()
-            || terminal.source != self.source
+        let (terminal, expected) = {
+            let state = self.state();
+            let progress = &state.progress;
+            (
+                progress.visible_terminal()?,
+                progress.accepted.as_ref().map(|step| step.identity),
+            )
+        };
+        if terminal.failure.is_some()
+            || terminal.source != self.identity
             || terminal.mutation != expected
         {
             return None;
@@ -39,60 +66,60 @@ impl JournalPublicationShared {
             return None;
         };
         if Some(actual.mutation_identity()) != expected
-            || actual.mutation_identity().runtime_identity() != self.source.runtime
-            || entry.position() != self.source.position
-            || entry.payload_sha256() != self.source.digest
-            || entry.payload_bytes() != self.source.bytes
+            || actual.mutation_identity().runtime_identity() != self.identity.runtime
+            || entry.position() != self.identity.position
+            || entry.payload_sha256() != self.identity.digest
+            || entry.payload_bytes() != self.identity.bytes
             || entry.record() != PhysicalRecordId::from_persisted(*record)
         {
             return None;
         }
         Some(OrderedJournalCommitted { terminal })
     }
+
     pub(in crate::physical_runtime) fn finish(
         &self,
         fact: &PhysicalMutationTerminalFact,
-        failure: Option<AnchoredRecordStepSettlementFailure>,
+        failure: Option<SettlementFailure>,
     ) {
         let (mutation, duplicate, retired) = {
-            let mut s = self.state();
-            if let Some(terminal) = s.terminal.as_ref() {
-                if s.visibility == JournalTerminalVisibility::AwaitingBasePublication
-                    && let Some(cause) = failure
+            let mut state = self.state();
+            let progress = &mut state.progress;
+            let step = progress
+                .accepted
+                .as_mut()
+                .expect("journal mutation accepted");
+            if !step.begin_settlement(fact) {
+                if let Some(cause) = failure
+                    && let Some(original) = step.fact.clone()
+                    && let Some(terminal) = step.recorded_terminal()
                 {
-                    let updated = OrderedJournalPublicationTerminal {
+                    *terminal = Arc::new(OrderedJournalPublicationTerminal {
                         source: terminal.source,
                         mutation: terminal.mutation,
-                        outcome: s.fact.as_ref().map(|original| original.outcome()),
+                        outcome: Some(original.outcome()),
                         published: terminal.published,
                         failure: terminal
                             .failure
                             .or(Some(OrderedJournalTerminalFailure::Settlement(cause))),
-                    };
-                    s.terminal = Some(Arc::new(updated));
+                    });
                 }
                 return;
             }
-            if s.settling {
-                return;
-            }
-
-            s.fact = Some(fact.clone());
-            s.settling = true;
             (
-                s.mutation,
-                s.unresolved_duplicate,
-                (s.input.take(), s.interruption.take()),
+                step.identity,
+                progress.unresolved_duplicate,
+                (progress.input.take(), state.interruption.take()),
             )
         };
         let outcome = fact.outcome();
         let published = match &outcome {
             PhysicalMutationOutcome::Completed(done) => match done.persisted_records() {
                 [record] => Some(OrderedJournalPublished::Committed(OrderedJournalEntry {
-                    position: self.source.position,
+                    position: self.identity.position,
                     record: PhysicalRecordId::from_persisted(*record),
-                    payload_sha256: self.source.digest,
-                    payload_bytes: self.source.bytes,
+                    payload_sha256: self.identity.digest,
+                    payload_bytes: self.identity.bytes,
                 })),
                 _ => None,
             },
@@ -108,14 +135,14 @@ impl JournalPublicationShared {
         }
         if catch_unwind(AssertUnwindSafe(|| drop(retired))).is_err() {
             failure = failure.or(Some(OrderedJournalTerminalFailure::Settlement(
-                AnchoredRecordStepSettlementFailure::ProtectionReleasePanicked,
+                SettlementFailure::ProtectionReleasePanicked,
             )));
         }
         let unresolved =
             matches!(outcome, PhysicalMutationOutcome::Indeterminate(_)) || failure.is_some();
         let terminal = Arc::new(OrderedJournalPublicationTerminal {
-            source: self.source,
-            mutation,
+            source: self.identity,
+            mutation: Some(mutation),
             outcome: Some(outcome),
             published,
             failure,
@@ -123,139 +150,176 @@ impl JournalPublicationShared {
         if let Some(owner) = self.owner.upgrade() {
             let mut state = owner.lock().unwrap_or_else(|p| p.into_inner());
             if let Some(published) = published {
-                state.record_committed(&[(self.source.journal, published)]);
+                state.record_committed(&[(self.identity.journal, published)]);
             }
             if unresolved {
-                state.mark_unresolved_position(self.source.journal, self.source.position);
+                state.mark_unresolved_position(self.identity.journal, self.identity.position);
             }
         }
-        let mut s = self.state();
-        s.terminal = Some(terminal);
-        s.settling = false;
+        self.state()
+            .progress
+            .accepted
+            .as_mut()
+            .expect("journal mutation accepted")
+            .record_terminal(terminal);
     }
-    pub(super) fn observe_existing(&self) {
-        let (existing, cause) = {
-            let s = self.state();
-            (s.existing.clone(), s.refusal)
+
+    pub(super) fn retain_unstarted(
+        &self,
+        prepared: PreparedPhysicalMutation,
+        refusal: Option<PhysicalPreSealCancellationDenial>,
+    ) {
+        let existing = prepared.observe_existing_execution().map(Arc::new);
+        let retired = {
+            let mut state = self.state();
+            let progress = &mut state.progress;
+            let step = progress
+                .accepted
+                .as_mut()
+                .expect("journal mutation accepted");
+            step.retain_existing(existing, refusal);
+            progress.unresolved_duplicate = refusal.is_none();
+            (progress.input.take(), state.interruption.take())
         };
-        if let Some(existing) = existing
+        self.mark_unresolved();
+        drop(prepared);
+        drop(retired);
+    }
+
+    pub(super) fn observe_existing(&self) {
+        let existing = self
+            .state()
+            .progress
+            .accepted
+            .as_ref()
+            .and_then(AcceptedMutation::existing_settlement);
+        if let Some((existing, failure)) = existing
             && let Some(fact) = existing.terminal()
         {
-            self.finish(
-                &fact,
-                cause.map(AnchoredRecordStepSettlementFailure::UnstartedCancellationRefused),
-            );
-            let complete = self.state().terminal.is_some();
-            if complete {
-                self.mark_terminal_visible();
-                let retired = self.state().existing.take();
-                drop(retired);
-            }
-        }
-    }
-    pub(super) fn poll_terminal(&self) -> Result<bool, OrderedJournalOperationFailure> {
-        self.observe_existing();
-        let terminal = self.visible_terminal();
-        let (preparing, settling, registered, duplicate, refusal, has_attempt, existing, fact) = {
-            let s = self.state();
-            (
-                s.preparing,
-                s.settling,
-                s.mutation.is_some(),
-                s.unresolved_duplicate,
-                s.refusal,
-                s.attempt.upgrade().is_some(),
-                s.existing.is_some(),
-                s.fact.clone(),
-            )
-        };
-        if let Some(terminal) = terminal {
-            if let Some(failure) = terminal.failure {
-                return Err(match failure {
-                    OrderedJournalTerminalFailure::UnresolvedDuplicate => {
-                        OrderedJournalOperationFailure::UnresolvedDuplicate
-                    }
-                    OrderedJournalTerminalFailure::Settlement(c) => {
-                        OrderedJournalOperationFailure::Settlement(c)
-                    }
-                    OrderedJournalTerminalFailure::CompletedWithoutRecord => {
-                        Failure::CompletedWithoutRecord.into()
-                    }
-                });
-            }
-            return match terminal.outcome.as_ref() {
-                Some(PhysicalMutationOutcome::ProvenNoEffect(f)) => {
-                    Err(Failure::ProvenNoEffect(f.clone()).into())
+            self.finish(&fact, failure);
+            let retired = {
+                let mut state = self.state();
+                let step = state
+                    .progress
+                    .accepted
+                    .as_mut()
+                    .expect("journal mutation accepted");
+                if !step.publish_terminal() {
+                    return;
                 }
-                Some(PhysicalMutationOutcome::Indeterminate(f)) => {
-                    Err(Failure::Indeterminate(f.clone()).into())
-                }
-                _ => Ok(true),
+                let retired = step.take_existing();
+                state.live = false;
+                retired
             };
+            drop(retired);
         }
-        if preparing || settling {
-            return Ok(false);
-        }
-        if duplicate && !existing {
-            return Err(OrderedJournalOperationFailure::UnresolvedDuplicate);
-        }
-        if let Some(cause) = refusal
-            && !existing
-        {
-            return Err(OrderedJournalOperationFailure::Settlement(
-                AnchoredRecordStepSettlementFailure::UnstartedCancellationRefused(cause),
-            ));
-        }
-        if registered && !has_attempt && !existing {
-            if let Some(fact) = fact {
-                self.finish(
-                    &fact,
-                    Some(AnchoredRecordStepSettlementFailure::WorkerUnavailable),
-                );
-                {
-                    let mut state = self.state();
-                    state.visibility = JournalTerminalVisibility::WorkerLost;
-                    state.live = false;
-                }
-                return self.poll_terminal();
-            }
-            self.retire_unavailable();
-            return Err(OrderedJournalOperationFailure::Settlement(
-                AnchoredRecordStepSettlementFailure::WorkerUnavailable,
-            ));
-        }
-        Ok(!registered)
     }
-    fn retire_unavailable(&self) {
-        let retired = {
-            let mut s = self.state();
-            s.live = false;
-            s.stopped = true;
-            (s.input.take(), s.interruption.take())
+
+    pub(super) fn poll_terminal(&self) -> Result<Settlement, OpFailure> {
+        self.observe_existing();
+        let fact = {
+            let state = self.state();
+            let progress = &state.progress;
+            if let Some(terminal) = progress.visible_terminal() {
+                return terminal_result(&terminal);
+            }
+            if state.preparing {
+                return Ok(Settlement::Pending);
+            }
+            let Some(step) = &progress.accepted else {
+                return Ok(Settlement::Settled);
+            };
+            if step.is_settling() || step.has_existing() {
+                return Ok(Settlement::Pending);
+            }
+            if progress.unresolved_duplicate {
+                return Err(OpFailure::UnresolvedDuplicate);
+            }
+            if let Some(cause) = step.refusal {
+                return Err(OpFailure::Settlement(
+                    SettlementFailure::UnstartedCancellationRefused(cause),
+                ));
+            }
+            if step.has_worker() {
+                return Ok(Settlement::Pending);
+            }
+            step.fact.clone()
         };
-        drop(retired);
+        if let Some(fact) = fact {
+            self.finish(&fact, Some(SettlementFailure::WorkerUnavailable));
+            self.mark_terminal_visible();
+            // The persisted fact remains observable. Worker loss never issues a committed receipt.
+            let terminal = self.state().progress.visible_terminal();
+            return terminal
+                .as_deref()
+                .map_or(Ok(Settlement::Pending), terminal_result);
+        }
+        self.retire_unavailable();
+        Err(OpFailure::Settlement(SettlementFailure::WorkerUnavailable))
+    }
+
+    fn mark_unresolved(&self) {
         if let Some(owner) = self.owner.upgrade() {
             owner
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .mark_unresolved_position(self.source.journal, self.source.position);
+                .mark_unresolved_position(self.identity.journal, self.identity.position);
         }
     }
+
+    fn retire_unavailable(&self) {
+        let retired = {
+            let mut state = self.state();
+            state.live = false;
+            state.stopped = true;
+            (state.progress.input.take(), state.interruption.take())
+        };
+        drop(retired);
+        self.mark_unresolved();
+    }
+
+    pub(super) fn worker(&self) -> Option<Arc<PhysicalMutationAttempt>> {
+        self.state()
+            .progress
+            .accepted
+            .as_ref()
+            .and_then(AcceptedMutation::worker)
+    }
+
     pub(super) fn wait(&self) {
-        let attempt = self.state().attempt.upgrade();
-        if let Some(a) = attempt {
-            crate::physical_runtime::PhysicalMutationHandle::new(&a).wait();
+        if let Some(attempt) = self.worker() {
+            crate::physical_runtime::PhysicalMutationHandle::new(&attempt).wait();
         }
     }
-    /// Observes this original's attempt until its terminal is visible or `deadline`.
+
     pub(super) fn wait_until(
         &self,
         clock: &worth_execution::MonotonicClock,
         deadline: std::time::Instant,
     ) {
-        let attempt = self.state().attempt.upgrade();
-        if let Some(attempt) = attempt {
+        if let Some(attempt) = self.worker() {
             attempt.terminal_visible_by(clock, deadline);
         }
+    }
+}
+
+fn terminal_result(terminal: &OrderedJournalPublicationTerminal) -> Result<Settlement, OpFailure> {
+    if let Some(failure) = terminal.failure {
+        return Err(match failure {
+            OrderedJournalTerminalFailure::UnresolvedDuplicate => OpFailure::UnresolvedDuplicate,
+            OrderedJournalTerminalFailure::Settlement(cause) => OpFailure::Settlement(cause),
+            OrderedJournalTerminalFailure::CompletedWithoutRecord => {
+                Failure::CompletedWithoutRecord.into()
+            }
+        });
+    }
+    match terminal.outcome.as_ref() {
+        Some(PhysicalMutationOutcome::ProvenNoEffect(fate)) => {
+            Err(Failure::ProvenNoEffect(fate.clone()).into())
+        }
+        Some(PhysicalMutationOutcome::Indeterminate(fate)) => {
+            Err(Failure::Indeterminate(fate.clone()).into())
+        }
+        _ => Ok(Settlement::Settled),
     }
 }

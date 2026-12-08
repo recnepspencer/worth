@@ -1,50 +1,27 @@
-//! Caller-driven publication custody, independent of an execution closure.
-use super::super::{AnchoredRecordMemberLocator, AnchoredRecordState, AnchoredRecords};
+//! Anchored-record strategy for member batches followed by a selected anchor.
+use super::super::{
+    staging::OpenStaging, AnchoredRecordMemberLocator, AnchoredRecordState, AnchoredRecords,
+};
 use super::step_custody::*;
 use super::{AnchoredRecordPublicationFailure, AnchoredRecordPublished};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use worth_proof::{LinearResource, TerminalState};
+use crate::physical_runtime::anchored_publication::*;
+use std::sync::{Arc, Mutex, Weak};
+use worth_execution::{ExecutionInterruptionView, MapKernelStop};
 
 mod admission;
 mod anchor_step;
 mod failure;
 mod progression;
 mod recovery;
-mod retention;
-use admission::PublicationPlan;
+use admission::{FinalSelection, PublicationPlan};
 pub use failure::{AnchoredRecordOperationFailure, AnchoredRecordPublicationFailureCustody};
 pub use recovery::{
     AnchoredRecordPublicationRecovery, AnchoredRecordPublicationResume, AnchoredRecordStoppedPoll,
     AnchoredRecordStoppedPublication,
 };
 
-worth_proof::authority_marker!(AnchoredPublicationCustodyAuthority);
-enum PublicationDisposition {
-    Published,
-    Stopped,
-    Abandoned,
-}
-impl TerminalState for PublicationDisposition {
-    fn label(&self) -> &'static str {
-        match self {
-            Self::Published => "published",
-            Self::Stopped => "stopped",
-            Self::Abandoned => "abandoned",
-        }
-    }
-}
-type PublicationResource = LinearResource<
-    AnchoredRecordPublicationIdentity,
-    PublicationDisposition,
-    AnchoredPublicationCustodyAuthority,
->;
-
 #[must_use]
-pub struct AnchoredRecordPublicationOperation {
-    pub(super) shared: Arc<PublicationShared>,
-    custody: Option<PublicationResource>,
-}
-
+pub struct AnchoredRecordPublicationOperation(pub(super) AnchoredPublicationOp<RecordPublication>);
 pub enum AnchoredRecordPublicationStart {
     Ready {
         operation: AnchoredRecordPublicationOperation,
@@ -91,132 +68,193 @@ impl AnchoredRecordPublicationObservation {
     }
 }
 
-pub(in crate::physical_runtime) struct PublicationShared {
-    pub(super) identity: AnchoredRecordPublicationIdentity,
-    pub(super) owner: Weak<Mutex<AnchoredRecordState>>,
-    pub(super) state: Mutex<PublicationState>,
-}
-pub(super) struct PublicationState {
-    plan: Option<PublicationPlan>,
-    final_selection: Option<admission::FinalSelection>,
-    recovery_alive: bool,
-    pub(super) prefix: Vec<AnchoredRecordMemberLocator>,
-    pub(super) written_batches: usize,
+pub(in crate::physical_runtime) struct RecordPublication;
+pub(in crate::physical_runtime) type PublicationShared = Publication<RecordPublication>;
+
+pub(in crate::physical_runtime) struct RecordProgress {
+    final_selection: Option<FinalSelection>,
+    prefix: Vec<AnchoredRecordMemberLocator>,
+    written_batches: usize,
     pub(super) accepted: Option<Arc<AcceptedStep>>,
-    pub(super) contents: Vec<([u8; 32], u64)>,
-    pub(super) kind: AnchoredRecordStepKind,
-    pub(super) last_terminal: Option<Arc<AnchoredRecordStepTerminal>>,
-    pub(super) terminal: Option<AnchoredRecordPublished>,
-    pub(super) stopped: bool,
-    pub(super) live: bool,
-    pub(super) interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
-    pub(super) staging_open: Option<super::super::staging::OpenStaging>,
-    returned_custody: Option<PublicationResource>,
+    contents: Vec<([u8; 32], u64)>,
+    kind: AnchoredRecordStepKind,
+    last_terminal: Option<Arc<AnchoredRecordStepTerminal>>,
+    terminal: Option<AnchoredRecordPublished>,
+    staging_open: Option<OpenStaging>,
 }
-impl PublicationShared {
-    pub(super) fn state(&self) -> MutexGuard<'_, PublicationState> {
-        self.state.lock().unwrap_or_else(|p| p.into_inner())
+
+impl RecordProgress {
+    fn new(staging_open: Option<OpenStaging>) -> Self {
+        Self {
+            final_selection: None,
+            prefix: Vec::new(),
+            written_batches: 0,
+            accepted: None,
+            contents: Vec::new(),
+            kind: AnchoredRecordStepKind::Members { batch_index: 0 },
+            last_terminal: None,
+            terminal: None,
+            staging_open,
+        }
     }
+}
+
+type OpFailure = AnchoredRecordOperationFailure;
+
+impl AnchoredPublicationKind for RecordPublication {
+    type Identity = AnchoredRecordPublicationIdentity;
+    type Owner = AnchoredRecordState;
+    type Plan = PublicationPlan;
+    type Progress = RecordProgress;
+    type Retired = Option<FinalSelection>;
+    type Receiver<'a> = AnchoredRecords<'a>;
+    type Context<'a> = Option<&'a dyn AnchoredRecordStepCustodyPort>;
+    type Completion = AnchoredRecordPublished;
+    type Failure = OpFailure;
+
+    const POLL_AFTER_SUBMIT: bool = false;
+    const PENDING_WHEN_STOPPED: bool = false;
+
+    fn require_receiver(
+        shared: &PublicationShared,
+        records: &AnchoredRecords<'_>,
+    ) -> Result<(), OpFailure> {
+        let owner = records.runtime.anchored_publication_owner();
+        if shared.identity.runtime != records.runtime.runtime_identity()
+            || !Weak::ptr_eq(&shared.owner, &Arc::downgrade(&owner))
+        {
+            return Err(OpFailure::ForeignReceiver);
+        }
+        let state = owner.lock().unwrap_or_else(|p| p.into_inner());
+        if state
+            .active
+            .as_ref()
+            .is_some_and(|active| std::ptr::eq(active.as_ptr(), shared))
+        {
+            Ok(())
+        } else {
+            Err(OpFailure::PublicationOwnerReleased)
+        }
+    }
+
+    fn has_accepted(progress: &RecordProgress) -> bool {
+        progress.accepted.is_some()
+    }
+
+    fn submit(
+        shared: &Arc<PublicationShared>,
+        records: &AnchoredRecords<'_>,
+        port: Option<&dyn AnchoredRecordStepCustodyPort>,
+        plan: PublicationPlan,
+        interruption: Option<Arc<ExecutionInterruptionView>>,
+    ) -> Result<(), OpFailure> {
+        progression::submit_next(shared, records, port, plan, interruption)
+    }
+
+    fn poll(
+        shared: &PublicationShared,
+        records: &AnchoredRecords<'_>,
+    ) -> Result<Settlement, OpFailure> {
+        progression::settle_accepted(shared, records)
+    }
+
+    fn completion(
+        shared: &PublicationShared,
+        _: Settlement,
+    ) -> Result<Option<AnchoredRecordPublished>, OpFailure> {
+        Ok(shared.state().progress.terminal.clone())
+    }
+
+    fn retire_on_stop(state: &mut State<Self>) -> Self::Retired {
+        let progress = &mut state.progress;
+        let anchor_in_flight = progress.kind == AnchoredRecordStepKind::Anchor
+            && (state.preparing || progress.accepted.is_some());
+        if anchor_in_flight {
+            None
+        } else {
+            progress.final_selection.take()
+        }
+    }
+
+    fn retire(shared: &PublicationShared) {
+        progression::retire(shared.state());
+    }
+
+    fn stopped() -> OpFailure {
+        OpFailure::Stopped
+    }
+    fn panicked() -> OpFailure {
+        OpFailure::Panicked
+    }
+    fn request_stopped(cause: MapKernelStop) -> OpFailure {
+        OpFailure::OriginalRequestStopped(cause)
+    }
+}
+
+impl PublicationShared {
     pub(super) fn observe(&self) -> AnchoredRecordPublicationObservation {
         let state = self.state();
+        let progress = &state.progress;
         AnchoredRecordPublicationObservation {
             identity: self.identity,
-            prefix: state.prefix.clone(),
+            prefix: progress.prefix.clone(),
             stopped: state.stopped,
-            accepted: state.accepted.as_ref().map(|step| step.mutation_identity()),
-            terminal: state.terminal.clone(),
-            step_terminal: state
+            accepted: progress
+                .accepted
+                .as_ref()
+                .map(|step| step.mutation_identity()),
+            terminal: progress.terminal.clone(),
+            step_terminal: progress
                 .accepted
                 .as_ref()
                 .and_then(|step| step.observed_terminal())
-                .or_else(|| state.last_terminal.clone()),
+                .or_else(|| progress.last_terminal.clone()),
         }
-    }
-    pub(super) fn require_receiver(
-        &self,
-        records: &AnchoredRecords<'_>,
-    ) -> Result<(), AnchoredRecordOperationFailure> {
-        let owner = records.runtime.anchored_publication_owner();
-        if self.identity.runtime != records.runtime.runtime_identity()
-            || !Weak::ptr_eq(&self.owner, &Arc::downgrade(&owner))
-        {
-            return Err(AnchoredRecordOperationFailure::ForeignReceiver);
-        }
-        let state = owner.lock().unwrap_or_else(|p| p.into_inner());
-        if !state
-            .active
-            .as_ref()
-            .is_some_and(|active| std::ptr::eq(active.as_ptr(), self))
-        {
-            return Err(AnchoredRecordOperationFailure::PublicationOwnerReleased);
-        }
-        Ok(())
-    }
-    pub(super) fn stop(&self) {
-        let (interruption, plan, unused_selection) = {
-            let mut state = self.state();
-            state.stopped = true;
-            let accepted_anchor =
-                state.accepted.is_some() && state.kind == AnchoredRecordStepKind::Anchor;
-            let unused_selection = if accepted_anchor {
-                None
-            } else {
-                state.final_selection.take()
-            };
-            (
-                state.interruption.take(),
-                state.plan.take(),
-                unused_selection,
-            )
-        };
-        // The accepted batch owns its actual bytes and original guards.
-        // Remaining inputs are no longer useful and are released outside locks.
-        drop(plan);
-        drop(unused_selection);
-        drop(interruption);
     }
 }
+
 impl AnchoredRecordPublicationOperation {
+    pub(in crate::physical_runtime::anchored_records) fn wait(&self) {
+        let accepted = self.0.publication.state().progress.accepted.clone();
+        if let Some(step) = accepted {
+            step.wait();
+        }
+    }
+
     /// Owned inspection snapshot; cloning the completed prefix costs O(members).
     pub fn observe(&self) -> AnchoredRecordPublicationObservation {
-        self.shared.observe()
+        self.0.publication.observe()
     }
+
     /// Permanently removes advancement; it does not roll back an accepted step.
-    pub fn stop(mut self) -> AnchoredRecordStoppedPublication {
-        self.shared.stop();
-        AnchoredRecordStoppedPublication {
-            shared: self.shared.clone(),
-            custody: self.custody.take(),
-        }
+    pub fn stop(self) -> AnchoredRecordStoppedPublication {
+        AnchoredRecordStoppedPublication(self.0.stop())
     }
-}
-impl Drop for AnchoredRecordPublicationOperation {
-    fn drop(&mut self) {
-        if let Some(resource) = self.custody.take() {
-            if std::thread::panicking() {
-                self.shared.stop();
-            }
-            let abandoned = {
-                let mut state = self.shared.state();
-                state.returned_custody = Some(resource);
-                !state.recovery_alive
-            };
-            if abandoned {
-                self.shared.stop();
-            }
-        }
+
+    pub fn step(
+        self,
+        records: &AnchoredRecords<'_>,
+        custody: &dyn AnchoredRecordStepCustodyPort,
+    ) -> AnchoredRecordPublicationStep {
+        self.drive(records, Some(custody))
     }
-}
-impl Drop for PublicationShared {
-    fn drop(&mut self) {
-        if let Some(resource) = self
-            .state
-            .get_mut()
-            .unwrap_or_else(|p| p.into_inner())
-            .returned_custody
-            .take()
-        {
-            let _receipt = resource.terminate(PublicationDisposition::Abandoned);
+
+    pub(in crate::physical_runtime::anchored_records) fn drive(
+        self,
+        records: &AnchoredRecords<'_>,
+        custody: Option<&dyn AnchoredRecordStepCustodyPort>,
+    ) -> AnchoredRecordPublicationStep {
+        use AnchoredRecordPublicationStep as Outcome;
+        match self.0.step(records, custody) {
+            Step::Pending(operation) => Outcome::Pending(Self(operation)),
+            Step::Ready(operation) => Outcome::Ready(Self(operation)),
+            Step::Completed(receipt) => Outcome::Completed(receipt),
+            Step::Failed(stopped, cause) => {
+                Outcome::Failed(AnchoredRecordPublicationFailureCustody {
+                    stopped: AnchoredRecordStoppedPublication(stopped),
+                    cause,
+                })
+            }
         }
     }
 }

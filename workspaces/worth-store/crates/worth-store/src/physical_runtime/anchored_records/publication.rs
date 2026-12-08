@@ -172,10 +172,7 @@ impl AnchoredRecords<'_> {
         loop {
             match operation.drive(self, None) {
                 Step::Pending(pending) => {
-                    let step = pending.shared.state().accepted.clone();
-                    if let Some(step) = step {
-                        step.wait();
-                    }
+                    pending.wait();
                     operation = pending;
                 }
                 Step::Ready(ready) => operation = ready,

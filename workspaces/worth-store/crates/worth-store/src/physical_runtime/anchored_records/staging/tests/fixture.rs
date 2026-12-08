@@ -91,10 +91,29 @@ pub(super) fn initialize(root: &Path) -> ServingPhysicalRuntime {
 }
 
 pub(super) fn initialize_with_wal(root: &Path, wal: (u64, u64)) -> ServingPhysicalRuntime {
+    initialize_with(root, wal, None)
+}
+
+pub(super) fn initialize_with_journal(root: &Path) -> ServingPhysicalRuntime {
+    use worth_store_ordered_journal::facade::{OrderedJournalName, OrderedJournalRegistry};
+    let name = OrderedJournalName::relational_canonical_commits();
+    let registry = OrderedJournalRegistry::declare(1, &[name.as_str()], &[]).unwrap();
+    initialize_with(root, (16 << 20, 64 << 20), Some(registry))
+}
+
+fn initialize_with(
+    root: &Path,
+    wal: (u64, u64),
+    registry: Option<worth_store_ordered_journal::facade::OrderedJournalRegistry>,
+) -> ServingPhysicalRuntime {
     let (format, placement, access) = configuration();
     let media = media(root);
     let durability = durability(&media, wal);
     let request = PhysicalRecordInitialization::new(format, placement, access, durability);
+    let request = match registry {
+        Some(registry) => request.with_journal_registry(registry),
+        None => request,
+    };
     let TransitionOutcome::Success(serving) = media.initialize_record_store(request).into_raw()
     else {
         panic!("record store initialization must succeed");

@@ -1,10 +1,10 @@
 use super::super::OrderedJournal;
 use super::{operation::*, outcome::*};
-use std::sync::Arc;
+use crate::physical_runtime::anchored_publication::{Recovery, Resume, Stopped, StoppedPoll};
+use crate::physical_runtime::PhysicalMutationHandle;
+
 #[must_use]
-pub struct OrderedJournalPublicationRecovery {
-    pub(super) shared: Arc<JournalPublicationShared>,
-}
+pub struct OrderedJournalPublicationRecovery(pub(super) Recovery<JournalPublication>);
 pub enum OrderedJournalPublicationResume {
     Committed(OrderedJournalCommitted),
     Ready {
@@ -19,117 +19,71 @@ pub enum OrderedJournalPublicationResume {
     Terminal(OrderedJournalPublicationObservation),
 }
 #[must_use]
-pub struct OrderedJournalStoppedPublication {
-    pub(super) shared: Arc<JournalPublicationShared>,
-    pub(super) custody: Option<Resource>,
-}
+pub struct OrderedJournalStoppedPublication(pub(super) Stopped<JournalPublication>);
 pub enum OrderedJournalStoppedPoll {
     Pending(OrderedJournalStoppedPublication),
     Settled(OrderedJournalPublicationObservation),
     Failed(OrderedJournalPublicationFailureCustody),
 }
+
 impl OrderedJournalPublicationRecovery {
     pub fn observe(&self) -> OrderedJournalPublicationObservation {
-        self.shared.observe()
+        self.0.publication.observe()
     }
+
     pub fn resume(self) -> OrderedJournalPublicationResume {
+        use OrderedJournalPublicationResume as Outcome;
         let observed = self.observe();
         if observed.terminal().is_some() {
-            if let Some(committed) = self.shared.readmit_committed() {
-                return OrderedJournalPublicationResume::Committed(committed);
-            }
-            return OrderedJournalPublicationResume::Terminal(observed);
+            return self
+                .0
+                .publication
+                .readmit_committed()
+                .map_or(Outcome::Terminal(observed), Outcome::Committed);
         }
-        let mut s = self.shared.state();
-        if s.endpoint_live {
-            drop(s);
-            return OrderedJournalPublicationResume::Busy(self);
-        }
-        if s.stopped {
-            let custody = s.returned.take();
-            s.endpoint_live = true;
-            drop(s);
-            let operation = OrderedJournalStoppedPublication {
-                shared: self.shared.clone(),
-                custody,
-            };
-            return OrderedJournalPublicationResume::Stopped {
-                operation,
+        match self.0.resume(false) {
+            Resume::Busy => Outcome::Busy(self),
+            Resume::Ready(operation) => Outcome::Ready {
+                operation: OrderedJournalPublicationOperation(operation),
                 recovery: self,
-            };
-        }
-        let Some(custody) = s.returned.take() else {
-            drop(s);
-            return OrderedJournalPublicationResume::Busy(self);
-        };
-        s.endpoint_live = true;
-        drop(s);
-        let operation = OrderedJournalPublicationOperation {
-            shared: self.shared.clone(),
-            custody: Some(custody),
-        };
-        OrderedJournalPublicationResume::Ready {
-            operation,
-            recovery: self,
+            },
+            Resume::Stopped(stopped) => Outcome::Stopped {
+                operation: OrderedJournalStoppedPublication(stopped),
+                recovery: self,
+            },
         }
     }
+
     /// Irreversibly fences advancement without lending a second endpoint.
     pub fn stop(self) -> Self {
-        self.shared.stop();
+        self.0.stop();
         self
     }
 }
+
 impl OrderedJournalStoppedPublication {
     pub fn observe(&self) -> OrderedJournalPublicationObservation {
-        self.shared.observe()
+        self.0.publication.observe()
     }
+
     pub fn request_cancellation(&self) {
-        let attempt = self.shared.state().attempt.upgrade();
-        if let Some(a) = attempt {
-            crate::physical_runtime::PhysicalMutationHandle::new(&a).request_cancellation();
+        if let Some(attempt) = self.0.publication.worker() {
+            PhysicalMutationHandle::new(&attempt).request_cancellation();
         }
     }
-    pub fn settle(mut self, journal: &OrderedJournal<'_>) -> OrderedJournalStoppedPoll {
-        if let Err(cause) = self.shared.require_receiver(journal) {
-            return OrderedJournalStoppedPoll::Failed(OrderedJournalPublicationFailureCustody {
-                stopped: self,
-                cause,
-            });
-        }
-        match self.shared.poll_terminal() {
-            Ok(false) => OrderedJournalStoppedPoll::Pending(self),
-            Ok(true) => {
-                if let Some(r) = self.custody.take() {
-                    let _ = r.terminate(Disposition::Stopped);
-                }
-                OrderedJournalStoppedPoll::Settled(self.observe())
+
+    pub fn settle(self, journal: &OrderedJournal<'_>) -> OrderedJournalStoppedPoll {
+        match self.0.settle(journal) {
+            StoppedPoll::Pending(stopped) => OrderedJournalStoppedPoll::Pending(Self(stopped)),
+            StoppedPoll::Settled(stopped) => {
+                OrderedJournalStoppedPoll::Settled(stopped.publication.observe())
             }
-            Err(cause) => {
+            StoppedPoll::Failed(stopped, cause) => {
                 OrderedJournalStoppedPoll::Failed(OrderedJournalPublicationFailureCustody {
-                    stopped: self,
+                    stopped: Self(stopped),
                     cause,
                 })
             }
-        }
-    }
-}
-impl Drop for OrderedJournalPublicationRecovery {
-    fn drop(&mut self) {
-        let abandoned = {
-            let mut s = self.shared.state();
-            s.recovery_alive = false;
-            s.returned.is_some()
-        };
-        if abandoned {
-            self.shared.stop();
-        }
-    }
-}
-impl Drop for OrderedJournalStoppedPublication {
-    fn drop(&mut self) {
-        self.shared.state().endpoint_live = false;
-        if let Some(r) = self.custody.take() {
-            let _ = r.terminate(Disposition::Stopped);
         }
     }
 }

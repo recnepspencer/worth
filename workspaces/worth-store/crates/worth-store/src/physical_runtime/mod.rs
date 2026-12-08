@@ -1,4 +1,5 @@
 mod admission;
+mod anchored_publication;
 mod anchored_records;
 mod artifact_family;
 mod availability;

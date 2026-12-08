@@ -2,7 +2,6 @@
 use super::*;
 use crate::physical_runtime::record_serving::{AnchoredRecordAppend, DurableRecordAppendFailure};
 use sha2::{Digest, Sha256};
-worth_proof::authority_marker!(OrderedJournalPublicationAuthority);
 mod admission;
 pub use admission::{
     OrderedJournalPublicationAdmission, OrderedJournalPublicationAdmissionProgress,
@@ -11,7 +10,6 @@ mod bundle;
 mod group_commit;
 mod operation;
 mod outcome;
-mod progression;
 mod recovery;
 mod settlement;
 mod staging;
@@ -84,7 +82,7 @@ impl OrderedJournal<'_> {
         loop {
             match operation.step(self) {
                 OrderedJournalPublicationStep::Pending(same) => {
-                    same.shared.wait();
+                    same.0.publication.wait();
                     operation = same;
                 }
                 OrderedJournalPublicationStep::Completed(done) => return Ok(done.published()),
