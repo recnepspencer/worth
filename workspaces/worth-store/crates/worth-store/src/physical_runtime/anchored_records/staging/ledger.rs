@@ -1,5 +1,5 @@
 //! The staging ledger's selected frame and authenticated predecessor chain.
-//! Every append writes a fixed-size table. Only finalization and abandoned
+//! Every append writes one bounded table. Only finalization and abandoned
 //! session cleanup walk the chain under a protected root.
 
 use std::collections::BTreeSet;
@@ -25,6 +25,7 @@ const LEDGER_NAME: &str = "store.anchored-staging";
 /// The payload of a ledger no session owns.
 pub(super) const EMPTY_LEDGER_PAYLOAD: &[u8] = b"worth.store.anchored-staging.empty.v1";
 pub(super) const MAXIMUM_STAGED_CHUNKS: usize = MAXIMUM_ANCHORED_RECORD_MEMBERS / 2;
+pub(super) const MAXIMUM_STAGE_BATCH_MEMBERS: usize = 256;
 
 pub(in crate::physical_runtime::anchored_records) fn ledger_name() -> AnchoredRecordName {
     AnchoredRecordName::new(LEDGER_NAME).expect("the staging ledger name is well formed")
@@ -144,14 +145,22 @@ impl LedgerRoster {
         generation: u64,
         members: &[AnchoredRecordMemberLocator],
     ) -> Result<Option<AnchoredRecordMemberLocator>, AnchoredRecordReadFailure> {
-        let (previous, chunk) = match members {
+        let (previous, chunks) = match members {
             [] => return Ok(None),
-            [chunk] if generation == 1 => (None, chunk),
-            [previous, chunk] if generation > 1 => (Some(*previous), chunk),
+            chunks if generation == 1 => (None, chunks),
+            [previous, chunks @ ..] if generation > 1 => (Some(*previous), chunks),
             _ => return Err(damaged()),
         };
-        if self.chunks.len() >= MAXIMUM_STAGED_CHUNKS || !self.chunks.insert(*chunk) {
+        if chunks.is_empty()
+            || chunks.len() > MAXIMUM_STAGE_BATCH_MEMBERS
+            || chunks.len() > MAXIMUM_STAGED_CHUNKS - self.chunks.len()
+        {
             return Err(damaged());
+        }
+        for chunk in chunks {
+            if !self.chunks.insert(*chunk) {
+                return Err(damaged());
+            }
         }
         Ok(previous)
     }

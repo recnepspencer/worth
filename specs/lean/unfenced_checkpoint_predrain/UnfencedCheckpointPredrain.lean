@@ -1,5 +1,5 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication.rs:47-119 sha256:df0b12ae51e0f97483cea38276ae9d905e3868bbdcaf6138078f2ab19f33f299
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication.rs:312-321 sha256:6bb17000a70dff5e16b0785cdb0b5cbe3cfaca7d243f0b501ed22a8773e76ea3
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication.rs:317-326 sha256:6bb17000a70dff5e16b0785cdb0b5cbe3cfaca7d243f0b501ed22a8773e76ea3
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay.rs:94-103 sha256:981a575257c1c14a8a905c101b682e181855e2851ad7802ad8e46e8f42311333
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay.rs:200-226 sha256:f2e0bf59a93ca43dd0a91d243582ca3e4f2816714467096ae5dab1f79bbd4899
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay.rs:234-285 sha256:7bcabf6c7378a9ed0a79a86f983518c42c8e6ecf5051518c59e2d591b103f554

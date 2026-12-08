@@ -19,6 +19,7 @@ mod obligations;
 mod refusals;
 mod release;
 mod rewrite;
+mod staged_anchors;
 mod wal_groups;
 use fixture::{payload, read_record, Home};
 

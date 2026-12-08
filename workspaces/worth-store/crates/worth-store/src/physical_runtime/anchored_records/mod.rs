@@ -68,7 +68,6 @@ mod membership;
 pub(in crate::physical_runtime) mod publication;
 mod read;
 mod staging;
-pub(super) use staging::is_staging_ledger;
 pub use staging::{
     AnchoredRecordStagedMember, AnchoredRecordStagingReclamation, AnchoredRecordStagingRefusal,
     AnchoredRecordStagingSession,

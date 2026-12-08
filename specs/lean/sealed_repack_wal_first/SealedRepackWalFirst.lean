@@ -16,7 +16,7 @@ Mirrors (worth-store)
   record_serving/lifecycle/serving_runtime/maintenance_checkpoint.rs
                                   maintenance checkpoints retained as witnesses
 
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/durable_preparation/prepared/wal_first.rs:22-100 sha256:799a80570bd22d76fcc905f02b1706d7f84c8ab72e713ed0160b91571ebee2fd
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/durable_preparation/prepared/wal_first.rs:22-95 sha256:e3403c8db39a6585178403f8551ea13f899aef56483547b6bae8f0a3f107354c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_staging.rs:82-92 sha256:197fb7f756748b7a5596253bd576dd8845fe5e33fa4d1582ef0ffeb691af3aa5
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/displaced_retirement/retirement_progression.rs:40-64 sha256:88c96a9e7d288c8d438b0533db088be6dad6e14f24528c0cf29c5a276d383ee3
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/displaced_retirement/retirement_progression.rs:145-154 sha256:de216634497921b23f8f9095ce8967aa53fca18099e92eed954c92d9164b633c
@@ -30,8 +30,9 @@ Model.
   selected segment rewrite of one page, `UnknownLegacy` content and no
   anchor. Every other rewrite (plain selected rewrites, extent copies,
   anchored rewrites), a duplicate admission, a planned or released batch,
-  a staging ledger advance, a blob or directory record stays on the
-  per-commit publication path.
+  or a blob or directory record stays on the per-commit publication path.
+  A staging ledger advance that keeps every route is an ordinary append.
+  Its full WAL barrier supplies durable custody before root publication.
 * Recovery. A pending WAL member is a list of keyed updates (`some` writes a
   page or placement, `none` removes a page from membership). Recovery folds
   every member after the published root's cutoff onto that root;
@@ -73,7 +74,6 @@ structure Prep where
   content : Content
   preservesCapacity : Bool
   retainsAllRoutes : Bool
-  selectsStagingLedger : Bool
   dataPlanned : Bool
   selectedRewrite : Bool
   rewritePages : Nat
@@ -101,7 +101,7 @@ def sealedRepackShape (p : Prep) : Bool :=
     && p.content == .unknownLegacy
 
 def commitsWalFirst (p : Prep) : Bool :=
-  p.fresh && p.preservesCapacity && p.retainsAllRoutes && !p.selectsStagingLedger && !p.dataPlanned
+  p.fresh && p.preservesCapacity && p.retainsAllRoutes && !p.dataPlanned
     && !p.rewriteAnchor && (ordinaryAppend p || sealedRepackShape p)
     && !p.blobKind && !p.derivedBasis && !p.releasedDrop
     && !p.releasedDirectory && !p.releasedControl && !p.reuseBasis
@@ -112,7 +112,6 @@ def base : Prep where
   content := .opaque
   preservesCapacity := true
   retainsAllRoutes := true
-  selectsStagingLedger := false
   dataPlanned := false
   selectedRewrite := false
   rewritePages := 0
@@ -131,8 +130,8 @@ def repack : Prep :=
 
 theorem ordinary_append_eligible : commitsWalFirst base = true := by decide
 theorem sealed_repack_eligible : commitsWalFirst repack = true := by decide
-theorem staging_ledger_requires_materialization :
-    commitsWalFirst { base with selectsStagingLedger := true } = false := by decide
+theorem staging_ledger_release_stays_on_media_path :
+    commitsWalFirst { base with retainsAllRoutes := false } = false := by decide
 
 /-- A plain selected segment rewrite of `n` pages stays on the publication path. -/
 theorem selected_rewrite_refused (n : Nat) :

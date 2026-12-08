@@ -68,12 +68,10 @@ impl PreparedPhysicalMutation {
                 batch,
                 materialization: _,
                 copy: None,
-            } => batch.anchor_advances.iter().all(|advance| {
-                advance.released.is_empty()
-                    // The staging receipt leaves an authoritative ledger on
-                    // media, so an unclean stop can reclaim every listed member.
-                    && !crate::physical_runtime::anchored_records::is_staging_ledger(advance.name)
-            }),
+            } => batch
+                .anchor_advances
+                .iter()
+                .all(|advance| advance.released.is_empty()),
             PreparedPhysicalMutationData::Unplanned { copy: Some(_), .. }
             | PreparedPhysicalMutationData::Planned { .. } => false,
         };

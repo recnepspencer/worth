@@ -50,14 +50,26 @@ created one is kept when a root reaches it.
     first registered root, loses a frame a registered reader reads.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_liveness.rs:36-96 sha256:6788630d341a2fdf452904d3d17650ec3427859df124bb705e0570a845204db2
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_liveness.rs:103-199 sha256:807cc8c161bb06aec7562db81fc055b707e390271386a84ed7e332d1e8f497bf
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication.rs:222-227 sha256:d8f0fbe85c22810cde919a87a5689f6a2c5c1d573208f71d038e8207959efd43
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_liveness.rs:36-106 sha256:6632b1bea7439266837923efb6570be143dfc6b50183c832f6fcac31aa4ffadb
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_liveness.rs:113-209 sha256:807cc8c161bb06aec7562db81fc055b707e390271386a84ed7e332d1e8f497bf
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication/root_retention.rs:83-122 sha256:703f57376687b433b9af8c9aa8c71cc74bea61316b8760639595249f3e343fe8
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication.rs:224-230 sha256:9b1a67538f4626cf0120c81b60b2b63025b69a57bee9b2f88a24467fdf89dc16
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication.rs:229-235 sha256:9b1a67538f4626cf0120c81b60b2b63025b69a57bee9b2f88a24467fdf89dc16
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/superseded_frames.rs:60-93 sha256:d67f98a869b0825be74a311badca180b826315f26ce560e7d6f6f49bdbdc5a3b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/stability/retention/registrations/reach_projection.rs:59-76 sha256:a90711c639e755b29606bc429936d787221cb4985b00b764ac406bbe51fcbb9f
 
 namespace IntermediateReaderRetention
+
+/-- The collapse only queues retirement for a segment that had a file before
+writeback or that writeback kept. -/
+def queuesInlineRetirement (created written : Bool) : Bool :=
+  !created || written
+
+theorem skipped_staged_segment_has_no_retirement_debt :
+    queuesInlineRetirement true false = false := by decide
+
+theorem prior_segment_stays_eligible_for_retirement :
+    queuesInlineRetirement false false = true := by decide
 
 /-- What decoded staged blocks name, and which kinds the walk records
 without reading them. -/

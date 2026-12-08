@@ -4,6 +4,7 @@ use super::*;
 use crate::physical_runtime::anchored_publication::retention::{
     reclaim_before_write, CaptureWait, ReclamationFailure,
 };
+use crate::physical_runtime::durability::WalCommitRequirement;
 use crate::physical_runtime::record_serving::{
     DurableRecordAppendFailure, PreparedDurableRecordAppend,
 };
@@ -124,7 +125,14 @@ pub(super) fn submit_next(
     }
     match prepared {
         PreparedDurableRecordAppend::Prepared(prepared) => {
-            prepared.start_anchored_step(step);
+            // A staged receipt survives loss of the serving root. A full
+            // WAL barrier keeps both the ledger link and its earlier data.
+            let durability = if staging && kind == AnchoredRecordStepKind::Anchor {
+                WalCommitRequirement::FullSync
+            } else {
+                WalCommitRequirement::StoreDefault
+            };
+            prepared.start_anchored_step(step, durability);
         }
         PreparedDurableRecordAppend::Terminal(fact) => step.finish(&fact, None),
     }

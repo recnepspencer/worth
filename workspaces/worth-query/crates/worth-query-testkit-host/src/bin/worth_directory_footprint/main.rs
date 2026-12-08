@@ -1,4 +1,5 @@
 //! Release diagnostic for a public Directory Home with two maintained posting indexes.
+#![forbid(unsafe_code)]
 #![recursion_limit = "256"]
 mod allocation;
 mod directory;
@@ -29,17 +30,31 @@ fn main() {
     let count = environment("WORTH_PROFILE_DOCUMENTS", 1000);
     let edits = environment("WORTH_PROFILE_EDIT_WIDTH", 1);
     let cycles = environment("WORTH_PROFILE_CYCLES", 20);
+    let commits = std::env::var("WORTH_PROFILE_DIRECT_COMMITS")
+        .ok()
+        .map(|value| value.parse().unwrap());
     let batch = environment("WORTH_PROFILE_INGEST_BATCH", count);
     allocation::start();
-    println!("documents={count} ingest_batch={batch} edit_width={edits} cycles={cycles}");
-    exercise(count, batch, edits, cycles);
+    println!("documents={count} ingest_batch={batch} edit_width={edits} cycles={cycles} direct_commits={commits:?}");
+    exercise(
+        count,
+        batch,
+        edits,
+        commits.map_or(Edits::Branch(cycles), Edits::Direct),
+    );
 }
 
 fn environment(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().unwrap())
 }
 
-fn exercise(count: u64, batch: u64, edits: u64, cycles: u64) {
+#[derive(Clone, Copy)]
+enum Edits {
+    Branch(u64),
+    Direct(u64),
+}
+
+fn exercise(count: u64, batch: u64, edits: u64, workload: Edits) {
     assert!((1..=count).contains(&edits) && batch > 0);
     let directory = ProfileDirectory::open_fresh();
     let path = directory.path();
@@ -48,7 +63,7 @@ fn exercise(count: u64, batch: u64, edits: u64, cycles: u64) {
     let home = stage("open empty", path, &clock, || {
         open(path, &clock, close_checkpoint_only)
     });
-    {
+    let revision = {
         let session = home.local_session(local_owner(), &clock).unwrap();
         stage("ingest", path, &clock, || {
             for first in (1..=count).step_by(batch as usize) {
@@ -74,7 +89,27 @@ fn exercise(count: u64, batch: u64, edits: u64, cycles: u64) {
             assert_eq!(session.query(term("sentinel")).unwrap()[0].id, 1);
             index
         });
-        measure_cycles(&session, path, &clock, edits, cycles);
+        let revision = match workload {
+            Edits::Branch(cycles) => {
+                measure_cycles(&session, path, &clock, edits, cycles);
+                cycles
+            }
+            Edits::Direct(commits) => {
+                stage("direct commits", path, &clock, || {
+                    for revision in 1..=commits {
+                        session
+                            .run(EditDocuments {
+                                collection: COLLECTION.into(),
+                                first: 1,
+                                count: edits,
+                                revision,
+                            })
+                            .unwrap();
+                    }
+                });
+                commits
+            }
+        };
         if std::env::var_os("WORTH_PROFILE_CENSUS").is_some() {
             println!(
                 "Native owner census: {:?}",
@@ -82,13 +117,14 @@ fn exercise(count: u64, batch: u64, edits: u64, cycles: u64) {
                     .inspect_retained_storage(&session.fresh_scope())
             );
         }
-        let key = expected_probe(cycles);
+        let key = expected_probe(revision);
         assert_reads(
-            cycles,
+            revision,
             session.query(trigram(key)).unwrap(),
             session.query(term(key)).unwrap(),
         );
-    }
+        revision
+    };
     let uncovered_head = close_checkpoint_only.then(|| {
         let before = home
             .inspect_checkpoint(DEFAULT_HOST_EXECUTION_POLICY)
@@ -97,7 +133,7 @@ fn exercise(count: u64, batch: u64, edits: u64, cycles: u64) {
         assert!(before.pending.is_none());
         before.journals[0].head
     });
-    let covered = stage("close", path, &clock, || {
+    let (closed, covered) = stage("close", path, &clock, || {
         let closed = home
             .close_with(WorthQueryHomeCloseOptions::DEFAULT)
             .unwrap();
@@ -119,9 +155,9 @@ fn exercise(count: u64, batch: u64, edits: u64, cycles: u64) {
             );
         }
         println!("close checkpoint selected: {selected:?}");
-        closed.reclaim();
-        covered
+        (closed, covered)
     });
+    stage("reclaim", path, &clock, || closed.reclaim());
     let home = stage("reopen", path, &clock, || {
         open(path, &clock, close_checkpoint_only)
     });
@@ -131,9 +167,9 @@ fn exercise(count: u64, batch: u64, edits: u64, cycles: u64) {
             .unwrap();
         assert_eq!(inspection.journals[0].covered, covered);
         let session = home.local_session(local_owner(), &clock).unwrap();
-        let key = expected_probe(cycles);
+        let key = expected_probe(revision);
         assert_reads(
-            cycles,
+            revision,
             session.query_indexed(trigram(key)).unwrap(),
             session.query_indexed(term(key)).unwrap(),
         );

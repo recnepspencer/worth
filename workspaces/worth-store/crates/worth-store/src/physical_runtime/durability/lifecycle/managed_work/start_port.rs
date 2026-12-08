@@ -26,7 +26,13 @@ impl PhysicalMutationStartPort {
         durability: crate::physical_runtime::durability::WalCommitRequirement,
     ) -> Self {
         self.orders_behind_pending_publication = true;
-        self.wal_commit_requirement = durability;
+        self.with_wal_commit_requirement(durability)
+    }
+    pub(in crate::physical_runtime) fn with_wal_commit_requirement(
+        mut self,
+        durability: crate::physical_runtime::durability::WalCommitRequirement,
+    ) -> Self {
+        self.wal_commit_requirement = self.wal_commit_requirement.max(durability);
         self
     }
     pub(in crate::physical_runtime) fn orders_behind_pending_publication(&self) -> bool {

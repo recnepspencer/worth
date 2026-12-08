@@ -137,14 +137,23 @@ fn reopening_after_uncommitted_staging_keeps_the_value_and_reclaims_the_ledger()
     let mut stale_session = records
         .begin_staging(target(), 1, placement(), deadline())
         .unwrap();
-    let stale_member = stale_session
-        .stage(&records, isolated_chunk(1, CHUNK), None)
+    let mut first_batch = stale_session
+        .stage_batch(
+            &records,
+            vec![inline_member(1, KIB), inline_member(2, KIB)],
+            None,
+        )
         .unwrap();
+    let stale_member = first_batch.remove(0);
     stale_session
-        .stage(&records, isolated_chunk(2, CHUNK), None)
+        .stage_batch(
+            &records,
+            vec![inline_member(3, KIB), inline_member(4, KIB)],
+            None,
+        )
         .unwrap();
     let ledgered = ledger_records(&serving);
-    drop(records);
+    assert_eq!(ledgered.len(), 6, "two ledger frames and four members");
     let _closed = serving.close();
 
     let serving = reopen(directory.path());

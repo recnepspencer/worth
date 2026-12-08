@@ -219,8 +219,13 @@ fn cancelled_complete_capture_releases_the_staged_prefix_and_can_retry() {
             bytes: ExecutionImmutableBytes,
         ) -> Result<(), RelationalCheckpointMemberRefusal> {
             self.staging.place(kind, locator, bytes)?;
+            self.staging.flush()?;
             self.cancellation.cancel();
             Ok(())
+        }
+
+        fn flush(&mut self) -> Result<(), RelationalCheckpointMemberRefusal> {
+            self.staging.flush()
         }
     }
 

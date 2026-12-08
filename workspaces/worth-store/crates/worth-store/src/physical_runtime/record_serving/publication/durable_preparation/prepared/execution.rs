@@ -19,11 +19,13 @@ impl PreparedPhysicalMutation {
     }
 
     pub(in crate::physical_runtime) fn start_anchored_step(
-        self,
+        mut self,
         step: std::sync::Arc<
             crate::physical_runtime::anchored_records::publication::step_custody::AcceptedStep,
         >,
+        durability: crate::physical_runtime::durability::WalCommitRequirement,
     ) -> crate::physical_runtime::PhysicalMutationHandle {
+        self.start = self.start.clone().with_wal_commit_requirement(durability);
         let start = self.start.clone();
         start.start_registered(
             self,

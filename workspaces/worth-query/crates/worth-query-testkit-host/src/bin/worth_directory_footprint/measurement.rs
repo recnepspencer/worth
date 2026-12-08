@@ -59,7 +59,46 @@ pub(super) fn stage<T>(
         disk.bytes(),
         elapsed.as_millis()
     );
+    report_artifacts(label, path);
     output
+}
+
+fn report_artifacts(label: &str, path: &Path) {
+    if std::env::var_os("WORTH_PROFILE_ARTIFACTS").is_none() {
+        return;
+    }
+    let mut families = BTreeMap::new();
+    collect_artifacts(path, &mut families);
+    println!("{label} artifacts (files, bytes): {families:?}");
+}
+
+fn collect_artifacts(path: &Path, families: &mut BTreeMap<String, (u64, u64)>) {
+    for entry in path.read_dir().unwrap() {
+        let entry = entry.unwrap();
+        let metadata = entry.metadata().unwrap();
+        if metadata.is_dir() {
+            collect_artifacts(&entry.path(), families);
+        } else {
+            let name = entry.file_name().into_string().unwrap();
+            let (stem, extension) = name.rsplit_once('.').unwrap_or((&name, ""));
+            // Keep the canonical file family and extension, folding numbered artifacts.
+            let family = stem
+                .split('-')
+                .filter(|part| {
+                    part.len() != 16 || !part.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+                .collect::<Vec<_>>()
+                .join("-");
+            let key = if extension.is_empty() {
+                family
+            } else {
+                format!("{family}.{extension}")
+            };
+            let (files, bytes) = families.entry(key).or_default();
+            *files += 1;
+            *bytes += metadata.len();
+        }
+    }
 }
 
 fn subtree_bytes(path: &Path) -> u64 {
