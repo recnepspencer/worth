@@ -3,8 +3,7 @@ use worth_store_physical_backend::QualifiedFilesystemMedia;
 use crate::physical_runtime::durability::{
     rebuild_idempotency, reopen_wal_inventory, CheckpointCustodyCandidate, CheckpointCustodyOrigin,
     PhysicalDurabilityRuntimeOwner, PhysicalWalBindingReopenCutoff, PhysicalWalRuntimeOwner,
-    PreparedRecoveredCheckpointCustody, ReopenedPhysicalBindingCompaction,
-    ReopenedPhysicalDurabilityRuntimeOwner,
+    ReopenedPhysicalBindingCompaction, ReopenedPhysicalDurabilityRuntimeOwner,
 };
 use crate::physical_runtime::{
     PhysicalBindingCompactionReopenFailure, PhysicalIdempotencyReopenFailure,
@@ -20,13 +19,11 @@ pub(in crate::physical_runtime) struct PhysicalDurabilityReopenBasis {
     checkpoint_custody_origin: CheckpointCustodyOrigin,
 }
 
-/// The selected checkpoint as ordinary open read it, the custody open
-/// verified against the loaded root, and any C.8 recovered custody.
+/// The selected checkpoint and its custody candidate against the loaded root.
 pub(in crate::physical_runtime) struct OpenedCheckpointCustody {
     pub(in crate::physical_runtime) checkpoint:
         Result<ReopenedPhysicalBindingCompaction, PhysicalBindingCompactionReopenFailure>,
     pub(in crate::physical_runtime) candidate: CheckpointCustodyCandidate,
-    pub(in crate::physical_runtime) recovered: Option<PreparedRecoveredCheckpointCustody>,
 }
 
 pub(in crate::physical_runtime) struct ReopenedPhysicalDurabilityOwners {
@@ -46,7 +43,7 @@ pub enum PhysicalDurabilityStateReopenFailure {
     Wal(PhysicalWalOpenFailure),
     Idempotency(PhysicalIdempotencyReopenFailure),
     /// The current root carries a tier anchor whose clean reopen custody the
-    /// retained WAL suffix does not admit; C.8 recovery must install it.
+    /// retained WAL suffix does not admit; recovery must install it.
     RecoveredCheckpointCustodyRequired,
 }
 
@@ -138,15 +135,6 @@ pub(in crate::physical_runtime) fn reopen_durability_basis(
         retirement_spans,
     )
     .map_err(PhysicalDurabilityStateReopenFailure::Idempotency)?;
-    if let Some(pending) = custody
-        .recovered
-        .as_ref()
-        .and_then(|custody| custody.pending_wal_release())
-    {
-        rebuilt
-            .reconcile_verified_pending_release(pending)
-            .map_err(PhysicalDurabilityStateReopenFailure::Idempotency)?;
-    }
     let wal = PhysicalWalRuntimeOwner::from_reopened(
         media,
         runtime,

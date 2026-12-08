@@ -35,7 +35,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_abort::assert_resume_abandoned,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,

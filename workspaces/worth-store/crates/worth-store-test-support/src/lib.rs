@@ -34,9 +34,7 @@ pub mod harness;
 mod prebuilt_executable;
 mod test_directory;
 
-pub use prebuilt_executable::{
-    IndependentExecutable, PrebuiltExecutableRefusal, FRESH_PROCESS_RECOVERY, STORE_INSPECTOR,
-};
+pub use prebuilt_executable::{IndependentExecutable, PrebuiltExecutableRefusal, STORE_INSPECTOR};
 pub use test_directory::TemporaryDirectory;
 
 #[cfg(feature = "boundary-fixtures")]

@@ -7,13 +7,11 @@ use crate::physical_blob_journeys::blob_abort::*;
 use worth_store_physical_format::decode_blob_record;
 
 use {
-    crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::admitted_blob_scope_for_replay_boundary,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
     worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
 };
 
@@ -102,8 +100,7 @@ fn abort_is_durable_terminal_but_preserves_selected_bytes_and_read_pins() {
     drop(held);
     serving.close();
 
-    recover_closed_store(directory.path());
-    let reopened = serving_from_open(directory.path());
+    let reopened = crate::blob_crash::recovery::recover_store(directory.path());
     assert_resume_abandoned(&reopened, token, &scope);
     assert_eq!(selected_blob_records(&reopened), after);
     reopened.close();

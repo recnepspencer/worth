@@ -1,14 +1,12 @@
 use worth_store_physical_format::decode_blob_record;
 
 use {
-    crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_abort::deadline,
     crate::physical_blob_journeys::blob_reclaim::abandoned_prefix,
     crate::physical_blob_journeys::blob_reclaim::request,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
     worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
 };
 
@@ -262,8 +260,7 @@ fn sealed_original_drop_no_effect_is_cleaned_through_ordinary_reclaim() {
         );
     }
     serving.close();
-    recover_closed_store(directory.path());
-    let serving = serving_from_open(directory.path());
+    let serving = crate::blob_crash::recovery::recover_store(directory.path());
     assert!(selected_blob_records(&serving)
         .iter()
         .any(|(record, bytes)| {

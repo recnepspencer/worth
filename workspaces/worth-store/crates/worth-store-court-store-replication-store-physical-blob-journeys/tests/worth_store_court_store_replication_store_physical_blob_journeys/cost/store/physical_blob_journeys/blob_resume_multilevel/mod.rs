@@ -2,13 +2,11 @@
 use crate::physical_blob_journeys::blob_resume_multilevel::*;
 
 use {
-    crate::blob_crash::recovery::recover_closed_store_with_profile,
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_crash::resume_token_path,
     crate::physical_blob_journeys::blob_crash::SCOPE_KEY,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
-    worth_store_testkit_store::fixture::serving_from_open,
 };
 
 /// Scheduled process proof of the 4096-entry leaf boundary and selected
@@ -24,8 +22,7 @@ fn killed_interior_root_resumes_exact_selected_tree() {
         &std::fs::read(resume_token_path(&world.root)).unwrap(),
     )
     .expect("the writer's sidecar is only a reference to selected claims");
-    recover_closed_store_with_profile(&world.root, "c11-blob-multilevel-v1");
-    let serving = serving_from_open(&world.root);
+    let serving = crate::blob_crash::recovery::recover_store(&world.root);
     let before = crate::physical_blob_journeys::blob_resume_multilevel::inventory::selected(
         &serving,
         world.session,

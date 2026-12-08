@@ -22,7 +22,6 @@ impl PhysicalCurrentRootOwner {
     ) -> Self {
         let ServingCheckpointCustody {
             origin,
-            recovered,
             release_allocation,
             release_ledger,
         } = serving_custody;
@@ -32,7 +31,7 @@ impl PhysicalCurrentRootOwner {
         let committed_snapshot = Arc::new(arc_swap::ArcSwap::from_pointee(
             CommittedRoot::on_media(current_root.clone()),
         ));
-        let owner = Self {
+        Self {
             runtime_identity: runtime.submission.runtime_identity(),
             recovery_allocation,
             release_allocation,
@@ -60,10 +59,6 @@ impl PhysicalCurrentRootOwner {
             publication,
             rewrite_growth: Mutex::new(HashMap::new()),
             displaced: Mutex::new(HashMap::new()),
-        };
-        if let Some(recovered) = recovered {
-            owner.install_recovered_checkpoint_custody(recovered);
         }
-        owner
     }
 }

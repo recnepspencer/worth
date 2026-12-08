@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+mod rebuilt;
+
 use worth_store_physical_backend::QualifiedFilesystemMedia;
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
@@ -25,7 +27,6 @@ use super::PhysicalNamespaceDurableCheckpointGeneration;
 
 mod checkpoint_compaction;
 mod group_validation;
-mod rebuilt;
 mod retirement_gap;
 #[cfg(test)]
 #[path = "bootstrap/tests.rs"]
@@ -50,7 +51,6 @@ pub enum PhysicalIdempotencyReopenFailure {
     LeaseIssuedAfterDurableGeneration,
     WalTailDiscontinuity,
     WalBindingConflict,
-    PendingReleaseBindingMismatch,
     GroupMemberCountMismatch,
     GroupOrdinalMismatch,
     GroupMembershipMismatch,

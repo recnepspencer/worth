@@ -23,7 +23,6 @@ pub(crate) use {
 };
 
 pub(crate) use {
-    crate::blob_crash::recovery::recover_closed_store,
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
     crate::physical_blob_journeys::blob_crash::kill_at,
     crate::physical_blob_journeys::blob_crash::marker_path,
@@ -33,7 +32,6 @@ pub(crate) use {
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization,
-    worth_store_testkit_store::fixture::serving_from_open,
     worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
 };
 
@@ -62,8 +60,7 @@ pub(crate) fn assert_cleanup_reopens_and_retires_exact_metadata_once(role: &'sta
 
     // The independent C8 executable must finish the typed cleanup Intent,
     // whether or not its selected selector was synced before the kill.
-    recover_closed_store(&world.root);
-    let serving = serving_from_open(&world.root);
+    let serving = crate::blob_crash::recovery::recover_store(&world.root);
     let selected = selected_blob_records(&serving);
     assert!(
         !selected.iter().any(|(record, _)| {
@@ -99,8 +96,7 @@ pub(crate) fn assert_cleanup_reopens_and_retires_exact_metadata_once(role: &'sta
     );
     serving.close();
 
-    recover_closed_store(&world.root);
-    let reopened = serving_from_open(&world.root);
+    let reopened = crate::blob_crash::recovery::recover_store(&world.root);
     assert_eq!(
         reopened.certification_charged_growth_bytes(),
         after_reserved,

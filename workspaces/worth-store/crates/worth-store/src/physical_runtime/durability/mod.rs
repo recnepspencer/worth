@@ -7,22 +7,14 @@ mod evidence_projection;
 mod grouping;
 mod lifecycle;
 mod mutation;
-#[cfg(all(
-    test,
-    feature = "recovery-runtime-owner",
-    feature = "certification-test-authority"
-))]
-pub(in crate::physical_runtime) use mutation::with_conflicting_binding_history;
 mod observation;
 mod publication;
 pub(in crate::physical_runtime) use publication::RetirementClaim;
 pub use publication::{ReleaseCertificateCapacityDenial, SelectedReleaseHeadDenial};
 mod retention;
 mod root_state;
-#[cfg(any(test, feature = "recovery-runtime-owner"))]
+#[cfg(test)]
 pub(in crate::physical_runtime) use retention::decode_retirement;
-#[cfg(feature = "recovery-runtime-owner")]
-pub(in crate::physical_runtime) use retention::payload_is_retirement;
 pub(in crate::physical_runtime) use retention::PendingPublicationLease;
 pub(in crate::physical_runtime) use retention::PhysicalPublicationAdmission;
 pub(in crate::physical_runtime) use retention::PhysicalPublicationAdmissionDenial;
@@ -188,11 +180,6 @@ pub use mutation::{
     RootReplacedPhysicalMutationMembers, StoreCommitDurability, WalAppendedPhysicalMutation,
     WalDurablePhysicalMutation, WalRangeReservedPhysicalMutation,
 };
-#[cfg(feature = "recovery-runtime-owner")]
-pub(in crate::physical_runtime) use mutation::{
-    DecodedPhysicalMutationBindingRecord, PersistedPhysicalMutationFate,
-    PhysicalBindingCompactionRecordDecodeDenial, PhysicalPersistedBindingDecodeDenial,
-};
 pub(in crate::physical_runtime) use mutation::{
     TerminalHeadNoRetryClaim, TerminalHeadRetryClaimDenial,
 };
@@ -204,8 +191,6 @@ pub(in crate::physical_runtime) use observation::{
 };
 #[cfg(feature = "certification-test-authority")]
 pub use publication::CertificationReleaseHeadObservation;
-#[cfg(feature = "recovery-runtime-owner")]
-pub(in crate::physical_runtime) use publication::RecoveredReleaseLedgerDenial;
 pub(in crate::physical_runtime) use publication::SupersededCommittedFrames;
 pub(in crate::physical_runtime) use publication::{
     publish_manifest_residue_candidate, publish_retirement_candidate, replace_root_candidate,
@@ -220,10 +205,10 @@ pub(in crate::physical_runtime) use publication::{
     PhysicalReconciledReclaimDescriptorFate, PhysicalRootPublicationIdentity,
     PhysicalRootPublicationPreparationFailure, PhysicalRootPublicationPreparationNotStartedCause,
     PhysicalRootPublicationTransition, PhysicalRootPublicationWorkFailure,
-    PhysicalRootPublicationWorkPort, PreparedRecoveredCheckpointCustody,
-    ReleaseCertificateCapacityLease, ReleaseHeadCapacityCharge, ReleasedDropSourceCaptureDenial,
-    RootCandidateSynchronizationFailure, SelectedCheckpointCustodySnapshot,
-    SelectedOriginalDropProof, SelectedReleaseHeadBasis, ServingCheckpointCustody,
+    PhysicalRootPublicationWorkPort, ReleaseCertificateCapacityLease, ReleaseHeadCapacityCharge,
+    ReleasedDropSourceCaptureDenial, RootCandidateSynchronizationFailure,
+    SelectedCheckpointCustodySnapshot, SelectedOriginalDropProof, SelectedReleaseHeadBasis,
+    ServingCheckpointCustody,
 };
 #[cfg(feature = "certification-test-authority")]
 pub(in crate::physical_runtime) use publication::{

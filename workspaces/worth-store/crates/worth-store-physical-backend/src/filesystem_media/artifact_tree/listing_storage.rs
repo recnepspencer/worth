@@ -69,44 +69,6 @@ fn qualified_requirement(_: usize) -> Option<ArtifactTreeListingStorageRequireme
     None
 }
 
-#[cfg(all(windows, feature = "recovery-runtime-owner"))]
-pub(super) fn provider_iterator_storage(path: &std::path::PathBuf) -> Option<(u64, u64)> {
-    use std::{
-        alloc::Layout,
-        mem::size_of,
-        path::{Component, PathBuf},
-    };
-    let encoded = u64::try_from(path.as_os_str().len()).ok()?;
-    let capacity = u64::try_from(path.capacity()).ok()?;
-    let components = u64::try_from(path.components().count()).ok()?;
-    let reconstructed = encoded.checked_add(2)?.checked_mul(2)?.max(8);
-    let component_capacity = components.checked_add(1)?.checked_mul(2)?.max(4);
-    let component_size = u64::try_from(size_of::<Component<'_>>()).ok()?;
-    let arc = Layout::new::<[usize; 2]>()
-        .extend(Layout::new::<PathBuf>())
-        .ok()?
-        .0
-        .pad_to_align();
-    let arc = u64::try_from(arc.size()).ok()?;
-    let join = encoded
-        .checked_mul(2)?
-        .checked_add(reconstructed.checked_mul(2)?)?
-        .checked_add(
-            component_capacity
-                .checked_mul(2)?
-                .checked_mul(component_size)?,
-        )?;
-    // Pinned std to_u16s reserves encoded bytes + 1 units, not UTF-16 length.
-    let search = encoded
-        .checked_add(reconstructed)?
-        .checked_add(encoded.checked_add(3)?.checked_mul(2)?)?
-        .checked_add(arc)?;
-    Some((
-        capacity.checked_add(join.max(search))?,
-        encoded.checked_add(arc)?,
-    ))
-}
-
 #[cfg(windows)]
 fn qualified_requirement(maximum_entries: usize) -> Option<ArtifactTreeListingStorageRequirement> {
     use super::ArtifactTreeDirectoryEntry;

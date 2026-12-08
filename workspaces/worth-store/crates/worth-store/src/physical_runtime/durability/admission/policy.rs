@@ -276,11 +276,6 @@ impl PhysicalDurabilityPolicyIdentity {
     pub const fn bytes(self) -> [u8; 32] {
         self.0
     }
-
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(in crate::physical_runtime) const fn from_recovery_binding(bytes: [u8; 32]) -> Self {
-        Self(bytes)
-    }
 }
 
 pub struct AdmittedPhysicalDurabilityPolicy {

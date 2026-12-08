@@ -21,8 +21,6 @@ mod mutation_ownership_process;
 mod namespace_confinement;
 mod operation_contract;
 mod operation_outcome;
-#[cfg(feature = "recovery-runtime-owner")]
-mod resident_read;
 mod root_qualification;
 mod sealed_wal_frame_write;
 mod serving_close;

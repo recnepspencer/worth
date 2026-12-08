@@ -10,7 +10,6 @@ not (
     test(media_fault_ops::host_checkpoint_media_fault_sweep) +
     test(media_fault_ops::host_continuation_media_fault_sweep) +
     (test(adversarial::) & (test(_io_kills::) + test(seam_kill_sweep::) + test(recovery_interruption_oracle::) + test(cumulative_oracle::))) +
-    test(certificate_roster_scale::) +
     test(=process::application::consumer_acceptance::cad_brep_kernel::sparse_incidence_dst::seeded_cold_incidence_matches_hydrated_directory_across_reopens)
 )
 '''
@@ -47,14 +46,5 @@ test(every_media_operation_of_a_member_carrying_replacement_recovers_to_one_whol
 test(every_media_operation_of_an_anchored_publication_recovers_to_the_old_or_new_value) +
 test(pending_successors_of_a_generation_with_a_resume_frontier_recover_to_a_terminal_head)
 '''
-threads-required = "num-test-threads"
-slow-timeout = { period = "60s", terminate-after = 30 }
-
-# Scheduled maximum-roster proof: 64 chunks, 63 partial drops, one checkpoint,
-# one C8 recovery and a Serving rejoin/checkpoint (not an ordinary scenario).
-# Under continuous builds it passed in 732.6 s (8.34 s/drop, 196 s ingest),
-# leaving 59% of this dedicated 1,800 s guard unused.
-[[profile.default.overrides]]
-filter = 'test(=cost::recovery_runtime::production_entry::certified_release_serving::certificate_roster_scale::maximum_certificate_roster_checkpoints_recovers_and_rejoins)'
 threads-required = "num-test-threads"
 slow-timeout = { period = "60s", terminate-after = 30 }

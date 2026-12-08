@@ -59,20 +59,6 @@ impl PhysicalWorkAdmission {
         admitted
     }
 
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(in crate::physical_runtime) fn admit_recovery(
-        owner: &PhysicalWorkSubmissionOwner,
-        receipt: PhysicalWorkSubmissionReceipt,
-        physical: &PhysicalWorkAdmissionAuthority,
-    ) -> Result<AdmittedPhysicalWork, PhysicalWorkPreEffectDenial> {
-        let identity = receipt.identity();
-        let admitted = admit_declared(owner, receipt, physical, None);
-        if admitted.is_err() {
-            owner.cancel_before_dispatch(identity);
-        }
-        admitted
-    }
-
     pub(in crate::physical_runtime) fn require_current(
         owner: &PhysicalWorkSubmissionOwner,
         intent: &PhysicalWorkIntent,
@@ -83,19 +69,6 @@ impl PhysicalWorkAdmission {
             intent.identity(),
             intent.signal_profile(),
             Some(health),
-        )
-    }
-
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(in crate::physical_runtime) fn require_current_recovery(
-        owner: &PhysicalWorkSubmissionOwner,
-        intent: &PhysicalWorkIntent,
-    ) -> Result<(), PhysicalWorkPreEffectDenial> {
-        require_current_identity(
-            owner.state(),
-            intent.identity(),
-            intent.signal_profile(),
-            None,
         )
     }
 

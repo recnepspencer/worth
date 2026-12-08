@@ -1,5 +1,6 @@
 use crate::physical_runtime::{
-    record_serving::residency::artifact_tree::PhysicalRecordArtifactTree, ServingPhysicalRuntime,
+    record_serving::residency::artifact_tree::layout::RecordArtifactDirectories,
+    ServingPhysicalRuntime,
 };
 
 use super::{
@@ -85,7 +86,7 @@ pub(super) fn publish(
         report.recovered_generation = director.recovery_base().0.generation();
     }
     report.recovered_generation = director.recovery_base().0.generation();
-    let artifacts = PhysicalRecordArtifactTree::new(media);
+    let artifacts = RecordArtifactDirectories::shared();
     let markers = std::mem::take(obligations).settle(
         media,
         report,

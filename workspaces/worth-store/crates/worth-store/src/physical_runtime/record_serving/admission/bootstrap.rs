@@ -92,33 +92,6 @@ pub enum RecordBootstrapDenial {
     PhysicalRecordFormatMismatch(PhysicalRecordFormatMismatch),
     CurrentRootDamaged,
     RecoveredCheckpointCustodyMismatch,
-    #[cfg(feature = "recovery-runtime-owner")]
-    RecoveredHeadWitnessOwnerMismatch,
-    #[cfg(feature = "recovery-runtime-owner")]
-    RecoveredHeadWitnessPostureMismatch,
-    #[cfg(feature = "recovery-runtime-owner")]
-    RecoveredWalRead(crate::physical_runtime::FundedRecoveryWalReadFailure),
-    #[cfg(feature = "recovery-runtime-owner")]
-    RecoveredCheckpointRead(
-        worth_store_physical_backend::RecoveryDiscoveryAllocationFailure<
-            crate::physical_runtime::PhysicalRecoveryObservationAllocationDenial,
-        >,
-    ),
-    #[cfg(feature = "recovery-runtime-owner")]
-    RecoveredCheckpointObservationUnavailable(
-        worth_store_physical_backend::RecoveryFilesystemQualificationError,
-    ),
-    #[cfg(feature = "recovery-runtime-owner")]
-    RecoveredHeadRead(
-        worth_store_physical_backend::RecoveryDiscoveryAllocationFailure<
-            crate::physical_runtime::PhysicalRecoveryObservationAllocationDenial,
-        >,
-    ),
-    #[cfg(feature = "recovery-runtime-owner")]
-    RecoveredHeadObservationUnavailable(
-        worth_store_physical_backend::RecoveryFilesystemQualificationError,
-    ),
-    RecoveredCustodyResident(crate::physical_runtime::PhysicalRecoveryRejoinResidentDenial),
     RecoveredResidencyStoreMismatch,
     RecoveredResidencyPolicyMismatch,
     FreeSpaceManifestDamaged,

@@ -158,22 +158,6 @@ impl MutationOwnershipLease {
         )
     }
 
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(super) fn try_acquire_existing(
-        owner: MediaOwnerIdentity,
-        namespace_directory: &NamespaceDirectoryHandle,
-        boundary: &super::media_boundary::MediaOperationBoundary,
-    ) -> Result<Self, super::owner_admission_effect::MutationOwnershipAcquisitionFailure> {
-        Self::try_acquire_with(
-            owner,
-            namespace_directory,
-            boundary,
-            |owner, namespace, boundary| {
-                super::mutation_lock_file::open_existing(owner, namespace, boundary)
-            },
-        )
-    }
-
     fn try_acquire_with(
         owner: MediaOwnerIdentity,
         namespace_directory: &NamespaceDirectoryHandle,

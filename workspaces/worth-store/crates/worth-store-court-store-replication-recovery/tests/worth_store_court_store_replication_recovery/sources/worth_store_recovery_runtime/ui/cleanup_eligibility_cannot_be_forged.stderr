@@ -1,7 +1,0 @@
-error[E0451]: field `covered` of struct `RecoveryCleanupEligibility` is private
- --> tests/ui/cleanup_eligibility_cannot_be_forged.rs:5:9
-  |
-4 |     let _forged = RecoveryCleanupEligibility {
-  |                   -------------------------- in this type
-5 |         covered: fake(),
-  |         ^^^^^^^ private field

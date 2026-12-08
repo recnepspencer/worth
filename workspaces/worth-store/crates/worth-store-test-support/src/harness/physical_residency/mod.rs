@@ -8,10 +8,6 @@ mod record_chunk_world;
 mod record_chunk_world_tests;
 mod store_world;
 
-#[cfg(feature = "recovery-runtime-fixtures")]
-pub use canonical_durability::canonical_durable_wal_attempt_without_execution;
-#[cfg(feature = "recovery-runtime-fixtures")]
-pub use canonical_durability::canonical_rooted_mutation_without_acknowledgment;
 pub use canonical_durability::{
     canonical_physical_batch_acknowledgment, canonical_physical_mutation_acknowledgment,
 };

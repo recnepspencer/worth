@@ -80,22 +80,6 @@ pub(super) fn bootstrap(denial: RecordBootstrapDenial, generation: u64) -> Recov
         Denial::CurrentRootDamaged => Checkpoint::RootDamaged,
         Denial::FreeSpaceManifestDamaged => Checkpoint::FreeSpaceManifestDamaged,
         Denial::RecoveredCheckpointCustodyMismatch => Checkpoint::CheckpointCustodyMismatch,
-        Denial::RecoveredCustodyResident(_) => Checkpoint::RecoveredCustodyResidentRejected,
-        #[cfg(feature = "recovery-runtime-owner")]
-        Denial::RecoveredHeadWitnessOwnerMismatch | Denial::RecoveredHeadWitnessPostureMismatch => {
-            Checkpoint::RecoveredHeadWitnessMismatch
-        }
-        #[cfg(feature = "recovery-runtime-owner")]
-        Denial::RecoveredWalRead(_) => Checkpoint::RecoveredWalReadRejected,
-        #[cfg(feature = "recovery-runtime-owner")]
-        Denial::RecoveredCheckpointRead(_)
-        | Denial::RecoveredCheckpointObservationUnavailable(_) => {
-            Checkpoint::RecoveredCheckpointReadRejected
-        }
-        #[cfg(feature = "recovery-runtime-owner")]
-        Denial::RecoveredHeadRead(_) | Denial::RecoveredHeadObservationUnavailable(_) => {
-            Checkpoint::RecoveredHeadReadRejected
-        }
     };
     RecoveryFailureKind::CorruptCheckpointOrManifest {
         generation,
@@ -241,7 +225,6 @@ fn durability(
             | Binding::LeaseIssuedAfterDurableGeneration
             | Binding::WalTailDiscontinuity
             | Binding::WalBindingConflict
-            | Binding::PendingReleaseBindingMismatch
             | Binding::GroupMemberCountMismatch
             | Binding::GroupOrdinalMismatch
             | Binding::GroupMembershipMismatch

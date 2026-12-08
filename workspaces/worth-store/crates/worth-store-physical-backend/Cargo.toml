@@ -46,7 +46,6 @@ store-runtime-owner = []
 # Mints observation limits for other crates' tests. No production dependency
 # enables it.
 test-support = []
-recovery-runtime-owner = []
 certification-test-authority = [
     "store-runtime-owner",
 ]

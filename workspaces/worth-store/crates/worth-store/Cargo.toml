@@ -11,17 +11,12 @@
 
 [features]
 default = []
-recovery-runtime-owner = ["worth-store-physical-backend/recovery-runtime-owner"]
 certification-test-authority = [
     "worth-proof/certification-test-authority",
     "worth-store-buffer-pool/certification-test-authority",
     "worth-store-physical-backend/certification-test-authority",
 ]
-# Test-only pass-through so recovery-runtime tests reach the backend flag
-# without depending on the backend directly; release builds ignore it.
 volatile-sync-for-tests = ["worth-store-physical-backend/volatile-sync-for-tests"]
-# Test-only pass-through so recovery-runtime tests mint the backend's limits
-# without depending on the backend directly; no production build enables it.
 test-support = ["worth-store-physical-backend/test-support"]
 
 [dependencies]
@@ -31,7 +26,6 @@ worth-execution = { path = "../../../../crates/worth-execution" }
 worth-store-buffer-pool.workspace = true
 worth-store-physical-backend = { workspace = true, features = ["store-runtime-owner"] }
 worth-store-physical-format.workspace = true
-worth-store-recovery-physics.workspace = true
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
 worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
@@ -45,7 +39,6 @@ tracking-allocator = { version = "0.4", default-features = false }
 "tempfile" = "3"
 "worth-foundational" = { "path" = "../../../../crates/worth-foundational" }
 "worth-store-physical-format" = { "workspace" = true, "features" = ["certification-test-authority"] }
-"worth-store-recovery-physics" = { "workspace" = true, "features" = ["test-support"] }
 
 
 [lints]

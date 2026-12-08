@@ -129,43 +129,6 @@ pub use crate::offline_media::{
     OfflineMediaFileIdentity, OfflineMediaReadDenial, OfflineMediaReadObservation,
     ReadOnlyOfflineMediaCapability,
 };
-#[cfg(all(feature = "recovery-runtime-owner", feature = "test-support"))]
-pub use crate::recovery_media::filesystem_observation_limit_for_test;
-#[cfg(all(feature = "recovery-runtime-owner", feature = "store-runtime-owner"))]
-pub use crate::recovery_media::{
-    execute_recovery_cleanup_removal, BackendCompletedRecoveryCleanupRemoval,
-    BackendDeniedRecoveryCleanupRemoval, BackendIndeterminateRecoveryCleanupRemoval,
-    BackendRecoveryArtifactExpectation, BackendRecoveryCheckpointExpectation,
-    BackendRecoveryCleanupArtifactRevalidationDenial,
-    BackendRecoveryCleanupArtifactRevalidationProgress, BackendRecoveryCleanupRemovalDenialCause,
-    BackendRecoveryCleanupRemovalOutcome, BackendRecoveryCleanupRemovalRequest,
-    ObservedRecoveryCheckpointArtifact, RecoveryPhysicalWorkRecord,
-};
-#[cfg(feature = "recovery-runtime-owner")]
-pub use crate::recovery_media::{
-    AdmittedRecoveryFilesystemMedia, AllocatedReadFailure, AllocatedReadOutcome, ArtifactCeiling,
-    ArtifactDamage, ArtifactReadOutcome, BorrowedRecordFilesystemObservation,
-    BorrowedWalFilesystemObservation, BoundedRecoveryFilesystemDiscovery,
-    CompletedRecoveryStagingWrite, CompletedScheduledRecoveryReopenRead,
-    CompletedScheduledRecoveryStagingSynchronization, CompletedScheduledRecoveryStagingWrite,
-    DeniedScheduledRecoveryReopenRead, DeniedScheduledRecoveryStagingWrite,
-    ExceededFilesystemObservationBound, FilesystemObservationBound, FixedArtifact, GrantOverrun,
-    GrantedRead, GrantedReadStop, IndeterminateRecoveryStagingWrite,
-    IndeterminateScheduledRecoveryStagingSynchronization,
-    IndeterminateScheduledRecoveryStagingWrite, ObservedRecoveryArtifact, ObservedWalArtifact,
-    PageAddress, PhysicalRecoveryMediaGeneration, QualifiedPhysicalBackendProfile,
-    QualifiedRecoveryFilesystemMedia, ReadGrant, ReadGranted, ReadRefusal,
-    RecoveryDiscoveryAllocationFailure, RecoveryDiscoveryArtifact, RecoveryDiscoveryCount,
-    RecoveryDiscoveryCounters, RecoveryDiscoveryFailure, RecoveryFilesystemQualificationError,
-    RecoveryMediaHandleObservation, RecoveryReopenReadOutcome,
-    RecoveryRootProtocolPublicationDenial, RecoveryRootProtocolPublicationPlan,
-    RecoverySelectedWalReadOutcome, RecoveryStagingExistingArtifact,
-    RecoveryStagingIndeterminatePhysical, RecoveryStagingSynchronizationOutcome,
-    RecoveryStagingWriteDisposition, RecoveryStagingWriteOutcome, RecoveryStorePresence,
-    RecoveryWalListingAllocationMode, RecoveryWalObservationIdentity, RecoveryWalReadSelection,
-    RecoveryWalReadStorage, RecoveryWalSelectionMismatch, StreamArtifact, Uncharged, UnchargedRead,
-    UnchargedReadAuthority, WalInventoryOutcome,
-};
 
 #[cfg(feature = "store-runtime-owner")]
 pub use crate::filesystem_media::ServingFilesystemMedia;

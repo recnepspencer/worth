@@ -19,8 +19,6 @@ pub struct QualifiedFilesystemMedia {
     pub(super) execution_capability: crate::AdmittedBackendCapabilityWitness,
     pub(super) store_identity: super::namespace_identity_admission::AdmittedStoreIdentity,
     pub(super) mode: FilesystemQualificationMode,
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(crate) wal_observation_incarnations: std::sync::atomic::AtomicU64,
 }
 
 /// Move-only ownership of the qualified media transferred into Store serving.

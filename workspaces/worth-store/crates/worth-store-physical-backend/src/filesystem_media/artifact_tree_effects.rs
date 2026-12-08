@@ -2,8 +2,6 @@ use std::io::Write;
 
 use cap_std::fs::Dir;
 mod directory_open;
-#[cfg(feature = "recovery-runtime-owner")]
-pub(super) use directory_open::open_directory_with_backing;
 pub(super) use directory_open::{open_directory, open_optional_directory};
 
 use super::{

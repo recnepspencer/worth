@@ -8,15 +8,14 @@ Query host, then closes database scale and complete runtime recovery.
 Milestone 1 is in place: `ServingPhysicalRuntime::canonical_commits()` is the
 canonical commit journal. It publishes owner payloads at the next position
 under one durable root decision, resolves positions from durable state after
-recovery, and serves point and range reads. Its crash-consistency oracle is in
-`worth-store-recovery-runtime/tests/production_entry` (`canonical_journal*`).
+recovery, and serves point and range reads. Directory Home crash consistency is
+exercised by the Query Host application court.
 See the [Milestone 1 specification](../../plans/database-foundation/milestone-1.md).
 
 `ServingPhysicalRuntime::anchored_records()` is the generic anchored-record
 door (Milestone 2 D6): a named record holds one current value, replaced whole
 at `generation + 1` under the same durable root decision and fates as the
-journal, and read back verified against its anchor. Its oracle is
-`anchored_records*` beside the journal's.
+journal, and read back verified against its anchor.
 
 Milestone 2 made Store the durable medium for Relational. Its standalone
 `RelationalStoreHome` door is deleted; `worth-store-relational` now supplies the
@@ -41,14 +40,31 @@ anchored records. An unregistered journal cannot be borrowed for publication;
 anchored publications cannot take a registered journal's name.
 
 The OS mutation lease stays held from physical recovery through serving. The
-recovery handoff moves the media owner, rather than releasing and reacquiring
-it. Initial record-family creation proves absence while holding this lease.
+unified `PhysicalStore::open_or_recover` moves the admitted media owner into
+the serving runtime. Initial record-family creation proves absence while holding this lease.
 The `home` descriptor (format 2) records the stable Store-issued home identity
 and an incarnation. Every writable open durably advances the incarnation before
 service; failed or killed opens may have selected their in-flight advance.
 `home_identity()` stays stable and `incarnation()` exposes the serving value.
 Retired descriptor versions and the retired `relational.home` anchor refuse.
 See [Relational home guidance](crates/worth-store-relational/README.md).
+
+### Directory recovery reports
+
+A successful physical open returns a versioned `RecoveryReportEnvelope` with
+the Store identity and outcome (`CleanOpen`, `ReplayedWalTail`, or
+`CreatedFresh`). The base and recovered generations show which root was
+selected and where replay finished. The report also records the WAL frames
+and bytes replayed, reclaimed WAL segments, discarded orphan files, blob
+catalog verification, and elapsed microseconds. Store Application exposes the
+report on the opened Directory Home.
+
+A refusal carries a typed `RecoveryFailureKind`, a disposition, and the
+partial report. For format, mode, configuration, or budget denials, correct
+the requested format, location, mode, or limits before retrying. For a Store
+identity mismatch, confirm the target directory belongs to the intended
+Store. For selector, checkpoint, WAL, or media faults, preserve the directory
+and inspect it offline with `worth-store-inspect` before further writes.
 
 This workspace is the clean rebuild of Worth Store. It separates the semantic
 durability roadmap from the physical database foundation so the new store does

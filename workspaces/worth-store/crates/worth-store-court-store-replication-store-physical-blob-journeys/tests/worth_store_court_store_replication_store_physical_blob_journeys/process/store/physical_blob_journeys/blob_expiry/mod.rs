@@ -7,12 +7,14 @@ use crate::physical_blob_journeys::blob_expiry::*;
 use worth_store_physical_format::decode_blob_record;
 
 use {
-    crate::blob_crash::recovery::recover_closed_store,
+    crate::blob_crash::recovery::recover_with_durability,
     crate::physical_blob_journeys::blob_abort::assert_resume_abandoned,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::placement,
     worth_store_testkit_store::fixture::serving_from_initialization_with_wal_segment_bytes,
-    worth_store_testkit_store::fixture::serving_from_open_with_wal_segment_bytes,
+    worth_store_testkit_store::fixture::{
+        durability_with_wal_segment_bytes, serving_from_open_with_wal_segment_bytes,
+    },
     worth_store_testkit_store::physical_blob_journeys::blob_frontier::selected_blob_records,
 };
 
@@ -152,13 +154,16 @@ fn only_completed_checkpoint_crossing_declared_max_can_publish_expiry() {
     assert_eq!(anchor.lsn_range().1, cutoff);
     let anchor_bytes =
         std::fs::read(wal_segment_path(directory.path(), anchor.identity())).unwrap();
-    recover_closed_store(directory.path());
-    let after_c8 = assert_checkpoint_wal_range(directory.path(), cutoff, "after C8");
+    let recovered = recover_with_durability(directory.path(), |media| {
+        durability_with_wal_segment_bytes(media, WAL_SEGMENT_BYTES)
+    });
+    drop(recovered);
+    let after_c8 = assert_checkpoint_wal_range(directory.path(), cutoff, "after recovery");
     assert_eq!(after_c8.segment_facts(), &[anchor]);
     assert_eq!(
         std::fs::read(wal_segment_path(directory.path(), anchor.identity())).unwrap(),
         anchor_bytes,
-        "C8 preserves the exact authenticated WAL origin bytes"
+        "Recovery preserves the exact authenticated WAL origin bytes"
     );
     let reopened = serving_from_open_with_wal_segment_bytes(directory.path(), WAL_SEGMENT_BYTES);
     let reopened_wal = reopened.record_submission().wal_observation().unwrap();
@@ -184,11 +189,17 @@ fn only_completed_checkpoint_crossing_declared_max_can_publish_expiry() {
     assert_eq!(continued.last_lsn_end(), cutoff.checked_add(1));
     reopened.close();
 
-    recover_closed_store(directory.path());
-    let once = assert_checkpoint_wal_range(directory.path(), cutoff, "first repeated C8");
+    let recovered = recover_with_durability(directory.path(), |media| {
+        durability_with_wal_segment_bytes(media, WAL_SEGMENT_BYTES)
+    });
+    drop(recovered);
+    let once = assert_checkpoint_wal_range(directory.path(), cutoff, "first recovery");
     assert_eq!(once.lsn_range().unwrap().1, cutoff + 1);
-    recover_closed_store(directory.path());
-    let twice = assert_checkpoint_wal_range(directory.path(), cutoff, "second repeated C8");
+    let recovered = recover_with_durability(directory.path(), |media| {
+        durability_with_wal_segment_bytes(media, WAL_SEGMENT_BYTES)
+    });
+    drop(recovered);
+    let twice = assert_checkpoint_wal_range(directory.path(), cutoff, "second recovery");
     assert_eq!(twice.segment_facts(), once.segment_facts());
     let continued_reopen =
         serving_from_open_with_wal_segment_bytes(directory.path(), WAL_SEGMENT_BYTES);

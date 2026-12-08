@@ -12,8 +12,6 @@ use crate::physical_runtime::work::{
 };
 
 mod inspection_binding;
-#[cfg(feature = "recovery-runtime-owner")]
-mod recovery;
 
 pub struct DispatchedPhysicalWork {
     pub(in crate::physical_runtime::work::progression) inspection_source:

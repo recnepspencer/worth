@@ -24,10 +24,6 @@ mod maintenance;
 mod pending_publication;
 mod reclaim;
 mod recovered_copy;
-mod recovered_custody;
-pub(in crate::physical_runtime) use recovered_custody::PreparedRecoveredCheckpointCustody;
-#[cfg(feature = "recovery-runtime-owner")]
-pub(in crate::physical_runtime) use release_capacity::RecoveredReleaseLedgerDenial;
 mod release_capacity;
 #[cfg(feature = "certification-test-authority")]
 pub use release_capacity::CertificationReleaseHeadObservation;

@@ -28,18 +28,9 @@ mod observation;
 mod ordered_journal;
 mod record_serving;
 mod recovery;
-#[cfg(feature = "recovery-runtime-owner")]
-mod recovery_construction;
-#[cfg(feature = "recovery-runtime-owner")]
-mod recovery_coordination;
-#[cfg(feature = "recovery-runtime-owner")]
-mod recovery_freshness;
 mod recovery_residency;
 pub mod recovery_wal;
-#[cfg(any(
-    feature = "recovery-runtime-owner",
-    feature = "certification-test-authority"
-))]
+#[cfg(feature = "certification-test-authority")]
 mod recovery_yieldpoint;
 mod resource_lifecycle;
 mod root_admission;
@@ -172,12 +163,6 @@ pub use instance::{
     PhysicalWorkExecution, PhysicalWorkRuntimeConstructionFailure,
 };
 pub use integrity::scrub_report;
-#[cfg(feature = "recovery-runtime-owner")]
-pub use integrity::{
-    IntegrityAdmittedRecoveryWalFrame, IntegrityAdmittedRecoveryWalSegment,
-    IntegrityAdmittedRecoveryWalSegmentBuilder, PhysicalRecoveryWalInventoryBacking,
-    RecoveryWalAllocationDenial, RecoveryWalIntegrityAdmissionDenial,
-};
 pub use integrity::{
     IntegrityFinding, PhysicalArtifactScope, PhysicalByteRange, PhysicalDamageCause,
     PhysicalIntegrityRejection, ScrubBudget, ScrubCursor, ScrubStepDenial, ScrubStepReport,
@@ -204,13 +189,6 @@ pub use layout::{
     PhysicalLayoutMaintenanceReceipt, PhysicalLayoutPageReadFailure,
 };
 pub use lifecycle::LifecycleGeneration;
-#[cfg(feature = "recovery-runtime-owner")]
-pub use media_ownership::{
-    CompletedRecoveryCleanupPhysicalRemoval, DeniedRecoveryCleanupPhysicalRemoval,
-    IndeterminateRecoveryCleanupPhysicalRemoval, RecoveryCleanupArtifactRevalidationDenial,
-    RecoveryCleanupArtifactRevalidationProgress, RecoveryCleanupRemovalDenialCause,
-    RecoveryCleanupRemovalOutcome,
-};
 pub use media_ownership::{
     FilesystemMediaAdmission, MediaAdmissionDeferred, MediaAdmissionDenial,
     MediaAdmissionInspectionCause, MediaAdmissionInspectionRequired, MediaAdmissionOutcome,
@@ -231,71 +209,8 @@ pub use recovery::{
     RecoveryPolicyDenial, RecoveryPublicationReason, RecoveryReplayReason, RecoveryReportEnvelope,
     RecoverySelectorReason, RecoveryWalReason, RecoveryWorkReason,
 };
-#[cfg(feature = "recovery-runtime-owner")]
-pub use recovery_construction::*;
-#[cfg(feature = "recovery-runtime-owner")]
-pub use recovery_coordination::{
-    AbsentCheckpointWitness, ClosedPhysicalRecoveryCleanup,
-    CompletedPhysicalRecoveryCleanupFreshnessRead, CompletedPhysicalRecoveryCleanupRemoval,
-    CompletedPhysicalRecoveryFreshReopen, CompletedPhysicalRecoveryPublicationCandidate,
-    CompletedPhysicalRecoveryPublicationCommand, CompletedPhysicalRecoveryStagingCommand,
-    FundedReadOutcome, FundedRecoveryObservation, FundedRecoveryWalObservations,
-    FundedRecoveryWalReadFailure, FundedWalReadStop, PerformedRecoveryPhysicalEffect,
-    PhysicalRecoveryCleanupAdmissionDenial, PhysicalRecoveryCleanupAdmissionDenialKind,
-    PhysicalRecoveryCleanupCommandStage, PhysicalRecoveryCleanupFreshnessReadDenial,
-    PhysicalRecoveryCleanupFreshnessReadDenialKind, PhysicalRecoveryCleanupFreshnessReadOutcome,
-    PhysicalRecoveryCleanupFreshnessReadProgress, PhysicalRecoveryCleanupRemovalDenial,
-    PhysicalRecoveryCleanupRemovalDenialKind, PhysicalRecoveryCleanupRemovalIndeterminate,
-    PhysicalRecoveryCleanupRemovalOutcome, PhysicalRecoveryCoordination,
-    PhysicalRecoveryCoordinationAdmissionError, PhysicalRecoveryCoordinationCapacity,
-    PhysicalRecoveryFreshReopenCommand, PhysicalRecoveryFreshReopenDenial,
-    PhysicalRecoveryFreshReopenDenialKind, PhysicalRecoveryFreshReopenOutcome,
-    PhysicalRecoveryFreshReopenStage, PhysicalRecoveryObservationAllocationDenial,
-    PhysicalRecoveryPublicationCandidate, PhysicalRecoveryPublicationCandidateMaterialization,
-    PhysicalRecoveryPublicationCommand, PhysicalRecoveryPublicationCommandDenial,
-    PhysicalRecoveryPublicationCommandDenialKind, PhysicalRecoveryPublicationCommandIndeterminate,
-    PhysicalRecoveryPublicationCommandOutcome, PhysicalRecoveryPublicationCommandStage,
-    PhysicalRecoveryPublicationSettlementFailure, PhysicalRecoveryQuiescenceObservation,
-    PhysicalRecoveryReadAllocation, PhysicalRecoveryRejoinResidentAdmissionDenial,
-    PhysicalRecoveryStagingCommand, PhysicalRecoveryStagingCommandDenial,
-    PhysicalRecoveryStagingCommandDenialKind, PhysicalRecoveryStagingCommandIndeterminate,
-    PhysicalRecoveryStagingCommandOutcome, PhysicalRecoveryStagingCommandStage,
-    PhysicalRecoveryStagingMaterialization, PhysicalRecoveryStagingMaterializationEvidence,
-    RecoveryCandidateGeneration, RecoveryCheckpointResidueDenial, RecoveryCheckpointResidueOutcome,
-    RecoveryCleanupRemovalAction, RecoveryCleanupRemovalOccurrence, RecoveryFreshReopenAction,
-    RecoveryFreshReopenOccurrence, RecoveryPhysicalEffectOccurrence, RecoveryPriorObligation,
-    RecoveryPublicationCandidateMaterializationAction,
-    RecoveryPublicationCandidateMaterializationOccurrence, RecoveryPublicationCandidateOccurrence,
-    RecoveryPublicationCandidateSynchronizationAction,
-    RecoveryPublicationCandidateSynchronizationOccurrence, RecoveryPublicationOccurrence,
-    RecoveryRecordNamespaceSynchronizationAction, RecoveryRootProtocolReplacementAction,
-    RecoveryStagingResidueDenial, RecoveryStagingResidueOutcome,
-    RecoveryStagingSynchronizationAction, RecoveryStagingSynchronizationOccurrence,
-    RecoveryStagingWriteAction, RecoveryStagingWriteOccurrence, RecoveryWalArtifactView,
-    RecoveryWalDiscoveryFailureView, RecoveryWalReadFailureView,
-    SelectedCheckpointInstallationDenial, SelectedCheckpointPublicationDenial,
-    SharedCheckpointAdmissionDenial, SharedRecoveryCheckpoint,
-};
-#[cfg(feature = "recovery-runtime-owner")]
-pub use recovery_freshness::{
-    IntegrityAdmittedRecoveryWalFrameView, PhysicalRecoveryFreshnessAuthority,
-    PhysicalRecoveryFreshnessPort, PhysicalRecoveryRegisteredSessionAuthority,
-    StoreRecoveryBindingFreshness, StoreRecoveryBindingFreshnessSample,
-    StoreRecoveryBindingSampleAllocationDenial, StoreRecoveryBindingSampleDenial,
-    StoreRecoveryBindingSampleFailure, StoreRecoveryCheckpointBindingAllocationDenial,
-    StoreRecoveryCheckpointBindingBasis, StoreRecoveryCheckpointBindingRebuilder,
-    StoreRecoveryCleanupAttempt, StoreRecoveryCleanupFreshnessDenial,
-    StoreRecoveryCleanupFreshnessFailure, StoreRecoveryCleanupFreshnessSample,
-    StoreRecoveryCleanupPlan, StoreRecoveryCleanupPlanAdmissionFailure,
-    StoreRecoveryOperationEvidence, StoreRecoveryOperationFate, StoreRecoveryRetiredArtifact,
-    StoreRecoveryRetirementObligation, StoreRecoverySamplingBasis, StoreRecoveryWalMember,
-    StoreTierEpochActivationObservation,
-};
 pub use recovery_residency::PhysicalRecoveryRejoinResidentDenial;
-#[cfg(any(
-    feature = "recovery-runtime-owner",
-    feature = "certification-test-authority"
-))]
+#[cfg(feature = "certification-test-authority")]
 pub use recovery_yieldpoint::{
     PhysicalRecoveryProcessYieldpoint, PhysicalRecoveryYieldpointStage,
     PhysicalRecoveryYieldpointWaitResult,
@@ -353,28 +268,6 @@ pub(in crate::physical_runtime) use work::{
     PhysicalResidencyWritebackExecutorCommand, PhysicalRootPublicationWorkAction,
     PhysicalRootPublicationWorkScope, PhysicalWalBarrierExecutorCommand,
     PhysicalWalFrameCompletionBinding, PhysicalWorkSettlement, PhysicalWriteExecutorCommand,
-};
-#[cfg(all(feature = "recovery-runtime-owner", feature = "test-support"))]
-pub use worth_store_physical_backend::filesystem_observation_limit_for_test;
-#[cfg(feature = "recovery-runtime-owner")]
-pub use worth_store_physical_backend::{
-    AdmittedRecoveryFilesystemMedia, AllocatedReadFailure, AllocatedReadOutcome, ArtifactCeiling,
-    ArtifactDamage, ArtifactReadOutcome, ArtifactTreeFailureKind,
-    ArtifactTreeListingAllocationBoundary, ArtifactTreePathAllocationBoundary,
-    BoundedRecoveryFilesystemDiscovery, CompletedRecoveryStagingWrite,
-    CompletedScheduledRecoveryReopenRead, CompletedScheduledRecoveryStagingWrite,
-    DeniedScheduledRecoveryReopenRead, ExceededFilesystemObservationBound,
-    FilesystemObservationBound, FixedArtifact, GrantOverrun, GrantedRead, GrantedReadStop,
-    IndeterminateRecoveryStagingWrite, MediaOwnerIdentity, ObservedRecoveryArtifact,
-    ObservedWalArtifact, PageAddress, PhysicalRecoveryMediaGeneration,
-    QualifiedPhysicalBackendProfile, QualifiedRecoveryFilesystemMedia, ReadGrant, ReadGranted,
-    ReadRefusal, RecoveryDiscoveryAllocationFailure, RecoveryDiscoveryArtifact,
-    RecoveryDiscoveryCount, RecoveryDiscoveryCounters, RecoveryDiscoveryFailure,
-    RecoveryFilesystemQualificationError, RecoveryReopenReadOutcome,
-    RecoveryRootProtocolPublicationDenial, RecoveryRootProtocolPublicationPlan,
-    RecoveryStagingIndeterminatePhysical, RecoveryStagingWriteDisposition,
-    RecoveryStagingWriteOutcome, RecoveryStorePresence, RecoveryWalObservationIdentity,
-    StreamArtifact, Uncharged, UnchargedRead, WalInventoryOutcome,
 };
 
 #[cfg(feature = "certification-test-authority")]

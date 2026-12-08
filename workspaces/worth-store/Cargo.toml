@@ -1,6 +1,6 @@
 [workspace]
 "resolver" = "3"
-"members" = ["crates/worth-store-application", "crates/worth-store", "crates/worth-store-budgets", "crates/worth-store-buffer-pool", "crates/worth-store-court-buffer-pool", "crates/worth-store-court-physical-format", "crates/worth-store-court-physical-format-integrity", "crates/worth-store-court-store-replication-recovery", "crates/worth-store-court-store-replication-phase-eight-process", "crates/worth-store-court-store-replication-production-entry-accumulator-only-pending-wal", "crates/worth-store-court-store-replication-production-entry-certified-release-serving", "crates/worth-store-court-store-replication-production-entry-production-custody-serving", "crates/worth-store-court-store-replication-store-physical-blob-journeys", "crates/worth-store-court-store-replication-store-physical-record-journeys-durability-admission", "crates/worth-store-court-store-replication-store-physical-record-journeys-record-chunk-views", "crates/worth-store-court-application", "crates/worth-store-court-source", "crates/worth-store-court-store", "crates/worth-store-court-store-replication-physical-blob-journeys", "crates/worth-store-court-store-replication-physical-record-journeys-durability-admission", "crates/worth-store-court-store-replication-physical-record-journeys-physical-work", "crates/worth-store-court-store-replication", "crates/worth-store-inspect", "crates/worth-store-physical-backend", "crates/worth-store-physical-format", "crates/worth-store-recovery-physics", "crates/worth-store-recovery-runtime", "crates/worth-store-relational", "crates/worth-store-subscription-support", "crates/worth-store-test-support", "crates/worth-store-testkit-executables", "crates/worth-store-testkit-recovery-runtime", "crates/worth-store-testkit-store", "crates/worth-store-testkit-sweep", "crates/worth-store-ordered-journal", "tools/store-test-runner"]
+"members" = ["crates/worth-store-application", "crates/worth-store", "crates/worth-store-budgets", "crates/worth-store-buffer-pool", "crates/worth-store-court-buffer-pool", "crates/worth-store-court-physical-format", "crates/worth-store-court-physical-format-integrity", "crates/worth-store-court-store-replication-store-physical-blob-journeys", "crates/worth-store-court-store-replication-store-physical-record-journeys-durability-admission", "crates/worth-store-court-store-replication-store-physical-record-journeys-record-chunk-views", "crates/worth-store-court-application", "crates/worth-store-court-source", "crates/worth-store-court-store", "crates/worth-store-court-store-replication-physical-blob-journeys", "crates/worth-store-court-store-replication-physical-record-journeys-durability-admission", "crates/worth-store-court-store-replication-physical-record-journeys-physical-work", "crates/worth-store-court-store-replication", "crates/worth-store-inspect", "crates/worth-store-physical-backend", "crates/worth-store-physical-format", "crates/worth-store-relational", "crates/worth-store-subscription-support", "crates/worth-store-test-support", "crates/worth-store-testkit-executables", "crates/worth-store-testkit-store", "crates/worth-store-testkit-sweep", "crates/worth-store-ordered-journal", "tools/store-test-runner"]
 
 
 [workspace.package]
@@ -16,8 +16,6 @@ worth-store-budgets = { path = "crates/worth-store-budgets" }
 worth-store-buffer-pool = { path = "crates/worth-store-buffer-pool" }
 worth-store-physical-backend = { path = "crates/worth-store-physical-backend" }
 worth-store-physical-format = { path = "crates/worth-store-physical-format" }
-worth-store-recovery-physics = { path = "crates/worth-store-recovery-physics" }
-worth-store-recovery-runtime = { path = "crates/worth-store-recovery-runtime" }
 worth-store-relational = { path = "crates/worth-store-relational" }
 worth-store-subscription-support = { path = "crates/worth-store-subscription-support" }
 worth-store-test-support = { path = "crates/worth-store-test-support", default-features = false }
@@ -90,13 +88,10 @@ worth-store-budgets.opt-level = 2
 worth-store-buffer-pool.opt-level = 2
 worth-store-physical-backend.opt-level = 2
 worth-store-physical-format.opt-level = 2
-worth-store-recovery-physics.opt-level = 2
-worth-store-recovery-runtime.opt-level = 2
 worth-store-relational.opt-level = 2
 worth-store-subscription-support.opt-level = 2
 worth-store-test-support.opt-level = 2
 worth-store-testkit-executables.opt-level = 2
-worth-store-testkit-recovery-runtime.opt-level = 2
 worth-store-testkit-store.opt-level = 2
 worth-store-testkit-sweep.opt-level = 2
 

@@ -2,11 +2,10 @@
 use crate::physical_blob_journeys::blob_reclaim_batch_boundary::*;
 
 use {
-    crate::blob_crash::recovery::recover_closed_store,
+    crate::blob_crash::recovery::recover_with_durability,
     crate::physical_blob_journeys::blob_crash::establish_recovery_frontier,
     worth_store_testkit_store::fixture::admitted_blob_scope,
     worth_store_testkit_store::fixture::serving_from_initialization_with_placement_and_tail,
-    worth_store_testkit_store::fixture::serving_from_open_with_retained_wal_tail,
 };
 
 /// Scheduled: 1,025 real C.5 appends and two multiscanned reclamations.
@@ -25,9 +24,7 @@ fn abandoned_ingest_reclaims_exact_1024_id_batch_after_restart() {
     let token = abandoned_1025_chunk_ingest(&serving, &scope, placement);
     serving.close();
 
-    recover_closed_store(directory.path());
-    let serving =
-        serving_from_open_with_retained_wal_tail(directory.path(), BATCH_RETAINED_WAL_TAIL_BYTES);
+    let serving = recover_batch_store(directory.path());
     let selected = selected_chunk_identities(&serving, token);
     assert_eq!(selected.len(), CHUNKS, "all claims survived fresh recovery");
     let original_root = root_generation(&serving);
@@ -59,9 +56,7 @@ fn abandoned_ingest_reclaims_exact_1024_id_batch_after_restart() {
     assert_eq!(selected_chunk_identities(&serving, token), selected[..1024]);
     serving.close();
 
-    recover_closed_store(directory.path());
-    let serving =
-        serving_from_open_with_retained_wal_tail(directory.path(), BATCH_RETAINED_WAL_TAIL_BYTES);
+    let serving = recover_batch_store(directory.path());
     assert_eq!(selected_chunk_identities(&serving, token), selected[..1024]);
     let mut second = serving
         .blobs()
@@ -80,9 +75,7 @@ fn abandoned_ingest_reclaims_exact_1024_id_batch_after_restart() {
     assert!(selected_chunk_identities(&serving, token).is_empty());
     serving.close();
 
-    recover_closed_store(directory.path());
-    let serving =
-        serving_from_open_with_retained_wal_tail(directory.path(), BATCH_RETAINED_WAL_TAIL_BYTES);
+    let serving = recover_batch_store(directory.path());
     let root_before_repeat = root_generation(&serving);
     let repeated = serving
         .blobs()
@@ -99,4 +92,16 @@ fn abandoned_ingest_reclaims_exact_1024_id_batch_after_restart() {
     assert_eq!(repeated.bytes_released(), 0);
     assert_eq!(root_generation(&serving), root_before_repeat);
     serving.close();
+}
+
+fn recover_batch_store(
+    root: &std::path::Path,
+) -> worth_store::physical_runtime::ServingPhysicalRuntime {
+    recover_with_durability(root, |media| {
+        worth_store_testkit_store::fixture::durability_with_limits(
+            media,
+            16 * 1024 * 1024,
+            BATCH_RETAINED_WAL_TAIL_BYTES,
+        )
+    })
 }

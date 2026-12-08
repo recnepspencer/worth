@@ -27,23 +27,14 @@ quint verify "$model" --backend tlc --init=initUnsealedSkip \
   --invariants ExpiredUnsealedBindingRetires
 ```
 
-The Directory court runs 256 seeds by default. The filesystem observer checks
-the exact generation file at the cut, restores its directory entry in the
-unsynchronized unlink case, and checks the live record and the settled file
-inventory after a cold open. The ITF replay projects one file per seed onto
-the model and checks its visibility at each observed step.
+The retired Directory recovery court produced one ITF trace per seed.
+Replay can still check retained traces against the retirement model.
 
 ```sh
-export WORTH_STORE_RETIREMENT_ITF_DIR="$(mktemp -d)"
-cargo nextest run -j 4 --manifest-path workspaces/worth-store/Cargo.toml \
-  -p worth-store-court-store-replication-production-entry-accumulator-only-pending-wal \
-  -E 'test(superseded_inline_generations_settle_after_power_loss_cuts)'
 python3 specs/quint/store/replay_retirement_itf.py "$WORTH_STORE_RETIREMENT_ITF_DIR"
 python3 tools/lean/run_lean.py check specs/lean/store_retirement/Retirement.lean
 python3 specs/proof_mirror_check.py
 ```
-
-Set `WORTH_STORE_RETIREMENT_SEEDS=10000` for the nightly workload.
 
 # Managed mutation workers and extent batch admission
 

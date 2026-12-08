@@ -355,20 +355,7 @@ impl ArtifactTreeMedia<'_> {
     }
 }
 
-impl<'media> ArtifactTreeMedia<'media> {
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(in crate::filesystem_media) fn for_recovery(
-        owner: &'media crate::filesystem_media::FilesystemMediaOwner,
-        store: worth_store_physical_format::store_namespace::StableStoreIdentity,
-        execution_capability: &'media crate::AdmittedBackendCapabilityWitness,
-    ) -> Self {
-        Self {
-            owner: ArtifactMediaAccess::Recovery(owner),
-            store,
-            execution_capability,
-        }
-    }
-}
+impl<'media> ArtifactTreeMedia<'media> {}
 
 fn discard_publication_effect(
     outcome: super::ArtifactTreePublicationEffectOutcome,

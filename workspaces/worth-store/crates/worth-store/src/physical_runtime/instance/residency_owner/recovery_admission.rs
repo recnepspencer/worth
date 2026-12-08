@@ -1,17 +1,17 @@
 //! Original Recovery admission binding in the single native residency owner.
 
-#[cfg(any(test, feature = "recovery-runtime-owner"))]
+#[cfg(test)]
 use crate::physical_runtime::LifecycleGeneration;
 use crate::physical_runtime::PhysicalRecoveryAllocationAdmission;
 use worth_store_buffer_pool::PhysicalOperationAllocationScope as Scope;
-#[cfg(any(test, feature = "recovery-runtime-owner"))]
+#[cfg(test)]
 use worth_store_buffer_pool::PhysicalResidencyDenial;
 
 use super::PhysicalResidencyOwner;
 
 pub(super) enum RecoveryAllocationBinding {
     ServingPolicy(PhysicalRecoveryAllocationAdmission),
-    #[cfg(any(test, feature = "recovery-runtime-owner"))]
+    #[cfg(test)]
     RecoveryAdmission {
         admission: PhysicalRecoveryAllocationAdmission,
         origin_generation: LifecycleGeneration,
@@ -21,7 +21,7 @@ pub(super) enum RecoveryAllocationBinding {
 impl PhysicalResidencyOwner {
     /// Bind the carried original ceiling before exposing any Recovery issuer.
     /// Rebinding cannot widen it, even when the target policy permits more.
-    #[cfg(any(test, feature = "recovery-runtime-owner"))]
+    #[cfg(test)]
     pub(in crate::physical_runtime) fn restrict_recovery_allocation(
         &mut self,
         original: PhysicalRecoveryAllocationAdmission,
@@ -59,12 +59,12 @@ impl PhysicalResidencyOwner {
     ) -> PhysicalRecoveryAllocationAdmission {
         match self.recovery_allocation {
             RecoveryAllocationBinding::ServingPolicy(admission) => admission,
-            #[cfg(any(test, feature = "recovery-runtime-owner"))]
+            #[cfg(test)]
             RecoveryAllocationBinding::RecoveryAdmission { admission, .. } => admission,
         }
     }
 
-    #[cfg(any(test, feature = "recovery-runtime-owner"))]
+    #[cfg(test)]
     pub(in crate::physical_runtime) const fn recovery_origin_generation(
         &self,
     ) -> Option<LifecycleGeneration> {

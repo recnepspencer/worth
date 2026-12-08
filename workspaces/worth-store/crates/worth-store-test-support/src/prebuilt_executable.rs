@@ -9,12 +9,6 @@ pub const STORE_INSPECTOR: IndependentExecutable =
 
 // These children are killed, never power-cut. Keep the existing volatile-sync
 // graph and certification admission; moving the build must not alter their I/O.
-pub const FRESH_PROCESS_RECOVERY: IndependentExecutable =
-    IndependentExecutable::new("worth-store-recovery-runtime", "physical_store_recover")
-        .with_features(
-            "worth-store-recovery-runtime/certification-test-authority,\
-             worth-store/volatile-sync-for-tests",
-        );
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct IndependentExecutable {

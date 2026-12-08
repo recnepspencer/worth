@@ -189,35 +189,6 @@ impl SelectedReleaseHeadRoster {
         })
     }
 
-    /// Compare C8's final typed roster without a second retained Store copy.
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(super) fn matches_selected(
-        &self,
-        root: Option<ReleaseCustodyHeadBlockReferenceV1>,
-        entries: &[ReleaseCustodyHeadEntryV1],
-        digest: [u8; 32],
-    ) -> Result<bool, ReleaseCertificateCapacityDenial> {
-        if root.is_some() == entries.is_empty()
-            || root.is_some_and(|reference| {
-                entries.first().map(|entry| entry.key()) != Some(reference.first())
-                    || entries.last().map(|entry| entry.key()) != Some(reference.last())
-            })
-        {
-            return Err(ReleaseCertificateCapacityDenial::SelectedFactMismatch);
-        }
-        let mut observed = ReleaseCustodyHeadRosterDigestV1::new(root, u64::MAX);
-        for entry in entries.iter().copied() {
-            observed
-                .push(entry)
-                .map_err(|_| ReleaseCertificateCapacityDenial::SelectedFactMismatch)?;
-        }
-        let (count, observed_digest) = observed.finish();
-        Ok(self.root == root
-            && self.entries.as_slice() == entries
-            && self.commitment()? == (count, observed_digest)
-            && observed_digest == digest)
-    }
-
     pub(super) fn commitment(&self) -> Result<(u64, [u8; 32]), ReleaseCertificateCapacityDenial> {
         if self.root.is_some() == self.entries.is_empty() {
             return Err(ReleaseCertificateCapacityDenial::SelectedFactMismatch);
@@ -250,23 +221,6 @@ impl SelectedReleaseHeadRoster {
             self.entries
                 .try_reserve_exact(1)
                 .map_err(|_| ReleaseCertificateCapacityDenial::CapacityExhausted)?;
-        }
-        transition.apply(self);
-        Ok(())
-    }
-
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(super) fn apply_transition_admitted(
-        &mut self,
-        source_root: Option<ReleaseCustodyHeadBlockReferenceV1>,
-        result_root: Option<ReleaseCustodyHeadBlockReferenceV1>,
-        mutation: ReleaseCustodyHeadMutationV1,
-        resident: &mut StoreRejoinResidentLedger,
-    ) -> Result<(), RecoveredReleaseLedgerDenial> {
-        let transition =
-            SelectedReleaseHeadStep::new(source_root, result_root, mutation).prepare(self)?;
-        if transition.inserts() {
-            resident.grow_vec(&mut self.entries, 1)?;
         }
         transition.apply(self);
         Ok(())

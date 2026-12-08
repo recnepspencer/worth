@@ -221,8 +221,6 @@ impl FilesystemMediaOwner {
             execution_capability,
             store_identity: admitted_identity,
             mode: request.mode,
-            #[cfg(feature = "recovery-runtime-owner")]
-            wal_observation_incarnations: std::sync::atomic::AtomicU64::new(0),
         })
         .into()
     }

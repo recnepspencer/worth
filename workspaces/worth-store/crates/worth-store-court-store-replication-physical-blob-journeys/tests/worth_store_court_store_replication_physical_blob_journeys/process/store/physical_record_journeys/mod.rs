@@ -29,5 +29,3 @@ pub(crate) mod residency_pressure_processes;
 pub(crate) mod resident_checksum_cost;
 #[path = "scan_journeys/mod.rs"]
 pub(crate) mod scan_journeys;
-#[path = "scheduled_reopen_admission/mod.rs"]
-pub(crate) mod scheduled_reopen_admission;

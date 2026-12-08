@@ -16,21 +16,9 @@ pub(super) fn open_or_create(
     open_with_policy(owner, namespace, boundary, MissingLockPolicy::Create)
 }
 
-#[cfg(feature = "recovery-runtime-owner")]
-pub(super) fn open_existing(
-    owner: super::MediaOwnerIdentity,
-    namespace: &NamespaceDirectoryHandle,
-    boundary: &super::media_boundary::MediaOperationBoundary,
-) -> Result<OpenedMutationLock, super::owner_admission_effect::MutationOwnershipAcquisitionFailure>
-{
-    open_with_policy(owner, namespace, boundary, MissingLockPolicy::Deny)
-}
-
 #[derive(Clone, Copy)]
 enum MissingLockPolicy {
     Create,
-    #[cfg(feature = "recovery-runtime-owner")]
-    Deny,
 }
 
 fn open_with_policy(

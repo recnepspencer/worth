@@ -50,20 +50,6 @@ pub(super) struct SealedTierEpochCustodyBasis {
 }
 
 impl SealedTierEpochCustodyBasis {
-    /// The exact C9 frame digests were admitted by this sealed physics claim
-    /// and rejoined against current Store media. Carry that proof, do not
-    /// encode the same metadata again during owner installation.
-    #[cfg(feature = "recovery-runtime-owner")]
-    pub(super) fn from_verified_selected(
-        verified: &worth_store_recovery_physics::VerifiedSelectedTierEpochCustody,
-    ) -> Self {
-        Self {
-            intent: verified.intent(),
-            intent_frame: verified.intent_frame(),
-            completed_frame: verified.completed_frame(),
-        }
-    }
-
     pub(super) fn new(
         intent: TierEpochActivationV1,
         intent_frame: TierEpochWalFrameWitnessV1,

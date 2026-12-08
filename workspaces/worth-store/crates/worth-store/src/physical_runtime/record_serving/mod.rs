@@ -68,13 +68,6 @@ pub use admission::residency_policy::{
     PhysicalRecordResidencyPolicyDenial, PhysicalRecordResidencyPolicyOutcome,
     PhysicalResidencyDenial, PhysicalResidencyDimension, PhysicalSpeculativeWorkKind,
 };
-pub use admission::RecoveredPhysicalCheckpointCustody;
-pub(in crate::physical_runtime) use admission::VerifiedRecoveredCheckpointCustody;
-#[cfg(feature = "recovery-runtime-owner")]
-pub(in crate::physical_runtime) use admission::{
-    GenerationZeroNoReleaseCustody, PreparedRecoveredCustodyBacking, RecoveredNoReleaseCustody,
-    RecoveredReleaseCustody,
-};
 pub use arena::{
     ArenaAllocationDenial, ArenaEvacuationThreshold, ExtentArenaCapacity, ExtentArenaPolicyDenial,
 };
@@ -290,6 +283,3 @@ mod tests {
         assert_eq!(fixed_limits.current_root_entries(), 185);
     }
 }
-#[cfg(test)]
-#[path = "mod_inline_type_budget.rs"]
-pub(crate) mod inline_type_budget;
