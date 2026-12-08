@@ -1,4 +1,8 @@
 //! The public HTTP configuration, route authoring and serving interface.
+pub mod streaming {
+    pub use crate::realtime::{BackpressurePolicy, LiveStreamPolicy, WebSocketSubprotocol};
+}
+
 pub use crate::auth::{
     Bearer, HttpAuthOutcome, HttpAuthParts, HttpAuthRefusal, HttpAuthentication, HttpAuthenticator,
     MtlsSpiffe,

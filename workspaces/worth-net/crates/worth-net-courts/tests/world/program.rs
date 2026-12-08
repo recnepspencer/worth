@@ -4,13 +4,17 @@ use worth_query_decl::facade::authentication::*;
 use worth_query_host::{
     facade::{
         application_installation::ApplicationBuildIdentity,
-        primary_graph::{WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed},
+        primary_graph::{
+            WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
+            WorthQueryApplicationRelationSeed,
+        },
         worth_query_application_program, WorthQueryHomeConfig,
     },
     Home, InstallableProgram,
 };
 
 use super::schema::*;
+use super::streaming::*;
 
 worth_query_decl::facade::worth_query_principal_issuer!(pub Issuer);
 worth_query_decl::facade::worth_query_authentication_audience!(pub Audience);
@@ -23,12 +27,7 @@ worth_query_application_program! {
             identity: "worth.http.court.contribution.v1",
             members: [Records, Author, RestrictedAccess],
         },
-        feature: DocumentFeature => DocumentDefinition / DocumentRuntime {
-            identity: "worth.http.court.feature.v1",
-            query(ReadDocumentBinding) { definition: ReadDocumentQuery::definition(); };
-            query(ReadRestrictedBinding) { definition: ReadRestrictedQuery::definition(); };
-            body_action(ChangeBinding, Changed) as ChangeAction { operation: change_operation(); };
-        }
+        feature_definition: ObservedDocuments,
     }
 }
 
@@ -41,6 +40,14 @@ pub(super) fn identity(subject: &str) -> WorthQueryExternalPrincipalIdentity {
 }
 
 pub(super) fn open(directory: Option<&Path>, hidden_document: bool) -> Home<Documents> {
+    open_documents(directory, hidden_document, false)
+}
+
+pub(super) fn open_documents(
+    directory: Option<&Path>,
+    hidden_document: bool,
+    grant: bool,
+) -> Home<Documents> {
     let build = ApplicationBuildIdentity::parse("a92d09e9-c13f-4488-a220-8ff8ddf57f98").unwrap();
     let config = WorthQueryHomeConfig::new(build, (DocumentRuntime::new(),))
         .with_global_initial_state(|state| {
@@ -80,8 +87,17 @@ pub(super) fn open(directory: Option<&Path>, hidden_document: bool) -> Home<Docu
                         WorthQueryApplicationEntityKey::new(format!("document-{id}")).unwrap(),
                     )
                     .field(DocumentRow::COL.document, id)
-                    .field(DocumentRow::COL.revision, 0),
+                    .field(DocumentRow::COL.revision, 0)
+                    .field(DocumentRow::COL.private_revision, 0),
                 )?;
+            }
+            if grant {
+                graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+                    AllowedWriter::reference(),
+                    "document-allowed-writer",
+                    WorthQueryApplicationEntityKey::new("document-1").unwrap(),
+                    WorthQueryApplicationEntityKey::new("branch-writer-1").unwrap(),
+                ))?;
             }
             Ok(())
         });

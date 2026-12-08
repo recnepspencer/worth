@@ -6,6 +6,7 @@ mod foreign_routes;
 mod inbound;
 mod query;
 mod radix;
+mod streaming;
 
 use std::sync::Arc;
 
@@ -26,7 +27,8 @@ pub trait HttpActionRoute<Action>: InstallableProgram {}
 /// The program explicitly opts each query into its HTTP surface.
 pub trait HttpQueryRoute<Query>: InstallableProgram {}
 
-pub struct WorthHttpRouter<Schema, Program> {
+pub struct WorthHttpRouter<Schema: ApplicationSchema, Program: InstallableProgram<Schema = Schema>>
+{
     routes: radix::Radix<Arc<Route<Schema, Program>>>,
 }
 

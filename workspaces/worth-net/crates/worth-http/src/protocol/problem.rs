@@ -87,6 +87,14 @@ impl ProblemDetails {
         )
     }
 
+    pub(crate) fn websocket_version() -> Self {
+        Self::new(
+            426,
+            "urn:worth:http:websocket-version",
+            "WebSocket version 13 is required",
+        )
+    }
+
     pub(crate) fn authentication_unavailable() -> Self {
         Self::new(
             503,
@@ -273,6 +281,11 @@ impl ProblemDetails {
             response
                 .headers_mut()
                 .insert(header::WWW_AUTHENTICATE, "Bearer".parse().unwrap());
+        }
+        if self.status == 426 {
+            response
+                .headers_mut()
+                .insert(header::SEC_WEBSOCKET_VERSION, "13".parse().unwrap());
         }
         response
     }

@@ -27,7 +27,7 @@ use super::{
     radix::{valid_pattern, Radix},
     HttpActionRoute, HttpExtract, HttpInboundRoute, HttpQueryRoute, WorthHttpRouter,
 };
-use crate::protocol::IntoHttpProblem;
+use crate::{protocol::IntoHttpProblem, realtime::SocketSources};
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum HttpRouteBuildError {
@@ -37,6 +37,8 @@ pub enum HttpRouteBuildError {
     SessionPrincipalRequired,
     MissingInboundVerifier,
     DuplicateInboundVerifier,
+    InvalidStreamPolicy,
+    DuplicateWebSocketSource,
 }
 
 /// Declares a program's RPC routes relative to the selected HTTP mount.
@@ -50,7 +52,8 @@ pub trait HttpRpcProgram: InstallableProgram {
 pub struct WorthHttpRouterBuilder<S: ApplicationSchema, P: InstallableProgram<Schema = S>> {
     routes: Vec<(Method, Route<S, P>)>,
     inbound: BTreeMap<TypeId, WorthQueryInboundVerifierHandle>,
-    error: Option<HttpRouteBuildError>,
+    pub(super) error: Option<HttpRouteBuildError>,
+    pub(super) socket_sources: SocketSources<P>,
 }
 
 impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpRouterBuilder<S, P> {
@@ -59,6 +62,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpRouterBui
             routes: Vec::new(),
             inbound: BTreeMap::new(),
             error: None,
+            socket_sources: SocketSources::new(),
         }
     }
 
@@ -150,11 +154,14 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpRouterBui
     pub fn allow_unauthenticated(mut self) -> Self {
         match self.routes.last_mut() {
             Some((_, route)) => match &route.kind {
-                RouteKind::Endpoint(endpoint) if !endpoint.verifies_envelope() => {
+                RouteKind::Endpoint(endpoint) if endpoint.verifies_envelope() => {
+                    route.allow_anonymous = true;
+                }
+                RouteKind::Liveness | RouteKind::Readiness => route.allow_anonymous = true,
+                _ => {
                     self.error
                         .get_or_insert(HttpRouteBuildError::SessionPrincipalRequired);
                 }
-                _ => route.allow_anonymous = true,
             },
             None => {
                 self.error
@@ -179,7 +186,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> WorthHttpRouterBui
         Ok(WorthHttpRouter { routes })
     }
 
-    fn push(mut self, method: Method, path: &str, kind: RouteKind<S, P>) -> Self {
+    pub(super) fn push(mut self, method: Method, path: &str, kind: RouteKind<S, P>) -> Self {
         self.routes.push((
             method,
             Route {

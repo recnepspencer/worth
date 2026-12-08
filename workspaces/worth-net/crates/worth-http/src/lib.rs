@@ -2,5 +2,6 @@
 mod auth;
 pub mod facade;
 mod protocol;
+mod realtime;
 mod router;
 mod server;

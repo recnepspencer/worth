@@ -149,17 +149,24 @@ impl Client {
         &mut self,
         request: Request<Body>,
     ) -> Result<WireResponse, hyper::Error> {
-        let response = match &mut self.sender {
+        let response = self.exchange(request).await?;
+        Ok(WireResponse::read(response).await)
+    }
+
+    pub(super) async fn exchange(
+        &mut self,
+        request: Request<Body>,
+    ) -> Result<http::Response<Incoming>, hyper::Error> {
+        match &mut self.sender {
             Sender::H1(sender) => {
                 sender.ready().await?;
-                sender.send_request(request).await?
+                sender.send_request(request).await
             }
             Sender::H2(sender) => {
                 sender.ready().await?;
-                sender.send_request(request).await?
+                sender.send_request(request).await
             }
-        };
-        Ok(WireResponse::read(response).await)
+        }
     }
 }
 

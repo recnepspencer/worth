@@ -11,12 +11,15 @@ worth-foundational.workspace = true
 worth-query-decl.workspace = true
 worth-query-host.workspace = true
 bytes.workspace = true
+data-encoding = "2"
+futures-util = { version = "0.3", default-features = false }
 http.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 rustls.workspace = true
+ring = "0.17"
 tokio.workspace = true
 tokio-rustls.workspace = true
 serde.workspace = true
