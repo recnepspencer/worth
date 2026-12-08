@@ -48,7 +48,7 @@ impl PhysicalRecordSubmission {
             .director
             .upgrade()
             .ok_or(PhysicalMutationIdempotencyIssuanceDenial::DurabilityAuthorityReleased)?;
-        director.idempotency.issue_key(material)
+        director.roots.idempotency.issue_key(material)
     }
 
     pub fn prepare_durable_append(
@@ -186,7 +186,7 @@ impl PhysicalRecordSubmission {
                 }
             }
         };
-        director.wal.append_prepared_group(members)
+        director.roots.wal.append_prepared_group(members)
     }
 
     pub(in crate::physical_runtime) fn continue_prepared_wal_group(
@@ -196,13 +196,13 @@ impl PhysicalRecordSubmission {
         let Ok(director) = self.admitted_director() else {
             return continuation.runtime_released();
         };
-        director.wal.continue_prepared_group(continuation)
+        director.roots.wal.continue_prepared_group(continuation)
     }
 
     pub fn wal_observation(&self) -> Option<crate::physical_runtime::PhysicalWalObservation> {
         self.admitted_director()
             .ok()
-            .map(|director| director.wal.observation())
+            .map(|director| director.roots.wal.observation())
     }
 
     pub(in crate::physical_runtime) fn synchronize_appended_wal_group(
@@ -216,7 +216,7 @@ impl PhysicalRecordSubmission {
                     crate::physical_runtime::PhysicalWalGroupBarrierFailureCause::RuntimeReleased,
             };
         };
-        director.wal_barrier.synchronize_appended_group(
+        director.roots.wal_barrier.synchronize_appended_group(
             appended,
             crate::physical_runtime::durability::WalCommitRequirement::StoreDefault,
         )
@@ -248,14 +248,14 @@ impl PhysicalRecordSubmission {
             );
         };
         let identity = members.as_slice()[0].mutation_identity();
-        if identity.store_identity() != director.durability.store_identity() {
+        if identity.store_identity() != director.roots.durability.store_identity() {
             return Err(
                 crate::physical_runtime::RejectedDataSettledPhysicalMutationMembers::foreign_store(
                     members,
                 ),
             );
         }
-        if identity.runtime_identity() != director.durability.runtime_identity() {
+        if identity.runtime_identity() != director.roots.durability.runtime_identity() {
             return Err(
                 crate::physical_runtime::RejectedDataSettledPhysicalMutationMembers::stale_runtime(
                     members,
@@ -274,7 +274,7 @@ impl PhysicalRecordSubmission {
                 runtime_released(settled);
         };
         crate::physical_runtime::PhysicalRootPublicationPreparationOutcome::from_result(
-            director.prepare_settled_root_publication(settled),
+            director.roots.prepare_settled_root_publication(settled),
         )
     }
 
@@ -291,7 +291,9 @@ impl PhysicalRecordSubmission {
             );
         };
         crate::physical_runtime::PhysicalRootPublicationPreparationOutcome::from_result(
-            director.continue_root_publication_preparation(planning),
+            director
+                .roots
+                .continue_root_publication_preparation(planning),
         )
     }
 
@@ -308,7 +310,9 @@ impl PhysicalRecordSubmission {
             );
         };
         crate::physical_runtime::PhysicalRootPublicationPreparationOutcome::from_result(
-            director.continue_root_publication_candidate(candidate),
+            director
+                .roots
+                .continue_root_publication_candidate(candidate),
         )
     }
 

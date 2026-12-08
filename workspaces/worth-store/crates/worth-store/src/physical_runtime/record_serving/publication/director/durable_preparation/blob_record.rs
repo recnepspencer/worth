@@ -68,7 +68,7 @@ impl RecordPublicationDirector {
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
         let kind = match decode_blob_record(&encoded) {
-            Ok(record) if blob_store(&record) == self.durability.store_identity().bytes() => {
+            Ok(record) if blob_store(&record) == self.roots.durability.store_identity().bytes() => {
                 record.kind()
             }
             Err(_) => return map_record_denial(RecordAppendDenial::InvalidBlobRecord),
@@ -112,7 +112,7 @@ impl RecordPublicationDirector {
     ) -> PhysicalMutationPreparationOutcome {
         let claim = match decode_blob_record(&encoded) {
             Ok(BlobRecordV1::ChunkReuseClaimV2(claim))
-                if claim.claim().store() == self.durability.store_identity().bytes() =>
+                if claim.claim().store() == self.roots.durability.store_identity().bytes() =>
             {
                 claim.claim()
             }
@@ -152,7 +152,7 @@ impl RecordPublicationDirector {
     ) -> PhysicalMutationPreparationOutcome {
         let claim = match decode_blob_record(&encoded) {
             Ok(BlobRecordV1::DedupeQuarantine(claim))
-                if claim.store() == self.durability.store_identity().bytes() =>
+                if claim.store() == self.roots.durability.store_identity().bytes() =>
             {
                 claim
             }

@@ -108,10 +108,15 @@ impl RecordPublicationDirector {
                 RecordAppendDenial::ReuseSourceChanged,
             ));
         }
-        let runtime = self.runtime.upgrade().ok_or(RecordAppendError::Denied(
-            RecordAppendDenial::PublicationAuthorityReleased,
-        ))?;
+        let runtime = self
+            .roots
+            .runtime
+            .upgrade()
+            .ok_or(RecordAppendError::Denied(
+                RecordAppendDenial::PublicationAuthorityReleased,
+            ))?;
         let _allocation = self
+            .roots
             .residency
             .begin_foreground_write_operation(
                 NonZeroU64::new(2 * BLOB_CHUNK_FRAME_MAX_BYTES as u64)
@@ -123,17 +128,17 @@ impl RecordPublicationDirector {
         let reader = PhysicalRecordReader {
             execution: crate::physical_runtime::instance::PhysicalStoreWorkRuntime::execution(
                 &runtime,
-                self.generation,
+                self.roots.generation,
             ),
             protection,
-            store: self.durability.store_identity(),
-            format: self.format,
-            access: self.access,
+            store: self.roots.durability.store_identity(),
+            format: self.roots.format,
+            access: self.roots.access,
             current_root: root,
-            generation: self.generation,
+            generation: self.roots.generation,
             runtime: std::sync::Arc::downgrade(&runtime),
-            lifecycle: self.reader_factory.reader(),
-            residency: self.residency.clone().for_rebuild(),
+            lifecycle: self.roots.reader_factory.reader(),
+            residency: self.roots.residency.clone().for_rebuild(),
         };
         verify(&reader)
     }

@@ -3,6 +3,7 @@ use worth_proof::TransitionOutcome;
 use super::RecordPublicationDirector;
 mod admission_failure;
 mod blob_record;
+mod maintenance_member;
 mod protected_index;
 use crate::physical_runtime::{
     durability::{
@@ -29,6 +30,7 @@ use crate::physical_runtime::{
     PhysicalWorkSubmissionStale,
 };
 use admission_failure::map_idempotency_admission;
+pub(super) use maintenance_member::MaintenancePayload;
 pub(super) use protected_index::ProtectedAppendKind;
 
 pub(super) struct AdmittedMutationPreparation {
@@ -137,26 +139,8 @@ impl RecordPublicationDirector {
             Ok(admitted) => admitted,
             Err(outcome) => return outcome,
         };
-        let admitted = match admitted {
-            PhysicalMutationPreparationAdmission::Prepared(admitted) => admitted,
-            PhysicalMutationPreparationAdmission::ProvenNoEffect(terminal) => {
-                return TransitionOutcome::success(
-                    PhysicalMutationPreparationSuccess::ProvenNoEffect(terminal),
-                )
-                .into()
-            }
-            PhysicalMutationPreparationAdmission::Completed(terminal) => {
-                return TransitionOutcome::success(PhysicalMutationPreparationSuccess::Completed(
-                    terminal,
-                ))
-                .into()
-            }
-            PhysicalMutationPreparationAdmission::Indeterminate(terminal) => {
-                return TransitionOutcome::success(
-                    PhysicalMutationPreparationSuccess::Indeterminate(terminal),
-                )
-                .into()
-            }
+        let PhysicalMutationPreparationAdmission::Prepared(admitted) = admitted else {
+            return admitted_terminal(admitted);
         };
         let resources =
             PhysicalMutationResourceShape::prepared(payload.record_count, payload.payload_bytes);
@@ -170,11 +154,11 @@ impl RecordPublicationDirector {
                     manifest_capacity_transition,
                     deadline: admitted.deadline,
                     group_queue_admission,
-                    signal_profile: self.signal_profile,
-                    durability_policy_basis: self.durability_policy_basis.clone(),
+                    signal_profile: self.roots.signal_profile,
+                    durability_policy_basis: self.roots.durability_policy_basis.clone(),
                     resources,
                     start: crate::physical_runtime::PhysicalMutationRuntimeOwner::start_port(
-                        &self.mutations,
+                        &self.roots.mutations,
                     )
                     .with_interruption(admitted.interruption),
                     selected_segment_rewrite: false,
@@ -195,7 +179,7 @@ impl RecordPublicationDirector {
     pub(super) fn require_preparation_health(
         &self,
     ) -> Result<(), PhysicalMutationPreparationOutcome> {
-        let runtime = self.runtime.upgrade().ok_or_else(|| {
+        let runtime = self.roots.runtime.upgrade().ok_or_else(|| {
             stale_preparation(PhysicalMutationPreparationStale::PublicationAuthorityReleased)
         })?;
         runtime
@@ -208,7 +192,7 @@ impl RecordPublicationDirector {
     pub(super) fn group_queue_admission_tick(
         &self,
     ) -> Result<PhysicalGroupQueueAdmissionTick, PhysicalMutationPreparationOutcome> {
-        self.runtime.upgrade().ok_or_else(|| {
+        self.roots.runtime.upgrade().ok_or_else(|| {
             stale_preparation(PhysicalMutationPreparationStale::PublicationAuthorityReleased)
         })?;
         Ok(PhysicalGroupQueueAdmissionTick::ORIGIN)
@@ -222,7 +206,7 @@ impl RecordPublicationDirector {
         blob_record_kind: Option<worth_store_physical_format::BlobRecordKind>,
         inline_only: bool,
     ) -> Result<(), PhysicalMutationPreparationOutcome> {
-        if !placement.admits(self.format) {
+        if !placement.admits(self.roots.format) {
             return Err(TransitionOutcome::denied(
                 PhysicalMutationPreparationDenial::RecordAppend(
                     RecordAppendDenial::PlacementFormatMismatch,
@@ -230,12 +214,21 @@ impl RecordPublicationDirector {
             )
             .into());
         }
-        batch.preflight(self.access).map_err(map_record_denial)?;
-        preflight_placement(self.format, placement, batch, blob_record_kind, inline_only)
-            .map_err(map_record_preflight)?;
+        batch
+            .preflight(self.roots.access)
+            .map_err(map_record_denial)?;
+        preflight_placement(
+            self.roots.format,
+            placement,
+            batch,
+            blob_record_kind,
+            inline_only,
+        )
+        .map_err(map_record_preflight)?;
         if manifest_capacity_transition
             == crate::physical_runtime::PhysicalManifestCapacityTransition::PreserveCurrent
-            && placement.manifest_capacity().get() != self.root_owner.snapshot().0.node_capacity()
+            && placement.manifest_capacity().get()
+                != self.roots.root_owner.snapshot().0.node_capacity()
         {
             return Err(map_record_denial(
                 RecordAppendDenial::ManifestCapacityMigrationRequired,
@@ -304,9 +297,11 @@ impl RecordPublicationDirector {
         PhysicalMutationIdempotencyRegistryAdmission,
         PhysicalMutationIdempotencyRegistryAdmissionError<PhysicalMutationIdentityReservationError>,
     > {
-        self.idempotency
+        self.roots
+            .idempotency
             .admit_unallocated_with(key, fingerprint, || {
-                self.mutation_identity
+                self.roots
+                    .mutation_identity
                     .reserve_mutation_identity()
                     .map(|receipt| {
                         crate::physical_runtime::PhysicalMutationIdentity::from_reserved_operation(
@@ -358,4 +353,24 @@ pub(super) fn map_record_denial(denial: RecordAppendDenial) -> PhysicalMutationP
 
 pub(super) fn canonical_request_failure() -> PhysicalMutationPreparationOutcome {
     TransitionOutcome::failed(PhysicalMutationPreparationFailure::CanonicalRequestRejected).into()
+}
+
+pub(super) fn admitted_terminal(
+    admitted: PhysicalMutationPreparationAdmission,
+) -> PhysicalMutationPreparationOutcome {
+    match admitted {
+        PhysicalMutationPreparationAdmission::Prepared(_) => canonical_request_failure(),
+        PhysicalMutationPreparationAdmission::ProvenNoEffect(terminal) => {
+            TransitionOutcome::success(PhysicalMutationPreparationSuccess::ProvenNoEffect(terminal))
+                .into()
+        }
+        PhysicalMutationPreparationAdmission::Completed(terminal) => {
+            TransitionOutcome::success(PhysicalMutationPreparationSuccess::Completed(terminal))
+                .into()
+        }
+        PhysicalMutationPreparationAdmission::Indeterminate(terminal) => {
+            TransitionOutcome::success(PhysicalMutationPreparationSuccess::Indeterminate(terminal))
+                .into()
+        }
+    }
 }

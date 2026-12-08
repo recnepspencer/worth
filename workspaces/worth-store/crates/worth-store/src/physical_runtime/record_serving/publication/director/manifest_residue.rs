@@ -11,18 +11,18 @@ use worth_store_physical_format::{
 
 use super::RecordPublicationDirector;
 use crate::physical_runtime::{
-    AdmittedRecordPlacementPolicy, PhysicalMutationIdentity, PhysicalRetirementDenial,
     durability::{
-        AdmittedManifestResidueRetirement, DurableMaintenanceReceipt, ManifestResidueDisplacement,
-        ManifestResidueProof, PhysicalRootPublicationIdentity, ScheduledMaintenanceDenial,
-        SelectedOriginalDropProof, publish_manifest_residue_candidate,
+        publish_manifest_residue_candidate, AdmittedManifestResidueRetirement,
+        DurableMaintenanceReceipt, ManifestResidueDisplacement, ManifestResidueProof,
+        PhysicalRootPublicationIdentity, ScheduledMaintenanceDenial, SelectedOriginalDropProof,
     },
     record_serving::{
-        PreparedPhysicalRootCandidate,
-        planning::rebased_root::{RetirementRootPlanningContext, plan_manifest_residue_cleanup},
+        planning::rebased_root::{plan_manifest_residue_cleanup, RetirementRootPlanningContext},
         publication::write_root_candidate_artifacts,
         residency::publication_artifacts::PublicationRecordArtifacts,
+        PreparedPhysicalRootCandidate,
     },
+    AdmittedRecordPlacementPolicy, PhysicalMutationIdentity, PhysicalRetirementDenial,
 };
 
 mod admission;
@@ -36,31 +36,33 @@ impl RecordPublicationDirector {
         &self,
         admitted: AdmittedManifestResidueRetirement,
     ) -> Result<(u64, ManifestResidueDisplacement), PhysicalRetirementDenial> {
+        let roots = &self.roots;
         let displaced = admitted.displaced_manifest();
         let source_generation = admitted.source_root_generation();
-        let runtime = self
+        let runtime = roots
             .runtime
             .upgrade()
             .ok_or(PhysicalRetirementDenial::Unresolved)?;
-        let reserved = self
+        let reserved = roots
             .mutation_identity
             .reserve_mutation_identity()
             .map_err(|_| PhysicalRetirementDenial::Waiting)?;
         let operation = PhysicalMutationIdentity::from_reserved_operation(reserved.identity());
         let mut pending = Some(
-            self.root_owner
+            roots
+                .root_owner
                 .register_manifest_residue_pending(&admitted, operation)
                 .map_err(|_| PhysicalRetirementDenial::Waiting)?,
         );
-        let (source, free) = self.root_owner.snapshot();
+        let (source, free) = roots.root_owner.snapshot();
         let height = source
             .routing_root()
             .map_or(0, |root| u64::from(root.level()));
-        let bytes = u64::from(self.format.declaration().page_size().bytes())
+        let bytes = u64::from(roots.format.declaration().page_size().bytes())
             .checked_mul(6 * (height + 1) + 8)
             .and_then(NonZeroU64::new)
             .ok_or(PhysicalRetirementDenial::Waiting)?;
-        let allocation = self
+        let allocation = roots
             .residency
             .begin_foreground_write_operation(bytes)
             .map_err(|_| PhysicalRetirementDenial::Waiting)?;
@@ -69,9 +71,9 @@ impl RecordPublicationDirector {
         let candidate = RecordArtifactFile::CatalogCandidate { publication };
         let context = RetirementRootPlanningContext {
             allocation: &allocation,
-            residency: self.residency.clone(),
-            format: self.format,
-            access: self.access,
+            residency: roots.residency.clone(),
+            format: roots.format,
+            access: roots.access,
             media: runtime.executor.record_serving_media(),
             current_root: &source,
             current_free: &free,
@@ -136,7 +138,7 @@ impl RecordPublicationDirector {
             ),
         };
         let identity = PhysicalRootPublicationIdentity::from_manifest_residue(
-            self.durability.policy_identity(),
+            roots.durability.policy_identity(),
             operation,
             intent,
         )
@@ -146,16 +148,16 @@ impl RecordPublicationDirector {
         // root may never stack on deltas that did not reach media.
         self.publish_committed_chain()
             .map_err(|_| PhysicalRetirementDenial::Unresolved)?;
-        let mut transition = self
+        let mut transition = roots
             .root_owner
             .begin_manifest_residue(&admitted, identity, source.clone())
             .map_err(|_| PhysicalRetirementDenial::Waiting)?;
-        let growth = self
+        let growth = roots
             .root_owner
             .publication_admission()
             .reserve_retained_bytes(growth_bytes)
             .map_err(|_| PhysicalRetirementDenial::Waiting)?;
-        let receipt = match self
+        let receipt = match roots
             .wal
             .append_scheduled_maintenance_receipt(&intent.encode())
         {
@@ -177,12 +179,13 @@ impl RecordPublicationDirector {
         };
         growth.seal();
         let (segment, generation, ..) = receipt.interval();
-        self.root_owner
+        roots
+            .root_owner
             .publication_admission()
             .note_sealed_publication(segment, generation, growth_bytes);
         // The Intent is WAL-durable and the selected root is unchanged.
         // Certification can kill here to prove C8 replays the typed Intent.
-        self.mutations.reach_checkpoint(
+        roots.mutations.reach_checkpoint(
             crate::physical_runtime::durability::PhysicalMutationCheckpoint::AfterWalDurability,
         );
         if !admitted.mark_effect_started() {
@@ -213,10 +216,10 @@ impl RecordPublicationDirector {
         }
         // The selected root is now namespace-durable. Certification can kill
         // here to prove C8 closes the typed Intent without a Completed frame.
-        self.mutations.reach_checkpoint(
+        roots.mutations.reach_checkpoint(
             crate::physical_runtime::durability::PhysicalMutationCheckpoint::AfterRootReplacement,
         );
-        if let Err(denial) = self
+        if let Err(denial) = roots
             .wal
             .append_scheduled_maintenance_receipt(&intent.completed().encode())
         {

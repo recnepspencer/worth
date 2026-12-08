@@ -23,18 +23,19 @@ impl RecordPublicationDirector {
         let Some(reference) = root.routing_root() else {
             return RoutingRootFanout::Unread;
         };
-        let page = u64::from(self.format.declaration().page_size().bytes());
+        let page = u64::from(self.roots.format.declaration().page_size().bytes());
         let Some(allocation) = NonZeroU64::new(page).and_then(|bytes| {
-            self.residency
+            self.roots
+                .residency
                 .begin_operation(PhysicalOperationAllocationScope::ForegroundRead, bytes)
                 .ok()
         }) else {
             return RoutingRootFanout::Unread;
         };
         let reader = ManifestReader::serving(
-            self.residency.clone(),
-            self.format,
-            self.access,
+            self.roots.residency.clone(),
+            self.roots.format,
+            self.roots.access,
             root.clone(),
         );
         let mut discovery = ManifestDiscoveryCounterSnapshot::default();

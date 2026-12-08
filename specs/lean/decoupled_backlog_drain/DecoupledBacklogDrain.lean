@@ -10,14 +10,14 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/operation/upkeep_source.rs:55-65 sha256:31f811cc95cfc49c537a73384447a236a42599907e41022f8995143ebd0b8869
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/operation.rs:73-80 sha256:2acefabd8e2a31e3b4e651dc8e812b88233aeaa8c816c6b9268db3449bf76e7d
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/maintenance/worker.rs:112-121 sha256:761f189ed53df0fdb86e27fabcd7db6ef4afab74b1fffb434b006a3b6199e883
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:50-116 sha256:df745b115bd480a1907efbe549837987ee1c4212886110a371f9877bf327be47
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:63-85 sha256:040b5b7edb5bdaac713bc1d23563464fe305fc0bed10a484b4a6fdb35429c063
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication.rs:47-119 sha256:df0b12ae51e0f97483cea38276ae9d905e3868bbdcaf6138078f2ab19f33f299
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication.rs:61-84 sha256:6b50ee6cd3d8899342650b2d8119b896a39389b2e8146cc555ee3db8ce2bd578
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:36-60 sha256:32bc0f0018d4b8f45e2eb1d617c20fded73f9dfc9050cee7beed8557e66c38a8
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:116-127 sha256:59dee2ea2afb824d5b39f03bc380393a691295c4340fc46e01d97ac112a90fa7
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:144-153 sha256:3b7ac93ac5e6a6887bc90c98a26e6533b61f158153f078aa93d793b9bb769f7d
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication.rs:312-321 sha256:6bb17000a70dff5e16b0785cdb0b5cbe3cfaca7d243f0b501ed22a8773e76ea3
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/checkpoint/capture.rs:147-172 sha256:a5e0d7063310fe49f2ebec4e7aa81f3c88d497d84af294723ec1d2bfb254cedf
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/checkpoint/capture/execution.rs:27-60 sha256:86dd58dd732032f8e25bb9e8d74728923257d256d03f4ffaafef5143b49ca3cd
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:139-212 sha256:3b151952df4c8e9f822fe06080ef91f1081fcfceba6b1ae12861c1913bde9af6
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:140-215 sha256:fd46c0b0479df1b6abb3280467708ff8f333b41eb345a2045d0193a1a495e2f1
 /-
 A Home's backlog drainer publishes the WAL-first committed backlog on its own
 thread, beside the upkeep thread's checkpoint.

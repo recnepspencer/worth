@@ -20,7 +20,6 @@ use crate::physical_runtime::{
     WalDurablePhysicalMutation,
 };
 
-mod candidate_verification;
 mod effect_progression;
 mod failure_outcome;
 
@@ -29,7 +28,7 @@ impl RecordPublicationDirector {
         &self,
         durable: WalDurablePhysicalMutation,
     ) -> PhysicalDataDispatchOutcome {
-        let Some(runtime) = self.runtime.upgrade() else {
+        let Some(runtime) = self.roots.runtime.upgrade() else {
             return PhysicalDataDispatchOutcome::NotStarted {
                 durable,
                 cause: PhysicalDataDispatchFailureCause::PublicationAuthorityReleased,
@@ -84,13 +83,18 @@ impl RecordPublicationDirector {
                 };
             }
         };
-        let store_basis = PhysicalRecordPressureBasis::for_store(self.durability.store_identity());
-        let allocation = match self.residency.begin_foreground_write_operation(bytes) {
+        let store_basis =
+            PhysicalRecordPressureBasis::for_store(self.roots.durability.store_identity());
+        let allocation = match self.roots.residency.begin_foreground_write_operation(bytes) {
             Ok(allocation) => allocation,
             Err(denial) => {
                 return PhysicalDataDispatchOutcome::NotStarted {
                     durable,
-                    cause: project_residency_failure(denial.into(), self.generation, store_basis),
+                    cause: project_residency_failure(
+                        denial.into(),
+                        self.roots.generation,
+                        store_basis,
+                    ),
                 };
             }
         };
@@ -100,13 +104,14 @@ impl RecordPublicationDirector {
             .copied()
             .and_then(|frame| {
                 pressure_basis(
-                    self.durability.store_identity(),
+                    self.roots.durability.store_identity(),
                     frame.coordinate(),
                     frame.length(),
                 )
             })
             .unwrap_or(store_basis);
         let residency = match self
+            .roots
             .residency
             .begin_candidate_publication(&allocation, declaration)
         {
@@ -116,7 +121,7 @@ impl RecordPublicationDirector {
                     durable,
                     cause: project_candidate_admission_failure(
                         denial,
-                        self.generation,
+                        self.roots.generation,
                         candidate_basis,
                     ),
                 };
@@ -135,13 +140,13 @@ impl RecordPublicationDirector {
         durable: &WalDurablePhysicalMutation,
     ) -> Option<PhysicalDataDispatchFailureCause> {
         let identity = durable.mutation_identity();
-        if identity.store_identity() != self.durability.store_identity() {
+        if identity.store_identity() != self.roots.durability.store_identity() {
             return Some(PhysicalDataDispatchFailureCause::ForeignStore);
         }
-        if identity.runtime_identity() != self.durability.runtime_identity() {
+        if identity.runtime_identity() != self.roots.durability.runtime_identity() {
             return Some(PhysicalDataDispatchFailureCause::StaleRuntime);
         }
-        if durable.appended().reserved().signal_profile() != self.signal_profile {
+        if durable.appended().reserved().signal_profile() != self.roots.signal_profile {
             return Some(PhysicalDataDispatchFailureCause::SignalProfileMismatch);
         }
         None

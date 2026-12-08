@@ -16,11 +16,12 @@ impl RecordPublicationDirector {
             .root_candidate_frame_set()
             .map_err(|_| PhysicalRetirementDenial::WalPlan)?;
         let mut residency = self
+            .roots
             .residency
             .begin_candidate_publication(allocation, frames)
             .map_err(|_| PhysicalRetirementDenial::Waiting)?;
         transition.mark_effect_started();
-        let artifacts = PublicationRecordArtifacts::new(&self.mutation);
+        let artifacts = PublicationRecordArtifacts::new(&self.roots.mutation);
         let written = write_root_candidate_artifacts(&artifacts, plan, &mut residency)
             .map_err(|_| PhysicalRetirementDenial::Delete)?;
         residency
@@ -29,9 +30,16 @@ impl RecordPublicationDirector {
         drop(residency);
         let candidate =
             PreparedPhysicalRootCandidate::new(source, free, written.plan, written.artifacts);
-        let durable =
-            publish_manifest_residue_candidate(candidate, transition, receipt, &self.root_work)?;
-        self.root_owner
-            .advance_manifest_residue_root(admitted, durable, self.format.declaration())
+        let durable = publish_manifest_residue_candidate(
+            candidate,
+            transition,
+            receipt,
+            &self.roots.root_work,
+        )?;
+        self.roots.root_owner.advance_manifest_residue_root(
+            admitted,
+            durable,
+            self.roots.format.declaration(),
+        )
     }
 }

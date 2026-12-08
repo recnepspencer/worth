@@ -43,7 +43,7 @@ impl RecordPublicationDirector {
         prepared: PreparedPhysicalMutation,
         attempt: &PhysicalMutationAttempt,
     ) -> Result<Arc<CompletedPhysicalMutationFact>, PhysicalMutationTerminalFact> {
-        let copy = self.copy_failure_obligation(&prepared);
+        let copy = self.compaction.copy_failure_obligation(&prepared);
         let ordered = prepared.orders_behind_pending_publication();
         let durability = prepared.wal_commit_requirement();
         let successor_pin = prepared.successor_pin().cloned();
@@ -65,7 +65,7 @@ impl RecordPublicationDirector {
             Ok(wal_first) => wal_first,
             Err(cause) => return Err(self.pre_effect_terminal(prepared, attempt, cause)),
         };
-        let mut growth = RewriteGrowthGuard::new(&self.root_owner, attempt.identity());
+        let mut growth = RewriteGrowthGuard::new(&self.roots.root_owner, attempt.identity());
         let appended = match self.append_managed_wal(prepared, attempt, &mut wal_first) {
             Ok(appended) => appended,
             Err(terminal) => return Err(keep_unresolved(growth, pending, terminal, copy.as_ref())),
@@ -76,7 +76,7 @@ impl RecordPublicationDirector {
         };
         // The root this commit publishes may cover only WAL bytes a power
         // loss keeps, its own frame included when acknowledged unflushed.
-        if !wal_first && self.wal_barrier.flush_unflushed_tail().is_err() {
+        if !wal_first && self.roots.wal_barrier.flush_unflushed_tail().is_err() {
             let stage = PhysicalMutationIndeterminateStage::WalDurabilityBarrier;
             let terminal = indeterminate(attempt, stage, 1);
             return Err(keep_unresolved(growth, pending, terminal, copy.as_ref()));
@@ -122,7 +122,8 @@ impl RecordPublicationDirector {
         // erase it if a later owner panics before the worker returns.
         attempt.install_terminal(PhysicalMutationTerminalFact::Completed(completed.clone()));
         growth.commit();
-        self.release_copy_candidate_after_source_retained();
+        self.compaction
+            .release_copy_candidate_after_source_retained();
         Ok(completed)
     }
 
@@ -137,6 +138,7 @@ impl RecordPublicationDirector {
     > {
         attempt.enter(PhysicalMutationProgressPhase::WalDurabilityBarrier);
         let durable = match self
+            .roots
             .wal_barrier
             .synchronize_appended_group(appended, durability)
         {
@@ -152,7 +154,8 @@ impl RecordPublicationDirector {
         };
         let basis = durable.basis();
         let durable = one(durable.into_members());
-        self.mutations
+        self.roots
+            .mutations
             .reach_checkpoint(PhysicalMutationCheckpoint::AfterWalDurability);
         Ok((basis, durable))
     }
@@ -177,7 +180,8 @@ impl RecordPublicationDirector {
             }
         };
         attempt.enter(PhysicalMutationProgressPhase::DataSettlement);
-        self.mutations
+        self.roots
+            .mutations
             .reach_checkpoint(PhysicalMutationCheckpoint::DuringDataSettlement);
         let settled = match dispatched.settle_exact_effects() {
             PhysicalDataSettlementOutcome::Settled(settled) => settled,
@@ -202,7 +206,8 @@ impl RecordPublicationDirector {
                 ));
             }
         };
-        self.mutations
+        self.roots
+            .mutations
             .reach_checkpoint(PhysicalMutationCheckpoint::AfterDataSettlement);
         Ok(settled)
     }
@@ -214,7 +219,7 @@ impl RecordPublicationDirector {
     ) -> Result<RootPublicationPreparedPhysicalMutationMembers, PhysicalMutationTerminalFact> {
         attempt.enter(PhysicalMutationProgressPhase::RootPreparation);
         let prepared_root = match PhysicalRootPublicationPreparationOutcome::from_result(
-            self.prepare_settled_root_publication(settled),
+            self.roots.prepare_settled_root_publication(settled),
         ) {
             PhysicalRootPublicationPreparationOutcome::Prepared(prepared) => prepared,
             PhysicalRootPublicationPreparationOutcome::NotStarted(failure) => {
@@ -230,7 +235,8 @@ impl RecordPublicationDirector {
                 ))
             }
         };
-        self.mutations
+        self.roots
+            .mutations
             .reach_checkpoint(PhysicalMutationCheckpoint::DuringRootPublication);
         Ok(prepared_root)
     }
@@ -243,7 +249,8 @@ impl RecordPublicationDirector {
         attempt.enter(PhysicalMutationProgressPhase::RootReplacement);
         match self.replace_prepared_root(prepared_root) {
             PhysicalRootReplacementOutcome::Replaced(replaced) => {
-                self.mutations
+                self.roots
+                    .mutations
                     .reach_checkpoint(PhysicalMutationCheckpoint::AfterRootReplacement);
                 Ok(replaced)
             }
