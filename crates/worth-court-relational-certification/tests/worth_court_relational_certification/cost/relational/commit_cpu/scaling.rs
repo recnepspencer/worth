@@ -1,5 +1,5 @@
 //! Warm one-row commit stages over live-row and untouched-schema growth.
-use super::{measure, populate, report, CommitSample, Edit, Sampling};
+use super::{commit_one, measure, populate, report, CommitSample, Edit, Sampling};
 use worth_execution::{
     CancellationToken, ExecutionAuthority, ExecutionAuthorityConfig, ExecutionRequest,
 };
@@ -17,7 +17,9 @@ const SCALES: [(usize, u32); 4] = [
 
 /// Release stage profile (p50/p95 wall time is meaningful only in `--release`):
 /// `cargo test --locked --release -p worth-court-relational-certification warm_one_row_commit_stage_profile -- --ignored --nocapture`.
-/// Set `WORTH_RELATIONAL_LATENCY_ONLY` to omit the allocation tracker from timing.
+/// Set `WORTH_RELATIONAL_LATENCY_ONLY` to omit allocation tracking. Set
+/// `WORTH_RELATIONAL_INTERLEAVE_SCALES` to rotate short measurement windows
+/// across scales, so each scale sees the same run-wide load and temperature drift.
 #[test]
 #[ignore = "release-only timing profile; run with --release --nocapture"]
 fn warm_one_row_commit_stage_profile() {
@@ -60,7 +62,11 @@ fn warm_one_row_commit_stage_profile() {
         ("native-accounted", ExecutionRequest::serial(&host), false),
         ("leased-durable", ExecutionRequest::leased(&lease), true),
     ] {
-        profile(&execution, lane, durable, sampling);
+        if std::env::var_os("WORTH_RELATIONAL_INTERLEAVE_SCALES").is_some() {
+            profile_interleaved(&execution, lane, durable, sampling);
+        } else {
+            profile(&execution, lane, durable, sampling);
+        }
     }
 }
 
@@ -69,6 +75,48 @@ fn profile(execution: &ExecutionRequest<'_, '_>, lane: &str, durable: bool, samp
         let populated = populate(execution, rows, kinds, durable);
         for edit in [Edit::Update, Edit::Create] {
             let samples = measure(execution, &populated, edit, 50, 400, sampling);
+            report(
+                &format!("{lane} rows={rows} untouched_kinds={kinds} {edit:?}"),
+                &samples,
+                sampling,
+            );
+        }
+    }
+}
+
+fn profile_interleaved(
+    execution: &ExecutionRequest<'_, '_>,
+    lane: &str,
+    durable: bool,
+    sampling: Sampling,
+) {
+    const WARMUP: usize = 50;
+    const WINDOWS: usize = 20;
+    const WINDOW_WARMUP: usize = 4;
+    const SAMPLES: usize = 20;
+    let populations = SCALES.map(|(rows, kinds)| populate(execution, rows, kinds, durable));
+    for edit in [Edit::Update, Edit::Create] {
+        let mut results = SCALES.map(|_| Vec::with_capacity(WINDOWS * SAMPLES));
+        for population in &populations {
+            for ordinal in 0..WARMUP {
+                commit_one(execution, population, edit, ordinal, sampling);
+            }
+        }
+        for window in 0..WINDOWS {
+            let first_ordinal = WARMUP + window * (WINDOW_WARMUP + SAMPLES);
+            for offset in 0..SCALES.len() {
+                let index = (window + offset) % SCALES.len();
+                let population = &populations[index];
+                for ordinal in first_ordinal..first_ordinal + WINDOW_WARMUP {
+                    commit_one(execution, population, edit, ordinal, sampling);
+                }
+                results[index].extend(
+                    (first_ordinal + WINDOW_WARMUP..first_ordinal + WINDOW_WARMUP + SAMPLES)
+                        .map(|ordinal| commit_one(execution, population, edit, ordinal, sampling)),
+                );
+            }
+        }
+        for ((rows, kinds), samples) in SCALES.into_iter().zip(results) {
             report(
                 &format!("{lane} rows={rows} untouched_kinds={kinds} {edit:?}"),
                 &samples,
