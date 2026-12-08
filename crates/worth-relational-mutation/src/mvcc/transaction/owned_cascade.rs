@@ -3,15 +3,6 @@
 //! The closure becomes ordinary staged deletions before plan normalization, so
 //! footprint, lineage, integrity, publication and replay judge one explicit
 //! plan. A refusal leaves the transaction's authored intents unchanged.
-use std::collections::BTreeSet;
-use worth_execution::{
-    ExecutionMemoryReservation, ExecutionOrderedMap, ExecutionOrderedMapDenial, ExecutionRequest,
-};
-use worth_foundational::allocation_layout::{copied_str_bytes, vec_bytes};
-use worth_relational_branch::internal_port::branch::structural_state::{
-    StructuralStateView, VisibleRelationMetadata,
-};
-use worth_relational_branch::internal_port::branch::root::schema::RelationalBranchRootSchemaAuthority;
 use crate::contracts::identity::data::{EntityId, KindId, RelationId};
 use crate::contracts::schema::data::relation_integrity::declarations::EndpointDeletionIntegrityMode as Mode;
 use crate::contracts::schema::data::{
@@ -28,6 +19,15 @@ use crate::contracts::transactions::data::outcomes::{
 };
 use crate::contracts::transactions::data::primitives::WorkerIntentBatch;
 use crate::validation::unique_field_probes::charge;
+use std::collections::BTreeSet;
+use worth_execution::{
+    ExecutionMemoryReservation, ExecutionOrderedMap, ExecutionOrderedMapDenial, ExecutionRequest,
+};
+use worth_foundational::allocation_layout::{copied_str_bytes, vec_bytes};
+use worth_relational_branch::internal_port::branch::root::schema::RelationalBranchRootSchemaAuthority;
+use worth_relational_branch::internal_port::branch::structural_state::{
+    StructuralStateView, VisibleRelationMetadata,
+};
 
 use super::normalized_plan::{copy_overflow, request_denial, reserve_copy};
 

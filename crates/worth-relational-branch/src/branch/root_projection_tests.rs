@@ -224,7 +224,9 @@ fn selected_images(
         let mut journal = crate::storage::overlay::PartitionMutationJournal::default();
         journal.entity_slots.insert(entity.slot_index());
         let committed = BTreeMap::from([(partition_id, (partition.clone(), journal))]);
-        let delta = crate::storage::RelationalPublishedPartitionDelta::from_committed_partitions(&committed);
+        let delta = crate::storage::RelationalPublishedPartitionDelta::from_committed_partitions(
+            &committed,
+        );
         RelationalBranchRoot::prepare_capture(
             execution,
             &issuer,
