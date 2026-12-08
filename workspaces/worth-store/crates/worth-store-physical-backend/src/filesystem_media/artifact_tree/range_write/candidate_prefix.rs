@@ -92,7 +92,7 @@ mod tests {
         ] {
             let logical =
                 worth_store_physical_format::RecordArtifactFile::RootManifest { generation };
-            let artifact = directory.file(&logical.file_name()).unwrap();
+            let artifact = directory.file(logical.file_name()).unwrap();
             assert!(matches!(
                 tree.write_new_exact(
                     &artifact,

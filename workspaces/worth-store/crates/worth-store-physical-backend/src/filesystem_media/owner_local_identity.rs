@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
 /// Correlates primitive attempts within one media-owner incarnation.
 ///
 /// It is diagnostic identity, not persisted artifact identity or authority.
@@ -83,27 +85,19 @@ impl MediaQualificationIdentity {
     }
 
     pub(super) fn generate() -> Option<Self> {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        {
-            let update_counter = &NEXT;
-            let mut current = update_counter.load(std::sync::atomic::Ordering::Relaxed);
-            loop {
-                let next_value = current.checked_add(1);
-                let Some(updated_value) = next_value else {
-                    break Err(current);
-                };
-                match update_counter.compare_exchange_weak(
-                    current,
-                    updated_value,
-                    std::sync::atomic::Ordering::Relaxed,
-                    std::sync::atomic::Ordering::Relaxed,
-                ) {
-                    Ok(previous) => break Ok(previous),
-                    Err(reloaded_value) => current = reloaded_value,
-                }
-            }
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        next_identity(&NEXT).map(Self)
+    }
+}
+
+/// Issues the counter's current value and advances it; `None` once exhausted.
+pub(super) fn next_identity(counter: &AtomicU64) -> Option<u64> {
+    let mut current = counter.load(Ordering::Relaxed);
+    loop {
+        let next = current.checked_add(1)?;
+        match counter.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(previous) => return Some(previous),
+            Err(observed) => current = observed,
         }
-        .ok()
-        .map(Self)
     }
 }

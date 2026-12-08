@@ -209,10 +209,10 @@ fn edge_case_frames_elide_and_restore_at_exact_boundaries() {
         read(&gapped_wire(32, gap.head, gap.tail)).unwrap().bytes(),
         all_zero.as_slice()
     );
-    let at_start = [&vec![0_u8; 16][..], &[1, 2, 3]].concat();
+    let at_start = [&[0_u8; 16][..], &[1, 2, 3]].concat();
     let gap = elide_zero_gap(&at_start).unwrap();
     assert_eq!((gap.head, gap.tail), (&[][..], &[1, 2, 3][..]));
-    let at_end = [&[1, 2, 3][..], &vec![0_u8; 16]].concat();
+    let at_end = [&[1, 2, 3][..], &[0_u8; 16]].concat();
     let gap = elide_zero_gap(&at_end).unwrap();
     assert_eq!((gap.head, gap.tail), (&[1, 2, 3][..], &[][..]));
     assert!(elide_zero_gap(&vec![0_u8; MAXIMUM_GAPPED_FRAME_BYTES]).is_some());

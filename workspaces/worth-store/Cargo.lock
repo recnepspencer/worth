@@ -1786,6 +1786,7 @@ dependencies = [
 name = "worth-store-court-durability"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "serde",
  "serde_json",
  "sha2",
@@ -1801,19 +1802,6 @@ dependencies = [
  "worth-store-physical-format",
  "worth-store-test-support",
  "worth-store-testkit-store",
-]
-
-[[package]]
-name = "worth-store-court-physical-format"
-version = "0.1.0"
-dependencies = [
- "proptest",
- "serde_json",
- "sha2",
- "tempfile",
- "worth-foundational",
- "worth-store-inspect",
- "worth-store-physical-format",
  "worth-testkit-compiler",
 ]
 

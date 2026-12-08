@@ -113,6 +113,9 @@ frontier = ["worth-store"]
 area = "durability"
 name_by_area = true
 owners = [
+  "compile_fail/physical_integrity",
+  "format_vectors",
+  "oracle/physical_format",
   "store/physical_media_journeys/child_dispatch",
   "store/physical_media_journeys/hard_link_confinement",
   "store/physical_media_journeys/mutation_contention",

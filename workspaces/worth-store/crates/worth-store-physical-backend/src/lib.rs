@@ -76,9 +76,7 @@ mod durability_profile;
 mod execution;
 mod facade;
 mod filesystem_media;
-mod heavy_fixture;
 mod io_capability;
-mod offline_media;
 #[cfg(not(feature = "certification-test-authority"))]
 pub mod ordinary_authority_compile_fail;
 pub(crate) use execution::queue::BackendQueueExecutionAuthority;

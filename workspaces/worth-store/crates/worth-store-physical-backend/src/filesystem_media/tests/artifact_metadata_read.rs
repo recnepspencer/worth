@@ -56,7 +56,7 @@ fn seed_metadata_artifact(media: &QualifiedFilesystemMedia) -> ArtifactTreeFile 
     let records = ArtifactTreeDirectory::families().child("records").unwrap();
     tree.create_directory(&records).unwrap();
     let artifact = RecordArtifactFile::BootstrapCatalog;
-    let file = records.file(&artifact.file_name()).unwrap();
+    let file = records.file(artifact.file_name()).unwrap();
     tree.write_new(&file, b"catalog").unwrap();
     file
 }

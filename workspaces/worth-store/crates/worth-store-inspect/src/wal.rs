@@ -54,10 +54,10 @@ pub(crate) fn scan(media: &Media, buffer_bytes: usize) -> Result<WalInventory, D
             if segment.incomplete_bytes != 0 && segments.peek().is_some() {
                 return Err(Denial::damaged("nonterminal_wal_tail"));
             }
-            if let (Some(end), Some(start)) = (inventory.end_lsn, segment.first_lsn) {
-                if start != end {
-                    return Err(Denial::damaged("wal_segment_continuity"));
-                }
+            if let (Some(end), Some(start)) = (inventory.end_lsn, segment.first_lsn)
+                && start != end
+            {
+                return Err(Denial::damaged("wal_segment_continuity"));
             }
             inventory.segments += 1;
             inventory.frames += segment.frames;

@@ -28,7 +28,7 @@ fn root_manifest_artifact(
         tree.create_directory(&roots).unwrap();
     }
     let logical = RecordArtifactFile::RootManifest { generation };
-    let physical = roots.file(&logical.file_name()).unwrap();
+    let physical = roots.file(logical.file_name()).unwrap();
     (logical, physical)
 }
 
