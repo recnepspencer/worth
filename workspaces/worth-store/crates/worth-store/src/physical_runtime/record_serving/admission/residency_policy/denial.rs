@@ -1,4 +1,4 @@
-pub(super) use worth_store_buffer_pool::PhysicalResidencyDimension;
+pub(super) use crate::physical_runtime::cache::staging::PhysicalResidencyDimension;
 
 /// Why a physical residency declaration could not become an admitted policy.
 ///
@@ -36,11 +36,13 @@ pub enum PhysicalRecordResidencyPolicyDenial {
     },
 }
 
-impl From<worth_store_buffer_pool::PhysicalResidencyLimitsAdmissionDenial>
+impl From<crate::physical_runtime::cache::staging::PhysicalResidencyLimitsAdmissionDenial>
     for PhysicalRecordResidencyPolicyDenial
 {
-    fn from(denial: worth_store_buffer_pool::PhysicalResidencyLimitsAdmissionDenial) -> Self {
-        use worth_store_buffer_pool::PhysicalResidencyLimitsAdmissionDenial as Lower;
+    fn from(
+        denial: crate::physical_runtime::cache::staging::PhysicalResidencyLimitsAdmissionDenial,
+    ) -> Self {
+        use crate::physical_runtime::cache::staging::PhysicalResidencyLimitsAdmissionDenial as Lower;
         match denial {
             Lower::Missing(dimension) => Self::MissingRequiredDimension(dimension),
             Lower::CategoryExceedsTotal {

@@ -5,12 +5,12 @@ use super::{
 };
 use crate::physical_runtime::record_serving::{
     access::manifest_routing::ManifestDiscoveryCounterSnapshot,
+    frames::RecordFrameAccess,
     planning::free_space_routing::{
         plan_free_space_successor, FreeSpaceReader, FreeSpaceSuccessorRequest, FreeSpaceUpdate,
     },
     planning::inline_plan_failure::manifest_lookup_failure,
     publication::{append_observation::PublicationObservation, PublicationPlan},
-    residency::PhysicalResidencyWorkPort,
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy, RecordAppendError,
 };
 use std::collections::BTreeMap;
@@ -20,8 +20,8 @@ use worth_store_physical_format::{
 };
 
 pub(in crate::physical_runtime::record_serving) struct RetirementRootPlanningContext<'a> {
-    pub allocation: &'a worth_store_buffer_pool::OperationAllocationGrant,
-    pub residency: PhysicalResidencyWorkPort,
+    pub allocation: &'a crate::physical_runtime::cache::staging::OperationAllocationGrant,
+    pub residency: RecordFrameAccess,
     pub format: AdmittedPhysicalRecordFormat,
     pub access: AdmittedRecordAccessPolicy,
     pub media: &'a worth_store_physical_backend::QualifiedFilesystemMedia,
@@ -182,7 +182,7 @@ fn plan_retirement_change(
 
 fn release_updates(
     reader: &FreeSpaceReader<'_>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     range: ExtentArenaRange,
     generation: u64,
     counters: &mut ManifestDiscoveryCounterSnapshot,

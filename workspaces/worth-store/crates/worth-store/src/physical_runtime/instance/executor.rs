@@ -32,6 +32,9 @@ pub(in crate::physical_runtime) struct PhysicalWorkExecutor {
     recovery: crate::physical_runtime::work::PhysicalEffectJournal,
     arenas: arena_presence::ExtentArenaPresence,
     #[cfg(feature = "certification-test-authority")]
+    frame_cache:
+        std::sync::OnceLock<std::sync::Weak<crate::physical_runtime::cache::PhysicalFrameCache>>,
+    #[cfg(feature = "certification-test-authority")]
     certification_yieldpoints: yieldpoint::PhysicalExecutorYieldpointOwner,
 }
 
@@ -47,8 +50,27 @@ impl PhysicalWorkExecutor {
             recovery,
             arenas: arena_presence::ExtentArenaPresence::new(),
             #[cfg(feature = "certification-test-authority")]
+            frame_cache: std::sync::OnceLock::new(),
+            #[cfg(feature = "certification-test-authority")]
             certification_yieldpoints: yieldpoint::PhysicalExecutorYieldpointOwner::new(),
         }
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(super) fn bind_frame_cache(
+        &self,
+        cache: &std::sync::Arc<crate::physical_runtime::cache::PhysicalFrameCache>,
+    ) {
+        self.frame_cache
+            .set(std::sync::Arc::downgrade(cache))
+            .expect("executor binds the serving frame cache once");
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    fn frame_cache(
+        &self,
+    ) -> Option<std::sync::Arc<crate::physical_runtime::cache::PhysicalFrameCache>> {
+        self.frame_cache.get().and_then(std::sync::Weak::upgrade)
     }
 
     pub(super) fn inspect_recovery(

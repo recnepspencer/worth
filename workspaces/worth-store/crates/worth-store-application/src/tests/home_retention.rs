@@ -206,7 +206,7 @@ fn funded_frontier_pin_refuses_exhaustion_and_cancelled_release() {
 
     let home = open(directory.path(), &execution);
     let storage = home.storage();
-    assert!(storage.blobs().is_ok());
+    assert!(home.context.serving.blobs().is_ok());
     let retention = storage.frontier_retention();
     assert_eq!(retention.pinned_manifest(pin), Ok(manifest));
     let cancellation = CancellationSource::new();

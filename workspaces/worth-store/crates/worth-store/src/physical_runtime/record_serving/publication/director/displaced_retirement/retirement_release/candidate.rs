@@ -6,8 +6,8 @@ use crate::physical_runtime::record_serving::planning::rebased_root::{
 use worth_store_physical_format::RecordArtifactFile;
 
 use crate::physical_runtime::record_serving::{
-    publication::write_root_candidate_artifacts,
-    residency::publication_artifacts::PublicationRecordArtifacts, PreparedPhysicalRootCandidate,
+    frames::publication_artifacts::PublicationRecordArtifacts,
+    publication::write_root_candidate_artifacts, PreparedPhysicalRootCandidate,
 };
 
 impl RecordPublicationDirector {
@@ -211,6 +211,80 @@ pub(super) fn arena_release_denial(denial: ArenaAllocationDenial) -> PhysicalRet
     }
 }
 
+impl super::super::super::root_state::RootStateOwner {
+    pub(in super::super::super) fn reserve_release_operation(
+        &self,
+    ) -> Result<
+        (
+            crate::physical_runtime::PhysicalMutationIdentity,
+            PendingPublicationLease,
+        ),
+        PhysicalRetirementDenial,
+    > {
+        let reserved = self
+            .mutation_identity
+            .reserve_mutation_identity()
+            .map_err(|_| PhysicalRetirementDenial::Waiting)?;
+        let operation = crate::physical_runtime::PhysicalMutationIdentity::from_reserved_operation(
+            reserved.identity(),
+        );
+        let pending = self
+            .root_owner
+            .register_pending_publication(operation)
+            .map_err(|_| PhysicalRetirementDenial::Waiting)?;
+        Ok((operation, pending))
+    }
+
+    pub(in super::super::super) fn allocate_extent_release(
+        &self,
+        free: &DurableFreeSpaceManifestHeader,
+    ) -> Result<
+        crate::physical_runtime::cache::staging::ForegroundWriteAllocationGrant,
+        PhysicalRetirementDenial,
+    > {
+        let height = free.root().map_or(0, |root| u64::from(root.level()));
+        let bytes = u64::from(self.format.declaration().page_size().bytes())
+            .checked_mul(6 * (height + 1) + 8)
+            .and_then(NonZeroU64::new)
+            .ok_or(PhysicalRetirementDenial::Waiting)?;
+        self.residency
+            .begin_foreground_write_operation(bytes)
+            .map_err(|_| PhysicalRetirementDenial::Waiting)
+    }
+}
+
+pub(super) fn plan_release(
+    roots: &super::super::super::root_state::RootStateOwner,
+    runtime: &super::super::super::PhysicalStoreWorkRuntime,
+    allocation: &crate::physical_runtime::cache::staging::ForegroundWriteAllocationGrant,
+    source: &DurablePhysicalRootManifest,
+    free: &DurableFreeSpaceManifestHeader,
+    artifact: RetiredArtifact,
+    publication: u64,
+) -> Result<(PublicationPlan, DurableFreeSpaceManifestHeader), PhysicalRetirementDenial> {
+    let context = RetirementRootPlanningContext {
+        allocation,
+        residency: roots.residency.clone(),
+        format: roots.format,
+        access: roots.access,
+        media: runtime.executor.record_serving_media(),
+        current_root: source,
+        current_free: free,
+    };
+    let candidate = RecordArtifactFile::CatalogCandidate { publication };
+    match artifact {
+        RetiredArtifact::Extent { range, .. } => plan_retirement_release(context, range, candidate),
+        RetiredArtifact::Arena { arena, .. } => plan_arena_forget(
+            context,
+            worth_store_physical_format::ExtentArenaId::new(arena)
+                .ok_or(PhysicalRetirementDenial::WalPlan)?,
+            candidate,
+        ),
+        RetiredArtifact::Segment { .. } => return Err(PhysicalRetirementDenial::WalPlan),
+    }
+    .map_err(|_| PhysicalRetirementDenial::WalPlan)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,76 +317,4 @@ mod tests {
             PhysicalRetirementDenial::Waiting
         );
     }
-}
-
-impl super::super::super::root_state::RootStateOwner {
-    pub(in super::super::super) fn reserve_release_operation(
-        &self,
-    ) -> Result<
-        (
-            crate::physical_runtime::PhysicalMutationIdentity,
-            PendingPublicationLease,
-        ),
-        PhysicalRetirementDenial,
-    > {
-        let reserved = self
-            .mutation_identity
-            .reserve_mutation_identity()
-            .map_err(|_| PhysicalRetirementDenial::Waiting)?;
-        let operation = crate::physical_runtime::PhysicalMutationIdentity::from_reserved_operation(
-            reserved.identity(),
-        );
-        let pending = self
-            .root_owner
-            .register_pending_publication(operation)
-            .map_err(|_| PhysicalRetirementDenial::Waiting)?;
-        Ok((operation, pending))
-    }
-
-    pub(in super::super::super) fn allocate_extent_release(
-        &self,
-        free: &DurableFreeSpaceManifestHeader,
-    ) -> Result<worth_store_buffer_pool::ForegroundWriteAllocationGrant, PhysicalRetirementDenial>
-    {
-        let height = free.root().map_or(0, |root| u64::from(root.level()));
-        let bytes = u64::from(self.format.declaration().page_size().bytes())
-            .checked_mul(6 * (height + 1) + 8)
-            .and_then(NonZeroU64::new)
-            .ok_or(PhysicalRetirementDenial::Waiting)?;
-        self.residency
-            .begin_foreground_write_operation(bytes)
-            .map_err(|_| PhysicalRetirementDenial::Waiting)
-    }
-}
-
-pub(super) fn plan_release(
-    roots: &super::super::super::root_state::RootStateOwner,
-    runtime: &super::super::super::PhysicalStoreWorkRuntime,
-    allocation: &worth_store_buffer_pool::ForegroundWriteAllocationGrant,
-    source: &DurablePhysicalRootManifest,
-    free: &DurableFreeSpaceManifestHeader,
-    artifact: RetiredArtifact,
-    publication: u64,
-) -> Result<(PublicationPlan, DurableFreeSpaceManifestHeader), PhysicalRetirementDenial> {
-    let context = RetirementRootPlanningContext {
-        allocation: allocation,
-        residency: roots.residency.clone(),
-        format: roots.format,
-        access: roots.access,
-        media: runtime.executor.record_serving_media(),
-        current_root: source,
-        current_free: free,
-    };
-    let candidate = RecordArtifactFile::CatalogCandidate { publication };
-    match artifact {
-        RetiredArtifact::Extent { range, .. } => plan_retirement_release(context, range, candidate),
-        RetiredArtifact::Arena { arena, .. } => plan_arena_forget(
-            context,
-            worth_store_physical_format::ExtentArenaId::new(arena)
-                .ok_or(PhysicalRetirementDenial::WalPlan)?,
-            candidate,
-        ),
-        RetiredArtifact::Segment { .. } => return Err(PhysicalRetirementDenial::WalPlan),
-    }
-    .map_err(|_| PhysicalRetirementDenial::WalPlan)
 }

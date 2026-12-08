@@ -17,9 +17,9 @@ use crate::physical_runtime::{
         PhysicalRootPublicationIdentity, ScheduledMaintenanceDenial, SelectedOriginalDropProof,
     },
     record_serving::{
+        frames::publication_artifacts::PublicationRecordArtifacts,
         planning::rebased_root::{plan_manifest_residue_cleanup, RetirementRootPlanningContext},
         publication::write_root_candidate_artifacts,
-        residency::publication_artifacts::PublicationRecordArtifacts,
         PreparedPhysicalRootCandidate,
     },
     AdmittedRecordPlacementPolicy, PhysicalMutationIdentity, PhysicalRetirementDenial,

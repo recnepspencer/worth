@@ -32,7 +32,7 @@ trait FreeSpaceBlockSource {
 }
 
 struct AdmittedFreeSpaceBlockSource<'a, 'media> {
-    allocation: &'a worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &'a crate::physical_runtime::cache::staging::OperationAllocationGrant,
     reader: &'a FreeSpaceReader<'media>,
 }
 
@@ -78,8 +78,8 @@ impl FreeSpaceSuccessorRequest {
 }
 
 pub(in crate::physical_runtime::record_serving) fn plan_free_space_successor(
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
-    residency: super::super::super::residency::PhysicalResidencyWorkPort,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
+    residency: super::super::super::frames::RecordFrameAccess,
     format: AdmittedPhysicalRecordFormat,
     access: AdmittedRecordAccessPolicy,
     current: &DurableFreeSpaceManifestHeader,

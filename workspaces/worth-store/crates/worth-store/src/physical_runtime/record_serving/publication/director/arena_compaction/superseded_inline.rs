@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::num::NonZeroU64;
 use std::sync::MutexGuard;
 
-use worth_store_buffer_pool::PhysicalOperationAllocationScope;
+use crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope;
 use worth_store_physical_format::{DurablePhysicalRootManifest, PhysicalSegmentId};
 
 use super::{super::RecordPublicationDirector, ArenaCompactionOwner};
@@ -20,7 +20,7 @@ use crate::physical_runtime::record_serving::access::segment_membership::Segment
 use crate::physical_runtime::record_serving::admission::displaced_segments::{
     tail_generation_supersession, SegmentDisplacement,
 };
-use crate::physical_runtime::record_serving::residency::serving_artifacts::ServingRecordArtifacts;
+use crate::physical_runtime::record_serving::frames::serving_artifacts::ServingRecordArtifacts;
 use crate::physical_runtime::{durability::RetiredArtifact, PhysicalRetirementDenial};
 
 impl ArenaCompactionOwner {

@@ -8,7 +8,7 @@ use worth_store_physical_format::{
     RootSelectorRole,
 };
 
-use crate::physical_runtime::record_serving::residency::artifact_tree::layout::RecordArtifactDirectories;
+use crate::physical_runtime::record_serving::frames::artifact_tree::layout::RecordArtifactDirectories;
 
 use super::RecoveryFailureKind;
 

@@ -57,7 +57,7 @@ impl RecordPublicationDirector {
             .runtime
             .upgrade()
             .ok_or(PhysicalRetirementDenial::Waiting)?;
-        let occupied = crate::physical_runtime::record_serving::residency::serving_artifacts::ServingRecordArtifacts::serving(
+        let occupied = crate::physical_runtime::record_serving::frames::serving_artifacts::ServingRecordArtifacts::serving(
             runtime.executor.record_serving_media(),
             roots.residency.clone(),
         )

@@ -8,7 +8,7 @@ use crate::physical_runtime::{
     PhysicalWorkPreEffectDenial, PhysicalWorkTerminalFailure,
 };
 
-use super::{residency::FrameWritebackPort, RecordFramePorts, RecordWorkAdmission};
+use super::{frames::FrameWritebackPort, RecordFramePorts, RecordWorkAdmission};
 
 mod admission;
 mod background;

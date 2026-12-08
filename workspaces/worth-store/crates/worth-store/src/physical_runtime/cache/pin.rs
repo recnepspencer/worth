@@ -4,7 +4,7 @@ use std::sync::{Arc, RwLock};
 use super::clock::FrameId;
 use super::ledger::ExtentGenerationLedger;
 use super::slab::FrameBytes;
-use super::{FrameCacheDenial, FrameKey, ShardAccess};
+use super::{FrameAddress, FrameCacheDenial, FrameKey, PhysicalFrameCache, ShardAccess};
 
 /// A stable, zero-copy view of the bytes acquired at pin time.
 #[must_use = "dropping the guard releases its pin"]
@@ -31,17 +31,87 @@ impl<'a> PinnedFrameGuard<'a> {
             .as_slice()
     }
 
-    /// Shares the pinned image with an operation that has its own byte grant.
+    #[cfg(test)]
     pub(in crate::physical_runtime) fn share_bytes(&self) -> Arc<FrameBytes> {
         Arc::clone(self.bytes.as_ref().expect("a held pin has bytes"))
+    }
+    pub(in crate::physical_runtime) fn into_owned(
+        mut self,
+        cache: &Arc<PhysicalFrameCache>,
+        address: FrameAddress,
+    ) -> OwnedFramePin {
+        assert!(std::ptr::eq(self.shard.state, cache.shard(address).state));
+        OwnedFramePin {
+            cache: Arc::clone(cache),
+            address,
+            id: self.id,
+            bytes: self.bytes.take(),
+        }
     }
 }
 
 impl Drop for PinnedFrameGuard<'_> {
     fn drop(&mut self) {
         // Relinquish the shared buffer before the shard can put it back in its pool.
+        if let Some(bytes) = self.bytes.take() {
+            drop(bytes);
+            self.shard.lock().unpin(self.id, self.shard.counters);
+        }
+    }
+}
+
+/// An owned pin can travel with a record cursor across calls.
+pub(in crate::physical_runtime) struct OwnedFramePin {
+    cache: Arc<PhysicalFrameCache>,
+    address: FrameAddress,
+    id: FrameId,
+    bytes: Option<Arc<FrameBytes>>,
+}
+
+impl OwnedFramePin {
+    pub(in crate::physical_runtime) fn record_copy(&self, len: usize) {
+        self.cache.record_copy(self.address, len);
+    }
+
+    pub(in crate::physical_runtime) fn image(&self) -> &FrameBytes {
+        self.bytes.as_deref().expect("a held pin has bytes")
+    }
+}
+
+impl Drop for OwnedFramePin {
+    fn drop(&mut self) {
         drop(self.bytes.take());
-        self.shard.lock().unpin(self.id, self.shard.counters);
+        let shard = self.cache.shard(self.address);
+        shard.lock().unpin(self.id, shard.counters);
+    }
+}
+
+/// A read whose image is carried by its allocation still uses one pin slot.
+pub(in crate::physical_runtime) struct UncachedFramePin {
+    cache: Arc<PhysicalFrameCache>,
+    address: FrameAddress,
+}
+
+impl UncachedFramePin {
+    pub(in crate::physical_runtime) fn admit(
+        cache: &Arc<PhysicalFrameCache>,
+        address: FrameAddress,
+    ) -> Result<Self, FrameCacheDenial> {
+        cache.budget.pins.acquire(true)?;
+        Ok(Self {
+            cache: Arc::clone(cache),
+            address,
+        })
+    }
+
+    pub(in crate::physical_runtime) fn record_copy(&self, len: usize) {
+        self.cache.record_copy(self.address, len);
+    }
+}
+
+impl Drop for UncachedFramePin {
+    fn drop(&mut self) {
+        self.cache.budget.pins.release(1, 1);
     }
 }
 

@@ -71,7 +71,7 @@ pub(super) fn retained_displaced_extents<'reader>(
         u64,
     ) -> Result<bool, BootstrapTransitionFailure>,
     routes: &mut TransitionRoutes,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
 ) -> Result<Vec<DisplacedArtifact>, BootstrapTransitionFailure> {
     let mut displaced = Vec::new();
     let mut by_artifact = HashMap::new();
@@ -109,7 +109,7 @@ struct RootTransition<'a, 'reader> {
     ancestry: RouteRead<'a, 'reader>,
     successor: RouteRead<'a, 'reader>,
     routes: &'a mut TransitionRoutes,
-    allocation: &'a worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &'a crate::physical_runtime::cache::staging::OperationAllocationGrant,
 }
 
 impl<'reader> RootTransition<'_, 'reader> {
@@ -358,7 +358,7 @@ fn admit_scratch_limit(
 
 fn allocation_denial() -> BootstrapTransitionFailure {
     BootstrapTransitionFailure::Denied(RecordBootstrapDenial::from_residency(
-        worth_store_buffer_pool::PhysicalResidencyDenial::AllocationFailed,
+        crate::physical_runtime::cache::staging::PhysicalResidencyDenial::AllocationFailed,
     ))
 }
 

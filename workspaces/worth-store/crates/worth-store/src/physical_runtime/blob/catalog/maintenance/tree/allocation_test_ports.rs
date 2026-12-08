@@ -1,6 +1,6 @@
 use std::num::{NonZeroU32, NonZeroU64};
 
-use worth_store_buffer_pool::{
+use crate::physical_runtime::cache::staging::{
     PhysicalOperationAllocationScope, PhysicalResidencyLimits, PhysicalSpeculativeWorkKind,
 };
 use worth_store_physical_format::store_namespace::{
@@ -49,8 +49,6 @@ pub(super) fn ports(
         limits = limits.scope_bytes(scope, operation);
     }
     let limits = limits
-        .speculative_frames(PhysicalSpeculativeWorkKind::Prefetch, frames)
-        .speculative_frames(PhysicalSpeculativeWorkKind::ReadAhead, frames)
         .speculative_frames(PhysicalSpeculativeWorkKind::WriteBehind, frames)
         .admit(NonZeroU64::MIN)
         .unwrap();

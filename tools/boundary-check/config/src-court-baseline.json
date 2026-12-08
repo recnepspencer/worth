@@ -1589,8 +1589,6 @@
 {"source":"workspaces/worth-query/crates/worth-query-publication/src/application_entry/operation/retained_runtime_contract.rs","module":"file","roots":["WorthQueryProgramApplicationRuntime"]},
 {"source":"workspaces/worth-query/crates/worth-query-publication/src/application_entry/query/managed_index/completion/tests.rs","module":"file","roots":["ExecutionRequest","SerialRequest"]},
 {"source":"workspaces/worth-query/crates/worth-query-publication/src/application_entry/workflow/operation/binding_denial_tests.rs","module":"file","roots":["ExecutionRequest"]},
-{"source":"workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/observation/allocation_events/trace_storage/tests.rs","module":"file","roots":["ExecutionRequest","SerialRequest"]},
-{"source":"workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/retirement/tests.rs","module":"file","roots":["ExecutionRequest","SerialRequest"]},
 {"source":"workspaces/worth-store/crates/worth-store-relational/src/cold_source/initial_selection/tests.rs","module":"file","roots":["ExecutionRequest","SerialRequest"]},
 {"source":"workspaces/worth-store/crates/worth-store-relational/src/cold_source/read_protection/tests.rs","module":"file","roots":["ExecutionRequest","SerialRequest"]},
 {"source":"workspaces/worth-store/crates/worth-store-relational/src/cold_source/selected_replacement/tests.rs","module":"file","roots":["ExecutionRequest","SerialRequest"]},

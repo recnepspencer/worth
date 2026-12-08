@@ -28,7 +28,7 @@ pub(super) struct CapacityRebuildRequest {
 
 pub(super) fn rebuild_capacity(
     reader: &ManifestReader<'_>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     request: CapacityRebuildRequest,
 ) -> Result<CapacityRebuild, ManifestLookupFailure> {
     let CapacityRebuildRequest {
@@ -68,7 +68,7 @@ pub(super) fn rebuild_capacity(
 
 struct CapacityRebuildTraversal<'context, 'media> {
     reader: &'context ManifestReader<'media>,
-    allocation: &'context worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &'context crate::physical_runtime::cache::staging::OperationAllocationGrant,
     discovery: ManifestDiscoveryCounterSnapshot,
     updates: BTreeMap<PersistedRecordIdentity, CurrentPhysicalRecordPlacement>,
     drops: BTreeSet<PersistedRecordIdentity>,

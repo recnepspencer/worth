@@ -23,7 +23,7 @@ use std::sync::Arc;
 use worth_store_physical_format::{DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest};
 
 use super::super::{
-    residency::PhysicalResidencyWorkPort, AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy,
+    frames::RecordFrameAccess, AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy,
     CanonicalRecordMutationPort, CanonicalRecordReadPort, RecordAllocationFrontier,
     RecordFramePorts, RecordPublicationResidueObservation,
 };

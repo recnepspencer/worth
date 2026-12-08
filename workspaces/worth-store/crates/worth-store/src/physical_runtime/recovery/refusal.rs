@@ -254,11 +254,9 @@ pub(in crate::physical_runtime) fn residency(
         | Kind::AllocationUseConflict
         | Kind::CaptureSessionAuthorityMismatch
         | Kind::DirtyGenerationExhausted
-        | Kind::SpeculativeContractConflict
+        | Kind::WritebackAllocationConflict
         | Kind::PublicationConflict
         | Kind::LifecycleClosed
-        | Kind::FrameLoadTerminated
-        | Kind::FrameLoadConflict
         | Kind::CandidateContractConflict
         | Kind::FrameIdentityConflict
         | Kind::FrameStateConflict => RecoveryFailureKind::CorruptCheckpointOrManifest {

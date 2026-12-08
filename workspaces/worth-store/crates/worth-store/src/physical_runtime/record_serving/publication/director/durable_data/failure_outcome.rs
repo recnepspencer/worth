@@ -1,6 +1,6 @@
 use worth_store_physical_format::RecordFrameCoordinate;
 
-use crate::physical_runtime::record_serving::residency::candidate_frame_residency::{
+use crate::physical_runtime::record_serving::frames::candidate_frame_residency::{
     CandidateFrameCoordinate, CandidateFrameFailurePosture, CandidateFrameWriteFailure,
 };
 use crate::physical_runtime::{

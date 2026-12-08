@@ -20,7 +20,8 @@ impl PhysicalRecordResidencyPolicy {
     /// Begins an incomplete residency-policy declaration.
     pub fn builder() -> PhysicalRecordResidencyPolicyBuilder {
         PhysicalRecordResidencyPolicyBuilder {
-            declaration: worth_store_buffer_pool::PhysicalResidencyLimits::builder(),
+            declaration: crate::physical_runtime::cache::staging::PhysicalResidencyLimits::builder(
+            ),
         }
     }
 }
@@ -31,7 +32,7 @@ impl PhysicalRecordResidencyPolicy {
 /// `AdmittedPhysicalRecordResidencyPolicy`, never this builder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhysicalRecordResidencyPolicyBuilder {
-    declaration: worth_store_buffer_pool::PhysicalResidencyLimitsBuilder,
+    declaration: crate::physical_runtime::cache::staging::PhysicalResidencyLimitsBuilder,
 }
 
 impl PhysicalRecordResidencyPolicyBuilder {

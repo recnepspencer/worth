@@ -7,7 +7,7 @@ use worth_store_physical_format::{
 
 use super::{staging_failure, RecordPublicationDirector};
 use crate::physical_runtime::{
-    record_serving::residency::record_frame_reader::RecordFrameReader,
+    record_serving::frames::record_frame_reader::RecordFrameReader,
     recovery::{release_checkpoint::ReleaseCheckpoint, replay_wal::RedoMember},
     RecoveryCheckpointReason, RecoveryFailureKind,
 };
@@ -118,12 +118,9 @@ impl RecordPublicationDirector {
                     page_bytes,
                 )
                 .map_err(|_| corrupt())?;
-            let (block, format) = ReleaseCustodyHeadBlockV1::decode(
-                &loaded.to_vec(),
-                reference,
-                root.tree_identity(),
-            )
-            .map_err(|_| corrupt())?;
+            let (block, format) =
+                ReleaseCustodyHeadBlockV1::decode(&loaded, reference, root.tree_identity())
+                    .map_err(|_| corrupt())?;
             if format != self.format.declaration() {
                 return Err(corrupt());
             }

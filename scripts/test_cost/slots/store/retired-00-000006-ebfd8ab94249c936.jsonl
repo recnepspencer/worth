@@ -1,0 +1,6 @@
+{"count": 5, "kind": "leaf"}
+{"binary": "worth-store-court-store-physical-record-journeys-physical-work::worth_store_court_store_physical_record_journeys_physical_work", "slots": 1, "test": "supported_programs::supported_admission::supported_admission_compiles_and_runs"}
+{"binary": "worth-store-court-store-physical-record-journeys-physical-work::worth_store_court_store_physical_record_journeys_physical_work", "slots": 1, "test": "supported_programs::supported_physical_work::supported_physical_work_compiles_and_runs"}
+{"binary": "worth-store-test-support", "slots": 1, "test": "sweep::tests::a_failed_case_propagates_after_all_other_cases_join"}
+{"binary": "worth-store-test-support", "slots": 1, "test": "sweep::tests::equal_inputs_are_independent_cases_and_are_never_deduplicated"}
+{"binary": "worth-store-test-support", "slots": 1, "test": "sweep::tests::every_case_runs_once_and_results_keep_input_order"}

@@ -4,15 +4,15 @@ use super::super::{
     SelectedReleaseCustodyLedger,
 };
 use super::*;
+use crate::physical_runtime::cache::staging::{
+    PhysicalOperationAllocationScope as Scope, PhysicalResidencyLimits,
+    PhysicalSpeculativeWorkKind as Speculation,
+};
 use crate::physical_runtime::{
     lifecycle::LifecycleCoordinator, PhysicalRecoveryAllocationAdmission,
     PhysicalRecoveryRejoinResidentDenial, RuntimeIdentity,
 };
 use std::num::{NonZeroU32, NonZeroU64};
-use worth_store_buffer_pool::{
-    PhysicalOperationAllocationScope as Scope, PhysicalResidencyLimits,
-    PhysicalSpeculativeWorkKind as Speculation,
-};
 use worth_store_physical_format::store_namespace::{
     ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
 };
@@ -58,8 +58,6 @@ fn fixture_with(pool: u64, headroom: u64) -> Fixture {
         .scope_bytes(Scope::Maintenance, bytes)
         .scope_bytes(Scope::Verification, bytes)
         .scope_bytes(Scope::Blob, bytes)
-        .speculative_frames(Speculation::Prefetch, frames)
-        .speculative_frames(Speculation::ReadAhead, frames)
         .speculative_frames(Speculation::WriteBehind, frames)
         .progress_headroom_bytes(headroom)
         .admit(NonZeroU64::MIN)

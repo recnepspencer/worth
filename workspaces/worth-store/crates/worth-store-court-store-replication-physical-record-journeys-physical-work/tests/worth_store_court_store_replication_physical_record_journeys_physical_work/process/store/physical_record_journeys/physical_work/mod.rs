@@ -54,8 +54,9 @@ pub(crate) mod scan_continuation_damage;
 pub(crate) mod sealed_commit_serving;
 #[path = "serving_frame_residency/mod.rs"]
 pub(crate) mod serving_frame_residency;
-#[path = "speculative_residency/mod.rs"]
-pub(crate) mod speculative_residency;
 
 #[path = "checkpoint_reads/mod.rs"]
 mod checkpoint_reads;
+
+#[path = "writeback_pressure/mod.rs"]
+pub(crate) mod writeback_pressure;

@@ -24,7 +24,7 @@ impl RootStateOwner {
 
     pub(in super::super) fn arena_allocation_owner(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         placement: AdmittedRecordPlacementPolicy,
         current: &worth_store_physical_format::DurableFreeSpaceManifestHeader,
     ) -> Result<SharedArenaAllocationOwner, RecordAppendError> {

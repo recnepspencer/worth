@@ -21,8 +21,8 @@ use crate::physical_runtime::record_serving::access::manifest_routing::{
     ManifestDiscoveryCounterSnapshot, ManifestReader,
 };
 use crate::physical_runtime::record_serving::access::segment_membership::SegmentMembershipReader;
+use crate::physical_runtime::record_serving::frames::serving_artifacts::ServingRecordArtifacts;
 use crate::physical_runtime::record_serving::planning::batch_placement::MaterializedInlineInput;
-use crate::physical_runtime::record_serving::residency::serving_artifacts::ServingRecordArtifacts;
 use crate::physical_runtime::record_serving::{RecordAppendDenial, RecordAppendError};
 use crate::physical_runtime::SealedGeneration;
 
@@ -43,7 +43,7 @@ impl RecordPublicationDirector {
     /// names it or it holds the root's inline tail, which only appends copy.
     pub(in crate::physical_runtime::record_serving) fn scan_sealed_generation(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         root: &DurablePhysicalRootManifest,
         target: SealedGeneration,
     ) -> Result<Option<SealedGenerationScan>, RecordAppendError> {

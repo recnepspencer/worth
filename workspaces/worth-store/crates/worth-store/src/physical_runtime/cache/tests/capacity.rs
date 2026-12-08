@@ -48,7 +48,7 @@ fn larger_budget_retains_the_same_working_set_that_evicts_at_a_small_budget() {
 
 #[test]
 fn one_touch_scan_preserves_the_previously_hit_working_set_in_its_shard() {
-    let cache = PhysicalFrameCache::new(8 * PAGE_BYTES * SHARD_COUNT);
+    let cache = PhysicalFrameCache::new(8 * PAGE_BYTES);
     let permit = permit(&permit_gate(1));
     let mut keys = same_shard_pages();
     let hot: Vec<_> = keys.by_ref().take(4).collect();
@@ -71,7 +71,7 @@ fn one_touch_scan_preserves_the_previously_hit_working_set_in_its_shard() {
 
 #[test]
 fn bytes_held_by_multiple_guards_are_counted_once_and_refused_until_last_drop() {
-    let cache = PhysicalFrameCache::new(PAGE_BYTES * SHARD_COUNT);
+    let cache = PhysicalFrameCache::new(PAGE_BYTES);
     let permit = permit(&permit_gate(1));
     let mut keys = same_shard_pages();
     let held_key = keys.next().unwrap();
@@ -103,7 +103,7 @@ fn bytes_held_by_multiple_guards_are_counted_once_and_refused_until_last_drop() 
 
 #[test]
 fn fixed_frames_reuse_the_same_buffer_and_share_capacity_with_variable_payloads() {
-    let cache = PhysicalFrameCache::new(PAGE_BYTES * SHARD_COUNT);
+    let cache = PhysicalFrameCache::new(PAGE_BYTES);
     let permit = permit(&permit_gate(1));
     let whole_file = super::FrameKey::new(
         RecordFrameCoordinate::new(RecordArtifactFile::RootManifest { generation: 1 }, 0, 1237)
@@ -134,7 +134,7 @@ fn fixed_frames_reuse_the_same_buffer_and_share_capacity_with_variable_payloads(
 
 #[test]
 fn oversized_payload_is_refused_before_loading_or_displacing_residents() {
-    let cache = PhysicalFrameCache::new(PAGE_BYTES * SHARD_COUNT);
+    let cache = PhysicalFrameCache::new(PAGE_BYTES);
     let permit = permit(&permit_gate(1));
     let resident = page(0);
     let oversized = frame(0, PAGE_BYTES + 1, ExtentAllocationGeneration::OPENED);
@@ -142,7 +142,7 @@ fn oversized_payload_is_refused_before_loading_or_displacing_residents() {
 
     assert!(matches!(
         cache.pin_or_load(oversized, &permit, |_| panic!("oversized load ran")),
-        Err(FrameCacheDenial::ExceedsShardCapacity { capacity_bytes, requested_bytes })
+        Err(FrameCacheDenial::ExceedsCapacity { capacity_bytes, requested_bytes })
             if capacity_bytes == PAGE_BYTES && requested_bytes == PAGE_BYTES + 1
     ));
     assert!(cache.pin(resident, &permit).unwrap().is_some());
@@ -153,7 +153,7 @@ fn oversized_payload_is_refused_before_loading_or_displacing_residents() {
 fn working_set_shift_evicts_cold_protected_pages_and_recovers_hit_rate() {
     let permit = permit(&permit_gate(1));
     for shard_pages in [3usize, 8usize] {
-        let cache = PhysicalFrameCache::new(shard_pages * PAGE_BYTES * SHARD_COUNT);
+        let cache = PhysicalFrameCache::new(shard_pages * PAGE_BYTES);
         let mut keys = same_shard_pages();
         let phase1: Vec<_> = keys.by_ref().take(shard_pages).collect();
         let phase2: Vec<_> = keys.by_ref().take(2).collect();
@@ -200,18 +200,15 @@ fn tiny_and_non_divisible_budgets_and_loader_panic_unwind_cleanly() {
         if budget < PAGE_BYTES {
             assert!(matches!(
                 result,
-                Err(FrameCacheDenial::ExceedsShardCapacity { .. })
+                Err(FrameCacheDenial::ExceedsCapacity { .. })
             ));
         } else if budget < PAGE_BYTES * SHARD_COUNT {
-            assert!(matches!(
-                result,
-                Ok(_) | Err(FrameCacheDenial::ExceedsShardCapacity { .. })
-            ));
+            assert!(result.is_ok());
         }
         assert!(cache.stats().resident_bytes <= budget as u64);
     }
 
-    let cache = PhysicalFrameCache::new(PAGE_BYTES * SHARD_COUNT);
+    let cache = PhysicalFrameCache::new(PAGE_BYTES);
     let mut keys = same_shard_pages();
     let panicking = keys.next().unwrap();
     let successor = keys.next().unwrap();
@@ -222,4 +219,64 @@ fn tiny_and_non_divisible_budgets_and_loader_panic_unwind_cleanly() {
     assert_eq!(cache.stats().resident_bytes, 0);
     assert_eq!(cache.stats().pinned_frames, 0);
     assert_eq!(load_byte(&cache, successor, &permit, 0x77).bytes()[0], 0x77);
+}
+
+#[test]
+fn clean_pin_policy_counts_shared_leases_and_distinct_frames() {
+    let cache = PhysicalFrameCache::with_pin_limits(3 * PAGE_BYTES, 1, 2);
+    let permit = permit(&permit_gate(1));
+    let artifact = RecordArtifactFile::RootManifest { generation: 1 };
+    let complete = super::FrameKey::new(
+        RecordFrameCoordinate::new(artifact, 0, PAGE_BYTES as u32).unwrap(),
+        ExtentAllocationGeneration::OPENED,
+    )
+    .for_complete_artifact();
+
+    let first = load_byte(&cache, complete, &permit, 0x72);
+    assert!(matches!(
+        cache.pin_or_load(page(1), &permit, |_| panic!(
+            "pin pressure reached payload media"
+        )),
+        Err(FrameCacheDenial::PinnedFramesExceeded {
+            current: 1,
+            limit: 1
+        })
+    ));
+    let (_, shared) = cache
+        .pin_complete_artifact(artifact, PAGE_BYTES as u32)
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.bytes().as_ptr(), shared.bytes().as_ptr());
+    assert!(matches!(
+        cache.pin_complete_artifact(artifact, PAGE_BYTES as u32),
+        Err(FrameCacheDenial::PinLeasesExceeded {
+            current: 2,
+            limit: 2
+        })
+    ));
+    assert!(matches!(
+        cache.pin(complete, &permit),
+        Err(FrameCacheDenial::PinLeasesExceeded {
+            current: 2,
+            limit: 2
+        })
+    ));
+    drop(first);
+    assert!(matches!(
+        cache.pin_or_load(page(1), &permit, |_| panic!(
+            "the shared pin still owns the frame"
+        )),
+        Err(FrameCacheDenial::PinnedFramesExceeded {
+            current: 1,
+            limit: 1
+        })
+    ));
+    drop(shared);
+    assert!(matches!(
+        cache.pin_or_load(page(1), &permit, |_| Err(std::io::Error::other(
+            "interrupted load"
+        ))),
+        Err(FrameCacheDenial::LoadFailed(_))
+    ));
+    assert_eq!(load_byte(&cache, page(2), &permit, 0x41).bytes()[0], 0x41);
 }

@@ -1,9 +1,6 @@
-use std::num::{NonZeroU32, NonZeroU64};
-
-use worth_store_buffer_pool::{
-    PhysicalFrameAccess, PhysicalFrameKey, PhysicalOperationAllocationScope,
-    PhysicalResidencyLimits, PhysicalResidencyPool, PhysicalSpeculativeWorkKind,
-};
+use crate::physical_runtime::cache::staging::PhysicalFrameKey;
+pub(super) use crate::physical_runtime::cache::PhysicalFrameCache;
+pub(super) use crate::physical_runtime::record_serving::frames::frame_loading::cached_frame::CachedFrameImage;
 use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::store_namespace::{
     ProposedStoreIdentity, StableStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
@@ -19,11 +16,7 @@ pub(super) fn loaded_manifest(
     store: StableStoreIdentity,
     generation: u64,
     bytes: &[u8],
-) -> (
-    PhysicalResidencyPool,
-    worth_store_buffer_pool::OperationAllocationGrant,
-    worth_store_buffer_pool::PhysicalFrameLease,
-) {
+) -> (PhysicalFrameCache, CachedFrameImage) {
     loaded_frame(store, manifest_coordinate(generation, bytes.len()), bytes)
 }
 
@@ -31,29 +24,26 @@ pub(super) fn loaded_frame(
     store: StableStoreIdentity,
     coordinate: RecordFrameCoordinate,
     bytes: &[u8],
-) -> (
-    PhysicalResidencyPool,
-    worth_store_buffer_pool::OperationAllocationGrant,
-    worth_store_buffer_pool::PhysicalFrameLease,
-) {
-    let pool = PhysicalResidencyPool::open(store, residency_limits(bytes.len() as u32)).unwrap();
-    let allocation = pool
-        .begin_operation(
-            PhysicalOperationAllocationScope::ForegroundRead,
-            NonZeroU64::new(bytes.len() as u64).unwrap(),
-        )
-        .unwrap();
-    let key = PhysicalFrameKey::new(store, coordinate);
-    let PhysicalFrameAccess::Fault(fault) = pool.access_frame(&allocation, key).unwrap() else {
-        panic!("fresh pool must yield a frame fault");
-    };
-    let lease = fault
-        .load(|target| {
-            target.copy_from_slice(bytes);
-            Ok::<(), ()>(())
-        })
-        .unwrap();
-    (pool, allocation, lease)
+) -> (PhysicalFrameCache, CachedFrameImage) {
+    let cache = PhysicalFrameCache::new(bytes.len() * 16);
+    let frame = cache_image(&cache, store, coordinate, |target| {
+        target.copy_from_slice(bytes);
+        Ok(())
+    });
+    (cache, frame)
+}
+
+pub(super) fn cache_image(
+    cache: &PhysicalFrameCache,
+    store: StableStoreIdentity,
+    coordinate: RecordFrameCoordinate,
+    load: impl FnOnce(&mut [u8]) -> std::io::Result<()>,
+) -> CachedFrameImage {
+    let bytes = cache
+        .load_admitted(cache.current_key(coordinate), || {}, load)
+        .unwrap()
+        .share_bytes();
+    CachedFrameImage::new(PhysicalFrameKey::new(store, coordinate), bytes)
 }
 
 pub(super) fn manifest_coordinate(generation: u64, length: usize) -> RecordFrameCoordinate {
@@ -63,40 +53,6 @@ pub(super) fn manifest_coordinate(generation: u64, length: usize) -> RecordFrame
         length as u32,
     )
     .unwrap()
-}
-
-fn residency_limits(frame_bytes: u32) -> PhysicalResidencyLimits {
-    let bytes = NonZeroU64::new(u64::from(frame_bytes)).unwrap();
-    let count = NonZeroU32::new(2).unwrap();
-    let mut builder = PhysicalResidencyLimits::builder()
-        .total_bytes(NonZeroU64::new(u64::from(frame_bytes) * 3 + 4096).unwrap())
-        .resident_bytes(bytes)
-        .metadata_bytes(NonZeroU64::new(4096).unwrap())
-        .frame_entries(count)
-        .pinned_frames(count)
-        .pin_leases(count)
-        .dirty_frames(count)
-        .dirty_replacement_bytes(bytes)
-        .operation_bytes(bytes);
-    for scope in [
-        PhysicalOperationAllocationScope::ForegroundRead,
-        PhysicalOperationAllocationScope::ForegroundWrite,
-        PhysicalOperationAllocationScope::Recovery,
-        PhysicalOperationAllocationScope::Scrub,
-        PhysicalOperationAllocationScope::Maintenance,
-        PhysicalOperationAllocationScope::Verification,
-        PhysicalOperationAllocationScope::Blob,
-    ] {
-        builder = builder.scope_bytes(scope, bytes);
-    }
-    for kind in [
-        PhysicalSpeculativeWorkKind::Prefetch,
-        PhysicalSpeculativeWorkKind::ReadAhead,
-        PhysicalSpeculativeWorkKind::WriteBehind,
-    ] {
-        builder = builder.speculative_frames(kind, count);
-    }
-    builder.admit(NonZeroU64::MIN).unwrap()
 }
 
 pub(super) fn store(byte: u8) -> StableStoreIdentity {

@@ -44,8 +44,6 @@ pub(in crate::harness::physical_residency) fn record_publication_configuration(
         residency = residency.scope_bytes(scope, bytes(FIXTURE_FRAME_BYTES * 2));
     }
     let residency = residency
-        .speculative_frames(Speculation::Prefetch, frames(4))
-        .speculative_frames(Speculation::ReadAhead, frames(4))
         .speculative_frames(Speculation::WriteBehind, frames(4))
         .admit(format)
         .into_result()

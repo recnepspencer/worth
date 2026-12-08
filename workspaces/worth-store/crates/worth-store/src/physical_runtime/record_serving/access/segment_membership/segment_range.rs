@@ -15,7 +15,7 @@ impl SegmentMembershipReader<'_> {
     /// returned entries.
     pub(in crate::physical_runtime::record_serving) fn segment_entries(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         segment: PhysicalSegmentId,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<Vec<RecordSegmentPageManifestEntry>, ManifestLookupFailure> {
@@ -26,7 +26,7 @@ impl SegmentMembershipReader<'_> {
 
     pub(in crate::physical_runtime::record_serving) fn visit_segment_entries(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         segment: PhysicalSegmentId,
         counters: &mut ManifestDiscoveryCounterSnapshot,
         mut visit: impl FnMut(RecordSegmentPageManifestEntry),
@@ -65,7 +65,7 @@ impl SegmentMembershipReader<'_> {
     /// root-to-leaf path decides it: the cost is the routing height.
     pub(in crate::physical_runtime::record_serving) fn first_segment_from(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         minimum: u64,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<Option<PhysicalSegmentId>, ManifestLookupFailure> {

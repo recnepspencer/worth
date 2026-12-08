@@ -108,8 +108,6 @@ pub fn residency_budget(
         .scope_bytes(Scope::Maintenance, nonzero(checkpoint))
         .scope_bytes(Scope::Verification, nonzero(checkpoint))
         .scope_bytes(Scope::Blob, nonzero(checkpoint))
-        .speculative_frames(Speculation::Prefetch, nonzero_count(8))
-        .speculative_frames(Speculation::ReadAhead, nonzero_count(8))
         .speculative_frames(Speculation::WriteBehind, nonzero_count(4))
         .admit(format)
         .into_result()

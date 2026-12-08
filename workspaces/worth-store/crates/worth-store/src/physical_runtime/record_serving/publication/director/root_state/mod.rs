@@ -12,8 +12,8 @@ pub(super) mod root_progression;
 use super::AtomicBool;
 use super::{
     extent_copy, AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy,
-    CanonicalRecordMutationPort, PhysicalResidencyWorkPort, PhysicalStoreWorkRuntime,
-    RecordAllocationFrontier, RecordPublicationResidueObservation,
+    CanonicalRecordMutationPort, PhysicalStoreWorkRuntime, RecordAllocationFrontier,
+    RecordFrameAccess, RecordPublicationResidueObservation,
 };
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
@@ -43,7 +43,7 @@ pub(in crate::physical_runtime) struct RootStateOwner {
     pub(super) wal_barrier: PhysicalWalGroupBarrierPort,
     pub(super) root_work: PhysicalRootPublicationWorkPort,
     pub(super) root_owner: PhysicalCurrentRootOwner,
-    pub(super) residency: PhysicalResidencyWorkPort,
+    pub(super) residency: RecordFrameAccess,
     pub(super) mutation: CanonicalRecordMutationPort,
     pub(super) generation: LifecycleGeneration,
     pub(super) format: AdmittedPhysicalRecordFormat,

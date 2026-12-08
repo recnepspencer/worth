@@ -5,7 +5,7 @@
 /// eviction, or retry authority.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AdmittedPhysicalRecordResidencyPolicy {
-    pub(super) limits: worth_store_buffer_pool::PhysicalResidencyLimits,
+    pub(super) limits: crate::physical_runtime::cache::staging::PhysicalResidencyLimits,
     pub(super) record_format: worth_store_physical_format::PhysicalRecordFormatDeclaration,
 }
 
@@ -51,9 +51,7 @@ impl AdmittedPhysicalRecordResidencyPolicy {
         ] {
             digest.update(self.scope_bytes(scope).to_le_bytes());
         }
-        for kind in [Kind::ReadAhead, Kind::Prefetch, Kind::WriteBehind] {
-            digest.update(self.speculative_frames(kind).to_le_bytes());
-        }
+        digest.update(self.speculative_frames(Kind::WriteBehind).to_le_bytes());
         digest.update(self.limits.progress_headroom_bytes().to_le_bytes());
         digest.finalize().into()
     }
@@ -74,7 +72,7 @@ impl AdmittedPhysicalRecordResidencyPolicy {
 
     pub(in crate::physical_runtime) const fn limits(
         self,
-    ) -> worth_store_buffer_pool::PhysicalResidencyLimits {
+    ) -> crate::physical_runtime::cache::staging::PhysicalResidencyLimits {
         self.limits
     }
 

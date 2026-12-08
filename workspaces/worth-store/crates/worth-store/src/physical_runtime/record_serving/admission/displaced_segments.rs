@@ -1,10 +1,8 @@
-use worth_store_physical_format::{DurablePhysicalRootManifest, PhysicalSegmentId};
+use worth_store_physical_format::DurablePhysicalRootManifest;
 
-use super::super::access::manifest_routing::{
-    ManifestDiscoveryCounterSnapshot, ManifestLookupFailure,
-};
+use super::super::access::manifest_routing::ManifestLookupFailure;
 use super::super::access::segment_membership::SegmentMembershipReader;
-use super::super::residency::serving_artifacts::ServingRecordArtifacts;
+use super::super::frames::serving_artifacts::ServingRecordArtifacts;
 use super::bootstrap::{backend_before_effect, BootstrapTransitionFailure, RecordBootstrapDenial};
 use crate::physical_runtime::durability::{DisplacedArtifact, RetiredArtifact};
 
@@ -42,7 +40,7 @@ pub(super) fn retained_displaced_segments<'reader>(
     current: &'reader DurablePhysicalRootManifest,
     artifacts: &ServingRecordArtifacts,
     membership: impl Fn(&'reader DurablePhysicalRootManifest) -> SegmentMembershipReader<'reader>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
 ) -> Result<Vec<DisplacedArtifact>, BootstrapTransitionFailure> {
     let roots = prior
         .iter()
@@ -165,23 +163,6 @@ pub(in crate::physical_runtime::record_serving) fn tail_generation_supersession(
         segment_id: before_segment.segment_id().get(),
         generation: before_segment.generation().get(),
     })
-}
-
-/// Reads only the membership blocks holding the charged segment.
-pub(in crate::physical_runtime::record_serving) fn unread_by_current_root(
-    membership: &SegmentMembershipReader<'_>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
-    charge: &SegmentDisplacement,
-) -> Result<bool, BootstrapTransitionFailure> {
-    let segment =
-        PhysicalSegmentId::from_raw(charge.segment_id).map_err(|_| current_root_damaged())?;
-    let mut discovery = ManifestDiscoveryCounterSnapshot::default();
-    let entries = membership
-        .segment_entries(allocation, segment, &mut discovery)
-        .map_err(membership_failure)?;
-    Ok(entries
-        .iter()
-        .all(|entry| entry.data_generation() != charge.generation))
 }
 
 pub(super) fn membership_failure(failure: ManifestLookupFailure) -> BootstrapTransitionFailure {

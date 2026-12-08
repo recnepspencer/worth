@@ -1,4 +1,4 @@
-use crate::physical_runtime::record_serving::residency::candidate_frame_residency::{
+use crate::physical_runtime::record_serving::frames::candidate_frame_residency::{
     CandidateFrameCoordinate, CandidateFramePhysicalWrite,
 };
 use crate::physical_runtime::{

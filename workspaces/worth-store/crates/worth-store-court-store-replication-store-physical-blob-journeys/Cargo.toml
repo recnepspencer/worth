@@ -16,7 +16,6 @@
 "worth-proof" = { "path" = "../../../../crates/worth-proof" }
 "worth-signal" = { "path" = "../../../../crates/worth-signal" }
 "worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority"] }
-"worth-store-buffer-pool" = { "path" = "../worth-store-buffer-pool" }
 "worth-store-inspect" = { "path" = "../worth-store-inspect" }
 "worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["store-runtime-owner"] }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format", "features" = ["certification-test-authority"] }

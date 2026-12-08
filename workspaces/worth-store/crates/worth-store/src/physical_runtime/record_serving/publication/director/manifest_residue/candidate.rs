@@ -10,7 +10,7 @@ impl RecordPublicationDirector {
         plan: crate::physical_runtime::record_serving::publication::PublicationPlan,
         mut transition: crate::physical_runtime::durability::PhysicalRootPublicationTransition,
         receipt: DurableMaintenanceReceipt,
-        allocation: &worth_store_buffer_pool::ForegroundWriteAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::ForegroundWriteAllocationGrant,
     ) -> Result<(), PhysicalRetirementDenial> {
         let frames = plan
             .root_candidate_frame_set()

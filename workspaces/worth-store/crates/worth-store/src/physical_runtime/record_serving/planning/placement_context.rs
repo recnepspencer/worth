@@ -11,7 +11,7 @@ pub(in crate::physical_runtime::record_serving) struct PlacementPlanningContext<
     pub(in crate::physical_runtime::record_serving) released_control_placement:
         Option<&'plan super::super::arena::ReleasedControlArenaPlacement>,
     pub(in crate::physical_runtime::record_serving) allocation:
-        &'plan worth_store_buffer_pool::OperationAllocationGrant,
+        &'plan crate::physical_runtime::cache::staging::OperationAllocationGrant,
     pub(in crate::physical_runtime::record_serving) media: &'plan QualifiedFilesystemMedia,
     pub(in crate::physical_runtime::record_serving) format: AdmittedPhysicalRecordFormat,
     pub(in crate::physical_runtime::record_serving) access:
@@ -23,5 +23,5 @@ pub(in crate::physical_runtime::record_serving) struct PlacementPlanningContext<
     pub(in crate::physical_runtime::record_serving) frontier: &'plan mut RecordAllocationFrontier,
     pub(in crate::physical_runtime::record_serving) placement: AdmittedRecordPlacementPolicy,
     pub(in crate::physical_runtime::record_serving) residency:
-        super::super::residency::PhysicalResidencyWorkPort,
+        super::super::frames::RecordFrameAccess,
 }

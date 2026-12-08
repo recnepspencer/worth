@@ -47,7 +47,7 @@ impl ManifestDiscoveryCounterSnapshot {
     pub(in crate::physical_runtime::record_serving) fn observe_block(
         &mut self,
         bytes: usize,
-        work: super::super::super::residency::frame_work_trace::FrameWorkTrace,
+        work: super::super::super::frames::frame_work_trace::FrameWorkTrace,
     ) {
         self.blocks_read = self.blocks_read.saturating_add(1);
         self.bytes_read = self.bytes_read.saturating_add(bytes as u64);
@@ -63,14 +63,14 @@ impl ManifestDiscoveryCounterSnapshot {
 
     pub(in crate::physical_runtime::record_serving) fn observe_failed_work(
         &mut self,
-        work: super::super::super::residency::frame_work_trace::FrameWorkTrace,
+        work: super::super::super::frames::frame_work_trace::FrameWorkTrace,
     ) {
         self.observe_work(work);
     }
 
     fn observe_work(
         &mut self,
-        work: super::super::super::residency::frame_work_trace::FrameWorkTrace,
+        work: super::super::super::frames::frame_work_trace::FrameWorkTrace,
     ) {
         self.work_count = self.work_count.saturating_add(work.count());
         self.first_work = self.first_work.or(work.first());

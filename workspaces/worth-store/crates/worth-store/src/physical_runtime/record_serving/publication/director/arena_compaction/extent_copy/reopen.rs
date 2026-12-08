@@ -6,7 +6,7 @@ use crate::physical_runtime::record_serving::{
     RecordFramePorts,
 };
 use crate::physical_runtime::record_serving::{
-    residency::record_frame_reader::RecordFrameReader, RecordAppendError,
+    frames::record_frame_reader::RecordFrameReader, RecordAppendError,
 };
 use std::sync::{Arc, Mutex};
 use worth_store_physical_backend::QualifiedFilesystemMedia;
@@ -62,7 +62,7 @@ impl RecordPublicationDirector {
             let destination_file = RecordArtifactFile::ExtentArena {
                 arena: intent.destination().arena_range().arena().get(),
             };
-            let artifacts = crate::physical_runtime::record_serving::residency::artifact_tree::PhysicalRecordArtifactTree::new(media);
+            let artifacts = crate::physical_runtime::record_serving::frames::artifact_tree::PhysicalRecordArtifactTree::new(media);
             if artifacts
                 .file_exists(destination_file)
                 .map_err(|_| damaged())?
@@ -172,7 +172,7 @@ impl RecordPublicationDirector {
         ports: &RecordFramePorts,
     ) -> Result<DurablePhysicalRootManifest, RecordAppendError> {
         let allocation = self.copy_allocation()?;
-        let reader = RecordFrameReader::bootstrap(media, ports.loader());
+        let reader = RecordFrameReader::bootstrap(media, ports);
         let bytes = reader
             .load_bounded(
                 &allocation,
@@ -202,7 +202,7 @@ impl RecordPublicationDirector {
         let counters = ports.resident_integrity_counter_owner();
         let reader = ManifestReader::with_loader(
             media,
-            ports.loader(),
+            ports,
             self.roots.format,
             self.roots.access,
             root,

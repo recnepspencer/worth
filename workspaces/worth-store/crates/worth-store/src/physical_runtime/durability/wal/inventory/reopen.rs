@@ -32,10 +32,12 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
     cutoff: PhysicalWalBindingReopenCutoff,
     record_format: worth_store_physical_format::PhysicalRecordFormatDeclaration,
     binding_context: crate::physical_runtime::durability::PhysicalBindingDecodingContext,
-    reopen_grant: &worth_store_buffer_pool::OperationAllocationGrant,
+    reopen_grant: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     mut recovery: Option<&mut WalReplay>,
 ) -> Result<ReopenedPhysicalWalInventory, PhysicalWalOpenFailure> {
-    if reopen_grant.scope() != worth_store_buffer_pool::PhysicalOperationAllocationScope::Recovery {
+    if reopen_grant.scope()
+        != crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope::Recovery
+    {
         return Err(PhysicalWalOpenFailure::ReopenAllocationRejected);
     }
     let directory = wal_directory();

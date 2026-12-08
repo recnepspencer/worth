@@ -78,7 +78,7 @@ pub struct PhysicalRecordScanSession {
     complete: bool,
     total: RecordScanCounterSnapshot,
     _lifecycle: super::super::lifecycle::record_lifecycle::RecordScanSessionLease,
-    _allocation: worth_store_buffer_pool::OperationAllocationGrant,
+    _allocation: crate::physical_runtime::cache::staging::OperationAllocationGrant,
 }
 
 impl PhysicalRecordReader {

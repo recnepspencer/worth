@@ -53,7 +53,7 @@ pub(in crate::physical_runtime) fn reopen_durability_basis(
     signal_profile: PhysicalSignalProfileIdentity,
     durability: &PhysicalDurabilityRuntimeOwner,
     record_format: worth_store_physical_format::PhysicalRecordFormatDeclaration,
-    reopen_grant: &worth_store_buffer_pool::OperationAllocationGrant,
+    reopen_grant: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     custody: &OpenedCheckpointCustody,
     recovery: Option<&mut crate::physical_runtime::recovery::replay_wal::WalReplay>,
 ) -> Result<PhysicalDurabilityReopenBasis, PhysicalDurabilityStateReopenFailure> {

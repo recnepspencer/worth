@@ -24,12 +24,11 @@ fn physical_adapters_receive_observation_without_pool_control() {
             worth_testkit_compiler::certification_uncoded_semantic_denial(
                 &path,
                 "is private",
-                &["type `physical_runtime::record_serving::residency::scoped_allocation::grant::StoreScopedAllocation<'_, physical_runtime::record_serving::residency::scoped_allocation::scope::RecoveryScope>` is private"],
+                &["type `physical_runtime::record_serving::frames::scoped_allocation::grant::StoreScopedAllocation<'_, physical_runtime::record_serving::frames::scoped_allocation::scope::RecoveryScope>` is private"],
             )
             .expect("the actual scoped recovery allocation type stays private");
-        } else {
-            worth_testkit_compiler::denied(&path).expect("prebuilt compiler denial");
         }
+        worth_testkit_compiler::denied(&path).expect("prebuilt compiler denial");
     }
 }
 

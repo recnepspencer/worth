@@ -2,7 +2,7 @@ use worth_store_physical_format::DurableInlineRecordPlacement;
 
 use super::{PhysicalRecordReader, ReadPlacement, RecordReadIdentity, RecordReadSession};
 use crate::physical_runtime::record_serving::{
-    residency::record_frame_reader::RecordFrameReader, PhysicalRecordId, RecordReadDenial,
+    frames::record_frame_reader::RecordFrameReader, PhysicalRecordId, RecordReadDenial,
     RecordReadObservation,
 };
 
@@ -15,7 +15,7 @@ impl PhysicalRecordReader {
         record: PhysicalRecordId,
         placement: DurableInlineRecordPlacement,
         observation: &mut RecordReadObservation,
-        allocation: worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: crate::physical_runtime::cache::staging::OperationAllocationGrant,
     ) -> Result<RecordReadSession, RecordReadDenial> {
         let runtime = self
             .runtime

@@ -64,9 +64,9 @@ Drops are not modelled: the claim is about appends and route updates of
 existing keys, which is what ordinary commits do to the record tree.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/identity.rs:31-87 sha256:a133d296e2c4f74d62e2952874159c9f68def5e2c39881b90ff1d761412b2e86
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/rewrite.rs:57-172 sha256:dfb018cfb3e75ac8831be4a50de019002146b8c5564e69f1902997bb075bf2ba
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/rewrite.rs:202-211 sha256:0a582611c68ed0462fa688089f72ab772b1509052b2fc80b70dc74b7b5bb88ae
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/identity.rs:31-87 sha256:133634c1691c7b87c0a4e2674fa59e4078a66270c5a58ebadfaca1a6edfbd04a
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/rewrite.rs:58-173 sha256:dfb018cfb3e75ac8831be4a50de019002146b8c5564e69f1902997bb075bf2ba
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/rewrite.rs:203-212 sha256:0a582611c68ed0462fa688089f72ab772b1509052b2fc80b70dc74b7b5bb88ae
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/assignment.rs:13-65 sha256:766963802727386edf4dc8ad4642b8eca172da3a00149cc01feb4c9503bdbc05
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/leaf_updates.rs:25-104 sha256:d4839f88f02daf763ec38b2ec30d379a54e0f9f963102c90f85bc3487dd62f53
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner.rs:195-220 sha256:67d00ea490df863e4c226105d8b731417db17527e3bb5e912379f387052d439b

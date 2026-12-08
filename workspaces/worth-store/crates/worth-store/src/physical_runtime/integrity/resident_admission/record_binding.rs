@@ -1,5 +1,5 @@
 use super::frame_image::ResidentFrameImage;
-use worth_store_buffer_pool::PhysicalResidentFrameGeneration;
+use crate::physical_runtime::cache::staging::PhysicalResidentFrameGeneration;
 use worth_store_physical_format::integrity::{
     PhysicalArtifactScope, PhysicalIntegrityValidationRecord,
 };

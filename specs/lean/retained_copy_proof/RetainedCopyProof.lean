@@ -63,10 +63,10 @@ The checksum is the CRC32C bit-at-a-time definition the slicing proof
 `retained_copy_with_a_colliding_checksum_is_refused_before_any_store_effect`)
 run the same five-byte collision against the production session.
 -/
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency.rs:148-168 sha256:f1f898c8b7d78bb83e8ed8a89265ef88338a8a1a881ecc8db6f700ecba32c895
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency/write_progression.rs:138-152 sha256:c9e3242a4d86be081fbdc13b39940ceda75fc93673ff15537150537147442809
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency/write_progression.rs:209-252 sha256:3d90512da1bc1b6aee29a978d7f022a0df5098ab5fb63be9ba1e9e3fc251af40
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency/stage_progression.rs:49-68 sha256:36f81785b4338538c57ace93290c013c1ec32fa8de64ea651b2d3d2e7e5a9f4c
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/frames/candidate_frame_residency.rs:148-168 sha256:f1f898c8b7d78bb83e8ed8a89265ef88338a8a1a881ecc8db6f700ecba32c895
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/frames/candidate_frame_residency/write_progression.rs:138-152 sha256:c9e3242a4d86be081fbdc13b39940ceda75fc93673ff15537150537147442809
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/frames/candidate_frame_residency/write_progression.rs:209-252 sha256:3d90512da1bc1b6aee29a978d7f022a0df5098ab5fb63be9ba1e9e3fc251af40
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/frames/candidate_frame_residency/stage_progression.rs:49-68 sha256:36f81785b4338538c57ace93290c013c1ec32fa8de64ea651b2d3d2e7e5a9f4c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_staging.rs:117-130 sha256:44ff102741d467d5cd0f14e11c9c88d0e2e2d0647df8771e2fab6177debe0119
 
 namespace RetainedCopyProof

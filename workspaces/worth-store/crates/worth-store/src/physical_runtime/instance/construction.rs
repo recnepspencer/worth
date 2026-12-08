@@ -1,4 +1,4 @@
-use worth_store_buffer_pool::PhysicalOperationAllocationScope;
+use crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope;
 use worth_store_physical_backend::QualifiedFilesystemMedia;
 
 mod record_serving;

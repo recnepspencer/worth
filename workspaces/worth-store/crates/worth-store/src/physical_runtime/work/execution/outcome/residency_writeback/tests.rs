@@ -1,8 +1,8 @@
-use worth_proof::TransitionOutcome;
-use worth_store_buffer_pool::{
-    PhysicalFrameKey, PhysicalOperationAllocationScope, PhysicalResidencyLimits,
-    PhysicalResidencyPool, PhysicalResidencyPoolOwner, PhysicalSpeculativeWorkKind,
+use crate::physical_runtime::cache::staging::{
+    FrameStaging, FrameStagingOwner, PhysicalFrameKey, PhysicalOperationAllocationScope,
+    PhysicalResidencyLimits, PhysicalSpeculativeWorkKind,
 };
+use worth_proof::TransitionOutcome;
 use worth_store_physical_backend::{
     ArtifactNewWriteOutcome, ArtifactNewWriteRange, ArtifactRangeWriteOutcome,
     ArtifactTreeDirectory, FilesystemAccessPosture,
@@ -50,13 +50,12 @@ fn writeback_settlement_rejects_wrong_bytes_and_accepts_exact_physical_receipt()
     };
 
     let (pool, _, writeback_clean) =
-        PhysicalResidencyPoolOwner::open(media.store_identity(), residency_limits())
+        FrameStagingOwner::open(media.store_identity(), residency_limits())
             .unwrap()
             .into_parts();
     let allocation = pool
         .begin_foreground_write_operation(
-            PhysicalResidencyPool::candidate_batch_operation_bytes(std::num::NonZeroUsize::MIN)
-                .unwrap(),
+            FrameStaging::candidate_batch_operation_bytes(std::num::NonZeroUsize::MIN).unwrap(),
         )
         .unwrap();
     let key = PhysicalFrameKey::new(media.store_identity(), coordinate);
@@ -76,7 +75,7 @@ fn writeback_settlement_rejects_wrong_bytes_and_accepts_exact_physical_receipt()
     assert!(
         matches!(
             wrong_completion.publish_clean(&writeback_clean),
-            Err(worth_store_buffer_pool::PhysicalResidencyDenial::WriteBackReceiptMismatch)
+            Err(crate::physical_runtime::cache::staging::PhysicalResidencyDenial::WriteBackReceiptMismatch)
         ),
         "C5_PREDICATE:writeback-clean-without-exact-receipt"
     );
@@ -103,6 +102,138 @@ fn writeback_settlement_rejects_wrong_bytes_and_accepts_exact_physical_receipt()
     assert!(matches!(owned.close(), MediaShutdownOutcome::Released(_)));
 }
 
+#[test]
+fn stage_in_place_replacement_detaches_an_overlapping_in_flight_load() {
+    use crate::physical_runtime::cache::FrameCacheDenial;
+    use std::num::NonZeroU64;
+    use std::sync::mpsc::sync_channel;
+
+    let root = tempfile::tempdir().unwrap();
+    let serving = crate::physical_runtime::shutdown::serving_tests::initialize(root.path());
+    let (staging, _, _) = FrameStagingOwner::open(serving.store_identity(), residency_limits())
+        .unwrap()
+        .into_parts();
+    let artifact = RecordArtifactFile::RootManifest { generation: 1 };
+    let original = RecordFrameCoordinate::new(artifact, 0, 16).unwrap();
+    let replacement = RecordFrameCoordinate::new(artifact, 8, 8).unwrap();
+    let cache = staging.frame_cache();
+    let old_key = cache.current_key(original);
+    let (started, ready) = sync_channel(0);
+    let (resume, resumed) = sync_channel(0);
+
+    std::thread::scope(|threads| {
+        let old_load = threads.spawn(move || {
+            cache.load_admitted(
+                old_key,
+                || {},
+                |target| {
+                    target.fill(0xA5);
+                    started.send(()).unwrap();
+                    resumed.recv().unwrap();
+                    Ok(())
+                },
+            )
+        });
+        ready.recv().unwrap();
+        let staged = staging
+            .begin_foreground_write_operation(NonZeroU64::new(8).unwrap())
+            .and_then(|allocation| {
+                staging.stage_in_place_replacement(
+                    &allocation,
+                    PhysicalFrameKey::new(serving.store_identity(), replacement),
+                    |target| target.fill(0x5A),
+                )
+            });
+        resume.send(()).unwrap();
+        assert!(matches!(
+            old_load.join().unwrap(),
+            Err(FrameCacheDenial::InvalidatedDuringLoad)
+        ));
+        assert_eq!(cache.stats().resident_bytes, 0);
+        drop(staged.expect("replacement stages while the original load is in flight"));
+    });
+}
+
+#[test]
+fn staged_and_clean_pins_share_capacity_in_both_directions() {
+    use crate::physical_runtime::cache::FrameCacheDenial;
+    use crate::physical_runtime::{PhysicalResidencyDenial, PhysicalResidencyDimension};
+    use std::num::NonZeroU64;
+
+    let root = tempfile::tempdir().unwrap();
+    let serving = crate::physical_runtime::shutdown::serving_tests::initialize(root.path());
+    let store = serving.store_identity();
+    let (staging, _, _) = FrameStagingOwner::open(store, residency_limits())
+        .unwrap()
+        .into_parts();
+    let cache = staging.frame_cache();
+    let artifact = RecordArtifactFile::RootManifest { generation: 1 };
+    let coordinate = |offset| RecordFrameCoordinate::new(artifact, offset, 8).unwrap();
+    let charge = NonZeroU64::new(8).unwrap();
+    let allocation = staging.begin_foreground_write_operation(charge).unwrap();
+    let dirty = staging
+        .stage_in_place_replacement(
+            &allocation,
+            PhysicalFrameKey::new(store, coordinate(0)),
+            |bytes| bytes.fill(0x92),
+        )
+        .unwrap();
+    let clean = cache.current_key(coordinate(8));
+    let one = cache
+        .load_admitted(
+            clean,
+            || {},
+            |bytes| {
+                bytes.fill(0x54);
+                Ok(())
+            },
+        )
+        .unwrap();
+    let two = cache
+        .load_admitted(clean, || {}, |_| panic!("expected a cache hit"))
+        .unwrap();
+
+    assert!(matches!(
+        cache.load_admitted(
+            cache.current_key(coordinate(16)),
+            || {},
+            |_| panic!("budget must deny before filling a frame")
+        ),
+        Err(FrameCacheDenial::PinLeasesExceeded {
+            current: 3,
+            limit: 3
+        })
+    ));
+    assert!(matches!(
+        staging.stage_in_place_replacement(&allocation, PhysicalFrameKey::new(store, coordinate(24)), |_| panic!("budget must deny before staging")),
+        Err(PhysicalResidencyDenial::Pressure(pressure))
+            if pressure.dimension() == PhysicalResidencyDimension::PinLeases
+              && pressure.current() == 3 && pressure.limit() == 3
+    ));
+
+    drop(two);
+    let other = staging
+        .stage_in_place_replacement(
+            &allocation,
+            PhysicalFrameKey::new(store, coordinate(24)),
+            |bytes| bytes.fill(0x25),
+        )
+        .unwrap();
+    drop(other);
+    drop(dirty);
+    drop(one);
+    assert!(cache
+        .load_admitted(
+            cache.current_key(coordinate(16)),
+            || {},
+            |bytes| {
+                bytes.fill(0x61);
+                Ok(())
+            }
+        )
+        .is_ok());
+}
+
 fn root_manifest_artifact(
     media: &worth_store_physical_backend::QualifiedFilesystemMedia,
     artifact: RecordArtifactFile,
@@ -116,26 +247,25 @@ fn root_manifest_artifact(
     if !tree.directory_exists(&roots).unwrap() {
         tree.create_directory(&roots).unwrap();
     }
-    roots.file(&artifact.file_name()).unwrap()
+    roots.file(artifact.file_name()).unwrap()
 }
 
 fn writeback_claim(
-    pool: &PhysicalResidencyPool,
+    pool: &FrameStaging,
     key: PhysicalFrameKey,
-) -> worth_store_buffer_pool::PhysicalWritebackClaim {
+) -> crate::physical_runtime::cache::staging::PhysicalWritebackClaim {
     let allocation = pool
         .begin_foreground_write_operation(
             std::num::NonZeroU64::new(u64::from(key.coordinate().length())).unwrap(),
         )
         .unwrap();
-    pool.claim_writeback(allocation, &[key]).unwrap()
+    pool.claim_writeback(allocation, key).unwrap()
 }
 
 fn residency_limits() -> PhysicalResidencyLimits {
     let bytes = std::num::NonZeroU64::new(4096).unwrap();
     let candidate_operation =
-        PhysicalResidencyPool::candidate_batch_operation_bytes(std::num::NonZeroUsize::MIN)
-            .unwrap();
+        FrameStaging::candidate_batch_operation_bytes(std::num::NonZeroUsize::MIN).unwrap();
     let operation = std::num::NonZeroU64::new(candidate_operation.get() + 8).unwrap();
     let frames = std::num::NonZeroU32::new(3).unwrap();
     let mut limits = PhysicalResidencyLimits::builder()
@@ -159,12 +289,8 @@ fn residency_limits() -> PhysicalResidencyLimits {
     ] {
         limits = limits.scope_bytes(scope, operation);
     }
-    for kind in [
-        PhysicalSpeculativeWorkKind::Prefetch,
-        PhysicalSpeculativeWorkKind::ReadAhead,
-        PhysicalSpeculativeWorkKind::WriteBehind,
-    ] {
-        limits = limits.speculative_frames(kind, frames);
-    }
-    limits.admit(std::num::NonZeroU64::MIN).unwrap()
+    limits
+        .speculative_frames(PhysicalSpeculativeWorkKind::WriteBehind, frames)
+        .admit(std::num::NonZeroU64::MIN)
+        .unwrap()
 }

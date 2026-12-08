@@ -31,7 +31,6 @@ worth-store-testkit-sweep = { path = "../../../worth-store/crates/worth-store-te
 worth-runtime-world = { path = "../../../../crates/worth-runtime-world" }
 worth-runtime-bridge = { path = "../../../../crates/worth-runtime-bridge" }
 "worth-store" = { "path" = "../../../worth-store/crates/worth-store" }
-"worth-store-buffer-pool" = { "path" = "../../../worth-store/crates/worth-store-buffer-pool" }
 "worth-store-physical-format" = { "path" = "../../../worth-store/crates/worth-store-physical-format" }
 "worth-store-relational" = { "path" = "../../../worth-store/crates/worth-store-relational", "features" = ["certification-test-authority"] }
 

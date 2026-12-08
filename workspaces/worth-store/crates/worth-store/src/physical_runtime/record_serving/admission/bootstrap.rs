@@ -101,7 +101,7 @@ pub enum RecordBootstrapDenial {
 
 impl RecordBootstrapDenial {
     pub(in crate::physical_runtime::record_serving) fn from_residency(
-        denial: worth_store_buffer_pool::PhysicalResidencyDenial,
+        denial: crate::physical_runtime::cache::staging::PhysicalResidencyDenial,
     ) -> Self {
         Self::ResidencyUnavailable(denial.into())
     }

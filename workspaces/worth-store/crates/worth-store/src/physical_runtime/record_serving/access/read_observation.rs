@@ -152,7 +152,7 @@ impl RecordReadObservation {
 
     pub(in crate::physical_runtime::record_serving) fn observe_physical_work(
         &mut self,
-        work: super::super::residency::frame_work_trace::FrameWorkTrace,
+        work: super::super::frames::frame_work_trace::FrameWorkTrace,
     ) {
         self.physical_work_count = self.physical_work_count.saturating_add(work.count());
         self.first_physical_work = self.first_physical_work.or(work.first());
@@ -240,7 +240,7 @@ pub enum RecordReadDenial {
 
 impl RecordReadDenial {
     pub(in crate::physical_runtime::record_serving) fn from_residency(
-        denial: worth_store_buffer_pool::PhysicalResidencyDenial,
+        denial: crate::physical_runtime::cache::staging::PhysicalResidencyDenial,
     ) -> Self {
         Self::ResidencyUnavailable(denial.into())
     }

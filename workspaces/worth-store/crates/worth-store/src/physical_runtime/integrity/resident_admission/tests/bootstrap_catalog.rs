@@ -7,7 +7,10 @@ use worth_store_physical_format::{
 use super::super::{
     load::ResidentAdmissionContext, root_protocol::admit_resident_bootstrap_catalog,
 };
-use super::support::{format, lifecycle, loaded_frame, store};
+use super::support::{
+    format, lifecycle, loaded_frame, store, CachedFrameImage, PhysicalFrameCache,
+};
+use crate::physical_runtime::integrity::resident_admission::frame_image::ResidentFrameImage;
 use crate::physical_runtime::ResidentAdmissionCounterCells;
 
 #[test]
@@ -16,7 +19,7 @@ fn corrupt_bootstrap_resident_rejects_before_owner_projection() {
     let format = format();
     let mut bytes = catalog(store, format);
     bytes[44] ^= 0x80;
-    let (_pool, _allocation, lease) = loaded_catalog(store, &bytes);
+    let (_pool, lease) = loaded_catalog(store, &bytes);
     let counters = ResidentAdmissionCounterCells::default();
 
     assert!(admit_resident_bootstrap_catalog(
@@ -34,7 +37,7 @@ fn wrong_scope_bootstrap_resident_rejects_before_owner_projection() {
     let expected_store = store(83);
     let format = format();
     let bytes = catalog(source_store, format);
-    let (_pool, _allocation, lease) = loaded_catalog(source_store, &bytes);
+    let (_pool, lease) = loaded_catalog(source_store, &bytes);
     let counters = ResidentAdmissionCounterCells::default();
 
     assert!(admit_resident_bootstrap_catalog(
@@ -56,7 +59,7 @@ fn admitted_bootstrap_projects_without_raw_owner_decoder_entry() {
     let store = store(84);
     let format = format();
     let bytes = catalog(store, format);
-    let (_pool, _allocation, lease) = loaded_catalog(store, &bytes);
+    let (_pool, lease) = loaded_catalog(store, &bytes);
     let lifecycle = lifecycle();
     let counters = ResidentAdmissionCounterCells::default();
     let context = ResidentAdmissionContext::new(lifecycle.observation_state(), &counters);
@@ -88,11 +91,7 @@ fn assert_rejected_before_projection(counters: &ResidentAdmissionCounterCells) {
 fn loaded_catalog(
     store: worth_store_physical_format::store_namespace::StableStoreIdentity,
     bytes: &[u8],
-) -> (
-    worth_store_buffer_pool::PhysicalResidencyPool,
-    worth_store_buffer_pool::OperationAllocationGrant,
-    worth_store_buffer_pool::PhysicalFrameLease,
-) {
+) -> (PhysicalFrameCache, CachedFrameImage) {
     loaded_frame(
         store,
         RecordFrameCoordinate::new(RecordArtifactFile::BootstrapCatalog, 0, bytes.len() as u32)

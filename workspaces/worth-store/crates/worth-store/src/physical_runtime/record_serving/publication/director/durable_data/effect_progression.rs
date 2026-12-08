@@ -1,4 +1,4 @@
-use crate::physical_runtime::record_serving::residency::artifact_tree::PhysicalRecordArtifactTree;
+use crate::physical_runtime::record_serving::frames::artifact_tree::PhysicalRecordArtifactTree;
 use worth_store_physical_backend::QualifiedFilesystemMedia;
 use worth_store_physical_format::BlobRecordKind;
 
@@ -7,11 +7,11 @@ use super::failure_outcome::{
     classify_dispatch_failure, map_canonical_failure, map_writeback_failure, pressure_basis,
     DispatchFailure,
 };
-use crate::physical_runtime::record_serving::residency::candidate_frame_residency::{
+use crate::physical_runtime::record_serving::frames::candidate_frame_residency::{
     CandidateFrame, CandidateFrameCoordinate, CandidateFrameWriteCompletion,
     StoreCandidateFramePublicationSession,
 };
-use crate::physical_runtime::record_serving::residency::publication_artifacts::PublicationRecordArtifacts;
+use crate::physical_runtime::record_serving::frames::publication_artifacts::PublicationRecordArtifacts;
 use crate::physical_runtime::{
     DataDispatchedPhysicalMutation, IndeterminatePhysicalDataDispatch,
     PhysicalDataDispatchFailureCause, PhysicalDataDispatchOutcome, PhysicalDataEffectSettlement,

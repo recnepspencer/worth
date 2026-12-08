@@ -7,7 +7,7 @@ use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 pub enum PhysicalRecordReadRetirementDenial {
     Execution(WorkCeilingDenial),
     ProtectionBusy,
-    Residency(worth_store_buffer_pool::PhysicalResidencyRetirementDenial),
+    Residency(crate::physical_runtime::cache::staging::PhysicalResidencyRetirementDenial),
 }
 
 impl From<PhysicalRootReadRetirementDenial> for PhysicalRecordReadRetirementDenial {

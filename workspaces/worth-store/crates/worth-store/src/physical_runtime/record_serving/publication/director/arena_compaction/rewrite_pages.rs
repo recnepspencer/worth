@@ -13,13 +13,13 @@ use worth_store_physical_format::{
 };
 
 use super::super::RecordPublicationDirector;
+use crate::physical_runtime::record_serving::frames::serving_artifacts::ServingRecordArtifacts;
 use crate::physical_runtime::record_serving::planning::inline_plan_failure::admitted_generation;
 use crate::physical_runtime::record_serving::planning::inline_segment_plan::WorkingSegment;
 use crate::physical_runtime::record_serving::planning::published_segment_reuse::{
     load_published_segment, ReusableSegmentContext,
 };
 use crate::physical_runtime::record_serving::publication::append_observation::PublicationObservation;
-use crate::physical_runtime::record_serving::residency::serving_artifacts::ServingRecordArtifacts;
 use crate::physical_runtime::record_serving::{
     PreparedPhysicalRootProjection, RecordAppendDenial, RecordAppendError,
 };
@@ -307,7 +307,7 @@ impl RecordPublicationDirector {
 }
 
 pub(in super::super) fn load_selected_page(
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     artifacts: &ServingRecordArtifacts<'_>,
     director: &RecordPublicationDirector,
     segment: &worth_store_physical_format::SegmentGenerationCell,
@@ -327,7 +327,7 @@ pub(in super::super) fn load_selected_page(
             source,
             u64::from(index) * page_bytes,
             u32::try_from(page_bytes).map_err(|_| damaged())?,
-            crate::physical_runtime::record_serving::residency::frame_loading::ExactFrameSourceExtent::CompleteArtifact(
+            crate::physical_runtime::record_serving::frames::frame_loading::ExactFrameSourceExtent::CompleteArtifact(
                 artifact_bytes,
             ),
         )
@@ -335,7 +335,7 @@ pub(in super::super) fn load_selected_page(
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(resident.len()).map_err(|_| {
         RecordAppendError::Denied(RecordAppendDenial::from_residency(
-            worth_store_buffer_pool::PhysicalResidencyDenial::AllocationFailed,
+            crate::physical_runtime::cache::staging::PhysicalResidencyDenial::AllocationFailed,
         ))
     })?;
     bytes.extend_from_slice(&resident);

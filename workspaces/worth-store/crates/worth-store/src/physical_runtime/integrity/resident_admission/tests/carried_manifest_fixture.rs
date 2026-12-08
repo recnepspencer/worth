@@ -98,7 +98,7 @@ pub(super) fn fresh_routing(
 ) -> Option<PhysicalRootRoutingBlock> {
     let store = store(91);
     let coordinate = RecordFrameCoordinate::new(artifact, 0, bytes.len() as u32).unwrap();
-    let (_pool, _allocation, lease) = loaded_frame(store, coordinate, bytes);
+    let (_pool, lease) = loaded_frame(store, coordinate, bytes);
     let scope = PhysicalArtifactScope::root_routing_block(
         store,
         format(),
@@ -122,7 +122,7 @@ pub(super) fn fresh_membership(
 ) -> Option<PhysicalSegmentMembershipBlock> {
     let store = store(92);
     let coordinate = RecordFrameCoordinate::new(artifact, 0, bytes.len() as u32).unwrap();
-    let (_pool, _allocation, lease) = loaded_frame(store, coordinate, bytes);
+    let (_pool, lease) = loaded_frame(store, coordinate, bytes);
     let scope = PhysicalArtifactScope::segment_membership_block(
         store,
         format(),

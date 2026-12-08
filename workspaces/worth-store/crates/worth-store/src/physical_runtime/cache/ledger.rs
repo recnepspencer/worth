@@ -6,9 +6,11 @@ use std::collections::BTreeMap;
 use worth_store_physical_format::{ExtentAllocationGeneration, ExtentArenaRange};
 
 use super::generation_guard::{
-    active_generation, can_admit_for_reuse, generation_precedes, ranges_overlap, GuardGeneration,
-    GuardIdentity, GuardRange, ReuseBarrier,
+    active_generation, generation_precedes, ranges_overlap, GuardGeneration, GuardIdentity,
+    GuardRange,
 };
+#[cfg(test)]
+use super::generation_guard::{can_admit_for_reuse, ReuseBarrier};
 use super::key::{guard_generation, guard_range_from_extent, physical_generation};
 use super::{FrameCacheDenial, FrameKey};
 
@@ -20,6 +22,7 @@ use super::{FrameCacheDenial, FrameKey};
 pub(super) struct ExtentGenerationLedger {
     floor: GuardGeneration,
     seen: BTreeMap<(u64, u64), (u64, GuardGeneration)>,
+    fenced: Vec<ExtentArenaRange>,
 }
 
 impl Default for ExtentGenerationLedger {
@@ -27,6 +30,7 @@ impl Default for ExtentGenerationLedger {
         Self {
             floor: GuardGeneration { root: 0, seq: 0 },
             seen: BTreeMap::new(),
+            fenced: Vec::new(),
         }
     }
 }
@@ -73,6 +77,7 @@ impl ExtentGenerationLedger {
     /// advanced (callers must detach overlapping cached frames), `Ok(false)` on
     /// an idempotent repeat where the entire range is already uniformly at
     /// `new_generation`, or `Err(GenerationMismatch)` on rewind/conflict.
+    #[cfg(test)]
     pub(super) fn admit_range(
         &mut self,
         range: ExtentArenaRange,
@@ -97,8 +102,60 @@ impl ExtentGenerationLedger {
                 requested: new_generation,
             });
         }
-        self.insert_carved_and_coalesced(admitted, next);
+        self.advance_drained_range(range, new_generation);
         Ok(true)
+    }
+
+    /// The staging owner holds its claim gate and the ledger's write guard
+    /// across reuse admission, staged-frame release and cache detachment.
+    pub(super) fn advance_drained_range(
+        &mut self,
+        range: ExtentArenaRange,
+        next: ExtentAllocationGeneration,
+    ) {
+        self.insert_carved_and_coalesced(guard_range_from_extent(range), guard_generation(next));
+        self.clear_fence(range);
+    }
+
+    pub(super) fn fences(&self, range: ExtentArenaRange) -> bool {
+        self.fenced.iter().any(|&fenced| {
+            ranges_overlap(
+                guard_range_from_extent(fenced),
+                guard_range_from_extent(range),
+            )
+        })
+    }
+
+    pub(super) fn fence(&mut self, range: ExtentArenaRange) {
+        if !self.fenced.contains(&range) {
+            self.fenced.push(range);
+        }
+    }
+
+    pub(super) fn clear_fence(&mut self, range: ExtentArenaRange) {
+        let admitted = guard_range_from_extent(range);
+        let mut remaining = Vec::with_capacity(self.fenced.len());
+        for fenced in self.fenced.drain(..) {
+            if !ranges_overlap(admitted, guard_range_from_extent(fenced)) {
+                remaining.push(fenced);
+                continue;
+            }
+            if let Some(left) = range
+                .offset()
+                .checked_sub(fenced.offset())
+                .and_then(|length| ExtentArenaRange::new(fenced.arena(), fenced.offset(), length))
+            {
+                remaining.push(left);
+            }
+            if let Some(right) = fenced
+                .end()
+                .checked_sub(range.end())
+                .and_then(|length| ExtentArenaRange::new(fenced.arena(), range.end(), length))
+            {
+                remaining.push(right);
+            }
+        }
+        self.fenced = remaining;
     }
 
     fn overlapping_seen(&self, range: GuardRange) -> Vec<GuardIdentity> {
@@ -121,7 +178,7 @@ impl ExtentGenerationLedger {
         found
     }
 
-    fn overlapping(&self, range: GuardRange) -> Vec<GuardIdentity> {
+    pub(super) fn overlapping(&self, range: GuardRange) -> Vec<GuardIdentity> {
         let mut found = self.overlapping_seen(range);
         if self.floor.root > 0 || self.floor.seq > 0 {
             found.push(GuardIdentity {
@@ -132,6 +189,7 @@ impl ExtentGenerationLedger {
         found
     }
 
+    #[cfg(test)]
     fn range_uniformly_at(&self, range: GuardRange, target: GuardGeneration) -> bool {
         let end = range.offset + range.length;
         if target == self.floor {

@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 
+use crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope;
 use sha2::{Digest, Sha256};
 use worth_proof::TransitionOutcome;
-use worth_store_buffer_pool::PhysicalOperationAllocationScope;
 use worth_store_physical_format::{CurrentPhysicalRecordPlacement, DurableInlineRecordPlacement};
 
 use super::super::durable_preparation::{map_record_denial, MaintenancePayload};

@@ -23,14 +23,15 @@ impl PhysicalRecoveryAllocationAdmission {
     }
 
     /// Classifies a refusal using the authority identified by native admission.
+    #[cfg(test)]
     pub(in crate::physical_runtime) fn classify_denial(
-        denial: worth_store_buffer_pool::PhysicalResidencyDenial,
+        denial: crate::physical_runtime::cache::staging::PhysicalResidencyDenial,
         generation: crate::physical_runtime::LifecycleGeneration,
     ) -> crate::physical_runtime::PhysicalRecoveryRejoinResidentDenial {
-        use crate::physical_runtime::PhysicalRecoveryRejoinResidentDenial as Denial;
-        use worth_store_buffer_pool::{
+        use crate::physical_runtime::cache::staging::{
             PhysicalResidencyDenial as Residency, ResidencyLimitAuthority,
         };
+        use crate::physical_runtime::PhysicalRecoveryRejoinResidentDenial as Denial;
         if let Residency::Pressure(pressure) = denial
             && pressure.authority() == ResidencyLimitAuthority::RecoveryProfileCeiling
         {

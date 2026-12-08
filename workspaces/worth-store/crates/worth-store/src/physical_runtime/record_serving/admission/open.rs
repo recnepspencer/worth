@@ -9,14 +9,14 @@ use crate::physical_runtime::integrity::resident_admission::{
     load::ResidentAdmissionContext, root_protocol::admit_resident_bootstrap_catalog,
 };
 
-use super::super::residency::serving_artifacts::ServingRecordArtifacts;
+use super::super::frames::serving_artifacts::ServingRecordArtifacts;
 use super::super::{
     admission::bootstrap::{
         backend_before_effect, BootstrapCatalogReadLimits, BootstrapTransitionFailure,
         PhysicalRecordBootstrapOwner, RecordServingStaleReason, RecordServingState,
     },
+    frames::artifact_tree::RecordFamilyInventory,
     publication::publication_residue::observe_publication_residue,
-    residency::artifact_tree::RecordFamilyInventory,
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy, RecordBootstrapDenial,
 };
 use super::integrity_denial::{classify_catalog, classify_root};
@@ -26,8 +26,8 @@ mod recovery_selection;
 #[derive(Clone)]
 pub(super) struct CurrentRootAdmission<'a> {
     pub(super) media: &'a QualifiedFilesystemMedia,
-    pub(super) loader: &'a (dyn super::super::residency::frame_ports::FrameLoadPort + Send + Sync),
-    pub(super) allocation: &'a worth_store_buffer_pool::OperationAllocationGrant,
+    pub(super) loader: &'a super::super::frames::frame_ports::RecordFramePorts,
+    pub(super) allocation: &'a crate::physical_runtime::cache::staging::OperationAllocationGrant,
     pub(super) limits: BootstrapCatalogReadLimits,
     pub(super) generation: u64,
     pub(super) expected_format: PhysicalRecordFormatDeclaration,
@@ -40,8 +40,8 @@ pub(super) struct CurrentRootAdmission<'a> {
 
 pub(in crate::physical_runtime::record_serving) fn open(
     media: &QualifiedFilesystemMedia,
-    loader: &(dyn super::super::residency::frame_ports::FrameLoadPort + Send + Sync),
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    loader: &super::super::frames::frame_ports::RecordFramePorts,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     format: AdmittedPhysicalRecordFormat,
     access: AdmittedRecordAccessPolicy,
     lifecycle: std::sync::Arc<crate::physical_runtime::lifecycle::LifecycleState>,
@@ -74,15 +74,15 @@ pub(in crate::physical_runtime::record_serving) fn open(
             limits.catalog_bytes(),
         )
         .map_err(|failure| match failure.kind() {
-            super::super::residency::frame_loading::FrameLoadFailureKind::Backend(failure)
+            super::super::frames::frame_loading::FrameLoadFailureKind::Backend(failure)
                 if failure.kind() == ArtifactTreeFailureKind::Absent =>
             {
                 BootstrapTransitionFailure::Denied(RecordBootstrapDenial::CatalogMissing)
             }
-            super::super::residency::frame_loading::FrameLoadFailureKind::Residency(reason) => {
+            super::super::frames::frame_loading::FrameLoadFailureKind::Residency(reason) => {
                 BootstrapTransitionFailure::Denied(RecordBootstrapDenial::from_residency(reason))
             }
-            super::super::residency::frame_loading::FrameLoadFailureKind::Backend(failure) => {
+            super::super::frames::frame_loading::FrameLoadFailureKind::Backend(failure) => {
                 match failure.kind() {
                     ArtifactTreeFailureKind::AccessLimitExceeded
                     | ArtifactTreeFailureKind::Damaged => {
@@ -119,8 +119,8 @@ pub(in crate::physical_runtime::record_serving) fn open(
 
 pub(in crate::physical_runtime::record_serving) fn load_current_root(
     media: &QualifiedFilesystemMedia,
-    loader: &(dyn super::super::residency::frame_ports::FrameLoadPort + Send + Sync),
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    loader: &super::super::frames::frame_ports::RecordFramePorts,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     bootstrap: PhysicalRecordBootstrapOwner,
     lifecycle: std::sync::Arc<crate::physical_runtime::lifecycle::LifecycleState>,
     route: crate::physical_runtime::PhysicalRootProtocolRoute,
@@ -325,10 +325,10 @@ pub(super) fn load_root_manifest(
         )
         .map_err(|failure| {
             BootstrapTransitionFailure::Denied(match failure.kind() {
-                super::super::residency::frame_loading::FrameLoadFailureKind::Residency(reason) => {
+                super::super::frames::frame_loading::FrameLoadFailureKind::Residency(reason) => {
                     RecordBootstrapDenial::from_residency(reason)
                 }
-                super::super::residency::frame_loading::FrameLoadFailureKind::Backend(failure) => {
+                super::super::frames::frame_loading::FrameLoadFailureKind::Backend(failure) => {
                     match failure.kind() {
                         ArtifactTreeFailureKind::Absent
                         | ArtifactTreeFailureKind::AccessLimitExceeded

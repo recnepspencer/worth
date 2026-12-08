@@ -101,11 +101,7 @@ pub(crate) fn two_append_writebehind_policy(
     ] {
         builder = builder.scope_bytes(scope, nonzero(operation));
     }
-    for (kind, frames) in [
-        (Kind::ReadAhead, 2),
-        (Kind::Prefetch, 2),
-        (Kind::WriteBehind, 1),
-    ] {
+    for (kind, frames) in [(Kind::WriteBehind, 1)] {
         builder = builder.speculative_frames(kind, nonzero_count(frames));
     }
     builder.admit(format).into_result().unwrap()

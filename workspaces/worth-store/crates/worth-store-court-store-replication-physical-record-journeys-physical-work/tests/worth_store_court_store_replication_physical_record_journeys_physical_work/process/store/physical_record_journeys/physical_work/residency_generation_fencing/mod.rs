@@ -1,6 +1,8 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::physical_work::residency_generation_fencing::*;
 
+use crate::physical_record_journeys::physical_work::serving_frame_residency::coordinate as cached_coordinate;
+
 use {
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
@@ -12,8 +14,12 @@ fn stale_generation_cannot_consume_an_already_hot_frame() {
     let (profile, _, _) = work_fixture();
     let serving = serving_from_initialization_with_work_profile(root.path(), profile);
     let current = serving.certification_physical_residency();
-    let coordinate = coordinate();
+    let coordinate = cached_coordinate(0);
     drop(current.pin_exact(coordinate).unwrap());
+    let warm = current.pin_exact(coordinate).unwrap();
+    assert_eq!(warm.physical_work_count(), 0);
+    drop(warm);
+    let cache_before = serving.cache_stats();
     let stale = serving.certification_stale_physical_residency();
     let residency_before = current.counters();
     let allocations_before = current.allocation_trace();
@@ -46,6 +52,7 @@ fn stale_generation_cannot_consume_an_already_hot_frame() {
         allocations_before,
         "MUTANT_PREDICATE:stale-residency-generation-consumed"
     );
+    assert_eq!(serving.cache_stats(), cache_before);
     assert_eq!(serving.physical_work_counters(), work_before);
     assert_eq!(serving.media_counters(), media_before);
     assert!(!serving.close().residency().requires_inspection());
@@ -58,7 +65,10 @@ fn stale_generation_cannot_consume_current_lease_for_dirty_admission() {
     let serving = serving_from_initialization_with_work_profile(root.path(), profile);
     let current = serving.certification_physical_residency();
     let stale = serving.certification_stale_physical_residency();
-    let lease = current.pin_exact(coordinate()).unwrap();
+    let coordinate = cached_coordinate(0);
+    let lease = current.pin_exact(coordinate).unwrap();
+    let cache_before = serving.cache_stats();
+    assert_eq!(cache_before.pinned_frames, 1);
     let fill_called = std::cell::Cell::new(false);
     let residency_before = current.counters();
     let allocations_before = current.allocation_trace();
@@ -77,23 +87,15 @@ fn stale_generation_cannot_consume_current_lease_for_dirty_admission() {
         !fill_called.get(),
         "stale dirty admission invoked the mutation closure"
     );
+    assert_eq!(
+        serving.cache_stats(),
+        worth_store::physical_runtime::FrameCacheStats {
+            pinned_frames: 0,
+            ..cache_before
+        },
+        "rejected dirty admission must release the consumed cache pin"
+    );
     let residency_after = current.counters();
-    assert_eq!(
-        residency_after.pinned_frames() + 1,
-        residency_before.pinned_frames(),
-        "rejected dirty admission must release the consumed clean pin"
-    );
-    assert_eq!(
-        residency_after.pin_leases() + 1,
-        residency_before.pin_leases(),
-        "rejected dirty admission must release the consumed clean lease"
-    );
-    assert_eq!(residency_after.hits(), residency_before.hits());
-    assert_eq!(residency_after.faults(), residency_before.faults());
-    assert_eq!(
-        residency_after.source_loads(),
-        residency_before.source_loads()
-    );
     assert_eq!(
         residency_after.dirty_frames(),
         residency_before.dirty_frames()
@@ -103,8 +105,9 @@ fn stale_generation_cannot_consume_current_lease_for_dirty_admission() {
         residency_before.dirty_transitions()
     );
     assert_eq!(
-        residency_after.active_operation_bytes(),
-        residency_before.active_operation_bytes()
+        residency_after.active_operation_bytes() + u64::from(coordinate.length()),
+        residency_before.active_operation_bytes(),
+        "rejected dirty admission must release the read allocation"
     );
     assert_eq!(
         residency_after.copied_bytes(),
@@ -124,22 +127,21 @@ fn stale_generation_cannot_consume_current_lease_for_dirty_admission() {
         "stale dirty denial changed the preexisting allocation trace"
     );
     let cleanup = &after_events[before_events.len()..];
-    assert_eq!(cleanup.len(), 2, "stale dirty denial leaked cleanup events");
+    use worth_store::physical_runtime::{
+        PhysicalOperationAllocationScope::ForegroundRead, PhysicalResidencyAllocationBoundaryKind,
+        PhysicalResidencyDimension,
+    };
     assert_eq!(
         cleanup
             .iter()
             .map(|event| (event.kind(), event.dimension()))
             .collect::<Vec<_>>(),
-        vec![
-            (
-                worth_store::physical_runtime::PhysicalResidencyAllocationBoundaryKind::Release,
-                worth_store_buffer_pool::PhysicalResidencyDimension::PinLeases,
-            ),
-            (
-                worth_store::physical_runtime::PhysicalResidencyAllocationBoundaryKind::Release,
-                worth_store_buffer_pool::PhysicalResidencyDimension::PinnedFrames,
-            ),
+        [
+            PhysicalResidencyDimension::OperationBytes,
+            PhysicalResidencyDimension::OperationScope(ForegroundRead),
+            PhysicalResidencyDimension::TotalBytes,
         ]
+        .map(|dimension| (PhysicalResidencyAllocationBoundaryKind::Release, dimension))
     );
     assert_eq!(serving.physical_work_counters(), work_before);
     assert_eq!(serving.media_counters(), media_before);

@@ -48,7 +48,7 @@ pub(in crate::physical_runtime::record_serving) struct RootManifestUpdateRequest
 
 pub(in crate::physical_runtime::record_serving) fn plan_manifest_updates(
     reader: &ManifestReader<'_>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     current: &DurablePhysicalRootManifest,
     request: RootManifestUpdateRequest<'_>,
 ) -> Result<ManifestPublicationPlan, ManifestLookupFailure> {
@@ -63,7 +63,7 @@ pub(in crate::physical_runtime::record_serving) fn plan_manifest_updates(
 
 struct ManifestUpdatePlanning<'context, 'media, 'updates> {
     reader: &'context ManifestReader<'media>,
-    allocation: &'context worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &'context crate::physical_runtime::cache::staging::OperationAllocationGrant,
     current: &'context DurablePhysicalRootManifest,
     request: RootManifestUpdateRequest<'updates>,
 }

@@ -6,7 +6,7 @@ use worth_store_physical_format::{
 };
 
 use super::super::{
-    residency::frame_loading::LoadedPhysicalFrame, RecordReadObservation, RecordStreamFailure,
+    frames::frame_loading::LoadedPhysicalFrame, RecordReadObservation, RecordStreamFailure,
     RecordStreamFailureKind,
 };
 use super::record_chunk_view::RecordReadIdentity;
@@ -53,7 +53,7 @@ struct ExtentChunkReadPlan {
 }
 
 pub(in crate::physical_runtime::record_serving) struct ExtentReadState {
-    artifacts: super::super::residency::record_frame_reader::RecordFrameReader<'static>,
+    artifacts: super::super::frames::record_frame_reader::RecordFrameReader<'static>,
     artifact: RecordArtifactFile,
     manifest: DurableExtentManifest,
     arena_range: worth_store_physical_format::ExtentArenaRange,
@@ -63,7 +63,7 @@ pub(in crate::physical_runtime::record_serving) struct ExtentReadState {
     layout: ExtentArenaFrameLayout,
     next_ordinal: u32,
     logical_offset: u64,
-    frame: Option<super::super::residency::frame_loading::LoadedPhysicalFrame>,
+    frame: Option<super::super::frames::frame_loading::LoadedPhysicalFrame>,
     payload: Range<usize>,
     payload_offset: usize,
 }
@@ -72,7 +72,8 @@ impl ExtentReadState {
     pub(in crate::physical_runtime::record_serving) fn try_retire_frame(
         &mut self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<(), worth_store_buffer_pool::PhysicalResidencyRetirementDenial> {
+    ) -> Result<(), crate::physical_runtime::cache::staging::PhysicalResidencyRetirementDenial>
+    {
         if let Some(frame) = self.frame.as_mut() {
             frame.try_retire(request)?;
         }
@@ -80,7 +81,7 @@ impl ExtentReadState {
     }
 
     pub(in crate::physical_runtime::record_serving) fn new(
-        artifacts: super::super::residency::record_frame_reader::RecordFrameReader<'static>,
+        artifacts: super::super::frames::record_frame_reader::RecordFrameReader<'static>,
         artifact: RecordArtifactFile,
         manifest: DurableExtentManifest,
         arena_range: worth_store_physical_format::ExtentArenaRange,
@@ -108,7 +109,7 @@ impl ExtentReadState {
 
     pub(super) fn read_next(
         &mut self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         target: &mut [u8],
         observation: &mut RecordReadObservation,
         identity: RecordReadIdentity,
@@ -129,7 +130,7 @@ impl ExtentReadState {
 
     pub(super) fn next_chunk(
         &mut self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         observation: &mut RecordReadObservation,
         identity: RecordReadIdentity,
     ) -> Result<Option<ExtentReadChunk<'_>>, ExtentReadFailure> {
@@ -155,7 +156,7 @@ impl ExtentReadState {
 
     fn load_chunk(
         &mut self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         observation: &mut RecordReadObservation,
         identity: RecordReadIdentity,
     ) -> Result<(), ExtentReadFailure> {
@@ -185,7 +186,7 @@ impl ExtentReadState {
 
     fn load_planned_chunk(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         plan: ExtentChunkReadPlan,
         observation: &mut RecordReadObservation,
         identity: RecordReadIdentity,
@@ -211,7 +212,7 @@ impl ExtentReadState {
                 self.artifact,
                 artifact_offset,
                 plan.chunk.length(),
-                super::super::residency::frame_loading::ExactFrameSourceExtent::ArenaRange(
+                super::super::frames::frame_loading::ExactFrameSourceExtent::ArenaRange(
                     self.arena_range,
                 ),
             )
@@ -321,7 +322,7 @@ impl ExtentReadState {
 fn frame_load_stream_failure(
     identity: RecordReadIdentity,
     coordinate: RecordFrameCoordinate,
-    failure: super::super::residency::frame_loading::FrameLoadFailure,
+    failure: super::super::frames::frame_loading::FrameLoadFailure,
     completed: u64,
 ) -> RecordStreamFailure {
     let denial = super::locate::failure_classification::read_failure(failure);

@@ -5,7 +5,7 @@ use crate::physical_runtime::record_serving::work_semantics::integrity_admission
     admit_inline_record, CleanInlineAdmissionDenial,
 };
 use crate::physical_runtime::record_serving::{
-    residency::frame_loading::LoadedPhysicalFrame, PhysicalRecordId, RecordReadDenial,
+    frames::frame_loading::LoadedPhysicalFrame, PhysicalRecordId, RecordReadDenial,
     RecordReadObservation,
 };
 use worth_store_physical_format::DurableInlineRecordPlacement;

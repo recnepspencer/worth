@@ -5,6 +5,7 @@ fn opt(v: Option<u64>) -> String {
     v.map_or_else(|| "-".to_owned(), |n| n.to_string())
 }
 
+#[cfg(feature = "certification-test-authority")]
 fn parse_opt(s: &str) -> Option<Option<u64>> {
     if s == "-" {
         Some(None)
@@ -120,16 +121,22 @@ impl PhysicalBarrierEvent {
                 stage,
                 root_generation,
             } => format!("RecoveryStage {stage} {root_generation}"),
+            #[cfg(feature = "certification-test-authority")]
             Self::HistoryPrefixRetired { commit_id } => format!("HistoryPrefixRetired {commit_id}"),
+            #[cfg(feature = "certification-test-authority")]
             Self::RetainedBasisTokenIssued { commit_id } => {
                 format!("RetainedBasisTokenIssued {commit_id}")
             }
+            #[cfg(feature = "certification-test-authority")]
             Self::CursorResumed { commit_id } => format!("CursorResumed {commit_id}"),
+            #[cfg(feature = "certification-test-authority")]
             Self::CursorResumeRefused { commit_id } => format!("CursorResumeRefused {commit_id}"),
+            #[cfg(feature = "certification-test-authority")]
             Self::CursorLoanReleased { commit_id } => format!("CursorLoanReleased {commit_id}"),
         }
     }
 
+    #[cfg(feature = "certification-test-authority")]
     pub fn from_json_line(line: &str) -> Option<Self> {
         let p: Vec<&str> = line.split_whitespace().collect();
         let u = |i: usize| p.get(i)?.parse::<u64>().ok();

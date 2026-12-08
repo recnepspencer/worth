@@ -23,9 +23,9 @@ use committed_frontier::CommittedAllocationFrontier;
 
 pub(in crate::physical_runtime::record_serving) struct FreeSpaceProjectionContext<'plan> {
     pub(in crate::physical_runtime::record_serving) allocation:
-        &'plan worth_store_buffer_pool::OperationAllocationGrant,
+        &'plan crate::physical_runtime::cache::staging::OperationAllocationGrant,
     pub(in crate::physical_runtime::record_serving) residency:
-        super::super::residency::PhysicalResidencyWorkPort,
+        super::super::frames::RecordFrameAccess,
     pub(in crate::physical_runtime::record_serving) format: AdmittedPhysicalRecordFormat,
     pub(in crate::physical_runtime::record_serving) access: AdmittedRecordAccessPolicy,
     pub(in crate::physical_runtime::record_serving) current: &'plan DurableFreeSpaceManifestHeader,

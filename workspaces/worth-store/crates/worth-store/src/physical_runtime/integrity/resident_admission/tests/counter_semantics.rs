@@ -12,7 +12,7 @@ fn failed_projection_recheck_is_counted_after_entry() {
     let store = store(78);
     let format = format();
     let bytes = manifest_bytes(15, format);
-    let (_pool, _allocation, lease) = loaded_manifest(store, 15, &bytes);
+    let (_pool, lease) = loaded_manifest(store, 15, &bytes);
     let lifecycle = lifecycle();
     let counters = ResidentAdmissionCounterCells::default();
     let scope = scope(store, format, 15, bytes.len());
@@ -47,7 +47,7 @@ fn owner_decoder_outcome_is_not_counted_as_an_admission_failure() {
     let store = store(79);
     let format = format();
     let bytes = manifest_bytes(16, format);
-    let (_pool, _allocation, lease) = loaded_manifest(store, 16, &bytes);
+    let (_pool, lease) = loaded_manifest(store, 16, &bytes);
     let lifecycle = lifecycle();
     let counters = ResidentAdmissionCounterCells::default();
     let admitted = admit_resident_root_manifest(

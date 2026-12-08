@@ -194,8 +194,6 @@ fn configuration_with_scopes(
         );
     }
     let residency = residency
-        .speculative_frames(Speculation::Prefetch, frames(8))
-        .speculative_frames(Speculation::ReadAhead, frames(8))
         .speculative_frames(Speculation::WriteBehind, frames(8))
         .admit(format)
         .into_result()

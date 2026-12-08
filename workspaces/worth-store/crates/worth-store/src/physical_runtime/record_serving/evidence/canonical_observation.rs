@@ -12,17 +12,16 @@ use super::super::{
     access::manifest_routing::{
         ManifestDiscoveryCounterSnapshot, ManifestRangeCursor, ManifestReader,
     },
-    residency::frame_ports::FrameLoadPort,
+    frames::frame_ports::RecordFramePorts,
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy,
 };
 
 pub(in crate::physical_runtime::record_serving) struct RuntimeTopologySource<'runtime> {
     pub(in crate::physical_runtime::record_serving) allocation:
-        &'runtime worth_store_buffer_pool::OperationAllocationGrant,
+        &'runtime crate::physical_runtime::cache::staging::OperationAllocationGrant,
     pub(in crate::physical_runtime::record_serving) media:
         &'runtime worth_store_physical_backend::QualifiedFilesystemMedia,
-    pub(in crate::physical_runtime::record_serving) frame_load:
-        &'runtime (dyn FrameLoadPort + Send + Sync),
+    pub(in crate::physical_runtime::record_serving) frame_load: &'runtime RecordFramePorts,
     pub(in crate::physical_runtime::record_serving) format: AdmittedPhysicalRecordFormat,
     pub(in crate::physical_runtime::record_serving) access: AdmittedRecordAccessPolicy,
     pub(in crate::physical_runtime::record_serving) root: &'runtime DurablePhysicalRootManifest,
@@ -105,9 +104,9 @@ pub(in crate::physical_runtime::record_serving) fn observe_runtime_topology(
 }
 
 fn runtime_segment_pages(
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     media: &worth_store_physical_backend::QualifiedFilesystemMedia,
-    loader: &(dyn FrameLoadPort + Send + Sync),
+    loader: &RecordFramePorts,
     format: AdmittedPhysicalRecordFormat,
     access: AdmittedRecordAccessPolicy,
     root: &DurablePhysicalRootManifest,
@@ -154,9 +153,9 @@ fn runtime_segment_page(entry: RecordSegmentPageManifestEntry) -> CanonicalSegme
 }
 
 fn runtime_free_space(
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     media: &worth_store_physical_backend::QualifiedFilesystemMedia,
-    loader: &(dyn FrameLoadPort + Send + Sync),
+    loader: &RecordFramePorts,
     format: AdmittedPhysicalRecordFormat,
     access: AdmittedRecordAccessPolicy,
     header: &DurableFreeSpaceManifestHeader,

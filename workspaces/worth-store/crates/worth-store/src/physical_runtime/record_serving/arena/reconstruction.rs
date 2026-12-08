@@ -1,16 +1,16 @@
 use super::{ExtentArenaAllocationOwner, SharedArenaAllocationOwner};
 use crate::physical_runtime::record_serving::{
-    access::manifest_routing::ManifestDiscoveryCounterSnapshot,
-    planning::free_space_routing::FreeSpaceReader, residency::PhysicalResidencyWorkPort,
-    AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy, AdmittedRecordPlacementPolicy,
-    RecordAppendDenial, RecordAppendError,
+    access::manifest_routing::ManifestDiscoveryCounterSnapshot, frames::RecordFrameAccess,
+    planning::free_space_routing::FreeSpaceReader, AdmittedPhysicalRecordFormat,
+    AdmittedRecordAccessPolicy, AdmittedRecordPlacementPolicy, RecordAppendDenial,
+    RecordAppendError,
 };
 use std::sync::{Arc, Mutex};
 use worth_store_physical_format::DurableFreeSpaceManifestHeader;
 
 pub(in crate::physical_runtime::record_serving) fn reconstruct(
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
-    residency: PhysicalResidencyWorkPort,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
+    residency: RecordFrameAccess,
     format: AdmittedPhysicalRecordFormat,
     access: AdmittedRecordAccessPolicy,
     placement: AdmittedRecordPlacementPolicy,

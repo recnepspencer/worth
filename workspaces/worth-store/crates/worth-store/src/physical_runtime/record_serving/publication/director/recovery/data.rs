@@ -1,6 +1,6 @@
 use std::num::{NonZeroU64, NonZeroUsize};
 
-use worth_store_buffer_pool::PhysicalResidencyPool;
+use crate::physical_runtime::cache::staging::FrameStaging;
 use worth_store_physical_format::RecordArtifactFile;
 
 use super::staging_failure::stage_frame;
@@ -8,7 +8,7 @@ use super::{append_denial, discard, RecordPublicationDirector, StagingFailure};
 use crate::physical_runtime::{
     durability::WalBoundPhysicalDataPlan,
     record_serving::{
-        residency::frame_ports::{
+        frames::frame_ports::{
             CandidateFrame, CandidateFrameCoordinate, CandidateFrameDeclaration,
             CandidateFrameRole, CandidateFrameSet,
         },
@@ -58,7 +58,7 @@ impl RecordPublicationDirector {
         };
         let set =
             CandidateFrameSet::new(generation, declarations).ok_or(Replay::InvalidFrameSet)?;
-        let bytes = PhysicalResidencyPool::candidate_batch_operation_bytes(count)
+        let bytes = FrameStaging::candidate_batch_operation_bytes(count)
             .and_then(|metadata| metadata.get().checked_add(set.total_frame_bytes()))
             .and_then(NonZeroU64::new)
             .ok_or(Replay::FrameBudgetOverflow)?;

@@ -93,7 +93,7 @@ fn carried_roster_unchanged(
 
 struct SelectedRoutingSource<'walk> {
     manifest: &'walk ManifestReader<'static>,
-    allocation: &'walk worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &'walk crate::physical_runtime::cache::staging::OperationAllocationGrant,
     counters: ManifestDiscoveryCounterSnapshot,
     blocks_read: u64,
 }

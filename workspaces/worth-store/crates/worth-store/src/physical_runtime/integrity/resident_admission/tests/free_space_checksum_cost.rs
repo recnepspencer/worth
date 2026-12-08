@@ -40,7 +40,7 @@ fn free_space_header_projection_does_not_rehash_and_invalidation_requires_actual
         bytes.len() as u32,
     )
     .unwrap();
-    let (pool, _allocation, lease) = loaded_frame(store, coordinate, &bytes);
+    let (pool, lease) = loaded_frame(store, coordinate, &bytes);
     let lifecycle = lifecycle();
     let counters = ResidentAdmissionCounterCells::default();
     let project = || {
@@ -90,7 +90,7 @@ fn free_space_membership_projection_does_not_rehash_and_invalidation_requires_ac
         bytes.len() as u32,
     )
     .unwrap();
-    let (pool, _allocation, lease) = loaded_frame(store, coordinate, &bytes);
+    let (pool, lease) = loaded_frame(store, coordinate, &bytes);
     let lifecycle = lifecycle();
     let counters = ResidentAdmissionCounterCells::default();
     let project = || {

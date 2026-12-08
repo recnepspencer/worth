@@ -6,9 +6,12 @@ mod codec;
 use std::cell::Cell;
 use std::fs::OpenOptions;
 use std::io::Write;
+#[cfg(feature = "certification-test-authority")]
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
+#[cfg(feature = "certification-test-authority")]
+use std::sync::MutexGuard;
 
 /// One real production barrier firing inside `worth-store` / `worth-store-application`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,18 +122,23 @@ pub enum PhysicalBarrierEvent {
         stage: String,
         root_generation: u64,
     },
+    #[cfg(feature = "certification-test-authority")]
     HistoryPrefixRetired {
         commit_id: u64,
     },
+    #[cfg(feature = "certification-test-authority")]
     RetainedBasisTokenIssued {
         commit_id: u64,
     },
+    #[cfg(feature = "certification-test-authority")]
     CursorResumed {
         commit_id: u64,
     },
+    #[cfg(feature = "certification-test-authority")]
     CursorResumeRefused {
         commit_id: u64,
     },
+    #[cfg(feature = "certification-test-authority")]
     CursorLoanReleased {
         commit_id: u64,
     },
@@ -143,6 +151,7 @@ struct ActiveTrace {
 
 static TRACE_ACTIVE: AtomicBool = AtomicBool::new(false);
 static ACTIVE_TRACE: Mutex<Option<ActiveTrace>> = Mutex::new(None);
+#[cfg(feature = "certification-test-authority")]
 static SCOPE_SERIALIZER: Mutex<()> = Mutex::new(());
 
 thread_local! {
@@ -174,10 +183,12 @@ pub(crate) fn record_wal_flushed(end_lsn: Option<u64>) {
 
 /// RAII serialized cross-thread barrier recorder capturing real production events
 /// across caller AND Store durability worker threads as they fire.
+#[cfg(feature = "certification-test-authority")]
 pub struct BarrierTraceScope {
     _serial: MutexGuard<'static, ()>,
 }
 
+#[cfg(feature = "certification-test-authority")]
 impl BarrierTraceScope {
     pub fn begin() -> Self {
         let serial = SCOPE_SERIALIZER.lock().unwrap_or_else(|e| e.into_inner());
@@ -213,6 +224,7 @@ impl BarrierTraceScope {
     }
 }
 
+#[cfg(feature = "certification-test-authority")]
 impl Drop for BarrierTraceScope {
     fn drop(&mut self) {
         TRACE_ACTIVE.store(false, Ordering::Release);
@@ -220,6 +232,7 @@ impl Drop for BarrierTraceScope {
     }
 }
 
+#[cfg(feature = "certification-test-authority")]
 pub fn read_mirrored_barriers(path: &Path) -> Vec<PhysicalBarrierEvent> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return Vec::new();
@@ -230,6 +243,7 @@ pub fn read_mirrored_barriers(path: &Path) -> Vec<PhysicalBarrierEvent> {
         .collect()
 }
 
+#[cfg(feature = "certification-test-authority")]
 pub fn certification_set_m5_skip_reach_projection(skip: bool) {
     M5_SKIP_REACH.with(|c| c.set(skip));
 }
@@ -237,6 +251,7 @@ pub(crate) fn m5_skip_reach_projection() -> bool {
     M5_SKIP_REACH.with(Cell::get)
 }
 
+#[cfg(feature = "certification-test-authority")]
 pub fn certification_set_m8_skip_checkpoint_coverage(skip: bool) {
     M8_SKIP_COVERAGE.with(|c| c.set(skip));
 }
@@ -244,6 +259,7 @@ pub(crate) fn m8_skip_checkpoint_coverage() -> bool {
     M8_SKIP_COVERAGE.with(Cell::get)
 }
 
+#[cfg(feature = "certification-test-authority")]
 pub fn certification_set_m9_force_resume_double_free(force: bool) {
     M9_FORCE_DOUBLE_FREE.with(|c| c.set(force));
 }
@@ -255,7 +271,7 @@ pub(crate) fn note_fence_drain(
     range: worth_store_physical_format::ExtentArenaRange,
     res: &Result<
         worth_store_physical_format::ArenaExtentFrameIdentity,
-        worth_store_buffer_pool::WritebackFenceDrainDenial,
+        crate::physical_runtime::cache::staging::WritebackFenceDrainDenial,
     >,
 ) {
     match res {
@@ -266,9 +282,11 @@ pub(crate) fn note_fence_drain(
             root_generation: id.generation().root_publication_generation(),
             fence_seq: id.generation().extent_fence_seq(),
         }),
-        Err(worth_store_buffer_pool::WritebackFenceDrainDenial::WritebackInFlight {
-            overlapping,
-        }) => record_physical_barrier(PhysicalBarrierEvent::WritebackFenceBlocked {
+        Err(
+            crate::physical_runtime::cache::staging::WritebackFenceDrainDenial::WritebackInFlight {
+                overlapping,
+            },
+        ) => record_physical_barrier(PhysicalBarrierEvent::WritebackFenceBlocked {
             arena: range.arena().get(),
             offset: range.offset(),
             length: range.length(),
@@ -280,9 +298,13 @@ pub(crate) fn note_fence_drain(
 
 pub(crate) fn note_stale_frame(
     expected: worth_store_physical_format::ArenaExtentFrameIdentity,
-    res: &Result<(), worth_store_buffer_pool::PhysicalResidencyDenial>,
+    res: &Result<(), crate::physical_runtime::cache::staging::PhysicalResidencyDenial>,
 ) {
-    if *res == Err(worth_store_buffer_pool::PhysicalResidencyDenial::StaleArenaGeneration) {
+    if *res
+        == Err(
+            crate::physical_runtime::cache::staging::PhysicalResidencyDenial::StaleArenaGeneration,
+        )
+    {
         let r = expected.range();
         record_physical_barrier(PhysicalBarrierEvent::StaleWritebackRefused {
             arena: r.arena().get(),
@@ -294,8 +316,10 @@ pub(crate) fn note_stale_frame(
     }
 }
 
-pub(crate) fn note_writeback_claim(claim: &worth_store_buffer_pool::PhysicalWritebackClaim) {
-    if let Some(id) = claim.arena_identity(0) {
+pub(crate) fn note_writeback_claim(
+    claim: &crate::physical_runtime::cache::staging::PhysicalWritebackClaim,
+) {
+    if let Some(id) = claim.arena_identity() {
         let r = id.range();
         record_physical_barrier(PhysicalBarrierEvent::WritebackClaimed {
             arena: r.arena().get(),

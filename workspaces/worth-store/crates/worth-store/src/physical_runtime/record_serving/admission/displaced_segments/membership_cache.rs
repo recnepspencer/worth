@@ -1,7 +1,7 @@
 //! Reuse exact segment membership during the historical naming-run search.
 use std::{collections::BTreeSet, mem::size_of};
 
-use worth_store_buffer_pool::OperationAllocationGrant;
+use crate::physical_runtime::cache::staging::OperationAllocationGrant;
 use worth_store_physical_format::{
     DurablePhysicalRootManifest, PhysicalSegmentId, SegmentManifestBlockReference,
 };

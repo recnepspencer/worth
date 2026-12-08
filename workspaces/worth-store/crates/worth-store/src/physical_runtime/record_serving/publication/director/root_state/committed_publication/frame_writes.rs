@@ -9,7 +9,7 @@ use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
 use super::super::RootStateOwner;
 use super::CommittedPublicationFailure;
 use crate::physical_runtime::record_serving::{
-    residency::{frame_ports::CandidateFrameRole, AdmittedDirtyFrame, PhysicalWritebackExecution},
+    frames::{frame_ports::CandidateFrameRole, AdmittedDirtyFrame, PhysicalWritebackExecution},
     RecordPublicationStage, RootSelectionTail, StagedCandidateFrame,
 };
 use crate::physical_runtime::{

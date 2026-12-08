@@ -1,12 +1,12 @@
 use worth_store_physical_format::{DurablePhysicalRootManifest, RecordArtifactFile};
 
 use super::super::{
+    frames::frame_ports::{
+        CandidateFrameCoordinate, CandidateFrameDeclaration, CandidateFrameRole, CandidateFrameSet,
+    },
     publication::{
         append_observation::PublicationObservation, extent_publication::ExtentDataPlan,
         segment_publication::SegmentDataPlan,
-    },
-    residency::frame_ports::{
-        CandidateFrameCoordinate, CandidateFrameDeclaration, CandidateFrameRole, CandidateFrameSet,
     },
     RecordAppendDenial,
 };
@@ -142,12 +142,12 @@ fn push_candidate_declaration(
 
 fn frame_length_denial() -> RecordAppendDenial {
     RecordAppendDenial::from_residency(
-        worth_store_buffer_pool::PhysicalResidencyDenial::FrameLengthMismatch,
+        crate::physical_runtime::cache::staging::PhysicalResidencyDenial::FrameLengthMismatch,
     )
 }
 
 fn allocation_denial() -> RecordAppendDenial {
     RecordAppendDenial::from_residency(
-        worth_store_buffer_pool::PhysicalResidencyDenial::AllocationFailed,
+        crate::physical_runtime::cache::staging::PhysicalResidencyDenial::AllocationFailed,
     )
 }

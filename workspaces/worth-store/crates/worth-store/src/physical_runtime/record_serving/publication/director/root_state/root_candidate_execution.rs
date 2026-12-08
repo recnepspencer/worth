@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use worth_store_buffer_pool::ForegroundWriteAllocationGrant;
+use crate::physical_runtime::cache::staging::ForegroundWriteAllocationGrant;
 
 use super::RootStateOwner;
 use crate::physical_runtime::durability::{
@@ -8,8 +8,8 @@ use crate::physical_runtime::durability::{
     RootCandidateSynchronizationFailure,
 };
 use crate::physical_runtime::record_serving::{
+    frames::publication_artifacts::PublicationRecordArtifacts,
     publication::{write_root_candidate_artifacts, RootCandidateWriteFailure},
-    residency::publication_artifacts::PublicationRecordArtifacts,
     RecordAppendDenial, RecordAppendError,
 };
 use crate::physical_runtime::{

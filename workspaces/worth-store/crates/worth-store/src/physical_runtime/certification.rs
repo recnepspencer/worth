@@ -28,3 +28,12 @@ pub use worth_store_physical_backend::{
     CertificationMediaFaultAuthority, MediaFaultDirective, MediaFaultRule, MediaFaultSchedule,
     MediaFaultScheduleDenial, MediaOperationRole, MediaPauseGate,
 };
+
+pub use super::cache::staging::{
+    certification_set_m10_skip_inflight_check, certification_set_m10_skip_stale_gen_check,
+    certification_set_m9_skip_barrier_incomplete, ArenaReuseBarrier, CandidateFrameCleanAuthority,
+    DirtyPhysicalFrame, FrameStaging, FrameStagingOwner, FrameWritebackCleanAuthority,
+    PhysicalFrameKey, PhysicalFrameLease, PhysicalOperationAllocationScope,
+    PhysicalResidencyDenial, PhysicalResidencyDimension, PhysicalResidencyLimits,
+    PhysicalSpeculativeWorkKind, PhysicalWritebackClaim, WritebackFenceDrainDenial,
+};

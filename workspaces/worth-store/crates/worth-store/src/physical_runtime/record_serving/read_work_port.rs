@@ -24,7 +24,7 @@ mod inspection;
 mod rebuild;
 pub use inspection::PhysicalIntegrityScrubReadDeferral;
 
-use dispatch_preparation::{admit_ready, RangeReadResidency};
+use dispatch_preparation::admit_ready;
 
 #[derive(Clone)]
 pub(in crate::physical_runtime) struct CanonicalRecordReadPort {
@@ -132,40 +132,13 @@ impl CanonicalRecordReadPort {
         if let Some(family) = self.background_family() {
             return self.prepare_background_range(coordinate, partition, family);
         }
-        self.prepare_range(coordinate, partition, RangeReadResidency::ordinary())
+        self.prepare_range(coordinate, partition)
     }
 
-    #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn prepare_prefetch(
-        &self,
-        grant: &worth_store_buffer_pool::PrefetchResidencyGrant,
-        partition: RecordReadPartition,
-    ) -> Result<PreparedCanonicalRecordRead, CanonicalRecordReadFailureEvidence> {
-        self.prepare_range(
-            grant.frame().coordinate(),
-            partition,
-            RangeReadResidency::prefetch(grant),
-        )
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn prepare_read_ahead(
-        &self,
-        grant: &worth_store_buffer_pool::ReadAheadFrameGrant<'_, '_>,
-        partition: RecordReadPartition,
-    ) -> Result<PreparedCanonicalRecordRead, CanonicalRecordReadFailureEvidence> {
-        self.prepare_range(
-            grant.frame().coordinate(),
-            partition,
-            RangeReadResidency::read_ahead(grant),
-        )
-    }
-
-    fn prepare_range<'route, 'grant>(
+    fn prepare_range(
         &self,
         coordinate: RecordFrameCoordinate,
         partition: RecordReadPartition,
-        residency: RangeReadResidency<'route, 'grant>,
     ) -> Result<PreparedCanonicalRecordRead, CanonicalRecordReadFailureEvidence> {
         let runtime = self.runtime.upgrade().ok_or_else(|| {
             CanonicalRecordReadFailureEvidence::before_work(
@@ -187,8 +160,7 @@ impl CanonicalRecordReadPort {
             }
         };
         let (ready, identity) = admit_ready(&runtime, receipt, &self.physical)?;
-        let command =
-            self.prepare_range_command(&runtime, ready, identity, coordinate, residency)?;
+        let command = self.prepare_range_command(&runtime, ready, identity)?;
         drop(runtime);
         Ok(PreparedCanonicalRecordRead::new(
             self.execution.clone(),

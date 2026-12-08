@@ -8,8 +8,8 @@ use super::super::{
 };
 
 pub(in crate::physical_runtime::record_serving) fn last_inline_placement(
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
-    residency: super::super::residency::PhysicalResidencyWorkPort,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
+    residency: super::super::frames::RecordFrameAccess,
     format: AdmittedPhysicalRecordFormat,
     access: AdmittedRecordAccessPolicy,
     root: &DurablePhysicalRootManifest,

@@ -100,7 +100,7 @@ impl RootStateOwner {
     ) -> Result<
         (
             RootPublicationCandidatePlan,
-            worth_store_buffer_pool::ForegroundWriteAllocationGrant,
+            crate::physical_runtime::cache::staging::ForegroundWriteAllocationGrant,
         ),
         RootPublicationPreparationFailure,
     > {

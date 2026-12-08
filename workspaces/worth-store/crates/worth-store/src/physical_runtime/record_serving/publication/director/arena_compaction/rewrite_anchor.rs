@@ -62,7 +62,7 @@ impl InlineRewritePlan {
     pub(in super::super) fn resolve(
         &self,
         director: &RecordPublicationDirector,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         root: &DurablePhysicalRootManifest,
     ) -> Result<DurableInlineRecordPlacement, RecordAppendError> {
         let damaged = || RecordAppendError::Denied(RecordAppendDenial::PublishedLayoutDamaged);

@@ -181,11 +181,7 @@ fn residency(
         };
         policy = policy.scope_bytes(scope, bytes(declared));
     }
-    for kind in [
-        Speculation::Prefetch,
-        Speculation::ReadAhead,
-        Speculation::WriteBehind,
-    ] {
+    for kind in [Speculation::WriteBehind] {
         policy = policy.speculative_frames(kind, count(canonical.speculative_frames(kind)));
     }
     policy

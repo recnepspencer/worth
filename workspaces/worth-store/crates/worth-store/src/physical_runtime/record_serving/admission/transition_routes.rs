@@ -1,6 +1,6 @@
 use std::{mem::size_of, sync::Arc};
 
-use worth_store_buffer_pool::OperationAllocationGrant;
+use crate::physical_runtime::cache::staging::OperationAllocationGrant;
 use worth_store_physical_format::{
     maximum_current_root_entries, CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement,
     DurablePhysicalRootManifest, ManifestBlockReference, PersistedRecordIdentity,
@@ -148,7 +148,7 @@ impl TransitionRoutes {
                 .try_reserve_exact(required - self.coordinate_scratch.len())
                 .map_err(|_| {
                     ManifestLookupFailure::Residency(
-                        worth_store_buffer_pool::PhysicalResidencyDenial::MetadataBudgetExceeded,
+                        crate::physical_runtime::cache::staging::PhysicalResidencyDenial::MetadataBudgetExceeded,
                     )
                 })?;
         }

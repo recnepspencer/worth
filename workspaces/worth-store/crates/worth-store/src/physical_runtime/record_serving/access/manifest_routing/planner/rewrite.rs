@@ -14,7 +14,8 @@ use super::{
 
 /// Copy-on-write routing-block rewrite for one successor root.
 pub(super) struct UpdatePlanner<'reader> {
-    pub(super) allocation: &'reader worth_store_buffer_pool::OperationAllocationGrant,
+    pub(super) allocation:
+        &'reader crate::physical_runtime::cache::staging::OperationAllocationGrant,
     pub(super) reader: &'reader ManifestReader<'reader>,
     pub(super) current: &'reader DurablePhysicalRootManifest,
     pub(super) successor_generation: u64,
@@ -31,7 +32,7 @@ pub(super) struct UpdatePlanner<'reader> {
 
 impl<'reader> UpdatePlanner<'reader> {
     pub(super) fn new(
-        allocation: &'reader worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &'reader crate::physical_runtime::cache::staging::OperationAllocationGrant,
         reader: &'reader ManifestReader<'reader>,
         current: &'reader DurablePhysicalRootManifest,
         successor_generation: u64,

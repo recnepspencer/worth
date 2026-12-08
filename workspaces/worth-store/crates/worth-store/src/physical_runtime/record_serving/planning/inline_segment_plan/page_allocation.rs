@@ -25,7 +25,7 @@ pub(super) fn append_to_last_page(
     segment: &mut PlanningSegment,
     loaded: LoadedPublishedTailPage,
     selected_routes: &ManifestReader<'_>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     inline: &mut VecDeque<MaterializedInlineInput>,
     placements: &mut BTreeMap<PersistedRecordIdentity, CurrentPhysicalRecordPlacement>,
 ) -> Result<(), RecordAppendError> {
@@ -100,7 +100,7 @@ fn remap_existing_page_records(
     source_page: PageGenerationCell,
     candidate_page: PageGenerationCell,
     selected_routes: &ManifestReader<'_>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     placements: &mut BTreeMap<PersistedRecordIdentity, CurrentPhysicalRecordPlacement>,
 ) -> Result<bool, RecordAppendError> {
     let authority = PhysicalGenerationAuthority::for_canonical_physical_format();

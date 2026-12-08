@@ -9,9 +9,7 @@ use worth_store_physical_format::{
 use super::super::super::access::manifest_routing::{
     ManifestDiscoveryCounterSnapshot, ManifestLookupFailure,
 };
-use super::super::super::residency::{
-    record_frame_reader::RecordFrameReader, PhysicalResidencyWorkPort,
-};
+use super::super::super::frames::{record_frame_reader::RecordFrameReader, RecordFrameAccess};
 use super::super::super::{AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy};
 
 pub(in crate::physical_runtime::record_serving) struct FreeSpaceReader<'media> {
@@ -32,7 +30,7 @@ impl<'media> FreeSpaceReader<'media> {
     /// Bootstrap-only walk. Steady-state allocation consults the resident index.
     pub(in crate::physical_runtime::record_serving) fn visit_arena_ranges(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         counters: &mut ManifestDiscoveryCounterSnapshot,
         mut visit: impl FnMut(RecordFreeSpaceManifestEntry) -> Result<(), ()>,
     ) -> Result<(), ManifestLookupFailure> {
@@ -104,9 +102,7 @@ impl<'media> FreeSpaceReader<'media> {
 
     pub(in crate::physical_runtime::record_serving) fn with_loader(
         media: &'media QualifiedFilesystemMedia,
-        loader: &'media (dyn super::super::super::residency::frame_ports::FrameLoadPort
-                     + Send
-                     + Sync),
+        loader: &'media super::super::super::frames::frame_ports::RecordFramePorts,
         format: AdmittedPhysicalRecordFormat,
         access: AdmittedRecordAccessPolicy,
         header: &'media DurableFreeSpaceManifestHeader,
@@ -125,7 +121,7 @@ impl<'media> FreeSpaceReader<'media> {
     }
 
     pub(in crate::physical_runtime::record_serving) fn serving(
-        residency: PhysicalResidencyWorkPort,
+        residency: RecordFrameAccess,
         format: AdmittedPhysicalRecordFormat,
         access: AdmittedRecordAccessPolicy,
         header: &'media DurableFreeSpaceManifestHeader,
@@ -146,7 +142,7 @@ impl<'media> FreeSpaceReader<'media> {
 
     pub(in crate::physical_runtime::record_serving) fn locate(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         key: FreeSpaceKey,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<Option<RecordFreeSpaceManifestEntry>, ManifestLookupFailure> {
@@ -189,7 +185,7 @@ impl<'media> FreeSpaceReader<'media> {
 
     pub(in crate::physical_runtime::record_serving) fn floor(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         key: FreeSpaceKey,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<Option<RecordFreeSpaceManifestEntry>, ManifestLookupFailure> {
@@ -227,7 +223,7 @@ impl<'media> FreeSpaceReader<'media> {
 
     pub(in crate::physical_runtime::record_serving) fn read_block(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         reference: FreeSpaceBlockReference,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<PhysicalFreeSpaceMembershipBlock, ManifestLookupFailure> {
@@ -237,7 +233,7 @@ impl<'media> FreeSpaceReader<'media> {
 
     pub(in crate::physical_runtime::record_serving) fn read_block_with_len(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         reference: FreeSpaceBlockReference,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<(PhysicalFreeSpaceMembershipBlock, u64), ManifestLookupFailure> {
@@ -312,14 +308,14 @@ impl<'media> FreeSpaceReader<'media> {
 
 fn traversal_pressure() -> ManifestLookupFailure {
     ManifestLookupFailure::Residency(
-        worth_store_buffer_pool::PhysicalResidencyDenial::MetadataBudgetExceeded,
+        crate::physical_runtime::cache::staging::PhysicalResidencyDenial::MetadataBudgetExceeded,
     )
 }
 
 fn frame_load_failure(
-    failure: crate::physical_runtime::record_serving::residency::frame_loading::FrameLoadFailure,
+    failure: crate::physical_runtime::record_serving::frames::frame_loading::FrameLoadFailure,
 ) -> ManifestLookupFailure {
-    use crate::physical_runtime::record_serving::residency::frame_loading::FrameLoadFailureKind;
+    use crate::physical_runtime::record_serving::frames::frame_loading::FrameLoadFailureKind;
     match failure.kind() {
         FrameLoadFailureKind::Backend(reason) => ManifestLookupFailure::Backend(reason),
         FrameLoadFailureKind::Residency(reason) => ManifestLookupFailure::Residency(reason),

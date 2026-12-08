@@ -10,15 +10,15 @@ use worth_store_physical_format::{
 };
 
 use super::super::{
+    frames::{record_frame_reader::RecordFrameReader, RecordFrameAccess},
     planning::inline_plan_failure::layout_failure,
-    residency::{record_frame_reader::RecordFrameReader, PhysicalResidencyWorkPort},
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy, RecordAppendDenial,
     RecordAppendError,
 };
 
 pub(in crate::physical_runtime::record_serving) fn read_release_head_path(
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
-    residency: PhysicalResidencyWorkPort,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
+    residency: RecordFrameAccess,
     format: AdmittedPhysicalRecordFormat,
     access: AdmittedRecordAccessPolicy,
     root: &DurablePhysicalRootManifest,

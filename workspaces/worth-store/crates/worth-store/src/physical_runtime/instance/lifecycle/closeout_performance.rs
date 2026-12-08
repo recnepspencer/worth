@@ -16,7 +16,7 @@ pub(super) struct PhysicalCloseoutPerformanceObservation<'a> {
     pub(super) checkpoint: PhysicalCheckpointShutdown,
     pub(super) wal: PhysicalWalObservation,
     pub(super) records: RecordServingCounterSnapshot,
-    pub(super) residency: worth_store_buffer_pool::PhysicalResidencyShutdown,
+    pub(super) residency: crate::physical_runtime::cache::staging::PhysicalResidencyShutdown,
     pub(super) work: &'a PhysicalWorkShutdownObservation,
     pub(super) residue: RecordPublicationResidueObservation,
     pub(super) closeout: &'a PhysicalDurabilityCloseoutOutcome,

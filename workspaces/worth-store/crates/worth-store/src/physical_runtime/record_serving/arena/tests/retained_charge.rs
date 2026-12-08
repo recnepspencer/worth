@@ -1,9 +1,9 @@
 use super::*;
-use std::num::{NonZeroU32, NonZeroU64};
-use worth_store_buffer_pool::{
-    PhysicalOperationAllocationScope as Scope, PhysicalResidencyLimits, PhysicalResidencyPool,
+use crate::physical_runtime::cache::staging::{
+    FrameStaging, PhysicalOperationAllocationScope as Scope, PhysicalResidencyLimits,
     PhysicalSpeculativeWorkKind as Speculation,
 };
+use std::num::{NonZeroU32, NonZeroU64};
 use worth_store_physical_format::store_namespace::{
     ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
 };
@@ -34,12 +34,10 @@ fn allocator_index_charge_survives_claims_until_last_owner_drops() {
         .scope_bytes(Scope::Maintenance, bytes)
         .scope_bytes(Scope::Verification, bytes)
         .scope_bytes(Scope::Blob, bytes)
-        .speculative_frames(Speculation::Prefetch, frames)
-        .speculative_frames(Speculation::ReadAhead, frames)
         .speculative_frames(Speculation::WriteBehind, frames)
         .admit(NonZeroU64::MIN)
         .unwrap();
-    let pool = PhysicalResidencyPool::open(identity, limits).unwrap();
+    let pool = FrameStaging::open(identity, limits).unwrap();
     let mut allocator = owner(2);
     allocator.retain_capacity_charge(pool.begin_foreground_write_operation(bytes).unwrap());
     allocator.restore_free_range(range(1, 0, 8192)).unwrap();

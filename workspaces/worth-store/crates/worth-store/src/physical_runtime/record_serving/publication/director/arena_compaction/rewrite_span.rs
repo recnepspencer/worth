@@ -74,7 +74,7 @@ impl RecordPublicationDirector {
     /// Reads only the membership blocks that hold `segment`.
     pub(in super::super) fn rewrite_source_liveness(
         &self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         root: &DurablePhysicalRootManifest,
         segment: PhysicalSegmentId,
         generation: u64,

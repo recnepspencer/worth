@@ -3,7 +3,7 @@ use worth_store_physical_format::{DurableInlineRecordPlacement, RecordArtifactFi
 use super::super::failure_classification::{manifest_failure, read_failure};
 use super::super::PhysicalRecordReader;
 use crate::physical_runtime::record_serving::{
-    residency::record_frame_reader::RecordFrameReader, RecordReadDenial, RecordReadObservation,
+    frames::record_frame_reader::RecordFrameReader, RecordReadDenial, RecordReadObservation,
     StalePhysicalRecordPlacement,
 };
 
@@ -18,7 +18,7 @@ pub(super) fn locate_inline_page(
     reader: &PhysicalRecordReader,
     placement: DurableInlineRecordPlacement,
     observation: &mut RecordReadObservation,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
 ) -> Result<InlinePageLocation, RecordReadDenial> {
     let mut discovery =
         super::super::super::manifest_routing::ManifestDiscoveryCounterSnapshot::default();
@@ -62,11 +62,11 @@ pub(super) fn locate_inline_page(
 impl InlinePageLocation {
     pub(super) fn load(
         self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         artifacts: &RecordFrameReader<'_>,
         observation: &mut RecordReadObservation,
     ) -> Result<
-        crate::physical_runtime::record_serving::residency::frame_loading::LoadedPhysicalFrame,
+        crate::physical_runtime::record_serving::frames::frame_loading::LoadedPhysicalFrame,
         RecordReadDenial,
     > {
         let page = artifacts
@@ -75,7 +75,7 @@ impl InlinePageLocation {
                 self.artifact,
                 self.offset,
                 self.page_bytes,
-                crate::physical_runtime::record_serving::residency::frame_loading::ExactFrameSourceExtent::CompleteArtifact(
+                crate::physical_runtime::record_serving::frames::frame_loading::ExactFrameSourceExtent::CompleteArtifact(
                     self.segment_bytes,
                 ),
             )

@@ -1,4 +1,6 @@
-use worth_store_buffer_pool::PhysicalOperationAllocationScope::{ForegroundRead, Recovery};
+use crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope::{
+    ForegroundRead, Recovery,
+};
 
 use super::{admitted_policy_with, nonzero, recovery_generation, store, PhysicalResidencyOwner};
 use crate::physical_runtime::{
@@ -118,7 +120,9 @@ fn foreground_scope_pressure_stays_scoped_at_the_recovery_profile_byte_value() {
         .begin_operation(Recovery, nonzero(profile + 1))
         .unwrap_err();
     for denial in [foreground, recovery] {
-        let worth_store_buffer_pool::PhysicalResidencyDenial::Pressure(pressure) = denial else {
+        let crate::physical_runtime::cache::staging::PhysicalResidencyDenial::Pressure(pressure) =
+            denial
+        else {
             panic!("expected scope pressure, got {denial:?}");
         };
         assert_eq!(pressure.limit(), profile);

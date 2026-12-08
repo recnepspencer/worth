@@ -78,14 +78,6 @@ path = "workspaces/worth-store/crates/worth-store-application/src/world_section/
 count = 2
 
 [[try_lock.allowed]]
-path = "workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/observation/allocation_events/release.rs"
-count = 1
-
-[[try_lock.allowed]]
-path = "workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/retirement.rs"
-count = 1
-
-[[try_lock.allowed]]
 path = "workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/file_mutation_sequence.rs"
 count = 2
 

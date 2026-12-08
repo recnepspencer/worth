@@ -1,7 +1,7 @@
-use sha2::{Digest, Sha256};
-use worth_store_buffer_pool::{
+use crate::physical_runtime::cache::staging::{
     FrameWritebackCleanAuthority, PhysicalResidencyDenial, PhysicalWritebackClaim,
 };
+use sha2::{Digest, Sha256};
 use worth_store_physical_backend::CompletedArtifactRangeWrite;
 
 pub(in crate::physical_runtime) struct PhysicalResidencyWritebackCompletion {
@@ -44,14 +44,10 @@ fn receipt_matches_claim(
     claim: &PhysicalWritebackClaim,
     receipt: &CompletedArtifactRangeWrite,
 ) -> bool {
-    let [frame] = claim.frames() else {
-        return false;
-    };
-    let Some(bytes) = claim.frame_bytes(0) else {
-        return false;
-    };
+    let frame = claim.key();
+    let bytes = claim.bytes();
     let digest: [u8; 32] = Sha256::digest(bytes).into();
-    receipt.store() == claim.store_identity()
+    receipt.store() == frame.store()
         && receipt.coordinate() == frame.coordinate()
         && receipt.completed_bytes() == bytes.len() as u64
         && receipt.payload_digest() == digest

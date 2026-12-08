@@ -123,14 +123,14 @@ fn residency_with_resident_bytes(resident_bytes: u64) -> AdmittedPhysicalRecordR
     ] {
         policy = policy.scope_bytes(scope, bytes(canonical.scope_bytes(scope)));
     }
-    for kind in [
-        Speculation::Prefetch,
-        Speculation::ReadAhead,
-        Speculation::WriteBehind,
-    ] {
-        policy = policy.speculative_frames(kind, count(canonical.speculative_frames(kind)));
-    }
-    policy.admit(fmt).into_result().unwrap()
+    policy
+        .speculative_frames(
+            Speculation::WriteBehind,
+            count(canonical.speculative_frames(Speculation::WriteBehind)),
+        )
+        .admit(fmt)
+        .into_result()
+        .unwrap()
 }
 
 fn mismatch_cases() -> [(u64, u32, u64, u64, StorageBudgetMismatch); 4] {

@@ -16,7 +16,7 @@ pub(super) struct PositionedScanStart {
 
 pub(super) fn position_scan_start(
     reader: &PhysicalRecordReader,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     first: Option<PersistedRecordIdentity>,
     runtime: &crate::physical_runtime::instance::PhysicalStoreWorkRuntime,
 ) -> Result<PositionedScanStart, RecordScanError> {
@@ -40,7 +40,7 @@ pub(super) fn position_scan_start(
 
 fn require_resume_position(
     cursor: &mut ManifestRangeCursor<'static>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     first: Option<PersistedRecordIdentity>,
     positioned: bool,
     runtime: &crate::physical_runtime::instance::PhysicalStoreWorkRuntime,

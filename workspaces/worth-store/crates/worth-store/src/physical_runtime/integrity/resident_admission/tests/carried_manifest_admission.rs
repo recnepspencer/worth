@@ -197,7 +197,7 @@ fn a_carried_free_space_block_equals_fresh_admission_and_refuses_changed_bytes()
     let fresh = |resident: &[u8]| {
         let store = store(93);
         let coordinate = RecordFrameCoordinate::new(artifact, 0, resident.len() as u32).unwrap();
-        let (_pool, _allocation, lease) = loaded_frame(store, coordinate, resident);
+        let (_pool, lease) = loaded_frame(store, coordinate, resident);
         let scope = PhysicalArtifactScope::free_space_membership_block(
             store,
             format(),

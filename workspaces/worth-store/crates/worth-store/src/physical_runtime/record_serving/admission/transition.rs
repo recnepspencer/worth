@@ -125,7 +125,7 @@ pub(in crate::physical_runtime) fn initialize(
         };
     match record_open::load_current_root(
         runtime.record_serving_media(),
-        frame_ports.loader(),
+        &frame_ports,
         &bootstrap_allocation,
         bootstrap,
         runtime.lifecycle_state(),
@@ -238,7 +238,7 @@ pub(in crate::physical_runtime) fn open(
         };
     let bootstrap = match record_open::open(
         runtime.record_serving_media(),
-        frame_ports.loader(),
+        &frame_ports,
         &bootstrap_allocation,
         format,
         access,
@@ -253,7 +253,7 @@ pub(in crate::physical_runtime) fn open(
     }
     match record_open::load_current_root(
         runtime.record_serving_media(),
-        frame_ports.loader(),
+        &frame_ports,
         &bootstrap_allocation,
         bootstrap,
         runtime.lifecycle_state(),
@@ -301,18 +301,20 @@ pub(in crate::physical_runtime) fn open(
 }
 
 fn bootstrap_allocation(
-    frame_ports: &super::super::residency::frame_ports::RecordFramePorts,
+    frame_ports: &super::super::frames::frame_ports::RecordFramePorts,
     admitted_bytes: u64,
-) -> Result<worth_store_buffer_pool::OperationAllocationGrant, super::super::RecordBootstrapDenial>
-{
+) -> Result<
+    crate::physical_runtime::cache::staging::OperationAllocationGrant,
+    super::super::RecordBootstrapDenial,
+> {
     let bytes = std::num::NonZeroU64::new(admitted_bytes).ok_or_else(|| {
         super::super::RecordBootstrapDenial::from_residency(
-            worth_store_buffer_pool::PhysicalResidencyDenial::AllocationFailed,
+            crate::physical_runtime::cache::staging::PhysicalResidencyDenial::AllocationFailed,
         )
     })?;
     frame_ports
         .begin_operation(
-            worth_store_buffer_pool::PhysicalOperationAllocationScope::Recovery,
+            crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope::Recovery,
             bytes,
         )
         .map_err(super::super::RecordBootstrapDenial::from_residency)

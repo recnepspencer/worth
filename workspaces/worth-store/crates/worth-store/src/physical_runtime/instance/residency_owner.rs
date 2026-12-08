@@ -20,11 +20,12 @@ impl PhysicalResidencyOwner {
         store: worth_store_physical_format::store_namespace::StableStoreIdentity,
         admitted_policy:
             crate::physical_runtime::record_serving::AdmittedPhysicalRecordResidencyPolicy,
-    ) -> Result<Self, worth_store_buffer_pool::PhysicalResidencyDenial> {
+    ) -> Result<Self, crate::physical_runtime::cache::staging::PhysicalResidencyDenial> {
         let recovery_allocation = crate::physical_runtime::PhysicalRecoveryAllocationAdmission::new(
             store,
-            admitted_policy
-                .scope_bytes(worth_store_buffer_pool::PhysicalOperationAllocationScope::Recovery),
+            admitted_policy.scope_bytes(
+                crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope::Recovery,
+            ),
         );
         Ok(Self {
             store,
@@ -39,12 +40,14 @@ impl PhysicalResidencyOwner {
         &self.ports
     }
 
+    #[cfg(test)]
     pub(in crate::physical_runtime) const fn admitted_policy(
         &self,
     ) -> crate::physical_runtime::record_serving::AdmittedPhysicalRecordResidencyPolicy {
         self.admitted_policy
     }
 
+    #[cfg(test)]
     pub(in crate::physical_runtime) fn validate_recovered_policy(
         &self,
         store: worth_store_physical_format::store_namespace::StableStoreIdentity,
@@ -75,7 +78,7 @@ impl PhysicalResidencyOwner {
 
     pub(in crate::physical_runtime) fn close(
         mut self,
-    ) -> worth_store_buffer_pool::PhysicalResidencyShutdown {
+    ) -> crate::physical_runtime::cache::staging::PhysicalResidencyShutdown {
         let shutdown = self.ports.close();
         self.closed = true;
         shutdown

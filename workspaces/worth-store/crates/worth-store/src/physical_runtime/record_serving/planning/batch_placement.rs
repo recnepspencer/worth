@@ -111,7 +111,7 @@ impl PhysicalIdentityReservationShape {
 
 pub(in crate::physical_runtime::record_serving) fn classify_batch(
     manifest: &super::super::access::manifest_routing::ManifestReader<'_>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     placement: AdmittedRecordPlacementPolicy,
     blob_record_kind: Option<BlobRecordKind>,
     selected_content_class: SelectedRecordContentClass,

@@ -1,6 +1,6 @@
 use std::num::{NonZeroU64, NonZeroUsize};
 
-use worth_store_buffer_pool::PhysicalResidencyPool;
+use crate::physical_runtime::cache::staging::FrameStaging;
 
 use self::failure_outcome::{
     pressure_basis, project_candidate_admission_failure, project_residency_failure,
@@ -11,7 +11,7 @@ use crate::physical_runtime::{
         PhysicalDataDispatchFailureCause, PhysicalDataDispatchOutcome, PhysicalDataFrameKind,
     },
     record_serving::{
-        residency::candidate_frame_residency::{
+        frames::candidate_frame_residency::{
             CandidateFrameCoordinate, CandidateFrameDeclaration, CandidateFrameRole,
             CandidateFrameSet,
         },
@@ -63,7 +63,7 @@ impl RecordPublicationDirector {
         };
         let count = NonZeroUsize::new(declaration.declarations().len())
             .expect("a WAL-bound data plan has nonempty frames");
-        let candidate_metadata = PhysicalResidencyPool::candidate_batch_operation_bytes(count)
+        let candidate_metadata = FrameStaging::candidate_batch_operation_bytes(count)
             .expect("bounded WAL data plan has bounded candidate metadata");
         let bytes = match declaration
             .total_frame_bytes()

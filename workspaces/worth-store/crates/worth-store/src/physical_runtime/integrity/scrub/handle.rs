@@ -1,6 +1,6 @@
 use super::{cancellation::ScrubRegistration, *};
 use crate::physical_runtime::record_serving::{
-    residency::RecordFramePorts, CanonicalRecordReadPort, PhysicalRecordReader,
+    frames::RecordFramePorts, CanonicalRecordReadPort, PhysicalRecordReader,
 };
 use crate::physical_runtime::{
     lifecycle::{LifecycleState, ObservedLifecyclePhase},
@@ -194,7 +194,7 @@ impl ManagedPhysicalIntegrityScrubHandle {
         }
         let target = self.request.targets[self.next_target];
         let allocation = match self.frames.begin_operation(
-            worth_store_buffer_pool::PhysicalOperationAllocationScope::Scrub,
+            crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope::Scrub,
             std::num::NonZeroU64::new(target.declared_bytes() as u64)
                 .expect("bounded nonempty target"),
         ) {

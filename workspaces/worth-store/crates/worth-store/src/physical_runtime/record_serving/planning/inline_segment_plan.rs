@@ -7,6 +7,7 @@ use worth_store_physical_format::{
 };
 
 use super::super::{
+    frames::{serving_artifacts::ServingRecordArtifacts, RecordFrameAccess},
     planning::batch_placement::{
         materialize_inline_inputs, MaterializedInlineInput, PendingInlineInput,
     },
@@ -14,7 +15,6 @@ use super::super::{
     planning::published_tail_page::load_published_tail_page,
     planning::reusable_inline_tail::last_inline_placement,
     publication::segment_publication::PageDataPlan,
-    residency::{serving_artifacts::ServingRecordArtifacts, PhysicalResidencyWorkPort},
     AdmittedPhysicalRecordFormat, AdmittedRecordPlacementPolicy, RecordAllocationFrontier,
     RecordAppendDenial, RecordAppendError,
 };
@@ -101,7 +101,7 @@ pub(in crate::physical_runtime::record_serving) enum PlannedPageMembership {
 
 pub(in crate::physical_runtime::record_serving) struct InlineSegmentPlanningContext<'plan> {
     pub(in crate::physical_runtime::record_serving) allocation:
-        &'plan worth_store_buffer_pool::OperationAllocationGrant,
+        &'plan crate::physical_runtime::cache::staging::OperationAllocationGrant,
     pub(in crate::physical_runtime::record_serving) media: &'plan QualifiedFilesystemMedia,
     pub(in crate::physical_runtime::record_serving) format: AdmittedPhysicalRecordFormat,
     pub(in crate::physical_runtime::record_serving) access:
@@ -114,7 +114,7 @@ pub(in crate::physical_runtime::record_serving) struct InlineSegmentPlanningCont
     pub(in crate::physical_runtime::record_serving) placement: AdmittedRecordPlacementPolicy,
     pub(in crate::physical_runtime::record_serving) placements:
         &'plan mut BTreeMap<PersistedRecordIdentity, CurrentPhysicalRecordPlacement>,
-    pub(in crate::physical_runtime::record_serving) residency: PhysicalResidencyWorkPort,
+    pub(in crate::physical_runtime::record_serving) residency: RecordFrameAccess,
     pub(in crate::physical_runtime::record_serving) allow_published_reuse: bool,
     /// With reuse, whether records may join the published tail page (copied
     /// forward). Without it they start a fresh page of the tail segment.

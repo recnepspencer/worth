@@ -12,4 +12,6 @@ fn forge() -> RecoveryPhysicalAllocation<'static> {
     }
 }
 
-fn main() {}
+fn main() {
+    let _ = forge;
+}

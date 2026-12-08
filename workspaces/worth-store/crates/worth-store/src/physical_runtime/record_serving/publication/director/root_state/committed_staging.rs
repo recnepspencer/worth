@@ -7,7 +7,7 @@
 
 use std::num::{NonZeroU64, NonZeroUsize};
 
-use worth_store_buffer_pool::{ForegroundWriteAllocationGrant, PhysicalResidencyPool};
+use crate::physical_runtime::cache::staging::{ForegroundWriteAllocationGrant, FrameStaging};
 use worth_store_physical_format::RecordArtifactFile;
 
 use super::RootStateOwner;
@@ -17,11 +17,11 @@ use crate::physical_runtime::record_serving::publication::{
     RootSelectionTail, StagedRootPublicationCandidate,
 };
 use crate::physical_runtime::record_serving::{
-    publication::PublicationPlan,
-    residency::frame_ports::{
+    frames::frame_ports::{
         CandidateFrame, CandidateFrameCoordinate, CandidateFrameRole,
         StoreCandidateFramePublicationSession,
     },
+    publication::PublicationPlan,
     StagedCandidateFrame,
 };
 use crate::physical_runtime::{
@@ -97,8 +97,8 @@ impl RootStateOwner {
         .ok_or(StagingFailure::Data)?;
         let count =
             NonZeroUsize::new(declaration.declarations().len()).ok_or(StagingFailure::Data)?;
-        let metadata = PhysicalResidencyPool::candidate_batch_operation_bytes(count)
-            .ok_or(StagingFailure::Data)?;
+        let metadata =
+            FrameStaging::candidate_batch_operation_bytes(count).ok_or(StagingFailure::Data)?;
         let bytes = declaration
             .total_frame_bytes()
             .checked_add(metadata.get())

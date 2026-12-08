@@ -1,5 +1,5 @@
 //! Physical point reads and the protected ordered-window route.
-use worth_store_buffer_pool::OperationAllocationGrant;
+use crate::physical_runtime::cache::staging::OperationAllocationGrant;
 use worth_store_physical_format::{PersistedRecordIdentity, RootRoutingCoordinateKey};
 
 use super::super::manifest_routing::{

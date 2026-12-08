@@ -5,10 +5,10 @@ use super::{
     checkpoint::CheckpointCoordinator,
     displaced_retirement::DisplacedRetirementQueue,
     root_state::{RecordPreparationState, RootStateOwner},
-    CanonicalRecordMutationPort, CanonicalRecordReadPort, PhysicalResidencyWorkPort,
-    PhysicalStoreWorkRuntime, RecordPublicationDirector, RecordPublicationFoundation,
+    CanonicalRecordMutationPort, CanonicalRecordReadPort, PhysicalStoreWorkRuntime,
+    RecordFrameAccess, RecordPublicationDirector, RecordPublicationFoundation,
 };
-use crate::physical_runtime::record_serving::residency::frame_loading::CanonicalFrameReadSource;
+use crate::physical_runtime::record_serving::frames::frame_loading::CanonicalFrameReadSource;
 use std::sync::{Arc, Mutex};
 
 impl RecordPublicationDirector {
@@ -63,7 +63,7 @@ impl RecordPublicationDirector {
                 wal_barrier: foundation.wal_barrier,
                 root_work: foundation.root_work,
                 root_owner,
-                residency: PhysicalResidencyWorkPort::new(
+                residency: RecordFrameAccess::new(
                     foundation.frame_ports,
                     CanonicalFrameReadSource::new(planning_read),
                     writeback,

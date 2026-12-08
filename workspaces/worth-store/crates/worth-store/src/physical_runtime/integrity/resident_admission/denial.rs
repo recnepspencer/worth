@@ -1,4 +1,4 @@
-use worth_store_buffer_pool::CleanFrameIntegrityValidationDenial;
+use crate::physical_runtime::cache::staging::CleanFrameIntegrityValidationDenial;
 use worth_store_physical_format::integrity::PhysicalIntegrityRejection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,8 +31,8 @@ impl ResidentIntegrityAdmissionDenial {
 
     pub(in crate::physical_runtime) const fn residency_unavailability(
         self,
-    ) -> Option<worth_store_buffer_pool::PhysicalResidencyDenial> {
-        use worth_store_buffer_pool::PhysicalResidencyDenial;
+    ) -> Option<crate::physical_runtime::cache::staging::PhysicalResidencyDenial> {
+        use crate::physical_runtime::cache::staging::PhysicalResidencyDenial;
 
         match self {
             Self::FrameGenerationChanged

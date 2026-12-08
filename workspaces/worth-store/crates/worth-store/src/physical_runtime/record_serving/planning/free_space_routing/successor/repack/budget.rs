@@ -2,7 +2,7 @@ use super::{RecordAppendDenial, RecordAppendError};
 
 fn pressure() -> RecordAppendError {
     RecordAppendError::Denied(RecordAppendDenial::from_residency(
-        worth_store_buffer_pool::PhysicalResidencyDenial::MetadataBudgetExceeded,
+        crate::physical_runtime::cache::staging::PhysicalResidencyDenial::MetadataBudgetExceeded,
     ))
 }
 

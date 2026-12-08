@@ -1,13 +1,13 @@
 //! Focused ownership tests using a genuine bounded Store residency pool.
 
 use super::*;
-use crate::physical_runtime::lifecycle::LifecycleCoordinator;
-use crate::physical_runtime::{PhysicalRecoveryRejoinResidentDenial, RuntimeIdentity};
-use std::num::{NonZeroU32, NonZeroU64};
-use worth_store_buffer_pool::{
+use crate::physical_runtime::cache::staging::{
     PhysicalOperationAllocationScope as Scope, PhysicalResidencyLimits,
     PhysicalSpeculativeWorkKind as Speculation,
 };
+use crate::physical_runtime::lifecycle::LifecycleCoordinator;
+use crate::physical_runtime::{PhysicalRecoveryRejoinResidentDenial, RuntimeIdentity};
+use std::num::{NonZeroU32, NonZeroU64};
 use worth_store_physical_format::store_namespace::{
     ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
 };
@@ -44,8 +44,6 @@ fn fixture() -> Fixture {
         .scope_bytes(Scope::Maintenance, bytes)
         .scope_bytes(Scope::Verification, bytes)
         .scope_bytes(Scope::Blob, bytes)
-        .speculative_frames(Speculation::Prefetch, frames)
-        .speculative_frames(Speculation::ReadAhead, frames)
         .speculative_frames(Speculation::WriteBehind, frames)
         .admit(NonZeroU64::MIN)
         .unwrap();

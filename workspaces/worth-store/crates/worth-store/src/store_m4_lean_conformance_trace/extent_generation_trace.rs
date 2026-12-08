@@ -1,15 +1,15 @@
 //! Conformance trace emitter for `StoreM4.ExtentGenerationSafety`, driven by
 //! the real compiled `ExtentArenaRange`, `ExtentAllocationGeneration`, and
-//! `PhysicalResidencyPool` (`drain_writeback_fence`, `seed_arena_generation_floor`,
+//! `FrameStaging` (`drain_writeback_fence`, `seed_arena_generation_floor`,
 //! `active_arena_generation`, `require_arena_frame_identity`).
 
 use super::Trace;
-use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
-use worth_store_buffer_pool::{
-    ArenaReuseBarrier, PhysicalFrameKey, PhysicalOperationAllocationScope, PhysicalResidencyDenial,
-    PhysicalResidencyLimits, PhysicalResidencyPool, PhysicalResidencyPoolOwner,
+use crate::physical_runtime::cache::staging::{
+    ArenaReuseBarrier, FrameStaging, FrameStagingOwner, PhysicalFrameKey,
+    PhysicalOperationAllocationScope, PhysicalResidencyDenial, PhysicalResidencyLimits,
     PhysicalSpeculativeWorkKind, WritebackFenceDrainDenial,
 };
+use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use worth_store_physical_format::{
     store_namespace::{
         ProposedStoreIdentity, StableStoreIdentity, StoreNamespaceIdentityRecord,
@@ -77,11 +77,10 @@ fn arena_key(identity: StableStoreIdentity, offset: u64) -> PhysicalFrameKey {
 fn pool_limits(candidate_count: usize) -> PhysicalResidencyLimits {
     use PhysicalOperationAllocationScope as Scope;
     use PhysicalSpeculativeWorkKind as Speculation;
-    let op_bytes = PhysicalResidencyPool::candidate_batch_operation_bytes(
-        NonZeroUsize::new(candidate_count).unwrap(),
-    )
-    .unwrap()
-    .get();
+    let op_bytes =
+        FrameStaging::candidate_batch_operation_bytes(NonZeroUsize::new(candidate_count).unwrap())
+            .unwrap()
+            .get();
     let resident_bytes = 256_u64;
     let meta_bytes = 8192_u64;
     let total_bytes = resident_bytes * 2 + op_bytes + meta_bytes;
@@ -104,8 +103,6 @@ fn pool_limits(candidate_count: usize) -> PhysicalResidencyLimits {
         .scope_bytes(Scope::Maintenance, nz(op_bytes))
         .scope_bytes(Scope::Verification, nz(op_bytes))
         .scope_bytes(Scope::Blob, nz(op_bytes))
-        .speculative_frames(Speculation::Prefetch, nzc(4))
-        .speculative_frames(Speculation::ReadAhead, nzc(4))
         .speculative_frames(Speculation::WriteBehind, nzc(2))
         .admit(NonZeroU64::MIN)
         .unwrap()
@@ -151,7 +148,7 @@ fn record_overlap_and_order(trace: &mut Trace) {
 #[allow(clippy::too_many_arguments)]
 fn push_drain(
     trace: &mut Trace,
-    pool: &PhysicalResidencyPool,
+    pool: &FrameStaging,
     r: ExtentArenaRange,
     barrier: ArenaReuseBarrier,
     next: ExtentAllocationGeneration,
@@ -201,12 +198,11 @@ pub(super) fn record(trace: &mut Trace) {
     record_overlap_and_order(trace);
 
     let identity = store_id(77);
-    let (pool, _, writeback_clean) = PhysicalResidencyPoolOwner::open(identity, pool_limits(2))
+    let (pool, _, writeback_clean) = FrameStagingOwner::open(identity, pool_limits(2))
         .unwrap()
         .into_parts();
     let op_bytes =
-        PhysicalResidencyPool::candidate_batch_operation_bytes(NonZeroUsize::new(2).unwrap())
-            .unwrap();
+        FrameStaging::candidate_batch_operation_bytes(NonZeroUsize::new(2).unwrap()).unwrap();
     let alloc = pool.begin_foreground_write_operation(op_bytes).unwrap();
     let key = arena_key(identity, 64);
     let dirty = pool
@@ -216,8 +212,8 @@ pub(super) fn record(trace: &mut Trace) {
     let wb_alloc = pool
         .begin_foreground_write_operation(NonZeroU64::new(32).unwrap())
         .unwrap();
-    let paused = pool.claim_writeback(wb_alloc, &[key]).unwrap();
-    let stale = paused.arena_identity(0).unwrap();
+    let paused = pool.claim_writeback(wb_alloc, key).unwrap();
+    let stale = paused.arena_identity().unwrap();
 
     let mut seen = Vec::new();
     let floor = ExtentAllocationGeneration::OPENED;
@@ -328,8 +324,7 @@ pub(super) fn record(trace: &mut Trace) {
     // Reload frame at reused generation and check stale vs current lookups.
     let alloc = pool
         .begin_foreground_write_operation(
-            PhysicalResidencyPool::candidate_batch_operation_bytes(NonZeroUsize::new(1).unwrap())
-                .unwrap(),
+            FrameStaging::candidate_batch_operation_bytes(NonZeroUsize::new(1).unwrap()).unwrap(),
         )
         .unwrap();
     let fresh = pool
@@ -360,7 +355,7 @@ pub(super) fn record(trace: &mut Trace) {
     fresh.discard_candidate().unwrap();
 
     // Post-crash reopen with durable floor (5, 11): equal gen refused, (5, 12) admitted.
-    let reopened = PhysicalResidencyPool::open(store_id(78), pool_limits(1)).unwrap();
+    let reopened = FrameStaging::open(store_id(78), pool_limits(1)).unwrap();
     let reopen_floor = generation(5, 11);
     reopened.seed_arena_generation_floor(reopen_floor);
     let mut reopen_seen = Vec::new();

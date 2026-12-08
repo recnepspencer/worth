@@ -5,7 +5,7 @@ use worth_store_physical_format::CurrentPhysicalRecordPlacement;
 
 use super::super::{
     access::{extent_read_session::ExtentReadState, record_chunk_view::RecordReadIdentity},
-    residency::{frame_loading::LoadedPhysicalFrame, PhysicalResidencyWorkPort},
+    frames::{frame_loading::LoadedPhysicalFrame, RecordFrameAccess},
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy, ExternalPhysicalRecordLocator,
     PhysicalLocatorReadmissionOutcome, PhysicalRecordId, RecordReadDenial, RecordReadError,
     RecordReadLimits, RecordReadObservation,
@@ -60,8 +60,9 @@ pub struct RecordReadSession {
     runtime: std::sync::Weak<crate::physical_runtime::instance::PhysicalStoreWorkRuntime>,
     health_permit: super::super::lifecycle::serving_health::ServingHealthPermit,
     _lifecycle: super::super::lifecycle::record_lifecycle::RecordReadSessionLease,
-    _allocation: Option<worth_store_buffer_pool::OperationAllocationGrant>,
-    _retired_allocation: Option<worth_store_buffer_pool::RetiredOperationAllocation>,
+    _allocation: Option<crate::physical_runtime::cache::staging::OperationAllocationGrant>,
+    _retired_allocation:
+        Option<crate::physical_runtime::cache::staging::RetiredOperationAllocation>,
 }
 
 /// Opens bounded record-read sessions through the serving Store.
@@ -84,7 +85,7 @@ pub struct PhysicalRecordReader {
         std::sync::Weak<crate::physical_runtime::instance::PhysicalStoreWorkRuntime>,
     pub(in crate::physical_runtime::record_serving) lifecycle:
         super::super::lifecycle::record_lifecycle::RecordReaderLease,
-    pub(in crate::physical_runtime::record_serving) residency: PhysicalResidencyWorkPort,
+    pub(in crate::physical_runtime::record_serving) residency: RecordFrameAccess,
 }
 
 impl PhysicalRecordReader {
@@ -169,7 +170,8 @@ impl PhysicalRecordReader {
     pub(in crate::physical_runtime::record_serving) fn begin_read_allocation(
         &self,
         observation: RecordReadObservation,
-    ) -> Result<worth_store_buffer_pool::OperationAllocationGrant, RecordReadError> {
+    ) -> Result<crate::physical_runtime::cache::staging::OperationAllocationGrant, RecordReadError>
+    {
         self.begin_read_allocation_with_basis(
             observation,
             super::super::PhysicalRecordPressureBasis::for_store(self.store),
@@ -180,7 +182,8 @@ impl PhysicalRecordReader {
         &self,
         record: PhysicalRecordId,
         observation: RecordReadObservation,
-    ) -> Result<worth_store_buffer_pool::OperationAllocationGrant, RecordReadError> {
+    ) -> Result<crate::physical_runtime::cache::staging::OperationAllocationGrant, RecordReadError>
+    {
         self.begin_read_allocation_with_basis(
             observation,
             super::super::PhysicalRecordPressureBasis::for_store(self.store).with_record(record),
@@ -191,7 +194,8 @@ impl PhysicalRecordReader {
         &self,
         observation: RecordReadObservation,
         basis: super::super::PhysicalRecordPressureBasis,
-    ) -> Result<worth_store_buffer_pool::OperationAllocationGrant, RecordReadError> {
+    ) -> Result<crate::physical_runtime::cache::staging::OperationAllocationGrant, RecordReadError>
+    {
         self.protection.require_live().map_err(|_| {
             RecordReadError::new(
                 RecordReadDenial::PhysicalWork(super::super::RecordReadWorkDenial::RuntimeReleased),
@@ -234,7 +238,7 @@ impl PhysicalRecordReader {
         record: PhysicalRecordId,
         placement: CurrentPhysicalRecordPlacement,
         mut observation: RecordReadObservation,
-        allocation: worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: crate::physical_runtime::cache::staging::OperationAllocationGrant,
     ) -> Result<RecordReadSession, RecordReadError> {
         let runtime = self.runtime.upgrade().ok_or_else(|| {
             RecordReadError::new(RecordReadDenial::ServingRequiresInspection, observation)

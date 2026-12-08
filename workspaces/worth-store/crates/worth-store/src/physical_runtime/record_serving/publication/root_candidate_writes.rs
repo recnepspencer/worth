@@ -1,7 +1,7 @@
 use worth_store_physical_format::RecordArtifactFile;
 
 use super::{PublicationPlan, RecordPublicationStage};
-use crate::physical_runtime::record_serving::residency::{
+use crate::physical_runtime::record_serving::frames::{
     frame_ports::{
         CandidateFrame, CandidateFrameCoordinate, CandidateFrameFailurePosture, CandidateFrameRole,
         CandidateFrameWriteFailure, RecoverableCandidateFrameWriteFailure,

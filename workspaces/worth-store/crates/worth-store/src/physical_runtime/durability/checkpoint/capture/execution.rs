@@ -1,6 +1,6 @@
 //! Effectful checkpoint capture progression and candidate reconciliation.
 
-use worth_store_buffer_pool::{
+use crate::physical_runtime::cache::staging::{
     PhysicalDirtyGenerationCaptureCompletion, PhysicalDirtyGenerationSlice,
 };
 use worth_store_physical_format::{CheckpointDirtyFrameBasis, PhysicalCheckpointIdentity};

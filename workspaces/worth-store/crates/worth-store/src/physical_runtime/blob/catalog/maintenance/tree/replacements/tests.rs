@@ -1,8 +1,8 @@
 use super::*;
+use crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope;
 use crate::physical_runtime::{
     record_serving::PhysicalScopedAllocationAdmission, PhysicalRecordResidencyFailureReason,
 };
-use worth_store_buffer_pool::PhysicalOperationAllocationScope;
 
 #[test]
 fn insertion_backing_survives_scratch_drop_and_growth_denies_without_changing_backing() {

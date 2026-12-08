@@ -155,7 +155,7 @@ pub(super) fn verify_all_three_verus_kernel_mutant_kills() {
         "verus-kernel-1-pin-table",
     );
     verify_one_verus_kernel_mutant_kill(
-        "workspaces/worth-store/crates/worth-store-buffer-pool/src/allocation_generation_guard",
+        "workspaces/worth-store/crates/worth-store/src/physical_runtime/cache/generation_guard",
         "mod.rs",
         "admits && writebacks_drained(range, writes) && exceeds_seen_generations(range, seen, next)",
         "admits && exceeds_seen_generations(range, seen, next)",

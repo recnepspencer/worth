@@ -8,13 +8,13 @@ use super::{
 };
 
 pub(in crate::physical_runtime) struct CanonicalRecordMutationCompletion {
-    physical: super::super::residency::candidate_frame_residency::CandidateFramePhysicalWrite,
+    physical: super::super::frames::candidate_frame_residency::CandidateFramePhysicalWrite,
 }
 
 impl CanonicalRecordMutationCompletion {
     pub(in crate::physical_runtime::record_serving) fn into_physical(
         self,
-    ) -> super::super::residency::candidate_frame_residency::CandidateFramePhysicalWrite {
+    ) -> super::super::frames::candidate_frame_residency::CandidateFramePhysicalWrite {
         self.physical
     }
 }
@@ -49,21 +49,21 @@ fn classify(
     match evidence {
         PhysicalWorkSettlementEvidence::Publication { physical, completion: PhysicalDispatchCompletion::Bound }
             if retry.is_some() => Ok(CanonicalRecordMutationCompletion {
-                physical: super::super::residency::candidate_frame_residency::CandidateFramePhysicalWrite::completed_retirement_retry(physical, settlement, retry.unwrap()),
+                physical: super::super::frames::candidate_frame_residency::CandidateFramePhysicalWrite::completed_retirement_retry(physical, settlement, retry.unwrap()),
             }),
         PhysicalWorkSettlementEvidence::NewArtifact {
             physical,
             coordinate,
             completion: PhysicalDispatchCompletion::Bound,
         } => Ok(CanonicalRecordMutationCompletion {
-            physical: super::super::residency::candidate_frame_residency::
+            physical: super::super::frames::candidate_frame_residency::
                 CandidateFramePhysicalWrite::completed(physical, coordinate, settlement),
         }),
         PhysicalWorkSettlementEvidence::Publication {
             physical,
             completion: PhysicalDispatchCompletion::Bound,
         } if matches!(physical.coordinate().artifact(), worth_store_physical_format::RecordArtifactFile::ExtentArena { .. }) => Ok(CanonicalRecordMutationCompletion {
-            physical: super::super::residency::candidate_frame_residency::CandidateFramePhysicalWrite::completed_arena_range(physical, settlement),
+            physical: super::super::frames::candidate_frame_residency::CandidateFramePhysicalWrite::completed_arena_range(physical, settlement),
         }),
         PhysicalWorkSettlementEvidence::NoEffect(evidence) => Err(
             CanonicalRecordMutationFailure::backend(settlement, target, evidence.failure()),

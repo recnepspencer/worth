@@ -1,5 +1,5 @@
+use crate::physical_runtime::cache::staging::OperationAllocationGrant;
 use std::{io, num::NonZeroU64, ops::Deref};
-use worth_store_buffer_pool::OperationAllocationGrant;
 use worth_store_physical_backend::{
     ArtifactDirectoryScan, ArtifactTreeDirectory, ArtifactTreeFailureKind, ArtifactTreeFile,
     InspectionSourceVersion, QualifiedFilesystemMedia, ReadOnlyArtifactTree,
@@ -15,7 +15,7 @@ use super::{
 };
 use crate::physical_runtime::{
     record_serving::{
-        residency::{artifact_tree::layout::RecordArtifactDirectories, RecordFramePorts},
+        frames::{artifact_tree::layout::RecordArtifactDirectories, RecordFramePorts},
         CanonicalRecordReadPort,
     },
     PhysicalWorkSettlementEvidence,
@@ -180,7 +180,7 @@ impl LiveScrubMedia<'_> {
         let allocation = self
             .frames
             .begin_operation(
-                worth_store_buffer_pool::PhysicalOperationAllocationScope::Scrub,
+                crate::physical_runtime::cache::staging::PhysicalOperationAllocationScope::Scrub,
                 NonZeroU64::new(u64::from(length)).expect("a physical byte range is nonempty"),
             )
             .map_err(|_| Denial::Allocation)?;

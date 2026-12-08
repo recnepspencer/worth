@@ -2,7 +2,7 @@ use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
-use worth_store_buffer_pool::PhysicalDirtyGenerationCaptureSession;
+use crate::physical_runtime::cache::staging::PhysicalDirtyGenerationCaptureSession;
 use worth_store_physical_format::{
     CheckpointRootBasis, PhysicalCheckpointIdentity, PhysicalCheckpointSource,
 };

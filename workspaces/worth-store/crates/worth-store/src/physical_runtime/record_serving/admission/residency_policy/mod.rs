@@ -3,13 +3,13 @@ mod builder;
 mod defaults;
 mod denial;
 
-pub use admitted::AdmittedPhysicalRecordResidencyPolicy;
-pub use builder::{PhysicalRecordResidencyPolicy, PhysicalRecordResidencyPolicyBuilder};
-pub use denial::PhysicalRecordResidencyPolicyDenial;
-pub use worth_store_buffer_pool::{
+pub use crate::physical_runtime::cache::staging::{
     PhysicalOperationAllocationScope, PhysicalResidencyDenial, PhysicalResidencyDimension,
     PhysicalSpeculativeWorkKind,
 };
+pub use admitted::AdmittedPhysicalRecordResidencyPolicy;
+pub use builder::{PhysicalRecordResidencyPolicy, PhysicalRecordResidencyPolicyBuilder};
+pub use denial::PhysicalRecordResidencyPolicyDenial;
 
 /// The proof-bearing result of physical residency policy admission.
 ///

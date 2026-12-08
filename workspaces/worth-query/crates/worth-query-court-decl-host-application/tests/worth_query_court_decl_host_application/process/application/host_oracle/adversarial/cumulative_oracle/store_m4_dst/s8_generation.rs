@@ -4,17 +4,17 @@
 //! strict `extent_fence_seq` advance, reopen monotonic floor, exact range reuse, and
 //! real stale-`g` writeback refusal against that SAME Store buffer pool!
 use super::phys_ops::{self, EXTENT_PAYLOAD_BYTES};
-use super::trace_w1::open_trace_buffer_pool;
+use super::trace_w1::open_trace_staging;
 use super::BackendKind;
 use std::num::NonZeroU64;
 use worth_execution::ExecutionRequest;
 use worth_store::physical_runtime::certification::ArtifactRangeWriteDurabilityRequirement;
+use worth_store::physical_runtime::certification::{
+    ArenaReuseBarrier, PhysicalFrameKey, PhysicalResidencyDenial, WritebackFenceDrainDenial,
+};
 use worth_store::physical_runtime::{
     PhysicalExtentCopyResolutionProgress, PhysicalWritebackExecution, RecordAppendDenial,
     RecordAppendError,
-};
-use worth_store_buffer_pool::{
-    ArenaReuseBarrier, PhysicalFrameKey, PhysicalResidencyDenial, WritebackFenceDrainDenial,
 };
 use worth_store_physical_format::{
     ArenaExtentFrameIdentity, ExtentAllocationGeneration, ExtentArenaId, ExtentArenaRange,
@@ -44,7 +44,7 @@ pub(super) fn s8_key(
 pub(super) fn run_s8_writeback_fence_and_candidate_cancel(backend: BackendKind, seed: u64) {
     if backend == BackendKind::Memory {
         let byte = (0x80u8).wrapping_add((seed % 64) as u8);
-        let (id, pool, clean) = open_trace_buffer_pool(byte);
+        let (id, pool, clean) = open_trace_staging(byte);
         let alloc = pool
             .begin_foreground_write_operation(NonZeroU64::new(4096).unwrap())
             .unwrap();
@@ -60,8 +60,8 @@ pub(super) fn run_s8_writeback_fence_and_candidate_cancel(backend: BackendKind, 
         let wb_alloc = pool
             .begin_foreground_write_operation(NonZeroU64::new(32).unwrap())
             .unwrap();
-        let paused = pool.claim_writeback(wb_alloc, &[k_paused]).unwrap();
-        let stale = paused.arena_identity(0).unwrap();
+        let paused = pool.claim_writeback(wb_alloc, k_paused).unwrap();
+        let stale = paused.arena_identity().unwrap();
         use worth_store::physical_runtime::certification::{
             record_physical_barrier, PhysicalBarrierEvent,
         };
@@ -86,7 +86,7 @@ pub(super) fn run_s8_writeback_fence_and_candidate_cancel(backend: BackendKind, 
             .begin_foreground_write_operation(NonZeroU64::new(32).unwrap())
             .unwrap();
         assert_eq!(
-            pool.claim_writeback(late, &[k_neigh]).unwrap_err(),
+            pool.claim_writeback(late, k_neigh).unwrap_err(),
             PhysicalResidencyDenial::WriteBackRangeFenced
         );
         dirty_neigh.discard_candidate().unwrap();

@@ -10,6 +10,7 @@ use worth_store_physical_format::{
 
 use super::super::RecordPublicationDirector;
 use crate::physical_runtime::durability::{PhysicalMutationOperationFamily, RetiredArtifact};
+use crate::physical_runtime::record_serving::frames::serving_artifacts::ServingRecordArtifacts;
 use crate::physical_runtime::record_serving::planning::inline_plan_failure::admitted_generation;
 use crate::physical_runtime::record_serving::planning::inline_segment_plan::WorkingSegment;
 use crate::physical_runtime::record_serving::planning::published_segment_reuse::{
@@ -17,7 +18,6 @@ use crate::physical_runtime::record_serving::planning::published_segment_reuse::
 };
 use crate::physical_runtime::record_serving::planning::published_tail_page::load_published_tail_page;
 use crate::physical_runtime::record_serving::publication::append_observation::PublicationObservation;
-use crate::physical_runtime::record_serving::residency::serving_artifacts::ServingRecordArtifacts;
 use crate::physical_runtime::record_serving::{
     PreparedPhysicalRootProjection, RecordAppendDenial, RecordAppendError,
 };

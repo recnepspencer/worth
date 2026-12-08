@@ -34,7 +34,7 @@ fn cold_read_carries_artifact_proof_so_hot_read_creates_no_physical_work() {
         worth_store::physical_runtime::RecordByteLimit::new(PAYLOAD.len() as u32).unwrap(),
     );
     let media_before = serving.media_counters();
-    let residency_before = serving.residency_observation().counters();
+    let cache_before = serving.cache_stats();
     let work_before = serving.physical_work_counters();
     let settled_before = serving.physical_work_observer().causal().records().len();
     let (cold_bytes, cold) = read_record(
@@ -47,7 +47,7 @@ fn cold_read_carries_artifact_proof_so_hot_read_creates_no_physical_work() {
     );
     await_live_work_cleanup(&serving);
     let media_after_cold = serving.media_counters();
-    let residency_after_cold = serving.residency_observation().counters();
+    let cache_after_cold = serving.cache_stats();
     let work_after_cold = serving.physical_work_counters();
     let settled_after_cold = serving.physical_work_observer().causal().records();
 
@@ -61,7 +61,7 @@ fn cold_read_carries_artifact_proof_so_hot_read_creates_no_physical_work() {
     );
     await_live_work_cleanup(&serving);
     let media_after_hot = serving.media_counters();
-    let residency_after_hot = serving.residency_observation().counters();
+    let cache_after_hot = serving.cache_stats();
     let work_after_hot = serving.physical_work_counters();
     let settled_after_hot = serving.physical_work_observer().causal().records();
 
@@ -81,12 +81,12 @@ fn cold_read_carries_artifact_proof_so_hot_read_creates_no_physical_work() {
     );
     assert_eq!(hot_reads, 0, "the resident path must skip positioned media");
     assert!(
-        residency_after_cold.faults() > residency_before.faults(),
-        "the cold path must be observed as a residency fault"
+        cache_after_cold.misses > cache_before.misses,
+        "the cold path must miss in the frame cache"
     );
     assert!(
-        residency_after_hot.hits() > residency_after_cold.hits(),
-        "the hot path must be observed as a residency hit"
+        cache_after_hot.hits > cache_after_cold.hits,
+        "the hot path must hit in the frame cache"
     );
 
     assert!(settled_after_cold[settled_before..]

@@ -4,7 +4,7 @@ use worth_store_physical_backend::{
 
 use super::PhysicalWorkExecutor;
 use crate::physical_runtime::{
-    record_serving::residency::artifact_tree::PhysicalRecordArtifactTree,
+    record_serving::frames::artifact_tree::PhysicalRecordArtifactTree,
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
     PhysicalReadExecutorCommand,
 };

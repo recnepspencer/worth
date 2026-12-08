@@ -8,6 +8,7 @@ use super::phys_ops::{self, EXTENT_PAYLOAD_BYTES};
 use super::trace_io::{M4TracePostState, M4TraceRecorder, TlaClaim};
 use serde_json::json;
 use std::path::Path;
+use worth_store::physical_runtime::certification::PhysicalResidencyDenial;
 use worth_store::physical_runtime::certification::{
     ArtifactRangeWriteDurabilityRequirement, BarrierTraceScope, PhysicalBarrierEvent,
 };
@@ -15,7 +16,6 @@ use worth_store::physical_runtime::{
     PhysicalExtentCopyResolutionProgress, PhysicalWritebackExecution, RecordAppendDenial,
     RecordAppendError,
 };
-use worth_store_buffer_pool::PhysicalResidencyDenial;
 use worth_store_physical_format::{
     ArenaExtentFrameIdentity, ExtentArenaId, ExtentArenaRange, RecordArtifactFile,
     RecordFrameCoordinate,

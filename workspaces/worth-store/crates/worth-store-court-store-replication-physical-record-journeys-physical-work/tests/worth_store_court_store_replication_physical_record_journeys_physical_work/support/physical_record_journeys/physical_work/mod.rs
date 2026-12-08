@@ -61,6 +61,6 @@ pub(crate) mod scan_continuation_damage;
 #[allow(dead_code, unused_imports)]
 #[path = "serving_frame_residency/mod.rs"]
 pub(crate) mod serving_frame_residency;
-#[allow(dead_code, unused_imports)]
-#[path = "speculative_residency/mod.rs"]
-pub(crate) mod speculative_residency;
+
+#[path = "writeback_pressure/mod.rs"]
+pub(crate) mod writeback_pressure;

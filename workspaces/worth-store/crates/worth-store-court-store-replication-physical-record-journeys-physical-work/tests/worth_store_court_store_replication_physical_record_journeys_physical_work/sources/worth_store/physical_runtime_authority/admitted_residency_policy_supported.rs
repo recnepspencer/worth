@@ -30,8 +30,6 @@ pub(crate) fn main() {
         .scope_bytes(Scope::Maintenance, bytes(16_384))
         .scope_bytes(Scope::Verification, bytes(16_384))
         .scope_bytes(Scope::Blob, bytes(16_384))
-        .speculative_frames(Speculation::Prefetch, count(8))
-        .speculative_frames(Speculation::ReadAhead, count(8))
         .speculative_frames(Speculation::WriteBehind, count(4))
         .admit(format)
         .into_result()

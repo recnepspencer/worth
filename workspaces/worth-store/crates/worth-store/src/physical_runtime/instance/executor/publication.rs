@@ -5,7 +5,7 @@ use worth_store_physical_backend::{
 
 use super::{recovery_obligation::completion_recovery, PhysicalWorkExecutor};
 use crate::physical_runtime::{
-    record_serving::residency::artifact_tree::PhysicalRecordArtifactTree,
+    record_serving::frames::artifact_tree::PhysicalRecordArtifactTree,
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
     PhysicalPublicationEffect, PhysicalPublicationExecutorCommand, PhysicalWriteExecutorCommand,
 };
@@ -93,6 +93,16 @@ impl PhysicalWorkExecutor {
             artifact,
             effect,
         } = command;
+        #[cfg(feature = "certification-test-authority")]
+        let cache = matches!(effect, PhysicalPublicationEffect::ReplaceCatalog)
+            .then(|| self.frame_cache())
+            .flatten();
+        #[cfg(feature = "certification-test-authority")]
+        let _catalog_write = cache.as_ref().map(|cache| {
+            let guard = cache.catalog_write();
+            cache.invalidate_catalog();
+            guard
+        });
         let admitted = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(None)?;
         if matches!(effect, PhysicalPublicationEffect::RemoveArtifact) {
@@ -130,6 +140,8 @@ impl PhysicalWorkExecutor {
                 BackendQueueExecutionAdaptation::None,
             ),
         };
+        #[cfg(feature = "certification-test-authority")]
+        drop(_catalog_write);
         drop(admitted);
         #[cfg(feature = "certification-test-authority")]
         if matches!(effect, PhysicalPublicationEffect::ReplaceCatalog)

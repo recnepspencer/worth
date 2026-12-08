@@ -10,7 +10,7 @@ pub(super) struct AdmittedScanRequest {
     pub(super) first: Option<PersistedRecordIdentity>,
     pub(super) batch_limit: usize,
     pub(super) payload_limit: u64,
-    pub(super) allocation: worth_store_buffer_pool::OperationAllocationGrant,
+    pub(super) allocation: crate::physical_runtime::cache::staging::OperationAllocationGrant,
 }
 
 pub(super) fn admit_scan_request(
@@ -59,7 +59,7 @@ pub(super) fn admit_scan_request(
 fn begin_scan_allocation(
     reader: &PhysicalRecordReader,
     requested: u32,
-) -> Result<worth_store_buffer_pool::OperationAllocationGrant, RecordScanError> {
+) -> Result<crate::physical_runtime::cache::staging::OperationAllocationGrant, RecordScanError> {
     let operation_bytes = u64::from(reader.format.declaration().page_size().bytes())
         .saturating_add(
             u64::from(requested)

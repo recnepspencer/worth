@@ -111,7 +111,7 @@ impl RecordPublicationDirector {
         }
         let owner = roots.arena_allocation_owner(&allocation, placement, &free)?;
         if let Some(selected) = progress.selected {
-            if live_source(current_extent_source(&roots, &root, selected.record()))?
+            if live_source(current_extent_source(roots, &root, selected.record()))?
                 == Some(selected)
             {
                 return Ok(ArenaEvacuationSelection::Extent { source: selected });
@@ -136,7 +136,7 @@ impl RecordPublicationDirector {
         for _ in 0..SCAN_QUANTUM {
             let Some(route) = cursor.next(&allocation).map_err(manifest_lookup_failure)? else {
                 if let Some((_, source)) = progress.best.take() {
-                    if live_source(current_extent_source(&roots, &root, source.record()))?
+                    if live_source(current_extent_source(roots, &root, source.record()))?
                         != Some(source)
                     {
                         progress.after = None;
@@ -303,6 +303,44 @@ fn first_unpinned(
         .or_else(|| newest().filter(|arena| !pinned(*arena)))
 }
 
+/// Bytes of a newest arena's file that must be reclaimable before draining it
+/// pays for copying its live extents.
+const MINIMUM_NEWEST_ARENA_WASTE: u64 = 256 * 1024;
+/// The share (percent) of the newest arena's file that must be reclaimable:
+/// compaction then returns at least a quarter of the file for copying at most
+/// three quarters of it once.
+const NEWEST_ARENA_WASTE_PERCENT: u64 = 25;
+
+impl RecordPublicationDirector {
+    /// The newest arena, when enough of its file (holes and the free tail
+    /// past its last allocation alike) is reclaimable. Its file length is
+    /// its allocation high-water mark; the allocator alone cannot see it.
+    fn compactable_newest_arena(
+        &self,
+        newest: Option<(ExtentArenaId, u64)>,
+    ) -> Option<ExtentArenaId> {
+        let (arena, live) = newest?;
+        let runtime = self.roots.runtime.upgrade()?;
+        let artifacts = crate::physical_runtime::record_serving::frames::serving_artifacts::ServingRecordArtifacts::serving(
+            runtime.executor.record_serving_media(),
+            self.roots.residency.clone(),
+        );
+        let file = artifacts
+            .retained_bytes(
+                crate::physical_runtime::durability::RetiredArtifact::Arena {
+                    arena: arena.get(),
+                    generation: 1,
+                },
+            )
+            .ok()??;
+        let waste = file.saturating_sub(live);
+        (live > 0
+            && waste >= MINIMUM_NEWEST_ARENA_WASTE
+            && u128::from(waste) * 100 >= u128::from(file) * u128::from(NEWEST_ARENA_WASTE_PERCENT))
+        .then_some(arena)
+    }
+}
+
 #[cfg(test)]
 mod candidate_tests {
     use super::{first_unpinned, live_source};
@@ -341,43 +379,5 @@ mod candidate_tests {
             RecordAppendDenial::PublishedLayoutDamaged,
         ));
         assert!(live_source(damaged).is_err());
-    }
-}
-
-/// Bytes of a newest arena's file that must be reclaimable before draining it
-/// pays for copying its live extents.
-const MINIMUM_NEWEST_ARENA_WASTE: u64 = 256 * 1024;
-/// The share (percent) of the newest arena's file that must be reclaimable:
-/// compaction then returns at least a quarter of the file for copying at most
-/// three quarters of it once.
-const NEWEST_ARENA_WASTE_PERCENT: u64 = 25;
-
-impl RecordPublicationDirector {
-    /// The newest arena, when enough of its file (holes and the free tail
-    /// past its last allocation alike) is reclaimable. Its file length is
-    /// its allocation high-water mark; the allocator alone cannot see it.
-    fn compactable_newest_arena(
-        &self,
-        newest: Option<(ExtentArenaId, u64)>,
-    ) -> Option<ExtentArenaId> {
-        let (arena, live) = newest?;
-        let runtime = self.roots.runtime.upgrade()?;
-        let artifacts = crate::physical_runtime::record_serving::residency::serving_artifacts::ServingRecordArtifacts::serving(
-            runtime.executor.record_serving_media(),
-            self.roots.residency.clone(),
-        );
-        let file = artifacts
-            .retained_bytes(
-                crate::physical_runtime::durability::RetiredArtifact::Arena {
-                    arena: arena.get(),
-                    generation: 1,
-                },
-            )
-            .ok()??;
-        let waste = file.saturating_sub(live);
-        (live > 0
-            && waste >= MINIMUM_NEWEST_ARENA_WASTE
-            && u128::from(waste) * 100 >= u128::from(file) * u128::from(NEWEST_ARENA_WASTE_PERCENT))
-        .then_some(arena)
     }
 }

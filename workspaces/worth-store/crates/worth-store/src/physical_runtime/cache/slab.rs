@@ -21,6 +21,23 @@ enum FrameStorage {
 #[repr(align(4096))]
 struct AlignedPage<const BYTES: usize>([u8; BYTES]);
 
+impl std::fmt::Debug for FrameBytes {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("FrameBytes")
+            .field("len", &self.as_slice().len())
+            .finish()
+    }
+}
+
+impl std::ops::Deref for FrameBytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        self.as_slice()
+    }
+}
+
 impl FrameBytes {
     pub(super) fn allocate(len: usize) -> Result<Arc<Self>, TryReserveError> {
         let storage = match len {
@@ -86,6 +103,10 @@ impl FrameBytes {
         *self.validation.lock().expect("frame validation poisoned") = Some(record);
     }
 
+    pub(in crate::physical_runtime::cache) fn clear_validation(&self) {
+        *self.validation.lock().expect("frame validation poisoned") = None;
+    }
+
     pub(in crate::physical_runtime) fn invalidate_validation(
         &self,
         record: PhysicalIntegrityValidationRecord,
@@ -107,16 +128,8 @@ pub(super) struct PageSlabPool {
 }
 
 impl PageSlabPool {
-    pub(super) fn take(
-        &mut self,
-        requested: usize,
-        mut idle_budget: usize,
-    ) -> Option<Arc<FrameBytes>> {
+    pub(super) fn take(&mut self, requested: usize) -> Option<Arc<FrameBytes>> {
         let slab = Self::size_index(requested).and_then(|index| self.idle[index].pop());
-        for (idle, size) in self.idle.iter_mut().zip(PAGE_SIZES) {
-            idle.truncate(idle_budget / size);
-            idle_budget -= idle.len() * size;
-        }
         #[cfg(test)]
         if slab.is_some() {
             self.reuses += 1;
@@ -124,12 +137,29 @@ impl PageSlabPool {
         slab
     }
 
-    pub(super) fn recycle(&mut self, bytes: Arc<FrameBytes>) {
+    pub(super) fn discard_idle(&mut self) -> usize {
+        self.idle
+            .iter_mut()
+            .zip(PAGE_SIZES)
+            .map(|(pool, bytes)| {
+                let released = pool.len() * bytes;
+                pool.clear();
+                released
+            })
+            .sum()
+    }
+
+    /// Returns the charge that can be released when the slab cannot be reused.
+    pub(super) fn recycle(&mut self, bytes: Arc<FrameBytes>) -> usize {
+        let length = bytes.as_slice().len();
         if Arc::strong_count(&bytes) == 1
             && !matches!(bytes.storage, FrameStorage::Payload(_))
-            && let Some(index) = Self::size_index(bytes.as_slice().len())
+            && let Some(index) = Self::size_index(length)
         {
             self.idle[index].push(bytes);
+            0
+        } else {
+            length
         }
     }
 

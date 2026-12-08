@@ -72,7 +72,7 @@ pub(in crate::physical_runtime::record_serving) fn readmit_locator(
 
 pub(in crate::physical_runtime::record_serving) fn readmit_locator_detailed(
     reader: &PhysicalRecordReader,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     locator: ExternalPhysicalRecordLocator,
 ) -> Result<DetailedLocatorReadmission, DetailedLocatorReadmissionFailure> {
     let mut observation = RecordReadObservation::default();

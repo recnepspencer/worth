@@ -35,7 +35,7 @@ impl<'reader> ManifestRangeCursor<'reader> {
 
     pub(in crate::physical_runtime::record_serving) fn seek(
         &mut self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         root: Option<ManifestBlockReference>,
         first: Option<PersistedRecordIdentity>,
     ) -> Result<bool, ManifestLookupFailure> {
@@ -92,7 +92,7 @@ impl<'reader> ManifestRangeCursor<'reader> {
 
     pub(in crate::physical_runtime::record_serving) fn next(
         &mut self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     ) -> Result<Option<CurrentPhysicalRecordPlacement>, ManifestLookupFailure> {
         if !self.initialized {
             return Err(ManifestLookupFailure::Damaged);
@@ -115,7 +115,7 @@ impl<'reader> ManifestRangeCursor<'reader> {
 
     fn advance_leaf(
         &mut self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
     ) -> Result<bool, ManifestLookupFailure> {
         while let Some(mut parent) = self.parents.pop() {
             let block = self
@@ -137,7 +137,7 @@ impl<'reader> ManifestRangeCursor<'reader> {
 
     fn descend_left(
         &mut self,
-        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
         mut reference: ManifestBlockReference,
     ) -> Result<(), ManifestLookupFailure> {
         loop {

@@ -5,7 +5,7 @@
 //! when mutated) plus TLC rejected traces.
 use super::phys_ops;
 use super::trace_io::run_tlc_trace_check;
-use super::trace_w1::open_trace_buffer_pool;
+use super::trace_w1::open_trace_staging;
 use crate::process::application::historical_cursors::{
     close_durable_home, drain_cursor, make_rows, open_durable_home, test_budget, test_origin,
     test_query, test_query_with_projection, test_schema,
@@ -19,16 +19,16 @@ use worth_runtime_world::facade::{
     HistoricalBasisRetentionKind, HistoricalReadDenial, PROJECTION_CANONICAL_HEAD_ONLY,
 };
 use worth_store::physical_runtime::certification::{
+    certification_set_m10_skip_inflight_check, certification_set_m10_skip_stale_gen_check,
+    certification_set_m9_skip_barrier_incomplete, ArenaReuseBarrier, PhysicalFrameKey,
+    PhysicalResidencyDenial, WritebackFenceDrainDenial,
+};
+use worth_store::physical_runtime::certification::{
     certification_set_m8_skip_checkpoint_coverage, certification_set_m9_force_resume_double_free,
 };
 use worth_store::physical_runtime::PhysicalRetirementDenial;
 use worth_store_application::{
     HistoricalChunkGeometry, HistoricalCursorCertificationMutant, MemoryHistoricalBasisStore,
-};
-use worth_store_buffer_pool::{
-    certification_set_m10_skip_inflight_check, certification_set_m10_skip_stale_gen_check,
-    certification_set_m9_skip_barrier_incomplete, ArenaReuseBarrier, PhysicalFrameKey,
-    PhysicalResidencyDenial, WritebackFenceDrainDenial,
 };
 use worth_store_physical_format::{
     ExtentAllocationGeneration, ExtentArenaId, ExtentArenaRange, RecordArtifactFile,
@@ -240,7 +240,7 @@ fn verify_m9_premature_or_double_free_killed() {
         certification_set_m9_skip_barrier_incomplete(false);
         certification_set_m9_force_resume_double_free(false);
     });
-    let (_id, pool, _) = open_trace_buffer_pool(99);
+    let (_id, pool, _) = open_trace_staging(99);
     let r = ExtentArenaRange::new(ExtentArenaId::new(7).unwrap(), 64, 32).unwrap();
     let g1 = ExtentAllocationGeneration::at_durable_barrier(1, 1).unwrap();
 
@@ -290,7 +290,7 @@ fn verify_m10_writeback_fence_and_generation_killed() {
         certification_set_m10_skip_inflight_check(false);
         certification_set_m10_skip_stale_gen_check(false);
     });
-    let (id, pool, clean) = open_trace_buffer_pool(100);
+    let (id, pool, clean) = open_trace_staging(100);
     let r = ExtentArenaRange::new(ExtentArenaId::new(7).unwrap(), 64, 32).unwrap();
     let k = PhysicalFrameKey::new(
         id,
@@ -306,8 +306,8 @@ fn verify_m10_writeback_fence_and_generation_killed() {
     let wb_alloc = pool
         .begin_foreground_write_operation(NonZeroU64::new(32).unwrap())
         .unwrap();
-    let paused = pool.claim_writeback(wb_alloc, &[k]).unwrap();
-    let stale = paused.arena_identity(0).unwrap();
+    let paused = pool.claim_writeback(wb_alloc, k).unwrap();
+    let stale = paused.arena_identity().unwrap();
     let g1 = ExtentAllocationGeneration::at_durable_barrier(0, 1).unwrap();
     let g2 = ExtentAllocationGeneration::at_durable_barrier(0, 2).unwrap();
 
@@ -318,7 +318,7 @@ fn verify_m10_writeback_fence_and_generation_killed() {
     );
     // Real M10 mutant A (on identical setup): skipping in-flight check admits reuse while writeback is in flight!
     {
-        let (id_m, pool_m, _clean_m) = open_trace_buffer_pool(101);
+        let (id_m, pool_m, _clean_m) = open_trace_staging(101);
         let k_m = PhysicalFrameKey::new(id_m, k.coordinate());
         let a = pool_m
             .begin_foreground_write_operation(NonZeroU64::new(4096).unwrap())
@@ -330,7 +330,7 @@ fn verify_m10_writeback_fence_and_generation_killed() {
         let wb = pool_m
             .begin_foreground_write_operation(NonZeroU64::new(32).unwrap())
             .unwrap();
-        let _p = pool_m.claim_writeback(wb, &[k_m]).unwrap();
+        let _p = pool_m.claim_writeback(wb, k_m).unwrap();
         certification_set_m10_skip_inflight_check(true);
         let res = pool_m.drain_writeback_fence(r, ArenaReuseBarrier::CheckpointCoveredCancel, g1);
         certification_set_m10_skip_inflight_check(false);

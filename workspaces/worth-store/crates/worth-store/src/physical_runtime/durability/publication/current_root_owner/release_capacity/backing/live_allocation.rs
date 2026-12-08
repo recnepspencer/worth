@@ -3,7 +3,9 @@
 use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
 
-use worth_store_buffer_pool::{OperationAllocationGrant, PhysicalOperationAllocationScope};
+use crate::physical_runtime::cache::staging::{
+    OperationAllocationGrant, PhysicalOperationAllocationScope,
+};
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
 use super::super::ReleaseCertificateCapacityDenial as Denial;
@@ -109,7 +111,7 @@ impl ReleasePublicationAllocationOwner {
                 .ports
                 .begin_operation(PhysicalOperationAllocationScope::Recovery, bytes)
                 .map_err(|cause| self.denial(cause))?;
-            if grant.observation().store() != self.store {
+            if grant.store_identity() != self.store {
                 return Err(Denial::SelectedFactMismatch);
             }
             *custody = Some(Arc::new(LiveReleaseAllocation {
@@ -122,7 +124,10 @@ impl ReleasePublicationAllocationOwner {
         Ok(())
     }
 
-    fn denial(&self, cause: worth_store_buffer_pool::PhysicalResidencyDenial) -> Denial {
+    fn denial(
+        &self,
+        cause: crate::physical_runtime::cache::staging::PhysicalResidencyDenial,
+    ) -> Denial {
         Denial::Resident(PhysicalRecoveryRejoinResidentDenial::OperationAllocation(
             PhysicalScopedAllocationFailure::from_denial(cause, self.generation),
         ))

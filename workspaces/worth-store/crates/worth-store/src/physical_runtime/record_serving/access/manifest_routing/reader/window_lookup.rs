@@ -1,5 +1,5 @@
 //! Point routing through admitted frame bytes during a consecutive journal read.
-use worth_store_buffer_pool::{OperationAllocationGrant, PhysicalResidencyDenial};
+use crate::physical_runtime::cache::staging::{OperationAllocationGrant, PhysicalResidencyDenial};
 use worth_store_physical_format::{
     maximum_current_root_entries, CurrentPhysicalRecordPlacement, ManifestBlockReference,
     PersistedRecordIdentity, PhysicalRootRoutingBlockView, RootRoutingCoordinateKey,

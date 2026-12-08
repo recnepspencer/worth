@@ -31,7 +31,7 @@ impl PhysicalRecordId {
 pub(super) fn allocate_candidate_record_identities(
     count: usize,
     manifest: &super::access::manifest_routing::ManifestReader<'_>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    allocation: &crate::physical_runtime::cache::staging::OperationAllocationGrant,
 ) -> Result<Vec<PersistedRecordIdentity>, RecordAppendDenial> {
     if count == 0 || count > u64::MAX as usize {
         return Err(RecordAppendDenial::RecordIdentityExhausted);
