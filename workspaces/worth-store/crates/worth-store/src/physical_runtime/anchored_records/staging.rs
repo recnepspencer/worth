@@ -4,9 +4,9 @@
 //!
 //! A session is bound to its runtime incarnation, its target anchor and the
 //! generation it will replace. Each `stage` writes one chunk as an ordinary
-//! member batch and then advances a Store-owned staging ledger whose value
-//! lists every record staging wrote: the chunks and the ledger's own
-//! superseded frames. Once `stage` returns, the chunk is durable and
+//! member batch and then advances a Store-owned staging ledger. Each ledger
+//! frame names the new chunk and links to the previous frame. Once `stage`
+//! returns, the chunk is durable and
 //! ledgered, its bytes and their reservation are the caller's to drop, and
 //! the returned `AnchoredRecordStagedMember` names it for this session only.
 //!

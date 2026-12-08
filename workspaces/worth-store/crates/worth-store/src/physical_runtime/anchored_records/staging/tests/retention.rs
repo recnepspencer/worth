@@ -18,6 +18,7 @@ fn staged_writes_retire_retry_bindings_below_wal_pressure() {
         .begin_staging(target(), 0, placement(), deadline())
         .unwrap();
     let mut members = Vec::new();
+    let mut linked_frame_bytes = None;
     // Even one binding per member would overflow this policy without
     // retirement. Their bytes stay below one WAL segment of actual appends.
     for seed in 0..=limit as u8 {
@@ -26,6 +27,13 @@ fn staged_writes_retire_retry_bindings_below_wal_pressure() {
             .stage(&records, inline_member(seed, 32), None)
             .unwrap_or_else(|failure| panic!("stage {seed} failed: {failure:?}"));
         members.push(AnchoredRecordMember::Staged { member });
+        if seed > 0 {
+            // Read the selected record's encoded length after each step. The
+            // linked frame reads its predecessor and new chunk in fixed space.
+            let ledger = records.ledger(&records.reader().unwrap()).unwrap().unwrap();
+            let bytes = ledger.frame().length();
+            assert_eq!(bytes, *linked_frame_bytes.get_or_insert(bytes));
+        }
     }
     assert!(
         serving
@@ -52,6 +60,9 @@ fn staged_writes_retire_retry_bindings_below_wal_pressure() {
             bytes(seed as u8, 32)
         );
     }
+    records
+        .publish(super::fixture::value(1, b"accepted after reopen", vec![]))
+        .unwrap();
 }
 
 #[test]

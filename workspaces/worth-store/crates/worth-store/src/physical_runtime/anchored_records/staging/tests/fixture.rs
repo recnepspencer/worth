@@ -227,20 +227,16 @@ pub(super) fn ledger_records(serving: &ServingPhysicalRuntime) -> Vec<AnchoredRe
     records
         .ledger(&reader)
         .unwrap()
-        .map(|ledger| {
-            let mut all = ledger.members().to_vec();
-            all.push(ledger.frame());
-            all
-        })
+        .map(|ledger| ledger.roster(&reader, None).unwrap().records().collect())
         .unwrap_or_default()
 }
 
 /// The members of the current ledger value, without its frame.
-pub(super) fn ledger_members(serving: &ServingPhysicalRuntime) -> usize {
+pub(super) fn ledger_holds_members(serving: &ServingPhysicalRuntime) -> bool {
     let records = serving.anchored_records().unwrap();
     let reader = records.reader().unwrap();
     records
         .ledger(&reader)
         .unwrap()
-        .map_or(0, |ledger| ledger.members().len())
+        .is_some_and(|ledger| ledger.holds_staged_records())
 }

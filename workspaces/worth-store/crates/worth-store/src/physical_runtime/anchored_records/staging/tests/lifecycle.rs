@@ -50,9 +50,8 @@ fn publish_first_generation(serving: &ServingPhysicalRuntime) -> Vec<AnchoredRec
             .collect::<Vec<_>>(),
         "adopted chunks keep the records staging wrote, in the value's order"
     );
-    assert_eq!(
-        ledger_members(serving),
-        0,
+    assert!(
+        !ledger_holds_members(serving),
         "finalization empties the ledger"
     );
     let next = records.begin_staging(target(), 1, placement(), deadline());
@@ -156,7 +155,7 @@ fn a_second_generation_carries_unchanged_chunks_and_stages_only_dirty_ones() {
             "the replaced value and members are released"
         );
     }
-    assert_eq!(ledger_members(&serving), 0);
+    assert!(!ledger_holds_members(&serving));
 }
 
 #[test]
@@ -198,7 +197,7 @@ fn partial_adoption_releases_unused_staged_chunks_atomically() {
         let adopted = locator == c1.locator() || locator == c3.locator();
         assert_eq!(routed(&serving, locator.record()), adopted);
     }
-    assert_eq!(ledger_members(&serving), 0);
+    assert!(!ledger_holds_members(&serving));
 }
 
 #[test]
@@ -264,7 +263,7 @@ fn start_finalize_holds_staging_slot_until_operation_completes() {
     let receipt = records.drive_to_completion(operation).unwrap();
     assert_eq!(receipt.version().generation(), 1);
     assert_eq!(receipt.members(), [c1.locator(), c2.locator()]);
-    assert_eq!(ledger_members(&serving), 0);
+    assert!(!ledger_holds_members(&serving));
     assert_eq!(
         records
             .reclaim_abandoned_staging(placement(), deadline())

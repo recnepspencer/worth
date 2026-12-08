@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use worth_store_physical_format::{PersistedRecordIdentity, RecordAnchor};
 
 use super::frame::{decode_member, AnchoredRecordHeader, HEADER_BYTES};
+use super::membership::SelectedRecord;
 use super::{
     AnchoredRecordDamage, AnchoredRecordMemberLocator, AnchoredRecordName,
     AnchoredRecordReadFailure, ANCHORED_RECORD_MEMBER_LOCATOR_BYTES,
@@ -52,7 +53,7 @@ pub(super) fn read_verified(
     anchor: RecordAnchor,
     retention: PayloadRetention,
 ) -> Result<VerifiedAnchoredValue, Failure> {
-    read_verified_admitted(reader, name, anchor, retention, None)
+    read_verified_selected(reader, name, SelectedRecord::of(anchor), retention, None)
 }
 
 pub(super) fn read_verified_membership(
@@ -61,19 +62,19 @@ pub(super) fn read_verified_membership(
     anchor: RecordAnchor,
     request: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<VerifiedAnchoredValue, Failure> {
-    read_verified_admitted(
+    read_verified_selected(
         reader,
         name,
-        anchor,
+        SelectedRecord::of(anchor),
         PayloadRetention::DigestOnly,
         Some(request),
     )
 }
 
-fn read_verified_admitted(
+pub(super) fn read_verified_selected(
     reader: &PhysicalRecordReader,
     name: AnchoredRecordName,
-    anchor: RecordAnchor,
+    selected: SelectedRecord,
     retention: PayloadRetention,
     request: Option<&worth_execution::ExecutionRequest<'_, '_>>,
 ) -> Result<VerifiedAnchoredValue, Failure> {
@@ -81,7 +82,7 @@ fn read_verified_admitted(
         PayloadRetention::Retain { maximum_bytes } => Some(maximum_bytes),
         PayloadRetention::DigestOnly => None,
     };
-    let mut stream = AnchoredValueStream::open(reader, name, anchor, limit, request)?;
+    let mut stream = AnchoredValueStream::open(reader, name, selected, limit, request)?;
     let mut retained = match retention {
         PayloadRetention::Retain { .. } => {
             Some(Vec::with_capacity(stream.header.payload_bytes as usize))

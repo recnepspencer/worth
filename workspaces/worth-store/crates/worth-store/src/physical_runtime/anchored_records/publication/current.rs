@@ -48,7 +48,8 @@ impl AnchoredRecords<'_> {
         expected_generation: u64,
         payload: RequestedPayload,
         members: &AdmittedMembers,
-        role: Option<&StagingRole>,
+        role: Option<StagingRole>,
+        interruption: Option<&worth_execution::ExecutionInterruptionView>,
     ) -> Result<CurrentDecision, Failure> {
         let reader = self.reader().map_err(Failure::Read)?;
         let anchors = reader.selected_record_anchors();
@@ -69,11 +70,11 @@ impl AnchoredRecords<'_> {
             },
             None => None,
         };
-        let adoption = match role {
+        let adoption = match &role {
             Some(StagingRole::Adopt(adoption)) => Some(adoption),
-            Some(StagingRole::Ledger) | None => None,
+            Some(StagingRole::LedgerAppend | StagingRole::LedgerClear(_)) | None => None,
         };
-        let ledger = self.decide_adoption(&reader, adoption, members)?;
+        let ledger = self.decide_adoption(&reader, adoption, members, interruption)?;
         if let Some(value) = current_value.as_ref().filter(|value| {
             value.selected.generation == target
                 && value.holds_content(payload.sha256, payload.bytes, members.contents())
@@ -88,14 +89,22 @@ impl AnchoredRecords<'_> {
         if current.is_none() && anchors.iter().count() == MAXIMUM_RECORD_ANCHORS {
             return Err(Failure::AnchorTableFull);
         }
-        let frame = match (role, self.ledger(&reader)) {
-            (Some(StagingRole::Ledger), Ok(Some(ledger))) => Some(ledger.frame()),
-            _ => None,
-        };
-        members.require_carried_current(current_value.as_deref(), frame)?;
-        let released = match (current, current_value.as_deref()) {
-            (Some(anchor), Some(value)) => released_records(anchor, value, members),
-            _ => Vec::new(),
+        let released = match role {
+            Some(StagingRole::LedgerAppend) => {
+                let previous = self.ledger(&reader).map_err(Failure::Read)?;
+                // Only the predecessor link is carried. The old frame still
+                // reaches every member it reached before the anchor advanced.
+                members.require_carried_current(None, previous.map(|head| head.frame()))?;
+                Vec::new()
+            }
+            Some(StagingRole::LedgerClear(released)) => released,
+            Some(StagingRole::Adopt(_)) | None => {
+                members.require_carried_current(current_value.as_deref(), None)?;
+                match (current, current_value.as_deref()) {
+                    (Some(anchor), Some(value)) => released_records(anchor, value, members),
+                    _ => Vec::new(),
+                }
+            }
         };
         Ok(CurrentDecision::Replace {
             target,
