@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/worth-query-testkit-application-oracle",
+    "crates/worth-query-court-decl-host-application",
     "crates/worth-query-testkit*",
     "crates/worth-query-court-*",
     "crates/worth-query-decl",

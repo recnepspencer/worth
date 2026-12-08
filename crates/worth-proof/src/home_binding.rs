@@ -1,31 +1,32 @@
-use crate::AuthorityMarker;
-
-/// Move-only admission of the declared binding of an application home.
+/// Move-only admission carrying an installed Home description and its native formats.
 ///
-/// The concrete owner payload has private construction after installed schema
-/// and closed program-roster checks. A data description cannot replace it.
-///
-/// ```compile_fail,E0308
-/// use worth_proof::{AdmittedApplicationHomeBinding, AuthorityMarker};
-/// struct OwnerAdmission;
-/// impl AuthorityMarker for OwnerAdmission {}
-/// struct Description;
-/// impl AuthorityMarker for Description {}
-/// fn open(_: AdmittedApplicationHomeBinding<OwnerAdmission>) {}
-/// open(AdmittedApplicationHomeBinding::from_owner(Description));
+/// ```compile_fail,E0451
+/// use worth_proof::AdmittedApplicationHomeBinding;
+/// let _ = AdmittedApplicationHomeBinding { description: (), formats: () };
 /// ```
 #[derive(Debug)]
-pub struct AdmittedApplicationHomeBinding<Admission: AuthorityMarker> {
-    admission: Admission,
+pub struct AdmittedApplicationHomeBinding<Description, Formats> {
+    description: Description,
+    formats: Formats,
 }
 
-impl<Admission: AuthorityMarker> AdmittedApplicationHomeBinding<Admission> {
-    /// Possession of the exact owner-sealed admission is the minting authority.
-    pub fn from_owner(admission: Admission) -> Self {
-        Self { admission }
+impl<Description, Formats> AdmittedApplicationHomeBinding<Description, Formats> {
+    /// Issued by Installation after checking the selected program, the complete
+    /// roster, and the installed schema occurrence. The source fence limits issuance
+    /// to that boundary.
+    #[doc(hidden)]
+    pub fn seal_installed_home_binding(description: Description, formats: Formats) -> Self {
+        Self {
+            description,
+            formats,
+        }
     }
 
-    pub fn consume<Output>(self, admit: impl FnOnce(Admission) -> Output) -> Output {
-        admit(self.admission)
+    pub fn into_description(self) -> Description {
+        self.description
+    }
+
+    pub fn into_native_parts(self) -> (Description, Formats) {
+        (self.description, self.formats)
     }
 }

@@ -1,5 +1,6 @@
 //! One branch operation under its principal, and the decisions it makes.
 
+use crate::application_home::HomeCustodyPrincipal;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest, WorkLedgerSnapshot};
@@ -20,7 +21,6 @@ use worth_query_execution::facade::{
 };
 use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
 use worth_runtime_world::facade::{ProductBranchObservation, RuntimeWorldBranchPort};
-use worth_store_application::HomeCustodyPrincipal;
 
 use super::reach::MergeAuthority;
 use super::{BranchAbility, BranchAuthorization, BranchDenial};

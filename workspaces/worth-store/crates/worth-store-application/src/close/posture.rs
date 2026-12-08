@@ -65,6 +65,7 @@ impl ApplicationHomeRecoveryCustody {
     }
 
     pub(crate) fn from_never_attached_home(context: crate::home_context::HomeContext) -> Self {
+        context.release_application_checkpoint_sources();
         let mut checkpoint = context
             .world_close_checkpoint
             .into_inner()
@@ -102,6 +103,7 @@ impl ApplicationHomeRecoveryCustody {
             crate::ApplicationHomeCheckpointDenial,
         >,
     ) -> Self {
+        context.release_application_checkpoint_sources();
         let mut stored = context
             .world_close_checkpoint
             .into_inner()
@@ -137,6 +139,7 @@ impl ApplicationHomeRecoveryCustody {
             context,
             relational,
         } = home;
+        context.release_application_checkpoint_sources();
         let checkpoint = context
             .world_close_checkpoint
             .into_inner()

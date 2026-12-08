@@ -6,6 +6,7 @@
 //! before a merge, preview, proposal or promotion is taken for already current,
 //! and applying it again is an explicit choice that mints new identities.
 
+use crate::application_home::{HomeCommitProvenance, HomeCommitProvenanceKind};
 use worth_proof::ReferenceMoveKind;
 use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::application_home_integration::{
@@ -17,7 +18,6 @@ use worth_query_execution::facade::branch_merge::{
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_runtime_world::facade::{CompositeCommitIdentity, ProductBranchObservation};
-use worth_store_application::{HomeCommitProvenance, HomeCommitProvenanceKind};
 
 use super::super::decision::BranchOperation;
 use super::super::recomputation::RecomputedOutputs;

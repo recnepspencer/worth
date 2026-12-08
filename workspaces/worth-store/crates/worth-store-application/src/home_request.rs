@@ -1,7 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use worth_proof::AdmittedApplicationHomeBinding;
-use worth_query_installation::facade::WorthQueryHomeBindingAdmission;
 use worth_relational::facade::runtime::RelationalRuntimeDefinition;
 
 /// Declared owner construction inputs. A descriptive binding or a raw digest
@@ -9,7 +7,7 @@ use worth_relational::facade::runtime::RelationalRuntimeDefinition;
 pub struct ApplicationHomeRequest {
     pub(crate) location: PathBuf,
     pub(crate) relational: RelationalRuntimeDefinition,
-    pub(crate) binding: AdmittedApplicationHomeBinding<WorthQueryHomeBindingAdmission>,
+    pub(crate) binding: worth_foundational::facade::InstalledApplicationHomeBinding,
     pub(crate) build: worth_foundational::facade::ApplicationBuildIdentity,
     pub(crate) opening_observation: crate::ApplicationHomeOpeningObservation,
     pub(crate) predecessor: Option<HomeTransitionPredecessorInput>,
@@ -23,7 +21,7 @@ impl ApplicationHomeRequest {
     pub fn new(
         location: PathBuf,
         relational: RelationalRuntimeDefinition,
-        binding: AdmittedApplicationHomeBinding<WorthQueryHomeBindingAdmission>,
+        binding: worth_foundational::facade::InstalledApplicationHomeBinding,
         build: worth_foundational::facade::ApplicationBuildIdentity,
     ) -> Self {
         Self {
@@ -66,7 +64,7 @@ impl ApplicationHomeRequest {
     pub fn with_program_transition_predecessor(
         mut self,
         relational: RelationalRuntimeDefinition,
-        binding: AdmittedApplicationHomeBinding<WorthQueryHomeBindingAdmission>,
+        binding: worth_foundational::facade::InstalledApplicationHomeBinding,
     ) -> Self {
         self.predecessor = Some(HomeTransitionPredecessorInput {
             relational,
@@ -78,7 +76,7 @@ impl ApplicationHomeRequest {
 
 pub(crate) struct HomeTransitionPredecessorInput {
     pub(crate) relational: RelationalRuntimeDefinition,
-    pub(crate) binding: AdmittedApplicationHomeBinding<WorthQueryHomeBindingAdmission>,
+    pub(crate) binding: worth_foundational::facade::InstalledApplicationHomeBinding,
 }
 
 impl std::fmt::Debug for ApplicationHomeRequest {

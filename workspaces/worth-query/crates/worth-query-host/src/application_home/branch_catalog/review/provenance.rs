@@ -1,9 +1,9 @@
 //! Reading what made a commit, and where a merge into a branch stands.
 
+use crate::application_home::{HomeCommitProvenanceKind, HomeMergeOccurrence};
 use worth_query_execution::facade::application_home_integration::observe_branch_revision;
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_runtime_world::facade::{CompositeCommitIdentity, CompositeCommitIdentity as CommitId};
-use worth_store_application::{HomeCommitProvenanceKind, HomeMergeOccurrence};
 
 use super::super::decision::operate;
 use super::super::{BranchAbility, BranchDenial, ProductRevision};

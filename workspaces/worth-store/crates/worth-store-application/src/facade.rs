@@ -1,4 +1,5 @@
 //! Store composition audience; applications enter through Query Host.
+pub use crate::frame_encoding::{encode_home_frame, EncodedHomeFrame};
 pub use crate::global_reachability::GlobalReachabilityReadDenial;
 pub use crate::memory_blobs::{MemoryBlobReader, MemoryBlobStore, MemoryBlobWriteSession};
 pub use crate::signal_medium::{StoreSignalMedium, StoreSignalMediumAttachmentRefused};
@@ -37,36 +38,25 @@ pub use crate::historical_cursor::{
     AdmittedQueryWindowPage, AdmittedQueryWindowSource, BorrowedHistoricalRow,
     CapturedRelationalRevision, ChunkMemberId, DurableHistoricalBasisStore, HeadWorkingSetGuard,
     HistoricalChunkGeometry, HistoricalChunkKindSummary, HistoricalCursor, HistoricalCursorPage,
-    HistoricalCursorStream, HistoricalPoolBorrow, HistoricalWorkingSetPool,
-    MemoryHistoricalBasisStore, ReaderLoan, ReaderLoanGuard, RetainedBasisToken,
-    RetainedRevisionReceipt, SealedBasisChunks, SealedChunkDescriptor, DEFAULT_CHUNK_ROWS,
-    DEFAULT_CONTINUATION_PAGE_VERSIONS, DEFAULT_INLINE_HISTORY_LIMIT,
+    HistoricalCursorStream, HistoricalPoolBorrow, HistoricalWindowRequest,
+    HistoricalWorkingSetPool, MemoryHistoricalBasisStore, ReaderLoan, ReaderLoanGuard,
+    RetainedBasisToken, RetainedRevisionReceipt, SealedBasisChunks, SealedChunkDescriptor,
+    DEFAULT_CHUNK_ROWS, DEFAULT_CONTINUATION_PAGE_VERSIONS, DEFAULT_INLINE_HISTORY_LIMIT,
 };
 #[cfg(feature = "certification-test-authority")]
 pub use crate::historical_cursor::{
     certification_set_m1_retain_scanned_borrow, certification_set_m3_omit_historical_summary_kind,
     DurableHistoricalCrashCut, HistoricalCursorCertificationMutant,
 };
-pub use crate::home_branch_custody::{
-    HomeBranchAudit, HomeBranchCustody, HomeBranchCustodyDenial, HomeCommitProvenance,
-    HomeCommitProvenanceKind, HomeCustodyPrincipal, HomeImportedReview, HomeMergeOccurrence,
-    HomePromotionEntry, HomePromotionFate, HomePromotionIntent, HomePromotionKey, HomeRedoTip,
-    HomeReviewCandidate, HomeReviewChoice, HomeReviewEntry, HomeReviewId, HomeReviewImport,
-    HomeReviewOpening, HomeReviewPhase, HomeReviewSettlement, HomeUndoStep, HomeUndoStepLabel,
-};
 pub use crate::home_context::{
     AdmittedApplicationHome, ReadmittedApplicationHome, RecoveredPhysicalHome,
-};
-pub use crate::home_forks::{
-    select_candidate, CandidateSelection, HomeForkCatalog, HomeForkDenial, HomeForkEntry,
-    HomeForkForker, HomeForkId, HomeForkManifest, HomeForkPhase, HomeForkRetention,
 };
 pub use crate::home_request::ApplicationHomeRequest;
 #[cfg(feature = "certification-test-authority")]
 pub use crate::home_retention::certification_set_m4_omit_product_map_root;
 pub use crate::home_retention::{
     volatile::VolatileHomeRetention, ApplicationFrontierRetentionDenial, DurableHomeRetention,
-    HomeFrontierLoan,
+    HomeFrontierLoan, HomeFrontierRetentionSource, ReviewFrontierRetention,
 };
 #[cfg(feature = "certification-test-authority")]
 pub use crate::open::physical_admission::ApplicationHomeCertificationProfile;
@@ -94,9 +84,9 @@ pub use crate::opening_control::{
 pub use crate::opening_control::{
     ApplicationHomePhysicalControlDenial, ApplicationHomePhysicalControlForTest,
 };
-pub use crate::query_dispatch::{
-    ApplicationHomeDispatchJournalDenial, ApplicationHomeDispatchJournalOperation,
-    ApplicationHomeDispatchPublication,
+pub use crate::query_journal::{
+    ApplicationJournalCheckpoints, ApplicationQueryJournal, HomeOutputBlobs, OutputBlobDenial,
+    QueryJournalDenial, QueryJournalPublicationOutcome, QueryJournalStreamId, StoreOutputBlob,
 };
 pub use crate::relational_preparation::{
     attach_relational, ApplicationHomeInitializationDenial, ApplicationHomeInitializationRefused,

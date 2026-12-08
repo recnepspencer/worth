@@ -11,11 +11,12 @@ use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::admission::authenticated_principal::*;
 use worth_query_host::facade::historical_cursor::{
-    AdmittedQueryWindowBinding, AdmittedQueryWindowPage, AdmittedQueryWindowSource,
-    CancellationSource, CanonicalCursorKey, CanonicalKeyDomain, ExecutionRequest,
-    HistoricalBasisRetentionKind, HistoricalQueryContract, HistoricalReadDenial, ResidencyBudget,
-    SchemaId, SchemaVersionId, SchemaVersionIdentity, SerialMemoryBudget, SerialRequest,
-    PROJECTION_QUERY_ROWS, RETAINED_BASIS_TOKEN_PREFIX,
+    admit_executed_historical_page, lower_window_request, AdmittedQueryWindowBinding,
+    AdmittedQueryWindowPage, AdmittedQueryWindowSource, CancellationSource, CanonicalCursorKey,
+    CanonicalKeyDomain, ExecutionRequest, HistoricalBasisRetentionKind, HistoricalQueryContract,
+    HistoricalReadDenial, HistoricalWindowRequest, ResidencyBudget, SchemaId, SchemaVersionId,
+    SchemaVersionIdentity, SerialMemoryBudget, SerialRequest, PROJECTION_QUERY_ROWS,
+    RETAINED_BASIS_TOKEN_PREFIX,
 };
 use worth_query_host::facade::{
     application_installation::ApplicationBuildIdentity, primary_graph::*,
@@ -38,7 +39,7 @@ impl AdmittedQueryWindowSource<RankedItemRow> for GovernedWindowSource<'_> {
     fn read_window(
         &mut self,
         _execution: &ExecutionRequest<'_, '_>,
-        window: WorthQueryApplicationRootWindow,
+        window: HistoricalWindowRequest,
     ) -> Result<AdmittedQueryWindowPage<RankedItemRow>, HistoricalReadDenial> {
         let scope = self.session.fresh_scope();
         let published = self
@@ -47,7 +48,7 @@ impl AdmittedQueryWindowSource<RankedItemRow> for GovernedWindowSource<'_> {
             .query(RankedItemsIntent {
                 vault: self.vault.clone(),
             })
-            .window(window)
+            .window(lower_window_request(window))
             .execute_governed(
                 ReadVault::reference(),
                 InspectVault::reference(),
@@ -60,7 +61,7 @@ impl AdmittedQueryWindowSource<RankedItemRow> for GovernedWindowSource<'_> {
         let page = published
             .into_root_window_page()
             .expect("governed window emits sealed page");
-        AdmittedQueryWindowPage::from_executed_page(page)
+        admit_executed_historical_page(page)
     }
 }
 

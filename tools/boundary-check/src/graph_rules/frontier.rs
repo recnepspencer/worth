@@ -22,7 +22,50 @@ fn closure(id: &str, dev: bool, nodes: &BTreeMap<&str, &Node>) -> BTreeSet<Strin
     seen
 }
 
-pub(super) fn frontiers(graph: &Metadata) -> BTreeMap<String, Vec<String>> {
+fn product(package: &Package) -> bool {
+    !package.name.contains("-court-")
+        && !package.name.contains("-testkit")
+        && !package.manifest_path.split('/').any(|s| s == "fixtures")
+}
+
+/// A composition port used by a product across a workspace boundary remains
+/// a product frontier even when this workspace has only court callers.
+pub(super) fn externally_composed<'a>(
+    graph: &Metadata,
+    workspaces: impl IntoIterator<Item = &'a Metadata>,
+) -> BTreeSet<String> {
+    let local: BTreeSet<_> = graph.workspace_members.iter().collect();
+    let mut composed = BTreeSet::new();
+    for other in workspaces {
+        let owners: BTreeSet<_> = other
+            .packages
+            .iter()
+            .filter(|p| {
+                other.workspace_members.contains(&p.id) && !local.contains(&p.id) && product(p)
+            })
+            .map(|p| &p.id)
+            .collect();
+        for node in other.resolve.iter().flat_map(|resolve| &resolve.nodes) {
+            if owners.contains(&node.id) {
+                composed.extend(
+                    node.deps
+                        .iter()
+                        .filter(|edge| {
+                            local.contains(&edge.pkg)
+                                && edge.dep_kinds.iter().any(|kind| kind.kind.is_none())
+                        })
+                        .map(|edge| edge.pkg.clone()),
+                );
+            }
+        }
+    }
+    composed
+}
+
+pub(super) fn frontiers(
+    graph: &Metadata,
+    composed: &BTreeSet<String>,
+) -> BTreeMap<String, Vec<String>> {
     let nodes: BTreeMap<_, _> = graph
         .resolve
         .iter()
@@ -32,12 +75,7 @@ pub(super) fn frontiers(graph: &Metadata) -> BTreeMap<String, Vec<String>> {
     let products: Vec<_> = graph
         .packages
         .iter()
-        .filter(|p| {
-            graph.workspace_members.contains(&p.id)
-                && !p.name.contains("-court-")
-                && !p.name.contains("-testkit")
-                && !p.manifest_path.split('/').any(|s| s == "fixtures")
-        })
+        .filter(|p| graph.workspace_members.contains(&p.id) && product(p))
         .collect();
     // Keep the combined court convention: traverse infrastructure, and retain
     // established leaf APIs while pruning incidental clients from the frontier.
@@ -77,7 +115,7 @@ pub(super) fn frontiers(graph: &Metadata) -> BTreeMap<String, Vec<String>> {
         let ids: BTreeSet<_> = products.iter().map(|p| p.id.as_str()).collect();
         let incidental: BTreeSet<_> = products
             .iter()
-            .filter(|p| !established.contains(&p.name))
+            .filter(|p| !established.contains(&p.name) && !composed.contains(&p.id))
             .filter(|p| {
                 incoming.get(p.id.as_str()).is_some_and(|edges| {
                     edges.iter().all(|(caller, edge)| {
@@ -226,9 +264,43 @@ mod tests {
     #[test]
     fn frontier_uses_reachable_product_roots_and_excludes_dependency_dev_edges() {
         let graph = graph();
-        assert_eq!(frontiers(&graph)["a-court-host"], vec!["host"]);
+        assert_eq!(
+            frontiers(&graph, &BTreeSet::new())["a-court-host"],
+            vec!["host"]
+        );
         assert_eq!(surface("a", &["host".into()]), "host");
         assert_ne!(surface("a", &["engine".into()]), "host");
+    }
+    #[test]
+    fn a_cross_workspace_product_caller_preserves_the_local_composition_port() {
+        let mut local = graph();
+        local
+            .packages
+            .iter_mut()
+            .find(|p| p.id == "a-court-host")
+            .unwrap()
+            .name = "a-court-migration".into();
+        let mut consumer = graph();
+        consumer.workspace_members = vec!["consumer".into()];
+        consumer.packages.push(Package {
+            id: "consumer".into(),
+            name: "consumer".into(),
+            ..Default::default()
+        });
+        consumer.resolve.as_mut().unwrap().nodes.push(Node {
+            id: "consumer".into(),
+            deps: vec![Edge {
+                pkg: "host".into(),
+                dep_kinds: vec![Kind { kind: None }],
+            }],
+        });
+
+        assert_eq!(
+            frontiers(&local, &BTreeSet::new())["a-court-host"],
+            vec!["engine"]
+        );
+        let composed = externally_composed(&local, [&consumer]);
+        assert_eq!(frontiers(&local, &composed)["a-court-host"], vec!["host"]);
     }
     #[test]
     fn query_certification_audience_keeps_the_existing_semantic_surface() {
@@ -305,7 +377,7 @@ mod tests {
                     dep_kinds: vec![Kind { kind: None }],
                 });
         }
-        let result = frontiers(&graph);
+        let result = frontiers(&graph, &BTreeSet::new());
         assert_eq!(result["a-court-host"], vec!["host"]);
         assert_eq!(result["a-court-host-existing"], vec!["host"]);
     }
@@ -318,6 +390,9 @@ mod tests {
             .find(|p| p.id == "host")
             .unwrap()
             .manifest_path = "fixtures/host/Cargo.toml".into();
-        assert_eq!(frontiers(&graph)["a-court-host"], vec!["engine"]);
+        assert_eq!(
+            frontiers(&graph, &BTreeSet::new())["a-court-host"],
+            vec!["engine"]
+        );
     }
 }

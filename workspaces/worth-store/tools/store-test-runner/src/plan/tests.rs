@@ -35,9 +35,9 @@ fn scenario_plan_selects_ordinary_process_and_determinism_courts_by_prefix() {
     let command = nextest(&plan).arguments().join(" ");
 
     for selector in [
+        "binary_id(=worth-store-court-application::worth_store_court_application)",
         "binary_id(=worth-store-court-store-replication-physical-record-journeys-durability-admission::worth_store_court_store_replication_physical_record_journeys_durability_admission)",
         "binary_id(=worth-store-court-recovery-runtime-replication::worth_store_court_recovery_runtime_replication)",
-        "binary_id(=worth-store-court-application::worth_store_court_application)",
     ] {
         assert!(command.contains(selector), "missing court selector {selector}");
     }
@@ -53,6 +53,13 @@ fn scenario_plan_selects_ordinary_process_and_determinism_courts_by_prefix() {
         );
     }
     assert!(!command.contains("binary_id(=worth-store::physical_record_journeys)"));
+    assert!(!command.contains("worth-query-court-decl-host-application::"));
+    let application = &plan.units()[1];
+    assert!(application
+        .arguments()
+        .windows(2)
+        .any(|pair| pair == ["--manifest-path", "../worth-query/Cargo.toml"]));
+    assert!(application.arguments().join(" ").contains("binary_id(=worth-query-court-decl-host-application::worth_query_court_decl_host_application) & (test(/^process::/))"));
 }
 
 #[test]
@@ -264,7 +271,7 @@ fn nextest(plan: &TestPlan) -> &TestExecutionUnit {
             unit.arguments()
                 .starts_with(&["nextest".into(), "run".into()])
         })
-        .expect("product must own one nextest command")
+        .expect("product must have a Store nextest command")
 }
 
 fn workspace_root() -> &'static Path {

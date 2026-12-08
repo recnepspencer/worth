@@ -32,3 +32,5 @@ mod inspection;
 
 #[cfg(test)]
 mod test_execution_policy;
+
+mod historical_window_proof;

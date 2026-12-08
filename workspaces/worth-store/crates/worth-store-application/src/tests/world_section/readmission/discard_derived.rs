@@ -11,7 +11,7 @@ fn open_composed_home(
     location: &std::path::Path,
     execution: &ExecutionRequest<'_, '_>,
 ) -> WorldReadmittedApplicationHome<(), (), (), (), ()> {
-    let binding = worth_query_testkit_installation::facade::installation::application_home_binding::admitted_home_binding();
+    let binding = crate::tests::program::installed_binding();
     let build = worth_foundational::facade::ApplicationBuildIdentity::parse(
         "11111111-1111-4111-8111-111111111111",
     )
@@ -53,7 +53,10 @@ fn assert_live_discarded_and_close(
     let (selected, raw_gen) =
         crate::checkpoint::read_with_anchor_generation(&home.home.context.serving, execution)
             .unwrap();
-    assert!(selected.is_none(), "discard marker must yield no selected manifest");
+    assert!(
+        selected.is_none(),
+        "discard marker must yield no selected manifest"
+    );
     assert_eq!(raw_gen, expected_gen);
     assert!(home.home.context.checkpoint.is_derived_discarded());
     assert_eq!(home.home.context.checkpoint.acknowledged_native(), [0, 0]);
@@ -135,7 +138,10 @@ fn discard_serializes_with_pending_checkpoint_and_defers_fresh_checkpoint_to_reo
 
     let reopened = open_composed_home(directory.path(), &execution);
     assert!(!reopened.home.context.checkpoint.is_derived_discarded());
-    assert_eq!(reopened.home.context.checkpoint.acknowledged_native(), [0, 0]);
+    assert_eq!(
+        reopened.home.context.checkpoint.acknowledged_native(),
+        [0, 0]
+    );
     let resumed_cp = reopened.checkpoint(&execution).unwrap();
     assert_eq!(resumed_cp.generation(), discard_gen + 1);
     assert!(reopened.home.context.checkpoint.acknowledged_native()[0] > 0);
@@ -201,7 +207,10 @@ fn discard_accepted_pre_cutover_cancellation_allows_same_generation_retry() {
             other => panic!("expected pre-cutover ProvenNoEffect failure, got {other:?}"),
         }
     });
-    assert!(gate.await_arrival(), "discard must reach BeforeEffectCutover");
+    assert!(
+        gate.await_arrival(),
+        "discard must reach BeforeEffectCutover"
+    );
     cancel.cancel();
     stopped_rx
         .recv_timeout(std::time::Duration::from_secs(5))
@@ -212,7 +221,10 @@ fn discard_accepted_pre_cutover_cancellation_allows_same_generation_retry() {
     let (selected, raw_gen) =
         crate::checkpoint::read_with_anchor_generation(&home.home.context.serving, &execution)
             .unwrap();
-    assert!(selected.is_some(), "pre-cutover cancel must keep prior checkpoint");
+    assert!(
+        selected.is_some(),
+        "pre-cutover cancel must keep prior checkpoint"
+    );
     drop(selected);
     assert_eq!(raw_gen, first.generation());
     assert!(!home.home.context.checkpoint.is_derived_discarded());
@@ -291,8 +303,10 @@ fn discard_selected_with_settlement_failure_reconciles_step_and_stopped_paths() 
         );
         let first = home.checkpoint(&execution).unwrap();
 
-        let assert_settlement_failure =
-            move |outcome: Result<u64, ApplicationHomeCheckpointDenial>| {
+        let assert_settlement_failure = move |outcome: Result<
+            u64,
+            ApplicationHomeCheckpointDenial,
+        >| {
             match outcome {
                 Err(ApplicationHomeCheckpointDenial::Publication(
                     AnchoredRecordPublicationFailure::OwnedPublication(custody),
@@ -314,11 +328,10 @@ fn discard_selected_with_settlement_failure_reconciles_step_and_stopped_paths() 
         };
 
         if stopped_path {
-            let gate = home
-                .home
-                .context
-                .serving
-                .pause_physical_mutation_at(PhysicalMutationCheckpoint::BeforeTerminalFinalization);
+            let gate =
+                home.home.context.serving.pause_physical_mutation_at(
+                    PhysicalMutationCheckpoint::BeforeTerminalFinalization,
+                );
             let cancel = worth_execution::CancellationSource::new();
             let cancel_token = cancel.token();
             let serving = Arc::clone(&home.home.context.serving);
@@ -330,14 +343,13 @@ fn discard_selected_with_settlement_failure_reconciles_step_and_stopped_paths() 
                 let notify = move || {
                     let _ = stopped_tx.send(());
                 };
-                let outcome =
-                    crate::checkpoint::discard_for_test::discard_with_test_hooks_for_test(
-                        &serving,
-                        &owner,
-                        &cancel_exec,
-                        true,
-                        Some(&notify),
-                    );
+                let outcome = crate::checkpoint::discard_for_test::discard_with_test_hooks_for_test(
+                    &serving,
+                    &owner,
+                    &cancel_exec,
+                    true,
+                    Some(&notify),
+                );
                 assert_settlement_failure(outcome);
             });
             assert!(gate.await_arrival());

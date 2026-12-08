@@ -53,10 +53,7 @@ fn a_home_binding_preserves_portable_schema_and_every_rostered_revision() {
     let admitted = schema
         .admit_home_binding(&roster, &selected, description.clone())
         .unwrap();
-    assert_eq!(
-        admitted.consume(|admission| admission.into_description()),
-        description
-    );
+    assert_eq!(admitted.into_description(), description);
     assert_eq!(description.roster().len(), 2);
 }
 

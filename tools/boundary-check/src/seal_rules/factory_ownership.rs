@@ -41,6 +41,14 @@ pub(super) const FACTORIES: &[&str] = &[
     "from_protected_world_journal",
     "query_runtime_handle",
     "prepare_home_program",
+    "seal_installed_home_binding",
+    "install_application_journal_checkpoints",
+    "query_journal_retention",
+    "output_blob_store",
+    "claim_query_journal_owners",
+    "query_journal",
+    "into_historical_window_parts",
+    "carry_executed_historical_window",
     "prepare_home_program_transition_target",
     "initialize_home_native_schema",
     "prepare_home_native_receiver_schema",
@@ -79,7 +87,32 @@ pub(super) const FACTORIES: &[&str] = &[
 ];
 
 pub(super) fn ownership(name: &str) -> (&'static str, &'static str) {
-    if name == "open_expired_fork_settlement" {
+    if name == "seal_installed_home_binding" {
+        (
+            "installed-home-binding",
+            "crates/worth-proof/src/home_binding.rs",
+        )
+    } else if matches!(
+        name,
+        "install_application_journal_checkpoints"
+            | "query_journal_retention"
+            | "output_blob_store"
+            | "claim_query_journal_owners"
+            | "query_journal"
+    ) {
+        (
+            "application-journal-composition",
+            "workspaces/worth-store/crates/worth-store-application/",
+        )
+    } else if matches!(
+        name,
+        "into_historical_window_parts" | "carry_executed_historical_window"
+    ) {
+        (
+            "historical-window-transport",
+            "workspaces/worth-store/crates/worth-store-application/src/historical_cursor/query_window.rs",
+        )
+    } else if name == "open_expired_fork_settlement" {
         (
             "query-fork-original-settlement",
             "workspaces/worth-query/crates/worth-query-publication/",
@@ -99,7 +132,7 @@ pub(super) fn ownership(name: &str) -> (&'static str, &'static str) {
     } else if matches!(name, "query_obligations_medium" | "admit_query_obligations") {
         (
             "query-home-obligations",
-            "workspaces/worth-store/crates/worth-store-application/",
+            "workspaces/worth-query/crates/worth-query-host/",
         )
     } else if matches!(
         name,
@@ -114,7 +147,7 @@ pub(super) fn ownership(name: &str) -> (&'static str, &'static str) {
     ) {
         (
             "query-home-dispatch",
-            "workspaces/worth-store/crates/worth-store-application/",
+            "workspaces/worth-query/crates/worth-query-host/",
         )
     } else if name == "WorthQueryInterimCheckpointRestore" {
         (

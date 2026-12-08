@@ -48,6 +48,7 @@ mod facade_reports;
 mod history_read;
 mod home;
 mod inspection_owner;
+mod journal_custody;
 mod live_open;
 mod local_setup;
 mod managed_index;

@@ -2,11 +2,8 @@
 use super::*;
 use worth_foundational::facade::{ApplicationHomeBinding, HomeProgramBinding};
 use worth_foundational_identities::facade::CanonicalDigestId;
-use worth_proof::AdmittedApplicationHomeBinding;
 use worth_query_execution_runtime::facade::ports::into_world_installation_resources;
-use worth_query_installation::facade::{
-    WorthQueryHomeBindingAdmission, WorthQueryHomeBindingDenial,
-};
+use worth_query_installation::facade::WorthQueryHomeBindingDenial;
 
 impl<Schema: ApplicationSchemaComposition, Program> PreparedHomeApplication<Schema, Program> {
     pub fn home_world_resources(
@@ -24,7 +21,7 @@ impl<Schema: ApplicationSchemaComposition, Program> PreparedHomeApplication<Sche
     pub fn admitted_home_binding(
         &self,
     ) -> Result<
-        AdmittedApplicationHomeBinding<WorthQueryHomeBindingAdmission>,
+        worth_foundational::facade::InstalledApplicationHomeBinding,
         WorthQueryHomeBindingDenial,
     > {
         self.state.admitted_home_binding()
@@ -35,7 +32,7 @@ impl<Schema: ApplicationSchemaComposition, Program> HomeApplicationState<Schema,
     pub(super) fn admitted_home_binding(
         &self,
     ) -> Result<
-        AdmittedApplicationHomeBinding<WorthQueryHomeBindingAdmission>,
+        worth_foundational::facade::InstalledApplicationHomeBinding,
         WorthQueryHomeBindingDenial,
     > {
         let installed = &self.installed;

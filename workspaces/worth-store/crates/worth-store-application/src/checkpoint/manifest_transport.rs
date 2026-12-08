@@ -67,7 +67,7 @@ pub(super) fn prepare(
     drop(payload);
     let descriptor =
         encode_anchored_extent_descriptor(length as u64, first, full.finalize().into());
-    let descriptor = frame_encoding::encode(descriptor.len(), request, |bytes| {
+    let descriptor = frame_encoding::encode_home_frame(descriptor.len(), request, |bytes| {
         bytes.extend_from_slice(&descriptor);
     })
     .map_err(Denial::Execution)?;

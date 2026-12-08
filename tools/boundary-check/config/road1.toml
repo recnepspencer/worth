@@ -461,12 +461,12 @@ forbidden_identifiers = ["SubstrateSeq", "GlobalRelationalWorld", "GlobalSnapsho
 guidance = "The branch catalog owns only branch references."
 
 [[source_identifier_denials]]
-root = "workspaces/worth-store/crates/worth-store-application/src/home_forks"
+root = "workspaces/worth-query/crates/worth-query-host/src/application_home/home_forks"
 forbidden_identifiers = ["SubstrateSeq", "GlobalRelationalWorld", "GlobalSnapshotReader"]
 guidance = "Fork custody has no ownership of global rows or their revisions."
 
 [[source_identifier_denials]]
-root = "workspaces/worth-store/crates/worth-store-application/src/home_branch_custody"
+root = "workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody"
 forbidden_identifiers = ["SubstrateSeq", "GlobalRelationalWorld", "GlobalSnapshotReader"]
 guidance = "Branch custody has no ownership of global rows or their revisions."
 
@@ -491,7 +491,7 @@ allowed_sources = [
   "worth-store",
   "worth-store-application",
   # court drives Signal through Store's SignalDurableMedium adapter.
-  "worth-store-court-application-replication",
+  "worth-store-court-application",
   "worth-store-court-recovery-runtime-replication-store-physical-blob-journeys",
   "worth-store-court-recovery-runtime-replication-store-physical-record-journeys-durability-admission",
   "worth-store-court-recovery-runtime-replication-store-physical-record-journeys-record-chunk-views",
@@ -500,9 +500,8 @@ allowed_sources = [
   "worth-store-court-store-replication-physical-record-journeys-physical-work",
   "worth-store-court-store-replication",
   "worth-store-testkit-store",
-  "worth-store-testkit-application-oracle",
 ]
-guidance = "physical Signal composition remains behind Store-owned construction ports; Store Application composes the actual InitialEmpty Signal/Bridge assembly, relocated courts consume vocabulary, and the application oracle retains its actual Signal owner"
+guidance = "physical Signal composition remains behind Store-owned construction ports; Store Application composes the actual InitialEmpty Signal/Bridge assembly, and Store courts consume vocabulary"
 
 [[dependency_denials]]
 workspace_manifest = "Cargo.toml"
@@ -516,15 +515,19 @@ guidance = "generic Signal cannot import Store composition or Store-owned physic
 workspace_manifest = "workspaces/worth-query/Cargo.toml"
 sources = []
 source_prefixes = ["worth-query"]
-exclude_sources = ["worth-query-host"]
+exclude_sources = [
+  "worth-query-host",
+  "worth-query-court-decl-host-application",
+  "worth-query-testkit-application-oracle",
+]
 forbidden_targets = []
 forbidden_target_prefixes = ["worth-store"]
-guidance = "M3 D1: only Query Host composes Store Application; other Query packages cannot import Store persistence or reconstruction authority"
+guidance = "Only Host composes Store Application in production. The closed application court and its oracle exercise that real boundary."
 
 [[source_dependency_allowlists]]
 workspace_manifest = "workspaces/worth-query/Cargo.toml"
 sources = ["worth-query-host"]
-allowed_targets = ["worth-query-admission", "worth-query-declaration", "worth-query-execution", "worth-query-installation", "worth-query-macros", "worth-query-publication", "worth-query-package-archive", "worth-query-decl", "worth-runtime-bridge", "worth-runtime-world", "worth-execution", "worth-harness", "worth-foundational", "worth-foundational-identities", "worth-proof", "worth-relational", "worth-store-application", "serde", "sha2"]
+allowed_targets = ["worth-query-admission", "worth-query-declaration", "worth-query-execution", "worth-query-installation", "worth-query-macros", "worth-query-publication", "worth-query-package-archive", "worth-query-decl", "worth-runtime-bridge", "worth-runtime-world", "worth-execution", "worth-harness", "worth-foundational", "worth-foundational-identities", "worth-proof", "worth-relational", "worth-store-application", "serde", "sha2", "getrandom"]
 guidance = "M3 D1: Host may compose only Store Application, never another Store implementation owner"
 
 [[source_identifier_denials]]
@@ -536,23 +539,11 @@ guidance = "M3 D1: only Host's application_home production composition names Sto
 [[dependency_denials]]
 workspace_manifest = "workspaces/worth-store/Cargo.toml"
 sources = []
-source_prefixes = ["worth-store"]
-exclude_sources = ["worth-store-application", "worth-store-testkit-application-oracle", "worth-store-court-application"]
+source_prefixes = []
+source_roots = ["workspaces/worth-store"]
 forbidden_targets = []
-forbidden_target_prefixes = ["worth-query"]
-guidance = "M3 D1: physical-only Store owners and courts stay Query-independent; application composition and its closed oracle own the application seam"
-
-[[dependency_denials]]
-workspace_manifest = "workspaces/worth-store/Cargo.toml"
-sources = ["worth-store-application"]
-forbidden_targets = ["worth-query-host"]
-guidance = "M3 D1: Store Application implements owner ports and cannot depend on its Host composition root"
-
-[[source_identifier_denials]]
-root = "workspaces/worth-store/crates/worth-store-application/src"
-exclude_paths = ["workspaces/worth-store/crates/worth-store-application/src/tests"]
-forbidden_identifiers = ["worth_query_testkit_installation"]
-guidance = "The genuine authored Query binding fixture is test-only and cannot supply production Home authority"
+forbidden_target_roots = ["workspaces/worth-query"]
+guidance = "Store packages depend only downward. Query Host composes the Store application ports."
 
 [[source_identifier_denials]]
 root = "workspaces/worth-store/crates/worth-store/src/physical_runtime/work"
@@ -737,8 +728,8 @@ guidance = "Store M4.4: window boundaries stay opaque in memory; only worth-stor
 [[source_identifier_denials]]
 root = "workspaces/worth-store/crates"
 exclude_paths = [
-  "workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/historical_cursors/boundary_sealing_fence.rs",
-  "workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/historical_cursors/m7_mutants_and_compile_fail.rs",
+  "workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/historical_cursors/boundary_sealing_fence.rs",
+  "workspaces/worth-query/crates/worth-query-court-decl-host-application/tests/worth_query_court_decl_host_application/process/application/historical_cursors/m7_mutants_and_compile_fail.rs",
 ]
 forbidden_identifiers = [
   "store_cursor_boundary",

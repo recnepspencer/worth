@@ -1,13 +1,13 @@
 //! Review branches without a live custody binding are retired on reopen.
 use super::*;
 use crate::application_home::branch_catalog::REVIEW_BRANCH_PREFIX;
+use crate::application_home::{
+    HomeBranchCustody, HomeBranchCustodyDenial, HomeReviewId, HomeReviewPhase,
+};
 use worth_query_execution::facade::application_home_integration::{
     home_product_branch, home_world_ports,
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
-use worth_store_application::{
-    HomeBranchCustody, HomeBranchCustodyDenial, HomeReviewId, HomeReviewPhase,
-};
 
 pub(super) fn abandoned<Schema: ApplicationSchema>(
     bootstrap: &WorthQueryBootstrapAdvancementPhase<'_>,

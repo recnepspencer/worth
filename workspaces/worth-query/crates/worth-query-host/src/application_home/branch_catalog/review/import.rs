@@ -10,6 +10,9 @@
 
 use std::collections::BTreeMap;
 
+use crate::application_home::{
+    HomeBranchAudit, HomeBranchCustodyDenial, HomeReviewImport, HomeReviewOpening, HomeReviewPhase,
+};
 use worth_foundational::facade::HomeIncarnationDomain;
 use worth_foundational::Sha256Digest;
 use worth_query_execution::facade::application_home_integration::{
@@ -27,9 +30,6 @@ use worth_query_package_archive::facade::{
     WorthQueryPackageArchiveLimits,
 };
 use worth_runtime_world::facade::ProductBranchObservation;
-use worth_store_application::{
-    HomeBranchAudit, HomeBranchCustodyDenial, HomeReviewImport, HomeReviewOpening, HomeReviewPhase,
-};
 
 use super::super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::super::decision::{operate, BranchOperation};
@@ -343,7 +343,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             resolutions: sides
                 .iter()
                 .map(|(index, choice)| {
-                    let bytes = worth_store_application::HomeReviewChoice::new(choice.bytes())
+                    let bytes = crate::application_home::HomeReviewChoice::new(choice.bytes())
                         .ok_or_else(forged)?;
                     Ok((*index, bytes))
                 })

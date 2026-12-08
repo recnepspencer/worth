@@ -134,4 +134,4 @@ pub use worth_runtime_world::facade::{
 pub(crate) use protection::admit_branch_from;
 pub(crate) use tags::tagged_branch;
 
-pub(crate) use worth_store_application::HomeUndoStepLabel;
+pub(crate) use crate::application_home::HomeUndoStepLabel;

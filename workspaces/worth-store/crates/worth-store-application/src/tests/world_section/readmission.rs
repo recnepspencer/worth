@@ -8,8 +8,6 @@ use worth_signal::facade::{SignalGraph, SignalRuntime};
 mod background_upkeep;
 #[path = "readmission/backlog_drainer.rs"]
 mod backlog_drainer;
-#[path = "readmission/branch_custody_checkpoint.rs"]
-mod branch_custody_checkpoint;
 #[path = "readmission/checkpoint_accounting.rs"]
 mod checkpoint_accounting;
 #[path = "readmission/checkpoint_predrain.rs"]
@@ -43,7 +41,7 @@ impl InvalidationSink for UnboundDelivery {
     }
 }
 fn native_request(location: &std::path::Path) -> crate::ApplicationHomeRequest {
-    let binding = worth_query_testkit_installation::facade::installation::application_home_binding::admitted_home_binding();
+    let binding = crate::tests::program::installed_binding();
     let build = worth_foundational::facade::ApplicationBuildIdentity::parse(
         "11111111-1111-4111-8111-111111111111",
     )
@@ -143,7 +141,7 @@ fn open_attached_home(
     directory: &tempfile::TempDir,
     execution: &ExecutionRequest<'_, '_>,
 ) -> WorldReadmittedApplicationHome<(), (), (), (), ()> {
-    let binding = worth_query_testkit_installation::facade::installation::application_home_binding::admitted_home_binding();
+    let binding = crate::tests::program::installed_binding();
     let build = worth_foundational::facade::ApplicationBuildIdentity::parse(
         "11111111-1111-4111-8111-111111111111",
     )

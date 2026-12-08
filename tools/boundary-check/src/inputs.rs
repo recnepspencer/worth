@@ -222,6 +222,11 @@ fn metadata(root: &Path, manifest: &str) -> Result<Metadata, String> {
 fn relativize(root: &Path, graph: &mut Metadata) {
     for package in &mut graph.packages {
         package.manifest_path = relative(root, &package.manifest_path);
+        for dependency in &mut package.dependencies {
+            if let Some(path) = &mut dependency.path {
+                *path = relative(root, path);
+            }
+        }
         for target in &mut package.targets {
             target.src_path = relative(root, &target.src_path);
         }
@@ -232,7 +237,7 @@ fn relative(root: &Path, name: &str) -> String {
         .to_string_lossy()
         .trim_start_matches(r"\\?\")
         .replace('\\', "/");
-    let name = name.replace('\\', "/");
+    let name = name.trim_start_matches(r"\\?\").replace('\\', "/");
     if name
         .to_lowercase()
         .starts_with(&format!("{}/", root.to_lowercase()))
@@ -274,6 +279,7 @@ fn decode_metadata(bytes: &[u8]) -> Result<Metadata, String> {
                 .map(|d| {
                     Ok(Dependency {
                         name: text(d, "name")?,
+                        path: d["path"].as_str().map(str::to_owned),
                         kind: d["kind"].as_str().map(str::to_owned),
                         req: text(d, "req")?,
                         uses_default_features: d["uses_default_features"]

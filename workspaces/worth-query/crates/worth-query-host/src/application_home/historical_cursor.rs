@@ -17,8 +17,8 @@ use worth_runtime_world::facade::{
 pub use worth_store_application::{
     AdmittedQueryWindowBinding, AdmittedQueryWindowPage, AdmittedQueryWindowSource,
     BorrowedHistoricalRow, DurableHistoricalBasisStore, HistoricalCursor, HistoricalCursorPage,
-    HistoricalCursorStream, MemoryHistoricalBasisStore, ReaderLoan, ReaderLoanGuard,
-    RetainedBasisToken, RetainedRevisionReceipt,
+    HistoricalCursorStream, HistoricalWindowRequest, MemoryHistoricalBasisStore, ReaderLoan,
+    ReaderLoanGuard, RetainedBasisToken, RetainedRevisionReceipt,
 };
 
 use super::WorthQueryApplicationHome;
@@ -390,3 +390,7 @@ where
         })
     }
 }
+
+mod window_transport;
+#[doc(hidden)]
+pub use window_transport::{admit_executed_historical_page, lower_window_request};

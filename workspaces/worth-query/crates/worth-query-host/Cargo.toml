@@ -9,6 +9,7 @@ description = "Query host audience facade over the production authority graph."
 publish = false
 
 [dependencies]
+getrandom = "0.4"
 serde.workspace = true
 sha2.workspace = true
 worth-relational = { path = "../../../../crates/worth-relational" }
@@ -39,6 +40,3 @@ worth-relational = { path = "../../../../crates/worth-relational" }
 
 [lints]
 workspace = true
-
-[lib]
-test = false

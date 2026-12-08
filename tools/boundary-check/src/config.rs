@@ -3,6 +3,9 @@ use serde::ser::{SerializeStruct, Serializer};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+mod metadata;
+pub use metadata::{Dependency, Edge, Kind, Metadata, Node, Package, Resolve, Target};
+
 pub const CONFIG: &str = "tools/boundary-check/config/";
 pub fn workspace_manifest(directory: &str) -> String {
     if directory == "." {
@@ -202,8 +205,10 @@ pub fn validate_policy(config: &toml::Value) -> Result<(), String> {
             }
             for key in [
                 "source_prefixes",
+                "source_roots",
                 "exclude_sources",
                 "forbidden_target_prefixes",
+                "forbidden_target_roots",
                 "exclude_paths",
                 "forbidden_identifier_fragments",
             ] {
@@ -341,53 +346,6 @@ mod tests {
         }
     }
 }
-#[derive(Default)]
-pub struct Metadata {
-    pub packages: Vec<Package>,
-    pub workspace_members: Vec<String>,
-    pub resolve: Option<Resolve>,
-}
-#[derive(Default)]
-pub struct Package {
-    pub id: String,
-    pub name: String,
-    pub manifest_path: String,
-    pub dependencies: Vec<Dependency>,
-    pub targets: Vec<Target>,
-}
-#[derive(Default)]
-pub struct Dependency {
-    pub name: String,
-    pub kind: Option<String>,
-    pub req: String,
-    pub uses_default_features: bool,
-    pub features: Vec<String>,
-}
-#[derive(Default)]
-pub struct Target {
-    pub name: String,
-    pub kind: Vec<String>,
-    pub src_path: String,
-}
-#[derive(Default)]
-pub struct Resolve {
-    pub nodes: Vec<Node>,
-}
-#[derive(Default)]
-pub struct Node {
-    pub id: String,
-    pub deps: Vec<Edge>,
-}
-#[derive(Default)]
-pub struct Edge {
-    pub pkg: String,
-    pub dep_kinds: Vec<Kind>,
-}
-#[derive(Default)]
-pub struct Kind {
-    pub kind: Option<String>,
-}
-
 impl Serialize for Diagnostic {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut state = serializer.serialize_struct("Diagnostic", 4)?;

@@ -1,5 +1,5 @@
 // proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:35-47 sha256:3911f397e4fc06789d04c8ffd094631bd12f2c0ad9a26f91dec1227435f6b944
-// proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:79-95 sha256:54abe99c134237c3d3356f9713aedf5a37734e66521b9fc309547934cca156e8
+// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/ledger_check.rs:79-95 sha256:54abe99c134237c3d3356f9713aedf5a37734e66521b9fc309547934cca156e8
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/review_packet.rs:204-222 sha256:b8ec597b6940cae2139eb7f20c16ef0878eb46c0e3c4735b6c471e3914184c7a
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/review/materialization.rs:167-187 sha256:33476af2d03f4bcb37a40955bac77fa7883cab8c435918a7e4c92fc87678afad
 // proof-mirror: crates/worth-runtime-world/src/branch/movement.rs:173-185 sha256:b5a8b8f49ed13bcbc69cbe2a5a06089148bde77304dc08aab327b3a54f855943

@@ -8,7 +8,7 @@ impl<Schema, Program> super::super::runtime::WorthQueryApplicationHome<Schema, P
         self.directory
             .as_ref()
             .expect("this physical control requires a Directory Home")
-            .query_dispatch_journal_operation()
+            .query_journal(worth_store_application::QueryJournalStreamId::Dispatch)
             .stop_next_prepared_publication_for_test();
     }
 }
@@ -24,16 +24,17 @@ pub(super) fn readmit<Schema: ApplicationSchemaComposition, Program: 'static>(
     phase: &WorthQueryBootstrapAdvancementPhase<'_>,
     query: ReadmittedHomeQueryService<Schema, Program>,
     home: DirectoryHome,
+    journals: &super::super::HomeQueryJournalOwners,
     environments: &std::sync::Arc<crate::application_home::environment_fork::EnvironmentForks>,
 ) -> Result<
     CustodyReadmitted<AdmittedHomeCustody<Schema, Program>>,
     WorthQueryApplicationHomeOpenRefused<Schema, Program>,
 > {
     let request = phase.execution_request();
-    let obligations = home.query_obligations_medium();
-    let material = home.query_corrections_medium();
+    let obligations = journals.query_obligations_medium();
+    let material = journals.query_corrections_medium();
     let dispatch = super::super::dispatch_journal::HomeQueryDispatchMedium::over(
-        home.query_dispatch_journal_operation(),
+        journals.query_dispatch_journal_operation(),
     );
     // Before any recovered effect is read, every branch a fork owns is governed.
     let governance = environments
@@ -51,8 +52,10 @@ pub(super) fn readmit<Schema: ApplicationSchemaComposition, Program: 'static>(
                 .readmit_review_frontiers(&request)
                 .map_err(HomeCustodyReadmissionDenial::BranchCustody)
         })
-        .and_then(|()| super::redo_custody::reconcile(&home, &request))
-        .and_then(|()| navigation_audit::reconcile(&home, &request))
+        .and_then(|()| {
+            super::redo_custody::reconcile(&home, environments.branch_custody(), &request)
+        })
+        .and_then(|()| navigation_audit::reconcile(&home, environments.branch_custody(), &request))
         .and_then(|()| {
             query
                 .install_environments(std::sync::Arc::clone(environments) as _)
@@ -96,7 +99,7 @@ pub(super) fn readmit<Schema: ApplicationSchemaComposition, Program: 'static>(
             ));
         }
     };
-    match admit_to_home(&query, &home, &request) {
+    match admit_to_home(&query, journals, &request) {
         Ok(()) => Ok(CustodyReadmitted::from_owner(AdmittedHomeCustody {
             query,
             home,
@@ -119,13 +122,14 @@ pub(super) fn readmit<Schema: ApplicationSchemaComposition, Program: 'static>(
 /// The Home accepts each Query owner's decoded prefix only as its actual journal head.
 fn admit_to_home<Schema: ApplicationSchemaComposition, Program: 'static>(
     query: &ReadmittedHomeQueryService<Schema, Program>,
-    home: &DirectoryHome,
+    journals: &super::super::HomeQueryJournalOwners,
     request: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<(), HomeCustodyReadmissionDenial> {
     let material = query
         .correction_material_admission()
         .expect("successful Query material admission retains its exact proof");
-    home.admit_query_corrections(material, request)
+    journals
+        .admit_query_corrections(material, request)
         .map_err(|cause| {
             HomeCustodyReadmissionDenial::Query(
                 QueryHomeCustodyReadmissionDenial::CorrectionMaterial(cause),
@@ -134,7 +138,8 @@ fn admit_to_home<Schema: ApplicationSchemaComposition, Program: 'static>(
     let obligations = query
         .program_support_admission()
         .expect("successful Query admission retains its proof");
-    home.admit_query_obligations(obligations, request)
+    journals
+        .admit_query_obligations(obligations, request)
         .map_err(|cause| {
             HomeCustodyReadmissionDenial::Query(QueryHomeCustodyReadmissionDenial::ProgramSupport(
                 cause,
@@ -143,6 +148,7 @@ fn admit_to_home<Schema: ApplicationSchemaComposition, Program: 'static>(
     let dispatch = query
         .dispatch_custody_admission()
         .expect("successful Query admission retains its dispatch proof");
-    home.admit_query_dispatch(dispatch, request)
+    journals
+        .admit_query_dispatch(dispatch, request)
         .map_err(HomeCustodyReadmissionDenial::DispatchJournal)
 }

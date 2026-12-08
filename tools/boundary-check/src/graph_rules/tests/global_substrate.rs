@@ -36,8 +36,8 @@ fn global_substrate_dependency_firewall() {
 fn branch_and_global_owners_reject_each_others_identifiers() {
     let paths = [
         ("workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/contract.rs", "GlobalRelationalWorld"),
-        ("workspaces/worth-store/crates/worth-store-application/src/home_forks/contract.rs", "GlobalSnapshotReader"),
-        ("workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/contract.rs", "SubstrateSeq"),
+        ("workspaces/worth-query/crates/worth-query-host/src/application_home/home_forks/contract.rs", "GlobalSnapshotReader"),
+        ("workspaces/worth-query/crates/worth-query-host/src/application_home/home_branch_custody/contract.rs", "SubstrateSeq"),
         ("crates/worth-runtime-world/src/global_relational/contract.rs", "MergeSession"),
     ];
     for (path, forbidden) in paths {
