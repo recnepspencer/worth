@@ -117,7 +117,14 @@ impl PreparedSeal {
         provider.fill_random(salt.as_mut())?;
         let digest = SecretDigest::commit(&salt, &input.plaintext);
         let mut payload = Zeroizing::new([salt.as_slice(), &input.plaintext].concat());
-        encrypt(provider, binding, self.version, (&self.key, &self.wrapped), digest, &mut payload)
+        encrypt(
+            provider,
+            binding,
+            self.version,
+            (&self.key, &self.wrapped),
+            digest,
+            &mut payload,
+        )
     }
 }
 
@@ -157,7 +164,15 @@ pub fn rotate_secret(
     }
     let wrapped = provider.wrap_key(binding.scope, version, &key)?;
     let digest = envelope.summary().digest();
-    encrypt(provider, binding, version, (&key, &wrapped), digest, &mut payload).map(Some)
+    encrypt(
+        provider,
+        binding,
+        version,
+        (&key, &wrapped),
+        digest,
+        &mut payload,
+    )
+    .map(Some)
 }
 
 fn open(
@@ -183,7 +198,9 @@ fn open(
             Tag::from_slice(tag),
         )
         .map_err(|_| Error::SecretTampered)?;
-    let (salt, plaintext) = payload.split_first_chunk::<32>().ok_or(Error::SecretTampered)?;
+    let (salt, plaintext) = payload
+        .split_first_chunk::<32>()
+        .ok_or(Error::SecretTampered)?;
     if SecretDigest::commit(salt, plaintext) != summary.digest() {
         return Err(Error::SecretTampered);
     }

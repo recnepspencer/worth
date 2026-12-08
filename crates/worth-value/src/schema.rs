@@ -101,7 +101,9 @@ impl SchemaDescriptor {
         for (field, slot) in self.fields.iter().zip(row) {
             let reason = match slot {
                 None if !field.optional => "required field is absent",
-                Some(value) if value.kind() != field.kind => "value kind differs from the declared kind",
+                Some(value) if value.kind() != field.kind => {
+                    "value kind differs from the declared kind"
+                }
                 _ => continue,
             };
             return Err(Error::SchemaMismatch {

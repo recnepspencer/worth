@@ -62,7 +62,9 @@ pub(super) fn from_registry_query(export: &str) -> Result<TimeZone, Denial> {
 
 /// The registry's bias is minutes west of UTC (`UTC = local + bias`).
 fn offset_east(bias: i32, extra: i32) -> Result<UtcOffset, Denial> {
-    let minutes_west = bias.checked_add(extra).ok_or(Denial::OutOfRange { what: "UTC offset" })?;
+    let minutes_west = bias
+        .checked_add(extra)
+        .ok_or(Denial::OutOfRange { what: "UTC offset" })?;
     let seconds_east = minutes_west
         .checked_mul(-60)
         .ok_or(Denial::OutOfRange { what: "UTC offset" })?;

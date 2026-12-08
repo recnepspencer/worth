@@ -115,7 +115,8 @@ impl FromStr for Decimal {
         {
             return Err(invalid);
         }
-        let scale = u8::try_from(fraction.len()).map_err(|_| Error::OutOfRange { what: "decimal" })?;
+        let scale =
+            u8::try_from(fraction.len()).map_err(|_| Error::OutOfRange { what: "decimal" })?;
         let mut coefficient: i128 = 0;
         for byte in integer.bytes().chain(fraction.bytes()) {
             coefficient = coefficient

@@ -70,9 +70,19 @@ impl fmt::Debug for DataKey {
 pub trait KeyProvider: Send + Sync {
     fn active_version(&self, scope: &KmsScope) -> Result<KeyVersion, Error>;
 
-    fn wrap_key(&self, scope: &KmsScope, version: KeyVersion, key: &DataKey) -> Result<Vec<u8>, Error>;
+    fn wrap_key(
+        &self,
+        scope: &KmsScope,
+        version: KeyVersion,
+        key: &DataKey,
+    ) -> Result<Vec<u8>, Error>;
 
-    fn unwrap_key(&self, scope: &KmsScope, version: KeyVersion, wrapped: &[u8]) -> Result<DataKey, Error>;
+    fn unwrap_key(
+        &self,
+        scope: &KmsScope,
+        version: KeyVersion,
+        wrapped: &[u8],
+    ) -> Result<DataKey, Error>;
 
     /// Fills `out` with cryptographically secure random bytes.
     fn fill_random(&self, out: &mut [u8]) -> Result<(), Error>;

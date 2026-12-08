@@ -8,7 +8,10 @@
 //! crate's property tests.
 
 #![allow(unexpected_cfgs)]
-#![allow(clippy::unnecessary_cast, reason = "the verifier reasons about explicit widths")]
+#![allow(
+    clippy::unnecessary_cast,
+    reason = "the verifier reasons about explicit widths"
+)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

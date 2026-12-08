@@ -45,10 +45,13 @@ impl<'a> KeyReader<'a> {
     }
 
     fn take<const N: usize>(&mut self) -> Result<[u8; N], Error> {
-        let (head, rest) = self.bytes.split_first_chunk::<N>().ok_or(Error::Truncated {
-            needed: N,
-            available: self.bytes.len(),
-        })?;
+        let (head, rest) = self
+            .bytes
+            .split_first_chunk::<N>()
+            .ok_or(Error::Truncated {
+                needed: N,
+                available: self.bytes.len(),
+            })?;
         self.bytes = rest;
         Ok(*head)
     }
@@ -76,6 +79,22 @@ impl<'a> KeyReader<'a> {
 }
 
 /// Key bytes known to hold a `T`; ordered exactly like `T`.
+///
+/// Column bytes are never key bytes:
+///
+/// ```compile_fail
+/// let key: worth_value::KeyBytes<u64> = worth_value::encode_column(&5u64).unwrap();
+/// ```
+///
+/// ```compile_fail
+/// let column = worth_value::encode_key(&5u64);
+/// let _: u64 = worth_value::decode_column(&column).unwrap();
+/// ```
+///
+/// ```
+/// let key = worth_value::encode_key(&5u64);
+/// assert_eq!(worth_value::decode_key::<u64>(key.as_bytes()).unwrap(), 5);
+/// ```
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct KeyBytes<T> {
     bytes: Vec<u8>,

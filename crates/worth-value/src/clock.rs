@@ -46,7 +46,10 @@ pub struct SystemClock {
 }
 
 impl SystemClock {
-    #[allow(clippy::disallowed_methods, reason = "SystemClock is the sanctioned OS time reader")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "SystemClock is the sanctioned OS time reader"
+    )]
     pub fn new() -> Self {
         Self {
             origin: Instant::now(),
@@ -61,19 +64,29 @@ impl Default for SystemClock {
 }
 
 impl Clock for SystemClock {
-    #[allow(clippy::disallowed_methods, reason = "SystemClock is the sanctioned OS time reader")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "SystemClock is the sanctioned OS time reader"
+    )]
     fn monotonic(&self) -> MonotonicInstant {
         let elapsed = self.origin.elapsed().as_nanos();
         MonotonicInstant(u64::try_from(elapsed).unwrap_or(u64::MAX))
     }
 
-    #[allow(clippy::disallowed_methods, reason = "SystemClock is the sanctioned OS time reader")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "SystemClock is the sanctioned OS time reader"
+    )]
     fn wall(&self) -> Result<Timestamp, Error> {
-        let since_epoch = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| Error::OutOfRange { what: "system wall clock" })?;
-        let micros = i64::try_from(since_epoch.as_micros())
-            .map_err(|_| Error::OutOfRange { what: "system wall clock" })?;
+        let since_epoch =
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|_| Error::OutOfRange {
+                    what: "system wall clock",
+                })?;
+        let micros = i64::try_from(since_epoch.as_micros()).map_err(|_| Error::OutOfRange {
+            what: "system wall clock",
+        })?;
         Ok(Timestamp::from_unix_micros(micros))
     }
 }
@@ -95,7 +108,9 @@ impl ManualClock {
 
     /// Advances both readings by `by`.
     pub fn advance(&self, by: Duration) -> Result<(), Error> {
-        let overflow = Error::OutOfRange { what: "manual clock" };
+        let overflow = Error::OutOfRange {
+            what: "manual clock",
+        };
         let nanos = u64::try_from(by.as_nanos()).map_err(|_| overflow.clone())?;
         let micros = i64::try_from(by.as_micros()).map_err(|_| overflow.clone())?;
         let current = self.monotonic.load(Ordering::SeqCst);
@@ -114,6 +129,8 @@ impl Clock for ManualClock {
     }
 
     fn wall(&self) -> Result<Timestamp, Error> {
-        Ok(Timestamp::from_unix_micros(self.wall_micros.load(Ordering::SeqCst)))
+        Ok(Timestamp::from_unix_micros(
+            self.wall_micros.load(Ordering::SeqCst),
+        ))
     }
 }

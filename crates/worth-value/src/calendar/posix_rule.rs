@@ -315,8 +315,7 @@ fn west_to_east(seconds_west: i64) -> Result<UtcOffset, Denial> {
 fn year_of(local_second: i64) -> i32 {
     let days = local_second.div_euclid(SECONDS_PER_DAY);
     let days = i32::try_from(days).unwrap_or(if days < 0 { i32::MIN } else { i32::MAX });
-    CivilDate::from_days_since_unix_epoch(days).to_ymd()
-    .0
+    CivilDate::from_days_since_unix_epoch(days).to_ymd().0
 }
 
 fn is_leap(year: i32) -> bool {

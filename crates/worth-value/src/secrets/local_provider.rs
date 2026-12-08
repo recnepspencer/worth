@@ -34,7 +34,9 @@ impl LocalKmsProvider {
         if version <= state.active {
             return Err(Error::KeyScopeDenied);
         }
-        state.keys.insert(version, Some(DataKey::from_bytes(master)));
+        state
+            .keys
+            .insert(version, Some(DataKey::from_bytes(master)));
         state.active = version;
         Ok(())
     }
@@ -70,22 +72,39 @@ impl KeyProvider for LocalKmsProvider {
         Ok(self.0.read().map_err(|_| Error::KeyUnavailable)?.active)
     }
 
-    fn wrap_key(&self, scope: &KmsScope, version: KeyVersion, key: &DataKey) -> Result<Vec<u8>, Error> {
+    fn wrap_key(
+        &self,
+        scope: &KmsScope,
+        version: KeyVersion,
+        key: &DataKey,
+    ) -> Result<Vec<u8>, Error> {
         let mut nonce = [0; 24];
         self.fill_random(&mut nonce)?;
         self.with_cipher(version, |cipher| {
             let mut body = Zeroizing::new(*key.expose());
             let tag = cipher
-                .encrypt_in_place_detached((&nonce).into(), &wrap_data(scope, version), body.as_mut())
+                .encrypt_in_place_detached(
+                    (&nonce).into(),
+                    &wrap_data(scope, version),
+                    body.as_mut(),
+                )
                 .map_err(|_| Error::KeyUnavailable)?;
             Ok([nonce.as_slice(), body.as_slice(), tag.as_slice()].concat())
         })
     }
 
-    fn unwrap_key(&self, scope: &KmsScope, version: KeyVersion, wrapped: &[u8]) -> Result<DataKey, Error> {
-        let (nonce, rest) = wrapped.split_first_chunk::<24>().ok_or(Error::SecretTampered)?;
+    fn unwrap_key(
+        &self,
+        scope: &KmsScope,
+        version: KeyVersion,
+        wrapped: &[u8],
+    ) -> Result<DataKey, Error> {
+        let (nonce, rest) = wrapped
+            .split_first_chunk::<24>()
+            .ok_or(Error::SecretTampered)?;
         let (encrypted, tag) = rest.split_last_chunk::<16>().ok_or(Error::SecretTampered)?;
-        let mut key = Zeroizing::new(<[u8; 32]>::try_from(encrypted).map_err(|_| Error::SecretTampered)?);
+        let mut key =
+            Zeroizing::new(<[u8; 32]>::try_from(encrypted).map_err(|_| Error::SecretTampered)?);
         self.with_cipher(version, |cipher| {
             cipher
                 .decrypt_in_place_detached(

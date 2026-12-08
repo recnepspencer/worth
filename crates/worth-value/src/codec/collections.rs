@@ -70,7 +70,10 @@ impl<T: WorthBinaryValue, const N: usize> WorthBinaryValue for [T; N] {
             width <= InlineBytes::MAXIMUM_LENGTH,
             "WorthBinaryValue array exceeds InlineBytes::MAXIMUM_LENGTH"
         );
-        assert!(N <= u16::MAX as usize, "WorthBinaryValue arrays hold at most 65535 items");
+        assert!(
+            N <= u16::MAX as usize,
+            "WorthBinaryValue arrays hold at most 65535 items"
+        );
         width
     };
 
@@ -146,7 +149,10 @@ impl<K: WorthBinaryValue + Ord, V: WorthBinaryValue> WorthBinaryValue for BTreeM
         let mut entries = BTreeMap::new();
         for _ in 0..count {
             let key: K = input.read()?;
-            if entries.last_key_value().is_some_and(|(last, _)| *last >= key) {
+            if entries
+                .last_key_value()
+                .is_some_and(|(last, _)| *last >= key)
+            {
                 return Err(Error::NonCanonical {
                     reason: "map keys are not strictly ascending",
                 });

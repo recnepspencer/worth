@@ -50,13 +50,13 @@ mod value;
 pub use calendar::{TimeZone, UtcOffset};
 pub use clock::{Clock, ManualClock, MonotonicInstant, SystemClock};
 pub use codec::{
-    decode_column, decode_key, encode_column, encode_key, ColumnBytes, ColumnReader,
-    ColumnWriter, KeyBytes, KeyReader, KeyWriter, OrderedKey, TypeFingerprint, WorthBinaryValue,
+    decode_column, decode_key, encode_column, encode_key, ColumnBytes, ColumnReader, ColumnWriter,
+    KeyBytes, KeyReader, KeyWriter, OrderedKey, TypeFingerprint, WorthBinaryValue,
 };
 pub use error::Error;
 pub use scalar::{
-    BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, Decimal, InlineBytes,
-    PersistentNameId, Timestamp,
+    BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, Decimal, InlineBytes, PersistentNameId,
+    Timestamp,
 };
 pub use schema::{FieldDescriptor, SchemaDescriptor};
 pub use secrets::{

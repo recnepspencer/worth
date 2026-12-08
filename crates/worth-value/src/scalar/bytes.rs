@@ -18,6 +18,31 @@ impl InlineBytes {
         Ok(Self(bytes))
     }
 
+    /// Copies a fixed-size array, checking its length when the program is
+    /// compiled. An array longer than [`Self::MAXIMUM_LENGTH`] does not build:
+    ///
+    /// ```compile_fail
+    /// use worth_value::InlineBytes;
+    /// let oversized: fn(&[u8; InlineBytes::MAXIMUM_LENGTH + 1]) -> InlineBytes =
+    ///     InlineBytes::from_array;
+    /// ```
+    ///
+    /// ```
+    /// use worth_value::InlineBytes;
+    /// let largest: fn(&[u8; InlineBytes::MAXIMUM_LENGTH]) -> InlineBytes =
+    ///     InlineBytes::from_array;
+    /// assert_eq!(InlineBytes::from_array(&[1, 2, 3]).as_bytes(), &[1, 2, 3]);
+    /// ```
+    pub fn from_array<const N: usize>(bytes: &[u8; N]) -> Self {
+        const {
+            assert!(
+                N <= Self::MAXIMUM_LENGTH,
+                "InlineBytes holds at most MAXIMUM_LENGTH bytes"
+            )
+        };
+        Self(bytes.to_vec())
+    }
+
     /// Checks a wire length before a decoder allocates.
     pub const fn admit_length(length: usize) -> Result<(), Error> {
         if length > Self::MAXIMUM_LENGTH {

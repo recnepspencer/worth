@@ -148,7 +148,9 @@ impl WorthBinaryValue for CivilDate {
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        Ok(Self::from_days_since_unix_epoch(i32::from_le_bytes(input.take_array()?)))
+        Ok(Self::from_days_since_unix_epoch(i32::from_le_bytes(
+            input.take_array()?,
+        )))
     }
 }
 
@@ -162,7 +164,9 @@ impl WorthBinaryValue for Timestamp {
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        Ok(Self::from_unix_micros(i64::from_le_bytes(input.take_array()?)))
+        Ok(Self::from_unix_micros(i64::from_le_bytes(
+            input.take_array()?,
+        )))
     }
 }
 

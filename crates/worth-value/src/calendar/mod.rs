@@ -47,7 +47,9 @@ impl UtcOffset {
         let shifted = instant
             .unix_micros()
             .checked_add(i64::from(self.seconds_east) * MICROS_PER_SECOND)
-            .ok_or(Error::OutOfRange { what: "local instant" })?;
+            .ok_or(Error::OutOfRange {
+                what: "local instant",
+            })?;
         Ok(Timestamp::from_unix_micros(shifted).utc_date())
     }
 }

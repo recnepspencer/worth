@@ -25,6 +25,21 @@ pub trait WorthBinaryValue: Sized {
 }
 
 /// Accumulates one value's column bytes.
+///
+/// A type that could encode to no bytes at all does not build, so no length
+/// prefix can claim unbounded work over an empty input:
+///
+/// ```compile_fail
+/// use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
+/// struct Nothing;
+/// impl WorthBinaryValue for Nothing {
+///     const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("acme.nothing", 1);
+///     const MIN_WIRE_BYTES: usize = 0;
+///     fn encode(&self, _: &mut ColumnWriter) -> Result<(), Error> { Ok(()) }
+///     fn decode(_: &mut ColumnReader<'_>) -> Result<Self, Error> { Ok(Nothing) }
+/// }
+/// worth_value::encode_column(&Nothing).unwrap();
+/// ```
 #[derive(Debug, Default)]
 pub struct ColumnWriter {
     bytes: Vec<u8>,
@@ -104,10 +119,11 @@ impl<'a> ColumnReader<'a> {
     }
 
     pub(crate) fn take(&mut self, length: usize) -> Result<&'a [u8], Error> {
-        let end = kernel::checked_span(self.at, length, self.bytes.len()).ok_or(Error::Truncated {
-            needed: length,
-            available: self.remaining(),
-        })?;
+        let end =
+            kernel::checked_span(self.at, length, self.bytes.len()).ok_or(Error::Truncated {
+                needed: length,
+                available: self.remaining(),
+            })?;
         let taken = &self.bytes[self.at..end];
         self.at = end;
         Ok(taken)

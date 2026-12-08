@@ -75,7 +75,9 @@ impl ValueKind {
         Self::ALL
             .get(usize::from(tag))
             .copied()
-            .ok_or(Error::UnknownTag { tag: u16::from(tag) })
+            .ok_or(Error::UnknownTag {
+                tag: u16::from(tag),
+            })
     }
 }
 
