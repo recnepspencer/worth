@@ -77,13 +77,15 @@ fn ui_and_formal_products_select_compile_fail_and_oracle_prefixes() {
     let ui = TestPlan::build(&TestProduct::Ui, workspace_root()).unwrap();
     let ui_command = nextest(&ui).arguments().join(" ");
     assert!(ui_command.contains("binary_id(=worth-store-court-store-replication-physical-record-journeys-physical-work::worth_store_court_store_replication_physical_record_journeys_physical_work)"));
-    assert!(ui_command.contains(" & (test(/^compile_fail::/))"));
+    assert!(ui_command.contains(
+        "binary_id(=worth-store-court-durability::worth_store_court_durability) & (test(/^compile_fail::/))"
+    ));
     assert!(!ui_command.contains(" & (test(/^process::/))"));
 
     let formal = ci_plan(CiTestLane::Formal, None);
     let formal_command = nextest(&formal).arguments().join(" ");
     assert!(formal_command.contains(
-        "binary_id(=worth-store-court-physical-format::worth_store_court_physical_format) & (test(/^oracle::/))"
+        "binary_id(=worth-store-court-durability::worth_store_court_durability) & (test(/^oracle::/))"
     ));
     assert!(formal_command.contains(" & (test(/^oracle::/))"));
     assert!(!formal_command.contains(" & (test(/^compile_fail::/))"));

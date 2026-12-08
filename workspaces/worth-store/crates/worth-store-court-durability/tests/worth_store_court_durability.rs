@@ -8,6 +8,10 @@ extern crate worth_store_testkit_store;
 static ALLOCATOR: &stats_alloc::StatsAlloc<std::alloc::System> =
     worth_store_testkit_store::allocation_probe::physical_record_journeys::ALLOCATOR;
 
+#[path = "worth_store_court_durability/compile_fail/mod.rs"]
+mod compile_fail;
+#[path = "worth_store_court_durability/format_vectors/mod.rs"]
+mod format_vectors;
 #[path = "worth_store_court_durability/oracle/mod.rs"]
 mod oracle;
 #[path = "worth_store_court_durability/physical_durability_fixtures/mod.rs"]

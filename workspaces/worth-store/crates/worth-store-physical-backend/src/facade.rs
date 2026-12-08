@@ -106,11 +106,6 @@ pub use crate::filesystem_media::{
     SynchronizedStagedNamespaceFile, TruncateRequest, VisibleNamespaceDeletion,
     MAX_DIRECTORY_BATCH_ENTRIES,
 };
-pub use crate::heavy_fixture::{
-    cleanup_heavy_fixture_materialization, preflight_heavy_fixture_directory,
-    HeavyFixtureBackendProfile, HeavyFixtureCleanupReceipt, HeavyFixtureDiskPreflightReceipt,
-    HeavyFixtureMaterializationDirectory, HeavyFixtureTempFileMaterialization,
-};
 pub use crate::io_capability::{
     reject_certification_only_evidence, reject_copied_qualification_row,
     reject_environment_variable, reject_raw_backend_label, reject_raw_config_string,
@@ -123,11 +118,6 @@ pub use crate::io_capability::{
     BackendCapabilitySupportSet, BackendMediaAssumptionSet, BackendRebindTriggers,
     BackendTargetProfile, CapabilityConfidenceLimits, CapabilityConfidenceScope,
     CapabilityEvidenceClass, CapabilityResidualRisk, PhysicalBackendCapabilityAdmissionAuthority,
-};
-pub use crate::offline_media::{
-    OfflineMediaClosureEntry, OfflineMediaConsistencyBasis, OfflineMediaConsistencyBasisDenial,
-    OfflineMediaFileIdentity, OfflineMediaReadDenial, OfflineMediaReadObservation,
-    ReadOnlyOfflineMediaCapability,
 };
 
 #[cfg(feature = "store-runtime-owner")]

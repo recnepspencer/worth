@@ -50,7 +50,7 @@ fn file_sync_counters_partition_completed_flushes_by_strength() {
 fn production_qualification_declines_a_distinct_ordering_barrier() {
     let parent = tempfile::tempdir().unwrap();
     let request = FilesystemQualificationRequest::production(
-        &parent.path().join("store"),
+        parent.path().join("store"),
         FilesystemAccessPosture::CoordinatedServiceAccount,
     );
     let TransitionOutcome::Success(media) = FilesystemMediaOwner::qualify(request).into_raw()

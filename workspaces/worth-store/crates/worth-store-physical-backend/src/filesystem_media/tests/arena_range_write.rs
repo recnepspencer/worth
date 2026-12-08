@@ -21,7 +21,7 @@ fn arena_creation_extension_and_reuse_preserve_every_outside_byte() {
     let arenas = records.child("arenas").unwrap();
     tree.create_directory(&arenas).unwrap();
     let logical = RecordArtifactFile::ExtentArena { arena: 1 };
-    let physical = arenas.file(&logical.file_name()).unwrap();
+    let physical = arenas.file(logical.file_name()).unwrap();
     let creation = match tree.write_new_exact(
         &physical,
         ArtifactNewWriteRange::at(16, 8).unwrap(),

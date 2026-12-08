@@ -45,10 +45,9 @@ struct InventoryFingerprint {
 impl InventoryFingerprint {
     fn add(&mut self, digest: [u8; 32]) {
         self.entries += 1;
-        for (sum, bytes) in self.sum.iter_mut().zip(digest.chunks_exact(8)) {
-            *sum = sum.wrapping_add(u64::from_le_bytes(
-                bytes.try_into().expect("eight-byte word"),
-            ));
+        let (words, _) = digest.as_chunks::<8>();
+        for (sum, bytes) in self.sum.iter_mut().zip(words) {
+            *sum = sum.wrapping_add(u64::from_le_bytes(*bytes));
         }
     }
 }

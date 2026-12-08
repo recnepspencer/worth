@@ -1,8 +1,9 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;
 
 use worth_store_physical_format::store_namespace::StoreNamespaceRelativeRole;
 
+use super::owner_local_identity::next_identity;
 use super::{
     AdmittedStoreNamespace, ArtifactFamilyDirectory, MediaOwnerIdentity, MutationOwnerObservation,
     MutationOwnershipDenial, MutationOwnershipLease, NamespaceConfinementDenial, StagingDirectory,
@@ -80,13 +81,13 @@ impl FilesystemMediaOwner {
     #[cfg(feature = "certification-test-authority")]
     pub fn certification_fail_next_removal_directory_sync(&self) {
         self.fail_next_removal_directory_sync
-            .store(true, Ordering::Relaxed);
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     #[cfg(feature = "certification-test-authority")]
     pub(super) fn take_removal_directory_sync_failure(&self) -> bool {
         self.fail_next_removal_directory_sync
-            .swap(false, Ordering::Relaxed)
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Admits one mutation without paths after closing both handle caches.
@@ -304,13 +305,4 @@ impl FilesystemMediaOwner {
             NamespaceParent::Staging => Some(self.staging().handle()),
         }
     }
-}
-
-/// Issues the counter's current value and advances it; `None` once exhausted.
-fn next_identity(counter: &AtomicU64) -> Option<u64> {
-    counter
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-            current.checked_add(1)
-        })
-        .ok()
 }
