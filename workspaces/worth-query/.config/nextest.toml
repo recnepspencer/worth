@@ -172,7 +172,19 @@ filter = 'binary_id(=worth-query-court-decl-host-application::worth_query_court_
 slow-timeout = { period = "60s", terminate-after = 10, grace-period = "0s" }
 
 [[profile.integration.overrides]]
-filter = 'binary_id(=worth-query-court-decl-host-application::worth_query_court_decl_host_application)'
+# The named sweeps inherit their longer default overrides.
+filter = '''
+binary_id(=worth-query-court-decl-host-application::worth_query_court_decl_host_application) & not (
+    test(media_fault_sweep::host_mutation_media_fault_sweep) +
+    test(media_fault_ops::host_checkpoint_media_fault_sweep) +
+    test(media_fault_ops::host_continuation_media_fault_sweep) +
+    test(=process::relational::relational_home::media_sweep::every_media_operation_of_a_checkpoint_replacement_recovers) +
+    test(=process::relational::relational_home::media_sweep::every_media_operation_of_the_first_checkpoint_recovers) +
+    test(=process::relational::relational_home::media_sweep::every_media_operation_of_a_cold_region_load_recovers) +
+    test(=process::relational::relational_home::media_sweep::every_media_operation_of_archive_and_delete_transitions_recovers) +
+    test(=process::application::consumer_acceptance::cad_brep_kernel::sparse_incidence_dst::seeded_cold_incidence_matches_hydrated_directory_across_reopens)
+)
+'''
 slow-timeout = { period = "60s", terminate-after = 10, grace-period = "0s" }
 
 [[profile.nightly.overrides]]
