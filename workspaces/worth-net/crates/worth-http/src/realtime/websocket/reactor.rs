@@ -95,8 +95,14 @@ where
             Closed::Peer(payload) => payload,
             Closed::Transport => return,
         };
-        let _ = self.send(&mut output, frame::CLOSE, &close).await;
-        let _ = tokio::time::timeout(self.context.timeout, output.shutdown()).await;
+        if self.send(&mut output, frame::CLOSE, &close).await.is_ok() {
+            let mut phase = self.context.phase();
+            tokio::select! {
+                biased;
+                _ = phase.wait_for(|phase| *phase == Phase::Forced) => {}
+                _ = tokio::time::timeout(self.context.timeout, output.shutdown()) => {}
+            }
+        }
     }
 
     async fn serve<R, W>(&mut self, reader: &mut FrameReader<R>, writer: &mut W) -> Closed
