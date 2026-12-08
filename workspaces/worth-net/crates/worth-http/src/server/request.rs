@@ -181,6 +181,7 @@ impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> Server<S, P> {
                 timeout: inner.limits.request_timeout,
                 message_bytes: inner.limits.max_json_body_bytes.min(64 * 1024),
                 worker: execution_worker.expect("stream admission selected its live worker"),
+                opened_sessions: inner.opened_sessions.clone(),
                 lease,
             };
             match &route.kind {

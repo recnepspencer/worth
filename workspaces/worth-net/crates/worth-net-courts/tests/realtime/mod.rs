@@ -103,6 +103,21 @@ async fn live_wire_is_identical_with_hidden_commits_using_the_same_resume_cursor
             assert_eq!(peer.frame().await, ws_snapshot(1, "[{\"revision\":0}]"));
         }
 
+        // Park Tokio time so the periodic authority recheck cannot substitute
+        // for Query's field-scoped wake. The blocking watchdog also prevents
+        // Tokio from auto-advancing its parked clock while waiting for reads.
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let watchdog =
+            tokio::task::spawn_blocking(move || wait.recv_timeout(Duration::from_secs(5)));
+        tokio::time::pause();
+        let parked = tokio::time::Instant::now();
+        tokio::join!(
+            left_sse.idle(),
+            right_sse.idle(),
+            left_ws.idle(),
+            right_ws.idle()
+        );
+        let before_hidden = right.handle().opened_sessions();
         right_writer
             .with_session(|session| {
                 session.run(SetPrivateRevision {
@@ -119,14 +134,28 @@ async fn live_wire_is_identical_with_hidden_commits_using_the_same_resume_cursor
             left_ws.idle(),
             right_ws.idle()
         );
-        change(&left_writer, 1, 2);
-        change(&right_writer, 1, 2);
-        let update = left_sse.chunk().await.unwrap();
-        assert!(update.ends_with(b"\ndata: [{\"revision\":2}]\n\n"));
-        assert_eq!(right_sse.chunk().await.unwrap(), update);
-        let update = ws_snapshot(1, "[{\"revision\":2}]");
-        assert_eq!(left_ws.frame().await, update);
-        assert_eq!(right_ws.frame().await, update);
+        assert_eq!(
+            right.handle().opened_sessions(),
+            before_hidden,
+            "hidden commits triggered refresh work"
+        );
+        tokio::select! {
+            biased;
+            () = async {
+                change(&left_writer, 1, 2);
+                change(&right_writer, 1, 2);
+                let update = left_sse.chunk().await.unwrap();
+                assert!(update.ends_with(b"\ndata: [{\"revision\":2}]\n\n"));
+                assert_eq!(right_sse.chunk().await.unwrap(), update);
+                let update = ws_snapshot(1, "[{\"revision\":2}]");
+                assert_eq!(left_ws.frame().await, update);
+                assert_eq!(right_ws.frame().await, update);
+            } => {}
+            _ = watchdog => panic!("watched commits did not wake the streams"),
+        }
+        assert_eq!(tokio::time::Instant::now(), parked);
+        tokio::time::resume();
+        done.send(()).unwrap();
     })
     .await;
 }

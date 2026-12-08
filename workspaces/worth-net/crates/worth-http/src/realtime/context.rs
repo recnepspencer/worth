@@ -1,5 +1,8 @@
 use std::{
-    sync::Arc,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
@@ -30,12 +33,14 @@ pub(crate) struct StreamContext<S: ApplicationSchema, P: InstallableProgram<Sche
     pub(crate) timeout: Duration,
     pub(crate) message_bytes: usize,
     pub(crate) worker: LiveWorker,
+    pub(crate) opened_sessions: Arc<AtomicU64>,
     // Home and subscription resources must drop before the final lease.
     pub(crate) lease: StreamLease,
 }
 
 impl<S: ApplicationSchema, P: InstallableProgram<Schema = S>> StreamContext<S, P> {
     pub(super) fn session(&self) -> Session<'_, P> {
+        self.opened_sessions.fetch_add(1, Ordering::Relaxed);
         self.home
             .session(&self.principal)
             .on_branch(self.branch)

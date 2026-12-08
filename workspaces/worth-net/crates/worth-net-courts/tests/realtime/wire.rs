@@ -129,11 +129,12 @@ impl Peer {
     }
 
     pub(super) async fn idle(&mut self) {
-        assert!(
-            tokio::time::timeout(Duration::from_millis(140), self.wire.fill_buf())
-                .await
-                .is_err()
-        );
+        let quiet = tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(150)));
+        tokio::select! {
+            biased;
+            bytes = self.wire.fill_buf() => panic!("unexpected wire activity: {bytes:?}"),
+            elapsed = quiet => elapsed.unwrap(),
+        }
     }
 
     pub(super) async fn ended(&mut self) {

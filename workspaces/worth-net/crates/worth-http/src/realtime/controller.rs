@@ -5,14 +5,11 @@ use std::{
 };
 
 use tokio::{
-    sync::{watch, Notify},
+    sync::watch,
     time::{Instant, Interval, MissedTickBehavior},
 };
 use worth_query_decl::facade::application_schema::ApplicationSchema;
-use worth_query_host::{
-    facade::{primary_graph::BridgeLiveSubscriptionWake, WorthQueryCommitWatchGuard},
-    InstallableProgram,
-};
+use worth_query_host::{facade::primary_graph::BridgeLiveSubscriptionWake, InstallableProgram};
 
 use super::{
     source::{SourceBox, StreamEnd},
@@ -23,13 +20,11 @@ use crate::{protocol::ProblemDetails, server::Phase};
 pub(super) struct LiveStreamController {
     pub(super) wake: Arc<BridgeLiveSubscriptionWake>,
     generation: u64,
-    authority: Arc<Notify>,
     recheck: Interval,
     heartbeat: Interval,
     expires: Option<Instant>,
     credential_expires: Instant,
     pub(super) phase: watch::Receiver<Phase>,
-    _commits: WorthQueryCommitWatchGuard,
 }
 
 pub(super) enum StreamSignal {
@@ -57,16 +52,9 @@ impl LiveStreamController {
             .max_connection_lifetime
             .map(|limit| now.checked_add(limit).ok_or_else(ProblemDetails::internal))
             .transpose()?;
-        let authority = Arc::new(Notify::new());
-        let notice = authority.clone();
-        let commits = context
-            .home
-            .on_commit(move || notice.notify_one())
-            .map_err(|_| ProblemDetails::internal())?;
         Ok(Self {
             wake: Arc::default(),
             generation: 0,
-            authority,
             // Idle global principal changes and process-local observations
             // can happen without a product publication.
             recheck: interval(now, Duration::from_millis(100)),
@@ -74,7 +62,6 @@ impl LiveStreamController {
             expires,
             credential_expires: context.principal.valid_until().into(),
             phase: context.phase(),
-            _commits: commits,
         })
     }
 
@@ -88,7 +75,6 @@ impl LiveStreamController {
                 self.generation = generation;
                 StreamSignal::Refresh
             }
-            _ = self.authority.notified() => StreamSignal::Refresh,
             _ = self.recheck.tick() => StreamSignal::Refresh,
         }
     }
