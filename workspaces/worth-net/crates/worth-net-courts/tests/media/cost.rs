@@ -10,12 +10,13 @@ use bytes::Bytes;
 use http::{header, StatusCode};
 use http_body::{Body, Frame};
 use http_body_util::BodyExt;
+use tokio::net::TcpStream;
 use worth_query_host::facade::blobs::BlobPutOptions;
 
 use crate::{
     allocations::Peak,
-    media::{connect, content_type, listen, settled},
-    wire::{request, Protocol},
+    media::{content_type, listen, settled},
+    wire::{request, Client},
     world::media::{self, AssetRow, ChangeAsset},
 };
 
@@ -32,7 +33,8 @@ async fn directory_multipart_memory_is_bounded_and_the_asset_survives_cold_reope
     let home = media::open(Some(directory.path()));
     let server = media::server(home, Default::default());
     let listener = listen(&server).await;
-    let mut client = connect(&listener, Protocol::H2).await;
+    let peer = TcpStream::connect(listener.local_addr()).await.unwrap();
+    let mut client = Client::upload_h2(peer).await.unwrap();
 
     let mut json = command(false);
     json.push_str(&" ".repeat(2048 - json.len()));
