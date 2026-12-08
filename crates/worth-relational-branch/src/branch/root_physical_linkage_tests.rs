@@ -97,9 +97,10 @@ fn recovery_relinks_an_already_sealed_payload_without_reencoding_or_weakening_ro
     let envelope = Arc::new(envelope);
     let mut journal = crate::storage::overlay::PartitionMutationJournal::default();
     journal.entity_slots.insert(entity.slot_index());
-    let delta = crate::storage::RelationalPublishedPartitionDelta::from_committed_partitions(
-        &std::collections::BTreeMap::from([(partition_id, (partition.clone(), journal))]),
-    );
+    let committed =
+        std::collections::BTreeMap::from([(partition_id, (partition.clone(), journal))]);
+    let delta =
+        crate::storage::RelationalPublishedPartitionDelta::from_committed_partitions(&committed);
     let partitions = std::collections::BTreeMap::from([(partition_id, partition)]);
     let root = crate::branch::root::RelationalBranchRoot::prepare_capture(
         execution,
@@ -271,9 +272,10 @@ pub(super) fn capture_committed_fixture(
         }));
     let mut journal = crate::storage::overlay::PartitionMutationJournal::default();
     journal.entity_slots.insert(entities[0].slot_index());
-    let delta = crate::storage::RelationalPublishedPartitionDelta::from_committed_partitions(
-        &std::collections::BTreeMap::from([(partition_id, (partition.clone(), journal))]),
-    );
+    let committed =
+        std::collections::BTreeMap::from([(partition_id, (partition.clone(), journal))]);
+    let delta =
+        crate::storage::RelationalPublishedPartitionDelta::from_committed_partitions(&committed);
     RelationalBranchRoot::prepare_capture(
         request,
         &RelationalBranchRootIdentityIssuer::default(),

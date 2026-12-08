@@ -11,7 +11,12 @@ impl<'state> StructuralStateView<'state> {
         &self,
         entity_id: EntityId,
     ) -> Option<&'state AuthoritativeRecordAspectState> {
-        self.entity_aspect_at(entity_id, self.locate_entity_aspect(entity_id)?)
+        crate::storage::overlay::record_observation::observe_entity_metadata(
+            self.state(),
+            entity_id,
+            self.version_id(),
+        )?
+        .authoritative_aspect_state()
     }
 
     pub fn entity_aspect_at(
@@ -42,7 +47,12 @@ impl<'state> StructuralStateView<'state> {
         &self,
         relation_id: RelationId,
     ) -> Option<&'state AuthoritativeRecordAspectState> {
-        self.relation_aspect_at(relation_id, self.locate_relation_aspect(relation_id)?)
+        crate::storage::overlay::record_observation::observe_relation_metadata(
+            self.state(),
+            relation_id,
+            self.version_id(),
+        )?
+        .authoritative_aspect_state()
     }
 
     pub fn relation_aspect_at(

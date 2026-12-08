@@ -98,7 +98,14 @@ impl RelationalSchemaRegistry {
             persistent_name_schemes,
             kind_name_schemes,
         };
-        let snapshot = SchemaAuthoritySnapshot::from_compiled_parts(parts, memory);
+        let snapshot = match control {
+            SchemaCompilationControl::Configuration => {
+                SchemaAuthoritySnapshot::from_configuration_parts(parts)
+            }
+            SchemaCompilationControl::Request(_) => {
+                SchemaAuthoritySnapshot::from_compiled_parts(parts, memory)
+            }
+        };
         schema_authority_snapshot_digest_for_compilation(&snapshot, control)?;
         Ok(snapshot)
     }

@@ -15,6 +15,7 @@ pub mod iteration_observation;
 pub use iteration_observation::observe_history_prefix_traversal;
 pub mod node;
 pub mod preallocation;
+mod selection;
 #[cfg(test)]
 mod tests;
 pub mod traits;
@@ -233,24 +234,6 @@ impl<T: StoredValue> SharedColumn<T> {
         self.len = next;
         Ok(copied)
     }
-    pub fn copy_value_from(&mut self, index: usize, source: &Self, source_index: usize) -> u64 {
-        let value = source
-            .get_shared(source_index)
-            .expect("selected source carrier")
-            .clone();
-        if self
-            .get_shared(index)
-            .is_some_and(|current| current.same_storage(&value))
-        {
-            return 0;
-        }
-        if index == self.len {
-            self.push_shared(value)
-        } else {
-            assert!(index < self.len, "column index out of bounds");
-            self.set_shared(index, value)
-        }
-    }
     fn get_shared(&self, index: usize) -> Option<&T> {
         if index >= self.len {
             return None;
@@ -316,6 +299,18 @@ impl<T: StoredValue> SharedColumn<T> {
         assert!(index < self.len, "column index out of bounds");
         self.set_shared_using(index, T::from_value(value), Some(request))?;
         Ok(())
+    }
+    /// Borrow a value after the caller has already addressed its leaf page.
+    fn value_in_page<'a>(
+        &'a self,
+        page: Option<&'a Arc<ColumnNode<T>>>,
+        index: usize,
+    ) -> Option<&'a T> {
+        if index >= self.len {
+            return None;
+        }
+        page.and_then(|page| page.get(index, 0))
+            .or(self.default.as_ref())
     }
     pub fn iter(&self) -> SharedColumnIter<'_, T> {
         SharedColumnIter::new(

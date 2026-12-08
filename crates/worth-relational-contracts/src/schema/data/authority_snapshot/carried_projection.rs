@@ -13,10 +13,38 @@ struct Projection {
     parts: SchemaAuthoritySnapshotParts,
     digest: OnceLock<[u8; 32]>,
     owned_bytes: OnceLock<u64>,
+    artifact_wire: Option<Vec<u8>>,
     _memory: Option<worth_execution::ExecutionMemoryReservation>,
 }
 
 impl SchemaAuthoritySnapshot {
+    pub(in crate::internal_port::schema) fn from_configuration_parts(
+        parts: SchemaAuthoritySnapshotParts,
+    ) -> Self {
+        // This projection is new and paid for by configuration. A commit
+        // request can borrow the bytes, but cannot populate shared backing.
+        let artifact_wire = rmp_serde::to_vec_named(&parts).ok();
+        Self::new(parts, None, artifact_wire)
+    }
+
+    pub fn authored_artifact_schema_wire_if_retained(&self) -> Option<&[u8]> {
+        self.0.artifact_wire.as_deref()
+    }
+
+    fn new(
+        parts: SchemaAuthoritySnapshotParts,
+        memory: Option<worth_execution::ExecutionMemoryReservation>,
+        artifact_wire: Option<Vec<u8>>,
+    ) -> Self {
+        Self(Arc::new(Projection {
+            parts,
+            digest: OnceLock::new(),
+            owned_bytes: OnceLock::new(),
+            artifact_wire,
+            _memory: memory,
+        }))
+    }
+
     pub(super) fn digest_for_compilation(
         &self,
         control: crate::schema::compilation_control::SchemaCompilationControl<'_, '_>,
@@ -100,18 +128,17 @@ impl SchemaAuthoritySnapshotOwnerPort for SchemaAuthoritySnapshot {
         parts: SchemaAuthoritySnapshotParts,
         memory: Option<worth_execution::ExecutionMemoryReservation>,
     ) -> Self {
-        Self(Arc::new(Projection {
-            parts,
-            digest: OnceLock::new(),
-            owned_bytes: OnceLock::new(),
-            _memory: memory,
-        }))
+        Self::new(parts, memory, None)
     }
 
     fn owned_retained_bytes(&self) -> u64 {
-        *self
-            .0
-            .owned_bytes
-            .get_or_init(|| self.0.parts.owned_retained_bytes())
+        *self.0.owned_bytes.get_or_init(|| {
+            self.0.parts.owned_retained_bytes().saturating_add(
+                self.0
+                    .artifact_wire
+                    .as_ref()
+                    .map_or(0, |wire| wire.capacity() as u64),
+            )
+        })
     }
 }

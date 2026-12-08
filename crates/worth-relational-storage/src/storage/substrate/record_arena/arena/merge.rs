@@ -20,7 +20,7 @@ impl<K: RecordKind> RecordArena<K> {
     /// Adopt the journal-selected payload owners, recording actual path copies.
     pub fn merge_slots_from_owned<'slots>(
         &mut self,
-        overlay: &mut Self,
+        overlay: &Self,
         touched_slots: impl IntoIterator<Item = &'slots usize>,
     ) -> u64 {
         touched_slots.into_iter().fold(0_u64, |bytes, &slot| {
@@ -30,7 +30,7 @@ impl<K: RecordKind> RecordArena<K> {
 
     pub fn merge_slot_chunks_from_owned<'slots>(
         &mut self,
-        overlay: &mut Self,
+        overlay: &Self,
         touched_slots: impl IntoIterator<Item = &'slots usize>,
         chunk_width: usize,
     ) -> usize {
@@ -79,10 +79,12 @@ impl<K: RecordKind> RecordArena<K> {
                 self.snapshot_pins.set(physical, 0);
             }
         } else {
-            copied_bytes = self
-                .slots
-                .insert(slot as u64)
-                .expect(/* Proof: The immediately preceding physical_index(slot) branch selected None from this same destination SlotDirectory under exclusive &mut self. SlotDirectory::insert rejects only an existing key; neither the directory nor slot changes between lookup and insert. */ "new publication slot must be unique");
+            if !self.slots.adopt_dense_append(&overlay.slots, slot) {
+                copied_bytes = self
+                    .slots
+                    .insert(slot as u64)
+                    .expect(/* Proof: The immediately preceding physical_index(slot) branch selected None from this same destination SlotDirectory under exclusive &mut self. SlotDirectory::insert rejects only an existing key; neither the directory nor slot changes between lookup and insert. */ "new publication slot must be unique");
+            }
             self.branch_pins.push(0);
             self.replay_pins.push(0);
             self.snapshot_pins.push(0);

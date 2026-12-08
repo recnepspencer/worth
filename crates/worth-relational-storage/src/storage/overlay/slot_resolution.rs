@@ -59,7 +59,7 @@ pub fn current_relation_partition_source_for_slot(
         state,
         partition_id,
         slot,
-        partition.relation_arena().get_slot(slot).is_some(),
+        partition.relation_arena().has_slot(slot),
         partition.relation_overlay_is_sparse(),
     );
     Some(select(partition, use_visible, || {

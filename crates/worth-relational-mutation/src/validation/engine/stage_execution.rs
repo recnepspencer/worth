@@ -17,6 +17,19 @@ pub(super) fn execute_stage<'state>(
     Option<InvariantStageOutput>,
     crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError,
 >{
+    if !stage.has_registrations(runtime, request.execution_point()) {
+        use crate::contracts::transactions::data::outcomes::transaction_commit_error::{
+            TransactionCommitError, TransactionCommitErrorOwnerPort as _,
+        };
+        execution.consult().map_err(|cause| {
+            let cause =
+                crate::contracts::execution::denial_cause::RelationalExecutionDenialCause::from(
+                    cause,
+                );
+            TransactionCommitError::execution(cause.into())
+        })?;
+        return Ok(None);
+    }
     let metrics = runtime.performance_access();
     let (planned, retained_bytes) = if let Some(lease) = lease {
         let preparation = crate::validation::execution::plan_checked_invariant_preparation(

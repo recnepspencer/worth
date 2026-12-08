@@ -6,6 +6,8 @@ mod custody_tests;
 pub struct RecordSlotDirectory {
     logical_by_physical: SharedColumn<u64>,
     physical_by_logical: SharedMap<u64, usize>,
+    // Every slot below this boundary still maps to its own physical row.
+    dense_prefix: usize,
 }
 
 impl RecordSlotDirectory {
@@ -38,6 +40,7 @@ impl RecordSlotDirectory {
         Self {
             logical_by_physical: SharedColumn::with_capacity(capacity),
             physical_by_logical: SharedMap::new(),
+            dense_prefix: 0,
         }
     }
 
@@ -64,7 +67,11 @@ impl RecordSlotDirectory {
         Ok(directory)
     }
 
+    /// Dense rows resolve in one comparison. Sparse rows use the canonical map.
     pub fn physical_index(&self, logical_slot: usize) -> Option<usize> {
+        if logical_slot < self.dense_prefix {
+            return Some(logical_slot);
+        }
         self.physical_by_logical
             .get(&(logical_slot as u64))
             .copied()
@@ -76,6 +83,20 @@ impl RecordSlotDirectory {
             .map(|slot| *slot as usize)
     }
 
+    /// Both images prove a complete dense prefix. The selected next slot has
+    /// the same appended physical position, so both indexes can be retained.
+    pub(super) fn adopt_dense_append(&mut self, source: &Self, logical: usize) -> bool {
+        if logical != self.len()
+            || self.dense_prefix != logical
+            || source.dense_prefix.checked_sub(1) != Some(logical)
+            || source.dense_prefix != source.len()
+        {
+            return false;
+        }
+        *self = source.clone();
+        true
+    }
+
     /// Insert one slot and return the bytes of index paths actually copied.
     pub fn insert(&mut self, logical_slot: u64) -> Result<u64, &'static str> {
         if self.physical_by_logical.contains_key(&logical_slot) {
@@ -83,7 +104,9 @@ impl RecordSlotDirectory {
         }
         let physical = self.logical_by_physical.len();
         let copied_bytes = self.logical_by_physical.push(logical_slot);
-        Ok(copied_bytes.saturating_add(self.physical_by_logical.insert(logical_slot, physical)))
+        let map_bytes = self.physical_by_logical.insert(logical_slot, physical);
+        self.extend_dense_prefix(logical_slot, physical);
+        Ok(copied_bytes.saturating_add(map_bytes))
     }
 
     /// Unmap `logical_slot`, returning its physical row. The row stays in the
@@ -92,6 +115,7 @@ impl RecordSlotDirectory {
     pub(super) fn remove(&mut self, logical_slot: u64) -> Option<usize> {
         let physical = self.physical_index(logical_slot as usize)?;
         self.physical_by_logical.remove(&logical_slot);
+        self.dense_prefix = self.dense_prefix.min(logical_slot as usize);
         Some(physical)
     }
 
@@ -109,13 +133,17 @@ impl RecordSlotDirectory {
         let copied = self
             .logical_by_physical
             .push_for_request(logical_slot, request)?;
-        Ok(
-            copied.saturating_add(self.physical_by_logical.insert_for_request(
-                logical_slot,
-                physical,
-                request,
-            )?),
-        )
+        let map_bytes =
+            self.physical_by_logical
+                .insert_for_request(logical_slot, physical, request)?;
+        self.extend_dense_prefix(logical_slot, physical);
+        Ok(copied.saturating_add(map_bytes))
+    }
+
+    fn extend_dense_prefix(&mut self, logical: u64, physical: usize) {
+        if physical == self.dense_prefix && logical == physical as u64 {
+            self.dense_prefix += 1;
+        }
     }
     pub fn try_occupied_slots<Stop>(
         &self,

@@ -256,7 +256,7 @@ impl RelationalPreparationHistory {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         partitions: &P,
-        published_delta: &worth_relational_storage::internal_port::storage::overlay::published_delta::RelationalPublishedPartitionDelta,
+        published_delta: &worth_relational_storage::internal_port::storage::overlay::published_delta::RelationalPublishedPartitionDelta<'_>,
         previous: Option<&Arc<RelationalBranchRoot>>,
         previous_residency: &worth_relational_storage::internal_port::storage::residency::OperationResidency,
         envelope: Arc<CanonicalCommitEnvelope>,

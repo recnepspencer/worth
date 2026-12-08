@@ -1,58 +1,42 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::{PartitionAccess, PartitionMutationJournal, PartitionState};
 
-/// Exact partition set published by the storage owner for one operation.
-///
-/// Construction stays behind `StorageAuthority`, so downstream root assembly
-/// consumes carried mutation truth instead of rediscovering it from storage.
-#[derive(Debug, Clone)]
-pub struct RelationalPublishedPartitionDelta {
-    partition_ids: BTreeSet<crate::identity::data::PartitionId>,
-    /// The exact owner-produced overlays and journals.  A branch root uses
-    /// these against its own prior regions; it must never rediscover a
-    /// partition from the runtime-wide current map.
-    publications:
-        BTreeMap<crate::identity::data::PartitionId, (PartitionState, PartitionMutationJournal)>,
+type CommittedPartitions =
+    BTreeMap<crate::identity::data::PartitionId, (PartitionState, PartitionMutationJournal)>;
+
+static NO_PUBLICATIONS: CommittedPartitions = BTreeMap::new();
+
+/// Borrow the exact owner-produced overlays and journals while sealing a root.
+/// The root derives its own pin-free image from these edits and its predecessor.
+#[derive(Debug)]
+pub struct RelationalPublishedPartitionDelta<'draft> {
+    publications: &'draft CommittedPartitions,
 }
 
-impl RelationalPublishedPartitionDelta {
+impl<'draft> RelationalPublishedPartitionDelta<'draft> {
     pub fn empty() -> Self {
         Self {
-            partition_ids: BTreeSet::new(),
-            publications: BTreeMap::new(),
+            publications: &NO_PUBLICATIONS,
         }
     }
 
-    pub fn from_committed_partitions(
-        committed_partitions: &BTreeMap<
-            crate::identity::data::PartitionId,
-            (PartitionState, PartitionMutationJournal),
-        >,
-    ) -> Self {
-        let publications = committed_partitions
-            .iter()
-            .map(|(&partition_id, (partition, journal))| {
-                let mut canonical_partition = partition.clone();
-                canonical_partition.clear_runtime_pin_counters();
-                (partition_id, (canonical_partition, journal.clone()))
-            })
-            .collect();
+    pub fn from_committed_partitions(committed_partitions: &'draft CommittedPartitions) -> Self {
         Self {
-            partition_ids: committed_partitions.keys().copied().collect(),
-            publications,
+            publications: committed_partitions,
         }
     }
+
     pub fn partition_ids(&self) -> impl Iterator<Item = crate::identity::data::PartitionId> + '_ {
-        self.partition_ids.iter().copied()
+        self.publications.keys().copied()
     }
 
     pub fn len(&self) -> usize {
-        self.partition_ids.len()
+        self.publications.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.partition_ids.is_empty()
+        self.publications.is_empty()
     }
 
     pub fn publication(
@@ -79,15 +63,15 @@ impl RelationalPublishedPartitionDelta {
                     .map(|partition| (partition_id, partition))
             })
             .collect::<BTreeMap<_, _>>();
-        for (partition_id, (overlay, journal)) in &self.publications {
-            let partition = if let Some(current) = current.get_partition(*partition_id) {
+        for (partition_id, (overlay, journal)) in self.publications {
+            let mut partition = if let Some(current) = current.get_partition(*partition_id) {
                 let mut partition = current.clone();
-                let mut overlay = overlay.clone();
-                partition.merge_overlay_from_owned(&mut overlay, journal);
+                partition.merge_overlay_from_owned(overlay, journal);
                 partition
             } else {
                 overlay.clone().project_new_region()
             };
+            partition.clear_runtime_pin_counters();
             projected.insert(*partition_id, partition);
         }
         projected
@@ -152,9 +136,8 @@ mod tests {
             });
             let mut journal = PartitionMutationJournal::default();
             journal.entity_slots.insert(0);
-            let delta = RelationalPublishedPartitionDelta::from_committed_partitions(
-                &BTreeMap::from([(partition_id, (overlay, journal))]),
-            );
+            let committed = BTreeMap::from([(partition_id, (overlay, journal))]);
+            let delta = RelationalPublishedPartitionDelta::from_committed_partitions(&committed);
 
             let projected = delta.projected_partitions_from_access(
                 fixture_lane,

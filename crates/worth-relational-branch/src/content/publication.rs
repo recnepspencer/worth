@@ -96,17 +96,21 @@ pub fn prepare_publication(
     version: crate::identity::data::VersionId,
     source: Option<&ContentDirectory>,
 ) -> Result<ContentPublication, Denial> {
-    super::control::run(execution, |_control| {
-        let directory = super::schema_transition::prepare_directory(
-            execution, root, schema, records, state, changed, version, source,
-        )?;
-        Ok(ContentPublication {
-            records: records.clone(),
-            admitted: Some(directory),
-            source: source.cloned(),
-            schema: None,
-        })
-    })
+    worth_relational_contracts::internal_port::execution::request_stage::single_stage(
+        execution,
+        |_| {
+            let directory = super::schema_transition::prepare_directory(
+                execution, root, schema, records, state, changed, version, source,
+            )?;
+            Ok(ContentPublication {
+                records: records.clone(),
+                admitted: Some(directory),
+                source: source.cloned(),
+                schema: None,
+            })
+        },
+        Denial::Execution,
+    )
 }
 
 impl ContentPublication {

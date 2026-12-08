@@ -153,10 +153,7 @@ pub(super) fn prepare(
         let controls = super::retention_extent::arc_backing::<AggregateProjection>()
             + super::retention_extent::arc_backing::<ExecutionMemoryReservation>();
         work.retain(source_bytes.saturating_add(controls))?;
-        for contract in (*authority.registry().owner_relation_kinds())
-            .values()
-            .filter_map(|kind| kind.relation_integrity.aggregate_identity.as_ref())
-        {
+        for contract in authority.registry().owner_aggregate_contracts() {
             work.checkpoint(1)?;
             work.retain(
                 super::retention_extent::tree_entry::<

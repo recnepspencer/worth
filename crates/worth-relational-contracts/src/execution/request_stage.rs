@@ -4,6 +4,23 @@ use crate::execution::denial_cause::RelationalExecutionDenialCause as Cause;
 use worth_execution::{ChargedBytes, MapKernelContext, MapKernelFailure};
 use worth_foundational::PartitionIdentity;
 
+/// Same-request work joins its owning stage. Nested operations with their own
+/// ceilings or request lineage retain their separate admission and settlement.
+pub fn single_stage<T, E>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    operation: impl FnOnce(&mut MapKernelContext<'_, '_>) -> Result<T, E>,
+    refusal: impl FnOnce(Cause) -> E,
+) -> Result<T, E> {
+    let mut result = None;
+    let handoff = execution.run_single_stage(|context| result = Some(operation(context)));
+    match (handoff, result) {
+        (Ok(_), Some(result)) => result,
+        (Err(stop), Some(Err(inner))) if Cause::from(stop) == Cause::NestedStopped => Err(inner),
+        (Err(stop), _) => Err(refusal(stop.into())),
+        (Ok(_), None) => unreachable!("a completed original stage executed its callback"),
+    }
+}
+
 /// Inspect the effective original scope, including authentic accounted ancestry.
 /// A serial backing alone cannot decide whether an inherited loan is required.
 pub fn optional_stage<T>(

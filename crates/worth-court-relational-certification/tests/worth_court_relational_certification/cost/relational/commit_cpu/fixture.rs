@@ -1,19 +1,69 @@
 //! Populated declared-aspect runtime driven through public validation and publication.
-pub(super) use crate::index_retirement::{release_test_commit_snapshot, runtime_with_test_schema};
+pub(super) use crate::index_retirement::release_test_commit_snapshot;
 use crate::leased_preparation::ordinary_context::support::{
     aspect_key, field_key, main_basis, string_field_patch,
 };
-use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest};
+use worth_execution::ExecutionRequest;
 use worth_relational::facade::{
+    config::CascadeDeletePolicy,
     identity::{EntityId, KindId, PartitionId},
     mvcc::{
         BranchBoundRelationalTransaction, PreparedRelationalCommitCandidate,
         RelationalPublicationOutcome, RelationalTransactionIntent,
     },
-    runtime::RelationalRuntime,
+    runtime::{RelationalRuntime, RelationalRuntimeApi},
+    schema::{
+        EntityKindRegistration, KindAspectContractDeclarations, RelationIntegrityDeclarations,
+        RelationKindRegistration,
+    },
     symbols::ClientKey,
-    transactions::{CommitResult, CreateIntent, EntitySpec, MutationIntent, RecordRef, WorkerIntentBatch},
+    transactions::{
+        CommitResult, CreateIntent, EntitySpec, MutationIntent, RecordRef, WorkerIntentBatch,
+    },
 };
+use worth_testkit_relational::aspect_storage::AspectSchemaFixture;
+use worth_testkit_relational::durable_medium::TestDurableMedium;
+
+pub(super) fn runtime(untouched_kinds: u32, durable: bool) -> RelationalRuntime {
+    let fixture = AspectSchemaFixture::with_default_declared_aspects(
+        CascadeDeletePolicy::CascadeDeleteRelations,
+    );
+    let mut registry = fixture.build_registry();
+    for kind in 0..untouched_kinds {
+        registry = if kind % 2 == 0 {
+            registry.register_entity_kind(EntityKindRegistration {
+                kind_id: KindId(100 + kind),
+                kind_name: format!("Untouched{kind}"),
+                schema_id: fixture.schema_id.clone(),
+                schema_version_id: fixture.schema_version_id,
+                aspect_contract_declarations: KindAspectContractDeclarations::new(
+                    fixture.entity_aspects.clone(),
+                ),
+            })
+        } else {
+            registry.register_relation_kind(RelationKindRegistration {
+                kind_id: KindId(100 + kind),
+                kind_name: format!("Untouched{kind}"),
+                schema_id: fixture.schema_id.clone(),
+                schema_version_id: fixture.schema_version_id,
+                cross_context_policy: fixture.cross_context_policy,
+                cascade_delete_policy: fixture.cascade_delete_policy,
+                aspect_contract_declarations: KindAspectContractDeclarations::new(
+                    fixture.relation_aspects.clone(),
+                ),
+                relation_integrity: RelationIntegrityDeclarations::default(),
+            })
+        }
+        .unwrap();
+    }
+    let builder = RelationalRuntimeApi::builder().schema_registry(registry);
+    if durable {
+        builder.build_durable(TestDurableMedium::new().attachment())
+    } else {
+        builder.build()
+    }
+    .unwrap()
+}
 
 pub(super) fn transaction(runtime: &RelationalRuntime) -> BranchBoundRelationalTransaction {
     runtime
@@ -44,7 +94,7 @@ pub(super) fn entities(
         })));
     }
     transaction
-        .push_batch(batch, ExecutionAllocationPolicy::SystemAllocation)
+        .push_batch(batch, execution.allocation_policy())
         .unwrap();
     let committed = transaction.commit(execution, runtime).unwrap();
     let ids = committed

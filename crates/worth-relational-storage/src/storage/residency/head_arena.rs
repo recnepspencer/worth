@@ -85,6 +85,10 @@ impl<'lease, K: RecordKind> RelationalRecordHeadArenaView<'lease, K> {
             .flatten()
     }
 
+    pub(in crate::internal_port::storage) fn has_slot(&self, slot: usize) -> bool {
+        self.admits(slot) && self.arena.physical_index(slot).is_some()
+    }
+
     /// The region's physical row count, also under a sparse lease.
     pub fn slot_count(&self) -> usize {
         self.sparse
@@ -141,13 +145,6 @@ impl<'lease, K: RecordKind> RelationalRecordHeadArenaView<'lease, K> {
     }
 
     pub fn current_metadata_at(&self, slot: usize) -> Option<&'lease K::Meta> {
-        if !self.admits(slot) {
-            return None;
-        }
-        let resident = self.arena.metadata_history_at(slot)?;
-        resident
-            .len()
-            .checked_sub(1)
-            .and_then(|last| resident.get(last))
+        self.get_slot(slot)?.current_metadata()
     }
 }

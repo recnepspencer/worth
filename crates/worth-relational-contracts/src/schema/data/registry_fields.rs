@@ -7,6 +7,9 @@ pub trait RelationalSchemaRegistryFieldsPort {
     fn owner_relation_kinds(&self) -> &BTreeMap<KindId, RelationKindRegistration>;
     fn owner_content_formats(&self) -> &crate::content::registry::RelationalContentFormatRegistry;
     fn owner_native_private_kinds(&self) -> &std::collections::BTreeSet<KindId>;
+    fn owner_aggregate_contracts(
+        &self,
+    ) -> impl Iterator<Item = &crate::schema::data::AggregateIdentityContractDeclaration>;
     fn owner_derived_relations(
         &self,
     ) -> &BTreeMap<
@@ -48,6 +51,19 @@ impl RelationalSchemaRegistryFieldsPort for RelationalSchemaRegistry {
     }
     fn owner_native_private_kinds(&self) -> &std::collections::BTreeSet<KindId> {
         &self.native_private_kinds
+    }
+    fn owner_aggregate_contracts(
+        &self,
+    ) -> impl Iterator<Item = &crate::schema::data::AggregateIdentityContractDeclaration> {
+        // Registration binds the contract to its Native-private membership kind.
+        // Iterate those keys in the same order as the relation-kind directory.
+        self.native_private_kinds.iter().filter_map(|kind| {
+            self.relation_kinds
+                .get(kind)?
+                .relation_integrity
+                .aggregate_identity
+                .as_ref()
+        })
     }
     fn owner_derived_relations(
         &self,

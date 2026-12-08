@@ -70,6 +70,7 @@ pub struct RelationalBranchRootSchemaAuthority {
     // snapshot admission. Sharing this fixed DATA avoids recomputing integrity
     // plans and allocating a second snapshot during exact root checks.
     relation_integrity_revisions: Arc<[crate::schema::data::RelationIntegrityPlanRevision]>,
+    has_owned_entity_cascade: bool,
     recorded_image: std::sync::OnceLock<
         crate::history::data::canonical_commit_envelope::schema_carrier::RecordedBranchSchemaImage,
     >,
@@ -141,6 +142,10 @@ impl RelationalBranchRootSchemaAuthority {
 
     pub fn registry(&self) -> &RelationalSchemaRegistry {
         &self.registry
+    }
+
+    pub fn owned_cascade_registry(&self) -> Option<&RelationalSchemaRegistry> {
+        self.has_owned_entity_cascade.then_some(&self.registry)
     }
 
     pub fn registry_arc(&self) -> RetainedRelationalSchemaRegistry {

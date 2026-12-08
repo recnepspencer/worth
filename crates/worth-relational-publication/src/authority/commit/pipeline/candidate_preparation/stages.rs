@@ -7,6 +7,8 @@ use super::{CandidateArtifactSelection, SelectedCandidateSymbols};
 use super::{CommitPhaseBacking, HistoryPreparedCandidate};
 use worth_relational_contracts::internal_port::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 use worth_execution::ExecutionRequest;
+use worth_relational_contracts::internal_port::execution::request_stage::single_stage;
+use worth_relational_contracts::internal_port::transactions::data::outcomes::transaction_commit_error::TransactionCommitErrorOwnerPort as _;
 use worth_relational_contracts::internal_port::schema::data::RelationalSchemaRegistryFieldsPort as _;
 
 struct PublicationInputs {
@@ -112,12 +114,18 @@ pub fn assemble(
             .registry()
             .owner_current_publication_storage())
         .is_some();
-    let assembled = artifact_execution::assemble_commit_artifacts(
+    let assembled = single_stage(
         request,
-        inputs_for_assembly.owners,
-        inputs_for_assembly.max_patch_records,
-        validated,
-        lineage_deferred,
+        |_| {
+            artifact_execution::assemble_commit_artifacts(
+                request,
+                inputs_for_assembly.owners,
+                inputs_for_assembly.max_patch_records,
+                validated,
+                lineage_deferred,
+            )
+        },
+        |cause| TransactionCommitError::execution(cause.into()),
     )?;
     CommitPhaseBacking::new(
         request,
@@ -143,13 +151,19 @@ pub fn publish<
         inputs,
         assembled,
     } = source.into_inner();
-    let prepared = publication_execution::prepare_commit_publication_execution(
+    let prepared = single_stage(
         request,
-        owners,
-        assembled,
-        inputs.publication,
-        inputs.materialization,
-        inputs.caller,
+        |_| {
+            publication_execution::prepare_commit_publication_execution(
+                request,
+                owners,
+                assembled,
+                inputs.publication,
+                inputs.materialization,
+                inputs.caller,
+            )
+        },
+        |cause| TransactionCommitError::execution(cause.into()),
     )?;
     CommitPhaseBacking::new(
         request,

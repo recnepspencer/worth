@@ -92,7 +92,7 @@ impl PreparedResidentRegion {
             absent(RelationalStorageUnavailableCause::MissingResidentPublicationCommitment)
         })?;
         let mut partition = previous.partition.clone();
-        let copied_truth_bytes = partition.merge_overlay_from_owned(&mut overlay.clone(), journal);
+        let copied_truth_bytes = partition.merge_overlay_from_owned(overlay, journal);
         let prior_kind = previous.kind_indexes.as_ref().ok_or_else(|| {
             absent(RelationalStorageUnavailableCause::MissingResidentPublicationKindIndexes)
         })?;
@@ -117,8 +117,12 @@ impl PreparedResidentRegion {
             change,
         )
         .map_err(|error| error.into_content_failure(partition.partition_id))?;
-        let symbol_changes =
-            super::RegionSymbolChanges::derive(execution, &previous.partition, &partition)?;
+        let symbol_changes = super::RegionSymbolChanges::derive(
+            execution,
+            &previous.partition,
+            &partition,
+            &journal.entity_slots,
+        )?;
         symbols
             .demand_symbol_ids(execution, symbol_changes.owned.ids.iter().copied())
             .map_err(RegionContentFailure::from)?;

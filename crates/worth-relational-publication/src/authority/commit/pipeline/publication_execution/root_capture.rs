@@ -41,7 +41,7 @@ impl<Attach: FnOnce(&PreparedRelationalBranchRootCapture)> PublicationRootCaptur
         commit_reference: RelationalCommitReceipt,
         binding: &AdmittedRelationalBranchBasis,
         selected_branch_state: &SelectedRelationalBranchState,
-        published_partition_delta: worth_relational_storage::internal_port::storage::overlay::published_delta::RelationalPublishedPartitionDelta,
+        published_partition_delta: worth_relational_storage::internal_port::storage::overlay::published_delta::RelationalPublishedPartitionDelta<'_>,
         envelope: Arc<CanonicalCommitEnvelope>,
         schema_registry: &contracts::schema::data::RelationalSchemaRegistry,
         output_positions: Option<worth_relational_branch::internal_port::history::data::required_output_positions::RequiredOutputPublicationPositions>,

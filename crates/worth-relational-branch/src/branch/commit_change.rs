@@ -22,7 +22,7 @@ pub fn build_commit_change(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     previous: Option<&RelationalBranchRoot>,
     residency: &crate::storage::residency::OperationResidency,
-    delta: &RelationalPublishedPartitionDelta,
+    delta: &RelationalPublishedPartitionDelta<'_>,
     envelope: Arc<CanonicalCommitEnvelope>,
     schema_changed: bool,
 ) -> Result<Arc<CommitChange>, Denial> {
@@ -43,7 +43,7 @@ fn build(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     previous: Option<&RelationalBranchRoot>,
     residency: &crate::storage::residency::OperationResidency,
-    delta: &RelationalPublishedPartitionDelta,
+    delta: &RelationalPublishedPartitionDelta<'_>,
     envelope: Arc<CanonicalCommitEnvelope>,
     schema_changed: bool,
     work: &mut ChangeWork<'_>,

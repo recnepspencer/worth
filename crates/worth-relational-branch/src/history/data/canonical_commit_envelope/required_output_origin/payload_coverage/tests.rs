@@ -319,9 +319,10 @@ fn birth_fixture(
         .unwrap();
     let mut journal = crate::storage::overlay::PartitionMutationJournal::default();
     journal.entity_slots.insert(id.slot_index());
-    let delta = crate::storage::RelationalPublishedPartitionDelta::from_committed_partitions(
-        &std::collections::BTreeMap::from([(id.partition_id, (partition.clone(), journal))]),
-    );
+    let committed =
+        std::collections::BTreeMap::from([(id.partition_id, (partition.clone(), journal))]);
+    let delta =
+        crate::storage::RelationalPublishedPartitionDelta::from_committed_partitions(&committed);
     let root = crate::branch::root::RelationalBranchRoot::prepare_capture(
         execution,
         &crate::branch::root::RelationalBranchRootIdentityIssuer::default(),

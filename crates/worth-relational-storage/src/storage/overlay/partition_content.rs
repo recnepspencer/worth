@@ -4,10 +4,10 @@ pub mod reconstruction;
 pub mod request_admission;
 use crate::storage::substrate::maintenance::{ReconstructionLane, ReconstructionWork};
 pub mod head_commitment;
-pub mod page_content;
 #[cfg(test)]
 #[path = "partition_content/tests.rs"]
 mod incremental_tests;
+pub mod page_content;
 pub mod record_history;
 pub mod records;
 pub use head_commitment::PartitionHistoryFrontiers;
@@ -124,7 +124,10 @@ impl PartitionState {
 
 /// The region commitment from its entity-arena, relation-arena, adjacency
 /// and reverse-adjacency roots.
-fn partition_digest(partition_id: crate::identity::data::PartitionId, roots: [[u8; 32]; 4]) -> [u8; 32] {
+fn partition_digest(
+    partition_id: crate::identity::data::PartitionId,
+    roots: [[u8; 32]; 4],
+) -> [u8; 32] {
     let [entities, relations, adjacency, reverse] = roots;
     hash_value(
         b"partition-content-v2",
@@ -172,7 +175,13 @@ fn hash_value(
     hash.update(b"worth.relational.partition-value.v2\0");
     hash.update((domain.len() as u64).to_be_bytes());
     hash.update(domain);
-    rmp_serde::encode::write(&mut Sha256Writer(&mut hash), value)
+    let mut sink = Sha256Writer(&mut hash);
+    let mut staged =
+        worth_relational_contracts::internal_port::durability::artifact_payload_emission::staged::StagedWrite::new(&mut sink);
+    rmp_serde::encode::write(&mut staged, value)
+        .map_err(|_| PartitionContentDigestError::Encoding)?;
+    staged
+        .finish()
         .map_err(|_| PartitionContentDigestError::Encoding)?;
     Ok(hash.finalize().into())
 }

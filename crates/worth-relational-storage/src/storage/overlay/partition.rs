@@ -192,7 +192,7 @@ impl PartitionState {
     /// Project committed rows in the physical order authenticated by replay.
     pub fn merge_overlay_from_owned(
         &mut self,
-        overlay: &mut Self,
+        overlay: &Self,
         journal: &PartitionMutationJournal,
     ) -> u64 {
         self.merge_overlay_with_placement(overlay, journal, RelationRowPlacement::Canonical)
@@ -201,13 +201,13 @@ impl PartitionState {
     /// Staging carries the complete suffix's row shape for later consequences.
     pub(super) fn merge_overlay_with_placement(
         &mut self,
-        overlay: &mut Self,
+        overlay: &Self,
         journal: &PartitionMutationJournal,
         placement: RelationRowPlacement,
     ) -> u64 {
         let entities = self
             .entity_arena
-            .merge_slots_from_owned(&mut overlay.entity_arena, &journal.entity_slots);
+            .merge_slots_from_owned(&overlay.entity_arena, &journal.entity_slots);
         let slots = &journal.relation_slots;
         let relations = if slots.is_empty() {
             0
@@ -223,7 +223,7 @@ impl PartitionState {
             0
         } else {
             self.relation_arena
-                .merge_slots_from_owned(&mut overlay.relation_arena, slots)
+                .merge_slots_from_owned(&overlay.relation_arena, slots)
         };
         self.relation_overlay_is_sparse = matches!(placement, RelationRowPlacement::Staged)
             && (self.relation_overlay_is_sparse || !slots.is_empty());

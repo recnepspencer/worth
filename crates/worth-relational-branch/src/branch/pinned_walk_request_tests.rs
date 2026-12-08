@@ -273,12 +273,11 @@ impl WalkGraph {
         if linked {
             journal.relation_slots.insert(0);
         }
-        let delta = RelationalPublishedPartitionDelta::from_committed_partitions(
-            &std::collections::BTreeMap::from([(
-                graph.partition.partition_id,
-                (graph.partition, journal),
-            )]),
-        );
+        let committed = std::collections::BTreeMap::from([(
+            graph.partition.partition_id,
+            (graph.partition, journal),
+        )]);
+        let delta = RelationalPublishedPartitionDelta::from_committed_partitions(&committed);
         let symbols = RuntimeSymbolTable::default();
         let root = RelationalBranchRoot::capture_applied_candidate(
             execution,

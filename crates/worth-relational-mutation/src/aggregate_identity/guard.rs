@@ -29,10 +29,7 @@ pub fn retained_entity_selection(
                 record: None,
             });
         }
-        for contract in (*registry.owner_relation_kinds())
-            .values()
-            .filter_map(|entry| entry.relation_integrity.aggregate_identity.as_ref())
-        {
+        for contract in registry.owner_aggregate_contracts() {
             work.checkpoint(1)?;
             if contract.metadata_kinds().contains(&kind) {
                 return work.invalid(super::preparation::PlanDenial::OrdinaryMetadataWrite);
@@ -51,18 +48,11 @@ pub fn ordinary_plan(
     intents: &[MutationIntent],
     mode: Option<crate::contracts::mvcc::transaction::intent::materialization_mode::RelationalMaterializationTransactionMode>,
 ) -> Result<(), TransactionCommitError> {
-    if (*registry.owner_current_publication_storage()).is_none()
-        && !(*registry.owner_relation_kinds())
-            .values()
-            .any(|kind| kind.relation_integrity.aggregate_identity.is_some())
-    {
+    if registry.owner_native_private_kinds().is_empty() {
         return Ok(());
     }
     super::funding::run(execution, budget, |work| {
-    for metadata in (*registry
-        .owner_relation_kinds())
-        .values()
-        .filter_map(|kind| kind.relation_integrity.aggregate_identity.as_ref())
+    for metadata in registry.owner_aggregate_contracts()
         .map(|contract| PrivateKinds::Aggregate(contract.metadata_kinds()))
         .chain((*registry.owner_current_publication_storage()).as_ref()
             .map(|storage| PrivateKinds::Publication(storage.metadata_kinds())))

@@ -106,29 +106,39 @@ impl<'state> InvariantExecutionRequest<'state> {
         } else {
             observation.committed_partition_access()
         };
-        let relation_integrity_scopes = super::scope_admission::prepare(execution, |admit| {
-            prepare_relation_integrity_scopes(
-                semantic_plan,
-                runtime.rejudges_home_target(),
-                super::relation_integrity_scopes::RelationScopeState {
-                    current: super::super::state_view::InvariantStateView::new(
-                        scope_state,
-                        version_id,
-                    ),
-                    predecessor: super::super::state_view::InvariantStateView::new(
-                        observation
-                            .before_image_partition_access()
-                            .unwrap_or(scope_state),
-                        observation.before_image_version_id(current_version_id),
-                    ),
-                    candidate_is_applied: observation.applied_created_entities().is_some(),
-                },
-                relation_scope_requirements,
-                &runtime.performance_access(),
-                control,
-                admit,
-            )
-        })?;
+        let relation_integrity_scopes = if relation_scope_requirements.is_empty() {
+            use crate::contracts::transactions::data::outcomes::transaction_commit_error::{
+                TransactionCommitError, TransactionCommitErrorOwnerPort as _,
+            };
+            control.check()?;
+            crate::contracts::execution::request_custody::check_request(execution)
+                .map_err(|cause| TransactionCommitError::execution(cause.into()))?;
+            None
+        } else {
+            super::scope_admission::prepare(execution, |admit| {
+                prepare_relation_integrity_scopes(
+                    semantic_plan,
+                    runtime.rejudges_home_target(),
+                    super::relation_integrity_scopes::RelationScopeState {
+                        current: super::super::state_view::InvariantStateView::new(
+                            scope_state,
+                            version_id,
+                        ),
+                        predecessor: super::super::state_view::InvariantStateView::new(
+                            observation
+                                .before_image_partition_access()
+                                .unwrap_or(scope_state),
+                            observation.before_image_version_id(current_version_id),
+                        ),
+                        candidate_is_applied: observation.applied_created_entities().is_some(),
+                    },
+                    relation_scope_requirements,
+                    &runtime.performance_access(),
+                    control,
+                    admit,
+                )
+            })?
+        };
         let proposal_identity = observation.proposal_identity().cloned();
         let applied_declaration_view = if profile == InvariantRequestProfile::ProposedState {
             observation.applied_declaration_view(current_version_id)

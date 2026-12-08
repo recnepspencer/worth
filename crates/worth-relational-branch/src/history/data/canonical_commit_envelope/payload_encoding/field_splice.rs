@@ -8,6 +8,7 @@
 //! landed, and the artifact writer copies those exact bytes after its own
 //! header and key instead of serializing the envelope a second time. Every
 //! header, key and unshared value is still produced by `rmp_serde`.
+use crate::schema::data::SchemaAuthoritySnapshot;
 use serde::ser::{SerializeStruct as _, SerializeTuple as _};
 use serde::Serialize;
 use std::io::Write;
@@ -141,6 +142,9 @@ impl<'w, W: Write + ?Sized> SpanRecorder<'w, W> {
 /// One emitted field of a named envelope projection, in wire order.
 pub(crate) trait WireFieldSink {
     type Error;
+    fn schema_authority(&mut self, value: &SchemaAuthoritySnapshot) -> Result<(), Self::Error> {
+        self.owned("schema_authority", value)
+    }
     fn owned<T: Serialize + ?Sized>(
         &mut self,
         key: &'static str,
@@ -169,6 +173,16 @@ impl<W: Write + ?Sized> WireSplice<'_, W> {
 
 impl<W: Write + ?Sized> WireFieldSink for WireSplice<'_, W> {
     type Error = rmp_serde::encode::Error;
+
+    fn schema_authority(&mut self, value: &SchemaAuthoritySnapshot) -> Result<(), Self::Error> {
+        let Some(bytes) = value.authored_artifact_schema_wire_if_retained() else {
+            return self.owned("schema_authority", value);
+        };
+        rmp_serde::encode::write_named(self.out, "schema_authority")?;
+        self.out
+            .write_all(bytes)
+            .map_err(<rmp_serde::encode::Error as serde::ser::Error>::custom)
+    }
 
     fn owned<T: Serialize + ?Sized>(
         &mut self,

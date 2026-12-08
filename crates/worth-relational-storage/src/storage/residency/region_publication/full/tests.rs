@@ -349,3 +349,52 @@ fn ordinary_one_slot_incremental_publication_does_not_scan_prior_partition_with_
         }
     })
 }
+
+#[test]
+fn journal_selected_symbol_changes_match_the_full_owner_delta() {
+    use crate::storage::overlay::PartitionMutationJournal;
+
+    let (previous, mut symbols) = partition();
+    let symbol = symbols.intern("newly-authored-symbol").unwrap();
+    let mut overlay = previous.clone();
+    let new_slot = 90;
+    overlay
+        .entity_arena
+        .write_reserved_slot(
+            SlotInit {
+                partition_id: previous.partition_id,
+                kind_id: KindId(1),
+                version_id: VersionId(3),
+                extra: EntityExtra::default(),
+            },
+            new_slot,
+            1,
+        )
+        .unwrap();
+
+    for logical in [0, new_slot] {
+        let row = overlay.entity_arena.physical_index(logical).unwrap();
+        overlay
+            .entity_arena
+            .aspect_versions
+            .set(row, [(symbol, 3)].into_iter().collect());
+    }
+
+    let mut journal = PartitionMutationJournal::default();
+    journal.entity_slots.extend([0, new_slot]);
+    let mut current = previous.clone();
+    current.merge_overlay_from_owned(&overlay, &journal);
+    let (expected_head, expected_owned, expected_prefixes) =
+        crate::storage::residency::required_symbols::collect_delta(&previous, &current, None);
+    let (head, owned, prefixes) = crate::storage::residency::required_symbols::collect_delta(
+        &previous,
+        &current,
+        Some(&journal.entity_slots),
+    );
+    assert!(expected_head.ids.contains(&symbol));
+    assert_eq!(head.ids, expected_head.ids);
+    assert_eq!(head.visits, expected_head.visits);
+    assert_eq!(owned.ids, expected_owned.ids);
+    assert_eq!(owned.visits, expected_owned.visits);
+    assert_eq!(prefixes, expected_prefixes);
+}

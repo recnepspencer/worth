@@ -69,16 +69,22 @@ pub(super) fn update(
     journal: &crate::storage::overlay::PartitionMutationJournal,
     change: Option<&PartitionChange>,
 ) -> Result<Arc<RegionKindIndexes>, RegionContentFailure> {
+    let journal = change.map_or(journal, |change| &change.journal);
+    if journal.adjacency_slots.is_empty()
+        && journal.reverse_adjacency_slots.is_empty()
+        && journal.relation_slots.is_empty()
+    {
+        crate::execution::request_custody::check_request(execution)
+            .map_err(RegionContentFailure::Execution)?;
+        return Ok(Arc::clone(prior));
+    }
     let id = partition.partition_id;
     let mut owner = maintained::KindMaintainer::new(execution, partition, previous);
-    let result = ChangeWork::run_phase(execution, "kind_commitment", |work| match change {
-        Some(change) => {
+    let result = ChangeWork::run_phase(execution, "kind_commitment", |work| {
+        if change.is_some() {
             work.prepare_route_lookup(1)?;
-            owner.apply_journal(prior, &change.journal, work)
         }
-        // Unpublished candidate images have storage-owner journals but no
-        // canonical commit artifact. They use the same private delta engine.
-        None => owner.apply_journal(prior, journal, work),
+        owner.apply_journal(prior, journal, work)
     });
     result.map_err(|error| match error {
         maintained::KindMaintenanceError::Admission(MaintenanceRefusal::Execution(cause)) => {

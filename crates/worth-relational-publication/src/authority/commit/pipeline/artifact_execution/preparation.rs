@@ -176,7 +176,7 @@ pub(super) fn prepare_publication_artifacts(
             defer_lineage,
             aggregate_partitions: &publication.aggregate_partitions,
             working_state,
-            patch: &patch,
+            patch,
             commit_reference,
             branch_id,
             version_id,
@@ -188,7 +188,7 @@ pub(super) fn prepare_publication_artifacts(
             record_allocations,
             schema_continuity,
             changed_records: &publication.changed_records,
-            diagnostics_summary: &diagnostics_summary,
+            diagnostics_summary,
             descriptive_touches,
             authored_index_writes,
         },
@@ -196,7 +196,6 @@ pub(super) fn prepare_publication_artifacts(
     finish_publication_preparation(
         PublicationCompletionInput {
             aggregate_partitions: publication.aggregate_partitions,
-            patch,
             commit_reference,
             changed_records: publication.changed_records,
             canonical_deltas: publication.canonical_deltas,
@@ -211,7 +210,6 @@ pub(super) fn prepare_publication_artifacts(
 
 struct PublicationCompletionInput<'a> {
     aggregate_partitions: TouchedAggregatePartitions,
-    patch: CanonicalAuthoritativePatch,
     commit_reference: &'a RelationalCommitReceipt,
     changed_records: Vec<RecordRef>,
     canonical_deltas: Vec<worth_relational_mutation::internal_port::authority::mutation::canonical_deltas::data::CanonicalRecordAspectDelta>,
@@ -229,7 +227,6 @@ fn finish_publication_preparation(
     let result = {
         let PublicationCompletionInput {
             aggregate_partitions,
-            patch,
             commit_reference,
             changed_records,
             canonical_deltas,
@@ -247,7 +244,11 @@ fn finish_publication_preparation(
         };
         let aspect_summary = summarize_commit_aspects(&canonical_deltas);
         let summary = CommitPublicationSummary {
-            patch_record_count: patch.authoritative_record_patches.len(),
+            patch_record_count: authority
+                .canonical_commit_envelope
+                .patch
+                .authoritative_record_patches
+                .len(),
             diagnostics_entry_count: authority
                 .canonical_commit_envelope
                 .diagnostics_summary
