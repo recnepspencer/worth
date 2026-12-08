@@ -148,7 +148,9 @@ fn forced_unequal_candidate_is_durably_quarantined_and_rebuild_never_reuses_its_
     )));
     assert!(matches!(
         serving
-            .layouts()
+            .blobs()
+            .unwrap()
+            .certification_catalog()
             .unwrap()
             .btree(worth_store_physical_format::DurableArtifactFamilyId::DedupeIndex),
         Err(worth_store::physical_runtime::PhysicalLayoutDenial::DedupeQuarantinePending { .. })
@@ -158,13 +160,17 @@ fn forced_unequal_candidate_is_durably_quarantined_and_rebuild_never_reuses_its_
     let reopened = serving_from_open(root.path());
     assert!(matches!(
         reopened
-            .layouts()
+            .blobs()
+            .unwrap()
+            .certification_catalog()
             .unwrap()
             .btree(worth_store_physical_format::DurableArtifactFamilyId::DedupeIndex),
         Err(worth_store::physical_runtime::PhysicalLayoutDenial::DedupeQuarantinePending { .. })
     ));
     let rebuilt = reopened
-        .layouts()
+        .blobs()
+        .unwrap()
+        .certification_catalog()
         .unwrap()
         .rebuild(
             worth_store_physical_format::DurableArtifactFamilyId::DedupeIndex,
@@ -178,7 +184,9 @@ fn forced_unequal_candidate_is_durably_quarantined_and_rebuild_never_reuses_its_
         .unwrap();
     assert!(rebuilt.validated_chunks() >= 1);
     reopened
-        .layouts()
+        .blobs()
+        .unwrap()
+        .certification_catalog()
         .unwrap()
         .btree(worth_store_physical_format::DurableArtifactFamilyId::DedupeIndex)
         .unwrap();

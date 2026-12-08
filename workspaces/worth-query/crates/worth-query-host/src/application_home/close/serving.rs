@@ -20,6 +20,7 @@ pub(super) struct ServingHomeState<Schema, Program> {
     environments: Arc<crate::application_home::environment_fork::EnvironmentForks>,
     durable_historical_bases: OnceLock<DurableHistoricalBasisStore>,
     memory_historical_bases: OnceLock<MemoryHistoricalBasisStore>,
+    memory_blobs: OnceLock<worth_store_application::MemoryBlobStore>,
     retained_branch_custody: Mutex<super::super::historical_cursor::RetainedBranchCustody>,
 }
 
@@ -49,6 +50,7 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
             environments,
             durable_historical_bases,
             memory_historical_bases,
+            memory_blobs,
             retained_branch_custody,
             branch_authorization,
             fork_authorization,
@@ -72,6 +74,7 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
                 environments,
                 durable_historical_bases,
                 memory_historical_bases,
+                memory_blobs,
                 retained_branch_custody,
             },
         )
@@ -98,6 +101,7 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
             environments,
             durable_historical_bases,
             memory_historical_bases,
+            memory_blobs,
             retained_branch_custody,
         } = self;
         WorthQueryApplicationHome::from_inner(HomeInner {
@@ -117,6 +121,7 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
             environments,
             durable_historical_bases,
             memory_historical_bases,
+            memory_blobs,
             retained_branch_custody,
             branch_authorization,
             fork_authorization,

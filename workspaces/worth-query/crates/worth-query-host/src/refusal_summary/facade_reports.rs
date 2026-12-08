@@ -70,7 +70,6 @@ classified_summaries!(Storage;
     crate::facade::WorthQueryApplicationHomeDiscardDenial,
     crate::facade::ApplicationHomeQueryRootDenial,
     crate::facade::storage::ApplicationHomeScrubDenial,
-    crate::facade::storage::BlobFacadeDenial,
 );
 
 classified_summaries!(Unavailable;

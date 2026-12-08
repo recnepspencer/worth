@@ -15,7 +15,7 @@ pub mod executor;
 mod identity;
 mod instance;
 mod integrity;
-mod layout;
+use blob::catalog as layout;
 mod lifecycle;
 #[cfg(feature = "certification-test-authority")]
 mod media_evidence;
@@ -46,6 +46,15 @@ pub use admission::{
 };
 pub use anchored_records::*;
 pub use availability::{CapabilityAvailability, InstalledCapabilityStatus, PhysicalCapability};
+pub use blob::catalog::{
+    BlobCatalogPointKeyDenial, DeferredDerivedRetirementCause, LayoutRebuildFailure,
+    LayoutRebuildLimits, LayoutRebuildReceipt, PhysicalBTreeIndex, PhysicalBTreePointObservation,
+    PhysicalBTreeRangeCursor, PhysicalBTreeRangeEntry, PhysicalBTreeReadCounters,
+    PhysicalIndexPointKey, PhysicalIndexPointKeyDenial, PhysicalIndexPrefix, PhysicalIndexRange,
+    PhysicalIndexScanBudget, PhysicalIndexScanRequestDenial, PhysicalLayoutAccess,
+    PhysicalLayoutAppendFailure, PhysicalLayoutDenial, PhysicalLayoutMaintenanceFailure,
+    PhysicalLayoutMaintenanceReceipt, PhysicalLayoutPageReadFailure,
+};
 pub use blob::*;
 pub use cache::FrameCacheStats;
 pub use diagnostics::{ProcessRuntimeCounterSnapshot, RuntimeCounterSnapshot};
@@ -174,15 +183,6 @@ pub use integrity::{
 };
 pub(in crate::physical_runtime) use integrity::{
     ResidentAdmissionCounterCells, RootProtocolRouteCounterCells,
-};
-pub use layout::{
-    BlobCatalogPointKeyDenial, DeferredDerivedRetirementCause, LayoutRebuildFailure,
-    LayoutRebuildLimits, LayoutRebuildReceipt, PhysicalBTreeIndex, PhysicalBTreePointObservation,
-    PhysicalBTreeRangeCursor, PhysicalBTreeRangeEntry, PhysicalBTreeReadCounters,
-    PhysicalIndexPointKey, PhysicalIndexPointKeyDenial, PhysicalIndexPrefix, PhysicalIndexRange,
-    PhysicalIndexScanBudget, PhysicalIndexScanRequestDenial, PhysicalLayoutAccess,
-    PhysicalLayoutAppendFailure, PhysicalLayoutDenial, PhysicalLayoutMaintenanceFailure,
-    PhysicalLayoutMaintenanceReceipt, PhysicalLayoutPageReadFailure,
 };
 pub use lifecycle::LifecycleGeneration;
 pub use media_ownership::{

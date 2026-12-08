@@ -152,7 +152,7 @@ pub enum BlobReclaimFailure {
     Format(BlobRecordDenial),
     ReadProtection(PhysicalReadProtectionDenial),
     Read(RecordReadError),
-    ReleasedDirectoryRead(crate::physical_runtime::layout::PhysicalLayoutPageReadFailure),
+    ReleasedDirectoryRead(crate::physical_runtime::blob::catalog::PhysicalLayoutPageReadFailure),
     Stream(RecordStreamFailure),
     Scan(RecordScanError),
     Deferred(super::BlobReclaimDeferral),

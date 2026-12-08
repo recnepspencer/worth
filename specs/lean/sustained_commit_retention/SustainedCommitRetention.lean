@@ -41,7 +41,7 @@ journal transition on the clean path.
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_publication/retention.rs:14-157 sha256:4b4745a64df983ab5050ef7cfb2cd857af2c3baf938f7e117ad85ec601f0ed60
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/mutation/idempotency/runtime_owner/binding_cadence.rs:8-21 sha256:ac346bd7fb53e1d5fc85b6ba2effe14e24ac9ea2c8aef29b61b03e2342aae601
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/mutation/idempotency/runtime_owner/binding_cadence.rs:33-56 sha256:53e54a4a91eb5a360f4ad28eb32193c439bb27f05f6c217455f9a41b72ffa3be
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/mutation/idempotency/binding_compaction.rs:198-235 sha256:24c771660b207b876c657070305145e62c874e0c5fe3dc5ccdfe15c6e7b16361
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/mutation/idempotency/binding_compaction.rs:190-227 sha256:24c771660b207b876c657070305145e62c874e0c5fe3dc5ccdfe15c6e7b16361
 namespace SustainedCommitRetention
 
 /-! ## WAL growth between staged writes -/

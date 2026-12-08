@@ -1,9 +1,14 @@
-// proof-mirror: workspaces/worth-store/crates/worth-store-application/src/query_journal/output_blobs.rs:199-222 sha256:6476e2cfcd3a99ee1213628168c37fb87dbc1e6836e37514b9619f10ae30513d
+// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/journal_owners/query_obligations/output_blobs.rs:126-162 sha256:1af069efba6109287e4ddc3445c09a456009705e9903e49dcb8d5e0d3395f46d
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/query_obligations/history/accepted_output.rs:212-230 sha256:e16c7944d3c810f5b466094129465bb4b671bcea9610cc45be95e34173d79261
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/wal_bytes.rs:1-101 sha256:203f96012b3b998c68adc7fb7b2d4594f0e4f2a6f9918859b6375962748cf1b8
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/arena_evacuation.rs:113-154 sha256:fa7350d29f9b664a03d538a002875fdc18aad4076a88964908e0932636f4b347
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/blob/catalog/named_commit.rs:109-130 sha256:fcae6b4b37b3b203c7a250c72dbe6fb5ad1e4940de72cb3794286fb9e2010d7c
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/blob/catalog/named_directory/reclaim.rs:25-55 sha256:1b1292a2eb39ff774e7ef4faddef3afcf0c22cccfea483313dc453be123b1427
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/blob/catalog/named_directory/reclaim.rs:103-171 sha256:e64ebf16250e1ac8d071ff276353dd7f8b331fb30c2390308588df284c3d7ef2
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/blob/catalog/named_directory/reclaim.rs:179-195 sha256:891b0be965f8bf08db77333e6c7910b6d92c9d5b75a11f6d95d05e1dd8e37a21
 // Anchor membership precedes an obligation reference. Only a complete fold
-// authorizes its removal. Extent compaction moves the selected bytes before
+// authorizes its removal. A bounded Home reclaim pass can release the output
+// chunks once they have no selected object or reader hold.
+// Extent compaction moves the selected bytes before
 // old ranges become reclaimable, and checkpoint coverage protects old reads.
 module OutputExtentCustody {
   const KEEP_REFERENCED: bool
@@ -11,6 +16,7 @@ module OutputExtentCustody {
   pure val Blobs = Set(1, 2)
   type StoreState = {
     anchored: Set[int],
+    chunks: Set[int],
     prepared: Set[int],
     accepted: Set[int],
     pinned: bool,
@@ -26,13 +32,14 @@ module OutputExtentCustody {
   var state: StoreState
 
   action init = state' = {
-    anchored: Set(), prepared: Set(), accepted: Set(), pinned: false, covered: false,
+    anchored: Set(), chunks: Set(), prepared: Set(), accepted: Set(), pinned: false, covered: false,
     selected: 1, copying: false, retired: Set(), reclaimed: Set(), reclaimCount: 0, open: true
   }
 
   action anchor(blob: int): bool = all {
     state.open, not(state.anchored.contains(blob)),
     state' = state.with("anchored", state.anchored.union(Set(blob)))
+      .with("chunks", state.chunks.union(Set(blob)))
   }
 
   action prepare(blob: int): bool = all {
@@ -54,6 +61,12 @@ module OutputExtentCustody {
     state.open, state.anchored.contains(blob),
     not(KEEP_REFERENCED) or not(state.prepared.union(state.accepted).contains(blob)),
     state' = state.with("anchored", state.anchored.exclude(Set(blob)))
+  }
+
+  action releaseOutputChunk(blob: int): bool = all {
+    state.open, not(state.pinned), state.chunks.contains(blob),
+    not(state.anchored.contains(blob)),
+    state' = state.with("chunks", state.chunks.exclude(Set(blob)))
   }
 
   action copy = all {
@@ -99,10 +112,13 @@ module OutputExtentCustody {
   action step = any {
     copy, adopt, pin, unpin, checkpoint, reclaim, crash, reopen,
     nondet blob = Blobs.oneOf()
-    any { anchor(blob), prepare(blob), accept(blob), discharge(blob), collect(blob) },
+    any { anchor(blob), prepare(blob), accept(blob), discharge(blob), collect(blob), releaseOutputChunk(blob) },
   }
 
-  val NoLiveBlobReclaimed = state.prepared.union(state.accepted).subseteq(state.anchored)
+  val NoLiveBlobReclaimed = and {
+    state.prepared.union(state.accepted).subseteq(state.anchored),
+    state.anchored.subseteq(state.chunks),
+  }
   val ReclaimAtMostOnce = state.reclaimCount == state.reclaimed.size()
   val NoLiveExtentReclaimed =
     not(state.reclaimed.contains(state.selected)) and (state.pinned implies not(state.reclaimed.contains(1)))
@@ -110,6 +126,7 @@ module OutputExtentCustody {
 
   pure def wellFormed(s: StoreState): bool = and {
     s.prepared.union(s.accepted).subseteq(s.anchored),
+    s.anchored.subseteq(s.chunks),
     s.reclaimCount == s.reclaimed.size(),
     not(s.reclaimed.contains(s.selected)),
     s.pinned implies not(s.reclaimed.contains(1)),
@@ -127,6 +144,7 @@ module OutputExtentCustody {
   // independently of the bounded reachability search from init.
   action anyWellFormed = {
     nondet anchored = Blobs.powerset().oneOf()
+    nondet chunks = Blobs.powerset().oneOf()
     nondet prepared = Blobs.powerset().oneOf()
     nondet accepted = Blobs.powerset().oneOf()
     nondet pinned = Set(false, true).oneOf()
@@ -137,7 +155,7 @@ module OutputExtentCustody {
     nondet reclaimed = Set(1).powerset().oneOf()
     nondet open = Set(false, true).oneOf()
     val candidate = {
-      anchored: anchored, prepared: prepared, accepted: accepted,
+      anchored: anchored, chunks: chunks, prepared: prepared, accepted: accepted,
       pinned: pinned, covered: covered, selected: selected, copying: copying,
       retired: retired, reclaimed: reclaimed, reclaimCount: reclaimed.size(), open: open,
     }

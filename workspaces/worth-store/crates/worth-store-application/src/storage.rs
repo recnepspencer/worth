@@ -2,10 +2,10 @@
 mod signal_overlay_reclaim;
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 pub use worth_store::physical_runtime::{
-    BlobFacadeDenial, ManagedPhysicalIntegrityScrubHandle, ManagedPhysicalIntegrityScrubProgress,
+    ManagedPhysicalIntegrityScrubHandle, ManagedPhysicalIntegrityScrubProgress,
     ManagedPhysicalIntegrityScrubRequest, MediaCounterObserver, MediaCounterSnapshot,
-    PhysicalBlobFacade, PhysicalIntegrityScrubCancellation, PhysicalIntegrityScrubRequestDenial,
-    PhysicalReclaimBudget, PhysicalReclaimPass,
+    PhysicalIntegrityScrubCancellation, PhysicalIntegrityScrubRequestDenial, PhysicalReclaimBudget,
+    PhysicalReclaimPass,
 };
 
 pub use worth_store::physical_runtime::{
@@ -49,11 +49,6 @@ impl<'home> ApplicationHomeStorage<'home> {
         self.context.serving.storage_budget()
     }
 
-    /// Borrow the Store's bounded blob ingest and selected-read facade.
-    pub fn blobs(&self) -> Result<PhysicalBlobFacade<'home>, BlobFacadeDenial> {
-        self.context.serving.blobs()
-    }
-
     /// Read-only causal counters of the Store media this Home serves:
     /// files created, full and barrier file flushes, directory flushes,
     /// replacements and per-role bytes. The observer grants no authority and
@@ -87,10 +82,11 @@ impl<'home> ApplicationHomeStorage<'home> {
         request: &ExecutionRequest<'_, '_>,
         budget: PhysicalReclaimBudget,
     ) -> Result<PhysicalReclaimPass, ApplicationHomeReclaimStopped> {
-        let pass = self
-            .context
-            .serving
-            .reclaim_within_request(request, budget)?;
+        let pass = self.context.serving.reclaim_with_named_blobs(
+            request,
+            budget,
+            crate::open::physical_admission::placement(),
+        )?;
         self.reclaim_discarded_signal_overlays(request, budget, pass)
     }
 

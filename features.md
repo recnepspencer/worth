@@ -59,7 +59,7 @@ Applications sometimes need to freeze an exact point in time across the whole da
 
 ### Large Binary Blobs & Chunk Trees
 For files, CAD meshes, images, or other large binary payloads, WORTH stores content-addressed binary blobs outside normal table rows. Identical chunks are deduplicated automatically and cleaned up only when nothing references them.
-Store application code can use `MemoryBlobStore` for ephemeral named objects with streaming uploads, conditional writes, range reads, and prefix pagination.
+Use `home.blobs()` for named objects on Directory and Memory Homes. Stream uploads, attach metadata, read byte ranges, and paginate by key prefix. [Work with named blobs](docs/application-home.md#named-blobs)
 - **Tie in when:** Merging branches, exporting offline review bundles, or running disk cleanup — blob references must stay reachable across merges and be bundled when moving data to another database.
 
 ### Storage Health, Online Integrity Scrubbing & Offline Verification

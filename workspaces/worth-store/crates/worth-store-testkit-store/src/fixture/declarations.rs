@@ -88,6 +88,77 @@ pub fn serving_from_initialization(root: &Path) -> ServingPhysicalRuntime {
     serving_from_initialization_with_placement(root, placement)
 }
 
+pub fn open_or_recover_with_budget(
+    root: &Path,
+    budget: worth_store::physical_runtime::StorageBudgetConfig,
+    mode: worth_store::physical_runtime::PhysicalOpenMode,
+) -> worth_store::physical_runtime::PhysicalOpenOutcome {
+    let (format, placement, _) = configuration();
+    let access = PhysicalRecordAccessPolicy::builder()
+        .append_byte_limit(
+            worth_store::physical_runtime::RecordByteLimit::new(
+                u32::try_from(budget.wal_append_limit_bytes).unwrap(),
+            )
+            .unwrap(),
+        )
+        .admit(format)
+        .unwrap();
+    let media = media_with_budget(root, budget);
+    let durability = durability_with_limits(
+        &media,
+        budget.wal_segment_bytes,
+        budget.checkpoint_trigger_wal_bytes,
+    );
+    let request = PhysicalRecordInitialization::new(format, placement, access, durability)
+        .with_residency_policy(residency_with_cache(format, budget.frame_cache_bytes));
+    media.open_or_recover(request, mode).unwrap()
+}
+
+fn residency_with_cache(
+    format: AdmittedPhysicalRecordFormat,
+    cache_bytes: u64,
+) -> worth_store::physical_runtime::AdmittedPhysicalRecordResidencyPolicy {
+    use worth_store::physical_runtime::{
+        AdmittedPhysicalRecordResidencyPolicy, PhysicalOperationAllocationScope as Scope,
+        PhysicalRecordResidencyPolicy, PhysicalSpeculativeWorkKind as Speculation,
+    };
+    let canonical = AdmittedPhysicalRecordResidencyPolicy::canonical(format);
+    let bytes = |value| NonZeroU64::new(value).unwrap();
+    let frames = |value| NonZeroU32::new(value).unwrap();
+    let mut policy = PhysicalRecordResidencyPolicy::builder()
+        .total_bytes(bytes(
+            canonical.total_bytes() - canonical.resident_bytes() + cache_bytes,
+        ))
+        .resident_bytes(bytes(cache_bytes))
+        .metadata_bytes(bytes(canonical.metadata_bytes()))
+        .frame_entries(frames(canonical.frame_entries()))
+        .pinned_frames(frames(canonical.pinned_frames()))
+        .pin_leases(frames(canonical.pin_leases()))
+        .dirty_frames(frames(canonical.dirty_frames()))
+        .dirty_replacement_bytes(bytes(canonical.dirty_replacement_bytes().min(cache_bytes)))
+        .operation_bytes(bytes(canonical.operation_bytes()))
+        .progress_headroom_bytes(canonical.progress_headroom_bytes());
+    for scope in [
+        Scope::ForegroundRead,
+        Scope::ForegroundWrite,
+        Scope::Recovery,
+        Scope::Scrub,
+        Scope::Maintenance,
+        Scope::Verification,
+        Scope::Blob,
+    ] {
+        policy = policy.scope_bytes(scope, bytes(canonical.scope_bytes(scope)));
+    }
+    for kind in [
+        Speculation::Prefetch,
+        Speculation::ReadAhead,
+        Speculation::WriteBehind,
+    ] {
+        policy = policy.speculative_frames(kind, frames(canonical.speculative_frames(kind)));
+    }
+    policy.admit(format).into_result().unwrap()
+}
+
 pub fn serving_from_initialization_with_placement(
     root: &Path,
     placement: AdmittedRecordPlacementPolicy,
@@ -233,14 +304,28 @@ pub fn serving_from_open_with_wal_segment_bytes(
 }
 
 pub fn media(root: &Path) -> MediaOwnedPhysicalRuntime {
-    let runtime = worth_store::physical_runtime::PhysicalStore::admit(
+    admit_media(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root).unwrap(),
+    )
+}
+
+fn media_with_budget(
+    root: &Path,
+    budget: worth_store::physical_runtime::StorageBudgetConfig,
+) -> MediaOwnedPhysicalRuntime {
+    admit_media(
         worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
             worth_execution::MonotonicClock::system(),
             root,
         )
+        .unwrap()
+        .with_storage_budget(budget)
         .unwrap(),
     )
-    .unwrap();
+}
+
+fn admit_media(admission: PhysicalRuntimeAdmission) -> MediaOwnedPhysicalRuntime {
+    let runtime = PhysicalStore::admit(admission).unwrap();
     match runtime
         .try_admit_filesystem_media(
             worth_store::physical_runtime::FilesystemMediaAdmission::production(

@@ -58,7 +58,7 @@ fn resealed_valid_wrong_catalog_cell_width_is_damaged_to_store_and_offline_scrub
         published.generation().sequence(),
     )
     .unwrap();
-    let layouts = serving.layouts().unwrap();
+    let layouts = serving.blobs().unwrap().certification_catalog().unwrap();
     let btree = layouts
         .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap();

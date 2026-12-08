@@ -1,4 +1,6 @@
 //! Request stops retain the real Query adapter's original publication.
+#[path = "query_publication/output_reclamation.rs"]
+mod output_reclamation;
 mod publication_drive;
 use publication_drive::drive;
 
@@ -18,6 +20,12 @@ use worth_query_execution::facade::query_obligations::{
 use worth_query_testkit_application_oracle::world_home::WorldHomeFixture;
 use worth_store::physical_runtime::certification::CertificationPhysicalMutationCheckpoint as Seam;
 
+fn obligations(fixture: &WorldHomeFixture) -> Arc<dyn QueryObligationsMedium> {
+    HomeQueryJournalOwners::attach(&fixture.home)
+        .unwrap()
+        .query_obligations_medium()
+}
+
 struct StoppedQueryPublication {
     fixture: Box<WorldHomeFixture>,
     medium: Arc<dyn QueryObligationsMedium>,
@@ -33,9 +41,7 @@ impl StoppedQueryPublication {
         let execution = ExecutionRequest::serial(&request);
         let fixture = Box::new(open(directory.path(), &execution));
         drop(fixture.bootstrap_root(&execution));
-        let medium = HomeQueryJournalOwners::attach(&fixture.home)
-            .unwrap()
-            .query_obligations_medium();
+        let medium = obligations(&fixture);
         let ledger = QueryObligationLedger::empty(fixture.home.home_identity());
         let mut generations = QueryObligationPublicationGenerations::from_journal(&ledger);
         let frame = ledger
@@ -265,9 +271,7 @@ fn a_gracefully_reopened_query_owner_can_publish_after_the_prior_no_effect() {
     let reopened = Box::new(open(directory.path(), &execution));
     assert_eq!(reopened.home.home_identity(), identity);
     assert_ne!(reopened.home.incarnation(), old_incarnation);
-    let medium = HomeQueryJournalOwners::attach(&reopened.home)
-        .unwrap()
-        .query_obligations_medium();
+    let medium = obligations(&reopened);
     let ledger = QueryObligationLedger::empty(identity);
     let mut generations = QueryObligationPublicationGenerations::from_journal(&ledger);
     let fresh = ledger
@@ -323,13 +327,22 @@ fn an_accepted_output_group_at_the_frame_limit_survives_directory_crash_reopen()
     let home = fixture.home.home_identity();
     let ledger = QueryObligationLedger::empty(home);
     let mut generations = QueryObligationPublicationGenerations::from_journal(&ledger);
-    let medium = HomeQueryJournalOwners::attach(&fixture.home)
-        .unwrap()
-        .query_obligations_medium();
+    let medium = obligations(&fixture);
     let payload = vec![0xa5; 80 * 1024];
     let blobs = medium
         .retain_output_blobs(&execution, vec![payload.clone()])
         .unwrap();
+    let namespace =
+        worth_query_host::facade::storage::BlobNamespace::parse("_worth.query-outputs").unwrap();
+    let selected = fixture
+        .home
+        .blobs()
+        .unwrap()
+        .list_prefix(&namespace, "", None, 1);
+    assert!(matches!(
+        selected,
+        Err(worth_query_host::facade::storage::BlobError::ReservedNamespace)
+    ));
     let mut row = QueryAcceptedOutputReference {
         commit,
         branch: "primary".to_owned(),
@@ -355,9 +368,7 @@ fn an_accepted_output_group_at_the_frame_limit_survives_directory_crash_reopen()
     proof.consume(|receipt| assert_eq!(receipt.subject().payload_digest(), frame.payload_digest()));
     drop((committed, medium, fixture));
     let reopened = open(directory.path(), &execution);
-    let medium = HomeQueryJournalOwners::attach(&reopened.home)
-        .unwrap()
-        .query_obligations_medium();
+    let medium = obligations(&reopened);
     let observed = medium
         .read_frame(&execution, frame.position())
         .unwrap()
@@ -377,9 +388,7 @@ fn a_refused_wal_member_proves_no_effect_for_each_staged_obligation() {
     let request = crate::workload::serial_request();
     let execution = ExecutionRequest::serial(&request);
     let fixture = open(directory.path(), &execution);
-    let medium = HomeQueryJournalOwners::attach(&fixture.home)
-        .unwrap()
-        .query_obligations_medium();
+    let medium = obligations(&fixture);
     let serving = fixture.home.physical_serving_for_test();
     refused_stage::assert_refused_custody(&fixture, Arc::clone(&medium), serving, &execution);
     drop(medium);

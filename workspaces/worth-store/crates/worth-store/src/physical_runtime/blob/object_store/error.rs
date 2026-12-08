@@ -6,6 +6,7 @@ use crate::physical_runtime::executor::RefusalDisposition;
 #[derive(Debug)]
 pub enum BlobError {
     InvalidNamespace,
+    ReservedNamespace,
     InvalidKey,
     MetadataLimitExceeded,
     PreconditionFailed,
@@ -20,6 +21,7 @@ impl BlobError {
     pub const fn disposition(&self) -> RefusalDisposition {
         match self {
             Self::InvalidNamespace
+            | Self::ReservedNamespace
             | Self::InvalidKey
             | Self::MetadataLimitExceeded
             | Self::PreconditionFailed
@@ -36,6 +38,7 @@ impl fmt::Display for BlobError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::InvalidNamespace => "invalid blob namespace",
+            Self::ReservedNamespace => "blob namespace is reserved for WORTH",
             Self::InvalidKey => "invalid blob key",
             Self::MetadataLimitExceeded => "blob metadata exceeds its byte limit",
             Self::PreconditionFailed => "blob write precondition failed",

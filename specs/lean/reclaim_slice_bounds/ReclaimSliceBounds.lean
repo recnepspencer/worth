@@ -30,6 +30,10 @@ Mirrors
 `max retired discovered` per slice so discovery-saturated slices conserve the
 full monolithic 64-entry-per-pass (256-per-round) superseded-inline throughput
 while bounding both retired artifacts and discovery steps.
+Named chunk discovery uses the same artifact slice and byte window before
+physical retirement. Its scan count combines with inline discovery by taking
+the maximum, and either discovery cursor can keep the phase running.
+Only physical retirement advances the retired totals.
 -/
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:19-36 sha256:57b9cc3556befc0c04703d227d8e704c9ecf5fb870c695a1c7ecb0a7bd3d8642
@@ -37,7 +41,7 @@ while bounding both retired artifacts and discovery steps.
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:170-209 sha256:1d246c9c6ce31eae4acf36cf14416a83a4ec8cd65b88101041c6b7eebd86168e
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:211-254 sha256:c642228383a9402c3d0845568b3d0462cb520ac972f1f9196348ae3af88b8d34
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:45-79 sha256:818b4ae1509ae756cc5a1890983eb630da6c2d42630cfb71ff4b1c0de6b65f1d
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:98-201 sha256:67c6c7097ead2cb44cf1a528193104d5ebfbf2540545a1726865a04c5394ccec
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:98-201 sha256:627cbf051ab01278bfbb5e513f32943f2e4155f185bd00ce18693f09b3b2bed8
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:224-241 sha256:b80e13bdef0cb18acfbc527b1f8bc51aba016f22ac035a395a2628e5da8f5f11
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/displaced_retirement/arena_retirement.rs:83-101 sha256:35095a04da92bb1cefdcb0ca19a1c2a1020e0c7be0be0a25911cf81b14cf4a8f
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:55-126 sha256:3a98a89827fc8976fbfc967db6937751a17393039df76dbe1f2861388e112d51

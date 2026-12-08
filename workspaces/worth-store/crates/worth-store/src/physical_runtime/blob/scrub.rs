@@ -8,8 +8,8 @@ use worth_store_physical_format::{
 };
 
 use crate::physical_runtime::{
+    blob::catalog::{PhysicalIndexPointKey, PhysicalLayoutAccess},
     integrity::SelectedRecordScrubBasis,
-    layout::{PhysicalIndexPointKey, PhysicalLayoutAccess},
     BlobPhysicalAllocation, PhysicalIntegrityScrubRequestDenial, PhysicalIntegrityScrubTarget,
     PhysicalRecordId, PhysicalRecordReader, RecordByteLimit, RecordReadLimits,
     ServingPhysicalRuntime,

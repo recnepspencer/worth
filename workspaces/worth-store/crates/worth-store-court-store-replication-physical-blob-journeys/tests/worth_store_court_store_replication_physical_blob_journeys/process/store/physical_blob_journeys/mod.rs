@@ -38,5 +38,6 @@ pub(crate) mod layout_range;
 pub(crate) mod layout_rebuild;
 #[path = "layout_reuse_claim_admission/mod.rs"]
 pub(crate) mod layout_reuse_claim_admission;
+mod named_objects;
 #[path = "terminal_head_retirement/mod.rs"]
 pub(crate) mod terminal_head_retirement;

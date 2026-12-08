@@ -51,7 +51,9 @@ pub(crate) fn assert_catalog_selects(
     )
     .unwrap();
     let point = serving
-        .layouts()
+        .blobs()
+        .unwrap()
+        .certification_catalog()
         .unwrap()
         .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()

@@ -51,7 +51,7 @@ impl HomeQueryJournalOwners {
             )),
             obligations: Arc::new(ApplicationQueryObligations::new(
                 home.query_journal(Stream::Obligations),
-                home.output_blob_store(),
+                home.blob_store_source(),
                 identity,
                 incarnation,
             )),

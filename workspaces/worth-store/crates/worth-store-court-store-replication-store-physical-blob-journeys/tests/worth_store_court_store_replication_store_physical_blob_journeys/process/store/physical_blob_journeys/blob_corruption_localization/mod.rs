@@ -120,23 +120,30 @@ fn damaged_middle_chunk_localizes_without_poisoning_other_ranges() {
     )
     .unwrap();
     let before_rebuild = serving
-        .layouts()
+        .blobs()
+        .unwrap()
+        .certification_catalog()
         .unwrap()
         .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
         .point(catalog_key)
         .unwrap()
         .selected_record();
-    let rebuild = serving.layouts().unwrap().rebuild(
-        worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog,
-        worth_store::physical_runtime::LayoutRebuildLimits::new(
-            std::num::NonZeroU64::new(1_000).unwrap(),
-            std::num::NonZeroU64::new(1_000).unwrap(),
-        ),
-        placement(),
-        worth_store::physical_runtime::PhysicalMutationDeadline::after_milliseconds(30_000)
-            .unwrap(),
-    );
+    let rebuild = serving
+        .blobs()
+        .unwrap()
+        .certification_catalog()
+        .unwrap()
+        .rebuild(
+            worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog,
+            worth_store::physical_runtime::LayoutRebuildLimits::new(
+                std::num::NonZeroU64::new(1_000).unwrap(),
+                std::num::NonZeroU64::new(1_000).unwrap(),
+            ),
+            placement(),
+            worth_store::physical_runtime::PhysicalMutationDeadline::after_milliseconds(30_000)
+                .unwrap(),
+        );
     assert!(
         matches!(
             rebuild,
@@ -150,7 +157,9 @@ fn damaged_middle_chunk_localizes_without_poisoning_other_ranges() {
     );
     assert_eq!(
         serving
-            .layouts()
+            .blobs()
+            .unwrap()
+            .certification_catalog()
             .unwrap()
             .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()

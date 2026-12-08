@@ -422,6 +422,44 @@ interrupted discard leaves a tombstone: opening refuses with `DiscardPending`
 until you call `discard_home` again. The next open after a discard initializes a
 new Home with a new identity. Discarding `MemoryOnly` does nothing.
 
+## Named blobs
+
+`home.blobs()?` borrows the named object store of a Directory or Memory Home.
+WORTH reserves namespaces beginning with `_worth.` for platform-owned records.
+An upload becomes visible when `commit()` succeeds. Use the returned `BlobHead`
+for the object's length, content type, user metadata, and full-object SHA-256 ETag.
+
+```rust
+use std::io::Read;
+use worth_query_host::facade::storage::{
+    BlobError, BlobKey, BlobNamespace, BlobPutOptions, BlobStore, BlobWritePrecondition,
+};
+
+fn upload(mut source: impl Read, blobs: BlobStore<'_>) -> Result<Vec<u8>, BlobError> {
+    let namespace = BlobNamespace::parse("assets")?;
+    let key = BlobKey::parse("models/wing.bin")?;
+    let mut upload = blobs.begin_put(&namespace, &key, BlobPutOptions {
+        content_type: Some("application/octet-stream".into()),
+        precondition: BlobWritePrecondition::IfAbsent,
+        ..Default::default()
+    })?;
+    upload.copy_from_reader(&mut source)?;
+    let head = upload.commit()?;
+
+    let mut reader = blobs.open_read(&namespace, &key)?.expect("uploaded object");
+    let mut first_page = vec![0; 4096];
+    let count = reader.read_range(0..head.byte_len.min(4096), &mut first_page)?;
+    first_page.truncate(count);
+    Ok(first_page)
+}
+```
+
+`list_prefix(&namespace, "models/", after, limit)` returns keys in byte order.
+Pass the page's `next_cursor` as `after` to continue. Use `IfEtagMatches(etag)`
+to replace a known version. `delete()` removes the key while existing readers
+keep their version. Both backings deduplicate matching chunks. Call
+`reclaim_unreferenced(max_steps)` to reclaim chunks within a bounded pass.
+
 ## Checkpoints
 
 A Directory Home checkpoints itself. After each advancement it runs checkpoint

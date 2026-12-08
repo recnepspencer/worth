@@ -6,8 +6,8 @@ use worth_store_physical_format::{
 };
 
 use crate::physical_runtime::{
-    layout::AdmittedDirectoryRetirement, LifecycleGeneration, MaintenanceRetainedDirectoryCharge,
-    RuntimeIdentity,
+    blob::catalog::AdmittedDirectoryRetirement, LifecycleGeneration,
+    MaintenanceRetainedDirectoryCharge, RuntimeIdentity,
 };
 
 #[derive(Debug)]

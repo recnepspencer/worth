@@ -1,16 +1,17 @@
 //! Store composition audience; applications enter through Query Host.
 pub use crate::frame_encoding::{encode_home_frame, EncodedHomeFrame};
 pub use crate::global_reachability::GlobalReachabilityReadDenial;
-pub use crate::memory_blobs::{MemoryBlobReader, MemoryBlobStore, MemoryBlobWriteSession};
+pub use crate::home_blobs::HomeBlobStoreSource;
 pub use crate::signal_medium::{StoreSignalMedium, StoreSignalMediumAttachmentRefused};
 pub use crate::world_section::ApplicationHomeProgrammeHandoffDenial;
 pub use worth_store::physical_runtime::executor::RefusalDisposition;
 pub use worth_store::physical_runtime::{
     BlobError, BlobEtag, BlobHead, BlobKey, BlobListPage, BlobNamespace, BlobPutOptions,
-    BlobReclaimReport, BlobWritePrecondition, RecoveryBlobCatalogReason, RecoveryCheckpointReason,
-    RecoveryFailureKind, RecoveryFailureReport, RecoveryMediaReason, RecoveryOutcomeKind,
-    RecoveryPolicyDenial, RecoveryPublicationReason, RecoveryReplayReason, RecoveryReportEnvelope,
-    RecoverySelectorReason, RecoveryWalReason, RecoveryWorkReason,
+    BlobReader, BlobReclaimReport, BlobStore, BlobWritePrecondition, BlobWriteSession,
+    MemoryBlobReader, MemoryBlobStore, MemoryBlobWriteSession, RecoveryBlobCatalogReason,
+    RecoveryCheckpointReason, RecoveryFailureKind, RecoveryFailureReport, RecoveryMediaReason,
+    RecoveryOutcomeKind, RecoveryPolicyDenial, RecoveryPublicationReason, RecoveryReplayReason,
+    RecoveryReportEnvelope, RecoverySelectorReason, RecoveryWalReason, RecoveryWorkReason,
 };
 
 pub use crate::checkpoint::{
@@ -89,8 +90,8 @@ pub use crate::opening_control::{
     ApplicationHomePhysicalControlDenial, ApplicationHomePhysicalControlForTest,
 };
 pub use crate::query_journal::{
-    ApplicationJournalCheckpoints, ApplicationQueryJournal, HomeOutputBlobs, OutputBlobDenial,
-    QueryJournalDenial, QueryJournalPublicationOutcome, QueryJournalStreamId, StoreOutputBlob,
+    ApplicationJournalCheckpoints, ApplicationQueryJournal, QueryJournalDenial,
+    QueryJournalPublicationOutcome, QueryJournalStreamId,
 };
 pub use crate::relational_preparation::{
     attach_relational, ApplicationHomeInitializationDenial, ApplicationHomeInitializationRefused,
@@ -102,10 +103,9 @@ pub use crate::relational_preparation::{
 };
 pub use crate::storage::{
     ApplicationHomeReclaimStopped, ApplicationHomeScrub, ApplicationHomeScrubDenial,
-    ApplicationHomeStorage, BlobFacadeDenial, ManagedPhysicalIntegrityScrubProgress,
+    ApplicationHomeStorage, ManagedPhysicalIntegrityScrubProgress,
     ManagedPhysicalIntegrityScrubRequest, MediaCounterObserver, MediaCounterSnapshot,
-    PhysicalBlobFacade, PhysicalReclaimBudget, PhysicalReclaimPass,
-    RelationalStoreColdReadCounters,
+    PhysicalReclaimBudget, PhysicalReclaimPass, RelationalStoreColdReadCounters,
 };
 pub use crate::storage::{
     IntegrityFinding, PhysicalArtifactScope, PhysicalByteRange, PhysicalDamageCause,

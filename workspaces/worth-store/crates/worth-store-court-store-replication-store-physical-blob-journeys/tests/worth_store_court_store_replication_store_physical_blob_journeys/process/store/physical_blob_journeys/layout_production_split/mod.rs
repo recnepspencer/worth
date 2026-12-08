@@ -58,7 +58,7 @@ fn production_catalog_split_answers_point_range_prefix_from_selected_pages() {
     serving.close();
 
     let reopened = serving_from_open(root.path());
-    let layouts = reopened.layouts().unwrap();
+    let layouts = reopened.blobs().unwrap().certification_catalog().unwrap();
     let catalog = layouts
         .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap();

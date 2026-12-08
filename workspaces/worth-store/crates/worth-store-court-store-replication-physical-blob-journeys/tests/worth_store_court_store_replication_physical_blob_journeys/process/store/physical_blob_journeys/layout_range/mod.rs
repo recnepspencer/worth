@@ -42,7 +42,7 @@ fn catalog_range_and_object_prefix_follow_selected_leaf_without_scan() {
         keys.push((key, object));
     }
     keys.sort_by_key(|(key, _)| key.canonical_bytes());
-    let layouts = serving.layouts().unwrap();
+    let layouts = serving.blobs().unwrap().certification_catalog().unwrap();
     let index = layouts
         .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap();

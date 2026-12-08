@@ -22,6 +22,15 @@ pub enum BlobFacadeDenial {
 }
 
 impl<'runtime> PhysicalBlobFacade<'runtime> {
+    /// Inspect the derived generation and reuse indexes used by physical blob courts.
+    #[cfg(feature = "certification-test-authority")]
+    pub fn certification_catalog(
+        &self,
+    ) -> Result<super::catalog::PhysicalLayoutAccess<'runtime>, super::catalog::PhysicalLayoutDenial>
+    {
+        super::catalog::PhysicalLayoutAccess::from_serving(self.runtime)
+    }
+
     /// Classifies a bounded union of current and C.10 retained selected routes.
     /// This observation grants no reclaim authority for published records.
     pub fn classify_selected_reachability(

@@ -177,6 +177,7 @@ pub(in crate::application_home) fn finish_service<
         environments,
         durable_historical_bases: std::sync::OnceLock::new(),
         memory_historical_bases: std::sync::OnceLock::new(),
+        memory_blobs: std::sync::OnceLock::new(),
         retained_branch_custody: std::sync::Mutex::new(retained_branch_custody),
         branch_authorization,
         fork_authorization,
