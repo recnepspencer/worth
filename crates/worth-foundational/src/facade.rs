@@ -201,8 +201,8 @@ pub use crate::profiles::{
 pub use crate::relations::RelationDirection;
 pub use crate::secrets::{
     reveal_secret, rotate_secret, seal_secret, KeyManagementProvider, KeyVersion, KmsError,
-    KmsScopeName, LocalSealedKmsProvider, RevealedSecret, SecretCustodyDenial, SecretDigest,
-    SecretEnvelopeFrameDenial, SecretEnvelopeV1, SecretField, SecretFieldBinding,
+    KmsScopeName, LocalSealedKmsProvider, PreparedSecretSeal, RevealedSecret, SecretCustodyDenial,
+    SecretDigest, SecretEnvelopeFrameDenial, SecretEnvelopeV1, SecretField, SecretFieldBinding,
     SecretFieldSummary, SecretInput, SecretInputDenial, SecretPlaintext, SecretValue, ZeroizingDek,
 };
 pub use crate::time::{IntervalAnchor, MissedTickPolicy, TemporalConditionSpec};

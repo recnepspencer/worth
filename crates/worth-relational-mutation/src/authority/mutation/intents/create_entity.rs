@@ -11,7 +11,7 @@ use crate::contracts::transactions::data::outcomes::conflict_class::record_aspec
 use crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 use crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitErrorOwnerPort as _;
 use crate::contracts::transactions::data::primitives::EntitySpec;
-use worth_foundational::facade::{PortablePatchReadmissionPurpose, SecretCustodyDenial};
+use worth_foundational::facade::PortablePatchReadmissionPurpose;
 use worth_relational_storage::internal_port::storage::substrate::record_arena::values::extra::EntityExtra;
 
 use super::field_authoring_candidate::FieldAuthoringDomain;
@@ -117,13 +117,9 @@ fn seal_fields(
                 RecordAspectPatchDenial::UnsealedSecretField,
             ));
         }
-        let sealed = pending.seal(entity, locator).map_err(|cause| {
-            let denial = match cause {
-                SecretCustodyDenial::KmsUnavailable(_) => RecordAspectPatchDenial::KmsUnavailable,
-                _ => RecordAspectPatchDenial::UnsealedSecretField,
-            };
-            secret_denial(target, denial)
-        })?;
+        let sealed = pending
+            .seal(entity, locator)
+            .map_err(|_| secret_denial(target, RecordAspectPatchDenial::UnsealedSecretField))?;
         encoded.insert(locator.clone(), sealed);
     }
     Ok(AspectFieldPatch::new(encoded))

@@ -11,12 +11,12 @@ use crate::aspect_wire::{
 
 pub use crate::aspect_wire::AspectFieldPatchCodecError;
 mod secret_seal;
-pub use secret_seal::PendingSecretField;
+pub use secret_seal::{PendingSecretField, PreparedSecretField};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AspectFieldPatch {
     locators: Box<[(AspectFieldLocator, AspectValue)]>,
-    secret_fields: Option<Arc<BTreeMap<AspectFieldLocator, PendingSecretField>>>,
+    secret_fields: Option<Arc<BTreeMap<AspectFieldLocator, PreparedSecretField>>>,
 }
 
 pub fn planned_aspect_field_locator(
@@ -60,7 +60,7 @@ impl AspectFieldPatch {
     /// consumes them after assigning the record's final native identity.
     pub fn with_secret_fields(
         mut self,
-        fields: BTreeMap<AspectFieldLocator, PendingSecretField>,
+        fields: BTreeMap<AspectFieldLocator, PreparedSecretField>,
     ) -> Self {
         if !fields.is_empty() {
             self.secret_fields = Some(Arc::new(fields));
@@ -68,7 +68,7 @@ impl AspectFieldPatch {
         self
     }
 
-    pub fn secret_fields(&self) -> Option<&BTreeMap<AspectFieldLocator, PendingSecretField>> {
+    pub fn secret_fields(&self) -> Option<&BTreeMap<AspectFieldLocator, PreparedSecretField>> {
         self.secret_fields.as_deref()
     }
 

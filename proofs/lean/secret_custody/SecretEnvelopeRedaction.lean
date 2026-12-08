@@ -2,7 +2,9 @@
 -- proof-mirror: crates/worth-foundational/src/secrets/binding.rs:16-28 sha256:4f333d8395c86d08f9533e21ee9dcea44c397376a38823a958b7ec33d49193e0
 -- proof-mirror: crates/worth-foundational/src/secrets/field.rs:8-11 sha256:c65a74817044750d61fea661a706790a28749dd384f5863c8459fba2a5be892d
 -- proof-mirror: crates/worth-foundational/src/secrets/field.rs:38-42 sha256:38d5acbb576f031aaf39334ad7c573b44da6e4d0cf3e4a229694e7b845098042
--- proof-mirror: crates/worth-foundational/src/secrets/custody.rs:121-156 sha256:c5cfdcaf7ddd41488350ab48b83da9f14ce6ca8dd0c2bd00227b688dab5a61a0
+-- proof-mirror: crates/worth-foundational/src/secrets/custody.rs:110-145 sha256:c5cfdcaf7ddd41488350ab48b83da9f14ce6ca8dd0c2bd00227b688dab5a61a0
+-- proof-mirror: crates/worth-foundational/src/secrets/custody.rs:153-185 sha256:ad256832e153e3f8ac890191903b5574b5c69547d4cf682f5ad3c6737915523a
+-- proof-mirror: crates/worth-foundational/src/secrets/prepared_seal.rs:52-79 sha256:4ebee2db76d031619f660649858f9833b8a24e59171541fe1e7094daf50e1407
 -- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/secret_custody.rs:45-53 sha256:b64d0b361ba1e6b06304db08794543ddf380a937cee7eea7fbd5720bafd23a54
 
 namespace SecretEnvelopeRedaction

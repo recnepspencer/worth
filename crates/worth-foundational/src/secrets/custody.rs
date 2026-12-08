@@ -6,10 +6,9 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::facade::InlineBytes;
 
-use super::secret_value::random_salt;
 use super::{
-    KeyManagementProvider, KeyVersion, KmsError, RevealedSecret, SecretDigest, SecretEnvelopeV1,
-    SecretFieldBinding, SecretFieldSummary, SecretPlaintext, ZeroizingDek,
+    KeyManagementProvider, KeyVersion, KmsError, PreparedSecretSeal, RevealedSecret, SecretDigest,
+    SecretEnvelopeV1, SecretFieldBinding, SecretFieldSummary, SecretPlaintext, ZeroizingDek,
 };
 
 #[cfg(test)]
@@ -20,6 +19,7 @@ pub enum SecretCustodyDenial {
     KmsUnavailable(KmsError),
     SecretEnvelopeTampered,
     InvalidSecretValue,
+    RandomnessUnavailable,
     Capacity,
 }
 
@@ -29,6 +29,7 @@ impl fmt::Display for SecretCustodyDenial {
             Self::KmsUnavailable(_) => "secret key custody unavailable",
             Self::SecretEnvelopeTampered => "secret envelope authentication failed",
             Self::InvalidSecretValue => "secret value does not match its declared type",
+            Self::RandomnessUnavailable => "secret randomness unavailable",
             Self::Capacity => "secret envelope exceeds available storage",
         })
     }
@@ -49,22 +50,7 @@ pub fn seal_secret(
     binding: SecretFieldBinding<'_>,
     plaintext: &SecretPlaintext,
 ) -> Result<InlineBytes, SecretCustodyDenial> {
-    use SecretCustodyDenial::{Capacity, KmsUnavailable};
-    let version = provider
-        .active_key_version(binding.scope)
-        .map_err(KmsUnavailable)?;
-    let dek = ZeroizingDek::generate().map_err(KmsUnavailable)?;
-    let salt = random_salt().map_err(KmsUnavailable)?;
-    let digest = SecretDigest::commit(&salt, plaintext.bytes());
-    let size = salt
-        .len()
-        .checked_add(plaintext.bytes().len())
-        .ok_or(Capacity)?;
-    let mut payload = Zeroizing::new(Vec::new());
-    payload.try_reserve_exact(size).map_err(|_| Capacity)?;
-    payload.extend_from_slice(salt.as_slice());
-    payload.extend_from_slice(plaintext.bytes());
-    encode_envelope(provider, binding, version, &dek, digest, &mut payload)
+    PreparedSecretSeal::prepare(provider, binding.scope)?.seal(binding, plaintext)
 }
 
 /// Opens an exact field with the key provider. Runtime callers establish the
@@ -95,11 +81,14 @@ pub fn rotate_secret(
     if envelope.summary().key_version == version {
         return Ok(None);
     }
+    let wrapped = provider
+        .wrap_dek(binding.scope, version, &dek)
+        .map_err(SecretCustodyDenial::KmsUnavailable)?;
     encode_envelope(
-        provider,
         binding,
         version,
         &dek,
+        &wrapped,
         envelope.summary().digest,
         &mut payload,
     )
@@ -161,20 +150,17 @@ fn split_payload(payload: &[u8]) -> Result<(&[u8; 32], &[u8]), SecretCustodyDeni
         .ok_or(SecretCustodyDenial::SecretEnvelopeTampered)
 }
 
-fn encode_envelope(
-    provider: &dyn KeyManagementProvider,
+pub(super) fn encode_envelope(
     binding: SecretFieldBinding<'_>,
     version: KeyVersion,
     dek: &ZeroizingDek,
+    wrapped: &[u8],
     digest: SecretDigest,
     payload: &mut [u8],
 ) -> Result<InlineBytes, SecretCustodyDenial> {
-    use SecretCustodyDenial::{Capacity, KmsUnavailable};
-    let wrapped = provider
-        .wrap_dek(binding.scope, version, dek)
-        .map_err(KmsUnavailable)?;
+    use SecretCustodyDenial::{Capacity, RandomnessUnavailable};
     let mut nonce = [0; 24];
-    getrandom::fill(&mut nonce).map_err(|_| KmsUnavailable(KmsError::Unavailable))?;
+    getrandom::fill(&mut nonce).map_err(|_| RandomnessUnavailable)?;
     let tag = XChaCha20Poly1305::new(dek.expose().into())
         .encrypt_in_place_detached((&nonce).into(), &binding.associated_data(version), payload)
         .map_err(|_| Capacity)?;
@@ -190,7 +176,7 @@ fn encode_envelope(
             key_version: version,
             kms_scope: binding.scope.clone(),
         },
-        &wrapped,
+        wrapped,
         nonce,
         &ciphertext,
     )

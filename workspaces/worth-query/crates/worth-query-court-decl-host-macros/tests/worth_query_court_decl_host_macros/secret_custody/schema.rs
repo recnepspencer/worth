@@ -110,13 +110,12 @@ impl Registration<VaultSchema> for ReadAccess {
                     ApplicationEncodedScalarValue::try_new(1).unwrap(),
                 )
                 .unwrap()
+                .where_equal(
+                    AccountRow::COL.secret_revoked,
+                    ApplicationEncodedScalarValue::try_new(false).unwrap(),
+                )
+                .unwrap()
         };
-        let revoked = own()
-            .where_equal(
-                AccountRow::COL.secret_revoked,
-                ApplicationEncodedScalarValue::try_new(true).unwrap(),
-            )
-            .unwrap();
         Ok(builder
             .ability(Read::reference())
             .ability(ReadSecret::reference())
@@ -136,7 +135,6 @@ impl Registration<VaultSchema> for ReadAccess {
                 [
                     reader().allow(account),
                     reader().forward(Owns::reference()).allow(account),
-                    revoked.deny(account),
                 ],
             ))
     }
@@ -145,7 +143,9 @@ impl Registration<VaultSchema> for ReadAccess {
 #[derive(Clone, Debug, Serialize, WorthQueryAction)]
 #[worth_query(schema = VaultSchema, context = VaultContext, namespace = VAULT, member, program,
     decision = TokenTarget,
-    access(creates: [Account]; init_records: [AccountRow]; read_fields: [AccountRow::COL.id]; write_records: [AccountRow]; links: [Owns];))]
+    access(creates: [Account]; init_records: [AccountRow];
+        read_fields: [AccountRow::COL.id, AccountRow::COL.secret_revoked, AccountRow::COL.token];
+        write_records: [AccountRow]; links: [Owns];))]
 pub struct SetToken {
     #[worth_query(scope = AccountRow::COL.id)]
     pub actor: u64,
@@ -172,7 +172,7 @@ impl OperationHandler<VaultSchema, SetTokenBinding> for SetTokenHandler {
         reader: &mut DecisionReader<'_, '_, '_, VaultSchema, SetTokenBinding>,
     ) -> Result<TokenTarget, Failure> {
         if let Some(target) = reader.resolve_optional_entity(AccountRow::COL.id, input.id)? {
-            return Ok(TokenTarget::Existing(reader.mutation_target(&target)?));
+            return Ok(TokenTarget::Existing(reader.write_target(&target)?));
         }
         let owner = reader.resolve_entity(AccountRow::COL.id, input.actor)?;
         Ok(TokenTarget::Fresh(reader.mutation_target(&owner)?))
@@ -188,13 +188,11 @@ impl OperationHandler<VaultSchema, SetTokenBinding> for SetTokenHandler {
             let owner = match target {
                 TokenTarget::Existing(target) => {
                     let entity = writer.projected_entity(&target)?;
-                    if input.revoke_secret {
-                        writer.write_optional_field(
-                            &entity,
-                            AccountRow::WRITABLE_COLS.secret_revoked,
-                            Some(true),
-                        )?;
-                    }
+                    writer.write_optional_field(
+                        &entity,
+                        AccountRow::WRITABLE_COLS.secret_revoked,
+                        Some(input.revoke_secret),
+                    )?;
                     return writer.write_secret_field(
                         &entity,
                         AccountRow::WRITABLE_COLS.token,

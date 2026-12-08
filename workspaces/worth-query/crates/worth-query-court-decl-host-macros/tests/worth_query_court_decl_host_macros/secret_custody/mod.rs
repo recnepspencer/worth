@@ -263,12 +263,11 @@ fn directory_commit_and_reopen_preserve_only_the_sealed_payload() {
         .unwrap();
     let owner = session(&home, "owner");
     provider.refuse_wrap.store(true, Relaxed);
-    let before = files(directory.path());
+    let before = files(directory.path(), false);
     let refused = owner.run(authored(1)).unwrap_err();
     assert!(format!("{refused:?}").contains("KmsUnavailable"));
-    assert_eq!(
-        files(directory.path()),
-        before,
+    assert!(
+        files(directory.path(), false) == before,
         "a refused seal must leave no durable changes"
     );
     let refused_create = owner
@@ -278,9 +277,8 @@ fn directory_commit_and_reopen_preserve_only_the_sealed_payload() {
         })
         .unwrap_err();
     assert!(format!("{refused_create:?}").contains("KmsUnavailable"));
-    assert_eq!(
-        files(directory.path()),
-        before,
+    assert!(
+        files(directory.path(), false) == before,
         "a refused creation must leave no durable changes"
     );
     provider.refuse_wrap.store(false, Relaxed);
@@ -316,7 +314,7 @@ fn directory_commit_and_reopen_preserve_only_the_sealed_payload() {
     home.close_with(worth_query_host::facade::WorthQueryHomeCloseOptions::DEFAULT)
         .unwrap();
 
-    let on_disk = files(directory.path());
+    let on_disk = files(directory.path(), true);
     assert!(!on_disk.is_empty());
     for (_, bytes) in on_disk {
         assert!(!bytes
@@ -346,14 +344,16 @@ fn directory_commit_and_reopen_preserve_only_the_sealed_payload() {
     );
 }
 
-fn files(path: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+fn files(path: &Path, include_mutation_lock: bool) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(path).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
-            files.extend(self::files(&path));
-        } else {
-            files.push((path.clone(), std::fs::read(path).unwrap()));
+            files.extend(self::files(&path, include_mutation_lock));
+        } else if include_mutation_lock || !path.ends_with("namespace/mutation.lock") {
+            // The live Store holds an exclusive OS lock on its ownership file.
+            let bytes = std::fs::read(&path).unwrap_or_else(|cause| panic!("{path:?}: {cause}"));
+            files.push((path, bytes));
         }
     }
     files.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
