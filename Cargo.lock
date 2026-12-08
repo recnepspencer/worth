@@ -537,6 +537,11 @@ dependencies = [
 [[package]]
 name = "worth-expr"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "sha2",
+ "worth-value",
+]
 
 [[package]]
 name = "worth-id"

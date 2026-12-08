@@ -1,10 +1,21 @@
 [package]
 name = "worth-expr"
+description = "The typed expression language: parsing, admission, canonical identity and metered resumable evaluation."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
 publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-value.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
 
 [lints]
 workspace = true
