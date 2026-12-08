@@ -56,6 +56,7 @@ fn reconciled_query_output_chunks_enter_ordinary_home_reclamation() {
         };
         ledger.readmit(frame).unwrap();
     }
+    drop(expected);
     let references = ledger.output_blob_references();
     assert!(references.retained().iter().copied().eq([blobs[1]]));
     medium
