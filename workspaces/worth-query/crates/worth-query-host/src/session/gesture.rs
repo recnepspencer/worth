@@ -13,6 +13,9 @@ use worth_query_declaration::facade::{
     application_program::ApplicationProgramDefinition,
     application_schema::ApplicationSchema,
 };
+use worth_query_execution::facade::application_home_integration::{
+    home_branch_observation, home_product_branch,
+};
 use worth_query_execution::facade::product::{
     WorthQueryProductBranch, WorthQueryProductBranchCloseReceipt,
     WorthQueryProductBranchReadIdentity, WorthQueryWorkspaceGestureFork,
@@ -21,9 +24,11 @@ use worth_query_execution::facade::product::{
 use super::owned_session::OwnedRuntime;
 use super::workspace::SessionWorkspaceDenial;
 use super::{
-    SessionHome, SessionSettings, WorthQueryAutoIdempotencyKey, WorthQueryHostSession,
-    WorthQueryOwnedSession, WorthQuerySessionCommit, WorthQuerySessionRunDenial,
+    SessionHome, SessionSettings, UndoHeadToken, WorthQueryAutoIdempotencyKey,
+    WorthQueryHostSession, WorthQueryOwnedSession, WorthQuerySessionCommit,
+    WorthQuerySessionRunDenial,
 };
+use crate::application_home::branch_catalog::admit_workspace_head_read;
 use crate::application_home::gesture_authorization::{authorize, GestureAction};
 use crate::application_home::owned_holds::OwnedRuntimeHolds;
 use crate::application_home::{
@@ -32,7 +37,7 @@ use crate::application_home::{
     WorthQueryPreviewDiscardDenial, WorthQueryPreviewForkDenial,
 };
 use crate::program::InstallableProgram;
-use worth_runtime_world::facade::CompositeCommitIdentity;
+use worth_runtime_world::facade::{CompositeCommitIdentity, ProductBranchObservation};
 
 mod pin;
 mod preview;
@@ -63,11 +68,27 @@ pub struct OwnedWorkspaceGesture<Schema: ApplicationSchema, Program> {
     previews: OwnedRuntimeHolds,
 }
 
-/// The workspace branch and exact commit at gesture adoption or conflict observation.
+/// The exact workspace head at gesture settlement or conflict observation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceHeadReceipt {
     pub branch: WorthQueryProductBranch,
     pub commit: CompositeCommitIdentity,
+    head_token: UndoHeadToken,
+}
+
+impl WorkspaceHeadReceipt {
+    pub(crate) fn of(head: &ProductBranchObservation) -> Self {
+        Self {
+            branch: home_product_branch(head.lifecycle_incarnation()),
+            commit: *head.selected_commit(),
+            head_token: UndoHeadToken::of(head),
+        }
+    }
+
+    /// The recorded head for undo, redo, or a keyed write via `expected_head()`.
+    pub const fn head_token(&self) -> UndoHeadToken {
+        self.head_token
+    }
 }
 
 /// Why a gesture did not adopt; the gesture is returned intact.
@@ -204,7 +225,7 @@ where
     }
 
     /// Adopt the fork as the workspace head if the parent head is still the
-    /// fork base. Returns the exact adopted commit and attempts to close the
+    /// fork base. Returns the exact settled head and attempts to close the
     /// superseded branch. A close refusal leaves the adoption committed. A
     /// refused adoption leaves the fork's live previews open.
     pub fn adopt(self) -> Result<WorkspaceHeadReceipt, (Self, WorkspaceGestureAdoptDenial)>
@@ -336,27 +357,25 @@ where
             .expect("an unsettled gesture holds its fork")
     }
 
-    fn observe_head(&self) -> Option<WorkspaceHeadReceipt> {
+    fn observe_head(&self) -> Option<WorkspaceHeadReceipt>
+    where
+        Program: InstallableProgram<Schema = Schema>,
+    {
         let home = WorthQueryApplicationHome::lend(Arc::clone(&self.home));
-        let graph = home.graph_runtime();
-        let scope = fresh_preview_scope(graph.runtime_clock().admission_clock());
-        graph
-            .with_application_completion(&scope, |phase| {
-                let _root_change = home.lock_root_change();
-                let branch = self.parent;
-                if (branch != home.active_branch() && !self.preview().is_named_gesture())
-                    || self.settings.call_principal().is_expired()
-                {
-                    return None;
-                }
-                let selected = graph.on_branch(branch).select(&phase).ok()?;
-                Some(WorkspaceHeadReceipt {
-                    branch,
-                    commit: *selected.retain_application_read().selected_commit(),
-                })
-            })
-            .ok()
-            .flatten()
+        let head = {
+            let _root_change = home.lock_root_change();
+            if self.parent != home.active_branch() && !self.preview().is_named_gesture() {
+                return None;
+            }
+            home_branch_observation(home.graph_runtime(), self.parent).ok()?
+        };
+        let session = WorthQueryHostSession {
+            home: SessionHome::of_home(&home),
+            settings: self.settings.clone(),
+        }
+        .on_branch(self.parent);
+        admit_workspace_head_read(&session).ok()?;
+        Some(WorkspaceHeadReceipt::of(&head))
     }
 }
 

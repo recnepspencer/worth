@@ -1,5 +1,5 @@
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/close.rs:196-208 sha256:bb147d666a31d463d840612e6e2b43b8792e12f857ef24080ea5b992a116c7ea
-// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/owned_session/snapshot.rs:141-148 sha256:5d34ec53a00afdfa2f7af46be309e5583101a2b2d2ce74f624648fcebba10111
+// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/owned_session/snapshot.rs:143-151 sha256:e6b8443dd72edf15323d45f6c17d875fdb183478248ba79ac141ef1074f459ef
 // proof-mirror: crates/worth-runtime-world/src/history/catalog/reservation.rs:299-308 sha256:30578b442302183d628ffa36d21c943dc5f2b2a10826c17956ba4b079a11d7c2
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/execution/pin.rs:83-103 sha256:34afa7f6858b6aab8de161c8b3c5bfd0fe7a113863473b940029346a0b653287
 module pinned_home_reads {

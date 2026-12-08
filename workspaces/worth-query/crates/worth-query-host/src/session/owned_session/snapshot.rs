@@ -13,8 +13,9 @@ use worth_query_publication::facade::{
 use super::{WorthQueryOwnedSession, WorthQueryOwnedSessionDenial};
 use crate::session::execution::pin::{MutationDenial, MutationResult};
 use crate::session::{
-    snapshot::WorthQuerySnapshotAtHeadDenial, UndoHeadToken, WorthQuerySessionQuery,
-    WorthQuerySessionSnapshot, WorthQuerySessionSnapshotDenial,
+    snapshot::{disclosed_snapshot_head, WorthQuerySnapshotAtHeadDenial},
+    UndoDenial, UndoHeadToken, WorthQuerySessionQuery, WorthQuerySessionSnapshot,
+    WorthQuerySessionSnapshotDenial,
 };
 use crate::session::{
     WorthQueryAutoIdempotencyKey, WorthQuerySessionCommit, WorthQuerySessionRunAndPinDenial,
@@ -125,6 +126,7 @@ where
         WorthQueryOwnedSessionSnapshot {
             session,
             observation: snapshot.observation,
+            pinned_serving_head: snapshot.pinned_serving_head,
             frontier: snapshot.frontier,
             home: snapshot
                 .session
@@ -142,6 +144,7 @@ pub struct WorthQueryOwnedSessionSnapshot<S: ApplicationSchema, P> {
     session: WorthQueryOwnedSession<S, P>,
     observation:
         worth_query_publication::facade::application_entry::WorthQueryApplicationReadObservation,
+    pinned_serving_head: bool,
     frontier: Option<worth_runtime_world::facade::PinnedFrontierLease>,
     // Drops after the observation, so close cannot get ahead of basis release.
     home: Option<WorthQueryApplicationHome<S, P>>,
@@ -155,6 +158,22 @@ where
     /// The exact composite revision retained by this snapshot.
     pub fn selected_commit(&self) -> &worth_runtime_world::facade::CompositeCommitIdentity {
         self.observation.selected_commit()
+    }
+
+    /// The exact head pinned by this snapshot, with current branch-read disclosure.
+    /// Historical snapshots selected by commit return `None`.
+    #[expect(clippy::result_large_err, reason = "Matches the borrowed snapshot API")]
+    pub fn head_token(&self) -> Result<Option<UndoHeadToken>, UndoDenial>
+    where
+        P: crate::program::InstallableProgram<Schema = S>,
+    {
+        self.with_session(|session| {
+            disclosed_snapshot_head(session, &self.observation, self.pinned_serving_head)
+        })
+        .map_err(|denial| match denial {
+            WorthQueryOwnedSessionDenial::HomeClosed => UndoDenial::HomeClosed,
+            WorthQueryOwnedSessionDenial::Denied(cause) => cause,
+        })
     }
 
     /// The durable Directory frontier acquired by `run_and_pin`, when present.

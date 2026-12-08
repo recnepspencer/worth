@@ -2,7 +2,9 @@
 use super::{OwnedWorkspaceGesture, WorkspaceGestureAdoptDenial, WorkspaceHeadReceipt};
 use crate::application_home::WorthQueryApplicationHome;
 use crate::program::InstallableProgram;
-use crate::session::{SessionHome, WorthQueryHostSession, WorthQueryOwnedSessionSnapshot};
+use crate::session::{
+    SessionHome, UndoHeadToken, WorthQueryHostSession, WorthQueryOwnedSessionSnapshot,
+};
 use std::sync::Arc;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::product::WorthQueryApplicationProductBranchCleanupFailure;
@@ -15,7 +17,7 @@ pub enum WorkspaceGestureAdoption<Schema: ApplicationSchema, Program> {
         snapshot: WorthQueryOwnedSessionSnapshot<Schema, Program>,
     },
     /// Adoption committed. Open a fresh read pin using the receipt as the
-    /// expected revision.
+    /// expected head.
     CommittedWithoutPin(WorkspaceHeadReceipt),
     /// The private fork was unchanged and retired. The receipt names the
     /// parent head that was current when the gesture settled.
@@ -34,7 +36,7 @@ where
     Program: InstallableProgram<Schema = Schema> + 'static,
 {
     /// Adopt a changed gesture as one labeled undo step and try to pin that
-    /// exact revision. If the fork never advanced, retire it and try to pin
+    /// exact head. If the fork never advanced, retire it and try to pin
     /// the original parent head without moving it or adding an undo step.
     ///
     /// Adoption uses the same parent-head check as [`Self::adopt`] and returns
@@ -56,7 +58,9 @@ where
         let snapshot = session
             .pin_snapshot()
             .ok()
-            .filter(|snapshot| snapshot.selected_commit() == &receipt.commit)
+            .filter(|snapshot| {
+                UndoHeadToken::of_read(&snapshot.observation) == receipt.head_token()
+            })
             .map(|snapshot| session.clone().into_owned().retain(snapshot));
         Ok(match (settled.changed, snapshot) {
             (false, snapshot) => WorkspaceGestureAdoption::Unchanged {
