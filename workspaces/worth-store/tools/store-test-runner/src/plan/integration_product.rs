@@ -100,22 +100,70 @@ const APPLICATION_COURT: (&str, &str) = (
     "worth_query_court_decl_host_application",
 );
 const COURTS: &[(&str, &str)] = &[
-    ("worth-store-court-application", "worth_store_court_application"),
+    (
+        "worth-store-court-application",
+        "worth_store_court_application",
+    ),
     ("worth-store-court-source", "worth_store_court_source"),
     ("worth-store-court-store", "worth_store_court_store"),
-    ("worth-store-court-store-replication-physical-record-journeys-durability-admission", "worth_store_court_store_replication_physical_record_journeys_durability_admission"),
-    ("worth-store-court-store-replication-physical-record-journeys-physical-work", "worth_store_court_store_replication_physical_record_journeys_physical_work"),
-    ("worth-store-court-store-replication-physical-blob-journeys", "worth_store_court_store_replication_physical_blob_journeys"),
-    ("worth-store-court-store-replication", "worth_store_court_store_replication"),
-    ("worth-store-court-buffer-pool", "worth_store_court_buffer_pool"),
-    ("worth-store-court-physical-format", "worth_store_court_physical_format"),
-    ("worth-store-court-physical-format-integrity", "worth_store_court_physical_format_integrity"),
-    ("worth-store-court-recovery-runtime-replication", "worth_store_court_recovery_runtime_replication"),
-    ("worth-store-court-recovery-runtime-replication-phase-eight-process", "worth_store_court_recovery_runtime_replication_phase_eight_process"),
-    ("worth-store-court-recovery-runtime-replication-production-entry-certified-release-serving", "worth_store_court_recovery_runtime_replication_production_entry_certified_release_serving"),
-    ("worth-store-court-recovery-runtime-replication-production-entry-accumulator-only-pending-wal", "worth_store_court_recovery_runtime_replication_production_entry_accumulator_only_pending_wal"),
-    ("worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving", "worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving"),
-    ("worth-store-court-recovery-runtime-replication-store-physical-blob-journeys", "worth_store_court_recovery_runtime_replication_store_physical_blob_journeys"),
-    ("worth-store-court-recovery-runtime-replication-store-physical-record-journeys-durability-admission", "worth_store_court_recovery_runtime_replication_store_physical_record_journeys_durability_admission"),
-    ("worth-store-court-recovery-runtime-replication-store-physical-record-journeys-record-chunk-views", "worth_store_court_recovery_runtime_replication_store_physical_record_journeys_record_chunk_views"),
+    (
+        "worth-store-court-store-replication-physical-record-journeys-durability-admission",
+        "worth_store_court_store_replication_physical_record_journeys_durability_admission",
+    ),
+    (
+        "worth-store-court-store-replication-physical-record-journeys-physical-work",
+        "worth_store_court_store_replication_physical_record_journeys_physical_work",
+    ),
+    (
+        "worth-store-court-store-replication-physical-blob-journeys",
+        "worth_store_court_store_replication_physical_blob_journeys",
+    ),
+    (
+        "worth-store-court-store-replication",
+        "worth_store_court_store_replication",
+    ),
+    (
+        "worth-store-court-buffer-pool",
+        "worth_store_court_buffer_pool",
+    ),
+    (
+        "worth-store-court-physical-format",
+        "worth_store_court_physical_format",
+    ),
+    (
+        "worth-store-court-physical-format-integrity",
+        "worth_store_court_physical_format_integrity",
+    ),
+    (
+        "worth-store-court-store-replication-recovery",
+        "worth_store_court_store_replication_recovery",
+    ),
+    (
+        "worth-store-court-store-replication-phase-eight-process",
+        "worth_store_court_store_replication_phase_eight_process",
+    ),
+    (
+        "worth-store-court-store-replication-production-entry-certified-release-serving",
+        "worth_store_court_store_replication_production_entry_certified_release_serving",
+    ),
+    (
+        "worth-store-court-store-replication-production-entry-accumulator-only-pending-wal",
+        "worth_store_court_store_replication_production_entry_accumulator_only_pending_wal",
+    ),
+    (
+        "worth-store-court-store-replication-production-entry-production-custody-serving",
+        "worth_store_court_store_replication_production_entry_production_custody_serving",
+    ),
+    (
+        "worth-store-court-store-replication-store-physical-blob-journeys",
+        "worth_store_court_store_replication_store_physical_blob_journeys",
+    ),
+    (
+        "worth-store-court-store-replication-store-physical-record-journeys-durability-admission",
+        "worth_store_court_store_replication_store_physical_record_journeys_durability_admission",
+    ),
+    (
+        "worth-store-court-store-replication-store-physical-record-journeys-record-chunk-views",
+        "worth_store_court_store_replication_store_physical_record_journeys_record_chunk_views",
+    ),
 ];

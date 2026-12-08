@@ -27,6 +27,7 @@ pub(in crate::physical_runtime) use inventory::{
 };
 pub use member_basis::{PhysicalWalMemberBasis, PhysicalWalMemberIdentity};
 pub use observation::PhysicalWalObservation;
+pub(in crate::physical_runtime::durability) use port::group::UnstartedWalAppend;
 pub(in crate::physical_runtime) use port::DurableMaintenanceReceipt;
 pub use port::{
     IndeterminatePhysicalWalGroupAppend, PhysicalWalAppendFailureCause,

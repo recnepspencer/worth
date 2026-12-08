@@ -41,6 +41,9 @@ fn publish_marker_atomically(path: &Path, label: &str) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalRecoveryYieldpointStage {
     ServingHandoff,
+    WalStaged,
+    OrphansRemoved,
+    RootPublicationComplete,
     StagingMaterialization,
     StagingSynchronization,
     CandidateMaterialization,
@@ -58,9 +61,20 @@ pub enum PhysicalRecoveryYieldpointStage {
 }
 
 impl PhysicalRecoveryYieldpointStage {
+    /// Phase boundaries reached by `PhysicalStore::open_or_recover` on an existing Store.
+    pub const UNIFIED_OPEN: [Self; 4] = [
+        Self::WalStaged,
+        Self::OrphansRemoved,
+        Self::RootPublicationComplete,
+        Self::ServingHandoff,
+    ];
+
     pub fn from_label(label: &str) -> Option<Self> {
         Some(match label {
             "serving-handoff" => Self::ServingHandoff,
+            "wal-staged" => Self::WalStaged,
+            "orphans-removed" => Self::OrphansRemoved,
+            "root-publication-complete" => Self::RootPublicationComplete,
             "staging-materialization" => Self::StagingMaterialization,
             "staging-synchronization" => Self::StagingSynchronization,
             "candidate-materialization" => Self::CandidateMaterialization,
@@ -80,6 +94,9 @@ impl PhysicalRecoveryYieldpointStage {
     pub const fn label(self) -> &'static str {
         match self {
             Self::ServingHandoff => "serving-handoff",
+            Self::WalStaged => "wal-staged",
+            Self::OrphansRemoved => "orphans-removed",
+            Self::RootPublicationComplete => "root-publication-complete",
             Self::StagingMaterialization => "staging-materialization",
             Self::StagingSynchronization => "staging-synchronization",
             Self::CandidateMaterialization => "candidate-materialization",

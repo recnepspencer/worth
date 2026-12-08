@@ -1,6 +1,6 @@
 //! Concrete Home custody cannot skip Native recovery or duplicate its World slot.
-mod transition_catalog;
 mod global_relational;
+mod transition_catalog;
 mod transition_completion;
 mod transition_resumption;
 pub use transition_completion::{
@@ -278,6 +278,10 @@ where
     }
     pub fn relational(&self) -> &worth_store_relational::RelationalStoreSection {
         self.home.relational()
+    }
+    /// Physical recovery completed when this Directory Home opened.
+    pub fn recovery_report(&self) -> Option<&crate::RecoveryReportEnvelope> {
+        self.home.recovery_report()
     }
     pub fn home_identity(&self) -> worth_foundational::facade::HomeIdentity {
         self.home.home_identity()

@@ -11,6 +11,8 @@ use crate::physical_runtime::{
     PhysicalDurabilityObservation, PhysicalSignalProfileIdentity, PhysicalWorkProfileDeclaration,
 };
 
+use crate::physical_runtime::recovery::obligation_discharge::RecoveryObligationPlan;
+
 use super::super::{
     PhysicalDispatchAdmissionOwner, PhysicalStoreWorkRuntime, PhysicalWorkExecutor,
     PhysicalWorkReadinessOwner, PhysicalWorkRuntimeConstructionFailure,
@@ -76,33 +78,17 @@ pub(super) fn prepare_work_runtime(
 }
 
 impl PreparedPhysicalWorkRuntime {
-    pub(super) fn take_interrupted_root_publications(
+    pub(super) fn plan_obligation_discharge(
         &mut self,
+        selected_checkpoint: u64,
         arena_removal: Option<u64>,
-    ) -> Result<
-        (
-            Vec<worth_store_physical_backend::ArtifactTreeFile>,
-            Vec<worth_store_physical_backend::ArtifactTreeFile>,
-        ),
-        crate::physical_runtime::RecoveryWorkReason,
-    > {
-        let markers = self.recovery.take_root_publication_markers();
-        let retirements = arena_removal.map_or_else(Vec::new, |arena| {
-            self.recovery.take_arena_removal_markers(arena)
-        });
-        if self.recovery.evidence_damaged() {
-            return Err(crate::physical_runtime::RecoveryWorkReason::DamagedJournal);
-        }
-        if let Some(obligation) = self.recovery.obligations().first() {
-            return Err(
-                crate::physical_runtime::RecoveryWorkReason::UnresolvedObligation {
-                    family: obligation.family(),
-                    target: obligation.target(),
-                },
-            );
-        }
+    ) -> Result<RecoveryObligationPlan, crate::physical_runtime::RecoveryWorkReason> {
+        let plan =
+            RecoveryObligationPlan::admit(&self.recovery, selected_checkpoint, arena_removal)?;
+        // The provisional runtime is private to recovery until the plan settles.
+        self.recovery.clear_transferred_obligations();
         self.health = ServingHealth::new(false);
-        Ok((markers, retirements))
+        Ok(plan)
     }
 
     pub(super) fn admit_publication_residue(

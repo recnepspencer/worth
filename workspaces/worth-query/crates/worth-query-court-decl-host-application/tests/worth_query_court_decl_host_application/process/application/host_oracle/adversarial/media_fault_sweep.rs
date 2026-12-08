@@ -1,24 +1,20 @@
 //! C4b.1: Genuine filesystem media fault sweep (`FailBefore` &
 //! `IndeterminateAfterEffect` across every observed `(MediaOperationRole, nth)`)
 //! plus typed pre-service refusal on unrecoverable media damage.
+pub(super) mod reopen;
+
 use super::super::{opening, *};
 use super::oracle_verifier::{
-    build_reference, open_dir, prepare_prefix, verify_reopen_and_continue, ReferenceSnapshots,
-    TARGET_KEY, TARGET_VAL,
+    build_reference, open_dir, prepare_prefix, ReferenceSnapshots, TARGET_KEY, TARGET_VAL,
 };
-use super::{build_id, RestorableHome, BUILD_PRIMARY};
+use super::RestorableHome;
 use host_interruption::opening::AdversarialPlacement;
-use host_observation::{
-    adversarial_verdict::RecoveredPrefix, opening::PlacementOpenConfig, requests,
-};
+use host_observation::{adversarial_verdict::RecoveredPrefix, requests};
+use reopen::verify_after_fault;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicUsize, Ordering},
-    Arc,
-};
+use std::sync::{atomic::AtomicUsize, Arc};
 use worth_execution::ExecutionRequest;
-use worth_query_host::facade::WorthQueryApplicationHomeLocation as Location;
 use worth_store::physical_runtime::{
     certification::{CertificationMediaFaultActivation, MediaFaultDirective, MediaOperationRole},
     FilesystemAccessPosture, FilesystemMediaAdmission,
@@ -133,7 +129,7 @@ fn run_one_media_case(
         "media ready marker must match active spec"
     );
     let label = format!("{:?}#{nth}:{dir_tag}", MediaOperationRole::ALL[role_idx]);
-    verify_reopen_and_continue(home.location(), reference, execution, &label)
+    verify_after_fault(home.location(), reference, execution, &label)
 }
 
 pub(super) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
@@ -265,111 +261,4 @@ fn host_media_fault_child() {
     assert!(activation.is_consumed(), "media fault {spec} did not fire");
     crate::killed_child::announce(&markers.join("ready"), spec.as_bytes());
     crate::killed_child::park();
-}
-
-#[test]
-fn unrecoverable_media_damage_refuses_host_open_before_service() {
-    use super::oracle_verifier::PREFIX_VAL;
-    use worth_store_application::ApplicationHomeOpenRefusal as StoreRefusal;
-
-    let req = opening::serial();
-    let execution = ExecutionRequest::serial(&req);
-
-    // Prepare one sealed fixture and restore it cleanly for each control/damage case.
-    let saved = RestorableHome::prepare(|loc| prepare_prefix(loc, &execution));
-    let (healthy, _) = open_dir(
-        saved.location(),
-        None,
-        Arc::new(AtomicUsize::new(0)),
-        &execution,
-    );
-    assert_eq!(requests::balance(healthy.runtime()), PREFIX_VAL);
-    healthy.close(&execution).unwrap().reclaim();
-
-    let damage_cases: [(&[u8], usize, &str, fn(&StoreRefusal) -> bool); 3] = [
-        (b"WSRHOME1", 16, "descriptor WSRHOME1", |c| {
-            matches!(c, StoreRefusal::Descriptor(_))
-        }),
-        (b"WAPHCKP1", 16, "checkpoint WAPHCKP1", |c| {
-            matches!(c, StoreRefusal::Checkpoint(_))
-        }),
-        (
-            crate::open_refusals::ARTIFACT_MAGIC,
-            64,
-            "artifact WRTHRCCA",
-            |c| matches!(c, StoreRefusal::Relational(_)),
-        ),
-    ];
-    for (magic, offset, label, matcher) in damage_cases {
-        let (refused, contacts) = corrupt_and_expect_refusal(&saved, magic, offset, &execution);
-        assert_eq!(contacts, 0, "refused {label} open never runs handlers");
-        assert_frame_damage_refusal(&refused, label, matcher);
-    }
-}
-
-type OpenRefused = worth_query_host::facade::WorthQueryApplicationHomeOpenRefused<
-    worth_query_testkit_host::facade::host::application_home::schema::HomeIdentitySchema,
-    worth_query_testkit_host::facade::host::application_home::HomeProgram,
->;
-
-fn assert_frame_damage_refusal(
-    refused: &OpenRefused,
-    label: &str,
-    frame_match: impl FnOnce(&worth_store_application::ApplicationHomeOpenRefusal) -> bool,
-) {
-    use worth_store_application::{
-        ApplicationHomeOpenRefusal as StoreRefusal, ApplicationHomePhysicalRefusalKind as Kind,
-        ApplicationHomePhysicalStage as Stage,
-    };
-    let ok = match refused.phase().physical_denial() {
-        Some(cause) if frame_match(cause) => true,
-        Some(StoreRefusal::Physical(p)) => {
-            p.stage() == Stage::Recovery
-                && p.kind() == Kind::PhysicalStep
-                && p.recovery_effects() == Some(0)
-                && p.detail().contains("ChecksumMismatch")
-                && p.detail().contains("Damage(")
-        }
-        _ => false,
-    };
-    assert!(
-        ok,
-        "damaged {label} refused with unexpected cause: {refused:?}"
-    );
-}
-
-fn corrupt_and_expect_refusal(
-    saved: &RestorableHome,
-    magic: &[u8],
-    offset: usize,
-    execution: &ExecutionRequest<'_, '_>,
-) -> (OpenRefused, usize) {
-    saved.restore();
-    let home = saved.location().to_path_buf();
-    let flipped = crate::open_refusals::flip_after(&home, magic, offset, &|_| true);
-    assert!(
-        flipped > 0,
-        "closed Home must persist {:?} frame",
-        String::from_utf8_lossy(magic)
-    );
-    let contacts = Arc::new(AtomicUsize::new(0));
-    let outcome = host_observation::opening::try_open_with_placement(
-        PlacementOpenConfig {
-            location: Location::Directory(home),
-            build: build_id(BUILD_PRIMARY),
-            initialized: Arc::new(AtomicUsize::new(0)),
-            contacts: contacts.clone(),
-            placement: None,
-            limits: Default::default(),
-        },
-        execution,
-    );
-    let refused = match outcome {
-        Ok(_) => panic!(
-            "damaged {:?} frame must refuse open before service",
-            String::from_utf8_lossy(magic)
-        ),
-        Err(refused) => refused,
-    };
-    (refused, contacts.load(Ordering::SeqCst))
 }

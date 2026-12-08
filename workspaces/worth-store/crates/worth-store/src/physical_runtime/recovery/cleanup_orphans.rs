@@ -69,7 +69,7 @@ pub(super) fn remove(
     Ok(())
 }
 
-fn is_orphan(
+pub(super) fn is_orphan(
     directory: &ArtifactTreeDirectory,
     name: &str,
     base: &DurablePhysicalRootManifest,

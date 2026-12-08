@@ -22,6 +22,7 @@ impl RecordPublicationDirector {
             return Err(self.pre_effect_terminal(prepared, attempt, cause));
         }
         attempt.enter(PhysicalMutationProgressPhase::WalAppend);
+        let has_extent_copy = prepared.extent_copy_source().is_some();
         let planned = match self.plan_prepared_group_for_wal(NonEmpty::new(prepared, Vec::new())) {
             Ok(planned) => planned,
             Err((members, denial)) => {
@@ -101,7 +102,14 @@ impl RecordPublicationDirector {
                     Some(detail),
                 ))
             }
-            PhysicalWalGroupAppendOutcome::NotStarted(_) => {
+            PhysicalWalGroupAppendOutcome::NotStarted(continuation) => {
+                if !has_extent_copy
+                    && let Some(terminal) = self.wal.settle_unstarted_managed_append(continuation)
+                {
+                    let terminal = PhysicalMutationTerminalFact::ProvenNoEffect(terminal);
+                    attempt.install_terminal(terminal.clone());
+                    return Err(terminal);
+                }
                 attempt.commit_settlement();
                 drop(effect_cutover);
                 Err(indeterminate(

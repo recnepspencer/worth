@@ -5,9 +5,8 @@ use super::super::super::super::{
     session::Session,
 };
 use super::super::super::dimensions_matrix::verify::close_normal;
-use super::super::super::recovery_fixtures::MutateSeamOrdinals;
+use super::super::super::recovery_fixtures::MutationCut;
 use super::super::super::recovery_interruption_oracle::kill_recovery_with_build_and_ctx;
-use super::super::super::seam_kill_sweep::kill_at_seam_with_ctx;
 use super::super::{SplitMix64, StepCtx};
 use super::HostOracleState;
 use worth_execution::ExecutionRequest;
@@ -24,19 +23,19 @@ pub(super) fn kill_recovery_with_build_ctx(
     build: &str,
     ctx: &str,
 ) {
-    kill_recovery_with_build_and_ctx(location, spec, None, Some(build), ctx);
+    kill_recovery_with_build_and_ctx(location, spec, Some(build), ctx);
 }
 
 pub(super) fn verify_custody_release_tail(
     state: &mut HostOracleState,
     rng: &mut SplitMix64,
-    ordinals: MutateSeamOrdinals,
     ref_before: &StateProjection,
     exec: &ExecutionRequest<'_, '_>,
 ) {
     let (key, value) = state.alloc_kv(rng);
     let kill_build = rng.next_other_build(state.build);
-    let spec = format!("mutate:{}:after_wal", ordinals.custody_after_wal);
+    let cut = MutationCut::AbandonedOriginal;
+    let spec = cut.label().to_owned();
     let kill_ctx = StepCtx {
         seed: state.seed,
         step: 100,
@@ -50,11 +49,9 @@ pub(super) fn verify_custody_release_tail(
             "retained"
         },
     };
-    kill_at_seam_with_ctx(
+    cut.kill(
         &state.home_dir,
-        &spec,
-        key,
-        value,
+        (key, value),
         kill_build,
         &kill_ctx.to_string(),
     );

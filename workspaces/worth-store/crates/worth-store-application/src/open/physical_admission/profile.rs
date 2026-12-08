@@ -15,10 +15,6 @@ use worth_store::physical_runtime::{
     PhysicalWalPolicy, RecordByteLimit, RetainedWalTailLimit, StorageBudgetConfig,
     StorageBudgetEnvelope, WalSegmentByteLimit, WalSegmentInventoryLimit,
 };
-use worth_store_recovery_runtime::{
-    PhysicalRecoveryLimitDeclaration, PhysicalRecoveryStaticConfiguration,
-};
-
 #[cfg(feature = "certification-test-authority")]
 mod certification;
 #[cfg(feature = "certification-test-authority")]
@@ -175,37 +171,6 @@ pub(crate) fn residency() -> AdmittedPhysicalRecordResidencyPolicy {
         .expect("the Home residency widens only admitted canonical ceilings")
 }
 
-pub(crate) fn recovery_configuration() -> PhysicalRecoveryStaticConfiguration {
-    PhysicalRecoveryStaticConfiguration::current()
-        .with_residency_policy(residency())
-        .expect("the Home residency is admitted for the Home record format")
-        .with_durability_declaration(durability())
-}
-
-pub(crate) fn recovery_limits() -> PhysicalRecoveryLimitDeclaration {
-    PhysicalRecoveryLimitDeclaration {
-        selector_candidates: 4,
-        checkpoint_candidates: 64,
-        manifest_bytes: RECOVERY_BYTES,
-        manifest_entries: 1 << 20,
-        wal_segments: 1024,
-        wal_frames: 1 << 20,
-        wal_bytes: RECOVERY_BYTES,
-        redo_targets: 1 << 20,
-        redo_bytes: RECOVERY_BYTES,
-        distinct_pages_and_extents: 1 << 20,
-        operation_bindings: 1 << 20,
-        staging_bytes: RECOVERY_BYTES,
-        recovery_memory_bytes: RECOVERY_BYTES,
-        dirty_frames: 1 << 16,
-        concurrent_commands: 8,
-        publication_effects: 4096,
-        cleanup_candidates: 1 << 16,
-        cleanup_bytes: RECOVERY_BYTES,
-        observation_bytes: RECOVERY_BYTES,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,16 +180,11 @@ mod tests {
     /// scope reopen decodes it in must not be narrower than that declaration.
     #[test]
     fn recovery_working_memory_covers_the_declared_retained_wal_tail() {
-        let limits = recovery_limits();
-        assert!(limits.wal_bytes >= RETAINED_WAL_TAIL_BYTES + WAL_SEGMENT_BYTES);
-        assert_eq!(limits.wal_bytes, BUDGET.hard_wal_backpressure_bytes());
+        assert!(RECOVERY_BYTES >= RETAINED_WAL_TAIL_BYTES + WAL_SEGMENT_BYTES);
         let residency = residency();
         let recovery = PhysicalOperationAllocationScope::Recovery;
-        assert_eq!(
-            residency.scope_bytes(recovery),
-            limits.recovery_memory_bytes
-        );
-        assert!(residency.operation_bytes() >= limits.recovery_memory_bytes);
+        assert_eq!(residency.scope_bytes(recovery), RECOVERY_BYTES);
+        assert!(residency.operation_bytes() >= RECOVERY_BYTES);
         assert!(
             residency.total_bytes() >= residency.operation_bytes() + residency.resident_bytes()
         );

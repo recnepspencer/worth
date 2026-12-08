@@ -4,9 +4,13 @@ pub use crate::global_reachability::GlobalReachabilityReadDenial;
 pub use crate::memory_blobs::{MemoryBlobReader, MemoryBlobStore, MemoryBlobWriteSession};
 pub use crate::signal_medium::{StoreSignalMedium, StoreSignalMediumAttachmentRefused};
 pub use crate::world_section::ApplicationHomeProgrammeHandoffDenial;
+pub use worth_store::physical_runtime::executor::RefusalDisposition;
 pub use worth_store::physical_runtime::{
     BlobError, BlobEtag, BlobHead, BlobKey, BlobListPage, BlobNamespace, BlobPutOptions,
-    BlobReclaimReport, BlobWritePrecondition,
+    BlobReclaimReport, BlobWritePrecondition, RecoveryBlobCatalogReason, RecoveryCheckpointReason,
+    RecoveryFailureKind, RecoveryFailureReport, RecoveryMediaReason, RecoveryOutcomeKind,
+    RecoveryPolicyDenial, RecoveryPublicationReason, RecoveryReplayReason, RecoveryReportEnvelope,
+    RecoverySelectorReason, RecoveryWalReason, RecoveryWorkReason,
 };
 
 pub use crate::checkpoint::{

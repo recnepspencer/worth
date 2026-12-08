@@ -2,21 +2,23 @@
 //! `IndeterminateAfterEffect` across every observed `(MediaOperationRole, nth)`)
 //! for Host checkpoint publication AND recovered custody continuation.
 use super::super::{opening, *};
+use super::media_fault_sweep::reopen::{
+    verify_after_checkpoint_reclamation_fault, verify_after_fault,
+};
 use super::media_fault_sweep::{
     enumerate_admissible_cases, measure_op_media_roles, open_with_one_shot_fault, panic_message,
     MediaCase,
 };
 use super::oracle_verifier::{
-    build_reference, open_dir, prepare_prefix, verify_reopen_and_continue, ReferenceSnapshots,
-    TARGET_KEY, TARGET_VAL,
+    build_reference, prepare_prefix, ReferenceSnapshots, TARGET_KEY, TARGET_VAL,
 };
-use super::seam_kill_sweep::kill_at_seam;
-use super::{RestorableHome, TAIL_VARIANCE_BOUND};
+use super::recovery_fixtures::MutationCut;
+use super::{RestorableHome, BUILD_PRIMARY, TAIL_VARIANCE_BOUND};
 use host_observation::{adversarial_verdict::RecoveredPrefix, requests};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
 use worth_execution::ExecutionRequest;
@@ -46,7 +48,7 @@ fn host_checkpoint_media_fault_sweep_recovers_to_memory_oracle() {
     let cases = enumerate_admissible_cases(&counts);
     let verdicts = run_parallel_op_cases("checkpoint", &calibrated, &cases, &reference, false);
     assert_eq!(verdicts.len(), cases.len());
-    for v in verdicts {
+    for v in verdicts.into_iter().flatten() {
         assert_eq!(v, RecoveredPrefix::PreOperation);
     }
 }
@@ -56,11 +58,15 @@ fn host_continuation_media_fault_sweep_recovers_to_memory_oracle() {
     let req = opening::serial();
     let execution = ExecutionRequest::serial(&req);
     let reference = build_reference(&execution);
-    let custody_ordinal = discover_custody_ordinal(&execution);
     let workers = op_worker_count();
-    let calibrated = prepare_calibrated_workers(workers, "continue", move |loc, exec| {
+    let calibrated = prepare_calibrated_workers(workers, "continue", |loc, exec| {
         prepare_prefix(loc, exec);
-        kill_at_seam(loc, &format!("mutate:{custody_ordinal}:after_root"));
+        MutationCut::AbandonedOriginal.kill(
+            loc,
+            (TARGET_KEY, TARGET_VAL),
+            BUILD_PRIMARY,
+            "continuation media fault fixture",
+        );
     });
     let counts = verify_and_select_counts("continue", &calibrated, false);
     let cases = enumerate_admissible_cases(&counts);
@@ -69,13 +75,13 @@ fn host_continuation_media_fault_sweep_recovers_to_memory_oracle() {
     assert!(
         verdicts
             .iter()
-            .any(|v| matches!(v, RecoveredPrefix::UnpublishedCustody { .. })),
+            .any(|v| matches!(v, Some(RecoveredPrefix::UnpublishedCustody { .. }))),
         "continuation media faults must observe pre-publish UnpublishedCustody"
     );
     assert!(
         verdicts
             .iter()
-            .any(|v| matches!(v, RecoveredPrefix::CommittedInFlight)),
+            .any(|v| matches!(v, Some(RecoveredPrefix::CommittedInFlight))),
         "continuation media faults must observe post-publish CommittedInFlight"
     );
 }
@@ -161,42 +167,16 @@ fn verify_and_select_counts(
     maxs.into_iter().collect()
 }
 
-fn discover_custody_ordinal(execution: &ExecutionRequest<'_, '_>) -> usize {
-    let probe_root = RestorableHome::prepare(|loc| prepare_prefix(loc, execution));
-    for ordinal in 1..=8 {
-        probe_root.restore();
-        kill_at_seam(
-            probe_root.location(),
-            &format!("mutate:{ordinal}:after_root"),
-        );
-        let (home, _) = open_dir(
-            probe_root.location(),
-            None,
-            Arc::new(AtomicUsize::new(0)),
-            execution,
-        );
-        let is_custody = matches!(
-            requests::resolve_original(home.runtime(), TARGET_KEY, TARGET_VAL).unwrap(),
-            Resolution::ProductUnpublished(_)
-        );
-        drop(home);
-        if is_custody {
-            return ordinal;
-        }
-    }
-    panic!("mutate must have an after_root cut in ProductUnpublished");
-}
-
 fn run_parallel_op_cases(
     op: &'static str,
     calibrated: &[(RestorableHome, RoleCounts)],
     cases: &[MediaCase],
     reference: &ReferenceSnapshots,
     allow_tail_variance: bool,
-) -> Vec<RecoveredPrefix> {
+) -> Vec<Option<RecoveredPrefix>> {
     let queue = Mutex::new((0..cases.len()).collect::<Vec<usize>>());
     let aborted = Arc::new(AtomicBool::new(false));
-    let results: Mutex<Vec<Option<Result<RecoveredPrefix, String>>>> =
+    let results: Mutex<Vec<Option<Result<Option<RecoveredPrefix>, String>>>> =
         Mutex::new((0..cases.len()).map(|_| None).collect());
     std::thread::scope(|scope| {
         for (home, worker_counts) in calibrated {
@@ -249,7 +229,7 @@ fn run_one_op_case(
     case: MediaCase,
     tail: (u64, bool),
     ctx: (&ReferenceSnapshots, &ExecutionRequest<'_, '_>),
-) -> RecoveredPrefix {
+) -> Option<RecoveredPrefix> {
     let (role_idx, nth, dir_tag) = case;
     let (worker_total, allow_tail_variance) = tail;
     let (reference, execution) = ctx;
@@ -312,7 +292,25 @@ fn run_one_op_case(
         parked,
         "{label}: failed to fire and park after {max_attempts} attempts (last_actual={last_actual:?}, calibrated={worker_total}, bound={TAIL_VARIANCE_BOUND})"
     );
-    verify_reopen_and_continue(home.location(), reference, execution, &label)
+    let role = MediaOperationRole::ALL[role_idx];
+    // WAL reclamation can stop at the unlink or at its directory barrier.
+    // The retained marker does not prove the deleted segment's cutoff.
+    if op == "checkpoint"
+        && matches!(
+            (role, dir_tag),
+            (MediaOperationRole::Delete, "indeterminate")
+                | (MediaOperationRole::SynchronizeDirectoryPublication, _)
+        )
+    {
+        verify_after_checkpoint_reclamation_fault(home.location(), reference, execution, &label)
+    } else {
+        Some(verify_after_fault(
+            home.location(),
+            reference,
+            execution,
+            &label,
+        ))
+    }
 }
 
 fn execute_target_op(

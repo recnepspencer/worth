@@ -19,7 +19,7 @@ use super::super::dimensions_matrix::verify::{
     checkpoint_and_discard, close_expecting_discarded, close_normal, inspect_cadence,
 };
 use super::super::dimensions_matrix::{assert_cadence_checkpointed, assert_cadence_discarded};
-use super::super::recovery_fixtures::discover_mutate_ordinals;
+use super::super::recovery_fixtures::discover_committed_wal_ordinal;
 use super::super::{build_id, BUILD_PRIMARY};
 use super::{SplitMix64, StepCtx};
 use std::path::PathBuf;
@@ -96,7 +96,7 @@ pub(super) struct HostStepper {
     _root: tempfile::TempDir,
     state: HostOracleState,
     rng: SplitMix64,
-    ordinals: super::super::recovery_fixtures::MutateSeamOrdinals,
+    committed_ordinal: usize,
     session: Option<Session>,
     plan: Vec<usize>,
     cursor: usize,
@@ -108,7 +108,7 @@ impl HostStepper {
         let mut rng = SplitMix64::new(seed ^ 0x484F_5354);
         let req = opening::serial();
         let exec = ExecutionRequest::serial(&req);
-        let ordinals = discover_mutate_ordinals(&exec);
+        let committed_ordinal = discover_committed_wal_ordinal(&exec);
         let root = tempfile::tempdir().unwrap();
         let home_dir = root.path().join("home");
         let ch_root = root.path().join("ch");
@@ -162,7 +162,7 @@ impl HostStepper {
             _root: root,
             state,
             rng,
-            ordinals,
+            committed_ordinal,
             session: Some(session),
             plan,
             cursor: 0,
@@ -288,7 +288,7 @@ impl HostStepper {
                         session,
                         &mut self.rng,
                         step,
-                        self.ordinals,
+                        self.committed_ordinal,
                         op_kind == 7,
                         &exec,
                     );
@@ -323,13 +323,7 @@ impl HostStepper {
             .compare_state(&o_fin.state.unwrap(), &expected_fin, &fin_ctx);
         close_normal(&mut fin, None, &format!("{fin_ctx}/close"));
 
-        verify_custody_release_tail(
-            &mut self.state,
-            &mut self.rng,
-            self.ordinals,
-            &expected_fin,
-            &exec,
-        );
+        verify_custody_release_tail(&mut self.state, &mut self.rng, &expected_fin, &exec);
         self.finished = true;
     }
 }

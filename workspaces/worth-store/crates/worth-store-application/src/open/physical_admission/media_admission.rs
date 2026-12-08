@@ -1,54 +1,67 @@
-//! Normal media qualification only after the lease holder chose initialization.
-use super::*;
+//! Qualify the directory and hold its exclusive lease through recovery.
+use super::{
+    discard_pending, require_no_discard, unfinished_outcome,
+    ApplicationHomePhysicalRefusalKind as Kind, Refusal, Stage,
+};
+use std::path::Path;
+use worth_proof::TransitionOutcome;
 use worth_store::physical_runtime::{
-    AdmittedPhysicalRuntime, MediaAdmissionOutcome, QualifiedRecoveryFilesystemMedia,
+    AdmissionError, FilesystemMediaAdmission, MediaAdmissionOutcome, MediaOwnedPhysicalRuntime,
+    PhysicalRuntimeAdmission, PhysicalStore,
 };
 
-pub(super) fn admit_for_initialization(
-    root: &Path,
-    held: QualifiedRecoveryFilesystemMedia,
-    admission: FilesystemMediaAdmission,
-) -> Result<MediaOwnedPhysicalRuntime, Refusal> {
-    finish(runtime(root)?.try_admit_initializing_home_media(held, admission))
-}
-
-#[cfg(test)]
-pub(super) fn admit_fresh(
+pub(super) fn admit(
     root: &Path,
     admission: FilesystemMediaAdmission,
 ) -> Result<MediaOwnedPhysicalRuntime, Refusal> {
-    finish(runtime(root)?.try_admit_filesystem_media(admission))
-}
-
-fn runtime(root: &Path) -> Result<AdmittedPhysicalRuntime, Refusal> {
-    let admission = PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root)
-        .map_err(|error| Refusal::new(Stage::RuntimeAdmission, format!("{error:?}")))?
-        .with_storage_budget(profile::budget_config())
-        .map_err(|error| Refusal::new(Stage::RuntimeAdmission, format!("{error:?}")))?;
-    PhysicalStore::admit(admission)
-        .map_err(|error| Refusal::new(Stage::RuntimeAdmission, format!("{error:?}")))
+    require_no_discard(root)?;
+    std::fs::create_dir_all(root)
+        .map_err(|error| Refusal::new(Stage::RuntimeAdmission, error.to_string()))?;
+    let runtime = PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root)
+        .map_err(|_| Refusal::new(Stage::RuntimeAdmission, "Store runtime declaration refused"))?
+        .with_storage_budget(super::profile::budget_config())
+        .map_err(|_| Refusal::new(Stage::RuntimeAdmission, "Store storage budget refused"))?;
+    let runtime = PhysicalStore::admit(runtime).map_err(|failure| match failure {
+        AdmissionError::DeclaredRootAlreadyAdmitted(_) => contended(),
+        other => Refusal::new(Stage::RuntimeAdmission, other.to_string()),
+    })?;
+    finish(runtime.try_admit_filesystem_media(admission))
+        .map_err(|failure| require_no_discard(root).err().unwrap_or(failure))
 }
 
 fn finish(outcome: MediaAdmissionOutcome) -> Result<MediaOwnedPhysicalRuntime, Refusal> {
     match outcome.into_raw() {
         TransitionOutcome::Success(media) => Ok(media),
         TransitionOutcome::Denied(denial) => {
-            let reason = format!("{:?}", denial.reason());
             denial.into_runtime().close();
-            Err(Refusal::new(Stage::MediaAdmission, reason))
+            Err(Refusal::new(
+                Stage::MediaAdmission,
+                "Store media admission denied",
+            ))
         }
         TransitionOutcome::Deferred(deferred) => {
-            let detail = format!("{:?}", deferred.reason());
             deferred.into_runtime().close();
-            let mut refusal = Refusal::new(Stage::MediaAdmission, detail);
-            refusal.kind = ApplicationHomePhysicalRefusalKind::MutationOwnerContended;
-            Err(refusal)
+            Err(contended())
         }
-        TransitionOutcome::Failed(failure) => {
-            let mut refusal = Refusal::new(Stage::MediaAdmission, format!("{:?}", failure.cause()));
-            if failure.mutation_owner_contended() {
-                refusal.kind = ApplicationHomePhysicalRefusalKind::MutationOwnerContended;
-            }
+        TransitionOutcome::Stale(stale) => {
+            stale.into_runtime().close();
+            Err(Refusal::new(Stage::MediaAdmission, "stale"))
+        }
+        TransitionOutcome::RebindRequired(rebind) => {
+            rebind.into_runtime().close();
+            Err(Refusal::new(Stage::MediaAdmission, "rebind required"))
+        }
+        TransitionOutcome::Failed(failure) if failure.mutation_owner_contended() => {
+            Err(contended())
+        }
+        TransitionOutcome::Failed(failure) if failure.discard_pending() => Err(discard_pending()),
+        TransitionOutcome::Failed(failure) if failure.relocated_store_root() => {
+            let mut refusal = Refusal::new(
+                Stage::RecoveryAdmission,
+                "Store belongs to a different physical directory",
+            );
+            refusal.kind = Kind::RelocatedStoreRoot;
+            refusal.recovery_effects = Some(0);
             Err(refusal)
         }
         other => Err(Refusal::new(
@@ -56,4 +69,10 @@ fn finish(outcome: MediaAdmissionOutcome) -> Result<MediaOwnedPhysicalRuntime, R
             unfinished_outcome(&other),
         )),
     }
+}
+
+fn contended() -> Refusal {
+    let mut refusal = Refusal::new(Stage::MediaAdmission, "Store mutation owner is contended");
+    refusal.kind = Kind::MutationOwnerContended;
+    refusal
 }

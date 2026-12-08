@@ -1,13 +1,17 @@
 mod native_source;
 pub(crate) mod physical_admission;
 pub(crate) mod readmission;
+#[cfg(test)]
+mod recovery_tests;
 
 use crate::home_context::{
-    AdmittedApplicationHome, HomeContext, ReadmittedApplicationHome, RecoveredPhysicalHome,
+    AdmittedApplicationHome, HomeContext, HomeStoreOrigin, ReadmittedApplicationHome,
+    RecoveredPhysicalHome,
 };
 use std::sync::Arc;
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 use worth_proof::{HomeAdmitted, RelationalReadmitted, StoreRecovered};
+use worth_store::physical_runtime::{RecoveryFailureReport, RecoveryOutcomeKind};
 
 #[derive(Debug)]
 pub enum ApplicationHomeOpenRefusal {
@@ -35,6 +39,14 @@ pub enum ApplicationHomeOpenRefusal {
 }
 
 impl ApplicationHomeOpenRefusal {
+    /// The physical Store's report when unified recovery refused the open.
+    pub fn recovery_failure(&self) -> Option<&RecoveryFailureReport> {
+        match self {
+            Self::Physical(refusal) => refusal.recovery_failure(),
+            _ => None,
+        }
+    }
+
     pub fn native_recovery_cause(
         &self,
     ) -> Option<&worth_relational::facade::durability::RelationalRecoveryStop> {
@@ -74,17 +86,16 @@ pub(crate) fn recover_home_observed(
     #[cfg(feature = "certification-test-authority")]
     let opening = request.controls.opening.take().unwrap_or(opening);
     let opening = opening.with_commit_durability(request.commit_durability);
-    let opened = physical_admission::open(&request.location, opening)
-        .map_err(ApplicationHomeOpenRefusal::Physical)?;
-    opened
-        .serving
-        .set_wal_group_commit_policy(request.wal_group_commit_policy);
-    observed(&opened.serving);
-    let serving = Arc::new(opened.serving);
+    let physical_admission::OpenedPhysicalHome { serving, report } =
+        physical_admission::open(&request.location, opening)
+            .map_err(ApplicationHomeOpenRefusal::Physical)?;
+    serving.set_wal_group_commit_policy(request.wal_group_commit_policy);
+    observed(&serving);
+    let serving = Arc::new(serving);
     request.opening_observation.bind_physical(&serving);
     let recovered = RecoveredPhysicalHome {
         serving,
-        origin: opened.origin,
+        report,
         request,
     };
     execution
@@ -118,6 +129,12 @@ pub fn admit_home(
             mut controls,
         } = recovered.request;
         let (binding, native_contracts) = binding.into_native_parts();
+        let origin = match recovered.report.outcome {
+            RecoveryOutcomeKind::CreatedFresh => HomeStoreOrigin::Fresh,
+            RecoveryOutcomeKind::CleanOpen | RecoveryOutcomeKind::ReplayedWalTail => {
+                HomeStoreOrigin::Existing
+            }
+        };
         let selected_source =
             crate::checkpoint::SelectedHomeSource::capture(&recovered.serving, execution)
                 .map_err(ApplicationHomeOpenRefusal::Checkpoint)?;
@@ -125,7 +142,7 @@ pub fn admit_home(
         opening_observation.arrive_for_test(Stage::DescriptorIncarnation, Edge::Before);
         let prepared_descriptor = match crate::descriptor::prepare_admission(
             &recovered.serving,
-            recovered.origin,
+            origin,
             relational,
             binding,
             predecessor,
@@ -151,16 +168,14 @@ pub fn admit_home(
         let native_preparation = native_source::prepare(
             &recovered.serving,
             prepared_descriptor.home_identity(),
-            recovered.origin,
+            origin,
             &selected_source,
             selected.as_ref(),
             execution,
             #[cfg(feature = "certification-test-authority")]
             &mut controls.relational,
         )?;
-        let world_data = if recovered.origin
-            == worth_store::physical_runtime::RecoveryStorePresence::ExistingArtifacts
-        {
+        let world_data = if origin == HomeStoreOrigin::Existing {
             let descriptor = prepared_descriptor.descriptor();
             let mut binding =
                 worth_runtime_world::facade::WorldDurableHomeBinding::from_admitted_adapter(
@@ -269,7 +284,7 @@ pub fn admit_home(
             transition,
             selected_home_source: Some(selected_source),
             initialization: crate::relational_preparation::HomeInitializationOrigin::Available(
-                recovered.origin,
+                origin,
             ),
             world_publications: world_slot.publications(),
             world_close_report: None,
@@ -283,6 +298,7 @@ pub fn admit_home(
             location,
             descriptor,
             serving: recovered.serving,
+            recovery_report: recovered.report,
             historical_bases: std::sync::Mutex::new(None),
         };
         if let Some(data) = world_data {

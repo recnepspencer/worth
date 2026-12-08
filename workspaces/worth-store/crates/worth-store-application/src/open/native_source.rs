@@ -4,6 +4,7 @@ mod prepared;
 pub(super) mod record_format;
 use super::ApplicationHomeOpenRefusal as Denial;
 use crate::checkpoint::{SelectedHomeManifest, SelectedHomeSource};
+use crate::home_context::HomeStoreOrigin;
 use prepared::PreparedNativeOpeningInput;
 use std::sync::Arc;
 use worth_execution::{
@@ -13,7 +14,7 @@ use worth_relational::facade::{
     branch::RelationalBranchTransitionSequence, durability::RelationalDurableReadBounds,
     publication::PatchStreamPosition,
 };
-use worth_store::physical_runtime::{RecoveryStorePresence, ServingPhysicalRuntime};
+use worth_store::physical_runtime::ServingPhysicalRuntime;
 use worth_store_ordered_journal::facade::{
     OrderedJournalName, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
 };
@@ -21,7 +22,7 @@ use worth_store_ordered_journal::facade::{
 pub(super) fn prepare(
     serving: &Arc<ServingPhysicalRuntime>,
     home: worth_foundational::facade::HomeIdentity,
-    origin: RecoveryStorePresence,
+    origin: HomeStoreOrigin,
     source: &SelectedHomeSource,
     selected: Option<&SelectedHomeManifest>,
     request: &ExecutionRequest<'_, '_>,
@@ -35,7 +36,7 @@ pub(super) fn prepare(
 ) -> Result<PreparedNativeOpeningInput, Denial> {
     use worth_store_relational::RelationalHomeSourcePreparation as Preparation;
     match origin {
-        RecoveryStorePresence::ProvenAbsent => {
+        HomeStoreOrigin::Fresh => {
             if selected.is_some() {
                 return Err(Denial::Relational(
                     worth_store_relational::RelationalSectionReadmissionDenial::MalformedSection,
@@ -56,7 +57,7 @@ pub(super) fn prepare(
                 .map(PreparedNativeOpeningInput::Fresh)
                 .map_err(Denial::Relational);
         }
-        RecoveryStorePresence::ExistingArtifacts => {}
+        HomeStoreOrigin::Existing => {}
     }
     #[cfg(not(feature = "certification-test-authority"))]
     let preparation = prepare_original(serving, selected, request);

@@ -1,9 +1,9 @@
 //! A physical new-Home opportunity is consumed before invoking the Host recipe.
 use super::UnsharedReadmittedApplicationHome;
-use worth_store::physical_runtime::RecoveryStorePresence;
+use crate::home_context::HomeStoreOrigin;
 
 pub(crate) enum HomeInitializationOrigin {
-    Available(RecoveryStorePresence),
+    Available(HomeStoreOrigin),
     ConsumedNewHome,
 }
 #[derive(Debug)]
@@ -41,8 +41,8 @@ impl UnsharedReadmittedApplicationHome {
         let denial = match request.consult() {
             Err(cause) => Some(ApplicationHomeInitializationDenial::Execution(cause)),
             Ok(()) => match self.context.initialization {
-                HomeInitializationOrigin::Available(RecoveryStorePresence::ProvenAbsent) => None,
-                HomeInitializationOrigin::Available(RecoveryStorePresence::ExistingArtifacts) => {
+                HomeInitializationOrigin::Available(HomeStoreOrigin::Fresh) => None,
+                HomeInitializationOrigin::Available(HomeStoreOrigin::Existing) => {
                     Some(ApplicationHomeInitializationDenial::ExistingHomeRequiresQueryPublication)
                 }
                 HomeInitializationOrigin::ConsumedNewHome => {

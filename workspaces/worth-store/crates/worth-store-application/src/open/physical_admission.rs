@@ -1,11 +1,7 @@
-//! The physical Store under a application home: created once, and after that
-//! only ever recovered. A home never opens a Store that recovery has not
-//! admitted, and never initializes over existing data.
+//! Admit one physical Store owner for a Directory Home.
 
 mod media_admission;
-mod preparation;
 mod profile;
-mod recovered_serving;
 mod recovery_refusal;
 mod serving_open_refusal;
 
@@ -20,14 +16,12 @@ pub(crate) use profile::{active_budget, placement, BUDGET, WAL_SEGMENT_BYTES};
 use std::path::Path;
 
 use worth_proof::TransitionOutcome;
+#[cfg(feature = "certification-test-authority")]
+use worth_store::physical_runtime::PhysicalRecoveryProcessYieldpoint;
 use worth_store::physical_runtime::{
-    FilesystemAccessPosture, FilesystemMediaAdmission, MediaOwnedPhysicalRuntime,
-    PhysicalRecordInitialization, PhysicalRecoveryProcessYieldpoint, PhysicalRuntimeAdmission,
-    PhysicalStore, ServingPhysicalRuntime,
-};
-use worth_store_recovery_runtime::{
-    PhysicalRecoveryLimits, PhysicalRecoveryOpenRequest, PhysicalRecoveryOutcome,
-    PhysicalRecoveryPlatformAdmissionError, PhysicalRecoveryPlatformAuthority, WorthStoreRecovery,
+    FilesystemAccessPosture, FilesystemMediaAdmission, MediaOwnedPhysicalRuntime, PhysicalOpenMode,
+    PhysicalOpenOutcome, PhysicalRecordInitialization, PhysicalStore, RecoveryFailureReport,
+    RecoveryOutcomeKind, RecoveryReportEnvelope, ServingPhysicalRuntime, StoreCommitDurability,
 };
 
 /// Which physical step refused, so a caller can tell an unusable location
@@ -51,7 +45,7 @@ pub struct ApplicationHomePhysicalRefusal {
     detail: String,
     kind: ApplicationHomePhysicalRefusalKind,
     recovery_effects: Option<u64>,
-    serving_open: Option<Box<ApplicationHomeServingOpenRefusal>>,
+    recovery_failure: Option<Box<RecoveryFailureReport>>,
 }
 
 impl ApplicationHomePhysicalRefusal {
@@ -61,19 +55,18 @@ impl ApplicationHomePhysicalRefusal {
             detail: detail.into(),
             kind: ApplicationHomePhysicalRefusalKind::PhysicalStep,
             recovery_effects: None,
-            serving_open: None,
+            recovery_failure: None,
         }
     }
 
-    fn from_serving_open(refusal: ApplicationHomeServingOpenRefusal) -> Self {
-        let mut physical = Self::new(Stage::ServingOpen, format!("{:?}", refusal.cause()));
-        physical.serving_open = Some(Box::new(refusal));
-        physical
+    /// The separate serving-open phase was replaced by unified physical recovery.
+    pub fn serving_open(&self) -> Option<&ApplicationHomeServingOpenRefusal> {
+        None
     }
 
-    /// The Store outcome for a refused serving open.
-    pub fn serving_open(&self) -> Option<&ApplicationHomeServingOpenRefusal> {
-        self.serving_open.as_deref()
+    /// The typed Store refusal and progress from the unified recovery call.
+    pub fn recovery_failure(&self) -> Option<&RecoveryFailureReport> {
+        self.recovery_failure.as_deref()
     }
 
     /// Recovery effects already performed when the physical refusal was decided.
@@ -112,8 +105,9 @@ type Stage = ApplicationHomePhysicalStage;
 /// other step is unchanged.
 pub(crate) struct PhysicalOpening {
     media: FilesystemMediaAdmission,
+    #[cfg(feature = "certification-test-authority")]
     recovery_yieldpoint: Option<PhysicalRecoveryProcessYieldpoint>,
-    commit_durability: worth_store::physical_runtime::StoreCommitDurability,
+    commit_durability: StoreCommitDurability,
 }
 
 impl PhysicalOpening {
@@ -122,6 +116,7 @@ impl PhysicalOpening {
             media: FilesystemMediaAdmission::production(
                 FilesystemAccessPosture::CoordinatedServiceAccount,
             ),
+            #[cfg(feature = "certification-test-authority")]
             recovery_yieldpoint: None,
             commit_durability: Default::default(),
         }
@@ -130,7 +125,7 @@ impl PhysicalOpening {
     /// The commit durability the opened Store declares.
     pub(crate) const fn with_commit_durability(
         mut self,
-        durability: worth_store::physical_runtime::StoreCommitDurability,
+        durability: StoreCommitDurability,
     ) -> Self {
         self.commit_durability = durability;
         self
@@ -152,79 +147,56 @@ impl PhysicalOpening {
     }
 }
 
-/// Create a new, empty Store at `root`.
-#[cfg(test)]
-pub(crate) fn initialize(
-    root: &Path,
-    opening: PhysicalOpening,
-) -> Result<ServingPhysicalRuntime, Refusal> {
-    let commit = opening.commit_durability;
-    initialize_owned(media_admission::admit_fresh(root, opening.media)?, commit)
+pub(crate) struct OpenedPhysicalHome {
+    pub(crate) serving: ServingPhysicalRuntime,
+    pub(crate) report: RecoveryReportEnvelope,
 }
 
-fn initialize_owned(
-    media: MediaOwnedPhysicalRuntime,
-    commit: worth_store::physical_runtime::StoreCommitDurability,
-) -> Result<ServingPhysicalRuntime, Refusal> {
+pub(crate) fn open(root: &Path, opening: PhysicalOpening) -> Result<OpenedPhysicalHome, Refusal> {
+    let media = media_admission::admit(root, opening.media)?;
+    let request = record_request(&media, opening.commit_durability)?;
+    #[cfg(feature = "certification-test-authority")]
+    let media = match opening.recovery_yieldpoint {
+        Some(yieldpoint) => media.with_recovery_yieldpoint(yieldpoint),
+        None => media,
+    };
+    let PhysicalOpenOutcome { runtime, report } =
+        PhysicalStore::open_or_recover(media, request, PhysicalOpenMode::CreateIfMissing)
+            .map_err(recovery_refusal::classify)?;
+    if report.outcome != RecoveryOutcomeKind::CreatedFresh {
+        release_abandoned_staging(&runtime);
+    }
+    Ok(OpenedPhysicalHome {
+        serving: runtime,
+        report,
+    })
+}
+
+fn record_request(
+    media: &MediaOwnedPhysicalRuntime,
+    commit: StoreCommitDurability,
+) -> Result<PhysicalRecordInitialization, Refusal> {
     let durability = admit_durability(media.physical_durability_admission_basis(), commit)?;
-    let request = PhysicalRecordInitialization::new(
+    Ok(PhysicalRecordInitialization::new(
         profile::record_format(),
         profile::placement(),
         profile::access(),
         durability,
     )
     .with_residency_policy(profile::residency())
-    .with_journal_registry(crate::registry::registry());
-    match media.initialize_record_store(request).into_raw() {
-        TransitionOutcome::Success(serving) => Ok(serving),
-        TransitionOutcome::Denied(denial) => {
-            let reason = format!("{:?}", denial.reason());
-            denial.into_runtime().close();
-            Err(Refusal::new(Stage::Initialization, reason))
-        }
-        _ => Err(Refusal::new(
-            Stage::Initialization,
-            "record store initialization did not complete",
-        )),
-    }
+    .with_journal_registry(crate::registry::registry()))
 }
 
-#[inline(never)]
-fn recover_physical(
-    request: PhysicalRecoveryOpenRequest,
-    yieldpoint: Option<PhysicalRecoveryProcessYieldpoint>,
-) -> PhysicalRecoveryOutcome {
-    match yieldpoint {
-        None => WorthStoreRecovery::recover(request),
-        Some(yieldpoint) => {
-            WorthStoreRecovery::recover_with_process_yieldpoint(request, yieldpoint)
-        }
-    }
-}
-
-#[inline(never)]
-fn prepare_recovery_request(
-    root: &Path,
-    media: worth_store::physical_runtime::QualifiedRecoveryFilesystemMedia,
-) -> Result<PhysicalRecoveryOpenRequest, Refusal> {
-    let limits = PhysicalRecoveryLimits::admit(profile::recovery_limits())
-        .map_err(|denial| Refusal::new(Stage::RecoveryAdmission, format!("{denial:?}")))?;
-    let configuration = profile::recovery_configuration();
-    let authority = PhysicalRecoveryPlatformAuthority::from_held_media(
-        root.to_owned(),
-        configuration.clone(),
-        limits,
-        media,
-    )
-    .map_err(recovery_admission_refusal)?;
-    let backend = authority.qualified_backend_profile().clone();
-    Ok(PhysicalRecoveryOpenRequest::declare(
-        root.to_owned(),
-        configuration,
-        backend,
-        limits,
-        authority,
-    ))
+/// Releases chunks left staged by an interrupted application checkpoint.
+/// A refused release leaves them for the next staging session.
+fn release_abandoned_staging(serving: &ServingPhysicalRuntime) {
+    let Ok(records) = serving.anchored_records() else {
+        return;
+    };
+    let deadline =
+        worth_store::physical_runtime::PhysicalMutationDeadline::after_milliseconds(120_000)
+            .expect("fixed positive physical policy");
+    let _ = records.reclaim_abandoned_staging(profile::placement(), deadline);
 }
 
 /// The name of a transition outcome that did not succeed, for refusal
@@ -247,10 +219,14 @@ fn admit_durability(
         worth_store::physical_runtime::PhysicalDurabilityAdmissionBasis,
         worth_store::physical_runtime::BackendCapabilityAdmissionDenial,
     >,
-    commit: worth_store::physical_runtime::StoreCommitDurability,
+    commit: StoreCommitDurability,
 ) -> Result<worth_store::physical_runtime::AdmittedPhysicalDurabilityPolicy, Refusal> {
-    let basis =
-        basis.map_err(|error| Refusal::new(Stage::DurabilityAdmission, format!("{error:?}")))?;
+    let basis = basis.map_err(|_| {
+        Refusal::new(
+            Stage::DurabilityAdmission,
+            "Store durability basis unavailable",
+        )
+    })?;
     match profile::durability()
         .commit_durability(commit)
         .admit(basis)
@@ -264,65 +240,20 @@ fn admit_durability(
     }
 }
 
-fn recovery_admission_refusal(error: PhysicalRecoveryPlatformAdmissionError) -> Refusal {
-    let mut refusal = Refusal::new(Stage::RecoveryAdmission, format!("{error:?}"));
-    if let PhysicalRecoveryPlatformAdmissionError::BackendQualification(cause) = error {
-        use worth_store::physical_runtime::RecoveryFilesystemQualificationError as Cause;
-        if cause == Cause::OwnershipContended {
-            refusal.kind = ApplicationHomePhysicalRefusalKind::MutationOwnerContended;
-        }
-    }
-    refusal
-}
-
-pub(crate) struct OpenedPhysicalHome {
-    pub(crate) serving: ServingPhysicalRuntime,
-    pub(crate) origin: worth_store::physical_runtime::RecoveryStorePresence,
-}
-
-pub(crate) fn open(root: &Path, opening: PhysicalOpening) -> Result<OpenedPhysicalHome, Refusal> {
-    // Recovery converges every WAL-first root step before it hands off.
-    let prepared = preparation::prepare(root, opening)?;
-    finish(root, prepared)
-}
-
-#[inline(never)]
-fn finish(
-    root: &Path,
-    prepared: preparation::PreparedPhysicalHome,
-) -> Result<OpenedPhysicalHome, Refusal> {
-    match prepared {
-        preparation::PreparedPhysicalHome::Fresh { held, opening } => {
-            let commit = opening.commit_durability;
-            let serving = initialize_owned(
-                media_admission::admit_for_initialization(root, held, opening.media)?,
-                commit,
-            )?;
-            Ok(OpenedPhysicalHome {
-                serving,
-                origin: worth_store::physical_runtime::RecoveryStorePresence::ProvenAbsent,
-            })
-        }
-        preparation::PreparedPhysicalHome::Recovered { outcome, opening } => {
-            let handoff = recovered_serving::handoff_from_recovery_outcome(outcome)?;
-            Ok(OpenedPhysicalHome {
-                serving: recovered_serving::open(root, opening, handoff)?,
-                origin: worth_store::physical_runtime::RecoveryStorePresence::ExistingArtifacts,
-            })
-        }
-    }
-}
-
 fn require_no_discard(root: &Path) -> Result<(), Refusal> {
     if crate::discard::pending(root)
         .map_err(|e| Refusal::new(Stage::MediaAdmission, e.to_string()))?
     {
-        let mut refusal = Refusal::new(
-            Stage::MediaAdmission,
-            "explicit Home discard must finish before opening",
-        );
-        refusal.kind = ApplicationHomePhysicalRefusalKind::DiscardPending;
-        return Err(refusal);
+        return Err(discard_pending());
     }
     Ok(())
+}
+
+fn discard_pending() -> Refusal {
+    let mut refusal = Refusal::new(
+        Stage::MediaAdmission,
+        "explicit Home discard must finish before opening",
+    );
+    refusal.kind = ApplicationHomePhysicalRefusalKind::DiscardPending;
+    refusal
 }

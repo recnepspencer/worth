@@ -21,6 +21,8 @@ use super::{
 mod original_drop;
 #[path = "runtime_owner/terminal_head_retirement.rs"]
 mod terminal_head_retirement;
+#[path = "runtime_owner/wal_append_no_effect.rs"]
+mod wal_append_no_effect;
 pub(in crate::physical_runtime) use terminal_head_retirement::{
     TerminalHeadNoRetryClaim, TerminalHeadRetryClaimDenial,
 };

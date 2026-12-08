@@ -211,9 +211,8 @@ fn cumulative_adversarial_oracle_remaining_families_seeded() {
 /// 1. Operation-level PRNG-interleaved cumulative runs across ALL 6 owner families,
 /// 2. Exhaustive enumeration of EVERY Store seam (`mutate`, `checkpoint`, AND
 ///    `close` x all 4 seams) across alternating builds and D14 discards,
-/// 3. Exhaustive enumeration of EVERY recovery stage (all 13 physical stages
-///    including `CleanupFreshnessRead`, `CleanupRemoval`, `ObligationDischarge`
-///    + all 12 opening edges + 4-deep chained kills), AND
+/// 3. Every unified Store recovery yieldpoint and all Home opening edges,
+///    plus four chained recovery kills, AND
 /// 4. Exhaustive `SynchronizeFileState` barrier sweep on a **forked** Signal
 ///    authored branch publication across alternating builds and D14 discards.
 #[test]

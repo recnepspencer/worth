@@ -16,7 +16,7 @@ pub(super) fn run(workspace: &Path, target_root: Option<&Path>) -> Result<(), St
     command.current_dir(repository)
         .arg(repository.join("scripts/test_cost/run_lane.py"))
         .args(["--workspace", "store", "--filter",
-               "binary_id(=worth-store-court-recovery-runtime-replication-phase-eight-process::worth_store_court_recovery_runtime_replication_phase_eight_process)"]);
+               "binary_id(=worth-store-court-store-replication-phase-eight-process::worth_store_court_store_replication_phase_eight_process)"]);
     if let Some(target) = target_root {
         command.env("CARGO_TARGET_DIR", target);
     }

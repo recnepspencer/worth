@@ -144,13 +144,11 @@ impl PhysicalStoreInstanceParts {
         };
         if let Some(recovery) = &mut recovery {
             recovery.carry_release_roots(&bootstrap);
-            match prepared_work.take_interrupted_root_publications(
+            match prepared_work.plan_obligation_discharge(
+                durability_reopen.selected_checkpoint_sequence(),
                 durability_reopen.interrupted_arena_removal(bootstrap.current_root.generation()),
             ) {
-                Ok((publications, retirements)) => {
-                    recovery.set_interrupted_publications(publications);
-                    recovery.retirement_markers = retirements;
-                }
+                Ok(plan) => recovery.obligations = plan,
                 Err(reason) => {
                     return Err(PhysicalStoreInstanceConstructionFailure {
                         termination,

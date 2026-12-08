@@ -1,9 +1,13 @@
 //! D11 crosses the production Host, original Query and actual physical Home.
 use super::*;
-use worth_execution::{CancellationSource, MapKernelStop, SerialMemoryBudget, SerialRequest};
-use worth_query_host::facade::WorthQueryApplicationHomeCloseReport::Directory;
+use worth_execution::{
+    CancellationSource, MapKernelStop, MonotonicClock, SerialMemoryBudget, SerialRequest,
+};
+use worth_proof::TransitionOutcome;
 use worth_query_host::facade::WorthQueryApplicationHome;
+use worth_query_host::facade::WorthQueryApplicationHomeCloseReport::Directory;
 use worth_runtime_world::facade::{RuntimeWorldCloseDenial, RuntimeWorldServiceDenial};
+use worth_store::physical_runtime::{AdmissionError, PhysicalRuntimeAdmission, PhysicalStore};
 mod killed_writer;
 mod source_retirement;
 type HostHome = WorthQueryApplicationHome<HomeIdentitySchema, HomeProgram>;
@@ -30,16 +34,43 @@ fn physical_media_admission() -> worth_store::physical_runtime::FilesystemMediaA
     use worth_store::physical_runtime::{FilesystemAccessPosture, FilesystemMediaAdmission};
     FilesystemMediaAdmission::production(FilesystemAccessPosture::CoordinatedServiceAccount)
 }
-fn assert_physical_lease_released(path: &std::path::Path, _: &ExecutionRequest<'_, '_>) {
-    // This owner port acquires the actual exclusive mutation lease, without
-    // running the separately governed Native/World recovery journey.
-    let held = physical_media_admission()
-        .qualify_home(path)
-        .unwrap_or_else(|cause| {
-            panic!("physical lease must be released while retired owners remain alive: {cause:?}")
-        });
-    drop(held);
+fn assert_physical_lease_released(path: &std::path::Path) {
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(MonotonicClock::system(), path).unwrap(),
+    )
+    .expect("the retired Home must release the declared root");
+    match runtime
+        .try_admit_filesystem_media(physical_media_admission())
+        .into_raw()
+    {
+        TransitionOutcome::Success(media) => {
+            media.close();
+        }
+        _ => panic!("the retired Home must release the exclusive mutation lease"),
+    }
 }
+
+fn assert_physical_lease_held(path: &std::path::Path) {
+    match PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(MonotonicClock::system(), path).unwrap(),
+    ) {
+        Err(AdmissionError::DeclaredRootAlreadyAdmitted(_)) => {}
+        Err(error) => panic!("unexpected runtime admission denial: {error:?}"),
+        Ok(runtime) => match runtime
+            .try_admit_filesystem_media(physical_media_admission())
+            .into_raw()
+        {
+            TransitionOutcome::Deferred(_) => {}
+            TransitionOutcome::Failed(failure) if failure.mutation_owner_contended() => {}
+            TransitionOutcome::Success(media) => {
+                media.close();
+                panic!("the serving Home must hold the exclusive mutation lease");
+            }
+            _ => panic!("the lease probe must report contention"),
+        },
+    }
+}
+
 #[test]
 fn fresh_read_host_physically_closes_with_original_retired_allocations_alive() {
     let path = tempfile::tempdir().unwrap();
@@ -53,13 +84,7 @@ fn fresh_read_host_physically_closes_with_original_retired_allocations_alive() {
         initialized.clone(),
         contacts.clone(),
     );
-    assert!(
-        matches!(
-        physical_media_admission().qualify_home(path.path()),
-        Err(worth_store::physical_runtime::RecoveryFilesystemQualificationError::OwnershipContended)
-    ),
-        "the independent probe must refuse while this same Home serves"
-    );
+    assert_physical_lease_held(path.path());
     assert_eq!(balance(home.runtime()), 7);
     assert_eq!(initialized.load(Ordering::SeqCst), 1);
     let closed = home
@@ -77,7 +102,7 @@ fn fresh_read_host_physically_closes_with_original_retired_allocations_alive() {
         0,
         "closing never invokes business"
     );
-    assert_physical_lease_released(path.path(), &execution);
+    assert_physical_lease_released(path.path());
     assert!(closed.is_closed());
     closed.reclaim();
 }
@@ -130,7 +155,7 @@ fn expired_host_close_preserves_the_same_serving_home_and_a_live_retry_physicall
         closed.outcome(),
         Directory(ApplicationHomeCloseOutcome::Closed { .. })
     ));
-    assert_physical_lease_released(path.path(), &execution);
+    assert_physical_lease_released(path.path());
     // Physical lease release is observed while ALL retired allocations remain alive.
     assert!(closed.is_closed());
     closed.reclaim();
@@ -144,10 +169,7 @@ fn host_checkpoint_memory_failure_is_reported_while_original_retired_owners_rema
     let limits = ApplicationHomeCheckpointLimits::default();
     let control_bytes = ApplicationHomeCheckpointLimits::maintenance_control_memory_bytes()
         .expect("the actual worker reports its installation bill");
-    let limits = limits.with_maintenance_allowance(
-        limits.maintenance_work(),
-        control_bytes,
-    );
+    let limits = limits.with_maintenance_allowance(limits.maintenance_work(), control_bytes);
     let request = fixture::request(
         path.path().to_path_buf(),
         build(),
@@ -188,7 +210,7 @@ fn host_checkpoint_memory_failure_is_reported_while_original_retired_owners_rema
         }
         _ => panic!("expected a directory Home close report"),
     }
-    assert_physical_lease_released(path.path(), &execution);
+    assert_physical_lease_released(path.path());
     closed.reclaim();
 }
 
@@ -263,7 +285,7 @@ fn ordinary_mutation_host_physically_closes_with_original_retired_allocations_al
         1,
         "retirement never reexecutes a supplier"
     );
-    assert_physical_lease_released(path.path(), &execution);
+    assert_physical_lease_released(path.path());
     assert!(closed.is_closed());
     closed.reclaim();
 }
@@ -313,17 +335,12 @@ fn held_original_publication_receipt_refuses_close_and_same_home_resumes() {
     assert_eq!(balance(home.runtime()), 9);
     assert_eq!(initialized.load(Ordering::SeqCst), 1);
     assert_eq!(contacts.load(Ordering::SeqCst), 2);
-    assert!(matches!(
-        physical_media_admission().qualify_home(path.path()),
-        Err(
-            worth_store::physical_runtime::RecoveryFilesystemQualificationError::OwnershipContended
-        )
-    ));
+    assert_physical_lease_held(path.path());
     drop(receipt);
     let closed = home.close(&execution).unwrap_or_else(|refused| {
         panic!("same Home closes after the original receipt releases: {refused:?}")
     });
     assert!(closed.is_closed());
-    assert_physical_lease_released(path.path(), &execution);
+    assert_physical_lease_released(path.path());
     closed.reclaim();
 }

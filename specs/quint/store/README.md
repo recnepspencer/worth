@@ -36,7 +36,7 @@ the model and checks its visibility at each observed step.
 ```sh
 export WORTH_STORE_RETIREMENT_ITF_DIR="$(mktemp -d)"
 cargo nextest run -j 4 --manifest-path workspaces/worth-store/Cargo.toml \
-  -p worth-store-court-recovery-runtime-replication-production-entry-accumulator-only-pending-wal \
+  -p worth-store-court-store-replication-production-entry-accumulator-only-pending-wal \
   -E 'test(superseded_inline_generations_settle_after_power_loss_cuts)'
 python3 specs/quint/store/replay_retirement_itf.py "$WORTH_STORE_RETIREMENT_ITF_DIR"
 python3 tools/lean/run_lean.py check specs/lean/store_retirement/Retirement.lean

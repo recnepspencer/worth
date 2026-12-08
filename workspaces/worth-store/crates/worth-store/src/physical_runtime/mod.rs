@@ -36,7 +36,10 @@ mod recovery_coordination;
 mod recovery_freshness;
 mod recovery_residency;
 pub mod recovery_wal;
-#[cfg(feature = "recovery-runtime-owner")]
+#[cfg(any(
+    feature = "recovery-runtime-owner",
+    feature = "certification-test-authority"
+))]
 mod recovery_yieldpoint;
 mod resource_lifecycle;
 mod root_admission;
@@ -289,7 +292,10 @@ pub use recovery_freshness::{
     StoreTierEpochActivationObservation,
 };
 pub use recovery_residency::PhysicalRecoveryRejoinResidentDenial;
-#[cfg(feature = "recovery-runtime-owner")]
+#[cfg(any(
+    feature = "recovery-runtime-owner",
+    feature = "certification-test-authority"
+))]
 pub use recovery_yieldpoint::{
     PhysicalRecoveryProcessYieldpoint, PhysicalRecoveryYieldpointStage,
     PhysicalRecoveryYieldpointWaitResult,
@@ -357,8 +363,7 @@ pub use worth_store_physical_backend::{
     ArtifactTreeListingAllocationBoundary, ArtifactTreePathAllocationBoundary,
     BoundedRecoveryFilesystemDiscovery, CompletedRecoveryStagingWrite,
     CompletedScheduledRecoveryReopenRead, CompletedScheduledRecoveryStagingWrite,
-    DeniedScheduledRecoveryReopenRead, ExceededFilesystemObservationBound, FilesystemAccessPosture,
-    FilesystemHomeDiscard, FilesystemHomeDiscardDenial, FilesystemHomeDiscardStage,
+    DeniedScheduledRecoveryReopenRead, ExceededFilesystemObservationBound,
     FilesystemObservationBound, FixedArtifact, GrantOverrun, GrantedRead, GrantedReadStop,
     IndeterminateRecoveryStagingWrite, MediaOwnerIdentity, ObservedRecoveryArtifact,
     ObservedWalArtifact, PageAddress, PhysicalRecoveryMediaGeneration,
@@ -369,7 +374,7 @@ pub use worth_store_physical_backend::{
     RecoveryRootProtocolPublicationDenial, RecoveryRootProtocolPublicationPlan,
     RecoveryStagingIndeterminatePhysical, RecoveryStagingWriteDisposition,
     RecoveryStagingWriteOutcome, RecoveryStorePresence, RecoveryWalObservationIdentity,
-    StreamArtifact, Uncharged, UnchargedRead, WalInventoryOutcome, HOME_DISCARD_TOMBSTONE,
+    StreamArtifact, Uncharged, UnchargedRead, WalInventoryOutcome,
 };
 
 #[cfg(feature = "certification-test-authority")]
@@ -382,8 +387,10 @@ pub mod production {
 }
 pub use worth_store_buffer_pool::PhysicalResidencyRetirementDenial;
 pub use worth_store_physical_backend::{
-    BackendCapabilityAdmissionDenial, MediaCounterObserver, MediaCounterSnapshot,
-    OwnershipReleaseOutcome, PhysicalDurabilityAdmissionBasis,
+    BackendCapabilityAdmissionDenial, FilesystemAccessPosture, FilesystemHomeDiscard,
+    FilesystemHomeDiscardDenial, FilesystemHomeDiscardStage, MediaCounterObserver,
+    MediaCounterSnapshot, OwnershipReleaseOutcome, PhysicalDurabilityAdmissionBasis,
+    HOME_DISCARD_TOMBSTONE,
 };
 #[cfg(test)]
 pub(crate) mod inline_type_budget;

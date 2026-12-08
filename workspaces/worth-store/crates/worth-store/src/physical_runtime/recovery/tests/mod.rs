@@ -15,6 +15,7 @@ mod blob;
 mod checkpoint;
 mod extent_copy;
 mod fixture;
+mod obligations;
 mod refusals;
 mod release;
 mod rewrite;
@@ -23,11 +24,28 @@ use fixture::{payload, read_record, Home};
 
 #[test]
 fn open_modes_distinguish_absence_from_existing_store() {
-    let home = Home::new();
+    let missing = Home::new();
     assert_eq!(
-        home.open(PhysicalOpenMode::OpenExisting).unwrap_err().kind,
+        missing
+            .open(PhysicalOpenMode::OpenExisting)
+            .unwrap_err()
+            .kind,
         RecoveryFailureKind::StoreMissing
     );
+    for mode in [
+        PhysicalOpenMode::CreateNew,
+        PhysicalOpenMode::CreateIfMissing,
+    ] {
+        assert_eq!(
+            missing.open(mode).unwrap_err().kind,
+            RecoveryFailureKind::CorruptRootSelector {
+                reason: super::RecoverySelectorReason::IncompleteRecordFamily,
+            }
+        );
+        assert!(!missing.path().join("families/records").exists());
+    }
+
+    let home = Home::new();
     let opened = home.open(PhysicalOpenMode::CreateNew).unwrap();
     assert_eq!(opened.report.outcome, RecoveryOutcomeKind::CreatedFresh);
     assert_eq!(opened.report.recovered_generation, 1);

@@ -209,7 +209,6 @@ impl FilesystemMediaOwner {
             directory_sync,
             durable_rename,
         );
-        let store_identity = admitted_identity.stable_identity();
         worth_proof::TransitionOutcome::success(QualifiedFilesystemMedia {
             counters: owner.counter_observer(),
             mutation_owner: owner.mutation_owner(),
@@ -220,7 +219,7 @@ impl FilesystemMediaOwner {
             basis: RootProfileQualificationBasis::new(binding),
             capabilities,
             execution_capability,
-            store_identity,
+            store_identity: admitted_identity,
             mode: request.mode,
             #[cfg(feature = "recovery-runtime-owner")]
             wal_observation_incarnations: std::sync::atomic::AtomicU64::new(0),

@@ -19,6 +19,11 @@ pub(super) fn should_create(
             .map_err(|failure| RecoveryFailureKind::media("discover record family", failure))?,
         mode,
     ) {
+        (RecordFamilyInventory::ProvenAbsent, _) if media.store_identity_existed() => {
+            Err(RecoveryFailureKind::CorruptRootSelector {
+                reason: RecoverySelectorReason::IncompleteRecordFamily,
+            })
+        }
         (RecordFamilyInventory::ProvenAbsent, CreateIfMissing | CreateNew) => Ok(true),
         (RecordFamilyInventory::ProvenAbsent, OpenExisting) => {
             Err(RecoveryFailureKind::StoreMissing)

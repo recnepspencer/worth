@@ -486,9 +486,9 @@ allowed_sources = [
   "worth-store-application",
   # court drives Signal through Store's SignalDurableMedium adapter.
   "worth-store-court-application",
-  "worth-store-court-recovery-runtime-replication-store-physical-blob-journeys",
-  "worth-store-court-recovery-runtime-replication-store-physical-record-journeys-durability-admission",
-  "worth-store-court-recovery-runtime-replication-store-physical-record-journeys-record-chunk-views",
+  "worth-store-court-store-replication-store-physical-blob-journeys",
+  "worth-store-court-store-replication-store-physical-record-journeys-durability-admission",
+  "worth-store-court-store-replication-store-physical-record-journeys-record-chunk-views",
   "worth-store-court-store-replication-physical-blob-journeys",
   "worth-store-court-store-replication-physical-record-journeys-durability-admission",
   "worth-store-court-store-replication-physical-record-journeys-physical-work",

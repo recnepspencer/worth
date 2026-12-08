@@ -70,18 +70,18 @@ impl UnrecoveredApplicationHome {
         ApplicationHomeNativeSchemaPreparation<'_>,
         ApplicationHomeNativeSchemaPreparationDenial,
     > {
+        use crate::home_context::HomeStoreOrigin;
         use crate::relational_preparation::initialization::HomeInitializationOrigin;
-        use worth_store::physical_runtime::RecoveryStorePresence;
         use ApplicationHomeNativeSchemaPreparationDenial as Denial;
         match &self.context.initialization {
-            HomeInitializationOrigin::Available(RecoveryStorePresence::ProvenAbsent) => {
+            HomeInitializationOrigin::Available(HomeStoreOrigin::Fresh) => {
                 let initialization = self.relational.home_fresh_schema_initialization(request)
                     .map_err(Denial::Initialization)?;
                 Ok(ApplicationHomeNativeSchemaPreparation::Fresh {
                     native: self.relational.home_schema_installation_runtime(), initialization,
                 })
             }
-            HomeInitializationOrigin::Available(RecoveryStorePresence::ExistingArtifacts) => {
+            HomeInitializationOrigin::Available(HomeStoreOrigin::Existing) => {
                 let binding = &self.context.descriptor.binding;
                 let installation = self.context.transition.installation_binding(binding)
                     .map_err(Denial::Transition)?;

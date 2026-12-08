@@ -1,0 +1,23 @@
+[package]
+"name" = "worth-store-court-store-replication-recovery"
+"autotests" = false
+"publish" = false
+"edition" = { "workspace" = true }
+"rust-version" = { "workspace" = true }
+"version" = { "workspace" = true }
+"license" = { "workspace" = true }
+
+[dependencies]
+"worth-testkit-compiler" = { "path" = "../../../../crates/worth-testkit-compiler" }
+"worth-store-recovery-runtime" = { "path" = "../worth-store-recovery-runtime" }
+"worth-store-testkit-recovery-runtime" = { "path" = "../worth-store-testkit-recovery-runtime" }
+
+[dev-dependencies]
+"worth-store" = { "path" = "../worth-store", "features" = ["volatile-sync-for-tests"] }
+
+[[test]]
+name = "worth_store_court_store_replication_recovery"
+path = "tests/worth_store_court_store_replication_recovery.rs"
+
+[lints]
+workspace = true

@@ -2,9 +2,11 @@
 
 mod blob_catalog;
 mod blob_retirement;
+mod checkpoint_obligation;
 mod cleanup_orphans;
 mod discover;
 mod materialize;
+pub(super) mod obligation_discharge;
 mod reasons;
 pub(super) mod refusal;
 pub(super) mod release_checkpoint;
@@ -20,6 +22,8 @@ use crate::physical_runtime::{
     record_serving, AdmittedRecordPlacementPolicy, MediaOwnedPhysicalRuntime,
     PhysicalRecordInitialization, PhysicalStore, RecordServingState, ServingPhysicalRuntime,
 };
+#[cfg(feature = "certification-test-authority")]
+use crate::physical_runtime::{PhysicalRecoveryProcessYieldpoint, PhysicalRecoveryYieldpointStage};
 
 pub use reasons::*;
 pub use report::{
@@ -32,10 +36,11 @@ pub(super) struct RecoveryOpen {
     pub(super) wal: replay_wal::WalReplay,
     placement: AdmittedRecordPlacementPolicy,
     published_generation: u64,
-    publication_markers: Vec<worth_store_physical_backend::ArtifactTreeFile>,
-    pub(super) retirement_markers: Vec<worth_store_physical_backend::ArtifactTreeFile>,
+    pub(super) obligations: obligation_discharge::RecoveryObligationPlan,
     pub(super) release_checkpoint: Option<Box<release_checkpoint::ReleaseCheckpoint>>,
     published_release_roots: Vec<worth_store_physical_format::DurablePhysicalRootManifest>,
+    #[cfg(feature = "certification-test-authority")]
+    yieldpoint: Option<PhysicalRecoveryProcessYieldpoint>,
 }
 
 impl PhysicalStore {
@@ -68,17 +73,25 @@ impl MediaOwnedPhysicalRuntime {
     ) -> Result<PhysicalOpenOutcome, RecoveryFailureReport> {
         let clock = self.monotonic_clock().clone();
         let started = clock.now();
+        let media = self;
+        #[cfg(feature = "certification-test-authority")]
+        let (media, yieldpoint) = {
+            let mut media = media;
+            let yieldpoint = media.recovery_yieldpoint.take();
+            (media, yieldpoint)
+        };
         let mut recovery = RecoveryOpen {
-            report: RecoveryReportEnvelope::new(self.store_identity()),
+            report: RecoveryReportEnvelope::new(media.store_identity()),
             wal: replay_wal::WalReplay::default(),
             placement: request.placement(),
             published_generation: 0,
-            publication_markers: Vec::new(),
-            retirement_markers: Vec::new(),
+            obligations: Default::default(),
             release_checkpoint: None,
             published_release_roots: Vec::new(),
+            #[cfg(feature = "certification-test-authority")]
+            yieldpoint,
         };
-        let opened = recovery.open(self, request, mode);
+        let opened = recovery.open(media, request, mode);
         recovery
             .report
             .finish(clock.now().saturating_duration_since(started));
@@ -117,7 +130,14 @@ impl RecoveryOpen {
         request: PhysicalRecordInitialization,
         mode: PhysicalOpenMode,
     ) -> Result<ServingPhysicalRuntime, RecoveryFailureKind> {
-        if discover::should_create(media.record_serving_media(), mode)? {
+        let should_create = match discover::should_create(media.record_serving_media(), mode) {
+            Ok(should_create) => should_create,
+            Err(kind) => {
+                media.close();
+                return Err(kind);
+            }
+        };
+        if should_create {
             let serving = self
                 .finish_admission(media.initialize_record_store(request), |denial| {
                     denial.reason()
@@ -129,7 +149,10 @@ impl RecoveryOpen {
         }
         let outcome = record_serving::open(media, request.into_open(), Some(self));
         let runtime = self.finish_admission(outcome, |denial| denial.reason())?;
-        self.materialize(&runtime)?;
+        if let Err(failure) = self.materialize(&runtime) {
+            runtime.abort();
+            return Err(failure);
+        }
         Ok(runtime)
     }
 
@@ -171,17 +194,24 @@ impl RecoveryOpen {
         self.published_generation = generation;
     }
 
-    pub(super) fn set_interrupted_publications(
-        &mut self,
-        markers: Vec<worth_store_physical_backend::ArtifactTreeFile>,
-    ) {
-        self.publication_markers = markers;
-    }
-
     pub(super) fn materialize(
         &mut self,
         runtime: &ServingPhysicalRuntime,
     ) -> Result<(), RecoveryFailureKind> {
         materialize::publish(runtime, self)
     }
+}
+
+#[cfg(feature = "certification-test-authority")]
+fn pause(
+    yieldpoint: Option<&PhysicalRecoveryProcessYieldpoint>,
+    stage: PhysicalRecoveryYieldpointStage,
+) -> Result<(), RecoveryFailureKind> {
+    if let Some(yieldpoint) = yieldpoint {
+        let wait = yieldpoint.pause_after(stage);
+        if wait.is_interrupted() {
+            return Err(RecoveryFailureKind::Interrupted { stage, wait });
+        }
+    }
+    Ok(())
 }

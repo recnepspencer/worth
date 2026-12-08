@@ -19,6 +19,7 @@ impl fmt::Display for Cause {
             Self::ScopeConflict => "another root-changing publication is pending",
             Self::SourceChanged => "the published root changed after the mutation was planned",
             Self::RetentionPressure => "retained storage has no room for the mutation",
+            Self::WalAppendDidNotStart => "the WAL append failed before writing",
         })
     }
 }

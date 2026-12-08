@@ -647,7 +647,7 @@ stays open for M4.8b.
   tellers' own files rather than garbage maintenance had not yet compacted. The Semantic Git
   draft retirements run under a live chain of durable pins that hold the
   pre-draft generations, and assert exact pinned reads, not shrink.
-- Store courts (`worth-store-court-recovery-runtime-replication-production-entry-accumulator-only-pending-wal`,
+- Store courts (`worth-store-court-store-replication-production-entry-accumulator-only-pending-wal`,
   module `historical_release`) cover the edges directly: a released inline
   tail followed by inline writes and a crash and reopen, an empty-generation
   repack beside a released tail-page slot, crashes after the repack's WAL

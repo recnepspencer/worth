@@ -7,13 +7,13 @@
       "profile": "diagnostic-test",
       "packages": [
         {
-          "audience": "test-support-harness-production-authority:workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving/tests/worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/compile_fail/test_support/harness_authority_compile_fail/mod.rs",
-          "authority": {"declaration": "workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving/tests/worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/compile_fail/test_support/harness_authority_compile_fail/mod.rs", "source_commit": "1c4b93bb9a", "suite_identity": "test-support-harness-production-authority"},
+          "audience": "test-support-harness-production-authority:workspaces/worth-store/crates/worth-store-court-store-replication-production-entry-production-custody-serving/tests/worth_store_court_store_replication_production_entry_production_custody_serving/compile_fail/test_support/harness_authority_compile_fail/mod.rs",
+          "authority": {"declaration": "workspaces/worth-store/crates/worth-store-court-store-replication-production-entry-production-custody-serving/tests/worth_store_court_store_replication_production_entry_production_custody_serving/compile_fail/test_support/harness_authority_compile_fail/mod.rs", "source_commit": "1c4b93bb9a", "suite_identity": "test-support-harness-production-authority"},
           "dependencies": [
             {"default_features": true, "features": [], "name": "worth-store-physical-format", "path": "workspaces/worth-store/crates/worth-store-physical-format"}
           ],
           "sources": [
-            "workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving/tests/worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/sources/worth_store_test_support/ui/harness_authority/platform_physical_runtime_denial_receipt_requires_certification_authority.rs"
+            "workspaces/worth-store/crates/worth-store-court-store-replication-production-entry-production-custody-serving/tests/worth_store_court_store_replication_production_entry_production_custody_serving/sources/worth_store_test_support/ui/harness_authority/platform_physical_runtime_denial_receipt_requires_certification_authority.rs"
           ]
         }
       ]
@@ -23,9 +23,9 @@
       "profile": "diagnostic-test",
       "packages": [
         {
-          "audience": "recovery-construction-privacy:workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication/tests/worth_store_court_recovery_runtime_replication/compile_fail/recovery_runtime/authority_compile/mod.rs",
+          "audience": "recovery-construction-privacy:workspaces/worth-store/crates/worth-store-court-store-replication-recovery/tests/worth_store_court_store_replication_recovery/compile_fail/recovery_runtime/authority_compile/mod.rs",
           "authority": {
-            "declaration": "workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication/tests/worth_store_court_recovery_runtime_replication/compile_fail/recovery_runtime/authority_compile/mod.rs",
+            "declaration": "workspaces/worth-store/crates/worth-store-court-store-replication-recovery/tests/worth_store_court_store_replication_recovery/compile_fail/recovery_runtime/authority_compile/mod.rs",
             "source_commit": "e787b51b3e",
             "suite_identity": "recovery-construction-privacy",
             "reader": "certification_uncoded_semantic_denial"
@@ -97,23 +97,23 @@
             }
           ],
           "sources": [
-            "workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication/tests/worth_store_court_recovery_runtime_replication/sources/worth_store_recovery_runtime/ui/namespace_durable_recovery_cannot_be_forged.rs",
-            "workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication/tests/worth_store_court_recovery_runtime_replication/sources/worth_store_recovery_runtime/ui/planned_recovery_cannot_be_forged.rs",
-            "workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication/tests/worth_store_court_recovery_runtime_replication/sources/worth_store_recovery_runtime/ui/reopened_recovery_cannot_be_forged.rs",
-            "workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication/tests/worth_store_court_recovery_runtime_replication/sources/worth_store_recovery_runtime/ui/staged_recovery_cannot_be_forged.rs"
+            "workspaces/worth-store/crates/worth-store-court-store-replication-recovery/tests/worth_store_court_store_replication_recovery/sources/worth_store_recovery_runtime/ui/namespace_durable_recovery_cannot_be_forged.rs",
+            "workspaces/worth-store/crates/worth-store-court-store-replication-recovery/tests/worth_store_court_store_replication_recovery/sources/worth_store_recovery_runtime/ui/planned_recovery_cannot_be_forged.rs",
+            "workspaces/worth-store/crates/worth-store-court-store-replication-recovery/tests/worth_store_court_store_replication_recovery/sources/worth_store_recovery_runtime/ui/reopened_recovery_cannot_be_forged.rs",
+            "workspaces/worth-store/crates/worth-store-court-store-replication-recovery/tests/worth_store_court_store_replication_recovery/sources/worth_store_recovery_runtime/ui/staged_recovery_cannot_be_forged.rs"
           ]
         },
         {
-          "audience": "test-support-harness-physical-authority:workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving/tests/worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/compile_fail/test_support/harness_authority_compile_fail/mod.rs",
-          "authority": {"declaration": "workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving/tests/worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/compile_fail/test_support/harness_authority_compile_fail/mod.rs", "source_commit": "1c4b93bb9a", "suite_identity": "test-support-harness-physical-authority"},
+          "audience": "test-support-harness-physical-authority:workspaces/worth-store/crates/worth-store-court-store-replication-production-entry-production-custody-serving/tests/worth_store_court_store_replication_production_entry_production_custody_serving/compile_fail/test_support/harness_authority_compile_fail/mod.rs",
+          "authority": {"declaration": "workspaces/worth-store/crates/worth-store-court-store-replication-production-entry-production-custody-serving/tests/worth_store_court_store_replication_production_entry_production_custody_serving/compile_fail/test_support/harness_authority_compile_fail/mod.rs", "source_commit": "1c4b93bb9a", "suite_identity": "test-support-harness-physical-authority"},
           "dependencies": [
             {"default_features": true, "features": [], "name": "worth-store-physical-format", "path": "workspaces/worth-store/crates/worth-store-physical-format"},
             {"default_features": true, "features": ["physical-isolation-fixtures"], "name": "worth-store-test-support", "path": "workspaces/worth-store/crates/worth-store-test-support"}
           ],
           "sources": [
-            "workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving/tests/worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/sources/worth_store_test_support/ui/harness_authority/harness_reference_is_not_physical_reference.rs",
-            "workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving/tests/worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/sources/worth_store_test_support/ui/harness_authority/harness_reference_cannot_expose_private_reference_lane.rs",
-            "workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving/tests/worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/sources/worth_store_test_support/ui/harness_authority/platform_physical_runtime_receipt_cannot_be_minted.rs"
+            "workspaces/worth-store/crates/worth-store-court-store-replication-production-entry-production-custody-serving/tests/worth_store_court_store_replication_production_entry_production_custody_serving/sources/worth_store_test_support/ui/harness_authority/harness_reference_is_not_physical_reference.rs",
+            "workspaces/worth-store/crates/worth-store-court-store-replication-production-entry-production-custody-serving/tests/worth_store_court_store_replication_production_entry_production_custody_serving/sources/worth_store_test_support/ui/harness_authority/harness_reference_cannot_expose_private_reference_lane.rs",
+            "workspaces/worth-store/crates/worth-store-court-store-replication-production-entry-production-custody-serving/tests/worth_store_court_store_replication_production_entry_production_custody_serving/sources/worth_store_test_support/ui/harness_authority/platform_physical_runtime_receipt_cannot_be_minted.rs"
           ]
         },
         {

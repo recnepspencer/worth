@@ -177,7 +177,7 @@ impl PhysicalMutationIdempotencyRegistry {
             PhysicalMutationIdempotencyBindingState::Unsealed(basis)
                 if basis.observation() == expected =>
             {
-                let terminal = ProvenNoEffectPhysicalMutation::before_group_seal(
+                let terminal = ProvenNoEffectPhysicalMutation::settled(
                     expected.key(),
                     expected.fingerprint(),
                     expected.mutation(),

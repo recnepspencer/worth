@@ -2,7 +2,7 @@
 use std::sync::{Arc, Mutex};
 use worth_proof::AuthorityMarker;
 use worth_relational::facade::runtime::RelationalRuntimeDefinition;
-use worth_store::physical_runtime::{RecoveryStorePresence, ServingPhysicalRuntime};
+use worth_store::physical_runtime::{RecoveryReportEnvelope, ServingPhysicalRuntime};
 use worth_store_relational::RelationalStoreSection;
 
 /// Concrete physical custody cannot be extracted and rewrapped as descriptor
@@ -19,10 +19,16 @@ use worth_store_relational::RelationalStoreSection;
 /// ```
 pub struct RecoveredPhysicalHome {
     pub(crate) serving: Arc<ServingPhysicalRuntime>,
-    pub(crate) origin: RecoveryStorePresence,
+    pub(crate) report: RecoveryReportEnvelope,
     pub(crate) request: crate::ApplicationHomeRequest,
 }
 impl AuthorityMarker for RecoveredPhysicalHome {}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HomeStoreOrigin {
+    Fresh,
+    Existing,
+}
 
 pub struct AdmittedApplicationHome {
     pub(crate) native_source: RelationalHomeOpeningInput,
@@ -102,6 +108,7 @@ pub(crate) struct HomeContext {
     pub(crate) location: std::path::PathBuf,
     pub(crate) descriptor: crate::descriptor::HomeDescriptor,
     pub(crate) serving: Arc<ServingPhysicalRuntime>,
+    pub(crate) recovery_report: RecoveryReportEnvelope,
     pub(crate) historical_bases:
         Mutex<Option<crate::historical_cursor::DurableHistoricalBasisStore>>,
 }
@@ -141,6 +148,11 @@ impl HomeContext {
 }
 
 impl ReadmittedApplicationHome {
+    /// Physical recovery completed when this Directory Home opened.
+    pub fn recovery_report(&self) -> Option<&RecoveryReportEnvelope> {
+        Some(&self.context.recovery_report)
+    }
+
     pub fn storage(&self) -> crate::ApplicationHomeStorage<'_> {
         crate::ApplicationHomeStorage {
             context: &self.context,

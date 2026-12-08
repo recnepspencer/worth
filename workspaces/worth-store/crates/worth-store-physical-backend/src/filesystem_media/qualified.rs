@@ -17,7 +17,7 @@ pub struct QualifiedFilesystemMedia {
     pub(super) basis: RootProfileQualificationBasis,
     pub(super) capabilities: QualifiedMediaCapabilities,
     pub(super) execution_capability: crate::AdmittedBackendCapabilityWitness,
-    pub(super) store_identity: StableStoreIdentity,
+    pub(super) store_identity: super::namespace_identity_admission::AdmittedStoreIdentity,
     pub(super) mode: FilesystemQualificationMode,
     #[cfg(feature = "recovery-runtime-owner")]
     pub(crate) wal_observation_incarnations: std::sync::atomic::AtomicU64,
@@ -105,7 +105,12 @@ impl QualifiedFilesystemMedia {
     }
 
     pub const fn store_identity(&self) -> StableStoreIdentity {
-        self.store_identity
+        self.store_identity.stable_identity()
+    }
+
+    /// Whether the identity record was already published when this lease admitted it.
+    pub const fn store_identity_existed(&self) -> bool {
+        self.store_identity.existed()
     }
 
     pub const fn mode(&self) -> FilesystemQualificationMode {
@@ -196,7 +201,7 @@ impl QualifiedFilesystemMedia {
             self.profile,
             self.basis,
             self.capabilities,
-            self.store_identity,
+            self.store_identity.stable_identity(),
         )
     }
 }

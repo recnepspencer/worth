@@ -20,13 +20,6 @@ pub struct ApplicationHomeServingOpenRefusal {
 }
 
 impl ApplicationHomeServingOpenRefusal {
-    pub(super) fn new(
-        cause: ApplicationHomeServingOpenCause,
-        release: OwnershipReleaseOutcome,
-    ) -> Self {
-        Self { cause, release }
-    }
-
     pub fn cause(&self) -> &ApplicationHomeServingOpenCause {
         &self.cause
     }

@@ -140,6 +140,10 @@ pub enum MediaQualificationPostOwnershipCause {
     ProfileChanged {
         drift: super::MediaQualificationBasisDrift,
     },
+    DiscardPending,
+    DiscardStateUnavailable {
+        kind: std::io::ErrorKind,
+    },
     IdentityPublication,
     IdentityRead,
     RelocatedStoreRoot,

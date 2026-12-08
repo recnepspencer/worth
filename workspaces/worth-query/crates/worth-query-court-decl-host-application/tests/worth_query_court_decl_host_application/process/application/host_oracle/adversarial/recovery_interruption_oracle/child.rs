@@ -14,8 +14,8 @@ use worth_store::physical_runtime::{
     PhysicalRecoveryYieldpointStage as PhysStage,
 };
 use worth_store_application::{
-    ApplicationHomeCertificationProfile, ApplicationHomeOpeningArrival,
-    ApplicationHomeOpeningEdge as OpenEdge, ApplicationHomeOpeningStage as OpenStage,
+    ApplicationHomeOpeningArrival, ApplicationHomeOpeningEdge as OpenEdge,
+    ApplicationHomeOpeningStage as OpenStage,
 };
 
 const RECOVERY_CHILD: &str =
@@ -23,30 +23,21 @@ const RECOVERY_CHILD: &str =
 const ENV_HOME: &str = "WORTH_ADV_RECKILL_HOME";
 const ENV_MARKERS: &str = "WORTH_ADV_RECKILL_MARKERS";
 const ENV_SPEC: &str = "WORTH_ADV_RECKILL_SPEC";
-const ENV_WAL_BYTES: &str = "WORTH_ADV_RECKILL_WAL_BYTES";
 const ENV_BUILD: &str = "WORTH_ADV_RECKILL_BUILD";
 
 pub(in super::super) fn kill_recovery_with_build_and_ctx(
     location: &Path,
     spec: &str,
-    wal_bytes: Option<u64>,
     build: Option<&str>,
     ctx: &str,
 ) {
     let markers = tempfile::tempdir().unwrap();
-    let (spec_path, wal_path, build_path) = (
-        PathBuf::from(spec),
-        wal_bytes.map(|b| PathBuf::from(b.to_string())),
-        build.map(PathBuf::from),
-    );
+    let (spec_path, build_path) = (PathBuf::from(spec), build.map(PathBuf::from));
     let mut env: Vec<(&str, &Path)> = vec![
         (ENV_HOME, location),
         (ENV_MARKERS, markers.path()),
         (ENV_SPEC, &spec_path),
     ];
-    if let Some(ref w) = wal_path {
-        env.push((ENV_WAL_BYTES, w));
-    }
     if let Some(ref b) = build_path {
         env.push((ENV_BUILD, b));
     }
@@ -77,8 +68,8 @@ pub(in super::super) fn kill_recovery_with_build_and_ctx(
     );
 }
 
-pub(super) fn kill_recovery(location: &Path, spec: &str, wal_bytes: Option<u64>, ctx: &str) {
-    kill_recovery_with_build_and_ctx(location, spec, wal_bytes, None, ctx);
+pub(super) fn kill_recovery(location: &Path, spec: &str, ctx: &str) {
+    kill_recovery_with_build_and_ctx(location, spec, None, ctx);
 }
 
 pub(super) fn measure_recovery_role(
@@ -159,16 +150,7 @@ fn host_recovery_kill_child() {
         PathBuf::from(std::env::var_os(ENV_MARKERS).unwrap()),
         std::env::var(ENV_SPEC).unwrap(),
     );
-    let wal_profile = std::env::var_os(ENV_WAL_BYTES).map(|raw| {
-        ApplicationHomeCertificationProfile::with_wal_segment_bytes(
-            raw.to_str().unwrap().parse().unwrap(),
-        )
-    });
-    let run = || run_recovery_child(&location, &markers, &spec);
-    match wal_profile {
-        Some(p) => p.run(run),
-        None => run(),
-    }
+    run_recovery_child(&location, &markers, &spec);
 }
 
 fn run_recovery_child(location: &Path, markers: &Path, spec: &str) {

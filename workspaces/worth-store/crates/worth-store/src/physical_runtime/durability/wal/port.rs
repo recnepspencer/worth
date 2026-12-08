@@ -18,7 +18,7 @@ use crate::physical_runtime::{
     WalAppendedPhysicalMutation, WalBarrierMember, WalRangeReservedPhysicalMutation,
 };
 
-mod group;
+pub(super) mod group;
 mod maintenance;
 mod maintenance_receipt;
 mod retained_maintenance;
@@ -258,6 +258,7 @@ impl PhysicalWalAppendPort {
                 physical.completed_bytes(),
             ),
             PhysicalWorkSettlementEvidence::NoEffect(evidence) => {
+                reserved.root_projection().arena_wal_proven_no_effect();
                 PhysicalWalGroupMemberAppendOutcome::NotStarted {
                     member: WalBarrierMember::new(binding, reserved),
                     cause: PhysicalWalAppendFailureCause::MediaDeniedBeforeEffect(

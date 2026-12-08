@@ -17,7 +17,7 @@ pub(crate) fn installed_binding() -> InstalledApplicationHomeBinding {
     InstalledApplicationHomeBinding::seal_installed_home_binding(binding, Box::new([]))
 }
 
-pub(super) fn request(location: &std::path::Path) -> crate::ApplicationHomeRequest {
+pub(crate) fn request(location: &std::path::Path) -> crate::ApplicationHomeRequest {
     request_with_build(
         location,
         worth_foundational::facade::ApplicationBuildIdentity::parse(
