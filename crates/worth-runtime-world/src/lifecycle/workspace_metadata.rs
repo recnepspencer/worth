@@ -44,7 +44,7 @@ pub struct RecoveredNavigationAudit {
     pub rewound: bool,
 }
 
-/// A step recorded by the same operation that selected the serving root.
+/// A step recorded by the operation that adopted the gesture's commits.
 #[derive(Clone, Debug)]
 pub(crate) struct AdoptedWorkspaceGroup {
     pub base: u64,
@@ -53,4 +53,20 @@ pub(crate) struct AdoptedWorkspaceGroup {
 
 pub(crate) fn group_label_is_valid(label: &str) -> bool {
     label.len() <= MAXIMUM_WORKSPACE_TEXT_BYTES && !label.chars().any(char::is_control)
+}
+
+/// The navigation decision names the exact commit and group label it selects.
+pub(crate) fn selects_workspace_gesture(
+    decision: &worth_proof::ReferenceMoveDecision,
+    commit: u64,
+    label: &str,
+) -> bool {
+    let mut digest = worth_foundational::Sha256Digest::default();
+    for part in [&commit.to_le_bytes()[..], label.as_bytes()] {
+        digest.update(&(part.len() as u64).to_le_bytes());
+        digest.update(part);
+    }
+    decision.scope.move_kind == worth_proof::ReferenceMoveKind::Navigate
+        && decision.abilities.merge
+        && decision.draft_digest == digest.finish()
 }

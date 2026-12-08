@@ -4,6 +4,7 @@ pub mod checkpoint;
 pub mod cold_merge;
 pub mod empty_basis;
 pub mod frozen_checkpoint;
+mod navigation;
 pub mod payment;
 use super::{IndexingState, IndexingSubsystem};
 use crate::contracts::history::data::coordinates::{BranchId, CommitId};

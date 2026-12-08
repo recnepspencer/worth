@@ -14,19 +14,24 @@ use worth_query_execution::facade::{
         WorthQueryExpectedProductBranchAdoptionDenial as AdoptionDenial,
     },
 };
+use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
+use worth_runtime_world::facade::ProductBranchObservation;
+
+mod named;
 
 pub(crate) enum PreviewAdoption<'a> {
     Preview,
-    Gesture,
-    PinnedGesture {
+    Gesture {
         holds: &'a OwnedRuntimeHolds,
         principal: [u8; 32],
+        pin: bool,
     },
 }
 
 pub(crate) struct SettledPreview {
     pub(crate) head: WorkspaceHeadReceipt,
     pub(crate) previous: Option<WorthQueryProductBranch>,
+    pub(crate) changed: bool,
     pub(crate) pending_cleanup: Option<Box<WorthQueryApplicationProductBranchCleanupFailure>>,
 }
 
@@ -34,16 +39,19 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
     /// Atomically adopts a preview fork as the World's root if
     /// and only if the source head has not moved since the preview was forked.
     ///
-    /// On success returns the previous active branch; subsequent
+    /// For a serving preview, returns the previous active branch; subsequent
     /// [`Self::session`] calls target the adopted branch. Reopening a Directory
     /// Home starts on the acknowledged adopted branch. On refusal returns the
     /// preview fork intact alongside the exact adoption denial (check
     /// [`WorthQueryPreviewAdoptDenial::is_stale_head`]).
+    /// A completed named workspace gesture settles on its parent and returns
+    /// the retired gesture fork.
     pub fn adopt_preview<'home>(
         &'home self,
         preview: WorthQueryPreviewFork<'home, Schema>,
     ) -> Result<WorthQueryProductBranch, WorthQueryPreviewAdoptFailure<'home, Schema>> {
         let scope = fresh_preview_scope(self.graph_runtime().runtime_clock().admission_clock());
+        let named_fork = preview.named_gesture.then(|| preview.selected_branch());
         self.adopt_preview_with_head(
             preview,
             &scope,
@@ -51,7 +59,11 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             |_| Ok(()),
             PreviewAdoption::Preview,
         )
-        .map(|settled| settled.previous.unwrap_or(settled.head.branch))
+        .map(|settled| {
+            named_fork
+                .or(settled.previous)
+                .unwrap_or(settled.head.branch)
+        })
     }
 
     pub(crate) fn adopt_preview_with_head<'home>(
@@ -76,12 +88,31 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             .ok()
             .flatten();
         let graph = self.graph_runtime();
+        let mut wakes = BridgeLivePublicationWakes::default();
         let result = graph.with_funded_application_completion(scope, funding, |phase| {
+            // Catalog operations acquire lifecycle custody before root custody.
+            let _lifecycle = preview.named_gesture.then(|| self.environments.lifecycle());
             let _root_change = self.lock_root_change();
+            if preview.expected_source().product_branch() != graph.current_world() {
+                if !preview.named_gesture {
+                    return Err(WorthQueryPreviewAdoptDenial::Adoption(
+                        AdoptionDenial::HeadReplaced,
+                    ));
+                }
+                let (settled, delivery) = self
+                    .settle_named_gesture(&phase, &mut preview, admit, &mode)
+                    .map_err(|denial| *denial)?;
+                wakes = delivery;
+                return Ok(settled);
+            }
             admit(&phase).map_err(WorthQueryPreviewAdoptDenial::Authorization)?;
-            if let PreviewAdoption::PinnedGesture { holds, principal } = mode
+            if let PreviewAdoption::Gesture {
+                holds,
+                principal,
+                pin: true,
+            } = mode
                 && let Some(settled) = self
-                    .settle_unchanged_preview(&phase, &mut preview, holds, principal)
+                    .settle_unchanged_preview(&phase, &mut preview, Some(holds), principal, None)
                     .map_err(|denial| *denial)?
             {
                 return Ok(settled);
@@ -124,10 +155,12 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                         commit,
                     },
                     previous: Some(previous),
+                    changed: true,
                     pending_cleanup: None,
                 })
                 .map_err(WorthQueryPreviewAdoptDenial::Adoption)
         });
+        wakes.wake();
         result
             .map_err(WorthQueryPreviewAdoptDenial::Advancement)
             .and_then(|adopted| adopted)
@@ -138,8 +171,9 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
         preview: &mut WorthQueryPreviewFork<'_, Schema>,
-        holds: &OwnedRuntimeHolds,
+        holds: Option<&OwnedRuntimeHolds>,
         principal: [u8; 32],
+        authority: Option<&ProductBranchObservation>,
     ) -> Result<Option<SettledPreview>, Box<WorthQueryPreviewAdoptDenial>> {
         let graph = self.graph_runtime();
         let expected = preview.expected_source();
@@ -164,12 +198,17 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         }
         // Adoption has already authorized deletion. Bind that authority to
         // the exact parent and unchanged candidate World will retire.
-        let scope = reference_move_scope(graph, &candidate, &parent, ReferenceMoveKind::Retire)
-            .map_err(|cause| {
-                WorthQueryPreviewAdoptDenial::Authorization(SessionWorkspaceDenial::Branch(
-                    BranchDenial::from(cause),
-                ))
-            })?;
+        let scope = reference_move_scope(
+            graph,
+            &candidate,
+            authority.unwrap_or(&parent),
+            ReferenceMoveKind::Retire,
+        )
+        .map_err(|cause| {
+            WorthQueryPreviewAdoptDenial::Authorization(SessionWorkspaceDenial::Branch(
+                BranchDenial::from(cause),
+            ))
+        })?;
         let admitted = decide_reference_move(
             graph,
             ReferenceMoveDecision {
@@ -190,7 +229,9 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                 if let Some(bridge) = preview.handle.get_mut() {
                     bridge.release_retained_source();
                 }
-                holds.release_all();
+                if let Some(holds) = holds {
+                    holds.release_all();
+                }
                 self.owned.release_branch_holds(branch);
             });
         let pending_cleanup = match retired {
@@ -211,6 +252,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                 commit: *expected.selected_commit(),
             },
             previous: None,
+            changed: false,
             pending_cleanup,
         }))
     }

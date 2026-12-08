@@ -77,10 +77,13 @@ impl WorldCheckpointImage {
         if target.commit_generation() != selected.commit_generation {
             return Err(Denial::BranchLineage);
         }
-        let in_line = match navigation.move_kind() {
-            worth_proof::ReferenceMoveKind::Merge => {
+        let in_line = match (navigation.move_kind(), &navigation.group_label) {
+            (worth_proof::ReferenceMoveKind::Merge, _) => {
                 target.merged_source().is_some()
                     && self.descends_by_first_parent(selected.commit, expected.commit, request)?
+            }
+            (_, Some(_)) => {
+                self.descends_by_first_parent(selected.commit, expected.commit, request)?
             }
             _ => {
                 self.descends_by_first_parent(expected.commit, selected.commit, request)?

@@ -1,4 +1,4 @@
-//! A session's workspace provides modal gestures on the serving branch.
+//! A session's workspace provides modal gestures on a personal branch.
 
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::{
@@ -28,7 +28,7 @@ pub struct SessionWorkspace<'call, 'home, S: ApplicationSchema, P> {
 pub enum SessionWorkspaceDenial {
     /// The owned session's Home closed.
     HomeClosed,
-    /// A gesture must start on the serving branch.
+    /// A gesture requires the serving branch or a live named workspace branch.
     ActiveBranchRequired,
     AuthenticationExpired,
     SharedBranch,
@@ -92,7 +92,7 @@ impl<'call, 'home, S: ApplicationSchema, P> SessionWorkspace<'call, 'home, S, P>
             .map_err(SessionWorkspaceDenial::Inventory)
     }
 
-    /// Reserve an isolated Relational branch from the exact serving head.
+    /// Reserve an isolated Relational branch from the session's exact head.
     /// Creation waits for busy
     /// publication for up to 15 seconds if the Session has no deadline; the
     /// gesture itself never times out.
@@ -105,11 +105,10 @@ impl<'call, 'home, S: ApplicationSchema, P> SessionWorkspace<'call, 'home, S, P>
     {
         use SessionWorkspaceDenial as Denial;
         let session = self.session;
-        let home = session.home().ok_or(Denial::ActiveBranchRequired)?;
+        let home = session.home().ok_or(Denial::Branch(
+            crate::application_home::branch_catalog::BranchDenial::ForkConfined,
+        ))?;
         let branch = session.branch();
-        if branch != home.active_branch() {
-            return Err(Denial::ActiveBranchRequired);
-        }
         let principal = session.call_principal();
         if principal.is_expired() {
             return Err(Denial::AuthenticationExpired);

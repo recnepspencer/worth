@@ -128,6 +128,19 @@ where
             .branches
             .branch_cell_by_lifecycle(observed.lifecycle_incarnation())
             .ok_or(RuntimeWorldBranchRetirementDenial::AlreadyRetired)?;
+        if let crate::branch::ProductBranchPurpose::WorkspaceGesture { parent_ordinal } =
+            cell.purpose()
+            && self
+                .state
+                .branches
+                .branch_cell_by_lifecycle(crate::identity::ProductBranchIncarnation::issued(
+                    self.owner_identity(),
+                    parent_ordinal,
+                ))
+                .is_some_and(|parent| parent.has_pending_navigation())
+        {
+            return Err(RuntimeWorldBranchRetirementDenial::OwnerUnavailable);
+        }
         let (permit, snapshot) = cell
             .begin_durable_retirement(observed.move_decision(), admitted)
             .map_err(|denial| match denial {

@@ -173,6 +173,7 @@ pub(crate) enum WorldArtifactInput<'a> {
         publishing_incarnation: HomeIncarnation,
         movement: Option<ReferenceMoveDecision>,
         principal: Option<crate::lifecycle::ProductNavigationPrincipal>,
+        group_label: Option<std::sync::Arc<str>>,
     },
     BranchClosed {
         head: WorldHeadInput<'a>,
@@ -269,6 +270,7 @@ impl WorldArtifactInput<'_> {
                 publishing_incarnation,
                 movement,
                 principal,
+                group_label,
             } => {
                 let record = super::WorldNavigationRecord {
                     expected: expected.materialize()?,
@@ -276,6 +278,7 @@ impl WorldArtifactInput<'_> {
                     publishing_incarnation,
                     movement,
                     principal,
+                    group_label,
                 };
                 record.validate_description()?;
                 WorldRecord::Navigated(record)

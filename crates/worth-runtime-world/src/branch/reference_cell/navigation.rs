@@ -16,6 +16,15 @@ pub(crate) struct WorldProductNavigationPermit {
 }
 
 impl ProductBranchReferenceCell {
+    /// An unresolved navigation still needs the fork that supplied its target.
+    pub(crate) fn has_pending_navigation(&self) -> bool {
+        matches!(
+            self.state.read().movement,
+            ProductMovementPhase::NavigationInFlight
+                | ProductMovementPhase::NavigationRecoveryRequired
+        )
+    }
+
     /// Fence the reference for one step if `expected` is still exactly its
     /// head and its rules admit navigation now.
     pub(crate) fn begin_navigation(

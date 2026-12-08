@@ -18,7 +18,7 @@ pub enum WorkspaceGestureAdoption<Schema: ApplicationSchema, Program> {
     /// expected revision.
     CommittedWithoutPin(WorkspaceHeadReceipt),
     /// The private fork was unchanged and retired. The receipt names the
-    /// serving head that was current when the gesture settled.
+    /// parent head that was current when the gesture settled.
     Unchanged {
         receipt: WorkspaceHeadReceipt,
         snapshot: Option<WorthQueryOwnedSessionSnapshot<Schema, Program>>,
@@ -35,7 +35,7 @@ where
 {
     /// Adopt a changed gesture as one labeled undo step and try to pin that
     /// exact revision. If the fork never advanced, retire it and try to pin
-    /// the original serving head without moving it or adding an undo step.
+    /// the original parent head without moving it or adding an undo step.
     ///
     /// Adoption uses the same parent-head check as [`Self::adopt`] and returns
     /// the gesture on refusal. Once it commits, a refused or moved read basis
@@ -58,16 +58,16 @@ where
             .ok()
             .filter(|snapshot| snapshot.selected_commit() == &receipt.commit)
             .map(|snapshot| session.clone().into_owned().retain(snapshot));
-        Ok(match (settled.previous, snapshot) {
-            (None, snapshot) => WorkspaceGestureAdoption::Unchanged {
+        Ok(match (settled.changed, snapshot) {
+            (false, snapshot) => WorkspaceGestureAdoption::Unchanged {
                 receipt,
                 snapshot,
                 pending_cleanup: settled.pending_cleanup,
             },
-            (Some(_), Some(snapshot)) => {
+            (true, Some(snapshot)) => {
                 WorkspaceGestureAdoption::AdoptedWithPin { receipt, snapshot }
             }
-            (Some(_), None) => WorkspaceGestureAdoption::CommittedWithoutPin(receipt),
+            (true, None) => WorkspaceGestureAdoption::CommittedWithoutPin(receipt),
         })
     }
 }

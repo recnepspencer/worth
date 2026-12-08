@@ -26,6 +26,20 @@ where
         .adopted_groups
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for (record, _) in recovered.navigations.values() {
+        let WorldRecord::Navigated(step) = &record.record else {
+            return Err(Denial::WrongJournal);
+        };
+        if let Some(label) = &step.group_label {
+            groups.insert(
+                step.selected.commit.ordinal(),
+                crate::lifecycle::workspace_metadata::AdoptedWorkspaceGroup {
+                    base: step.expected.commit.ordinal(),
+                    label: Some(label.clone()),
+                },
+            );
+        }
+    }
     // The admitted journal is ordered and includes selections of roots
     // that have since been retired. Their creation records still own purpose.
     for (record, _) in recovered.root_adoptions.values() {

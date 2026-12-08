@@ -114,6 +114,21 @@ impl RuntimeWorldBranchPort {
             .navigate_product_branch(request, expected, target, principal)
     }
 
+    /// Select the exact gesture's forward head on its original parent and
+    /// record the whole gesture as one undo step in that same move.
+    pub fn adopt_workspace_gesture(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &crate::branch::ProductBranchObservation,
+        candidate: &crate::branch::ProductBranchObservation,
+        label: &str,
+    ) -> Result<crate::branch::ProductBranchObservation, super::super::ProductBranchNavigationDenial>
+    {
+        self.service()
+            .map_err(|_| super::super::ProductBranchNavigationDenial::OwnerUnavailable)?
+            .adopt_workspace_gesture(request, expected, candidate, label)
+    }
+
     /// Burn a descriptive name coordinate from the actual branch-incarnation
     /// issuer. Creation reserves its destination later from that same issuer;
     /// its durable original therefore bounds every name used for owner effects.

@@ -113,7 +113,8 @@ impl RelationalRuntime {
             .reserve_head_navigation(&self.history)
             .map_err(denied)?;
         // A commit authored on this branch already has its index selection
-        // here; one inherited from a fork source carries the source's.
+        // here; one inherited from another branch carries the exact rows and
+        // reissues scoped generations so they survive the author's retirement.
         let inherited_from = target
             .root
             .commit_receipt()
@@ -123,7 +124,7 @@ impl RelationalRuntime {
             Some(source) => self
                 .indexes
                 .catalog_binding()
-                .prepare_fork_selection(execution, source, identity.branch_id(), &target.root)
+                .prepare_navigation_selection(execution, source, identity.branch_id(), &target.root)
                 .map_err(|_| denied(Denial::DerivedIndexPreparation))?,
             None => None,
         };

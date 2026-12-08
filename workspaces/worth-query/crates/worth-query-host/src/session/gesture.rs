@@ -63,7 +63,7 @@ pub struct OwnedWorkspaceGesture<Schema: ApplicationSchema, Program> {
     previews: OwnedRuntimeHolds,
 }
 
-/// The serving branch and exact commit at gesture adoption or conflict observation.
+/// The workspace branch and exact commit at gesture adoption or conflict observation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceHeadReceipt {
     pub branch: WorthQueryProductBranch,
@@ -98,7 +98,7 @@ where
     Schema: ApplicationSchema + 'static,
     Program: ApplicationProgramDefinition<Schema> + 'static,
 {
-    /// Fork the serving branch for a modal gesture.
+    /// Fork the session's personal workspace branch for a modal gesture.
     /// Fork creation waits up to 15 seconds when the session has no deadline.
     pub fn begin_gesture(
         &self,
@@ -108,11 +108,13 @@ where
         Program: InstallableProgram<Schema = Schema>,
     {
         use SessionWorkspaceDenial as Denial;
+        if self.custody().is_fork() {
+            return Err(Denial::Branch(
+                crate::application_home::branch_catalog::BranchDenial::ForkConfined,
+            ));
+        }
         let home = self.custody().attached().ok_or(Denial::HomeClosed)?;
         let settings = self.call_settings(&home);
-        if !settings.follows_workspace && settings.branch != home.active_branch() {
-            return Err(Denial::ActiveBranchRequired);
-        }
         let session = WorthQueryHostSession {
             home: SessionHome::of_home(&home),
             settings,
@@ -232,9 +234,6 @@ where
         if principal.is_expired() {
             return Err((self, Denial::AuthenticationExpired).into());
         }
-        if home.active_branch() != self.parent {
-            return Err((self, Denial::ParentBranchAdvanced { actual: None }).into());
-        }
         let scope = fresh_preview_scope(home.graph_runtime().runtime_clock().admission_clock())
             .bounded_by(principal.valid_until());
         let lease = match session.open_lease(&scope) {
@@ -254,17 +253,14 @@ where
                 return Err((self, Denial::Fork(WorthQueryPreviewForkDenial::ForeignHome)).into());
             }
         };
-        let mode = if pin {
-            let identity = principal.identity();
-            PreviewAdoption::PinnedGesture {
-                holds: &self.previews,
-                principal: crate::application_home::branch_catalog::reference_move_digest([
-                    identity.issuer().as_bytes(),
-                    identity.subject().as_bytes(),
-                ]),
-            }
-        } else {
-            PreviewAdoption::Gesture
+        let identity = principal.identity();
+        let mode = PreviewAdoption::Gesture {
+            holds: &self.previews,
+            principal: crate::application_home::branch_catalog::reference_move_digest([
+                identity.issuer().as_bytes(),
+                identity.subject().as_bytes(),
+            ]),
+            pin,
         };
         let failure = match home.adopt_preview_with_head(
             preview,
@@ -347,8 +343,10 @@ where
         graph
             .with_application_completion(&scope, |phase| {
                 let _root_change = home.lock_root_change();
-                let branch = home.active_branch();
-                if branch != self.parent || self.settings.call_principal().is_expired() {
+                let branch = self.parent;
+                if (branch != home.active_branch() && !self.preview().is_named_gesture())
+                    || self.settings.call_principal().is_expired()
+                {
                     return None;
                 }
                 let selected = graph.on_branch(branch).select(&phase).ok()?;

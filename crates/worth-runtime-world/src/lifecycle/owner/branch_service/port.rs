@@ -153,7 +153,19 @@ where
         target: &ProductBranchObservation,
         principal: Option<crate::lifecycle::ProductNavigationPrincipal>,
     ) -> Result<ProductBranchObservation, crate::lifecycle::ProductBranchNavigationDenial> {
-        RuntimeWorldOwnerRoot::navigate_product_branch(self, request, expected, target, principal)
+        RuntimeWorldOwnerRoot::navigate_product_branch(
+            self, request, expected, target, principal, None,
+        )
+    }
+
+    fn adopt_workspace_gesture(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &ProductBranchObservation,
+        candidate: &ProductBranchObservation,
+        label: &str,
+    ) -> Result<ProductBranchObservation, crate::lifecycle::ProductBranchNavigationDenial> {
+        RuntimeWorldOwnerRoot::adopt_workspace_gesture(self, request, expected, candidate, label)
     }
 
     fn with_home_program_binding(

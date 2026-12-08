@@ -38,6 +38,7 @@ pub use mode::PreviewMode;
 pub struct WorthQueryPreviewFork<'home, Schema: ApplicationSchema> {
     label: String,
     mode: PreviewMode,
+    named_gesture: bool,
     handle: OnceLock<BridgePreviewSessionHandle>,
     expected: WorthQueryExpectedProductBranch<'home, Schema>,
 }
@@ -56,6 +57,7 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
         Self {
             label,
             mode,
+            named_gesture: false,
             handle: OnceLock::new(),
             expected,
         }
@@ -230,7 +232,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         admit: impl FnOnce(&WorthQueryAdvancementPhase<'_>) -> Result<(), SessionWorkspaceDenial>,
     ) -> Result<WorthQueryPreviewFork<'_, Schema>, SessionWorkspaceDenial> {
         let mode = PreviewMode::RelationalOnly;
-        let expected = creation::fork_expected_from_branch(
+        let (expected, named_gesture) = creation::fork_expected_from_branch(
             self,
             branch,
             scope,
@@ -240,7 +242,9 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             Some(WorthQueryWorkspaceGestureFork),
             admit,
         )?;
-        Ok(WorthQueryPreviewFork::new(label, mode, expected))
+        let mut preview = WorthQueryPreviewFork::new(label, mode, expected);
+        preview.named_gesture = named_gesture;
+        Ok(preview)
     }
 
     pub(super) fn fork_preview_with_reserved_ordinal(

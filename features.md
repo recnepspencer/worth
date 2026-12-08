@@ -369,6 +369,8 @@ Use `session.undo()` or `owned_session.undo()` to move a personal workspace back
 
 Use `with_step_label(..)` to name the next new commit. Author an atomic batch with `session.batch().ordered().label("Edit Wall")?.run(key, author)`. The author can return an error to discard the draft and preserve the undo cursor and watch. Owned sessions lend the same builder through `try_with_session`. `undo().begin_group(..)` opens a modal group whose adoption creates one undo step. Cancellation discards the group.
 
+Use `session.on_branch(branch)` to edit a live personal named branch. A gesture or modal group advances that branch in place and retains its label and undo boundary across Directory reopen. See [History gestures](docs/history-gesture-groups.md).
+
 Rewind fails closed at committed external effects, unsettled or committed aftermath, open obligations, active groups, and shared or protected branches. Shared and protected history uses an audited revert commit. The workspace reference gate has Verus verification, Lean 4 proofs, Quint models and trace checks, and compile-fail fences for workspace authority and token construction. See [Personal workspace undo and redo](workspaces/worth-query/docs/foundations/workspace-undo.md).
 
 - **Tie in when:** Adding editor commands or gesture flows, use a fresh cursor token and surface any barrier through the platform's typed refusal.

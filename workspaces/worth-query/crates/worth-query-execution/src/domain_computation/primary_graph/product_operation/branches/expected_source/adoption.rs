@@ -31,6 +31,7 @@ pub enum WorthQueryExpectedProductBranchAdoptionDenial {
     /// The candidate moved after the adoption was decided.
     CandidateMoved,
     Merge(crate::facade::branch_merge::WorthQueryBranchMergeDenial),
+    WorkspaceStep(Box<super::super::super::WorthQueryWorkspaceStepDenial>),
     ProductRoot(worth_runtime_world::facade::ProductRootAdoptionDenial),
 }
 
@@ -49,6 +50,7 @@ worth_query_admission::query_denial_report!(
         Self::HeadAdmission(cause) => (from cause),
         Self::ProductRoot(cause) => (from cause),
         Self::Merge(cause) => (from cause),
+        Self::WorkspaceStep(cause) => (from cause.as_ref()),
     }
 );
 

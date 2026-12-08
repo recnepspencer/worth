@@ -11,9 +11,8 @@ use worth_query_host::facade::{
 
 use super::*;
 
-fn batch(desk: &Desk, key: u64, amount: i64) {
-    let outcome = desk
-        .session()
+fn batch(session: &Session<'_>, key: u64, amount: i64) {
+    let outcome = session
         .batch()
         .ordered()
         .run(key, |stages| {
@@ -31,30 +30,45 @@ fn batch(desk: &Desk, key: u64, amount: i64) {
     ));
 }
 
-fn apply(desk: &Desk, op: &str, head: UndoHeadToken, amount: i64) {
+fn apply(desk: &Desk, session: &Session<'_>, op: &str, head: UndoHeadToken, amount: i64) {
     match op {
-        "action" => desk.labelled("Receive", "bolt", Edit::Receive(amount)),
-        "batch" => batch(desk, amount as u64, amount),
+        "action" => {
+            session
+                .run(stock_edit("bolt", Edit::Receive(amount)))
+                .unwrap();
+        }
+        "batch" => batch(session, amount as u64, amount),
         "undo" => {
-            desk.undo(head).unwrap();
+            session.undo().undo(head).unwrap();
         }
         "redo" => {
-            desk.redo(head).unwrap();
+            session.undo().redo(head).unwrap();
         }
         "refused" => {
-            assert!(desk
-                .session()
+            assert!(session
                 .run(stock_edit("bolt", Edit::Receive(-10_000)))
                 .is_err());
         }
         "cancel" => {
-            let owned = desk.session().into_owned();
+            let owned = session.clone().into_owned();
             assert!(owned.undo().begin_group("Escape").unwrap().cancel().is_ok());
         }
         "gesture_adopt" => {
-            let owned = desk.session().into_owned();
+            let owned = session.clone().into_owned();
             let gesture = owned.undo().begin_group("Selected gesture").unwrap();
             gesture.adopt().map_err(|(_, denial)| denial).unwrap();
+        }
+        "gesture_unchanged" => {
+            let owned = session.clone().into_owned();
+            let gesture = owned.undo().begin_group("Inspect").unwrap();
+            let settled = gesture
+                .adopt_and_pin()
+                .map_err(|(_, denial)| denial)
+                .unwrap();
+            assert!(matches!(
+                settled,
+                worth_query_host::facade::WorkspaceGestureAdoption::Unchanged { .. }
+            ));
         }
         "preview_adopt" => {
             let preview = desk
@@ -67,16 +81,23 @@ fn apply(desk: &Desk, op: &str, head: UndoHeadToken, amount: i64) {
     }
 }
 
-fn scenario(desk: Desk, runner: &mut DstRunner) -> Vec<Value> {
+fn scenario(desk: Desk, runner: &mut DstRunner, named: bool) -> Vec<Value> {
+    let session = desk.session();
+    let session = if named {
+        let side = super::named_gesture_court::create_side(&session);
+        session.on_branch(side.branch())
+    } else {
+        session
+    };
     let tap = desk
         .home
         .diagnostics()
         .subscribe_transactions(TransactionTapConfig::bounded(8).unwrap(), || {})
         .unwrap();
-    let owned = desk.session().into_owned();
+    let owned = session.clone().into_owned();
     let mut watch = owned.undo().watch().unwrap();
     let base_pins = desk.pins();
-    let mut head = desk.cursor().head;
+    let mut head = owned.undo().cursor().unwrap().head;
     let mut generation = 0;
     let mut rows = vec![json!({
         "op": "init", "generation": 0, "tapCount": 0, "tapGeneration": 0,
@@ -87,18 +108,41 @@ fn scenario(desk: Desk, runner: &mut DstRunner) -> Vec<Value> {
     } else {
         "batch"
     };
-    let finish = ["cancel", "preview_adopt", "gesture_adopt"][runner.rng().below(3) as usize];
+    let finish = if named {
+        ["cancel", "gesture_unchanged", "gesture_adopt"]
+    } else {
+        ["cancel", "preview_adopt", "gesture_adopt"]
+    }[runner.rng().below(3)];
+    let (seventh, eighth) = if named {
+        (finish, diverge)
+    } else {
+        (diverge, finish)
+    };
     let steps = [
-        "action", "action", "undo", "redo", "undo", "refused", diverge, finish,
+        "action", "action", "undo", "redo", "undo", "refused", seventh, eighth,
     ];
     for (index, op) in steps.into_iter().enumerate() {
         let amount = 1 + index as i64 + runner.rng().below(10) as i64;
-        apply(&desk, op, head, amount);
+        if named && op == "gesture_adopt" {
+            let gesture = owned.undo().begin_group("Selected gesture").unwrap();
+            gesture
+                .run(stock_edit("bolt", Edit::Receive(amount)))
+                .unwrap();
+            gesture
+                .run(stock_edit("bolt", Edit::Receive(amount)))
+                .unwrap();
+            // Measure settlement after both private edits have published.
+            tap.drain_since(0);
+            let _ = watch.try_recv();
+            gesture.adopt().map_err(|(_, denial)| denial).unwrap();
+        } else {
+            apply(&desk, &session, op, head, amount);
+        }
         // Observe the retained pin before reading a cursor, which can reconcile
         // an orphan pin and conceal a missed write-time release.
         let redo_pin = desk.pins() > base_pins;
         let wake = watch.try_recv();
-        let actual = desk.cursor().head;
+        let actual = owned.undo().cursor().unwrap().head;
         generation += u64::from(actual != head);
         head = actual;
         let events = tap.drain_since(0).events;
@@ -110,8 +154,7 @@ fn scenario(desk: Desk, runner: &mut DstRunner) -> Vec<Value> {
         }));
     }
     let path = desk.path.clone();
-    drop(watch);
-    drop(owned);
+    drop((watch, owned, session));
     drop(tap);
     desk.home
         .close_with(WorthQueryHomeCloseOptions::DEFAULT)
@@ -143,7 +186,7 @@ fn emit_traces(output: &std::path::Path, seeds: impl Iterator<Item = u64>) {
             let mut rows = None;
             DstRunner::run(&Spec::new(Seed::new(seed), 0, 1), |_, runner| {
                 let path = (medium == "directory").then(|| home_path(&format!("tap-seed-{seed}")));
-                rows = Some(scenario(Desk::open(path), runner));
+                rows = Some(scenario(Desk::open(path), runner, seed % 2 == 1));
                 Ok::<_, std::io::Error>(())
             })
             .unwrap();

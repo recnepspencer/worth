@@ -34,7 +34,7 @@ pub struct ProductBranchIncarnation {
 }
 
 impl ProductBranchIncarnation {
-    pub(super) const fn issued(owner: RuntimeWorldOwnerIdentity, ordinal: u64) -> Self {
+    pub(crate) const fn issued(owner: RuntimeWorldOwnerIdentity, ordinal: u64) -> Self {
         Self { owner, ordinal }
     }
 

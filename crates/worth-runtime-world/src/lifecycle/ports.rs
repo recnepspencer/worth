@@ -153,6 +153,14 @@ pub(crate) trait RuntimeWorldBranchService:
         principal: Option<super::ProductNavigationPrincipal>,
     ) -> Result<ProductBranchObservation, super::ProductBranchNavigationDenial>;
 
+    fn adopt_workspace_gesture(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &ProductBranchObservation,
+        candidate: &ProductBranchObservation,
+        label: &str,
+    ) -> Result<ProductBranchObservation, super::ProductBranchNavigationDenial>;
+
     fn with_home_program_binding(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

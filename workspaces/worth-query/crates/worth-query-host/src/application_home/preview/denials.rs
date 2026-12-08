@@ -71,8 +71,19 @@ impl WorthQueryPreviewAdoptDenial {
     /// Returns `true` when adoption was refused because the Home's active head
     /// advanced or its committed source basis changed since this preview forked.
     pub fn is_stale_head(&self) -> bool {
+        use worth_query_execution::facade::application_home_integration::WorthQueryWorkspaceStepDenial;
         use worth_query_execution::facade::product::WorthQueryProductBranchCloseDenial;
         use worth_relational::facade::branch::RelationalBranchBasisDenial as Basis;
+        if let Self::Adoption(WorthQueryExpectedProductBranchAdoptionDenial::WorkspaceStep(cause)) =
+            self
+        {
+            return matches!(
+                cause.as_ref(),
+                WorthQueryWorkspaceStepDenial::Navigation(
+                    worth_runtime_world::facade::ProductBranchNavigationDenial::HeadMoved
+                )
+            );
+        }
         matches!(
             self,
             Self::Adoption(

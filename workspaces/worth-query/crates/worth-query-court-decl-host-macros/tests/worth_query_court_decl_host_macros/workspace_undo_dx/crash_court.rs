@@ -252,3 +252,84 @@ fn an_unresolved_navigation_gets_one_committed_audit_on_reopen() {
         desk = desk.reopened();
     }
 }
+
+#[test]
+fn a_journaled_named_gesture_recovers_its_group_and_releases_redo_before_serving() {
+    use worth_query_execution::facade::{
+        application_home_integration::WorthQueryWorkspaceStepDenial,
+        product::WorthQueryExpectedProductBranchAdoptionDenial,
+    };
+    use worth_query_host::facade::{WorkspaceGestureAdoptDenial, WorthQueryPreviewAdoptDenial};
+    use worth_runtime_world::facade::ProductBranchNavigationDenial;
+
+    let desk = Desk::open(Some(home_path("named-group-journal")));
+    let serving = desk.cursor().head;
+    let (base, target, without_redo) = {
+        let session = desk.session();
+        let side = super::named_gesture_court::create_side(&session);
+        let named = session.on_branch(side.branch());
+        named.run(stock_edit("bolt", Edit::Receive(1))).unwrap();
+        let without_redo = desk.pins();
+        let undo = named.undo();
+        let base = undo.undo(undo.cursor().unwrap().head).unwrap().current_head;
+        assert_eq!(desk.pins(), without_redo + 1);
+        let group = named.into_owned().begin_gesture("Recovered group").unwrap();
+        group.run(stock_edit("bolt", Edit::Receive(10))).unwrap();
+        let edit = group.run(stock_edit("bolt", Edit::Receive(20))).unwrap();
+        let target = edit
+            .receipt()
+            .committed_product_publication()
+            .composite_commit()
+            .ordinal();
+        drop(edit);
+        desk.home
+            .runtime()
+            .runtime()
+            .world_operation_control_for_test()
+            .stop_after_navigation_record_once_for_test();
+        let (unfinished, denial) = group.adopt().unwrap_err();
+        assert!(
+            matches!(
+                &denial,
+                WorkspaceGestureAdoptDenial::Adoption(WorthQueryPreviewAdoptDenial::Adoption(
+                    WorthQueryExpectedProductBranchAdoptionDenial::WorkspaceStep(cause)
+                )) if matches!(cause.as_ref(), WorthQueryWorkspaceStepDenial::Navigation(
+                    ProductBranchNavigationDenial::RecoveryRequired
+                ))
+            ),
+            "expected the journaled navigation to stop: {denial:?}"
+        );
+        let (unfinished, _) = unfinished
+            .cancel()
+            .expect_err("the recorded move still needs its fork");
+        drop(unfinished);
+        (base, target, without_redo)
+    };
+
+    let desk = desk.crashed();
+    assert_eq!(desk.pins(), without_redo);
+    let reopened = desk.cursor().head;
+    assert_eq!(
+        reopened.selected_commit().ordinal(),
+        serving.selected_commit().ordinal()
+    );
+    assert_eq!(reopened.generation(), serving.generation());
+    let caller = desk.session();
+    assert!(caller.workspace().unsettled_gestures().unwrap().is_empty());
+    let side = caller
+        .branches()
+        .branch(&super::named_gesture_court::side_name())
+        .unwrap()
+        .unwrap();
+    let named = caller.on_branch(side.branch());
+    let undo = named.undo();
+    let settled = undo.cursor().unwrap();
+    assert_eq!(settled.head.selected_commit().ordinal(), target);
+    assert_eq!(settled.head.generation(), base.generation() + 1);
+    assert_eq!(label(&settled), Some("Recovered group"));
+    let undone = undo.undo(settled.head).unwrap();
+    assert_eq!(
+        undone.current_head.selected_commit().ordinal(),
+        base.selected_commit().ordinal()
+    );
+}
