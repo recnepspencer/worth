@@ -5,8 +5,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, ScopeKey};
 use worth_value::CanonicalF64;
 
+use worth_ptree::NodeStore;
+
 use super::corpus::{ScopedCorpus, FIRST, LAST};
+use super::document::{CorpusEntry, CorpusStats};
 use super::ln::ln;
+use super::store::{CorpusStore, DocumentKey};
 use crate::disclosure::Disclosure;
 use crate::facts::RowRef;
 use crate::rebac::PartitionAccess;
@@ -42,7 +46,10 @@ struct VisibleCorpus<'q> {
     candidates: BTreeMap<RowRef, (u32, Vec<u32>)>,
 }
 
-impl ScopedCorpus {
+impl<N, E> ScopedCorpus<N>
+where
+    N: CorpusStore<E> + NodeStore<DocumentKey, CorpusEntry, CorpusStats, Error = E>,
+{
     /// The `limit` best visible rows for `query`, best first; ties go to the
     /// lower row reference.
     ///
@@ -54,21 +61,23 @@ impl ScopedCorpus {
         query: &[&str],
         disclosure: &Disclosure<'_>,
         limit: usize,
-    ) -> Result<Vec<RankedRow>, Error> {
+    ) -> Result<Vec<RankedRow>, Error<E>> {
         if limit == 0 {
             return Err(Error::ZeroLimit);
         }
-        let terms: BTreeSet<&str> = query.iter().copied().collect();
-        let mut visible = VisibleCorpus {
-            document_frequency: vec![0; terms.len()],
-            terms: terms.into_iter().collect(),
-            documents: 0,
-            total_length: 0,
-            candidates: BTreeMap::new(),
-        };
-        for Ok((scope, _)) in self.scopes.iter() {
+        let mut visible = VisibleCorpus::for_query(query);
+        let scopes = self
+            .scopes
+            .iter()
+            .map(|entry| entry.map(|(scope, _)| scope));
+        let scopes: Vec<ScopeKey> = scopes
+            .collect::<Result<_, E>>()
+            .map_err(Error::CorpusStore)?;
+        for scope in scopes {
             match disclosure.partition_access(scope, self.needs) {
-                PartitionAccess::Whole => self.fold_whole_partition(scope, &mut visible),
+                PartitionAccess::Whole => self
+                    .fold_whole_partition(scope, &mut visible)
+                    .map_err(Error::CorpusStore)?,
                 PartitionAccess::PerRow => {
                     self.fold_visible_rows(scope, disclosure, &mut visible)?
                 }
@@ -80,35 +89,42 @@ impl ScopedCorpus {
 
     /// A wholly visible partition: its maintained summaries are exactly its
     /// visible statistics.
-    fn fold_whole_partition(&self, scope: ScopeKey, visible: &mut VisibleCorpus<'_>) {
-        let Ok(stats) = self
+    fn fold_whole_partition(
+        &self,
+        scope: ScopeKey,
+        visible: &mut VisibleCorpus<'_>,
+    ) -> Result<(), E> {
+        let stats = self
             .documents
-            .range_summary(&(scope, FIRST)..=&(scope, LAST));
-        visible.documents += stats.documents;
-        visible.total_length += stats.total_length;
+            .range_summary(&(scope, FIRST)..=&(scope, LAST))?;
+        visible.documents += stats.documents();
+        visible.total_length += stats.total_length();
+        let term_count = visible.document_frequency.len();
         for (at, &term) in visible.terms.iter().enumerate() {
             let (low, high) = (
                 (scope, term.to_owned(), FIRST),
                 (scope, term.to_owned(), LAST),
             );
-            let Ok(frequency) = self.postings.range_summary(&low..=&high);
-            visible.document_frequency[at] += frequency.get();
-            let candidates = &mut visible.candidates;
-            let term_count = visible.document_frequency.len();
-            let Ok(_entered) = self.postings.visit(
+            visible.document_frequency[at] += self.postings.range_summary(&low..=&high)?.get();
+            let mut postings = Vec::new();
+            self.postings.visit(
                 low..=high,
                 |_| true,
-                |(_, _, entity), &frequency| {
-                    let Ok(entry) = self.documents.get(&(scope, *entity));
-                    let length = entry.map_or(0, |entry| entry.length);
-                    let row = RowRef::new(*entity, scope);
-                    let candidate = candidates
-                        .entry(row)
-                        .or_insert_with(|| (length, vec![0; term_count]));
-                    candidate.1[at] = frequency;
-                },
-            );
+                |(_, _, entity), &frequency| postings.push((*entity, frequency)),
+            )?;
+            for (entity, frequency) in postings {
+                let length = self
+                    .documents
+                    .get(&(scope, entity))?
+                    .map_or(0, |entry| entry.length());
+                let candidate = visible
+                    .candidates
+                    .entry(RowRef::new(entity, scope))
+                    .or_insert_with(|| (length, vec![0; term_count]));
+                candidate.1[at] = frequency;
+            }
         }
+        Ok(())
     }
 
     /// A partly visible partition: decide every row, and fold only the
@@ -118,40 +134,64 @@ impl ScopedCorpus {
         scope: ScopeKey,
         disclosure: &Disclosure<'_>,
         visible: &mut VisibleCorpus<'_>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error<E>> {
         let mut members: Vec<EntityId> = Vec::new();
-        let Ok(_entered) = self.documents.visit(
-            (scope, FIRST)..=(scope, LAST),
-            |_| true,
-            |(_, entity), _| members.push(*entity),
-        );
+        self.documents
+            .visit(
+                (scope, FIRST)..=(scope, LAST),
+                |_| true,
+                |(_, entity), _| members.push(*entity),
+            )
+            .map_err(Error::CorpusStore)?;
         for entity in members {
             let row = RowRef::new(entity, scope);
-            if !disclosure.rights(row)?.covers(self.needs) {
+            if !disclosure.allows(row, self.needs).map_err(Error::widen)? {
                 continue;
             }
-            let Ok(Some(entry)) = self.documents.get(&(scope, entity)) else {
+            let Some(entry) = self
+                .documents
+                .get(&(scope, entity))
+                .map_err(Error::CorpusStore)?
+            else {
                 continue;
             };
-            visible.documents += 1;
-            visible.total_length += u64::from(entry.length);
-            let frequencies: Vec<u32> = visible
-                .terms
-                .iter()
-                .map(|term| entry.term_frequency(term))
-                .collect();
-            for (at, &frequency) in frequencies.iter().enumerate() {
-                visible.document_frequency[at] += u64::from(frequency > 0);
-            }
-            if frequencies.iter().any(|&frequency| frequency > 0) {
-                visible.candidates.insert(row, (entry.length, frequencies));
-            }
+            visible.fold_document(row, &entry);
         }
         Ok(())
     }
 }
 
-impl VisibleCorpus<'_> {
+impl<'q> VisibleCorpus<'q> {
+    /// Nothing folded yet for `query`, its repeated terms counted once.
+    fn for_query(query: &[&'q str]) -> Self {
+        let terms: BTreeSet<&str> = query.iter().copied().collect();
+        Self {
+            document_frequency: vec![0; terms.len()],
+            terms: terms.into_iter().collect(),
+            documents: 0,
+            total_length: 0,
+            candidates: BTreeMap::new(),
+        }
+    }
+
+    /// Counts one visible document, and keeps it as a candidate when it
+    /// holds a query term.
+    fn fold_document(&mut self, row: RowRef, entry: &CorpusEntry) {
+        self.documents += 1;
+        self.total_length += u64::from(entry.length());
+        let frequencies: Vec<u32> = self
+            .terms
+            .iter()
+            .map(|term| entry.term_frequency(term))
+            .collect();
+        for (at, &frequency) in frequencies.iter().enumerate() {
+            self.document_frequency[at] += u64::from(frequency > 0);
+        }
+        if frequencies.iter().any(|&frequency| frequency > 0) {
+            self.candidates.insert(row, (entry.length(), frequencies));
+        }
+    }
+
     /// Scores every candidate against the visible statistics, then keeps the
     /// best `limit`.
     fn top(self, limit: usize) -> Vec<RankedRow> {

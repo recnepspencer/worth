@@ -16,6 +16,7 @@ use worth_value::Value;
 use super::world::{at, principal, row, FactWorld, MAIN};
 
 const REACHABILITY: &str = include_str!("../../../../proofs/lean/authz/RebacReachability.lean");
+const EARLY_EXIT: &str = include_str!("../../../../proofs/lean/authz/RebacEarlyExit.lean");
 const DISCLOSURE: &str =
     include_str!("../../../../proofs/lean/authz/FieldDisclosureNonInterference.lean");
 
@@ -184,4 +185,88 @@ fn production_aggregates_match_the_lean_aggregate_vector() {
     .map(|aggregate| count(aggregate.over(&view).expect("aggregates")))
     .collect();
     assert_eq!(produced, numbers(definition(DISCLOSURE, "aggregateVector")));
+}
+
+/// The `⟨subject, target, allow, [abilities]⟩` grants written in `text`.
+fn rights_grants(text: &str) -> Vec<(u64, u64, bool, Vec<u64>)> {
+    text.split('⟨')
+        .skip(1)
+        .map(|grant| {
+            let grant = &grant[..grant.find('⟩').expect("a closed grant")];
+            let head: Vec<&str> = grant.splitn(4, ',').map(str::trim).collect();
+            let number = |at: usize| head[at].parse::<u64>().expect("a number");
+            (number(0), number(1), head[2] == "true", numbers(head[3]))
+        })
+        .collect()
+}
+
+/// The booleans a Lean theorem `name : _ = [..]` proves.
+fn proved_bools(lean: &str, name: &str) -> Vec<bool> {
+    let line = lean
+        .lines()
+        .find(|line| line.starts_with(&format!("theorem {name} ")))
+        .unwrap_or_else(|| panic!("Lean proves {name}"));
+    let list = &line[line.rfind('[').expect("a list") + 1..line.rfind(']').expect("closed")];
+    list.split(',').map(|word| word.trim() == "true").collect()
+}
+
+/// What production decides on the Lean early-exit fixture, need by need,
+/// with the reader's deny voucher answered truthfully.
+fn early_exit_decisions(grants: &[(u64, u64, bool, Vec<u64>)]) -> Vec<bool> {
+    use super::counting_facts::{CountingFacts, Voucher};
+    let mut world = FactWorld::new();
+    for depth in 1..5 {
+        world.relate(row(1, depth - 1).entity(), row(1, depth).entity());
+    }
+    for (subject, target, allow, abilities) in grants {
+        let granted: Vec<Ability> = abilities
+            .iter()
+            .map(|&at| Ability::ALL[at as usize])
+            .collect();
+        let target = GrantTarget::Entity(row(1, *target).entity());
+        match allow {
+            true => world.allow(principal(*subject), &granted, target),
+            false => world.deny(principal(*subject), &granted, target),
+        };
+    }
+    let needs = definition(EARLY_EXIT, "exitNeeds");
+    let needs = needs
+        .trim()
+        .strip_prefix('[')
+        .and_then(|list| list.strip_suffix(']'));
+    let needs = needs.expect("a list of needs");
+    let facts = CountingFacts::new(&world, Voucher::Honest);
+    let policy = RebacPolicy::new().inherit_through(super::world::PARENT);
+    let access = Authorizer::new(&facts, &policy)
+        .access(Audience::new(principal(1), MAIN, at(0)))
+        .expect("access");
+    needs
+        .split(']')
+        .filter(|need| need.contains('['))
+        .map(|need| {
+            let needed = numbers(need)
+                .iter()
+                .map(|&at| Ability::ALL[at as usize])
+                .collect::<Vec<_>>();
+            access
+                .allows(row(1, 0), worth_authz::Rights::of(&needed))
+                .expect("decision")
+        })
+        .collect()
+}
+
+#[test]
+fn production_early_exit_matches_the_lean_exit_vectors() {
+    let allows = rights_grants(definition(EARLY_EXIT, "exitAllows"));
+    let mut denies = allows.clone();
+    denies.extend(rights_grants(definition(EARLY_EXIT, "exitDenies")));
+    assert_eq!(allows.len(), 3);
+    assert_eq!(
+        early_exit_decisions(&allows),
+        proved_bools(EARLY_EXIT, "early_exit_vector")
+    );
+    assert_eq!(
+        early_exit_decisions(&denies),
+        proved_bools(EARLY_EXIT, "deny_vector")
+    );
 }

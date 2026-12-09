@@ -3,7 +3,10 @@
 mod access;
 mod authorizer;
 mod decision;
+mod early_exit;
+mod inherited;
 mod policy;
+mod tally;
 mod traversal;
 
 pub use access::Access;

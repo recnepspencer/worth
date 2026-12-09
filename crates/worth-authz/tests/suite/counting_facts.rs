@@ -1,0 +1,99 @@
+//! A fact reader that counts what a decision reads: each entity's relation
+//! expansions, each target's grant reads and every membership read. It
+//! serves a `FactWorld` and answers the deny voucher as each test chooses.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
+
+use worth_authz::{FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind};
+use worth_id::{EntityId, ScopeKey};
+use worth_value::Timestamp;
+
+use super::world::FactWorld;
+
+/// How the reader answers `subjects_have_any_deny`.
+#[derive(Clone, Copy, Debug)]
+pub enum Voucher {
+    /// The trait's fail-closed default: denies may exist.
+    Unknown,
+    /// The truth, read from the world's grants.
+    Honest,
+    /// A fixed answer, right or wrong.
+    Claim(bool),
+}
+
+pub struct CountingFacts<'w> {
+    world: &'w FactWorld,
+    voucher: Voucher,
+    expansions: RefCell<BTreeMap<EntityId, usize>>,
+    grant_reads: RefCell<BTreeMap<GrantTarget, usize>>,
+    membership_reads: Cell<usize>,
+}
+
+impl<'w> CountingFacts<'w> {
+    pub fn new(world: &'w FactWorld, voucher: Voucher) -> Self {
+        Self {
+            world,
+            voucher,
+            expansions: RefCell::default(),
+            grant_reads: RefCell::default(),
+            membership_reads: Cell::new(0),
+        }
+    }
+
+    /// How many times `entity`'s inheriting relations were read.
+    pub fn expansions_of(&self, entity: EntityId) -> usize {
+        self.expansions.borrow().get(&entity).copied().unwrap_or(0)
+    }
+
+    /// Distinct entities whose relations were read, and the total reads.
+    pub fn expansions(&self) -> (usize, usize) {
+        let expansions = self.expansions.borrow();
+        (expansions.len(), expansions.values().sum())
+    }
+
+    pub fn grant_reads_of(&self, target: GrantTarget) -> usize {
+        self.grant_reads.borrow().get(&target).copied().unwrap_or(0)
+    }
+
+    pub fn membership_reads(&self) -> usize {
+        self.membership_reads.get()
+    }
+}
+
+impl FactReader for CountingFacts<'_> {
+    fn principal_status(&self, principal: EntityId) -> PrincipalStatus {
+        self.world.principal_status(principal)
+    }
+
+    fn groups_of(&self, member: EntityId, groups: &mut Vec<EntityId>) {
+        self.membership_reads.set(self.membership_reads.get() + 1);
+        self.world.groups_of(member, groups);
+    }
+
+    fn related(&self, entity: EntityId, relation: RelationKind, targets: &mut Vec<EntityId>) {
+        *self.expansions.borrow_mut().entry(entity).or_default() += 1;
+        self.world.related(entity, relation, targets);
+    }
+
+    fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>) {
+        *self.grant_reads.borrow_mut().entry(target).or_default() += 1;
+        self.world.grants_on(target, grants);
+    }
+
+    fn scope_has_row_denies(&self, scope: ScopeKey) -> bool {
+        self.world.scope_has_row_denies(scope)
+    }
+
+    fn subjects_have_any_deny(&self, subjects: &BTreeSet<EntityId>, at: Timestamp) -> bool {
+        match self.voucher {
+            Voucher::Unknown => true,
+            Voucher::Claim(answer) => answer,
+            Voucher::Honest => self.world.grants.iter().any(|grant| {
+                grant.effect() == GrantEffect::Deny
+                    && grant.is_live_at(at)
+                    && subjects.contains(&grant.subject())
+            }),
+        }
+    }
+}

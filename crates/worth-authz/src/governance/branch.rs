@@ -2,8 +2,8 @@
 
 use worth_id::{BranchId, EntityId};
 
-use super::{BranchProtection, RebacMergeGate};
-use crate::facts::{Ability, FactReader, RowRef};
+use super::{BranchOperation, BranchProtection, RebacMergeGate};
+use crate::facts::{Ability, FactReader, Rights, RowRef};
 use crate::rebac::{Access, Audience, Authorizer, RebacPolicy};
 use crate::Error;
 
@@ -33,9 +33,7 @@ impl BranchAuthorization {
     ) -> Result<WriteAdmission, Error> {
         let actor = self.active_access(facts, request.actor)?;
         let branch = request.actor.branch();
-        if request.protection.forbids_direct_writes() {
-            return Err(Error::DirectWriteForbidden { branch });
-        }
+        require_unprotected(request.protection, BranchOperation::DirectWrite, branch)?;
         require_on_rows(&actor, Ability::Write, request.rows)?;
         Ok(WriteAdmission {
             actor: request.actor.principal(),
@@ -72,9 +70,10 @@ pub(crate) fn require_on_rows(
     ability: Ability,
     rows: &[RowRef],
 ) -> Result<(), Error> {
+    let needed = Rights::NONE.with(ability);
     let mut unreachable = 0;
     for &row in rows {
-        if !access.rights_on_row(row)?.contains(ability) {
+        if !access.allows(row, needed)? {
             unreachable += 1;
         }
     }
@@ -86,6 +85,24 @@ pub(crate) fn require_on_rows(
         });
     }
     Ok(())
+}
+
+/// Refuses `operation` on `branch` when its protection forbids it.
+pub(crate) fn require_unprotected(
+    protection: BranchProtection,
+    operation: BranchOperation,
+    branch: BranchId,
+) -> Result<(), Error> {
+    if protection.decide(operation).is_allowed() {
+        return Ok(());
+    }
+    Err(match operation {
+        BranchOperation::DirectWrite => Error::DirectWriteForbidden { branch },
+        BranchOperation::Delete => Error::DeleteForbidden { branch },
+        BranchOperation::MergeAsSource => Error::MergeAsSourceForbidden { branch },
+        BranchOperation::MergeInto => Error::MergeIntoForbidden { branch },
+        BranchOperation::BranchFrom => Error::BranchFromForbidden { branch },
+    })
 }
 
 /// A direct write: who writes, to which branch (the audience's) at which

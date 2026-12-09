@@ -58,6 +58,20 @@ impl<'a> Disclosure<'a> {
         }
     }
 
+    /// Whether the audience may use every right in `needed` on `row`: held
+    /// at the selected snapshot and still held at the head. Like
+    /// [`Access::decide`], it stops at the first ancestors whose allows cover
+    /// `needed` when no deny can reach the audience.
+    pub fn allows(&self, row: RowRef, needed: Rights) -> Result<bool, Error> {
+        if !self.selected.allows(row, needed)? {
+            return Ok(false);
+        }
+        match &self.head {
+            Some(head) => head.allows(row, needed),
+            None => Ok(true),
+        }
+    }
+
     /// The disclosure of a row of `shape`.
     pub fn row(&self, row: RowRef, shape: &RowShape) -> Result<RowDisclosure, Error> {
         Ok(RowDisclosure::from_rights(self.rights(row)?, shape))
