@@ -10,7 +10,7 @@ use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
 use super::authority::{decode_grant, grant_cell, grant_key};
-use crate::rows::{cell, Cell, LoggedWrite, RowKey, RowSpace, Scope, SystemCluster, NO_ITEM};
+use crate::rows::{cell, Cell, LoggedWrite, RowKey, RowSpace, SystemCluster, NO_ITEM};
 use crate::Error;
 
 /// The stand-in entity a branch's protection row is keyed by.
@@ -83,7 +83,6 @@ impl ForkGrantCeiling {
 
 pub(crate) fn protection_key(branch: BranchId) -> RowKey {
     RowKey::system(
-        Scope::Home,
         SystemCluster::BranchProtections,
         EntityId::new(PROTECTED_BRANCHES, branch.get(), 0),
         SchemaAspectId::new(0),

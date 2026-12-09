@@ -11,15 +11,15 @@ use crate::commit::{DbRoot, Move, RootDelta, Tx, MAIN};
 use crate::constraints::{fork_plane, protection_cell, protection_key, ForkGrantCeiling};
 use crate::effects::{cancel, effect_key, reinstate, EffectRecord, EffectState};
 use crate::git::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
-use crate::rows::{cell, LoggedWrite, RowKey, Scope, SystemCluster, PRESENCE};
+use crate::rows::{cell, LoggedWrite, RowKey, SystemCluster, PRESENCE};
 use crate::Error;
 
 fn tag_key(tag: EntityId) -> RowKey {
-    RowKey::system(Scope::Home, SystemCluster::Tags, tag, PRESENCE)
+    RowKey::system(SystemCluster::Tags, tag, PRESENCE)
 }
 
 fn memo_key(key: EntityId, aspect: SchemaAspectId) -> RowKey {
-    RowKey::system(Scope::Home, SystemCluster::Memo, key, aspect)
+    RowKey::system(SystemCluster::Memo, key, aspect)
 }
 
 fn tagged(root: &DbRoot, tag: EntityId) -> Result<Option<CommitId>, Error> {

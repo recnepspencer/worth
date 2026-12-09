@@ -141,13 +141,13 @@ impl RowKey {
         Self { item, ..self }
     }
 
+    /// A row of a reserved cluster, in the scope its policy declares.
     pub(crate) const fn system(
-        scope: Scope,
         cluster: SystemCluster,
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Self {
-        Self::new(scope, cluster.id(), entity, aspect)
+        Self::new(cluster.policy().scope, cluster.id(), entity, aspect)
     }
 
     pub(crate) const fn scope(&self) -> Scope {

@@ -12,13 +12,12 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 use super::lookup::DisclosedLookup;
 use super::ReadView;
 use crate::constraints::Facts;
-use crate::rows::{RowKey, Scope, SystemCluster};
+use crate::rows::{RowKey, SystemCluster};
 use crate::Error;
 
 /// The home row recording that `principal` spent fresh-auth `nonce`.
 pub(crate) fn nonce_key(principal: EntityId, nonce: u64) -> RowKey {
     RowKey::system(
-        Scope::Home,
         SystemCluster::SpentNonces,
         principal,
         SchemaAspectId::new(0),

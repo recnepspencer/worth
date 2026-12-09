@@ -43,7 +43,7 @@ impl Placement {
 }
 
 pub(crate) fn directory_key(entity: EntityId) -> RowKey {
-    RowKey::system(Scope::Branch, SystemCluster::Directory, entity, PRESENCE)
+    RowKey::system(SystemCluster::Directory, entity, PRESENCE)
 }
 
 pub(crate) fn presence_key(placement: Placement, entity: EntityId) -> RowKey {
@@ -70,43 +70,19 @@ fn relation_aspect(kind: u32) -> SchemaAspectId {
 }
 
 pub(crate) fn out_key(from: EntityId, kind: u32, to: EntityId) -> RowKey {
-    RowKey::system(
-        Scope::Branch,
-        SystemCluster::RelationOut,
-        from,
-        relation_aspect(kind),
-    )
-    .with_item(to)
+    RowKey::system(SystemCluster::RelationOut, from, relation_aspect(kind)).with_item(to)
 }
 
 pub(crate) fn in_key(from: EntityId, kind: u32, to: EntityId) -> RowKey {
-    RowKey::system(
-        Scope::Branch,
-        SystemCluster::RelationIn,
-        to,
-        relation_aspect(kind),
-    )
-    .with_item(from)
+    RowKey::system(SystemCluster::RelationIn, to, relation_aspect(kind)).with_item(from)
 }
 
 pub(crate) fn out_range(from: EntityId, kind: u32) -> RangeInclusive<RowKey> {
-    RowKey::system(
-        Scope::Branch,
-        SystemCluster::RelationOut,
-        from,
-        relation_aspect(kind),
-    )
-    .items_range()
+    RowKey::system(SystemCluster::RelationOut, from, relation_aspect(kind)).items_range()
 }
 
 pub(crate) fn in_range(to: EntityId, kind: u32) -> RangeInclusive<RowKey> {
-    RowKey::system(
-        Scope::Branch,
-        SystemCluster::RelationIn,
-        to,
-        relation_aspect(kind),
-    )
-    .items_range()
+    RowKey::system(SystemCluster::RelationIn, to, relation_aspect(kind)).items_range()
 }
 
 /// Every edge row touching `entity`, out and in, of any relation.

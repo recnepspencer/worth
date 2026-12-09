@@ -11,24 +11,22 @@ use crate::constraints::{
     check_unreferenced, grant_cell, grant_key, membership_key, principal_cell, principal_key, Edge,
     RECORD_REFERENCE,
 };
-use crate::rows::{cell, RowKey, Scope, SystemCluster, NO_ITEM, PRESENCE};
+use crate::rows::{cell, RowKey, SystemCluster, NO_ITEM, PRESENCE};
 use crate::time::{schedule_key, Definition, ScheduleSpec};
 use crate::Error;
 
 fn record_key(record: EntityId) -> RowKey {
-    RowKey::system(Scope::Home, SystemCluster::Records, record, PRESENCE)
+    RowKey::system(SystemCluster::Records, record, PRESENCE)
 }
 
 /// Each branch's count of references it took to `record`; a record
 /// deletion reads the whole range, so it conflicts with any new reference.
 fn reference_marker(record: EntityId, branch: BranchId) -> RowKey {
-    RowKey::system(
-        Scope::Home,
-        SystemCluster::Records,
-        record,
-        SchemaAspectId::new(1),
-    )
-    .with_item(EntityId::new(TableId::new(0), branch.get(), 0))
+    RowKey::system(SystemCluster::Records, record, SchemaAspectId::new(1)).with_item(EntityId::new(
+        TableId::new(0),
+        branch.get(),
+        0,
+    ))
 }
 
 impl Tx {

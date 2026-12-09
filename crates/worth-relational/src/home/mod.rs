@@ -6,6 +6,7 @@
 mod checkpoint;
 mod close;
 mod config;
+mod deleted;
 mod driving;
 mod effects;
 mod git;
@@ -32,7 +33,7 @@ use worth_value::Timestamp;
 use crate::commit::CommitStage;
 use crate::commit::{seal, DbRoot, Tx};
 use crate::git::{BranchRef, ExpectedHeadToken};
-use crate::rows::{RowKey, RowSpace, Scope, SystemCluster, PRESENCE};
+use crate::rows::{RowKey, RowSpace, SystemCluster, PRESENCE};
 use crate::schema::Schema;
 use crate::time::Occurrence;
 use crate::view::ReadView;
@@ -102,7 +103,7 @@ fn key_entities(key: [u8; 32]) -> (EntityId, EntityId) {
 /// The branch row recording that the action keyed `key` was applied.
 fn receipt_key(key: [u8; 32]) -> RowKey {
     let (entity, item) = key_entities(key);
-    RowKey::system(Scope::Branch, SystemCluster::Receipts, entity, PRESENCE).with_item(item)
+    RowKey::system(SystemCluster::Receipts, entity, PRESENCE).with_item(item)
 }
 
 /// One open home. Cheap to clone; every clone shares the same store and

@@ -49,12 +49,7 @@ pub(crate) struct Definition {
 }
 
 pub(crate) fn schedule_key(id: EntityId) -> RowKey {
-    RowKey::system(
-        Scope::Branch,
-        SystemCluster::Schedules,
-        id,
-        SchemaAspectId::new(0),
-    )
+    RowKey::system(SystemCluster::Schedules, id, SchemaAspectId::new(0))
 }
 
 pub(crate) fn schedules_range() -> std::ops::RangeInclusive<RowKey> {

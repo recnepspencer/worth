@@ -9,7 +9,7 @@ use worth_value::Value;
 
 use super::{key_entities, Home};
 use crate::commit::RootDelta;
-use crate::rows::{cell, LoggedWrite, RowKey, Scope, SystemCluster};
+use crate::rows::{cell, LoggedWrite, RowKey, SystemCluster};
 use crate::view::ReadView;
 use crate::Error;
 
@@ -64,7 +64,6 @@ impl MemoRequest {
 fn entry_key(digest: [u8; 32]) -> RowKey {
     let (entity, item) = key_entities(digest);
     RowKey::system(
-        Scope::Home,
         SystemCluster::Memo,
         entity,
         worth_id::SchemaAspectId::new(u32::MAX),

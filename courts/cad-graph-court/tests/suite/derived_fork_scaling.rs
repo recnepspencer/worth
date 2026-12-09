@@ -116,6 +116,12 @@ fn a_fork_write_and_create_over_settled_outputs_cost_the_same_at_ten_times_the_e
          10k entities {} allocs {} bytes",
         small_cost.count, small_cost.bytes, large_cost.count, large_cost.bytes
     );
+    // A debug graph re-walks its whole structure after every operation
+    // (worth-signal's `Graph::assert_structure`), which allocates per node;
+    // the cost gates bind the optimized build, as in signal-perf-court.
+    if cfg!(debug_assertions) {
+        return;
+    }
     assert!(
         large_cost.count * 4 <= small_cost.count * 5,
         "allocations grew with the entities: {small_cost:?} vs {large_cost:?}"

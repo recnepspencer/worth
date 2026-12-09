@@ -106,3 +106,49 @@ fn retire(rows: &mut Draft, name: PersistentNameId, clock: u64) -> Result<(), Er
     (record.op, record.live, record.retired) = (LineageOp::Retire, false, clock);
     rows.put(lineage_key(name), record.cell())
 }
+
+/// Settles the live name a holder the merge deleted still holds: the side
+/// that deleted the holder never gave it this name, so keeping it is a
+/// [`ConflictKind::ModifyDelete`] on its lineage row, resolved only by the
+/// side whose lineage row has no such name, which retires it at `clock`.
+pub(crate) fn settle_dead_holder(
+    rows: &mut Draft,
+    sides: (&RowSpace, &RowSpace),
+    holder: NameHolder,
+    resolutions: &Resolutions,
+    clock: u64,
+) -> Result<Option<MergeConflict>, Error> {
+    let Some(index) = holder_key(holder) else {
+        return Ok(None);
+    };
+    let Some(cell) = rows.get(&index)? else {
+        return Ok(None);
+    };
+    let name = held_name(&cell)?;
+    if !live_on(rows, name, holder)? {
+        return Ok(None);
+    }
+    let key = lineage_key(name);
+    let named = |side: &RowSpace| -> Result<bool, Error> {
+        Ok(match side.get(&key)? {
+            Some(row) => {
+                let record = Record::decode(row.cell())?;
+                record.live && record.holder == holder
+            }
+            None => false,
+        })
+    };
+    let kept = match resolutions.choice(&key) {
+        Some(Side::Target) => named(sides.0)?,
+        Some(Side::Source) => named(sides.1)?,
+        None => true,
+    };
+    if kept {
+        return Ok(Some(MergeConflict {
+            key,
+            kind: ConflictKind::ModifyDelete,
+        }));
+    }
+    retire(rows, name, clock)?;
+    rows.delete(index).map(|()| None)
+}

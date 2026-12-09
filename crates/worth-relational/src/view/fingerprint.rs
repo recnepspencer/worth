@@ -1,14 +1,17 @@
 //! A view's disclosure as one opaque digest: everything that decides what
 //! its audience may see (S8) — the home, the branch, the commit it selects
 //! and the head whose rights fence it, the principal, the content of every
-//! authorization row the view reads, and which expiring grants have lapsed
-//! at the view's instant. Equal fingerprints mean equal disclosure, so an
-//! output produced under one may be served under the other.
+//! authorization row the view reads, and which grants have started and
+//! which have lapsed at the view's instant. Equal fingerprints mean equal
+//! disclosure, so an output produced under one may be served under the
+//! other.
 //!
 //! The authorization rows are home rows, which are never rewound, so their
 //! range count and newest stamp name their content within this home's
 //! history: an insertion or rewrite raises the newest stamp for good, and
-//! a deletion that is not covered by one lowers the count.
+//! a deletion that is not covered by one lowers the count. Over fixed rows
+//! the grants started (and lapsed) by an instant only grow with it, so
+//! their counts name those sets.
 
 use sha2::{Digest, Sha256};
 use worth_value::Value;
@@ -62,12 +65,14 @@ impl ReadView {
         }
         let at = self.audience.at();
         let grants = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
-        let mut lapsed = 0u64;
+        // A grant's window is `start <= at < expiry`: fields 6 and 4.
+        let (mut started, mut lapsed) = (0u64, 0u64);
         rows.scan(&grants, |_, row| {
-            if matches!(row.cell().get(4), Some(Value::Timestamp(expiry)) if at >= *expiry) {
-                lapsed += 1;
-            }
+            let reached = |field| matches!(row.cell().get(field), Some(Value::Timestamp(instant)) if at >= *instant);
+            started += u64::from(reached(6));
+            lapsed += u64::from(reached(4));
         })?;
+        hash.update(started.to_le_bytes());
         hash.update(lapsed.to_le_bytes());
         Ok(DisclosureFingerprint(hash.finalize().into()))
     }

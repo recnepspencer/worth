@@ -18,7 +18,9 @@ mod suite {
     mod indexed_disclosure;
     mod keyed_runs;
     mod lifecycle_and_gold;
+    mod memo_grant_windows;
     mod merge_deleted_entities;
+    mod merge_deleted_entity_ties;
     mod multi_branch_concurrency;
     mod naming;
     mod naming_disclosure;
