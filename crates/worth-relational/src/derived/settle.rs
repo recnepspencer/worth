@@ -73,18 +73,22 @@ pub(crate) fn settle_derived(
     let last = Phase::try_from(schema.derived().len() + 1).unwrap_or(Phase::MAX - 1);
     let mut report = DerivedReport::default();
     let mut phase = AUTHORED;
-    let mut touched = commit_phase(
+    commit_phase(
         &mut state,
         &schema,
         &phase_rows(&base, &changes, clock)?,
         &changes.iter().collect::<Vec<_>>(),
         phase_stamp(clock, phase),
     )?;
+    // Every node the graph settles is one this commit fences and reports:
+    // those its own writes reach, and those the head already left waiting.
+    let mut touched = state.unsettled();
     let mut settled_targets = BTreeSet::new();
     loop {
         settled_targets.extend(touched.iter().filter_map(|node| state.target_of(*node)));
         report.phases += 1;
         let settled = state.graph.settle_eager(work).map_err(signal)?;
+        state.settled_all();
         report.evaluated += settled.evaluated();
         report.cut_off += settled.cut_off();
         report.verified += settled.verified();
@@ -107,13 +111,14 @@ pub(crate) fn settle_derived(
             .iter()
             .filter(|change| change.phase == next)
             .collect();
-        touched = commit_phase(
+        commit_phase(
             &mut state,
             &schema,
             &phase_rows(&base, &changes, clock)?,
             &named,
             phase_stamp(clock, next),
         )?;
+        touched = state.unsettled();
         phase = next;
     }
     Ok(Some((state, report, settled_targets)))

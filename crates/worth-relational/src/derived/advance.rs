@@ -65,6 +65,7 @@ pub(crate) fn commit_phase(
         state.forget(node);
     }
     for node in invalidation.entered() {
+        state.unsettle(*node);
         if let Some(target) = state.target_of(*node) {
             state.touch(target);
         }

@@ -138,3 +138,106 @@ fn a_checkpoint_after_one_edit_and_a_fork_rewrite_only_the_pages_of_the_targets_
     assert_eq!(shown(&home, cells[3].1, RESULT), 30);
     assert_eq!(shown(&home, cells[7].1, RESULT), 70);
 }
+
+fn refused(outcome: CommitOutcome) -> bool {
+    matches!(outcome, CommitOutcome::ProvenNoEffect(Error::Conflict(_)))
+}
+
+#[test]
+fn a_commit_rebased_onto_a_head_an_earlier_rebase_left_unsettled_is_refused() {
+    let calls = Calls::default();
+    let home = home(sheet((&calls, chase), None), &RamDisk::new());
+    let ((formula, x, z), _) = home
+        .act(MAIN, |tx| {
+            reader(tx)?;
+            let (x, y, z) = (cell(tx, 1, 1)?, cell(tx, 2, 7)?, cell(tx, 4, 0)?);
+            let formula = tx.create(FORMULA, 3, SCOPE)?;
+            tx.put(formula, TARGET, vec![Value::Entity(y)])?;
+            Ok((formula, x, z))
+        })
+        .unwrap();
+    let mut unrelated = home.begin(MAIN).unwrap();
+    unrelated.put(z, VALUE, int(1)).unwrap();
+    let mut repoint = home.begin(MAIN).unwrap();
+    repoint
+        .put(formula, TARGET, vec![Value::Entity(x)])
+        .unwrap();
+    let mut slow = home.begin(MAIN).unwrap();
+    slow.put(x, VALUE, int(20)).unwrap();
+
+    assert!(matches!(
+        home.commit(unrelated),
+        CommitOutcome::Committed(_)
+    ));
+    assert!(matches!(home.commit(repoint), CommitOutcome::Committed(_)));
+    assert_eq!(
+        shown(&home, formula, RESULT),
+        1,
+        "the rebased repoint reads X"
+    );
+    assert!(
+        refused(home.commit(slow)),
+        "a head a rebase left unsettled cannot hold a second rebase"
+    );
+    assert_eq!(
+        shown(&home, formula, RESULT),
+        1,
+        "nothing stale was published"
+    );
+    home.act(MAIN, |tx| tx.put(x, VALUE, int(20))).unwrap();
+    assert_eq!(shown(&home, formula, RESULT), 20);
+}
+
+#[test]
+fn a_formula_an_undo_left_unsettled_fences_its_reads_in_the_commit_that_settles_it() {
+    let calls = Calls::default();
+    let disk = RamDisk::new();
+    let first = home(sheet((&calls, chase), None), &disk);
+    let ((formula, a, b, c), _) = first
+        .act(MAIN, |tx| {
+            reader(tx)?;
+            let (a, b, c) = (cell(tx, 1, 1)?, cell(tx, 2, 1)?, cell(tx, 4, 0)?);
+            let formula = tx.create(FORMULA, 3, SCOPE)?;
+            tx.put(formula, TARGET, vec![Value::Entity(a)])?;
+            Ok((formula, a, b, c))
+        })
+        .unwrap();
+    first.act(MAIN, |tx| tx.put(a, VALUE, int(2))).unwrap();
+    assert_eq!(shown(&first, formula, RESULT), 2);
+    first.checkpoint().unwrap();
+    first.undo(MAIN).unwrap();
+    assert_eq!(shown(&first, formula, RESULT), 1);
+
+    let mut edit = first.begin(MAIN).unwrap();
+    edit.put(a, VALUE, int(50)).unwrap();
+    let mut repoint = first.begin(MAIN).unwrap();
+    repoint
+        .put(formula, TARGET, vec![Value::Entity(b)])
+        .unwrap();
+    assert!(matches!(first.commit(repoint), CommitOutcome::Committed(_)));
+    assert_eq!(shown(&first, formula, RESULT), 1, "the formula now reads B");
+    assert!(
+        refused(first.commit(edit)),
+        "the edit settled the formula through a target the repoint changed"
+    );
+    assert_eq!(
+        shown(&first, formula, RESULT),
+        1,
+        "nothing stale was published"
+    );
+    assert_eq!(shown(&first, a, VALUE), 1);
+
+    first.act(MAIN, |tx| tx.put(c, VALUE, int(3))).unwrap();
+    first.checkpoint().unwrap();
+    drop(first);
+    let reopened = home(sheet((&calls, chase), None), &disk);
+    calls.store(0, Ordering::SeqCst);
+    let (_, receipt) = reopened.act(MAIN, |tx| tx.put(c, VALUE, int(4))).unwrap();
+    assert_eq!(
+        receipt.derived().evaluated,
+        0,
+        "the formula was persisted settled"
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert_eq!(shown(&reopened, formula, RESULT), 1);
+}

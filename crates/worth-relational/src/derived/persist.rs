@@ -125,6 +125,7 @@ impl DerivedState {
                 }
             }
         }
+        let hydrating: Vec<NodeId> = nodes.iter().map(|node| node.node).collect();
         let settled = SettledParts {
             revision: parts.revision,
             nodes,
@@ -135,6 +136,9 @@ impl DerivedState {
                 Err(worth_signal::Error::SourceRead(store)) => return Err(store),
                 Err(_refused_parts_settle_again) => false,
             };
+        if admitted {
+            hydrating.into_iter().for_each(|node| state.admitted(node));
+        }
         state.stand_on(admitted.then_some(base).flatten(), unsettled);
         Ok(state)
     }

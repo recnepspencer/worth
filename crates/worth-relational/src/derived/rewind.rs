@@ -24,7 +24,9 @@ use crate::Error;
 
 /// Whether a commit that settled `settled` on another head leaves no
 /// target of `state` (a head with rows `head`) to settle when its
-/// `changes` land at branch clock `clock`.
+/// `changes` land at branch clock `clock`. A head whose graph still waits
+/// on unsettled nodes holds none: their recorded reads are stale, so
+/// marking cannot find every target the commit's writes reach.
 pub(crate) fn rebase_holds(
     state: DerivedState,
     schema: &Schema,
@@ -32,6 +34,9 @@ pub(crate) fn rebase_holds(
     (changes, clock): (&[RowChange], u64),
     settled: &BTreeSet<Target>,
 ) -> Result<bool, Error> {
+    if state.has_unsettled() {
+        return Ok(false);
+    }
     let (_, marked) = advance_marking(state, schema, head, changes, clock)?;
     Ok(marked.is_subset(settled))
 }
