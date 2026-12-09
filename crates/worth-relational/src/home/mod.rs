@@ -24,6 +24,7 @@ use worth_id::{BranchId, EntityId, TableId};
 use worth_store::Store;
 use worth_value::Timestamp;
 
+use crate::commit::CommitStage;
 use crate::commit::{seal, DbRoot, Tx};
 use crate::git::{BranchRef, ExpectedHeadToken};
 use crate::rows::{RowKey, RowSpace, Scope, SystemCluster, PRESENCE};
@@ -175,10 +176,13 @@ impl Home {
     pub fn commit(&self, tx: Tx) -> CommitOutcome {
         match seal(tx, self.shared.config.workers, self.shared.store.blobs()) {
             Ok(prepared) => {
-                let derived = prepared.derived;
+                let (derived, affected) = (prepared.derived, prepared.affected);
+                let mut stages = prepared.stages.clone();
                 match self.publish(|root| crate::commit::admit(root, prepared)) {
                     CommitOutcome::Committed(mut receipt) => {
-                        receipt.derived = derived;
+                        stages.push(CommitStage::CompareAndSwapRoot);
+                        (receipt.derived, receipt.stages, receipt.affected) =
+                            (derived, stages, affected);
                         CommitOutcome::Committed(receipt)
                     }
                     other => other,

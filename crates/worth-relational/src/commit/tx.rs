@@ -12,6 +12,7 @@ use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_ptree::Aabb;
 use worth_value::Value;
 
+use super::expect::Expectation;
 use super::feed::feed_indexes;
 use super::record::Advance;
 use super::root::DbRoot;
@@ -44,6 +45,8 @@ pub struct Tx {
     pub(crate) undo_group: u64,
     pub(crate) advancing: Advancing,
     pub(crate) stages: usize,
+    /// Preconditions on the head this action read.
+    pub(crate) expectations: Vec<Expectation>,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
@@ -81,6 +84,7 @@ impl Tx {
                 adopts: None,
             },
             stages: 0,
+            expectations: Vec::new(),
             nonce,
             created: 0,
             base,

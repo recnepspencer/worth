@@ -13,7 +13,7 @@ use worth_store::{Commit, Durability, Error as StoreError};
 use worth_value::encode_column;
 
 use super::Home;
-use crate::commit::{apply, DbRoot, LogPosition, RootDelta};
+use crate::commit::{apply, CommitStage, DbRoot, LogPosition, RootDelta};
 use crate::derived::DerivedReport;
 use crate::git::{DurabilityPolicy, Snapshot};
 use crate::Error;
@@ -26,6 +26,8 @@ pub struct Receipt {
     pub(crate) lsn: u64,
     pub(crate) effects: Vec<u64>,
     pub(crate) derived: DerivedReport,
+    pub(crate) stages: Vec<CommitStage>,
+    pub(crate) affected: usize,
 }
 
 impl Receipt {
@@ -56,6 +58,17 @@ impl Receipt {
     /// What settling the commit's derived outputs did.
     pub fn derived(&self) -> DerivedReport {
         self.derived
+    }
+
+    /// The commit pipeline's stages this commit ran, in order.
+    pub fn stages(&self) -> &[CommitStage] {
+        &self.stages
+    }
+
+    /// How many partitions the commit's writes reach through relations
+    /// without the action having opened them.
+    pub fn affected_scopes(&self) -> usize {
+        self.affected
     }
 }
 
@@ -126,6 +139,8 @@ impl Home {
                     lsn: 0,
                     effects: Vec::new(),
                     derived: DerivedReport::default(),
+                    stages: Vec::new(),
+                    affected: 0,
                 })
             }
             Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
@@ -192,6 +207,8 @@ impl Home {
             lsn,
             effects: applied.effects,
             derived: DerivedReport::default(),
+                    stages: Vec::new(),
+                    affected: 0,
         })
     }
 }

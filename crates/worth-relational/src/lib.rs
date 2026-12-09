@@ -44,7 +44,7 @@ mod schema;
 mod time;
 mod view;
 
-pub use commit::{Tx, MAIN};
+pub use commit::{CommitStage, Tx, MAIN};
 pub use constraints::ForkGrantCeiling;
 pub use derived::{DerivedReads, DerivedReport, ProduceError};
 pub use effects::{

@@ -15,6 +15,7 @@ use worth_store::BlobStore;
 use worth_value::BlobRef;
 
 use super::record::{Advance, CommitRecord, RootDelta};
+use super::stages::{check_effect_posture, discover_affected_scopes, CommitStage};
 use super::tx::Tx;
 use crate::constraints::{directory_key, Placement};
 use crate::derived::{settle_derived, DerivedReport};
@@ -36,6 +37,10 @@ pub(crate) struct Prepared {
     pub(crate) adopts: Option<(BranchId, CommitId)>,
     /// What settling derived outputs did.
     pub(crate) derived: DerivedReport,
+    /// The stages sealing ran, in order.
+    pub(crate) stages: Vec<CommitStage>,
+    /// Partitions the action's writes reach that it never opened.
+    pub(crate) affected: usize,
 }
 
 /// How a merge or adoption advances the branch, set by the operation that
@@ -54,20 +59,30 @@ pub(crate) fn seal(
     policy: ExecutionRequestPolicy,
     blobs: &BlobStore,
 ) -> Result<Prepared, Error> {
-    tx.check()?;
     let work = Work::new(
         policy,
         ExecutionBudget::new(None, None),
         CancellationToken::never(),
     );
-    let settled = settle_derived(&mut tx, &work, blobs)?;
-    if settled.is_some() {
+    let mut stages = vec![CommitStage::ApplyEdits];
+    tx.check_expectations()?;
+    check_effect_posture(&tx)?;
+    stages.push(CommitStage::UpdateIndirectIndexKeysAndDerivedViews);
+    let mut settled = settle_derived(&mut tx, &work, blobs)?;
+    stages.push(CommitStage::DiscoverUnopenedAffectedScopes);
+    let affected = discover_affected_scopes(&mut tx)?;
+    stages.push(CommitStage::RunConstraintsAndInvariants);
+    let edited = tx.rows.changes()?;
+    tx.check()?;
+    authorize(&mut tx)?;
+    stages.push(CommitStage::SettleRemainingRequiredOutputs);
+    if tx.rows.changes()? != edited {
+        settled = settle_derived(&mut tx, &work, blobs)?.or(settled);
         tx.check()?;
     }
     let (state, report) = settled.map_or((None, DerivedReport::default()), |(state, report)| {
         (Some(state), report)
     });
-    authorize(&mut tx)?;
     let writes = logged(&tx.rows.changes()?);
     let home = logged(&tx.home.changes()?);
     let effects = std::mem::take(&mut tx.effects);
@@ -109,6 +124,8 @@ pub(crate) fn seal(
         home_reads: tx.home.reads().clone(),
         adopts: tx.advancing.adopts,
         derived: report,
+        stages,
+        affected: affected.len(),
     })
 }
 

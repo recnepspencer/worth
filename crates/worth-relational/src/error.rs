@@ -131,6 +131,10 @@ pub enum Error {
     Corrupt(&'static str),
     /// A derived output producer refused.
     Producer(String),
+    /// A precondition the action stated about `entity` no longer holds.
+    ExpectationFailed { entity: EntityId },
+    /// Effects were declared on a memory-only branch or an open gesture.
+    EffectPosture { branch: BranchId },
     /// The home's single writer was poisoned by a panic or by a WAL append
     /// whose outcome is unknown.
     Poisoned,
@@ -180,6 +184,8 @@ impl fmt::Display for Error {
             Self::Naming(why) => write!(f, "naming: {why}"),
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
             Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
+            Self::ExpectationFailed { entity } => write!(f, "a precondition on {entity:?} no longer holds; re-read and retry"),
+            Self::EffectPosture { branch } => write!(f, "branch {} cannot declare effects: it is memory-only or an open gesture; adopt it first", branch.get()),
             Self::Poisoned => f.write_str("the home writer panicked; reopen the home"),
         }
     }

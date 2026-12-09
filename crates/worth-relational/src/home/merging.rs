@@ -262,6 +262,8 @@ impl Home {
                 lsn: 0,
                 effects: Vec::new(),
                 derived: crate::DerivedReport::default(),
+                stages: Vec::new(),
+                affected: 0,
             });
         }
         if bases.contains(&into) {
