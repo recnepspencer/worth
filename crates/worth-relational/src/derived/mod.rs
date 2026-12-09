@@ -12,15 +12,20 @@
 //! recomputes equal.
 //!
 //! The graph forks with its branch in O(1), retains with each commit for
-//! undo, and is persisted at a checkpoint as plain settled parts that a
-//! reopened home hydrates on first use with no producer run.
+//! undo, and is persisted at a checkpoint as a paged tree of settled parts
+//! keyed by target, rewritten only where targets changed, that a reopened
+//! home hydrates on first use with no producer run. An undo, redo or
+//! fast-forward to a commit whose graph was let go hydrates the moved rows
+//! from the head's own graph, settling again only what the move changed.
 
 mod advance;
 mod checkpoint;
 mod fault;
 mod heads;
+mod parts;
 mod persist;
 mod reads;
+mod rewind;
 mod settle;
 mod state;
 
@@ -29,5 +34,6 @@ pub use settle::DerivedReport;
 
 pub(crate) use checkpoint::{put_heads, repointed, take_heads, HeadWire};
 pub(crate) use heads::DerivedHeads;
+pub(crate) use rewind::rebase_holds;
 pub(crate) use settle::settle_derived;
-pub(crate) use state::DerivedState;
+pub(crate) use state::{DerivedState, Target};

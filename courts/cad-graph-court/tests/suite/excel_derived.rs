@@ -19,24 +19,24 @@ use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
 
 /// Plain cells: a value, and a pointer to another cell.
-const CELL: TableId = TableId::new(40);
-const VALUE: SchemaAspectId = SchemaAspectId::new(40);
+pub(super) const CELL: TableId = TableId::new(40);
+pub(super) const VALUE: SchemaAspectId = SchemaAspectId::new(40);
 const POINTS: SchemaAspectId = SchemaAspectId::new(41);
 /// Formulas: a pointer, a flag, a second pointer, and the result.
-const FORMULA: TableId = TableId::new(41);
-const TARGET: SchemaAspectId = SchemaAspectId::new(42);
+pub(super) const FORMULA: TableId = TableId::new(41);
+pub(super) const TARGET: SchemaAspectId = SchemaAspectId::new(42);
 const FLAG: SchemaAspectId = SchemaAspectId::new(43);
 const OTHER: SchemaAspectId = SchemaAspectId::new(44);
-const RESULT: SchemaAspectId = SchemaAspectId::new(45);
+pub(super) const RESULT: SchemaAspectId = SchemaAspectId::new(45);
 /// Second stage of a chain: a pointer to a formula, and its result.
 const STAGE: TableId = TableId::new(42);
 const UPSTREAM: SchemaAspectId = SchemaAspectId::new(46);
 const STAGED: SchemaAspectId = SchemaAspectId::new(47);
 
-type Calls = Arc<AtomicUsize>;
+pub(super) type Calls = Arc<AtomicUsize>;
 type Formula = fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<i64, Unproduced>;
 
-fn int(value: i64) -> Vec<Value> {
+pub(super) fn int(value: i64) -> Vec<Value> {
     vec![Value::Int(value)]
 }
 
@@ -57,7 +57,7 @@ fn counted(output: SchemaAspectId, calls: &Calls, formula: Formula) -> DerivedDe
 
 /// The cells, formulas and stages, with `formula` computing `RESULT` and,
 /// when given, `stage` computing `STAGED`.
-fn sheet(formula: (&Calls, Formula), stage: Option<(&Calls, Formula)>) -> Schema {
+pub(super) fn sheet(formula: (&Calls, Formula), stage: Option<(&Calls, Formula)>) -> Schema {
     let open = [FieldPolicy::Open];
     let mut schema = Schema::builder()
         .table(CELL)
@@ -78,7 +78,7 @@ fn sheet(formula: (&Calls, Formula), stage: Option<(&Calls, Formula)>) -> Schema
     schema.build().expect("the sheet schema is valid")
 }
 
-fn home(schema: Schema, disk: &RamDisk) -> Home {
+pub(super) fn home(schema: Schema, disk: &RamDisk) -> Home {
     Home::open(RamMedia::new(disk), schema, config(&clock()))
         .expect("the sheet home opens")
         .0
@@ -92,7 +92,7 @@ fn edit(
     home.act(MAIN, action).expect("the edit commits").1
 }
 
-fn shown(home: &Home, entity: EntityId, aspect: SchemaAspectId) -> i64 {
+pub(super) fn shown(home: &Home, entity: EntityId, aspect: SchemaAspectId) -> i64 {
     let row = home
         .view(MAIN, READER)
         .unwrap()
@@ -104,14 +104,21 @@ fn shown(home: &Home, entity: EntityId, aspect: SchemaAspectId) -> i64 {
     })
 }
 
-fn cell(tx: &mut Tx, cluster: u64, value: i64) -> Result<EntityId, worth_relational::Error> {
+pub(super) fn cell(
+    tx: &mut Tx,
+    cluster: u64,
+    value: i64,
+) -> Result<EntityId, worth_relational::Error> {
     let cell = tx.create(CELL, cluster, SCOPE)?;
     tx.put(cell, VALUE, int(value))?;
     Ok(cell)
 }
 
 /// `RESULT = TARGET->VALUE`.
-fn chase(reads: &mut DerivedReads<'_, '_>, formula: EntityId) -> Result<i64, Unproduced> {
+pub(super) fn chase(
+    reads: &mut DerivedReads<'_, '_>,
+    formula: EntityId,
+) -> Result<i64, Unproduced> {
     match reads.follow(formula, TARGET, 0)? {
         Some(cell) => Ok(int_of(reads.get(cell, VALUE)?)),
         None => Ok(0),

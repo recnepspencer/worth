@@ -98,38 +98,38 @@ impl Tx {
         self.rows.note_range_read(&range)?;
         Ok(self.rows.base().range_stamp(&range)?.newest)
     }
+}
 
-    /// The digest of every stated precondition, in order.
-    pub(crate) fn expectation_digest(&self) -> Result<[u8; 32], Error> {
-        let mut hash = Sha256::new();
-        for expectation in &self.expectations {
-            let (tag, fields) = match expectation {
-                Expectation::Stamp { entity, stamp } => (
-                    0u8,
-                    vec![
-                        Value::Entity(*entity),
-                        stamp.map_or(Value::Bool(false), Value::Stamp),
-                    ],
-                ),
-                Expectation::Field {
-                    entity,
-                    aspect,
-                    field,
-                    expected,
-                } => (
-                    1,
-                    vec![
-                        Value::Entity(*entity),
-                        Value::UInt(u64::from(aspect.get())),
-                        Value::UInt(*field as u64),
-                        expected.clone().unwrap_or(Value::Bool(false)),
-                        Value::Bool(expected.is_some()),
-                    ],
-                ),
-            };
-            hash.update([tag]);
-            hash.update(encode_column(&fields)?.as_bytes());
-        }
-        Ok(hash.finalize().into())
+/// The digest of `expectations`, in order.
+pub(crate) fn expectation_digest(expectations: &[Expectation]) -> Result<[u8; 32], Error> {
+    let mut hash = Sha256::new();
+    for expectation in expectations {
+        let (tag, fields) = match expectation {
+            Expectation::Stamp { entity, stamp } => (
+                0u8,
+                vec![
+                    Value::Entity(*entity),
+                    stamp.map_or(Value::Bool(false), Value::Stamp),
+                ],
+            ),
+            Expectation::Field {
+                entity,
+                aspect,
+                field,
+                expected,
+            } => (
+                1,
+                vec![
+                    Value::Entity(*entity),
+                    Value::UInt(u64::from(aspect.get())),
+                    Value::UInt(*field as u64),
+                    expected.clone().unwrap_or(Value::Bool(false)),
+                    Value::Bool(expected.is_some()),
+                ],
+            ),
+        };
+        hash.update([tag]);
+        hash.update(encode_column(&fields)?.as_bytes());
     }
+    Ok(hash.finalize().into())
 }

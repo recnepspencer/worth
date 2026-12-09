@@ -9,9 +9,8 @@ use std::collections::BTreeMap;
 use worth_id::{BranchId, CommitId};
 
 use super::advance::advance;
-use super::persist::DerivedParts;
+use super::parts::ColdParts;
 use super::state::DerivedState;
-use crate::pages::Spilled;
 use crate::rows::{RowChange, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
@@ -26,7 +25,7 @@ pub(crate) enum BranchDerived {
     /// Settled parts a checkpoint persisted, not yet hydrated.
     Cold {
         head: CommitId,
-        parts: Spilled<DerivedParts>,
+        parts: ColdParts,
     },
 }
 
@@ -52,6 +51,10 @@ impl DerivedHeads {
         }
     }
 
+    pub(crate) fn entry(&self, branch: BranchId) -> Option<&BranchDerived> {
+        self.branches.get(&branch)
+    }
+
     pub(crate) fn entries(&self) -> impl Iterator<Item = (&BranchId, &BranchDerived)> {
         self.branches.iter()
     }
@@ -66,12 +69,9 @@ impl DerivedHeads {
         head: CommitId,
         rows: &RowSpace,
     ) -> Result<DerivedState, Error> {
-        match self.branches.get(&branch) {
-            Some(BranchDerived::Live { head: at, state }) if *at == head => Ok(state.clone()),
-            Some(BranchDerived::Cold { head: at, parts }) if *at == head => {
-                DerivedState::hydrated(schema, rows, parts.load()?.as_ref())
-            }
-            _ => DerivedState::rebuilt(schema, rows),
+        match self.kept_at(schema, branch, head, rows)? {
+            Some(state) => Ok(state),
+            None => DerivedState::rebuilt(schema, rows),
         }
     }
 
@@ -103,20 +103,43 @@ impl DerivedHeads {
             .insert(branch, BranchDerived::Live { head, state });
     }
 
-    /// `branch`'s head moved to `head` by undo, redo or fast-forward: the
-    /// state that commit retained, if it still has one.
-    pub(crate) fn moved(
-        &mut self,
+    /// The state of `branch` at `head` (rows `rows`) when one was kept,
+    /// live or checkpointed; never a rebuilt one.
+    pub(crate) fn kept_at(
+        &self,
+        schema: &Schema,
         branch: BranchId,
         head: CommitId,
-        retained: Option<&DerivedState>,
-    ) {
-        match retained {
-            Some(state) => self.set(branch, head, state.clone()),
-            None => {
-                self.branches.remove(&branch);
+        rows: &RowSpace,
+    ) -> Result<Option<DerivedState>, Error> {
+        Ok(match self.branches.get(&branch) {
+            Some(BranchDerived::Live { head: at, state }) if *at == head => Some(state.clone()),
+            Some(BranchDerived::Cold { head: at, parts }) if *at == head => {
+                Some(parts.hydrated(schema, rows)?)
             }
+            _ => None,
+        })
+    }
+
+    /// `branch` moved from `from` (rows `before`) to `to` (rows `after`,
+    /// differing by `changes`) to a commit that kept no state: the kept
+    /// state of `from` moved over the difference, or none.
+    pub(crate) fn rewound(
+        &mut self,
+        schema: &Schema,
+        branch: BranchId,
+        (from, to): (CommitId, CommitId),
+        (before, after): (&RowSpace, &RowSpace),
+        changes: &[RowChange],
+    ) -> Result<(), Error> {
+        match self.kept_at(schema, branch, from, before)? {
+            Some(state) => {
+                let moved = super::rewind::rewound(state, schema, after, changes)?;
+                self.set(branch, to, moved);
+            }
+            None => self.forget(branch),
         }
+        Ok(())
     }
 
     /// A fork shares its parent's state, forked in O(1).

@@ -48,7 +48,10 @@ impl WorthBinaryValue for SlotWire {
         .field("text_field", u64::FINGERPRINT)
         .field("text_sensitive", bool::FINGERPRINT)
         .field("text_roots", u8::FINGERPRINT)
-        .field("interval", TreeWire::<IntervalWire>::FINGERPRINT);
+        .field("interval", TreeWire::<IntervalWire>::FINGERPRINT)
+        .field("multikey_postings", TreeWire::<u64>::FINGERPRINT)
+        .field("multikey_numbers", TreeWire::<u64>::FINGERPRINT)
+        .field("multikey_entities", TreeWire::<u64>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 2;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {

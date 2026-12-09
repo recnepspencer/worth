@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::{Audience, BranchAuthorization, MergeRequest, RowRef};
+use worth_authz::{Audience, BranchAuthorization, BranchOperation, MergeRequest, RowRef};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
@@ -184,12 +184,21 @@ impl Home {
     fn admit_merge<H: RowRead + ?Sized, B: RowRead + ?Sized>(
         &self,
         target: &BranchRef,
-        source: BranchId,
+        source: &BranchRef,
         rows: (&RowSpace, &RowSpace),
         keys: &BTreeSet<RowKey>,
         options: &MergeOptions,
         facts: &Facts<'_, H, B>,
     ) -> Result<(), Error> {
+        // The source's protection binds whatever the target admits, actor
+        // or not, so a sandbox that forbids merging out never lands.
+        let source_protection = facts.protection(source.id, source.sharing);
+        if !source_protection
+            .decide(BranchOperation::MergeAsSource)
+            .is_allowed()
+        {
+            return Err(worth_authz::Error::MergeAsSourceForbidden { branch: source.id }.into());
+        }
         let protection = facts.protection(target.id, target.sharing);
         if protection == worth_authz::BranchProtection::open() && target.sharing == Sharing::Private
         {
@@ -212,10 +221,11 @@ impl Home {
         let touched: Vec<RowRef> = touched.into_iter().collect();
         let mut request = MergeRequest::new(
             Audience::new(actor, target.id, self.now()?),
-            source,
+            source.id,
             &touched,
         )
-        .protected_by(protection);
+        .protected_by(protection)
+        .source_protected_by(source_protection);
         if let Some(approver) = options.approver {
             request = request.approved_by(approver);
         }
@@ -249,7 +259,7 @@ impl Home {
             let facts = Facts::new(&root.home_rows, head);
             let admitted = self.admit_merge(
                 root.reference(target)?,
-                source,
+                root.reference(source)?,
                 (head, source_rows),
                 keys,
                 options,
@@ -278,7 +288,7 @@ impl Home {
                     let facts = Facts::new(&now.home_rows, head);
                     let admitted = self.admit_merge(
                         reference,
-                        source,
+                        now.reference(source)?,
                         (head, source_rows),
                         keys,
                         options,
@@ -313,10 +323,11 @@ impl Home {
             });
         }
         let (reference, head) = (tx.reference, tx.rows.base().clone());
+        let source_ref = *tx.base.reference(source)?;
         tx.with_facts(|facts| {
             self.admit_merge(
                 &reference,
-                source,
+                &source_ref,
                 (&head, source_rows),
                 keys,
                 options,

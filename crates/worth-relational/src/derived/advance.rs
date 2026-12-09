@@ -4,6 +4,8 @@
 //! settles afterwards, and replay leaves the marked nodes for the next
 //! settlement.
 
+use std::collections::BTreeSet;
+
 use worth_id::{EntityId, Stamp};
 use worth_signal::{AspectMask, Batch, NodeId, RowChange as Change};
 
@@ -36,7 +38,7 @@ pub(crate) fn commit_phase(
     stamp: Stamp,
 ) -> Result<Vec<NodeId>, Error> {
     let mut targets = target_changes(state, schema, changes)?;
-    targets.declare.extend(state.wake(changes));
+    targets.declare.extend(state.wake(schema, changes));
     targets.declare.sort_unstable();
     targets.declare.dedup();
     let mut declared = Vec::with_capacity(targets.declare.len());
@@ -62,6 +64,11 @@ pub(crate) fn commit_phase(
     for node in targets.remove {
         state.forget(node);
     }
+    for node in invalidation.entered() {
+        if let Some(target) = state.target_of(*node) {
+            state.touch(target);
+        }
+    }
     declared.extend_from_slice(invalidation.entered());
     Ok(declared)
 }
@@ -69,12 +76,24 @@ pub(crate) fn commit_phase(
 /// `state` advanced over a commit at branch clock `clock` from `head`,
 /// phase by phase, as the writer committed it; nothing is settled.
 pub(crate) fn advance(
-    mut state: DerivedState,
+    state: DerivedState,
     schema: &Schema,
     head: &RowSpace,
     changes: &[RowChange],
     clock: u64,
 ) -> Result<DerivedState, Error> {
+    Ok(advance_marking(state, schema, head, changes, clock)?.0)
+}
+
+/// [`advance`], also answering every target the commit left to settle.
+pub(crate) fn advance_marking(
+    mut state: DerivedState,
+    schema: &Schema,
+    head: &RowSpace,
+    changes: &[RowChange],
+    clock: u64,
+) -> Result<(DerivedState, BTreeSet<Target>), Error> {
+    let mut marked = BTreeSet::new();
     let mut phases: Vec<_> = changes.iter().map(|change| change.phase).collect();
     phases.sort_unstable();
     phases.dedup();
@@ -90,9 +109,10 @@ pub(crate) fn advance(
             .iter()
             .filter(|change| change.phase == phase)
             .collect();
-        commit_phase(&mut state, schema, &rows, &named, phase_stamp(clock, phase))?;
+        let nodes = commit_phase(&mut state, schema, &rows, &named, phase_stamp(clock, phase))?;
+        marked.extend(nodes.into_iter().filter_map(|node| state.target_of(node)));
     }
-    Ok(state)
+    Ok((state, marked))
 }
 
 /// The targets `changes` create, delete or overwrite.
@@ -145,7 +165,11 @@ fn target_changes(
 }
 
 /// Every target of a created `entity`.
-fn declare_for(schema: &Schema, entity: EntityId, declare: &mut Vec<Target>) -> Result<(), Error> {
+pub(super) fn declare_for(
+    schema: &Schema,
+    entity: EntityId,
+    declare: &mut Vec<Target>,
+) -> Result<(), Error> {
     for (decl, derived) in schema.derived().iter().enumerate() {
         if schema.derived_table(derived)? == entity.table() {
             declare.push((decl as u32, entity));
@@ -154,6 +178,6 @@ fn declare_for(schema: &Schema, entity: EntityId, declare: &mut Vec<Target>) -> 
     Ok(())
 }
 
-fn is_directory(key: &RowKey) -> bool {
+pub(super) fn is_directory(key: &RowKey) -> bool {
     key.scope() == Scope::Branch && key.cluster() == SystemCluster::Directory.id()
 }

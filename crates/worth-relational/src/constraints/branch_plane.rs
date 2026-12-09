@@ -167,3 +167,18 @@ pub(crate) fn fork_plane(
     writes.sort_by_key(|write| write.key);
     Ok(writes)
 }
+
+/// The home writes that drop the security plane of `branch`, which is
+/// going away: its branch grants and its protection.
+pub(crate) fn drop_plane(home: &RowSpace, branch: BranchId) -> Result<Vec<LoggedWrite>, Error> {
+    let mut writes = Vec::new();
+    home.scan(
+        &grant_key(GrantTarget::Branch(branch), NO_ITEM).items_range(),
+        |key, _| writes.push(LoggedWrite::authored(*key, None)),
+    )?;
+    if home.get(&protection_key(branch))?.is_some() {
+        writes.push(LoggedWrite::authored(protection_key(branch), None));
+    }
+    writes.sort_by_key(|write| write.key);
+    Ok(writes)
+}

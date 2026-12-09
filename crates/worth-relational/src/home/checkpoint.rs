@@ -257,7 +257,7 @@ impl Home {
         let top = write_body(store.pages(), &body, &links)?;
         store.checkpoint(&[top], lsn)?;
         let opened = open_manifest(store, &writer.root.pages, top)?;
-        let derived = repointed(&writer.root.derived, &opened.graph)?;
+        let derived = repointed(&writer.root.derived, &opened.graph, &opened.derived)?;
         let cold = Arc::new(DbRoot {
             home_rows: opened.home_rows,
             graph: opened.graph,
@@ -272,6 +272,13 @@ impl Home {
             *published = (cold, lsn.get());
         }
         Ok(lsn.get())
+    }
+
+    /// Tree nodes this home has persisted to its store's pages since it
+    /// opened. A checkpoint persists only the nodes it built since the
+    /// last: whatever is still on the pages it last wrote is linked again.
+    pub fn tree_persists(&self) -> Result<u64, Error> {
+        Ok(self.root()?.pages.persists())
     }
 
     /// Tree nodes this home has loaded from its store's pages since it

@@ -29,7 +29,7 @@ impl ReadView {
         }) else {
             return Ok(Vec::new());
         };
-        let candidates = self.indexes().stab(&self.schema, aspect, point)?;
+        let candidates = || self.indexes().stab(&self.schema, aspect, point);
         let Some(point) = ordered_bytes(point) else {
             return Ok(Vec::new());
         };
@@ -67,13 +67,18 @@ impl ReadView {
         self.probe_keys(aspect, KeyProbe::Any(keys))
     }
 
-    /// Visible entities of `aspect` posted under a key in `low..=high`.
+    /// Visible entities of `aspect` posted under a key in `low..=high`;
+    /// none when `low` orders after `high`.
     pub fn probe_range(
         &self,
         aspect: SchemaAspectId,
         low: &Value,
         high: &Value,
     ) -> Result<Vec<EntityId>, Error> {
+        match (ordered_bytes(low), ordered_bytes(high)) {
+            (Some(low), Some(high)) if low <= high => {}
+            _ => return Ok(Vec::new()),
+        }
         self.probe_keys(aspect, KeyProbe::Range(low, high))
     }
 
@@ -92,7 +97,7 @@ impl ReadView {
         }
         let wanted = Wanted::of(probe);
         let width = self.schema.aspect(aspect)?.width();
-        let candidates = self.indexes().keys(&self.schema, aspect, probe)?;
+        let candidates = || self.indexes().keys(&self.schema, aspect, probe);
         let pages = self.indexes().pages().clone();
         let extracted = self.schema.extractor(aspect).is_some();
         self.probe(aspect, 0..width, candidates, |values| {
@@ -135,7 +140,7 @@ impl Wanted {
             KeyProbe::All(_) => Self::Nothing,
             KeyProbe::Any(keys) => Self::Any(keys.iter().filter_map(ordered_bytes).collect()),
             KeyProbe::Range(low, high) => match (ordered_bytes(low), ordered_bytes(high)) {
-                (Some(low), Some(high)) => Self::Range(low, high),
+                (Some(low), Some(high)) if low <= high => Self::Range(low, high),
                 _ => Self::Nothing,
             },
         }

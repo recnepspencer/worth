@@ -180,18 +180,23 @@ impl ReadView {
     }
 
     /// The visible entities of `aspect` whose disclosed `fields` satisfy
-    /// `matches`, which gives each match's sort key. `candidates` are an
-    /// index's answer, or `None` without an index.
+    /// `matches`, which gives each match's sort key. `candidates` loads an
+    /// index's answer (`None` without an index), only when it may narrow.
     pub(super) fn probe<K: Ord>(
         &self,
         aspect: SchemaAspectId,
         fields: Range<usize>,
-        candidates: Option<Vec<EntityId>>,
+        candidates: impl FnOnce() -> Result<Option<Vec<EntityId>>, Error>,
         matches: impl Fn(&[Option<&Value>]) -> Result<Option<K>, Error>,
     ) -> Result<Vec<EntityId>, Error> {
         let shape = self.shape(aspect)?;
+        // The index is not even loaded unless its candidates may decide.
+        let candidates = match Self::narrows(&shape, &fields) {
+            true => candidates()?,
+            false => None,
+        };
         let rows = match candidates {
-            Some(candidates) if Self::narrows(&shape, &fields) => {
+            Some(candidates) => {
                 let mut rows = Vec::with_capacity(candidates.len());
                 for entity in candidates {
                     let Some(placement) = self.placement(entity)? else {
@@ -243,11 +248,12 @@ impl ReadView {
     /// Visible entities whose disclosed `aspect` box meets `query`, in
     /// entity order.
     pub fn spatial(&self, aspect: SchemaAspectId, query: &Aabb) -> Result<Vec<EntityId>, Error> {
-        let candidates = self
-            .selected
-            .snapshot
-            .indexes
-            .spatial(&self.schema, aspect, query)?;
+        let candidates = || {
+            self.selected
+                .snapshot
+                .indexes
+                .spatial(&self.schema, aspect, query)
+        };
         self.probe(aspect, 0..6, candidates, |corners| {
             let Some(corners) = disclosed(corners) else {
                 return Ok(None);
@@ -268,11 +274,12 @@ impl ReadView {
         let (Some(first), Some(last)) = (ordered_bytes(low), ordered_bytes(high)) else {
             return Ok(Vec::new());
         };
-        let candidates =
+        let candidates = || {
             self.selected
                 .snapshot
                 .indexes
-                .ordered_range(&self.schema, aspect, field, low, high)?;
+                .ordered_range(&self.schema, aspect, field, low, high)
+        };
         self.probe(aspect, field..field + 1, candidates, |value| {
             Ok(value[0]
                 .and_then(ordered_bytes)

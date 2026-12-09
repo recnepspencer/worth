@@ -5,6 +5,7 @@ mod suite {
     mod court_home;
     mod derived_settlement;
     mod excel_derived;
+    mod excel_moves;
     mod hundred_thousand_cell_gate;
     mod index_probes;
     mod indexed_disclosure;

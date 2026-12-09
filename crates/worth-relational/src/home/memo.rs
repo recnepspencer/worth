@@ -1,7 +1,8 @@
 //! The tier-two memo for recipes run over a read view. An entry is bound
 //! to everything that decides what its producer could see (S8): the home,
-//! the commit the view selects, the audience's principal, the content of
-//! every authorization row, and which expiring grants have lapsed at the
+//! the branch, the commit the view selects and the head whose rights fence
+//! it, the audience's principal, the content of every authorization row
+//! the view itself reads, and which expiring grants have lapsed at the
 //! view's instant. An audience that may see less, or a revocation, never
 //! reuses an output produced from more.
 //!
@@ -135,6 +136,9 @@ impl Home {
         produce: &mut dyn FnMut(&ReadView) -> Result<Vec<Value>, Error>,
     ) -> Result<(Vec<Value>, MemoTag), Error> {
         let root = self.root()?;
+        if view.root.home != root.home {
+            return Err(Error::ForeignView);
+        }
         let seed = match request.reproducibility {
             Reproducibility::Exact => [0, 0],
             Reproducibility::Seeded(seed) => [1, seed],
@@ -147,11 +151,13 @@ impl Home {
             .chain_update(request.inputs)
             .chain_update(seed[0].to_le_bytes())
             .chain_update(seed[1].to_le_bytes())
+            .chain_update(view.branch().get().to_le_bytes())
             .chain_update(view.commit().to_bytes())
+            .chain_update(view.head.id.to_bytes())
             .chain_update(principal.table().get().to_le_bytes())
             .chain_update(principal.slot().to_le_bytes())
             .chain_update(principal.generation().to_le_bytes())
-            .chain_update(disclosure_binding(&root.home_rows, view)?)
+            .chain_update(disclosure_binding(&view.root.home_rows, view)?)
             .finalize()
             .into();
         let key = entry_key(digest);

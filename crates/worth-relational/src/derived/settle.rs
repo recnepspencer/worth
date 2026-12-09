@@ -10,6 +10,8 @@
 //! output that recomputes equal stops there. A page that fails to load
 //! refuses the settlement with the store's own error.
 
+use std::collections::BTreeSet;
+
 use sha2::{Digest, Sha256};
 use worth_exec::Work;
 use worth_signal::{NodeId, Reading};
@@ -18,7 +20,7 @@ use worth_value::Value;
 
 use super::advance::commit_phase;
 use super::fault::signal;
-use super::state::DerivedState;
+use super::state::{DerivedState, Target};
 use crate::commit::{store_blob, Tx};
 use crate::constraints::{aspect_key, locate};
 use crate::rows::{phase_stamp, Phase, RowChange, AUTHORED};
@@ -41,13 +43,17 @@ pub struct DerivedReport {
     pub phases: u64,
 }
 
-/// The settled head graph of a transaction and what settling did; `None`
-/// when the schema declares no output or the action wrote nothing.
+/// A transaction's settled head graph, what settling did, and every target
+/// it settled.
+pub(crate) type Settlement = (DerivedState, DerivedReport, BTreeSet<Target>);
+
+/// The settlement of a transaction's derived outputs; `None` when the
+/// schema declares no output or the action wrote nothing.
 pub(crate) fn settle_derived(
     tx: &mut Tx,
     work: &Work,
     blobs: &BlobStore,
-) -> Result<Option<(DerivedState, DerivedReport)>, Error> {
+) -> Result<Option<Settlement>, Error> {
     let schema = tx.schema.clone();
     if schema.derived().is_empty() {
         return Ok(None);
@@ -74,7 +80,9 @@ pub(crate) fn settle_derived(
         &changes.iter().collect::<Vec<_>>(),
         phase_stamp(clock, phase),
     )?;
+    let mut settled_targets = BTreeSet::new();
     loop {
+        settled_targets.extend(touched.iter().filter_map(|node| state.target_of(*node)));
         report.phases += 1;
         let settled = state.graph.settle_eager(work).map_err(signal)?;
         report.evaluated += settled.evaluated();
@@ -108,7 +116,7 @@ pub(crate) fn settle_derived(
         )?;
         phase = next;
     }
-    Ok(Some((state, report)))
+    Ok(Some((state, report, settled_targets)))
 }
 
 /// The base rows with `changes` applied, each at its own phase.

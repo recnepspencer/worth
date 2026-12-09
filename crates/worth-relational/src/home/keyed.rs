@@ -13,7 +13,7 @@ use worth_id::{BranchId, EntityId, SchemaAspectId, Stamp, TableId};
 use worth_value::{InlineBytes, Timestamp, Value};
 
 use super::{key_entities, CommitOutcome, Home, Receipt};
-use crate::commit::{RootDelta, Tx};
+use crate::commit::{expectation_digest, Expectation, RootDelta, Tx};
 use crate::rows::{cell, LoggedWrite, RowKey, Scope, SystemCluster, PRESENCE};
 use crate::{ConflictReason, Error};
 
@@ -25,15 +25,61 @@ const ATTEMPTS: usize = 8;
 const WATERMARK: SchemaAspectId = SchemaAspectId::new(1);
 
 /// One keyed request: who runs it, under which key, the caller's digest of
-/// its payload, and when the caller first issued it.
-// v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// its payload, when the caller first issued it, and the preconditions it
+/// states. Everything a retry is compared on is here, so a replay or a
+/// conflict is decided without running the action.
+#[derive(Clone, Debug, PartialEq)]
 pub struct KeyedRun {
-    pub branch: BranchId,
-    pub principal: EntityId,
-    pub key: [u8; 32],
-    pub request: [u8; 32],
-    pub issued: Timestamp,
+    branch: BranchId,
+    principal: EntityId,
+    key: [u8; 32],
+    request: [u8; 32],
+    issued: Timestamp,
+    expectations: Vec<Expectation>,
+}
+
+impl KeyedRun {
+    pub fn new(
+        branch: BranchId,
+        principal: EntityId,
+        key: [u8; 32],
+        request: [u8; 32],
+        issued: Timestamp,
+    ) -> Self {
+        Self {
+            branch,
+            principal,
+            key,
+            request,
+            issued,
+            expectations: Vec::new(),
+        }
+    }
+
+    /// Commits only if `entity`'s newest stamp is `stamp`, as
+    /// [`Tx::expect_stamp`] states it; part of what the key is bound to.
+    pub fn expect_stamp(mut self, entity: EntityId, stamp: Option<Stamp>) -> Self {
+        self.expectations.push(Expectation::Stamp { entity, stamp });
+        self
+    }
+
+    /// Commits only if `field` of `aspect` of `entity` holds `expected`, as
+    /// [`Tx::expect_field`] states it; part of what the key is bound to.
+    pub fn expect_field(
+        mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+        field: usize,
+        expected: Option<Value>,
+    ) -> Self {
+        self.expectations.push(Expectation::Field {
+            entity,
+            aspect,
+            field,
+            expected,
+        });
+        self
+    }
 }
 
 /// What became of a keyed run. A refusal that proves nothing happened is
@@ -120,14 +166,14 @@ fn bytes(value: &[u8; 32]) -> Value {
 }
 
 /// The digest a receipt binds: the principal, the caller's request digest
-/// and every precondition the action stated.
-fn bound(run: &KeyedRun, tx: &Tx) -> Result<[u8; 32], Error> {
+/// and every precondition the run states.
+fn bound(run: &KeyedRun) -> Result<[u8; 32], Error> {
     Ok(Sha256::new()
         .chain_update(run.principal.table().get().to_le_bytes())
         .chain_update(run.principal.slot().to_le_bytes())
         .chain_update(run.principal.generation().to_le_bytes())
         .chain_update(run.request)
-        .chain_update(tx.expectation_digest()?)
+        .chain_update(expectation_digest(&run.expectations)?)
         .finalize()
         .into())
 }
@@ -141,9 +187,11 @@ fn watermark_of(fields: Option<&[Value]>) -> Option<Timestamp> {
 
 impl Home {
     /// Runs `action` as `run.principal` at most once per `run.key` on
-    /// `run.branch`. A retry by the same principal for the same request
-    /// replays; any other use of the key conflicts. The action may run more
-    /// than once when a concurrent commit moved what it read.
+    /// `run.branch`, under the run's preconditions. A retry by the same
+    /// principal for the same request replays; any other use of the key
+    /// conflicts. Both, and a key older than the retention watermark, are
+    /// answered from the receipt without running `action`, which runs again
+    /// only when a concurrent commit moved what it read.
     pub fn run_with_key<R>(
         &self,
         run: KeyedRun,
@@ -168,20 +216,12 @@ impl Home {
         let key = run_key(run.branch, run.key);
         for _ in 0..ATTEMPTS {
             let mut tx = self.begin_as(run.branch, run.principal)?;
-            let receipt = tx.home.get(&key)?;
-            if receipt
-                .as_ref()
-                .is_some_and(|fields| fields.first() != Some(&Value::Entity(run.principal)))
-            {
-                return Ok(KeyedOutcome::Conflict);
-            }
-            let answer = action(&mut tx);
-            let digest = bound(&run, &tx)?;
-            if let Some(fields) = receipt {
+            let digest = bound(&run)?;
+            if let Some(fields) = tx.home.get(&key)? {
                 let stamp = tx.home.base().get(&key)?.map(|row| row.stamp());
-                return Ok(match (fields.get(1..3), stamp) {
-                    (Some([found, Value::Timestamp(issued)]), Some(stamp))
-                        if *found == bytes(&digest) =>
+                return Ok(match (&fields[..], stamp) {
+                    ([Value::Entity(by), found, Value::Timestamp(issued)], Some(stamp))
+                        if *by == run.principal && *found == bytes(&digest) =>
                     {
                         KeyedOutcome::Replayed {
                             stamp,
@@ -195,7 +235,8 @@ impl Home {
             if watermark_of(watermark.as_deref()).is_some_and(|mark| run.issued < mark) {
                 return Ok(KeyedOutcome::IdempotencyUnknown);
             }
-            answer?;
+            tx.expectations.extend(run.expectations.iter().cloned());
+            action(&mut tx)?;
             let fields = vec![
                 Value::Entity(run.principal),
                 bytes(&digest),

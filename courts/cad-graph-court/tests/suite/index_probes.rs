@@ -196,6 +196,30 @@ fn a_multikey_index_over_a_sensitive_field_answers_only_from_disclosed_keys() {
 }
 
 #[test]
+fn an_inverted_key_range_answers_nothing_over_a_partly_withheld_aspect() {
+    let home = open(&RamDisk::new());
+    home.act(MAIN, |tx| {
+        reader(tx)?;
+        doc(tx, SCOPE, GUARDED, vec![Value::Int(15), Value::Int(12)])?;
+        doc(tx, SCOPE, TAGS, vec![Value::Int(15), text("x"), text("y")])
+    })
+    .unwrap();
+    let view = home.view(MAIN, READER).unwrap();
+    for aspect in [GUARDED, TAGS] {
+        assert!(view
+            .probe_range(aspect, &Value::Int(20), &Value::Int(10))
+            .unwrap()
+            .is_empty());
+    }
+    assert_eq!(
+        view.probe_range(GUARDED, &Value::Int(10), &Value::Int(20))
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
 fn an_interval_index_answers_stabbing_points_across_a_cold_reopen() {
     let disk = RamDisk::new();
     let spans = {
@@ -274,14 +298,16 @@ fn an_extractor_posts_the_keys_it_reads_from_a_blob_field() {
 
 #[test]
 fn a_paged_text_corpus_reopens_cold_with_its_ranking_and_no_reindexing() {
-    const DOCS: usize = 2_000;
+    const DOCS: usize = 8_000;
     let disk = RamDisk::new();
     let ranked = {
         let home = open(&disk);
         home.act(MAIN, |tx| {
             reader(tx)?;
             for at in 0..DOCS {
-                let words = match at % 100 {
+                // Twenty matching documents however large the corpus, so
+                // what a rank loads tracks the matches, not the corpus.
+                let words = match at % (DOCS / 10) {
                     0 => "rare comet comet",
                     1 => "rare comet",
                     _ => "plain words everywhere",
@@ -308,15 +334,28 @@ fn a_paged_text_corpus_reopens_cold_with_its_ranking_and_no_reindexing() {
         .rank(TEXT, &["comet"], 5)
         .unwrap();
     let loads = home.tree_loads().unwrap() - before;
-    println!("cold BM25 rank over {DOCS} documents loaded {loads} tree nodes");
+    // What reading every text row once costs cold: a floor under any
+    // re-index of the corpus.
+    drop(home);
+    let scan = open(&disk);
+    let before = scan.tree_loads().unwrap();
+    scan.view(MAIN, READER)
+        .unwrap()
+        .select(&worth_relational::Select::new(TEXT).page(1, None))
+        .unwrap();
+    let scanned = scan.tree_loads().unwrap() - before;
+    drop(scan);
+    println!(
+        "cold BM25 rank over {DOCS} documents loaded {loads} tree nodes; one full scan loads {scanned}"
+    );
     assert_eq!(
         reopened, ranked,
         "the cold corpus ranks as the live one did"
     );
     assert_eq!(reopened.len(), 5);
     assert!(
-        loads < 200,
-        "ranking a cold corpus loaded {loads} nodes: it was re-indexed"
+        loads < 120 && loads * 4 < scanned,
+        "ranking a cold corpus loaded {loads} nodes against {scanned} for one scan: it was re-indexed"
     );
 }
 

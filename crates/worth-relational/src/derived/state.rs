@@ -13,11 +13,13 @@ use worth_ptree::{Count, CountAndMaxStamp, HeapNodeStore, PTree};
 use worth_signal::{Batch, FreshNode, Graph, NodeId, Reads, SourceId};
 
 use super::fault::signal;
-use super::persist::{Read, Settled};
+use super::parts::{Dirty, PartsTree};
+use super::persist::{Base, Read, Settled};
 use super::reads::DerivedReads;
 use crate::constraints::Placement;
 use crate::pages::PagedTreeStore;
-use crate::rows::{RowChange, RowKey, RowSpace, RowVersion, Scope, SystemCluster};
+use crate::rows::RESERVED_CLUSTERS;
+use crate::rows::{RowChange, RowKey, RowSpace, RowVersion, Scope, SystemCluster, AUTHORED};
 use crate::schema::{DerivedOutput, Schema};
 use crate::Error;
 
@@ -42,6 +44,10 @@ pub(crate) struct DerivedState {
     /// Settled targets a reopen could not check against unreadable pages:
     /// declared only once a commit touches what they read.
     pub(super) deferred: Arc<BTreeMap<Target, Settled>>,
+    /// The parts tree this head was last persisted as or hydrated from.
+    pub(super) base: Option<PartsTree>,
+    /// Targets whose settled state may differ from `base`.
+    dirty: Dirty,
 }
 
 impl DerivedState {
@@ -58,6 +64,8 @@ impl DerivedState {
             nodes: PTree::new(HeapNodeStore::new()),
             targets: PTree::new(HeapNodeStore::new()),
             deferred: Arc::default(),
+            base: None,
+            dirty: PTree::new(HeapNodeStore::new()),
         })
     }
 
@@ -124,7 +132,39 @@ impl DerivedState {
         let Ok(nodes) = self.nodes.insert(target, node);
         let Ok(targets) = self.targets.insert(node, target);
         (self.nodes, self.targets) = (nodes, targets);
+        self.touch(target);
         Ok(node)
+    }
+
+    /// Notes that `target`'s settled state may have changed since `base`.
+    pub(super) fn touch(&mut self, target: Target) {
+        if self.base.is_some() {
+            let Ok(dirty) = self.dirty.insert(target, ());
+            self.dirty = dirty;
+        }
+    }
+
+    pub(super) fn dirty_targets(&self) -> Vec<Target> {
+        let mut dirty = Vec::with_capacity(self.dirty.len());
+        let Ok(_) = self
+            .dirty
+            .visit(.., |_| true, |target, ()| dirty.push(*target));
+        dirty
+    }
+
+    /// The parts tree this head stands on with the targets that differ.
+    pub(super) fn base(&self) -> Base {
+        self.base.clone().map(|tree| (tree, self.dirty.clone()))
+    }
+
+    /// Stands this head on `base`, `unsettled` differing from it too.
+    pub(super) fn stand_on(&mut self, base: Base, unsettled: Vec<Target>) {
+        let (tree, dirty) = match base {
+            Some((tree, dirty)) => (Some(tree), dirty),
+            None => (None, PTree::new(HeapNodeStore::new())),
+        };
+        (self.base, self.dirty) = (tree, dirty);
+        unsettled.into_iter().for_each(|target| self.touch(target));
     }
 
     /// Keeps `target` settled as `settled` without declaring it.
@@ -132,9 +172,10 @@ impl DerivedState {
         Arc::make_mut(&mut self.deferred).insert(target, settled);
     }
 
-    /// Takes every deferred target `changes` touch: those whose entity
-    /// they delete are dropped, the rest answered to declare.
-    pub(super) fn wake(&mut self, changes: &[&RowChange]) -> Vec<Target> {
+    /// Takes every deferred target `changes` touch, delete or whose output
+    /// they overwrite: those whose entity they delete are dropped, the rest
+    /// answered to declare.
+    pub(super) fn wake(&mut self, schema: &Schema, changes: &[&RowChange]) -> Vec<Target> {
         if self.deferred.is_empty() {
             return Vec::new();
         }
@@ -146,24 +187,40 @@ impl DerivedState {
                 })
             })
         };
+        let branch = |change: &&RowChange, entity: EntityId| {
+            change.key.entity() == entity && change.key.scope() == Scope::Branch
+        };
         let deleted = |entity: EntityId| {
             changes.iter().any(|change| {
-                change.after.is_none()
-                    && change.key.entity() == entity
-                    && change.key.scope() == Scope::Branch
+                branch(change, entity)
+                    && change.after.is_none()
                     && change.key.cluster() == SystemCluster::Directory.id()
+            })
+        };
+        let overwritten = |(decl, entity): Target| {
+            let output = schema.derived().get(decl as usize).map(|d| d.output);
+            changes.iter().any(|change| {
+                branch(change, entity)
+                    && change.phase == AUTHORED
+                    && change.key.cluster() < RESERVED_CLUSTERS
+                    && output == Some(change.key.aspect())
             })
         };
         let woken: Vec<Target> = self
             .deferred
             .iter()
-            .filter(|(_, settled)| touched(settled))
+            .filter(|(target, settled)| {
+                touched(settled) || deleted(target.1) || overwritten(**target)
+            })
             .map(|(target, _)| *target)
             .collect();
         let deferred = Arc::make_mut(&mut self.deferred);
+        woken
+            .iter()
+            .for_each(|target| drop(deferred.remove(target)));
         let mut declare = Vec::with_capacity(woken.len());
         for target in woken {
-            deferred.remove(&target);
+            self.touch(target);
             if !deleted(target.1) {
                 declare.push(target);
             }
@@ -179,6 +236,7 @@ impl DerivedState {
         };
         let Ok(targets) = self.targets.remove(&node);
         self.targets = targets;
+        self.touch(target);
         if self.node_of(target) == Some(node) {
             let Ok(nodes) = self.nodes.remove(&target);
             self.nodes = nodes;

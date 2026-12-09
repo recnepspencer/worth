@@ -1,0 +1,237 @@
+//! A head's settled derived parts on pages: a paged tree keyed by target,
+//! each entry the target's settled state or none. A checkpoint writes only
+//! the targets whose settled state changed since the tree a head was last
+//! persisted as or hydrated from, so unchanged targets, and forks of one
+//! head, share every cold page.
+
+use worth_id::Stamp;
+use worth_ptree::{Count, HeapNodeStore, PTree};
+use worth_value::{
+    ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, Value, WorthBinaryValue,
+};
+
+use super::persist::{DerivedParts, Read, Settled};
+use super::state::{DerivedState, Produced, Target};
+use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
+use crate::rows::{RowKey, RowSpace};
+use crate::schema::{DerivedOutput, Schema};
+use crate::Error;
+
+/// Every target of a head with its settled state, on pages.
+pub(crate) type PartsTree =
+    PTree<Target, Option<Settled>, Count, PagedTreeStore<Target, Option<Settled>, Count>>;
+
+/// Targets whose settled state may differ from a head's parts tree.
+pub(super) type Dirty = PTree<Target, (), Count, HeapNodeStore>;
+
+/// A head's persisted parts: the graph revision they were settled at and
+/// the tree of every target.
+#[derive(Clone)]
+pub(crate) struct ColdParts {
+    pub(crate) revision: Stamp,
+    pub(crate) tree: PartsTree,
+}
+
+impl ColdParts {
+    /// The head over `rows` these parts describe, standing on them.
+    pub(super) fn hydrated(&self, schema: &Schema, rows: &RowSpace) -> Result<DerivedState, Error> {
+        let parts = DerivedParts {
+            revision: self.revision,
+            nodes: self.entries()?,
+        };
+        let base = Some((self.tree.clone(), PTree::new(HeapNodeStore::new())));
+        DerivedState::hydrated(schema, rows, &parts, base)
+    }
+
+    /// Every entry, in target order, loading each page once.
+    pub(super) fn entries(&self) -> Result<Vec<(Target, Option<Settled>)>, Error> {
+        let mut entries = Vec::with_capacity(self.tree.len());
+        self.tree.visit(
+            ..,
+            |_| true,
+            |target, settled| entries.push((*target, settled.clone())),
+        )?;
+        Ok(entries)
+    }
+}
+
+impl DerivedState {
+    /// This head's parts as a tree on `pages`: the tree it was last
+    /// persisted as or hydrated from with every dirty target rewritten, or
+    /// a tree of every target when it has none.
+    pub(crate) fn persisted(&self, pages: &Pages) -> Result<ColdParts, Error> {
+        let (mut tree, written) = match &self.base {
+            Some(base) => (base.clone(), self.dirty_targets()),
+            None => {
+                let mut every: Vec<Target> =
+                    self.all_targets().into_iter().map(|(t, _)| t).collect();
+                every.extend(self.deferred.keys().copied());
+                (PTree::new(PagedTreeStore::over(pages)), every)
+            }
+        };
+        if !written.is_empty() {
+            let settled = self.settled_by_node();
+            for target in written {
+                let part = match self.node_of(target) {
+                    Some(node) => Some(settled.get(&node).cloned()),
+                    None => self.deferred.get(&target).cloned().map(Some),
+                };
+                tree = match part {
+                    Some(part) => tree.insert(target, part)?,
+                    None => tree.remove(&target)?,
+                };
+            }
+        }
+        Ok(ColdParts {
+            revision: self.revision(),
+            tree,
+        })
+    }
+}
+
+impl WorthBinaryValue for Settled {
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::new("worth.relational.derived_settled", 1)
+            .field("changed", Stamp::FINGERPRINT)
+            .field("key", RowKey::FINGERPRINT)
+            .field("value", Value::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 4;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
+        put_settled(out, self)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
+        get_settled(input)
+    }
+}
+
+impl PageCodec for Option<Settled> {
+    type Wire = Option<Settled>;
+
+    fn wire(&self, _: &mut Outgoing<'_>) -> Result<Option<Settled>, Error> {
+        Ok(self.clone())
+    }
+
+    fn unwire(wire: Option<Settled>, _: &mut Incoming<'_>) -> Result<Self, Error> {
+        Ok(wire)
+    }
+}
+
+fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), ValueError> {
+    match produced {
+        Ok(DerivedOutput::Inline(fields)) => {
+            out.write_tag_u8(0);
+            out.write(&(fields.len() as u32))?;
+            fields.iter().try_for_each(|field| out.write(field))
+        }
+        Ok(DerivedOutput::Blob(bytes)) => {
+            out.write_tag_u8(1);
+            out.write(bytes)
+        }
+        Err(reason) => {
+            out.write_tag_u8(2);
+            out.write(reason)
+        }
+    }
+}
+
+fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
+    Ok(match input.read_tag_u8()? {
+        0 => {
+            let count: u32 = input.read()?;
+            let mut fields = Vec::with_capacity((count as usize).min(64));
+            for _ in 0..count {
+                fields.push(input.read::<Value>()?);
+            }
+            Ok(DerivedOutput::Inline(fields))
+        }
+        1 => Ok(DerivedOutput::Blob(input.read()?)),
+        2 => Err(input.read()?),
+        _ => {
+            return Err(ValueError::OutOfRange {
+                what: "derived output tag",
+            })
+        }
+    })
+}
+
+fn put_read(out: &mut ColumnWriter, read: &Read) -> Result<(), ValueError> {
+    match read {
+        Read::Row { key, present } => {
+            out.write_tag_u8(0);
+            out.write(key)?;
+            out.write(present)
+        }
+        Read::Range {
+            low,
+            high,
+            count,
+            newest,
+        } => {
+            out.write_tag_u8(1);
+            out.write(low)?;
+            out.write(high)?;
+            out.write(&(*count, *newest))
+        }
+    }
+}
+
+fn get_read(input: &mut ColumnReader<'_>) -> Result<Read, ValueError> {
+    Ok(match input.read_tag_u8()? {
+        0 => Read::Row {
+            key: input.read()?,
+            present: input.read()?,
+        },
+        1 => {
+            let (low, high) = (input.read()?, input.read()?);
+            let (count, newest) = input.read()?;
+            Read::Range {
+                low,
+                high,
+                count,
+                newest,
+            }
+        }
+        _ => {
+            return Err(ValueError::OutOfRange {
+                what: "derived read tag",
+            })
+        }
+    })
+}
+
+fn put_settled(out: &mut ColumnWriter, settled: &Settled) -> Result<(), ValueError> {
+    put_produced(out, &settled.value)?;
+    out.write(&(settled.changed, settled.tolerant))?;
+    out.write(&settled.anchor.is_some())?;
+    if let Some(anchor) = &settled.anchor {
+        put_produced(out, anchor)?;
+    }
+    out.write(&(settled.reads.len() as u32))?;
+    settled
+        .reads
+        .iter()
+        .try_for_each(|read| put_read(out, read))
+}
+
+fn get_settled(input: &mut ColumnReader<'_>) -> Result<Settled, ValueError> {
+    let value = get_produced(input)?;
+    let (changed, tolerant) = input.read()?;
+    let anchor = match input.read::<bool>()? {
+        true => Some(get_produced(input)?),
+        false => None,
+    };
+    let count: u32 = input.read()?;
+    let mut reads = Vec::with_capacity((count as usize).min(64));
+    for _ in 0..count {
+        reads.push(get_read(input)?);
+    }
+    Ok(Settled {
+        value,
+        changed,
+        tolerant,
+        anchor,
+        reads,
+    })
+}

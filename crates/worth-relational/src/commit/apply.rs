@@ -7,6 +7,7 @@ use worth_id::{BranchId, CommitId, HomeIncarnation, Stamp};
 use super::feed::feed_indexes;
 use super::record::{Advance, CommitRecord, Move, RootDelta};
 use super::root::{DbRoot, MAIN};
+use crate::constraints::drop_plane;
 use crate::effects::{effect_key, EffectIntent, EffectRecord, EffectState};
 use crate::git::{commit_id, transition, BranchRef, CommitNode, Movement, Snapshot};
 use crate::pages::Spilled;
@@ -94,10 +95,6 @@ pub(crate) fn apply(
             applied.effects = apply_home(&mut next, home, effects, (*branch, moved.clock), at)?;
             next.branches.insert(*branch, moved);
             let after = next.head(*branch)?;
-            if moved.head != reference.head {
-                next.derived
-                    .moved(*branch, moved.head, after.snapshot.derived.as_ref());
-            }
             applied.changes = diff_rows(
                 &before,
                 &after.snapshot.rows,
@@ -105,6 +102,19 @@ pub(crate) fn apply(
                 reference.head,
                 moved.head,
             )?;
+            if moved.head != reference.head {
+                match after.snapshot.derived.as_ref() {
+                    Some(kept) => next.derived.set(*branch, moved.head, kept.clone()),
+                    None if schema.derived().is_empty() => next.derived.forget(*branch),
+                    None => next.derived.rewound(
+                        schema,
+                        *branch,
+                        (reference.head, moved.head),
+                        (&before, &after.snapshot.rows),
+                        &applied.changes,
+                    )?,
+                }
+            }
             applied.branch = Some(*branch);
             applied.commit = Some(moved.head);
         }
@@ -149,6 +159,8 @@ pub(crate) fn apply(
                 .remove(branch)
                 .ok_or(Error::UnknownBranch(*branch))?;
             next.derived.forget(*branch);
+            let plane = drop_plane(&next.home_rows, *branch)?;
+            apply_home(&mut next, &plane, &[], (*branch, 0), at)?;
             if let Some(parent) = gone
                 .gesture_of
                 .and_then(|parent| next.branches.get_mut(&parent))
@@ -247,6 +259,8 @@ fn apply_commit(
     {
         root.branches.remove(&gesture);
         root.derived.forget(gesture);
+        let plane = drop_plane(&root.home_rows, gesture)?;
+        apply_home(root, &plane, &[], (gesture, 0), at)?;
     }
     root.branches.insert(commit.branch, moved);
     Ok((id, changes, effects))

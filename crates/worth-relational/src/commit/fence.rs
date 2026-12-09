@@ -8,13 +8,18 @@ use sha2::{Digest, Sha256};
 use worth_id::{BranchId, CommitId, Stamp};
 use worth_value::encode_column;
 
+use super::apply::changes_of;
 use super::probes::probes_hold;
-use super::record::{Advance, RootDelta};
+use super::record::{Advance, CommitRecord, RootDelta};
 use super::root::DbRoot;
 use super::seal::Prepared;
+use std::collections::BTreeSet;
+
+use crate::derived::{rebase_holds, Target};
 use crate::git::{BranchRef, Snapshot};
 use crate::kernel::{admit_commit, disjoint_deltas, Dependency, Verdict};
 use crate::rows::{RangeStamp, ReadCheck, ReadSet, RowKey, RowSpace};
+use crate::schema::Schema;
 use crate::{ConflictReason, Error};
 
 fn word(stamp: Option<Stamp>) -> u128 {
@@ -179,7 +184,42 @@ pub(crate) fn admit(
                 &prepared.probes.0,
                 &head.snapshot.indexes,
             )?;
+            derived_holds(
+                now,
+                (&prepared.probes.1, &prepared.settled),
+                record,
+                current,
+                &head.snapshot.rows,
+            )?;
             Ok(Some((delta, None)))
         }
+    }
+}
+
+/// Refuses a commit rebased onto a moved head when the head's derived
+/// graph would leave a target to settle that the commit did not settle
+/// itself, or when no state of the head was kept to tell.
+fn derived_holds(
+    now: &DbRoot,
+    (schema, settled): (&Schema, &BTreeSet<Target>),
+    record: &CommitRecord,
+    current: &BranchRef,
+    rows: &RowSpace,
+) -> Result<(), Error> {
+    if schema.derived().is_empty() {
+        return Ok(());
+    }
+    let changes = changes_of(rows, &record.writes)?;
+    let holds = match now
+        .derived
+        .kept_at(schema, record.branch, current.head, rows)?
+    {
+        Some(state) => rebase_holds(state, schema, rows, (&changes, current.clock + 1), settled)?,
+        None => false,
+    };
+    if holds {
+        Ok(())
+    } else {
+        Err(Error::Conflict(ConflictReason::ReadSetChanged))
     }
 }

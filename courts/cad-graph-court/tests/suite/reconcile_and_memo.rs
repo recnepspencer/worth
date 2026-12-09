@@ -239,3 +239,92 @@ fn a_memo_entry_is_not_reused_once_an_expiring_grant_has_lapsed() {
     let (after, tag) = memo();
     assert_eq!((after, tag), (Vec::new(), MemoTag::Produced));
 }
+
+const BRANCH_READ: EntityId = EntityId::new(TableId::new(98), 31, 0);
+
+fn exact(seed: u8) -> MemoRequest {
+    MemoRequest::new(RECIPE, [seed; 32], Reproducibility::Exact)
+}
+
+#[test]
+fn a_memo_entry_made_on_main_is_not_reused_on_a_fork_clamped_to_nothing() {
+    let court = Court::new();
+    let face = court.face(3);
+    court
+        .home
+        .act(MAIN, |tx| {
+            tx.set_principal(LIMITED, true)?;
+            tx.grant(&Grant::allow(
+                BRANCH_READ,
+                LIMITED,
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Branch(MAIN),
+            ))
+        })
+        .unwrap();
+    let clamped = court
+        .home
+        .fork_under(
+            MAIN,
+            worth_relational::DurabilityPolicy::PowerLossDurable,
+            worth_relational::ForkGrantCeiling::nothing(),
+        )
+        .unwrap();
+    let on = |branch| {
+        let view = court.home.view(branch, LIMITED).unwrap();
+        court
+            .home
+            .memoized(&view, exact(3), |view| tags(view, face))
+            .unwrap()
+    };
+    assert_eq!(on(MAIN), (vec![Value::Bool(true)], MemoTag::Produced));
+    assert_eq!(
+        on(clamped),
+        (Vec::new(), MemoTag::Produced),
+        "the fork sees nothing"
+    );
+}
+
+#[test]
+fn a_view_taken_before_a_revocation_never_poisons_the_memo_for_later_views() {
+    let court = Court::new();
+    let face = court.face(3);
+    let grant = court.admit(LIMITED, &[Ability::Read]);
+    let stale = court.home.view(MAIN, LIMITED).unwrap();
+    court.revoke(grant);
+    let produced = court
+        .home
+        .memoized(&stale, exact(4), |view| tags(view, face));
+    assert_eq!(
+        produced.unwrap(),
+        (vec![Value::Bool(true)], MemoTag::Produced)
+    );
+    let fresh = court.home.view(MAIN, LIMITED).unwrap();
+    let after = court
+        .home
+        .memoized(&fresh, exact(4), |view| tags(view, face));
+    assert_eq!(after.unwrap(), (Vec::new(), MemoTag::Produced));
+}
+
+#[test]
+fn a_historical_view_is_not_answered_from_an_entry_made_behind_an_earlier_head() {
+    let court = Court::new();
+    let face = court.face(3);
+    let at = court.home.branch(MAIN).unwrap().head();
+    let memo = || {
+        let view = court.home.view_at(MAIN, READER, at).unwrap();
+        court
+            .home
+            .memoized(&view, exact(5), |view| tags(view, face))
+            .unwrap()
+            .1
+    };
+    assert_eq!(memo(), MemoTag::Produced);
+    assert_eq!(memo(), MemoTag::Reused);
+    court.face(4);
+    assert_eq!(
+        memo(),
+        MemoTag::Produced,
+        "the head that fences the view moved"
+    );
+}

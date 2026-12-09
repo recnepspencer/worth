@@ -13,6 +13,10 @@ use crate::pages::{PagedTreeStore, Pages};
 use crate::Error;
 
 type Key = Vec<u8>;
+
+/// The `numbers` entry holding the next document number to hand out, so a
+/// number freed by a removed entity is never handed out again.
+const NEXT: EntityId = EntityId::new(worth_id::TableId::new(u32::MAX), u64::MAX, u32::MAX);
 pub(super) type PostingTree = Postings<Key, PagedTreeStore<(Key, u64), (), Count>>;
 pub(super) type NumberTree = PTree<EntityId, u64, Count, PagedTreeStore<EntityId, u64, Count>>;
 pub(super) type EntityTree = PTree<u64, EntityId, Count, PagedTreeStore<u64, EntityId, Count>>;
@@ -38,7 +42,8 @@ impl MultikeySlot {
         }
     }
 
-    /// Moves `entity`'s postings from the keys `before` to the keys `after`.
+    /// Moves `entity`'s postings from the keys `before` to the keys `after`;
+    /// an entity left with no keys gives up its document number.
     pub(super) fn update(
         &mut self,
         entity: EntityId,
@@ -51,8 +56,14 @@ impl MultikeySlot {
         let number = match self.numbers.get(&entity)? {
             Some(number) => *number,
             None => {
-                let number = self.entities.len() as u64;
-                self.numbers = self.numbers.insert(entity, number)?;
+                let number = match self.numbers.get(&NEXT)? {
+                    Some(next) => *next,
+                    None => self.entities.len() as u64,
+                };
+                self.numbers = self
+                    .numbers
+                    .insert(NEXT, number + 1)?
+                    .insert(entity, number)?;
                 self.entities = self.entities.insert(number, entity)?;
                 number
             }
@@ -61,6 +72,10 @@ impl MultikeySlot {
             .postings
             .remove(number, before.difference(after).cloned())?
             .add(number, after.difference(before).cloned())?;
+        if after.is_empty() {
+            self.numbers = self.numbers.remove(&entity)?;
+            self.entities = self.entities.remove(&number)?;
+        }
         Ok(())
     }
 
@@ -128,6 +143,9 @@ impl MultikeySlot {
         let (Some(low), Some(high)) = (ordered_bytes(low), ordered_bytes(high)) else {
             return Ok(Vec::new());
         };
+        if low > high {
+            return Ok(Vec::new());
+        }
         let mut numbers = BTreeSet::new();
         self.postings.tree().visit(
             (low, 0)..=(high, u64::MAX),

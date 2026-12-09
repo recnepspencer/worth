@@ -141,3 +141,33 @@ fn every_flag_of_a_branch_protection_survives_a_checkpoint_and_reopen() {
         "forbid_delete was lost"
     );
 }
+
+#[test]
+fn a_sandbox_that_forbids_merging_out_never_lands_on_an_open_main() {
+    let home = open(&RamDisk::new());
+    let (item, _) = home
+        .act(MAIN, |tx| {
+            let item = tx.create(ITEM, 1, SCOPE)?;
+            tx.put(item, VALUE, vec![Value::Int(0)])?;
+            Ok(item)
+        })
+        .unwrap();
+    let sandbox = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    home.set_sharing(
+        sandbox,
+        Sharing::Shared(BranchProtection::open().forbid_merge_as_source()),
+    )
+    .unwrap();
+    home.act(sandbox, |tx| tx.put(item, VALUE, vec![Value::Int(9)]))
+        .unwrap();
+    let refused = home.merge_branch(MAIN, sandbox, &worth_relational::MergeOptions::default());
+    assert!(
+        matches!(
+            refused,
+            Err(Error::Authz(worth_authz::Error::MergeAsSourceForbidden { branch })) if branch == sandbox
+        ),
+        "{refused:?}"
+    );
+    let main = home.begin(MAIN).unwrap().get(item, VALUE).unwrap();
+    assert_eq!(main, Some(vec![Value::Int(0)]), "nothing landed on main");
+}

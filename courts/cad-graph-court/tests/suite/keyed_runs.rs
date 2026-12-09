@@ -18,13 +18,13 @@ const ALICE: EntityId = EntityId::new(TableId::new(99), 7, 0);
 const BOB: EntityId = EntityId::new(TableId::new(99), 8, 0);
 
 fn run(principal: EntityId, key: u8, request: u8, issued: i64) -> KeyedRun {
-    KeyedRun {
-        branch: MAIN,
+    KeyedRun::new(
+        MAIN,
         principal,
-        key: [key; 32],
-        request: [request; 32],
-        issued: Timestamp::from_unix_micros(issued),
-    }
+        [key; 32],
+        [request; 32],
+        Timestamp::from_unix_micros(issued),
+    )
 }
 
 /// Runs a keyed bump of `face`'s tag by one, counting executions.
@@ -78,12 +78,11 @@ fn a_stated_precondition_is_part_of_the_request_a_key_is_bound_to() {
     let court = Court::new();
     court.admit(ALICE, &[Ability::Read, Ability::Write]);
     let face = court.face(1);
-    let keyed = run(ALICE, 3, 1, 10);
     let with_field = |expected: i64| {
+        let keyed = run(ALICE, 3, 1, 10).expect_field(face, TAG, 0, Some(Value::Int(expected)));
         court
             .home
             .run_with_key(keyed, |tx| {
-                tx.expect_field(face, TAG, 0, Some(Value::Int(expected)));
                 tx.put(face, TAG, vec![Value::Int(expected + 10)])
             })
             .unwrap()
@@ -102,9 +101,9 @@ fn a_keyed_run_started_inside_a_run_of_the_same_key_is_in_flight() {
     let mut inner = None;
     let outer = court
         .home
-        .run_with_key(keyed, |tx| {
+        .run_with_key(keyed.clone(), |tx| {
             let mut runs = 0;
-            inner = Some(bump(&court.home, keyed, face, &mut runs));
+            inner = Some(bump(&court.home, keyed.clone(), face, &mut runs));
             tx.put(face, TAG, vec![Value::Int(40)])
         })
         .unwrap();
@@ -155,6 +154,45 @@ fn a_key_issued_before_the_durable_watermark_with_no_receipt_is_unknown() {
     let fresh = bump(&court.home, run(ALICE, 8, 1, 60), face, &mut runs);
     assert!(matches!(fresh, KeyedOutcome::Executed(..)));
     assert_eq!(court.tag_of(face), Some(4));
+}
+
+#[test]
+fn a_replay_and_an_unknown_key_never_run_the_action() {
+    let court = Court::new();
+    court.admit(ALICE, &[Ability::Read, Ability::Write]);
+    let face = court.face(1);
+    let mut runs = 0;
+    bump(&court.home, run(ALICE, 9, 1, 10), face, &mut runs);
+    assert_eq!(runs, 1);
+    let replayed = bump(&court.home, run(ALICE, 9, 1, 10), face, &mut runs);
+    assert!(matches!(replayed, KeyedOutcome::Replayed { .. }));
+    let conflicted = bump(&court.home, run(ALICE, 9, 2, 10), face, &mut runs);
+    assert!(matches!(conflicted, KeyedOutcome::Conflict));
+    court
+        .home
+        .retire_keyed_runs(Timestamp::from_unix_micros(50))
+        .unwrap();
+    let unknown = bump(&court.home, run(ALICE, 10, 1, 20), face, &mut runs);
+    assert!(matches!(unknown, KeyedOutcome::IdempotencyUnknown));
+    assert_eq!(runs, 1, "only the first run executed the action");
+}
+
+#[test]
+fn an_identical_retry_of_a_fixed_id_insert_under_a_precondition_replays() {
+    let court = Court::new();
+    court.admit(ALICE, &[Ability::Read, Ability::Write]);
+    let face = court.face(1);
+    let fixed = EntityId::new(cad_graph_court::FACE, 777, 0);
+    let keyed = || run(ALICE, 11, 1, 10).expect_field(face, TAG, 0, Some(Value::Int(1)));
+    let insert = |tx: &mut worth_relational::Tx| {
+        tx.insert(fixed, 0, cad_graph_court::SCOPE)?;
+        tx.put(fixed, TAG, vec![Value::Int(5)])?;
+        tx.put(face, TAG, vec![Value::Int(2)])
+    };
+    let first = court.home.run_with_key(keyed(), insert).unwrap();
+    assert!(matches!(first, KeyedOutcome::Executed(..)));
+    let again = court.home.run_with_key(keyed(), insert).unwrap();
+    assert!(matches!(again, KeyedOutcome::Replayed { .. }), "{again:?}");
 }
 
 const STAMPER: u64 = 21;

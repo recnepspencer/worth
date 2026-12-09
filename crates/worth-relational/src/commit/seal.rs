@@ -19,7 +19,7 @@ use super::record::{Advance, CommitRecord, RootDelta};
 use super::stages::{check_effect_posture, discover_affected_scopes, CommitStage};
 use super::tx::Tx;
 use crate::constraints::{directory_key, Placement};
-use crate::derived::{settle_derived, DerivedReport};
+use crate::derived::{settle_derived, DerivedReport, Target};
 use crate::git::{BranchRef, Snapshot};
 use crate::rows::{LoggedWrite, ReadSet};
 use crate::schema::Schema;
@@ -45,6 +45,8 @@ pub(crate) struct Prepared {
     pub(crate) affected: usize,
     /// Spatial queries the action ran, and the schema to re-run them under.
     pub(crate) probes: (Vec<SpatialProbe>, Schema),
+    /// Every derived target the action settled on the head it began on.
+    pub(crate) settled: BTreeSet<Target>,
 }
 
 /// How a merge or adoption advances the branch, set by the operation that
@@ -84,9 +86,10 @@ pub(crate) fn seal(
         settled = settle_derived(&mut tx, &work, blobs)?.or(settled);
         tx.check()?;
     }
-    let (state, report) = settled.map_or((None, DerivedReport::default()), |(state, report)| {
-        (Some(state), report)
-    });
+    let (state, report, settled) = match settled {
+        Some((state, report, targets)) => (Some(state), report, targets),
+        None => (None, DerivedReport::default(), BTreeSet::new()),
+    };
     let writes = logged(&tx.rows.changes()?);
     let home = logged(&tx.home.changes()?);
     let effects = std::mem::take(&mut tx.effects);
@@ -131,6 +134,7 @@ pub(crate) fn seal(
         stages,
         affected: affected.len(),
         probes: (tx.probes.take(), tx.schema.clone()),
+        settled,
     })
 }
 
