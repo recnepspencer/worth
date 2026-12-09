@@ -6,7 +6,7 @@ use quote::quote;
 use syn::{DeriveInput, Error, Ident, Result};
 
 use crate::attr::{Attrs, Entry, Value};
-use crate::fields::{emit_row, named_fields, position, Field};
+use crate::fields::{emit_row, named_fields, persisted, position, Field};
 
 const ENTITY_KEYS: &str =
     "entity, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..])";
@@ -90,13 +90,13 @@ fn entity(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenStr
                     "write `group = [AspectA, AspectB]`",
                 ));
             };
-            if group.path.get_ident().is_none() {
+            let Some(group_ident) = group.path.get_ident() else {
                 return Err(Error::new(
                     group.span(),
                     "a one_of group is named by one lowercase word: `one_of(state = [Open, Closed])`",
                 ));
-            }
-            let name = group.key();
+            };
+            let name = persisted(group_ident);
             groups.push(quote! {
                 ::worth_query_decl::OneOfDecl::new(#name, &[#(<#aspects as ::worth_query_decl::WorthRow>::NAME),*])
             });

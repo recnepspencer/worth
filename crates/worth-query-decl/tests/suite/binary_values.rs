@@ -174,9 +174,10 @@ fn binary_value_maps_and_bounded_text_round_trip_and_refuse_overlong_input() {
         decode_column::<Inventory>(&trailing),
         Err(ValueError::TrailingBytes { extra: 1 })
     ));
-    let long = encode_column(&String::from("far too long"))
+    let mut long = encode_column(&String::from("far too long"))
         .expect("text encodes")
         .into_vec();
+    long[..8].copy_from_slice(&BoundedString::<8>::FINGERPRINT.wire_tag().to_le_bytes());
     assert!(matches!(
         decode_column::<BoundedString<8>>(&long),
         Err(ValueError::TooLarge {

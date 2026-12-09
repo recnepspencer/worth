@@ -37,7 +37,7 @@ pub(crate) fn emit(mut input: DeriveInput, attrs: &mut Attrs) -> Result<TokenStr
         .map(|param| param.ident.clone())
         .collect();
     let where_clause = input.generics.make_where_clause();
-    for param in params {
+    for param in &params {
         where_clause
             .predicates
             .push(parse_quote!(#param: ::worth_query_decl::WorthBinaryValue));
@@ -50,7 +50,18 @@ pub(crate) fn emit(mut input: DeriveInput, attrs: &mut Attrs) -> Result<TokenStr
         .params
         .is_empty()
         .then(|| quote!(const _: usize = <#ident as ::worth_query_decl::WorthBinaryValue>::MIN_WIRE_BYTES;));
+    // A stored field's identity is its Rust type's, so a type parameter of the
+    // field impl must itself be a storable field type: `Pair<String>` is a
+    // codec but not a column.
+    let mut field_generics = input.generics.clone();
+    let field_where = field_generics.make_where_clause();
+    for param in &params {
+        field_where
+            .predicates
+            .push(parse_quote!(#param: ::worth_query_decl::FieldType));
+    }
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let (field_impl_generics, _, field_where_clause) = field_generics.split_for_impl();
     let Codec {
         fingerprint,
         min_wire_bytes,
@@ -79,7 +90,7 @@ pub(crate) fn emit(mut input: DeriveInput, attrs: &mut Attrs) -> Result<TokenStr
                 #decode
             }
         }
-        impl #impl_generics ::worth_query_decl::FieldType for #ident #ty_generics #where_clause {
+        impl #field_impl_generics ::worth_query_decl::FieldType for #ident #ty_generics #field_where_clause {
             const SHAPE: ::worth_query_decl::FieldShape = ::worth_query_decl::FieldShape::atomic();
             const IDENTITY: ::worth_query_decl::TypeFingerprint = <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT;
             fn to_value(self) -> ::core::result::Result<::worth_query_decl::Value, ::worth_query_decl::Error> {

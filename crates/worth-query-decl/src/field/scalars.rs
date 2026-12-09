@@ -106,10 +106,10 @@ const SECRET: FieldShape = FieldShape::stored(ValueKind::Secret).disclosed(Field
 
 /// A sealed secret: rows disclose its summary. The summary cannot be
 /// written back; a write stores an envelope sealed through key custody.
-impl<T: WorthBinaryValue> FieldType for SecretField<T> {
+impl<T: FieldType + WorthBinaryValue> FieldType for SecretField<T> {
     const SHAPE: FieldShape = SECRET;
     const IDENTITY: TypeFingerprint =
-        TypeFingerprint::new("worth.secret_field", 1).field("plaintext", T::FINGERPRINT);
+        TypeFingerprint::new("worth.secret_field", 1).field("plaintext", T::IDENTITY);
 
     fn to_value(self) -> Result<Value, Error> {
         Err(Error::invalid(

@@ -1,13 +1,14 @@
 //! Field types admit only values they hold exactly, and row decoding names
 //! the field that refused.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
 
 use worth_query_decl::{
     decode_column, encode_column, BlobField, BoundedString, CanonicalF32, CanonicalF64, EntityId,
     EntityRef, Error, FieldPolicy, FieldType, IndexRef, InlineBytes, SecretEnvelope, SecretField,
-    SpatialBox, TypeFingerprint, Value, ValueError, ValueKind, WorthEntity, WorthManagedIndex,
-    WorthRow, WorthSchema,
+    SpatialBox, TypeFingerprint, Value, ValueError, ValueKind, WorthBinaryValue, WorthEntity,
+    WorthManagedIndex, WorthRow, WorthSchema,
 };
 
 #[derive(Debug, WorthSchema)]
@@ -159,6 +160,13 @@ fn field_type_secret_projection_and_envelope_share_a_stored_shape_not_an_identit
 
 /// Field handles are checked against this identity, so each pair here is a
 /// forgery `FieldRef::new` refuses (see `ui/forged_field_ref.rs`).
+/// A generic value whose identity must carry its parameter's bound.
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "acme.tag")]
+pub struct Tag<T> {
+    pub text: T,
+}
+
 #[test]
 fn field_type_identities_tell_apart_types_of_one_stored_shape() {
     fn id<T: FieldType>() -> TypeFingerprint {
@@ -173,6 +181,26 @@ fn field_type_identities_tell_apart_types_of_one_stored_shape() {
         (id::<CanonicalF32>(), id::<CanonicalF64>()),
         (id::<SpatialBox<2>>(), id::<SpatialBox<3>>()),
         (id::<Option<u16>>(), id::<u16>()),
+        (
+            id::<BTreeSet<BoundedString<16>>>(),
+            id::<BTreeSet<BoundedString<64>>>(),
+        ),
+        (
+            id::<BTreeMap<u16, InlineBytes<16>>>(),
+            id::<BTreeMap<u16, InlineBytes<64>>>(),
+        ),
+        (
+            id::<SecretField<BoundedString<16>>>(),
+            id::<SecretField<BoundedString<64>>>(),
+        ),
+        (
+            id::<BlobField<BoundedString<16>>>(),
+            id::<BlobField<BoundedString<64>>>(),
+        ),
+        (
+            id::<Tag<BoundedString<16>>>(),
+            id::<Tag<BoundedString<64>>>(),
+        ),
     ];
     for (left, right) in pairs {
         assert_ne!(

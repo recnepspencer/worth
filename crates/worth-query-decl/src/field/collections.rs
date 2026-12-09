@@ -8,7 +8,7 @@ use worth_value::{OrderedKey, TypeFingerprint, Value, WorthBinaryValue};
 use super::{decode_atomic, encode_atomic, FieldShape, FieldType};
 use crate::Error;
 
-impl<T: WorthBinaryValue + OrderedKey> FieldType for BTreeSet<T> {
+impl<T: FieldType + WorthBinaryValue + OrderedKey> FieldType for BTreeSet<T> {
     const SHAPE: FieldShape = FieldShape::atomic().multikey();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
@@ -22,7 +22,11 @@ impl<T: WorthBinaryValue + OrderedKey> FieldType for BTreeSet<T> {
 }
 
 /// The map's keys are its index keys; its values ride along.
-impl<K: WorthBinaryValue + OrderedKey, V: WorthBinaryValue> FieldType for BTreeMap<K, V> {
+impl<K, V> FieldType for BTreeMap<K, V>
+where
+    K: FieldType + WorthBinaryValue + OrderedKey,
+    V: FieldType + WorthBinaryValue,
+{
     const SHAPE: FieldShape = FieldShape::atomic().multikey();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 

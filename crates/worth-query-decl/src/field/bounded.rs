@@ -50,7 +50,10 @@ impl<const N: usize> fmt::Display for BoundedString<N> {
 }
 
 impl<const N: usize> WorthBinaryValue for BoundedString<N> {
-    const FINGERPRINT: TypeFingerprint = String::FINGERPRINT;
+    /// The bound is part of the layout's identity, so a value nesting
+    /// `BoundedString<16>` never decodes as one nesting `BoundedString<64>`.
+    const FINGERPRINT: TypeFingerprint =
+        bounded(TypeFingerprint::new("worth.bounded_string", 1), N);
     const MIN_WIRE_BYTES: usize = String::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
@@ -78,7 +81,7 @@ impl<const N: usize> OrderedKey for BoundedString<N> {
 
 impl<const N: usize> FieldType for BoundedString<N> {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Text).keyed().text();
-    const IDENTITY: TypeFingerprint = bounded(TypeFingerprint::new("worth.bounded_string", 1), N);
+    const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
     fn to_value(self) -> Result<Value, Error> {
         Ok(Value::Text(self.0))
@@ -121,7 +124,7 @@ impl<const N: usize> InlineBytes<N> {
 }
 
 impl<const N: usize> WorthBinaryValue for InlineBytes<N> {
-    const FINGERPRINT: TypeFingerprint = worth_value::InlineBytes::FINGERPRINT;
+    const FINGERPRINT: TypeFingerprint = bounded(TypeFingerprint::new("worth.inline_bytes", 1), N);
     const MIN_WIRE_BYTES: usize = worth_value::InlineBytes::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
@@ -145,7 +148,7 @@ impl<const N: usize> OrderedKey for InlineBytes<N> {
 
 impl<const N: usize> FieldType for InlineBytes<N> {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Bytes).keyed();
-    const IDENTITY: TypeFingerprint = bounded(TypeFingerprint::new("worth.inline_bytes", 1), N);
+    const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
     fn to_value(self) -> Result<Value, Error> {
         Ok(Value::Bytes(self.0))

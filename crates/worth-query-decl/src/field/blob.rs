@@ -68,7 +68,7 @@ impl<T: WorthBinaryValue> WorthBinaryValue for BlobField<T> {
     }
 }
 
-impl<T: WorthBinaryValue> FieldType for BlobField<T> {
+impl<T: FieldType + WorthBinaryValue> FieldType for BlobField<T> {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Blob);
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
