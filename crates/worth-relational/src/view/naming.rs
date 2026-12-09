@@ -9,10 +9,11 @@ use worth_value::PersistentNameId;
 use super::ReadView;
 use crate::constraints::out_key;
 use crate::naming::{
-    held_name, holder_key, lineage_key, resolve_raw, typed, EntityName, GroupName, LineageSource,
-    NameHolder, NameKind, NameSelection, OfGroup, PersistentName, Record, RelationEdge,
-    RelationName, ResolvedName,
+    holder_key, lineage_key, resolve_raw, typed, EntityName, GroupName, LineageSource, NameHolder,
+    NameKind, NameSelection, OfGroup, PersistentName, Record, RelationEdge, RelationName,
+    ResolvedName,
 };
+use crate::rows::NameHolderRow;
 use crate::Error;
 
 impl LineageSource for &ReadView {
@@ -85,7 +86,7 @@ impl ReadView {
         let Some(row) = self.rows().get(&key)? else {
             return Ok(None);
         };
-        let name = held_name(row.cell())?;
+        let name = NameHolderRow::decode(row.cell())?.name;
         let record = (&mut &*self).record(name)?;
         Ok(record
             .filter(|record| record.live && record.holder == holder)

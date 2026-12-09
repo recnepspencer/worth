@@ -8,7 +8,8 @@ use worth_value::{decode_column, encode_column};
 
 use super::body::{read_body, write_body};
 use super::codec::{Incoming, Outgoing, PageCodec};
-use super::{MemoKey, Pages};
+use super::node::digest;
+use super::Pages;
 use crate::Error;
 
 /// A value built in memory, or persisted behind a page and loaded on each
@@ -59,13 +60,14 @@ impl<T: PageCodec> PageCodec for Spilled<T> {
             Self::Cold { page, .. } => *page,
             Self::Resident(value) => {
                 let pages = out.pages();
-                let key = MemoKey::Address(Arc::as_ptr(value) as usize);
+                let mut inner = Outgoing::new(pages);
+                let body = encode_column(&value.wire(&mut inner)?)?.into_vec();
+                let links = inner.into_links();
+                let key = digest(&body, &links);
                 match pages.remembered(key) {
                     Some(page) => page,
                     None => {
-                        let mut inner = Outgoing::new(pages);
-                        let body = encode_column(&value.wire(&mut inner)?)?.into_vec();
-                        let page = write_body(pages.store(), &body, &inner.into_links())?;
+                        let page = write_body(pages.store(), &body, &links)?;
                         pages.persisted();
                         pages.remember(key, page);
                         page

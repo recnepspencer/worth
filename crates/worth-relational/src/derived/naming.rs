@@ -8,9 +8,10 @@ use worth_value::PersistentNameId;
 
 use super::reads::{DerivedReads, Unproduced};
 use crate::naming::{
-    held_name, holder_key, lineage_key, resolve_raw, typed, EntityName, LineageSource, NameHolder,
-    NameKind, NameSelection, PersistentName, Record, ResolvedName,
+    holder_key, lineage_key, resolve_raw, typed, EntityName, LineageSource, NameHolder, NameKind,
+    NameSelection, PersistentName, Record, ResolvedName,
 };
+use crate::rows::NameHolderRow;
 
 struct Tracked<'a, 'r, 'g>(&'a mut DerivedReads<'r, 'g>);
 
@@ -41,8 +42,9 @@ impl DerivedReads<'_, '_> {
         let Some(cell) = self.tracked(&key)? else {
             return Ok(None);
         };
-        let name =
-            held_name(&cell).map_err(|_| Unproduced::refused("a holder row does not decode"))?;
+        let name = NameHolderRow::decode(&cell)
+            .map(|row| row.name)
+            .map_err(|_| Unproduced::refused("a holder row does not decode"))?;
         let record = Tracked(self).record(name)?;
         Ok(record
             .filter(|record| record.live && record.holder == holder)

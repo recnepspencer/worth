@@ -16,10 +16,11 @@ use super::fault::signal;
 use super::parts::{Dirty, PartsTree};
 use super::persist::{Base, Read, Settled};
 use super::reads::DerivedReads;
-use crate::constraints::Placement;
 use crate::pages::PagedTreeStore;
 use crate::rows::RESERVED_CLUSTERS;
-use crate::rows::{RowChange, RowKey, RowSpace, RowVersion, Scope, SystemCluster, AUTHORED};
+use crate::rows::{
+    DirectoryRow, RowChange, RowKey, RowSpace, RowVersion, Scope, SystemCluster, AUTHORED,
+};
 use crate::schema::{DerivedOutput, Schema};
 use crate::Error;
 
@@ -268,7 +269,7 @@ pub(crate) fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>
     let directory = RowKey::cluster_range(Scope::Branch, SystemCluster::Directory.id());
     let mut corrupt = None;
     rows.scan(&directory, |key, row| {
-        if let Err(error) = Placement::decode(row.cell()) {
+        if let Err(error) = DirectoryRow::decode(row.cell()) {
             corrupt.get_or_insert(error);
         }
         for (decl, table) in tables.iter().enumerate() {

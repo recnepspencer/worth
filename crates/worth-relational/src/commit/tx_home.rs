@@ -11,7 +11,7 @@ use crate::constraints::{
     check_unreferenced, grant_cell, grant_key, membership_key, principal_cell, principal_key, Edge,
     RECORD_REFERENCE,
 };
-use crate::rows::{cell, RowKey, SystemCluster, NO_ITEM, PRESENCE};
+use crate::rows::{cell, ReferenceMarkerRow, RowKey, SystemCluster, NO_ITEM, PRESENCE};
 use crate::time::{schedule_key, Definition, ScheduleSpec};
 use crate::Error;
 
@@ -105,11 +105,12 @@ impl Tx {
         // The marker counts references, so a reference taken again after
         // an unreference still writes it and conflicts a racing deletion.
         let marker = reference_marker(record, self.branch);
-        let taken = match self.home.get(&marker)?.as_deref() {
-            Some([Value::UInt(taken)]) => *taken,
-            _ => 0,
+        let taken = match self.home.get(&marker)? {
+            Some(fields) => ReferenceMarkerRow::decode(&fields)?.taken,
+            None => 0,
         };
-        self.home.put(marker, cell(vec![Value::UInt(taken + 1)]))?;
+        let taken = taken + 1;
+        self.home.put(marker, ReferenceMarkerRow { taken }.cell())?;
         Edge {
             kind: RECORD_REFERENCE,
             from,

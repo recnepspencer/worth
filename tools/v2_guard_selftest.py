@@ -63,6 +63,45 @@ cases = [
  ("userland renamed json", 'packages/worth-review-pkg/Cargo.toml', '[dependencies]\n', '[dependencies]\njson = { package = "serde_json", version = "1" }\n', 'serde_json is banned behind the consumer facade'),
  ("inline warn", 'crates/worth-exec/src/budget.rs', '\nuse ', '\n#[inline]\npub fn big() {\n' + '    let _ = 1;\n'*26 + '}\nuse ', 'warning: crates/worth-exec/src/budget.rs:'),
 ]
+# Typed rows, sealed security structs, capability proofs, address identity.
+RAW = 'raw positional system-row access'
+SEALED = 'hides fields; name every field'
+cases += [
+ ("raw cell get", 'crates/worth-relational/src/view/fingerprint.rs', '\nuse ',
+  '\nfn grant_window(row: &RowVersion) -> bool { matches!(row.cell().get(6), Some(_)) }\nuse ', RAW),
+ ("raw cell index", 'crates/worth-relational/src/home/keyed.rs', '\nuse ',
+  '\nfn issued(row: &RowVersion) -> &Value { &row.cell()[2] }\nuse ', RAW),
+ ("sealed rest pattern", 'crates/worth-relational/src/constraints/authority.rs', '\nuse ',
+  '\nfn allows(fields: &[Value]) -> bool { matches!(GrantRow::decode(fields), Ok(GrantRow { allow: true, .. })) }\nuse ', SEALED),
+ ("sealed struct update", 'crates/worth-relational/src/constraints/branch_plane.rs', '\nuse ',
+  '\nfn open(row: BranchSharingRow) -> BranchSharingRow { BranchSharingRow { forbids_delete: false, ..row } }\nuse ', SEALED),
+ ("sealed proof pattern", 'crates/worth-authz/src/reauth/proof.rs', '\nuse ',
+  '\nfn nonce_of(proof: &FreshAuthProof) -> u64 { let FreshAuthProof { nonce, .. } = proof; *nonce }\nuse ', SEALED),
+ ("proof from trait", 'crates/worth-authz/src/reauth/proof.rs', '\nuse ',
+  '\npub fn forge(facts: &impl crate::FactReader) -> Result<FreshAuthProof, Error> { todo!() }\nuse ',
+  'from a borrowed trait argument'),
+ ("proof at caller clock", 'crates/worth-authz/src/reauth/proof.rs', 'impl FreshAuthProof {',
+  'impl FreshAuthProof {\n    pub fn mint(principal: EntityId, at: Timestamp) -> Self { todo!() }',
+  'at a caller-supplied instant'),
+ ("receipt at caller clock", 'crates/worth-relational/src/home/keyed.rs', '\nuse ',
+  '\npub fn issue(run: &KeyedRun, at: Timestamp) -> Option<IssueReceipt> { None }\nuse ',
+  'at a caller-supplied instant'),
+ ("address memo key", 'crates/worth-relational/src/pages/spill.rs', '\nuse ',
+  '\nfn memo_key(value: &Arc<Vec<u8>>) -> usize { Arc::as_ptr(value) as usize }\nuse ',
+  'pointer-address identity is banned'),
+ ("address from ref", 'crates/worth-relational/src/pages/node.rs', '\nuse ',
+  '\nfn leaf_key<T>(node: &T) -> usize { std::ptr::from_ref(node) as usize }\nuse ',
+  'pointer-address identity is banned'),
+ ("address into raw", 'crates/worth-relational/src/pages/spill.rs', '\nuse ',
+  '\nfn leak_key(value: Arc<Vec<u8>>) -> usize { Arc::into_raw(value) as usize }\nuse ',
+  'pointer-address identity is banned'),
+ ("address of field", 'crates/worth-relational/src/pages/node.rs', '\nuse ',
+  '\nfn field_key(node: &(u8, u8)) -> *const u8 { std::ptr::addr_of!(node.0) }\nuse ',
+  'pointer-address identity is banned'),
+ ("address past pin", 'crates/worth-expr/src/evaluation/compile.rs', '\nuse ',
+  '\nfn again(f: &Arc<u8>) -> usize { Arc::as_ptr(f) as usize }\nuse ',
+  'pointer-address identity is banned'),
+]
 fails = 0
 for label, rel, old, new, expect in cases:
     if rel is None:  # files planted beside the tree, and optionally a new workspace member
@@ -85,6 +124,14 @@ for label, rel, old, new, expect in cases:
     fails += not hit
     print(('KILLED ' if hit else 'SURVIVED ') + label + ('' if hit else '\n' + out[-600:]))
 assert ' 0 errors' in run()
+
+# The codec module owns positional layouts, so raw access there is no error.
+codec = P('crates/worth-relational/src/rows/codec/grant.rs'); codec_text = codec.read_text()
+codec.write_text(codec_text.replace('\nuse ', '\nfn third(row: &RowVersion) -> Option<&Value> { row.cell().get(3) }\nuse ', 1))
+codec_out = run(); codec.write_text(codec_text)
+codec_clean = RAW not in codec_out
+fails += not codec_clean
+print(('KILLED ' if codec_clean else 'SURVIVED ') + 'codec owns raw cells' + ('' if codec_clean else '\n' + codec_out[-600:]))
 
 # Blast radius follows declared dependencies: once worth-exec also declares
 # worth-id, worth-id gains exactly one dependent, and its blast grows by exactly

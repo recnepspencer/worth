@@ -5,7 +5,8 @@
 use worth_id::{EntityId, ScopeKey, TableId};
 
 use super::tx::Tx;
-use crate::constraints::{directory_key, locate, Placement};
+use crate::constraints::{directory_key, locate};
+use crate::rows::DirectoryRow;
 use crate::Error;
 
 impl Tx {
@@ -36,7 +37,7 @@ impl Tx {
         let mut found = Vec::new();
         let mut corrupt = false;
         self.rows
-            .scan(&range, |key, cell| match Placement::decode(cell) {
+            .scan(&range, |key, cell| match DirectoryRow::decode(cell) {
                 Ok(placement) => found.push((key.entity(), placement.scope)),
                 Err(_) => corrupt = true,
             })?;

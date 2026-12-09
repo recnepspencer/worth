@@ -1,6 +1,6 @@
 //! The integrity of a branch: the native graph laws, unique keys, exclusive
-//! groups, single-row invariants, the owned cascade and cross-branch
-//! reference counts. Checks run against the candidate at the end of every
+//! groups, single-row invariants, the owned cascade, referential integrity
+//! and cross-branch reference counts. Checks run against the candidate at the end of every
 //! batch stage and read through the draft, so the writer fence re-proves
 //! every fact they relied on.
 
@@ -8,6 +8,7 @@ mod authority;
 mod branch_plane;
 mod cascade;
 mod graph;
+mod integrity;
 mod laws;
 mod membership;
 mod references;
@@ -20,15 +21,13 @@ pub(crate) use authority::{
     grant_cell, grant_key, membership_key, principal_cell, principal_key, Facts,
 };
 pub use branch_plane::ForkGrantCeiling;
-pub(crate) use branch_plane::{
-    drop_plane, fork_plane, protection_cell, protection_flags, protection_key, protection_of,
-    protection_of_flags,
-};
+pub(crate) use branch_plane::{drop_plane, fork_plane, protection_key};
 pub(crate) use cascade::deletion_set;
 pub(crate) use graph::{
     all_edges, aspect_key, directory_key, in_range, locate, out_key, out_range, presence_key,
-    require, targets, Edge, Placement, RECORD_REFERENCE,
+    require, targets, Edge, RECORD_REFERENCE,
 };
+pub(crate) use integrity::{check_referential_integrity, stands};
 pub(crate) use membership::MembershipClosure;
 pub(crate) use references::check_unreferenced;
 pub(crate) use rules::check_shape;

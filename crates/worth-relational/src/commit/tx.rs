@@ -21,14 +21,14 @@ use super::root::DbRoot;
 use super::seal::Advancing;
 use crate::constraints::{
     aspect_key, check_shape, check_stage, directory_key, locate, presence_key, reclaim, require,
-    Facts, Placement,
+    Facts,
 };
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, Snapshot};
 use crate::home::Holder;
 use crate::indexes::IndexSet;
 use crate::naming::PostureCheck;
-use crate::rows::{cell, Committed, Draft, RowKey, Scope, RESERVED_CLUSTERS};
+use crate::rows::{cell, Committed, DirectoryRow, Draft, RowKey, Scope, RESERVED_CLUSTERS};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -164,7 +164,7 @@ impl Tx {
         if locate(&mut self.rows, entity)?.is_some() {
             return Err(Error::Schema("the entity already exists on this branch"));
         }
-        let placement = Placement { cluster, scope };
+        let placement = DirectoryRow { cluster, scope };
         self.rows.put(directory_key(entity), placement.cell())?;
         self.rows
             .put(presence_key(placement, entity), cell(Vec::new()))

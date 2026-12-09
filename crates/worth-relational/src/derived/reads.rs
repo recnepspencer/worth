@@ -15,8 +15,8 @@ use worth_signal::{AspectMask, Pending, Reads, SourceId};
 use worth_value::Value;
 
 use super::state::{Produced, RowStore};
-use crate::constraints::{aspect_key, directory_key, Placement};
-use crate::rows::{RowKey, RowVersion, Scope, NO_ITEM, RESERVED_CLUSTERS};
+use crate::constraints::{aspect_key, directory_key};
+use crate::rows::{DirectoryRow, RowKey, RowVersion, Scope, NO_ITEM, RESERVED_CLUSTERS};
 
 type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
 
@@ -69,11 +69,11 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     }
 
     /// Where `entity` lives on the branch, or `None` if it does not exist.
-    fn placement(&mut self, entity: EntityId) -> Result<Option<Placement>, Unproduced> {
+    fn placement(&mut self, entity: EntityId) -> Result<Option<DirectoryRow>, Unproduced> {
         let row = self
             .reads
             .row(self.source, &directory_key(entity), AspectMask::ALL)?;
-        row.map(|row| Placement::decode(row.cell()))
+        row.map(|row| DirectoryRow::decode(row.cell()))
             .transpose()
             .map_err(|_| Unproduced::refused("an entity directory row does not decode"))
     }

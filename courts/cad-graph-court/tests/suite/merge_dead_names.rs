@@ -189,3 +189,29 @@ fn reverting_the_relate_of_an_edge_named_since_is_a_conflict() {
     conflicted(parts.home.revert_commit(MAIN, related.commit().unwrap()), 1);
     assert!(!retired(&parts, name), "a refused revert changed nothing");
 }
+
+#[test]
+fn reapplying_an_undone_merge_that_named_an_edge_since_unrelated_is_a_conflict() {
+    let parts = Parts::new(blank());
+    let (from, to, edge) = linked(&parts);
+    let side = fork(&parts);
+    let (name, _) = name_edge(&parts, side, edge);
+    parts.parts(1);
+    let merged = parts
+        .home
+        .merge_branch(MAIN, side, &MergeOptions::default())
+        .unwrap();
+    parts.home.undo(MAIN).unwrap();
+    on(&parts, MAIN, |tx| tx.unrelate(LINK, from, to));
+    let reapplied = parts
+        .home
+        .reapply_undone_merge(MAIN, merged.commit().unwrap());
+    conflicted(reapplied, 1);
+    let mut tx = parts.home.begin(MAIN).unwrap();
+    assert_eq!(tx.targets(LINK, from).unwrap(), Vec::new());
+    let view = parts.home.view(MAIN, ADMIN).unwrap();
+    assert!(
+        view.resolve(name, NameSelection::Exact).is_err(),
+        "a refused reapply left the edge's name on MAIN"
+    );
+}

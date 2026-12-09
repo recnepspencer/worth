@@ -15,8 +15,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use worth_authz::{
-    Aggregate, AggregateValue, DisclosedField, DisclosedRow, Disclosure, FieldPolicy, Page,
-    PageCursor, RankedRow, RowFilter, RowOrder, RowShape,
+    Aggregate, AggregateValue, DisclosedField, DisclosedRow, Disclosure, FieldAccess, FieldPolicy,
+    Page, PageCursor, RankedRow, RowFilter, RowOrder, RowShape,
 };
 use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::Aabb;
@@ -317,10 +317,9 @@ impl ReadView {
                 };
                 let row = disclosure.row(at.row(), &shape)?;
                 let discloses = row.is_visible()
-                    && fields.clone().all(|field| {
-                        shape.policy(field) != Some(FieldPolicy::Secret)
-                            && row.field_mask().influence_bit(field)
-                    });
+                    && fields
+                        .clone()
+                        .all(|field| row.field_access(field) == FieldAccess::Observed);
                 if discloses {
                     kept.insert(entity);
                 }

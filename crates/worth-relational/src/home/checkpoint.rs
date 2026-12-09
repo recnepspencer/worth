@@ -138,8 +138,9 @@ impl WorthBinaryValue for Manifest {
 }
 
 /// Persists every resident node `root` reaches and answers its manifest
-/// body and links. Every flushed tree belongs to `root`, which the caller
-/// holds for the whole pass.
+/// body and links. Some flushed trees are built for the pass and dropped
+/// in it (each branch's derived parts); the content-keyed memo is what
+/// keeps their reused addresses from aliasing.
 fn flush(root: &DbRoot) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
     root.pages.flushing(|| {
         let mut out = Outgoing::new(&root.pages);

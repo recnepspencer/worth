@@ -5,12 +5,11 @@
 //! [`ForkGrantCeiling`] and every deny copied whole, and copies the
 //! source's protection, all in the fork's own root delta.
 
-use worth_authz::{BranchProtection, Grant, GrantEffect, GrantTarget, Rights};
+use worth_authz::{Grant, GrantEffect, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
-use worth_value::Value;
 
 use super::authority::{decode_grant, grant_cell, grant_key};
-use crate::rows::{cell, Cell, LoggedWrite, RowKey, RowSpace, SystemCluster, NO_ITEM};
+use crate::rows::{LoggedWrite, RowKey, RowSpace, SystemCluster, NO_ITEM};
 use crate::Error;
 
 /// The stand-in entity a branch's protection row is keyed by.
@@ -87,63 +86,6 @@ pub(crate) fn protection_key(branch: BranchId) -> RowKey {
         EntityId::new(PROTECTED_BRANCHES, branch.get(), 0),
         SchemaAspectId::new(0),
     )
-}
-
-/// Every flag of `protection`, in one fixed order: the one codec of a
-/// protection, for its home row, the WAL and the checkpoint alike.
-pub(crate) fn protection_flags(protection: BranchProtection) -> [bool; 7] {
-    [
-        protection.forbids_direct_writes(),
-        protection.requires_distinct_approver(),
-        protection.forbids_delete(),
-        protection.forbids_merge_as_source(),
-        protection.forbids_merge_into(),
-        protection.forbids_branch_from(),
-        protection.shares_workspace(),
-    ]
-}
-
-pub(crate) fn protection_cell(protection: BranchProtection) -> Cell {
-    cell(
-        protection_flags(protection)
-            .into_iter()
-            .map(Value::Bool)
-            .collect(),
-    )
-}
-
-/// The protection a protection row holds, every flag of it.
-pub(crate) fn protection_of(fields: &[Value]) -> Result<BranchProtection, Error> {
-    let mut set = [false; 7];
-    if fields.len() != set.len() {
-        return Err(Error::Corrupt("branch protection row"));
-    }
-    for (flag, value) in set.iter_mut().zip(fields) {
-        let Value::Bool(on) = value else {
-            return Err(Error::Corrupt("branch protection row"));
-        };
-        *flag = *on;
-    }
-    Ok(protection_of_flags(set))
-}
-
-/// The protection `set` holds, in [`protection_flags`]' order.
-pub(crate) fn protection_of_flags(set: [bool; 7]) -> BranchProtection {
-    let builders: [fn(BranchProtection) -> BranchProtection; 7] = [
-        BranchProtection::forbid_direct_writes,
-        BranchProtection::require_distinct_approver,
-        BranchProtection::forbid_delete,
-        BranchProtection::forbid_merge_as_source,
-        BranchProtection::forbid_merge_into,
-        BranchProtection::forbid_branch_from,
-        BranchProtection::share_workspace,
-    ];
-    set.iter()
-        .zip(builders)
-        .filter(|(on, _)| **on)
-        .fold(BranchProtection::open(), |protection, (_, set)| {
-            set(protection)
-        })
 }
 
 /// The home writes that give fork `to` the security plane of `from`.

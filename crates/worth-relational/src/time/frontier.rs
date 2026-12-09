@@ -9,7 +9,7 @@ use worth_signal::{Gate, MissedTicks, Temporal, TemporalState, Tick};
 use worth_value::Value;
 
 use super::schedule::Definition;
-use crate::rows::{cell, Cell, RowKey, SystemCluster};
+use crate::rows::{Cell, FrontierRow, RowKey, SystemCluster};
 use crate::Error;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -76,26 +76,34 @@ impl Frontier {
     }
 
     pub(crate) fn cell(&self) -> Cell {
-        cell(vec![
-            Value::UInt(self.activation),
-            Value::UInt(self.generation),
-            Value::UInt(self.fired),
-            Value::UInt(self.last_fired.map_or(0, |tick| tick + 1)),
-        ])
+        let Self {
+            activation,
+            generation,
+            fired,
+            last_fired,
+        } = *self;
+        FrontierRow {
+            activation,
+            generation,
+            fired,
+            last_fired,
+        }
+        .cell()
     }
 
-    pub(crate) fn decode(cell: &Cell) -> Result<Self, Error> {
-        match **cell {
-            [Value::UInt(activation), Value::UInt(generation), Value::UInt(fired), Value::UInt(last)] => {
-                Ok(Self {
-                    activation,
-                    generation,
-                    fired,
-                    last_fired: last.checked_sub(1),
-                })
-            }
-            _ => Err(Error::Corrupt("schedule frontier")),
-        }
+    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+        let FrontierRow {
+            activation,
+            generation,
+            fired,
+            last_fired,
+        } = FrontierRow::decode(fields)?;
+        Ok(Self {
+            activation,
+            generation,
+            fired,
+            last_fired,
+        })
     }
 
     /// The combinator state this frontier stands for. Only firing decisions

@@ -14,10 +14,10 @@
 //! their counts name those sets.
 
 use sha2::{Digest, Sha256};
-use worth_value::Value;
+use worth_value::Timestamp;
 
 use super::ReadView;
-use crate::rows::{RowKey, Scope, SystemCluster};
+use crate::rows::{GrantRow, RowKey, Scope, SystemCluster};
 use crate::Error;
 
 /// The 32-byte digest of what a view discloses.
@@ -65,13 +65,32 @@ impl ReadView {
         }
         let at = self.audience.at();
         let grants = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
-        // A grant's window is `start <= at < expiry`: fields 6 and 4.
-        let (mut started, mut lapsed) = (0u64, 0u64);
-        rows.scan(&grants, |_, row| {
-            let reached = |field| matches!(row.cell().get(field), Some(Value::Timestamp(instant)) if at >= *instant);
-            started += u64::from(reached(6));
-            lapsed += u64::from(reached(4));
+        // A grant's window is `start <= at < expiry`. Every other field of a
+        // grant row is named by the range stamps above; the window is the
+        // only part whose meaning moves with the instant. An unreadable
+        // grant row has no window to count, so it refuses the digest.
+        let (mut started, mut lapsed, mut unreadable) = (0u64, 0u64, None);
+        let reached = |bound: Option<Timestamp>| u64::from(bound.is_some_and(|bound| at >= bound));
+        rows.scan(&grants, |_, row| match GrantRow::decode(row.cell()) {
+            Ok(GrantRow {
+                id: _,
+                subject: _,
+                builtin: _,
+                allow: _,
+                expires_at,
+                custom: _,
+                valid_from,
+                parent: _,
+                delegable: _,
+            }) => {
+                started += reached(valid_from);
+                lapsed += reached(expires_at);
+            }
+            Err(error) => unreadable = Some(error),
         })?;
+        if let Some(error) = unreadable {
+            return Err(error);
+        }
         hash.update(started.to_le_bytes());
         hash.update(lapsed.to_le_bytes());
         Ok(DisclosureFingerprint(hash.finalize().into()))

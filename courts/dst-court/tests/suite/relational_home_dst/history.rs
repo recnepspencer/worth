@@ -1,0 +1,315 @@
+//! Branch history: forks under grant ceilings, merges (up to date,
+//! fast-forward, three-way and criss-cross), undo and redo by undo group,
+//! and cherry-pick and revert — each predicted exactly by the model,
+//! refusals included.
+
+use dst_court::Trace;
+use worth_authz::{Ability, BranchProtection, Rights};
+use worth_id::{BranchId, CommitId};
+use worth_relational::{DurabilityPolicy, Error, ForkGrantCeiling, MergeOptions, Sharing};
+
+use super::model::{changed, three_way, Branch, Effect, DIR, READ};
+use super::{attempt_after, commit_of, edits, Crash, Sim, UNSEEN, UNSEEN_BRANCH};
+
+pub(super) fn fork(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash> {
+    if sim.model.branches.len() >= 5 {
+        return edits::edit(sim, step, trace);
+    }
+    let from = sim.branch();
+    let (ceiling, kept, name) = match sim.rng.index(3) {
+        0 => (ForkGrantCeiling::inherit_all(), u8::MAX, "inherit_all"),
+        1 => (ForkGrantCeiling::nothing(), 0, "nothing"),
+        _ => (
+            ForkGrantCeiling::at_most(Rights::of(&[Ability::Read])),
+            READ,
+            "at_most(Read)",
+        ),
+    };
+    trace.op(step, format_args!("fork_under {from:?} ceiling={name}"));
+    let source = sim.model.branches[&from].clone();
+    let forbidden = source.protection.forbids_branch_from();
+    let forked = |model: &mut super::Model, id: BranchId| {
+        let branch = Branch {
+            head: source.head,
+            redo: None,
+            sharing: Sharing::Private,
+            group: 0,
+            protection: source.protection,
+        };
+        model.branches.insert(id, branch);
+        let grants = model.grants.branch.get(&from).cloned().unwrap_or_default();
+        let clamped = grants
+            .into_iter()
+            .map(|(grant, bits)| (grant, bits & kept))
+            .filter(|(_, bits)| *bits != 0)
+            .collect();
+        model.grants.branch.insert(id, clamped);
+    };
+    let mut after = sim.model.clone();
+    forked(&mut after, UNSEEN_BRANCH);
+    match attempt_after(
+        sim.home()
+            .fork_under(from, DurabilityPolicy::PowerLossDurable, ceiling),
+        &after,
+    )? {
+        Ok(id) if !forbidden => {
+            assert!(
+                !sim.model.branches.contains_key(&id),
+                "a fork reused live branch id {id:?}"
+            );
+            forked(&mut sim.model, id);
+            Ok(id)
+        }
+        Err(Error::Authz(worth_authz::Error::BranchFromForbidden { .. })) if forbidden => Ok(from),
+        other => panic!("fork (forbidden={forbidden}) answered {other:?}"),
+    }
+}
+
+fn other_branch(sim: &mut Sim, not: BranchId) -> Option<BranchId> {
+    let others: Vec<BranchId> = sim
+        .model
+        .branches
+        .keys()
+        .copied()
+        .filter(|branch| *branch != not)
+        .collect();
+    (!others.is_empty()).then(|| *sim.rng.pick(&others))
+}
+
+pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash> {
+    let target = sim.branch();
+    let Some(source) = other_branch(sim, target) else {
+        return edits::edit(sim, step, trace);
+    };
+    let (into, from) = (sim.model.head(target), sim.model.head(source));
+    let (bases, merged) = sim.model.plan_merge(into, from);
+    let (refs, src) = (&sim.model.branches[&target], &sim.model.branches[&source]);
+    let refused = src.protection.forbids_merge_as_source()
+        || refs.protection != BranchProtection::open()
+        || refs.sharing != Sharing::Private;
+    let (up_to_date, fast_forward) = (bases.contains(&from), bases.contains(&into));
+    trace.op(
+        step,
+        format_args!("merge {source:?} into {target:?} bases={} ff={fast_forward} utd={up_to_date} conflicts={} orphans={} refused={refused}", bases.len(), merged.conflicts.len(), merged.orphans),
+    );
+    let mut after = sim.model.clone();
+    if fast_forward && !up_to_date {
+        let reference = after.branches.get_mut(&target).expect("known");
+        (reference.head, reference.redo) = (from, None);
+    } else if !up_to_date {
+        after.advance(
+            target,
+            UNSEEN,
+            merged.rows.clone(),
+            Vec::new(),
+            None,
+            Some(from),
+        );
+    }
+    match attempt_after(
+        sim.home()
+            .merge_branch(target, source, &MergeOptions::default()),
+        &after,
+    )? {
+        Ok(receipt) if !refused && up_to_date => assert_eq!(
+            commit_of(&receipt),
+            Some(into),
+            "an up-to-date merge keeps the head"
+        ),
+        Ok(receipt) if !refused && fast_forward => {
+            assert_eq!(
+                commit_of(&receipt),
+                Some(from),
+                "a fast-forward moves the head to the source"
+            );
+            sim.model = after;
+        }
+        Ok(receipt) if !refused && merged.conflicts.is_empty() && merged.orphans == 0 => {
+            let id = commit_of(&receipt).expect("a merge commit");
+            sim.model
+                .advance(target, id, merged.rows, Vec::new(), None, Some(from));
+        }
+        Ok(receipt) => panic!(
+            "merge landed {:?} although refused={refused} conflicts={:?} orphans={}",
+            commit_of(&receipt),
+            merged.conflicts,
+            merged.orphans
+        ),
+        Err(Error::MergeConflicts { conflicts })
+            if !up_to_date && !fast_forward && !merged.conflicts.is_empty() =>
+        {
+            // An entity whose existence the bases disagree on conflicts on
+            // its DIR row and again on its system directory row.
+            let directory = merged
+                .conflicts
+                .iter()
+                .filter(|(_, aspect)| *aspect == DIR)
+                .count();
+            if merged.orphans == 0 {
+                assert_eq!(
+                    conflicts,
+                    merged.conflicts.len() + directory,
+                    "merge conflicts: model {:?}",
+                    merged.conflicts
+                );
+            }
+        }
+        Err(Error::Authz(_) | Error::Schema(_)) if refused => {}
+        // An aspect added to an entity the other side deleted conflicts;
+        // like any conflict, it is reported before a protection refusal.
+        Err(Error::MergeConflicts { .. }) if merged.orphans > 0 => {}
+        Err(error) => panic!(
+            "merge (refused={refused}, conflicts={:?}) refused: {error:?}",
+            merged.conflicts
+        ),
+    }
+    Ok(target)
+}
+
+pub(super) fn undo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash> {
+    let branch = sim.branch();
+    let span = sim.model.undo_span(branch);
+    let sent = span.as_ref().is_some_and(|(undone, _)| {
+        undone
+            .iter()
+            .flat_map(|commit| &sim.model.commits[commit].effects)
+            .any(|effect| sim.model.effects[effect].was_sent())
+    });
+    trace.op(
+        step,
+        format_args!(
+            "undo {branch:?} span={:?} sent={sent}",
+            span.as_ref().map(|(undone, _)| undone.len())
+        ),
+    );
+    let mut after = sim.model.clone();
+    if let Some((undone, to)) = span.as_ref().filter(|_| !sent) {
+        let reference = after.branches.get_mut(&branch).expect("known");
+        (reference.redo, reference.head) = (Some(reference.redo.unwrap_or(reference.head)), *to);
+        for effect in undone
+            .iter()
+            .flat_map(|commit| sim.model.commits[commit].effects.clone())
+        {
+            after.effects.insert(effect, Effect::Cancelled);
+        }
+    }
+    match (attempt_after(sim.home().undo(branch), &after)?, span) {
+        (Ok(_), Some(_)) if !sent => sim.model = after,
+        (Err(Error::EffectAlreadySent { .. }), Some(_)) if sent => {}
+        (Err(Error::NothingToUndo), None) => {}
+        (other, span) => panic!("undo (span={span:?}, sent={sent}) answered {other:?}"),
+    }
+    Ok(branch)
+}
+
+pub(super) fn redo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash> {
+    let branch = sim.branch();
+    let span = sim.model.redo_span(branch);
+    trace.op(
+        step,
+        format_args!(
+            "redo {branch:?} span={:?}",
+            span.as_ref().map(|(chain, _)| chain.len())
+        ),
+    );
+    let mut after = sim.model.clone();
+    if let Some((chain, to)) = &span {
+        let reference = after.branches.get_mut(&branch).expect("known");
+        let tip = reference.redo.expect("a redo span has a tip");
+        (reference.head, reference.redo) = (*to, (*to != tip).then_some(tip));
+        for effect in chain
+            .iter()
+            .flat_map(|commit| sim.model.commits[commit].effects.clone())
+        {
+            if after.effects[&effect] == Effect::Cancelled {
+                after.effects.insert(effect, Effect::Pending);
+            }
+        }
+    }
+    match (attempt_after(sim.home().redo(branch), &after)?, &span) {
+        (Ok(_), Some(_)) => sim.model = after,
+        (Err(Error::NothingToRedo), None) => {}
+        (other, span) => panic!("redo (span={span:?}) answered {other:?}"),
+    }
+    Ok(branch)
+}
+
+/// Cherry-picks (or reverts) a random commit that changed branch rows.
+pub(super) fn replay(
+    sim: &mut Sim,
+    step: usize,
+    trace: &mut Trace,
+    reverse: bool,
+) -> Result<BranchId, Crash> {
+    let branch = sim.branch();
+    let candidates: Vec<CommitId> = sim
+        .model
+        .commits
+        .iter()
+        .filter(|(_, node)| {
+            node.parents
+                .first()
+                .is_some_and(|parent| sim.model.commits[parent].rows != node.rows)
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    if candidates.is_empty() {
+        return edits::edit(sim, step, trace);
+    }
+    let commit = *sim.rng.pick(&candidates);
+    let node = &sim.model.commits[&commit];
+    let (before, after_rows) = (&*sim.model.commits[&node.parents[0]].rows, &*node.rows);
+    let keys = changed(before, after_rows);
+    let (base, source) = if reverse {
+        (after_rows, before)
+    } else {
+        (before, after_rows)
+    };
+    let merged = three_way(&[base], sim.model.rows(branch), source, &keys);
+    let name = if reverse {
+        "revert_commit"
+    } else {
+        "cherry_pick"
+    };
+    trace.op(
+        step,
+        format_args!(
+            "{name} {commit} onto {branch:?} keys={} conflicts={} orphans={}",
+            keys.len(),
+            merged.conflicts.len(),
+            merged.orphans
+        ),
+    );
+    let mut after = sim.model.clone();
+    after.advance(branch, UNSEEN, merged.rows.clone(), Vec::new(), None, None);
+    let result = if reverse {
+        sim.home().revert_commit(branch, commit)
+    } else {
+        sim.home().cherry_pick(branch, commit)
+    };
+    match attempt_after(result, &after)? {
+        Ok(receipt) if merged.conflicts.is_empty() && merged.orphans == 0 => {
+            sim.model
+                .land(branch, commit_of(&receipt), merged.rows, Vec::new(), None)
+        }
+        Ok(receipt) => panic!(
+            "{name} landed {:?} over conflicts {:?} / {} orphaned rows",
+            commit_of(&receipt),
+            merged.conflicts,
+            merged.orphans
+        ),
+        Err(Error::MergeConflicts { conflicts }) if !merged.conflicts.is_empty() => {
+            if merged.orphans == 0 {
+                assert_eq!(
+                    conflicts,
+                    merged.conflicts.len(),
+                    "{name} conflicts: model {:?}",
+                    merged.conflicts
+                );
+            }
+        }
+        Err(Error::MergeConflicts { .. }) if merged.orphans > 0 => {}
+        Err(error) => panic!("{name} refused: {error:?}"),
+    }
+    Ok(branch)
+}

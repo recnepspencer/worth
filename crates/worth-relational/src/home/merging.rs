@@ -13,12 +13,14 @@ use super::deleted::Deletions;
 use super::publish::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
-use crate::constraints::{directory_key, reclaim_merged, Facts, Placement};
+use crate::constraints::{directory_key, reclaim_merged, Facts};
 use crate::git::{
     merge_rows, reconcile_holders, BranchRef, CommitKind, MergeConflict, MergeSides, Resolutions,
     Sharing,
 };
-use crate::rows::{ClusterPolicy, MergeLaw, RowKey, RowRead, RowSpace, RESERVED_CLUSTERS};
+use crate::rows::{
+    ClusterPolicy, DirectoryRow, MergeLaw, RowKey, RowRead, RowSpace, RESERVED_CLUSTERS,
+};
 use crate::Error;
 
 /// How to merge: conflict choices, the plan the caller previewed, and who
@@ -237,7 +239,7 @@ impl Home {
             // source, so moving it across partitions needs both.
             for side in [rows.0, rows.1] {
                 if let Some(row) = side.get(&directory_key(entity))? {
-                    touched.insert(RowRef::new(entity, Placement::decode(row.cell())?.scope));
+                    touched.insert(RowRef::new(entity, DirectoryRow::decode(row.cell())?.scope));
                 }
             }
         }
