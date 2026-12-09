@@ -1,0 +1,223 @@
+//! Node identities and the specifications derived nodes are declared from.
+//!
+//! A [`FreshNode`] is a pure function of its reads; only it may name a
+//! [`RecipeId`] and so consult or fill a [`TierTwoCache`](crate::TierTwoCache).
+//! A [`HistoryNode`] also sees its own previous output, so its output is a
+//! fact about its history, not its inputs: it is materialized in its graph
+//! and never shared by content. An [`AsyncNode`] computes a request from its
+//! reads; its output is the result the host reports for that request. The
+//! type of the builder enforces the split.
+
+use std::fmt;
+use std::sync::Arc;
+
+use crate::graph::memo::RecipeId;
+use crate::graph::reads::{Pending, Reads};
+use crate::obligation::AsyncPolicy;
+use crate::time::Temporal;
+
+/// A node of a [`Graph`](crate::Graph): an input or a derived value.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct NodeId(u32);
+
+impl NodeId {
+    pub(crate) fn new(index: usize) -> Self {
+        Self(index as u32)
+    }
+
+    pub(crate) fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+impl fmt::Display for NodeId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "node {}", self.0)
+    }
+}
+
+/// When a derived node is brought up to date.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Settlement {
+    /// By [`Graph::settle_eager`](crate::Graph::settle_eager), after every
+    /// commit that may change it.
+    #[default]
+    Eager,
+    /// Only when read.
+    Lazy,
+}
+
+/// What a derived node's output is a function of.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EvaluationMode {
+    /// Its reads alone: equal reads give an equal output, wherever it runs.
+    Fresh,
+    /// Its reads and its own previous output.
+    HistoryDependent,
+    /// The result the host reports for the request its reads make.
+    Async,
+}
+
+/// What must hold before a derived node evaluates.
+pub enum Condition<V> {
+    /// Evaluate only while `holds` accepts the value of `node`; otherwise
+    /// keep the last output and ignore every other input until it does.
+    When { node: NodeId, holds: fn(&V) -> bool },
+    /// Evaluate only when the temporal combinator lets the clock through.
+    Temporal(Temporal),
+}
+
+impl<V> Clone for Condition<V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<V> Copy for Condition<V> {}
+
+impl<V> fmt::Debug for Condition<V> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::When { node, .. } => write!(formatter, "When({node})"),
+            Self::Temporal(temporal) => write!(formatter, "Temporal({temporal:?})"),
+        }
+    }
+}
+
+type FreshFn<K, V> = dyn Fn(&mut Reads<'_, K, V>) -> Result<V, Pending> + Send + Sync;
+type HistoryFn<K, V> = dyn Fn(&mut Reads<'_, K, V>, Option<&V>) -> Result<V, Pending> + Send + Sync;
+
+/// Shared, so a forked graph runs the same computations.
+#[derive(Clone)]
+pub(crate) enum Compute<K, V> {
+    Fresh(Arc<FreshFn<K, V>>),
+    History(Arc<HistoryFn<K, V>>),
+}
+
+/// Everything a derived node is declared with.
+#[derive(Clone)]
+pub(crate) struct Derived<K, V> {
+    pub(crate) compute: Compute<K, V>,
+    pub(crate) settlement: Settlement,
+    pub(crate) within: Option<fn(&V, &V) -> bool>,
+    pub(crate) condition: Option<Condition<V>>,
+    pub(crate) recipe: Option<RecipeId>,
+    /// The policy of an async node, whose computation makes its request.
+    pub(crate) asynchronous: Option<AsyncPolicy>,
+}
+
+impl<K, V> Derived<K, V> {
+    pub(crate) fn mode(&self) -> EvaluationMode {
+        match (&self.compute, self.asynchronous) {
+            (_, Some(_)) => EvaluationMode::Async,
+            (Compute::Fresh(_), None) => EvaluationMode::Fresh,
+            (Compute::History(_), None) => EvaluationMode::HistoryDependent,
+        }
+    }
+}
+
+/// A derived node, ready to add to a graph.
+pub struct NodeSpec<K, V>(pub(crate) Derived<K, V>);
+
+/// A pure derived node: its output is a function of what it reads.
+pub struct FreshNode<K, V>(Derived<K, V>);
+
+/// A derived node that also sees its own previous output.
+pub struct HistoryNode<K, V>(Derived<K, V>);
+
+/// A node whose output comes from outside the graph. Its computation makes
+/// a request from its reads; while any node reads it, the graph asks the
+/// host to run attempts on that request under its policy, and serves the
+/// result the host reports. Readers see it through
+/// [`Reads::serving`](crate::Reads::serving).
+pub struct AsyncNode<K, V>(Derived<K, V>);
+
+macro_rules! node_builder {
+    ($builder:ident) => {
+        impl<K, V> $builder<K, V> {
+            /// Settle only when read, not after every commit.
+            pub fn lazy(mut self) -> Self {
+                self.0.settlement = Settlement::Lazy;
+                self
+            }
+
+            /// Treat outputs `within` accepts against the last output beyond
+            /// tolerance as unchanged for readers that ask for tolerance.
+            /// Exact readers still see every change.
+            pub fn within(mut self, within: fn(&V, &V) -> bool) -> Self {
+                self.0.within = Some(within);
+                self
+            }
+
+            /// Evaluate only when `condition` lets it.
+            pub fn gated(mut self, condition: Condition<V>) -> Self {
+                self.0.condition = Some(condition);
+                self
+            }
+        }
+
+        impl<K, V> From<$builder<K, V>> for NodeSpec<K, V> {
+            fn from(builder: $builder<K, V>) -> Self {
+                NodeSpec(builder.0)
+            }
+        }
+    };
+}
+
+node_builder!(FreshNode);
+node_builder!(HistoryNode);
+
+fn derived<K, V>(compute: Compute<K, V>) -> Derived<K, V> {
+    Derived {
+        compute,
+        settlement: Settlement::Eager,
+        within: None,
+        condition: None,
+        recipe: None,
+        asynchronous: None,
+    }
+}
+
+impl<K, V> FreshNode<K, V> {
+    pub fn new<F>(compute: F) -> Self
+    where
+        F: Fn(&mut Reads<'_, K, V>) -> Result<V, Pending> + Send + Sync + 'static,
+    {
+        Self(derived(Compute::Fresh(Arc::new(compute))))
+    }
+
+    /// Share outputs with every node, in any graph holding the same cache,
+    /// that names `recipe` and reads equal values.
+    pub fn memoized(mut self, recipe: RecipeId) -> Self {
+        self.0.recipe = Some(recipe);
+        self
+    }
+}
+
+impl<K, V> HistoryNode<K, V> {
+    /// `compute` receives the node's previous output, if any.
+    pub fn new<F>(compute: F) -> Self
+    where
+        F: Fn(&mut Reads<'_, K, V>, Option<&V>) -> Result<V, Pending> + Send + Sync + 'static,
+    {
+        Self(derived(Compute::History(Arc::new(compute))))
+    }
+}
+
+impl<K, V> AsyncNode<K, V> {
+    pub fn new<F>(policy: AsyncPolicy, request: F) -> Self
+    where
+        F: Fn(&mut Reads<'_, K, V>) -> Result<V, Pending> + Send + Sync + 'static,
+    {
+        Self(Derived {
+            asynchronous: Some(policy),
+            ..derived(Compute::Fresh(Arc::new(request)))
+        })
+    }
+}
+
+impl<K, V> From<AsyncNode<K, V>> for NodeSpec<K, V> {
+    fn from(node: AsyncNode<K, V>) -> Self {
+        NodeSpec(node.0)
+    }
+}

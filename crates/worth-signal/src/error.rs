@@ -1,0 +1,119 @@
+//! The one way this crate refuses.
+
+use std::fmt;
+
+use worth_id::Stamp;
+
+use crate::graph::{NodeId, SourceId};
+use crate::time::Tick;
+
+/// Why a graph or delivery window refused an operation.
+/// A refused operation changes nothing, except that settlement keeps the
+/// nodes it settled before work ran out.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Error {
+    UnknownNode {
+        node: NodeId,
+    },
+    UnknownSource {
+        source: SourceId,
+    },
+    NotAnInput {
+        node: NodeId,
+    },
+    StaleStamp {
+        current: Stamp,
+        presented: Stamp,
+    },
+    ClockRegressed {
+        current: Tick,
+        presented: Tick,
+    },
+    /// Evaluating `node` needed its own output.
+    Cycle {
+        node: NodeId,
+    },
+    AspectLimit {
+        limit: u8,
+    },
+    NodeLimit {
+        limit: usize,
+    },
+    /// The settling work was cancelled or ran out of budget.
+    Work(worth_exec::Error),
+    /// A settlement named an attempt the obligation has moved past.
+    StaleAttempt {
+        current: Option<u64>,
+        presented: u64,
+    },
+    /// `node` is not an async node, so it has no obligation.
+    NotAsync {
+        node: NodeId,
+    },
+    /// One hydration carried two records for `node`.
+    DuplicateObligation {
+        node: NodeId,
+    },
+    /// A hydrated obligation record contradicts itself or the graph.
+    InvalidRecord {
+        node: NodeId,
+    },
+    UnknownSubscriber {
+        subscriber: u64,
+    },
+}
+
+impl From<worth_exec::Error> for Error {
+    fn from(error: worth_exec::Error) -> Self {
+        Self::Work(error)
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownNode { node } => write!(formatter, "{node} is not in this graph; use an id this graph returned"),
+            Self::UnknownSource { source } => {
+                write!(formatter, "source {source:?} is not in this graph; use an id this graph returned")
+            }
+            Self::NotAnInput { node } => {
+                write!(formatter, "{node} is derived and cannot be set; set the inputs it reads instead")
+            }
+            Self::StaleStamp { current, presented } => write!(
+                formatter,
+                "commit stamp {presented:?} is not after the graph revision {current:?}; commit with a newer stamp",
+            ),
+            Self::ClockRegressed { current, presented } => write!(
+                formatter,
+                "the clock cannot move back from {current:?} to {presented:?}; advance it monotonically",
+            ),
+            Self::Cycle { node } => {
+                write!(formatter, "{node} depends on its own output; break the cycle through an input")
+            }
+            Self::AspectLimit { limit } => {
+                write!(formatter, "a graph interns at most {limit} schema aspects; read the whole row instead")
+            }
+            Self::NodeLimit { limit } => write!(formatter, "a graph holds at most {limit} nodes"),
+            Self::Work(error) => write!(formatter, "settlement stopped: {error}"),
+            Self::StaleAttempt { current, presented } => write!(
+                formatter,
+                "attempt {presented} is no longer current (current: {current:?}); drop its result",
+            ),
+            Self::NotAsync { node } => {
+                write!(formatter, "{node} is not an async node; complete or hydrate only async nodes")
+            }
+            Self::DuplicateObligation { node } => {
+                write!(formatter, "the obligation of {node} was given twice; hydrate each node once")
+            }
+            Self::InvalidRecord { node } => write!(
+                formatter,
+                "the obligation record of {node} contradicts itself or the graph; hydrate only exported records",
+            ),
+            Self::UnknownSubscriber { subscriber } => {
+                write!(formatter, "subscriber {subscriber} is not subscribed to this window")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {}

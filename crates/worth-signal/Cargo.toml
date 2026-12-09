@@ -1,0 +1,19 @@
+[package]
+name = "worth-signal"
+description = "Pure reactive kernel: dependency-tracked derived values, glitch-free settlement, temporal gates, async obligations and bounded delivery."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-id.workspace = true
+worth-ptree.workspace = true
+worth-exec.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+name = "signal_equiv"
+version = "0.1.0"
+defaultTargets = ["SignalEquiv"]
+
+[[lean_lib]]
+name = "SignalEquiv"
