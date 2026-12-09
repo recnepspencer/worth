@@ -5,8 +5,14 @@
 //!
 //! A [`Work`] carries an [`ExecutionRequestPolicy`], an [`ExecutionBudget`]
 //! and a [`CancellationToken`]. Its ordered operations return, under
-//! `Automatic(N)`, exactly the results, first error and [`WorkLedger`] a
-//! `Serial` run returns.
+//! `Automatic(N)`, exactly the results, least-indexed error and
+//! [`WorkLedger`] (work and critical-path span) a `Serial` run returns;
+//! nested operations share the request's worker lease and run inline when it
+//! is full. Every refusal is an [`ExecutionStop`], apart from any domain
+//! refusal: request stops are latched past callbacks that ignore them, and a
+//! [`nested`](Work::nested) scope's [`NestedBudgetStop`] stays local. A
+//! [`ReductionTree`] keeps a reduction over keyed partitions current in
+//! `O(log P)` per edit, bit-identical whatever the edit order or policy.
 //!
 //! ```
 //! use std::num::NonZeroUsize;
@@ -31,10 +37,18 @@
 mod budget;
 mod cancellation;
 mod error;
+mod fork;
+mod lease;
+mod ledger;
+mod nested;
 mod ordered;
+mod reduction;
+mod speculate;
 mod work;
 
-pub use budget::{ChargedBytes, ExecutionBudget, ExecutionRequestPolicy, WorkLedger};
+pub use budget::{ChargedBytes, ExecutionBudget, ExecutionRequestPolicy};
 pub use cancellation::{CancellationSource, CancellationToken};
-pub use error::Error;
+pub use error::{Error, ExecutionStop, NestedBudgetStop};
+pub use ledger::WorkLedger;
+pub use reduction::{CanonicalBytes, PartitionId, Reduce, ReductionTree, Rereduced};
 pub use work::Work;

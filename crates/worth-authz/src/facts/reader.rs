@@ -35,6 +35,15 @@ pub trait FactReader {
     /// Every grant whose target is exactly `target`, expired ones included.
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>);
 
+    /// The grant row `id`, wherever it targets, so a delegated grant's
+    /// parent chain can be followed. Answering `None` withdraws every grant
+    /// delegated from it: a reader that cannot look grants up by id leaves
+    /// delegated grants granting nothing, which is safe.
+    fn grant(&self, id: EntityId) -> Option<Grant> {
+        let _ = id;
+        None
+    }
+
     /// Whether a deny grant may target a row of `scope`, or an entity a row of
     /// `scope` inherits from. When this is `false`, a scope-level decision
     /// holds for every row of the scope and partition summaries may be used

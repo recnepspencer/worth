@@ -2,9 +2,14 @@
 mod suite {
     mod budgets;
     mod cancellation;
+    mod execution_stops;
     mod fork_join;
     mod map_ordered;
+    mod nested_budgets;
     mod reduce;
+    mod reduction_tree;
+    mod span_accounting;
+    mod worker_lease;
 }
 
 use std::num::NonZeroUsize;

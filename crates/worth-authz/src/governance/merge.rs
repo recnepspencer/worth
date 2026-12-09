@@ -4,7 +4,9 @@
 use worth_id::{BranchId, EntityId};
 
 use super::branch::{require_on_rows, require_unprotected};
-use super::{BranchAuthorization, BranchOperation, BranchProtection};
+use super::{
+    require_distinct_recorded_actor, BranchAuthorization, BranchOperation, BranchProtection,
+};
 use crate::facts::{Ability, FactReader, GrantTarget, Rights, RowRef};
 use crate::rebac::{Access, Audience};
 use crate::Error;
@@ -131,11 +133,7 @@ impl<'a> RebacMergeGate<'a> {
             }
             return Ok(None);
         };
-        if approver == request.actor.principal() {
-            return Err(Error::ApproverNotDistinct {
-                principal: approver,
-            });
-        }
+        require_distinct_recorded_actor(approver, Some(request.actor.principal()))?;
         let audience = Audience::new(approver, target, request.actor.at());
         let access = self.authorization.active_access(facts, audience)?;
         require_on_branch(&access, Ability::Approve, target)?;

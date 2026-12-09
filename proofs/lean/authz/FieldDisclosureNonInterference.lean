@@ -13,13 +13,16 @@ visible rows may differ in every withheld field. Under that hypothesis the
 audience's view is identical, so every operation computed from the view is
 identical, and a commit touching only hidden inputs wakes no one.
 
-Mutant check: making `discloseField` show a sensitive field without
-`readSensitive`, or `disclose` keep a row without `read`, breaks
+Mutant check (`mutants.py`): making `discloseField` show a sensitive field
+without `readSensitive`, or `disclose` keep a row without `read`, breaks
 `field_noninterference` / `view_noninterference`; releasing a secret without
-`reveal` breaks `revealable_requires_read_and_reveal`.
+`reveal` breaks `revealable_requires_read_and_reveal`; letting a withheld
+optional field tell set from unset breaks `optional_withheld_hides_presence`;
+yielding an optional secret without `reveal` breaks
+`optional_secret_requires_reveal` and `optional_vector`.
 
-`tests/suite/lean_conformance.rs` runs the fixture below through production
-and compares with `pageOrderVector` and `aggregateVector`.
+`tests/suite/lean_conformance.rs` runs the fixtures below through production
+and compares with `pageOrderVector`, `aggregateVector` and `optionalVector`.
 -/
 
 namespace FieldDisclosureNonInterference
@@ -254,6 +257,90 @@ theorem hidden_commit_does_not_wake {schema : List Policy} {before after : List 
   simp [wakes, view_noninterference summary corr]
 
 end
+
+/-! ## Optional fields: present, absent or withheld
+
+Models `DisclosedOptional` and `RowDisclosure::optional`: a field the audience
+may observe discloses whether it is set; one it may not observe is withheld,
+set or not, so presence never leaks through a withheld field. -/
+
+inductive OptField where
+  | present (v : Nat)
+  | absent
+  | withheld
+  deriving DecidableEq, Repr
+
+/-- Whether `RowDisclosure::optional` lets a visible row's field through: a
+disclosed field, except a secret the audience may not reveal, which it sees
+only as a summary and so must not observe raw, set or unset. -/
+def observesOptional (r : Rights) : Policy → Bool
+  | .secret => r.reveal
+  | p => influences r p
+
+/-- `RowDisclosure::optional`: withheld on a hidden row, an undisclosed
+field, or a secret the audience may not reveal. -/
+def discloseOptional (r : Rights) (p : Policy) (o : Option Nat) : OptField :=
+  if r.read && observesOptional r p then
+    match o with
+    | some v => .present v
+    | none => .absent
+  else .withheld
+
+/-- Withheld exactly when the row is hidden or the field undisclosed. -/
+theorem optional_withheld_iff {r : Rights} {p : Policy} {o : Option Nat} :
+    discloseOptional r p o = .withheld ↔ (r.read && observesOptional r p) = false := by
+  cases h : (r.read && observesOptional r p) <;> cases o <;> simp [discloseOptional, h]
+
+/-- A withheld field does not depend on what it holds: set, unset, any value. -/
+theorem optional_withheld_hides_presence {r : Rights} {p : Policy}
+    (hidden : (r.read && observesOptional r p) = false) (o₁ o₂ : Option Nat) :
+    discloseOptional r p o₁ = discloseOptional r p o₂ := by
+  simp [discloseOptional, hidden]
+
+/-- Non-interference: options that agree wherever the audience may look
+disclose alike. -/
+theorem optional_noninterference {r : Rights} {p : Policy} {o₁ o₂ : Option Nat}
+    (agree : (r.read && observesOptional r p) = true → o₁ = o₂) :
+    discloseOptional r p o₁ = discloseOptional r p o₂ := by
+  cases h : (r.read && observesOptional r p)
+  · exact optional_withheld_hides_presence h o₁ o₂
+  · rw [agree h]
+
+/-- A secret the audience may not reveal is withheld, set or unset, read or not. -/
+theorem optional_secret_requires_reveal {r : Rights} (o : Option Nat)
+    (sealed : r.reveal = false) : discloseOptional r .secret o = .withheld := by
+  simp [discloseOptional, observesOptional, sealed]
+
+/-- `0` withheld, `1` absent, `2 + v` present `v`. -/
+def encodeOptional : OptField → Nat
+  | .withheld => 0
+  | .absent => 1
+  | .present v => 2 + v
+
+/-- One case per row: read, readSensitive, reveal, policy (`0` open, `1`
+sensitive, `2` secret), whether the field is set, and its value. -/
+def optionalCases : List (Nat × Nat × Nat × Nat × Nat × Nat) :=
+  [(1, 0, 0, 0, 1, 4), (1, 0, 0, 0, 0, 4), (1, 0, 0, 1, 1, 4), (1, 0, 0, 1, 0, 4),
+   (1, 1, 0, 1, 1, 9), (1, 1, 0, 1, 0, 9), (0, 0, 0, 0, 1, 4), (0, 1, 0, 1, 0, 4),
+   (1, 0, 0, 2, 1, 4), (1, 0, 0, 2, 0, 4), (1, 1, 0, 2, 1, 4), (1, 0, 1, 2, 1, 4),
+   (1, 0, 1, 2, 0, 4), (0, 0, 1, 2, 1, 4)]
+
+def decideOptionalCase (c : Nat × Nat × Nat × Nat × Nat × Nat) : Nat :=
+  let (read, sensitive, reveal, policy, set, value) := c
+  let rights : Rights := ⟨read == 1, sensitive == 1, reveal == 1⟩
+  let p : Policy := if policy == 2 then .secret else if policy == 1 then .sensitive else .open
+  encodeOptional (discloseOptional rights p (if set == 1 then some value else none))
+
+def optionalVector : Array Nat := #[6, 1, 0, 0, 11, 1, 0, 0, 0, 0, 0, 6, 1, 0]
+
+theorem optional_vector : optionalCases.map decideOptionalCase = optionalVector.toList := by
+  decide
+
+/-- Non-vacuity: a disclosed optional field does tell set from unset. -/
+theorem disclosed_optional_tells_presence :
+    discloseOptional ⟨true, true, false⟩ .sensitive (some 1) ≠
+      discloseOptional ⟨true, true, false⟩ .sensitive none := by
+  decide
 
 /-! ## Concrete fixture -/
 

@@ -3,11 +3,13 @@
 mod decision;
 mod engine;
 mod mask;
+mod optional;
 mod row;
 mod shape;
 
 pub use decision::RowDisclosure;
 pub use engine::Disclosure;
 pub use mask::FieldMask;
+pub use optional::DisclosedOptional;
 pub use row::{DisclosedField, DisclosedRow};
 pub use shape::{FieldPolicy, RowShape};

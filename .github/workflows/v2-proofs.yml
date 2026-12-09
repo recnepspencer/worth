@@ -175,3 +175,5 @@ jobs:
           python3 tools/quint/run_quint.py refute "$spec" RebacStaleRevocation safety --verify 4
       - name: Store models, mutants and recovery trace
         run: python3 proofs/quint/store/check_models.py
+      - name: Relational models, mutants and trace replays
+        run: python3 proofs/quint/relational/check_models.py

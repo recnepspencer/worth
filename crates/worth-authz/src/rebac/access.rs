@@ -71,7 +71,8 @@ impl<'a> Access<'a> {
 
     /// Every right the audience holds on `row`: allowed by a live grant on
     /// the row's entity, an entity it inherits from, its scope or the
-    /// audience's branch, less every right a live deny on any of them takes.
+    /// audience's branch, less every right a live deny on any of them takes
+    /// and every right a conflict-of-interest rule withholds.
     /// This visits every inherited entity; [`decide`](Self::decide) can stop
     /// sooner when only some rights matter.
     pub fn rights_on_row(&self, row: RowRef) -> Result<Rights, Error> {
@@ -138,11 +139,15 @@ impl<'a> Access<'a> {
             GrantTarget::Scope(scope),
             GrantTarget::Branch(self.audience.branch()),
         ]);
+        let conflictable = self.authorizer.policy().conflictable();
         if !tally.deny.intersect(needs).is_empty() {
             // A partition-wide deny reaches every row of the partition.
             PartitionAccess::Hidden
-        } else if tally.allow.covers(needs) && !self.authorizer.facts().scope_has_row_denies(scope)
+        } else if tally.allow.covers(needs)
+            && conflictable.intersect(needs).is_empty()
+            && !self.authorizer.facts().scope_has_row_denies(scope)
         {
+            // No row deny or conflict rule can withhold a needed right.
             PartitionAccess::Whole
         } else {
             PartitionAccess::PerRow
@@ -156,7 +161,26 @@ impl<'a> Access<'a> {
             GrantTarget::Scope(row.scope()),
             GrantTarget::Branch(self.audience.branch()),
         ]);
-        Ok(self.inherited_tally(row.entity())?.union(partition))
+        let inherited = self.inherited_tally(row.entity())?.union(partition);
+        Ok(inherited.with_conflict(self.conflicts_on(row.entity())))
+    }
+
+    /// The rights the policy's conflict-of-interest rules withhold on
+    /// `entity`: those of every rule whose relation leads from it straight
+    /// to one of the subjects.
+    pub(super) fn conflicts_on(&self, entity: EntityId) -> Rights {
+        let mut related = Vec::new();
+        let mut withheld = Rights::NONE;
+        for &(relation, rights) in self.authorizer.policy().conflict_rules() {
+            related.clear();
+            self.authorizer
+                .facts()
+                .related(entity, relation, &mut related);
+            if related.iter().any(|target| self.subjects.contains(target)) {
+                withheld = withheld.union(rights);
+            }
+        }
+        withheld
     }
 
     /// Folds every live grant on `targets` held by one of the subjects.
@@ -180,7 +204,13 @@ impl<'a> Access<'a> {
                     && grant.is_live_at(at)
                     && self.subjects.contains(&grant.subject())
             })
-            .fold(Tally::default(), |tally, grant| tally.with_grant(grant))
+            .fold(Tally::default(), |tally, grant| {
+                let rights = self
+                    .authorizer
+                    .delegated_rights(grant, at)
+                    .unwrap_or(Rights::NONE);
+                tally.with_rights(grant.effect(), rights)
+            })
     }
 }
 
