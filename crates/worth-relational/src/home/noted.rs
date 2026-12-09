@@ -46,7 +46,7 @@ pub enum ForkProtection {
     /// branching.
     Set(BranchProtection),
     /// A line of the source's own history: every branch grant and the
-    /// source's protection, unclamped. It copies nothing the source does
+    /// source's protection except `forbid_delete`, unclamped. It copies nothing the source does
     /// not already expose to the same principals, so a source that forbids
     /// branching still keeps its own history.
     HistoryLine,
@@ -59,6 +59,45 @@ pub struct ForkPlan {
     pub durability: DurabilityPolicy,
     pub ceiling: ForkGrantCeiling,
     pub protection: ForkProtection,
+}
+
+/// `protection` without `forbid_delete`: a history line keeps every
+/// other setting of its source, but retention and bookmark removal must
+/// be able to delete it.
+fn releasable(protection: BranchProtection) -> BranchProtection {
+    let mut kept = BranchProtection::open();
+    let flags: [(bool, fn(BranchProtection) -> BranchProtection); 6] = [
+        (
+            protection.forbids_direct_writes(),
+            BranchProtection::forbid_direct_writes,
+        ),
+        (
+            protection.requires_distinct_approver(),
+            BranchProtection::require_distinct_approver,
+        ),
+        (
+            protection.forbids_merge_as_source(),
+            BranchProtection::forbid_merge_as_source,
+        ),
+        (
+            protection.forbids_merge_into(),
+            BranchProtection::forbid_merge_into,
+        ),
+        (
+            protection.forbids_branch_from(),
+            BranchProtection::forbid_branch_from,
+        ),
+        (
+            protection.shares_workspace(),
+            BranchProtection::share_workspace,
+        ),
+    ];
+    for (set, apply) in flags {
+        if set {
+            kept = apply(kept);
+        }
+    }
+    kept
 }
 
 /// `writes` as one delta's home writes: the last write of each key wins,
@@ -111,7 +150,12 @@ impl Home {
                 false => plan.ceiling,
             };
             let mut home = fork_plane(&root.home_rows, from, branch, ceiling)?;
-            if let ForkProtection::Set(protection) = plan.protection {
+            let protection = match plan.protection {
+                ForkProtection::Inherit => None,
+                ForkProtection::Set(protection) => Some(protection),
+                ForkProtection::HistoryLine => Some(releasable(root.protection(from)?)),
+            };
+            if let Some(protection) = protection {
                 let row = (protection != BranchProtection::open())
                     .then(|| BranchSharingRow::of(protection).cell());
                 home.push(LoggedWrite::authored(protection_key(branch), row));

@@ -2,7 +2,8 @@
 //! undone future survives on its own line; redo asks for a choice when
 //! futures branch; lines and bookmarks switch in O(1) without moving any
 //! head; lines past `RecentSteps(n)` are deleted and answer a truncated
-//! boundary; listings show only readable lines; one
+//! boundary, even on a branch that forbids deletion; listings and
+//! bookmark lookups show only readable lines; one
 //! user's undo never freezes a shared branch for another; and moving
 //! history needs the same rights as writing.
 
@@ -176,6 +177,28 @@ fn lines_past_recent_steps_are_deleted_with_their_records_and_answer_a_truncated
 }
 
 #[test]
+fn a_branch_forbidding_deletion_still_prunes_its_lines_and_removes_its_bookmarks() {
+    let home = open_on(RamMedia::new(&RamDisk::new()), config().recent_steps(1));
+    let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let bolt = bolt(&session);
+    (home.governance())
+        .protect(MAIN, BranchProtection::open().forbid_delete())
+        .unwrap();
+    set_y(&session, bolt, 1);
+    for y in 10..15 {
+        session.history().undo().unwrap();
+        set_y(&session, bolt, y);
+        let live = session.history().lines().unwrap();
+        assert!(live.len() <= 1, "retention keeps one line: {live:?}");
+    }
+    session.history().bookmark("kept").unwrap();
+    session.history().remove_bookmark("kept").unwrap();
+    assert!(session.history().bookmarks().unwrap().is_empty());
+    let main = session.branches().protection(MAIN).unwrap();
+    assert!(main.forbids_delete(), "the branch itself stays protected");
+}
+
+#[test]
 fn lines_bookmarks_and_redo_choices_list_only_what_the_principal_may_read() {
     let (home, editor) = editor_home();
     let bolt = bolt(&editor);
@@ -235,12 +258,24 @@ fn a_principal_without_read_on_a_line_neither_checks_it_out_nor_follows_its_book
     let stranger = home
         .session(home.governance().register_principal(b"stranger").unwrap())
         .unwrap();
-    for refused in [
-        stranger.history().checkout_history(MAIN).map(|_| ()),
+    let refused = stranger.history().checkout_history(MAIN).map(|_| ());
+    assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+    for hidden in [
         stranger.history().goto_bookmark("before").map(|_| ()),
+        stranger.history().remove_bookmark("before"),
     ] {
-        assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+        let unknown = stranger.history().goto_bookmark("never").map(|_| ());
+        assert_eq!(
+            format!("{hidden:?}"),
+            format!("{unknown:?}"),
+            "a hidden bookmark reads as unknown"
+        );
     }
+    assert_eq!(
+        editor.history().bookmarks().unwrap().len(),
+        1,
+        "the refusals remove nothing"
+    );
     assert_eq!(
         stranger.branch().unwrap(),
         MAIN,

@@ -49,6 +49,17 @@ impl<'s, P> SessionUndo<'s, P> {
         core.require(line, self.session.principal(), Ability::Read)
     }
 
+    /// Bookmark `name` if the principal may read its pin; a bookmark
+    /// `bookmarks` hides answers as unknown, so its name cannot be probed.
+    fn visible_bookmark(&self, name: &str) -> Result<Bookmark, Error> {
+        self.session.core.admit()?;
+        let mark = history::bookmark(&self.session.core, name)?;
+        match self.session.readable(mark.pin)? {
+            true => Ok(mark),
+            false => Err(Error::UnknownBookmark),
+        }
+    }
+
     fn moved(&self, kind: TransactionKind, line: BranchId, receipt: &Receipt) -> Result<(), Error> {
         let actor = (kind, self.session.principal());
         journal::announce(&self.session.core, actor, line, receipt)
@@ -186,7 +197,7 @@ impl<'s, P> SessionUndo<'s, P> {
     pub fn remove_bookmark(&self, name: &str) -> Result<(), Error> {
         let core = &self.session.core;
         let _records = core.records.lock()?;
-        let mark = history::bookmark(core, name)?;
+        let mark = self.visible_bookmark(name)?;
         self.may_move(mark.origin)?;
         let mut note = RecordWrites::default();
         history::note_bookmark(&mut note, name, None, &history::bookmark_keys(core)?);
@@ -205,8 +216,7 @@ impl<'s, P> SessionUndo<'s, P> {
     /// bookmark nor any line's head moves.
     pub fn goto_bookmark(&self, name: &str) -> Result<HistoryStep, Error> {
         let core = &self.session.core;
-        let mark = history::bookmark(core, name)?;
-        self.may_read(mark.pin)?;
+        let mark = self.visible_bookmark(name)?;
         let durability = core.rel.branch(mark.pin)?.durability();
         let line = history::fork_line(core, mark.pin, mark.origin, durability)?;
         self.session.move_to(line)?;
