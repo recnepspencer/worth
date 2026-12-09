@@ -1,7 +1,6 @@
 //! A budgeted, cancellable unit of work and the operations that run under it.
 
 use std::cell::Cell;
-use std::sync::Arc;
 
 use crate::budget::{ChargedBytes, ExecutionBudget, ExecutionRequestPolicy};
 use crate::cancellation::CancellationToken;
@@ -35,7 +34,7 @@ pub struct Work {
     /// The ceilings of the nested scope this piece runs in, if any.
     nested: Option<ExecutionBudget>,
     cancellation: CancellationToken,
-    lease: Arc<WorkerLease>,
+    lease: WorkerLease,
     ledger: Cell<WorkLedger>,
     refused: Cell<bool>,
     stopped: Cell<Option<Error>>,
@@ -47,7 +46,7 @@ impl Work {
         budget: ExecutionBudget,
         cancellation: CancellationToken,
     ) -> Self {
-        let lease = Arc::new(WorkerLease::new(policy.max_workers().get()));
+        let lease = WorkerLease::new(policy.max_workers().get());
         let spawner = Spawner {
             budget,
             nested: None,
@@ -153,7 +152,7 @@ impl Work {
             budget: self.budget,
             nested: self.nested,
             cancellation: self.cancellation.clone(),
-            lease: Arc::clone(&self.lease),
+            lease: self.lease.clone(),
         }
     }
 
@@ -241,7 +240,7 @@ pub(crate) struct Spawner {
     budget: ExecutionBudget,
     nested: Option<ExecutionBudget>,
     cancellation: CancellationToken,
-    lease: Arc<WorkerLease>,
+    lease: WorkerLease,
 }
 
 impl Spawner {
