@@ -1,0 +1,780 @@
+// The composed lifecycle of one WORTH home across `worth-store`,
+// `worth-authz` and `worth-relational`: the close fence and its holder
+// census, durable commits and memory-only gestures, fork protection, the
+// ReBAC merge gate, S8-filtered live wakes, single-use step-up nonces,
+// the tier-two memo, and crash + reopen through WAL replay.
+//
+// One home, three branch slots (main, one fork, one gesture over main),
+// two rows (V, visible to the reader while granted; H, hidden from it),
+// two principals (the owner, with every right; the reader, a live
+// subscriber on main holding read and write on V only while granted), two
+// concurrent sessions of the owner and two concurrent step-up callers
+// presenting the same single-use proof.
+//
+// Assumptions & Code-Path Map
+//
+// System guarantee: `safety`, the conjunction of
+//   closedHasNoHolder     a closed home has no admitted session, pinned
+//                         view, subscription, in-flight claim or gesture;
+//   noLateAdmission       once the home began closing, no session, holder or
+//                         publication other than a drain is admitted;
+//   noHiddenWake          a commit wakes a subscriber only when it changed a
+//                         row that subscriber may observe (S8);
+//   singleUseNonce        a step-up proof is spent, and its secret revealed,
+//                         at most once, across concurrent callers and crashes;
+//   noUnauthorizedLanding a merge lands on a shared branch only with the
+//                         actor's read and write rights on every touched row;
+//   protectionHonored     a merge lands on a protected branch, or a fork of
+//                         one, only with an approver, and neither is deleted;
+//   answersFaithful       every answer, memoized or produced, equals a fresh
+//                         evaluation for its audience, before and after memo
+//                         eviction and crash.
+// Checked by `quint run` (random simulation) and by Apalache up to the step
+// bound stated in .github/workflows/v2-proofs.yml; Apalache is evidence only
+// up to that bound.
+//
+// Assumptions:
+//   A1 A holder is counted before the fence is checked, and the close takes
+//      its census under the writer lock after raising the fence:
+//      `Holder::admit` and `Home::close` (crates/worth-relational/src/home/
+//      close.rs), reached from `Home::begin` / `Home::begin_as`
+//      (home/mod.rs). Mutant `CloseFenceBypass` checks the fence first and
+//      counts after, so a close can seal between the two.
+//   A2 Every publication passes `Home::enter_writer` with `Fence::Normal`
+//      (refused once closing) except effect settlement and gesture
+//      cancellation, which use `Fence::Drain` (refused once sealed):
+//      `Home::publish` / `Home::publish_drain` (home/publish.rs),
+//      `Home::cancel_gesture` (home/git.rs), `Home::settle_effect`
+//      (home/effects.rs). Mutant `ClosingAdmitsPublications` refuses a
+//      `Fence::Normal` publication only once sealed, as a drain.
+//   A3 A live change wakes a watch only when the audience may observe a
+//      changed row across the two heads: `Home::notify_live`,
+//      `Home::disclosed_change`, `Home::observed_rows` (home/live.rs).
+//      Mutant `HiddenCommitWakes` wakes on any change on the branch.
+//   A4 A step-up spend writes the nonce row in the spending transaction and
+//      the commit fence re-checks that read, so two commits racing on one
+//      proof conflict: `Tx::spend_fresh_auth` (crates/worth-relational/src/
+//      commit/tx_home.rs) and `ReadView::step_up` (view/fresh_auth.rs).
+//      Mutant `NonceDoubleSpend` publishes the spend without the re-check.
+//   A5 The spend commits durably before the secret is revealed: the
+//      spent-nonce row is a home row published with the spending commit
+//      (worth-store `Store::append` with a syncing `Durability`,
+//      crates/worth-store/src/store.rs), and the reveal
+//      (`ReadView::reveal_field`, view/reveal.rs) follows the commit. Mutant
+//      `SpendNotDurable` spends in a memory-only commit, which a crash loses.
+//   A6 A fork receives its source's protection in the fork's own delta:
+//      `Home::fork_under` and `fork_plane` (home/git.rs). A protected branch
+//      here carries the profile `BranchProtection::require_distinct_approver`
+//      plus `forbid_delete` (crates/worth-authz/src/governance/
+//      protection.rs), enforced by `MergeGate::approval` and
+//      `Home::delete_branch`. Mutant `ForkProtectionLags` forks unprotected
+//      and copies the protection in a second publication, so the fork can be
+//      deleted (or merged into unapproved) in between.
+//   A7 The merge gate is skipped only for an open, private target:
+//      `Home::admit_merge` (home/merging.rs) and `MergeGate::admit`
+//      (crates/worth-authz/src/governance/branch.rs: read on the source and
+//      write at the target on every touched row, approval on a protected
+//      target). Mutant `MergeGateSkipsUnprotected` skips it for any
+//      unprotected target, shared or not.
+//   A8 A tier-two memo entry is keyed by the view's disclosure fingerprint as
+//      well as its inputs: `Home::memoized` / `memo_entry` (home/memo.rs).
+//      Mutant `MemoIgnoresDisclosure` keys by inputs alone.
+//   A9 Environment: a crash may strike between any two steps. Reopen
+//      (`Home::open_shared`, home/open.rs) replays the WAL records on media
+//      and moves to a new incarnation, so the dead process's sessions, views,
+//      subscriptions and in-flight claims are gone and the memo is cold. A
+//      memory-only frame (`Durability::MemoryOnly`, worth-store
+//      src/wal/tail.rs) reaches media only when a later syncing frame flushes
+//      the tail in LSN order, so a sync here persists the whole in-memory
+//      root, and a gesture dragged after the last sync is lost by a crash.
+//      Every publication of the root outside a gesture syncs. Effect claims
+//      are kept out of the replayed root: the census counts only claims of
+//      the current incarnation, so a reopen zeroes them either way. Row
+//      values cycle modulo 3.
+//   Reachability (`run_quint.py witness`, unmutated `Production`):
+//     witnessCloseRefusedThenClosed  a close refused with a holder live,
+//                                    then closed after its release;
+//     witnessGestureAdopted          two or more drags, then an adopt, with
+//                                    the adopt the gesture's only sync;
+//     witnessGestureCrashDropped     a dragged gesture lost by a crash;
+//     witnessHiddenCommitQuiet       a live, already woken subscriber not
+//                                    woken by a commit that changed only H;
+//     witnessReplayRefusedAtFence    two callers decided on one proof, one
+//                                    revealed, the other refused at the fence;
+//     witnessMemoWipeKeepsAnswer     an answer served before, produced again
+//                                    after the memo lost it, unchanged.
+//   Ghost state: `lateAdmission`, `closeRefused`, `closedAfterRefusal`,
+//   `reveals`, `fenceRefusals`, `wakes`, `hiddenWakes`, `last`, `answer`,
+//   `served`, `gesture`, the landing and deletion flags and `lastOp` only
+//   record history for the invariants and witnesses; no guard reads them.
+//
+// Modeled Rust paths:
+//   crates/worth-relational/src/home/close.rs: Holder::admit, Home::admit,
+//     Home::enter_writer, Home::census_of, Home::close, HolderCensus
+//   crates/worth-relational/src/home/mod.rs: Home::begin, Home::begin_as,
+//     Home::view, Home::commit / commit_checked
+//   crates/worth-relational/src/home/publish.rs: Home::publish,
+//     Home::publish_drain
+//   crates/worth-relational/src/home/git.rs: Home::fork, Home::fork_under,
+//     Home::begin_gesture, Home::cancel_gesture, Home::delete_branch
+//   crates/worth-relational/src/home/replay.rs: Home::adopt_gesture
+//   crates/worth-relational/src/home/merging.rs: Home::merge_branch,
+//     Home::admit_merge
+//   crates/worth-authz/src/governance/branch.rs: MergeGate::admit
+//   crates/worth-relational/src/home/live.rs: Home::subscribe,
+//     Home::notify_live, Home::disclosed_change, Home::observed_rows
+//   crates/worth-relational/src/view/fresh_auth.rs: ReadView::step_up
+//   crates/worth-relational/src/commit/tx_home.rs: Tx::spend_fresh_auth
+//   crates/worth-relational/src/home/memo.rs: Home::memoized, memo_entry
+//   crates/worth-relational/src/home/effects.rs: Home::claim_effect,
+//     Home::settle_effect
+//   crates/worth-relational/src/home/open.rs: Home::open_shared
+//   crates/worth-store/src/store.rs: Store::append (durability to need)
+//   crates/worth-store/src/wal/tail.rs: UnflushedWalTail (LSN-order flush)
+//
+// Unmodeled Rust paths (outside this model's boundary):
+//   row-level three-way merge, merge bases, fast-forward and graph laws
+//     beyond one fork pair (relational/SemanticGitVerify.qnt); undo, redo and
+//     effect cancellation (relational/WorkspaceUndo.qnt);
+//   `Home::cherry_pick`, `Home::revert_commit` and
+//     `Home::reapply_undone_merge` (home/replay.rs): they commit through
+//     `Home::commit` without `admit_merge`, so no source-read gate is modeled
+//     for them;
+//   ReBAC closure maintenance and deny dominance (Rebac.qnt), grant expiry,
+//     inheritance and the fork grant ceiling (`ForkGrantCeiling`);
+//   blob staging leases (`Home::stage_blob`, counted like a session here in
+//     spirit but not modeled), pinned-snapshot admission races (views are
+//     admitted atomically; the count-then-check order is modeled on
+//     sessions, which share `Holder::admit`), checkpoint failure inside
+//     `close`, WAL torn frames and double crashes (store/
+//     DoubleCrashRecovery.qnt), blob GC (store/BlobStagingGc.qnt);
+//   the worth-signal Tier-2 graph memo (crates/worth-signal/src/graph/
+//     memo.rs), obligations and debounce (AsyncAndTemporalLifecycle.qnt);
+//   step-up freshness windows, intent binding and proof principal checks
+//     (`AuthChallengePolicy::decide` in worth-authz): every proof here is
+//     fresh, bound and the owner's.
+//
+// Conformance: none yet. No Rust suite records an ITF trace of this
+// composed model; each sub-protocol's own model above carries the trace
+// replay for its crate. A composed trace test belongs in
+// crates/worth-relational/tests/suite/quint_traces.rs.
+module WholeSystemLifecycle {
+  const COUNT_BEFORE_FENCE: bool
+  const WAKE_ONLY_DISCLOSED: bool
+  const SPEND_FENCED: bool
+  const SPEND_DURABLE: bool
+  const FORK_ATOMIC: bool
+  const GATE_SHARED_TARGETS: bool
+  const MEMO_BOUND_TO_DISCLOSURE: bool
+  const NORMAL_FENCE_CHECKS_CLOSING: bool
+
+  pure val MAIN = 0
+  pure val FORK = 1
+  pure val GESTURE = 2
+  pure val CALLERS = Set(1, 2)
+  // The owner: every right on every row of every branch.
+  pure val OWNER = 1
+  // The reader: read and write on V only while granted; withheld H.
+  pure val READER = 2
+  pure val AUDIENCES = Set(OWNER, READER)
+  pure val VALUES = 3
+  // A field the audience may not observe.
+  pure val WITHHELD = -1
+
+  // One branch reference: whether it exists, its durability, protection
+  // (merges into it need an approver; it cannot be deleted), the protection
+  // a lagging fork still owes (mutant only), sharing (merges into it are gated
+  // even when open), the branch it is a gesture of (-1 for none), its two
+  // rows, and the merge base of its rows against main.
+  type Br = {
+    live: bool, durable: bool, prot: bool, owesProt: bool, shared: bool, gestureOf: int,
+    v: int, h: int, baseV: int, baseH: int,
+  }
+  // What WAL replay rebuilds: branches, the spent-nonce ledger, the grant.
+  type Root = { br: int -> Br, spent: bool, readerSeesV: bool }
+  type Answer = { aud: int, got: (int, int), want: (int, int), tag: str, hadPrior: bool, prior: (int, int) }
+  type Publish = { branch: int, changedV: bool, changedH: bool, woke: bool }
+  type Gesture = { drags: int, syncsAtBegin: int, adoptDrags: int, adoptSyncs: int, droppedDrags: int }
+
+  type St = {
+    phase: str,
+    // Session: "idle", "counted" (counted, fence not yet checked),
+    // "checked" (fence checked, not yet counted: the mutant's order),
+    // "active".
+    sessions: int -> str,
+    // Step-up caller: "idle" or "decided" (a pinned view allowed the proof).
+    views: int -> str,
+    subscribed: bool,
+    inFlight: int,
+    mem: Root,
+    disk: Root,
+    memo: (int, int, int, int) -> (int, int),
+    syncs: int,
+    // Ghosts.
+    lateAdmission: bool, closeRefused: bool, closedAfterRefusal: bool,
+    reveals: int, fenceRefusals: int,
+    wakes: int, hiddenWakes: int, last: Publish,
+    unauthorizedLanding: bool, unapprovedLanding: bool, protectedDeleted: bool,
+    answer: Answer, served: (int, int, int, int) -> (int, int),
+    gesture: Gesture,
+    lastOp: str,
+  }
+
+  pure val dead: Br = {
+    live: false, durable: true, prot: false, owesProt: false, shared: false, gestureOf: -1,
+    v: 0, h: 0, baseV: 0, baseH: 0,
+  }
+  pure val genesis: Root = {
+    br: Map(MAIN -> { ...dead, live: true, shared: true }, FORK -> dead, GESTURE -> dead),
+    spent: false,
+    readerSeesV: true,
+  }
+  pure val noAnswer: Answer = { aud: 0, got: (0, 0), want: (0, 0), tag: "none", hadPrior: false, prior: (0, 0) }
+  pure val noPublish: Publish = { branch: -1, changedV: false, changedH: false, woke: false }
+  pure val noGesture: Gesture = { drags: 0, syncsAtBegin: 0, adoptDrags: 0, adoptSyncs: 0, droppedDrags: 0 }
+
+  pure def bump(x: int): int = (x + 1) % VALUES
+
+  // ------------------------------------------------------------ disclosure
+
+  pure def mayObserveV(r: Root, aud: int): bool = aud == OWNER or r.readerSeesV
+  pure def mayObserveH(aud: int): bool = aud == OWNER
+
+  /// The rows of main `aud` may observe (`observed_rows`).
+  pure def project(r: Root, aud: int): (int, int) =
+    val main = r.br.get(MAIN)
+    (if (mayObserveV(r, aud)) main.v else WITHHELD, if (mayObserveH(aud)) main.h else WITHHELD)
+
+  /// What decides what `aud` may see: `ReadView::disclosure_fingerprint`.
+  pure def fingerprint(r: Root, aud: int): int =
+    if (aud == OWNER) 2 else if (r.readerSeesV) 1 else 0
+
+  // ------------------------------------------------------------ census
+
+  pure def counted(st: str): bool = st == "counted" or st == "active"
+
+  /// `Home::census_of`: every live holder by role.
+  pure def census(s: St): int =
+    CALLERS.filter(c => counted(s.sessions.get(c))).size()
+      + CALLERS.filter(c => s.views.get(c) == "decided").size()
+      + (if (s.subscribed) 1 else 0)
+      + s.inFlight
+      + (if (s.mem.br.get(GESTURE).live) 1 else 0)
+
+  pure def open(s: St): bool = s.phase == "open"
+
+  /// `Home::enter_writer(Fence::Normal)`: refused once closing (the mutant
+  /// refuses only once sealed, as `Fence::Drain` does).
+  pure def writable(s: St): bool = if (NORMAL_FENCE_CHECKS_CLOSING) open(s) else s.phase != "closed"
+
+  /// Records a publication or holder admitted after the fence was raised.
+  pure def late(before: St, after: St): St = { ...after, lateAdmission: after.lateAdmission or not(open(before)) }
+
+  // ------------------------------------------------------------ publication
+
+  /// A syncing publication of `r`: the WAL flushes in LSN order, so every
+  /// memory-only frame before it reaches media too.
+  pure def synced(s: St, r: Root, op: str): St = late(s, { ...s, mem: r, disk: r, syncs: s.syncs + 1, lastOp: op })
+
+  /// `Home::notify_live` for a publication on main changing V and/or H.
+  pure def notify(s: St, cv: bool, ch: bool): St =
+    val visible = cv and mayObserveV(s.mem, READER)
+    val woke = s.subscribed and (if (WAKE_ONLY_DISCLOSED) visible else (cv or ch))
+    {
+      ...s,
+      wakes: s.wakes + (if (woke) 1 else 0),
+      hiddenWakes: s.hiddenWakes + (if (woke and not(visible)) 1 else 0),
+      last: { branch: MAIN, changedV: cv, changedH: ch, woke: woke },
+    }
+
+  pure def withBranch(r: Root, b: int, br: Br): Root = { ...r, br: r.br.set(b, br) }
+
+  // ------------------------------------------------------------ state
+
+  var s: St
+
+  action init = s' = {
+    phase: "open",
+    sessions: CALLERS.mapBy(_ => "idle"),
+    views: CALLERS.mapBy(_ => "idle"),
+    subscribed: false,
+    inFlight: 0,
+    mem: genesis,
+    disk: genesis,
+    memo: Map(),
+    syncs: 0,
+    lateAdmission: false, closeRefused: false, closedAfterRefusal: false,
+    reveals: 0, fenceRefusals: 0,
+    wakes: 0, hiddenWakes: 0, last: noPublish,
+    unauthorizedLanding: false, unapprovedLanding: false, protectedDeleted: false,
+    answer: noAnswer, served: Map(),
+    gesture: noGesture,
+    lastOp: "open",
+  }
+
+  // ------------------------------------------------------------ sessions (A1)
+
+  pure def admitted(s: St, c: int): St = late(s, { ...s, sessions: s.sessions.set(c, "active") })
+
+  /// `Holder::admit`, first half: the count, in any phase.
+  action sessionCount(c: int): bool = all {
+    COUNT_BEFORE_FENCE,
+    s.sessions.get(c) == "idle",
+    s' = { ...s, sessions: s.sessions.set(c, "counted"), lastOp: "sessionCount" },
+  }
+
+  /// `Holder::admit`, second half: the fence; refused once closing.
+  action sessionFence(c: int): bool = all {
+    COUNT_BEFORE_FENCE,
+    s.sessions.get(c) == "counted",
+    s' = if (open(s)) { ...admitted(s, c), lastOp: "sessionFence" }
+         else { ...s, sessions: s.sessions.set(c, "idle"), lastOp: "sessionRefused" },
+  }
+
+  /// The mutant's first half: the fence before any count.
+  action sessionCheck(c: int): bool = all {
+    not(COUNT_BEFORE_FENCE),
+    s.sessions.get(c) == "idle",
+    open(s),
+    s' = { ...s, sessions: s.sessions.set(c, "checked"), lastOp: "sessionCheck" },
+  }
+
+  /// The mutant's second half: the count, whatever the close did meanwhile.
+  action sessionCountLate(c: int): bool = all {
+    not(COUNT_BEFORE_FENCE),
+    s.sessions.get(c) == "checked",
+    s' = { ...admitted(s, c), lastOp: "sessionCountLate" },
+  }
+
+  /// Dropping an uncommitted transaction returns its count.
+  action sessionDrop(c: int): bool = all {
+    s.sessions.get(c) == "active",
+    s' = { ...s, sessions: s.sessions.set(c, "idle"), lastOp: "sessionDrop" },
+  }
+
+  /// `Home::commit` of a session's writes on main or the fork: a syncing
+  /// publication through `Fence::Normal`; the session ends.
+  action sessionCommit(c: int, b: int, wv: bool, wh: bool): bool = {
+    val br = s.mem.br.get(b)
+    val after = { ...br, v: if (wv) bump(br.v) else br.v, h: if (wh) bump(br.h) else br.h }
+    val done = { ...s, sessions: s.sessions.set(c, "idle") }
+    val published = synced(done, withBranch(s.mem, b, after), "commit")
+    all {
+      s.sessions.get(c) == "active",
+      writable(s),
+      b == MAIN or b == FORK,
+      br.live,
+      wv or wh,
+      s' = if (b == MAIN) notify(published, wv, wh) else published,
+    }
+  }
+
+  // ------------------------------------------------------------ close (A1, A2)
+
+  /// `Home::close`, first half: raise the fence.
+  action closeRaise: bool = all {
+    open(s),
+    s' = { ...s, phase: "closing", lastOp: "closeRaise" },
+  }
+
+  /// `Home::close`, second half, under the writer lock: refuse with the
+  /// census while any holder is live, else seal, checkpoint and close.
+  action closeDecide: bool = all {
+    s.phase == "closing",
+    s' = if (census(s) > 0) { ...s, closeRefused: true, lastOp: "closeRefused" }
+         else { ...s, phase: "closed", disk: s.mem, closedAfterRefusal: s.closeRefused, lastOp: "closed" },
+  }
+
+  pure def restart(s: St, op: str): St = {
+    ...s,
+    phase: "open",
+    sessions: CALLERS.mapBy(_ => "idle"),
+    views: CALLERS.mapBy(_ => "idle"),
+    subscribed: false,
+    inFlight: 0,
+    mem: s.disk,
+    memo: Map(),
+    closeRefused: false,
+    closedAfterRefusal: false,
+    gesture: {
+      ...noGesture,
+      droppedDrags: if (s.mem.br.get(GESTURE).live and not(s.disk.br.get(GESTURE).live)) s.gesture.drags else 0,
+    },
+    lastOp: op,
+  }
+
+  /// `Home::open_shared` after a clean close.
+  action reopen: bool = all { s.phase == "closed", s' = restart(s, "reopen") }
+
+  /// A crash anywhere, then `Home::open_shared` replaying what reached media.
+  action crash: bool = s' = restart(s, "crash")
+
+  // ------------------------------------------------------------ other holders
+
+  action subscribe: bool = all {
+    open(s), not(s.subscribed),
+    s' = { ...s, subscribed: true, lastOp: "subscribe" },
+  }
+
+  action unsubscribe: bool = all {
+    s.subscribed,
+    s' = { ...s, subscribed: false, lastOp: "unsubscribe" },
+  }
+
+  action claimEffect: bool = all {
+    writable(s), s.inFlight == 0,
+    s' = late(s, { ...s, inFlight: 1, lastOp: "claimEffect" }),
+  }
+
+  /// `Home::settle_effect` through `Fence::Drain`.
+  action settleEffect: bool = all {
+    s.inFlight == 1, s.phase != "closed",
+    s' = { ...s, inFlight: 0, lastOp: "settleEffect" },
+  }
+
+  /// A grant change for the reader on V (revocation or re-grant).
+  action setReaderGrant(sees: bool): bool = all {
+    writable(s), s.mem.readerSeesV != sees,
+    s' = synced(s, { ...s.mem, readerSeesV: sees }, "grant"),
+  }
+
+  // ------------------------------------------------------------ gestures (A9)
+
+  /// `Home::begin_gesture`: a memory-only fork of main; no sync.
+  action beginGesture: bool = {
+    val main = s.mem.br.get(MAIN)
+    all {
+      open(s), not(s.mem.br.get(GESTURE).live),
+      s' = {
+        ...s,
+        mem: withBranch(s.mem, GESTURE, {
+          ...main, durable: false, owesProt: false, gestureOf: MAIN, baseV: main.v, baseH: main.h,
+        }),
+        gesture: { ...noGesture, syncsAtBegin: s.syncs },
+        lastOp: "beginGesture",
+      },
+    }
+  }
+
+  /// A commit on the gesture branch: memory-only, zero syncs.
+  action drag(wv: bool): bool = {
+    val g = s.mem.br.get(GESTURE)
+    all {
+      writable(s), g.live,
+      s' = late(s, {
+        ...s,
+        mem: withBranch(s.mem, GESTURE, if (wv) { ...g, v: bump(g.v) } else { ...g, h: bump(g.h) }),
+        gesture: { ...s.gesture, drags: s.gesture.drags + 1 },
+        lastOp: "drag",
+      }),
+    }
+  }
+
+  /// `Home::adopt_gesture`: the gesture's net change becomes one syncing
+  /// commit on main and the gesture closes in the same delta.
+  action adoptGesture: bool = {
+    val g = s.mem.br.get(GESTURE)
+    val main = s.mem.br.get(MAIN)
+    val gv = g.v != g.baseV
+    val gh = g.h != g.baseH
+    val conflict = (gv and main.v != g.baseV and main.v != g.v) or (gh and main.h != g.baseH and main.h != g.h)
+    val after = { ...main, v: if (gv) g.v else main.v, h: if (gh) g.h else main.h }
+    val r = withBranch(withBranch(s.mem, MAIN, after), GESTURE, dead)
+    val published = synced(s, r, "adopt")
+    all {
+      writable(s), g.live, not(conflict),
+      s' = {
+        ...notify(published, after.v != main.v, after.h != main.h),
+        gesture: { ...s.gesture, adoptDrags: s.gesture.drags, adoptSyncs: s.syncs + 1 - s.gesture.syncsAtBegin },
+      },
+    }
+  }
+
+  /// `Home::cancel_gesture` through `Fence::Drain`: memory-only.
+  action cancelGesture: bool = all {
+    s.mem.br.get(GESTURE).live, s.phase != "closed",
+    s' = { ...s, mem: withBranch(s.mem, GESTURE, dead), lastOp: "cancelGesture" },
+  }
+
+  // ------------------------------------------------------------ fork, protection, merge (A6, A7)
+
+  /// `Home::fork_under` from main: grants and protection in the fork's own
+  /// delta (the mutant leaves the protection owed to a second publication).
+  action fork: bool = {
+    val main = s.mem.br.get(MAIN)
+    val forked = {
+      ...main, durable: true, shared: false, gestureOf: -1, baseV: main.v, baseH: main.h,
+      prot: FORK_ATOMIC and main.prot, owesProt: not(FORK_ATOMIC) and main.prot,
+    }
+    all {
+      writable(s), not(s.mem.br.get(FORK).live),
+      s' = synced(s, withBranch(s.mem, FORK, forked), "fork"),
+    }
+  }
+
+  /// The mutant's second publication of the fork's protection.
+  action inheritProtection: bool = {
+    val f = s.mem.br.get(FORK)
+    all {
+      writable(s), f.live, f.owesProt,
+      s' = synced(s, withBranch(s.mem, FORK, { ...f, prot: true, owesProt: false }), "inheritProtection"),
+    }
+  }
+
+  /// `Home::delete_branch` of the fork: refused while it is protected.
+  action deleteFork: bool = {
+    val f = s.mem.br.get(FORK)
+    all {
+      writable(s), f.live, not(f.prot),
+      s' = { ...synced(s, withBranch(s.mem, FORK, dead), "deleteFork"), protectedDeleted: s.protectedDeleted or f.owesProt },
+    }
+  }
+
+  action protect(b: int): bool = {
+    val br = s.mem.br.get(b)
+    all {
+      writable(s), b == MAIN or b == FORK, br.live, not(br.prot),
+      s' = synced(s, withBranch(s.mem, b, { ...br, prot: true }), "protect"),
+    }
+  }
+
+  /// `Home::merge_branch` of `src` into `tgt` (main and the fork, either
+  /// way) by `actor`, approved or not: refused on a row both sides changed
+  /// since the base, a no-op when the source changed nothing, and admitted
+  /// through `admit_merge` / `MergeGate::admit` otherwise.
+  action merge(src: int, tgt: int, actor: int, approved: bool): bool = {
+    val f = s.mem.br.get(FORK)
+    val from = s.mem.br.get(src)
+    val into = s.mem.br.get(tgt)
+    val sv = from.v != f.baseV
+    val sh = from.h != f.baseH
+    val tv = sv and from.v != into.v
+    val th = sh and from.h != into.h
+    val conflict = (tv and into.v != f.baseV) or (th and into.h != f.baseH)
+    val rights = actor == OWNER or (not(th) and (not(tv) or s.mem.readerSeesV))
+    val gated = into.prot or (GATE_SHARED_TARGETS and into.shared)
+    val admitted = (not(into.prot) or approved) and (not(gated) or rights)
+    val landed = { ...into, v: if (tv) from.v else into.v, h: if (th) from.h else into.h }
+    val newBase = { ...f, baseV: if (tv) from.v else f.baseV, baseH: if (th) from.h else f.baseH }
+    val forkAfter = if (tgt == FORK) { ...landed, baseV: newBase.baseV, baseH: newBase.baseH } else newBase
+    val r0 = withBranch(s.mem, tgt, landed)
+    val r = withBranch(r0, FORK, if (tgt == FORK) forkAfter else { ...r0.br.get(FORK), baseV: newBase.baseV, baseH: newBase.baseH })
+    val published = {
+      ...synced(s, r, "merge"),
+      unauthorizedLanding: s.unauthorizedLanding or (into.shared and not(rights)),
+      unapprovedLanding: s.unapprovedLanding or ((into.prot or into.owesProt) and not(approved)),
+    }
+    all {
+      writable(s), f.live,
+      (src == FORK and tgt == MAIN) or (src == MAIN and tgt == FORK),
+      tv or th, not(conflict), admitted,
+      s' = if (tgt == MAIN) notify(published, tv, th) else published,
+    }
+  }
+
+  // ------------------------------------------------------------ step-up (A4, A5)
+
+  /// `ReadView::step_up` on a pinned view: allowed only while the proof's
+  /// nonce is unspent at the view's root.
+  action stepUpDecide(c: int): bool = all {
+    open(s), s.views.get(c) == "idle", not(s.mem.spent),
+    s' = { ...s, views: s.views.set(c, "decided"), lastOp: "stepUpDecide" },
+  }
+
+  /// `Tx::spend_fresh_auth` and its commit, then the reveal: a commit whose
+  /// re-checked nonce read changed conflicts at the fence.
+  action stepUpSpend(c: int): bool = {
+    val done = { ...s, views: s.views.set(c, "idle") }
+    val spent = { ...s.mem, spent: true }
+    all {
+      writable(s), s.views.get(c) == "decided",
+      s' = if (SPEND_FENCED and s.mem.spent)
+             { ...done, fenceRefusals: s.fenceRefusals + 1, lastOp: "spendRefused" }
+           else if (SPEND_DURABLE) { ...synced(done, spent, "spend"), reveals: s.reveals + 1 }
+           else late(s, { ...done, mem: spent, reveals: s.reveals + 1, lastOp: "spend" }),
+    }
+  }
+
+  action stepUpRelease(c: int): bool = all {
+    s.views.get(c) == "decided",
+    s' = { ...s, views: s.views.set(c, "idle"), lastOp: "stepUpRelease" },
+  }
+
+  // ------------------------------------------------------------ tier-two memo (A8)
+
+  /// `Home::memoized` over a view of main for `aud`.
+  action query(aud: int): bool = {
+    val main = s.mem.br.get(MAIN)
+    val want = project(s.mem, aud)
+    val fp = fingerprint(s.mem, aud)
+    val key = if (MEMO_BOUND_TO_DISCLOSURE) (aud, fp, main.v, main.h) else (0, 0, main.v, main.h)
+    val truth = (aud, fp, main.v, main.h)
+    val hit = s.memo.keys().contains(key)
+    val got = if (hit) s.memo.get(key) else want
+    val hadPrior = s.served.keys().contains(truth)
+    all {
+      open(s),
+      s' = {
+        ...s,
+        memo: if (hit) s.memo else s.memo.put(key, want),
+        served: s.served.put(truth, want),
+        answer: {
+          aud: aud, got: got, want: want, tag: if (hit) "Reused" else "Produced",
+          hadPrior: hadPrior, prior: if (hadPrior) s.served.get(truth) else (0, 0),
+        },
+        lastOp: "query",
+      },
+    }
+  }
+
+  /// Eviction of every tier-two entry.
+  action evictMemo: bool = all {
+    s.memo.keys().size() > 0,
+    s' = { ...s, memo: Map(), lastOp: "evictMemo" },
+  }
+
+  // ------------------------------------------------------------ system
+
+  action step = {
+    nondet c = CALLERS.oneOf()
+    nondet b = Set(MAIN, FORK).oneOf()
+    nondet wv = Set(true, false).oneOf()
+    nondet wh = Set(true, false).oneOf()
+    nondet aud = AUDIENCES.oneOf()
+    nondet approved = Set(true, false).oneOf()
+    any {
+      sessionCount(c), sessionFence(c), sessionCheck(c), sessionCountLate(c), sessionDrop(c),
+      sessionCommit(c, b, wv, wh),
+      closeRaise, closeDecide, reopen, crash,
+      subscribe, unsubscribe, claimEffect, settleEffect, setReaderGrant(wv),
+      beginGesture, drag(wv), adoptGesture, cancelGesture,
+      fork, inheritProtection, deleteFork, protect(b),
+      merge(b, 1 - b, aud, approved),
+      stepUpDecide(c), stepUpSpend(c), stepUpRelease(c),
+      query(aud), evictMemo,
+    }
+  }
+
+  // ------------------------------------------------------------ properties
+
+  val closedHasNoHolder = s.phase == "closed" implies and {
+    CALLERS.forall(c => s.sessions.get(c) != "active" and s.sessions.get(c) != "checked"),
+    CALLERS.forall(c => s.views.get(c) == "idle"),
+    not(s.subscribed),
+    s.inFlight == 0,
+    not(s.mem.br.get(GESTURE).live),
+  }
+  val noLateAdmission = not(s.lateAdmission)
+  val noHiddenWake = s.hiddenWakes == 0
+  val singleUseNonce = s.reveals <= 1
+  val noUnauthorizedLanding = not(s.unauthorizedLanding)
+  val protectionHonored = not(s.unapprovedLanding) and not(s.protectedDeleted)
+  val answersFaithful = s.answer.got == s.answer.want
+  val safety = and {
+    closedHasNoHolder, noLateAdmission, noHiddenWake, singleUseNonce,
+    noUnauthorizedLanding, protectionHonored, answersFaithful,
+  }
+
+  /// A close was refused while a holder was live, and the home then closed
+  /// once that holder left.
+  val witnessCloseRefusedThenClosed = s.phase == "closed" and s.closedAfterRefusal
+  /// A gesture dragged at least twice, then adopted, the adopt being the
+  /// only sync since the gesture began.
+  val witnessGestureAdopted = s.lastOp == "adopt" and s.gesture.adoptDrags >= 2 and s.gesture.adoptSyncs == 1
+  /// A dragged gesture that no sync carried to media, lost by a crash.
+  val witnessGestureCrashDropped = s.lastOp == "crash" and s.gesture.droppedDrags >= 1
+  /// A subscriber already woken by a visible change is not woken by a
+  /// commit on main that changed only the hidden row.
+  val witnessHiddenCommitQuiet = and {
+    s.lastOp == "commit", s.subscribed, s.wakes >= 1,
+    s.last.branch == MAIN, s.last.changedH, not(s.last.changedV), not(s.last.woke),
+  }
+  /// Two callers decided on the same proof; one revealed, the other was
+  /// refused at the commit fence.
+  val witnessReplayRefusedAtFence = s.reveals == 1 and s.fenceRefusals >= 1
+  /// An answer served before was produced again after the memo lost its
+  /// entry, and it is unchanged.
+  val witnessMemoWipeKeepsAnswer = and {
+    s.lastOp == "query", s.answer.tag == "Produced", s.answer.hadPrior, s.answer.prior == s.answer.got,
+  }
+}
+
+module Production {
+  import WholeSystemLifecycle(
+    COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
+    FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true,
+  ).*
+}
+
+/// A1 negated: the fence is checked before the holder is counted.
+module CloseFenceBypass {
+  import WholeSystemLifecycle(
+    COUNT_BEFORE_FENCE = false, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
+    FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true,
+  ).*
+}
+
+/// A3 negated: any change on the branch wakes every watch on it.
+module HiddenCommitWakes {
+  import WholeSystemLifecycle(
+    COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = false, SPEND_FENCED = true, SPEND_DURABLE = true,
+    FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true,
+  ).*
+}
+
+/// A4 negated: the spend publishes without re-checking the nonce read.
+module NonceDoubleSpend {
+  import WholeSystemLifecycle(
+    COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = false, SPEND_DURABLE = true,
+    FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true,
+  ).*
+}
+
+/// A5 negated: the spend rides a memory-only commit, then reveals.
+module SpendNotDurable {
+  import WholeSystemLifecycle(
+    COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = false,
+    FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true,
+  ).*
+}
+
+/// A6 negated: the fork's protection is copied in a later publication.
+module ForkProtectionLags {
+  import WholeSystemLifecycle(
+    COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
+    FORK_ATOMIC = false, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true,
+  ).*
+}
+
+/// A7 negated: the merge gate is skipped for every unprotected target.
+module MergeGateSkipsUnprotected {
+  import WholeSystemLifecycle(
+    COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
+    FORK_ATOMIC = true, GATE_SHARED_TARGETS = false, MEMO_BOUND_TO_DISCLOSURE = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true,
+  ).*
+}
+
+/// A8 negated: memo entries are keyed by inputs alone.
+module MemoIgnoresDisclosure {
+  import WholeSystemLifecycle(
+    COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
+    FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = false,
+    NORMAL_FENCE_CHECKS_CLOSING = true,
+  ).*
+}
+
+/// A2 negated: `Fence::Normal` refuses only once sealed, like a drain.
+module ClosingAdmitsPublications {
+  import WholeSystemLifecycle(
+    COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
+    FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
+    NORMAL_FENCE_CHECKS_CLOSING = false,
+  ).*
+}
