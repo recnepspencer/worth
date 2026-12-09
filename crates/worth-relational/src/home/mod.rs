@@ -201,7 +201,9 @@ impl Home {
     }
 
     /// `principal`'s view of an earlier commit of `branch`, disclosed no
-    /// further than the head's rights allow.
+    /// further than the head's rights allow. A commit outside `branch`'s
+    /// history (head or redo tip) is refused as `UnknownCommit`, exactly as
+    /// one that never existed.
     pub fn view_at(
         &self,
         branch: BranchId,

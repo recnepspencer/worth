@@ -7,7 +7,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{CommitId, EntityId, SchemaAspectId};
-use worth_merge::{reconcile_counter, CounterEvent, MergePlan, SignedDelta};
+use worth_merge::{
+    check_all_bases_agree, reconcile_counter, CounterEvent, FieldOutcome, MergePlan, SignedDelta,
+};
 use worth_value::{encode_column, Value};
 
 use crate::naming::{is_lineage_row, resolve_lineage, NameResolution};
@@ -28,6 +30,9 @@ pub enum ConflictKind {
     Naming,
     /// The merged rows break a graph law or row rule.
     Law,
+    /// The merge bases disagree on the row's outcome (a criss-cross
+    /// history), so no single base decides it.
+    BasesDisagree,
 }
 
 /// One unresolved merge conflict.
@@ -116,14 +121,18 @@ pub(crate) struct MergeOutcome {
     pub(crate) conflicts: Vec<MergeConflict>,
 }
 
-/// The three sides of a merge.
+/// The sides of a merge: every maximal common ancestor (one, unless the
+/// history criss-crosses), the target and the source.
 pub(crate) struct MergeSides<'a> {
-    pub(crate) base: &'a RowSpace,
+    pub(crate) bases: &'a [RowSpace],
     pub(crate) target: &'a RowSpace,
     pub(crate) source: &'a RowSpace,
 }
 
-/// Merges `keys` (every key either side changed since the base).
+/// Merges `keys` (every key either side changed since a base). Each key is
+/// decided against every base; when the bases disagree on its outcome
+/// (worth-merge's verified [`check_all_bases_agree`]) it is a conflict, so
+/// a criss-cross never lets one arbitrary base revert the other's work.
 pub(crate) fn merge_rows(
     schema: &Schema,
     sides: &MergeSides<'_>,
@@ -135,18 +144,27 @@ pub(crate) fn merge_rows(
         let read = |rows: &RowSpace| -> Result<_, Error> {
             Ok(rows.get(key)?.map(|row| row.cell().clone()))
         };
-        let (base, target, source) = (read(sides.base)?, read(sides.target)?, read(sides.source)?);
-        if target == source || base == source {
+        let (target, source) = (read(sides.target)?, read(sides.source)?);
+        if target == source {
             continue;
         }
-        if base == target {
-            outcome.writes.push((*key, source));
-            continue;
+        let mut decided = Vec::with_capacity(sides.bases.len());
+        for base in sides.bases {
+            let base = read(base)?;
+            decided.push(decide(schema, key, (&base, &target, &source), resolutions)?);
         }
-        let resolved = match resolutions.choice(key) {
-            Some(Side::Target) => Ok(None),
-            Some(Side::Source) => Ok(Some(source)),
-            None => auto_resolve(schema, key, (&base, &target, &source))?,
+        let outcomes: Vec<FieldOutcome> = decided
+            .iter()
+            .map(|decision| field_outcome(decision, &source))
+            .collect();
+        let resolved = if check_all_bases_agree(&outcomes) {
+            decided.swap_remove(0)
+        } else {
+            match resolutions.choice(key) {
+                Some(Side::Target) => Ok(None),
+                Some(Side::Source) => Ok(Some(source)),
+                None => Err(ConflictKind::BasesDisagree),
+            }
         };
         match resolved {
             Ok(Some(written)) => outcome.writes.push((*key, written)),
@@ -155,6 +173,44 @@ pub(crate) fn merge_rows(
         }
     }
     Ok(outcome)
+}
+
+/// One key against one base: unchanged on the source keeps the target's,
+/// unchanged on the target takes the source's, and both changed is the
+/// caller's choice, an automatic rule, or a conflict.
+fn decide(
+    schema: &Schema,
+    key: &RowKey,
+    sides: (&Option<Cell>, &Option<Cell>, &Option<Cell>),
+    resolutions: &Resolutions,
+) -> Result<Resolution, Error> {
+    let (base, target, source) = sides;
+    if base == source {
+        return Ok(Ok(None));
+    }
+    if base == target {
+        return Ok(Ok(Some(source.clone())));
+    }
+    Ok(match resolutions.choice(key) {
+        Some(Side::Target) => Ok(None),
+        Some(Side::Source) => Ok(Some(source.clone())),
+        None => auto_resolve(schema, key, sides)?,
+    })
+}
+
+/// A decision as worth-merge's normalized outcome, which is what bases must
+/// agree on.
+fn field_outcome(decision: &Resolution, source: &Option<Cell>) -> FieldOutcome {
+    match decision {
+        Ok(None) => FieldOutcome::Target,
+        Ok(Some(written)) if written == source => FieldOutcome::Source,
+        Ok(Some(written)) => match count(written) {
+            Some(value) => FieldOutcome::Count(SignedDelta::from_i64(value)),
+            None => FieldOutcome::BothModified,
+        },
+        Err(ConflictKind::CounterOutOfRange) => FieldOutcome::CounterOutOfRange,
+        Err(_) => FieldOutcome::BothModified,
+    }
 }
 
 /// A key both sides changed differently: `Ok(Some(row))` writes the row,

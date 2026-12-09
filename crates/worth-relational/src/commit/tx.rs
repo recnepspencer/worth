@@ -23,7 +23,9 @@ use crate::constraints::{
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, Snapshot};
 use crate::indexes::IndexSet;
-use crate::rows::{branch_stamp, cell, Draft, RowKey, Scope, PRESENCE, RESERVED_CLUSTERS};
+use crate::rows::{
+    branch_stamp, cell, Committed, Draft, RowKey, Scope, PRESENCE, RESERVED_CLUSTERS,
+};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -76,6 +78,7 @@ impl Tx {
             advancing: Advancing {
                 advance: Advance::UserCommit,
                 merge_source: None,
+                adopts: None,
             },
             stages: 0,
             nonce,
@@ -307,19 +310,22 @@ impl Tx {
         })
     }
 
-    /// Runs `decide` over authorization facts read through this action's
-    /// tracked drafts, so the writer fence re-proves every fact it relied
-    /// on; refused when a fact failed to load.
+    /// Runs `decide` over authorization facts as committed when this action
+    /// began, never its own writes, so an edge or grant it adds or removes
+    /// cannot authorize it. The reads go through its tracked drafts, so the
+    /// writer fence re-proves every fact it relied on; refused when a fact
+    /// failed to load.
     pub(crate) fn with_facts<R>(
         &mut self,
-        decide: impl FnOnce(&Facts<'_, RefCell<Draft>, RefCell<Draft>>) -> R,
+        decide: impl FnOnce(&Facts<'_, Committed<'_>, Committed<'_>>) -> R,
     ) -> Result<R, Error> {
         let base = self.rows.base().clone();
         let (home, branch) = (
             RefCell::new(mem::replace(&mut self.home, Draft::new(base.clone()))),
             RefCell::new(mem::replace(&mut self.rows, Draft::new(base))),
         );
-        let facts = Facts::new(&home, &branch);
+        let (home_rows, branch_rows) = (Committed(&home), Committed(&branch));
+        let facts = Facts::new(&home_rows, &branch_rows);
         let decided = decide(&facts);
         let loaded = facts.settle();
         drop(facts);

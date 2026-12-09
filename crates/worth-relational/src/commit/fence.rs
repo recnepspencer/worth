@@ -125,6 +125,16 @@ pub(crate) fn admit(
     // A home-only delta (records, effects) still rests on every branch row
     // its action read: an effect enqueued for a row since rewritten, undone
     // or deleted must not publish.
+    if let Some((gesture, adopted)) = prepared.adopts {
+        let open = now
+            .branches
+            .get(&prepared.branch)
+            .and_then(|parent| parent.gesture);
+        let head = now.branches.get(&gesture).map(|reference| reference.head);
+        if open != Some(gesture) || head != Some(adopted) {
+            return Err(Error::HeadMoved { branch: gesture });
+        }
+    }
     let RootDelta::Commit(record) = &delta else {
         if !prepared.reads.is_empty() {
             branch_reads_hold(now, prepared.branch, &prepared.seen, &prepared.reads)?;

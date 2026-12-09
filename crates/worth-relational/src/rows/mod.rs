@@ -14,5 +14,5 @@ pub(crate) use codec::LoggedWrite;
 pub(crate) use draft::{Draft, ReadCheck, ReadSet};
 pub use key::RESERVED_CLUSTERS;
 pub(crate) use key::{RowKey, Scope, SystemCluster, NO_ITEM, PRESENCE};
-pub(crate) use read::RowRead;
+pub(crate) use read::{Committed, RowRead};
 pub(crate) use space::{RangeStamp, RowChange, RowSpace};

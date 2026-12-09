@@ -1,16 +1,20 @@
-//! Live subscriptions wake only on changes the audience can observe;
-//! persistent names keep lineage through splits and merges; idempotent
-//! actions, global records and volatile channels behave as declared.
+//! Live subscriptions wake only on changes the audience can observe, and
+//! a change whose observability cannot be decided leaves the subscriber
+//! lagged rather than delivered; persistent names keep lineage through
+//! splits and merges; idempotent actions, global records and volatile
+//! channels behave as declared.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
-use worth_authz::Ability;
-use worth_id::{EntityId, ScopeKey, TableId};
-use worth_relational::{Error, LineageOp, NameInput, NamingBatch, MAIN};
-use worth_value::Value;
+use worth_authz::{Ability, Grant, GrantTarget, Rights};
+use worth_id::{EntityId, HomeId, ScopeKey, TableId};
+use worth_relational::{Error, Home, HomeConfig, LineageOp, NameInput, NamingBatch, MAIN};
+use worth_store::{RamDisk, RamMedia};
+use worth_value::{Clock, ManualClock, MonotonicInstant, Timestamp, Value};
 
-use super::fixture::{admit, home, label, labelled, principal, text, LABEL, NODE, SCOPE};
+use super::fixture::{admit, home, label, labelled, principal, schema, text, LABEL, NODE, SCOPE};
 
 fn woken(subscription: &worth_relational::Subscription) -> Arc<AtomicUsize> {
     let count = Arc::new(AtomicUsize::new(0));
@@ -56,6 +60,64 @@ fn a_range_subscription_wakes_only_for_values_in_its_range() {
     assert_eq!(wakes.load(Ordering::SeqCst), 0);
     labelled(&home, "inside", 15);
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
+}
+
+/// A wall clock that fails while `failing` is set.
+struct FailingClock {
+    time: ManualClock,
+    failing: AtomicBool,
+}
+
+impl Clock for FailingClock {
+    fn monotonic(&self) -> MonotonicInstant {
+        self.time.monotonic()
+    }
+
+    fn wall(&self) -> Result<Timestamp, worth_value::Error> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Err(worth_value::Error::OutOfRange { what: "wall clock" });
+        }
+        self.time.wall()
+    }
+}
+
+#[test]
+fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
+    let clock = Arc::new(FailingClock {
+        time: ManualClock::new(Timestamp::from_unix_micros(1_000_000)),
+        failing: AtomicBool::new(false),
+    });
+    let config = HomeConfig::new(HomeId::from_bytes([9; 16]), clock.clone());
+    let home = Home::open(RamMedia::new(&RamDisk::new()), schema(), config)
+        .unwrap()
+        .0;
+    let reader = principal(3);
+    let grant = Grant::allow(
+        EntityId::new(TableId::new(91), 1, 0),
+        reader,
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Scope(SCOPE),
+    )
+    .expiring_at(Timestamp::from_unix_micros(2_000_000));
+    home.act(MAIN, |tx| {
+        tx.set_principal(reader, true)?;
+        tx.grant(&grant)
+    })
+    .unwrap();
+    let subscription = home.subscribe(MAIN, reader).unwrap();
+    let wakes = woken(&subscription);
+    clock.time.advance(Duration::from_secs(5)).unwrap();
+    clock.failing.store(true, Ordering::SeqCst);
+    labelled(&home, "after expiry", 1);
+    assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken to resynchronize");
+    let (changes, missed) = subscription.poll().unwrap();
+    assert!(changes.is_empty(), "the expired reader is told nothing");
+    assert_eq!(missed, 1, "the undecided commit is reported missed");
+    clock.failing.store(false, Ordering::SeqCst);
+    labelled(&home, "still expired", 1);
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    let (changes, missed) = subscription.poll().unwrap();
+    assert!(changes.is_empty() && missed == 0);
 }
 
 #[test]

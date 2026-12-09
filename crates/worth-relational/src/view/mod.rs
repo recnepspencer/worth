@@ -50,7 +50,7 @@ impl ReadView {
         let branch = audience.branch();
         let head = root.head(branch)?.clone();
         let selected = match commit {
-            Some(commit) => root.commit(commit)?.clone(),
+            Some(commit) => root.branch_commit(branch, commit)?,
             None => head.clone(),
         };
         Ok(Self {

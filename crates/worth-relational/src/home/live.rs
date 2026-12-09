@@ -2,7 +2,9 @@
 //! its own delivery window; a commit wakes it only when the release fence
 //! says the audience can observe at least one of its changes, so a commit
 //! that touches only hidden rows costs the subscriber nothing. Wakes are
-//! delivered after every lock is released.
+//! delivered after every lock is released. A commit whose disclosure cannot
+//! be decided (the clock or a fact failed) delivers nothing and leaves the
+//! subscriber lagged, so it resynchronizes instead of missing a change.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -39,6 +41,10 @@ struct Watch {
     range: Option<FieldRange>,
     window: DeliveryWindow<LiveChange>,
     subscriber: SubscriberId,
+    /// Commits it could not be told about since its last poll.
+    lagged: u64,
+    /// Its dirty callback, also called when a commit leaves it lagged.
+    dirty: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// An `Int` field range a subscription narrows to.
@@ -167,6 +173,8 @@ impl Home {
                 range,
                 window,
                 subscriber,
+                lagged: 0,
+                dirty: None,
             },
         );
         Ok(Subscription {
@@ -185,17 +193,15 @@ impl Home {
         changes: &[RowChange],
     ) {
         let mut wakes: Vec<Wakes> = Vec::new();
+        let mut lagged: Vec<Arc<dyn Fn() + Send + Sync>> = Vec::new();
         if let Ok(mut live) = self.shared.live.lock() {
-            let at = self
-                .now()
-                .unwrap_or(worth_value::Timestamp::from_unix_micros(0));
+            let at = self.now();
             let matched = live.matched(changes);
             for (id, watch) in live
                 .watches
                 .iter_mut()
                 .filter(|(_, watch)| watch.branch == branch)
             {
-                let audience = Audience::new(watch.principal, branch, at);
                 let narrowed: Vec<RowChange>;
                 let relevant = match watch.range {
                     None => changes,
@@ -206,15 +212,25 @@ impl Home {
                         &narrowed
                     }
                 };
-                if let Ok(Some(change)) =
+                let observed = at.clone().and_then(|at| {
+                    let audience = Audience::new(watch.principal, branch, at);
                     self.disclosed_change(audience, watch.range, (before, after), relevant)
-                {
-                    wakes.push(watch.window.publish(change));
+                });
+                match observed {
+                    Ok(Some(change)) => wakes.push(watch.window.publish(change)),
+                    Ok(None) => {}
+                    Err(_) => {
+                        watch.lagged += 1;
+                        lagged.extend(watch.dirty.clone());
+                    }
                 }
             }
         }
         for wake in wakes {
             wake.notify();
+        }
+        for dirty in lagged {
+            dirty();
         }
     }
 
@@ -327,16 +343,25 @@ impl Subscription {
     /// Calls `callback` when a change this audience can observe arrives
     /// after it caught up.
     pub fn on_dirty(&self, callback: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
-        self.with(|watch| Ok(watch.window.on_dirty(watch.subscriber, callback)?))
+        let callback: Arc<dyn Fn() + Send + Sync> = Arc::new(callback);
+        self.with(|watch| {
+            let wake = callback.clone();
+            watch.window.on_dirty(watch.subscriber, move || wake())?;
+            watch.dirty = Some(callback);
+            Ok(())
+        })
     }
 
-    /// The observable changes since the last poll, and how many were
-    /// evicted before this subscriber read them.
+    /// The observable changes since the last poll, and how many it missed:
+    /// evicted before it read them, or commits it could not be told about.
+    /// Having missed any, it gets no changes and must resynchronize.
     pub fn poll(&self) -> Result<(Vec<Arc<LiveChange>>, u64), Error> {
         self.with(|watch| {
+            let lagged = std::mem::take(&mut watch.lagged);
             Ok(match watch.window.poll(watch.subscriber)? {
-                Delivery::Items(items) => (items, 0),
-                Delivery::Lagged { missed } => (Vec::new(), missed),
+                Delivery::Items(items) if lagged == 0 => (items, 0),
+                Delivery::Items(_) => (Vec::new(), lagged),
+                Delivery::Lagged { missed } => (Vec::new(), missed + lagged),
             })
         })
     }

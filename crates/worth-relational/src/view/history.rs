@@ -78,8 +78,10 @@ impl ReadView {
 
     /// The aspect rows whose disclosed projection differs from commit `from`
     /// to this view's commit; a change to withheld fields only is not one.
+    /// `from` must be in this view's branch history, or it is refused as
+    /// an unknown commit.
     pub fn diff_from(&self, from: CommitId) -> Result<Vec<RowDiff>, Error> {
-        let from_node = self.root.commit(from)?;
+        let from_node = self.root.branch_commit(self.branch, from)?;
         let old = &from_node.snapshot.rows;
         let new = self.rows();
         let mut keys = BTreeSet::new();

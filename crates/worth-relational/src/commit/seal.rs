@@ -31,6 +31,8 @@ pub(crate) struct Prepared {
     pub(crate) snapshot: Option<Snapshot>,
     pub(crate) reads: ReadSet,
     pub(crate) home_reads: ReadSet,
+    /// For a gesture adoption: the gesture and the head it adopted.
+    pub(crate) adopts: Option<(BranchId, CommitId)>,
 }
 
 /// How a merge or adoption advances the branch, set by the operation that
@@ -39,6 +41,9 @@ pub(crate) struct Prepared {
 pub(crate) struct Advancing {
     pub(crate) advance: Advance,
     pub(crate) merge_source: Option<CommitId>,
+    /// For a gesture adoption: the gesture and the head it adopts, which
+    /// the fence requires to be still open and unmoved.
+    pub(crate) adopts: Option<(BranchId, CommitId)>,
 }
 
 pub(crate) fn seal(
@@ -93,6 +98,7 @@ pub(crate) fn seal(
         snapshot,
         reads: tx.rows.reads().clone(),
         home_reads: tx.home.reads().clone(),
+        adopts: tx.advancing.adopts,
     })
 }
 
@@ -104,15 +110,11 @@ fn authorize(tx: &mut Tx) -> Result<(), Error> {
     let mut touched = BTreeSet::new();
     for change in tx.rows.changes()? {
         let entity = change.key.entity();
-        let directory = match tx.rows.peek(&directory_key(entity))? {
-            Some(found) => Some(found),
-            None => tx
-                .rows
-                .base()
-                .get(&directory_key(entity))?
-                .map(|row| row.cell().clone()),
-        };
-        if let Some(found) = directory {
+        let key = directory_key(entity);
+        // An entity moved across partitions needs the write right in the
+        // one it leaves and the one it enters.
+        let committed = tx.rows.base().get(&key)?.map(|row| row.cell().clone());
+        for found in [committed, tx.rows.peek(&key)?].into_iter().flatten() {
             touched.insert(RowRef::new(entity, Placement::decode(&found)?.scope));
         }
     }

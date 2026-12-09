@@ -4,7 +4,7 @@
 
 use worth_id::{BranchId, CommitId};
 
-use super::merging::written;
+use super::merging::merge_inputs;
 use super::publish::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing};
@@ -32,9 +32,9 @@ impl Home {
         let (before, after) = (&parent.snapshot.rows, &node.snapshot.rows);
         let keys = node.writes.load()?.iter().map(|write| write.key).collect();
         let rows = if reverse {
-            (after, before)
+            (std::slice::from_ref(after), before)
         } else {
-            (before, after)
+            (std::slice::from_ref(before), after)
         };
         let (mut tx, conflicts) = self.three_way(branch, rows, &keys, &Resolutions::new())?;
         if !conflicts.is_empty() {
@@ -54,6 +54,7 @@ impl Home {
             Advancing {
                 advance: Advance::UserCommit,
                 merge_source: None,
+                adopts: None,
             },
             CommitKind::CherryPick,
         )
@@ -67,6 +68,7 @@ impl Home {
             Advancing {
                 advance: Advance::UserCommit,
                 merge_source: None,
+                adopts: None,
             },
             CommitKind::Revert,
         )
@@ -92,6 +94,7 @@ impl Home {
             Advancing {
                 advance: Advance::Merge,
                 merge_source: Some(source),
+                adopts: None,
             },
             CommitKind::Merge,
         )
@@ -99,6 +102,9 @@ impl Home {
 
     /// Adopts a gesture: its net change becomes one commit on the branch it
     /// was opened over, and the gesture branch closes in the same delta.
+    /// Refused with `HeadMoved` on the gesture when it moved, closed or was
+    /// replaced after its head was read, so no gesture commit is lost and
+    /// no other gesture closes.
     pub fn adopt_gesture(&self, gesture: BranchId) -> Result<Receipt, Error> {
         let root = self.root()?;
         let parent = root
@@ -106,22 +112,11 @@ impl Home {
             .gesture_of
             .ok_or(Error::NotAGesture(gesture))?;
         let (into, from) = (root.reference(parent)?.head, root.reference(gesture)?.head);
-        let base = *root
-            .graph
-            .merge_bases(into, from)?
-            .first()
-            .ok_or(Error::Corrupt("unrelated histories"))?;
-        let keys = written(&root, from, base)?
-            .union(&written(&root, into, base)?)
-            .copied()
-            .collect();
+        let inputs = merge_inputs(&root, (into, from), &root.graph.merge_bases(into, from)?)?;
         let (mut tx, conflicts) = self.three_way(
             parent,
-            (
-                &root.commit(base)?.snapshot.rows,
-                &root.commit(from)?.snapshot.rows,
-            ),
-            &keys,
+            (&inputs.bases, &inputs.source),
+            &inputs.keys,
             &Resolutions::new(),
         )?;
         if !conflicts.is_empty() {
@@ -134,6 +129,7 @@ impl Home {
             Advancing {
                 advance: Advance::GestureAdopt,
                 merge_source: None,
+                adopts: Some((gesture, from)),
             },
         );
         self.commit(tx).into_result()

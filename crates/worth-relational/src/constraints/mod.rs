@@ -54,7 +54,6 @@ pub(crate) fn check_stage(
             entities.insert(change.key.entity());
         }
     }
-    unique::check_claims(draft, changes)?;
     for edge in added {
         laws::check_added_edge(schema, draft, edge)?;
     }

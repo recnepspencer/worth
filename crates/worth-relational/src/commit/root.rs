@@ -110,4 +110,26 @@ impl DbRoot {
     pub(crate) fn commit(&self, id: CommitId) -> Result<Arc<CommitNode>, Error> {
         self.graph.get(id)
     }
+
+    /// Commit `id` as part of `branch`'s history: reachable from its head,
+    /// or from its redo tip. Any other commit, even one another branch
+    /// holds, is refused exactly as an unknown one, so a reader of one
+    /// branch learns nothing of another's.
+    pub(crate) fn branch_commit(
+        &self,
+        branch: BranchId,
+        id: CommitId,
+    ) -> Result<Arc<CommitNode>, Error> {
+        let reference = self.reference(branch)?;
+        let node = self.commit(id)?;
+        for tip in [Some(reference.head), reference.redo_tip]
+            .into_iter()
+            .flatten()
+        {
+            if tip == id || self.graph.merge_bases(tip, id)? == [id] {
+                return Ok(node);
+            }
+        }
+        Err(Error::UnknownCommit(id))
+    }
 }

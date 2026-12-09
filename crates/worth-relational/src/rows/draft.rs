@@ -130,6 +130,29 @@ impl Draft {
         self.candidate.base()
     }
 
+    /// The fields at `key` as committed when the draft began, ignoring its
+    /// own writes; still a recorded read.
+    pub(crate) fn get_committed(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
+        self.note_point(key)?;
+        Ok(self
+            .candidate
+            .base()
+            .get(key)?
+            .map(|row| row.cell().clone()))
+    }
+
+    /// [`Draft::scan`] of the rows as committed when the draft began.
+    pub(crate) fn scan_committed(
+        &mut self,
+        range: &RangeInclusive<RowKey>,
+        mut each: impl FnMut(&RowKey, &Cell),
+    ) -> Result<(), Error> {
+        self.note_range(range)?;
+        self.candidate
+            .base()
+            .scan(range, |key, row| each(key, row.cell()))
+    }
+
     /// Records a read of `key` made on the draft's behalf through another
     /// reader of the same rows, so the fence re-checks it.
     pub(crate) fn note_read(&mut self, key: &RowKey) -> Result<(), Error> {

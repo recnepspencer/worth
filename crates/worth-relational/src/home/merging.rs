@@ -12,11 +12,13 @@ use worth_merge::MergePlanDigest;
 use super::publish::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
-use crate::constraints::{directory_key, Facts, Placement};
+use crate::constraints::{directory_key, locate, reclaim, Facts, Placement};
 use crate::git::{
     merge_rows, BranchRef, CommitKind, MergeConflict, MergeSides, Resolutions, Sharing,
 };
-use crate::rows::{RowKey, RowRead, RowSpace, RESERVED_CLUSTERS};
+use crate::rows::{
+    Cell, RowKey, RowRead, RowSpace, Scope, SystemCluster, PRESENCE, RESERVED_CLUSTERS,
+};
 use crate::Error;
 
 /// How to merge: conflict choices, the plan the caller previewed, and who
@@ -40,6 +42,96 @@ pub struct MergePreview {
     pub up_to_date: bool,
 }
 
+fn is_claim(key: &RowKey) -> bool {
+    key.scope() == Scope::Branch && key.cluster() == SystemCluster::Unique.id()
+}
+
+/// Moves the unique claims of every merged aspect row from its value on
+/// the target head to its merged value: first every claim it gives up,
+/// then every claim it takes, refusing one another entity holds.
+fn reclaim_merged(
+    tx: &mut Tx,
+    head: &RowSpace,
+    writes: &[(RowKey, Option<Cell>)],
+) -> Result<(), Error> {
+    let mut moved = Vec::new();
+    for (key, after) in writes {
+        if key.scope() != Scope::Branch
+            || key.cluster() >= RESERVED_CLUSTERS
+            || key.aspect() == PRESENCE
+        {
+            continue;
+        }
+        let entity = key.entity();
+        let placement = match locate(&mut tx.rows, entity)? {
+            Some(placement) => placement,
+            None => match head.get(&directory_key(entity))? {
+                Some(row) => Placement::decode(row.cell())?,
+                None => continue,
+            },
+        };
+        let before = head.get(key)?.map(|row| row.cell().clone());
+        moved.push((entity, placement, key.aspect(), before, after.clone()));
+    }
+    for (entity, placement, aspect, before, _) in &moved {
+        let fields = (before.as_ref(), None);
+        reclaim(
+            &tx.schema,
+            &mut tx.rows,
+            *entity,
+            *placement,
+            *aspect,
+            fields,
+        )?;
+    }
+    for (entity, placement, aspect, _, after) in &moved {
+        let fields = (None, after.as_ref());
+        reclaim(
+            &tx.schema,
+            &mut tx.rows,
+            *entity,
+            *placement,
+            *aspect,
+            fields,
+        )?;
+    }
+    Ok(())
+}
+
+/// What a merge of `from` into `into` reads: the rows of every base, the
+/// source's rows, the keys the source wrote since any base, and the keys
+/// either side wrote.
+pub(super) struct MergeInputs {
+    pub(super) bases: Vec<RowSpace>,
+    pub(super) source: RowSpace,
+    pub(super) source_keys: BTreeSet<RowKey>,
+    pub(super) keys: BTreeSet<RowKey>,
+}
+
+pub(super) fn merge_inputs(
+    root: &DbRoot,
+    (into, from): (CommitId, CommitId),
+    bases: &[CommitId],
+) -> Result<MergeInputs, Error> {
+    if bases.is_empty() {
+        return Err(Error::Corrupt("unrelated histories"));
+    }
+    let (mut source_keys, mut target_keys) = (BTreeSet::new(), BTreeSet::new());
+    let mut rows = Vec::with_capacity(bases.len());
+    for base in bases {
+        source_keys.extend(written(root, from, *base)?);
+        target_keys.extend(written(root, into, *base)?);
+        rows.push(root.commit(*base)?.snapshot.rows.clone());
+    }
+    let keys = source_keys.union(&target_keys).copied().collect();
+    Ok(MergeInputs {
+        bases: rows,
+        source: root.commit(from)?.snapshot.rows.clone(),
+        source_keys,
+        keys,
+    })
+}
+
 /// Every key written on `head`'s side since `below`.
 pub(super) fn written(
     root: &DbRoot,
@@ -54,39 +146,48 @@ pub(super) fn written(
 }
 
 impl Home {
-    /// A transaction on `target` holding the three-way merge of `keys`, or
-    /// the conflicts that block it.
+    /// A transaction on `target` holding the three-way merge of `keys`
+    /// against every base in `rows.0`, or the conflicts that block it.
+    /// Every key it inspects is a read the fence re-checks, so a replay
+    /// rebased onto a moved head never rests on a stale decision. Derived
+    /// outputs and unique claims are not merged: the seal recomputes the
+    /// outputs, and each merged row moves its own claims here.
     pub(super) fn three_way(
         &self,
         target: BranchId,
-        rows: (&RowSpace, &RowSpace),
+        rows: (&[RowSpace], &RowSpace),
         keys: &BTreeSet<RowKey>,
         resolutions: &Resolutions,
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
         let mut tx = self.begin(target)?;
-        let derived: BTreeSet<_> = self
-            .shared
-            .schema
-            .derived()
-            .iter()
-            .map(|decl| decl.output)
-            .collect();
+        let schema = &self.shared.schema;
+        let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output).collect();
         let keys: BTreeSet<RowKey> = keys
             .iter()
             .filter(|key| !derived.contains(&key.aspect()) || key.cluster() >= RESERVED_CLUSTERS)
+            .filter(|key| !is_claim(key))
             .copied()
             .collect();
+        for key in &keys {
+            tx.rows.note_read(key)?;
+        }
+        let head = tx.rows.base().clone();
         let sides = MergeSides {
-            base: rows.0,
-            target: tx.rows.base(),
+            bases: rows.0,
+            target: &head,
             source: rows.1,
         };
-        let outcome = merge_rows(&self.shared.schema, &sides, &keys, resolutions)?;
-        for (key, after) in outcome.writes {
+        let outcome = merge_rows(schema, &sides, &keys, resolutions)?;
+        for (key, after) in &outcome.writes {
             match after {
-                Some(fields) => tx.rows.put(key, fields)?,
-                None => tx.rows.delete(key)?,
+                Some(fields) => tx.rows.put(*key, fields.clone())?,
+                None => tx.rows.delete(*key)?,
             }
+        }
+        // Claims are decided for a complete merge only; until every conflict
+        // is resolved there is none to commit, only conflicts to report.
+        if outcome.conflicts.is_empty() {
+            reclaim_merged(&mut tx, &head, &outcome.writes)?;
         }
         Ok((tx, outcome.conflicts))
     }
@@ -114,24 +215,12 @@ impl Home {
         let (into, from, bases, digest) = self.plan(&root, target, source, resolutions)?;
         let up_to_date = bases.contains(&from);
         let fast_forward = !up_to_date && bases.contains(&into);
-        let conflicts = match (up_to_date, fast_forward, bases.first()) {
-            (false, false, Some(base)) => {
-                let keys = written(&root, from, *base)?
-                    .union(&written(&root, into, *base)?)
-                    .copied()
-                    .collect();
-                self.three_way(
-                    target,
-                    (
-                        &root.commit(*base)?.snapshot.rows,
-                        &root.commit(from)?.snapshot.rows,
-                    ),
-                    &keys,
-                    resolutions,
-                )?
-                .1
-            }
-            _ => Vec::new(),
+        let conflicts = if up_to_date || fast_forward {
+            Vec::new()
+        } else {
+            let inputs = merge_inputs(&root, (into, from), &bases)?;
+            let rows = (&inputs.bases[..], &inputs.source);
+            self.three_way(target, rows, &inputs.keys, resolutions)?.1
         };
         Ok(MergePreview {
             digest,
@@ -142,9 +231,9 @@ impl Home {
     }
 
     /// Admits a merge into `target` through the ReBAC merge gate, reading
-    /// grants and relations through `facts`. Each touched entity's scope is
-    /// its scope on the target head, or on the source for an entity the
-    /// merge creates.
+    /// grants and relations through `facts`. Each touched entity is decided
+    /// at its partition on the target head and at its partition on the
+    /// source, whichever exist.
     fn admit_merge<H: RowRead + ?Sized, B: RowRead + ?Sized>(
         &self,
         target: &BranchRef,
@@ -163,12 +252,12 @@ impl Home {
         let mut touched = BTreeSet::new();
         for key in keys {
             let entity = key.entity();
-            let found = match rows.0.get(&directory_key(entity))? {
-                Some(row) => Some(row),
-                None => rows.1.get(&directory_key(entity))?,
-            };
-            if let Some(row) = found {
-                touched.insert(RowRef::new(entity, Placement::decode(row.cell())?.scope));
+            // Decided at the entity's partition on the target and on the
+            // source, so moving it across partitions needs both.
+            for side in [rows.0, rows.1] {
+                if let Some(row) = side.get(&directory_key(entity))? {
+                    touched.insert(RowRef::new(entity, Placement::decode(row.cell())?.scope));
+                }
             }
         }
         let touched: Vec<RowRef> = touched.into_iter().collect();
@@ -204,17 +293,16 @@ impl Home {
         if options.expected.is_some_and(|expected| expected != digest) {
             return Err(Error::MergePlanChanged);
         }
-        let base = *bases.first().ok_or(Error::Corrupt("unrelated histories"))?;
-        let keys: BTreeSet<RowKey> = written(&root, from, base)?;
-        let source_rows = root.commit(from)?.snapshot.rows.clone();
+        let inputs = merge_inputs(&root, (into, from), &bases)?;
+        let (keys, source_rows) = (&inputs.source_keys, &inputs.source);
         if bases.contains(&from) {
             let head = &root.head(target)?.snapshot.rows;
             let facts = Facts::new(&root.home_rows, head);
             let admitted = self.admit_merge(
                 root.reference(target)?,
                 source,
-                (head, &source_rows),
-                &keys,
+                (head, source_rows),
+                keys,
                 options,
                 &facts,
             );
@@ -239,8 +327,8 @@ impl Home {
                     let admitted = self.admit_merge(
                         reference,
                         source,
-                        (head, &source_rows),
-                        &keys,
+                        (head, source_rows),
+                        keys,
                         options,
                         &facts,
                     );
@@ -258,11 +346,10 @@ impl Home {
                 })
                 .into_result();
         }
-        let all = keys.union(&written(&root, into, base)?).copied().collect();
         let (mut tx, conflicts) = self.three_way(
             target,
-            (&root.commit(base)?.snapshot.rows, &source_rows),
-            &all,
+            (&inputs.bases, source_rows),
+            &inputs.keys,
             &options.resolutions,
         )?;
         if tx.reference.head != into {
@@ -278,8 +365,8 @@ impl Home {
             self.admit_merge(
                 &reference,
                 source,
-                (&head, &source_rows),
-                &keys,
+                (&head, source_rows),
+                keys,
                 options,
                 facts,
             )
@@ -288,6 +375,7 @@ impl Home {
         tx.advancing = Advancing {
             advance: Advance::Merge,
             merge_source: Some(from),
+            adopts: None,
         };
         self.commit(tx).into_result()
     }
