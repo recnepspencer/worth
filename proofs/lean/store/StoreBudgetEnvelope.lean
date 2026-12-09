@@ -15,6 +15,29 @@ Conformance: `admitsVector` and `validVector` are rows the worth-store suite
 produces the recorded answers.
 -/
 
+/- Assumptions & Code-Path Map
+System guarantee: an admitted request keeps all four budget inequalities
+(`admission_keeps_the_envelope`), unevictable frames fit the cache
+(`unevictable_frames_fit_the_cache`) and every shard holds a page
+(`every_shard_holds_a_page`).
+
+Assumptions:
+  A1 Admission is the four `checked_add` comparisons:
+     `StorageBudgetEnvelope::admits` (crates/worth-store/src/cache/budget.rs).
+  A2 Validity is decided once at construction: `StorageBudgetEnvelope::new`
+     (cache/budget.rs).
+  A3 Environment: `u64` overflow is refused by `checked_add`; the model
+     works over `Nat`.
+  Reachability: `admitsVector` and `validVector` contain admitted and refused
+  rows, replayed by crates/worth-store/tests/suite/formal_vectors.rs.
+
+Modeled Rust paths: crates/worth-store/src/cache/budget.rs.
+
+Unmodeled Rust paths: how usage is measured and released by the frame cache
+  (crates/worth-store/src/cache/**), shared cache pools across stores,
+  eviction policy.
+-/
+
 namespace StoreBudgetEnvelope
 
 /-- One more than the largest `u64`. -/

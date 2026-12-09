@@ -1,0 +1,23 @@
+{
+  "#meta": { "format": "ITF", "source": "crates/worth-store/tests/suite/quint_traces.rs" },
+  "vars": ["s"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "open", "through": { "#bigint": "0" }, "committed": { "#bigint": "0" }, "segments": [{ "#bigint": "1" }], "checkpoint": { "#bigint": "0" }, "pageIndex": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "strict", "through": { "#bigint": "0" }, "committed": { "#bigint": "1" }, "segments": [{ "#bigint": "1" }], "checkpoint": { "#bigint": "0" }, "pageIndex": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "strict", "through": { "#bigint": "0" }, "committed": { "#bigint": "2" }, "segments": [{ "#bigint": "1" }], "checkpoint": { "#bigint": "0" }, "pageIndex": { "#bigint": "0" } },
+    { "#meta": { "index": 3 }, "op": "strict", "through": { "#bigint": "0" }, "committed": { "#bigint": "3" }, "segments": [{ "#bigint": "1" }, { "#bigint": "2" }], "checkpoint": { "#bigint": "0" }, "pageIndex": { "#bigint": "0" } },
+    { "#meta": { "index": 4 }, "op": "checkpoint", "through": { "#bigint": "2" }, "committed": { "#bigint": "3" }, "segments": [{ "#bigint": "2" }, { "#bigint": "3" }], "checkpoint": { "#bigint": "2" }, "pageIndex": { "#bigint": "1" } },
+    { "#meta": { "index": 5 }, "op": "strict", "through": { "#bigint": "0" }, "committed": { "#bigint": "4" }, "segments": [{ "#bigint": "2" }, { "#bigint": "3" }], "checkpoint": { "#bigint": "2" }, "pageIndex": { "#bigint": "1" } },
+    { "#meta": { "index": 6 }, "op": "memory", "through": { "#bigint": "0" }, "committed": { "#bigint": "5" }, "segments": [{ "#bigint": "2" }, { "#bigint": "3" }], "checkpoint": { "#bigint": "2" }, "pageIndex": { "#bigint": "1" } },
+    { "#meta": { "index": 7 }, "op": "reopen", "through": { "#bigint": "0" }, "committed": { "#bigint": "4" }, "segments": [{ "#bigint": "2" }, { "#bigint": "3" }], "checkpoint": { "#bigint": "2" }, "pageIndex": { "#bigint": "1" } },
+    { "#meta": { "index": 8 }, "op": "strict", "through": { "#bigint": "0" }, "committed": { "#bigint": "5" }, "segments": [{ "#bigint": "2" }, { "#bigint": "3" }], "checkpoint": { "#bigint": "2" }, "pageIndex": { "#bigint": "1" } },
+    { "#meta": { "index": 9 }, "op": "strict", "through": { "#bigint": "0" }, "committed": { "#bigint": "6" }, "segments": [{ "#bigint": "2" }, { "#bigint": "3" }, { "#bigint": "4" }], "checkpoint": { "#bigint": "2" }, "pageIndex": { "#bigint": "1" } },
+    { "#meta": { "index": 10 }, "op": "crashBeforePublish", "through": { "#bigint": "5" }, "committed": { "#bigint": "6" }, "segments": [{ "#bigint": "2" }, { "#bigint": "3" }, { "#bigint": "4" }, { "#bigint": "5" }], "checkpoint": { "#bigint": "2" }, "pageIndex": { "#bigint": "1" } },
+    { "#meta": { "index": 11 }, "op": "checkpoint", "through": { "#bigint": "6" }, "committed": { "#bigint": "6" }, "segments": [{ "#bigint": "5" }], "checkpoint": { "#bigint": "6" }, "pageIndex": { "#bigint": "2" } },
+    { "#meta": { "index": 12 }, "op": "strict", "through": { "#bigint": "0" }, "committed": { "#bigint": "7" }, "segments": [{ "#bigint": "5" }], "checkpoint": { "#bigint": "6" }, "pageIndex": { "#bigint": "2" } },
+    { "#meta": { "index": 13 }, "op": "strict", "through": { "#bigint": "0" }, "committed": { "#bigint": "8" }, "segments": [{ "#bigint": "5" }], "checkpoint": { "#bigint": "6" }, "pageIndex": { "#bigint": "2" } },
+    { "#meta": { "index": 14 }, "op": "strict", "through": { "#bigint": "0" }, "committed": { "#bigint": "9" }, "segments": [{ "#bigint": "5" }, { "#bigint": "6" }], "checkpoint": { "#bigint": "6" }, "pageIndex": { "#bigint": "2" } },
+    { "#meta": { "index": 15 }, "op": "crashAfterPublish", "through": { "#bigint": "8" }, "committed": { "#bigint": "9" }, "segments": [{ "#bigint": "6" }, { "#bigint": "7" }], "checkpoint": { "#bigint": "8" }, "pageIndex": { "#bigint": "3" } },
+    { "#meta": { "index": 16 }, "op": "strict", "through": { "#bigint": "0" }, "committed": { "#bigint": "10" }, "segments": [{ "#bigint": "6" }, { "#bigint": "7" }], "checkpoint": { "#bigint": "8" }, "pageIndex": { "#bigint": "3" } }
+  ]
+}

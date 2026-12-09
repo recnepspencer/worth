@@ -6,6 +6,56 @@
 // references a blob it committed before the next checkpoint; collection
 // deletes objects outside the references that are older than the last
 // checkpoint, and chunks no kept object names and no lease holds.
+//
+// Assumptions & Code-Path Map
+//
+// System guarantee: every stored object can be read whole, every blob a
+// caller references is stored, and every chunk a staging lease holds is
+// there to resume from, across aborts, crashes, reaps, checkpoints and
+// collection passes (`Safe`).
+//
+// Assumptions:
+//   A1 An abort drops the lease, never its chunks: `BlobWriter::abort` and
+//      `BlobStore::abort_staged` (crates/worth-store/src/blob/writer.rs,
+//      blob/store.rs); mutant `AbortDeletesChunks`.
+//   A2 Collection keeps every chunk an open or resumable lease names, its
+//      durable chunks and its pending one: the `obligations` of
+//      `BlobStore::reclaim_within_budget` (blob/gc.rs); mutant `IgnoresLeases`.
+//   A3 Collection spares every blob committed since the last checkpoint:
+//      `state.young` checked in `reclaim_within_budget`, filled by
+//      `BlobWriter::commit`, cleared by `Store::checkpoint` through
+//      `BlobStore::checkpointed`; mutant `CollectsYoungBlobs`.
+//   A4 Lease records, chunks and object records are written by
+//      `atomic_replace` before a writer moves on, so a crash keeps them
+//      (blob/writer.rs `store_chunk`, `commit`); `young` lives in memory.
+//   A5 Environment: callers pass as `live` every blob they reference, and
+//      reference only blobs committed since the last checkpoint (the model's
+//      `reference` guard); two writers, three chunks, two blobs.
+//   Reachability: `witnessLeaseSurvivesSweep` (a sweep that deletes chunks
+//   while a lease holds a chunk no object needs) is witnessed by
+//   `run_quint.py witness`. Conformance: `BlobStagingGcTrace` replays
+//   `blob_gc.itf.json`, recorded by crates/worth-store/tests/suite/
+//   quint_traces.rs from a real store on a crashing `RamDisk`.
+//
+// Modeled Rust paths:
+//   crates/worth-store/src/blob/store.rs: BlobStore::writer, resume,
+//     abort_staged, contains
+//   crates/worth-store/src/blob/writer.rs: BlobWriter::push (store_chunk),
+//     commit, abort
+//   crates/worth-store/src/blob/gc.rs: BlobStore::reclaim_within_budget
+//     with `ReclaimLimits::UNBOUNDED`
+//   crates/worth-store/src/checkpoint.rs: Store::checkpoint (young release)
+//
+// Unmodeled Rust paths (outside this model's boundary):
+//   blob/gc.rs: budget-limited passes (`ReclaimLimits` below unbounded,
+//     `more_remaining`) and the verified kernel's `plan_reclaim_intent`
+//     itself (Verus, crates/worth-store/src/kernel) — the Lean model
+//     proofs/lean/store/ReclamationSafety.lean covers the budget
+//   blob/store.rs: lease TTL reaping on reopen (`with_lease_ttl_epochs`);
+//     here a reap is `abort_staged` of a resumable lease
+//   blob/scrub.rs (scrub_step, verify), blob/reader.rs, partial (short) last
+//     chunks, concurrent writers racing one object record, and media faults
+//     during staging (tests/suite/blob_staging.rs)
 module BlobStagingGc {
   // Whether an abort deletes the lease's chunks as well as the lease.
   const ABORT_DELETES_CHUNKS: bool
@@ -14,79 +64,97 @@ module BlobStagingGc {
   // Whether collection spares objects committed since the last checkpoint.
   const SPARE_YOUNG: bool
 
+  // `swept` is ghost: the chunks the last step deleted.
   type State = {
     present: Set[int],
     objects: Set[int],
     young: Set[int],
     refs: Set[int],
     leases: int -> Set[int],
+    swept: Set[int],
   }
 
   pure val chunksOf: int -> Set[int] = Map(1 -> Set(1, 2), 2 -> Set(2, 3))
   pure val writers = Set(1, 2)
 
-  var s: State
-
-  action init = s' = {
+  pure val initial: State = {
     present: Set(), objects: Set(), young: Set(), refs: Set(), leases: Map(1 -> Set(), 2 -> Set()),
+    swept: Set(),
   }
 
-  action stage(writer: int, chunk: int): bool = s' = {
+  pure def stage(s: State, writer: int, chunk: int): State = {
     ...s,
     present: s.present.union(Set(chunk)),
     leases: s.leases.set(writer, s.leases.get(writer).union(Set(chunk))),
   }
 
-  action commit(writer: int, blob: int): bool = all {
-    s.leases.get(writer) == chunksOf.get(blob),
-    s' = {
-      ...s,
-      objects: s.objects.union(Set(blob)),
-      young: s.young.union(Set(blob)),
-      leases: s.leases.set(writer, Set()),
-    },
+  pure def committable(s: State, writer: int, blob: int): bool = s.leases.get(writer) == chunksOf.get(blob)
+
+  pure def commit(s: State, writer: int, blob: int): State = {
+    ...s,
+    objects: s.objects.union(Set(blob)),
+    young: s.young.union(Set(blob)),
+    leases: s.leases.set(writer, Set()),
   }
 
-  action abort(writer: int): bool = s' = {
+  pure def abort(s: State, writer: int): State = {
     ...s,
     present: if (ABORT_DELETES_CHUNKS) s.present.exclude(s.leases.get(writer)) else s.present,
     leases: s.leases.set(writer, Set()),
   }
 
-  action reference(blob: int): bool = all { s.young.contains(blob), s' = { ...s, refs: s.refs.union(Set(blob)) } }
+  pure def referenceable(s: State, blob: int): bool = s.young.contains(blob)
 
-  action unreference(blob: int): bool = s' = { ...s, refs: s.refs.exclude(Set(blob)) }
+  pure def reference(s: State, blob: int): State = { ...s, refs: s.refs.union(Set(blob)) }
 
-  action checkpoint = s' = { ...s, young: Set() }
+  pure def unreference(s: State, blob: int): State = { ...s, refs: s.refs.exclude(Set(blob)) }
+
+  pure def checkpoint(s: State): State = { ...s, young: Set() }
 
   // Leases are durable records: a crash keeps them (to resume or reap) and
   // forgets only what was in memory.
-  action crash = s' = { ...s, young: Set() }
+  pure def crash(s: State): State = { ...s, young: Set() }
 
-  action reap(writer: int): bool = s' = { ...s, leases: s.leases.set(writer, Set()) }
+  pure def reap(s: State, writer: int): State = { ...s, leases: s.leases.set(writer, Set()) }
 
-  action collect = {
+  pure def collect(s: State): State = {
     val kept = s.objects.filter(o => s.refs.contains(o) or (SPARE_YOUNG and s.young.contains(o)))
     val needed = kept.map(o => chunksOf.get(o)).flatten()
     val owed = if (HONOUR_LEASES) writers.map(w => s.leases.get(w)).flatten() else Set()
-    s' = { ...s, objects: kept, present: s.present.filter(c => needed.contains(c) or owed.contains(c)) }
+    val present = s.present.filter(c => needed.contains(c) or owed.contains(c))
+    { ...s, objects: kept, present: present, swept: s.present.exclude(present) }
   }
 
+  // Whether `op` can run; a disabled operation is not a step.
+  pure def allowed(s: State, op: str, writer: int, blob: int): bool =
+    if (op == "commit") committable(s, writer, blob)
+    else if (op == "reference") referenceable(s, blob)
+    else true
+
+  /// The state after operation `op`; `swept` names what a collection deleted.
+  pure def apply(s: State, op: str, writer: int, chunk: int, blob: int): State =
+    val cleared = { ...s, swept: Set() }
+    if (op == "stage") stage(cleared, writer, chunk)
+    else if (op == "commit") commit(cleared, writer, blob)
+    else if (op == "abort") abort(cleared, writer)
+    else if (op == "reference") reference(cleared, blob)
+    else if (op == "unreference") unreference(cleared, blob)
+    else if (op == "checkpoint") checkpoint(cleared)
+    else if (op == "crash") crash(cleared)
+    else if (op == "reap") reap(cleared, writer)
+    else collect(cleared)
+
+  var s: State
+
+  action init = s' = initial
+
   action step = {
+    nondet op = Set("stage", "commit", "abort", "reference", "unreference", "checkpoint", "crash", "reap",
+      "collect").oneOf()
     nondet writer = writers.oneOf()
     nondet chunk = Set(1, 2, 3).oneOf()
     nondet blob = Set(1, 2).oneOf()
-    any {
-      stage(writer, chunk),
-      commit(writer, blob),
-      abort(writer),
-      reference(blob),
-      unreference(blob),
-      checkpoint,
-      crash,
-      reap(writer),
-      collect,
-    }
+    all { allowed(s, op, writer, blob), s' = apply(s, op, writer, chunk, blob) }
   }
 
   // Every stored object can be read whole.
@@ -99,4 +167,38 @@ module BlobStagingGc {
   val StagedChunksPresent = writers.forall(w => s.leases.get(w).subseteq(s.present))
 
   val Safe = CommittedBlobsWhole and ReferencesResolve and StagedChunksPresent
+
+  // Witness: the last collection deleted chunks while a lease kept a chunk
+  // no stored object names, which survived it.
+  val witnessLeaseSurvivesSweep = s.swept.size() > 0 and writers.exists(w =>
+    s.leases.get(w).exists(c => s.present.contains(c) and s.objects.forall(o => not(chunksOf.get(o).contains(c)))))
+}
+
+// Replays what the real store reported: each state is one public operation
+// (a writer staging a chunk, committing, aborting, a reference taken or
+// dropped, a checkpoint, a power loss and reopen, a reap, a collection
+// pass) and what the media held after it: the chunks and objects stored and
+// how many chunks each writer's lease holds.
+module BlobStagingGcTrace {
+  import BlobStagingGc(ABORT_DELETES_CHUNKS = false, HONOUR_LEASES = true, SPARE_YOUNG = true).*
+    from "./BlobStagingGc"
+
+  type Observation = {
+    op: str, writer: int, chunk: int, blob: int,
+    present: Set[int], objects: Set[int], leased: List[int],
+  }
+
+  action start = s' = initial
+
+  action replay(o: Observation): bool = all {
+    allowed(s, o.op, o.writer, o.blob),
+    s' = apply(s, o.op, o.writer, o.chunk, o.blob),
+  }
+
+  def matches(o: Observation): bool = and {
+    s.present == o.present,
+    s.objects == o.objects,
+    o.leased == [s.leases.get(1).size(), s.leases.get(2).size()],
+    Safe,
+  }
 }

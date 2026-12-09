@@ -18,6 +18,33 @@ and compares, and `scenario_vector_conforms` proves this model reports the
 same counts.
 -/
 
+/- Assumptions & Code-Path Map
+System guarantee: one collection pass never deletes a live or young object,
+a chunk a kept object names, or a chunk a lease holds, and stays within its
+budget (`live_objects_survive`, `deleted_objects_were_unreachable`,
+`chunks_of_kept_objects_survive`, `leased_chunks_survive`,
+`pass_stays_within_budget`).
+
+Assumptions:
+  A1 Each deletion is the kernel verdict then the budget check:
+     `plan_reclaim_intent` and `budget_admits`
+     (crates/worth-store/src/kernel/reclamation.rs) as called by
+     `BlobStore::reclaim_within_budget` (crates/worth-store/src/blob/gc.rs).
+  A2 Young blobs are those committed since the last checkpoint:
+     `BlobWriter::commit` and `Store::checkpoint` (blob/writer.rs,
+     checkpoint.rs).
+  A3 Environment: the caller's live set names every blob it still needs.
+  Reachability: `scenarioVector` includes passes that delete and passes
+  stopped by the budget; across crashes and leases the Quint model
+  proofs/quint/store/BlobStagingGc.qnt witnesses a sweep a lease survives.
+
+Modeled Rust paths: crates/worth-store/src/blob/gc.rs
+  (reclaim_within_budget), kernel/reclamation.rs.
+
+Unmodeled Rust paths: staging, abort, resume and crashes (BlobStagingGc.qnt),
+  scrubbing (blob/scrub.rs), media errors mid-pass.
+-/
+
 namespace ReclamationSafety
 
 structure Blob where

@@ -1,0 +1,20 @@
+{
+  "imports": ["SignalEquiv"],
+  "theorems": [
+    {"name": "SignalEquiv.run_stable",
+     "type": "∀ (c : SignalEquiv.Comp) (old new : SignalEquiv.Env), SignalEquiv.holds new (SignalEquiv.run c old).trace = Bool.true → SignalEquiv.run c new = SignalEquiv.run c old"},
+    {"name": "SignalEquiv.commit_consistent",
+     "type": "∀ (c : SignalEquiv.Comp) (env₀ env₁ : SignalEquiv.Env) (written : List SignalEquiv.Key), (∀ (key : SignalEquiv.Key), ¬key ∈ written → env₁ key = env₀ key) → SignalEquiv.commitWith SignalEquiv.refresh c written env₁ (SignalEquiv.run c env₀) = SignalEquiv.run c env₁"},
+    {"name": "SignalEquiv.settle_invariant",
+     "type": "∀ (nodes : Nat → SignalEquiv.Comp) (inputs₀ inputs₁ : Nat → Nat) (written : List SignalEquiv.Key) (total : Nat), (∀ (n : Nat), inputs₁ n ≠ inputs₀ n → SignalEquiv.Key.input n ∈ written) → ∀ (count : Nat), count ≤ total → SignalEquiv.Invariant nodes inputs₀ inputs₁ total count (SignalEquiv.settleWith SignalEquiv.refresh nodes inputs₁ (SignalEquiv.scratch nodes inputs₀ total) written count)"},
+    {"name": "SignalEquiv.settle_equals_scratch",
+     "type": "∀ (nodes : Nat → SignalEquiv.Comp) (inputs₀ inputs₁ : Nat → Nat) (written : List SignalEquiv.Key) (total : Nat), (∀ (n : Nat), inputs₁ n ≠ inputs₀ n → SignalEquiv.Key.input n ∈ written) → (SignalEquiv.settleWith SignalEquiv.refresh nodes inputs₁ (SignalEquiv.scratch nodes inputs₀ total) written total).memos = SignalEquiv.scratch nodes inputs₁ total"},
+    {"name": "SignalEquiv.branch_switch_vector",
+     "type": "SignalEquiv.replay SignalEquiv.refresh = SignalEquiv.branchSwitchVector"},
+    {"name": "SignalEquiv.keeping_old_reads_on_cut_off_diverges",
+     "type": "SignalEquiv.replay SignalEquiv.refreshKeepingReads ≠ SignalEquiv.branchSwitchVector"},
+    {"name": "SignalEquiv.unreported_write_is_missed",
+     "type": "(SignalEquiv.settleWith SignalEquiv.refresh SignalEquiv.scenario (SignalEquiv.inputsOf 1 9 7) (SignalEquiv.scratch SignalEquiv.scenario (SignalEquiv.inputsOf 1 7 7) 2) [] 2).memos 0 ≠ SignalEquiv.scratch SignalEquiv.scenario (SignalEquiv.inputsOf 1 9 7) 2 0"}
+  ],
+  "allowed_axioms": []
+}
