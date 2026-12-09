@@ -1,0 +1,23 @@
+error[E0277]: `Audit` is not an aspect of this entity
+  --> tests/suite/ui/one_of_member_not_an_aspect.rs:4:53
+   |
+ 4 | #[worth(entity = "acme.door", one_of(state = [Open, Audit]))]
+   |                                                     ^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthAspect` is not implemented for `Audit`
+  --> tests/suite/ui/one_of_member_not_an_aspect.rs:17:1
+   |
+17 | pub struct Audit {
+   | ^^^^^^^^^^^^^^^^
+   = note: declare it with #[derive(WorthRecord)] #[worth(record = "...", aspect_of = TheEntity)]
+help: the trait `WorthAspect` is implemented for `Open`
+  --> tests/suite/ui/one_of_member_not_an_aspect.rs:9:10
+   |
+ 9 | #[derive(WorthRecord)]
+   |          ^^^^^^^^^^^
+note: required by a bound in `aspect_of`
+  --> tests/suite/ui/one_of_member_not_an_aspect.rs:3:10
+   |
+ 3 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ required by this bound in `aspect_of`
+   = note: this error originates in the derive macro `WorthRecord` which comes from the expansion of the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

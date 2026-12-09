@@ -1,0 +1,5 @@
+error: raw `Vec<u8>` cannot be stored; use `InlineBytes<N>` for small inline bytes or `BlobField<T>` for large payloads
+  --> tests/suite/ui/raw_byte_vector_field.rs:12:18
+   |
+12 |     pub payload: Vec<u8>,
+   |                  ^^^

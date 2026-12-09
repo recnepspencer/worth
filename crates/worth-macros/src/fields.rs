@@ -1,0 +1,188 @@
+//! Declared fields: the scalar policy every authoritative field obeys, and
+//! the row descriptor and typed handles emitted for them.
+
+use proc_macro2::TokenStream;
+use quote::{format_ident, quote, quote_spanned};
+use syn::ext::IdentExt;
+use syn::spanned::Spanned;
+use syn::{
+    Data, DeriveInput, Error, Fields, GenericArgument, Ident, PathArguments, Result, Type,
+    Visibility,
+};
+
+use crate::attr::Attrs;
+
+/// One named field of a declaration struct.
+pub(crate) struct Field {
+    pub(crate) ident: Ident,
+    pub(crate) ty: Type,
+    pub(crate) vis: Visibility,
+    pub(crate) attrs: Attrs,
+}
+
+/// The named fields of a struct (none for a unit struct), refusing enums,
+/// unions, tuple structs and generic declarations.
+pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>> {
+    if !input.generics.params.is_empty() {
+        return Err(Error::new(
+            input.generics.span(),
+            format!("a {what} is a concrete type; remove the generic parameters"),
+        ));
+    }
+    let Data::Struct(data) = &input.data else {
+        return Err(Error::new(
+            input.ident.span(),
+            format!("a {what} is declared on a struct"),
+        ));
+    };
+    let fields = match &data.fields {
+        Fields::Named(fields) => fields.named.iter().collect(),
+        Fields::Unit => Vec::new(),
+        Fields::Unnamed(fields) => {
+            return Err(Error::new(
+                fields.span(),
+                format!("a {what} names its fields; use a struct with named fields"),
+            ));
+        }
+    };
+    fields
+        .into_iter()
+        .map(|field| {
+            check_scalar(&field.ty)?;
+            Ok(Field {
+                ident: field.ident.clone().expect("named field"),
+                ty: field.ty.clone(),
+                vis: field.vis.clone(),
+                attrs: Attrs::parse(&field.attrs, field.span())?,
+            })
+        })
+        .collect()
+}
+
+/// Rule A.1: an authoritative field holds a canonical, bounded type. Each
+/// refusal names the replacement.
+pub(crate) fn check_scalar(ty: &Type) -> Result<()> {
+    match ty {
+        Type::Path(path) => {
+            let Some(last) = path.path.segments.last() else {
+                return Ok(());
+            };
+            let name = last.ident.to_string();
+            let refusal = match name.as_str() {
+                "f64" => Some("raw `f64` has no canonical encoding (NaN payloads, signed zero); use `CanonicalF64`"),
+                "f32" => Some("raw `f32` has no canonical encoding (NaN payloads, signed zero); use `CanonicalF32`"),
+                "String" => Some("unbounded `String` cannot be stored; use `BoundedString<N>` with an explicit byte bound"),
+                "Vec" if is_vec_of_u8(&last.arguments) => Some(
+                    "raw `Vec<u8>` cannot be stored; use `InlineBytes<N>` for small inline bytes or `BlobField<T>` for large payloads",
+                ),
+                _ => None,
+            };
+            if let Some(message) = refusal {
+                return Err(Error::new(ty.span(), message));
+            }
+            if let PathArguments::AngleBracketed(args) = &last.arguments {
+                for arg in &args.args {
+                    if let GenericArgument::Type(inner) = arg {
+                        check_scalar(inner)?;
+                    }
+                }
+            }
+            Ok(())
+        }
+        Type::Array(array) => check_scalar(&array.elem),
+        Type::Tuple(tuple) => tuple.elems.iter().try_for_each(check_scalar),
+        Type::Group(group) => check_scalar(&group.elem),
+        Type::Paren(paren) => check_scalar(&paren.elem),
+        _ => Ok(()),
+    }
+}
+
+fn is_vec_of_u8(arguments: &PathArguments) -> bool {
+    let PathArguments::AngleBracketed(args) = arguments else {
+        return false;
+    };
+    matches!(args.args.first(), Some(GenericArgument::Type(Type::Path(inner))) if inner.path.is_ident("u8"))
+}
+
+/// The persisted name of a field or variant: its identifier without `r#`.
+pub(crate) fn persisted(ident: &Ident) -> String {
+    ident.unraw().to_string()
+}
+
+/// `field_name` as an associated constant name: `FIELD_NAME`.
+pub(crate) fn constant(ident: &Ident) -> Ident {
+    format_ident!(
+        "{}",
+        persisted(ident).to_ascii_uppercase(),
+        span = ident.span()
+    )
+}
+
+/// The position of the field called `name`, or a diagnostic listing them.
+pub(crate) fn position(fields: &[Field], name: &syn::Path) -> Result<u16> {
+    let found = name
+        .get_ident()
+        .and_then(|ident| fields.iter().position(|field| field.ident == *ident));
+    match found {
+        Some(index) => Ok(index as u16),
+        None => {
+            let known: Vec<_> = fields.iter().map(|field| persisted(&field.ident)).collect();
+            Err(Error::new(
+                name.span(),
+                format!(
+                    "no field `{}`; declared fields: {}",
+                    quote!(#name),
+                    known.join(", ")
+                ),
+            ))
+        }
+    }
+}
+
+/// `impl WorthRow` plus one typed `FieldRef` constant per field.
+pub(crate) fn emit_row(
+    ty: &Ident,
+    name: &str,
+    version: u16,
+    fields: &mut [Field],
+) -> Result<TokenStream> {
+    let mut decls = Vec::new();
+    let mut handles = Vec::new();
+    let mut reads = Vec::new();
+    for (index, field) in fields.iter_mut().enumerate() {
+        let sensitive = field.attrs.flag("sensitive")?;
+        let attrs = std::mem::replace(&mut field.attrs, Attrs::empty(field.ident.span()));
+        attrs.finish("sensitive")?;
+        let (field_ty, field_name) = (&field.ty, persisted(&field.ident));
+        let sensitive = sensitive.then(|| quote!(.sensitive()));
+        decls.push(quote_spanned! {field_ty.span()=>
+            ::worth_query_decl::FieldDecl::of::<#field_ty>(#field_name) #sensitive
+        });
+        let (vis, handle, index) = (&field.vis, constant(&field.ident), index as u16);
+        let ident = &field.ident;
+        reads.push(quote!(#ident: slots.field(#index as usize)?));
+        handles.push(quote! {
+            #vis const #handle: ::worth_query_decl::FieldRef<#ty, #field_ty> =
+                ::worth_query_decl::FieldRef::new(#index);
+        });
+    }
+    let idents: Vec<_> = fields.iter().map(|field| &field.ident).collect();
+    Ok(quote! {
+        impl ::worth_query_decl::WorthRow for #ty {
+            const NAME: &'static str = #name;
+            const VERSION: u16 = #version;
+            const FIELDS: &'static [::worth_query_decl::FieldDecl] = &[#(#decls),*];
+            fn into_slots(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
+                ::core::result::Result::Ok(::std::vec![#(::worth_query_decl::FieldType::write_slot(self.#idents)?),*])
+            }
+            fn from_slots(slots: &[::core::option::Option<::worth_query_decl::Value>]) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
+                let slots = ::worth_query_decl::RowSlots::admit::<Self>(slots)?;
+                ::core::result::Result::Ok(Self { #(#reads),* })
+            }
+        }
+        #[allow(dead_code)]
+        impl #ty {
+            #(#handles)*
+        }
+    })
+}

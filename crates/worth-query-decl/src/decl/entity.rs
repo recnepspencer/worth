@@ -1,0 +1,201 @@
+//! Entities: rows with generational identity, their uniqueness, exclusive
+//! aspect groups and ownership.
+
+use worth_authz::RowShape;
+use worth_id::TableId;
+use worth_value::SchemaDescriptor;
+
+use crate::names::table_of;
+use crate::row::{lower, row_shape, FieldDecl, WorthRow};
+use crate::Error;
+
+/// Where a row lives, which decides whether it forks and rewinds.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum RowScope {
+    /// Authored state: forks with branches and rewinds on undo.
+    Branch,
+    /// Home-wide records: never fork or rewind with a branch.
+    Home,
+    /// Process-local observed state: never persisted.
+    Volatile,
+}
+
+/// A uniqueness constraint over field positions.
+///
+/// By default values are unique within one disclosure scope, so a
+/// conflict never reveals a row the writer cannot see (`(scope_key, key)`).
+/// Global uniqueness is an explicit opt-in that carries an existence signal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct UniqueDecl {
+    fields: &'static [u16],
+    global: bool,
+}
+
+impl UniqueDecl {
+    /// Unique within each disclosure scope.
+    pub const fn scoped(fields: &'static [u16]) -> Self {
+        Self {
+            fields,
+            global: false,
+        }
+    }
+
+    /// Unique across every scope; a refused write tells the writer that a
+    /// row it may not see holds the value.
+    pub const fn global(fields: &'static [u16]) -> Self {
+        Self {
+            fields,
+            global: true,
+        }
+    }
+
+    pub fn fields(&self) -> impl ExactSizeIterator<Item = usize> + '_ {
+        self.fields.iter().map(|&index| usize::from(index))
+    }
+
+    pub const fn is_global(&self) -> bool {
+        self.global
+    }
+}
+
+/// A group of aspects of which a row holds at most one at a time; switching
+/// variants on two branches surfaces as a structural merge conflict.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct OneOfDecl {
+    group: &'static str,
+    aspects: &'static [&'static str],
+}
+
+impl OneOfDecl {
+    pub const fn new(group: &'static str, aspects: &'static [&'static str]) -> Self {
+        Self { group, aspects }
+    }
+
+    pub const fn group(&self) -> &'static str {
+        self.group
+    }
+
+    pub const fn aspects(&self) -> &'static [&'static str] {
+        self.aspects
+    }
+}
+
+/// An owned child: deleting the parent deletes its children, and children
+/// are keyed by `(parent, key)` when a key field is declared.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct OwnerDecl {
+    parent: &'static str,
+    key: Option<u16>,
+}
+
+impl OwnerDecl {
+    pub const fn parent(&self) -> &'static str {
+        self.parent
+    }
+
+    pub fn key(&self) -> Option<usize> {
+        self.key.map(usize::from)
+    }
+}
+
+/// The declaration of one entity table.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EntityDecl {
+    name: &'static str,
+    version: u16,
+    scope: RowScope,
+    fields: &'static [FieldDecl],
+    unique: &'static [UniqueDecl],
+    one_of: &'static [OneOfDecl],
+    owner: Option<OwnerDecl>,
+}
+
+impl EntityDecl {
+    pub const fn new(name: &'static str, version: u16, scope: RowScope) -> Self {
+        Self {
+            name,
+            version,
+            scope,
+            fields: &[],
+            unique: &[],
+            one_of: &[],
+            owner: None,
+        }
+    }
+
+    pub const fn fields(self, fields: &'static [FieldDecl]) -> Self {
+        Self { fields, ..self }
+    }
+
+    pub const fn unique(self, unique: &'static [UniqueDecl]) -> Self {
+        Self { unique, ..self }
+    }
+
+    pub const fn one_of(self, one_of: &'static [OneOfDecl]) -> Self {
+        Self { one_of, ..self }
+    }
+
+    /// Owned by rows of `parent`, keyed by the field at `key` if any.
+    pub const fn owned_by(self, parent: &'static str, key: Option<u16>) -> Self {
+        Self {
+            owner: Some(OwnerDecl { parent, key }),
+            ..self
+        }
+    }
+
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub const fn version(&self) -> u16 {
+        self.version
+    }
+
+    pub const fn scope(&self) -> RowScope {
+        self.scope
+    }
+
+    pub const fn table(&self) -> TableId {
+        table_of(self.name)
+    }
+
+    pub const fn field_decls(&self) -> &'static [FieldDecl] {
+        self.fields
+    }
+
+    pub const fn unique_decls(&self) -> &'static [UniqueDecl] {
+        self.unique
+    }
+
+    pub const fn one_of_decls(&self) -> &'static [OneOfDecl] {
+        self.one_of
+    }
+
+    pub const fn owner(&self) -> Option<OwnerDecl> {
+        self.owner
+    }
+
+    /// The one schema descriptor of the entity's own fields.
+    pub fn schema(&self) -> Result<SchemaDescriptor, Error> {
+        lower(self.name, self.version, self.fields)
+    }
+
+    /// Per-field disclosure policies, in column order.
+    pub fn row_shape(&self) -> RowShape {
+        row_shape(self.fields)
+    }
+}
+
+/// An entity table: rows with generational [`worth_id::EntityId`]s.
+// v2-guard: law-trait
+pub trait WorthEntity: WorthRow {
+    const ENTITY: EntityDecl;
+    /// Derived from the name, so it is stable across Rust renames.
+    const TABLE: TableId = table_of(Self::NAME);
+}
+
+/// An entity owned by rows of [`WorthOwned::Parent`].
+// v2-guard: law-trait
+pub trait WorthOwned: WorthEntity {
+    type Parent: WorthEntity;
+}

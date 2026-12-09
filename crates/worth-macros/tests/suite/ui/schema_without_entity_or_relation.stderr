@@ -1,0 +1,5 @@
+error: declare what this schema is: #[worth(entity = "acme.account")] or #[worth(relation = "acme.link", from = A, to = B)]
+ --> tests/suite/ui/schema_without_entity_or_relation.rs:3:12
+  |
+3 | pub struct Order {
+  |            ^^^^^

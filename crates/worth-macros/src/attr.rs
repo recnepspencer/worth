@@ -1,0 +1,226 @@
+//! The one `#[worth(...)]` attribute grammar every derive reads.
+//!
+//! An attribute is a list of entries: `flag`, `key = "text"`, `key = 3`,
+//! `key = Path`, `key = [A, B]` or `key(entry, ...)`. Each derive takes the
+//! keys it knows; any key left over is refused with the keys it accepts.
+
+use proc_macro2::Span;
+use syn::meta::ParseNestedMeta;
+use syn::spanned::Spanned;
+use syn::{bracketed, Attribute, Error, LitInt, LitStr, Path, Result, Token};
+
+pub(crate) enum Value {
+    Flag,
+    Str(LitStr),
+    Int(LitInt),
+    Path(Path),
+    Paths(Vec<Path>),
+    List(Vec<Entry>),
+}
+
+pub(crate) struct Entry {
+    pub(crate) path: Path,
+    pub(crate) value: Value,
+}
+
+impl Entry {
+    pub(crate) fn span(&self) -> Span {
+        self.path.span()
+    }
+
+    pub(crate) fn key(&self) -> String {
+        self.path
+            .get_ident()
+            .map(ToString::to_string)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn str(&self) -> Result<String> {
+        match &self.value {
+            Value::Str(text) => Ok(text.value()),
+            _ => Err(Error::new(
+                self.span(),
+                format!("write `{} = \"...\"`", self.key()),
+            )),
+        }
+    }
+
+    pub(crate) fn int<N: std::str::FromStr<Err = std::num::ParseIntError> + std::fmt::Display>(
+        &self,
+    ) -> Result<N> {
+        match &self.value {
+            Value::Int(number) => number.base10_parse(),
+            _ => Err(Error::new(
+                self.span(),
+                format!("write `{} = <integer>`", self.key()),
+            )),
+        }
+    }
+
+    pub(crate) fn path(&self) -> Result<&Path> {
+        match &self.value {
+            Value::Path(path) => Ok(path),
+            _ => Err(Error::new(
+                self.span(),
+                format!("write `{} = TypeOrKeyword`", self.key()),
+            )),
+        }
+    }
+
+    /// The word of `key = word`, such as `scope = home`.
+    pub(crate) fn word(&self) -> Result<String> {
+        self.path()?
+            .get_ident()
+            .map(ToString::to_string)
+            .ok_or_else(|| Error::new(self.span(), format!("`{}` takes a single word", self.key())))
+    }
+
+    /// The names of `key(a, b)`: each entry must be a bare flag.
+    pub(crate) fn names(&self) -> Result<Vec<Path>> {
+        let Value::List(entries) = &self.value else {
+            return Err(Error::new(
+                self.span(),
+                format!("write `{}(name, ...)`", self.key()),
+            ));
+        };
+        entries
+            .iter()
+            .map(|entry| match entry.value {
+                Value::Flag => Ok(entry.path.clone()),
+                _ => Err(Error::new(entry.span(), "expected a bare name")),
+            })
+            .collect()
+    }
+}
+
+/// The entries of every `#[worth(...)]` attribute on one item.
+pub(crate) struct Attrs {
+    entries: Vec<Entry>,
+    span: Span,
+}
+
+impl Attrs {
+    pub(crate) fn parse(attrs: &[Attribute], span: Span) -> Result<Self> {
+        let mut entries = Vec::new();
+        for attr in attrs.iter().filter(|attr| attr.path().is_ident("worth")) {
+            attr.parse_nested_meta(|meta| {
+                entries.push(entry(&meta)?);
+                Ok(())
+            })?;
+        }
+        Ok(Self { entries, span })
+    }
+
+    pub(crate) fn empty(span: Span) -> Self {
+        Self {
+            entries: Vec::new(),
+            span,
+        }
+    }
+
+    pub(crate) fn span(&self) -> Span {
+        self.span
+    }
+
+    /// Removes and returns the single entry `key`, refusing a repeat.
+    pub(crate) fn take(&mut self, key: &str) -> Result<Option<Entry>> {
+        let mut taken = self.take_all(key).into_iter();
+        let first = taken.next();
+        if let Some(again) = taken.next() {
+            return Err(Error::new(again.span(), format!("`{key}` is given twice")));
+        }
+        Ok(first)
+    }
+
+    pub(crate) fn has(&self, key: &str) -> bool {
+        self.entries.iter().any(|entry| entry.path.is_ident(key))
+    }
+
+    pub(crate) fn take_all(&mut self, key: &str) -> Vec<Entry> {
+        let (taken, kept) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|entry| entry.path.is_ident(key));
+        self.entries = kept;
+        taken
+    }
+
+    pub(crate) fn flag(&mut self, key: &str) -> Result<bool> {
+        match self.take(key)? {
+            None => Ok(false),
+            Some(Entry {
+                value: Value::Flag, ..
+            }) => Ok(true),
+            Some(entry) => Err(Error::new(entry.span(), format!("`{key}` is a bare flag"))),
+        }
+    }
+
+    /// The required `key = "name"`, with `example` in the diagnostic.
+    pub(crate) fn name(&mut self, key: &str, example: &str) -> Result<String> {
+        match self.take(key)? {
+            Some(entry) => entry.str(),
+            None => Err(Error::new(
+                self.span,
+                format!("add #[worth({key} = \"{example}\")]: the name is persisted, so it is explicit and survives Rust renames"),
+            )),
+        }
+    }
+
+    pub(crate) fn version(&mut self) -> Result<u16> {
+        self.take("version")?.map_or(Ok(1), |entry| entry.int())
+    }
+
+    /// Refuses every entry no derive step took.
+    pub(crate) fn finish(self, accepted: &str) -> Result<()> {
+        match self.entries.first() {
+            None => Ok(()),
+            Some(entry) => Err(Error::new(
+                entry.span(),
+                format!(
+                    "unknown key `{}`; this derive accepts: {accepted}",
+                    entry.key()
+                ),
+            )),
+        }
+    }
+}
+
+fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
+    let path = meta.path.clone();
+    let value = if meta.input.peek(Token![=]) {
+        let input = meta.value()?;
+        if input.peek(LitStr) {
+            Value::Str(input.parse()?)
+        } else if input.peek(LitInt) {
+            Value::Int(input.parse()?)
+        } else if input.peek(syn::token::Bracket) {
+            let content;
+            bracketed!(content in input);
+            let paths = content.parse_terminated(Path::parse_mod_style, Token![,])?;
+            Value::Paths(paths.into_iter().collect())
+        } else {
+            Value::Path(input.parse()?)
+        }
+    } else if meta.input.peek(syn::token::Paren) {
+        let mut entries = Vec::new();
+        meta.parse_nested_meta(|inner| {
+            entries.push(entry(&inner)?);
+            Ok(())
+        })?;
+        Value::List(entries)
+    } else {
+        Value::Flag
+    };
+    Ok(Entry { path, value })
+}
+
+/// Refuses `#[worth(..)]` where a derive reads none, rather than ignoring
+/// it silently.
+pub(crate) fn refuse_on(attrs: &[Attribute], what: &str) -> Result<()> {
+    match attrs.iter().find(|attr| attr.path().is_ident("worth")) {
+        Some(attr) => Err(Error::new_spanned(
+            attr,
+            format!("#[worth(..)] has no meaning on {what}; this derive reads only the type's own #[worth(..)]"),
+        )),
+        None => Ok(()),
+    }
+}

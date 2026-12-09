@@ -1,0 +1,5 @@
+error: scope is `branch`, `home` or `volatile`
+ --> tests/suite/ui/unknown_row_scope.rs:2:32
+  |
+2 | #[worth(entity = "acme.order", scope = global)]
+  |                                ^^^^^

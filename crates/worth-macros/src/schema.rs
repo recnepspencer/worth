@@ -1,0 +1,226 @@
+//! `#[derive(WorthSchema)]`: an entity table, or a relation between
+//! entities with its graph laws.
+
+use proc_macro2::TokenStream;
+use quote::quote;
+use syn::{DeriveInput, Error, Ident, Result};
+
+use crate::attr::{Attrs, Entry, Value};
+use crate::fields::{emit_row, named_fields, persisted, position, Field};
+
+const ENTITY_KEYS: &str =
+    "entity, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..])";
+const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, orbit, same_partition, cross_context, max_out, max_in, min_reachability, on_delete";
+
+pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
+    let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
+    let mut fields = named_fields(&input, "schema declaration")?;
+    let ident = &input.ident;
+    if let Some(entry) = attrs.take("entity")? {
+        let version = attrs.version()?;
+        let row = emit_row(ident, &entry.str()?, version, &mut fields)?;
+        let entity = entity(ident, &mut attrs, &fields)?;
+        attrs.finish(ENTITY_KEYS)?;
+        Ok(quote!(#row #entity))
+    } else if let Some(entry) = attrs.take("relation")? {
+        let version = attrs.version()?;
+        let row = emit_row(ident, &entry.str()?, version, &mut fields)?;
+        let relation = relation(ident, &mut attrs)?;
+        attrs.finish(RELATION_KEYS)?;
+        Ok(quote!(#row #relation))
+    } else {
+        Err(Error::new(
+            ident.span(),
+            "declare what this schema is: #[worth(entity = \"acme.account\")] or #[worth(relation = \"acme.link\", from = A, to = B)]",
+        ))
+    }
+}
+
+/// The declared `scope = branch | home | volatile`, or `default`.
+pub(crate) fn row_scope(attrs: &mut Attrs, default: &str) -> Result<TokenStream> {
+    let entry = attrs.take("scope")?;
+    let word = match &entry {
+        Some(entry) => entry.word()?,
+        None => default.to_owned(),
+    };
+    match word.as_str() {
+        "branch" => Ok(quote!(::worth_query_decl::RowScope::Branch)),
+        "home" => Ok(quote!(::worth_query_decl::RowScope::Home)),
+        "volatile" => Ok(quote!(::worth_query_decl::RowScope::Volatile)),
+        _ => Err(Error::new(
+            entry.map_or_else(|| attrs.span(), |entry| entry.span()),
+            "scope is `branch`, `home` or `volatile`",
+        )),
+    }
+}
+
+fn positions(entry: &Entry, fields: &[Field]) -> Result<Vec<u16>> {
+    entry
+        .names()?
+        .iter()
+        .map(|name| position(fields, name))
+        .collect()
+}
+
+fn entity(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenStream> {
+    let scope = row_scope(attrs, "branch")?;
+    let mut unique = Vec::new();
+    for (key, constructor) in [
+        ("unique", quote!(scoped)),
+        ("unique_global", quote!(global)),
+    ] {
+        for entry in attrs.take_all(key) {
+            let indexes = positions(&entry, fields)?;
+            unique.push(quote!(::worth_query_decl::UniqueDecl::#constructor(&[#(#indexes),*])));
+        }
+    }
+    let mut groups = Vec::new();
+    let mut members = Vec::new();
+    for entry in attrs.take_all("one_of") {
+        let Value::List(inner) = &entry.value else {
+            return Err(Error::new(
+                entry.span(),
+                "write `one_of(group = [AspectA, AspectB])`",
+            ));
+        };
+        for group in inner {
+            let Value::Paths(aspects) = &group.value else {
+                return Err(Error::new(
+                    group.span(),
+                    "write `group = [AspectA, AspectB]`",
+                ));
+            };
+            let Some(group_ident) = group.path.get_ident() else {
+                return Err(Error::new(
+                    group.span(),
+                    "a one_of group is named by one lowercase word: `one_of(state = [Open, Closed])`",
+                ));
+            };
+            let name = persisted(group_ident);
+            groups.push(quote! {
+                ::worth_query_decl::OneOfDecl::new(#name, &[#(<#aspects as ::worth_query_decl::WorthRow>::NAME),*])
+            });
+            members.extend(aspects.iter().cloned());
+        }
+    }
+    let key = attrs.take("key")?;
+    let (owned_by, owned) = match attrs.take("owned_by")? {
+        Some(entry) => {
+            let parent = entry.path()?;
+            let key = match &key {
+                Some(key) => {
+                    let index = position(fields, key.path()?)?;
+                    quote!(::core::option::Option::Some(#index))
+                }
+                None => quote!(::core::option::Option::None),
+            };
+            (
+                quote!(.owned_by(<#parent as ::worth_query_decl::WorthRow>::NAME, #key)),
+                quote!(impl ::worth_query_decl::WorthOwned for #ident { type Parent = #parent; }),
+            )
+        }
+        None if key.is_some() => {
+            let key = key
+                .as_ref()
+                .map(Entry::span)
+                .unwrap_or_else(|| attrs.span());
+            return Err(Error::new(
+                key,
+                "`key` names an owned child's key; add `owned_by = Parent`",
+            ));
+        }
+        None => (TokenStream::new(), TokenStream::new()),
+    };
+    Ok(quote! {
+        impl ::worth_query_decl::WorthEntity for #ident {
+            const ENTITY: ::worth_query_decl::EntityDecl = ::worth_query_decl::EntityDecl::new(
+                <Self as ::worth_query_decl::WorthRow>::NAME,
+                <Self as ::worth_query_decl::WorthRow>::VERSION,
+                #scope,
+            )
+            .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS)
+            .unique(&[#(#unique),*])
+            .one_of(&[#(#groups),*])
+            #owned_by;
+        }
+        #owned
+        const _: fn() = || {
+            fn aspect_of<A: ::worth_query_decl::WorthAspect<Of = #ident>>() {}
+            #(aspect_of::<#members>();)*
+        };
+    })
+}
+
+fn relation(ident: &Ident, attrs: &mut Attrs) -> Result<TokenStream> {
+    let endpoint = |attrs: &mut Attrs, key: &str| match attrs.take(key)? {
+        Some(entry) => entry.path().cloned(),
+        None => Err(Error::new(
+            attrs.span(),
+            format!("a relation names its endpoints: add `{key} = Entity`"),
+        )),
+    };
+    let from = endpoint(attrs, "from")?;
+    let to = endpoint(attrs, "to")?;
+    let mut laws = Vec::new();
+    for (flag, law) in [
+        ("acyclic", quote!(Acyclic)),
+        ("no_self_edge", quote!(NoSelfEdge)),
+        ("unique_edge", quote!(UniqueEdge)),
+        ("symmetric", quote!(Symmetric)),
+        ("orbit", quote!(Orbit)),
+        ("same_partition", quote!(SamePartition)),
+        ("cross_context", quote!(CrossContext)),
+    ] {
+        if attrs.flag(flag)? {
+            laws.push(quote!(::worth_query_decl::GraphLaw::#law));
+        }
+    }
+    let bound = |attrs: &mut Attrs, key: &str| -> Result<Option<u32>> {
+        attrs.take(key)?.map(|entry| entry.int()).transpose()
+    };
+    let (max_out, max_in) = (bound(attrs, "max_out")?, bound(attrs, "max_in")?);
+    if max_out.is_some() || max_in.is_some() {
+        let (max_out, max_in) = (optional(max_out), optional(max_in));
+        laws.push(quote!(::worth_query_decl::GraphLaw::Cardinality { max_out: #max_out, max_in: #max_in }));
+    }
+    if let Some(entry) = attrs.take("min_reachability")? {
+        let value: u32 = entry.int()?;
+        laws.push(quote!(::worth_query_decl::GraphLaw::MinReachability(#value)));
+    }
+    if let Some(entry) = attrs.take("on_delete")? {
+        let rule = match entry.word()?.as_str() {
+            "block" => quote!(Block),
+            "cascade" => quote!(Cascade),
+            _ => {
+                return Err(Error::new(
+                    entry.span(),
+                    "on_delete is `block` or `cascade`",
+                ))
+            }
+        };
+        laws.push(
+            quote!(::worth_query_decl::GraphLaw::OnDelete(::worth_query_decl::DeleteRule::#rule)),
+        );
+    }
+    Ok(quote! {
+        impl ::worth_query_decl::WorthRelation for #ident {
+            type From = #from;
+            type To = #to;
+            const RELATION: ::worth_query_decl::RelationDecl = ::worth_query_decl::RelationDecl::new(
+                <Self as ::worth_query_decl::WorthRow>::NAME,
+                <Self as ::worth_query_decl::WorthRow>::VERSION,
+                <#from as ::worth_query_decl::WorthRow>::NAME,
+                <#to as ::worth_query_decl::WorthRow>::NAME,
+            )
+            .laws(&[#(#laws),*])
+            .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS);
+        }
+    })
+}
+
+fn optional(value: Option<u32>) -> TokenStream {
+    match value {
+        Some(value) => quote!(::core::option::Option::Some(#value)),
+        None => quote!(::core::option::Option::None),
+    }
+}

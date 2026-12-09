@@ -1,0 +1,5 @@
+error: variant `High` needs an explicit tag (`High = <tag>`): tags are persisted, so reordering variants never changes their bytes
+ --> tests/suite/ui/implicit_enum_tag.rs:8:5
+  |
+8 |     High,
+  |     ^^^^

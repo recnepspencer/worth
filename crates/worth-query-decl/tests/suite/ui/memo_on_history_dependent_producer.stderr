@@ -1,0 +1,5 @@
+error: only `evaluation = fresh` producers memoize: a history_dependent or merge_only output depends on more than its current inputs, so a memo keyed by its footprint would return stale results. Remove `memo(..)` or make the producer fresh
+  --> tests/suite/ui/memo_on_history_dependent_producer.rs:10:42
+   |
+10 | #[worth(producer = "acme.running_total", evaluation = history_dependent, output = u64, reads(Order), memo(Order::QUANTITY))]
+   |                                          ^^^^^^^^^^

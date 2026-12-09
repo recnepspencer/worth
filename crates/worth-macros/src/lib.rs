@@ -1,0 +1,134 @@
+// Expansions name `::worth_query_decl`, which no doctest of this crate can
+// link; the example below is compiled verbatim by `worth_query_decl` instead.
+#![cfg(not(doctest))]
+//! Direct-emitting declaration derives and the `worth_program!` macro.
+//!
+//! Applications use these through `worth_query_decl`, which re-exports each
+//! macro beside the trait it implements; every expansion names
+//! `::worth_query_decl` and emits a compact `const` descriptor plus thin
+//! trait impls over that crate's concrete helpers. Nothing expands to
+//! `macro_rules!`, and every refusal names the exact fix: raw `f64`, `f32`,
+//! `String` and `Vec<u8>` fields, producers without `evaluation`, untagged
+//! or zero-sized binary values, and programs without an authorization.
+//!
+//! This crate cannot depend on `worth_query_decl`, so the example below is
+//! compiled as `worth_query_decl`'s root example, which the declaration
+//! suite proves byte-identical to it; doctest collection skips this crate.
+//!
+//! ```
+//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, Counter, EntityRef};
+//! use worth_query_decl::{RebacPolicy, WorthAction, WorthProgram, WorthSchema};
+//! #[derive(WorthSchema)]
+//! #[worth(entity = "acme.owner")]
+//! pub struct Owner { pub name: BoundedString<64> }
+//! #[derive(WorthSchema)]
+//! #[worth(entity = "acme.account", unique(owner, code))]
+//! pub struct Account { pub owner: EntityRef<Owner>, pub code: BoundedString<16>, pub balance: Counter }
+//! #[derive(WorthAction)]
+//! #[worth(action = "acme.open", writes(Account))]
+//! pub struct Open { pub owner: EntityRef<Owner>, pub code: BoundedString<16> }
+//! worth_program! {
+//!     pub struct Acme;
+//!     name: "acme.ledger", entities: [Owner, Account], actions: [Open],
+//!     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+//! }
+//! let program = Acme::declaration()?;
+//! assert_eq!(program.schema("acme.account").map(|s| s.fields().len()), Some(3));
+//! assert_eq!(Account::BALANCE.name(), "balance");
+//! # Ok::<(), worth_query_decl::Error>(())
+//! ```
+
+#![forbid(unsafe_code)]
+
+mod action;
+mod attr;
+mod binary;
+mod fields;
+mod index;
+mod naming;
+mod producer;
+mod program;
+mod query;
+mod record;
+mod schema;
+
+use proc_macro::TokenStream;
+use syn::{parse_macro_input, DeriveInput};
+
+fn emit(result: syn::Result<proc_macro2::TokenStream>) -> TokenStream {
+    result.unwrap_or_else(syn::Error::into_compile_error).into()
+}
+
+/// The canonical column codec and `(namespace, version, schema_digest)`
+/// fingerprint of a struct or `#[repr(u8 | u16)]` enum with explicit tags.
+#[proc_macro_derive(WorthBinaryValue, attributes(worth))]
+pub fn worth_binary_value(input: TokenStream) -> TokenStream {
+    emit(binary::derive(parse_macro_input!(input as DeriveInput)))
+}
+
+/// An entity (`entity = "..."`) or a relation (`relation = "..."`).
+#[proc_macro_derive(WorthSchema, attributes(worth))]
+pub fn worth_schema(input: TokenStream) -> TokenStream {
+    emit(schema::derive(parse_macro_input!(input as DeriveInput)))
+}
+
+/// An aspect of an entity (`aspect_of = E`) or a keyed record.
+#[proc_macro_derive(WorthRecord, attributes(worth))]
+pub fn worth_record(input: TokenStream) -> TokenStream {
+    emit(record::derive(parse_macro_input!(input as DeriveInput)))
+}
+
+/// A typed action and the rows it writes.
+#[proc_macro_derive(WorthAction, attributes(worth))]
+pub fn worth_action(input: TokenStream) -> TokenStream {
+    emit(action::derive(parse_macro_input!(input as DeriveInput)))
+}
+
+/// A query over one entity; its fields are parameters.
+#[proc_macro_derive(WorthQuery, attributes(worth))]
+pub fn worth_query(input: TokenStream) -> TokenStream {
+    emit(query::derive(parse_macro_input!(input as DeriveInput)))
+}
+
+/// A producer; `evaluation = fresh | history_dependent | merge_only` is
+/// required.
+#[proc_macro_derive(WorthProducer, attributes(worth))]
+pub fn worth_producer(input: TokenStream) -> TokenStream {
+    emit(producer::derive(parse_macro_input!(input as DeriveInput)))
+}
+
+/// One key per row: `ordered(..)` or `interval(start, end)`.
+#[proc_macro_derive(WorthManagedIndex, attributes(worth))]
+pub fn worth_managed_index(input: TokenStream) -> TokenStream {
+    emit(index::managed(parse_macro_input!(input as DeriveInput)))
+}
+
+/// Many keys per row: `spatial(field)`, `bm25(..)` or `each(field)`.
+#[proc_macro_derive(WorthMultikeyIndex, attributes(worth))]
+pub fn worth_multikey_index(input: TokenStream) -> TokenStream {
+    emit(index::multikey(parse_macro_input!(input as DeriveInput)))
+}
+
+/// A fieldless enum of naming roles with explicit tags.
+#[proc_macro_derive(WorthNameRole, attributes(worth))]
+pub fn worth_name_role(input: TokenStream) -> TokenStream {
+    emit(naming::role(parse_macro_input!(input as DeriveInput)))
+}
+
+/// The sibling discriminator of a naming role (`role = R`), with its binary
+/// codec (`namespace = "..."`).
+#[proc_macro_derive(WorthNameDiscriminator, attributes(worth))]
+pub fn worth_name_discriminator(input: TokenStream) -> TokenStream {
+    emit(naming::discriminator(parse_macro_input!(
+        input as DeriveInput
+    )))
+}
+
+/// Declares a program: `pub struct P;` then `name:`, optional `version:`,
+/// the declaration lists and the required `authorization:`.
+#[proc_macro]
+pub fn worth_program(input: TokenStream) -> TokenStream {
+    emit(program::expand(parse_macro_input!(
+        input as program::Program
+    )))
+}

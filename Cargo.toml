@@ -10,6 +10,8 @@ members = [
     "crates/worth-signal",
     "crates/worth-store",
     "crates/worth-authz",
+    "crates/worth-macros",
+    "crates/worth-query-decl",
     "courts/store-perf-court",
 ]
 
@@ -29,10 +31,16 @@ worth-merge = { path = "crates/worth-merge" }
 worth-signal = { path = "crates/worth-signal" }
 worth-store = { path = "crates/worth-store" }
 worth-authz = { path = "crates/worth-authz" }
+worth-macros = { path = "crates/worth-macros" }
+worth-query-decl = { path = "crates/worth-query-decl" }
 chacha20poly1305 = { version = "0.10", default-features = false }
 getrandom = "0.3"
 sha2 = "0.10"
 zeroize = "1.8"
+proc-macro2 = { version = "1.0.107", default-features = false, features = ["proc-macro"] }
+quote = { version = "1.0.47", default-features = false, features = ["proc-macro"] }
+syn = { version = "3.0.10", default-features = false, features = ["derive", "parsing", "printing", "proc-macro", "clone-impls"] }
+trybuild = "1.0.125"
 proptest = { version = "1", default-features = false, features = ["std", "bit-set"] }
 
 [workspace.lints.rust]

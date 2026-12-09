@@ -1,0 +1,5 @@
+error: unknown key `colour`; this derive accepts: entity, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..])
+ --> tests/suite/ui/unknown_attribute_key.rs:2:32
+  |
+2 | #[worth(entity = "acme.order", colour = "red")]
+  |                                ^^^^^^

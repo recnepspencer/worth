@@ -1,0 +1,5 @@
+error: a schema declaration is a concrete type; remove the generic parameters
+ --> tests/suite/ui/generic_entity.rs:3:16
+  |
+3 | pub struct Slot<T> {
+  |                ^

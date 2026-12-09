@@ -1,0 +1,145 @@
+//! Field shapes of the canonical scalars.
+
+use worth_authz::FieldPolicy;
+use worth_id::Stamp;
+use worth_value::{
+    BigInt, CanonicalF32, CanonicalF64, CivilDate, Decimal, PersistentNameId, SecretEnvelope,
+    SecretField, Timestamp, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
+};
+
+use super::{kind_mismatch, FieldShape, FieldType};
+use crate::Error;
+
+/// A scalar stored as its own `Value` variant.
+macro_rules! direct_field {
+    ($($ty:ty => $variant:ident, $shape:expr;)*) => {$(
+        impl FieldType for $ty {
+            const SHAPE: FieldShape = $shape;
+            const IDENTITY: TypeFingerprint = <$ty as WorthBinaryValue>::FINGERPRINT;
+
+            fn to_value(self) -> Result<Value, Error> {
+                Ok(Value::$variant(self))
+            }
+
+            fn from_value(value: &Value) -> Result<Self, Error> {
+                match value {
+                    Value::$variant(inner) => Ok(inner.clone()),
+                    other => Err(kind_mismatch(ValueKind::$variant, other)),
+                }
+            }
+        }
+    )*};
+}
+
+direct_field! {
+    bool => Bool, FieldShape::stored(ValueKind::Bool).keyed();
+    i64 => Int, FieldShape::stored(ValueKind::Int).keyed();
+    u64 => UInt, FieldShape::stored(ValueKind::UInt).keyed();
+    CanonicalF64 => Float, FieldShape::stored(ValueKind::Float);
+    Decimal => Decimal, FieldShape::stored(ValueKind::Decimal);
+    BigInt => BigInt, FieldShape::stored(ValueKind::BigInt);
+    CivilDate => Date, FieldShape::stored(ValueKind::Date).keyed();
+    Timestamp => Timestamp, FieldShape::stored(ValueKind::Timestamp).keyed();
+    PersistentNameId => Name, FieldShape::stored(ValueKind::Name).keyed();
+    Stamp => Stamp, FieldShape::stored(ValueKind::Stamp).keyed();
+}
+
+/// A narrower integer stored widened, refused on read if out of range.
+macro_rules! narrow_int {
+    ($($ty:ty => $variant:ident($wide:ty);)*) => {$(
+        impl FieldType for $ty {
+            const SHAPE: FieldShape = FieldShape::stored(ValueKind::$variant).keyed();
+            const IDENTITY: TypeFingerprint = <$ty as WorthBinaryValue>::FINGERPRINT;
+
+            fn to_value(self) -> Result<Value, Error> {
+                Ok(Value::$variant(<$wide>::from(self)))
+            }
+
+            fn from_value(value: &Value) -> Result<Self, Error> {
+                match value {
+                    Value::$variant(wide) => <$ty>::try_from(*wide).map_err(|_| {
+                        Error::Value(worth_value::Error::OutOfRange { what: stringify!($ty) })
+                    }),
+                    other => Err(kind_mismatch(ValueKind::$variant, other)),
+                }
+            }
+        }
+    )*};
+}
+
+narrow_int! {
+    i8 => Int(i64);
+    i16 => Int(i64);
+    i32 => Int(i64);
+    u8 => UInt(u64);
+    u16 => UInt(u64);
+    u32 => UInt(u64);
+}
+
+impl FieldType for CanonicalF32 {
+    const SHAPE: FieldShape = FieldShape::stored(ValueKind::Float);
+    const IDENTITY: TypeFingerprint = <Self as WorthBinaryValue>::FINGERPRINT;
+
+    fn to_value(self) -> Result<Value, Error> {
+        Ok(Value::Float(CanonicalF64::from_f64(f64::from(
+            self.to_f32(),
+        ))))
+    }
+
+    /// Accepts only values a binary32 holds exactly.
+    fn from_value(value: &Value) -> Result<Self, Error> {
+        let Value::Float(wide) = value else {
+            return Err(kind_mismatch(ValueKind::Float, value));
+        };
+        let narrow = CanonicalF32::from_f32(wide.to_f64() as f32);
+        if CanonicalF64::from_f64(f64::from(narrow.to_f32())) == *wide {
+            Ok(narrow)
+        } else {
+            Err(Error::Value(worth_value::Error::OutOfRange {
+                what: "CanonicalF32",
+            }))
+        }
+    }
+}
+
+const SECRET: FieldShape = FieldShape::stored(ValueKind::Secret).disclosed(FieldPolicy::Secret);
+
+/// A sealed secret: rows disclose its summary. The summary cannot be
+/// written back; a write stores an envelope sealed through key custody.
+impl<T: FieldType + WorthBinaryValue> FieldType for SecretField<T> {
+    const SHAPE: FieldShape = SECRET;
+    const IDENTITY: TypeFingerprint =
+        TypeFingerprint::new("worth.secret_field", 1).field("plaintext", T::IDENTITY);
+
+    fn to_value(self) -> Result<Value, Error> {
+        Err(Error::invalid(
+            "SecretField",
+            "a secret's read projection cannot be written; write the field from an action input of type SecretEnvelope, sealed through key custody",
+        ))
+    }
+
+    fn from_value(value: &Value) -> Result<Self, Error> {
+        match value {
+            Value::Secret(envelope) => Ok(SecretField::from_envelope(envelope)),
+            other => Err(kind_mismatch(ValueKind::Secret, other)),
+        }
+    }
+}
+
+/// The write side of a secret field: an envelope already sealed through key
+/// custody, with the same stored shape as the [`SecretField`] rows disclose.
+impl FieldType for SecretEnvelope {
+    const SHAPE: FieldShape = SECRET;
+    const IDENTITY: TypeFingerprint = TypeFingerprint::new("worth.secret_envelope", 1);
+
+    fn to_value(self) -> Result<Value, Error> {
+        Ok(Value::Secret(self))
+    }
+
+    fn from_value(value: &Value) -> Result<Self, Error> {
+        match value {
+            Value::Secret(envelope) => Ok(envelope.clone()),
+            other => Err(kind_mismatch(ValueKind::Secret, other)),
+        }
+    }
+}

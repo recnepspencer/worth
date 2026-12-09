@@ -1,0 +1,5 @@
+error: `key` names an owned child's key; add `owned_by = Parent`
+ --> tests/suite/ui/owned_key_without_owner.rs:2:31
+  |
+2 | #[worth(entity = "acme.line", key = position)]
+  |                               ^^^

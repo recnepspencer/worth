@@ -1,0 +1,5 @@
+error: a one_of group is named by one lowercase word: `one_of(state = [Open, Closed])`
+ --> tests/suite/ui/one_of_group_path_name.rs:2:38
+  |
+2 | #[worth(entity = "acme.door", one_of(lock::state = [Open, Shut]))]
+  |                                      ^^^^

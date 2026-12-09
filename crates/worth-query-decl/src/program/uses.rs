@@ -1,0 +1,152 @@
+//! Program assembly, part two: the declarations that use stored rows
+//! (actions, queries, producers, indexes, rules).
+
+use std::collections::BTreeMap;
+
+use worth_authz::{FieldPolicy, RowFilter};
+
+use super::assemble::Catalog;
+use crate::{CompareOp, EntityDecl, Error, FieldDecl, FieldId, ProducerDecl, QueryDecl};
+
+/// Checks every use and returns each query's admitted filter.
+pub(super) fn check_uses(
+    catalog: &Catalog<'_>,
+) -> Result<BTreeMap<&'static str, RowFilter>, Error> {
+    let parts = catalog.parts;
+    for action in parts.actions {
+        if action.written().is_empty() {
+            return Err(Error::invalid(
+                action.name(),
+                "an action declares the rows it writes: `writes(Entity, ...)`",
+            ));
+        }
+        action
+            .written()
+            .iter()
+            .try_for_each(|&row| catalog.row(action.name(), row))?;
+        for field in action.field_decls() {
+            if let Some(target) = field.shape().target() {
+                catalog.entity(action.name(), target)?;
+            }
+        }
+    }
+    let mut filters = BTreeMap::new();
+    for query in parts.queries {
+        if let Some(filter) = check_query(catalog, query)? {
+            filters.insert(query.name(), filter);
+        }
+    }
+    for producer in parts.producers {
+        check_producer(catalog, producer)?;
+    }
+    for index in parts.indexes {
+        index.validate(catalog.fields(index.name(), index.on())?)?;
+    }
+    for rule in parts.rules {
+        catalog.entity(rule.name(), rule.entity())?;
+    }
+    Ok(filters)
+}
+
+fn check_query(catalog: &Catalog<'_>, query: &QueryDecl) -> Result<Option<RowFilter>, Error> {
+    let entity = catalog.entity(query.name(), query.from())?;
+    for key in query.order_decls() {
+        let shape = query_field(query, entity, key.field(), "a sort key")?.shape();
+        if shape.policy() == FieldPolicy::Secret {
+            return Err(Error::invalid(
+                query.name(),
+                "a sort key orders by a secret field; secrets never position rows",
+            ));
+        }
+    }
+    for param in query.param_decls() {
+        let what = format!("parameter `{}`", param.name());
+        let shape = query_field(query, entity, param.field(), &what)?.shape();
+        if shape.policy() == FieldPolicy::Secret {
+            return Err(Error::invalid(
+                query.name(),
+                format!(
+                    "parameter `{}` compares a secret field; secrets are never selected by value",
+                    param.name()
+                ),
+            ));
+        }
+        if param.op() != CompareOp::Eq && param.op() != CompareOp::Ne && !shape.is_key() {
+            return Err(Error::invalid(
+                query.name(),
+                format!("parameter `{}` orders a field without an ordered encoding; compare it with `==` or `!=`", param.name()),
+            ));
+        }
+    }
+    query.admit_filter(entity)
+}
+
+/// The field of `query`'s entity that `field` addresses, refusing a field
+/// of another row or past the entity's fields.
+fn query_field<'e>(
+    query: &QueryDecl,
+    entity: &'e EntityDecl,
+    field: FieldId,
+    what: &str,
+) -> Result<&'e FieldDecl, Error> {
+    let declared = (field.row() == entity.name())
+        .then(|| entity.field_decls().get(field.index()))
+        .flatten();
+    declared.ok_or_else(|| {
+        Error::invalid(
+            query.name(),
+            format!(
+                "{what} names field {} of `{}`, not a field of `{}`; bind it with `{}`'s own field constants",
+                field.index(),
+                field.row(),
+                entity.name(),
+                entity.name()
+            ),
+        )
+    })
+}
+
+fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), Error> {
+    if producer.read_set().is_empty() {
+        return Err(Error::invalid(
+            producer.name(),
+            "a producer declares what it reads: `reads(Entity, ...)`",
+        ));
+    }
+    producer
+        .read_set()
+        .iter()
+        .try_for_each(|&row| catalog.row(producer.name(), row))?;
+    if let Some(memo) = producer.memo_footprint() {
+        for field in memo.fields() {
+            if !producer.read_set().contains(&field.row()) {
+                return Err(Error::invalid(
+                    producer.name(),
+                    format!(
+                        "its memo footprint names a field of `{}`, which it does not read",
+                        field.row()
+                    ),
+                ));
+            }
+        }
+    }
+    for &partner in producer.coupled_with() {
+        let coupled = catalog
+            .parts
+            .producers
+            .iter()
+            .find(|candidate| candidate.name() == partner)
+            .ok_or_else(|| Error::Undeclared {
+                by: producer.name().to_owned(),
+                missing: partner.to_owned(),
+                list: "producers",
+            })?;
+        if !coupled.is_required() || !coupled.coupled_with().contains(&producer.name()) {
+            return Err(Error::invalid(
+                producer.name(),
+                format!("coupled outputs settle together, so `{partner}` must be required and coupled back"),
+            ));
+        }
+    }
+    Ok(())
+}

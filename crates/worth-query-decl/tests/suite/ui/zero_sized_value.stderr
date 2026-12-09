@@ -1,0 +1,5 @@
+error: a WorthBinaryValue must encode to at least one byte; a zero-sized type would let a length prefix claim unbounded work. Add a field, or use a `bool` flag where presence is the value
+ --> tests/suite/ui/zero_sized_value.rs:5:12
+  |
+5 | pub struct Marker {}
+  |            ^^^^^^
