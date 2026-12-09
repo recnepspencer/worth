@@ -7,6 +7,7 @@ use worth_value::{
     SecretField, Timestamp, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
 };
 
+use super::binary32::exact_binary32;
 use super::{kind_mismatch, FieldShape, FieldType};
 use crate::Error;
 
@@ -22,10 +23,10 @@ macro_rules! direct_field {
             }
 
             fn from_value(value: &Value) -> Result<Self, Error> {
-                match value {
-                    Value::$variant(inner) => Ok(inner.clone()),
-                    other => Err(kind_mismatch(ValueKind::$variant, other)),
-                }
+                let Value::$variant(inner) = value else {
+                    return Err(kind_mismatch(ValueKind::$variant, value));
+                };
+                Ok(inner.clone())
             }
         }
     )*};
@@ -56,12 +57,12 @@ macro_rules! narrow_int {
             }
 
             fn from_value(value: &Value) -> Result<Self, Error> {
-                match value {
-                    Value::$variant(wide) => <$ty>::try_from(*wide).map_err(|_| {
-                        Error::Value(worth_value::Error::OutOfRange { what: stringify!($ty) })
-                    }),
-                    other => Err(kind_mismatch(ValueKind::$variant, other)),
-                }
+                let Value::$variant(wide) = value else {
+                    return Err(kind_mismatch(ValueKind::$variant, value));
+                };
+                <$ty>::try_from(*wide).map_err(|_| {
+                    Error::Value(worth_value::Error::OutOfRange { what: stringify!($ty) })
+                })
             }
         }
     )*};
@@ -91,13 +92,13 @@ impl FieldType for CanonicalF32 {
         let Value::Float(wide) = value else {
             return Err(kind_mismatch(ValueKind::Float, value));
         };
-        let narrow = CanonicalF32::from_f32(wide.to_f64() as f32);
-        if CanonicalF64::from_f64(f64::from(narrow.to_f32())) == *wide {
-            Ok(narrow)
-        } else {
-            Err(Error::Value(worth_value::Error::OutOfRange {
+        match exact_binary32(wide.to_f64()).map(CanonicalF32::from_f32) {
+            Some(narrow) if CanonicalF64::from_f64(f64::from(narrow.to_f32())) == *wide => {
+                Ok(narrow)
+            }
+            Some(_) | None => Err(Error::Value(worth_value::Error::OutOfRange {
                 what: "CanonicalF32",
-            }))
+            })),
         }
     }
 }
@@ -119,10 +120,10 @@ impl<T: FieldType + WorthBinaryValue> FieldType for SecretField<T> {
     }
 
     fn from_value(value: &Value) -> Result<Self, Error> {
-        match value {
-            Value::Secret(envelope) => Ok(SecretField::from_envelope(envelope)),
-            other => Err(kind_mismatch(ValueKind::Secret, other)),
-        }
+        let Value::Secret(envelope) = value else {
+            return Err(kind_mismatch(ValueKind::Secret, value));
+        };
+        Ok(SecretField::from_envelope(envelope))
     }
 }
 
@@ -137,9 +138,9 @@ impl FieldType for SecretEnvelope {
     }
 
     fn from_value(value: &Value) -> Result<Self, Error> {
-        match value {
-            Value::Secret(envelope) => Ok(envelope.clone()),
-            other => Err(kind_mismatch(ValueKind::Secret, other)),
-        }
+        let Value::Secret(envelope) = value else {
+            return Err(kind_mismatch(ValueKind::Secret, value));
+        };
+        Ok(envelope.clone())
     }
 }

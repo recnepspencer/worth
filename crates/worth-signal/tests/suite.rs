@@ -1,4 +1,12 @@
 //! The reactive kernel through its public API.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::as_conversions,
+    reason = "tests assert on fixed fixtures; a panic is the failure report"
+)]
 mod suite {
     mod async_graph;
     mod async_hydration;

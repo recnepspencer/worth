@@ -30,10 +30,10 @@ impl Work {
         let mut speculated = self.speculate_map(items, &map);
         let (spawner, policy) = (self.spawner(), self.policy());
         let (mut results, mut failure) = (Vec::with_capacity(items.len()), None);
-        self.settle_in_order(items.len(), &mut |index, allowance| {
+        self.settle_in_order(items, &mut |index, item, allowance| {
             let attempt = match speculated.get_mut(index).and_then(Option::take) {
                 Some(attempt) if attempt.holds_under(allowance) => attempt,
-                _ => spawner.attempt(policy, allowance, |work| map(work, &items[index])),
+                _ => spawner.attempt(policy, allowance, |work| map(work, item)),
             };
             let (result, spent) = self.adopt(attempt);
             match result {
@@ -70,22 +70,22 @@ impl Work {
         )
     }
 
-    /// Settles `count` pieces in order, each under what the earlier ones left,
-    /// until one reports failure or the request is stopped; the ledger then
-    /// holds exactly what the settled pieces spent, side by side. `piece`
-    /// answers what it spent and whether to go on.
-    fn settle_in_order(
+    /// Settles one piece per item in order, each under what the earlier ones
+    /// left, until one reports failure or the request is stopped; the ledger
+    /// then holds exactly what the settled pieces spent, side by side.
+    /// `piece` answers what it spent and whether to go on.
+    fn settle_in_order<T>(
         &self,
-        count: usize,
-        piece: &mut dyn FnMut(usize, Allowance) -> (WorkLedger, bool),
+        items: &[T],
+        piece: &mut dyn FnMut(usize, &T, Allowance) -> (WorkLedger, bool),
     ) -> Result<(), Error> {
         let (mut spent, mut taken) = (WorkLedger::default(), WorkLedger::default());
-        for index in 0..count {
+        for (index, item) in items.iter().enumerate() {
             if let Err(stopped) = self.checkpoint() {
                 self.absorb(spent);
                 return Err(stopped);
             }
-            let (cost, go_on) = piece(index, self.remaining().after(taken));
+            let (cost, go_on) = piece(index, item, self.remaining().after(taken));
             spent = spent.alongside(cost);
             taken = taken.then(cost);
             if !go_on {
@@ -109,9 +109,9 @@ impl Work {
     {
         let mut level = items;
         while level.len() > 1 {
-            let pairs: Vec<usize> = (0..level.len() / 2).collect();
-            let mut next = self.map_ordered(&pairs, |work, &pair| {
-                combine(work, &level[2 * pair], &level[2 * pair + 1])
+            let (pairs, _odd) = level.as_chunks::<2>();
+            let mut next = self.map_ordered(pairs, |work, [earlier, later]| {
+                combine(work, earlier, later)
             })?;
             if level.len() % 2 == 1 {
                 next.extend(level.pop());

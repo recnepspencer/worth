@@ -228,7 +228,15 @@ merge_fn! {
                         FieldOutcome::AsymmetricComparator
                     }
                 }
-                one_sided => one_sided,
+                one_sided @ (FieldOutcome::Target
+                | FieldOutcome::Source
+                | FieldOutcome::Count(_)
+                | FieldOutcome::Members(_)
+                | FieldOutcome::ConcurrentAddRemove
+                | FieldOutcome::SetRemovalForbidden
+                | FieldOutcome::CounterOutOfRange
+                | FieldOutcome::HistoryUnavailable
+                | FieldOutcome::AsymmetricComparator) => one_sided,
             },
         }
     }

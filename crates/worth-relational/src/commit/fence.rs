@@ -61,12 +61,9 @@ fn validate(reads: &ReadSet, current: &RowSpace, rewound: bool) -> Result<(), Er
 fn ranks<'a>(keys: impl Iterator<Item = &'a RowKey>) -> Result<Vec<u64>, Error> {
     let mut ranks = Vec::new();
     for key in keys {
-        let digest = Sha256::digest(encode_column(key)?.as_bytes());
-        ranks.push(u64::from_le_bytes(
-            digest[..8]
-                .try_into()
-                .map_err(|_| Error::Corrupt("digest"))?,
-        ));
+        let digest: [u8; 32] = Sha256::digest(encode_column(key)?.as_bytes()).into();
+        let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = digest;
+        ranks.push(u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]));
     }
     ranks.sort_unstable();
     ranks.dedup();
@@ -120,7 +117,7 @@ fn branch_reads_hold(
 
 /// The delta to publish on `now`, with the sealed head when it is still
 /// valid (`None`: the apply rebuilds the head from the delta).
-pub(crate) fn admit(
+pub(crate) fn admit_prepared(
     now: &DbRoot,
     prepared: Prepared,
 ) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error> {

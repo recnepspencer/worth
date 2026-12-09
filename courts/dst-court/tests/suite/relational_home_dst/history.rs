@@ -73,7 +73,7 @@ fn other_branch(sim: &mut Sim, not: BranchId) -> Option<BranchId> {
         .copied()
         .filter(|branch| *branch != not)
         .collect();
-    (!others.is_empty()).then(|| *sim.rng.pick(&others))
+    sim.rng.pick(&others).copied()
 }
 
 pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash> {
@@ -256,7 +256,10 @@ pub(super) fn replay(
     if candidates.is_empty() {
         return edits::edit(sim, step, trace);
     }
-    let commit = *sim.rng.pick(&candidates);
+    let commit = *sim
+        .rng
+        .pick(&candidates)
+        .expect("a pick from a non-empty pool");
     let node = &sim.model.commits[&commit];
     let (before, after_rows) = (&*sim.model.commits[&node.parents[0]].rows, &*node.rows);
     let keys = changed(before, after_rows);

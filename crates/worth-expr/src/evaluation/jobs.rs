@@ -14,6 +14,7 @@ use crate::types::ExpressionType;
 
 use super::compare::Comparison;
 use super::cost::DECIMAL_WORK;
+use super::invariant::Established;
 use super::machine::{Held, Runtime};
 use super::maps::{Entries, Lookup, MapSort};
 use super::meter::EvaluationMeter;
@@ -74,7 +75,16 @@ impl Job {
                     BinaryOp::GreaterEqual => ordering.is_ge(),
                     BinaryOp::Equal => ordering.is_eq(),
                     BinaryOp::NotEqual => ordering.is_ne(),
-                    _ => unreachable!("comparison jobs compare"),
+                    BinaryOp::Multiply
+                    | BinaryOp::Divide
+                    | BinaryOp::Remainder
+                    | BinaryOp::Add
+                    | BinaryOp::Subtract
+                    | BinaryOp::And
+                    | BinaryOp::Or
+                    | BinaryOp::Coalesce => {
+                        return Err(Error::invariant("comparison jobs compare"));
+                    }
                 })
             }
             Self::Pick {
@@ -89,13 +99,18 @@ impl Job {
                 } else {
                     Ordering::Less
                 };
-                values[usize::from(ordering == wanted)].clone()
+                let [first, second] = values;
+                if ordering == wanted {
+                    second.clone()
+                } else {
+                    first.clone()
+                }
             }
             Self::Clamp(clamp) => ready!(clamp.step(meter)),
             Self::Fold(fold) => ready!(fold.step(meter)),
             Self::Lookup(lookup) => return lookup.step(runtime),
             Self::Entries(entries) => return entries.step(runtime),
-            Self::Sort(sort) => return sort.step(meter),
+            Self::Sort(sort) => return sort.step(runtime),
             Self::Text(text) => ready!(text.step(meter)),
         };
         Ok(Poll::Ready(Held::computed(value)))
@@ -182,12 +197,12 @@ impl Fold {
         Self::job(FoldKind::Extreme { max, best: 0 }, list)
     }
 
-    pub(super) fn sum(ty: &ExpressionType, list: &ExpressionValue) -> Job {
+    pub(super) fn sum(ty: &ExpressionType, list: &ExpressionValue) -> ExpressionResult<Job> {
         let kind = FoldKind::Sum {
             ty: ty.clone(),
-            total: numbers::zero(ty),
+            total: numbers::zero(ty)?,
         };
-        Self::job(kind, list)
+        Ok(Self::job(kind, list))
     }
 
     pub(super) fn member(list: &ExpressionValue, probe: ExpressionValue) -> Job {
@@ -214,17 +229,15 @@ impl Fold {
                     FoldKind::Member { .. } if ordering.is_eq() => {
                         return Ok(Poll::Ready(ExpressionValue::bool(true)));
                     }
-                    _ => {}
+                    FoldKind::Member { .. } | FoldKind::Sum { .. } => {}
                 }
             }
-            if self.index == items.len() {
+            let Some(item) = items.get(self.index) else {
                 return self.finish(meter).map(Poll::Ready);
-            }
-            let item = &items[self.index];
-            let units = match &self.kind {
-                FoldKind::Sum { ty, .. } if *ty == ExpressionType::Decimal => DECIMAL_WORK,
-                _ => 1,
             };
+            let decimal_sum =
+                matches!(&self.kind, FoldKind::Sum { ty, .. } if *ty == ExpressionType::Decimal);
+            let units = if decimal_sum { DECIMAL_WORK } else { 1 };
             if meter.work(units)?.is_pending() {
                 return Ok(Poll::Pending);
             }
@@ -232,7 +245,8 @@ impl Fold {
             match &mut self.kind {
                 FoldKind::Extreme { best, .. } => {
                     if self.index > 0 {
-                        self.comparison = Some(Comparison::new(item.clone(), items[*best].clone()));
+                        let best = items.get(*best).established("the best index was visited")?;
+                        self.comparison = Some(Comparison::new(item.clone(), best.clone()));
                     }
                 }
                 FoldKind::Sum { ty, total } => {
@@ -251,7 +265,8 @@ impl Fold {
             FoldKind::Extreme { .. } if self.list.items.is_empty() => ExpressionValue::none(),
             FoldKind::Extreme { best, .. } => {
                 meter.allocate(16)?;
-                ExpressionValue::some(self.list.items[*best].clone())
+                let best = self.list.items.get(*best);
+                ExpressionValue::some(best.established("the best index was visited")?.clone())
             }
             FoldKind::Sum { total, .. } => total.clone(),
             FoldKind::Member { .. } => ExpressionValue::bool(false),

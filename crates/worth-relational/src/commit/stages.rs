@@ -5,9 +5,8 @@ use std::collections::BTreeSet;
 use worth_id::ScopeKey;
 
 use super::tx::Tx;
-use crate::constraints::directory_key;
 use crate::git::DurabilityPolicy;
-use crate::rows::{DirectoryRow, RowKey, Scope, SystemCluster};
+use crate::rows::{directory_key, DirectoryRow, RowKey, Scope, SystemCluster};
 use crate::Error;
 
 /// One stage of a commit, in pipeline order.

@@ -45,7 +45,9 @@ fn settle<T>(old: &mut T, next: Result<T, Fault>, trace: &mut Trace) -> bool {
 }
 
 fn random_box(rng: &mut Rng) -> Aabb {
-    let reach = *rng.pick(&[64_u64, 2_000, 40_000, 1 << 22]);
+    let reach = *rng
+        .pick(&[64_u64, 2_000, 40_000, 1 << 22])
+        .expect("a pick from a non-empty pool");
     let mut min = [0_i64; 3];
     let mut max = [0_i64; 3];
     for axis in 0..3 {
@@ -128,7 +130,7 @@ impl Indexes {
         let (_, index, model) = &mut self.spans;
         let keys: Vec<(i32, u32)> = model.keys().copied().collect();
         if !keys.is_empty() && rng.chance(1, 3) {
-            let (lower, id) = *rng.pick(&keys);
+            let (lower, id) = *rng.pick(&keys).expect("a pick from a non-empty pool");
             trace.op(step, format_args!("interval remove {id}@{lower}"));
             if settle(index, index.remove(id, lower), trace) {
                 model.remove(&(lower, id));

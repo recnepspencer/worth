@@ -1,15 +1,16 @@
 //! One name's lineage record and where it lives. The record is the name's
 //! persisted birth event (every grammar input, so the name can be minted
-//! again and checked) plus its current state: holder, liveness, the
-//! operation that last changed it, and the names it came from and went to.
+//! again and checked) plus its current state (live on a holder, or retired
+//! keeping its last holder), the operation that last changed it, and the
+//! names it came from and went to.
 //! Records and the holder index are branch rows of the one row tree, so
 //! naming forks, rewinds, checkpoints and merges with the branch.
 
-use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
+use worth_id::{usize_to_u64, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_value::{InlineBytes, PersistentNameId, Value};
 
 use super::name::{Grammar, NameHolder, RelationEdge};
-use crate::rows::{cell, Cell, RowKey, Scope, SystemCluster};
+use crate::rows::{cell, Cell, Draft, NameHolderRow, RowKey, Scope, SystemCluster};
 use crate::Error;
 
 /// How a name came to be, or what last happened to it.
@@ -38,8 +39,16 @@ impl LineageOp {
         Self::Restore,
     ];
 
+    /// The op's position in [`Self::ALL`], its persisted tag.
     fn tag(self) -> u64 {
-        Self::ALL.iter().position(|op| *op == self).unwrap_or(0) as u64
+        match self {
+            Self::Create => 0,
+            Self::Preserve => 1,
+            Self::Split => 2,
+            Self::Merge => 3,
+            Self::Retire => 4,
+            Self::Restore => 5,
+        }
     }
 
     /// Whether the operation changes lineage structure rather than
@@ -49,22 +58,52 @@ impl LineageOp {
     }
 }
 
+/// Whether a name is live, and on what holder. A retired name keeps the
+/// holder it last had: a restore returns it there, and an audience's sight
+/// of it is decided by where that holder was last placed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum NameState {
+    Live { holder: NameHolder },
+    Retired { last_holder: NameHolder },
+}
+
+impl NameState {
+    /// The holder the name has now, or last had if retired.
+    pub(crate) fn holder(self) -> NameHolder {
+        match self {
+            Self::Live { holder }
+            | Self::Retired {
+                last_holder: holder,
+            } => holder,
+        }
+    }
+
+    pub(crate) fn is_live(self) -> bool {
+        match self {
+            Self::Live { .. } => true,
+            Self::Retired { .. } => false,
+        }
+    }
+}
+
 /// One name's lineage record.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Record {
     pub(crate) name: PersistentNameId,
     pub(crate) kind: u8,
     pub(crate) op: LineageOp,
-    pub(crate) live: bool,
-    pub(crate) holder: NameHolder,
+    pub(crate) state: NameState,
     pub(crate) scheme: u32,
     pub(crate) occurrence: [u8; 32],
     pub(crate) roles: Vec<u32>,
     pub(crate) discriminator: u64,
     /// Sorted, distinct.
     pub(crate) parents: Vec<PersistentNameId>,
+    /// The names it split or merged into; a live name keeps those of a
+    /// split it survived, and a restored name those of its earlier life.
     pub(crate) successors: Vec<PersistentNameId>,
-    /// The branch clock of the commit that last retired it; 0 if never.
+    /// The branch clock of the commit that last retired it; 0 if never. A
+    /// restored live name keeps it.
     pub(crate) retired: u64,
     /// A group's member entity names, sorted; empty otherwise.
     pub(crate) members: Vec<PersistentNameId>,
@@ -90,19 +129,32 @@ impl Record {
             == self.name
     }
 
+    /// Retires the name by `op` at branch clock `clock`, keeping the holder
+    /// it last had.
+    pub(crate) fn retire(&mut self, op: LineageOp, clock: u64) {
+        self.state = NameState::Retired {
+            last_holder: self.state.holder(),
+        };
+        (self.op, self.retired) = (op, clock);
+    }
+
     /// The producer role a group was born with: its role path's last role.
     pub(crate) fn role(&self) -> u32 {
         self.roles.last().copied().unwrap_or(0)
     }
 
     pub(crate) fn cell(&self) -> Cell {
+        let (live, holder) = match self.state {
+            NameState::Live { holder } => (true, holder),
+            NameState::Retired { last_holder } => (false, last_holder),
+        };
         let mut out = vec![
             Value::Name(self.name),
             Value::UInt(u64::from(self.kind)),
             Value::UInt(self.op.tag()),
-            Value::Bool(self.live),
+            Value::Bool(live),
         ];
-        match self.holder {
+        match holder {
             NameHolder::Entity(entity) => out.extend([Value::UInt(0), Value::Entity(entity)]),
             NameHolder::Relation(edge) => out.extend([
                 Value::UInt(1),
@@ -118,14 +170,14 @@ impl Record {
             Value::UInt(self.discriminator),
             Value::UInt(self.retired),
         ]);
-        out.push(Value::UInt(self.roles.len() as u64));
+        out.push(Value::UInt(usize_to_u64(self.roles.len())));
         out.extend(self.roles.iter().map(|role| Value::UInt(u64::from(*role))));
         for list in [&self.parents, &self.successors, &self.members] {
-            out.push(Value::UInt(list.len() as u64));
+            out.push(Value::UInt(usize_to_u64(list.len())));
             out.extend(list.iter().map(|name| Value::Name(*name)));
         }
         out.push(self.anchor.map_or(Value::Bool(false), Value::Name));
-        out.push(Value::UInt(self.scopes.len() as u64));
+        out.push(Value::UInt(usize_to_u64(self.scopes.len())));
         out.extend(self.scopes.iter().map(|scope| Value::UInt(scope.get())));
         cell(out)
     }
@@ -137,8 +189,9 @@ impl Record {
         };
         let name = at.name()?;
         let kind = u8::try_from(at.uint()?).map_err(|_| corrupt())?;
-        let op = *LineageOp::ALL
-            .get(at.uint()? as usize)
+        let op = usize::try_from(at.uint()?)
+            .ok()
+            .and_then(|tag| LineageOp::ALL.get(tag).copied())
             .ok_or_else(corrupt)?;
         let live = matches!(at.next()?, Value::Bool(true));
         let holder = match at.uint()? {
@@ -150,11 +203,18 @@ impl Record {
             2 => NameHolder::Group,
             _ => return Err(corrupt()),
         };
-        let scheme = u32::try_from(at.uint()?).map_err(|_| corrupt())?;
-        let occurrence = match at.next()? {
-            Value::Bytes(bytes) => bytes.as_bytes().try_into().map_err(|_| corrupt())?,
-            _ => return Err(corrupt()),
+        let state = if live {
+            NameState::Live { holder }
+        } else {
+            NameState::Retired {
+                last_holder: holder,
+            }
         };
+        let scheme = u32::try_from(at.uint()?).map_err(|_| corrupt())?;
+        let Value::Bytes(occurrence) = at.next()? else {
+            return Err(corrupt());
+        };
+        let occurrence = occurrence.as_bytes().try_into().map_err(|_| corrupt())?;
         let (discriminator, retired) = (at.uint()?, at.uint()?);
         let roles = (0..at.uint()?)
             .map(|_| u32::try_from(at.uint()?).map_err(|_| corrupt()))
@@ -165,9 +225,10 @@ impl Record {
                 .map(|_| at.name())
                 .collect::<Result<_, _>>()?;
         }
-        let anchor = match at.next()? {
-            Value::Name(anchor) => Some(*anchor),
-            _ => None,
+        let anchor = if let Value::Name(anchor) = at.next()? {
+            Some(*anchor)
+        } else {
+            None
         };
         let scopes = (0..at.uint()?)
             .map(|_| at.uint().map(ScopeKey::new))
@@ -177,8 +238,7 @@ impl Record {
             name,
             kind,
             op,
-            live,
-            holder,
+            state,
             scheme,
             occurrence,
             roles,
@@ -210,34 +270,41 @@ impl Reader<'_> {
     }
 
     fn uint(&mut self) -> Result<u64, Error> {
-        match self.next()? {
-            Value::UInt(value) => Ok(*value),
-            _ => Err(corrupt()),
-        }
+        let Value::UInt(value) = self.next()? else {
+            return Err(corrupt());
+        };
+        Ok(*value)
     }
 
     fn name(&mut self) -> Result<PersistentNameId, Error> {
-        match self.next()? {
-            Value::Name(name) => Ok(*name),
-            _ => Err(corrupt()),
-        }
+        let Value::Name(name) = self.next()? else {
+            return Err(corrupt());
+        };
+        Ok(*name)
     }
 
     fn entity(&mut self) -> Result<EntityId, Error> {
-        match self.next()? {
-            Value::Entity(entity) => Ok(*entity),
-            _ => Err(corrupt()),
-        }
+        let Value::Entity(entity) = self.next()? else {
+            return Err(corrupt());
+        };
+        Ok(*entity)
     }
 }
 
 /// The row holding `name`'s lineage: all 256 bits of the name are key bits.
 pub(crate) fn lineage_key(name: PersistentNameId) -> RowKey {
-    let bytes = name.to_bytes();
-    let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().expect("eight bytes"));
-    let half = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
-    let high = EntityId::new(TableId::new(half(0)), word(4), half(12));
-    let low = EntityId::new(TableId::new(half(16)), word(20), half(28));
+    let [ht0, ht1, ht2, ht3, hs0, hs1, hs2, hs3, hs4, hs5, hs6, hs7, hg0, hg1, hg2, hg3, lt0, lt1, lt2, lt3, ls0, ls1, ls2, ls3, ls4, ls5, ls6, ls7, lg0, lg1, lg2, lg3] =
+        name.to_bytes();
+    let high = EntityId::new(
+        TableId::new(u32::from_le_bytes([ht0, ht1, ht2, ht3])),
+        u64::from_le_bytes([hs0, hs1, hs2, hs3, hs4, hs5, hs6, hs7]),
+        u32::from_le_bytes([hg0, hg1, hg2, hg3]),
+    );
+    let low = EntityId::new(
+        TableId::new(u32::from_le_bytes([lt0, lt1, lt2, lt3])),
+        u64::from_le_bytes([ls0, ls1, ls2, ls3, ls4, ls5, ls6, ls7]),
+        u32::from_le_bytes([lg0, lg1, lg2, lg3]),
+    );
     RowKey::system(SystemCluster::Names, high, SchemaAspectId::new(0)).with_item(low)
 }
 
@@ -265,4 +332,41 @@ pub(crate) fn holder_key(holder: NameHolder) -> Option<RowKey> {
 /// Whether `key` holds a lineage record.
 pub(crate) fn is_lineage_row(key: &RowKey) -> bool {
     key.scope() == Scope::Branch && key.cluster() == SystemCluster::Names.id()
+}
+
+/// `name`'s lineage record on the branch `rows` reads, if it was born there.
+pub(crate) fn lineage_record(
+    rows: &mut Draft,
+    name: PersistentNameId,
+) -> Result<Option<Record>, Error> {
+    rows.get(&lineage_key(name))?
+        .map(|cell| Record::decode(&cell))
+        .transpose()
+}
+
+/// Whether `name` is live and held by `holder`.
+pub(crate) fn live_on(
+    rows: &mut Draft,
+    name: PersistentNameId,
+    holder: NameHolder,
+) -> Result<bool, Error> {
+    Ok(
+        lineage_record(rows, name)?
+            .is_some_and(|record| record.state == NameState::Live { holder }),
+    )
+}
+
+/// The live name `holder` holds, by its index row.
+pub(crate) fn held_by(
+    rows: &mut Draft,
+    holder: NameHolder,
+) -> Result<Option<PersistentNameId>, Error> {
+    let Some(index) = holder_key(holder) else {
+        return Ok(None);
+    };
+    let Some(cell) = rows.get(&index)? else {
+        return Ok(None);
+    };
+    let name = NameHolderRow::decode(&cell)?.name;
+    Ok(live_on(rows, name, holder)?.then_some(name))
 }

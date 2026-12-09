@@ -9,10 +9,9 @@ use sha2::{Digest, Sha256};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{encode_column, Value};
 
-use super::graph::{directory_key, locate};
 use crate::rows::{
-    Cell, DirectoryRow, Draft, RowKey, Scope, SystemCluster, UniqueClaimRow, PRESENCE,
-    RESERVED_CLUSTERS,
+    directory_key, locate, Cell, DirectoryRow, Draft, RowKey, Scope, SystemCluster, UniqueClaimRow,
+    PRESENCE, RESERVED_CLUSTERS,
 };
 use crate::schema::{Schema, UniqueDecl};
 use crate::{Error, GraphLaw};
@@ -25,7 +24,9 @@ fn claim_key(rule: usize, decl: &UniqueDecl, scope: u64, value: &Value) -> Resul
     let digest: [u8; 32] = hash.finalize().into();
     let mut bucket = [0u8; 8];
     bucket.copy_from_slice(&digest[..8]);
-    let holder = EntityId::new(TableId::new(rule as u32), u64::from_le_bytes(bucket), 0);
+    let rule = u32::try_from(rule)
+        .map_err(|_| Error::Schema("a schema declares at most 4294967295 unique rules"))?;
+    let holder = EntityId::new(TableId::new(rule), u64::from_le_bytes(bucket), 0);
     Ok(RowKey::system(SystemCluster::Unique, holder, decl.aspect))
 }
 

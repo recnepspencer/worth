@@ -60,7 +60,11 @@ impl RebacPolicy {
             .conflicts
             .binary_search_by_key(&relation, |&(rule, _)| rule)
         {
-            Ok(at) => self.conflicts[at].1 = self.conflicts[at].1.union(abilities),
+            Ok(at) => {
+                if let Some((_, denied)) = self.conflicts.get_mut(at) {
+                    *denied = denied.union(abilities);
+                }
+            }
             Err(at) => self.conflicts.insert(at, (relation, abilities)),
         }
         self

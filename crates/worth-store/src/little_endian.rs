@@ -2,6 +2,8 @@
 //! appends fixed-width fields and a reader that refuses to run past its
 //! input.
 
+use worth_id::{u32_to_usize, usize_to_u64};
+
 use crate::Error;
 
 /// Appends fixed-width little-endian fields.
@@ -32,6 +34,16 @@ impl LeWriter {
         self
     }
 
+    /// A `u32` element count; a count the field cannot carry makes the
+    /// record [`Error::TooLarge`] for its format.
+    pub(crate) fn count(&mut self, count: usize) -> Result<&mut Self, Error> {
+        let field = u32::try_from(count).map_err(|_| Error::TooLarge {
+            bytes: usize_to_u64(count),
+            limit: u64::from(u32::MAX),
+        })?;
+        Ok(self.u32(field))
+    }
+
     pub(crate) fn bytes(&mut self, value: &[u8]) -> &mut Self {
         self.bytes.extend_from_slice(value);
         self
@@ -60,36 +72,39 @@ impl<'a> LeReader<'a> {
 
     /// A reader over `bytes` without its trailing CRC32C, once that CRC matches.
     pub(crate) fn checked(name: &'a str, bytes: &'a [u8]) -> Result<Self, Error> {
-        let Some(body_len) = bytes.len().checked_sub(4) else {
+        let Some((body, crc)) = bytes.split_last_chunk::<4>() else {
             return Err(Error::corrupt(name, 0, "shorter than its checksum"));
         };
-        let (body, crc) = bytes.split_at(body_len);
-        let recorded = u32::from_le_bytes([crc[0], crc[1], crc[2], crc[3]]);
-        if crate::crc32c::checksum(&[body]) != recorded {
-            return Err(Error::corrupt(name, body_len as u64, "checksum mismatch"));
+        if crate::crc32c::checksum(&[body]) != u32::from_le_bytes(*crc) {
+            return Err(Error::corrupt(
+                name,
+                usize_to_u64(body.len()),
+                "checksum mismatch",
+            ));
         }
         Ok(Self::new(name, body))
     }
 
     pub(crate) fn take(&mut self, len: usize) -> Result<&'a [u8], Error> {
-        let end = self
-            .at
-            .checked_add(len)
-            .filter(|end| *end <= self.bytes.len())
-            .ok_or_else(|| Error::corrupt(self.name, self.at as u64, "truncated field"))?;
-        let field = &self.bytes[self.at..end];
-        self.at = end;
+        let rest = self.rest();
+        let Some((field, _)) = rest.split_at_checked(len) else {
+            return Err(self.truncated());
+        };
+        self.at += len;
         Ok(field)
     }
 
     pub(crate) fn array<const N: usize>(&mut self) -> Result<[u8; N], Error> {
-        let mut out = [0; N];
-        out.copy_from_slice(self.take(N)?);
-        Ok(out)
+        let Some(field) = self.rest().first_chunk::<N>() else {
+            return Err(self.truncated());
+        };
+        self.at += N;
+        Ok(*field)
     }
 
     pub(crate) fn u8(&mut self) -> Result<u8, Error> {
-        Ok(self.array::<1>()?[0])
+        let [value] = self.array::<1>()?;
+        Ok(value)
     }
 
     pub(crate) fn u32(&mut self) -> Result<u32, Error> {
@@ -103,9 +118,9 @@ impl<'a> LeReader<'a> {
     /// A `u32` element count, refused when `count * element_bytes` cannot fit
     /// in the remaining input (so a forged count never preallocates).
     pub(crate) fn count(&mut self, element_bytes: usize) -> Result<usize, Error> {
-        let at = self.at as u64;
-        let count = self.u32()? as usize;
-        let remaining = self.bytes.len() - self.at;
+        let at = self.offset();
+        let count = u32_to_usize(self.u32()?);
+        let remaining = self.rest().len();
         if count
             .checked_mul(element_bytes)
             .is_none_or(|need| need > remaining)
@@ -120,7 +135,7 @@ impl<'a> LeReader<'a> {
     }
 
     pub(crate) fn expect(&mut self, magic: &[u8], reason: &'static str) -> Result<(), Error> {
-        let at = self.at as u64;
+        let at = self.offset();
         if self.take(magic.len())? != magic {
             return Err(Error::corrupt(self.name, at, reason));
         }
@@ -129,9 +144,22 @@ impl<'a> LeReader<'a> {
 
     /// Refuses trailing bytes after the last field.
     pub(crate) fn end(&self) -> Result<(), Error> {
-        if self.at != self.bytes.len() {
-            return Err(Error::corrupt(self.name, self.at as u64, "trailing bytes"));
+        if !self.rest().is_empty() {
+            return Err(Error::corrupt(self.name, self.offset(), "trailing bytes"));
         }
         Ok(())
+    }
+
+    /// The unread input; empty once every field is read.
+    fn rest(&self) -> &'a [u8] {
+        self.bytes.get(self.at..).unwrap_or_default()
+    }
+
+    fn offset(&self) -> u64 {
+        usize_to_u64(self.at)
+    }
+
+    fn truncated(&self) -> Error {
+        Error::corrupt(self.name, self.offset(), "truncated field")
     }
 }

@@ -64,14 +64,14 @@ impl CanonicalBytes for f64 {
 
 impl CanonicalBytes for String {
     fn write_canonical(&self, out: &mut Vec<u8>) {
-        (self.len() as u64).write_canonical(out);
+        length_prefix(self.len()).write_canonical(out);
         out.extend_from_slice(self.as_bytes());
     }
 }
 
 impl<T: CanonicalBytes> CanonicalBytes for Vec<T> {
     fn write_canonical(&self, out: &mut Vec<u8>) {
-        (self.len() as u64).write_canonical(out);
+        length_prefix(self.len()).write_canonical(out);
         for item in self {
             item.write_canonical(out);
         }
@@ -116,4 +116,13 @@ pub(crate) fn priority_of(key: &impl CanonicalBytes) -> u64 {
     let mixed = (hash ^ (hash >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     mixed ^ (mixed >> 31)
+}
+
+/// Supported targets have a `usize` of at most 64 bits.
+const _: () = assert!(usize::BITS <= u64::BITS);
+
+/// A length as its canonical `u64` prefix. The assertion above makes the
+/// conversion lossless, so the fallback is never taken.
+fn length_prefix(len: usize) -> u64 {
+    u64::try_from(len).unwrap_or(u64::MAX)
 }

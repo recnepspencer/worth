@@ -85,12 +85,10 @@ fn a_lookup_loads_one_page_per_level_and_never_keeps_it() {
     );
     assert_eq!(
         store.held_outside_cache(),
-        1,
-        "only the leaf, while its value is held"
+        0,
+        "a held value keeps no loaded leaf alive"
     );
     assert_eq!(*held, stamp(777 % 97));
-    drop(held);
-    assert_eq!(store.held_outside_cache(), 0);
     assert!(tree.get(&ROWS).expect("read").is_none());
 }
 

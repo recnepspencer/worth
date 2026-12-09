@@ -184,8 +184,11 @@ merge_loop_fn! {
     }
     decreases { events@.len() - index }
     step {
-        let event = events[index];
-        if event.event >= fresh || (index as u64) >= u64::MAX - fresh {
+        // `index` is within `events` and fits a `u64`, so neither read misses.
+        let (Some(&event), Some(offset)) = (events.get(index), u64::try_from(index).ok()) else {
+            return None;
+        };
+        if event.event >= fresh || offset >= u64::MAX - fresh {
             verified! { assert(event_ranks(events@)[index as int] == event.event); }
             return None;
         }
@@ -195,7 +198,7 @@ merge_loop_fn! {
             assert(next.last() == event);
         }
         let opposite = CounterEvent {
-            event: fresh + index as u64,
+            event: fresh + offset,
             weight: negated(event.weight),
         };
         verified! {
@@ -233,7 +236,10 @@ merge_loop_fn! {
     fn any_added(tags: &Vec<PatchedTag>) -> (any: bool);
     ensures { any == adds_a_member(tags@), }
     init { let mut index: usize = 0; }
-    while (index < tags.len() && !(tags[index].commit && !tags[index].parent))
+    while (index < tags.len() && match tags.get(index) {
+        Some(tag) => !(tag.commit && !tag.parent),
+        None => false,
+    })
     invariant {
         index <= tags@.len(),
         forall|i: int| #![trigger tags@[i]] 0 <= i < index ==> !tags@[i].added(),
@@ -274,7 +280,10 @@ merge_loop_fn! {
     }
     decreases { tags@.len() - index }
     step {
-        let p = tags[index];
+        // `index` is within `tags`, so the read never misses.
+        let Some(&p) = tags.get(index) else {
+            return Compensation::HistoryUnavailable;
+        };
         if p.tag >= fresh {
             verified! { assert(add_ranks(tags@)[index as int] == p.tag); }
             return Compensation::HistoryUnavailable;
@@ -288,11 +297,14 @@ merge_loop_fn! {
             kept.push(p.tag);
         }
         if p.parent && !p.commit {
-            if (added.len() as u64) >= u64::MAX - fresh {
+            let Some(added_count) = u64::try_from(added.len()).ok() else {
+                return Compensation::HistoryUnavailable;
+            };
+            if added_count >= u64::MAX - fresh {
                 verified! { lemma_removals_grow(tags@, index as int + 1); }
                 return Compensation::HistoryUnavailable;
             }
-            added.push(fresh + added.len() as u64);
+            added.push(fresh + added_count);
         }
         index += 1;
     }

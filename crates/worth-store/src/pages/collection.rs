@@ -47,7 +47,8 @@ fn coalesce(reach: &BTreeSet<u64>) -> Vec<ReachSpan> {
 /// The protected spans that could meet `slot`: the run at or before it.
 fn neighbourhood(spans: &[ReachSpan], slot: u64) -> &[ReachSpan] {
     let at = spans.partition_point(|span| span.first <= slot);
-    &spans[at.saturating_sub(1)..at]
+    // `partition_point` never passes the end, so the range always exists.
+    spans.get(at.saturating_sub(1)..at).unwrap_or_default()
 }
 
 /// The live slots outside `reach` the validator admits for retirement.

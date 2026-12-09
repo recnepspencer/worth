@@ -38,7 +38,7 @@ merge_loop_fn! {
             forall|i: int| 0 <= i < reached@.len() ==> #[trigger] reached@[i],
     }
     init { let mut index: usize = 0; }
-    while (index < reached.len() && reached[index])
+    while (index < reached.len() && reached.get(index) == Some(&true))
     invariant {
         index <= reached@.len(),
         forall|i: int| 0 <= i < index ==> #[trigger] reached@[i],
@@ -82,7 +82,7 @@ merge_loop_fn! {
     }
     decreases { reached@.len() - index }
     step {
-        if !reached[index] {
+        if reached.get(index) == Some(&false) {
             verified! {
                 assert forall|i: int| 0 <= i < index && !(#[trigger] reached@[i]) implies
                     unreached@.push(index).contains(i as usize) by {
@@ -109,7 +109,7 @@ merge_loop_fn! {
             exists|i: int| 0 <= i < unchanged_since@.len() && !(#[trigger] unchanged_since@[i]),
     }
     init { let mut index: usize = 0; }
-    while (index < unchanged_since.len() && unchanged_since[index])
+    while (index < unchanged_since.len() && unchanged_since.get(index) == Some(&true))
     invariant {
         index <= unchanged_since@.len(),
         forall|i: int| 0 <= i < index ==> #[trigger] unchanged_since@[i],

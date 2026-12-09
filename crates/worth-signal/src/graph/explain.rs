@@ -92,7 +92,11 @@ where
 {
     pub fn explain(&self, node: NodeId) -> Result<Explanation<K>, Error<N::Error>> {
         self.check(node)?;
-        let slot = &self.branch.slots[node.index()];
+        let slot = self
+            .branch
+            .slots
+            .get(node.index())
+            .ok_or(Error::UnknownNode { node })?;
         let readings = slot
             .deps
             .iter()
@@ -130,8 +134,13 @@ where
         node: usize,
         chain: &mut Vec<Cause<K>>,
     ) -> Result<Option<usize>, Error<N::Error>> {
-        let slot = &self.branch.slots[node];
-        let (id, at) = (self.id(node), slot.stamps.exact);
+        let id = self.id(node);
+        let slot = self
+            .branch
+            .slots
+            .get(node)
+            .ok_or(Error::UnknownNode { node: id })?;
+        let at = slot.stamps.exact;
         if self.schema.is_input(node) {
             chain.push(Cause::Input { node: id, at });
             return Ok(None);
@@ -188,7 +197,7 @@ where
                 read_at,
                 ..
             } => {
-                let rows = &self.branch.sources[*source].rows;
+                let rows = &self.source_state(*source)?.rows;
                 let row = rows.get(key).map_err(Error::SourceRead)?;
                 row.map_or(*read_at, |row| row.stamp())
             }

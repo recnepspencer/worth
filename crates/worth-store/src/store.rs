@@ -8,7 +8,7 @@ use worth_id::{CommitSeq, HomeId, RecoveryEpoch, Stamp};
 use crate::durability::mint;
 use crate::manifest::Manifest;
 use crate::recovery::{recover, Recovered};
-use crate::wal::{Need, WalLog, WalSettings, MAX_RECORD_BYTES};
+use crate::wal::{Need, RecordPayload, WalLog, WalSettings};
 use crate::{
     BlobStore, Commit, Durability, DurablyCommitted, Error, Lsn, Media, MediaCounterSnapshot,
     PagedNodeStore, PendingCommit, Recovery, StoreConfig,
@@ -101,12 +101,7 @@ impl Store {
     }
 
     fn append(&self, record: &[u8], durability: Durability) -> Result<(Lsn, bool), Error> {
-        if record.len() > MAX_RECORD_BYTES {
-            return Err(Error::TooLarge {
-                bytes: record.len() as u64,
-                limit: MAX_RECORD_BYTES as u64,
-            });
-        }
+        let record = RecordPayload::new(record)?;
         let need = match durability {
             Durability::StrictFullSync => Some(Need::Durable),
             Durability::BarrierSync => Some(Need::Ordered),

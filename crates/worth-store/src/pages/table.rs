@@ -8,6 +8,8 @@
 
 use std::collections::BTreeSet;
 
+use worth_id::usize_to_u64;
+
 use crate::cache::identity;
 use crate::kernel::{can_admit_for_reuse, GuardRange, ReuseBarrier};
 use crate::little_endian::{LeReader, LeWriter};
@@ -69,21 +71,23 @@ impl PageTable {
     }
 
     pub(crate) fn live_mut(&mut self, slot: u64) -> Option<&mut LivePage> {
-        match self.slots.get_mut(slot as usize) {
+        match position(slot).and_then(|at| self.slots.get_mut(at)) {
             Some(Slot::Live(live)) => Some(live),
-            _ => None,
+            Some(Slot::Free { .. } | Slot::Retired { .. }) | None => None,
         }
     }
 
     /// Allocates the lowest admitted free slot (or a new one) at a fresh generation.
     pub(crate) fn allocate(&mut self, len: u32, crc: u32, children: Vec<PageRef>) -> PageRef {
-        let (slot, generation) = match self.free.pop_first() {
-            Some(slot) => match self.slots[slot as usize] {
-                Slot::Free { generation } => (slot, generation + 1),
-                _ => unreachable!("only free slots are admitted"),
-            },
-            None => (self.slots.len() as u64, 1),
-        };
+        // Only free slots are ever admitted to `free`; were one not, the
+        // allocation would take a new slot rather than overwrite it.
+        let reused = self.free.pop_first().and_then(|slot| {
+            match position(slot).and_then(|at| self.slots.get(at)) {
+                Some(Slot::Free { generation }) => Some((slot, generation + 1)),
+                Some(Slot::Live(_) | Slot::Retired { .. }) | None => None,
+            }
+        });
+        let (slot, generation) = reused.unwrap_or((usize_to_u64(self.slots.len()), 1));
         let live = Slot::Live(LivePage {
             generation,
             len,
@@ -91,27 +95,31 @@ impl PageTable {
             children,
             on_media: false,
         });
-        if slot as usize == self.slots.len() {
-            self.slots.push(live);
-        } else {
-            self.slots[slot as usize] = live;
+        match position(slot).and_then(|at| self.slots.get_mut(at)) {
+            Some(entry) => *entry = live,
+            None => self.slots.push(live),
         }
         PageRef::new(slot, generation)
     }
 
     /// Undoes an allocation whose frame never made it into the cache.
     pub(crate) fn release_unwritten(&mut self, page: PageRef) {
-        self.slots[page.slot() as usize] = Slot::Free {
-            generation: page.generation(),
-        };
-        self.free.insert(page.slot());
+        if let Some(entry) = position(page.slot()).and_then(|at| self.slots.get_mut(at)) {
+            *entry = Slot::Free {
+                generation: page.generation(),
+            };
+            self.free.insert(page.slot());
+        }
     }
 
     /// Takes a live slot out of service until a durable checkpoint forgets it.
     pub(crate) fn retire(&mut self, slot: u64) {
-        if let Some(Slot::Live(live)) = self.slots.get(slot as usize) {
+        let Some(entry) = position(slot).and_then(|at| self.slots.get_mut(at)) else {
+            return;
+        };
+        if let Slot::Live(live) = entry {
             let generation = live.generation;
-            self.slots[slot as usize] = Slot::Retired { generation };
+            *entry = Slot::Retired { generation };
             self.retired.push(slot);
         }
     }
@@ -121,13 +129,16 @@ impl PageTable {
     pub(crate) fn admit_retired(&mut self, barrier: ReuseBarrier, writing: &[GuardRange]) -> usize {
         let mut admitted = 0;
         for slot in std::mem::take(&mut self.retired) {
-            let Slot::Retired { generation } = self.slots[slot as usize] else {
+            let Some(entry) = position(slot).and_then(|at| self.slots.get_mut(at)) else {
                 continue;
             };
-            let seen = [identity(slot, generation)];
+            let Slot::Retired { generation } = *entry else {
+                continue;
+            };
+            let seen = identity(slot, generation);
             let next = generation.saturating_add(1);
-            if can_admit_for_reuse(seen[0].range, writing, barrier, &seen, next) {
-                self.slots[slot as usize] = Slot::Free { generation };
+            if can_admit_for_reuse(seen.range, writing, barrier, &[seen], next) {
+                *entry = Slot::Free { generation };
                 self.free.insert(slot);
                 admitted += 1;
             } else {
@@ -142,8 +153,8 @@ impl PageTable {
             .iter()
             .enumerate()
             .filter_map(|(slot, state)| match state {
-                Slot::Live(live) => Some((slot as u64, live)),
-                _ => None,
+                Slot::Live(live) => Some((usize_to_u64(slot), live)),
+                Slot::Free { .. } | Slot::Retired { .. } => None,
             })
     }
 
@@ -154,15 +165,17 @@ impl PageTable {
     /// The durable index: retired slots, and the live `retiring` slots the
     /// checkpoint publishing this index no longer references, are written as
     /// free.
-    pub(crate) fn encode_index(&self, retiring: &BTreeSet<u64>) -> Vec<u8> {
+    pub(crate) fn encode_index(&self, retiring: &BTreeSet<u64>) -> Result<Vec<u8>, Error> {
         let mut writer = LeWriter::with_capacity(16 + 24 * self.slots.len());
-        writer.bytes(INDEX_MAGIC).u64(self.slots.len() as u64);
+        writer
+            .bytes(INDEX_MAGIC)
+            .u64(usize_to_u64(self.slots.len()));
         for (at, slot) in self.slots.iter().enumerate() {
             match slot {
                 Slot::Free { generation } | Slot::Retired { generation } => {
                     writer.u8(0).u64(*generation);
                 }
-                Slot::Live(live) if retiring.contains(&(at as u64)) => {
+                Slot::Live(live) if retiring.contains(&usize_to_u64(at)) => {
                     writer.u8(0).u64(live.generation);
                 }
                 Slot::Live(live) => {
@@ -171,14 +184,14 @@ impl PageTable {
                         .u64(live.generation)
                         .u32(live.len)
                         .u32(live.crc);
-                    writer.u32(live.children.len() as u32);
+                    writer.count(live.children.len())?;
                     for child in &live.children {
                         writer.bytes(&child.to_bytes());
                     }
                 }
             }
         }
-        writer.finish_with_crc()
+        Ok(writer.finish_with_crc())
     }
 
     /// The table a durable index describes; its free slots are admitted at once.
@@ -186,7 +199,7 @@ impl PageTable {
         let mut reader = LeReader::checked(name, bytes)?;
         reader.expect(INDEX_MAGIC, "not a WRSTPIX1 page index")?;
         let count = reader.u64()?;
-        if count > bytes.len() as u64 / 9 {
+        if count > usize_to_u64(bytes.len()) / 9 {
             return Err(Error::corrupt(name, 8, "slot count exceeds the index"));
         }
         let mut table = Self::default();
@@ -220,4 +233,10 @@ impl PageTable {
         table.admit_retired(ReuseBarrier::CompletedRetirement, &[]);
         Ok(table)
     }
+}
+
+/// The `slots` position of a page slot; one past the address space names
+/// no slot.
+fn position(slot: u64) -> Option<usize> {
+    usize::try_from(slot).ok()
 }

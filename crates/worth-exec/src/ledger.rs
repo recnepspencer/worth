@@ -1,6 +1,5 @@
 //! What work spent: its total work, its critical path and its held bytes.
 
-use crate::budget::ChargedBytes;
 use crate::kernel::accrue;
 
 /// What work spent: the units and bytes of every accepted charge, and the
@@ -63,5 +62,21 @@ impl WorkLedger {
             span_units: self.span_units.max(independent.span_units),
             charged_bytes: accrue(self.charged_bytes, independent.charged_bytes),
         }
+    }
+}
+
+/// Memory a piece of work holds on to, as the work itself accounts it.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct ChargedBytes(u64);
+
+impl ChargedBytes {
+    pub const ZERO: Self = Self(0);
+
+    pub const fn new(bytes: u64) -> Self {
+        Self(bytes)
+    }
+
+    pub const fn get(self) -> u64 {
+        self.0
     }
 }

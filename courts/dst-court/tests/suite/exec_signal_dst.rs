@@ -20,6 +20,7 @@ use worth_id::{CommitSeq, RecoveryEpoch, SchemaAspectId, Stamp};
 use worth_ptree::{CountAndMaxStamp, Edit, PTree};
 use worth_signal::{AspectMask, Batch, Graph, NodeId, RecipeId, RowChange, SourceId, TierTwoCache};
 
+use super::matrix_run::run_matrix;
 use formula::{eval, Cell, Env, Formula, Store, KEYS};
 
 pub const MATRIX: Matrix = Matrix::new("exec_signal_dst", 24, 160);
@@ -125,7 +126,7 @@ impl Fork {
 
 #[test]
 fn exec_signal_dst() {
-    MATRIX.run(simulate);
+    run_matrix(&MATRIX, simulate);
 }
 
 fn cold_rows(rows: &Rows) -> Rows {
@@ -327,7 +328,7 @@ fn remove_leaf(fork: &mut Fork, rng: &mut Rng, step: usize, trace: &mut Trace) {
     if leaves.len() < 2 {
         return;
     }
-    let index = *rng.pick(&leaves);
+    let index = *rng.pick(&leaves).expect("a pick from a non-empty pool");
     trace.op(step, format_args!("remove leaf node #{index}"));
     let mut batch = Batch::new();
     batch.remove(fork.nodes[index].as_ref().expect("live").0);

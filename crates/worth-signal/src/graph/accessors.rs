@@ -88,7 +88,8 @@ where
     /// The output `node` last settled to, current or not.
     pub fn peek(&self, node: NodeId) -> Result<Option<&V>, Error<N::Error>> {
         self.check(node)?;
-        Ok(self.branch.slots[node.index()].value.as_ref())
+        let slot = self.branch.slots.get(node.index());
+        Ok(slot.ok_or(Error::UnknownNode { node })?.value.as_ref())
     }
 
     /// `None` for an input.

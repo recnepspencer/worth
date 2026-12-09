@@ -14,7 +14,7 @@ use worth_value::{
 };
 
 use crate::field::{kind_mismatch, FieldShape, FieldType};
-use crate::{Error, WorthEntity, WorthIndex, WorthRelation, WorthRow};
+use crate::{Error, FieldDecl, WorthEntity, WorthIndex, WorthRelation, WorthRow};
 
 /// A reference to one row of entity `E`. It is exactly an [`EntityId`] at
 /// run time, and it is admitted only for ids of `E`'s table.
@@ -132,10 +132,10 @@ impl<E: WorthEntity> FieldType for EntityRef<E> {
     }
 
     fn from_value(value: &Value) -> Result<Self, Error> {
-        match value {
-            Value::Entity(id) => Self::new(*id),
-            other => Err(kind_mismatch(ValueKind::Entity, other)),
-        }
+        let Value::Entity(id) = value else {
+            return Err(kind_mismatch(ValueKind::Entity, value));
+        };
+        Self::new(*id)
     }
 }
 
@@ -151,12 +151,13 @@ impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
     /// Refuses, at compile time when used in a constant, an index past `R`'s
     /// fields or a `T` other than the declared field's Rust type.
     pub const fn new(index: u16) -> Self {
+        let declared = declared_field::<R>(index);
         assert!(
-            (index as usize) < R::FIELDS.len(),
+            declared.is_some(),
             "FieldRef index is past the row's declared fields"
         );
         assert!(
-            R::FIELDS[index as usize].identity().wire_tag() == T::IDENTITY.wire_tag(),
+            matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
             "FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)"
         );
         Self {
@@ -166,11 +167,21 @@ impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
     }
 
     pub const fn index(self) -> usize {
-        self.index as usize
+        widen_index(self.index)
+    }
+
+    /// The field's position as a declaration records it (an index key, a
+    /// unique constraint), usable in constants.
+    pub const fn position(self) -> u16 {
+        self.index
     }
 
     pub const fn name(self) -> &'static str {
-        R::FIELDS[self.index as usize].name()
+        // `new` refused an index past `R`'s fields, so the field exists.
+        match declared_field::<R>(self.index) {
+            Some(field) => field.name(),
+            None => "",
+        }
     }
 
     /// The untyped coordinate a declaration records (a memo footprint, an
@@ -210,8 +221,27 @@ impl FieldId {
     }
 
     pub const fn index(self) -> usize {
-        self.index as usize
+        widen_index(self.index)
     }
+}
+
+/// Field `index` of row type `R`, when `R` declares that many fields.
+const fn declared_field<R: WorthRow>(index: u16) -> Option<&'static FieldDecl> {
+    match R::FIELDS.split_at_checked(widen_index(index)) {
+        Some((_, [field, ..])) => Some(field),
+        Some((_, [])) | None => None,
+    }
+}
+
+/// `index` as a `usize`, in a constant where `usize::from` cannot be
+/// called: its two little-endian bytes become the low bytes of the wider
+/// value, which is the same zero-extension.
+const fn widen_index(index: u16) -> usize {
+    let [low, high] = index.to_le_bytes();
+    let mut bytes = [0u8; size_of::<usize>()];
+    let [first, second, ..] = &mut bytes;
+    (*first, *second) = (low, high);
+    usize::from_le_bytes(bytes)
 }
 
 /// Generates the zero-sized handle types, which name a declaration by type.

@@ -73,12 +73,15 @@ pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
+/// Lowercase hexadecimal, two digits per byte.
 pub(crate) fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
     let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        let _ = write!(out, "{byte:02x}");
-    }
+    out.extend(
+        bytes
+            .iter()
+            .flat_map(|byte| [byte >> 4, byte & 0xf])
+            .filter_map(|nibble| char::from_digit(u32::from(nibble), 16)),
+    );
     out
 }
 
@@ -107,5 +110,6 @@ pub(crate) fn fanout_name(dir: &str, id: &[u8; 32]) -> String {
 /// The first eight bytes of an id: the opaque key the reclamation validator
 /// compares (a collision only ever protects more).
 pub(crate) fn span_key(id: &[u8; 32]) -> u64 {
-    u64::from_le_bytes(id[..8].try_into().expect("eight bytes"))
+    let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = *id;
+    u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])
 }

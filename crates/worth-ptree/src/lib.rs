@@ -30,7 +30,6 @@
 //! assert_eq!(rows.get(&3).map(|found| found.is_none()), Ok(true));
 //! ```
 
-mod child;
 mod edit;
 mod error;
 mod flush;
@@ -46,12 +45,11 @@ mod store;
 mod summary;
 mod tree;
 
-pub use child::{Child, Link};
 pub use edit::Edit;
 pub use error::Error;
 pub use interval::{Interval, IntervalIndex, IntervalSummary};
 pub use iter::Iter;
-pub use node::{Node, NodeBody};
+pub use node::{Child, Link, Node, NodeBody};
 pub use postings::Postings;
 pub use spatial::{Aabb, BoxSummary, GridKey, SpatialIndex};
 pub use store::{HeapNodeStore, HeapPage, NodeStore};

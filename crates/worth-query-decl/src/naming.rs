@@ -2,6 +2,7 @@
 //! [`PersistentNameId`]s.
 
 use sha2::{Digest, Sha256};
+use worth_id::usize_to_u64;
 use worth_value::{encode_column, PersistentNameId, WorthBinaryValue};
 
 use crate::Error;
@@ -63,7 +64,7 @@ impl NameKey {
             None => hash.update([0]),
         }
         for part in [self.namespace.as_bytes(), &self.discriminator] {
-            hash.update((part.len() as u64).to_le_bytes());
+            hash.update(usize_to_u64(part.len()).to_le_bytes());
             hash.update(part);
         }
         hash.update(self.role.to_le_bytes());

@@ -135,7 +135,7 @@ where
             revision: self.branch.revision,
             nodes: included
                 .into_iter()
-                .map(|node| self.settled(node))
+                .filter_map(|node| self.settled(node))
                 .collect(),
         }
     }
@@ -146,16 +146,19 @@ where
     fn exportable(&self) -> Vec<usize> {
         let count = self.branch.slots.len();
         let mut included: Vec<bool> = (0..count).map(|node| self.exports_alone(node)).collect();
-        let mut left_out: Vec<usize> = (0..count).filter(|node| !included[*node]).collect();
+        let mut left_out = nodes_where(&included, false);
         while let Some(node) = left_out.pop() {
-            for reader in self.branch.dependents[node].iter() {
-                if included[*reader] {
-                    included[*reader] = false;
-                    left_out.push(*reader);
+            for reader in self.branch.dependents.of(node) {
+                // Every reader is a node, so it has a verdict.
+                if let Some(verdict) = included.get_mut(reader)
+                    && *verdict
+                {
+                    *verdict = false;
+                    left_out.push(reader);
                 }
             }
         }
-        (0..count).filter(|node| included[*node]).collect()
+        nodes_where(&included, true)
     }
 
     /// Whether `root` exports with everything it reads: one walk up its
@@ -166,7 +169,11 @@ where
     fn exports_through(&self, root: usize, verdicts: &mut BTreeMap<usize, bool>) -> bool {
         let mut walk = vec![(root, false)];
         while let Some((node, reads_judged)) = walk.pop() {
-            let upstream = || upstream_nodes(&self.branch.slots[node].deps);
+            let upstream = || {
+                let slot = self.branch.slots.get(node);
+                slot.map(|slot| upstream_nodes(&slot.deps))
+                    .unwrap_or_default()
+            };
             if reads_judged {
                 let all = upstream().iter().all(|up| verdicts.get(up) == Some(&true));
                 verdicts.insert(node, all);
@@ -206,7 +213,9 @@ where
         let Some(derived) = self.schema.derived(node) else {
             return true;
         };
-        let slot = &self.branch.slots[node];
+        let Some(slot) = self.branch.slots.get(node) else {
+            return false;
+        };
         !self.branch.marks[node]
             && slot.evaluated
             && !slot.held
@@ -215,10 +224,12 @@ where
             && !matches!(derived.condition, Some(Condition::Temporal(_)))
     }
 
-    fn settled(&self, node: usize) -> SettledNode<K, V> {
-        let slot = &self.branch.slots[node];
+    /// The exported state of `node`; `None` for a slot past the end, which
+    /// no exported node is.
+    fn settled(&self, node: usize) -> Option<SettledNode<K, V>> {
+        let slot = self.branch.slots.get(node)?;
         let reads = slot.deps.iter().map(|dep| self.settled_read(dep)).collect();
-        SettledNode {
+        Some(SettledNode {
             node: self.id(node),
             shape: self.shape(node),
             value: slot.value.clone(),
@@ -226,7 +237,7 @@ where
             changed_beyond_tolerance: slot.stamps.tolerant,
             anchor: slot.anchor.clone(),
             reads,
-        }
+        })
     }
 
     fn settled_read(&self, dep: &Dep<K>) -> SettledRead<K> {
@@ -266,4 +277,14 @@ where
             },
         }
     }
+}
+
+/// The nodes whose entry in `flags` is `flag`, in node order.
+fn nodes_where(flags: &[bool], flag: bool) -> Vec<usize> {
+    flags
+        .iter()
+        .enumerate()
+        .filter(|(_, at)| **at == flag)
+        .map(|(node, _)| node)
+        .collect()
 }

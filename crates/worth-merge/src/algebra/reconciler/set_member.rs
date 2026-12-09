@@ -142,19 +142,20 @@ merge_loop_fn! {
     }
     decreases { tags@.len() - index }
     step {
-        let p = tags[index];
-        verified! {
-            lemma_any_grows(tags@, index as int, |p: TagPresence| p.added_by_target());
-            lemma_any_grows(tags@, index as int, |p: TagPresence| p.added_by_source());
-            lemma_any_grows(tags@, index as int, |p: TagPresence| p.removed_by_target());
-            lemma_any_grows(tags@, index as int, |p: TagPresence| p.removed_by_source());
+        if let Some(&p) = tags.get(index) {
+            verified! {
+                lemma_any_grows(tags@, index as int, |p: TagPresence| p.added_by_target());
+                lemma_any_grows(tags@, index as int, |p: TagPresence| p.added_by_source());
+                lemma_any_grows(tags@, index as int, |p: TagPresence| p.removed_by_target());
+                lemma_any_grows(tags@, index as int, |p: TagPresence| p.removed_by_source());
+            }
+            races = Races {
+                target_adds: races.target_adds || (p.target && !p.base && !p.source),
+                source_adds: races.source_adds || (p.source && !p.base && !p.target),
+                target_removes: races.target_removes || (p.base && !p.target),
+                source_removes: races.source_removes || (p.base && !p.source),
+            };
         }
-        races = Races {
-            target_adds: races.target_adds || (p.target && !p.base && !p.source),
-            source_adds: races.source_adds || (p.source && !p.base && !p.target),
-            target_removes: races.target_removes || (p.base && !p.target),
-            source_removes: races.source_removes || (p.base && !p.source),
-        };
         index += 1;
     }
     after {
@@ -204,17 +205,18 @@ merge_loop_fn! {
     }
     decreases { tags@.len() - index }
     step {
-        let p = tags[index];
-        verified! {
-            let next = tags@.take(index as int + 1);
-            assert(next.drop_last() =~= tags@.take(index as int));
-            assert(next.last() == p);
-        }
-        let added_by_target = p.target && !p.base && !p.source;
-        let added_by_source = p.source && !p.base && !p.target;
-        let kept = (p.target && p.source) || (p.target && !p.base) || (p.source && !p.base);
-        if kept && !(drop_target && added_by_target) && !(drop_source && added_by_source) {
-            live.push(p.tag);
+        if let Some(&p) = tags.get(index) {
+            verified! {
+                let next = tags@.take(index as int + 1);
+                assert(next.drop_last() =~= tags@.take(index as int));
+                assert(next.last() == p);
+            }
+            let added_by_target = p.target && !p.base && !p.source;
+            let added_by_source = p.source && !p.base && !p.target;
+            let kept = (p.target && p.source) || (p.target && !p.base) || (p.source && !p.base);
+            if kept && !(drop_target && added_by_target) && !(drop_source && added_by_source) {
+                live.push(p.tag);
+            }
         }
         index += 1;
     }
@@ -304,21 +306,22 @@ merge_loop_fn! {
     }
     decreases { tags@.len() - index }
     step {
-        let p = tags[index];
-        verified! {
-            let next = tags@.take(index as int + 1);
-            assert(next.drop_last() =~= tags@.take(index as int));
-            assert(next.last() == p);
-        }
-        if p.base && (!p.target || !p.source) {
+        if let Some(&p) = tags.get(index) {
             verified! {
-                assert(tags@[index as int].removed_by_target()
-                    || tags@[index as int].removed_by_source());
+                let next = tags@.take(index as int + 1);
+                assert(next.drop_last() =~= tags@.take(index as int));
+                assert(next.last() == p);
             }
-            return Err(Error::UnionOnlyRemoval { tag: p.tag });
-        }
-        if p.target || p.source {
-            live.push(p.tag);
+            if p.base && (!p.target || !p.source) {
+                verified! {
+                    assert(tags@[index as int].removed_by_target()
+                        || tags@[index as int].removed_by_source());
+                }
+                return Err(Error::UnionOnlyRemoval { tag: p.tag });
+            }
+            if p.target || p.source {
+                live.push(p.tag);
+            }
         }
         index += 1;
     }

@@ -3,62 +3,96 @@
 use crate::Error;
 
 /// A sequence with at least one element.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct NonEmpty<T>(Vec<T>);
+///
+/// The first element is held apart from the rest, so a `NonEmpty` without a
+/// first element cannot be represented. Ordering and equality match the
+/// element sequence's lexicographic order.
+#[derive(Clone, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct NonEmpty<T> {
+    head: T,
+    tail: Vec<T>,
+}
 
 impl<T> NonEmpty<T> {
     pub fn new(first: T, rest: Vec<T>) -> Self {
-        let mut items = Vec::with_capacity(rest.len() + 1);
-        items.push(first);
-        items.extend(rest);
-        Self(items)
+        Self {
+            head: first,
+            tail: rest,
+        }
     }
 
     pub fn try_from_vec(items: Vec<T>) -> Result<Self, Error> {
-        if items.is_empty() {
-            Err(Error::Empty)
-        } else {
-            Ok(Self(items))
+        let mut items = items.into_iter();
+        match items.next() {
+            Some(head) => Ok(Self {
+                head,
+                tail: items.collect(),
+            }),
+            None => Err(Error::Empty),
         }
     }
 
     pub fn first(&self) -> &T {
-        &self.0[0]
+        &self.head
     }
 
     pub fn last(&self) -> &T {
-        &self.0[self.0.len() - 1]
+        self.tail.last().unwrap_or(&self.head)
     }
 
     /// Always at least one.
     #[allow(clippy::len_without_is_empty, reason = "a NonEmpty is never empty")]
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.tail.len() + 1
     }
 
-    pub fn as_slice(&self) -> &[T] {
-        &self.0
+    /// The first element and the (possibly empty) rest, in sequence order.
+    pub fn split_first(&self) -> (&T, &[T]) {
+        (&self.head, &self.tail)
     }
 
     pub fn push(&mut self, item: T) {
-        self.0.push(item);
+        self.tail.push(item);
     }
 
     pub fn into_vec(self) -> Vec<T> {
-        self.0
+        let mut items = Vec::with_capacity(self.tail.len() + 1);
+        items.push(self.head);
+        items.extend(self.tail);
+        items
     }
 
-    pub fn iter(&self) -> std::slice::Iter<'_, T> {
-        self.0.iter()
+    pub fn iter(&self) -> NonEmptyIter<'_, T> {
+        std::iter::once(&self.head).chain(self.tail.iter())
+    }
+}
+
+/// Borrowing iterator over a [`NonEmpty`] in sequence order.
+pub type NonEmptyIter<'a, T> = std::iter::Chain<std::iter::Once<&'a T>, std::slice::Iter<'a, T>>;
+
+impl<T: std::fmt::Debug> std::fmt::Debug for NonEmpty<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("NonEmpty")
+            .field(&DebugSequence(self))
+            .finish()
+    }
+}
+
+/// Renders the elements as one list, as the sequence they denote.
+struct DebugSequence<'a, T>(&'a NonEmpty<T>);
+
+impl<T: std::fmt::Debug> std::fmt::Debug for DebugSequence<'_, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.0.iter()).finish()
     }
 }
 
 impl<'a, T> IntoIterator for &'a NonEmpty<T> {
     type Item = &'a T;
-    type IntoIter = std::slice::Iter<'a, T>;
+    type IntoIter = NonEmptyIter<'a, T>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
+        self.iter()
     }
 }
 
@@ -84,7 +118,10 @@ impl<T: Ord> CanonicalUniqueVec<T> {
     /// or out-of-order element is refused rather than repaired, so every
     /// accepted byte string has exactly one meaning.
     pub fn try_from_canonical(items: Vec<T>) -> Result<Self, Error> {
-        match items.windows(2).position(|pair| pair[0] >= pair[1]) {
+        match items
+            .windows(2)
+            .position(|pair| matches!(pair, [earlier, later] if earlier >= later))
+        {
             Some(index) => Err(Error::NotCanonical {
                 position: index + 1,
             }),

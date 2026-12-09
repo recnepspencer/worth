@@ -14,6 +14,7 @@ use worth_value::decode_column;
 use super::checkpoint::load;
 use super::{Home, HomeConfig, Shared, Writer};
 use crate::commit::{apply, DbRoot, LogPosition, RootDelta};
+use crate::lifecycle::{admit, OpenOp};
 use crate::pages::Pages;
 use crate::rows::RowSpace;
 use crate::schema::Schema;
@@ -91,8 +92,11 @@ impl Home {
         let home = Self {
             shared: Arc::new(shared),
         };
-        home.publish(|_| Ok(Some((RootDelta::Incarnation(incarnation), None))))
-            .into_result()?;
+        let pass = admit::<OpenOp>(&home.shared.admission)?;
+        home.publish(&pass, |_| {
+            Ok(Some((RootDelta::Incarnation(incarnation), None)))
+        })
+        .into_result()?;
         let report = OpenReport {
             from_checkpoint,
             checkpoint_loads,

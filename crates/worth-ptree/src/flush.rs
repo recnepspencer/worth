@@ -1,8 +1,7 @@
 //! The checkpoint pass: persist every node built since the last flush,
 //! children before parents, and never visit what is already persisted.
 
-use crate::child::{Child, Link};
-use crate::node::{Body, Node};
+use crate::node::{Body, Child, Link, Node};
 use crate::store::NodeStore;
 use crate::summary::Summary;
 use crate::tree::{PTree, Root};
@@ -69,6 +68,6 @@ where
                 .collect::<Result<Vec<_>, N::Error>>()?;
             store.persist(&Node::new(Body::Branch(children)))
         }
-        _ => store.persist(node),
+        Body::Branch(_) | Body::Leaf(_) => store.persist(node),
     }
 }

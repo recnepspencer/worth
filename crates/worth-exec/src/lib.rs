@@ -48,9 +48,9 @@ mod reduction;
 mod speculate;
 mod work;
 
-pub use budget::{ChargedBytes, ExecutionBudget, ExecutionRequestPolicy};
+pub use budget::{ExecutionBudget, ExecutionRequestPolicy};
 pub use cancellation::{CancellationSource, CancellationToken};
 pub use error::{Error, ExecutionStop, NestedBudgetStop};
-pub use ledger::WorkLedger;
+pub use ledger::{ChargedBytes, WorkLedger};
 pub use reduction::{CanonicalBytes, PartitionId, Reduce, ReductionTree, Rereduced};
 pub use work::Work;

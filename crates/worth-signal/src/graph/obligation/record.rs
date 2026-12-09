@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::obligation::policy::{AsyncPolicy, AttemptId, Supersede};
+use crate::graph::obligation::policy::{AsyncPolicy, AttemptId, Supersede};
 use crate::time::Tick;
 use crate::Error;
 
@@ -128,7 +128,11 @@ impl Record {
     fn running(&self) -> Option<AttemptId> {
         match self.phase {
             Phase::Running { attempt, .. } => Some(attempt),
-            _ => None,
+            Phase::Idle
+            | Phase::Backoff { .. }
+            | Phase::Ready
+            | Phase::Failed { .. }
+            | Phase::Cancelled => None,
         }
     }
 
@@ -162,7 +166,7 @@ impl Record {
                 self.phase = Phase::Cancelled;
             }
             Phase::Backoff { .. } => self.phase = Phase::Cancelled,
-            _ => {}
+            Phase::Idle | Phase::Ready | Phase::Failed { .. } | Phase::Cancelled => {}
         }
         self.rerun = false;
     }
@@ -254,7 +258,12 @@ impl Record {
             Phase::Backoff { failed, retry_at } if retry_at <= now => {
                 self.start(failed + 1, now, effects)
             }
-            _ => {}
+            Phase::Idle
+            | Phase::Running { .. }
+            | Phase::Backoff { .. }
+            | Phase::Ready
+            | Phase::Failed { .. }
+            | Phase::Cancelled => {}
         }
     }
 
@@ -275,7 +284,7 @@ impl Record {
         let elapse = match self.phase {
             Phase::Running { deadline, .. } => deadline,
             Phase::Backoff { retry_at, .. } => Some(retry_at),
-            _ => None,
+            Phase::Idle | Phase::Ready | Phase::Failed { .. } | Phase::Cancelled => None,
         };
         let expiry = match (
             self.freshness(now),

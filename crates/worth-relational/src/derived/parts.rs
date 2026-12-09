@@ -4,17 +4,17 @@
 //! persisted as or hydrated from, so unchanged targets, and forks of one
 //! head, share every cold page.
 
-use worth_id::Stamp;
+use worth_id::{u32_to_usize, Stamp};
 use worth_ptree::{Count, HeapNodeStore, PTree};
 use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, Value, WorthBinaryValue,
 };
 
 use super::persist::{DerivedParts, Read, Settled};
-use super::state::{DerivedState, Produced, Target};
+use super::state::{DerivedState, Target};
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
 use crate::rows::{RowKey, RowSpace};
-use crate::schema::{DerivedOutput, Schema};
+use crate::schema::{DerivedOutput, Produced, Schema};
 use crate::Error;
 
 /// Every target of a head with its settled state, on pages.
@@ -127,7 +127,7 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
     match produced {
         Ok(DerivedOutput::Inline(fields)) => {
             out.write_tag_u8(0);
-            out.write(&(fields.len() as u32))?;
+            out.write(&wire_count(fields.len(), "derived output field count")?)?;
             fields.iter().try_for_each(|field| out.write(field))
         }
         Ok(DerivedOutput::Blob(bytes)) => {
@@ -145,7 +145,7 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
     Ok(match input.read_tag_u8()? {
         0 => {
             let count: u32 = input.read()?;
-            let mut fields = Vec::with_capacity((count as usize).min(64));
+            let mut fields = Vec::with_capacity(u32_to_usize(count).min(64));
             for _ in 0..count {
                 fields.push(input.read::<Value>()?);
             }
@@ -213,11 +213,16 @@ fn put_settled(out: &mut ColumnWriter, settled: &Settled) -> Result<(), ValueErr
     if let Some(anchor) = &settled.anchor {
         put_produced(out, anchor)?;
     }
-    out.write(&(settled.reads.len() as u32))?;
+    out.write(&wire_count(settled.reads.len(), "derived read count")?)?;
     settled
         .reads
         .iter()
         .try_for_each(|read| put_read(out, read))
+}
+
+/// `len` as the `u32` count the wire carries; a longer list cannot be written.
+fn wire_count(len: usize, what: &'static str) -> Result<u32, ValueError> {
+    u32::try_from(len).map_err(|_| ValueError::OutOfRange { what })
 }
 
 fn get_settled(input: &mut ColumnReader<'_>) -> Result<Settled, ValueError> {
@@ -228,7 +233,7 @@ fn get_settled(input: &mut ColumnReader<'_>) -> Result<Settled, ValueError> {
         false => None,
     };
     let count: u32 = input.read()?;
-    let mut reads = Vec::with_capacity((count as usize).min(64));
+    let mut reads = Vec::with_capacity(u32_to_usize(count).min(64));
     for _ in 0..count {
         reads.push(get_read(input)?);
     }

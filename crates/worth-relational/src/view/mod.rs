@@ -18,18 +18,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef, RowShape};
-use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, ScopeKey};
+use worth_id::{usize_to_u64, BranchId, CommitId, EntityId, SchemaAspectId, ScopeKey};
 
 use crate::commit::DbRoot;
 use crate::constraints::Facts;
 use crate::git::CommitNode;
-use crate::home::Holder;
+use crate::lifecycle::Holder;
 use crate::rows::RowSpace;
 use crate::schema::Schema;
 use crate::Error;
 
 pub use fingerprint::DisclosureFingerprint;
-pub(crate) use fresh_auth::nonce_key;
 pub use fresh_auth::StepUp;
 pub use history::RowDiff;
 pub(crate) use lookup::DisclosedLookup;
@@ -91,7 +90,8 @@ impl ReadView {
     }
 
     pub(crate) fn note_projected(&self, rows: usize) {
-        self.projected.fetch_add(rows as u64, Ordering::Relaxed);
+        self.projected
+            .fetch_add(usize_to_u64(rows), Ordering::Relaxed);
     }
 
     pub fn branch(&self) -> BranchId {

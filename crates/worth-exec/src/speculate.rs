@@ -35,13 +35,12 @@ where
         let mut ran = Vec::new();
         loop {
             let index = claim.fetch_add(1, Ordering::Relaxed);
-            if index >= items.len()
-                || index > stop.load(Ordering::Acquire)
-                || spawner.is_cancelled()
-            {
+            let Some(item) = items.get(index) else {
+                return ran;
+            };
+            if index > stop.load(Ordering::Acquire) || spawner.is_cancelled() {
                 return ran;
             }
-            let item = &items[index];
             let attempt = spawner.attempt(policy, allowance, |work| map(work, item));
             let failed = attempt.refused || attempt.result.is_err() || attempt.stopped.is_some();
             let crossed = lock(&prefix).settle(index, attempt.spent, allowance);
@@ -59,7 +58,10 @@ where
     });
     let mut speculated: Vec<Option<Attempt<R, E>>> = (0..items.len()).map(|_| None).collect();
     for (index, attempt) in runs {
-        speculated[index] = Some(attempt);
+        // Every run claimed `index` through `items.get`, so the slot exists.
+        if let Some(slot) = speculated.get_mut(index) {
+            *slot = Some(attempt);
+        }
     }
     speculated
 }
@@ -83,7 +85,10 @@ impl Prefix {
     /// Records one finished item and returns the first item at which the
     /// settled prefix passes `allowance`, if it now does.
     fn settle(&mut self, index: usize, spent: WorkLedger, allowance: Allowance) -> Option<usize> {
-        self.spent[index] = Some(spent);
+        // Runs settle only indices they claimed below `items.len()`.
+        if let Some(slot) = self.spent.get_mut(index) {
+            *slot = Some(spent);
+        }
         let mut crossed = None;
         while let Some(Some(spent)) = self.spent.get(self.settled) {
             // The same exact-sum check a serial run makes of this item

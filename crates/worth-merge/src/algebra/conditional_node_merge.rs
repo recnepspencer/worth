@@ -55,15 +55,16 @@ merge_loop_fn! {
     }
     decreases { rows@.len() - index }
     step {
-        let row = rows[index];
-        verified! {
-            let next = rows@.take(index as int + 1);
-            assert(next.drop_last() =~= rows@.take(index as int));
-            assert(next.last() == row);
-            reveal_with_fuel(active_projection, 2);
-        }
-        if Some(row.0) == selected {
-            kept.push(row);
+        if let Some(&row) = rows.get(index) {
+            verified! {
+                let next = rows@.take(index as int + 1);
+                assert(next.drop_last() =~= rows@.take(index as int));
+                assert(next.last() == row);
+                reveal_with_fuel(active_projection, 2);
+            }
+            if Some(row.0) == selected {
+                kept.push(row);
+            }
         }
         index += 1;
     }

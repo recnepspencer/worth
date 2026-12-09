@@ -14,6 +14,7 @@ use worth_value::{Timestamp, Value};
 
 use super::{key_entities, CommitOutcome, Home, Receipt};
 use crate::commit::{expectation_digest, Expectation, RootDelta, Tx};
+use crate::lifecycle::{admit, KeyedRunOp, RetireKeyedRunsOp};
 use crate::rows::{
     KeyedReceiptRow, LoggedWrite, RetentionRow, RowKey, Scope, SystemCluster, PRESENCE,
 };
@@ -223,9 +224,10 @@ impl Home {
         let Some(_claim) = self.shared.keyed.claim((run.branch, run.key))? else {
             return Ok(KeyedOutcome::InFlight);
         };
+        let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
         let key = run_key(run.branch, run.key);
         for _ in 0..ATTEMPTS {
-            let mut tx = self.begin_as(run.branch, run.principal)?;
+            let mut tx = self.begin_tx(&pass, run.branch, Some(run.principal))?;
             let digest = bound(&run)?;
             if let Some(fields) = tx.home.get(&key)? {
                 let stamp = tx.home.base().get(&key)?.map(|row| row.stamp());
@@ -255,7 +257,7 @@ impl Home {
                 issued: run.issued,
             };
             tx.home.put(key, receipt.cell())?;
-            match self.commit(tx) {
+            match self.commit_checked(&pass, tx, |_| Ok(())) {
                 CommitOutcome::Committed(receipt) => {
                     return Ok(KeyedOutcome::Executed((), receipt))
                 }
@@ -281,8 +283,9 @@ impl Home {
     /// retention watermark to it; the watermark never falls. Answers how
     /// many receipts were retired.
     pub fn retire_keyed_runs(&self, before: Timestamp) -> Result<usize, Error> {
+        let pass = admit::<RetireKeyedRunsOp>(&self.shared.admission)?;
         let mut retired = 0;
-        self.moved(|root| {
+        self.moved(&pass, |root| {
             let mark = watermark_of(
                 root.home_rows
                     .get(&watermark_key())?

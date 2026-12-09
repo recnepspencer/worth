@@ -3,9 +3,10 @@
 
 use std::convert::Infallible;
 use std::fmt;
+use std::ops::Deref;
 use std::sync::Arc;
 
-use crate::node::Node;
+use crate::node::{Link, Node};
 
 /// Persists nodes and loads them back by handle.
 ///
@@ -70,5 +71,48 @@ impl<K, V, S> NodeStore<K, V, S> for HeapNodeStore {
         S: Clone,
     {
         Ok(HeapPage(Arc::new(node.clone())))
+    }
+}
+
+/// A node reached through a link: borrowed when resident, loaded from the
+/// store and dropped after the read when cold.
+pub(crate) enum Fetched<'a, K, V, S, H> {
+    Resident(&'a Node<K, V, S, H>),
+    Loaded(Arc<Node<K, V, S, H>>),
+}
+
+impl<K, V, S, H> Deref for Fetched<'_, K, V, S, H> {
+    type Target = Node<K, V, S, H>;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Resident(node) => node,
+            Self::Loaded(node) => node,
+        }
+    }
+}
+
+impl<K, V, S, H> Link<K, V, S, H> {
+    /// The node behind this link, loading it if it is cold.
+    pub(crate) fn fetch<N>(&self, store: &N) -> Result<Fetched<'_, K, V, S, H>, N::Error>
+    where
+        N: NodeStore<K, V, S, Handle = H>,
+    {
+        match self {
+            Self::Resident(node) => Ok(Fetched::Resident(node)),
+            Self::Cold(handle) => store.load(handle).map(Fetched::Loaded),
+        }
+    }
+
+    /// The node behind this link as a shared handle, for readers that
+    /// outlive one call.
+    pub(crate) fn shared<N>(&self, store: &N) -> Result<Arc<Node<K, V, S, H>>, N::Error>
+    where
+        N: NodeStore<K, V, S, Handle = H>,
+    {
+        match self {
+            Self::Resident(node) => Ok(Arc::clone(node)),
+            Self::Cold(handle) => store.load(handle),
+        }
     }
 }

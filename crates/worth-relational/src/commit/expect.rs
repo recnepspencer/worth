@@ -5,12 +5,11 @@
 //! the fence; and they are bound into a keyed run's request digest.
 
 use sha2::{Digest, Sha256};
-use worth_id::{EntityId, SchemaAspectId, Stamp};
+use worth_id::{usize_to_u64, EntityId, SchemaAspectId, Stamp};
 use worth_value::{encode_column, Value};
 
 use super::tx::Tx;
-use crate::constraints::{aspect_key, directory_key};
-use crate::rows::{DirectoryRow, RowKey, Scope};
+use crate::rows::{aspect_key, directory_key, DirectoryRow, RowKey, Scope};
 use crate::Error;
 
 /// One stated precondition.
@@ -122,7 +121,7 @@ pub(crate) fn expectation_digest(expectations: &[Expectation]) -> Result<[u8; 32
                 vec![
                     Value::Entity(*entity),
                     Value::UInt(u64::from(aspect.get())),
-                    Value::UInt(*field as u64),
+                    Value::UInt(usize_to_u64(*field)),
                     expected.clone().unwrap_or(Value::Bool(false)),
                     Value::Bool(expected.is_some()),
                 ],

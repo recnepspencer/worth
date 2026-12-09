@@ -136,7 +136,7 @@ merge_loop_fn! {
     fn is_held(event: u64, held: &Vec<u64>) -> (is_held: bool);
     ensures { is_held == held@.contains(event), }
     init { let mut index: usize = 0; }
-    while (index < held.len() && held[index] != event)
+    while (index < held.len() && held.get(index) != Some(&event))
     invariant {
         index <= held@.len(),
         forall|i: int| 0 <= i < index ==> held@[i] != event,
@@ -178,21 +178,22 @@ merge_loop_fn! {
     }
     decreases { events@.len() - index }
     step {
-        let event = events[index];
-        verified! {
-            let next = events@.take(index as int + 1);
-            assert(next.drop_last() =~= events@.take(index as int));
-            assert(next.last() == event);
-        }
-        if !is_held(event.event, held) {
+        if let Some(&event) = events.get(index) {
             verified! {
-                assert forall|i: int| #![trigger missing@[i]] 0 <= i < missing@.len() implies
-                    missing@[i].event < event.event by {
-                    let j = choose|j: int| 0 <= j < index && events@[j] == missing@[i];
-                    assert(events@[j].event < events@[index as int].event);
-                }
+                let next = events@.take(index as int + 1);
+                assert(next.drop_last() =~= events@.take(index as int));
+                assert(next.last() == event);
             }
-            missing.push(event);
+            if !is_held(event.event, held) {
+                verified! {
+                    assert forall|i: int| #![trigger missing@[i]] 0 <= i < missing@.len() implies
+                        missing@[i].event < event.event by {
+                        let j = choose|j: int| 0 <= j < index && events@[j] == missing@[i];
+                        assert(events@[j].event < events@[index as int].event);
+                    }
+                }
+                missing.push(event);
+            }
         }
         index += 1;
     }
@@ -218,13 +219,14 @@ merge_loop_fn! {
     }
     decreases { tags@.len() - index }
     step {
-        let p = tags[index];
-        presence.push(TagPresence {
-            tag: p.tag,
-            base: p.parent && p.seen,
-            target: p.target,
-            source: p.commit && (p.seen || !p.parent),
-        });
+        if let Some(&p) = tags.get(index) {
+            presence.push(TagPresence {
+                tag: p.tag,
+                base: p.parent && p.seen,
+                target: p.target,
+                source: p.commit && (p.seen || !p.parent),
+            });
+        }
         index += 1;
         verified! {
             assert(presence@ =~= presences(tags@.take(index as int)));

@@ -1,8 +1,8 @@
 //! What a piece of work may still spend, kept apart from the static
 //! ceilings its refusals name.
 
-use crate::budget::{ChargedBytes, ExecutionBudget, Passed};
-use crate::ledger::WorkLedger;
+use crate::budget::{ExecutionBudget, Passed};
+use crate::ledger::{ChargedBytes, WorkLedger};
 
 /// A nested scope's ceilings: the enclosing scope's narrowed by the scope's
 /// own, fixed when the scope opens. Every piece of the scope reads the same

@@ -2,9 +2,18 @@
 """Plant one violation per v2_guard rule in a scratch copy and require each to be reported.
 
 Usage: python3 tools/v2_guard_selftest.py
+
+The guard runs once on the unchanged scratch copy first: the base output. The
+tree need not be clean, since other work may be in flight. A mutant is KILLED
+when its output has more lines carrying the expected message than the base
+output has, so a message the tree already earns cannot pass for a kill, and a
+line shift in a file with an existing error is not a new report. A control is
+held when that count does not grow. After every mutant is restored the output
+must equal the base output exactly; on a clean tree that is `0 errors`, which
+the full gate requires.
 """
 
-import pathlib, shutil, subprocess, sys, tempfile
+import pathlib, re, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRATCH = tempfile.TemporaryDirectory(prefix="v2-guard-")
@@ -19,7 +28,14 @@ NET_MANIFEST = '[package]\nname = "worth-net"\nversion = "0.1.0"\nedition = "202
 
 def run():
     return subprocess.run([sys.executable, str(S/'tools/v2_guard.py')], capture_output=True, text=True).stdout
-base = run(); assert ' 0 errors' in base, base
+
+
+def hits(out, expect):
+    return sum(expect in line for line in out.splitlines())
+
+
+base = run()
+print('base:', base.strip().splitlines()[-1])
 P = lambda r: S/r
 cases = [
  ("dag", 'crates/worth-ptree/Cargo.toml', '[dependencies]\n', '[dependencies]\nworth-value.workspace = true\n', 'not an allowed dependency'),
@@ -98,8 +114,120 @@ cases += [
   '\nfn again(f: &Arc<u8>) -> usize { Arc::as_ptr(f) as usize }\nuse ',
   'pointer-address identity is banned'),
 ]
-fails = 0
-for label, rel, old, new, expect in cases:
+# Determinism, OS time and global state, in every package.
+GLOBAL = 'global mutable state'
+cases += [
+ ("hashmap outside 1-13", None, {'crates/worth-net/Cargo.toml': NET_MANIFEST,
+                                 'crates/worth-net/src/lib.rs': 'use std::collections::HashSet;\n'},
+  'crates/worth-net', 'crates/worth-net/src/lib.rs:1: hash collections'),
+ ("sleep elsewhere", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nfn nap() { std::thread::sleep(core::time::Duration::from_millis(1)); }\nuse ', '`thread::sleep` waits on OS time'),
+ ("sleep imported", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nuse std::thread::{self, sleep};\nfn nap(d: core::time::Duration) { sleep(d) }\nuse ', '`thread::sleep` waits on OS time'),
+ ("clock impl elsewhere", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nstruct SystemClock;\nimpl SystemClock { fn now() { let _ = std::time::SystemTime::now(); } }\nuse ', 'OS time is read only'),
+ ("clock past pin", 'crates/worth-value/src/clock.rs', 'origin: Instant::now(),',
+  'origin: { let _ = Instant::now(); Instant::now() },', "exceed the clock adapter's pin of 2"),
+ ("global cache", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nstatic CACHE: OnceLock<Mutex<BTreeMap<u64, u64>>> = OnceLock::new();\nuse ', GLOBAL),
+ ("global registry", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\npub(crate) static REG: LazyLock<RwLock<Vec<u8>>> = LazyLock::new(|| RwLock::new(Vec::new()));\nuse ', GLOBAL),
+ ("static mut", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nstatic mut HITS: u64 = 0;\nuse ', GLOBAL),
+ ("thread local cell", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nthread_local! { static DEPTH: core::cell::Cell<u32> = const { core::cell::Cell::new(0) }; }\nuse ', GLOBAL),
+ ("lazy_static", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nlazy_static! { static ref SEEN: Vec<u8> = Vec::new(); }\nuse ', GLOBAL),
+]
+# Intra-package module DAG: worth-id and worth-store are acyclic.
+CYCLE = 'module cycle'
+cases += [
+ ("module 2-cycle", [('crates/worth-id/src/entity.rs', '\nuse std::fmt;', '\nuse std::fmt;\nuse crate::names::PackageName;'),
+                     ('crates/worth-id/src/names.rs', '\nuse std::fmt;', '\nuse std::fmt;\nuse crate::entity::TableId;')],
+  None, None, 'crates/worth-id/src: module cycle entity -> names -> entity (entity.rs:'),
+ ("module 3-cycle", [('crates/worth-id/src/band.rs', '\n\n', '\n\nuse crate::{error, stamp::{RecoveryEpoch, Stamp}};\n'),
+                     ('crates/worth-id/src/stamp.rs', '\nuse crate::{Error, HomeId};',
+                      '\nuse crate::{Error, HomeId};\nfn wide(n: usize) -> u64 { crate::width::widen(n) }'),
+                     ('crates/worth-id/src/width.rs', '\n\n', '\n\nuse crate::band::package_in_band;\n')],
+  None, None, 'crates/worth-id/src: module cycle band -> stamp -> width -> band'),
+ ("module super back edge", [('crates/worth-store/src/wal/frame.rs', '\nuse crate::Error;', '\nuse crate::Error;\nuse crate::blob::BlobId;'),
+                             ('crates/worth-store/src/blob/gc.rs', '\nuse std::collections::BTreeSet;',
+                              '\nuse std::collections::BTreeSet;\nuse super::super::wal::Frame;')],
+  None, None, 'crates/worth-store/src: module cycle blob -> wal -> blob (blob/gc.rs:'),
+]
+# Manifests by real package name; lint configuration that checks itself.
+REOPEN = 're-opens a workspace-denied lint'
+cases += [
+ ("renamed dependency", 'crates/worth-ptree/Cargo.toml', '[dependencies]\n',
+  '[dependencies]\nvalue = { package = "worth-value", path = "../worth-value" }\n',
+  'worth-value is not an allowed dependency of worth-ptree'),
+ ("renamed workspace dependency", [('Cargo.toml', '[workspace.dependencies]\n',
+                                    '[workspace.dependencies]\nvalues = { package = "worth-value", path = "crates/worth-value" }\n'),
+                                   ('crates/worth-ptree/Cargo.toml', '[dependencies]\n', '[dependencies]\nvalues.workspace = true\n')],
+  None, None, 'worth-value is not an allowed dependency of worth-ptree'),
+ ("lint removed", 'Cargo.toml', lambda t: re.sub(r'(?m)^print_stderr\s*=.*\n', '', t), None,
+  'print_stderr must be "deny" (found missing)'),
+ ("lint allowed", 'Cargo.toml', lambda t: re.sub(r'(?m)^unwrap_used\s*=.*$', 'unwrap_used = "allow"', t), None,
+  'unwrap_used must be "deny" (found "allow")'),
+ ("package lints missing", 'crates/worth-id/Cargo.toml', '[lints]\nworkspace = true\n', '',
+  'crates/worth-id/Cargo.toml: `[lints] workspace = true` is required'),
+ ("allow denied lint", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\n#[allow(clippy::indexing_slicing)]\nfn at(v: &[u8]) -> u8 { v[0] }\nuse ', REOPEN),
+ ("expect lint group", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\n#[expect(clippy::restriction, reason = "x")]\nfn at(v: &[u8]) -> u8 { v[0] }\nuse ', REOPEN),
+ ("warn lint multiline", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\n#[cfg_attr(\n    verus_keep_ghost,\n    allow(clippy::ptr_arg, clippy::unwrap_used)\n)]\nfn at() {}\nuse ', REOPEN),
+]
+# Sealed lifecycle specs, matched by name suffix.
+NO_DEFAULT = 'must not implement `Default`'
+SPEC_FILE = 'crates/worth-relational/src/constraints/authority.rs'
+cases += [
+ ("stage spec rest pattern", SPEC_FILE, '\nuse ',
+  '\nstruct HomeStageSpec { home: u8, scope: u8 }\nfn home(s: &HomeStageSpec) -> u8 { let HomeStageSpec { home, .. } = s; *home }\nuse ', SEALED),
+ ("gate spec struct update", SPEC_FILE, '\nuse ',
+  '\nstruct MergeGateSpec { quorum: u8, veto: bool }\nfn relax(base: MergeGateSpec) -> MergeGateSpec { MergeGateSpec { veto: false, ..base } }\nuse ', SEALED),
+ ("gate spec default update", SPEC_FILE, '\nuse ',
+  '\nstruct MergeGateSpec { quorum: u8, veto: bool }\nfn quorum() -> MergeGateSpec { MergeGateSpec {\n    quorum: 2,\n    ..Default::default()\n} }\nuse ', SEALED),
+ ("stage spec derive default", SPEC_FILE, '\nuse ',
+  '\n/// A commit stage.\n#[derive(Clone, Default)]\n#[non_exhaustive]\npub(crate) struct CommitStageSpec { fence: u8 }\nuse ', NO_DEFAULT),
+ ("stage spec impl default", SPEC_FILE, '\nuse ',
+  '\nstruct EntityStageSpec { fence: u8 }\nimpl Default for EntityStageSpec { fn default() -> Self { Self { fence: 0 } } }\nuse ', NO_DEFAULT),
+ ("address past ptree pin", 'crates/worth-ptree/src/store.rs', '\nuse std::fmt;',
+  '\nuse std::fmt;\nfn again(f: &Arc<u8>) -> usize { Arc::as_ptr(f) as usize }', 'pointer-address identity is banned'),
+]
+# Legitimate code beside each new rule: none may add a report.
+controls = [
+ ("atomic id counter and Arc<OnceLock> field", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\nstatic NEXT_ID: AtomicU64 = AtomicU64::new(1);\nstatic TABLE: LazyLock<[u32; 4]> = LazyLock::new(|| [0; 4]);\n'
+  'fn f(x: &\'static str) -> &\'static str { x }\nstruct Memo { slot: Arc<OnceLock<u64>>, cell: RefCell<u8> }\nuse ', GLOBAL),
+ ("verus no-op as_conversions allow", 'crates/worth-exec/src/budget.rs', '\nuse ',
+  '\n#![cfg_attr(verus_keep_ghost, allow(clippy::as_conversions))]\n#[allow(clippy::ptr_arg)]\nfn n(v: &Vec<u8>) {}\nuse ', REOPEN),
+ ("super within one module", [('crates/worth-store/src/wal/frame.rs', '\nuse crate::Error;', '\nuse crate::Error;\nuse crate::blob::BlobId;'),
+                              ('crates/worth-store/src/blob/gc.rs', '\nuse std::collections::BTreeSet;',
+                               '\nuse std::collections::BTreeSet;\nuse super::wal::Frame;\nuse crate::Error as E;\nfn e() { crate::Error::x(); }')],
+  None, None, CYCLE),
+ ("stage spec named in full", SPEC_FILE, '\nuse ',
+  '\n#[derive(Clone, Debug, PartialEq)]\npub(crate) struct HomeStageSpec { home: u8 }\nimpl HomeStageSpec { fn new() -> Self { HomeStageSpec { home: 1 } } }\n'
+  'impl From<u8> for HomeStageSpec { fn from(home: u8) -> HomeStageSpec { let HomeStageSpec { home } = Self { home }; HomeStageSpec { home } } }\nuse ', SEALED),
+ ("stage spec without default", SPEC_FILE, '\nuse ',
+  '\n#[derive(Clone, Debug)]\nstruct CommitStageSpec { fence: u8 }\nimpl Default for Other { fn default() -> Self { todo!() } }\nuse ', NO_DEFAULT),
+]
+
+
+def edit(rel, old, new):
+    """Apply one edit; return the restore action."""
+    path = P(rel); text = path.read_text()
+    if callable(old):
+        changed = old(text)
+        assert changed != text, (rel, 'mutant changed nothing')
+    else:
+        assert old in text, (rel, old)
+        changed = text.replace(old, new, 1)
+    path.write_text(changed)
+    return lambda: path.write_text(text)
+
+
+def mutate(rel, old, new):
+    """Run the guard on the tree with one case applied, then restore it."""
     if rel is None:  # files planted beside the tree, and optionally a new workspace member
         manifest = P('Cargo.toml').read_text()
         if new:
@@ -113,19 +241,47 @@ for label, rel, old, new, expect in cases:
         if new:
             shutil.rmtree(P(new))
         P('Cargo.toml').write_text(manifest)
-    else:
-        path = P(rel); text = path.read_text(); assert old in text, (label, old)
-        path.write_text(text.replace(old, new, 1)); out = run(); path.write_text(text)
-    hit = expect in out
+        return out
+    restores = [edit(*e) for e in (rel if isinstance(rel, list) else [(rel, old, new)])]
+    out = run()
+    for restore in reversed(restores):
+        restore()
+    return out
+
+
+fails = 0
+for label, rel, old, new, expect in cases:
+    out = mutate(rel, old, new)
+    hit = hits(out, expect) > hits(base, expect)
     fails += not hit
     print(('KILLED ' if hit else 'SURVIVED ') + label + ('' if hit else '\n' + out[-600:]))
-assert ' 0 errors' in run()
+for label, rel, old, new, absent in controls:
+    out = mutate(rel, old, new)
+    held = hits(out, absent) == hits(base, absent)
+    fails += not held
+    print(('HELD ' if held else 'FLAGGED ') + label + ('' if held else '\n' + out[-600:]))
+
+# A lint downgraded from "deny" to "warn" is reported. Judged against the same
+# table with every lint at "deny", so the levels the tree has today don't matter.
+LINTS = ('as_conversions', 'unwrap_used', 'expect_used', 'panic', 'todo', 'unimplemented', 'indexing_slicing',
+         'wildcard_enum_match_arm', 'let_underscore_must_use', 'result_unit_err', 'dbg_macro', 'print_stdout',
+         'print_stderr')
+WARNED = 'indexing_slicing must be "deny" (found "warn")'
+root_manifest = P('Cargo.toml'); root_text = root_manifest.read_text()
+all_denied = re.sub(r'(?m)^(' + '|'.join(LINTS) + r')\s*=.*$', r'\1 = "deny"', root_text)
+root_manifest.write_text(all_denied); denied = run()
+root_manifest.write_text(all_denied.replace('\nindexing_slicing = "deny"\n', '\nindexing_slicing = "warn"\n', 1)); warned = run()
+root_manifest.write_text(root_text)
+warn_hit = hits(warned, WARNED) == 1 and hits(denied, WARNED) == 0 and hits(denied, 'must be "deny"') == 0
+fails += not warn_hit
+print(('KILLED ' if warn_hit else 'SURVIVED ') + 'lint warn' + ('' if warn_hit else '\n' + warned[-600:]))
+assert run() == base, 'restoring every mutant must give back the base output'
 
 # The codec module owns positional layouts, so raw access there is no error.
 codec = P('crates/worth-relational/src/rows/codec/grant.rs'); codec_text = codec.read_text()
 codec.write_text(codec_text.replace('\nuse ', '\nfn third(row: &RowVersion) -> Option<&Value> { row.cell().get(3) }\nuse ', 1))
 codec_out = run(); codec.write_text(codec_text)
-codec_clean = RAW not in codec_out
+codec_clean = hits(codec_out, RAW) == hits(base, RAW)
 fails += not codec_clean
 print(('KILLED ' if codec_clean else 'SURVIVED ') + 'codec owns raw cells' + ('' if codec_clean else '\n' + codec_out[-600:]))
 

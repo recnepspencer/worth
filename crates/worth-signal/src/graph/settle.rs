@@ -138,16 +138,18 @@ where
         for &node in &self.branch.eager_marked {
             upstream.clear();
             upstream.extend(
-                self.branch.slots[node]
-                    .deps
-                    .iter()
+                self.branch
+                    .slots
+                    .get(node)
+                    .into_iter()
+                    .flat_map(|slot| slot.deps.iter())
                     .filter_map(|dep| match dep {
                         Dep::Node { node: upstream, .. }
                             if self.branch.eager_marked.contains(upstream) =>
                         {
                             Some(*upstream)
                         }
-                        _ => None,
+                        Dep::Node { .. } | Dep::Row { .. } | Dep::Range { .. } => None,
                     }),
             );
             upstream.sort_unstable();

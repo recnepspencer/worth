@@ -4,9 +4,11 @@
 use worth_id::EntityId;
 
 use super::tx::Tx;
-use crate::constraints::{all_edges, deletion_set, directory_key, locate, reclaim, Edge};
+use crate::constraints::{deletion_set, reclaim};
 use crate::naming::{NameHolder, RelationEdge};
-use crate::rows::{ClusterPolicy, DeleteLaw, RowKey, Scope, PRESENCE};
+use crate::rows::{
+    all_edges, directory_key, locate, ClusterSpec, Edge, OnDelete, RowKey, Scope, PRESENCE,
+};
 use crate::Error;
 
 impl Tx {
@@ -61,7 +63,7 @@ impl Tx {
 
     /// The targets of `from`'s `relation` edges.
     pub fn targets(&mut self, relation: u32, from: EntityId) -> Result<Vec<EntityId>, Error> {
-        crate::constraints::targets(&mut self.rows, from, relation)
+        crate::rows::targets(&mut self.rows, from, relation)
     }
 
     /// Deletes `entity` with everything its delete rules take along; returns
@@ -118,11 +120,11 @@ impl Tx {
 }
 
 /// Refuses to delete `key` as an entity's own row unless its cluster's
-/// delete law says it is one: rows of a derived-cleanup cluster leave only
+/// on-delete law says it is one: rows of a derived-cleanup cluster leave only
 /// through their owner's cleanup, which retires or rebuilds what they index.
 fn authored(key: &RowKey) -> Result<(), Error> {
-    match ClusterPolicy::of(key)?.delete {
-        DeleteLaw::Authored => Ok(()),
-        DeleteLaw::DerivedCleanup => Err(Error::Corrupt("an entity row in a cleanup cluster")),
+    match ClusterSpec::of(key)?.on_delete {
+        OnDelete::Authored => Ok(()),
+        OnDelete::DerivedCleanup => Err(Error::Corrupt("an entity row in a cleanup cluster")),
     }
 }

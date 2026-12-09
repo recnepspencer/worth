@@ -25,12 +25,12 @@ impl AbilitySetDecl {
         abilities: &'static [(AbilityId, &'static str)],
     ) -> Self {
         let mut seen = 0u64;
-        let mut index = 0;
-        while index < abilities.len() {
-            let bit = 1u64 << abilities[index].0.get();
+        let mut unchecked = abilities;
+        while let [(slot, _), rest @ ..] = unchecked {
+            let bit = 1u64 << slot.get();
             assert!(seen & bit == 0, "two domain abilities share one slot");
             seen |= bit;
-            index += 1;
+            unchecked = rest;
         }
         Self {
             namespace,
@@ -58,13 +58,10 @@ impl AbilitySetDecl {
 }
 
 /// The slot an ability expression names, for a `const` context:
-/// `Ability::Custom(custom_slot(Tag as u32))`. It refuses, at compile time,
-/// a slot outside [`AbilityId::CAPACITY`].
-pub const fn custom_slot(slot: u32) -> AbilityId {
-    match AbilityId::new(slot) {
-        Some(id) => id,
-        None => panic!("a domain ability slot is below 64"),
-    }
+/// `Ability::Custom(custom_slot::<3>())`. It refuses, at compile time, a
+/// slot outside [`AbilityId::CAPACITY`].
+pub const fn custom_slot<const SLOT: u32>() -> AbilityId {
+    AbilityId::slot::<SLOT>()
 }
 
 /// A fieldless enum of domain abilities; derive it with
@@ -88,7 +85,12 @@ pub trait WorthAbilities: Copy + Eq + 'static {
     fn from_ability(ability: Ability) -> Option<Self> {
         match ability {
             Ability::Custom(slot) => Self::from_slot(slot),
-            _ => None,
+            Ability::Read
+            | Ability::ReadSensitive
+            | Ability::Reveal
+            | Ability::Write
+            | Ability::Merge
+            | Ability::Approve => None,
         }
     }
 

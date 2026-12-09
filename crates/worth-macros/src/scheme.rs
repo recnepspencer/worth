@@ -57,7 +57,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             let discriminator = rule.path()?;
             splits.push(quote! {
                 ::worth_query_decl::SplitRule::new(
-                    <#role>::#variant as u16,
+                    <#role>::#variant.role_tag(),
                     <#discriminator as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT,
                 )
             });

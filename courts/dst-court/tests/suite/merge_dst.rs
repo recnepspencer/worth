@@ -16,6 +16,7 @@ use worth_merge::{
     CustomPolicyLaws, Error, FieldOutcome, FieldSides, MergePlan, MergePolicy, TagPresence,
 };
 
+use super::matrix_run::run_matrix;
 use field_oracle::{base_agreement, delta, exchanged, expected, idempotence, resolve, Resolved};
 
 pub const MATRIX: Matrix = Matrix::new("merge_dst", 32, 250);
@@ -32,7 +33,7 @@ const POLICIES: [MergePolicy; 7] = [
 
 #[test]
 fn merge_dst() {
-    MATRIX.run(simulate);
+    run_matrix(&MATRIX, simulate);
 }
 
 fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
@@ -61,6 +62,7 @@ fn verdict(rng: &mut Rng) -> ComparatorVerdict {
         ComparatorVerdict::Source,
         ComparatorVerdict::Conflict,
     ])
+    .expect("a pick from a non-empty pool")
 }
 
 /// Mostly ascending event lists drawn from a shared id space, so the two
@@ -167,7 +169,13 @@ fn bases_agree(rng: &mut Rng, step: usize, trace: &mut Trace) {
         FieldOutcome::Members(vec![1, 2]),
         FieldOutcome::Members(vec![2, 1]),
     ];
-    let outcomes: Vec<FieldOutcome> = (0..rng.below(4)).map(|_| rng.pick(&pool).clone()).collect();
+    let outcomes: Vec<FieldOutcome> = (0..rng.below(4))
+        .map(|_| {
+            rng.pick(&pool)
+                .expect("a pick from a non-empty pool")
+                .clone()
+        })
+        .collect();
     trace.op(step, format_args!("bases agree over {outcomes:?}"));
     let agree = !outcomes.is_empty() && outcomes.windows(2).all(|w| w[0] == w[1]);
     assert_eq!(

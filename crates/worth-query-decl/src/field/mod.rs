@@ -1,6 +1,7 @@
 //! Declarable field types: how each Rust type is stored, merged, disclosed
 //! and indexed.
 
+mod binary32;
 mod blob;
 mod bounded;
 mod collections;
@@ -236,13 +237,29 @@ impl<T: FieldType> FieldType for Option<T> {
 
 /// `identity` refined by a size bound, so `BoundedString<16>` and
 /// `BoundedString<64>` are different field types.
+///
+/// The bound folds in as the four 16-bit quarters of its 64-bit value, low
+/// quarter first.
 pub(crate) const fn bounded(identity: TypeFingerprint, bound: usize) -> TypeFingerprint {
-    let bound = bound as u64;
+    let bytes = bound.to_le_bytes();
     identity
-        .variant(bound as u16, "bound")
-        .variant((bound >> 16) as u16, "bound")
-        .variant((bound >> 32) as u16, "bound")
-        .variant((bound >> 48) as u16, "bound")
+        .variant(quarter(&bytes, 0), "bound")
+        .variant(quarter(&bytes, 2), "bound")
+        .variant(quarter(&bytes, 4), "bound")
+        .variant(quarter(&bytes, 6), "bound")
+}
+
+/// The little-endian `u16` at byte `at` of a `usize`'s bytes. Bytes past a
+/// 32-bit `usize` read as zero, the zero-extension to 64 bits.
+const fn quarter(bytes: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([byte_or_zero(bytes, at), byte_or_zero(bytes, at + 1)])
+}
+
+const fn byte_or_zero(bytes: &[u8], at: usize) -> u8 {
+    match bytes.split_at_checked(at) {
+        Some((_, [byte, ..])) => *byte,
+        Some((_, [])) | None => 0,
+    }
 }
 
 /// The field value of an atomic [`WorthBinaryValue`]: its fingerprinted
@@ -255,10 +272,10 @@ pub fn encode_atomic<T: WorthBinaryValue>(value: &T) -> Result<Value, Error> {
 /// Decodes an atomic field value, refusing bytes another type wrote even
 /// when their layout is identical.
 pub fn decode_atomic<T: WorthBinaryValue>(value: &Value) -> Result<T, Error> {
-    match value {
-        Value::Bytes(bytes) => Ok(decode_column(bytes.as_bytes())?),
-        other => Err(kind_mismatch(ValueKind::Bytes, other)),
-    }
+    let Value::Bytes(bytes) = value else {
+        return Err(kind_mismatch(ValueKind::Bytes, value));
+    };
+    Ok(decode_column(bytes.as_bytes())?)
 }
 
 /// The refusal for a value of the wrong kind; the field is named by the

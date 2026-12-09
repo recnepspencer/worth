@@ -2,6 +2,8 @@
 
 use std::io::{self, Read, Seek, SeekFrom};
 
+use worth_id::usize_to_u64;
+
 use crate::blob::{BlobStore, ChunkId, CHUNK_BYTES};
 use crate::Error;
 
@@ -40,21 +42,31 @@ impl Read for BlobReader {
         if self.position >= self.len || out.is_empty() {
             return Ok(0);
         }
-        let index = (self.position / CHUNK_BYTES as u64) as usize;
-        if self
-            .loaded
-            .as_ref()
-            .is_none_or(|(loaded, _)| *loaded != index)
-        {
-            let bytes = self.store.read_chunk(&self.chunks[index])?;
-            self.loaded = Some((index, bytes));
+        let chunk_bytes = usize_to_u64(CHUNK_BYTES);
+        let Some((index, id)) = usize::try_from(self.position / chunk_bytes)
+            .ok()
+            .and_then(|index| Some((index, self.chunks.get(index)?)))
+        else {
+            return Err(Error::corrupt(
+                "blob object",
+                self.position,
+                "the object's length runs past its chunk list",
+            )
+            .into());
+        };
+        let chunk: &[u8] = match &mut self.loaded {
+            Some((loaded, bytes)) if *loaded == index => bytes,
+            slot => &slot.insert((index, self.store.read_chunk(id)?)).1,
+        };
+        // The remainder modulo `CHUNK_BYTES` always fits `usize`.
+        let within = usize::try_from(self.position % chunk_bytes).unwrap_or(usize::MAX);
+        let source = chunk.get(within..).unwrap_or_default();
+        let count = source.len().min(out.len());
+        // `count` is at most either length, so both ranges exist.
+        if let (Some(target), Some(source)) = (out.get_mut(..count), source.get(..count)) {
+            target.copy_from_slice(source);
         }
-        let (_, chunk) = self.loaded.as_ref().expect("loaded above");
-        let within = (self.position % CHUNK_BYTES as u64) as usize;
-        let available = chunk.len().saturating_sub(within);
-        let count = available.min(out.len());
-        out[..count].copy_from_slice(&chunk[within..within + count]);
-        self.position += count as u64;
+        self.position += usize_to_u64(count);
         Ok(count)
     }
 }

@@ -3,8 +3,8 @@
 //! Constructors take literals only and fold at admission; nonliteral values
 //! convert through the explicit cast contracts instead.
 
+use crate::builtins::Builtin;
 use crate::error::{Detail, Error, ExpressionResult, Resource};
-use crate::functions::Builtin;
 use crate::numeric::scaled_decimal;
 use crate::profile::check_limit;
 use crate::program::{Literal, Op};
@@ -12,6 +12,7 @@ use crate::syntax::DecimalText;
 use crate::syntax::{NodeId, SyntaxNode, TypeArgument, UnaryOp};
 use crate::types::resolve_unit;
 use crate::types::{ExpressionType, IntegerType};
+use crate::width::{u32_to_usize, usize_to_u64};
 
 use super::Checker;
 
@@ -43,8 +44,12 @@ enum Constructor {
 
 impl Constructor {
     fn named(name: &str) -> Option<Self> {
-        if let Some(index) = INTEGER_CONSTRUCTORS.iter().position(|c| *c == name) {
-            return Some(Self::Integer(IntegerType::ALL[index]));
+        if let Some((_, integer)) = INTEGER_CONSTRUCTORS
+            .iter()
+            .zip(IntegerType::ALL)
+            .find(|(constructor, _)| **constructor == name)
+        {
+            return Some(Self::Integer(integer));
         }
         Some(match name {
             "float32" => Self::Float32,
@@ -105,19 +110,24 @@ impl Checker<'_> {
         Some(result)
     }
 
-    fn number_literal(&self, node: NodeId) -> Option<NumberLiteral<'_>> {
-        let (negative, node) = match self.tree.node(node) {
-            SyntaxNode::Unary {
-                op: UnaryOp::Negate,
-                operand,
-            } => (true, *operand),
-            _ => (false, node),
+    fn number_literal(&self, node: NodeId) -> ExpressionResult<Option<NumberLiteral<'_>>> {
+        let (negative, node) = if let SyntaxNode::Unary {
+            op: UnaryOp::Negate,
+            operand,
+        } = self.tree.node(node)?
+        {
+            (true, *operand)
+        } else {
+            (false, node)
         };
-        match self.tree.node(node) {
-            SyntaxNode::Integer(value) => Some(NumberLiteral::Integer(negative, *value)),
-            SyntaxNode::Float(decimal) => Some(NumberLiteral::Float(negative, decimal)),
-            _ => None,
+        let literal = self.tree.node(node)?;
+        if let SyntaxNode::Integer(value) = literal {
+            return Ok(Some(NumberLiteral::Integer(negative, *value)));
         }
+        if let SyntaxNode::Float(decimal) = literal {
+            return Ok(Some(NumberLiteral::Float(negative, decimal)));
+        }
+        Ok(None)
     }
 
     fn literal_required(&self, id: NodeId) -> Error {
@@ -135,7 +145,7 @@ impl Checker<'_> {
         integer: IntegerType,
         argument: NodeId,
     ) -> ExpressionResult<u32> {
-        let Some(NumberLiteral::Integer(negative, magnitude)) = self.number_literal(argument)
+        let Some(NumberLiteral::Integer(negative, magnitude)) = self.number_literal(argument)?
         else {
             return Err(self.literal_required(id));
         };
@@ -157,12 +167,11 @@ impl Checker<'_> {
         single: bool,
         argument: NodeId,
     ) -> ExpressionResult<u32> {
-        let (negative, decimal) = match self.number_literal(argument) {
+        let (negative, decimal) = match self.number_literal(argument)? {
             Some(NumberLiteral::Float(negative, decimal)) => (negative, decimal.clone()),
-            Some(NumberLiteral::Integer(negative, magnitude)) => (
-                negative,
-                DecimalText::parse(&magnitude.to_string()).expect("integer digits"),
-            ),
+            Some(NumberLiteral::Integer(negative, magnitude)) => {
+                (negative, DecimalText::integer(magnitude))
+            }
             None => return Err(self.literal_required(id)),
         };
         let not_finite = || Detail::InvalidValue("float literal is not finite");
@@ -189,11 +198,11 @@ impl Checker<'_> {
         argument: NodeId,
         parse: impl FnOnce(&str) -> Result<(Literal, ExpressionType), &'static str>,
     ) -> ExpressionResult<u32> {
-        let SyntaxNode::String(text) = self.tree.node(argument) else {
+        let SyntaxNode::String(text) = self.tree.node(argument)? else {
             return Err(self.literal_required(id));
         };
         // Parsing reads and copies the text; charge it first.
-        self.meter.charge(text.len() as u64)?;
+        self.meter.charge(usize_to_u64(text.len()))?;
         let (literal, ty) =
             parse(text).map_err(|reason| self.deny(id, Detail::InvalidValue(reason)))?;
         if let ExpressionType::Bits(width) | ExpressionType::Logic4(width) = ty {
@@ -207,16 +216,16 @@ impl Checker<'_> {
     fn quantity(&mut self, id: NodeId, magnitude: NodeId, unit: NodeId) -> ExpressionResult<u32> {
         let unit = resolve_unit(self.tree, unit)?;
         let ty = ExpressionType::Quantity(unit.dimension);
-        let literal = match self.number_literal(magnitude) {
+        let literal = match self.number_literal(magnitude)? {
             Some(NumberLiteral::Float(negative, decimal)) => Some((negative, decimal.clone())),
-            Some(NumberLiteral::Integer(negative, value)) => Some((
-                negative,
-                DecimalText::parse(&value.to_string()).expect("integer digits"),
-            )),
+            Some(NumberLiteral::Integer(negative, value)) => {
+                Some((negative, DecimalText::integer(value)))
+            }
             None => None,
         };
         if let Some((negative, decimal)) = literal {
-            self.meter.charge(decimal.digits().len() as u64 * 64)?;
+            self.meter
+                .charge(usize_to_u64(decimal.digits().len()) * 64)?;
             let bits = scaled_decimal(&decimal, negative, unit.scale)
                 .ok_or_else(|| {
                     self.deny(id, Detail::InvalidValue("quantity literal out of range"))
@@ -272,7 +281,8 @@ fn decimal_literal(text: &str) -> Result<(Literal, ExpressionType), &'static str
     let scale = if coefficient == 0 {
         0
     } else {
-        fraction.len() as u8
+        // At most `DECIMAL_SCALE`, checked above.
+        u8::try_from(fraction.len()).map_err(|_| MALFORMED)?
     };
     Ok((
         Literal::Decimal { coefficient, scale },
@@ -300,15 +310,19 @@ fn bytes_literal(text: &str) -> Result<(Literal, ExpressionType), &'static str> 
 
 /// Most significant bit first; the text length must equal the width.
 fn bits_literal(text: &str, width: u32) -> Result<(Literal, ExpressionType), &'static str> {
-    if width == 0 || text.len() != width as usize {
+    let width_digits = u32_to_usize(width);
+    if width == 0 || text.len() != width_digits {
         return Err("bits literal length must equal its declared width");
     }
-    let mut limbs = vec![0_u64; (width as usize).div_ceil(64)];
-    for (bit, symbol) in text.bytes().rev().enumerate() {
-        match symbol {
-            b'0' => {}
-            b'1' => limbs[bit / 64] |= 1 << (bit % 64),
-            _ => return Err("bits literal digits are 0 or 1"),
+    let mut limbs = vec![0_u64; width_digits.div_ceil(64)];
+    // Each limb holds the next 64 digits from the least significant end.
+    for (limb, digits) in limbs.iter_mut().zip(text.as_bytes().rchunks(64)) {
+        for (bit, symbol) in digits.iter().rev().enumerate() {
+            match symbol {
+                b'0' => {}
+                b'1' => *limb |= 1 << bit,
+                _ => return Err("bits literal digits are 0 or 1"),
+            }
         }
     }
     Ok((
@@ -325,16 +339,20 @@ fn logic4_literal(text: &str) -> Result<(Literal, ExpressionType), &'static str>
     }
     let limbs = text.len().div_ceil(64);
     let (mut value, mut unknown) = (vec![0_u64; limbs], vec![0_u64; limbs]);
-    for (bit, symbol) in text.bytes().rev().enumerate() {
-        let (value_bit, unknown_bit) = match symbol {
-            b'0' => (0, 0),
-            b'1' => (1, 0),
-            b'X' => (0, 1),
-            b'Z' => (1, 1),
-            _ => return Err("logic4 symbols are 0, 1, X, or Z"),
-        };
-        value[bit / 64] |= value_bit << (bit % 64);
-        unknown[bit / 64] |= unknown_bit << (bit % 64);
+    // Each limb pair holds the next 64 symbols from the least significant end.
+    let planes = value.iter_mut().zip(unknown.iter_mut());
+    for ((value, unknown), symbols) in planes.zip(text.as_bytes().rchunks(64)) {
+        for (bit, symbol) in symbols.iter().rev().enumerate() {
+            let (value_bit, unknown_bit) = match symbol {
+                b'0' => (0, 0),
+                b'1' => (1, 0),
+                b'X' => (0, 1),
+                b'Z' => (1, 1),
+                _ => return Err("logic4 symbols are 0, 1, X, or Z"),
+            };
+            *value |= value_bit << bit;
+            *unknown |= unknown_bit << bit;
+        }
     }
     let literal = Literal::Logic4 {
         value: value.into_boxed_slice(),

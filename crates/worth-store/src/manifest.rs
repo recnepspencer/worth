@@ -43,7 +43,7 @@ impl Manifest {
         }
     }
 
-    pub(crate) fn encode(&self) -> Vec<u8> {
+    pub(crate) fn encode(&self) -> Result<Vec<u8>, Error> {
         let mut writer = LeWriter::with_capacity(80 + 16 * self.roots.len());
         writer
             .bytes(MAGIC)
@@ -54,11 +54,11 @@ impl Manifest {
             .u64(self.checkpoint_generation)
             .u64(self.wal_first_segment)
             .u64(self.page_index)
-            .u32(self.roots.len() as u32);
+            .count(self.roots.len())?;
         for root in &self.roots {
             writer.bytes(&root.to_bytes());
         }
-        writer.finish_with_crc()
+        Ok(writer.finish_with_crc())
     }
 
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, Error> {

@@ -85,11 +85,15 @@ verus_fn! {
     requires { at < priorities@.len(), spine_ok(priorities@, spine@, at as int), }
     ensures { yields == (spine@.len() > 0 && !above_at(priorities@, spine@.last() as int, at as int)), }
     body {
-        if spine.is_empty() {
-            false
-        } else {
-            let top = spine[spine.len() - 1];
-            !outranks(priorities[top], priorities[at], top > at)
+        match spine.last() {
+            None => false,
+            Some(&top) => {
+                // `spine_ok` bounds every spine entry and `at` below the
+                // priorities' length, so neither fallback is reached.
+                let top_priority = priorities.get(top).copied().unwrap_or(0);
+                let at_priority = priorities.get(at).copied().unwrap_or(0);
+                !outranks(top_priority, at_priority, top > at)
+            }
         }
     }
 }
@@ -148,10 +152,14 @@ verus_loop_fn! {
         ghost_decl! { let ghost (l0, r0, s0, p0) = (left@, right@, spine@, parent); }
         let below = pop_yielding(&mut spine, priorities, at);
         ghost_decl! { let ghost kept = spine@.len() as int; }
-        left[at] = below;
-        if !spine.is_empty() {
-            let top = spine[spine.len() - 1];
-            right[top] = Some(at);
+        if let Some(slot) = left.get_mut(at) {
+            *slot = below;
+        }
+        // An empty spine leaves `at` no parent: position `n` names no key,
+        // so no right link is written.
+        let top = spine.last().copied().unwrap_or(n);
+        if let Some(slot) = right.get_mut(top) {
+            *slot = Some(at);
         }
         spine.push(at);
         verified! {
@@ -162,7 +170,7 @@ verus_loop_fn! {
         at += 1;
     }
     after {
-        let root = if spine.is_empty() { None } else { Some(spine[0]) };
+        let root = spine.first().copied();
         verified! { lemma_done(priorities@, left@, right@, spine@, parent, root); }
         Shape { root, left, right }
     }

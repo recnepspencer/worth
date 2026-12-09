@@ -71,6 +71,27 @@ impl ValueKind {
         Self::Stamp,
     ];
 
+    /// The canonical wire tag: this kind's discriminant.
+    const fn wire_tag(self) -> u8 {
+        match self {
+            Self::Bool => 0,
+            Self::Int => 1,
+            Self::UInt => 2,
+            Self::Float => 3,
+            Self::Decimal => 4,
+            Self::BigInt => 5,
+            Self::Text => 6,
+            Self::Bytes => 7,
+            Self::Date => 8,
+            Self::Timestamp => 9,
+            Self::Entity => 10,
+            Self::Name => 11,
+            Self::Blob => 12,
+            Self::Secret => 13,
+            Self::Stamp => 14,
+        }
+    }
+
     fn from_tag(tag: u8) -> Result<Self, Error> {
         Self::ALL
             .get(usize::from(tag))
@@ -108,7 +129,7 @@ impl WorthBinaryValue for ValueKind {
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
-        out.write_tag_u8(*self as u8);
+        out.write_tag_u8(self.wire_tag());
         Ok(())
     }
 

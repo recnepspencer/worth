@@ -14,34 +14,17 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 use worth_exec::Work;
+use worth_id::{u32_to_usize, usize_to_u64};
 use worth_signal::{NodeId, Reading};
 use worth_store::BlobStore;
 use worth_value::Value;
 
-use super::advance::commit_phase;
-use super::fault::signal;
-use super::state::{DerivedState, Target};
-use crate::commit::{store_blob, Tx};
-use crate::constraints::{aspect_key, locate};
-use crate::rows::{phase_stamp, Phase, RowChange, AUTHORED};
+use super::seal::store_blob;
+use super::tx::Tx;
+use crate::derived::{commit_phase, signal, DerivedReport, DerivedState, Target};
+use crate::rows::{aspect_key, locate, phase_stamp, Phase, RowChange, AUTHORED};
 use crate::schema::DerivedOutput;
 use crate::Error;
-
-/// What settling one commit's derived outputs did.
-// v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct DerivedReport {
-    /// Producer evaluations.
-    pub evaluated: u64,
-    /// Evaluations whose output came out equal, stopping propagation.
-    pub cut_off: u64,
-    /// Nodes found current by checking their reads, without evaluating.
-    pub verified: u64,
-    /// Range reads checked by their O(log N) summary.
-    pub range_checks: u64,
-    /// Phases committed: the action's writes, then each round of outputs.
-    pub phases: u64,
-}
 
 /// A transaction's settled head graph, what settling did, and every target
 /// it settled.
@@ -190,7 +173,12 @@ fn materialize(
         let Some(placement) = locate(&mut tx.rows, entity)? else {
             continue;
         };
-        let aspect = tx.schema.derived()[decl as usize].output;
+        let aspect = tx
+            .schema
+            .derived()
+            .get(u32_to_usize(decl))
+            .ok_or(Error::Schema("a derived target names no declaration"))?
+            .output;
         let current = tx.rows.get(&aspect_key(placement, entity, aspect))?;
         let fields = match output {
             DerivedOutput::Inline(fields) if current.as_deref() == Some(&fields[..]) => continue,
@@ -208,7 +196,7 @@ fn materialize(
 fn holds_blob(fields: Option<&[Value]>, bytes: &[u8]) -> bool {
     match fields {
         Some([Value::Blob(blob)]) => {
-            blob.length() == bytes.len() as u64
+            blob.length() == usize_to_u64(bytes.len())
                 && blob.content_digest() == <[u8; 32]>::from(Sha256::digest(bytes))
         }
         _ => false,

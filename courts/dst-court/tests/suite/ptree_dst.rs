@@ -10,6 +10,7 @@ mod indexes;
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
+use super::matrix_run::run_matrix;
 use dst_court::{Fault, FaultNodeStore, Matrix, Rng, Trace};
 use worth_ptree::{Edit, Link, NodeBody, NodeStore, PTree, Summary};
 
@@ -66,7 +67,7 @@ struct World {
 
 #[test]
 fn ptree_dst() {
-    MATRIX.run(simulate);
+    run_matrix(&MATRIX, simulate);
 }
 
 fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
@@ -154,7 +155,10 @@ fn insert(world: &mut World, fork: usize, step: usize, trace: &mut Trace) {
 fn remove(world: &mut World, fork: usize, step: usize, trace: &mut Trace) {
     let model_keys: Vec<u16> = world.forks[fork].1.keys().copied().collect();
     let k = if !model_keys.is_empty() && world.rng.chance(4, 5) {
-        *world.rng.pick(&model_keys)
+        *world
+            .rng
+            .pick(&model_keys)
+            .expect("a pick from a non-empty pool")
     } else {
         key(&mut world.rng)
     };

@@ -181,7 +181,18 @@ impl IndexDecl {
             // Only InlineBytes<N> stores raw bytes; boxes, sets, maps and
             // binary values share the bytes kind but are encodings.
             ValueKind::Bytes => shape.is_key(),
-            _ => false,
+            ValueKind::Bool
+            | ValueKind::Int
+            | ValueKind::UInt
+            | ValueKind::Float
+            | ValueKind::Decimal
+            | ValueKind::BigInt
+            | ValueKind::Date
+            | ValueKind::Timestamp
+            | ValueKind::Entity
+            | ValueKind::Name
+            | ValueKind::Secret
+            | ValueKind::Stamp => false,
         };
         if !content || shape.policy() == FieldPolicy::Secret {
             return Err(Error::invalid(

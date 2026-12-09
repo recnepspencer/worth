@@ -28,7 +28,7 @@ fn selection_matches_reachability_through_every_small_directed_graph() {
         }
         for seeds in 0..(1 << NODES) {
             let changed: Vec<_> = (0..NODES).map(|node| seeds & (1 << node) != 0).collect();
-            let selected = selected_in_order(&changed, &parents);
+            let selected = selected_in_order(&changed, &parents).expect("an admitted roster");
             let mut ranks = [None; NODES];
             for (rank, &node) in selected.iter().enumerate() {
                 assert!(ranks[node].replace(rank).is_none());
@@ -60,8 +60,18 @@ fn a_deep_cycle_selects_its_members_without_visiting_an_unaffected_sibling_for_r
         parents.push(vec![count]);
         let mut changed = vec![false; parents.len()];
         changed[count - 1] = true;
-        let selected = selected_in_order(&changed, &parents);
+        let selected = selected_in_order(&changed, &parents).expect("an admitted roster");
         assert_eq!(selected.len(), count);
         assert!(selected.iter().all(|&node| node < count));
     }
+}
+
+#[test]
+fn an_invalid_roster_is_refused() {
+    assert_eq!(selected_in_order(&[true], &[vec![1]]), None);
+    assert_eq!(selected_in_order(&[true, false], &[vec![]]), None);
+    assert_eq!(
+        selected_in_order(&[true, false], &[vec![], vec![0]]),
+        Some(vec![0, 1])
+    );
 }

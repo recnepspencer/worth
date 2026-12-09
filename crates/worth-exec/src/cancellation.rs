@@ -46,10 +46,12 @@ impl CancellationSource {
     }
 
     fn stop_with(&self, cause: u8) {
-        // A lost race means another stop already won; it stays.
-        let _ = self
-            .state
-            .compare_exchange(RUNNING, cause, Ordering::AcqRel, Ordering::Acquire);
+        // Only the first stop is recorded. The exchange fails exactly when
+        // another stop already won the race, and that stop stays.
+        if let Err(_earlier_stop) =
+            self.state
+                .compare_exchange(RUNNING, cause, Ordering::AcqRel, Ordering::Acquire)
+        {}
     }
 }
 

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
 
-use crate::derived::{DerivedReads, Unproduced};
+use super::{DerivedReads, Unproduced};
 
 /// What a producer returns.
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -80,19 +80,13 @@ merge_loop_fn! {
         fuel((conflict_ready@.len() - conflict) as nat, (owned_edges@.len() - edge) as nat)
     }
     step {
-        if conflict < conflict_ready.len() {
-            let chosen = conflict_ready[conflict];
+        if let Some(&chosen) = conflict_ready.get(conflict) {
             ready = ready && chosen;
             conflict += 1;
-        } else {
-            let ends = owned_edges[edge];
-            let (child, parent) = ends;
-            let child_in_range = child < survives.len();
-            let parent_in_range = parent < survives.len();
-            let live = if child_in_range && parent_in_range {
-                survives[child] && survives[parent]
-            } else {
-                false
+        } else if let Some(&(child, parent)) = owned_edges.get(edge) {
+            let live = match (survives.get(child), survives.get(parent)) {
+                (Some(&child_survives), Some(&parent_survives)) => child_survives && parent_survives,
+                (Some(_), None) | (None, _) => false,
             };
             verified! { assert(live == live_edge(owned_edges@[edge as int], survives@)); }
             ready = ready && live;

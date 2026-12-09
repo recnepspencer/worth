@@ -4,8 +4,7 @@
 
 use std::ops::{Bound, RangeBounds, RangeInclusive};
 
-use crate::child::Link;
-use crate::node::Body;
+use crate::node::{Body, Link};
 use crate::store::NodeStore;
 use crate::summary::Summary;
 use crate::tree::PTree;

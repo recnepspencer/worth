@@ -77,7 +77,7 @@ pub(crate) fn read_all(media: &dyn Media, name: &str) -> Result<Vec<u8>, Error> 
     })?;
     let len = usize::try_from(len).map_err(|_| Error::TooLarge {
         bytes: len,
-        limit: usize::MAX as u64,
+        limit: worth_id::usize_to_u64(usize::MAX),
     })?;
     media.read_range(name, 0, len)
 }

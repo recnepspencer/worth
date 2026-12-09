@@ -5,33 +5,43 @@ use super::select_affected_outputs;
 /// Select changed nodes and all their transitive consumers, with dependencies
 /// first. Mutually dependent nodes are selected together, in traversal order.
 ///
-/// Each supplied parent must index a node in `changed`. Time and space are
-/// O(nodes + edges), including the condensed dependency rows.
-pub fn selected_in_order(changed: &[bool], parents: &[Vec<usize>]) -> Vec<usize> {
-    assert_eq!(changed.len(), parents.len());
-    let components = Components::build(parents);
+/// Returns `None` for an invalid roster: `changed` and `parents` differ in
+/// length, or a parent indexes no node. Time and space are O(nodes + edges),
+/// including the condensed dependency rows.
+pub fn selected_in_order(changed: &[bool], parents: &[Vec<usize>]) -> Option<Vec<usize>> {
+    if changed.len() != parents.len() {
+        return None;
+    }
+    let components = Components::build(parents)?;
     let mut changed_components = Vec::with_capacity(components.members.len());
     let mut dependencies = Vec::with_capacity(components.members.len());
     for (at, members) in components.members.iter().enumerate() {
-        changed_components.push(members.iter().any(|&node| changed[node]));
-        dependencies.push(
-            members
-                .iter()
-                .flat_map(|&node| &parents[node])
-                .map(|&parent| components.membership[parent])
-                .filter(|&parent| parent != at)
-                .collect(),
-        );
+        let mut component_changed = false;
+        let mut component_dependencies = Vec::new();
+        for &node in members {
+            component_changed |= *changed.get(node)?;
+            for &parent in parents.get(node)? {
+                let dependency = *components.membership.get(parent)?;
+                if dependency != at {
+                    component_dependencies.push(dependency);
+                }
+            }
+        }
+        changed_components.push(component_changed);
+        dependencies.push(component_dependencies);
     }
-    let selected = select_affected_outputs(&changed_components, &dependencies)
-        .expect("Tarjan emits dependencies before their consumers");
-    components
-        .members
-        .into_iter()
-        .zip(selected)
-        .filter(|(_, affected)| *affected)
-        .flat_map(|(members, _)| members)
-        .collect()
+    // Tarjan emits dependencies before their consumers, so the condensed
+    // roster is always admitted.
+    let selected = select_affected_outputs(&changed_components, &dependencies)?;
+    Some(
+        components
+            .members
+            .into_iter()
+            .zip(selected)
+            .filter(|(_, affected)| *affected)
+            .flat_map(|(members, _)| members)
+            .collect(),
+    )
 }
 
 struct Components {
@@ -59,7 +69,9 @@ struct Tarjan<'a> {
 }
 
 impl Components {
-    fn build(parents: &[Vec<usize>]) -> Self {
+    /// The strongly connected components of `parents`, or `None` when a
+    /// parent indexes no node.
+    fn build(parents: &[Vec<usize>]) -> Option<Self> {
         let mut result = Self {
             membership: vec![0; parents.len()],
             members: Vec::new(),
@@ -70,66 +82,72 @@ impl Components {
             frames: Vec::new(),
             next_index: 0,
         };
-        for root in 0..parents.len() {
-            if !matches!(search.visits[root], Visit::Unseen) {
+        for (root, root_parents) in parents.iter().enumerate() {
+            if !matches!(search.visits.get(root), Some(Visit::Unseen)) {
                 continue;
             }
-            search.discover(root, &parents[root]);
+            search.discover(root, root_parents)?;
             while let Some(frame) = search.frames.last_mut() {
                 let node = frame.node;
                 if let Some(&parent) = frame.parents.next_back() {
-                    match search.visits[parent] {
-                        Visit::Unseen => search.discover(parent, &parents[parent]),
-                        Visit::Active { index, .. } => search.lower(node, index),
+                    match *search.visits.get(parent)? {
+                        Visit::Unseen => search.discover(parent, parents.get(parent)?)?,
+                        Visit::Active { index, .. } => search.lower(node, index)?,
                         Visit::Assigned => {}
                     }
                     continue;
                 }
                 search.frames.pop();
-                let Visit::Active { index, low } = search.visits[node] else {
-                    unreachable!("only active nodes have DFS frames");
+                // Only active nodes have DFS frames.
+                let Some(&Visit::Active { index, low }) = search.visits.get(node) else {
+                    return None;
                 };
                 if index == low {
-                    result.finish_component(&mut search, node);
+                    result.finish_component(&mut search, node)?;
                 }
                 if let Some(outer) = search.frames.last() {
-                    search.lower(outer.node, low);
+                    let outer = outer.node;
+                    search.lower(outer, low)?;
                 }
             }
         }
-        result
+        Some(result)
     }
 
-    fn finish_component(&mut self, search: &mut Tarjan<'_>, root: usize) {
+    fn finish_component(&mut self, search: &mut Tarjan<'_>, root: usize) -> Option<()> {
         let mut members = Vec::new();
         while let Some(node) = search.active.pop() {
-            search.visits[node] = Visit::Assigned;
-            self.membership[node] = self.members.len();
+            *search.visits.get_mut(node)? = Visit::Assigned;
+            *self.membership.get_mut(node)? = self.members.len();
             members.push(node);
             if node == root {
                 break;
             }
         }
         self.members.push(members);
+        Some(())
     }
 }
 
 impl<'a> Tarjan<'a> {
-    fn discover(&mut self, node: usize, parents: &'a [usize]) {
+    fn discover(&mut self, node: usize, parents: &'a [usize]) -> Option<()> {
         let index = self.next_index;
+        *self.visits.get_mut(node)? = Visit::Active { index, low: index };
         self.next_index += 1;
-        self.visits[node] = Visit::Active { index, low: index };
         self.active.push(node);
         self.frames.push(Frame {
             node,
             parents: parents.iter(),
         });
+        Some(())
     }
 
-    fn lower(&mut self, node: usize, index: usize) {
-        let Visit::Active { low, .. } = &mut self.visits[node] else {
-            unreachable!("only active nodes can lower a DFS index");
+    /// Lowers an active node's link index; only active nodes can lower one.
+    fn lower(&mut self, node: usize, index: usize) -> Option<()> {
+        let Some(Visit::Active { low, .. }) = self.visits.get_mut(node) else {
+            return None;
         };
         *low = (*low).min(index);
+        Some(())
     }
 }

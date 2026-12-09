@@ -20,10 +20,13 @@ mod digital;
 mod float;
 mod inputs;
 mod integer;
+mod invariant;
 mod jobs;
+mod lazy;
 mod machine;
 mod maps;
 mod meter;
+mod narrowing;
 mod numbers;
 mod paths;
 mod quantity;
@@ -66,7 +69,7 @@ impl CompiledExpression {
     }
 
     pub fn result_type(&self) -> &ExpressionType {
-        self.0.routines[0].program.result_type()
+        self.0.expression.program.result_type()
     }
 
     /// The operands the expression may read, in canonical name order.
@@ -106,7 +109,7 @@ impl CompiledExpression {
             }
         }
         let meter = EvaluationMeter::new(&compiled.profile.meet(profile));
-        let machine = Machine::new(compiled.clone(), operands.into(), meter);
+        let machine = Machine::new(compiled.clone(), operands.into(), meter)?;
         Ok(ExpressionContinuation {
             machine: Box::new(machine),
         })
@@ -161,9 +164,14 @@ impl ExpressionContinuation {
             Poll::Pending => ExpressionStep::Suspended(self),
             Poll::Ready(result) => {
                 let machine = &self.machine;
+                let (result, consumption) =
+                    match machine.runtime.recorder.finish(&machine.compiled.slots) {
+                        Ok(consumption) => (result, consumption),
+                        Err(denial) => (Err(denial), ExpressionConsumption::default()),
+                    };
                 ExpressionStep::Complete(ExpressionEvaluation {
                     result,
-                    consumption: machine.runtime.recorder.finish(&machine.compiled.slots),
+                    consumption,
                     cost: machine.runtime.meter.cost(),
                     identity: machine.compiled.identity,
                 })

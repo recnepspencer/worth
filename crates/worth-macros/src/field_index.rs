@@ -10,7 +10,7 @@ use quote::quote;
 use syn::{Error, Result};
 
 use crate::attr::{Entry, Value};
-use crate::fields::{persisted, position, Field};
+use crate::fields::{declared_index, persisted, position, Field};
 
 const FORMS: &str = "ordered, unique, unique_global, interval = end, spatial (levels = N), multikey, multikey = Extractor, bm25, bm25 = Extractor (ties = field)";
 
@@ -36,10 +36,13 @@ impl FieldIndexes {
 /// row is an entity, the only row with unique constraints.
 pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<FieldIndexes> {
     let mut declared = FieldIndexes::default();
-    let names: Vec<_> = fields.iter().map(|field| field.ident.clone()).collect();
-    for index in 0..fields.len() {
-        let entries = fields[index].attrs.take_all("index");
-        let field = persisted(&names[index]);
+    let declared_entries: Vec<_> = fields
+        .iter_mut()
+        .map(|field| (field.ident.clone(), field.attrs.take_all("index")))
+        .collect();
+    for (index, (ident, entries)) in declared_entries.into_iter().enumerate() {
+        let field = persisted(&ident);
+        let at = declared_index(index, ident.span())?;
         let mut forms = Vec::new();
         for entry in &entries {
             let Value::List(list) = &entry.value else {
@@ -70,7 +73,6 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
             if matches!(key.as_str(), "levels" | "ties") {
                 continue;
             }
-            let at = index as u16;
             let kind = match (key.as_str(), &form.value) {
                 ("unique" | "unique_global", Value::Flag) if !uniqueness => {
                     return Err(Error::new(
@@ -108,7 +110,11 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
                         Value::Path(extractor) => {
                             quote!(::core::option::Option::Some(::worth_query_decl::ExtractorDecl::of::<#extractor>()))
                         }
-                        _ => quote!(::core::option::Option::None),
+                        Value::Flag
+                        | Value::Str(_)
+                        | Value::Int(_)
+                        | Value::Paths(_)
+                        | Value::List(_) => quote!(::core::option::Option::None),
                     };
                     let rank = match modifier("ties") {
                         Some(ties) => {
@@ -142,7 +148,7 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
         }
         if seen.iter().any(|key| key == "unique") && seen.iter().any(|key| key == "unique_global") {
             return Err(Error::new(
-                fields[index].ident.span(),
+                ident.span(),
                 format!("`{field}` is declared both `unique` (within each disclosure scope) and `unique_global` (across every scope); keep one: cross-scope uniqueness reveals that a hidden row holds the value, so it is the explicit `unique_global` opt-in"),
             ));
         }

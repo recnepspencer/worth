@@ -274,7 +274,10 @@ fn check_unique(entity: &EntityDecl) -> Result<(), Error> {
         )?;
         let mut key: Vec<usize> = unique.fields().collect();
         key.sort_unstable();
-        if key.windows(2).any(|pair| pair[0] == pair[1]) {
+        if key
+            .windows(2)
+            .any(|pair| matches!(pair, [left, right] if left == right))
+        {
             return Err(Error::invalid(
                 entity.name(),
                 "a unique constraint names one field twice",
@@ -361,7 +364,14 @@ fn check_relation(catalog: &Catalog<'_>, relation: &RelationDecl) -> Result<(), 
             }
             GraphLaw::Cardinality { max_in: bound, .. } => max_in = bound,
             GraphLaw::MinReachability(bound) => min_in = Some(bound),
-            _ => {}
+            GraphLaw::Acyclic
+            | GraphLaw::NoSelfEdge
+            | GraphLaw::UniqueEdge
+            | GraphLaw::OnDelete(_)
+            | GraphLaw::CrossContext
+            | GraphLaw::Symmetric
+            | GraphLaw::Orbit
+            | GraphLaw::SamePartition => {}
         }
     }
     if let (Some(max_in), Some(min_in)) = (max_in, min_in)

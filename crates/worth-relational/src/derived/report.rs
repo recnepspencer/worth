@@ -1,0 +1,17 @@
+//! The counters a commit's derived settlement reports.
+
+/// What settling one commit's derived outputs did.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct DerivedReport {
+    /// Producer evaluations.
+    pub evaluated: u64,
+    /// Evaluations whose output came out equal, stopping propagation.
+    pub cut_off: u64,
+    /// Nodes found current by checking their reads, without evaluating.
+    pub verified: u64,
+    /// Range reads checked by their O(log N) summary.
+    pub range_checks: u64,
+    /// Phases committed: the action's writes, then each round of outputs.
+    pub phases: u64,
+}

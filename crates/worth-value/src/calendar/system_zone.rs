@@ -81,7 +81,7 @@ fn read_zone_file(path: &Path) -> Result<TimeZone, Denial> {
         .take(MAX_TZIF_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(unreadable)?;
-    if bytes.len() as u64 > MAX_TZIF_BYTES {
+    if worth_id::usize_to_u64(bytes.len()) > MAX_TZIF_BYTES {
         return Err(Denial::MalformedZone);
     }
     TimeZone::from_tzif(&bytes)

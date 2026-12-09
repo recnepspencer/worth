@@ -36,35 +36,35 @@ impl Entry {
     }
 
     pub(crate) fn str(&self) -> Result<String> {
-        match &self.value {
-            Value::Str(text) => Ok(text.value()),
-            _ => Err(Error::new(
+        let Value::Str(text) = &self.value else {
+            return Err(Error::new(
                 self.span(),
                 format!("write `{} = \"...\"`", self.key()),
-            )),
-        }
+            ));
+        };
+        Ok(text.value())
     }
 
     pub(crate) fn int<N: std::str::FromStr<Err = std::num::ParseIntError> + std::fmt::Display>(
         &self,
     ) -> Result<N> {
-        match &self.value {
-            Value::Int(number) => number.base10_parse(),
-            _ => Err(Error::new(
+        let Value::Int(number) = &self.value else {
+            return Err(Error::new(
                 self.span(),
                 format!("write `{} = <integer>`", self.key()),
-            )),
-        }
+            ));
+        };
+        number.base10_parse()
     }
 
     pub(crate) fn path(&self) -> Result<&Path> {
-        match &self.value {
-            Value::Path(path) => Ok(path),
-            _ => Err(Error::new(
+        let Value::Path(path) = &self.value else {
+            return Err(Error::new(
                 self.span(),
                 format!("write `{} = TypeOrKeyword`", self.key()),
-            )),
-        }
+            ));
+        };
+        Ok(path)
     }
 
     /// The word of `key = word`, such as `scope = home`.
@@ -79,26 +79,30 @@ impl Entry {
     /// Every list key declares something, so `key()` is refused rather
     /// than compiled as a silent no-op.
     pub(crate) fn list(&self, shape: &str) -> Result<&[Entry]> {
-        match &self.value {
-            Value::List(entries) if entries.is_empty() => Err(Error::new(
+        let Value::List(entries) = &self.value else {
+            return Err(Error::new(self.span(), format!("write `{shape}`")));
+        };
+        if entries.is_empty() {
+            return Err(Error::new(
                 self.span(),
                 format!(
                     "`{}()` lists nothing; write `{shape}` or remove it",
                     self.key()
                 ),
-            )),
-            Value::List(entries) => Ok(entries),
-            _ => Err(Error::new(self.span(), format!("write `{shape}`"))),
+            ));
         }
+        Ok(entries)
     }
 
     /// The names of `key(a, b)`: each entry must be a bare flag.
     pub(crate) fn names(&self) -> Result<Vec<Path>> {
         self.list(&format!("{}(name, ...)", self.key()))?
             .iter()
-            .map(|entry| match entry.value {
-                Value::Flag => Ok(entry.path.clone()),
-                _ => Err(Error::new(entry.span(), "expected a bare name")),
+            .map(|entry| {
+                let Value::Flag = entry.value else {
+                    return Err(Error::new(entry.span(), "expected a bare name"));
+                };
+                Ok(entry.path.clone())
             })
             .collect()
     }

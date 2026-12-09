@@ -77,12 +77,14 @@ impl RamMedia {
             FaultAction::Crash(effect) => {
                 match effect {
                     FaultEffect::CrashBefore => {}
+                    // The crash supersedes what the landed operation would
+                    // have returned: the caller only ever sees `Crashed`.
                     FaultEffect::CrashAfter => {
-                        let _ = apply(&mut state, Landing::Whole);
+                        drop(apply(&mut state, Landing::Whole));
                     }
                     FaultEffect::TornWrite { keep } => {
                         if matches!(op, MediaOp::Write | MediaOp::Append) {
-                            let _ = apply(&mut state, Landing::Torn(keep));
+                            drop(apply(&mut state, Landing::Torn(keep)));
                         }
                     }
                 }
@@ -100,12 +102,18 @@ impl Drop for RamMedia {
     }
 }
 
-fn land(state: &mut DiskState, name: &str, offset: u64, bytes: &[u8], landing: Landing) {
+fn land(
+    state: &mut DiskState,
+    name: &str,
+    offset: u64,
+    bytes: &[u8],
+    landing: Landing,
+) -> Result<(), Error> {
     match landing {
         Landing::Whole => state.write_at(name, offset, bytes, 0),
         Landing::Torn(keep) => {
-            let keep = keep.min(bytes.len());
-            state.write_at(name, offset, &bytes[..keep], keep);
+            let torn = bytes.get(..keep).unwrap_or(bytes);
+            state.write_at(name, offset, torn, torn.len())
         }
     }
 }
@@ -126,8 +134,7 @@ impl Media for RamMedia {
 
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
         self.run(MediaOp::Write, name, |state, landing| {
-            land(state, name, offset, bytes, landing);
-            Ok(())
+            land(state, name, offset, bytes, landing)
         })?;
         self.counters.write(bytes.len());
         Ok(())
@@ -136,7 +143,7 @@ impl Media for RamMedia {
     fn append(&self, name: &str, bytes: &[u8]) -> Result<u64, Error> {
         let offset = self.run(MediaOp::Append, name, |state, landing| {
             let offset = state.len(name).unwrap_or(0);
-            land(state, name, offset, bytes, landing);
+            land(state, name, offset, bytes, landing)?;
             Ok(offset)
         })?;
         self.counters.write(bytes.len());

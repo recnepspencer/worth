@@ -7,13 +7,12 @@ use worth_id::EntityId;
 use worth_value::PersistentNameId;
 
 use super::ReadView;
-use crate::constraints::out_key;
 use crate::naming::{
     holder_key, lineage_key, resolve_raw, typed, EntityName, GroupName, LineageSource, NameHolder,
-    NameKind, NameSelection, OfGroup, PersistentName, Record, RelationEdge, RelationName,
-    ResolvedName,
+    NameKind, NameSelection, NameState, OfGroup, PersistentName, Record, RelationEdge,
+    RelationName, ResolvedName,
 };
-use crate::rows::NameHolderRow;
+use crate::rows::{out_key, NameHolderRow};
 use crate::Error;
 
 impl LineageSource for &ReadView {
@@ -28,25 +27,34 @@ impl LineageSource for &ReadView {
 
     /// A live holder by what the audience sees now; a retired one by the
     /// scopes it was last placed in, so a name never outlives the
-    /// disclosure of what it named.
+    /// disclosure of what it named. A group, live or retired, by the
+    /// members the audience sees now.
     fn visible(&mut self, record: &Record) -> Result<bool, Error> {
-        if !record.live && record.holder != NameHolder::Group {
-            let entities = record.holder.entities();
-            if entities.len() != record.scopes.len() {
+        let last_holder = match record.state {
+            NameState::Live {
+                holder: NameHolder::Entity(entity),
+            } => return self.exists(entity),
+            NameState::Live {
+                holder: NameHolder::Relation(edge),
+            } => return self.edge_visible(edge),
+            NameState::Live {
+                holder: NameHolder::Group,
+            }
+            | NameState::Retired {
+                last_holder: NameHolder::Group,
+            } => return Ok(!self.members_of(record)?.is_empty()),
+            NameState::Retired { last_holder } => last_holder,
+        };
+        let entities = last_holder.entities();
+        if entities.len() != record.scopes.len() {
+            return Ok(false);
+        }
+        for (entity, scope) in entities.into_iter().zip(&record.scopes) {
+            if !self.may_see(entity, *scope)? {
                 return Ok(false);
             }
-            for (entity, scope) in entities.into_iter().zip(&record.scopes) {
-                if !self.may_see(entity, *scope)? {
-                    return Ok(false);
-                }
-            }
-            return Ok(true);
         }
-        match record.holder {
-            NameHolder::Entity(entity) => self.exists(entity),
-            NameHolder::Relation(edge) => self.edge_visible(edge),
-            NameHolder::Group => Ok(!self.members_of(record)?.is_empty()),
-        }
+        Ok(true)
     }
 }
 
@@ -68,7 +76,9 @@ impl ReadView {
                 continue;
             };
             let record = Record::decode(row.cell())?;
-            if let (true, NameHolder::Entity(entity)) = (record.live, record.holder)
+            if let NameState::Live {
+                holder: NameHolder::Entity(entity),
+            } = record.state
                 && self.exists(entity)?
             {
                 visible.push(entity);
@@ -89,7 +99,7 @@ impl ReadView {
         let name = NameHolderRow::decode(row.cell())?.name;
         let record = (&mut &*self).record(name)?;
         Ok(record
-            .filter(|record| record.live && record.holder == holder)
+            .filter(|record| record.state == NameState::Live { holder })
             .map(|_| name))
     }
 

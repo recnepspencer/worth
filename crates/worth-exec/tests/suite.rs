@@ -1,4 +1,11 @@
 //! Deterministic work through the crate's public API.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::as_conversions,
+    reason = "tests assert on fixed fixtures; a panic is the failure report"
+)]
 mod suite {
     mod budgets;
     mod cancellation;

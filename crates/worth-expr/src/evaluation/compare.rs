@@ -14,8 +14,10 @@ use std::task::Poll;
 
 use super::decimal;
 use super::text::WORD;
-use crate::error::ExpressionResult;
+use crate::error::{Error, ExpressionResult};
+use crate::width::usize_to_u64;
 
+use super::invariant::Established;
 use super::meter::EvaluationMeter;
 use super::value::{Composite, ExpressionValue, Repr};
 
@@ -41,20 +43,21 @@ pub(super) struct Comparison {
 }
 
 /// The bytes of a String, Bytes, or ID value.
-fn bytes(value: &ExpressionValue) -> &[u8] {
-    match &value.0 {
-        Repr::String(text) => text.as_bytes(),
-        Repr::Bytes(bytes) | Repr::Id(bytes) => bytes,
-        _ => unreachable!("byte comparisons compare byte strings"),
-    }
+fn bytes(value: &ExpressionValue) -> ExpressionResult<&[u8]> {
+    let text = value.as_str().map(str::as_bytes);
+    text.or_else(|| value.as_bytes())
+        .established("byte comparisons compare byte strings")
 }
 
-/// Work units a pair costs before it is split into further tasks.
+/// Work units a pair costs before it is split into further tasks: one per
+/// limb and plane of a bus, one for anything else.
 fn pair_cost(value: &ExpressionValue) -> u64 {
-    match &value.0 {
-        Repr::Bits { limbs, .. } => limbs.len() as u64,
-        Repr::Logic4 { value, .. } => value.len() as u64 * 2,
-        _ => 1,
+    if let Some((_, limbs)) = value.as_bits() {
+        usize_to_u64(limbs.len())
+    } else if let Some((_, plane, _)) = value.as_logic4() {
+        usize_to_u64(plane.len()) * 2
+    } else {
+        1
     }
 }
 
@@ -79,32 +82,36 @@ impl Comparison {
                         return Ok(Poll::Pending);
                     }
                     let Some(Task::Pair(a, b)) = self.tasks.pop() else {
-                        unreachable!("the top task is a pair");
+                        return Err(Error::invariant("the top task is a pair"));
                     };
-                    self.split(a, b)
+                    self.split(a, b)?
                 }
-                Task::Items { a, b, next } => {
-                    let common = a.items.len().min(b.items.len());
-                    if *next == common {
-                        let ordering = a.items.len().cmp(&b.items.len());
-                        self.tasks.pop();
-                        ordering
-                    } else {
+                Task::Items { a, b, next } => match (a.items.get(*next), b.items.get(*next)) {
+                    (Some(x), Some(y)) => {
                         meter.visit(1)?;
-                        let pair = Task::Pair(a.items[*next].clone(), b.items[*next].clone());
+                        let pair = Task::Pair(x.clone(), y.clone());
                         *next += 1;
                         self.tasks.push(pair);
                         Ordering::Equal
                     }
-                }
+                    // The common prefix is equal; the shorter orders first.
+                    _ => {
+                        let ordering = a.items.len().cmp(&b.items.len());
+                        self.tasks.pop();
+                        ordering
+                    }
+                },
                 Task::Bytes { a, b, offset } => {
                     if meter.work(1)?.is_pending() {
                         return Ok(Poll::Pending);
                     }
-                    let (a, b) = (bytes(a), bytes(b));
+                    let (a, b) = (bytes(a)?, bytes(b)?);
                     let common = a.len().min(b.len());
                     let end = (*offset + WORD).min(common);
-                    let ordering = a[*offset..end].cmp(&b[*offset..end]);
+                    let (Some(x), Some(y)) = (a.get(*offset..end), b.get(*offset..end)) else {
+                        return Err(Error::invariant("byte offsets stay in the common prefix"));
+                    };
+                    let ordering = x.cmp(y);
                     let lengths = a.len().cmp(&b.len());
                     *offset = end;
                     if ordering.is_ne() || end == common {
@@ -124,17 +131,17 @@ impl Comparison {
     }
 
     /// Orders a paid pair directly, or queues the work it needs.
-    fn split(&mut self, a: ExpressionValue, b: ExpressionValue) -> Ordering {
-        match (&a.0, &b.0) {
+    fn split(&mut self, a: ExpressionValue, b: ExpressionValue) -> ExpressionResult<Ordering> {
+        Ok(match (&a.0, &b.0) {
             (Repr::Bool(x), Repr::Bool(y)) => x.cmp(y),
             (Repr::Integer(x), Repr::Integer(y)) => x.cmp(y),
             (Repr::Enum(x), Repr::Enum(y)) => x.cmp(y),
             (Repr::Date(x), Repr::Date(y)) => x.cmp(y),
             (Repr::Float32(x), Repr::Float32(y)) => {
-                float(f64::from(f32::from_bits(*x)), f64::from(f32::from_bits(*y)))
+                float(f64::from(f32::from_bits(*x)), f64::from(f32::from_bits(*y)))?
             }
             (Repr::Float64(x), Repr::Float64(y)) | (Repr::Quantity(x), Repr::Quantity(y)) => {
-                float(f64::from_bits(*x), f64::from_bits(*y))
+                float(f64::from_bits(*x), f64::from_bits(*y))?
             }
             (
                 Repr::Decimal {
@@ -185,12 +192,17 @@ impl Comparison {
                 });
                 Ordering::Equal
             }
-            _ => unreachable!("admission compares only values of one type"),
-        }
+            _ => {
+                return Err(Error::invariant(
+                    "admission compares only values of one type",
+                ));
+            }
+        })
     }
 }
 
 /// Finite floats are totally ordered by value; both zeros are positive.
-fn float(a: f64, b: f64) -> Ordering {
-    a.partial_cmp(&b).expect("expression floats are finite")
+fn float(a: f64, b: f64) -> ExpressionResult<Ordering> {
+    a.partial_cmp(&b)
+        .established("expression floats are finite")
 }

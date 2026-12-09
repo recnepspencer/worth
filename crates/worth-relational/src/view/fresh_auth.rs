@@ -7,23 +7,12 @@ use worth_authz::{
     AuthChallengePolicy, Authorizer, DenialReason, FreshAuthDecision, FreshAuthProof, IntentDigest,
     Rights,
 };
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::EntityId;
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::constraints::Facts;
-use crate::rows::{RowKey, SystemCluster};
+use crate::constraints::{nonce_key, Facts};
 use crate::Error;
-
-/// The home row recording that `principal` spent fresh-auth `nonce`.
-pub(crate) fn nonce_key(principal: EntityId, nonce: u64) -> RowKey {
-    RowKey::system(
-        SystemCluster::SpentNonces,
-        principal,
-        SchemaAspectId::new(0),
-    )
-    .with_item(EntityId::new(TableId::new(0), nonce, 0))
-}
 
 /// What a step-up demands: the challenge policy and the intent the proof
 /// must be bound to.

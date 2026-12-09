@@ -2,6 +2,7 @@
 //! column bytes, its child handles in the page's links.
 
 use sha2::{Digest, Sha256};
+use worth_id::usize_to_u64;
 use worth_ptree::{Child, Link, Node, NodeBody, Summary};
 use worth_store::PageRef;
 use worth_value::{
@@ -89,7 +90,7 @@ where
                         return Err(Error::Corrupt("a persisted branch links a resident child"));
                     };
                     out.link(*handle);
-                    let len = child.len() as u64;
+                    let len = usize_to_u64(child.len());
                     Ok((first, (len, child.summary().wire(&mut out)?)))
                 })
                 .collect::<Result<_, Error>>()?,
@@ -151,7 +152,7 @@ where
 
 pub(super) fn digest(body: &[u8], links: &[PageRef]) -> [u8; 32] {
     let mut hash = Sha256::new();
-    hash.update((body.len() as u64).to_le_bytes());
+    hash.update(usize_to_u64(body.len()).to_le_bytes());
     hash.update(body);
     for link in links {
         hash.update(link.to_bytes());

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_id::EntityId;
+use worth_id::{usize_to_u64, EntityId};
 use worth_ptree::{Count, PTree, Postings};
 use worth_value::Value;
 
@@ -58,7 +58,7 @@ impl MultikeySlot {
             None => {
                 let number = match self.numbers.get(&NEXT)? {
                     Some(next) => *next,
-                    None => self.entities.len() as u64,
+                    None => usize_to_u64(self.entities.len()),
                 };
                 self.numbers = self
                     .numbers

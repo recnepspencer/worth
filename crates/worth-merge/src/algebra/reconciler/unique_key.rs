@@ -41,7 +41,11 @@ merge_loop_fn! {
     }
     decreases { bucket@.len() - index }
     step {
-        if same_bytes(&bucket[index].digest, digest) && same_bytes(&bucket[index].key, key) {
+        let corresponds = match bucket.get(index) {
+            Some(candidate) => same_bytes(&candidate.digest, digest) && same_bytes(&candidate.key, key),
+            None => false,
+        };
+        if corresponds {
             return Some(index);
         }
         index += 1;

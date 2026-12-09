@@ -1,8 +1,8 @@
 //! Digital-logic builtins over `Bits<N>` and `Logic4<N>`. Binary operations
 //! require equal widths; nothing coerces between buses, integers, and Bool.
 
-use crate::error::{Detail, ExpressionResult, Resource};
-use crate::functions::Builtin;
+use crate::builtins::Builtin;
+use crate::error::{Detail, Error, ExpressionResult, Resource};
 use crate::profile::check_limit;
 use crate::program::Op;
 use crate::syntax::NodeId;
@@ -47,7 +47,10 @@ impl Checker<'_> {
         children: Vec<u32>,
     ) -> ExpressionResult<u32> {
         use ExpressionType as T;
-        let types: Vec<&T> = children.iter().map(|child| self.ty(*child)).collect();
+        let types = children
+            .iter()
+            .map(|child| self.ty(*child))
+            .collect::<ExpressionResult<Vec<&T>>>()?;
         let bus = |ty: &T| matches!(ty, T::Bits(_) | T::Logic4(_));
         let ty = match (builtin, types.as_slice()) {
             (Builtin::BitAnd | Builtin::BitOr | Builtin::BitXor, [a, b]) if a == b && bus(a) => {
@@ -86,6 +89,7 @@ impl Checker<'_> {
     fn concat_width(&self, high: u32, low: u32) -> ExpressionResult<u32> {
         let width = u64::from(high) + u64::from(low);
         check_limit(self.context.profile, Resource::BitWidth, width)?;
-        Ok(width as u32)
+        // The profile caps bus widths far below `u32::MAX`.
+        u32::try_from(width).map_err(|_| Error::resource(Resource::BitWidth, u64::from(u32::MAX)))
     }
 }

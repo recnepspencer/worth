@@ -10,7 +10,7 @@
 //! lineage row.
 
 use std::cmp::Reverse;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_value::PersistentNameId;
 
@@ -81,7 +81,7 @@ impl Naming<'_> {
     }
 
     fn group(&mut self, group: PersistentNameId) -> Result<Record, Error> {
-        let record = self.live(group)?;
+        let (record, _) = self.live(group)?;
         if record.kind != OfGroup::TAG {
             return Err(Error::UnknownName(group));
         }
@@ -112,45 +112,57 @@ impl Naming<'_> {
             |pred: &Record, set: &Members| pred.members.iter().filter(|m| set.contains(m)).count();
         // Each claimed successor continues the claimant sharing the most
         // members with it; a tie goes to the least group name.
-        let winners: Vec<Option<usize>> = (0..parts.len())
-            .map(|at| {
-                (0..preds.len())
-                    .filter(|p| claims[*p] == Some(at))
-                    .max_by_key(|p| (overlap(&preds[*p], &sets[at]), Reverse(preds[*p].name)))
+        let winners: Vec<Option<usize>> = sets
+            .iter()
+            .enumerate()
+            .map(|(at, set)| {
+                preds
+                    .iter()
+                    .zip(&claims)
+                    .enumerate()
+                    .filter(|(_, (_, claimed))| **claimed == Some(at))
+                    .max_by_key(|(_, (pred, _))| (overlap(pred, set), Reverse(pred.name)))
+                    .map(|(p, _)| p)
             })
             .collect();
-        let mut names = vec![None; parts.len()];
-        let mut unclaimed: Vec<usize> = (0..parts.len())
-            .filter(|at| winners[*at].is_none())
+        // Every part is either won by a predecessor or minted below, so the
+        // names, in part order, are one per part.
+        let mut names: BTreeMap<usize, PersistentNameId> = BTreeMap::new();
+        let mut unclaimed: Vec<(usize, &GroupPart, &Members)> = winners
+            .iter()
+            .zip(parts.iter().zip(&sets))
+            .enumerate()
+            .filter(|(_, (winner, _))| winner.is_none())
+            .map(|(at, (_, (part, set)))| (at, part, set))
             .collect();
-        unclaimed.sort_by_key(|at| sets[*at].first().copied());
-        for at in &unclaimed {
+        unclaimed.sort_by_key(|(_, _, set)| set.first().copied());
+        for (at, part, set) in unclaimed {
             let mut parents: Vec<PersistentNameId> = preds
                 .iter()
-                .filter(|pred| overlap(pred, &sets[*at]) > 0)
+                .filter(|pred| overlap(pred, set) > 0)
                 .map(|pred| pred.name)
                 .collect();
             if parents.is_empty() {
                 parents = preds.iter().map(|pred| pred.name).collect();
             }
-            let first = preds
-                .iter()
-                .find(|pred| pred.name == parents[0])
+            let first = parents
+                .first()
+                .and_then(|lead| preds.iter().find(|pred| pred.name == *lead))
                 .ok_or(Error::Naming("a regroup needs a group"))?;
             let mut record = Self::born(
                 &Grammar {
                     kind: OfGroup::TAG,
                     scheme: first.scheme,
                     occurrence: &first.occurrence,
-                    roles: &[parts[*at].role],
+                    roles: &[part.role],
                     parents: &parents,
-                    discriminator: least_member(&sets[*at]),
+                    discriminator: least_member(set),
                 },
                 NameHolder::Group,
             );
-            record.anchor = sets[*at].first().copied();
-            record.members = sets[*at].iter().copied().collect();
-            names[*at] = Some(record.name);
+            record.anchor = set.first().copied();
+            record.members = set.iter().copied().collect();
+            names.insert(at, record.name);
             self.birth(record)?;
         }
         let op = if preds.len() > 1 {
@@ -158,27 +170,31 @@ impl Naming<'_> {
         } else {
             LineageOp::Split
         };
-        for (at, winner) in winners.iter().enumerate() {
+        for (at, (winner, set)) in winners.iter().zip(&sets).enumerate() {
             let Some(p) = winner else { continue };
-            let pred = &mut preds[*p];
-            names[at] = Some(pred.name);
-            if !pred.anchor.is_some_and(|anchor| sets[at].contains(&anchor)) {
-                pred.anchor = sets[at].first().copied();
+            let pred = preds
+                .get_mut(*p)
+                .ok_or(Error::Naming("a regroup winner is one of its predecessors"))?;
+            names.insert(at, pred.name);
+            if !pred.anchor.is_some_and(|anchor| set.contains(&anchor)) {
+                pred.anchor = set.first().copied();
             }
-            (pred.op, pred.members) = (op, sets[at].iter().copied().collect());
+            (pred.op, pred.members) = (op, set.iter().copied().collect());
             self.write(pred)?;
         }
-        let names: Vec<PersistentNameId> = names.into_iter().flatten().collect();
+        let names: Vec<PersistentNameId> = names.into_values().collect();
         for (p, pred) in preds.iter_mut().enumerate() {
             if winners.contains(&Some(p)) {
                 continue;
             }
-            let successors: Vec<PersistentNameId> = (0..parts.len())
-                .filter(|at| overlap(pred, &sets[*at]) > 0)
-                .map(|at| names[at])
+            let successors: Vec<PersistentNameId> = sets
+                .iter()
+                .zip(&names)
+                .filter(|(set, _)| overlap(pred, set) > 0)
+                .map(|(_, name)| *name)
                 .collect();
             pred.successors.extend(successors);
-            (pred.op, pred.live, pred.retired) = (op, false, self.clock);
+            pred.retire(op, self.clock);
             self.write(pred)?;
         }
         Ok(names)
@@ -189,10 +205,9 @@ impl Naming<'_> {
 /// parts of one regrouping that share it overlap, and refuse as a
 /// duplicate birth.
 fn least_member(members: &Members) -> u64 {
-    let least = members.first().map_or([0; 32], |name| name.to_bytes());
-    u64::from_le_bytes([
-        least[0], least[1], least[2], least[3], least[4], least[5], least[6], least[7],
-    ])
+    let [b0, b1, b2, b3, b4, b5, b6, b7, ..] =
+        members.first().map_or([0; 32], |name| name.to_bytes());
+    u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])
 }
 
 /// The successor `pred` claims under `rule`, if any.
@@ -208,21 +223,27 @@ fn claim(
             .anchor
             .and_then(|anchor| holding(&anchor))
             .or_else(|| pred.members.iter().find_map(holding)),
-        ContinuityRule::Boundary => (0..sets.len())
-            .map(|at| {
-                (
-                    at,
-                    pred.members.iter().filter(|m| sets[at].contains(m)).count(),
-                )
+        ContinuityRule::Boundary => sets
+            .iter()
+            .enumerate()
+            .map(|(at, set)| {
+                let shared = pred.members.iter().filter(|m| set.contains(m)).count();
+                (at, set, shared)
             })
-            .filter(|(_, shared)| *shared > 0)
-            .max_by_key(|(at, shared)| (*shared, Reverse(sets[*at].first().copied())))
-            .map(|(at, _)| at),
+            .filter(|(_, _, shared)| *shared > 0)
+            .max_by_key(|(_, set, shared)| (*shared, Reverse(set.first().copied())))
+            .map(|(at, _, _)| at),
         ContinuityRule::ProducerRole => {
-            let tagged: Vec<usize> = (0..parts.len())
-                .filter(|at| parts[*at].role == pred.role())
+            let tagged: Vec<usize> = parts
+                .iter()
+                .enumerate()
+                .filter(|(_, part)| part.role == pred.role())
+                .map(|(at, _)| at)
                 .collect();
-            (tagged.len() == 1).then(|| tagged[0])
+            match tagged.as_slice() {
+                [only] => Some(*only),
+                _ => None,
+            }
         }
     }
 }

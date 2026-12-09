@@ -1,8 +1,9 @@
 //! The admitted typed program: canonical post-order nodes with resolved slots,
 //! binders, functions, and literal values.
 
-use crate::functions::Builtin;
-use crate::syntax::SourceOrigin;
+use crate::builtins::Builtin;
+use crate::error::{Error, ExpressionResult};
+use crate::source_map::SourceOrigin;
 use crate::syntax::{BinaryOp, ComprehensionKind, UnaryOp};
 use crate::types::ExpressionType;
 
@@ -73,14 +74,21 @@ pub(crate) struct ProgramNode {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct ExpressionProgram {
     nodes: Box<[ProgramNode]>,
+    /// The root's type: the type of the last node.
+    result: ExpressionType,
 }
 
 impl ExpressionProgram {
-    pub(crate) fn new(nodes: Vec<ProgramNode>) -> Self {
-        debug_assert!(!nodes.is_empty(), "programs have a root");
-        Self {
+    /// Seals post-ordered `nodes`; the last one is the root.
+    pub(crate) fn new(nodes: Vec<ProgramNode>) -> ExpressionResult<Self> {
+        let result = nodes
+            .last()
+            .map(|root| root.ty.clone())
+            .ok_or_else(|| Error::invariant("a program has a root node"))?;
+        Ok(Self {
             nodes: nodes.into_boxed_slice(),
-        }
+            result,
+        })
     }
 
     pub(crate) fn nodes(&self) -> &[ProgramNode] {
@@ -88,6 +96,6 @@ impl ExpressionProgram {
     }
 
     pub(crate) fn result_type(&self) -> &ExpressionType {
-        &self.nodes[self.nodes.len() - 1].ty
+        &self.result
     }
 }

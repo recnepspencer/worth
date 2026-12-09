@@ -40,11 +40,17 @@ pub(crate) fn role(input: DeriveInput) -> Result<TokenStream> {
     }
     let ident = &input.ident;
     Ok(quote! {
+        impl #ident {
+            /// This role's persisted tag, usable in constants.
+            pub const fn role_tag(self) -> u16 {
+                match self { #(Self::#variants => #tags,)* }
+            }
+        }
         impl ::worth_query_decl::WorthNameRole for #ident {
             const NAMESPACE: &'static str = #namespace;
             const ROLES: &'static [(u16, &'static str)] = &[#(#roles),*];
             fn tag(self) -> u16 {
-                match self { #(Self::#variants => #tags,)* }
+                self.role_tag()
             }
             fn from_tag(tag: u16) -> ::core::option::Option<Self> {
                 match tag {

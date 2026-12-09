@@ -1,4 +1,12 @@
 //! The persistent tree and the indexes built on it, through the public API.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::as_conversions,
+    reason = "tests fail loudly on unexpected values, index fixtures they built and cast small test counts"
+)]
 mod suite {
     mod adversarial_shapes;
     mod cold_reads;

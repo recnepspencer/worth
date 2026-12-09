@@ -6,7 +6,7 @@ use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_id::EntityId;
+use worth_id::{usize_to_u64, EntityId};
 use worth_ptree::{Count, PTree};
 use worth_value::Value;
 
@@ -34,14 +34,11 @@ impl Arena {
             self.values.resize(self.values.len() + width, 0);
             self.entities.len() - 1
         });
-        for (slot, field) in self.values[at * width..(at + 1) * width]
-            .iter_mut()
-            .zip(fields)
-        {
-            *slot = match field {
-                Value::Int(v) => *v,
-                _ => 0,
-            };
+        // Dense: `values` holds `width` slots for every entity, so the row
+        // of a held position is always present.
+        let row = self.values.get_mut(at * width..(at + 1) * width);
+        for (slot, field) in row.into_iter().flatten().zip(fields) {
+            *slot = if let Value::Int(v) = field { *v } else { 0 };
         }
     }
 
@@ -52,14 +49,13 @@ impl Arena {
         };
         let last = self.entities.len() - 1;
         let width = self.width;
-        if at != last {
-            let moved = self.entities[last];
-            self.entities[at] = moved;
+        self.entities.swap_remove(at);
+        // Something now sits at `at` exactly when `at` was not the last.
+        if let Some(&moved) = self.entities.get(at) {
             self.values
                 .copy_within(last * width..(last + 1) * width, at * width);
             self.positions.insert(moved, at);
         }
-        self.entities.pop();
         self.values.truncate(last * width);
     }
 
@@ -73,8 +69,9 @@ impl Arena {
             if keep(*entity) {
                 kept.positions.insert(*entity, kept.entities.len());
                 kept.entities.push(*entity);
-                kept.values
-                    .extend_from_slice(&self.values[at * self.width..(at + 1) * self.width]);
+                // Dense: every held entity has its full row.
+                let row = self.values.get(at * self.width..(at + 1) * self.width);
+                kept.values.extend_from_slice(row.unwrap_or_default());
             }
         }
         kept
@@ -98,7 +95,7 @@ impl PageCodec for Arena {
 
     fn wire(&self, _: &mut Outgoing<'_>) -> Result<Self::Wire, Error> {
         Ok((
-            self.width as u64,
+            usize_to_u64(self.width),
             (self.entities.clone(), self.values.clone()),
         ))
     }

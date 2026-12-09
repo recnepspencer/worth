@@ -46,7 +46,9 @@ impl AspectMask {
         std::iter::from_fn(move || {
             let bit = rest.trailing_zeros();
             rest &= rest.wrapping_sub(1);
-            (bit < u128::BITS).then_some(bit as u8)
+            // A set bit's position is below 128 and fits a `u8`; 128 means
+            // no bit is left.
+            u8::try_from(bit).ok().filter(|_| bit < u128::BITS)
         })
     }
 }
@@ -71,8 +73,9 @@ impl AspectInterner {
         let next = self.bits.len();
         let bit = match self.bits.get(&aspect) {
             Some(bit) => *bit,
-            None if next < usize::from(Self::CAPACITY) => {
-                let bit = next as u8;
+            None if next < usize::from(Self::CAPACITY)
+                && let Ok(bit) = u8::try_from(next) =>
+            {
                 self.bits.insert(aspect, bit);
                 bit
             }

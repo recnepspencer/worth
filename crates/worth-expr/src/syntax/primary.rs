@@ -83,7 +83,7 @@ impl Parser<'_, '_> {
                 SyntaxNode::Map(self.sequence(Punct::RightBrace, Self::map_entry)?)
             }
             Token::Identifier(first) => self.named(first)?,
-            other => {
+            other @ (Token::Let | Token::Punct(_) | Token::End) => {
                 self.token = other;
                 self.span = start;
                 return Err(self.unexpected("an expression"));

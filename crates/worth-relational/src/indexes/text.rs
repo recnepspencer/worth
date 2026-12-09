@@ -26,9 +26,12 @@ pub(crate) fn tokens(text: &str) -> Vec<String> {
 pub(super) fn text_tokens(values: &[Value]) -> Vec<String> {
     values
         .iter()
-        .filter_map(|value| match value {
-            Value::Text(text) => Some(tokens(text)),
-            _ => None,
+        .filter_map(|value| {
+            if let Value::Text(text) = value {
+                Some(tokens(text))
+            } else {
+                None
+            }
         })
         .flatten()
         .collect()

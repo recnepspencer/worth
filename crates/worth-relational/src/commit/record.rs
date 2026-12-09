@@ -2,11 +2,11 @@
 //! Live commits and recovery replay apply the same records through the same
 //! code, so a reopened home is the home that was written.
 
-use worth_id::{BranchId, CommitId};
+use worth_id::{u32_to_usize, BranchId, CommitId};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
 use crate::effects::{EffectIntent, EffectPayload};
-use crate::git::{CommitKind, DurabilityPolicy, Sharing};
+use crate::git::{kind_of, kind_tag, CommitKind, DurabilityPolicy, Sharing};
 use crate::rows::{BranchSharingRow, LoggedWrite};
 
 /// How a commit moves its branch.
@@ -81,33 +81,17 @@ fn get_branch(input: &mut ColumnReader<'_>) -> Result<BranchId, Error> {
     Ok(BranchId::new(input.read()?))
 }
 
-fn bad(what: &'static str) -> Error {
-    Error::OutOfRange { what }
-}
-
-pub(crate) fn kind_tag(kind: CommitKind) -> u8 {
-    match kind {
-        CommitKind::Root => 0,
-        CommitKind::User => 1,
-        CommitKind::Merge => 2,
-        CommitKind::GestureAdopt => 3,
-        CommitKind::Revert => 4,
-        CommitKind::CherryPick => 5,
-        CommitKind::ProgramTransition => 6,
+/// The wire tag of `advance`, the inverse of the decode below.
+fn advance_tag(advance: Advance) -> u8 {
+    match advance {
+        Advance::UserCommit => 0,
+        Advance::Merge => 1,
+        Advance::GestureAdopt => 2,
     }
 }
 
-pub(crate) fn kind_of(tag: u8) -> Result<CommitKind, Error> {
-    Ok(match tag {
-        0 => CommitKind::Root,
-        1 => CommitKind::User,
-        2 => CommitKind::Merge,
-        3 => CommitKind::GestureAdopt,
-        4 => CommitKind::Revert,
-        5 => CommitKind::CherryPick,
-        6 => CommitKind::ProgramTransition,
-        _ => return Err(bad("commit kind")),
-    })
+fn bad(what: &'static str) -> Error {
+    Error::OutOfRange { what }
 }
 
 /// A sharing as its tag and every flag of its protection, one bit each.
@@ -128,7 +112,8 @@ pub(crate) fn sharing_of(tag: u8, bits: u8) -> Result<Sharing, Error> {
 }
 
 fn put_effects(out: &mut ColumnWriter, effects: &[EffectIntent]) -> Result<(), Error> {
-    out.write(&(effects.len() as u32))?;
+    let count = u32::try_from(effects.len()).map_err(|_| bad("effect count"))?;
+    out.write(&count)?;
     for effect in effects {
         out.write(&effect.destination)?;
         out.write(&effect.operation)?;
@@ -142,14 +127,26 @@ fn put_effects(out: &mut ColumnWriter, effects: &[EffectIntent]) -> Result<(), E
 
 fn get_effects(input: &mut ColumnReader<'_>) -> Result<Vec<EffectIntent>, Error> {
     let count: u32 = input.read()?;
-    let mut effects = Vec::with_capacity((count as usize).min(64));
+    let mut effects = Vec::with_capacity(u32_to_usize(count).min(64));
     for _ in 0..count {
         let destination = input.read()?;
         let operation = input.read()?;
         let payload = match input.read::<Value>()? {
             Value::Bytes(bytes) => EffectPayload::Inline(bytes),
             Value::Blob(blob) => EffectPayload::Blob(blob),
-            _ => return Err(bad("effect payload")),
+            Value::Bool(_)
+            | Value::Int(_)
+            | Value::UInt(_)
+            | Value::Float(_)
+            | Value::Decimal(_)
+            | Value::BigInt(_)
+            | Value::Text(_)
+            | Value::Date(_)
+            | Value::Timestamp(_)
+            | Value::Entity(_)
+            | Value::Name(_)
+            | Value::Secret(_)
+            | Value::Stamp(_) => return Err(bad("effect payload")),
         };
         effects.push(EffectIntent {
             destination,
@@ -167,7 +164,7 @@ impl WorthBinaryValue for CommitRecord {
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         put_branch(out, self.branch)?;
         out.write(&kind_tag(self.kind))?;
-        out.write(&(self.advance as u8))?;
+        out.write(&advance_tag(self.advance))?;
         out.write(&self.merge_source.map(CommitId::to_bytes))?;
         out.write(&self.undo_group)?;
         out.write(&self.writes)?;
@@ -216,12 +213,16 @@ impl WorthBinaryValue for RootDelta {
                 out.write_tag_u8(1);
                 put_branch(out, *branch)?;
                 match movement {
-                    Move::Undo { to } | Move::Redo { to } | Move::FastForward { to } => {
-                        out.write(&match movement {
-                            Move::Undo { .. } => 0u8,
-                            Move::Redo { .. } => 1,
-                            _ => 2,
-                        })?;
+                    Move::Undo { to } => {
+                        out.write(&0u8)?;
+                        put_commit(out, *to)?;
+                    }
+                    Move::Redo { to } => {
+                        out.write(&1u8)?;
+                        put_commit(out, *to)?;
+                    }
+                    Move::FastForward { to } => {
+                        out.write(&2u8)?;
                         put_commit(out, *to)?;
                     }
                     Move::Share(sharing) => {

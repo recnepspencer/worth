@@ -5,15 +5,30 @@
 //! verified ceiling and grow only with elements actually decoded.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::marker::PhantomData;
 
 use super::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
 use crate::{Error, InlineBytes};
 
-const fn checked_sum(left: usize, right: usize) -> usize {
-    match left.checked_add(right) {
+/// The most items a fixed-size array may hold: its length is a `u16` tag.
+const MAXIMUM_ARRAY_ITEMS: usize = 0xFFFF;
+
+/// The minimum wire width of an `A` followed by a `B`, evaluated at compile
+/// time so an overflowing pair of widths refuses to build.
+struct PairWireWidth<A, B>(PhantomData<(A, B)>);
+
+impl<A: WorthBinaryValue, B: WorthBinaryValue> PairWireWidth<A, B> {
+    const BYTES: usize = match A::MIN_WIRE_BYTES.checked_add(B::MIN_WIRE_BYTES) {
         Some(sum) => sum,
         None => panic!("WorthBinaryValue minimum wire width overflows usize"),
-    }
+    };
+}
+
+/// The `u16` length tag of an array of `len` items: the low 16 bits, which
+/// is all of `len` once `MIN_WIRE_BYTES` has admitted the array.
+const fn array_length_tag(len: usize) -> u16 {
+    let [low, high, ..] = len.to_le_bytes();
+    u16::from_le_bytes([low, high])
 }
 
 impl<T: WorthBinaryValue> WorthBinaryValue for Option<T> {
@@ -60,7 +75,7 @@ impl<T: WorthBinaryValue> WorthBinaryValue for Vec<T> {
 
 impl<T: WorthBinaryValue, const N: usize> WorthBinaryValue for [T; N] {
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.array", 1)
-        .variant(N as u16, "len")
+        .variant(array_length_tag(N), "len")
         .field("item", T::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = {
         let Some(width) = T::MIN_WIRE_BYTES.checked_mul(N) else {
@@ -71,7 +86,7 @@ impl<T: WorthBinaryValue, const N: usize> WorthBinaryValue for [T; N] {
             "WorthBinaryValue array exceeds InlineBytes::MAXIMUM_LENGTH"
         );
         assert!(
-            N <= u16::MAX as usize,
+            N <= MAXIMUM_ARRAY_ITEMS,
             "WorthBinaryValue arrays hold at most 65535 items"
         );
         width
@@ -131,7 +146,7 @@ impl<K: WorthBinaryValue + Ord, V: WorthBinaryValue> WorthBinaryValue for BTreeM
         .field("value", V::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = {
         // The entry width is checked when the impl is used, not only the parts.
-        let _ = checked_sum(K::MIN_WIRE_BYTES, V::MIN_WIRE_BYTES);
+        let _ = PairWireWidth::<K, V>::BYTES;
         4
     };
 
@@ -144,8 +159,7 @@ impl<K: WorthBinaryValue + Ord, V: WorthBinaryValue> WorthBinaryValue for BTreeM
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        let entry = checked_sum(K::MIN_WIRE_BYTES, V::MIN_WIRE_BYTES);
-        let count = input.take_count(entry)?;
+        let count = input.take_count(PairWireWidth::<K, V>::BYTES)?;
         let mut entries = BTreeMap::new();
         for _ in 0..count {
             let key: K = input.read()?;
@@ -168,7 +182,7 @@ impl<A: WorthBinaryValue, B: WorthBinaryValue> WorthBinaryValue for (A, B) {
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.pair", 1)
         .field("0", A::FINGERPRINT)
         .field("1", B::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = checked_sum(A::MIN_WIRE_BYTES, B::MIN_WIRE_BYTES);
+    const MIN_WIRE_BYTES: usize = PairWireWidth::<A, B>::BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.0)?;

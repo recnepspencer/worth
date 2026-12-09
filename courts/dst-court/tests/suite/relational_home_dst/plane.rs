@@ -52,7 +52,7 @@ pub(super) fn grant(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
             }
         },
         1 if !held.is_empty() => {
-            let id = *sim.rng.pick(&held);
+            let id = *sim.rng.pick(&held).expect("a pick from a non-empty pool");
             after
                 .grants
                 .branch
@@ -198,7 +198,7 @@ pub(super) fn keyed(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
     let act = match cells.is_empty() {
         true => None,
         false => Some(Act::Put {
-            entity: *sim.rng.pick(&cells),
+            entity: *sim.rng.pick(&cells).expect("a pick from a non-empty pool"),
             aspect: VALUE,
             fields: cell_fields(sim, VALUE),
         }),

@@ -12,9 +12,9 @@ use worth_signal::{AspectMask, SettledNode, SettledParts, SettledRead, SettledSh
 use worth_signal::{EvaluationMode, NodeId};
 
 use super::parts::{Dirty, PartsTree};
-use super::state::{DerivedState, Produced, Target};
+use super::state::{DerivedState, Target};
 use crate::rows::{RowKey, RowSpace};
-use crate::schema::Schema;
+use crate::schema::{Produced, Schema};
 use crate::Error;
 
 /// Every target of a head and the settled state of those that had one.
@@ -194,7 +194,7 @@ fn of_settled(node: &SettledNode<RowKey, Produced>) -> Option<Settled> {
                 count: *count,
                 newest: *newest,
             }),
-            _ => None,
+            SettledRead::Node { .. } | SettledRead::Row { .. } => None,
         })
         .collect::<Option<Vec<_>>>()?;
     Some(Settled {

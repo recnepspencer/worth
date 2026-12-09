@@ -12,7 +12,7 @@ note: inside `FieldRef::<Asset, BlobField<Scan>>::new`
   ::: src/handles.rs
    |
    | /         assert!(
-   | |             R::FIELDS[index as usize].identity().wire_tag() == T::IDENTITY.wire_tag(),
+   | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
    | |             "FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)"
    | |         );
    | |_________- in this macro invocation
@@ -31,7 +31,7 @@ note: inside `FieldRef::<Asset, SecretEnvelope>::new`
   ::: src/handles.rs
    |
    | /         assert!(
-   | |             R::FIELDS[index as usize].identity().wire_tag() == T::IDENTITY.wire_tag(),
+   | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
    | |             "FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)"
    | |         );
    | |_________- in this macro invocation
@@ -50,7 +50,7 @@ note: inside `FieldRef::<Asset, EntityRef<Vendor>>::new`
   ::: src/handles.rs
    |
    | /         assert!(
-   | |             R::FIELDS[index as usize].identity().wire_tag() == T::IDENTITY.wire_tag(),
+   | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
    | |             "FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)"
    | |         );
    | |_________- in this macro invocation
@@ -69,7 +69,7 @@ note: inside `FieldRef::<Asset, BoundedString<64>>::new`
   ::: src/handles.rs
    |
    | /         assert!(
-   | |             R::FIELDS[index as usize].identity().wire_tag() == T::IDENTITY.wire_tag(),
+   | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
    | |             "FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)"
    | |         );
    | |_________- in this macro invocation
@@ -88,7 +88,7 @@ note: inside `FieldRef::<Asset, InlineBytes<64>>::new`
   ::: src/handles.rs
    |
    | /         assert!(
-   | |             R::FIELDS[index as usize].identity().wire_tag() == T::IDENTITY.wire_tag(),
+   | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
    | |             "FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)"
    | |         );
    | |_________- in this macro invocation
@@ -107,7 +107,7 @@ note: inside `FieldRef::<Asset, u64>::new`
   ::: src/handles.rs
    |
    | /         assert!(
-   | |             R::FIELDS[index as usize].identity().wire_tag() == T::IDENTITY.wire_tag(),
+   | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
    | |             "FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)"
    | |         );
    | |_________- in this macro invocation
@@ -126,7 +126,7 @@ note: inside `FieldRef::<Asset, BTreeSet<BoundedString<64>>>::new`
   ::: src/handles.rs
    |
    | /         assert!(
-   | |             R::FIELDS[index as usize].identity().wire_tag() == T::IDENTITY.wire_tag(),
+   | |             matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
    | |             "FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)"
    | |         );
    | |_________- in this macro invocation

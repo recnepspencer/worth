@@ -2,6 +2,10 @@
 
 use std::collections::VecDeque;
 
+use worth_id::usize_to_u64;
+
+use crate::Error;
+
 /// The encoded frames a group-commit leader has not written yet.
 ///
 /// `MemoryOnly` commits stop here: they cost no write and no sync until a
@@ -32,6 +36,16 @@ pub(crate) struct TailBatch {
 impl TailBatch {
     pub(crate) fn last_lsn(&self) -> Option<u64> {
         self.frames.last().map(|(lsn, _)| *lsn)
+    }
+
+    /// The encoded bytes of a run of whole frames. The frame lengths sum to
+    /// the batch's bytes, so a run outside them is an internal fault the
+    /// leader refuses (poisoning the log) rather than writes short.
+    pub(crate) fn run(&self, run: std::ops::Range<usize>) -> Result<&[u8], Error> {
+        let start = usize_to_u64(run.start);
+        self.bytes
+            .get(run)
+            .ok_or_else(|| Error::corrupt("wal tail", start, "frame run outside the batch"))
     }
 }
 
@@ -72,7 +86,8 @@ impl UnflushedWalTail {
             start = frame_end;
         }
         rest.clear();
-        rest.extend_from_slice(&self.bytes[end..]);
+        // `end` is a buffered frame's end offset, so it lies within `bytes`.
+        rest.extend_from_slice(self.bytes.get(end..).unwrap_or_default());
         self.bytes.truncate(end);
         let bytes = std::mem::replace(&mut self.bytes, rest);
         for frame in &mut self.frames {

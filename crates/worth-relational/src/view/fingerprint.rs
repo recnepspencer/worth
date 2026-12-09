@@ -13,11 +13,13 @@
 //! the grants started (and lapsed) by an instant only grow with it, so
 //! their counts name those sets.
 
+use std::ops::RangeInclusive;
+
 use sha2::{Digest, Sha256};
 use worth_value::Timestamp;
 
 use super::ReadView;
-use crate::rows::{GrantRow, RowKey, Scope, SystemCluster};
+use crate::rows::{DisclosureInput, GrantRow, RowKey, Scope, SystemCluster};
 use crate::Error;
 
 /// The 32-byte digest of what a view discloses.
@@ -30,15 +32,30 @@ impl DisclosureFingerprint {
     }
 }
 
-/// Every home row an authorization decision reads: principals,
-/// memberships, grants, then branch protections.
-fn authority_ranges() -> [std::ops::RangeInclusive<RowKey>; 2] {
-    let first = RowKey::cluster_range(Scope::Home, SystemCluster::Principals.id());
-    let last = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
-    [
-        *first.start()..=*last.end(),
-        RowKey::cluster_range(Scope::Home, SystemCluster::BranchProtections.id()),
-    ]
+/// Every row an authorization decision reads: the clusters whose spec
+/// says they decide disclosure, in id order, with each run of adjacent
+/// clusters in one scope folded into one range (so one range stamp names
+/// the whole run).
+fn authority_ranges() -> Vec<RangeInclusive<RowKey>> {
+    let mut ranges: Vec<RangeInclusive<RowKey>> = Vec::new();
+    for cluster in SystemCluster::ALL.iter().copied() {
+        let spec = cluster.spec();
+        match spec.disclosure {
+            DisclosureInput::Decides => {}
+            DisclosureInput::Inert => continue,
+        }
+        let (scope, id) = (spec.tier.scope(), cluster.id());
+        let range = RowKey::cluster_range(scope, id);
+        let adjacent = |run: &&mut RangeInclusive<RowKey>| {
+            run.end().scope() == scope && run.end().cluster().checked_add(1) == Some(id)
+        };
+        if let Some(run) = ranges.last_mut().filter(adjacent) {
+            *run = *run.start()..=*range.end();
+        } else {
+            ranges.push(range);
+        }
+    }
+    ranges
 }
 
 impl ReadView {

@@ -13,6 +13,7 @@ use std::mem::{size_of, size_of_val};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use worth_id::usize_to_u64;
 use worth_ptree::{Node, NodeBody};
 use worth_store::PageRef;
 
@@ -62,14 +63,18 @@ impl Ledger {
         if held <= self.budget {
             return;
         }
-        let caches: Vec<Sweep> = self.caches().clone();
+        let mut caches: Vec<Sweep> = self.caches().clone();
         let start = self.turn.fetch_add(1, Ordering::Relaxed);
-        for at in 0..caches.len() {
+        // Each charge starts its sweep one cache further round the ring.
+        if let Some(turn) = start.checked_rem(caches.len()) {
+            caches.rotate_left(turn);
+        }
+        for sweep in &caches {
             let over = self.held().saturating_sub(self.budget);
             if over == 0 {
                 break;
             }
-            let freed = caches[(start + at) % caches.len()](over).unwrap_or(0);
+            let freed = sweep(over).unwrap_or(0);
             self.release(freed);
         }
     }
@@ -127,7 +132,7 @@ impl<K, V, S> NodeCache<K, V, S> {
     pub(super) fn get(&self, page: PageRef) -> Option<Arc<Node<K, V, S, PageRef>>> {
         let mut ring = self.ring();
         let at = *ring.index.get(&page)?;
-        let slot = &mut ring.slots[at];
+        let slot = ring.slots.get_mut(at)?;
         slot.read = true;
         Some(slot.node.clone())
     }
@@ -144,8 +149,9 @@ impl<K, V, S> NodeCache<K, V, S> {
         let node = Arc::new(node);
         {
             let mut ring = self.ring();
-            if let Some(at) = ring.index.get(&page) {
-                return ring.slots[*at].node.clone();
+            // The index names only positions of `slots`.
+            if let Some(kept) = ring.index.get(&page).and_then(|at| ring.slots.get(*at)) {
+                return kept.node.clone();
             }
             let at = ring.slots.len();
             ring.slots.push(Slot {
@@ -172,7 +178,12 @@ impl<K, V, S> NodeCache<K, V, S> {
         while freed < want && steps > 0 && !ring.slots.is_empty() {
             steps -= 1;
             let at = ring.hand % ring.slots.len();
-            if std::mem::take(&mut ring.slots[at].read) {
+            // `at` is reduced modulo the non-empty ring, so its slot exists.
+            let read = ring
+                .slots
+                .get_mut(at)
+                .is_some_and(|slot| std::mem::take(&mut slot.read));
+            if read {
                 ring.hand = at + 1;
                 continue;
             }
@@ -203,5 +214,5 @@ fn footprint<K, V, S>(node: &Node<K, V, S, PageRef>, body: usize) -> u64 {
         NodeBody::Leaf(entries) => size_of_val(entries),
         NodeBody::Branch(children) => size_of_val(children),
     };
-    (size_of::<Node<K, V, S, PageRef>>() + body + parts) as u64
+    usize_to_u64(size_of::<Node<K, V, S, PageRef>>() + body + parts)
 }

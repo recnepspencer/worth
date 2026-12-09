@@ -2,28 +2,34 @@
 
 /// Whether `package` starts with one of `prefixes` (empty prefixes never match).
 pub const fn package_in_band(package: &str, prefixes: &[&str]) -> bool {
-    let mut index = 0;
-    while index < prefixes.len() {
-        if starts_with(package.as_bytes(), prefixes[index].as_bytes()) {
+    let mut remaining = prefixes;
+    while let [prefix, rest @ ..] = remaining {
+        if starts_with(package.as_bytes(), prefix.as_bytes()) {
             return true;
         }
-        index += 1;
+        remaining = rest;
     }
     false
 }
 
 const fn starts_with(package: &[u8], prefix: &[u8]) -> bool {
-    if prefix.is_empty() || prefix.len() > package.len() {
+    if prefix.is_empty() {
         return false;
     }
-    let mut index = 0;
-    while index < prefix.len() {
-        if package[index] != prefix[index] {
-            return false;
+    let (mut package, mut prefix) = (package, prefix);
+    loop {
+        match (prefix, package) {
+            ([], _) => return true,
+            (_, []) => return false,
+            ([expected, prefix_rest @ ..], [found, package_rest @ ..]) => {
+                if *expected != *found {
+                    return false;
+                }
+                prefix = prefix_rest;
+                package = package_rest;
+            }
         }
-        index += 1;
     }
-    true
 }
 
 /// Rejects compilation unless the expanding Cargo package is in one of the

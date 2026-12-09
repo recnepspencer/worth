@@ -229,10 +229,15 @@ where
             Dep::Node { node, .. } if graph.branch.obligations.get(*node).is_some() => {
                 return Ok(None)
             }
-            Dep::Node { node, tolerant, .. } => Self::Node {
-                node: graph.id(*node),
-                tolerant: *tolerant,
-                value: graph.branch.slots[*node].value.clone(),
+            Dep::Node { node, tolerant, .. } => match graph.branch.slots.get(*node) {
+                Some(slot) => Self::Node {
+                    node: graph.id(*node),
+                    tolerant: *tolerant,
+                    value: slot.value.clone(),
+                },
+                // Every node read has a slot; a read of one without is not
+                // remembered.
+                None => return Ok(None),
             },
             Dep::Row {
                 source,
@@ -264,7 +269,11 @@ where
                 graph.check(*node).is_ok()
                     && !graph.branch.marks[index]
                     && graph.branch.obligations.get(index).is_none()
-                    && graph.branch.slots[index].value == *value
+                    && graph
+                        .branch
+                        .slots
+                        .get(index)
+                        .is_some_and(|slot| slot.value == *value)
             }
             Self::Row {
                 source, key, row, ..

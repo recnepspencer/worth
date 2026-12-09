@@ -29,7 +29,20 @@ fn instant_of(value: &Value) -> Result<Option<Timestamp>, Error> {
     match *value {
         Value::Timestamp(at) => Ok(Some(at)),
         Value::Bool(false) => Ok(None),
-        _ => Err(Error::Corrupt("grant row")),
+        Value::Bool(true)
+        | Value::Int(_)
+        | Value::UInt(_)
+        | Value::Float(_)
+        | Value::Decimal(_)
+        | Value::BigInt(_)
+        | Value::Text(_)
+        | Value::Bytes(_)
+        | Value::Date(_)
+        | Value::Entity(_)
+        | Value::Name(_)
+        | Value::Blob(_)
+        | Value::Secret(_)
+        | Value::Stamp(_) => Err(Error::Corrupt("grant row")),
     }
 }
 
@@ -68,7 +81,20 @@ impl GrantRow {
         let parent = match *parent {
             Value::Entity(parent) => Some(parent),
             Value::Bool(false) => None,
-            _ => return Err(Error::Corrupt("grant row")),
+            Value::Bool(true)
+            | Value::Int(_)
+            | Value::UInt(_)
+            | Value::Float(_)
+            | Value::Decimal(_)
+            | Value::BigInt(_)
+            | Value::Text(_)
+            | Value::Bytes(_)
+            | Value::Date(_)
+            | Value::Timestamp(_)
+            | Value::Name(_)
+            | Value::Blob(_)
+            | Value::Secret(_)
+            | Value::Stamp(_) => return Err(Error::Corrupt("grant row")),
         };
         Ok(Self {
             id: *id,

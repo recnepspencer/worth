@@ -40,17 +40,21 @@ compile_error!("worth-expr supports only x86-64, AArch64, and wasm32 targets");
 
 mod admission;
 mod admitted;
+mod builtins;
 mod draft;
 mod error;
 mod evaluation;
 mod functions;
 mod identity;
+mod installation;
 mod native;
 mod numeric;
 mod profile;
 mod program;
+mod source_map;
 mod syntax;
 mod types;
+mod width;
 
 pub use admitted::AdmittedExpression;
 pub use draft::ExpressionDraft;
@@ -60,13 +64,11 @@ pub use evaluation::{
     ExpressionEvaluation, ExpressionInputs, ExpressionInputsBuilder, ExpressionPathStep,
     ExpressionRead, ExpressionReadKind, ExpressionStep, ExpressionValue, MAX_SLICE_QUANTUM,
 };
-pub use functions::{
-    ExpressionFunctionCatalog, ExpressionFunctionCatalogBuilder, ExpressionFunctionDeclaration,
-    InstalledExpressionFunction,
-};
+pub use functions::{ExpressionFunctionCatalog, InstalledExpressionFunction};
 pub use identity::ExpressionProgramIdentity;
+pub use installation::{ExpressionFunctionCatalogBuilder, ExpressionFunctionDeclaration};
 pub use profile::ExpressionProfile;
-pub use syntax::{ExpressionSourceMap, SourceOrigin, SourceSpan};
+pub use source_map::{ExpressionSourceMap, SourceOrigin, SourceSpan};
 pub use types::{
     BaseDimension, ExpressionDimension, ExpressionEnumDeclaration, ExpressionRecordDeclaration,
     ExpressionSchema, ExpressionSchemaBuilder, ExpressionType, ExpressionTypeName, IntegerType,

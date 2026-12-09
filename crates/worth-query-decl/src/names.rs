@@ -7,29 +7,30 @@ use crate::Error;
 /// FNV-1a over the entity name: a declared name always lands on the same
 /// table, and program assembly refuses two names that collide.
 pub(crate) const fn table_of(name: &str) -> TableId {
-    let bytes = name.as_bytes();
+    let mut unhashed = name.as_bytes();
     let mut state: u32 = 0x811c_9dc5;
-    let mut index = 0;
-    while index < bytes.len() {
-        state = (state ^ bytes[index] as u32).wrapping_mul(0x0100_0193);
-        index += 1;
+    while let [byte, rest @ ..] = unhashed {
+        // `u32::from` is not callable in a constant; this is the same
+        // zero-extension.
+        state = (state ^ u32::from_le_bytes([*byte, 0, 0, 0])).wrapping_mul(0x0100_0193);
+        unhashed = rest;
     }
     TableId::new(state)
 }
 
 pub(crate) const fn same_name(left: &str, right: &str) -> bool {
-    let (left, right) = (left.as_bytes(), right.as_bytes());
-    if left.len() != right.len() {
-        return false;
-    }
-    let mut index = 0;
-    while index < left.len() {
-        if left[index] != right[index] {
-            return false;
+    let (mut left, mut right) = (left.as_bytes(), right.as_bytes());
+    loop {
+        match (left, right) {
+            ([], []) => return true,
+            ([left_byte, left_rest @ ..], [right_byte, right_rest @ ..])
+                if *left_byte == *right_byte =>
+            {
+                (left, right) = (left_rest, right_rest);
+            }
+            _ => return false,
         }
-        index += 1;
     }
-    true
 }
 
 /// Names are persisted, so they are explicit, lowercase and dotted:

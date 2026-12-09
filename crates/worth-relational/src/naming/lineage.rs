@@ -29,12 +29,12 @@ impl<K: NameKind> Lineage<K> {
     }
 
     pub fn is_live(&self) -> bool {
-        self.record.live
+        self.record.state.is_live()
     }
 
     /// What the name is held by now (a retired name keeps its last holder).
     pub fn target(&self) -> Option<K::Target> {
-        K::target(self.record.name, self.record.holder)
+        K::target(self.record.name, self.record.state.holder())
     }
 
     /// The names it was minted from, ascending.

@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use worth_authz::FieldPolicy;
+use worth_id::usize_to_u64;
 use worth_ptree::SpatialIndex;
 use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
@@ -139,7 +140,7 @@ impl IndexSet {
                             }
                         }
                         SlotWire::Text {
-                            field: index.field as u64,
+                            field: usize_to_u64(index.field),
                             sensitive: index.policy == FieldPolicy::Sensitive,
                             roots,
                         }

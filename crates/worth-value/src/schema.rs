@@ -55,7 +55,12 @@ impl SchemaDescriptor {
             });
         }
         for (index, field) in fields.iter().enumerate() {
-            if field.name.is_empty() || fields[..index].iter().any(|seen| seen.name == field.name) {
+            if field.name.is_empty()
+                || fields
+                    .iter()
+                    .take(index)
+                    .any(|seen| seen.name == field.name)
+            {
                 return Err(Error::SchemaMismatch {
                     field: field.name.clone(),
                     reason: "field names must be non-empty and unique",

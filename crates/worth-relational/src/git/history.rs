@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
-use worth_id::{BranchId, CommitId};
+use worth_id::{usize_to_u64, BranchId, CommitId};
 use worth_merge::{exclusive_commits, maximal_common_ancestors, RetainedCommit, RetainedHistory};
 use worth_ptree::{Count, Edit, PTree};
 
@@ -40,6 +40,37 @@ pub enum CommitKind {
     ProgramTransition,
 }
 
+/// A commit kind's stable tag in the write-ahead log and on commit pages.
+pub(crate) fn kind_tag(kind: CommitKind) -> u8 {
+    match kind {
+        CommitKind::Root => 0,
+        CommitKind::User => 1,
+        CommitKind::Merge => 2,
+        CommitKind::GestureAdopt => 3,
+        CommitKind::Revert => 4,
+        CommitKind::CherryPick => 5,
+        CommitKind::ProgramTransition => 6,
+    }
+}
+
+/// The commit kind `tag` names.
+pub(crate) fn kind_of(tag: u8) -> Result<CommitKind, worth_value::Error> {
+    Ok(match tag {
+        0 => CommitKind::Root,
+        1 => CommitKind::User,
+        2 => CommitKind::Merge,
+        3 => CommitKind::GestureAdopt,
+        4 => CommitKind::Revert,
+        5 => CommitKind::CherryPick,
+        6 => CommitKind::ProgramTransition,
+        _ => {
+            return Err(worth_value::Error::OutOfRange {
+                what: "commit kind",
+            })
+        }
+    })
+}
+
 pub(crate) struct CommitNode {
     pub(crate) id: CommitId,
     pub(crate) ordinal: u64,
@@ -63,7 +94,7 @@ pub(crate) fn commit_id(parents: &[CommitId], clock: u64, record: &[u8]) -> Comm
     let mut hash = Sha256::new();
     hash.update(b"worth.relational.commit\0");
     hash.update(clock.to_le_bytes());
-    hash.update((record.len() as u64).to_le_bytes());
+    hash.update(usize_to_u64(record.len()).to_le_bytes());
     hash.update(record);
     CommitId::derive(parents, hash.finalize().into())
 }
@@ -98,7 +129,7 @@ impl CommitGraph {
     }
 
     pub(crate) fn next_ordinal(&self) -> u64 {
-        self.by_ordinal.len() as u64
+        usize_to_u64(self.by_ordinal.len())
     }
 
     /// The generation a commit with `parents` takes: one past the newest.

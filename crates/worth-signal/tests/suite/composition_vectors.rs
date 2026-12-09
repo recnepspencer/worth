@@ -29,14 +29,14 @@ impl Field {
     fn number(&self) -> u64 {
         match self {
             Self::Number(number) => *number,
-            other => panic!("expected a number, found {other:?}"),
+            other @ (Self::Flag(_) | Self::List(_)) => panic!("expected a number, found {other:?}"),
         }
     }
 
     fn flag(&self) -> bool {
         match self {
             Self::Flag(flag) => *flag,
-            other => panic!("expected a flag, found {other:?}"),
+            other @ (Self::Number(_) | Self::List(_)) => panic!("expected a flag, found {other:?}"),
         }
     }
 
@@ -44,7 +44,7 @@ impl Field {
     fn tuples(&self) -> &[Vec<u64>] {
         match self {
             Self::List(entries) => entries,
-            other => panic!("expected a list, found {other:?}"),
+            other @ (Self::Number(_) | Self::Flag(_)) => panic!("expected a list, found {other:?}"),
         }
     }
 
@@ -189,7 +189,7 @@ impl NodeStore<u64, Cell, CountAndMaxStamp> for FailingKeys {
             NodeBody::Leaf(entries) if entries.iter().any(|(key, _)| failing.contains(key)) => {
                 Err(Injected)
             }
-            _ => Ok(page),
+            NodeBody::Leaf(_) | NodeBody::Branch(_) => Ok(page),
         }
     }
 

@@ -14,11 +14,9 @@ use worth_authz::{
 use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_value::Value;
 
-use super::branch_plane::protection_key;
-use super::graph::{directory_key, out_range};
-use crate::git::Sharing;
+use super::branch_plane::stored_protection;
 use crate::rows::{
-    BranchSharingRow, Cell, DirectoryRow, GrantRow, PrincipalRow, RowKey, RowRead, Scope,
+    directory_key, out_range, Cell, DirectoryRow, GrantRow, PrincipalRow, RowKey, RowRead, Scope,
     SystemCluster, NO_ITEM, PRESENCE,
 };
 use crate::Error;
@@ -29,6 +27,16 @@ const BRANCH_TARGETS: TableId = TableId::new(u32::MAX - 2);
 
 pub(crate) fn principal_key(principal: EntityId) -> RowKey {
     RowKey::system(SystemCluster::Principals, principal, PRESENCE)
+}
+
+/// The home row recording that `principal` spent fresh-auth `nonce`.
+pub(crate) fn nonce_key(principal: EntityId, nonce: u64) -> RowKey {
+    RowKey::system(
+        SystemCluster::SpentNonces,
+        principal,
+        SchemaAspectId::new(0),
+    )
+    .with_item(EntityId::new(TableId::new(0), nonce, 0))
 }
 
 pub(crate) fn membership_key(member: EntityId, group: EntityId) -> RowKey {
@@ -70,7 +78,12 @@ fn rights_masks(rights: Rights) -> (u64, u64) {
         .iter()
         .fold((0, 0), |(builtin, custom), ability| match ability {
             Ability::Custom(id) => (builtin, custom | 1 << id.get()),
-            builtin_ability => {
+            builtin_ability @ (Ability::Read
+            | Ability::ReadSensitive
+            | Ability::Reveal
+            | Ability::Write
+            | Ability::Merge
+            | Ability::Approve) => {
                 let bit = Ability::ALL
                     .iter()
                     .position(|a| *a == builtin_ability)
@@ -204,17 +217,15 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
 
     /// `branch`'s protection, read from its home row so a concurrent change
     /// conflicts the decision that relied on it; a branch with no row is
-    /// protected as `sharing` says. An undecodable row protects fully.
-    pub(crate) fn protection(&self, branch: BranchId, sharing: Sharing) -> BranchProtection {
-        match self.noted(self.home.row(&protection_key(branch))) {
-            Some(fields) => self
-                .noted(BranchSharingRow::decode(&fields).map(Some))
-                .map_or(FULLY, BranchSharingRow::protection),
-            None => match sharing {
-                Sharing::Private => BranchProtection::open(),
-                Sharing::Shared(protection) => protection,
-            },
-        }
+    /// protected as `fallback`, what its sharing says. A row that fails to
+    /// load or decode protects fully, and is kept for [`Facts::settle`].
+    pub(crate) fn protection(
+        &self,
+        branch: BranchId,
+        fallback: BranchProtection,
+    ) -> BranchProtection {
+        self.noted(stored_protection(self.home, branch, fallback).map(Some))
+            .unwrap_or(FULLY)
     }
 
     /// The partitions whose rows a grant on a single entity may deny. Any

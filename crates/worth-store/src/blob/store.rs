@@ -102,7 +102,7 @@ impl BlobStore {
         };
         self.inner
             .media
-            .atomic_replace(&lease_name(lease), &record.encode())?;
+            .atomic_replace(&lease_name(lease), &record.encode()?)?;
         state.leases.insert(
             lease,
             OpenLease {
@@ -196,7 +196,8 @@ impl BlobStore {
     /// The whole blob.
     pub fn read_all(&self, blob: BlobId) -> Result<Vec<u8>, Error> {
         let record = self.object(blob)?;
-        let mut bytes = Vec::with_capacity(record.len as usize);
+        // The recorded length only sizes the buffer up front.
+        let mut bytes = Vec::with_capacity(usize::try_from(record.len).unwrap_or(0));
         for chunk in &record.chunks {
             bytes.extend_from_slice(&self.read_chunk(chunk)?);
         }

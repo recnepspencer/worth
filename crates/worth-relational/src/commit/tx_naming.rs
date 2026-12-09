@@ -9,7 +9,7 @@ use worth_id::{EntityId, ScopeKey, TableId};
 use super::tx::Tx;
 use crate::naming::{
     birth, Birth, EntityName, GroupName, GroupPart, Lineage, NameHolder, NameKind, NameSpec,
-    Naming, NamingBatch, OfEntity, PersistentName,
+    NameState, Naming, NamingBatch, OfEntity, PersistentName,
 };
 use crate::Error;
 
@@ -82,7 +82,10 @@ impl Tx {
         let born = match record.op {
             crate::naming::LineageOp::Restore => Birth::Restored,
             crate::naming::LineageOp::Preserve => Birth::Preserved,
-            _ => Birth::Fresh,
+            crate::naming::LineageOp::Create
+            | crate::naming::LineageOp::Split
+            | crate::naming::LineageOp::Merge
+            | crate::naming::LineageOp::Retire => Birth::Fresh,
         };
         Ok((PersistentName::minted(name), born))
     }
@@ -100,8 +103,13 @@ impl Tx {
             Some(cell) => {
                 let record = crate::naming::Record::decode(&cell)?;
                 let current = self.naming().record(name)?;
-                match (record.live, current.live, record.holder) {
-                    (false, false, NameHolder::Entity(entity)) => Some(entity),
+                match (record.state, current.state.is_live()) {
+                    (
+                        NameState::Retired {
+                            last_holder: NameHolder::Entity(entity),
+                        },
+                        false,
+                    ) => Some(entity),
                     _ => None,
                 }
             }

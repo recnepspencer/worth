@@ -44,7 +44,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
             .get_ident()
             .ok_or_else(|| Error::new_spanned(field, "name one field"))?;
         let constant = constant(ident);
-        Ok(quote!(<#on>::#constant.index() as u16))
+        Ok(quote!(<#on>::#constant.position()))
     };
     let fields =
         |entry: &Entry| -> Result<Vec<TokenStream>> { entry.names()?.iter().map(field).collect() };

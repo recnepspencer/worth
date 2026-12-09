@@ -23,7 +23,7 @@ use crate::graph::paged::Paged;
 use crate::graph::slot::Slot;
 use crate::graph::source::SourceState;
 
-use crate::obligation::ObligationTable;
+use crate::graph::obligation::ObligationTable;
 use crate::time::Tick;
 
 pub(crate) struct Branch<K, V, R, N>

@@ -15,7 +15,6 @@ use super::fault::signal;
 use super::heads::{BranchDerived, DerivedHeads};
 use super::parts::ColdParts;
 use super::state::DerivedState;
-use crate::git::CommitGraph;
 use crate::pages::{put_tree, take_tree, Incoming, Outgoing, TreeWire};
 use crate::rows::{RowSpace, REPOINTED};
 use crate::Error;
@@ -61,20 +60,20 @@ pub(crate) fn take_heads(
     Ok(DerivedHeads::from_entries(entries))
 }
 
-/// `heads` with every live graph moved onto its head's rows as `graph`
-/// (the checkpoint's cold commits) holds them, standing on the parts tree
+/// `heads` with every live graph moved onto its head's rows as `rows_of`
+/// (the checkpoint's cold commits) answers them, standing on the parts tree
 /// `flushed` (the heads the checkpoint persisted) records for it; cold
 /// entries stay as they are, now linked from the new manifest.
 pub(crate) fn repointed(
     heads: &DerivedHeads,
-    graph: &CommitGraph,
+    rows_of: impl Fn(CommitId) -> Result<RowSpace, Error>,
     flushed: &DerivedHeads,
 ) -> Result<DerivedHeads, Error> {
     let mut entries = Vec::new();
     for (branch, entry) in heads.entries() {
         let entry = match entry {
             BranchDerived::Live { head, state } => {
-                let mut state = repoint(state.clone(), &graph.get(*head)?.snapshot.rows)?;
+                let mut state = repoint(state.clone(), &rows_of(*head)?)?;
                 if let Some(BranchDerived::Cold { parts, .. }) = flushed.entry(*branch) {
                     let base = (parts.tree.clone(), PTree::new(HeapNodeStore::new()));
                     state.stand_on(Some(base), Vec::new());

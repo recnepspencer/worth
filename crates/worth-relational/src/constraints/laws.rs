@@ -7,9 +7,8 @@ use std::collections::BTreeSet;
 
 use worth_id::EntityId;
 
-use super::graph::{in_range, out_range, require, sources, targets, Edge};
 use crate::indexes::component_of;
-use crate::rows::Draft;
+use crate::rows::{in_range, out_range, require, sources, targets, Draft, Edge};
 use crate::schema::{RelationDecl, Schema};
 use crate::{Error, GraphLaw};
 
@@ -44,7 +43,7 @@ pub(crate) fn check_added_edge(
         return Err(refuse(GraphLaw::SamePartition, edge.from));
     }
     check_cardinality(decl, draft, edge)?;
-    if decl.symmetric && !draft.contains(&super::graph::out_key(edge.to, edge.kind, edge.from))? {
+    if decl.symmetric && !draft.contains(&crate::rows::out_key(edge.to, edge.kind, edge.from))? {
         return Err(refuse(GraphLaw::Symmetry, edge.to));
     }
     if decl.acyclic && edge.from != edge.to && reaches(draft, edge.kind, edge.to, edge.from)? {
@@ -85,7 +84,7 @@ pub(crate) fn check_removed_edge(
     edge: Edge,
 ) -> Result<(), Error> {
     let decl = schema.relation(edge.kind)?;
-    if decl.symmetric && draft.contains(&super::graph::out_key(edge.to, edge.kind, edge.from))? {
+    if decl.symmetric && draft.contains(&crate::rows::out_key(edge.to, edge.kind, edge.from))? {
         return Err(refuse(GraphLaw::Symmetry, edge.to));
     }
     Ok(())
@@ -121,7 +120,7 @@ pub(crate) fn check_reachability(
         };
         if decl.to != entity.table()
             || entity.table() == root
-            || super::graph::locate(draft, entity)?.is_none()
+            || crate::rows::locate(draft, entity)?.is_none()
         {
             continue;
         }
@@ -130,7 +129,7 @@ pub(crate) fn check_reachability(
         let mut rooted = false;
         while let Some(at) = todo.pop() {
             for source in sources(draft, at, decl.kind)? {
-                if source.table() == root && super::graph::locate(draft, source)?.is_some() {
+                if source.table() == root && crate::rows::locate(draft, source)?.is_some() {
                     rooted = true;
                     break;
                 }

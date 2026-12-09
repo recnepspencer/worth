@@ -10,7 +10,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_value::PersistentNameId;
 
 use super::merge::{ConflictKind, MergeConflict, Resolutions, Side};
-use crate::naming::{holder_key, is_lineage_row, lineage_key, LineageOp, NameHolder, Record};
+use crate::naming::{
+    holder_key, is_lineage_row, lineage_key, lineage_record, live_on, LineageOp, NameHolder,
+    NameState, Record,
+};
 use crate::rows::{Cell, Draft, NameHolderRow, RowKey, RowSpace};
 use crate::Error;
 
@@ -29,14 +32,18 @@ pub(crate) fn reconcile_holders(
     for (key, after) in written.iter().filter(|(key, _)| is_lineage_row(key)) {
         if let Some(row) = target.get(key)? {
             let old = Record::decode(row.cell())?;
-            if let Some(index) = holder_key(old.holder).filter(|_| old.live) {
+            if let NameState::Live { holder } = old.state
+                && let Some(index) = holder_key(holder)
+            {
                 release(rows, index, old.name)?;
             }
         }
         if let Some(after) = after {
             let new = Record::decode(after)?;
-            if let Some(index) = holder_key(new.holder).filter(|_| new.live) {
-                let claim = claims.entry(index).or_insert((new.holder, BTreeSet::new()));
+            if let NameState::Live { holder } = new.state
+                && let Some(index) = holder_key(holder)
+            {
+                let claim = claims.entry(index).or_insert((holder, BTreeSet::new()));
                 claim.1.insert(new.name);
             }
         }
@@ -79,16 +86,6 @@ pub(crate) fn reconcile_holders(
     Ok(conflicts)
 }
 
-fn record(rows: &mut Draft, name: PersistentNameId) -> Result<Option<Record>, Error> {
-    rows.get(&lineage_key(name))?
-        .map(|cell| Record::decode(&cell))
-        .transpose()
-}
-
-fn live_on(rows: &mut Draft, name: PersistentNameId, holder: NameHolder) -> Result<bool, Error> {
-    Ok(record(rows, name)?.is_some_and(|record| record.live && record.holder == holder))
-}
-
 /// Clears index row `index` if it still points at `name`.
 fn release(rows: &mut Draft, index: RowKey, name: PersistentNameId) -> Result<(), Error> {
     match rows.get(&index)? {
@@ -99,26 +96,11 @@ fn release(rows: &mut Draft, index: RowKey, name: PersistentNameId) -> Result<()
 
 /// Retires `name`, which lost its holder to another live name.
 fn retire(rows: &mut Draft, name: PersistentNameId, clock: u64) -> Result<(), Error> {
-    let Some(mut record) = record(rows, name)? else {
+    let Some(mut record) = lineage_record(rows, name)? else {
         return Err(Error::UnknownName(name));
     };
-    (record.op, record.live, record.retired) = (LineageOp::Retire, false, clock);
+    record.retire(LineageOp::Retire, clock);
     rows.put(lineage_key(name), record.cell())
-}
-
-/// The live name `holder` holds, by its index row.
-pub(crate) fn held_by(
-    rows: &mut Draft,
-    holder: NameHolder,
-) -> Result<Option<PersistentNameId>, Error> {
-    let Some(index) = holder_key(holder) else {
-        return Ok(None);
-    };
-    let Some(cell) = rows.get(&index)? else {
-        return Ok(None);
-    };
-    let name = NameHolderRow::decode(&cell)?.name;
-    Ok(live_on(rows, name, holder)?.then_some(name))
 }
 
 /// Settles live `name`, whose holder the merge left dead: the side that
@@ -135,7 +117,10 @@ pub(crate) fn settle_dead_name(
     (clock, reported): (u64, &BTreeSet<RowKey>),
 ) -> Result<Option<MergeConflict>, Error> {
     let key = lineage_key(name);
-    let Some(live) = record(rows, name)?.filter(|record| record.live) else {
+    let Some(record) = lineage_record(rows, name)? else {
+        return Ok(None);
+    };
+    let NameState::Live { holder } = record.state else {
         return Ok(None);
     };
     if reported.contains(&key) {
@@ -143,10 +128,7 @@ pub(crate) fn settle_dead_name(
     }
     let named = |side: &RowSpace| -> Result<bool, Error> {
         Ok(match side.get(&key)? {
-            Some(row) => {
-                let record = Record::decode(row.cell())?;
-                record.live && record.holder == live.holder
-            }
+            Some(row) => Record::decode(row.cell())?.state == NameState::Live { holder },
             None => false,
         })
     };
@@ -162,7 +144,7 @@ pub(crate) fn settle_dead_name(
         }));
     }
     retire(rows, name, clock)?;
-    match holder_key(live.holder) {
+    match holder_key(holder) {
         Some(index) => release(rows, index, name).map(|()| None),
         None => Ok(None),
     }

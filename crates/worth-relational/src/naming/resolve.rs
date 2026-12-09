@@ -12,7 +12,7 @@ use worth_id::EntityId;
 use worth_value::PersistentNameId;
 
 use super::name::{NameHolder, NameKind};
-use super::record::Record;
+use super::record::{NameState, Record};
 use crate::Error;
 
 /// Which of a name's live descendants a resolution selects.
@@ -75,7 +75,7 @@ pub(crate) fn resolve_raw<S: LineageSource>(
     if record.kind != kind || !source.visible(&record)? {
         return Ok(None);
     }
-    if record.live {
+    if record.state.is_live() {
         return Ok(Some(ResolvedName::Exact((held, record))));
     }
     let retired = record.retired;
@@ -90,7 +90,7 @@ pub(crate) fn resolve_raw<S: LineageSource>(
         let Some(found) = source.record(next)? else {
             continue;
         };
-        if !found.live {
+        if !found.state.is_live() {
             frontier.extend(found.successors.iter().copied());
         } else if source.visible(&found)? {
             candidates.push((next, found));
@@ -113,11 +113,13 @@ pub(crate) fn resolve_raw<S: LineageSource>(
             chosen.push(candidate.clone());
         }
     }
-    Ok(Some(match (selection, chosen.len()) {
-        (_, 1) => ResolvedName::Exact(chosen.into_iter().next().expect("one candidate")),
-        (NameSelection::AllDescendants, _) => ResolvedName::Plural(chosen),
-        _ => ResolvedName::Ambiguous { candidates },
-    }))
+    Ok(Some(
+        match (selection, <[Candidate; 1]>::try_from(chosen)) {
+            (_, Ok([only])) => ResolvedName::Exact(only),
+            (NameSelection::AllDescendants, Err(chosen)) => ResolvedName::Plural(chosen),
+            _ => ResolvedName::Ambiguous { candidates },
+        },
+    ))
 }
 
 /// Whether a candidate's holder is, or touches, one of `carriers`: an
@@ -128,7 +130,7 @@ fn touches<S: LineageSource>(
     record: &Record,
     carriers: &[EntityId],
 ) -> Result<bool, S::Fault> {
-    match record.holder {
+    match record.state.holder() {
         NameHolder::Entity(entity) => Ok(carriers.contains(&entity)),
         NameHolder::Relation(edge) => {
             Ok(carriers.contains(&edge.from()) || carriers.contains(&edge.to()))
@@ -138,8 +140,9 @@ fn touches<S: LineageSource>(
                 let Some(found) = source.record(*member)? else {
                     continue;
                 };
-                if let NameHolder::Entity(entity) = found.holder
-                    && found.live
+                if let NameState::Live {
+                    holder: NameHolder::Entity(entity),
+                } = found.state
                     && carriers.contains(&entity)
                     && source.visible(&found)?
                 {
@@ -156,7 +159,7 @@ pub(crate) fn typed<K: NameKind>(
     resolved: ResolvedName<Candidate>,
 ) -> Result<ResolvedName<K::Target>, Error> {
     let target = |(name, record): Candidate| {
-        K::target(name, record.holder).ok_or(Error::Corrupt("lineage holder kind"))
+        K::target(name, record.state.holder()).ok_or(Error::Corrupt("lineage holder kind"))
     };
     let all = |candidates: Vec<Candidate>| -> Result<Vec<K::Target>, Error> {
         candidates.into_iter().map(target).collect()

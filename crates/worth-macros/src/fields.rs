@@ -49,8 +49,12 @@ pub(crate) fn named_fields(input: &DeriveInput, what: &str) -> Result<Vec<Field>
         .into_iter()
         .map(|field| {
             check_scalar(&field.ty)?;
+            let ident = field
+                .ident
+                .clone()
+                .ok_or_else(|| Error::new(field.span(), format!("a {what} names its fields")))?;
             Ok(Field {
-                ident: field.ident.clone().expect("named field"),
+                ident,
                 ty: field.ty.clone(),
                 vis: field.vis.clone(),
                 attrs: Attrs::parse(&field.attrs, field.span())?,
@@ -93,6 +97,18 @@ pub(crate) fn check_scalar(ty: &Type) -> Result<()> {
         Type::Tuple(tuple) => tuple.elems.iter().try_for_each(check_scalar),
         Type::Group(group) => check_scalar(&group.elem),
         Type::Paren(paren) => check_scalar(&paren.elem),
+        Type::FnPtr(_)
+        | Type::ImplTrait(_)
+        | Type::Infer(_)
+        | Type::Macro(_)
+        | Type::Never(_)
+        | Type::Ptr(_)
+        | Type::Reference(_)
+        | Type::Slice(_)
+        | Type::TraitObject(_)
+        | Type::Verbatim(_) => Ok(()),
+        // `Type` is non-exhaustive: a form syn adds later holds no field
+        // type this policy knows to refuse.
         _ => Ok(()),
     }
 }
@@ -124,7 +140,7 @@ pub(crate) fn position(fields: &[Field], name: &syn::Path) -> Result<u16> {
         .get_ident()
         .and_then(|ident| fields.iter().position(|field| field.ident == *ident));
     match found {
-        Some(index) => Ok(index as u16),
+        Some(index) => declared_index(index, name.span()),
         None => {
             let known: Vec<_> = fields.iter().map(|field| persisted(&field.ident)).collect();
             Err(Error::new(
@@ -137,6 +153,20 @@ pub(crate) fn position(fields: &[Field], name: &syn::Path) -> Result<u16> {
             ))
         }
     }
+}
+
+/// The `u16` position a declaration records for field `index`, refusing a
+/// row with more fields than that position can address.
+pub(crate) fn declared_index(index: usize, span: proc_macro2::Span) -> Result<u16> {
+    u16::try_from(index).map_err(|_| {
+        Error::new(
+            span,
+            format!(
+                "field {index} is past the {} fields a row can declare",
+                u16::MAX
+            ),
+        )
+    })
 }
 
 /// `impl WorthRow` plus one typed `FieldRef` constant per field.
@@ -158,12 +188,13 @@ pub(crate) fn emit_row(
         decls.push(quote_spanned! {field_ty.span()=>
             ::worth_query_decl::FieldDecl::of::<#field_ty>(#field_name) #sensitive
         });
-        let (vis, handle, index) = (&field.vis, constant(&field.ident), index as u16);
+        let (vis, handle) = (&field.vis, constant(&field.ident));
+        let declared = declared_index(index, field.ident.span())?;
         let ident = &field.ident;
-        reads.push(quote!(#ident: slots.field(#index as usize)?));
+        reads.push(quote!(#ident: slots.field(#index)?));
         handles.push(quote! {
             #vis const #handle: ::worth_query_decl::FieldRef<#ty, #field_ty> =
-                ::worth_query_decl::FieldRef::new(#index);
+                ::worth_query_decl::FieldRef::new(#declared);
         });
     }
     let idents: Vec<_> = fields.iter().map(|field| &field.ident).collect();

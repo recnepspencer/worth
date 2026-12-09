@@ -88,10 +88,10 @@ impl<const N: usize> FieldType for BoundedString<N> {
     }
 
     fn from_value(value: &Value) -> Result<Self, Error> {
-        match value {
-            Value::Text(text) => Self::new(text.clone()),
-            other => Err(kind_mismatch(ValueKind::Text, other)),
-        }
+        let Value::Text(text) = value else {
+            return Err(kind_mismatch(ValueKind::Text, value));
+        };
+        Self::new(text.clone())
     }
 }
 
@@ -155,9 +155,9 @@ impl<const N: usize> FieldType for InlineBytes<N> {
     }
 
     fn from_value(value: &Value) -> Result<Self, Error> {
-        match value {
-            Value::Bytes(bytes) => Ok(Self::bounded(bytes.clone())?),
-            other => Err(kind_mismatch(ValueKind::Bytes, other)),
-        }
+        let Value::Bytes(bytes) = value else {
+            return Err(kind_mismatch(ValueKind::Bytes, value));
+        };
+        Ok(Self::bounded(bytes.clone())?)
     }
 }

@@ -117,7 +117,12 @@ verus_scan_method! {
     }
     decreases { self.entries@.len() - i, }
     step {
-        if self.entries[i].pin_id == pin_id {
+        // `i < len`; a missing entry matches nothing.
+        let matches_pin = match self.entries.get(i) {
+            Some(entry) => entry.pin_id == pin_id,
+            None => false,
+        };
+        if matches_pin {
             return Some(i);
         }
         i += 1;
@@ -143,8 +148,12 @@ verus_scan_method! {
     }
     decreases { self.entries@.len() - i, }
     step {
-        let entry = self.entries[i];
-        if entry.root_id == root_id && !matches!(entry.state, PinLifecycleState::Expired) {
+        // `i < len`; a missing entry reads as protecting, failing closed.
+        let protects = match self.entries.get(i) {
+            Some(entry) => entry.root_id == root_id && !matches!(entry.state, PinLifecycleState::Expired),
+            None => true,
+        };
+        if protects {
             return true;
         }
         i += 1;
@@ -169,7 +178,12 @@ verus_method! {
             Some(idx) => idx,
             None => return false,
         };
-        if !matches!(self.entries[idx].state, PinLifecycleState::Expired) {
+        // `find_index` keeps `idx < len`; a missing entry is not forgotten.
+        let expired = match self.entries.get(idx) {
+            Some(entry) => matches!(entry.state, PinLifecycleState::Expired),
+            None => false,
+        };
+        if !expired {
             return false;
         }
         self.entries.remove(idx);
@@ -210,7 +224,11 @@ pub(super) trait VecSetExt<T> {
 
 #[cfg(not(verus_keep_ghost))]
 impl<T> VecSetExt<T> for Vec<T> {
+    /// Verus proves every caller's `index < len` (vstd's `Vec::set`
+    /// requires it), so the out-of-range case is never reached.
     fn set(&mut self, index: usize, value: T) {
-        self[index] = value;
+        if let Some(slot) = self.get_mut(index) {
+            *slot = value;
+        }
     }
 }

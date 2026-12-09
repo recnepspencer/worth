@@ -78,7 +78,11 @@ verus_loop_fn! {
     decreases { len - step, }
     step {
         let at = position(hand, step, len);
-        let entry = entries[at];
+        // `position` keeps `at < len`; a missing frame reads as pinned.
+        let entry = match entries.get(at) {
+            Some(entry) => *entry,
+            None => ClockEntry { pinned: true, referenced: false, protected: false },
+        };
         if !entry.pinned {
             if entry.referenced {
                 entries.set(at, ClockEntry { pinned: false, referenced: false, protected: true });
@@ -121,7 +125,12 @@ verus_loop_fn! {
     decreases { len - step, }
     step {
         let at = position(hand, step, len);
-        if !entries[at].pinned {
+        // `position` keeps `at < len`; a missing frame reads as pinned.
+        let pinned = match entries.get(at) {
+            Some(entry) => entry.pinned,
+            None => true,
+        };
+        if !pinned {
             return ClockProbe { victim: Some(at), probes: step + 1 };
         }
         step += 1;

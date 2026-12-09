@@ -3,6 +3,7 @@
 use std::io;
 
 use sha2::{Digest, Sha256};
+use worth_id::usize_to_u64;
 
 use crate::blob::lease::{lease_name, LeaseRecord};
 use crate::blob::object::ObjectRecord;
@@ -60,7 +61,7 @@ impl BlobWriter {
 
     /// Bytes accepted so far.
     pub fn len(&self) -> u64 {
-        self.durable_len + self.buffer.len() as u64
+        self.durable_len + usize_to_u64(self.buffer.len())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -75,9 +76,10 @@ impl BlobWriter {
     /// Appends `bytes`, storing every chunk that fills.
     pub fn push(&mut self, mut bytes: &[u8]) -> Result<(), Error> {
         while !bytes.is_empty() {
-            let take = (CHUNK_BYTES - self.buffer.len()).min(bytes.len());
-            self.buffer.extend_from_slice(&bytes[..take]);
-            bytes = &bytes[take..];
+            let room = CHUNK_BYTES - self.buffer.len();
+            let (fits, rest) = bytes.split_at_checked(room).unwrap_or((bytes, &[]));
+            self.buffer.extend_from_slice(fits);
+            bytes = rest;
             if self.buffer.len() == CHUNK_BYTES {
                 self.store_chunk()?;
             }
@@ -103,7 +105,7 @@ impl BlobWriter {
             open.pending.push(id);
         }
         let name = fanout_name(CHUNKS_DIR, &id);
-        if inner.media.stat(&name)? != Some(chunk.len() as u64) {
+        if inner.media.stat(&name)? != Some(usize_to_u64(chunk.len())) {
             inner.media.atomic_replace(&name, &chunk)?;
         }
         let mut chunks = self.chunks.clone();
@@ -112,7 +114,7 @@ impl BlobWriter {
             lease: self.lease,
             created_epoch: inner.epoch,
             chunks,
-            len: self.durable_len + chunk.len() as u64,
+            len: self.durable_len + usize_to_u64(chunk.len()),
         };
         // The lease record is rewritten only while the lease is still open
         // (under the lock an abort takes), so an aborted lease never
@@ -126,7 +128,7 @@ impl BlobWriter {
             })?;
         inner
             .media
-            .atomic_replace(&lease_name(self.lease), &record.encode())?;
+            .atomic_replace(&lease_name(self.lease), &record.encode()?)?;
         open.pending.retain(|pending| *pending != id);
         self.hasher.update(&chunk);
         self.chunks.clone_from(&record.chunks);
@@ -160,7 +162,7 @@ impl BlobWriter {
                 len: self.durable_len,
                 chunks: self.chunks.clone(),
             };
-            inner.media.atomic_replace(&name, &record.encode())?;
+            inner.media.atomic_replace(&name, &record.encode()?)?;
         }
         state.young.insert(blob);
         state.leases.remove(&self.lease);

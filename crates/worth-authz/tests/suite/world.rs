@@ -143,7 +143,7 @@ impl FactReader for FactWorld {
                 u64::from(entity.table().get()) == scope.get()
                     || self.relations.iter().any(|(_, _, to)| *to == entity)
             }
-            _ => false,
+            GrantTarget::Entity(_) | GrantTarget::Scope(_) | GrantTarget::Branch(_) => false,
         })
     }
 }

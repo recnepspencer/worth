@@ -25,19 +25,97 @@ pub const MAX_SLICE_QUANTUM: u64 = 4_096;
 /// The cost contract version bound into evaluation results.
 pub(crate) const COST_CONTRACT: &str = "worth-expression-cost-v1";
 
-const LOGICAL: [Resource; 6] = [
-    Resource::SemanticWork,
-    Resource::VisitedElements,
-    Resource::InputBytes,
-    Resource::OutputBytes,
-    Resource::ScratchBytes,
-    Resource::RetainedConsumptionBytes,
-];
+/// One logically metered resource.
+#[derive(Debug, Clone, Copy)]
+enum Lane {
+    Work,
+    Visited,
+    Input,
+    Output,
+    Scratch,
+    Retained,
+}
+
+impl Lane {
+    const ALL: [Self; 6] = [
+        Self::Work,
+        Self::Visited,
+        Self::Input,
+        Self::Output,
+        Self::Scratch,
+        Self::Retained,
+    ];
+
+    fn resource(self) -> Resource {
+        match self {
+            Self::Work => Resource::SemanticWork,
+            Self::Visited => Resource::VisitedElements,
+            Self::Input => Resource::InputBytes,
+            Self::Output => Resource::OutputBytes,
+            Self::Scratch => Resource::ScratchBytes,
+            Self::Retained => Resource::RetainedConsumptionBytes,
+        }
+    }
+
+    /// The lane metering `resource`; `None` for resources other phases
+    /// meter.
+    fn of(resource: Resource) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|lane| lane.resource() == resource)
+    }
+}
+
+/// One amount per lane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+struct Ledger {
+    work: u64,
+    visited: u64,
+    input: u64,
+    output: u64,
+    scratch: u64,
+    retained: u64,
+}
+
+impl Ledger {
+    fn from_lanes(amount: impl Fn(Lane) -> u64) -> Self {
+        Self {
+            work: amount(Lane::Work),
+            visited: amount(Lane::Visited),
+            input: amount(Lane::Input),
+            output: amount(Lane::Output),
+            scratch: amount(Lane::Scratch),
+            retained: amount(Lane::Retained),
+        }
+    }
+
+    fn get(&self, lane: Lane) -> u64 {
+        match lane {
+            Lane::Work => self.work,
+            Lane::Visited => self.visited,
+            Lane::Input => self.input,
+            Lane::Output => self.output,
+            Lane::Scratch => self.scratch,
+            Lane::Retained => self.retained,
+        }
+    }
+
+    fn slot(&mut self, lane: Lane) -> &mut u64 {
+        match lane {
+            Lane::Work => &mut self.work,
+            Lane::Visited => &mut self.visited,
+            Lane::Input => &mut self.input,
+            Lane::Output => &mut self.output,
+            Lane::Scratch => &mut self.scratch,
+            Lane::Retained => &mut self.retained,
+        }
+    }
+}
 
 /// Logical and physical cost of one evaluation, cumulative across slices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct ExpressionCost {
-    logical: [u64; 6],
+    logical: Ledger,
     reads: u64,
     calls: u64,
     comparisons: u64,
@@ -49,10 +127,7 @@ pub struct ExpressionCost {
 impl ExpressionCost {
     /// Logical use of `resource`; zero for resources evaluation does not meter.
     pub fn used(&self, resource: Resource) -> u64 {
-        LOGICAL
-            .iter()
-            .position(|metered| *metered == resource)
-            .map_or(0, |index| self.logical[index])
+        Lane::of(resource).map_or(0, |lane| self.logical.get(lane))
     }
 
     /// Operand, field, local, and element reads.
@@ -89,7 +164,7 @@ impl ExpressionCost {
 
 #[derive(Debug, Clone)]
 pub(crate) struct EvaluationMeter {
-    limits: [u64; 6],
+    limits: Ledger,
     cost: ExpressionCost,
     /// Work units left in the current slice.
     slice: u64,
@@ -100,7 +175,7 @@ pub(crate) struct EvaluationMeter {
 impl EvaluationMeter {
     pub(crate) fn new(profile: &ExpressionProfile) -> Self {
         Self {
-            limits: LOGICAL.map(|resource| profile.limit(resource)),
+            limits: Ledger::from_lanes(|lane| profile.limit(lane.resource())),
             cost: ExpressionCost::default(),
             slice: 0,
             fresh: false,
@@ -118,14 +193,15 @@ impl EvaluationMeter {
         self.cost
     }
 
-    fn charge(&mut self, index: usize, units: u64) -> ExpressionResult<()> {
-        let used = self.cost.logical[index].checked_add(units);
-        match used {
-            Some(used) if used <= self.limits[index] => {
-                self.cost.logical[index] = used;
+    fn charge(&mut self, lane: Lane, units: u64) -> ExpressionResult<()> {
+        let limit = self.limits.get(lane);
+        let slot = self.cost.logical.slot(lane);
+        match slot.checked_add(units) {
+            Some(used) if used <= limit => {
+                *slot = used;
                 Ok(())
             }
-            _ => Err(Error::resource(LOGICAL[index], self.limits[index])),
+            _ => Err(Error::resource(lane.resource(), limit)),
         }
     }
 
@@ -136,7 +212,7 @@ impl EvaluationMeter {
         if units > self.slice && !self.fresh {
             return Ok(Poll::Pending);
         }
-        self.charge(0, units)?;
+        self.charge(Lane::Work, units)?;
         self.slice = self.slice.saturating_sub(units);
         self.fresh = false;
         Ok(Poll::Ready(()))
@@ -146,8 +222,9 @@ impl EvaluationMeter {
     /// cost is known before it starts. The whole charge is checked against the
     /// limit first, so a denial never depends on where slices end.
     pub(crate) fn prepay(&mut self, owed: &mut u64) -> ExpressionResult<Poll<()>> {
-        if self.cost.logical[0].saturating_add(*owed) > self.limits[0] {
-            return Err(Error::resource(LOGICAL[0], self.limits[0]));
+        let limit = self.limits.get(Lane::Work);
+        if self.cost.logical.get(Lane::Work).saturating_add(*owed) > limit {
+            return Err(Error::resource(Resource::SemanticWork, limit));
         }
         while *owed > 0 {
             let units = (*owed).min(self.slice.max(1)).min(MAX_SLICE_QUANTUM);
@@ -160,31 +237,31 @@ impl EvaluationMeter {
     }
 
     pub(crate) fn visit(&mut self, elements: u64) -> ExpressionResult<()> {
-        self.charge(1, elements)
+        self.charge(Lane::Visited, elements)
     }
 
     pub(crate) fn input(&mut self, bytes: u64) -> ExpressionResult<()> {
-        self.charge(2, bytes)
+        self.charge(Lane::Input, bytes)
     }
 
     pub(crate) fn output(&mut self, bytes: u64) -> ExpressionResult<()> {
-        self.charge(3, bytes)
+        self.charge(Lane::Output, bytes)
     }
 
     /// Charges an allocation of `bytes` before it is made.
     pub(crate) fn allocate(&mut self, bytes: u64) -> ExpressionResult<()> {
-        self.charge(4, bytes)?;
+        self.charge(Lane::Scratch, bytes)?;
         self.cost.allocations += 1;
         Ok(())
     }
 
     /// Charges scratch that grows an allocation already counted.
     pub(crate) fn scratch(&mut self, bytes: u64) -> ExpressionResult<()> {
-        self.charge(4, bytes)
+        self.charge(Lane::Scratch, bytes)
     }
 
     pub(crate) fn retain(&mut self, bytes: u64) -> ExpressionResult<()> {
-        self.charge(5, bytes)
+        self.charge(Lane::Retained, bytes)
     }
 
     pub(crate) fn read(&mut self) {

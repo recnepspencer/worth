@@ -49,34 +49,54 @@ verus! {
 }
 
 verus_fn! {
-    /// The dependents of node `at`, read through its page.
-    pub(crate) fn paged_get(entries: &Paged<Paged<usize>>, at: usize) -> (entry: &Paged<usize>);
+    /// The dependents of node `at`, read through its page. `paged` places
+    /// every entry below the length, so the read always finds one.
+    pub(crate) fn paged_get(entries: &Paged<Paged<usize>>, at: usize) -> (entry: Option<&Paged<usize>>);
     requires { paged(*entries), at < entries@.len(), }
-    ensures { *entry == entries@[at as int], }
+    ensures { entry matches Some(found) && *found == entries@[at as int], }
     body {
-        let table = &entries.tables[at / TABLE];
-        let page = &table[at % TABLE / PAGE];
-        &page[at % PAGE]
+        match entries.tables.get(at / TABLE) {
+            Some(table) => match table.get(at % TABLE / PAGE) {
+                Some(page) => page.get(at % PAGE),
+                None => None,
+            },
+            None => None,
+        }
     }
 }
 
 verus_fn! {
-    /// Dependent `at` of one node, read through its page.
-    pub(crate) fn paged_at(entries: &Paged<usize>, at: usize) -> (entry: usize);
-    requires { paged(*entries), at < entries@.len(), }
-    ensures { entry == entries@[at as int], }
+    /// Dependent `at` of one node's dependents, read through its page.
+    pub(crate) fn paged_at(entries: Option<&Paged<usize>>, at: usize) -> (entry: usize);
+    requires { entries matches Some(found) && paged(*found) && at < found@.len(), }
+    ensures { entries matches Some(found) && entry == found@[at as int], }
     body {
-        let pages = &entries.tables[at / TABLE];
-        let block = &pages[at % TABLE / PAGE];
-        block[at % PAGE]
+        // The precondition places entry `at`; the zero fallbacks are never
+        // taken.
+        match entries {
+            Some(entries) => match entries.tables.get(at / TABLE) {
+                Some(pages) => match pages.get(at % TABLE / PAGE) {
+                    Some(block) => block.get(at % PAGE).copied().unwrap_or(0),
+                    None => 0,
+                },
+                None => 0,
+            },
+            None => 0,
+        }
     }
 }
 
 verus_fn! {
-    /// How many dependents one node has.
-    pub(crate) fn paged_len(entries: &Paged<usize>) -> (len: usize);
-    ensures { len == entries@.len(), }
+    /// How many dependents one node has; none for a node not read.
+    pub(crate) fn paged_len(entries: Option<&Paged<usize>>) -> (len: usize);
+    ensures {
+        entries matches Some(found) ==> len == found@.len(),
+        entries is None ==> len == 0,
+    }
     body {
-        entries.len
+        match entries {
+            Some(entries) => entries.len,
+            None => 0,
+        }
     }
 }

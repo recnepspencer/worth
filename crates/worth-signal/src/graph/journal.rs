@@ -16,9 +16,9 @@ use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 use crate::graph::branch::Scratch;
 use crate::graph::dependency::Dep;
 use crate::graph::memo::TierTwoCache;
+use crate::graph::obligation::ObligationTable;
 use crate::graph::slot::ChangeStamps;
 use crate::graph::Graph;
-use crate::obligation::ObligationTable;
 use crate::time::{TemporalState, Tick};
 use crate::Error;
 
@@ -92,11 +92,14 @@ where
     }
 
     /// Journals `node` as it stands, before the settlement changes it.
+    /// Only live nodes are settled, so the slot is always found.
     pub(crate) fn touch(&mut self, node: usize) {
         if !self.branch.scratch.journaling {
             return;
         }
-        let slot = &self.branch.slots[node];
+        let Some(slot) = self.branch.slots.get(node) else {
+            return;
+        };
         let undo = Undo {
             node,
             stamps: slot.stamps,
@@ -133,28 +136,38 @@ where
         result
     }
 
+    /// Puts back what `undo` journaled. A journaled node was touched while
+    /// live, so each slot lookup finds it.
     fn restore(&mut self, undo: Undo<K, V>) {
         let node = undo.node;
         if let Some(prior) = undo.deps {
-            let current = Arc::clone(&self.branch.slots[node].deps);
+            let current = self
+                .branch
+                .slots
+                .get(node)
+                .map(|slot| Arc::clone(&slot.deps))
+                .unwrap_or_default();
             let prior = match prior {
                 Prior::Owned(deps) => Arc::new(deps),
                 Prior::Shared(deps) => deps,
             };
             self.reindex(node, &current, &prior);
-            self.branch.slots.get_mut(node).deps = prior;
+            if let Some(slot) = self.branch.slots.get_mut(node) {
+                slot.deps = prior;
+            }
         }
         self.retime(node, undo.wake);
-        let slot = self.branch.slots.get_mut(node);
-        slot.stamps = undo.stamps;
-        slot.evaluated = undo.evaluated;
-        slot.held = undo.held;
-        slot.timing = undo.timing;
-        if let Some(value) = undo.value {
-            slot.value = value;
-        }
-        if let Some(anchor) = undo.anchor {
-            slot.anchor = anchor;
+        if let Some(slot) = self.branch.slots.get_mut(node) {
+            slot.stamps = undo.stamps;
+            slot.evaluated = undo.evaluated;
+            slot.held = undo.held;
+            slot.timing = undo.timing;
+            if let Some(value) = undo.value {
+                slot.value = value;
+            }
+            if let Some(anchor) = undo.anchor {
+                slot.anchor = anchor;
+            }
         }
         self.branch.marks.set(node, undo.marked);
         if undo.marked && self.schema.is_eager(node) {

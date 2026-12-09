@@ -25,7 +25,7 @@ pub(super) fn race(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
     let choose = |sim: &mut Sim| -> Vec<Act> {
         (0..sim.rng.range(1, 2))
             .map(|_| Act::Put {
-                entity: *sim.rng.pick(&cells),
+                entity: *sim.rng.pick(&cells).expect("a pick from a non-empty pool"),
                 aspect: VALUE,
                 fields: cell_fields(sim, VALUE),
             })

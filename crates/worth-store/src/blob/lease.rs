@@ -34,18 +34,18 @@ pub(crate) fn parse_lease(file: &str) -> Option<LeaseId> {
 }
 
 impl LeaseRecord {
-    pub(crate) fn encode(&self) -> Vec<u8> {
+    pub(crate) fn encode(&self) -> Result<Vec<u8>, Error> {
         let mut writer = LeWriter::with_capacity(40 + 32 * self.chunks.len());
         writer
             .bytes(MAGIC)
             .u64(self.lease.get())
             .u32(self.created_epoch)
             .u64(self.len);
-        writer.u32(self.chunks.len() as u32);
+        writer.count(self.chunks.len())?;
         for chunk in &self.chunks {
             writer.bytes(chunk);
         }
-        writer.finish_with_crc()
+        Ok(writer.finish_with_crc())
     }
 
     pub(crate) fn decode(name: &str, bytes: &[u8]) -> Result<Self, Error> {

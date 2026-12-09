@@ -4,7 +4,6 @@
 //! kernel, which proves the cone walk's reads through it; growing and
 //! writing it live here.
 
-use std::ops::Index;
 use std::sync::Arc;
 
 pub(crate) use crate::kernel::Paged;
@@ -28,27 +27,34 @@ impl<T> Default for Paged<T> {
     }
 }
 
+impl<T> Paged<T> {
+    pub(crate) fn get(&self, at: usize) -> Option<&T> {
+        self.tables
+            .get(at / TABLE)?
+            .get(at % TABLE / PAGE)?
+            .get(at % PAGE)
+    }
+}
+
 impl<T: Clone> Paged<T> {
     pub(crate) fn len(&self) -> usize {
         self.len
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.len == 0
     }
 
     /// Appends `entry`, keeping every table and page but the last full.
     pub(crate) fn push(&mut self, entry: T) {
         let at = self.len;
         let tables = Arc::make_mut(&mut self.tables);
-        if at.is_multiple_of(TABLE) {
-            tables.push(Arc::new(Vec::new()));
+        match tables.last_mut() {
+            Some(table) if !at.is_multiple_of(TABLE) => {
+                let table = Arc::make_mut(table);
+                match table.last_mut() {
+                    Some(page) if !at.is_multiple_of(PAGE) => Arc::make_mut(page).push(entry),
+                    _ => table.push(page_of(entry)),
+                }
+            }
+            _ => tables.push(Arc::new(vec![page_of(entry)])),
         }
-        let table = Arc::make_mut(tables.last_mut().expect("a table"));
-        if at.is_multiple_of(PAGE) {
-            table.push(Arc::new(Vec::with_capacity(PAGE)));
-        }
-        Arc::make_mut(table.last_mut().expect("a page")).push(entry);
         self.len += 1;
     }
 
@@ -58,9 +64,11 @@ impl<T: Clone> Paged<T> {
         if self.len == 0 {
             return None;
         }
+        // Every entry below the length has its table and page, so a
+        // non-empty vector always has a last page.
         let tables = Arc::make_mut(&mut self.tables);
-        let table = Arc::make_mut(tables.last_mut().expect("a table"));
-        let page = Arc::make_mut(table.last_mut().expect("a page"));
+        let table = Arc::make_mut(tables.last_mut()?);
+        let page = Arc::make_mut(table.last_mut()?);
         let entry = page.pop();
         if page.is_empty() {
             table.pop();
@@ -77,24 +85,20 @@ impl<T: Clone> Paged<T> {
         let Some(last) = self.pop() else {
             return;
         };
-        if at < self.len {
-            *self.get_mut(at) = last;
+        if let Some(entry) = self.get_mut(at) {
+            *entry = last;
         }
     }
 
-    pub(crate) fn get(&self, at: usize) -> Option<&T> {
-        self.tables
-            .get(at / TABLE)?
-            .get(at % TABLE / PAGE)?
-            .get(at % PAGE)
-    }
-
     /// The entry at `at`, copying the directory, its table and its page
-    /// first if a fork shares them.
-    pub(crate) fn get_mut(&mut self, at: usize) -> &mut T {
-        let table = &mut Arc::make_mut(&mut self.tables)[at / TABLE];
-        let page = &mut Arc::make_mut(table)[at % TABLE / PAGE];
-        &mut Arc::make_mut(page)[at % PAGE]
+    /// first if a fork shares them; `None`, copying nothing, past the end.
+    pub(crate) fn get_mut(&mut self, at: usize) -> Option<&mut T> {
+        if at >= self.len {
+            return None;
+        }
+        let table = Arc::make_mut(&mut self.tables).get_mut(at / TABLE)?;
+        let page = Arc::make_mut(table).get_mut(at % TABLE / PAGE)?;
+        Arc::make_mut(page).get_mut(at % PAGE)
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
@@ -105,16 +109,9 @@ impl<T: Clone> Paged<T> {
     }
 }
 
-impl<T: Clone + PartialEq> Paged<T> {
-    pub(crate) fn contains(&self, entry: &T) -> bool {
-        self.iter().any(|candidate| candidate == entry)
-    }
-}
-
-impl<T> Index<usize> for Paged<T> {
-    type Output = T;
-
-    fn index(&self, at: usize) -> &T {
-        &self.tables[at / TABLE][at % TABLE / PAGE][at % PAGE]
-    }
+/// A fresh page holding `entry`, with room for a full page.
+fn page_of<T>(entry: T) -> Arc<Vec<T>> {
+    let mut page = Vec::with_capacity(PAGE);
+    page.push(entry);
+    Arc::new(page)
 }

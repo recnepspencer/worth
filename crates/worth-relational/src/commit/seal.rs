@@ -10,16 +10,17 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
-use worth_id::{BranchId, CommitId};
+use worth_id::{usize_to_u64, BranchId, CommitId};
 use worth_store::BlobStore;
 use worth_value::BlobRef;
 
 use super::authorized::authorize;
 use super::probes::SpatialProbe;
 use super::record::{Advance, CommitRecord, RootDelta};
+use super::settle::settle_derived;
 use super::stages::{check_effect_posture, discover_affected_scopes, CommitStage};
 use super::tx::Tx;
-use crate::derived::{settle_derived, DerivedReport, Target};
+use crate::derived::{DerivedReport, Target};
 use crate::git::{BranchRef, Snapshot};
 use crate::naming::settle_postures;
 use crate::rows::ReadSet;
@@ -136,5 +137,9 @@ pub(crate) fn seal(
 pub(crate) fn store_blob(blobs: &BlobStore, bytes: &[u8]) -> Result<BlobRef, Error> {
     let id = blobs.put(bytes)?;
     let content: [u8; 32] = Sha256::digest(bytes).into();
-    Ok(BlobRef::new(content, id.to_bytes(), bytes.len() as u64))
+    Ok(BlobRef::new(
+        content,
+        id.to_bytes(),
+        usize_to_u64(bytes.len()),
+    ))
 }

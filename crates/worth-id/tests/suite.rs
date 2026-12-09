@@ -1,3 +1,9 @@
+#![allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "tests assert on fixed fixtures; a panic is the failure report"
+)]
+
 use proptest::prelude::*;
 
 use worth_id::{

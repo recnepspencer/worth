@@ -7,11 +7,12 @@
 use std::sync::Arc;
 use std::task::Poll;
 
-use crate::error::ExpressionResult;
+use crate::error::{Error, ExpressionResult};
 use crate::program::Op;
 use crate::syntax::ComprehensionKind;
+use crate::width::usize_to_u64;
 
-use super::apply::parts;
+use super::invariant::Established;
 use super::machine::{Frame, Held, Machine};
 use super::paths::{ExpressionReadKind, Origin};
 use super::value::{Composite, ExpressionValue, Repr};
@@ -37,12 +38,12 @@ impl Machine {
     ) -> ExpressionResult<Poll<()>> {
         let mut iteration = match iteration {
             Some(iteration) => iteration,
-            None => self.begin(node),
+            None => self.begin(node)?,
         };
         if iteration.awaiting {
             iteration.awaiting = false;
-            let element = self.locals.pop().expect("the element is bound");
-            let result = self.pop();
+            let element = self.locals.pop().established("the element is bound")?;
+            let result = self.pop()?;
             if iteration.kind == ComprehensionKind::Map {
                 self.runtime.meter.scratch(8)?;
                 iteration.output.push(result.value);
@@ -58,53 +59,59 @@ impl Machine {
                     }
                     ComprehensionKind::All if !accepted => return self.decide(&iteration, false),
                     ComprehensionKind::Any if accepted => return self.decide(&iteration, true),
-                    _ => {}
+                    ComprehensionKind::Map
+                    | ComprehensionKind::Filter
+                    | ComprehensionKind::All
+                    | ComprehensionKind::Any => {}
                 }
             }
         }
-        if iteration.index == iteration.list.items.len() {
+        let index = iteration.index;
+        let Some(item) = iteration.list.items.get(index).cloned() else {
             return self.complete(*iteration);
-        }
+        };
         if self.runtime.meter.work(1)?.is_pending() {
             self.frames.push(Frame::Loop(node, Some(iteration)));
             return Ok(Poll::Pending);
         }
         self.runtime.meter.visit(1)?;
         self.runtime.meter.read();
-        let index = iteration.index;
         let origin = match &iteration.base.origin {
             Origin::Path(path) => {
-                let element =
-                    self.runtime
-                        .recorder
-                        .element(*path, index as u64, &mut self.runtime.meter)?;
+                let element = self.runtime.recorder.element(
+                    *path,
+                    usize_to_u64(index),
+                    &mut self.runtime.meter,
+                )?;
                 Origin::Path(element)
             }
-            Origin::Parts(parts) => parts[index].clone(),
+            Origin::Parts(parts) => parts.part(index)?,
             Origin::Computed => Origin::Computed,
         };
         self.locals.push(Held {
-            value: iteration.list.items[index].clone(),
+            value: item,
             origin,
         });
         iteration.index += 1;
         iteration.awaiting = true;
-        let body = self.node(node).children[1];
+        let &[_, body] = &*self.node(node)?.children else {
+            return Err(Error::invariant("comprehensions have a base and a body"));
+        };
         self.frames
             .extend([Frame::Loop(node, Some(iteration)), Frame::Eval(body)]);
         Ok(Poll::Ready(()))
     }
 
-    fn begin(&mut self, node: u32) -> Box<Iteration> {
-        let Op::Comprehension(kind) = self.node(node).op else {
-            unreachable!("loop frames belong to comprehensions");
+    fn begin(&mut self, node: u32) -> ExpressionResult<Box<Iteration>> {
+        let Op::Comprehension(kind) = self.node(node)?.op else {
+            return Err(Error::invariant("loop frames belong to comprehensions"));
         };
-        let base = self.pop();
+        let base = self.pop()?;
         let Repr::List(list) = &base.value.0 else {
-            unreachable!("admission iterates only lists");
+            return Err(Error::invariant("admission iterates only lists"));
         };
         let list = list.clone();
-        Box::new(Iteration {
+        Ok(Box::new(Iteration {
             kind,
             base,
             list,
@@ -112,12 +119,12 @@ impl Machine {
             awaiting: false,
             output: Vec::new(),
             origins: Vec::new(),
-        })
+        }))
     }
 
     /// `all` or `any` decided by element `index - 1`.
     fn decide(&mut self, iteration: &Iteration, value: bool) -> ExpressionResult<Poll<()>> {
-        let prefix = ExpressionReadKind::Prefix(iteration.index as u64);
+        let prefix = ExpressionReadKind::Prefix(usize_to_u64(iteration.index));
         self.runtime.read(&iteration.base, prefix)?;
         self.values
             .push(Held::computed(ExpressionValue::bool(value)));
@@ -134,7 +141,7 @@ impl Machine {
                 self.runtime.meter.allocate(16)?;
                 Held {
                     value: ExpressionValue::list(iteration.output),
-                    origin: parts(iteration.origins),
+                    origin: self.runtime.recorder.parts(iteration.origins)?,
                 }
             }
         };

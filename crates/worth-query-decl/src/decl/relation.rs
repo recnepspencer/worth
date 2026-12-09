@@ -126,15 +126,15 @@ impl RelationDecl {
     /// law and laws that contradict each other or the endpoints.
     pub const fn laws(self, laws: &'static [GraphLaw]) -> Self {
         let mut seen = 0u16;
-        let mut index = 0;
-        while index < laws.len() {
-            let bit = 1u16 << laws[index].ordinal();
+        let mut unchecked = laws;
+        while let [law, rest @ ..] = unchecked {
+            let bit = 1u16 << law.ordinal();
             assert!(
                 seen & bit == 0,
                 "a relation declares the same graph law twice"
             );
             seen |= bit;
-            index += 1;
+            unchecked = rest;
         }
         let homogeneous = crate::names::same_name(self.from, self.to);
         assert!(
@@ -223,7 +223,15 @@ impl RelationDecl {
             .iter()
             .find_map(|law| match law {
                 GraphLaw::OnDelete(rule) => Some(*rule),
-                _ => None,
+                GraphLaw::Cardinality { .. }
+                | GraphLaw::Acyclic
+                | GraphLaw::NoSelfEdge
+                | GraphLaw::UniqueEdge
+                | GraphLaw::CrossContext
+                | GraphLaw::Symmetric
+                | GraphLaw::Orbit
+                | GraphLaw::SamePartition
+                | GraphLaw::MinReachability(_) => None,
             })
             .unwrap_or(DeleteRule::Block)
     }

@@ -100,12 +100,16 @@ where
         visible.documents += stats.documents();
         visible.total_length += stats.total_length();
         let term_count = visible.document_frequency.len();
-        for (at, &term) in visible.terms.iter().enumerate() {
+        let per_term = visible
+            .terms
+            .iter()
+            .zip(visible.document_frequency.iter_mut());
+        for (at, (&term, document_frequency)) in per_term.enumerate() {
             let (low, high) = (
                 (scope, term.to_owned(), FIRST),
                 (scope, term.to_owned(), LAST),
             );
-            visible.document_frequency[at] += self.postings.range_summary(&low..=&high)?.get();
+            *document_frequency += self.postings.range_summary(&low..=&high)?.get();
             let mut postings = Vec::new();
             self.postings.visit(
                 low..=high,
@@ -121,7 +125,11 @@ where
                     .candidates
                     .entry(RowRef::new(entity, scope))
                     .or_insert_with(|| (length, vec![0; term_count]));
-                candidate.1[at] = frequency;
+                // Every candidate holds `term_count` slots, one per query term,
+                // and `at` enumerates those terms: the slot always exists.
+                if let Some(slot) = candidate.1.get_mut(at) {
+                    *slot = frequency;
+                }
             }
         }
         Ok(())
@@ -184,8 +192,9 @@ impl<'q> VisibleCorpus<'q> {
             .iter()
             .map(|term| entry.term_frequency(term))
             .collect();
-        for (at, &frequency) in frequencies.iter().enumerate() {
-            self.document_frequency[at] += u64::from(frequency > 0);
+        for (document_frequency, &frequency) in self.document_frequency.iter_mut().zip(&frequencies)
+        {
+            *document_frequency += u64::from(frequency > 0);
         }
         if frequencies.iter().any(|&frequency| frequency > 0) {
             self.candidates.insert(row, (entry.length(), frequencies));
@@ -198,13 +207,13 @@ impl<'q> VisibleCorpus<'q> {
         if self.documents == 0 || self.total_length == 0 {
             return Vec::new();
         }
-        let documents = self.documents as f64;
-        let average_length = self.total_length as f64 / documents;
+        let documents = count_to_f64(self.documents);
+        let average_length = count_to_f64(self.total_length) / documents;
         let idf: Vec<f64> = self
             .document_frequency
             .iter()
             .map(|&frequency| {
-                let frequency = frequency as f64;
+                let frequency = count_to_f64(frequency);
                 ln(1.0 + (documents - frequency + 0.5) / (frequency + 0.5))
             })
             .collect();
@@ -232,4 +241,14 @@ impl<'q> VisibleCorpus<'q> {
         ranked.truncate(limit);
         ranked
     }
+}
+
+/// `count` rounded to the nearest `f64`, ties to even: both halves convert
+/// exactly, and their single sum rounds once, as IEEE-754 integer conversion
+/// does.
+fn count_to_f64(count: u64) -> f64 {
+    let [b0, b1, b2, b3, b4, b5, b6, b7] = count.to_le_bytes();
+    let low = u32::from_le_bytes([b0, b1, b2, b3]);
+    let high = u32::from_le_bytes([b4, b5, b6, b7]);
+    f64::from(high) * 4_294_967_296.0 + f64::from(low)
 }

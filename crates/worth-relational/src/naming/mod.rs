@@ -32,5 +32,7 @@ pub(crate) use batch::{birth, grammar_of};
 pub(crate) use ops::Naming;
 pub(crate) use posture::{settle_postures, PostureCheck};
 pub(crate) use precedence::{resolve_lineage, NameResolution};
-pub(crate) use record::{holder_key, is_lineage_row, lineage_key, Record};
+pub(crate) use record::{
+    held_by, holder_key, is_lineage_row, lineage_key, lineage_record, live_on, NameState, Record,
+};
 pub(crate) use resolve::{resolve_raw, typed, LineageSource};

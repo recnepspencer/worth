@@ -82,8 +82,8 @@ impl CountAndMaxStamp {
     pub fn max_stamp(self) -> Option<Stamp> {
         self.max_stamp.map(|packed| {
             Stamp::new(
-                RecoveryEpoch::new((packed >> 64) as u32),
-                CommitSeq::new(packed as u64),
+                RecoveryEpoch::new(packed_epoch(packed)),
+                CommitSeq::new(packed_seq(packed)),
             )
         })
     }
@@ -91,6 +91,18 @@ impl CountAndMaxStamp {
 
 fn packed(stamp: Stamp) -> u128 {
     (u128::from(stamp.epoch().get()) << 64) | u128::from(stamp.seq().get())
+}
+
+/// The commit sequence [`packed`] put in the low 64 bits.
+fn packed_seq(packed: u128) -> u64 {
+    let [s0, s1, s2, s3, s4, s5, s6, s7, ..] = packed.to_le_bytes();
+    u64::from_le_bytes([s0, s1, s2, s3, s4, s5, s6, s7])
+}
+
+/// The recovery epoch [`packed`] put in bits 64..96.
+fn packed_epoch(packed: u128) -> u32 {
+    let [.., e0, e1, e2, e3, _, _, _, _] = packed.to_le_bytes();
+    u32::from_le_bytes([e0, e1, e2, e3])
 }
 
 impl<K, V: Stamped> Summary<K, V> for CountAndMaxStamp {

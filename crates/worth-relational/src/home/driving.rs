@@ -6,6 +6,7 @@
 
 use super::Home;
 use crate::effects::{DriverOutcome, EffectDriver, EffectIntent, EffectState};
+use crate::lifecycle::{admit, DriveEffectsOp, GatePass};
 use crate::Error;
 
 /// What one drive pass did.
@@ -21,13 +22,14 @@ pub struct DriveReport {
 struct AdmittedDriver<'a> {
     home: &'a Home,
     driver: &'a dyn EffectDriver,
+    pass: GatePass<DriveEffectsOp>,
 }
 
 impl AdmittedDriver<'_> {
     /// Claims effect `id` and sends it under the claim, refused once the
     /// home began closing.
     fn dispatch(&self, id: u64, intent: &EffectIntent) -> Result<DriverOutcome, Error> {
-        self.home.admit()?;
+        self.pass.recheck(&self.home.shared.admission)?;
         let granted = self.home.claim_effect(id)?;
         let outcome = self.driver.dispatch(&intent.key(), intent);
         self.home.settle_effect(granted, outcome)?;
@@ -37,7 +39,7 @@ impl AdmittedDriver<'_> {
     /// Asks the provider what became of effect `id`, refused once the
     /// home began closing, before the provider is asked.
     fn reconcile(&self, id: u64, intent: &EffectIntent) -> Result<(), Error> {
-        self.home.admit()?;
+        self.pass.recheck(&self.home.shared.admission)?;
         let outcome = self.driver.reconcile(&intent.key());
         self.home.reconcile_effect(id, outcome).map(drop)
     }
@@ -53,8 +55,12 @@ impl Home {
         driver: &dyn EffectDriver,
         limit: usize,
     ) -> Result<DriveReport, Error> {
-        self.admit()?;
-        let admitted = AdmittedDriver { home: self, driver };
+        let pass = admit::<DriveEffectsOp>(&self.shared.admission)?;
+        let admitted = AdmittedDriver {
+            home: self,
+            driver,
+            pass,
+        };
         let mut report = DriveReport::default();
         let ledger = self.effects()?;
         for pending in ledger

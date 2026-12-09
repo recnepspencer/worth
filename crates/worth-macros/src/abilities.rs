@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{Data, DeriveInput, Error, Fields, Path, Result};
+use syn::{Data, DeriveInput, Error, Fields, Ident, Path, Result};
 
 use crate::attr::{is_persisted_name, refuse_on, Attrs};
 use crate::binary::explicit_tag;
@@ -108,7 +108,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             ));
         }
         let tag = u32::from(tag);
-        pairs.push(quote!((::worth_query_decl::custom_slot(#tag), #name)));
+        pairs.push(quote!((::worth_query_decl::custom_slot::<#tag>(), #name)));
         tags.push(tag);
         variants.push(variant.ident.clone());
     }
@@ -117,7 +117,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         impl #ident {
             /// This ability as an [`Ability::Custom`] slot, usable in constants.
             pub const fn ability(self) -> ::worth_query_decl::Ability {
-                ::worth_query_decl::Ability::Custom(::worth_query_decl::custom_slot(self as u32))
+                match self {
+                    #(Self::#variants => ::worth_query_decl::Ability::Custom(::worth_query_decl::custom_slot::<#tags>()),)*
+                }
             }
         }
         impl ::worth_query_decl::WorthAbilities for #ident {
@@ -125,7 +127,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 ::worth_query_decl::AbilitySetDecl::new(#namespace, &[#(#pairs),*]);
             const ALL: &'static [Self] = &[#(Self::#variants),*];
             fn slot(self) -> ::worth_query_decl::AbilityId {
-                ::worth_query_decl::custom_slot(self as u32)
+                match self {
+                    #(Self::#variants => ::worth_query_decl::custom_slot::<#tags>(),)*
+                }
             }
             fn from_slot(slot: ::worth_query_decl::AbilityId) -> ::core::option::Option<Self> {
                 match slot.get() {
@@ -157,14 +161,14 @@ fn snake(ident: &str) -> String {
 /// One ability as a constant expression: a built-in word (`Read`,
 /// `Ability::Read`) or a `WorthAbilities` variant (`Acme::Publish`).
 pub(crate) fn ability(path: &Path) -> Result<TokenStream> {
-    let segments: Vec<_> = path.segments.iter().map(|s| s.ident.to_string()).collect();
+    let segments: Vec<&Ident> = path.segments.iter().map(|s| &s.ident).collect();
     let builtin = match segments.as_slice() {
-        [word] | [_, word] if segments.len() == 1 || segments[0] == "Ability" => Some(word),
+        [word] => Some(*word),
+        [qualifier, word] if *qualifier == "Ability" => Some(*word),
         _ => None,
     };
     match builtin {
-        Some(word) if BUILTIN.contains(&word.as_str()) => {
-            let word = &path.segments.last().expect("one segment").ident;
+        Some(word) if BUILTIN.iter().any(|builtin| word == builtin) => {
             Ok(quote!(::worth_query_decl::Ability::#word))
         }
         Some(word) => Err(Error::new_spanned(

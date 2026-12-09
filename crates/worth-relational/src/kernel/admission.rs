@@ -57,7 +57,10 @@ verus_loop_fn! {
     }
     decreases { dependencies@.len() - at }
     step {
-        let d = dependencies[at];
+        let d = match dependencies.get(at) {
+            Some(d) => *d,
+            None => return Verdict::Changed { dependency: at },
+        };
         if d.seen_count != d.now_count || d.seen_newest != d.now_newest {
             verified! { assert(!holds(dependencies@[at as int])); }
             return Verdict::Changed { dependency: at };
@@ -89,9 +92,11 @@ verus_loop_fn! {
     }
     decreases { left@.len() + right@.len() - l - r }
     step {
-        if left[l] == right[r] {
+        let left_key = left.get(l).copied().unwrap_or(0);
+        let right_key = right.get(r).copied().unwrap_or(0);
+        if left_key == right_key {
             return false;
-        } else if left[l] < right[r] {
+        } else if left_key < right_key {
             l += 1;
         } else {
             r += 1;

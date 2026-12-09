@@ -2,9 +2,8 @@
 
 use crate::error::{Detail, Error, ExpressionResult, Resource};
 
-const RESOURCE_COUNT: usize = 15;
-
-const RESOURCES: [Resource; RESOURCE_COUNT] = [
+/// Every resource, in declaration order.
+const RESOURCES: [Resource; 15] = [
     Resource::SourceBytes,
     Resource::SyntaxNodes,
     Resource::SyntaxDepth,
@@ -37,7 +36,27 @@ const BIT_WIDTH: u64 = 4096;
 /// no operation raises one past the profile it started from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ExpressionProfile {
-    limits: [u64; RESOURCE_COUNT],
+    limits: Limits,
+}
+
+/// One ceiling per [`Resource`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Limits {
+    source_bytes: u64,
+    syntax_nodes: u64,
+    syntax_depth: u64,
+    call_depth: u64,
+    admission_work: u64,
+    expanded_instructions: u64,
+    canonical_bytes: u64,
+    semantic_work: u64,
+    visited_elements: u64,
+    input_bytes: u64,
+    output_bytes: u64,
+    scratch_bytes: u64,
+    retained_consumption_bytes: u64,
+    bit_width: u64,
+    catalog_entries: u64,
 }
 
 impl ExpressionProfile {
@@ -71,29 +90,46 @@ impl ExpressionProfile {
     const fn from_structure(source: u64, nodes: u64, evaluation: [u64; 6]) -> Self {
         let [visited, work, input, output, scratch, retained] = evaluation;
         Self {
-            limits: [
-                source,
-                nodes,
-                SYNTAX_DEPTH,
-                CALL_DEPTH,
-                source + nodes * 256,
-                nodes * 8,
-                source * 4 + nodes * 128,
-                work,
-                visited,
-                input,
-                output,
-                scratch,
-                retained,
-                BIT_WIDTH,
-                nodes / 2,
-            ],
+            limits: Limits {
+                source_bytes: source,
+                syntax_nodes: nodes,
+                syntax_depth: SYNTAX_DEPTH,
+                call_depth: CALL_DEPTH,
+                admission_work: source + nodes * 256,
+                expanded_instructions: nodes * 8,
+                canonical_bytes: source * 4 + nodes * 128,
+                semantic_work: work,
+                visited_elements: visited,
+                input_bytes: input,
+                output_bytes: output,
+                scratch_bytes: scratch,
+                retained_consumption_bytes: retained,
+                bit_width: BIT_WIDTH,
+                catalog_entries: nodes / 2,
+            },
         }
     }
 
     /// The ceiling for `resource`.
     pub const fn limit(&self, resource: Resource) -> u64 {
-        self.limits[resource_index(resource)]
+        let limits = &self.limits;
+        match resource {
+            Resource::SourceBytes => limits.source_bytes,
+            Resource::SyntaxNodes => limits.syntax_nodes,
+            Resource::SyntaxDepth => limits.syntax_depth,
+            Resource::CallDepth => limits.call_depth,
+            Resource::AdmissionWork => limits.admission_work,
+            Resource::ExpandedInstructions => limits.expanded_instructions,
+            Resource::CanonicalBytes => limits.canonical_bytes,
+            Resource::SemanticWork => limits.semantic_work,
+            Resource::VisitedElements => limits.visited_elements,
+            Resource::InputBytes => limits.input_bytes,
+            Resource::OutputBytes => limits.output_bytes,
+            Resource::ScratchBytes => limits.scratch_bytes,
+            Resource::RetainedConsumptionBytes => limits.retained_consumption_bytes,
+            Resource::BitWidth => limits.bit_width,
+            Resource::CatalogEntries => limits.catalog_entries,
+        }
     }
 
     /// A copy with `resource` lowered to `limit`.
@@ -106,27 +142,46 @@ impl ExpressionProfile {
                 "profile limits may only narrow to a nonzero ceiling",
             )));
         }
-        self.limits[resource_index(resource)] = limit;
+        *self.limit_mut(resource) = limit;
         Ok(self)
     }
 
     /// The tighter of `self` and `other` for every resource.
     pub(crate) fn meet(&self, other: &Self) -> Self {
-        let mut limits = self.limits;
-        for (limit, other) in limits.iter_mut().zip(other.limits) {
-            *limit = (*limit).min(other);
+        let mut met = *self;
+        for resource in RESOURCES {
+            *met.limit_mut(resource) = self.limit(resource).min(other.limit(resource));
         }
-        Self { limits }
+        met
     }
 
     /// Every resource with its ceiling, in declaration order.
     pub fn limits(&self) -> impl Iterator<Item = (Resource, u64)> + '_ {
-        RESOURCES.iter().copied().zip(self.limits.iter().copied())
+        RESOURCES
+            .iter()
+            .map(|resource| (*resource, self.limit(*resource)))
     }
-}
 
-const fn resource_index(resource: Resource) -> usize {
-    resource as usize
+    fn limit_mut(&mut self, resource: Resource) -> &mut u64 {
+        let limits = &mut self.limits;
+        match resource {
+            Resource::SourceBytes => &mut limits.source_bytes,
+            Resource::SyntaxNodes => &mut limits.syntax_nodes,
+            Resource::SyntaxDepth => &mut limits.syntax_depth,
+            Resource::CallDepth => &mut limits.call_depth,
+            Resource::AdmissionWork => &mut limits.admission_work,
+            Resource::ExpandedInstructions => &mut limits.expanded_instructions,
+            Resource::CanonicalBytes => &mut limits.canonical_bytes,
+            Resource::SemanticWork => &mut limits.semantic_work,
+            Resource::VisitedElements => &mut limits.visited_elements,
+            Resource::InputBytes => &mut limits.input_bytes,
+            Resource::OutputBytes => &mut limits.output_bytes,
+            Resource::ScratchBytes => &mut limits.scratch_bytes,
+            Resource::RetainedConsumptionBytes => &mut limits.retained_consumption_bytes,
+            Resource::BitWidth => &mut limits.bit_width,
+            Resource::CatalogEntries => &mut limits.catalog_entries,
+        }
+    }
 }
 
 /// A monotone counter against one ceiling.

@@ -308,7 +308,7 @@ fn queries(sim: &Sim, view: &ReadView, rows: &Rows, visible: &[EntityId]) -> Res
             .any(|tag| (first..=last).contains(tag))),
         "probe_range {first}..={last}"
     );
-    let word = *rng.pick(&WORDS);
+    let word = *rng.pick(&WORDS).expect("a pick from a non-empty pool");
     let limit = rng.range(1, 6) as usize;
     let matching: BTreeSet<EntityId> = visible
         .iter()

@@ -7,8 +7,8 @@ use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
 
 use crate::graph::aspect::AspectMask;
 use crate::graph::node::NodeId;
+use crate::graph::obligation::{AttemptId, Completion, ObligationParts};
 use crate::graph::source::SourceId;
-use crate::obligation::{AttemptId, Completion, ObligationParts};
 use crate::time::Tick;
 
 /// One key a commit changed in a source's rows.

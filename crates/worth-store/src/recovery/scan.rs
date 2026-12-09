@@ -5,7 +5,7 @@
 //! while it was being created, a torn header). Anything wrong earlier in the
 //! chain is corruption of records once reported durable, and is refused.
 
-use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
+use worth_id::{usize_to_u64, CommitSeq, RecoveryEpoch, Stamp};
 
 use crate::manifest::Manifest;
 use crate::media::read_all;
@@ -18,8 +18,8 @@ use crate::{Error, Lsn, Media};
 
 /// What recovery must do to the end of the log before it can be appended to.
 pub(crate) enum TailRepair {
-    /// The last segment ends at its last valid frame.
-    Clean,
+    /// The last segment (`segment`) ends at its last valid frame.
+    Clean { segment: Segment },
     /// Cut the last segment back to its last valid frame.
     Truncate {
         segment: Segment,
@@ -54,12 +54,13 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
         .filter_map(|file| parse_segment(file))
         .collect();
     indexes.sort_unstable();
-    let split = indexes.partition_point(|&index| index < manifest.wal_first_segment);
-    let (stale, kept) = (indexes[..split].to_vec(), &indexes[split..]);
+    let (stale, kept): (Vec<u64>, Vec<u64>) = indexes
+        .into_iter()
+        .partition(|&index| index < manifest.wal_first_segment);
     let mut scan = WalScan {
         chain: Vec::with_capacity(kept.len()),
         last_lsn: manifest.checkpoint_lsn,
-        active_len: SEGMENT_HEADER_BYTES as u64,
+        active_len: usize_to_u64(SEGMENT_HEADER_BYTES),
         records: Vec::new(),
         repair: TailRepair::Create {
             index: manifest.wal_first_segment,
@@ -72,7 +73,7 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
     for (position, &index) in kept.iter().enumerate() {
         let last = position + 1 == kept.len();
         let name = segment_name(index);
-        if index != manifest.wal_first_segment + position as u64 {
+        if index != manifest.wal_first_segment + usize_to_u64(position) {
             return Err(Error::corrupt(&name, 0, "the WAL segment chain has a gap"));
         }
         let bytes = read_all(media, &name)?;
@@ -106,41 +107,40 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
         if frame_epoch_beyond(&bytes, decoded.valid_end, manifest.epoch) {
             return Err(Error::corrupt(
                 &name,
-                decoded.valid_end as u64,
+                usize_to_u64(decoded.valid_end),
                 "a frame names an epoch no recovery reserved",
             ));
         }
         if decoded.valid_end < bytes.len() && !last {
             return Err(Error::corrupt(
                 &name,
-                decoded.valid_end as u64,
+                usize_to_u64(decoded.valid_end),
                 "a sealed segment holds an invalid frame",
             ));
         }
         scan.frames_scanned += decoded.frames.len();
         scan.scan_steps += decoded.scan_steps;
-        scan.last_lsn = first_lsn - 1 + decoded.frames.len() as u64;
-        scan.active_len = decoded.valid_end as u64;
+        scan.last_lsn = first_lsn - 1 + usize_to_u64(decoded.frames.len());
+        scan.active_len = usize_to_u64(decoded.valid_end);
         for frame in decoded.frames {
             epoch_floor = frame.epoch;
             if frame.lsn > manifest.checkpoint_lsn {
                 let stamp = Stamp::new(RecoveryEpoch::new(frame.epoch), CommitSeq::new(frame.lsn));
-                let payload = bytes[frame.payload].to_vec();
                 scan.records.push(RecoveredRecord {
                     lsn: Lsn::new(frame.lsn),
                     stamp,
-                    payload,
+                    payload: frame.payload.to_vec(),
                 });
             }
         }
         scan.repair = if decoded.valid_end < bytes.len() {
             TailRepair::Truncate {
                 segment,
-                valid_end: decoded.valid_end as u64,
-                len: bytes.len() as u64,
+                valid_end: usize_to_u64(decoded.valid_end),
+                len: usize_to_u64(bytes.len()),
             }
         } else {
-            TailRepair::Clean
+            TailRepair::Clean { segment }
         };
     }
     if !chain_ascends(&scan.chain) {

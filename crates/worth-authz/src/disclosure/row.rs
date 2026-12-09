@@ -26,7 +26,7 @@ impl DisclosedField {
     pub fn value(&self) -> Option<&Value> {
         match self {
             Self::Value(value) => Some(value),
-            _ => None,
+            Self::Withheld | Self::Redacted(_) | Self::Revealable(_) => None,
         }
     }
 

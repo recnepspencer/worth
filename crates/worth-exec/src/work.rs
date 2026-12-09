@@ -3,11 +3,11 @@
 use std::cell::Cell;
 
 use crate::allowance::{Allowance, RemainingBalance, StaticCeiling};
-use crate::budget::{ChargedBytes, ExecutionBudget, ExecutionRequestPolicy, Passed};
+use crate::budget::{ExecutionBudget, ExecutionRequestPolicy, Passed};
 use crate::cancellation::CancellationToken;
 use crate::kernel;
 use crate::lease::WorkerLease;
-use crate::ledger::WorkLedger;
+use crate::ledger::{ChargedBytes, WorkLedger};
 use crate::Error;
 
 /// Work a request runs: its thread policy, what it may still spend, what it

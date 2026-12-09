@@ -2,10 +2,9 @@
 //! then every aggregate reduced bottom-up, large subtrees side by side.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use super::canonical::CanonicalBytes;
-use super::node::{assemble, Entry, Link, Node};
+use super::node::{assemble, Entry, Link};
 use super::Reduce;
 use crate::kernel::{cartesian, Shape};
 use crate::{Error, Work};
@@ -40,7 +39,7 @@ where
         entries: &sorted,
         shape: &shape,
     };
-    Ok(Some(subtree.reduce(work, root, 0, sorted.len())?))
+    subtree.reduce(work, root, 0, sorted.len())
 }
 
 /// The sorted entries and their shape, shared by every subtree reduction.
@@ -61,15 +60,25 @@ where
         at: usize,
         low: usize,
         high: usize,
-    ) -> Result<Arc<Node<K, V, A>>, Error> {
-        let left = |work: &Work| self.side(work, self.shape.left[at], low, at);
-        let right = |work: &Work| self.side(work, self.shape.right[at], at + 1, high);
+    ) -> Result<Link<K, V, A>, Error> {
+        // The kernel proves the shape canonical over `entries.len()` keys:
+        // every root and child position has an entry and both links, so the
+        // empty-subtree fallback is never taken.
+        let (Some(entry), Some(&left_child), Some(&right_child)) = (
+            self.entries.get(at),
+            self.shape.left.get(at),
+            self.shape.right.get(at),
+        ) else {
+            return Ok(None);
+        };
+        let left = |work: &Work| self.side(work, left_child, low, at);
+        let right = |work: &Work| self.side(work, right_child, at + 1, high);
         let (left, right) = if high - low >= PARALLEL_SUBTREE {
             work.fork_join(left, right)?
         } else {
             (left(work)?, right(work)?)
         };
-        assemble(work, self.entries[at].clone(), left, right)
+        assemble(work, entry.clone(), left, right).map(Some)
     }
 
     fn side<A: Reduce<V> + Send + Sync>(
@@ -79,8 +88,9 @@ where
         low: usize,
         high: usize,
     ) -> Result<Link<K, V, A>, Error> {
-        child
-            .map(|child| self.reduce(work, child, low, high))
-            .transpose()
+        match child {
+            Some(child) => self.reduce(work, child, low, high),
+            None => Ok(None),
+        }
     }
 }

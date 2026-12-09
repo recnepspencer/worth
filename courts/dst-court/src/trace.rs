@@ -2,7 +2,7 @@
 //! runner prints it beside the seed and the failing step, so a reader sees
 //! exactly which sequence of operations broke the invariant.
 
-use std::fmt::{self, Display, Write};
+use std::fmt::{self, Display};
 
 /// The ordered log of one seed's operations.
 #[derive(Debug, Default)]
@@ -15,16 +15,12 @@ impl Trace {
     /// Starts step `step` and records what it does.
     pub fn op(&mut self, step: usize, what: impl Display) {
         self.step = step;
-        let mut line = String::new();
-        let _ = write!(line, "#{step:>4} {what}");
-        self.lines.push(line);
+        self.lines.push(format!("#{step:>4} {what}"));
     }
 
     /// Records a detail of the current step without advancing it.
     pub fn note(&mut self, what: impl Display) {
-        let mut line = String::new();
-        let _ = write!(line, "       . {what}");
-        self.lines.push(line);
+        self.lines.push(format!("       . {what}"));
     }
 
     /// The step the simulator was executing.

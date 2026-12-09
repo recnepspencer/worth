@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::syntax::SourceSpan;
+use crate::source_map::SourceSpan;
 
 /// A finite resource an expression phase meters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -117,6 +117,11 @@ pub enum Error {
         limit: u64,
         at: Option<Occurrence>,
     },
+    /// A fact the crate establishes by construction did not hold.
+    Invariant {
+        reason: &'static str,
+        at: Option<Occurrence>,
+    },
 }
 
 /// What the syntax layer rejected; rendered into [`Error::Syntax`].
@@ -178,6 +183,7 @@ pub(crate) enum Detail {
         function: String,
         reason: &'static str,
     },
+    Invariant(&'static str),
 }
 
 impl Error {
@@ -211,7 +217,13 @@ impl Error {
                     at,
                 }
             }
+            Detail::Invariant(reason) => Self::Invariant { reason, at },
         }
+    }
+
+    /// A broken by-construction fact; `reason` names the fact.
+    pub(crate) fn invariant(reason: &'static str) -> Self {
+        Self::new(Detail::Invariant(reason))
     }
 
     pub(crate) fn at(detail: Detail, occurrence: Occurrence) -> Self {
@@ -252,7 +264,8 @@ impl Error {
             | Self::ArithmeticDomain { at, .. }
             | Self::DivisionByZero { at }
             | Self::FunctionContractMismatch { at, .. }
-            | Self::ResourceExceeded { at, .. } => *at,
+            | Self::ResourceExceeded { at, .. }
+            | Self::Invariant { at, .. } => *at,
         }
     }
 
@@ -280,7 +293,8 @@ impl Error {
             | Self::ArithmeticDomain { at, .. }
             | Self::DivisionByZero { at }
             | Self::FunctionContractMismatch { at, .. }
-            | Self::ResourceExceeded { at, .. } => at,
+            | Self::ResourceExceeded { at, .. }
+            | Self::Invariant { at, .. } => at,
         }
     }
 }
@@ -325,6 +339,7 @@ impl fmt::Display for Error {
                 f,
                 "{resource:?} exceeded its ceiling of {limit}; simplify the expression or use a wider profile"
             ),
+            Self::Invariant { reason, .. } => write!(f, "internal invariant broken: {reason}"),
         }
     }
 }

@@ -8,17 +8,18 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 
-use crate::error::{Error, ExpressionResult, Resource};
-use crate::functions::InstalledExpressionFunction;
+use crate::error::{Detail, Error, ExpressionResult, Resource};
 use crate::profile::ExpressionProfile;
 use crate::program::{ExpressionProgram, Literal, Op};
 use crate::syntax::{BinaryOp, ComprehensionKind, UnaryOp};
 use crate::types::UNIT_CATALOG_VERSION;
-use crate::types::{ExpressionSchema, ExpressionType, ROUNDING_NAME, ROUNDING_VARIANTS};
+use crate::types::{
+    ExpressionSchema, ExpressionType, ExpressionTypeName, ROUNDING_NAME, ROUNDING_VARIANTS,
+};
+use crate::width::usize_to_u64;
 
 const DOMAIN: &[u8] = b"worth.expr.program.v1\0";
 
@@ -51,17 +52,27 @@ pub(crate) struct IdentityInputs<'a> {
     /// Slot bindings in slot order. Operand names are semantic; function
     /// parameter names are binders and pass `None`.
     pub(crate) slots: Vec<(Option<&'a str>, &'a ExpressionType)>,
-    pub(crate) closure: &'a [Arc<InstalledExpressionFunction>],
+    /// Direct callees in canonical closure order.
+    pub(crate) closure: Vec<CalleeIdentity<'a>>,
     pub(crate) schema: &'a ExpressionSchema,
     pub(crate) profile: &'a ExpressionProfile,
+}
+
+/// What identity covers of one called function: its versioned name and
+/// body digest. Field order is canonical closure order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct CalleeIdentity<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) version: u32,
+    pub(crate) digest: &'a [u8; 32],
 }
 
 pub(crate) fn derive_identity(
     inputs: IdentityInputs<'_>,
 ) -> ExpressionResult<ExpressionProgramIdentity> {
-    let bytes = canonical_bytes(&inputs);
+    let bytes = canonical_bytes(&inputs)?;
     let limit = inputs.profile.limit(Resource::CanonicalBytes);
-    if bytes.len() as u64 > limit {
+    if usize_to_u64(bytes.len()) > limit {
         return Err(Error::resource(Resource::CanonicalBytes, limit));
     }
     Ok(ExpressionProgramIdentity {
@@ -75,7 +86,11 @@ struct Canon(Vec<u8>);
 
 impl Canon {
     fn count(&mut self, value: usize) {
-        self.0.extend_from_slice(&(value as u64).to_le_bytes());
+        self.word(usize_to_u64(value));
+    }
+
+    fn word(&mut self, value: u64) {
+        self.0.extend_from_slice(&value.to_le_bytes());
     }
 
     fn text(&mut self, value: &str) {
@@ -92,7 +107,7 @@ impl Canon {
     }
 }
 
-fn canonical_bytes(inputs: &IdentityInputs<'_>) -> Vec<u8> {
+fn canonical_bytes(inputs: &IdentityInputs<'_>) -> ExpressionResult<Vec<u8>> {
     let mut out = Canon(DOMAIN.to_vec());
     out.text(UNIT_CATALOG_VERSION);
     out.ty(inputs.program.result_type());
@@ -107,17 +122,17 @@ fn canonical_bytes(inputs: &IdentityInputs<'_>) -> Vec<u8> {
         .iter()
         .map(|node| &node.ty)
         .chain(inputs.slots.iter().map(|(_, ty)| *ty));
-    let declarations = referenced_declarations(inputs.schema, types);
+    let declarations = referenced_declarations(inputs.schema, types)?;
     out.count(declarations.len());
     for (name, declaration) in declarations {
         out.text(&name);
         out.text(&declaration);
     }
     out.count(inputs.closure.len());
-    for function in inputs.closure {
-        out.text(function.name());
-        out.count(function.version() as usize);
-        out.bytes(function.identity().digest());
+    for callee in &inputs.closure {
+        out.text(callee.name);
+        out.word(u64::from(callee.version));
+        out.bytes(callee.digest);
     }
     out.count(inputs.program.nodes().len());
     for node in inputs.program.nodes() {
@@ -128,7 +143,7 @@ fn canonical_bytes(inputs: &IdentityInputs<'_>) -> Vec<u8> {
             literal_bytes(&mut out, literal);
         }
     }
-    out.0
+    Ok(out.0)
 }
 
 fn op_tag(op: &Op) -> String {
@@ -213,11 +228,12 @@ fn literal_bytes(out: &mut Canon, literal: &Literal) {
 /// by versioned name.
 ///
 /// Records reference only earlier records, so the walk terminates; the map
-/// also keeps each declaration to one entry.
+/// also keeps each declaration to one entry. Admitted types resolve in their
+/// schema, so a nominal type without a declaration is an unknown binding.
 fn referenced_declarations<'a>(
     schema: &ExpressionSchema,
     types: impl Iterator<Item = &'a ExpressionType>,
-) -> BTreeMap<String, String> {
+) -> ExpressionResult<BTreeMap<String, String>> {
     let mut declarations = BTreeMap::new();
     let mut pending: Vec<&ExpressionType> = types.collect();
     while let Some(ty) = pending.pop() {
@@ -237,7 +253,7 @@ fn referenced_declarations<'a>(
                 let variants: Vec<&str> = match schema.enumeration(name.name()) {
                     Some(declaration) => declaration.variants().collect(),
                     None if name.name() == ROUNDING_NAME => ROUNDING_VARIANTS.to_vec(),
-                    None => unreachable!("admitted enum types resolve in their schema"),
+                    None => return Err(unknown_declaration(name)),
                 };
                 let declaration = format!("enum {name} {{{}}}", variants.join(", "));
                 declarations.insert(name.to_string(), declaration);
@@ -245,7 +261,7 @@ fn referenced_declarations<'a>(
             ExpressionType::Record(name) => {
                 let record = schema
                     .record(name.name())
-                    .expect("admitted record types resolve");
+                    .ok_or_else(|| unknown_declaration(name))?;
                 let fields: Vec<String> = record
                     .fields()
                     .map(|(field, field_type)| {
@@ -256,8 +272,22 @@ fn referenced_declarations<'a>(
                 let declaration = format!("record {name} {{{}}}", fields.join(", "));
                 declarations.insert(name.to_string(), declaration);
             }
-            _ => {}
+            ExpressionType::Bool
+            | ExpressionType::Integer(_)
+            | ExpressionType::Float32
+            | ExpressionType::Float64
+            | ExpressionType::Decimal
+            | ExpressionType::String
+            | ExpressionType::Bytes
+            | ExpressionType::Quantity(_)
+            | ExpressionType::Bits(_)
+            | ExpressionType::Logic4(_)
+            | ExpressionType::Date => {}
         }
     }
-    declarations
+    Ok(declarations)
+}
+
+fn unknown_declaration(name: &ExpressionTypeName) -> Error {
+    Error::new(Detail::UnknownBinding(name.to_string()))
 }

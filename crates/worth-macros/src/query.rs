@@ -118,13 +118,14 @@ fn order(entry: &Entry, from: &Path) -> Result<Vec<TokenStream>> {
         .list("order_by(field, other = desc)")?
         .iter()
         .map(|key| {
-            let direction = match &key.value {
-                Value::Flag => quote!(Ascending),
-                _ => match key.word()?.as_str() {
+            let direction = if let Value::Flag = key.value {
+                quote!(Ascending)
+            } else {
+                match key.word()?.as_str() {
                     "asc" => quote!(Ascending),
                     "desc" => quote!(Descending),
                     _ => return Err(Error::new(key.span(), "a sort direction is `asc` or `desc`")),
-                },
+                }
             };
             let field = constant(
                 key.path

@@ -12,6 +12,7 @@ use worth_ptree::{CountAndMaxStamp, Interval, NodeStore, Stamped};
 use crate::graph::branch::Scratch;
 use crate::graph::dependency::Dep;
 use crate::graph::journal::Prior;
+use crate::graph::narrow::low_u32;
 use crate::graph::slot::Slot;
 use crate::graph::source::ReaderStage;
 use crate::graph::Graph;
@@ -27,14 +28,21 @@ where
     pub(crate) fn relink(&mut self, node: usize, deps: Vec<Dep<K>>) {
         self.reindex_reads(node, &deps);
         let branch = &mut self.branch;
-        replace_reads(branch.slots.get_mut(node), &mut branch.scratch, node, deps);
+        // Every node relinked is live, so its slot is always found.
+        if let Some(slot) = branch.slots.get_mut(node) {
+            replace_reads(slot, &mut branch.scratch, node, deps);
+        }
     }
 
     /// Moves the reverse-index entries of `node` from its recorded reads to
     /// `deps`, ahead of the slot taking them.
     pub(crate) fn reindex_reads(&mut self, node: usize, deps: &[Dep<K>]) {
-        if !same_shape(&self.branch.slots[node].deps, deps) {
-            let old = Arc::clone(&self.branch.slots[node].deps);
+        // Every node reindexed is live, so its slot is always found.
+        let Some(slot) = self.branch.slots.get(node) else {
+            return;
+        };
+        if !same_shape(&slot.deps, deps) {
+            let old = Arc::clone(&slot.deps);
             self.unlink(node, &old);
             self.link(node, deps);
         }
@@ -77,10 +85,12 @@ where
                 Dep::Range {
                     source, low, high, ..
                 } => {
-                    if let Ok(range) = Interval::new(low.clone(), high.clone()) {
-                        let ranges = &mut self.branch.sources[*source].ranges;
-                        let Ok(inserted) = ranges.insert((node, ordinal as u32), range);
-                        *ranges = inserted;
+                    // Sources are never removed, so a read's source is found.
+                    if let Ok(range) = Interval::new(low.clone(), high.clone())
+                        && let Some(state) = self.branch.sources.get_mut(*source)
+                    {
+                        let Ok(inserted) = state.ranges.insert((node, low_u32(ordinal)), range);
+                        state.ranges = inserted;
                     }
                 }
             }
@@ -112,10 +122,12 @@ where
                 Dep::Range {
                     source, low, high, ..
                 } => {
-                    if low <= high {
-                        let ranges = &mut self.branch.sources[*source].ranges;
-                        let Ok(removed) = ranges.remove((node, ordinal as u32), low.clone());
-                        *ranges = removed;
+                    if low <= high
+                        && let Some(state) = self.branch.sources.get_mut(*source)
+                    {
+                        let Ok(removed) =
+                            state.ranges.remove((node, low_u32(ordinal)), low.clone());
+                        state.ranges = removed;
                     }
                 }
             }
@@ -151,7 +163,7 @@ pub(crate) fn upstream_nodes<K>(deps: &[Dep<K>]) -> BTreeSet<usize> {
     deps.iter()
         .filter_map(|dep| match dep {
             Dep::Node { node, .. } => Some(*node),
-            _ => None,
+            Dep::Row { .. } | Dep::Range { .. } => None,
         })
         .collect()
 }

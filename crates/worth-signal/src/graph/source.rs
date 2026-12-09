@@ -15,6 +15,7 @@ use worth_id::Stamp;
 use worth_ptree::{Count, CountAndMaxStamp, Edit, HeapNodeStore, IntervalIndex, NodeStore, PTree};
 
 use crate::graph::key_readers::KeyReaders;
+use crate::graph::narrow::low_u32;
 
 /// A keyed source of input rows in a [`Graph`](crate::Graph).
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -22,11 +23,11 @@ pub struct SourceId(u32);
 
 impl SourceId {
     pub(crate) fn new(index: usize) -> Self {
-        Self(index as u32)
+        Self(low_u32(index))
     }
 
     pub(crate) fn index(self) -> usize {
-        self.0 as usize
+        worth_id::u32_to_usize(self.0)
     }
 }
 
@@ -94,6 +95,7 @@ impl<K: Ord + Clone> ReaderStage<K> {
 
     /// The readers of `key` in `source` as staged, starting from the index
     /// or, for a key no node reads yet, recording writes from `since`.
+    /// Sources are never removed, so a staged source is always found.
     pub(crate) fn entry<R, N>(
         &mut self,
         sources: &[SourceState<K, R, N>],
@@ -106,10 +108,12 @@ impl<K: Ord + Clone> ReaderStage<K> {
     {
         self.touched
             .entry((source, key.clone()))
-            .or_insert_with(|| match sources[source].readers_of(key) {
-                Some(readers) => KeyReaders::clone(&readers),
-                None => KeyReaders::since(since),
-            })
+            .or_insert_with(
+                || match sources.get(source).and_then(|state| state.readers_of(key)) {
+                    Some(readers) => KeyReaders::clone(&readers),
+                    None => KeyReaders::since(since),
+                },
+            )
     }
 
     /// The staged readers of `key` in `source`, or `None` if no node reads
@@ -125,7 +129,7 @@ impl<K: Ord + Clone> ReaderStage<K> {
     {
         let at = (source, key.clone());
         if !self.touched.contains_key(&at) {
-            let readers = sources[source].readers_of(key)?;
+            let readers = sources.get(source)?.readers_of(key)?;
             self.touched.insert(at.clone(), KeyReaders::clone(&readers));
         }
         self.touched.get_mut(&at)
@@ -145,7 +149,9 @@ impl<K: Ord + Clone> ReaderStage<K> {
             by_source.entry(source).or_default().push(edit);
         }
         for (source, edits) in by_source {
-            let state = &mut sources[source];
+            let Some(state) = sources.get_mut(source) else {
+                continue;
+            };
             let Ok(edited) = state.readers.edit_batch(edits);
             state.readers = edited;
         }

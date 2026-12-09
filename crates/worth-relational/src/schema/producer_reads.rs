@@ -14,10 +14,18 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::{AspectMask, Pending, Reads, SourceId};
 use worth_value::Value;
 
-use super::state::{Produced, RowStore};
-use crate::constraints::{aspect_key, directory_key};
-use crate::rows::{DirectoryRow, RowKey, RowVersion, Scope, NO_ITEM, RESERVED_CLUSTERS};
+use worth_ptree::CountAndMaxStamp;
 
+use super::DerivedOutput;
+use crate::pages::PagedTreeStore;
+use crate::rows::{
+    aspect_key, directory_key, DirectoryRow, RowKey, RowVersion, Scope, NO_ITEM, RESERVED_CLUSTERS,
+};
+
+/// The paged row tree a producer reads.
+pub(crate) type RowStore = PagedTreeStore<RowKey, RowVersion, CountAndMaxStamp>;
+/// A producer's answer: its output, or why it refused its inputs.
+pub(crate) type Produced = Result<DerivedOutput, String>;
 type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
 
 /// Why a producer did not return an output.

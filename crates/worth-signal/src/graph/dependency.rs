@@ -4,6 +4,7 @@ use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::aspect::AspectMask;
+use crate::graph::source::{SourceId, SourceState};
 use crate::graph::Graph;
 use crate::kernel::{still_holds, Check};
 use crate::Error;
@@ -99,10 +100,10 @@ pub(crate) fn pack(stamp: Stamp) -> u128 {
 /// The stamp [`pack`] packed.
 pub(crate) fn unpack(packed: u128) -> Stamp {
     let raw = packed - 1;
-    Stamp::new(
-        RecoveryEpoch::new((raw >> 64) as u32),
-        CommitSeq::new(raw as u64),
-    )
+    // Each field is masked to its width first, so neither fallback is taken.
+    let epoch = u32::try_from((raw >> 64) & u128::from(u32::MAX)).unwrap_or(u32::MAX);
+    let seq = u64::try_from(raw & u128::from(u64::MAX)).unwrap_or(u64::MAX);
+    Stamp::new(RecoveryEpoch::new(epoch), CommitSeq::new(seq))
 }
 
 fn pack_newest(stamp: Option<Stamp>) -> u128 {
@@ -170,10 +171,27 @@ where
         })
     }
 
+    /// The committed state of `source`. Sources are never removed, so a
+    /// source a dependency or an admitted id names is always found.
+    pub(crate) fn source_state(
+        &self,
+        source: usize,
+    ) -> Result<&SourceState<K, R, N>, Error<N::Error>> {
+        self.branch.sources.get(source).ok_or(Error::UnknownSource {
+            source: SourceId::new(source),
+        })
+    }
+
     /// When `node`'s output last changed as an exact or tolerant reader
     /// sees it.
     pub(crate) fn change_stamp(&self, node: usize, tolerant: bool) -> Stamp {
-        let stamps = self.branch.slots[node].stamps;
+        // Slots are vacated, never dropped, so every node a dependency names
+        // has one. Were one missing, reading it as changed now would only
+        // make its readers evaluate again.
+        let Some(slot) = self.branch.slots.get(node) else {
+            return self.branch.revision;
+        };
+        let stamps = slot.stamps;
         if tolerant {
             stamps.tolerant
         } else {
@@ -189,7 +207,7 @@ where
         key: &K,
         read_at: Stamp,
     ) -> Result<Option<AspectMask>, Error<N::Error>> {
-        let state = &self.branch.sources[source];
+        let state = self.source_state(source)?;
         let Some(row) = state.rows.get(key).map_err(Error::SourceRead)? else {
             return Ok(None);
         };
@@ -206,7 +224,7 @@ where
 
     /// A copy of the row at `key`, for a memo entry to compare later.
     pub(crate) fn row_at(&self, source: usize, key: &K) -> Result<Option<R>, Error<N::Error>> {
-        let rows = &self.branch.sources[source].rows;
+        let rows = &self.source_state(source)?.rows;
         let row = rows.get(key).map_err(Error::SourceRead)?;
         Ok(row.map(|row| R::clone(&row)))
     }
@@ -217,7 +235,7 @@ where
         low: &K,
         high: &K,
     ) -> Result<CountAndMaxStamp, Error<N::Error>> {
-        let rows = &self.branch.sources[source].rows;
+        let rows = &self.source_state(source)?.rows;
         rows.range_summary(low..=high).map_err(Error::SourceRead)
     }
 
@@ -239,7 +257,8 @@ where
                 key: key.clone(),
                 aspects: *aspects,
                 read_at: self.branch.revision,
-                present: self.branch.sources[*source]
+                present: self
+                    .source_state(*source)?
                     .rows
                     .get(key)
                     .map_err(Error::SourceRead)?

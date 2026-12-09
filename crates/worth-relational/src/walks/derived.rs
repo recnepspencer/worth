@@ -9,8 +9,8 @@ use std::ops::RangeInclusive;
 use worth_id::EntityId;
 
 use super::{breadth_first, Adjacency, WalkDirection};
-use crate::derived::{DerivedReads, Unproduced};
 use crate::rows::RowKey;
+use crate::schema::{DerivedReads, Unproduced};
 
 struct Tracked<'a, 'r, 'g>(&'a mut DerivedReads<'r, 'g>);
 

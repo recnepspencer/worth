@@ -244,7 +244,13 @@ fn operand_type(kind: ValueKind) -> Option<ExpressionType> {
         ValueKind::Text => ExpressionType::String,
         ValueKind::Bytes => ExpressionType::Bytes,
         ValueKind::Date => ExpressionType::Date,
-        _ => return None,
+        ValueKind::BigInt
+        | ValueKind::Timestamp
+        | ValueKind::Entity
+        | ValueKind::Name
+        | ValueKind::Blob
+        | ValueKind::Secret
+        | ValueKind::Stamp => return None,
     })
 }
 

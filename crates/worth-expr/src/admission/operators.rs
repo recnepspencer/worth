@@ -1,7 +1,7 @@
 //! Operator typing. No implicit promotion: operands share one type, except
 //! that quantities scale by plain Float64 values.
 
-use crate::error::{Detail, ExpressionResult};
+use crate::error::{Detail, Error, ExpressionResult};
 use crate::program::{Literal, Op};
 use crate::syntax::{BinaryOp, NodeId, SyntaxNode, UnaryOp};
 use crate::types::ExpressionType;
@@ -22,7 +22,7 @@ impl Checker<'_> {
         }
         let expected = (op == UnaryOp::Not).then_some(ExpressionType::Bool);
         let operand = self.check(operand, expected.as_ref())?;
-        let ty = self.ty(operand).clone();
+        let ty = self.ty(operand)?.clone();
         let negatable = matches!(&ty, ExpressionType::Integer(integer) if integer.is_signed())
             || matches!(
                 ty,
@@ -40,28 +40,25 @@ impl Checker<'_> {
     /// Folds `-literal` into one signed literal, so `-9223372036854775808`
     /// admits without overflowing its positive intermediate.
     fn negated_literal(&mut self, id: NodeId, operand: NodeId) -> ExpressionResult<Option<u32>> {
-        match self.tree.node(operand) {
-            SyntaxNode::Integer(magnitude) => {
-                let value = i128::try_from(*magnitude)
-                    .ok()
-                    .map(|magnitude| -magnitude)
-                    .filter(|value| *value >= i128::from(i64::MIN))
-                    .ok_or_else(|| {
-                        self.deny(id, Detail::InvalidValue("Int64 literal out of range"))
-                    })?;
-                let literal = self.literal(id, Literal::Integer(value), ExpressionType::INT64)?;
-                Ok(Some(literal))
-            }
-            SyntaxNode::Float(decimal) => {
-                let value = decimal.to_f64().ok_or_else(|| {
-                    self.deny(id, Detail::InvalidValue("float literal is not finite"))
-                })?;
-                let bits = (-value + 0.0).to_bits();
-                let literal = self.literal(id, Literal::Float64(bits), ExpressionType::Float64)?;
-                Ok(Some(literal))
-            }
-            _ => Ok(None),
+        let node = self.tree.node(operand)?;
+        if let SyntaxNode::Integer(magnitude) = node {
+            let value = i128::try_from(*magnitude)
+                .ok()
+                .map(|magnitude| -magnitude)
+                .filter(|value| *value >= i128::from(i64::MIN))
+                .ok_or_else(|| self.deny(id, Detail::InvalidValue("Int64 literal out of range")))?;
+            let literal = self.literal(id, Literal::Integer(value), ExpressionType::INT64)?;
+            return Ok(Some(literal));
         }
+        if let SyntaxNode::Float(decimal) = node {
+            let value = decimal.to_f64().ok_or_else(|| {
+                self.deny(id, Detail::InvalidValue("float literal is not finite"))
+            })?;
+            let bits = (-value + 0.0).to_bits();
+            let literal = self.literal(id, Literal::Float64(bits), ExpressionType::Float64)?;
+            return Ok(Some(literal));
+        }
+        Ok(None)
     }
 
     pub(super) fn binary(
@@ -86,12 +83,16 @@ impl Checker<'_> {
             }
             BinaryOp::Less | BinaryOp::LessEqual | BinaryOp::Greater | BinaryOp::GreaterEqual => {
                 let (left, right) = self.same_type(left, right)?;
-                if !self.ty(left).is_ordered() {
+                if !self.ty(left)?.is_ordered() {
                     return Err(self.expected_kind(id, "an ordered type", left));
                 }
                 self.emit(id, Op::Binary(op), ExpressionType::Bool, vec![left, right])
             }
-            _ => self.arithmetic(id, op, left, right),
+            BinaryOp::Multiply
+            | BinaryOp::Divide
+            | BinaryOp::Remainder
+            | BinaryOp::Add
+            | BinaryOp::Subtract => self.arithmetic(id, op, left, right),
         }
     }
 
@@ -104,7 +105,7 @@ impl Checker<'_> {
     ) -> ExpressionResult<u32> {
         let left = self.check(left, None)?;
         let right = self.check(right, None)?;
-        let ty = self.arithmetic_type(op, self.ty(left), self.ty(right));
+        let ty = self.arithmetic_type(op, self.ty(left)?, self.ty(right)?);
         match ty {
             Ok(ty) => self.emit(id, Op::Binary(op), ty, vec![left, right]),
             Err(detail) => Err(self.deny(id, detail)),
@@ -153,15 +154,15 @@ impl Checker<'_> {
 
     fn coalesce(&mut self, id: NodeId, left: NodeId, right: NodeId) -> ExpressionResult<u32> {
         let left = self.check(left, None)?;
-        let ExpressionType::Option(inner) = self.ty(left).clone() else {
+        let ExpressionType::Option(inner) = self.ty(left)?.clone() else {
             return Err(self.expected_kind(id, "an Option", left));
         };
-        let right = if self.needs_expected(right) {
+        let right = if self.needs_expected(right)? {
             self.check(right, Some(&inner))?
         } else {
             self.check(right, None)?
         };
-        let ty = self.ty(right).clone();
+        let ty = self.ty(right)?.clone();
         if ty != *inner && ty != ExpressionType::Option(inner.clone()) {
             return Err(self.mismatch(id, &inner, right));
         }
@@ -171,14 +172,14 @@ impl Checker<'_> {
     /// Checks two operands that must share a type, inferring whichever side
     /// can be typed alone first.
     fn same_type(&mut self, left: NodeId, right: NodeId) -> ExpressionResult<(u32, u32)> {
-        if self.needs_expected(left) && !self.needs_expected(right) {
+        if self.needs_expected(left)? && !self.needs_expected(right)? {
             let right = self.check(right, None)?;
-            let ty = self.ty(right).clone();
+            let ty = self.ty(right)?.clone();
             let left = self.check(left, Some(&ty))?;
             return Ok((left, right));
         }
         let left = self.check(left, None)?;
-        let ty = self.ty(left).clone();
+        let ty = self.ty(left)?.clone();
         let right = self.check(right, Some(&ty))?;
         Ok((left, right))
     }
@@ -197,23 +198,21 @@ impl Checker<'_> {
             ),
             None => self.same_type(then, otherwise)?,
         };
-        let ty = self.ty(then).clone();
+        let ty = self.ty(then)?.clone();
         self.emit(id, Op::Conditional, ty, vec![condition, then, otherwise])
     }
 
-    pub(super) fn expected_kind(
-        &self,
-        id: NodeId,
-        expected: &str,
-        found: u32,
-    ) -> crate::error::Error {
-        self.deny(
-            id,
-            Detail::TypeMismatch {
-                expected: expected.to_string(),
-                found: self.ty(found).to_string(),
-            },
-        )
+    pub(super) fn expected_kind(&self, id: NodeId, expected: &str, found: u32) -> Error {
+        match self.ty(found) {
+            Ok(found) => self.deny(
+                id,
+                Detail::TypeMismatch {
+                    expected: expected.to_string(),
+                    found: found.to_string(),
+                },
+            ),
+            Err(broken) => broken,
+        }
     }
 
     /// Denies implied equality on a value that carries a `Logic4` bus
@@ -224,7 +223,7 @@ impl Checker<'_> {
         function: &str,
         operand: u32,
     ) -> ExpressionResult<()> {
-        if !self.schema().four_valued(self.ty(operand)) {
+        if !self.schema().four_valued(self.ty(operand)?) {
             return Ok(());
         }
         Err(self.deny(

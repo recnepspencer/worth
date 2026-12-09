@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use sha2::{Digest, Sha256};
-use worth_id::CommitId;
+use worth_id::{usize_to_u64, CommitId};
 
 use crate::Error;
 
@@ -72,15 +72,15 @@ impl MergePlan {
         hash.update(b"worth.merge.plan.v1\0");
         hash.update(self.target.to_bytes());
         hash.update(self.source.to_bytes());
-        hash.update((self.bases.len() as u64).to_le_bytes());
+        hash.update(usize_to_u64(self.bases.len()).to_le_bytes());
         for base in &self.bases {
             hash.update(base.to_bytes());
         }
-        hash.update((self.resolutions.len() as u64).to_le_bytes());
+        hash.update(usize_to_u64(self.resolutions.len()).to_le_bytes());
         for (subject, resolution) in &self.resolutions {
-            hash.update((subject.len() as u64).to_le_bytes());
+            hash.update(usize_to_u64(subject.len()).to_le_bytes());
             hash.update(subject);
-            hash.update((resolution.len() as u64).to_le_bytes());
+            hash.update(usize_to_u64(resolution.len()).to_le_bytes());
             hash.update(resolution);
         }
         MergePlanDigest(hash.finalize().into())

@@ -35,7 +35,7 @@ merge_loop_fn! {
             return false;
         }
     }
-    while (index < left.len() && left[index] == right[index])
+    while (index < left.len() && left.get(index) == right.get(index))
     invariant {
         left@.len() == right@.len(),
         index <= left@.len(),
@@ -106,7 +106,10 @@ merge_loop_fn! {
             return false;
         }
     }
-    while (index < outcomes.len() && same_outcome(&outcomes[0], &outcomes[index]))
+    while (index < outcomes.len() && match (outcomes.first(), outcomes.get(index)) {
+        (Some(first), Some(outcome)) => same_outcome(first, outcome),
+        _ => false,
+    })
     invariant {
         1 <= index <= outcomes@.len(),
         forall|i: int| #![trigger outcomes@[i]] 1 <= i < index ==>

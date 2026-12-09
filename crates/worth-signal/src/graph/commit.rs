@@ -40,7 +40,11 @@ impl<K, V> Marking<'_, K, V> {
         let entered: Vec<NodeId> = cone
             .entered
             .iter()
-            .map(|node| NodeId::new(*node, self.slots[*node].generation))
+            // The walk enters only live nodes, each of which has a slot.
+            .map(|node| {
+                let generation = self.slots.get(*node).map_or(0, |slot| slot.generation);
+                NodeId::new(*node, generation)
+            })
             .collect();
         let woken = entered
             .iter()
@@ -130,7 +134,10 @@ where
             self.write_input(input.index(), value, seeds);
         }
         for snapshot in batch.rows {
-            self.branch.sources[snapshot.source.index()].rows = snapshot.rows;
+            // Admission refused every source this graph does not have.
+            if let Some(state) = self.branch.sources.get_mut(snapshot.source.index()) {
+                state.rows = snapshot.rows;
+            }
         }
         let mut stage = ReaderStage::new();
         for change in staged {
@@ -158,16 +165,22 @@ where
 
     fn write_input(&mut self, input: usize, value: V, seeds: &mut Vec<usize>) {
         let revision = self.branch.revision;
-        if self.branch.slots[input].value.as_ref() == Some(&value) {
+        // Admission refused every input this graph does not have, so the
+        // slot is always found; it is read first so an unchanged value
+        // copies no shared page.
+        let unchanged = |slot: &Slot<K, V>| slot.value.as_ref() == Some(&value);
+        if self.branch.slots.get(input).is_none_or(unchanged) {
             return;
         }
-        let slot = self.branch.slots.get_mut(input);
+        let Some(slot) = self.branch.slots.get_mut(input) else {
+            return;
+        };
         slot.value = Some(value);
         slot.stamps = ChangeStamps {
             exact: revision,
             tolerant: revision,
         };
-        seeds.extend(self.branch.dependents[input].iter().copied());
+        seeds.extend(self.branch.dependents.of(input));
     }
 
     /// Seeds the nodes a row change may invalidate: readers that consumed a
@@ -187,8 +200,10 @@ where
             readers.visit(written, presence_changed, |node| seeds.push(node));
             readers.record(written, presence_changed, revision);
         }
-        let ranges = &sources[source].ranges;
-        let Ok(_entered) = ranges.stab(&key, |(node, _), _, _| seeds.push(*node));
+        // Admission refused every source this graph does not have.
+        if let Some(state) = sources.get(source) {
+            let Ok(_entered) = state.ranges.stab(&key, |(node, _), _, _| seeds.push(*node));
+        }
     }
 
     /// Takes every wake due by the clock.
@@ -198,7 +213,9 @@ where
                 break;
             }
             self.branch.wakes.remove((tick, node));
-            self.branch.slots.get_mut(node).wake = None;
+            if let Some(slot) = self.branch.slots.get_mut(node) {
+                slot.wake = None;
+            }
             seeds.push(node);
         }
     }

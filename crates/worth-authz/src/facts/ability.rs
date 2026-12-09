@@ -26,6 +26,13 @@ impl AbilityId {
         }
     }
 
+    /// The domain ability in `SLOT`, refused at compile time when `SLOT` is
+    /// not below [`CAPACITY`](Self::CAPACITY).
+    pub const fn slot<const SLOT: u32>() -> Self {
+        const { assert!(SLOT < Self::CAPACITY, "a domain ability slot is below 64") };
+        Self(SLOT)
+    }
+
     pub const fn get(self) -> u32 {
         self.0
     }

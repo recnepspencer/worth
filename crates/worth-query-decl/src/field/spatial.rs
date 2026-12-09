@@ -18,7 +18,9 @@ pub struct SpatialBox<const D: usize> {
 impl<const D: usize> SpatialBox<D> {
     const AXES: u8 = {
         assert!(D >= 1 && D <= 3, "a SpatialBox has 1, 2 or 3 axes");
-        D as u8
+        // `D` is at most 3, so its low byte is all of it.
+        let [low, ..] = D.to_le_bytes();
+        low
     };
 
     pub fn new(min: [f64; D], max: [f64; D]) -> Result<Self, Error> {
@@ -51,16 +53,19 @@ impl<const D: usize> SpatialBox<D> {
 
     /// Whether the two closed boxes share at least one point.
     pub fn intersects(&self, other: &Self) -> bool {
-        (0..D).all(|axis| {
-            self.min[axis].to_f64() <= other.max[axis].to_f64()
-                && other.min[axis].to_f64() <= self.max[axis].to_f64()
-        })
+        let below_other = self.min.iter().zip(&other.max);
+        let above_other = other.min.iter().zip(&self.max);
+        below_other
+            .zip(above_other)
+            .all(|((low, high), (other_low, other_high))| {
+                low.to_f64() <= high.to_f64() && other_low.to_f64() <= other_high.to_f64()
+            })
     }
 }
 
 impl<const D: usize> WorthBinaryValue for SpatialBox<D> {
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.spatial_box", 1)
-        .variant(Self::AXES as u16, "axes")
+        .variant(u16::from_le_bytes([Self::AXES, 0]), "axes")
         .field("min", <[CanonicalF64; D]>::FINGERPRINT)
         .field("max", <[CanonicalF64; D]>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 16 * D;

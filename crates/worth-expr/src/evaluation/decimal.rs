@@ -101,12 +101,18 @@ fn narrow(wide: Wide, mut scale: u32) -> ExpressionResult<Decimal> {
         magnitude = quotient;
         scale -= 1;
     }
+    // Below the coefficient limit and at most the maximum scale, both
+    // conversions are exact; outside them the result overflows.
     let value = magnitude
         .to_u128()
-        .filter(|value| *value < COEFFICIENT_LIMIT && scale <= MAX_SCALE)
+        .filter(|value| *value < COEFFICIENT_LIMIT)
+        .and_then(|value| i128::try_from(value).ok())
         .ok_or_else(overflow)?;
-    let value = value as i128;
-    Ok((if wide.negative { -value } else { value }, scale as u8))
+    let scale = u8::try_from(scale)
+        .ok()
+        .filter(|_| scale <= MAX_SCALE)
+        .ok_or_else(overflow)?;
+    Ok((if wide.negative { -value } else { value }, scale))
 }
 
 fn aligned((ca, sa): Decimal, (cb, sb): Decimal) -> (Wide, Wide, u32) {

@@ -6,6 +6,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 
+use worth_id::u32_to_usize;
 use worth_value::PersistentNameId;
 
 use super::name::{Grammar, NameHolder, NameKind, NameSpec, PersistentName};
@@ -197,12 +198,12 @@ fn mint_order(steps: &[Step]) -> Result<Vec<usize>, Error> {
     for (op, step) in steps.iter().enumerate() {
         for input in step.inputs() {
             if let Input::Minted { op: source, .. } = input {
-                if source >= n {
+                let Some(consumer) = consumers.get_mut(source) else {
                     return Err(Error::Naming(
                         "a minted input names an operation outside the batch",
                     ));
-                }
-                consumers[source].push(op);
+                };
+                consumer.push(op);
             }
         }
     }
@@ -232,8 +233,12 @@ fn run_batch(
     naming: &mut Naming<'_>,
 ) -> Result<Vec<Vec<PersistentNameId>>, Error> {
     let mut outputs: Vec<Vec<PersistentNameId>> = vec![Vec::new(); steps.len()];
+    // The checked mint order is a permutation of the batch's operations.
+    let outside = || Error::Naming("the mint order names an operation outside the batch");
     for op in mint_order(steps)? {
-        outputs[op] = run(&steps[op], kind, &outputs, naming)?;
+        let step = steps.get(op).ok_or_else(outside)?;
+        let produced = run(step, kind, &outputs, naming)?;
+        *outputs.get_mut(op).ok_or_else(outside)? = produced;
     }
     Ok(outputs)
 }
@@ -247,8 +252,9 @@ fn run(
     let resolve = |input: &Input| -> Result<PersistentNameId, Error> {
         match *input {
             Input::Existing(name) => Ok(name),
-            Input::Minted { op, part } => outputs[op]
-                .get(part as usize)
+            Input::Minted { op, part } => outputs
+                .get(op)
+                .and_then(|output| output.get(u32_to_usize(part)))
                 .copied()
                 .ok_or(Error::Naming("a minted input names a missing part")),
         }

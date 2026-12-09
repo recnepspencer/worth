@@ -8,8 +8,7 @@ use worth_id::{CommitId, EntityId, SchemaAspectId};
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::constraints::directory_key;
-use crate::rows::{DirectoryRow, RowSpace, PRESENCE, RESERVED_CLUSTERS};
+use crate::rows::{directory_key, DirectoryRow, RowSpace, PRESENCE, RESERVED_CLUSTERS};
 use crate::Error;
 
 /// One visible aspect row that differs between two commits.

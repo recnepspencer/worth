@@ -17,7 +17,7 @@ merge_loop_fn! {
     pub fn discloses(declared: &Vec<u64>, subject: u64) -> (discloses: bool);
     ensures { discloses == declared@.contains(subject), }
     init { let mut index: usize = 0; }
-    while (index < declared.len() && declared[index] != subject)
+    while (index < declared.len() && declared.get(index) != Some(&subject))
     invariant {
         index <= declared@.len(),
         forall|i: int| 0 <= i < index ==> declared@[i] != subject,
@@ -44,7 +44,10 @@ merge_loop_fn! {
             0 <= i < declared@.len() ==> granted@.contains(declared@[i]),
     }
     init { let mut index: usize = 0; }
-    while (index < declared.len() && discloses(granted, declared[index]))
+    while (index < declared.len() && match declared.get(index) {
+        Some(&subject) => discloses(granted, subject),
+        None => false,
+    })
     invariant {
         index <= declared@.len(),
         forall|i: int| #![trigger declared@[i]] 0 <= i < index ==>

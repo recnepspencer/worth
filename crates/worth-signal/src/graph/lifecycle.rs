@@ -23,9 +23,16 @@ where
     R: Stamped + Clone + PartialEq + Send + Sync,
     N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
 {
-    /// The id of the node now in slot `node`.
+    /// The id of the node now in slot `node`. Every slot index the graph
+    /// holds has a slot; an index past the end would name generation 0,
+    /// which [`check`](Self::check) refuses.
     pub(crate) fn id(&self, node: usize) -> NodeId {
-        NodeId::new(node, self.branch.slots[node].generation)
+        let generation = self
+            .branch
+            .slots
+            .get(node)
+            .map_or(0, |slot| slot.generation);
+        NodeId::new(node, generation)
     }
 
     /// Refuses a node this graph does not have: one it never returned, or
@@ -49,9 +56,14 @@ where
             Some(node) => {
                 self.branch.free.remove(node);
                 self.branch.marks.declare(node, eager);
-                slot.generation = self.branch.slots[node].generation;
-                *Arc::make_mut(&mut self.schema).kinds.get_mut(node) = kind;
-                *self.branch.slots.get_mut(node) = slot;
+                // A free slot is a vacated one: its slot and kind exist.
+                if let Some(vacated) = self.branch.slots.get_mut(node) {
+                    slot.generation = vacated.generation;
+                    *vacated = slot;
+                }
+                if let Some(declared) = Arc::make_mut(&mut self.schema).kinds.get_mut(node) {
+                    *declared = kind;
+                }
                 node
             }
             None => {
@@ -102,15 +114,21 @@ where
         self.branch.marks.set(node, false);
         self.branch.eager_marked.remove(&node);
         self.branch.subscribed.set(node, false);
-        let generation = self.branch.slots[node].generation;
-        let mut vacated = Slot::new(None, false, self.branch.revision);
-        vacated.generation = generation.saturating_add(1);
-        vacated.vacated = true;
-        *self.branch.slots.get_mut(node) = vacated;
-        *Arc::make_mut(&mut self.schema).kinds.get_mut(node) = Kind::Removed;
-        // A slot out of generations is retired, never reused.
-        if generation.saturating_add(1) < u32::MAX {
-            self.branch.free.insert(node);
+        // The admitted node is live: its slot and kind exist.
+        let revision = self.branch.revision;
+        if let Some(slot) = self.branch.slots.get_mut(node) {
+            let generation = slot.generation;
+            let mut vacated = Slot::new(None, false, revision);
+            vacated.generation = generation.saturating_add(1);
+            vacated.vacated = true;
+            *slot = vacated;
+            // A slot out of generations is retired, never reused.
+            if generation.saturating_add(1) < u32::MAX {
+                self.branch.free.insert(node);
+            }
+        }
+        if let Some(kind) = Arc::make_mut(&mut self.schema).kinds.get_mut(node) {
+            *kind = Kind::Removed;
         }
         self.branch.live -= 1;
     }
@@ -119,8 +137,10 @@ where
     /// recompute, whatever it read.
     fn forget_reads(&mut self, node: usize) {
         self.relink(node, Vec::new());
-        let slot = self.branch.slots.get_mut(node);
-        slot.evaluated = false;
-        slot.held = false;
+        // Only live nodes forget their reads, so the slot is always found.
+        if let Some(slot) = self.branch.slots.get_mut(node) {
+            slot.evaluated = false;
+            slot.held = false;
+        }
     }
 }

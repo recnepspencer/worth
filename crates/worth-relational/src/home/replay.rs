@@ -9,13 +9,17 @@ use super::publish::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing};
 use crate::git::{CommitKind, Resolutions};
+use crate::lifecycle::{
+    admit, AdoptGestureOp, CherryPickOp, GatePass, GatedOp, ReapplyMergeOp, RevertCommitOp,
+};
 use crate::Error;
 
 impl Home {
     /// Applies what `commit` changed relative to its first parent onto
     /// `branch`'s head (`reverse`: undoes it instead).
-    fn replay(
+    fn replay<Op: GatedOp>(
         &self,
+        pass: &GatePass<Op>,
         branch: BranchId,
         commit: CommitId,
         reverse: bool,
@@ -36,18 +40,20 @@ impl Home {
         } else {
             (std::slice::from_ref(before), after)
         };
-        let (mut tx, conflicts) = self.three_way(branch, rows, &keys, &Resolutions::new())?;
+        let (mut tx, conflicts) = self.three_way(pass, branch, rows, &keys, &Resolutions::new())?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),
             });
         }
         (tx.kind, tx.advancing) = (kind, advancing);
-        self.commit(tx).into_result()
+        self.commit_checked(pass, tx, |_| Ok(())).into_result()
     }
 
     pub fn cherry_pick(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
+        let pass = admit::<CherryPickOp>(&self.shared.admission)?;
         self.replay(
+            &pass,
             branch,
             commit,
             false,
@@ -61,7 +67,9 @@ impl Home {
     }
 
     pub fn revert_commit(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
+        let pass = admit::<RevertCommitOp>(&self.shared.admission)?;
         self.replay(
+            &pass,
             branch,
             commit,
             true,
@@ -81,6 +89,7 @@ impl Home {
         branch: BranchId,
         merge: CommitId,
     ) -> Result<Receipt, Error> {
+        let pass = admit::<ReapplyMergeOp>(&self.shared.admission)?;
         let source = *self
             .root()?
             .commit(merge)?
@@ -88,6 +97,7 @@ impl Home {
             .get(1)
             .ok_or(Error::Schema("not a merge commit"))?;
         self.replay(
+            &pass,
             branch,
             merge,
             false,
@@ -106,6 +116,7 @@ impl Home {
     /// replaced after its head was read, so no gesture commit is lost and
     /// no other gesture closes.
     pub fn adopt_gesture(&self, gesture: BranchId) -> Result<Receipt, Error> {
+        let pass = admit::<AdoptGestureOp>(&self.shared.admission)?;
         let root = self.root()?;
         let parent = root
             .reference(gesture)?
@@ -114,6 +125,7 @@ impl Home {
         let (into, from) = (root.reference(parent)?.head, root.reference(gesture)?.head);
         let inputs = merge_inputs(&root, (into, from), &root.graph.merge_bases(into, from)?)?;
         let (mut tx, conflicts) = self.three_way(
+            &pass,
             parent,
             (&inputs.bases, &inputs.source),
             &inputs.keys,
@@ -132,6 +144,6 @@ impl Home {
                 adopts: Some((gesture, from)),
             },
         );
-        self.commit(tx).into_result()
+        self.commit_checked(&pass, tx, |_| Ok(())).into_result()
     }
 }

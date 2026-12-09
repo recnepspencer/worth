@@ -1,0 +1,197 @@
+//! Drives one lifecycle operation through its public entry point, one
+//! exhaustive arm per operation, so a new operation is a compile error
+//! here until the court can drive it.
+
+use std::sync::Arc;
+
+use cad_graph_court::READER;
+use worth_id::{EntityId, HomeId, TableId};
+use worth_relational::{
+    CommitKind, CommitLifecycle, DriverOutcome, EffectDriver, EffectIntent, Error, Home,
+    HomeConfig, HomeLifecycle, HomeOperation, IdempotencyKey, KeyedOutcome, KeyedRun, MemoRequest,
+    MergeOptions, ReadView, ReconcileOutcome, Reproducibility, Resolutions, Sharing, Tx, MAIN,
+};
+use worth_store::{RamDisk, RamMedia};
+use worth_value::{Timestamp, Value};
+
+use super::world::{World, VALUE};
+
+/// What driving an operation came to; `None` when the state cannot hand
+/// it its input: a home's opening runs on no existing home, and no
+/// transaction or read view survives a seal.
+pub(super) type Reached = Option<Result<(), Error>>;
+
+/// Completes every effect it is asked to send.
+struct Completing;
+
+impl EffectDriver for Completing {
+    fn dispatch(&self, _: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
+        DriverOutcome::Completed
+    }
+
+    fn reconcile(&self, _: &IdempotencyKey) -> DriverOutcome {
+        DriverOutcome::Completed
+    }
+}
+
+fn write(tx: &mut Tx, item: EntityId, value: i64) -> Result<(), Error> {
+    tx.put(item, VALUE, vec![Value::Int(value)])
+}
+
+fn done<T>(result: Result<T, Error>) -> Reached {
+    Some(result.map(drop))
+}
+
+/// A session of `world` to commit through: the one its closing state
+/// holds, a fresh one while open, none once sealed.
+fn session(world: &mut World) -> Option<Result<Tx, Error>> {
+    match (world.session_as.take(), world.state) {
+        (Some(tx), _) => Some(Ok(tx)),
+        (None, HomeLifecycle::Open) => Some(world.home.begin_as(MAIN, world.who)),
+        (None, HomeLifecycle::Closing | HomeLifecycle::Sealed | HomeLifecycle::Closed) => None,
+    }
+}
+
+fn commit_expected(home: &Home, mut tx: Tx, item: EntityId) -> Result<(), Error> {
+    write(&mut tx, item, 3)?;
+    let expected = home.expected_head(MAIN)?;
+    home.commit_expected(tx, expected, CommitKind::User)
+        .into_result()
+        .map(drop)
+}
+
+fn act_as(home: &Home, who: EntityId, item: EntityId) -> Result<(), Error> {
+    let mut tx = home.begin_as(MAIN, who)?;
+    write(&mut tx, item, 2)?;
+    home.commit(tx).into_result().map(drop)
+}
+
+fn keyed(world: &World) -> Result<(), Error> {
+    let issued = world.home.clock()?;
+    let run = KeyedRun::new(MAIN, world.who, [1; 32], [2; 32], issued);
+    let item = world.item;
+    match world.home.run_with_key(run, |tx| write(tx, item, 6))? {
+        KeyedOutcome::Indeterminate(error) => Err(error),
+        KeyedOutcome::Executed(..)
+        | KeyedOutcome::Replayed { .. }
+        | KeyedOutcome::InFlight
+        | KeyedOutcome::Conflict
+        | KeyedOutcome::IdempotencyUnknown => Ok(()),
+    }
+}
+
+/// Fires what is due; a firing the definer's rights refused is the refusal.
+fn fire(home: &Home) -> Result<(), Error> {
+    let fired = home.fire_due(MAIN)?;
+    fired
+        .into_iter()
+        .find_map(|firing| firing.refused)
+        .map_or(Ok(()), Err)
+}
+
+/// Drives `op` in `world` as `world.who` where it binds a principal.
+pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
+    let (home, item) = (world.home.clone(), world.item);
+    match op {
+        CommitLifecycle::Act => done(home.act(MAIN, |tx| write(tx, item, 2))),
+        CommitLifecycle::ActAsPrincipal => done(act_as(&home, world.who, item)),
+        CommitLifecycle::CommitExpected => {
+            Some(session(world)?.and_then(|tx| commit_expected(&home, tx, item)))
+        }
+        CommitLifecycle::MergeBranch => {
+            let options = MergeOptions {
+                actor: Some(world.who),
+                ..MergeOptions::default()
+            };
+            done(home.merge_branch(MAIN, world.feature, &options))
+        }
+        CommitLifecycle::PreviewMerge => {
+            done(home.preview_merge(MAIN, world.feature, &Resolutions::new()))
+        }
+        CommitLifecycle::CherryPick => done(home.cherry_pick(MAIN, world.feature_commit)),
+        CommitLifecycle::RevertCommit => done(home.revert_commit(MAIN, world.main_commit)),
+        CommitLifecycle::ReapplyMerge => done(home.reapply_undone_merge(MAIN, world.main_commit)),
+        CommitLifecycle::Undo => done(home.undo(MAIN)),
+        CommitLifecycle::Redo => done(home.redo(MAIN)),
+        CommitLifecycle::AdoptGesture => done(home.adopt_gesture(world.gesture)),
+        CommitLifecycle::ProgramTransition => {
+            done(home.with_program_transition(world.who, MAIN, |tx| write(tx, item, 4)))
+        }
+        CommitLifecycle::KeyedRun => done(keyed(world)),
+        CommitLifecycle::FireSchedule => done(fire(&home)),
+    }
+}
+
+fn memoize(home: &Home, view: &ReadView) -> Result<(), Error> {
+    let request = MemoRequest::new(1, [3; 32], Reproducibility::Exact);
+    home.memoized(view, request, |_| Ok(vec![Value::Int(1)]))
+        .map(drop)
+}
+
+/// A read view of `world` to memoize over: the one its closing state
+/// holds, a fresh one while open, none once sealed.
+fn pinned(world: &World) -> Option<Result<(), Error>> {
+    let home = &world.home;
+    match (world.view.as_ref(), world.state) {
+        (Some(view), _) => Some(memoize(home, view)),
+        (None, HomeLifecycle::Open) => Some(
+            home.view(MAIN, READER)
+                .and_then(|view| memoize(home, &view)),
+        ),
+        (None, HomeLifecycle::Closing | HomeLifecycle::Sealed | HomeLifecycle::Closed) => None,
+    }
+}
+
+fn complete(home: &Home, effect: u64) -> Result<(), Error> {
+    let pin = home.effect_pin(effect)?;
+    home.complete_effect(pin, ReconcileOutcome::Confirmed)
+        .map(drop)
+}
+
+fn environment(world: &World) -> Result<(), Error> {
+    let media = Arc::new(RamMedia::new(&RamDisk::new()));
+    let config = HomeConfig::new(HomeId::from_bytes([9; 16]), world.clock.clone());
+    world.home.environment_fork(media, config).map(drop)
+}
+
+/// Drives the home-scoped `op` in `world`.
+pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
+    let home = world.home.clone();
+    let tag = EntityId::new(TableId::new(84), 1, 0);
+    match op {
+        HomeOperation::Open => None,
+        HomeOperation::PinSnapshot => done(home.view(MAIN, READER)),
+        HomeOperation::Subscribe => done(home.subscribe(MAIN, READER)),
+        HomeOperation::StageBlob => done(
+            home.stage_blob()
+                .and_then(|lease| lease.abort().map_err(Error::from)),
+        ),
+        HomeOperation::Fork => {
+            done(home.fork(MAIN, worth_relational::DurabilityPolicy::MemoryOnly))
+        }
+        HomeOperation::DeleteBranch => done(home.delete_branch(world.spare)),
+        HomeOperation::SetSharing => done(home.set_sharing(MAIN, Sharing::Private)),
+        HomeOperation::BeginGesture => done(home.begin_gesture(world.feature)),
+        HomeOperation::CancelGesture => done(home.cancel_gesture(world.gesture)),
+        HomeOperation::TagFrontier => {
+            done(home.tag_frontier_expected(tag, None, world.main_commit))
+        }
+        HomeOperation::MemoPut => done(home.memo_put(tag, VALUE, Some(vec![Value::Int(1)]))),
+        HomeOperation::Memoize => pinned(world),
+        HomeOperation::ClaimEffect => done(home.claim_effect(world.pending)),
+        HomeOperation::SettleEffect => {
+            done(home.settle_effect(world.claim, DriverOutcome::Completed))
+        }
+        HomeOperation::ReconcileEffect => {
+            done(home.reconcile_effect(world.claimed, DriverOutcome::Uncertain))
+        }
+        HomeOperation::CompleteEffect => done(complete(&home, world.claimed)),
+        HomeOperation::DriveEffects => done(home.drive_effects(&Completing, 4)),
+        HomeOperation::RetireKeyedRuns => {
+            done(home.retire_keyed_runs(Timestamp::from_unix_micros(1)))
+        }
+        HomeOperation::EnvironmentFork => done(environment(world)),
+        HomeOperation::Checkpoint => done(home.checkpoint()),
+        HomeOperation::Close => done(home.close()),
+    }
+}

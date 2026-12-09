@@ -6,12 +6,12 @@
 use worth_id::EntityId;
 use worth_value::PersistentNameId;
 
-use super::reads::{DerivedReads, Unproduced};
 use crate::naming::{
     holder_key, lineage_key, resolve_raw, typed, EntityName, LineageSource, NameHolder, NameKind,
-    NameSelection, PersistentName, Record, ResolvedName,
+    NameSelection, NameState, PersistentName, Record, ResolvedName,
 };
 use crate::rows::NameHolderRow;
+use crate::schema::{DerivedReads, Unproduced};
 
 struct Tracked<'a, 'r, 'g>(&'a mut DerivedReads<'r, 'g>);
 
@@ -47,7 +47,7 @@ impl DerivedReads<'_, '_> {
             .map_err(|_| Unproduced::refused("a holder row does not decode"))?;
         let record = Tracked(self).record(name)?;
         Ok(record
-            .filter(|record| record.live && record.holder == holder)
+            .filter(|record| record.state == NameState::Live { holder })
             .map(|_| PersistentName::minted(name)))
     }
 

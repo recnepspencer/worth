@@ -2,9 +2,9 @@
 //! by the parser.
 
 use crate::error::{Detail, Error, ExpressionResult, Occurrence, SyntaxDenial};
+use crate::source_map::SourceSpan;
 
 use super::literal::DecimalText;
-use super::SourceSpan;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Token {
@@ -61,8 +61,15 @@ pub(crate) struct Lexer<'source> {
 fn denial(detail: SyntaxDenial, start: usize, end: usize) -> Error {
     Error::at(
         Detail::Syntax(detail),
-        Occurrence::Source(SourceSpan::new(start as u32, end as u32)),
+        Occurrence::Source(byte_span(start, end)),
     )
+}
+
+/// The span of source bytes `start..end`. Profiles cap source text far below
+/// 4 GiB, so every offset fits and the saturation never applies.
+fn byte_span(start: usize, end: usize) -> SourceSpan {
+    let offset = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
+    SourceSpan::new(offset(start), offset(end))
 }
 
 impl<'source> Lexer<'source> {
@@ -78,16 +85,16 @@ impl<'source> Lexer<'source> {
         self.skip_trivia();
         let start = self.position;
         let Some(&byte) = self.bytes.get(start) else {
-            let end = SourceSpan::new(start as u32, start as u32);
+            let end = byte_span(start, start);
             return Ok((Token::End, end));
         };
         let token = match byte {
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => self.identifier(),
             b'0'..=b'9' => self.number()?,
             b'"' => self.string()?,
-            _ => Token::Punct(self.punct()?),
+            _ => Token::Punct(self.punct(byte)?),
         };
-        Ok((token, SourceSpan::new(start as u32, self.position as u32)))
+        Ok((token, byte_span(start, self.position)))
     }
 
     fn skip_trivia(&mut self) {
@@ -127,7 +134,9 @@ impl<'source> Lexer<'source> {
 
     fn number(&mut self) -> ExpressionResult<Token> {
         let start = self.position;
-        if self.bytes[start] == b'0' && matches!(self.bytes.get(start + 1), Some(b'x' | b'X')) {
+        if self.bytes.get(start) == Some(&b'0')
+            && matches!(self.bytes.get(start + 1), Some(b'x' | b'X'))
+        {
             self.position += 2;
             let digits_start = self.position;
             self.take_while(|byte| byte.is_ascii_hexdigit());
@@ -176,7 +185,7 @@ impl<'source> Lexer<'source> {
             .ok_or_else(|| {
                 Error::at(
                     Detail::InvalidValue("float literal exponent out of range"),
-                    Occurrence::Source(SourceSpan::new(start as u32, self.position as u32)),
+                    Occurrence::Source(byte_span(start, self.position)),
                 )
             })
     }
@@ -206,7 +215,7 @@ impl<'source> Lexer<'source> {
                 .ok_or_else(|| {
                     Error::at(
                         Detail::InvalidValue("integer literal out of range"),
-                        Occurrence::Source(SourceSpan::new(start as u32, self.position as u32)),
+                        Occurrence::Source(byte_span(start, self.position)),
                     )
                 })?;
         }
@@ -286,9 +295,9 @@ impl<'source> Lexer<'source> {
         }
     }
 
-    fn punct(&mut self) -> ExpressionResult<Punct> {
+    /// Reads the punctuation starting with `first`, the byte at the cursor.
+    fn punct(&mut self, first: u8) -> ExpressionResult<Punct> {
         let start = self.position;
-        let first = self.bytes[start];
         let second = self.bytes.get(start + 1).copied();
         let (punct, width) = match (first, second) {
             (b':', Some(b':')) => (Punct::PathSeparator, 2),

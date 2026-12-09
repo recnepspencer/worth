@@ -7,6 +7,10 @@ use std::ops::RangeInclusive;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
+use super::spec::{
+    ClusterSpec, DisclosureInput, MergePolicy, OnDelete, ReferentialRule, RowEndpoints, StorageTier,
+};
+
 /// Which lifecycle a row follows.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Scope {
@@ -31,10 +35,12 @@ impl Scope {
 /// Application clusters lie below this; relational's own rows above it.
 pub const RESERVED_CLUSTERS: u64 = u64::MAX - 64;
 
-/// Declares the reserved clusters once: the enum, each one's id and the
-/// list of all of them, so the list can never miss one.
+/// Declares the reserved clusters once: the enum, each one's id, its laws
+/// and the list of all of them, so neither the list nor any law can miss
+/// one.
 macro_rules! system_clusters {
-    ($($(#[$doc:meta])* $name:ident = $at:literal,)*) => {
+    ($($(#[$doc:meta])* $name:ident = $at:literal => $tier:ident, $merge:ident,
+        $delete:ident, $referential:ident, $endpoints:ident, $disclosure:ident;)*) => {
         /// The reserved clusters, one per kind of row relational keeps itself.
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         pub(crate) enum SystemCluster {
@@ -50,51 +56,87 @@ macro_rules! system_clusters {
                     $(Self::$name => $at,)*
                 }
             }
+
+            /// This cluster's laws: its row of the table.
+            pub(crate) const fn spec(self) -> ClusterSpec {
+                match self {
+                    $(Self::$name => ClusterSpec {
+                        tier: StorageTier::$tier,
+                        merge: MergePolicy::$merge,
+                        on_delete: OnDelete::$delete,
+                        referential: ReferentialRule::$referential,
+                        endpoints: RowEndpoints::$endpoints,
+                        disclosure: DisclosureInput::$disclosure,
+                    },)*
+                }
+            }
         }
     };
 }
 
+// Columns: id => storage tier, merge policy, on delete, referential rule,
+// row endpoints, disclosure input.
 system_clusters! {
-    /// Branch: entity -> its cluster and disclosure scope.
-    Directory = 0,
-    /// Branch: `(from, relation, to)` edges.
-    RelationOut = 1,
-    /// Branch: the same edges keyed by their target.
-    RelationIn = 2,
-    /// Branch: unique-key claims.
-    Unique = 3,
-    /// Branch: action idempotency receipts.
-    Receipts = 4,
-    /// Branch: persistent naming lineage.
-    Names = 5,
-    /// Branch: schedule definitions.
-    Schedules = 6,
-    /// Home: principals and their status.
-    Principals = 7,
-    /// Home: group memberships and relation facts.
-    Memberships = 8,
-    /// Home: home-wide grants.
-    HomeGrants = 9,
-    /// Home: global records branches may reference.
-    Records = 10,
-    /// Home: the effect ledger.
-    Effects = 11,
-    /// Home: schedule frontiers.
-    Frontiers = 12,
-    /// Home: tags and durable frontier pins.
-    Tags = 13,
-    /// Home: the tier-two memo slice.
-    Memo = 14,
-    /// Home: each branch's protection, never rewound with the branch.
-    BranchProtections = 15,
-    /// Home: principal-bound idempotency receipts of keyed runs.
-    KeyedRuns = 16,
-    /// Branch: entity -> the name it holds.
-    NameHolders = 17,
-    /// Branch: relation edge -> the name it holds.
-    EdgeNames = 18,
-    /// Home: spent single-use fresh-authentication nonces.
-    SpentNonces = 19,
+    /// Entity -> its cluster and disclosure scope.
+    Directory = 0 =>
+        AuthoritativeBranch, Raw, Authored, Directory, Entity, Inert;
+    /// `(from, relation, to)` edges.
+    RelationOut = 1 =>
+        AuthoritativeBranch, Raw, DerivedCleanup, HalfEdge, EntityAndItem, Inert;
+    /// The same edges keyed by their target.
+    RelationIn = 2 =>
+        AuthoritativeBranch, Raw, DerivedCleanup, HalfEdge, EntityAndItem, Inert;
+    /// Unique-key claims.
+    Unique = 3 =>
+        AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert;
+    /// Action idempotency receipts.
+    Receipts = 4 =>
+        AuthoritativeBranch, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// Persistent naming lineage.
+    Names = 5 =>
+        AuthoritativeBranch, Raw, DerivedCleanup, Lineage, NoEntity, Inert;
+    /// Schedule definitions.
+    Schedules = 6 =>
+        AuthoritativeBranch, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// Principals and their status.
+    Principals = 7 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides;
+    /// Group memberships and relation facts.
+    Memberships = 8 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides;
+    /// Home-wide grants.
+    HomeGrants = 9 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides;
+    /// Global records branches may reference.
+    Records = 10 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// The effect ledger.
+    Effects = 11 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// Schedule frontiers.
+    Frontiers = 12 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// Tags and durable frontier pins.
+    Tags = 13 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// The tier-two memo slice.
+    Memo = 14 =>
+        EvictableMemo, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// Each branch's protection, never rewound with the branch.
+    BranchProtections = 15 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides;
+    /// Principal-bound idempotency receipts of keyed runs.
+    KeyedRuns = 16 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// Entity -> the name it holds.
+    NameHolders = 17 =>
+        AuthoritativeBranch, Rebuild, DerivedCleanup, EntityHolderIndex, NoEntity, Inert;
+    /// Relation edge -> the name it holds.
+    EdgeNames = 18 =>
+        AuthoritativeBranch, Rebuild, DerivedCleanup, EdgeHolderIndex, NoEntity, Inert;
+    /// Spent single-use fresh-authentication nonces.
+    SpentNonces = 19 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
 }
 
 impl SystemCluster {
@@ -141,13 +183,13 @@ impl RowKey {
         Self { item, ..self }
     }
 
-    /// A row of a reserved cluster, in the scope its policy declares.
+    /// A row of a reserved cluster, in the scope its storage tier declares.
     pub(crate) const fn system(
         cluster: SystemCluster,
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Self {
-        Self::new(cluster.policy().scope, cluster.id(), entity, aspect)
+        Self::new(cluster.spec().tier.scope(), cluster.id(), entity, aspect)
     }
 
     pub(crate) const fn scope(&self) -> Scope {

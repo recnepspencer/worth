@@ -2,11 +2,11 @@
 //! lookups that load only the nodes on their path.
 
 use std::fmt;
+use std::marker::PhantomData;
 use std::ops::Deref;
 
-use crate::child::{Child, Fetched, Link};
-use crate::node::Body;
-use crate::store::{HeapNodeStore, NodeStore};
+use crate::node::{Body, Child, Link, Node};
+use crate::store::{Fetched, HeapNodeStore, NodeStore};
 use crate::summary::Summary;
 
 /// A copy-on-write B+tree of `K -> V` that keeps a monoidal summary `S` of
@@ -129,31 +129,31 @@ where
         }
     }
 
-    /// The value at `key`, loading one node per level. The leaf holding it
-    /// stays loaded only while the returned reference is held.
+    /// The value at `key`, loading one node per level. A value in a resident
+    /// leaf is lent in place; a value in a leaf loaded from the store is
+    /// cloned out of it, so no loaded leaf outlives the lookup.
     pub fn get(&self, key: &K) -> Result<Option<ValueRef<'_, K, V, S, N::Handle>>, N::Error> {
         let Some(root) = &self.root else {
             return Ok(None);
         };
         let mut node = root.link.fetch(&self.store)?;
         loop {
-            let at = match &node.body {
-                Body::Leaf(entries) => {
-                    let found = entries.binary_search_by(|(probe, _)| probe.cmp(key));
-                    return Ok(found.ok().map(|at| ValueRef { leaf: node, at }));
-                }
-                Body::Branch(children) => {
-                    match children.partition_point(|child| child.first() <= key) {
-                        0 => return Ok(None),
-                        after => after - 1,
-                    }
-                }
-            };
+            if matches!(node.body, Body::Leaf(_)) {
+                let held = match node {
+                    Fetched::Resident(leaf) => leaf_value(leaf, key).map(Held::Resident),
+                    Fetched::Loaded(leaf) => leaf_value(&leaf, key).cloned().map(Held::Loaded),
+                };
+                return Ok(held.map(ValueRef::new));
+            }
             node = match node {
-                Fetched::Resident(parent) => parent.child_link(at).fetch(&self.store)?,
-                Fetched::Loaded(parent) => {
-                    Fetched::Loaded(parent.child_link(at).shared(&self.store)?)
-                }
+                Fetched::Resident(parent) => match parent.covering_link(key) {
+                    Some(link) => link.fetch(&self.store)?,
+                    None => return Ok(None),
+                },
+                Fetched::Loaded(parent) => match parent.covering_link(key) {
+                    Some(link) => Fetched::Loaded(link.shared(&self.store)?),
+                    None => return Ok(None),
+                },
             };
         }
     }
@@ -173,20 +173,43 @@ where
     }
 }
 
-/// A value inside the leaf that holds it, which stays loaded while this is
-/// held.
+/// The value in the leaf that holds `key`, if that leaf holds it.
+fn leaf_value<'n, K: Ord, V, S, H>(leaf: &'n Node<K, V, S, H>, key: &K) -> Option<&'n V> {
+    let Body::Leaf(entries) = &leaf.body else {
+        return None;
+    };
+    let at = entries.binary_search_by(|(probe, _)| probe.cmp(key)).ok()?;
+    entries.get(at).map(|(_, value)| value)
+}
+
+/// A value read from a tree: lent from a resident leaf, or cloned from a
+/// leaf the store loaded for this read.
 pub struct ValueRef<'a, K, V, S, H> {
-    leaf: Fetched<'a, K, V, S, H>,
-    at: usize,
+    value: Held<'a, V>,
+    tree: PhantomData<fn() -> (K, S, H)>,
+}
+
+enum Held<'a, V> {
+    Resident(&'a V),
+    Loaded(V),
+}
+
+impl<'a, K, V, S, H> ValueRef<'a, K, V, S, H> {
+    fn new(value: Held<'a, V>) -> Self {
+        Self {
+            value,
+            tree: PhantomData,
+        }
+    }
 }
 
 impl<K, V, S, H> Deref for ValueRef<'_, K, V, S, H> {
     type Target = V;
 
     fn deref(&self) -> &V {
-        match &self.leaf.body {
-            Body::Leaf(entries) => &entries[self.at].1,
-            Body::Branch(_) => unreachable!("a value reference is made only on a leaf"),
+        match &self.value {
+            Held::Resident(value) => value,
+            Held::Loaded(value) => value,
         }
     }
 }

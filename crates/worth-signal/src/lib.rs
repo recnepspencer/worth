@@ -32,19 +32,15 @@ mod delivery;
 mod error;
 mod graph;
 mod kernel;
-mod obligation;
 mod time;
 
 pub use delivery::{Delivery, DeliveryWindow, SubscriberId, Wakes};
 pub use error::Error;
 pub use graph::{
-    AspectMask, AsyncNode, Batch, Cause, Condition, EvaluationMode, Explanation, FreshNode, Graph,
-    HistoryNode, Invalidation, InvalidationCost, NodeId, NodeSpec, Pending, Reading, Reads,
-    RecipeId, RowChange, SettleReport, SettledNode, SettledParts, SettledRead, SettledShape,
-    Settlement, SourceId, TierTwoCache,
-};
-pub use obligation::{
-    AsyncPolicy, AttemptId, Backoff, Command, Completion, ObligationParts, Phase, RetryPolicy,
-    Serving, Supersede,
+    AspectMask, AsyncNode, AsyncPolicy, AttemptId, Backoff, Batch, Cause, Command, Completion,
+    Condition, EvaluationMode, Explanation, FreshNode, Graph, HistoryNode, Invalidation,
+    InvalidationCost, NodeId, NodeSpec, ObligationParts, Pending, Phase, Reading, Reads, RecipeId,
+    RetryPolicy, RowChange, Serving, SettleReport, SettledNode, SettledParts, SettledRead,
+    SettledShape, Settlement, SourceId, Supersede, TierTwoCache,
 };
 pub use time::{Decision, Gate, MissedTicks, Temporal, TemporalState, Tick, TickSpan};

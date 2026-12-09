@@ -3,7 +3,7 @@
 
 use std::vec;
 
-use worth_id::{CommitId, EntityId, ScopeKey, Stamp};
+use worth_id::{usize_to_u64, CommitId, EntityId, ScopeKey, Stamp};
 use worth_ptree::{Aabb, BoxSummary, Count, CountAndMaxStamp, GridKey, PTree, Summary};
 use worth_store::PageRef;
 use worth_value::WorthBinaryValue;
@@ -259,7 +259,10 @@ where
         return Ok(None);
     };
     out.link(*root);
-    Ok(Some((flushed.len() as u64, flushed.summary().wire(out)?)))
+    Ok(Some((
+        usize_to_u64(flushed.len()),
+        flushed.summary().wire(out)?,
+    )))
 }
 
 /// The tree a [`put_tree`] recorded, opened on its cold root without a load.

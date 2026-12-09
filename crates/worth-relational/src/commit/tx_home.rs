@@ -8,10 +8,11 @@ use worth_value::Value;
 
 use super::tx::Tx;
 use crate::constraints::{
-    check_unreferenced, grant_cell, grant_key, membership_key, principal_cell, principal_key, Edge,
-    RECORD_REFERENCE,
+    check_unreferenced, grant_cell, grant_key, membership_key, principal_cell, principal_key,
 };
-use crate::rows::{cell, ReferenceMarkerRow, RowKey, SystemCluster, NO_ITEM, PRESENCE};
+use crate::rows::{
+    cell, Edge, ReferenceMarkerRow, RowKey, SystemCluster, NO_ITEM, PRESENCE, RECORD_REFERENCE,
+};
 use crate::time::{schedule_key, Definition, ScheduleSpec};
 use crate::Error;
 
@@ -93,7 +94,7 @@ impl Tx {
     }
 
     fn targets_record(&mut self, record: EntityId) -> Result<bool, Error> {
-        let range = crate::constraints::in_range(record, RECORD_REFERENCE);
+        let range = crate::rows::in_range(record, RECORD_REFERENCE);
         Ok(self.rows.count(&range)? > 0)
     }
 
@@ -165,7 +166,7 @@ impl Tx {
         let Some(nonce) = admission.spends() else {
             return Ok(());
         };
-        let key = crate::view::nonce_key(principal, nonce);
+        let key = crate::constraints::nonce_key(principal, nonce);
         if self.home.get(&key)?.is_some() {
             return Err(worth_authz::Error::FreshAuthRefused {
                 refusal: worth_authz::FreshAuthRefusal::AlreadySpent,

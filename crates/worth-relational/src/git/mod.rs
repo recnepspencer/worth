@@ -10,8 +10,8 @@ mod transition;
 
 pub use branch_ref::{BranchRef, DurabilityPolicy, ExpectedHeadToken, Sharing};
 pub use history::CommitKind;
-pub(crate) use history::{commit_id, CommitGraph, CommitNode, Snapshot};
-pub(crate) use holders::{held_by, reconcile_holders, settle_dead_name};
+pub(crate) use history::{commit_id, kind_of, kind_tag, CommitGraph, CommitNode, Snapshot};
+pub(crate) use holders::{reconcile_holders, settle_dead_name};
 pub(crate) use merge::{merge_rows, MergeSides};
 pub use merge::{ConflictKind, MergeConflict, Resolutions, Side};
 pub use transition::{transition, Movement};

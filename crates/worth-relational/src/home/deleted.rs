@@ -12,12 +12,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId};
 
-use crate::constraints::{all_edges, directory_key, locate, stands, Edge};
-use crate::git::{
-    held_by, settle_dead_name, ConflictKind, MergeConflict, MergeSides, Resolutions, Side,
+use crate::constraints::stands;
+use crate::git::{settle_dead_name, ConflictKind, MergeConflict, MergeSides, Resolutions, Side};
+use crate::naming::{held_by, is_lineage_row, NameHolder, NameState, Record, RelationEdge};
+use crate::rows::{
+    all_edges, directory_key, locate, ClusterSpec, DirectoryRow, Draft, Edge, RowKey, Scope,
+    PRESENCE, RESERVED_CLUSTERS,
 };
-use crate::naming::{is_lineage_row, NameHolder, Record, RelationEdge};
-use crate::rows::{DirectoryRow, Draft, RowKey, Scope, SystemCluster, PRESENCE, RESERVED_CLUSTERS};
 use crate::Error;
 use worth_value::PersistentNameId;
 
@@ -124,7 +125,9 @@ impl Deletions<'_> {
                 continue;
             };
             let record = Record::decode(&cell)?;
-            if record.live && !stands(rows, record.holder)? {
+            if let NameState::Live { holder } = record.state
+                && !stands(rows, holder)?
+            {
                 self.name(rows, record.name, &mut found)?;
             }
         }
@@ -186,19 +189,10 @@ impl Deletions<'_> {
     }
 }
 
-/// The entities a row belongs to: an application or directory row's
-/// entity, or both endpoints of an edge row. Hash-keyed system rows belong
-/// to none.
+/// The entities a row belongs to, as its cluster's spec declares them: an
+/// application or directory row's entity, or both endpoints of an edge
+/// row. Other system rows, and a row in no declared cluster, belong to
+/// none.
 fn endpoints(key: &RowKey) -> [Option<EntityId>; 2] {
-    let cluster = key.cluster();
-    let edge = [SystemCluster::RelationOut, SystemCluster::RelationIn]
-        .iter()
-        .any(|system| system.id() == cluster);
-    if edge {
-        [Some(key.entity()), Some(key.item())]
-    } else if cluster < RESERVED_CLUSTERS || cluster == SystemCluster::Directory.id() {
-        [Some(key.entity()), None]
-    } else {
-        [None, None]
-    }
+    ClusterSpec::declared(key.cluster()).map_or([None, None], |spec| spec.endpoints.of(key))
 }

@@ -25,7 +25,8 @@ where
     R: Stamped + Clone + PartialEq + Send + Sync,
     N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
 {
-    /// Settles `outcome` for `node`, which leaves the dirty cone.
+    /// Settles `outcome` for `node`, which leaves the dirty cone. A node
+    /// being settled is live, so each slot lookup below finds it.
     pub(crate) fn apply(
         &mut self,
         node: usize,
@@ -35,7 +36,9 @@ where
         self.touch(node);
         report.range_checks += outcome.range_checks;
         if let Some((timing, wake)) = outcome.timing {
-            self.branch.slots.get_mut(node).timing = timing;
+            if let Some(slot) = self.branch.slots.get_mut(node) {
+                slot.timing = timing;
+            }
             self.retime(node, wake);
         }
         let mut request_changed = false;
@@ -45,7 +48,9 @@ where
                 if let Some(deps) = deps {
                     self.relink(node, deps);
                 }
-                self.branch.slots.get_mut(node).held = closed;
+                if let Some(slot) = self.branch.slots.get_mut(node) {
+                    slot.held = closed;
+                }
                 report.held += 1;
             }
             Verdict::Computed {
@@ -74,13 +79,14 @@ where
                     within: self.schema.derived(node).and_then(|derived| derived.within),
                 };
                 let branch = &mut self.branch;
-                let slot = branch.slots.get_mut(node);
-                if let Some(value) = output {
-                    change.settle(slot, &mut branch.scratch, value, report);
+                if let Some(slot) = branch.slots.get_mut(node) {
+                    if let Some(value) = output {
+                        change.settle(slot, &mut branch.scratch, value, report);
+                    }
+                    replace_reads(slot, &mut branch.scratch, node, deps);
+                    slot.evaluated = true;
+                    slot.held = false;
                 }
-                replace_reads(slot, &mut branch.scratch, node, deps);
-                slot.evaluated = true;
-                slot.held = false;
             }
         }
         self.branch.marks.set(node, false);
@@ -97,9 +103,12 @@ where
         }
     }
 
-    /// Moves the node's pending wake to `wake`.
+    /// Moves the node's pending wake to `wake`. Only live nodes are
+    /// retimed, so the slot is always found.
     pub(crate) fn retime(&mut self, node: usize, wake: Option<Tick>) {
-        let slot = self.branch.slots.get_mut(node);
+        let Some(slot) = self.branch.slots.get_mut(node) else {
+            return;
+        };
         let old = std::mem::replace(&mut slot.wake, wake);
         if let Some(old) = old {
             self.branch.wakes.remove((old, node));

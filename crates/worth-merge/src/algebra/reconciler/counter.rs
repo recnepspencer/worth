@@ -39,7 +39,9 @@ merge_loop_fn! {
             assert(next.drop_last() =~= events@.take(index as int));
             assert(next.last() == events@[index as int]);
         }
-        sum = plus(sum, events[index].weight);
+        if let Some(event) = events.get(index) {
+            sum = plus(sum, event.weight);
+        }
         index += 1;
     }
     after {
@@ -55,7 +57,10 @@ merge_loop_fn! {
     init {
         let mut index: usize = 1;
     }
-    while (index < events.len() && events[index - 1].event < events[index].event)
+    while (index < events.len() && match (events.get(index - 1), events.get(index)) {
+        (Some(earlier), Some(later)) => earlier.event < later.event,
+        _ => false,
+    })
     invariant {
         index >= 1,
         events@.len() > 0 ==> index <= events@.len(),
@@ -145,8 +150,10 @@ merge_loop_fn! {
     }
     decreases { left + right }
     step {
-        let t = target[left - 1];
-        let s = source[right - 1];
+        // Both cursors are positive and within their ledgers, so both reads hold.
+        let (Some(&t), Some(&s)) = (target.get(left - 1), source.get(right - 1)) else {
+            return Err(Error::ForeignCounterEvents);
+        };
         verified! {
             let tt = target@.take(left as int);
             let ss = source@.take(right as int);
@@ -240,7 +247,9 @@ merge_loop_fn! {
                 assert(tt.last() == target@[left as int - 1]);
                 assert(tt.drop_last() =~= target@.take(left as int - 1));
             }
-            after = plus(after, target[left - 1].weight);
+            if let Some(event) = target.get(left - 1) {
+                after = plus(after, event.weight);
+            }
             left -= 1;
         } else {
             verified! {
@@ -248,7 +257,9 @@ merge_loop_fn! {
                 assert(ss.last() == source@[right as int - 1]);
                 assert(ss.drop_last() =~= source@.take(right as int - 1));
             }
-            after = plus(after, source[right - 1].weight);
+            if let Some(event) = source.get(right - 1) {
+                after = plus(after, event.weight);
+            }
             right -= 1;
         }
     }

@@ -5,11 +5,11 @@ use std::sync::Arc;
 use super::admission::{check_tree, AdmissionContext, Scope};
 use super::draft::ExpressionDraft;
 use super::error::{Detail, Error, ExpressionResult};
-use super::functions::InstalledExpressionFunction;
+use super::functions::{ExpressionFunctionCatalog, InstalledExpressionFunction};
 use super::identity::{derive_identity, ExpressionProgramIdentity, IdentityInputs};
 use super::profile::ExpressionProfile;
 use super::program::{ExpressionProgram, Op};
-use super::syntax::ExpressionSourceMap;
+use super::source_map::ExpressionSourceMap;
 use super::types::{ExpressionSchema, ExpressionType};
 
 /// A checked expression: resolved slots, types, function closure, and
@@ -28,6 +28,46 @@ pub struct AdmittedExpression {
     work: u64,
     expanded_instructions: u64,
     call_depth: u32,
+}
+
+impl ExpressionDraft {
+    /// Admits the draft against operand types, installed functions, and a
+    /// resource profile.
+    pub fn admit(
+        &self,
+        schema: &ExpressionSchema,
+        catalog: &ExpressionFunctionCatalog,
+        profile: ExpressionProfile,
+    ) -> ExpressionResult<AdmittedExpression> {
+        admit(
+            self,
+            AdmissionContext {
+                schema,
+                catalog,
+                profile: &profile,
+            },
+            None,
+        )
+    }
+
+    /// Admits the draft and requires its result to be `expected`.
+    pub fn admit_as(
+        &self,
+        schema: &ExpressionSchema,
+        catalog: &ExpressionFunctionCatalog,
+        profile: ExpressionProfile,
+        expected: &ExpressionType,
+    ) -> ExpressionResult<AdmittedExpression> {
+        admit(
+            self,
+            AdmissionContext {
+                schema,
+                catalog,
+                profile: &profile,
+            },
+            Some(expected),
+        )
+    }
 }
 
 /// Admits `draft`: resolves every name, checks every type and branch,
@@ -53,11 +93,6 @@ pub(crate) fn admit(
         schema.check_type(expected)?;
     }
     let checked = check_tree(draft.tree(), &context, Scope::Operands, expected)?;
-    let closure: Box<[_]> = checked
-        .functions
-        .iter()
-        .map(|index| catalog.function(*index).clone())
-        .collect();
     let identity = derive_identity(IdentityInputs {
         program: &checked.program,
         slots: checked
@@ -65,7 +100,11 @@ pub(crate) fn admit(
             .iter()
             .map(|(name, ty)| (Some(&**name), ty))
             .collect(),
-        closure: &closure,
+        closure: checked
+            .closure
+            .iter()
+            .map(|callee| callee.callee_identity())
+            .collect(),
         schema,
         profile,
     })?;
@@ -80,7 +119,7 @@ pub(crate) fn admit(
     Ok(AdmittedExpression {
         program: checked.program,
         slots: checked.slots.into_boxed_slice(),
-        closure,
+        closure: checked.closure,
         identity,
         source_map,
         declarations: schema.declarations_only(),

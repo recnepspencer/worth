@@ -150,13 +150,13 @@ macro_rules! signed_key {
         impl OrderedKey for $ty {
             fn encode_key(&self, out: &mut KeyWriter) {
                 // Flipping the sign bit maps two's complement onto unsigned order.
-                let flipped = (*self as $unsigned) ^ (1 << (<$unsigned>::BITS - 1));
+                let flipped = self.cast_unsigned() ^ (1 << (<$unsigned>::BITS - 1));
                 out.put(&flipped.to_be_bytes());
             }
 
             fn decode_key(input: &mut KeyReader<'_>) -> Result<Self, Error> {
                 let flipped = <$unsigned>::from_be_bytes(input.take()?);
-                Ok((flipped ^ (1 << (<$unsigned>::BITS - 1))) as $ty)
+                Ok((flipped ^ (1 << (<$unsigned>::BITS - 1))).cast_signed())
             }
         }
     )*};

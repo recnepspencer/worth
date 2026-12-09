@@ -1,7 +1,8 @@
 //! One flag per node, in pages forks share: a fork copies one pointer, and
 //! a branch copies one page, its table and the directory the first time it
 //! changes a flag on that page after a fork. The verified cone walk reads
-//! and raises them through [`NodeFlags`].
+//! and raises them through [`NodeFlags`]. There is one flag per node slot,
+//! so a node past the end is never asked about; it would read as lowered.
 
 use std::ops::Index;
 
@@ -24,15 +25,17 @@ impl Flags {
 
     /// Sets the flag of `node`, copying nothing if it already is `flag`.
     pub(crate) fn set(&mut self, node: usize, flag: bool) {
-        if self.bits[node] != flag {
-            *self.bits.get_mut(node) = flag;
+        if self.flag(node) != flag
+            && let Some(bit) = self.bits.get_mut(node)
+        {
+            *bit = flag;
         }
     }
 }
 
 impl NodeFlags for Flags {
     fn flag(&self, at: usize) -> bool {
-        self.bits[at]
+        self.bits.get(at).copied().unwrap_or(false)
     }
 
     fn raise(&mut self, at: usize) {
@@ -44,6 +47,6 @@ impl Index<usize> for Flags {
     type Output = bool;
 
     fn index(&self, node: usize) -> &bool {
-        &self.bits[node]
+        self.bits.get(node).unwrap_or(&false)
     }
 }

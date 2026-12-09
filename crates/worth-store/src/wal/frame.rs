@@ -13,7 +13,7 @@
 //! | 20     | kind (`1`: record)                      |
 //! | 21..24 | zero                                    |
 
-use worth_id::HomeId;
+use worth_id::{u32_to_usize, usize_to_u64, HomeId};
 
 use crate::crc32c::checksum;
 use crate::kernel::{frame_spans, FRAME_HEADER_BYTES, MAX_FRAME_PAYLOAD};
@@ -43,16 +43,20 @@ pub(crate) fn encode_segment_header(home: HomeId, first_lsn: u64) -> Vec<u8> {
 /// leaves one: the header is synced before any frame lands, so a bad header
 /// in front of frames (or any other bad header) is corruption.
 pub(crate) fn segment_header_torn(bytes: &[u8]) -> bool {
-    bytes.len() < SEGMENT_HEADER_BYTES
-        || (bytes.len() == SEGMENT_HEADER_BYTES && LeReader::checked("", &bytes[..36]).is_err())
+    match segment_header(bytes) {
+        None => true,
+        Some(checked) => {
+            bytes.len() == SEGMENT_HEADER_BYTES && LeReader::checked("", checked).is_err()
+        }
+    }
 }
 
 /// The first LSN a segment header names, after checking it belongs to `home`.
 pub(crate) fn decode_segment_header(name: &str, bytes: &[u8], home: HomeId) -> Result<u64, Error> {
-    if bytes.len() < SEGMENT_HEADER_BYTES {
+    let Some(checked) = segment_header(bytes) else {
         return Err(Error::corrupt(name, 0, "segment header is torn"));
-    }
-    let mut reader = LeReader::checked(name, &bytes[..36])?;
+    };
+    let mut reader = LeReader::checked(name, checked)?;
     reader.expect(SEGMENT_MAGIC, "not a WRSTWAL1 segment")?;
     let found = HomeId::from_bytes(reader.array()?);
     if found != home {
@@ -73,33 +77,115 @@ pub(crate) fn decode_segment_header(name: &str, bytes: &[u8], home: HomeId) -> R
     Ok(first)
 }
 
-/// Appends one record frame to `out`.
-pub(crate) fn encode_frame(out: &mut Vec<u8>, lsn: u64, epoch: u32, payload: &[u8]) {
-    let mut fields = [0_u8; 16];
-    fields[..8].copy_from_slice(&lsn.to_le_bytes());
-    fields[8..12].copy_from_slice(&epoch.to_le_bytes());
-    fields[12] = KIND_RECORD;
-    let crc = checksum(&[&fields, payload]);
-    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    out.extend_from_slice(&crc.to_le_bytes());
-    out.extend_from_slice(&fields);
-    out.extend_from_slice(payload);
+/// The checksummed fields of a whole segment header (magic, home, first
+/// LSN and their CRC32C), without its four zero bytes.
+fn segment_header(bytes: &[u8]) -> Option<&[u8]> {
+    let (header, _) = bytes.split_first_chunk::<SEGMENT_HEADER_BYTES>()?;
+    let [checked @ .., _, _, _, _] = header;
+    Some(checked)
 }
 
-pub(crate) fn frame_len(payload: usize) -> usize {
-    FRAME_HEADER_BYTES + payload
+/// A record payload one frame can carry: at most [`MAX_RECORD_BYTES`], so
+/// its length fits the header's `u32` length field.
+#[derive(Clone, Copy)]
+pub(crate) struct RecordPayload<'a> {
+    bytes: &'a [u8],
+    declared_len: u32,
+}
+
+impl<'a> RecordPayload<'a> {
+    pub(crate) fn new(bytes: &'a [u8]) -> Result<Self, Error> {
+        let too_large = || Error::TooLarge {
+            bytes: usize_to_u64(bytes.len()),
+            limit: usize_to_u64(MAX_RECORD_BYTES),
+        };
+        if bytes.len() > MAX_RECORD_BYTES {
+            return Err(too_large());
+        }
+        let declared_len = u32::try_from(bytes.len()).map_err(|_| too_large())?;
+        Ok(Self {
+            bytes,
+            declared_len,
+        })
+    }
+
+    /// The bytes the encoded frame occupies.
+    pub(crate) fn frame_len(self) -> usize {
+        FRAME_HEADER_BYTES + self.bytes.len()
+    }
+}
+
+/// Appends one record frame to `out`.
+pub(crate) fn encode_frame(out: &mut Vec<u8>, lsn: u64, epoch: u32, payload: RecordPayload<'_>) {
+    let [s0, s1, s2, s3, s4, s5, s6, s7] = lsn.to_le_bytes();
+    let [e0, e1, e2, e3] = epoch.to_le_bytes();
+    let fields = [
+        s0,
+        s1,
+        s2,
+        s3,
+        s4,
+        s5,
+        s6,
+        s7,
+        e0,
+        e1,
+        e2,
+        e3,
+        KIND_RECORD,
+        0,
+        0,
+        0,
+    ];
+    let crc = checksum(&[&fields, payload.bytes]);
+    out.extend_from_slice(&payload.declared_len.to_le_bytes());
+    out.extend_from_slice(&crc.to_le_bytes());
+    out.extend_from_slice(&fields);
+    out.extend_from_slice(payload.bytes);
+}
+
+/// The fields of one frame header.
+struct FrameHeader {
+    declared_len: u32,
+    recorded_crc: u32,
+    /// Bytes `8..24`, which the CRC32C covers ahead of the payload.
+    covered: [u8; 16],
+    lsn: u64,
+    epoch: u32,
+    kind: u8,
+    reserved: [u8; 3],
+}
+
+impl FrameHeader {
+    fn parse(header: &[u8; FRAME_HEADER_BYTES]) -> Self {
+        let [l0, l1, l2, l3, c0, c1, c2, c3, covered @ ..] = *header;
+        let [s0, s1, s2, s3, s4, s5, s6, s7, e0, e1, e2, e3, kind, reserved @ ..] = covered;
+        Self {
+            declared_len: u32::from_le_bytes([l0, l1, l2, l3]),
+            recorded_crc: u32::from_le_bytes([c0, c1, c2, c3]),
+            covered,
+            lsn: u64::from_le_bytes([s0, s1, s2, s3, s4, s5, s6, s7]),
+            epoch: u32::from_le_bytes([e0, e1, e2, e3]),
+            kind,
+            reserved,
+        }
+    }
+
+    fn checksum_matches(&self, payload: &[u8]) -> bool {
+        self.recorded_crc == checksum(&[&self.covered, payload])
+    }
 }
 
 /// One whole, checksummed frame of a segment.
-pub(crate) struct DecodedFrame {
+pub(crate) struct DecodedFrame<'a> {
     pub(crate) lsn: u64,
     pub(crate) epoch: u32,
-    pub(crate) payload: std::ops::Range<usize>,
+    pub(crate) payload: &'a [u8],
 }
 
 /// The valid prefix of one segment.
-pub(crate) struct SegmentFrames {
-    pub(crate) frames: Vec<DecodedFrame>,
+pub(crate) struct SegmentFrames<'a> {
+    pub(crate) frames: Vec<DecodedFrame<'a>>,
     /// The byte offset just past the last valid frame.
     pub(crate) valid_end: usize,
     /// Steps the verified span scan took; at most `frames + 1`.
@@ -114,30 +200,34 @@ pub(crate) fn decode_frames(
     next_lsn: u64,
     min_epoch: u32,
     max_epoch: u32,
-) -> SegmentFrames {
+) -> SegmentFrames<'_> {
     let spans = frame_spans(bytes, SEGMENT_HEADER_BYTES);
     let mut frames = Vec::with_capacity(spans.ends.len());
     let (mut start, mut lsn, mut epoch_floor) = (SEGMENT_HEADER_BYTES, next_lsn, min_epoch);
     for &end in &spans.ends {
-        let header = &bytes[start..start + FRAME_HEADER_BYTES];
-        let payload = start + FRAME_HEADER_BYTES..end;
-        let recorded = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);
-        let frame_lsn = u64::from_le_bytes(header[8..16].try_into().expect("eight bytes"));
-        let epoch = u32::from_le_bytes(header[16..20].try_into().expect("four bytes"));
-        let well_formed = recorded == checksum(&[&header[8..24], &bytes[payload.clone()]])
-            && header[20] == KIND_RECORD
-            && header[21..24] == [0, 0, 0]
-            && frame_lsn == lsn
-            && (epoch_floor..=max_epoch).contains(&epoch);
+        // `frame_spans` proves each span lies inside `bytes` and holds a
+        // whole header, so a span that does not reads as the torn tail.
+        let Some((header, payload_bytes)) = bytes
+            .get(start..end)
+            .and_then(<[u8]>::split_first_chunk::<FRAME_HEADER_BYTES>)
+        else {
+            break;
+        };
+        let header = FrameHeader::parse(header);
+        let well_formed = header.checksum_matches(payload_bytes)
+            && header.kind == KIND_RECORD
+            && header.reserved == [0, 0, 0]
+            && header.lsn == lsn
+            && (epoch_floor..=max_epoch).contains(&header.epoch);
         if !well_formed {
             break;
         }
         frames.push(DecodedFrame {
-            lsn: frame_lsn,
-            epoch,
-            payload,
+            lsn: header.lsn,
+            epoch: header.epoch,
+            payload: payload_bytes,
         });
-        (start, lsn, epoch_floor) = (end, lsn + 1, epoch);
+        (start, lsn, epoch_floor) = (end, lsn + 1, header.epoch);
     }
     SegmentFrames {
         frames,
@@ -150,15 +240,15 @@ pub(crate) fn decode_frames(
 /// one the manifest reserved: evidence the reservation was not durable before
 /// the frame was written.
 pub(crate) fn frame_epoch_beyond(bytes: &[u8], at: usize, max_epoch: u32) -> bool {
-    let Some(header) = bytes.get(at..at + FRAME_HEADER_BYTES) else {
+    let Some((header, rest)) = bytes
+        .get(at..)
+        .and_then(<[u8]>::split_first_chunk::<FRAME_HEADER_BYTES>)
+    else {
         return false;
     };
-    let len = u32::from_le_bytes([header[0], header[1], header[2], header[3]]) as usize;
-    let start = at + FRAME_HEADER_BYTES;
-    let Some(payload) = start.checked_add(len).and_then(|end| bytes.get(start..end)) else {
+    let header = FrameHeader::parse(header);
+    let Some(payload) = rest.get(..u32_to_usize(header.declared_len)) else {
         return false;
     };
-    let recorded = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);
-    let epoch = u32::from_le_bytes(header[16..20].try_into().expect("four bytes"));
-    recorded == checksum(&[&header[8..24], payload]) && epoch > max_epoch
+    header.checksum_matches(payload) && header.epoch > max_epoch
 }

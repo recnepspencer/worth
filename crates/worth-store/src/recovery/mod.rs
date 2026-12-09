@@ -10,7 +10,7 @@
 
 mod scan;
 
-use worth_id::{HomeId, RecoveryEpoch, Stamp};
+use worth_id::{usize_to_u64, HomeId, RecoveryEpoch, Stamp};
 
 use crate::manifest::{Manifest, MANIFEST_NAME};
 use crate::media::{read_all, sync_full};
@@ -122,7 +122,7 @@ pub(crate) fn recover(media: &dyn Media, home: HomeId) -> Result<Recovered, Erro
         recovery_cut: scan.last_lsn,
         ..previous
     };
-    media.atomic_replace(MANIFEST_NAME, &manifest.encode())?;
+    media.atomic_replace(MANIFEST_NAME, &manifest.encode()?)?;
     let (tip, truncated_bytes) = repair_tail(media, home, &scan)?;
     for &index in &scan.stale {
         media.remove(
@@ -159,16 +159,23 @@ pub(crate) fn recover(media: &dyn Media, home: HomeId) -> Result<Recovered, Erro
 /// Cuts the torn tail (only after the epoch reservation is durable) and
 /// makes sure an active segment exists.
 fn repair_tail(media: &dyn Media, home: HomeId, scan: &WalScan) -> Result<(WalTip, u64), Error> {
-    let mut chain = scan.chain.clone();
-    let (active_len, truncated) = match scan.repair {
-        TailRepair::Clean => (scan.active_len, 0),
+    // A clean or cut tail keeps the scanned last segment active; a created
+    // one follows every scanned segment.
+    let sealed_before_last = || {
+        scan.chain
+            .split_last()
+            .map(|(_, sealed)| sealed.to_vec())
+            .unwrap_or_default()
+    };
+    let (sealed, active, active_len, truncated) = match scan.repair {
+        TailRepair::Clean { segment } => (sealed_before_last(), segment, scan.active_len, 0),
         TailRepair::Truncate {
             segment,
             valid_end,
             len,
         } => {
             media.truncate(&segment.name(), valid_end)?;
-            (valid_end, len - valid_end)
+            (sealed_before_last(), segment, valid_end, len - valid_end)
         }
         TailRepair::Recreate { index } | TailRepair::Create { index } => {
             let segment = Segment {
@@ -179,13 +186,18 @@ fn repair_tail(media: &dyn Media, home: HomeId, scan: &WalScan) -> Result<(WalTi
                 media.remove(&segment.name())?;
             }
             create_segment(media, home, segment)?;
-            chain.push(segment);
-            (SEGMENT_HEADER_BYTES as u64, 0)
+            (
+                scan.chain.clone(),
+                segment,
+                usize_to_u64(SEGMENT_HEADER_BYTES),
+                0,
+            )
         }
     };
     Ok((
         WalTip {
-            chain,
+            sealed,
+            active,
             active_len,
             last_lsn: scan.last_lsn,
         },

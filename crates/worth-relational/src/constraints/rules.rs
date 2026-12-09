@@ -4,8 +4,7 @@
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
 
-use super::graph::aspect_key;
-use crate::rows::{DirectoryRow, Draft};
+use crate::rows::{aspect_key, DirectoryRow, Draft};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -31,14 +30,15 @@ pub(crate) fn check_shape(
         });
     }
     if let crate::schema::AspectMerge::Counter { minimum, maximum } = decl.merge() {
-        match fields[0] {
-            Value::Int(count) if (minimum..=maximum).contains(&count) => {}
-            _ => {
-                return Err(Error::Invariant {
-                    name: "counter within its declared range",
-                    entity,
-                })
-            }
+        let in_range = matches!(
+            fields.first(),
+            Some(Value::Int(count)) if (minimum..=maximum).contains(count)
+        );
+        if !in_range {
+            return Err(Error::Invariant {
+                name: "counter within its declared range",
+                entity,
+            });
         }
     }
     Ok(())

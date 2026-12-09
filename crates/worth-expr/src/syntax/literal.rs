@@ -33,6 +33,25 @@ impl DecimalText {
         Self::normalized(&digits, exponent.checked_sub(fraction_len)?)
     }
 
+    /// The exact decimal text of an integer literal.
+    pub(crate) fn integer(value: u128) -> Self {
+        if value == 0 {
+            return Self {
+                digits: "0".into(),
+                exponent: 0,
+            };
+        }
+        let (mut mantissa, mut exponent) = (value, 0_i32);
+        while mantissa % 10 == 0 {
+            mantissa /= 10;
+            exponent += 1;
+        }
+        Self {
+            digits: mantissa.to_string().into(),
+            exponent,
+        }
+    }
+
     fn normalized(digits: &str, exponent: i64) -> Option<Self> {
         let significant = digits.trim_start_matches('0');
         if significant.is_empty() {

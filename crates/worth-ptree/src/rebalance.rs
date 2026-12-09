@@ -5,9 +5,8 @@
 use std::mem;
 use std::sync::Arc;
 
-use crate::child::{Child, Link};
 use crate::kernel::{chunk_count, chunk_width, MAX_WIDTH, MIN_WIDTH};
-use crate::node::{Body, Node};
+use crate::node::{Body, Child, Link, Node};
 use crate::store::NodeStore;
 use crate::summary::Summary;
 use crate::tree::Root;
@@ -126,8 +125,11 @@ fn push_node<K: Clone, V, S: Summary<K, V>, H>(
     children: &mut Vec<Child<K, V, S, H>>,
     body: Body<K, V, S, H>,
 ) {
-    let child = Child::resident(Arc::new(Node::new(body)));
-    children.push(child.expect("a chunk holds at least one item"));
+    // The verified chunk plan gives every chunk at least one item, so a
+    // chunk always yields a child.
+    if let Some(child) = Child::resident(Arc::new(Node::new(body))) {
+        children.push(child);
+    }
 }
 
 /// The body behind `link`: taken if nothing else shares it, copied if
@@ -181,9 +183,15 @@ where
             height += 1;
             continue;
         }
-        let only = match &root.body {
-            Body::Branch(children) if children.len() == 1 => children[0].clone(),
-            _ => return (Child::resident(root).map(Root::from), height),
+        let single = match &root.body {
+            Body::Branch(children) => match children.as_slice() {
+                [only] => Some(only.clone()),
+                _ => None,
+            },
+            Body::Leaf(_) => None,
+        };
+        let Some(only) = single else {
+            return (Child::resident(root).map(Root::from), height);
         };
         height -= 1;
         match only.link {

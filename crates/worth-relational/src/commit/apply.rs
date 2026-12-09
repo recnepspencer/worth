@@ -2,7 +2,7 @@
 //! both come through here, so what is published live is exactly what a
 //! reopen rebuilds.
 
-use worth_id::{BranchId, CommitId, HomeIncarnation, Stamp};
+use worth_id::{usize_to_u64, BranchId, CommitId, HomeIncarnation, Stamp};
 
 use super::feed::feed_indexes;
 use super::record::{Advance, CommitRecord, Move, RootDelta};
@@ -275,7 +275,7 @@ fn apply_home(
     at: LogPosition,
 ) -> Result<Vec<u64>, Error> {
     let mut changes = changes_of(&root.home_rows, writes)?;
-    let ids: Vec<u64> = (0..effects.len() as u64)
+    let ids: Vec<u64> = (0..usize_to_u64(effects.len()))
         .map(|ordinal| (at.lsn << 16) | ordinal)
         .collect();
     for (id, intent) in ids.iter().zip(effects) {

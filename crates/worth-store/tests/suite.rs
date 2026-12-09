@@ -1,4 +1,14 @@
 //! The physical storage engine, through its public API.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::as_conversions,
+    clippy::let_underscore_must_use,
+    reason = "tests fail loudly on an unexpected refusal, index fixtures they built, \
+              and discard commit receipts whose content the scenario does not inspect"
+)]
 mod suite {
     mod blob_staging;
     mod blob_store;
@@ -14,6 +24,7 @@ mod suite {
     mod quint_traces;
     mod ram_media;
     mod recovery_oracle;
+    mod refusal_specs;
 }
 
 use std::path::PathBuf;

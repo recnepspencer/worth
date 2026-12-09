@@ -5,20 +5,25 @@ mod candidate;
 mod cell;
 mod codec;
 mod draft;
+mod graph;
 mod key;
-mod policy;
 mod read;
 mod space;
+mod spec;
 
 pub(crate) use cell::{cell, phase_stamp, Cell, Phase, RowVersion, AUTHORED, REPOINTED};
 pub(crate) use codec::{
     BranchSharingRow, DirectoryRow, EffectRow, FrontierRow, GrantRow, KeyedReceiptRow, LoggedWrite,
-    NameHolderRow, PrincipalRow, ReferenceMarkerRow, RetentionRow, ScheduleRow, TagRow,
-    UniqueClaimRow,
+    NameHolderRow, PayloadCell, PrincipalRow, ReferenceMarkerRow, RetentionRow, ScheduleRow,
+    TagRow, UniqueClaimRow,
 };
 pub(crate) use draft::{Draft, ReadCheck, ReadSet};
+pub(crate) use graph::{
+    all_edges, aspect_key, directory_key, in_key, in_range, locate, out_key, out_range,
+    presence_key, require, sources, targets, Edge, RECORD_REFERENCE,
+};
 pub use key::RESERVED_CLUSTERS;
 pub(crate) use key::{RowKey, Scope, SystemCluster, NO_ITEM, PRESENCE};
-pub(crate) use policy::{ClusterPolicy, DeleteLaw, MergeLaw};
 pub(crate) use read::{Committed, RowRead};
 pub(crate) use space::{RangeStamp, RowChange, RowSpace};
+pub(crate) use spec::{ClusterSpec, DisclosureInput, MergePolicy, OnDelete, ReferentialRule};

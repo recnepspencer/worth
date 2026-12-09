@@ -64,7 +64,7 @@ pub struct DeliveryWindow<T> {
 impl<T> DeliveryWindow<T> {
     pub fn new(capacity: NonZeroUsize) -> Self {
         Self {
-            ring: ring_new(capacity.get() as u64),
+            ring: ring_new(worth_id::usize_to_u64(capacity.get())),
             slots: (0..capacity.get()).map(|_| None).collect(),
             max_bytes: None,
             retained_bytes: 0,
@@ -99,7 +99,9 @@ impl<T> DeliveryWindow<T> {
 
     /// How many items are retained.
     pub fn len(&self) -> usize {
-        (self.ring.next - self.ring.oldest) as usize
+        // At most `capacity` items are retained, and the capacity is a
+        // `usize`, so the count always fits.
+        usize::try_from(self.ring.next - self.ring.oldest).unwrap_or(usize::MAX)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -176,11 +178,15 @@ impl<T> DeliveryWindow<T> {
         if ring.oldest < ring.next {
             let slot = ring_slot(&ring, ring.next - 1);
             let item = Arc::new(item);
-            self.slots[slot] = Some(Retained {
-                item,
-                bytes: bytes.get(),
-            });
-            self.retained_bytes += u128::from(bytes.get());
+            // `ring_slot` answers below the ring's capacity, which is the
+            // slot count.
+            if let Some(retained) = self.slots.get_mut(slot) {
+                *retained = Some(Retained {
+                    item,
+                    bytes: bytes.get(),
+                });
+                self.retained_bytes += u128::from(bytes.get());
+            }
         }
         Wakes(std::mem::take(&mut self.armed))
     }
@@ -211,15 +217,17 @@ impl<T> DeliveryWindow<T> {
 
     /// The charged bytes of the retained item numbered `seq`.
     fn bytes_at(&self, seq: u64) -> u64 {
-        self.slots[ring_slot(&self.ring, seq)]
-            .as_ref()
+        self.slots
+            .get(ring_slot(&self.ring, seq))
+            .and_then(Option::as_ref)
             .map_or(0, |retained| retained.bytes)
     }
 
     /// Drops the items `before` retained below `until`, and their bytes.
     fn release(&mut self, before: &Ring, until: u64) {
         for seq in before.oldest..until {
-            if let Some(retained) = self.slots[ring_slot(before, seq)].take() {
+            let slot = self.slots.get_mut(ring_slot(before, seq));
+            if let Some(retained) = slot.and_then(Option::take) {
                 self.retained_bytes -= u128::from(retained.bytes);
             }
         }
@@ -239,7 +247,7 @@ impl<T> DeliveryWindow<T> {
         }
         let items = (state.cursor..ring.next)
             .filter_map(|seq| {
-                let retained = self.slots[ring_slot(&ring, seq)].as_ref()?;
+                let retained = self.slots.get(ring_slot(&ring, seq))?.as_ref()?;
                 Some(Arc::clone(&retained.item))
             })
             .collect();

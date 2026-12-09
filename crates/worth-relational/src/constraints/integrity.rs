@@ -25,11 +25,10 @@
 
 use worth_id::EntityId;
 
-use super::graph::{all_edges, in_key, locate, out_key, Edge, RECORD_REFERENCE};
-use crate::git::held_by;
-use crate::naming::{NameHolder, Record, RelationEdge};
+use crate::naming::{held_by, NameHolder, NameState, Record, RelationEdge};
 use crate::rows::{
-    Cell, DirectoryRow, Draft, RowChange, RowKey, Scope, SystemCluster, NO_ITEM, RESERVED_CLUSTERS,
+    all_edges, in_key, locate, out_key, Cell, ClusterSpec, DirectoryRow, Draft, Edge,
+    ReferentialRule, RowChange, RowKey, Scope, NO_ITEM, RECORD_REFERENCE,
 };
 use crate::Error;
 
@@ -48,31 +47,39 @@ pub(crate) fn check_referential_integrity(
         .filter(|change| change.key.scope() == Scope::Branch)
     {
         let (key, after) = (&change.key, change.after.as_ref());
-        if key.cluster() < RESERVED_CLUSTERS {
-            if after.is_some() {
-                placed_in(draft, key)?;
-            }
+        // A reserved cluster no table row declares has no rule to keep: a
+        // transaction never writes one, so only a corrupt row lies there.
+        let Some(spec) = ClusterSpec::declared(key.cluster()) else {
             continue;
-        }
-        match (SystemCluster::of(key.cluster()), after) {
-            (Some(SystemCluster::Directory), _) => {
+        };
+        match (spec.referential, after) {
+            (ReferentialRule::PlacedInCluster, Some(_)) => placed_in(draft, key)?,
+            (ReferentialRule::Directory, _) => {
                 let before = change.before.as_ref().map(|row| row.cell());
                 directory(draft, key.entity(), (before, after))?;
             }
-            (Some(SystemCluster::RelationOut | SystemCluster::RelationIn), _) => {
+            (ReferentialRule::HalfEdge, _) => {
                 if let Some(edge) = Edge::from_row(key) {
                     half_edge(draft, edge, after.is_some())?;
                 }
             }
-            (Some(SystemCluster::Names), Some(cell)) => lineage(draft, cell)?,
-            (Some(SystemCluster::NameHolders), Some(_)) => {
+            (ReferentialRule::Lineage, Some(cell)) => lineage(draft, cell)?,
+            (ReferentialRule::EntityHolderIndex, Some(_)) => {
                 indexed(draft, NameHolder::Entity(key.entity()))?;
             }
-            (Some(SystemCluster::EdgeNames), Some(_)) => {
+            (ReferentialRule::EdgeHolderIndex, Some(_)) => {
                 let edge = RelationEdge::new(key.aspect().get(), key.entity(), key.item());
                 indexed(draft, NameHolder::Relation(edge))?;
             }
-            _ => {}
+            // Nothing to check, or a removal the rule does not cover.
+            (ReferentialRule::Unchecked, _)
+            | (
+                ReferentialRule::PlacedInCluster
+                | ReferentialRule::Lineage
+                | ReferentialRule::EntityHolderIndex
+                | ReferentialRule::EdgeHolderIndex,
+                None,
+            ) => {}
         }
     }
     Ok(())
@@ -166,9 +173,11 @@ fn half_edge(draft: &mut Draft, edge: Edge, present: bool) -> Result<(), Error> 
 /// A live lineage record names a holder that stands.
 fn lineage(draft: &mut Draft, cell: &Cell) -> Result<(), Error> {
     let record = Record::decode(cell)?;
-    if record.live && !stands(draft, record.holder)? {
+    if let NameState::Live { holder } = record.state
+        && !stands(draft, holder)?
+    {
         return Err(dangling(
-            first(record.holder),
+            first(holder),
             "a live name on a holder that is gone",
         ));
     }

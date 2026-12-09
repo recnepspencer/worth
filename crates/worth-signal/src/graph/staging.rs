@@ -45,21 +45,23 @@ where
         stamp: Stamp,
         snapshots: &[Snapshot<K, R, N>],
     ) -> Result<Vec<Staged<K>>, Error<N::Error>> {
-        let mut sources: BTreeMap<usize, (usize, BTreeMap<K, Fate>)> = BTreeMap::new();
-        for (at, snapshot) in snapshots.iter().enumerate() {
+        let mut sources: BTreeMap<usize, (&Snapshot<K, R, N>, BTreeMap<K, Fate>)> = BTreeMap::new();
+        for snapshot in snapshots {
             let source = snapshot.source;
             if source.index() >= self.branch.sources.len() {
                 return Err(Error::UnknownSource { source });
             }
-            let (last, fates) = sources.entry(source.index()).or_default();
-            *last = at;
+            let (last, fates) = sources
+                .entry(source.index())
+                .or_insert_with(|| (snapshot, BTreeMap::new()));
+            *last = snapshot;
             for change in &snapshot.changes {
                 fold(fates, change);
             }
         }
         let mut staged = Vec::new();
         for (source, (last, fates)) in sources {
-            self.stage_source(stamp, source, &snapshots[last], fates, &mut staged)?;
+            self.stage_source(stamp, source, last, fates, &mut staged)?;
         }
         Ok(staged)
     }
@@ -75,7 +77,7 @@ where
         let mismatch = Error::SnapshotMismatch {
             source: SourceId::new(source),
         };
-        let (old, new) = (&self.branch.sources[source].rows, &snapshot.rows);
+        let (old, new) = (&self.source_state(source)?.rows, &snapshot.rows);
         let newest = new.summary().max_stamp();
         if newest.is_some_and(|newest| newest > stamp) {
             return Err(mismatch);

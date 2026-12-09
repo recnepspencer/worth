@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use worth_id::{BranchId, EntityId, HomeIncarnation, SchemaAspectId, TableId};
 use worth_value::{BlobRef, InlineBytes, Value};
 
-use crate::rows::{Cell, EffectRow, RowKey, SystemCluster};
+use crate::rows::{Cell, EffectRow, PayloadCell, RowKey, SystemCluster};
 use crate::Error;
 
 /// Where an effect's state machine stands.
@@ -89,6 +89,22 @@ pub struct IdempotencyKey {
 pub enum EffectPayload {
     Inline(InlineBytes),
     Blob(BlobRef),
+}
+
+impl EffectPayload {
+    fn cell(&self) -> PayloadCell {
+        match self {
+            Self::Inline(bytes) => PayloadCell::Inline(bytes.clone()),
+            Self::Blob(blob) => PayloadCell::Blob(*blob),
+        }
+    }
+
+    fn of_cell(cell: PayloadCell) -> Self {
+        match cell {
+            PayloadCell::Inline(bytes) => Self::Inline(bytes),
+            PayloadCell::Blob(blob) => Self::Blob(blob),
+        }
+    }
 }
 
 /// What an action asks the home to send.
@@ -179,7 +195,7 @@ impl EffectRecord {
             id: *id,
             destination: *destination,
             operation: *operation,
-            payload: payload.clone(),
+            payload: payload.cell(),
             origin: origin.get(),
             origin_clock: *origin_clock,
             claims: *claims,
@@ -208,7 +224,7 @@ impl EffectRecord {
             intent: EffectIntent {
                 destination,
                 operation,
-                payload,
+                payload: EffectPayload::of_cell(payload),
             },
             origin: BranchId::new(origin),
             origin_clock,

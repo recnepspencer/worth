@@ -11,6 +11,7 @@ use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 use crate::graph::dependency::Dep;
 use crate::graph::node::{Condition, EvaluationMode, NodeId};
 use crate::graph::settled::{SettledNode, SettledParts, SettledRead};
+use crate::graph::settled_acyclic::acyclic;
 use crate::graph::slot::ChangeStamps;
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
@@ -137,7 +138,7 @@ where
             return None;
         }
         let stands = self.branch.hydrated.stands(standing.revision, node.index());
-        let slot = &self.branch.slots[node.index()];
+        let slot = self.branch.slots.get(node.index())?;
         (stands && !self.branch.marks[node.index()]).then_some((slot.value.as_ref(), slot.stamps))
     }
 
@@ -159,14 +160,18 @@ where
             None if !ordered
                 || !settled.reads.is_empty()
                 || settled.value.is_none()
-                || !self.branch.dependents[node.index()].is_empty() =>
+                || self.branch.dependents.of(node.index()).next().is_some() =>
             {
                 invalid
             }
             None => Ok(()),
             Some(derived)
                 if !ordered
-                    || self.branch.slots[node.index()].evaluated
+                    || self
+                        .branch
+                        .slots
+                        .get(node.index())
+                        .is_none_or(|slot| slot.evaluated)
                     || derived.mode() == EvaluationMode::Async
                     || matches!(derived.condition, Some(Condition::Temporal(_))) =>
             {
@@ -282,15 +287,17 @@ where
                 .map(|read| dep_of(read, revision))
                 .collect();
             self.relink(node, deps);
-            let slot = self.branch.slots.get_mut(node);
-            slot.value = settled.value;
-            slot.anchor = settled.anchor;
-            slot.stamps = ChangeStamps {
-                exact: settled.changed,
-                tolerant: settled.changed_beyond_tolerance,
-            };
-            slot.evaluated = true;
-            slot.held = false;
+            // Admission checked every node, so its slot is always found.
+            if let Some(slot) = self.branch.slots.get_mut(node) {
+                slot.value = settled.value;
+                slot.anchor = settled.anchor;
+                slot.stamps = ChangeStamps {
+                    exact: settled.changed,
+                    tolerant: settled.changed_beyond_tolerance,
+                };
+                slot.evaluated = true;
+                slot.held = false;
+            }
             self.branch.marks.set(node, false);
             self.branch.eager_marked.remove(&node);
         }
@@ -313,45 +320,6 @@ struct Standing<'a, K, V> {
     named: BTreeMap<usize, &'a SettledNode<K, V>>,
     upstream: Upstream,
     revision: Stamp,
-}
-
-/// Refuses node reads in a cycle, naming a node on or behind one: no
-/// evaluation reads a node downstream of itself. Only reads between nodes
-/// of the parts can close one: a node outside them that a hydrated node
-/// reads was admitted before, so reads none of them.
-fn acyclic<K, V, E>(nodes: &[SettledNode<K, V>]) -> Result<(), Error<E>> {
-    let at: BTreeMap<usize, usize> = nodes
-        .iter()
-        .enumerate()
-        .map(|(at, settled)| (settled.node.index(), at))
-        .collect();
-    let mut readers = vec![Vec::new(); nodes.len()];
-    let mut unread = vec![0usize; nodes.len()];
-    for (reader, settled) in nodes.iter().enumerate() {
-        for read in &settled.reads {
-            if let SettledRead::Node { node, .. } = read
-                && let Some(upstream) = at.get(&node.index())
-            {
-                readers[*upstream].push(reader);
-                unread[reader] += 1;
-            }
-        }
-    }
-    let mut ready: Vec<usize> = (0..nodes.len()).filter(|node| unread[*node] == 0).collect();
-    while let Some(node) = ready.pop() {
-        for reader in &readers[node] {
-            unread[*reader] -= 1;
-            if unread[*reader] == 0 {
-                ready.push(*reader);
-            }
-        }
-    }
-    match unread.iter().position(|left| *left > 0) {
-        Some(at) => Err(Error::InvalidSettled {
-            node: nodes[at].node,
-        }),
-        None => Ok(()),
-    }
 }
 
 /// The dependency `read` records, its row reads as of `revision`.

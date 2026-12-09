@@ -12,11 +12,11 @@ use worth_id::{BranchId, CommitId, CommitSeq, Stamp};
 use worth_store::{Commit, Durability, Error as StoreError};
 use worth_value::encode_column;
 
-use super::close::Fence;
 use super::Home;
 use crate::commit::{apply, CommitStage, DbRoot, LogPosition, RootDelta};
 use crate::derived::DerivedReport;
 use crate::git::{DurabilityPolicy, Snapshot};
+use crate::lifecycle::{GatePass, GatedOp};
 use crate::Error;
 
 /// What a committed delta did.
@@ -120,31 +120,17 @@ fn needs_sync(root: &DbRoot, delta: &RootDelta) -> bool {
 
 impl Home {
     /// Decides a delta against the newest root under the writer lock and
-    /// publishes it. `decide` answers `None` when there is nothing to do.
-    pub(crate) fn publish(
+    /// publishes it, behind the fence of the operation `pass` admitted: a
+    /// drain (a report settling an effect already in flight, a gesture's
+    /// cancellation) is still admitted while the home closes, until it is
+    /// sealed. `decide` answers `None` when there is nothing to do.
+    pub(crate) fn publish<Op: GatedOp>(
         &self,
-        decide: impl FnOnce(&DbRoot) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error>,
-    ) -> CommitOutcome {
-        self.publish_under(Fence::Normal, decide)
-    }
-
-    /// [`publish`](Self::publish) for what releases a holder a closing
-    /// home waits for — a report settling an effect already in flight, or
-    /// a gesture's cancellation — which it still admits until sealed.
-    pub(crate) fn publish_drain(
-        &self,
-        decide: impl FnOnce(&DbRoot) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error>,
-    ) -> CommitOutcome {
-        self.publish_under(Fence::Drain, decide)
-    }
-
-    fn publish_under(
-        &self,
-        fence: Fence,
+        pass: &GatePass<Op>,
         decide: impl FnOnce(&DbRoot) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error>,
     ) -> CommitOutcome {
         let shared = &self.shared;
-        let mut writer = match self.enter_writer(fence) {
+        let mut writer = match self.enter_writer(pass) {
             Ok(writer) => writer,
             Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
         };
