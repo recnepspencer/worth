@@ -129,6 +129,8 @@ pub struct EffectRecord {
     pub(crate) origin: BranchId,
     /// The branch clock of the commit that enqueued it.
     pub(crate) origin_clock: u64,
+    /// The incarnation of the origin branch when the effect was enqueued.
+    pub(crate) origin_incarnation: HomeIncarnation,
     pub(crate) state: EffectState,
     pub(crate) claims: u64,
     pub(crate) dispatchable: bool,
@@ -173,6 +175,7 @@ impl EffectRecord {
             Value::Bool(self.dispatchable),
         ];
         fields.extend(self.state.fields().map(Value::UInt));
+        fields.push(Value::UInt(self.origin_incarnation.get()));
         cell(fields)
     }
 
@@ -200,6 +203,7 @@ impl EffectRecord {
             },
             origin: BranchId::new(uint(4)?),
             origin_clock: uint(5)?,
+            origin_incarnation: HomeIncarnation::new(uint(12)?),
             claims: uint(6)?,
             dispatchable,
             state: EffectState::from_fields([uint(8)?, uint(9)?, uint(10)?, uint(11)?])?,

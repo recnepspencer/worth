@@ -38,12 +38,14 @@ impl ScheduleSpec {
     }
 }
 
-/// A stored definition: the spec and its generation, which moves every time
-/// the schedule is redefined.
+/// A stored definition: the spec, its generation, which moves every time
+/// the schedule is redefined, and the principal that defined it, whose
+/// rights every firing is re-authorized under.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Definition {
     pub(crate) spec: ScheduleSpec,
     pub(crate) generation: u64,
+    pub(crate) actor: Option<EntityId>,
 }
 
 pub(crate) fn schedule_key(id: EntityId) -> RowKey {
@@ -107,17 +109,23 @@ fn temporal_from(fields: [u64; 3]) -> Result<Temporal, Error> {
 impl Definition {
     pub(crate) fn cell(&self) -> Cell {
         let [tag, a, b] = temporal_fields(self.spec.temporal);
-        cell(vec![
+        let mut fields = vec![
             Value::UInt(self.spec.action),
             Value::UInt(self.generation),
             Value::UInt(tag),
             Value::UInt(a),
             Value::UInt(b),
-        ])
+        ];
+        fields.extend(self.actor.map(Value::Entity));
+        cell(fields)
     }
 
     pub(crate) fn decode(id: EntityId, cell: &Cell) -> Result<Self, Error> {
-        match **cell {
+        let (fields, actor) = match **cell {
+            [ref fields @ .., Value::Entity(actor)] => (fields, Some(actor)),
+            ref fields => (fields, None),
+        };
+        match *fields {
             [Value::UInt(action), Value::UInt(generation), Value::UInt(tag), Value::UInt(a), Value::UInt(b)] => {
                 Ok(Self {
                     spec: ScheduleSpec {
@@ -126,6 +134,7 @@ impl Definition {
                         action,
                     },
                     generation,
+                    actor,
                 })
             }
             _ => Err(Error::Corrupt("schedule definition")),

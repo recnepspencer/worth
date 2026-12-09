@@ -64,6 +64,10 @@ pub(crate) enum SystemCluster {
     Tags,
     /// Home: the tier-two memo slice.
     Memo,
+    /// Home: each branch's protection, never rewound with the branch.
+    BranchProtections,
+    /// Home: principal-bound idempotency receipts of keyed runs.
+    KeyedRuns,
 }
 
 impl SystemCluster {
@@ -86,6 +90,8 @@ impl SystemCluster {
                 Self::Frontiers => 12,
                 Self::Tags => 13,
                 Self::Memo => 14,
+                Self::BranchProtections => 15,
+                Self::KeyedRuns => 16,
             }
     }
 }

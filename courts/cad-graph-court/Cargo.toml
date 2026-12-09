@@ -21,6 +21,9 @@ worth-authz.workspace = true
 worth-signal.workspace = true
 worth-relational.workspace = true
 
+[dev-dependencies]
+sha2.workspace = true
+
 # The court installs a counting global allocator, which needs `unsafe impl
 # GlobalAlloc`; worth-relational itself stays `#![forbid(unsafe_code)]`.
 [lints.rust]

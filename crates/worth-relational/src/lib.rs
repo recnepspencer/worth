@@ -30,6 +30,7 @@
 
 mod commit;
 mod constraints;
+mod derived;
 mod effects;
 mod error;
 mod git;
@@ -43,10 +44,12 @@ mod schema;
 mod time;
 mod view;
 
-pub use commit::{Tx, MAIN};
+pub use commit::{CommitStage, Tx, MAIN};
+pub use constraints::ForkGrantCeiling;
+pub use derived::{DerivedReads, DerivedReport, Unproduced};
 pub use effects::{
-    DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectRecord,
-    EffectState, IdempotencyKey,
+    DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectPin, EffectRecord,
+    EffectState, IdempotencyKey, Inbound, ReconcileOutcome,
 };
 pub use error::{ConflictReason, Error, GraphLaw};
 pub use git::{
@@ -54,16 +57,18 @@ pub use git::{
     MergeConflict, Movement, Resolutions, Sharing, Side,
 };
 pub use home::{
-    CommitOutcome, DriveReport, Fired, Home, HomeConfig, LiveChange, MergeOptions, MergePreview,
-    OpenReport, Receipt, Subscription,
+    CommitOutcome, DriveReport, Fired, Home, HomeConfig, KeyedOutcome, KeyedRun, LiveChange,
+    MemoRequest, MemoTag, MergeOptions, MergePreview, OpenReport, Receipt, Reproducibility,
+    Subscription,
 };
 pub use indexes::Arena;
 pub use naming::{Lineage, LineageOp, NameInput, NamingBatch};
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::RESERVED_CLUSTERS;
 pub use schema::{
-    AspectDecl, AspectMerge, DeleteRule, DerivedDecl, DerivedOutput, IndexDecl, InvariantDecl,
-    Producer, RelationDecl, RowPredicate, Schema, SchemaBuilder, UniqueDecl,
+    AspectDecl, AspectMerge, DeleteRule, DerivedDecl, DerivedOutput, ExtractInput, Extractor,
+    IndexDecl, InvariantDecl, Producer, RelationDecl, RowPredicate, Schema, SchemaBuilder,
+    UniqueDecl,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{ReadView, RevealRequest, RowDiff, Select};

@@ -10,6 +10,7 @@ use worth_id::{BranchId, CommitId};
 use worth_merge::{exclusive_commits, maximal_common_ancestors, RetainedCommit, RetainedHistory};
 use worth_ptree::{Count, Edit, PTree};
 
+use crate::derived::DerivedState;
 use crate::indexes::IndexSet;
 use crate::pages::{PagedTreeStore, Pages, Spilled};
 use crate::rows::{LoggedWrite, RowSpace};
@@ -18,11 +19,14 @@ use crate::Error;
 /// The most commits one ancestry walk may visit.
 const WALK_BUDGET: usize = 1 << 22;
 
-/// A branch head's full state: its rows and the indexes fed by them.
+/// A branch head's full state: its rows, the indexes fed by them and, while
+/// the commit stays resident, the derived graph settled at it, so an undo
+/// back to it resumes that graph instead of rebuilding one.
 #[derive(Clone)]
 pub(crate) struct Snapshot {
     pub(crate) rows: RowSpace,
     pub(crate) indexes: IndexSet,
+    pub(crate) derived: Option<DerivedState>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

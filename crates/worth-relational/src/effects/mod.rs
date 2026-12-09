@@ -3,10 +3,13 @@
 //! [`EffectDriver`], and settled, reconciled or cancelled as home rows.
 
 mod driver;
+mod inbound;
 mod record;
 mod transition;
 
 pub use driver::EffectDriver;
+pub(crate) use inbound::{check_pin, report};
+pub use inbound::{EffectPin, Inbound, ReconcileOutcome};
 pub(crate) use record::effect_key;
 pub use record::{EffectIntent, EffectPayload, EffectRecord, EffectState, IdempotencyKey};
 pub(crate) use transition::{cancel, claim, inherit, reconcile, reinstate, settle};

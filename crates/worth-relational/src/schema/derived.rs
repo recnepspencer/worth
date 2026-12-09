@@ -1,11 +1,15 @@
 //! Required derived outputs: pure producers whose results are materialized as
 //! rows (inline fields or a blob reference) in the same visible revision as
-//! the inputs they were computed from.
+//! the inputs they were computed from. Every entity of the output aspect's
+//! table has one output per declaration, kept current by the branch's
+//! long-lived dependency graph.
 
 use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
+
+use crate::derived::{DerivedReads, Unproduced};
 
 /// What a producer returns.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -16,20 +20,22 @@ pub enum DerivedOutput {
     Blob(Vec<u8>),
 }
 
-/// A pure producer: the entity and its input aspects (absent ones `None`),
-/// in declared order.
-pub type Producer =
-    Arc<dyn Fn(EntityId, &[Option<&[Value]>]) -> Result<DerivedOutput, String> + Send + Sync>;
+/// A pure producer: what it reads through [`DerivedReads`] is exactly what
+/// its output depends on, wherever the reads lead.
+pub type Producer = Arc<
+    dyn Fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<DerivedOutput, Unproduced> + Send + Sync,
+>;
 
 /// One tier-one materialized output.
 #[derive(Clone)]
 pub struct DerivedDecl {
     pub(crate) output: SchemaAspectId,
-    pub(crate) inputs: Vec<SchemaAspectId>,
     pub(crate) producer: Producer,
 }
 
 impl DerivedDecl {
+    /// An output of `output`'s table computed from fixed `inputs` of the
+    /// same entity, absent ones `None`, in declared order.
     pub fn new(
         output: SchemaAspectId,
         inputs: &[SchemaAspectId],
@@ -38,10 +44,35 @@ impl DerivedDecl {
             + Sync
             + 'static,
     ) -> Self {
+        let inputs = inputs.to_vec();
+        Self::tracked(output, move |reads, entity| {
+            let fields = inputs
+                .iter()
+                .map(|aspect| reads.get(entity, *aspect))
+                .collect::<Result<Vec<_>, _>>()?;
+            let views: Vec<Option<&[Value]>> = fields.iter().map(|cell| cell.as_deref()).collect();
+            producer(entity, &views).map_err(Unproduced::refused)
+        })
+    }
+
+    /// An output of `output`'s table computed by `producer`, which reads
+    /// whatever it needs — other aspects, other entities through pointer
+    /// fields, whole clusters, other derived outputs — through the tracked
+    /// [`DerivedReads`]. Only what it read re-evaluates it.
+    pub fn tracked(
+        output: SchemaAspectId,
+        producer: impl for<'r, 'g> Fn(&mut DerivedReads<'r, 'g>, EntityId) -> Result<DerivedOutput, Unproduced>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
         Self {
             output,
-            inputs: inputs.to_vec(),
             producer: Arc::new(producer),
         }
+    }
+
+    pub fn output(&self) -> SchemaAspectId {
+        self.output
     }
 }

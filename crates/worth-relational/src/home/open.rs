@@ -51,7 +51,7 @@ impl Home {
         config: HomeConfig,
     ) -> Result<(Self, OpenReport), Error> {
         let (store, recovery) = Store::open_shared(media, config.store())?;
-        let pages = Pages::new(store.pages().clone());
+        let pages = Pages::with_blobs(store.pages().clone(), store.blobs().clone());
         let checkpointed = load(&store, &pages, config.home, recovery.roots())?;
         let checkpoint_loads = pages.loads();
         let from_checkpoint = checkpointed.is_some();
@@ -84,6 +84,7 @@ impl Home {
             actions: RwLock::new(BTreeMap::new()),
             live: Mutex::new(super::live::Live::default()),
             volatile: RwLock::new((RowSpace::new(&pages), 0)),
+            keyed: Default::default(),
             store,
         };
         let home = Self {

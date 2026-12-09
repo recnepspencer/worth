@@ -4,19 +4,23 @@
 //! replays.
 
 mod apply;
-mod derive;
+mod expect;
 mod feed;
 mod fence;
+mod probes;
 mod record;
 mod root;
 mod seal;
+mod stages;
 mod tx;
 mod tx_home;
 
 pub(crate) use apply::{apply, LogPosition};
+pub(crate) use expect::{expectation_digest, Expectation};
 pub(crate) use fence::admit;
 pub(crate) use record::{kind_of, kind_tag, sharing_fields, sharing_of, Advance, Move, RootDelta};
 pub(crate) use root::DbRoot;
 pub use root::MAIN;
-pub(crate) use seal::{seal, Advancing};
+pub(crate) use seal::{seal, store_blob, Advancing};
+pub use stages::CommitStage;
 pub use tx::Tx;

@@ -52,6 +52,9 @@ pub(crate) enum RootDelta {
         from: BranchId,
         durability: DurabilityPolicy,
         gesture_of: Option<BranchId>,
+        /// The fork's security plane: its source's branch grants, clamped,
+        /// and its protection.
+        home: Vec<LoggedWrite>,
     },
     Delete {
         branch: BranchId,
@@ -207,7 +210,7 @@ impl WorthBinaryValue for CommitRecord {
 }
 
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 2);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -249,12 +252,14 @@ impl WorthBinaryValue for RootDelta {
                 from,
                 durability,
                 gesture_of,
+                home,
             } => {
                 out.write_tag_u8(2);
                 put_branch(out, *branch)?;
                 put_branch(out, *from)?;
                 out.write(&(*durability == DurabilityPolicy::PowerLossDurable))?;
-                out.write(&gesture_of.map(|parent| parent.get()))
+                out.write(&gesture_of.map(|parent| parent.get()))?;
+                out.write(home)
             }
             Self::Delete { branch } => {
                 out.write_tag_u8(3);
@@ -306,6 +311,7 @@ impl WorthBinaryValue for RootDelta {
                     DurabilityPolicy::MemoryOnly
                 },
                 gesture_of: input.read::<Option<u64>>()?.map(BranchId::new),
+                home: input.read()?,
             },
             3 => Self::Delete {
                 branch: get_branch(input)?,

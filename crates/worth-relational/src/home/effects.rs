@@ -13,8 +13,8 @@ use super::publish::Receipt;
 use super::{Home, HomeConfig};
 use crate::commit::{DbRoot, RootDelta};
 use crate::effects::{
-    claim, effect_key, inherit, ledger_range, reconcile, settle, DriverOutcome, EffectClaim,
-    EffectDriver, EffectRecord, EffectState,
+    check_pin, claim, effect_key, inherit, ledger_range, reconcile, report, settle, DriverOutcome,
+    EffectClaim, EffectDriver, EffectPin, EffectRecord, EffectState, Inbound, ReconcileOutcome,
 };
 use crate::rows::LoggedWrite;
 use crate::Error;
@@ -38,10 +38,10 @@ fn record(root: &DbRoot, id: u64) -> Result<EffectRecord, Error> {
 
 fn rewrite(record: &EffectRecord) -> RootDelta {
     RootDelta::Home {
-        writes: vec![LoggedWrite {
-            key: effect_key(record.id),
-            after: Some(record.cell()),
-        }],
+        writes: vec![LoggedWrite::authored(
+            effect_key(record.id),
+            Some(record.cell()),
+        )],
         effects: Vec::new(),
     }
 }
@@ -109,6 +109,50 @@ impl Home {
         .into_result()
     }
 
+    /// The pin a provider report about effect `id` must carry.
+    pub fn effect_pin(&self, id: u64) -> Result<EffectPin, Error> {
+        let root = self.root()?;
+        let record = record(&root, id)?;
+        Ok(EffectPin {
+            home: root.home,
+            branch: record.origin,
+            incarnation: record.origin_incarnation,
+            effect: id,
+        })
+    }
+
+    /// Records a provider's report about the effect `pin` names: a
+    /// completion callback or the answer to a reconciliation poll, decided
+    /// against the ledger under the writer fence.
+    pub fn complete_effect(
+        &self,
+        pin: EffectPin,
+        outcome: ReconcileOutcome,
+    ) -> Result<Inbound<Receipt>, Error> {
+        let mut answer = None;
+        let receipt = self
+            .publish(|root| {
+                let found = record(root, pin.effect)?;
+                check_pin(&found, root.home, &pin)?;
+                Ok(match report(found, outcome)? {
+                    Inbound::Recorded(next) => Some((rewrite(&next), None)),
+                    other => {
+                        answer = Some(other);
+                        None
+                    }
+                })
+            })
+            .into_result()?;
+        Ok(match answer {
+            Some(Inbound::AlreadyRecorded) => Inbound::AlreadyRecorded,
+            Some(Inbound::RetryBeforeAcceptance) => Inbound::RetryBeforeAcceptance,
+            Some(Inbound::ConflictingReport { recorded }) => {
+                Inbound::ConflictingReport { recorded }
+            }
+            Some(Inbound::Recorded(_)) | None => Inbound::Recorded(receipt),
+        })
+    }
+
     /// Dispatches every pending effect through `driver` and reconciles
     /// every uncertain one, and every claim a dead incarnation left in
     /// flight, at most `limit` of each.
@@ -168,6 +212,7 @@ impl Home {
                     key: *key,
                     before: Some(row.clone()),
                     after: Some(inherit(record).cell()),
+                    phase: crate::rows::AUTHORED,
                 }),
                 Err(error) => undecodable = Err(error),
             }

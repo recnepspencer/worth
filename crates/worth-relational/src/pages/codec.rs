@@ -107,7 +107,7 @@ macro_rules! plain {
     )*};
 }
 
-plain!(u64, i64, EntityId, Vec<u8>, String);
+plain!(u32, u64, i64, EntityId, Vec<u8>, String);
 
 impl PageCodec for () {
     type Wire = u8;
@@ -133,6 +133,22 @@ impl<A: PageCodec, B: PageCodec> PageCodec for (A, B) {
 
     fn unwire((a, b): Self::Wire, incoming: &mut Incoming<'_>) -> Result<Self, Error> {
         Ok((A::unwire(a, incoming)?, B::unwire(b, incoming)?))
+    }
+}
+
+impl<A: PageCodec, B: PageCodec, C: PageCodec> PageCodec for (A, B, C) {
+    type Wire = (A::Wire, (B::Wire, C::Wire));
+
+    fn wire(&self, out: &mut Outgoing<'_>) -> Result<Self::Wire, Error> {
+        Ok((self.0.wire(out)?, (self.1.wire(out)?, self.2.wire(out)?)))
+    }
+
+    fn unwire((a, (b, c)): Self::Wire, incoming: &mut Incoming<'_>) -> Result<Self, Error> {
+        Ok((
+            A::unwire(a, incoming)?,
+            B::unwire(b, incoming)?,
+            C::unwire(c, incoming)?,
+        ))
     }
 }
 
@@ -254,7 +270,9 @@ pub(crate) fn take_tree<K, V, S>(
 where
     K: PageCodec + Ord + Clone,
     V: PageCodec + Clone,
-    S: PageCodec + Summary<K, V>,
+    S: PageCodec + Summary<K, V> + Send + Sync + 'static,
+    K: Send + Sync + 'static,
+    V: Send + Sync + 'static,
 {
     let store = PagedTreeStore::over(incoming.pages());
     let Some((len, summary)) = wire else {

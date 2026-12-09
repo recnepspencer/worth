@@ -7,7 +7,9 @@ mod checkpoint;
 mod config;
 mod effects;
 mod git;
+mod keyed;
 mod live;
+mod memo;
 mod merging;
 mod open;
 mod publish;
@@ -24,6 +26,7 @@ use worth_id::{BranchId, EntityId, TableId};
 use worth_store::Store;
 use worth_value::Timestamp;
 
+use crate::commit::CommitStage;
 use crate::commit::{seal, DbRoot, Tx};
 use crate::git::{BranchRef, ExpectedHeadToken};
 use crate::rows::{RowKey, RowSpace, Scope, SystemCluster, PRESENCE};
@@ -34,7 +37,9 @@ use crate::Error;
 
 pub use config::HomeConfig;
 pub use effects::DriveReport;
+pub use keyed::{KeyedOutcome, KeyedRun};
 pub use live::{LiveChange, Subscription};
+pub use memo::{MemoRequest, MemoTag, Reproducibility};
 pub use merging::{MergeOptions, MergePreview};
 pub use open::OpenReport;
 pub use publish::{CommitOutcome, Receipt};
@@ -64,10 +69,12 @@ pub(crate) struct Shared {
     pub(crate) live: Mutex<live::Live>,
     /// Observed channels and their sequence; never logged.
     pub(crate) volatile: RwLock<(RowSpace, u64)>,
+    /// Keyed runs executing now.
+    pub(crate) keyed: keyed::InFlight,
 }
 
-/// The branch row recording that the action keyed `key` was applied.
-fn receipt_key(key: [u8; 32]) -> RowKey {
+/// The two entity ids a 32-byte key splits into, for row keys.
+fn key_entities(key: [u8; 32]) -> (EntityId, EntityId) {
     let entity = |half: &[u8]| {
         let word = |range: std::ops::Range<usize>| {
             half[range]
@@ -81,13 +88,13 @@ fn receipt_key(key: [u8; 32]) -> RowKey {
             word(12..16) as u32,
         )
     };
-    RowKey::system(
-        Scope::Branch,
-        SystemCluster::Receipts,
-        entity(&key[..16]),
-        PRESENCE,
-    )
-    .with_item(entity(&key[16..]))
+    (entity(&key[..16]), entity(&key[16..]))
+}
+
+/// The branch row recording that the action keyed `key` was applied.
+fn receipt_key(key: [u8; 32]) -> RowKey {
+    let (entity, item) = key_entities(key);
+    RowKey::system(Scope::Branch, SystemCluster::Receipts, entity, PRESENCE).with_item(item)
 }
 
 /// One open home. Cheap to clone; every clone shares the same store and
@@ -174,7 +181,19 @@ impl Home {
     /// Seals `tx` off the writer lock, then admits it through the fence.
     pub fn commit(&self, tx: Tx) -> CommitOutcome {
         match seal(tx, self.shared.config.workers, self.shared.store.blobs()) {
-            Ok(prepared) => self.publish(|root| crate::commit::admit(root, prepared)),
+            Ok(prepared) => {
+                let (derived, affected) = (prepared.derived, prepared.affected);
+                let mut stages = prepared.stages.clone();
+                match self.publish(|root| crate::commit::admit(root, prepared)) {
+                    CommitOutcome::Committed(mut receipt) => {
+                        stages.push(CommitStage::CompareAndSwapRoot);
+                        (receipt.derived, receipt.stages, receipt.affected) =
+                            (derived, stages, affected);
+                        CommitOutcome::Committed(receipt)
+                    }
+                    other => other,
+                }
+            }
             Err(refused) => CommitOutcome::ProvenNoEffect(refused),
         }
     }

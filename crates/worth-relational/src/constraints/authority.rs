@@ -8,12 +8,15 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeSet;
 
 use worth_authz::{
-    Ability, FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind, Rights,
+    Ability, BranchProtection, FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus,
+    RelationKind, Rights,
 };
-use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
+use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_value::Value;
 
+use super::branch_plane::{protection_key, protection_of};
 use super::graph::{directory_key, out_range, Placement};
+use crate::git::Sharing;
 use crate::rows::{cell, Cell, RowKey, RowRead, Scope, SystemCluster, NO_ITEM, PRESENCE};
 use crate::Error;
 
@@ -28,6 +31,15 @@ pub(crate) fn principal_key(principal: EntityId) -> RowKey {
 pub(crate) fn membership_key(member: EntityId, group: EntityId) -> RowKey {
     RowKey::system(Scope::Home, SystemCluster::Memberships, member, PRESENCE).with_item(group)
 }
+
+/// What an unreadable protection row stands for: every operation guarded.
+const FULLY: BranchProtection = BranchProtection::open()
+    .forbid_direct_writes()
+    .require_distinct_approver()
+    .forbid_delete()
+    .forbid_merge_as_source()
+    .forbid_merge_into()
+    .forbid_branch_from();
 
 /// The aspect tag of grants that target one entity.
 const ENTITY_TARGET: SchemaAspectId = SchemaAspectId::new(0);
@@ -87,7 +99,7 @@ pub(crate) fn grant_cell(grant: &Grant) -> Cell {
     ])
 }
 
-fn decode_grant(target: GrantTarget, fields: &[Value]) -> Result<Grant, Error> {
+pub(crate) fn decode_grant(target: GrantTarget, fields: &[Value]) -> Result<Grant, Error> {
     let corrupt = Error::Corrupt("grant row");
     let [Value::Entity(id), Value::Entity(subject), Value::UInt(mask), Value::Bool(allow), expiry] =
         fields
@@ -141,6 +153,21 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
             self.failure.borrow_mut().get_or_insert(error);
             T::default()
         })
+    }
+
+    /// `branch`'s protection, read from its home row so a concurrent change
+    /// conflicts the decision that relied on it; a branch with no row is
+    /// protected as `sharing` says. An undecodable row protects fully.
+    pub(crate) fn protection(&self, branch: BranchId, sharing: Sharing) -> BranchProtection {
+        match self.noted(self.home.row(&protection_key(branch))) {
+            Some(fields) => self
+                .noted(protection_of(&fields).map(Some))
+                .unwrap_or(FULLY),
+            None => match sharing {
+                Sharing::Private => BranchProtection::open(),
+                Sharing::Shared(protection) => protection,
+            },
+        }
     }
 
     /// The partitions whose rows a grant on a single entity may deny. Any

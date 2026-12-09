@@ -280,3 +280,34 @@ fn real_paged_trees_measure_as_the_refinement_model_does() {
         );
     }
 }
+
+#[test]
+fn decoded_nodes_stay_within_a_quarter_of_a_tight_envelope_and_warm_reads_load_from_them() {
+    let envelope = StorageBudgetEnvelope::new(128 << 10, 0, 64 << 10, 4 << 20).unwrap();
+    let (store, _) = Store::open(
+        RamMedia::new(&RamDisk::new()),
+        StoreConfig::new(cad_graph_court::HOME).with_envelope(envelope),
+    )
+    .unwrap();
+    let writer = Paged::new(store.pages().clone());
+    let flushed = PTree::new(writer)
+        .edit_batch((0..20_000u64).map(|key| Edit::Put(key, key * 10)))
+        .unwrap()
+        .flush()
+        .unwrap();
+    let reader = Paged::new(store.pages().clone());
+    let root = *flushed.root_handle().expect("a flushed root is cold");
+    let cold = PTree::from_cold_root(reader.clone(), root, flushed.len(), flushed.summary());
+    let budget = envelope.cache_bytes() / 4;
+    let mut most = 0;
+    for key in (0..20_000u64).step_by(7) {
+        assert_eq!(cold.get(&key).unwrap().map(|value| *value), Some(key * 10));
+        most = most.max(reader.decoded_bytes());
+    }
+    println!("decoded bytes peaked at {most} of a {budget}-byte budget");
+    assert!(
+        most <= budget,
+        "decoded nodes held {most} bytes past {budget}"
+    );
+    assert!(most > 0, "no decoded node was kept");
+}

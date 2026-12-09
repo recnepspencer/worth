@@ -106,7 +106,11 @@ impl PageCodec for Arc<CommitNode> {
             undo_group,
             writes,
             effects: wire.effects,
-            snapshot: Snapshot { rows, indexes },
+            snapshot: Snapshot {
+                rows,
+                indexes,
+                derived: None,
+            },
         }))
     }
 }

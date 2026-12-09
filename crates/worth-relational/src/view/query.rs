@@ -24,7 +24,7 @@ use worth_value::Value;
 
 use super::ReadView;
 use crate::constraints::{aspect_key, in_range, out_range};
-use crate::indexes::{aabb_of, component_of, ordered_bytes, Arena};
+use crate::indexes::{aabb_of, component_of, corpus_error, ordered_bytes, Arena};
 use crate::rows::{Cell, RowKey, Scope, NO_ITEM, RESERVED_CLUSTERS};
 use crate::Error;
 
@@ -165,7 +165,7 @@ impl ReadView {
         else {
             return Ok(Vec::new());
         };
-        self.disclose(|disclosure| Ok(corpus.rank(query, disclosure, limit)?))
+        self.disclose(|disclosure| corpus.rank(query, disclosure, limit).map_err(corpus_error))
     }
 
     /// Whether an index's candidates may stand in for every row of an
@@ -180,18 +180,23 @@ impl ReadView {
     }
 
     /// The visible entities of `aspect` whose disclosed `fields` satisfy
-    /// `matches`, which gives each match's sort key. `candidates` are an
-    /// index's answer, or `None` without an index.
-    fn probe<K: Ord>(
+    /// `matches`, which gives each match's sort key. `candidates` loads an
+    /// index's answer (`None` without an index), only when it may narrow.
+    pub(super) fn probe<K: Ord>(
         &self,
         aspect: SchemaAspectId,
         fields: Range<usize>,
-        candidates: Option<Vec<EntityId>>,
-        matches: impl Fn(&[&Value]) -> Result<Option<K>, Error>,
+        candidates: impl FnOnce() -> Result<Option<Vec<EntityId>>, Error>,
+        matches: impl Fn(&[Option<&Value>]) -> Result<Option<K>, Error>,
     ) -> Result<Vec<EntityId>, Error> {
         let shape = self.shape(aspect)?;
+        // The index is not even loaded unless its candidates may decide.
+        let candidates = match Self::narrows(&shape, &fields) {
+            true => candidates()?,
+            false => None,
+        };
         let rows = match candidates {
-            Some(candidates) if Self::narrows(&shape, &fields) => {
+            Some(candidates) => {
                 let mut rows = Vec::with_capacity(candidates.len());
                 for entity in candidates {
                     let Some(placement) = self.placement(entity)? else {
@@ -208,11 +213,11 @@ impl ReadView {
         self.disclose(|disclosure| {
             let mut found = Vec::new();
             for row in self.project(disclosure, &shape, &rows)? {
-                let values: Option<Vec<&Value>> = fields
+                let values: Vec<Option<&Value>> = fields
                     .clone()
                     .map(|field| row.field(field).and_then(DisclosedField::value))
                     .collect();
-                if let Some(key) = values.map(|values| matches(&values)).transpose()?.flatten() {
+                if let Some(key) = matches(&values)? {
                     found.push((key, row.row().entity()));
                 }
             }
@@ -243,13 +248,16 @@ impl ReadView {
     /// Visible entities whose disclosed `aspect` box meets `query`, in
     /// entity order.
     pub fn spatial(&self, aspect: SchemaAspectId, query: &Aabb) -> Result<Vec<EntityId>, Error> {
-        let candidates = self
-            .selected
-            .snapshot
-            .indexes
-            .spatial(&self.schema, aspect, query)?;
+        let candidates = || {
+            self.selected
+                .snapshot
+                .indexes
+                .spatial(&self.schema, aspect, query)
+        };
         self.probe(aspect, 0..6, candidates, |corners| {
-            let corners: Vec<Value> = corners.iter().map(|&value| value.clone()).collect();
+            let Some(corners) = disclosed(corners) else {
+                return Ok(None);
+            };
             Ok(aabb_of(&corners)?.intersects(query).then_some(()))
         })
     }
@@ -266,13 +274,16 @@ impl ReadView {
         let (Some(first), Some(last)) = (ordered_bytes(low), ordered_bytes(high)) else {
             return Ok(Vec::new());
         };
-        let candidates =
+        let candidates = || {
             self.selected
                 .snapshot
                 .indexes
-                .ordered_range(&self.schema, aspect, field, low, high)?;
+                .ordered_range(&self.schema, aspect, field, low, high)
+        };
         self.probe(aspect, field..field + 1, candidates, |value| {
-            Ok(ordered_bytes(value[0]).filter(|key| (&first..=&last).contains(&key)))
+            Ok(value[0]
+                .and_then(ordered_bytes)
+                .filter(|key| (&first..=&last).contains(&key)))
         })
     }
 
@@ -330,4 +341,9 @@ impl ReadView {
         }
         Ok(Some(Arc::new(part.retain(|entity| kept.contains(&entity)))))
     }
+}
+
+/// Every value of `values`, when each was disclosed.
+pub(super) fn disclosed(values: &[Option<&Value>]) -> Option<Vec<Value>> {
+    values.iter().map(|value| value.cloned()).collect()
 }

@@ -8,6 +8,10 @@ use std::sync::Arc;
 use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation};
 use worth_store::RootPin;
 
+use worth_authz::BranchProtection;
+
+use crate::constraints::{protection_key, protection_of, MembershipClosure};
+use crate::derived::DerivedHeads;
 use crate::git::{
     commit_id, BranchRef, CommitGraph, CommitKind, CommitNode, DurabilityPolicy, Sharing, Snapshot,
 };
@@ -24,10 +28,14 @@ pub const MAIN: BranchId = BranchId::new(0);
 pub(crate) struct DbRoot {
     pub(crate) home: HomeId,
     pub(crate) home_rows: RowSpace,
+    /// Group membership closed transitively over `home_rows`.
+    pub(crate) membership: MembershipClosure,
     pub(crate) branches: BTreeMap<BranchId, BranchRef>,
     pub(crate) graph: CommitGraph,
     pub(crate) incarnation: HomeIncarnation,
     pub(crate) next_branch: u64,
+    /// Each branch head's long-lived derived graph.
+    pub(crate) derived: DerivedHeads,
     /// Where every tree of this root keeps its nodes.
     pub(crate) pages: Pages,
     /// Keeps the checkpoint this root's cold pages came from alive while
@@ -55,6 +63,7 @@ impl DbRoot {
             snapshot: Snapshot {
                 rows: RowSpace::new(pages),
                 indexes: IndexSet::new(schema, pages)?,
+                derived: None,
             },
         })?;
         let main = BranchRef {
@@ -74,10 +83,12 @@ impl DbRoot {
         Ok(Self {
             home,
             home_rows: RowSpace::new(pages),
+            membership: MembershipClosure::default(),
             branches: BTreeMap::from([(MAIN, main)]),
             graph,
             incarnation: HomeIncarnation::new(0),
             next_branch: 1,
+            derived: DerivedHeads::default(),
             pages: pages.clone(),
             pin: None,
         })
@@ -88,13 +99,27 @@ impl DbRoot {
         Self {
             home: root.home,
             home_rows: RowSpace::new(&root.pages),
+            membership: MembershipClosure::default(),
             branches: BTreeMap::new(),
             graph: CommitGraph::new(&root.pages),
             incarnation: root.incarnation,
             next_branch: root.next_branch,
+            derived: DerivedHeads::default(),
             pages: root.pages.clone(),
             pin: root.pin.clone(),
         }
+    }
+
+    /// `branch`'s protection: its home row, else what its sharing says.
+    pub(crate) fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
+        let sharing = self.reference(branch)?.sharing;
+        Ok(match self.home_rows.get(&protection_key(branch))? {
+            Some(row) => protection_of(row.cell())?,
+            None => match sharing {
+                Sharing::Private => BranchProtection::open(),
+                Sharing::Shared(protection) => protection,
+            },
+        })
     }
 
     pub(crate) fn reference(&self, branch: BranchId) -> Result<&BranchRef, Error> {

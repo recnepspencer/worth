@@ -12,7 +12,9 @@ use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_ptree::Aabb;
 use worth_value::Value;
 
+use super::expect::Expectation;
 use super::feed::feed_indexes;
+use super::probes::{spatial_answer, SpatialProbe};
 use super::record::Advance;
 use super::root::DbRoot;
 use super::seal::Advancing;
@@ -23,9 +25,7 @@ use crate::constraints::{
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, Snapshot};
 use crate::indexes::IndexSet;
-use crate::rows::{
-    branch_stamp, cell, Committed, Draft, RowKey, Scope, PRESENCE, RESERVED_CLUSTERS,
-};
+use crate::rows::{cell, Committed, Draft, RowKey, Scope, PRESENCE, RESERVED_CLUSTERS};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -44,6 +44,10 @@ pub struct Tx {
     pub(crate) undo_group: u64,
     pub(crate) advancing: Advancing,
     pub(crate) stages: usize,
+    /// Preconditions on the head this action read.
+    pub(crate) expectations: Vec<Expectation>,
+    /// Spatial queries this action ran, re-run at the fence.
+    pub(crate) probes: RefCell<Vec<SpatialProbe>>,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
@@ -81,6 +85,8 @@ impl Tx {
                 adopts: None,
             },
             stages: 0,
+            expectations: Vec::new(),
+            probes: RefCell::default(),
             nonce,
             created: 0,
             base,
@@ -269,13 +275,21 @@ impl Tx {
     }
 
     /// Entities of the spatial `aspect` whose box meets `query`, including
-    /// this action's own uncommitted writes.
+    /// this action's own uncommitted writes. The query is recorded, empty
+    /// answer or not, and re-run against the head the commit lands on.
     pub fn spatial(&self, aspect: SchemaAspectId, query: &Aabb) -> Result<Vec<EntityId>, Error> {
-        Ok(self
-            .candidate(self.reference.clock + 1)?
-            .indexes
-            .spatial(&self.schema, aspect, query)?
-            .unwrap_or_default())
+        let seen = spatial_answer(&self.schema, &self.indexes, aspect, query)?;
+        self.probes.borrow_mut().push(SpatialProbe {
+            aspect,
+            query: *query,
+            seen,
+        });
+        spatial_answer(
+            &self.schema,
+            &self.candidate(self.reference.clock + 1)?.indexes,
+            aspect,
+            query,
+        )
     }
 
     /// The head this action would publish at branch clock `clock`: its row
@@ -284,14 +298,18 @@ impl Tx {
     pub(crate) fn candidate(&self, clock: u64) -> Result<Snapshot, Error> {
         let changes = self.rows.changes()?;
         let mut rows = self.rows.base().clone();
-        rows.apply(&changes, branch_stamp(clock))?;
+        rows.apply_phased(&changes, clock)?;
         let indexes = feed_indexes(
             &self.schema,
             self.indexes.clone(),
             (self.rows.base(), &rows),
             &changes,
         )?;
-        Ok(Snapshot { rows, indexes })
+        Ok(Snapshot {
+            rows,
+            indexes,
+            derived: None,
+        })
     }
 
     /// Runs one stage of an ordered batch: `stage` writes, then every law

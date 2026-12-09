@@ -1,12 +1,16 @@
 //! Firing schedules. Each firing is one atomic commit: the action's branch
 //! writes, its enqueued effects and the advanced durable frontier. The
 //! frontier is read through the transaction, so two workers racing to fire
-//! the same occurrence conflict and exactly one commits.
+//! the same occurrence conflict and exactly one commits. A firing runs as
+//! the principal that defined the schedule; when that principal's rights
+//! no longer admit it, the occurrence is refused terminally: the frontier
+//! still moves past it and nothing else is written.
 
+use worth_authz::Audience;
 use worth_id::BranchId;
 use worth_signal::Tick;
 
-use super::publish::Receipt;
+use super::publish::{CommitOutcome, Receipt};
 use super::Home;
 use crate::rows::Cell;
 use crate::time::{
@@ -24,6 +28,9 @@ const MAX_CATCH_UP: usize = 1024;
 pub struct Fired {
     pub occurrence: Occurrence,
     pub receipt: Receipt,
+    /// Why the defining principal's rights refused this occurrence; its
+    /// receipt then records only the advanced frontier.
+    pub refused: Option<Error>,
 }
 
 impl Home {
@@ -57,8 +64,12 @@ impl Home {
                     break;
                 };
                 let definition = Definition::decode(listed.spec.id, &stored)?;
+                if let Some(actor) = definition.actor {
+                    tx.actor = Some(Audience::new(actor, branch, self.now()?));
+                }
                 let key = frontier_key(definition.spec.id, branch);
-                let (frontier, activated) = frontier(&definition, tx.home.get(&key)?, now)?;
+                let seen = tx.home.get(&key)?;
+                let (frontier, activated) = frontier(&definition, seen.clone(), now)?;
                 match due(&definition, &frontier, now)? {
                     Due::Fire {
                         occurrence,
@@ -75,9 +86,21 @@ impl Home {
                         let action = action.ok_or(Error::UnknownAction(definition.spec.action))?;
                         tx.home.put(key, next.cell())?;
                         action(&mut tx, &occurrence)?;
+                        let (receipt, refused) = match self.commit(tx) {
+                            CommitOutcome::ProvenNoEffect(Error::Authz(denied)) => {
+                                let Some(receipt) =
+                                    self.refuse(branch, key, seen.as_ref(), &next)?
+                                else {
+                                    continue;
+                                };
+                                (receipt, Some(Error::Authz(denied)))
+                            }
+                            outcome => (outcome.into_result()?, None),
+                        };
                         fired.push(Fired {
                             occurrence,
-                            receipt: self.commit(tx).into_result()?,
+                            receipt,
+                            refused,
                         });
                     }
                     Due::Wait(_) => {
@@ -91,6 +114,23 @@ impl Home {
             }
         }
         Ok(fired)
+    }
+
+    /// Moves a refused occurrence's frontier from what was `seen` to `next` and
+    /// writes nothing else; `None` when another firing moved it first.
+    fn refuse(
+        &self,
+        branch: BranchId,
+        key: crate::rows::RowKey,
+        seen: Option<&Cell>,
+        next: &Frontier,
+    ) -> Result<Option<Receipt>, Error> {
+        let mut tx = self.begin(branch)?;
+        if tx.home.get(&key)?.as_ref() != seen {
+            return Ok(None);
+        }
+        tx.home.put(key, next.cell())?;
+        self.commit(tx).into_result().map(Some)
     }
 
     /// The earliest tick at which one of `branch`'s schedules is due.

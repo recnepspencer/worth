@@ -1,18 +1,24 @@
 //! A transient batch of writes over one immutable row space. Reads see the
-//! writes; dropping the candidate is the whole rollback, in O(1).
+//! writes; dropping the candidate is the whole rollback, in O(1). Each write
+//! remembers the commit phase that made it.
 
 use std::collections::BTreeMap;
 use std::ops::{Bound, RangeInclusive};
 
-use super::cell::Cell;
+use super::cell::{Cell, Phase, AUTHORED};
 use super::key::RowKey;
 use super::space::{RowChange, RowSpace};
 use crate::Error;
 
+/// One pending write: the fields (`None` deletes) and the phase it took.
+type Written = (Option<Cell>, Phase);
+
 #[derive(Clone)]
 pub(crate) struct RowCandidate {
     base: RowSpace,
-    writes: BTreeMap<RowKey, Option<Cell>>,
+    writes: BTreeMap<RowKey, Written>,
+    /// The phase new writes take.
+    phase: Phase,
 }
 
 impl RowCandidate {
@@ -20,7 +26,13 @@ impl RowCandidate {
         Self {
             base,
             writes: BTreeMap::new(),
+            phase: AUTHORED,
         }
+    }
+
+    /// Makes every later write take `phase`.
+    pub(crate) fn enter_phase(&mut self, phase: Phase) {
+        self.phase = phase;
     }
 
     pub(crate) fn base(&self) -> &RowSpace {
@@ -29,24 +41,24 @@ impl RowCandidate {
 
     pub(crate) fn get(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
         match self.writes.get(key) {
-            Some(written) => Ok(written.clone()),
+            Some((written, _)) => Ok(written.clone()),
             None => Ok(self.base.get(key)?.map(|row| row.cell().clone())),
         }
     }
 
     pub(crate) fn contains(&self, key: &RowKey) -> Result<bool, Error> {
         match self.writes.get(key) {
-            Some(written) => Ok(written.is_some()),
+            Some((written, _)) => Ok(written.is_some()),
             None => Ok(self.base.get(key)?.is_some()),
         }
     }
 
     pub(crate) fn put(&mut self, key: RowKey, cell: Cell) {
-        self.writes.insert(key, Some(cell));
+        self.writes.insert(key, (Some(cell), self.phase));
     }
 
     pub(crate) fn delete(&mut self, key: RowKey) {
-        self.writes.insert(key, None);
+        self.writes.insert(key, (None, self.phase));
     }
 
     /// The rows of `range` as the candidate sees them, in key order.
@@ -90,22 +102,26 @@ impl RowCandidate {
         Ok(count)
     }
 
-    /// The effective changes against the base, skipping writes that leave a
-    /// row as it was.
+    /// The effective changes against the base. An authored write that
+    /// leaves a row's canonical value as it was is no change at all, so it
+    /// never bumps the row's stamp. A later phase writes only what differs
+    /// from the phase before it, so its writes all stand, even one that
+    /// returns a row to its base value.
     pub(crate) fn changes(&self) -> Result<Vec<RowChange>, Error> {
         let mut changes = Vec::with_capacity(self.writes.len());
-        for (key, after) in &self.writes {
+        for (key, (after, phase)) in &self.writes {
             let before = self.base.get(key)?;
             let same = match (&before, after) {
                 (Some(row), Some(cell)) => row.cell() == cell,
                 (None, None) => true,
                 _ => false,
             };
-            if !same {
+            if !same || *phase != AUTHORED {
                 changes.push(RowChange {
                     key: *key,
                     before,
                     after: after.clone(),
+                    phase: *phase,
                 });
             }
         }
@@ -116,9 +132,11 @@ impl RowCandidate {
         &'a self,
         range: &RangeInclusive<RowKey>,
     ) -> impl Iterator<Item = (&'a RowKey, &'a Option<Cell>)> + 'a {
-        self.writes.range((
-            Bound::Included(*range.start()),
-            Bound::Included(*range.end()),
-        ))
+        self.writes
+            .range((
+                Bound::Included(*range.start()),
+                Bound::Included(*range.end()),
+            ))
+            .map(|(key, (written, _))| (key, written))
     }
 }

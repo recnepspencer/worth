@@ -111,11 +111,4 @@ impl BranchRef {
             movement_generation: self.movement_generation,
         }
     }
-
-    pub(crate) fn protection(&self) -> BranchProtection {
-        match self.sharing {
-            Sharing::Private => BranchProtection::open(),
-            Sharing::Shared(protection) => protection,
-        }
-    }
 }
