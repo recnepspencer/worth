@@ -5,6 +5,7 @@ use worth_value::ValueKind;
 
 use super::extract::{ExtractorDecl, RankOrder};
 use crate::field::MergeLaw;
+use crate::names::check_name;
 use crate::row::{FieldDecl, WorthRow};
 use crate::Error;
 
@@ -132,7 +133,10 @@ impl IndexDecl {
                     self.orderable(field(tie)?)?;
                 }
                 match (extractor, keys) {
-                    (Some(_), [key]) => self.extractable(field(*key)?),
+                    (Some(extractor), [key]) => {
+                        check_name(extractor.name())?;
+                        self.extractable(field(*key)?)
+                    }
                     (Some(_), _) => Err(Error::invalid(
                         self.name,
                         "a BM25 extractor reads exactly one field",
@@ -149,7 +153,13 @@ impl IndexDecl {
                     }),
                 }
             }
-            IndexKind::Postings { field: key, .. } => self.extractable(field(key)?),
+            IndexKind::Postings {
+                field: key,
+                extractor,
+            } => {
+                check_name(extractor.name())?;
+                self.extractable(field(key)?)
+            }
             IndexKind::Each { field: key } => {
                 if !field(key)?.shape().is_multikey() {
                     return Err(Error::invalid(
@@ -166,10 +176,13 @@ impl IndexDecl {
     /// secret.
     fn extractable(&self, field: &FieldDecl) -> Result<(), Error> {
         let shape = field.shape();
-        let content = matches!(
-            shape.kind(),
-            ValueKind::Text | ValueKind::Bytes | ValueKind::Blob
-        );
+        let content = match shape.kind() {
+            ValueKind::Text | ValueKind::Blob => true,
+            // Only InlineBytes<N> stores raw bytes; boxes, sets, maps and
+            // binary values share the bytes kind but are encodings.
+            ValueKind::Bytes => shape.is_key(),
+            _ => false,
+        };
         if !content || shape.policy() == FieldPolicy::Secret {
             return Err(Error::invalid(
                 self.name,

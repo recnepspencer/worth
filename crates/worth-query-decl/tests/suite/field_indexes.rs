@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 
 use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, EntityDecl, Error, ExtractorDecl,
-    IndexDecl, IndexKind, ProgramDecl, ProgramParts, RankOrder, RebacPolicy, RowScope, SpatialBox,
-    UniqueDecl, Value, WorthBinaryValue, WorthEntity, WorthExtractor, WorthProgram, WorthRecord,
-    WorthRow, WorthSchema,
+    IndexDecl, IndexKind, InlineBytes, ProgramDecl, ProgramParts, RankOrder, RebacPolicy, RowScope,
+    SpatialBox, UniqueDecl, Value, WorthBinaryValue, WorthEntity, WorthExtractor, WorthProgram,
+    WorthRecord, WorthRow, WorthSchema,
 };
 
 /// Every distinct three-byte window, for `grep`.
@@ -209,6 +209,8 @@ fn field_uniqueness_refuses_one_key_both_scoped_and_global() {
     const TWICE: &[UniqueDecl] = &[UniqueDecl::global(&[0, 1]), UniqueDecl::global(&[1, 0])];
     let twice = FIELDS.unique(TWICE);
     assert!(refused(twice, &[]).contains("declared twice"));
+    const REPEATED: &[UniqueDecl] = &[UniqueDecl::scoped(&[0, 0])];
+    assert!(refused(FIELDS.unique(REPEATED), &[]).contains("names one field twice"));
 }
 
 #[test]
@@ -253,4 +255,61 @@ fn computed_indexes_refuse_fields_and_ties_their_kind_cannot_read() {
     )];
     assert!(refused(FIELDS, RAW_BLOB).contains("give it an extractor"));
     assert_eq!(<File as WorthRow>::NAME, FIELDS.name());
+}
+
+const fn postings<X: WorthExtractor>(name: &'static str, field: u16) -> IndexDecl {
+    let extractor = ExtractorDecl::of::<X>();
+    IndexDecl::new(name, "grep.file", IndexKind::Postings { field, extractor })
+}
+
+/// Boxes, sets, maps and binary values share the bytes kind with
+/// `InlineBytes<N>` but are encodings, not content an extractor reads.
+#[test]
+fn computed_indexes_read_only_inline_bytes_among_byte_encoded_fields() {
+    const BOX: &[IndexDecl] = &[postings::<Trigrams>("grep.by_region", 7)];
+    assert!(refused(FIELDS, BOX).contains("field `region` cannot feed an extractor"));
+    const SET: &[IndexDecl] = &[postings::<Trigrams>("grep.by_tags", 4)];
+    assert!(refused(FIELDS, SET).contains("field `tags` cannot feed an extractor"));
+    let digests = ProgramParts::new().entities(&[Digest::ENTITY]);
+    assert!(ProgramDecl::assemble("grep.digests", 1, &digests).is_ok());
+}
+
+/// An extractor's name is persisted with every posting it yields.
+pub struct Unnamed;
+
+impl WorthExtractor for Unnamed {
+    const NAME: &'static str = "Grep Words";
+
+    fn extract(content: &[u8]) -> Result<Vec<Value>, Error> {
+        Words::extract(content)
+    }
+}
+
+#[test]
+fn computed_indexes_refuse_extractors_without_a_persisted_name() {
+    const POSTINGS: &[IndexDecl] = &[postings::<Unnamed>("grep.unnamed", 2)];
+    let expected = Error::InvalidName {
+        name: "Grep Words".into(),
+    };
+    let entities = ProgramParts::new().entities(&[FIELDS]);
+    let refusal =
+        |parts: &ProgramParts| ProgramDecl::assemble("grep.refused", 1, parts).unwrap_err();
+    assert_eq!(refusal(&entities.indexes(POSTINGS)), expected);
+    const RANKED: &[IndexDecl] = &[IndexDecl::new(
+        "grep.ranked",
+        "grep.file",
+        IndexKind::Bm25 {
+            fields: &[3],
+            extractor: Some(ExtractorDecl::of::<Unnamed>()),
+            rank: RankOrder::Relevance,
+        },
+    )];
+    assert_eq!(refusal(&entities.indexes(RANKED)), expected);
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "grep.digest")]
+pub struct Digest {
+    #[worth(index(multikey = Trigrams))]
+    pub raw: InlineBytes<32>,
 }

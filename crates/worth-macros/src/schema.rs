@@ -215,7 +215,14 @@ fn relation(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenS
     }
     let mut governance = TokenStream::new();
     if let Some(entry) = attrs.take("deny_on")? {
-        let denied = rights(&entry.names()?)?;
+        let withheld = entry.names()?;
+        if withheld.is_empty() {
+            return Err(Error::new(
+                entry.span(),
+                "`deny_on()` withholds nothing; name the abilities a conflict of interest withholds, such as `deny_on(Approve)`",
+            ));
+        }
+        let denied = rights(&withheld)?;
         governance.extend(quote!(.deny_on_relation(#denied)));
     }
     let bound = |attrs: &mut Attrs, key: &str| -> Result<TokenStream> {

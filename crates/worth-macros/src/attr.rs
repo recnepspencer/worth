@@ -7,7 +7,7 @@
 use proc_macro2::Span;
 use syn::meta::ParseNestedMeta;
 use syn::spanned::Spanned;
-use syn::{bracketed, Attribute, Error, LitInt, LitStr, Path, Result, Token};
+use syn::{bracketed, parenthesized, Attribute, Error, LitInt, LitStr, Path, Result, Token};
 
 pub(crate) enum Value {
     Flag,
@@ -91,6 +91,18 @@ impl Entry {
             })
             .collect()
     }
+}
+
+/// Whether `name` obeys the persisted-name law `worth_query_decl` enforces
+/// at assembly: lowercase dotted identifiers such as `acme.account`.
+pub(crate) fn is_persisted_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.split('.').all(|part| {
+            part.starts_with(|c: char| c.is_ascii_lowercase())
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        })
 }
 
 /// The entries of every `#[worth(...)]` attribute on one item.
@@ -202,10 +214,20 @@ fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
         }
     } else if meta.input.peek(syn::token::Paren) {
         let mut entries = Vec::new();
-        meta.parse_nested_meta(|inner| {
-            entries.push(entry(&inner)?);
-            Ok(())
-        })?;
+        // An empty `key()` parses as an empty list, so the derive that reads
+        // the key refuses it with its own fix instead of a parser error.
+        let probe = meta.input.fork();
+        let content;
+        parenthesized!(content in probe);
+        if content.is_empty() {
+            let _empty;
+            parenthesized!(_empty in meta.input);
+        } else {
+            meta.parse_nested_meta(|inner| {
+                entries.push(entry(&inner)?);
+                Ok(())
+            })?;
+        }
         Value::List(entries)
     } else {
         Value::Flag

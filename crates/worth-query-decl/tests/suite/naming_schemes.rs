@@ -3,10 +3,11 @@
 //! with typed split discriminators, group continuity and lineage postures.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, ContinuityRule, EntityDecl, LineagePosture,
-    NamedKind, NamingSchemeDecl, ProgramDecl, ProgramParts, RebacPolicy, RelationDecl, SplitRule,
-    WorthBinaryValue, WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
-    WorthProgram, WorthRelation, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, ContinuityRule, EntityDecl, Error,
+    LineagePosture, NamedKind, NamingSchemeDecl, ProgramDecl, ProgramParts, RebacPolicy,
+    RelationDecl, SplitRule, TypeFingerprint, WorthBinaryValue, WorthEntity,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProgram, WorthRelation,
+    WorthSchema,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -168,4 +169,36 @@ fn naming_schemes_refuse_ambiguous_splits_and_missing_continuity_at_install() {
     assert!(refusal(&with(missing)).contains("refers to `solid.missing`"));
     let clash = NamingSchemeDecl::new::<Role>("solid.face", 1, NamedKind::Entity("solid.face"));
     assert!(refusal(&with(clash)).contains("declared twice in one program"));
+}
+
+/// A role set with no role, as a hand-written impl could declare it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct NoRoles;
+
+impl WorthNameRole for NoRoles {
+    const NAMESPACE: &'static str = "solid.no_roles";
+    const ROLES: &'static [(u16, &'static str)] = &[];
+
+    fn tag(self) -> u16 {
+        0
+    }
+
+    fn from_tag(_: u16) -> Option<Self> {
+        None
+    }
+}
+
+#[test]
+fn naming_schemes_refuse_empty_role_sets_and_unnamed_discriminators() {
+    let empty = NamingSchemeDecl::new::<NoRoles>("solid.hand", 1, NamedKind::Entity("solid.face"));
+    assert!(refusal(&with(empty)).contains("`solid.no_roles` declares no role"));
+    const UNNAMED: &[SplitRule] = &[SplitRule::new(1, TypeFingerprint::new("Solid Ordinal", 1))];
+    let base = NamingSchemeDecl::new::<Role>("solid.hand", 1, NamedKind::Entity("solid.face"));
+    let unnamed = ProgramDecl::assemble("solid.refused", 1, &with(base.splits(UNNAMED)));
+    assert_eq!(
+        unnamed.unwrap_err(),
+        Error::InvalidName {
+            name: "Solid Ordinal".into()
+        }
+    );
 }

@@ -2,14 +2,15 @@
 //! explicit `Ability::Custom` slot per variant, and the ability expressions
 //! other derives accept (`ability = Read`, `deny_on(Approve, Acme::Publish)`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{Data, DeriveInput, Error, Fields, Path, Result};
 
-use crate::attr::{refuse_on, Attrs};
+use crate::attr::{is_persisted_name, refuse_on, Attrs};
 use crate::binary::explicit_tag;
+use crate::fields::persisted;
 
 /// `Ability::CAPACITY`: one bit of a rights mask per domain ability.
 const CAPACITY: u16 = 64;
@@ -27,6 +28,24 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     let namespace = attrs.name("abilities", "acme.abilities")?;
     attrs.finish("abilities")?;
+    if !is_persisted_name(&namespace) {
+        return Err(Error::new(
+            input.ident.span(),
+            format!("`{namespace}` is not a persisted name; use a lowercase dotted namespace such as `acme.abilities`"),
+        ));
+    }
+    if input.ident == "Ability" {
+        return Err(Error::new(
+            input.ident.span(),
+            "rename this enum: `Ability::Read` always names the built-in ability, so a domain enum called `Ability` would be silently read as built-in rights",
+        ));
+    }
+    if !input.generics.params.is_empty() {
+        return Err(Error::new(
+            input.ident.span(),
+            "domain abilities are a concrete enum; remove the generic parameters",
+        ));
+    }
     let Data::Enum(data) = &input.data else {
         return Err(Error::new(
             input.ident.span(),
@@ -49,6 +68,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         ));
     }
     let mut slots = BTreeMap::new();
+    let mut names = BTreeSet::new();
     let (mut pairs, mut tags, mut variants) = (Vec::new(), Vec::new(), Vec::new());
     for variant in &data.variants {
         refuse_on(&variant.attrs, "an ability's variant")?;
@@ -74,7 +94,20 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 format!("`{}` reuses slot {tag} of `{first}`; two abilities sharing a slot share every grant", variant.ident),
             ));
         }
-        let (tag, name) = (u32::from(tag), snake(&variant.ident.to_string()));
+        let name = snake(&persisted(&variant.ident));
+        if !is_persisted_name(&name) {
+            return Err(Error::new(
+                variant.ident.span(),
+                format!("`{name}` is not a persisted ability name; name the variant in CamelCase, such as `ReadSymbol`"),
+            ));
+        }
+        if !names.insert(name.clone()) {
+            return Err(Error::new(
+                variant.ident.span(),
+                format!("`{}` persists as `{name}`, like an earlier variant; every ability has its own name", variant.ident),
+            ));
+        }
+        let tag = u32::from(tag);
         pairs.push(quote!((::worth_query_decl::custom_slot(#tag), #name)));
         tags.push(tag);
         variants.push(variant.ident.clone());

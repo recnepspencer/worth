@@ -1,0 +1,11 @@
+error: `split()` names no rule; write `split(Role = Discriminator, ...)` or remove it
+ --> tests/suite/ui/naming_scheme_empty_split_and_continuity.rs:2:64
+  |
+2 | #[worth(scheme = "acme.faces", entity = Face, role = FaceRole, split())]
+  |                                                                ^^^^^
+
+error: `continuity()` names no rule; list at least one of `anchor`, `boundary`, `producer_role`
+ --> tests/suite/ui/naming_scheme_empty_split_and_continuity.rs:6:69
+  |
+6 | #[worth(scheme = "acme.shells", group = Adjacent, role = ShellRole, continuity())]
+  |                                                                     ^^^^^^^^^^

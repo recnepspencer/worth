@@ -109,8 +109,18 @@ fn check_scheme(catalog: &Catalog<'_>, scheme: &NamingSchemeDecl) -> Result<(), 
         NamedKind::Relation(target) => relation(target).map(|()| false)?,
         NamedKind::Group { relation: target } => relation(target).map(|()| true)?,
     };
+    if scheme.role_tags().is_empty() {
+        return Err(Error::invalid(
+            name,
+            format!(
+                "`{}` declares no role; a name plays at least one",
+                scheme.role_namespace()
+            ),
+        ));
+    }
     let mut split = BTreeSet::new();
     for rule in scheme.split_rules() {
+        check_name(rule.discriminator().namespace())?;
         if !scheme
             .role_tags()
             .iter()

@@ -9,7 +9,7 @@ use quote::quote;
 use syn::{DeriveInput, Error, Path, Result};
 
 use crate::attr::{Attrs, Value};
-use crate::fields::named_fields;
+use crate::fields::{named_fields, persisted};
 
 const KEYS: &str =
     "scheme, version, entity, relation, group, role, split(..), continuity(..), on_split, on_merge";
@@ -44,6 +44,12 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 "write `split(Role = Discriminator, ...)`",
             ));
         };
+        if rules.is_empty() {
+            return Err(Error::new(
+                entry.span(),
+                "`split()` names no rule; write `split(Role = Discriminator, ...)` or remove it",
+            ));
+        }
         let mut seen = BTreeSet::new();
         let mut splits = Vec::new();
         for rule in rules {
@@ -53,7 +59,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                     "a split rule starts with one role variant: `Edge = Ordinal`",
                 )
             })?;
-            if !seen.insert(variant.to_string()) {
+            if !seen.insert(persisted(variant)) {
                 return Err(Error::new(
                     rule.span(),
                     format!("duplicate split discriminator for role `{variant}`; siblings of one role are told apart one way"),
@@ -74,7 +80,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         (Some(entry), true) => {
             let mut seen = BTreeSet::new();
             let mut rules = Vec::new();
-            for rule in entry.names()? {
+            let listed = entry.names()?;
+            if listed.is_empty() {
+                return Err(Error::new(
+                    entry.span(),
+                    "`continuity()` names no rule; list at least one of `anchor`, `boundary`, `producer_role`",
+                ));
+            }
+            for rule in listed {
                 let word = rule.get_ident().map(ToString::to_string).unwrap_or_default();
                 let rule_ident = match word.as_str() {
                     "anchor" => quote!(Anchor),

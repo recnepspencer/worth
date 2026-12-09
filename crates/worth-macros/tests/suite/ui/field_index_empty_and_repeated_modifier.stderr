@@ -1,0 +1,11 @@
+error: `index()` declares nothing; name at least one form: ordered, unique, unique_global, interval = end, spatial (levels = N), multikey, multikey = Extractor, bm25, bm25 = Extractor (ties = field)
+ --> tests/suite/ui/field_index_empty_and_repeated_modifier.rs:4:13
+  |
+4 |     #[worth(index())]
+  |             ^^^^^
+
+error: `levels` is declared twice on `area`
+  --> tests/suite/ui/field_index_empty_and_repeated_modifier.rs:11:40
+   |
+11 |     #[worth(index(spatial, levels = 4, levels = 8))]
+   |                                        ^^^^^^

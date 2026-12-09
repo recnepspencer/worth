@@ -48,15 +48,18 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
                     format!("write `index(form, ...)`; forms: {FORMS}"),
                 ));
             };
+            if list.is_empty() {
+                return Err(Error::new(
+                    entry.span(),
+                    format!("`index()` declares nothing; name at least one form: {FORMS}"),
+                ));
+            }
             forms.extend(list.iter());
         }
         let modifier = |key: &str| forms.iter().find(|entry| entry.key() == key).copied();
         let mut seen = Vec::new();
         for form in &forms {
             let key = form.key();
-            if matches!(key.as_str(), "levels" | "ties") {
-                continue;
-            }
             if seen.contains(&key) {
                 return Err(Error::new(
                     form.span(),
@@ -64,6 +67,9 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
                 ));
             }
             seen.push(key.clone());
+            if matches!(key.as_str(), "levels" | "ties") {
+                continue;
+            }
             let at = index as u16;
             let kind = match (key.as_str(), &form.value) {
                 ("unique" | "unique_global", Value::Flag) if !uniqueness => {

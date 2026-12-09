@@ -60,6 +60,15 @@ impl<'a> Catalog<'a> {
             }
             entities.insert(entity.name(), entity);
         }
+        let mut kinds = BTreeMap::new();
+        for relation in parts.relations {
+            if let Some(first) = kinds.insert(relation.kind(), relation.name()) {
+                return Err(Error::TableCollision {
+                    first: first.to_owned(),
+                    second: relation.name().to_owned(),
+                });
+            }
+        }
         Ok(Self {
             parts,
             entities,
@@ -265,6 +274,12 @@ fn check_unique(entity: &EntityDecl) -> Result<(), Error> {
         )?;
         let mut key: Vec<usize> = unique.fields().collect();
         key.sort_unstable();
+        if key.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(Error::invalid(
+                entity.name(),
+                "a unique constraint names one field twice",
+            ));
+        }
         if let Some(global) = keys.insert(key, unique.is_global()) {
             let reason = if global == unique.is_global() {
                 "a unique constraint is declared twice"

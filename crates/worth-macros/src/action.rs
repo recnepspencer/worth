@@ -67,7 +67,16 @@ fn fresh_auth(entry: &crate::attr::Entry) -> Result<TokenStream> {
     };
     let mut max_age = None;
     let mut single_use = TokenStream::new();
+    let mut seen = Vec::new();
     for inner in entries {
+        let key = inner.key();
+        if seen.contains(&key) {
+            return Err(Error::new(
+                inner.span(),
+                format!("`{key}` is given twice in `fresh_auth(..)`"),
+            ));
+        }
+        seen.push(key);
         match (inner.key().as_str(), &inner.value) {
             ("max_age_secs", _) => {
                 let seconds: u64 = inner.int()?;
