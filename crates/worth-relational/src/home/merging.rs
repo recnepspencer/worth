@@ -1,7 +1,6 @@
-//! Three-way history operations: merge, cherry-pick, revert, re-applying an
-//! undone merge and adopting a gesture. Each builds an ordinary transaction
-//! on the target branch from the merged rows, so laws, derived outputs and
-//! the fence apply exactly as to a hand-written commit. Derived outputs are
+//! Merging branches. A merge builds an ordinary transaction on the target
+//! branch from the three-way merged rows, so laws, derived outputs and the
+//! fence apply exactly as to a hand-written commit. Derived outputs are
 //! never merged: their inputs are, and the seal recomputes them.
 
 use std::collections::BTreeSet;
@@ -14,8 +13,10 @@ use super::publish::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
 use crate::constraints::{directory_key, Facts, Placement};
-use crate::git::{merge_rows, CommitKind, MergeConflict, MergeSides, Resolutions, Sharing};
-use crate::rows::{RowKey, RowSpace, RESERVED_CLUSTERS};
+use crate::git::{
+    merge_rows, BranchRef, CommitKind, MergeConflict, MergeSides, Resolutions, Sharing,
+};
+use crate::rows::{RowKey, RowRead, RowSpace, RESERVED_CLUSTERS};
 use crate::Error;
 
 /// How to merge: conflict choices, the plan the caller previewed, and who
@@ -40,7 +41,11 @@ pub struct MergePreview {
 }
 
 /// Every key written on `head`'s side since `below`.
-fn written(root: &DbRoot, head: CommitId, below: CommitId) -> Result<BTreeSet<RowKey>, Error> {
+pub(super) fn written(
+    root: &DbRoot,
+    head: CommitId,
+    below: CommitId,
+) -> Result<BTreeSet<RowKey>, Error> {
     let mut keys = BTreeSet::new();
     for node in root.graph.exclusive(head, below)? {
         keys.extend(node.writes.load()?.iter().map(|write| write.key));
@@ -51,7 +56,7 @@ fn written(root: &DbRoot, head: CommitId, below: CommitId) -> Result<BTreeSet<Ro
 impl Home {
     /// A transaction on `target` holding the three-way merge of `keys`, or
     /// the conflicts that block it.
-    fn three_way(
+    pub(super) fn three_way(
         &self,
         target: BranchId,
         rows: (&RowSpace, &RowSpace),
@@ -136,51 +141,58 @@ impl Home {
         })
     }
 
-    /// Admits a merge into a shared branch through the ReBAC merge gate.
-    fn admit_merge(
+    /// Admits a merge into `target` through the ReBAC merge gate, reading
+    /// grants and relations through `facts`. Each touched entity's scope is
+    /// its scope on the target head, or on the source for an entity the
+    /// merge creates.
+    fn admit_merge<H: RowRead + ?Sized, B: RowRead + ?Sized>(
         &self,
-        root: &DbRoot,
-        target: BranchId,
+        target: &BranchRef,
         source: BranchId,
+        rows: (&RowSpace, &RowSpace),
         keys: &BTreeSet<RowKey>,
         options: &MergeOptions,
+        facts: &Facts<'_, H, B>,
     ) -> Result<(), Error> {
-        let Sharing::Shared(protection) = root.reference(target)?.sharing else {
+        let Sharing::Shared(protection) = target.sharing else {
             return Ok(());
         };
         let actor = options
             .actor
             .ok_or(Error::Schema("a shared branch merges only with an actor"))?;
-        let head_node = root.head(target)?;
-        let head = &head_node.snapshot.rows;
         let mut touched = BTreeSet::new();
         for key in keys {
-            if let Some(row) = head.get(&directory_key(key.entity()))? {
-                touched.insert(RowRef::new(
-                    key.entity(),
-                    Placement::decode(row.cell())?.scope,
-                ));
+            let entity = key.entity();
+            let found = match rows.0.get(&directory_key(entity))? {
+                Some(row) => Some(row),
+                None => rows.1.get(&directory_key(entity))?,
+            };
+            if let Some(row) = found {
+                touched.insert(RowRef::new(entity, Placement::decode(row.cell())?.scope));
             }
         }
         let touched: Vec<RowRef> = touched.into_iter().collect();
-        let mut request =
-            MergeRequest::new(Audience::new(actor, target, self.now()?), source, &touched)
-                .protected_by(protection);
+        let mut request = MergeRequest::new(
+            Audience::new(actor, target.id, self.now()?),
+            source,
+            &touched,
+        )
+        .protected_by(protection);
         if let Some(approver) = options.approver {
             request = request.approved_by(approver);
         }
-        let facts = Facts::new(&root.home_rows, head);
-        let admitted = BranchAuthorization::all_from(self.shared.schema.policy().clone())
+        BranchAuthorization::all_from(self.shared.schema.policy().clone())
             .merge_gate()
-            .admit(&facts, &request);
-        facts.settle()?;
-        admitted?;
+            .admit(facts, &request)?;
         Ok(())
     }
 
     /// Merges `source` into `target`: up to date, a fast-forward, or a
-    /// merge commit. Refused with the conflict count when any remain, and
-    /// when the plan differs from the previewed one.
+    /// merge commit. Refused with the conflict count when any remain, when
+    /// the plan differs from the previewed one, and when `target` moved
+    /// after the plan. The merge gate reads its facts under the writer lock
+    /// (fast-forward) or through the merge commit's tracked drafts, so a
+    /// revocation racing the merge refuses it.
     pub fn merge_branch(
         &self,
         target: BranchId,
@@ -194,8 +206,20 @@ impl Home {
         }
         let base = *bases.first().ok_or(Error::Corrupt("unrelated histories"))?;
         let keys: BTreeSet<RowKey> = written(&root, from, base)?;
-        self.admit_merge(&root, target, source, &keys, options)?;
+        let source_rows = root.commit(from)?.snapshot.rows.clone();
         if bases.contains(&from) {
+            let head = &root.head(target)?.snapshot.rows;
+            let facts = Facts::new(&root.home_rows, head);
+            let admitted = self.admit_merge(
+                root.reference(target)?,
+                source,
+                (head, &source_rows),
+                &keys,
+                options,
+                &facts,
+            );
+            facts.settle()?;
+            admitted?;
             return Ok(Receipt {
                 commit: Some(into),
                 branch: Some(target),
@@ -206,9 +230,22 @@ impl Home {
         if bases.contains(&into) {
             return self
                 .publish(|now| {
-                    if now.reference(target)?.head != into {
+                    let reference = now.reference(target)?;
+                    if reference.head != into {
                         return Err(Error::HeadMoved { branch: target });
                     }
+                    let head = &now.head(target)?.snapshot.rows;
+                    let facts = Facts::new(&now.home_rows, head);
+                    let admitted = self.admit_merge(
+                        reference,
+                        source,
+                        (head, &source_rows),
+                        &keys,
+                        options,
+                        &facts,
+                    );
+                    facts.settle()?;
+                    admitted?;
                     Ok(Some((
                         RootDelta::Move {
                             branch: target,
@@ -224,150 +261,34 @@ impl Home {
         let all = keys.union(&written(&root, into, base)?).copied().collect();
         let (mut tx, conflicts) = self.three_way(
             target,
-            (
-                &root.commit(base)?.snapshot.rows,
-                &root.commit(from)?.snapshot.rows,
-            ),
+            (&root.commit(base)?.snapshot.rows, &source_rows),
             &all,
             &options.resolutions,
         )?;
+        if tx.reference.head != into {
+            return Err(Error::HeadMoved { branch: target });
+        }
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),
             });
         }
+        let (reference, head) = (tx.reference, tx.rows.base().clone());
+        tx.with_facts(|facts| {
+            self.admit_merge(
+                &reference,
+                source,
+                (&head, &source_rows),
+                &keys,
+                options,
+                facts,
+            )
+        })??;
         tx.kind = CommitKind::Merge;
         tx.advancing = Advancing {
             advance: Advance::Merge,
             merge_source: Some(from),
         };
-        self.commit(tx).into_result()
-    }
-
-    /// Applies what `commit` changed relative to its first parent onto
-    /// `branch`'s head (`reverse`: undoes it instead).
-    fn replay(
-        &self,
-        branch: BranchId,
-        commit: CommitId,
-        reverse: bool,
-        advancing: Advancing,
-        kind: CommitKind,
-    ) -> Result<Receipt, Error> {
-        let root = self.root()?;
-        let node = root.commit(commit)?;
-        let parent = *node
-            .parents
-            .first()
-            .ok_or(Error::Schema("the root commit changes nothing"))?;
-        let parent = root.commit(parent)?;
-        let (before, after) = (&parent.snapshot.rows, &node.snapshot.rows);
-        let keys = node.writes.load()?.iter().map(|write| write.key).collect();
-        let rows = if reverse {
-            (after, before)
-        } else {
-            (before, after)
-        };
-        let (mut tx, conflicts) = self.three_way(branch, rows, &keys, &Resolutions::new())?;
-        if !conflicts.is_empty() {
-            return Err(Error::MergeConflicts {
-                conflicts: conflicts.len(),
-            });
-        }
-        (tx.kind, tx.advancing) = (kind, advancing);
-        self.commit(tx).into_result()
-    }
-
-    pub fn cherry_pick(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
-        self.replay(
-            branch,
-            commit,
-            false,
-            Advancing {
-                advance: Advance::UserCommit,
-                merge_source: None,
-            },
-            CommitKind::CherryPick,
-        )
-    }
-
-    pub fn revert_commit(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
-        self.replay(
-            branch,
-            commit,
-            true,
-            Advancing {
-                advance: Advance::UserCommit,
-                merge_source: None,
-            },
-            CommitKind::Revert,
-        )
-    }
-
-    /// Re-applies a merge that was undone or reverted, as a merge of the
-    /// same source again.
-    pub fn reapply_undone_merge(
-        &self,
-        branch: BranchId,
-        merge: CommitId,
-    ) -> Result<Receipt, Error> {
-        let source = *self
-            .root()?
-            .commit(merge)?
-            .parents
-            .get(1)
-            .ok_or(Error::Schema("not a merge commit"))?;
-        self.replay(
-            branch,
-            merge,
-            false,
-            Advancing {
-                advance: Advance::Merge,
-                merge_source: Some(source),
-            },
-            CommitKind::Merge,
-        )
-    }
-
-    /// Adopts a gesture: its net change becomes one commit on the branch it
-    /// was opened over, and the gesture branch closes in the same delta.
-    pub fn adopt_gesture(&self, gesture: BranchId) -> Result<Receipt, Error> {
-        let root = self.root()?;
-        let parent = root
-            .reference(gesture)?
-            .gesture_of
-            .ok_or(Error::NotAGesture(gesture))?;
-        let (into, from) = (root.reference(parent)?.head, root.reference(gesture)?.head);
-        let base = *root
-            .graph
-            .merge_bases(into, from)?
-            .first()
-            .ok_or(Error::Corrupt("unrelated histories"))?;
-        let keys = written(&root, from, base)?
-            .union(&written(&root, into, base)?)
-            .copied()
-            .collect();
-        let (mut tx, conflicts) = self.three_way(
-            parent,
-            (
-                &root.commit(base)?.snapshot.rows,
-                &root.commit(from)?.snapshot.rows,
-            ),
-            &keys,
-            &Resolutions::new(),
-        )?;
-        if !conflicts.is_empty() {
-            return Err(Error::MergeConflicts {
-                conflicts: conflicts.len(),
-            });
-        }
-        (tx.kind, tx.advancing) = (
-            CommitKind::GestureAdopt,
-            Advancing {
-                advance: Advance::GestureAdopt,
-                merge_source: None,
-            },
-        );
         self.commit(tx).into_result()
     }
 }

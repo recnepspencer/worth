@@ -35,6 +35,10 @@ pub(crate) enum ReadCheck {
 }
 
 impl ReadSet {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.points.is_empty() && self.ranges.is_empty()
+    }
+
     /// Every dependency paired with what `current` holds now.
     pub(crate) fn checks<'a>(
         &'a self,

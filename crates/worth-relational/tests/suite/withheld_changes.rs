@@ -1,0 +1,142 @@
+//! A change to a field the audience may not read is not observable through
+//! history or live subscriptions: twin homes that differ only in such a
+//! change answer `diff_from`, `why_changed` and a range subscription alike.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use worth_authz::Ability;
+use worth_id::{CommitId, EntityId};
+use worth_relational::{Home, RowDiff, MAIN};
+use worth_value::Value;
+
+use super::fixture::{admit, home, label, principal, GUARDED, NODE, SCOPE};
+
+/// Reads the open field of `GUARDED` but not its sensitive one.
+const READER: u64 = 20;
+/// Reads both fields of `GUARDED`.
+const SENSITIVE_READER: u64 = 21;
+
+fn guarded(sensitive: i64, open: i64) -> Vec<Value> {
+    vec![Value::Int(sensitive), Value::Int(open)]
+}
+
+/// A home whose node holds `GUARDED = [50, 1]`, readable by both readers;
+/// answers the node and the commit that wrote it.
+fn twin() -> (Home, EntityId, CommitId) {
+    let home = home();
+    admit(&home, principal(READER), SCOPE, &[Ability::Read]);
+    admit(
+        &home,
+        principal(SENSITIVE_READER),
+        SCOPE,
+        &[Ability::Read, Ability::ReadSensitive],
+    );
+    let node = home
+        .act(MAIN, |tx| {
+            let node = tx.create(NODE, 0, SCOPE)?;
+            tx.put(node, GUARDED, guarded(50, 1))?;
+            Ok(node)
+        })
+        .unwrap()
+        .0;
+    let written = home.branch(MAIN).unwrap().head();
+    (home, node, written)
+}
+
+/// In one commit: `GUARDED` set to `[sensitive, 1]` and a new labelled node.
+fn commit_with(home: &Home, node: EntityId, sensitive: i64) {
+    home.act(MAIN, |tx| {
+        tx.put(node, GUARDED, guarded(sensitive, 1))?;
+        label(tx, "other", 1);
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn diff(home: &Home, reader: u64, from: CommitId) -> Vec<RowDiff> {
+    home.view(MAIN, principal(reader))
+        .unwrap()
+        .diff_from(from)
+        .unwrap()
+}
+
+#[test]
+fn a_change_to_a_withheld_field_is_not_in_a_diff() {
+    let (changed, node, from) = twin();
+    commit_with(&changed, node, 60);
+    let (unchanged, twin_node, twin_from) = twin();
+    commit_with(&unchanged, twin_node, 50);
+    let (seen, twin_seen) = (
+        diff(&changed, READER, from),
+        diff(&unchanged, READER, twin_from),
+    );
+    assert_eq!(seen, twin_seen, "the reader cannot tell the twins apart");
+    assert!(seen.iter().all(|row| row.entity != node));
+    assert!(
+        diff(&changed, SENSITIVE_READER, from)
+            .iter()
+            .any(|row| row.entity == node && row.aspect == GUARDED),
+        "a reader of the field sees the change"
+    );
+}
+
+#[test]
+fn a_commit_changing_only_a_withheld_field_is_not_why_a_row_changed() {
+    let (changed, node, written) = twin();
+    commit_with(&changed, node, 60);
+    let (unchanged, twin_node, twin_written) = twin();
+    commit_with(&unchanged, twin_node, 50);
+    let why = |home: &Home, reader, node| {
+        home.view(MAIN, principal(reader))
+            .unwrap()
+            .why_changed(node, GUARDED, 10)
+            .unwrap()
+    };
+    assert_eq!(why(&changed, READER, node), vec![written]);
+    assert_eq!(why(&unchanged, READER, twin_node), vec![twin_written]);
+    let changing = changed.branch(MAIN).unwrap().head();
+    assert_eq!(
+        why(&changed, SENSITIVE_READER, node),
+        vec![changing, written],
+        "a reader of the field sees the commit that changed it"
+    );
+}
+
+/// Wakes of a subscription to `GUARDED`'s sensitive field in `100..=200`
+/// after the node moves from `[50, 1]` to `[sensitive, 2]`.
+fn range_wakes(reader: u64, sensitive: i64) -> usize {
+    let (home, node, _) = twin();
+    let subscription = home
+        .subscribe_range(MAIN, principal(reader), GUARDED, 0, (100, 200))
+        .unwrap();
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let seen = wakes.clone();
+    subscription
+        .on_dirty(move || {
+            seen.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap();
+    home.act(MAIN, |tx| tx.put(node, GUARDED, guarded(sensitive, 2)))
+        .unwrap();
+    let (delivered, _) = subscription.poll().unwrap();
+    assert_eq!(delivered.len(), wakes.load(Ordering::SeqCst));
+    delivered.len()
+}
+
+#[test]
+fn a_range_on_a_withheld_field_never_wakes_its_subscriber() {
+    assert_eq!(
+        (range_wakes(READER, 150), range_wakes(READER, 60)),
+        (0, 0),
+        "the reader cannot tell 150 from 60 by its wakes"
+    );
+    assert_eq!(
+        (
+            range_wakes(SENSITIVE_READER, 150),
+            range_wakes(SENSITIVE_READER, 60)
+        ),
+        (1, 0),
+        "a reader of the field wakes when it enters the range"
+    );
+}

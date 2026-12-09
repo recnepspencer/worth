@@ -10,7 +10,9 @@ mod suite {
     mod formal_vectors;
     mod graph_laws;
     mod live_and_naming;
+    mod merge_admission;
     mod quint_traces;
     mod reopen_recovery;
     mod schedule_firing;
+    mod withheld_changes;
 }

@@ -4,7 +4,6 @@
 //! delta, its candidate head and its read sets are frozen into a
 //! [`Prepared`] commit the fence admits without re-running the action.
 
-use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
@@ -17,9 +16,9 @@ use worth_value::BlobRef;
 use super::derive::settle_derived;
 use super::record::{Advance, CommitRecord, RootDelta};
 use super::tx::Tx;
-use crate::constraints::{directory_key, Facts, Placement};
+use crate::constraints::{directory_key, Placement};
 use crate::git::{BranchRef, Snapshot};
-use crate::rows::{Draft, LoggedWrite, ReadSet};
+use crate::rows::{LoggedWrite, ReadSet};
 use crate::Error;
 
 /// A sealed commit waiting for the fence.
@@ -118,20 +117,13 @@ fn authorize(tx: &mut Tx) -> Result<(), Error> {
         }
     }
     let rows: Vec<RowRef> = touched.into_iter().collect();
-    let base = tx.rows.base().clone();
-    let (home, branch) = (
-        RefCell::new(std::mem::replace(&mut tx.home, Draft::new(base.clone()))),
-        RefCell::new(std::mem::replace(&mut tx.rows, Draft::new(base))),
-    );
-    let facts = Facts::new(&home, &branch);
-    let admitted = BranchAuthorization::all_from(tx.schema.policy().clone()).authorize_write(
-        &facts,
-        &WriteRequest::new(actor, tx.reference.protection(), &rows),
-    );
-    let loaded = facts.settle();
-    (tx.home, tx.rows) = (home.into_inner(), branch.into_inner());
-    loaded?;
-    admitted.map(|_| ()).map_err(Error::from)
+    let (policy, protection) = (tx.schema.policy().clone(), tx.reference.protection());
+    tx.with_facts(|facts| {
+        BranchAuthorization::all_from(policy)
+            .authorize_write(facts, &WriteRequest::new(actor, protection, &rows))
+            .map(|_| ())
+    })?
+    .map_err(Error::from)
 }
 
 fn logged(changes: &[crate::rows::RowChange]) -> Vec<LoggedWrite> {

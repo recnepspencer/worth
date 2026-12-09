@@ -132,6 +132,11 @@ impl NamingBatch {
             targets.extend_from_slice(consumer);
             offsets.push(targets.len());
         }
+        if targets.len() > MAX_BATCH {
+            return Err(Error::Naming(
+                "a naming batch holds at most 16M minted inputs",
+            ));
+        }
         let (order, _) =
             kahn(&offsets, &targets, n).ok_or(Error::Naming("minted inputs form a cycle"))?;
         if !check_order(&offsets, &targets, n, &order) {

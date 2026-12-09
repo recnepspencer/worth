@@ -11,6 +11,7 @@ mod live;
 mod merging;
 mod open;
 mod publish;
+mod replay;
 mod schedules;
 mod volatile;
 
@@ -24,7 +25,7 @@ use worth_store::Store;
 use worth_value::Timestamp;
 
 use crate::commit::{seal, DbRoot, Tx};
-use crate::git::BranchRef;
+use crate::git::{BranchRef, ExpectedHeadToken};
 use crate::rows::{RowKey, RowSpace, Scope, SystemCluster, PRESENCE};
 use crate::schema::Schema;
 use crate::time::Occurrence;
@@ -97,8 +98,14 @@ pub struct Home {
 }
 
 impl Home {
+    /// The single writer, refused once a lost WAL append poisoned it: no
+    /// publish, checkpoint or fork may build on a root the WAL may not hold.
     pub(crate) fn writer(&self) -> Result<MutexGuard<'_, Writer>, Error> {
-        self.shared.writer.lock().map_err(|_| Error::Poisoned)
+        let writer = self.shared.writer.lock().map_err(|_| Error::Poisoned)?;
+        if writer.poisoned {
+            return Err(Error::Poisoned);
+        }
+        Ok(writer)
     }
 
     /// The root readers see now.
@@ -127,6 +134,13 @@ impl Home {
 
     pub fn branch(&self, branch: BranchId) -> Result<BranchRef, Error> {
         Ok(*self.root()?.reference(branch)?)
+    }
+
+    /// The token expecting `branch`'s current head in this home, for
+    /// [`Home::commit_expected`].
+    pub fn expected_head(&self, branch: BranchId) -> Result<ExpectedHeadToken, Error> {
+        let root = self.root()?;
+        Ok(root.reference(branch)?.token(root.home))
     }
 
     pub fn branches(&self) -> Result<Vec<BranchRef>, Error> {

@@ -1,0 +1,141 @@
+//! Replaying one change onto a branch: cherry-pick, revert, re-applying an
+//! undone merge and adopting a gesture. Each is a three-way merge of the
+//! change onto the branch head, committed as an ordinary transaction.
+
+use worth_id::{BranchId, CommitId};
+
+use super::merging::written;
+use super::publish::Receipt;
+use super::Home;
+use crate::commit::{Advance, Advancing};
+use crate::git::{CommitKind, Resolutions};
+use crate::Error;
+
+impl Home {
+    /// Applies what `commit` changed relative to its first parent onto
+    /// `branch`'s head (`reverse`: undoes it instead).
+    fn replay(
+        &self,
+        branch: BranchId,
+        commit: CommitId,
+        reverse: bool,
+        advancing: Advancing,
+        kind: CommitKind,
+    ) -> Result<Receipt, Error> {
+        let root = self.root()?;
+        let node = root.commit(commit)?;
+        let parent = *node
+            .parents
+            .first()
+            .ok_or(Error::Schema("the root commit changes nothing"))?;
+        let parent = root.commit(parent)?;
+        let (before, after) = (&parent.snapshot.rows, &node.snapshot.rows);
+        let keys = node.writes.load()?.iter().map(|write| write.key).collect();
+        let rows = if reverse {
+            (after, before)
+        } else {
+            (before, after)
+        };
+        let (mut tx, conflicts) = self.three_way(branch, rows, &keys, &Resolutions::new())?;
+        if !conflicts.is_empty() {
+            return Err(Error::MergeConflicts {
+                conflicts: conflicts.len(),
+            });
+        }
+        (tx.kind, tx.advancing) = (kind, advancing);
+        self.commit(tx).into_result()
+    }
+
+    pub fn cherry_pick(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
+        self.replay(
+            branch,
+            commit,
+            false,
+            Advancing {
+                advance: Advance::UserCommit,
+                merge_source: None,
+            },
+            CommitKind::CherryPick,
+        )
+    }
+
+    pub fn revert_commit(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
+        self.replay(
+            branch,
+            commit,
+            true,
+            Advancing {
+                advance: Advance::UserCommit,
+                merge_source: None,
+            },
+            CommitKind::Revert,
+        )
+    }
+
+    /// Re-applies a merge that was undone or reverted, as a merge of the
+    /// same source again.
+    pub fn reapply_undone_merge(
+        &self,
+        branch: BranchId,
+        merge: CommitId,
+    ) -> Result<Receipt, Error> {
+        let source = *self
+            .root()?
+            .commit(merge)?
+            .parents
+            .get(1)
+            .ok_or(Error::Schema("not a merge commit"))?;
+        self.replay(
+            branch,
+            merge,
+            false,
+            Advancing {
+                advance: Advance::Merge,
+                merge_source: Some(source),
+            },
+            CommitKind::Merge,
+        )
+    }
+
+    /// Adopts a gesture: its net change becomes one commit on the branch it
+    /// was opened over, and the gesture branch closes in the same delta.
+    pub fn adopt_gesture(&self, gesture: BranchId) -> Result<Receipt, Error> {
+        let root = self.root()?;
+        let parent = root
+            .reference(gesture)?
+            .gesture_of
+            .ok_or(Error::NotAGesture(gesture))?;
+        let (into, from) = (root.reference(parent)?.head, root.reference(gesture)?.head);
+        let base = *root
+            .graph
+            .merge_bases(into, from)?
+            .first()
+            .ok_or(Error::Corrupt("unrelated histories"))?;
+        let keys = written(&root, from, base)?
+            .union(&written(&root, into, base)?)
+            .copied()
+            .collect();
+        let (mut tx, conflicts) = self.three_way(
+            parent,
+            (
+                &root.commit(base)?.snapshot.rows,
+                &root.commit(from)?.snapshot.rows,
+            ),
+            &keys,
+            &Resolutions::new(),
+        )?;
+        if !conflicts.is_empty() {
+            return Err(Error::MergeConflicts {
+                conflicts: conflicts.len(),
+            });
+        }
+        (tx.kind, tx.advancing) = (
+            CommitKind::GestureAdopt,
+            Advancing {
+                advance: Advance::GestureAdopt,
+                merge_source: None,
+            },
+        );
+        self.commit(tx).into_result()
+    }
+}

@@ -161,6 +161,36 @@ fn a_global_record_cannot_be_deleted_while_a_branch_references_it() {
 }
 
 #[test]
+fn deleting_a_record_conflicts_with_a_racing_repeat_reference() {
+    let home = home();
+    let record = EntityId::new(TableId::new(70), 2, 0);
+    home.act(MAIN, |tx| tx.put_record(record, vec![text("shared")]))
+        .unwrap();
+    let holder = labelled(&home, "holder", 1);
+    let fork = home
+        .fork(MAIN, worth_relational::DurabilityPolicy::PowerLossDurable)
+        .unwrap();
+    home.act(fork, |tx| tx.reference_record(holder, record))
+        .unwrap();
+    home.act(fork, |tx| tx.unreference_record(holder, record))
+        .unwrap();
+    let mut deletion = home.begin(MAIN).unwrap();
+    deletion.delete_record(record).unwrap();
+    home.act(fork, |tx| tx.reference_record(holder, record))
+        .unwrap();
+    assert!(
+        matches!(
+            home.commit(deletion),
+            worth_relational::CommitOutcome::ProvenNoEffect(Error::Conflict(_))
+        ),
+        "the deletion read no reference; one was taken since"
+    );
+    home.act(fork, |tx| tx.unreference_record(holder, record))
+        .unwrap();
+    home.act(MAIN, |tx| tx.delete_record(record)).unwrap();
+}
+
+#[test]
 fn volatile_observations_are_shared_but_not_durable() {
     let disk = worth_store::RamDisk::new();
     let clock = super::fixture::clock();

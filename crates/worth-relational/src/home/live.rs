@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_authz::{
-    Audience, Authorizer, Disclosure, ReleaseFence, RowChange as Change, RowRef, RowShape,
+    Audience, Authorizer, DisclosedRow, Disclosure, ReleaseFence, RowChange as Change, RowRef,
+    RowShape,
 };
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_signal::{Delivery, DeliveryWindow, SubscriberId, Wakes};
@@ -33,7 +34,8 @@ pub struct LiveChange {
 struct Watch {
     branch: BranchId,
     principal: EntityId,
-    /// Only changes whose `Int` field of this aspect lies in the range.
+    /// Only changes whose disclosed `Int` field of this aspect lies in the
+    /// range.
     range: Option<FieldRange>,
     window: DeliveryWindow<LiveChange>,
     subscriber: SubscriberId,
@@ -45,6 +47,19 @@ struct FieldRange {
     aspect: SchemaAspectId,
     field: usize,
     low: i64,
+    high: i64,
+}
+
+impl FieldRange {
+    /// Whether the audience observes the watched field of `row`, and its
+    /// value lies in the range. A withheld field never matches, so a range
+    /// decides nothing from values the audience may not see.
+    fn holds(&self, row: Option<&DisclosedRow>) -> bool {
+        match row.and_then(|row| row.field(self.field)?.value()) {
+            Some(Value::Int(value)) => (self.low..=self.high).contains(value),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -81,6 +96,7 @@ impl Live {
                     .flatten()
                     .flat_map(|value| tree.stab(value))
                     .collect();
+                hit.sort_unstable();
                 hit.dedup();
                 for watch in hit {
                     matched.entry(watch).or_default().push(at);
@@ -104,7 +120,8 @@ impl Home {
     }
 
     /// Only changes to rows whose `Int` `field` of `aspect` is, before or
-    /// after, within `low..=high`.
+    /// after, within `low..=high` as `principal` observes it: a field the
+    /// principal may not read never matches.
     pub fn subscribe_range(
         &self,
         branch: BranchId,
@@ -116,14 +133,12 @@ impl Home {
         self.watch(
             branch,
             principal,
-            Some((
-                FieldRange {
-                    aspect,
-                    field,
-                    low: range.0,
-                },
-                range.1,
-            )),
+            Some(FieldRange {
+                aspect,
+                field,
+                low: range.0,
+                high: range.1,
+            }),
         )
     }
 
@@ -131,17 +146,17 @@ impl Home {
         &self,
         branch: BranchId,
         principal: EntityId,
-        range: Option<(FieldRange, i64)>,
+        range: Option<FieldRange>,
     ) -> Result<Subscription, Error> {
         let mut live = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
         let mut window = DeliveryWindow::new(self.shared.config.live_capacity);
         let subscriber = window.subscribe();
         let id = live.next;
-        if let Some((narrow, high)) = range {
+        if let Some(narrow) = range {
             live.ranges
                 .entry((narrow.aspect, narrow.field))
                 .or_default()
-                .register(id, narrow.low, high)?;
+                .register(id, narrow.low, narrow.high)?;
         }
         live.next += 1;
         live.watches.insert(
@@ -149,7 +164,7 @@ impl Home {
             Watch {
                 branch,
                 principal,
-                range: range.map(|(narrow, _)| narrow),
+                range,
                 window,
                 subscriber,
             },
@@ -191,7 +206,8 @@ impl Home {
                         &narrowed
                     }
                 };
-                if let Ok(Some(change)) = self.disclosed_change(audience, (before, after), relevant)
+                if let Ok(Some(change)) =
+                    self.disclosed_change(audience, watch.range, (before, after), relevant)
                 {
                     wakes.push(watch.window.publish(change));
                 }
@@ -205,6 +221,7 @@ impl Home {
     fn disclosed_change(
         &self,
         audience: Audience,
+        range: Option<FieldRange>,
         roots: (&DbRoot, &DbRoot),
         changes: &[RowChange],
     ) -> Result<Option<LiveChange>, Error> {
@@ -220,8 +237,13 @@ impl Home {
         };
         let old_facts = Facts::new(&roots.0.home_rows, &old.snapshot.rows);
         let new_facts = Facts::new(&roots.1.home_rows, &new.snapshot.rows);
-        let observed =
-            self.observed_rows(audience, (&old_facts, &new_facts), (&old, &new), changes);
+        let observed = self.observed_rows(
+            audience,
+            range,
+            (&old_facts, &new_facts),
+            (&old, &new),
+            changes,
+        );
         old_facts.settle()?;
         new_facts.settle()?;
         let rows = observed?;
@@ -231,10 +253,12 @@ impl Home {
         }))
     }
 
-    /// The changed rows `audience` may observe across the two heads.
+    /// The changed rows `audience` may observe across the two heads; with a
+    /// `range`, only those whose disclosed watched field lies in it.
     fn observed_rows(
         &self,
         audience: Audience,
+        range: Option<FieldRange>,
         facts: (&LiveFacts<'_>, &LiveFacts<'_>),
         heads: (&CommitNode, &CommitNode),
         changes: &[RowChange],
@@ -265,9 +289,21 @@ impl Home {
                 (Some(before), None) => Change::deleted(reference, &shape, before.cell()),
                 (None, None) => continue,
             };
-            if fence.discloses(&observed)? {
-                rows.push(reference);
+            if !fence.discloses(&observed)? {
+                continue;
             }
+            if let Some(range) = range {
+                let seen = |disclosure: &Disclosure<'_>, cell: Option<&[Value]>| match cell {
+                    Some(cell) => disclosure.project(reference, &shape, cell),
+                    None => Ok(None),
+                };
+                let was = seen(&before, change.before.as_ref().map(|row| &row.cell()[..]))?;
+                let now = seen(&after, change.after.as_deref())?;
+                if !range.holds(was.as_ref()) && !range.holds(now.as_ref()) {
+                    continue;
+                }
+            }
+            rows.push(reference);
         }
         Ok(rows)
     }

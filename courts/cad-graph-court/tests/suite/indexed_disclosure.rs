@@ -2,8 +2,9 @@
 //! answers exactly what a full disclosed scan filtered on the disclosed
 //! values answers, for open and sensitive fields, in partitions the
 //! audience reads whole or row by row. It projects only the index's
-//! candidates where that cannot depend on a withheld field, and every row
-//! of the aspect where it could; a withheld value never changes an answer.
+//! candidates for an open field, and every row of the aspect for a
+//! sensitive one, wherever its rows lie; a withheld value never changes an
+//! answer or how many rows are projected.
 
 use std::ops::RangeInclusive;
 
@@ -228,34 +229,25 @@ fn open_fields_narrow_to_their_candidates_in_either_partition() {
 }
 
 #[test]
-fn sensitive_fields_narrow_only_inside_a_partition_read_whole() {
+fn sensitive_fields_never_narrow_even_in_a_partition_read_whole() {
     let home = home(PER_ROW_BASE + 1);
     let view = home.view(MAIN, AUDIENCE).unwrap();
-    let whole = ordered(&view, SENSITIVE_RANK, 10..=19);
-    assert_eq!((whole.answer.len(), whole.projected), (10, 10));
-    let whole = spatial(&view, SENSITIVE_BOX, 10..=19);
-    assert_eq!((whole.answer.len(), whole.projected), (10, 10));
-
-    let per_row = ordered(&view, SENSITIVE_RANK, PER_ROW_BASE + 10..=PER_ROW_BASE + 19);
-    assert_eq!(
-        per_row.answer.len(),
-        5,
-        "only the granted rows disclose the field"
-    );
-    assert_eq!(
-        per_row.projected, ALL_ROWS,
-        "falls back to every disclosed row"
-    );
-    let per_row = spatial(&view, SENSITIVE_BOX, PER_ROW_BASE + 10..=PER_ROW_BASE + 19);
-    assert_eq!(
-        per_row.answer.len(),
-        5,
-        "only the granted rows disclose the field"
-    );
-    assert_eq!(
-        per_row.projected, ALL_ROWS,
-        "falls back to every disclosed row"
-    );
+    for (range, disclosed) in [(10..=19, 10), (PER_ROW_BASE + 10..=PER_ROW_BASE + 19, 5)] {
+        for probe in [
+            ordered(&view, SENSITIVE_RANK, range.clone()),
+            spatial(&view, SENSITIVE_BOX, range.clone()),
+        ] {
+            assert_eq!(
+                probe.answer.len(),
+                disclosed,
+                "only the rows granting the field disclose it"
+            );
+            assert_eq!(
+                probe.projected, ALL_ROWS,
+                "a sensitive probe over {range:?} projects every row of the aspect"
+            );
+        }
+    }
 }
 
 #[test]
@@ -276,6 +268,32 @@ fn a_withheld_value_never_changes_an_answer() {
             spatial(&inside, SENSITIVE_BOX, range.clone()).answer,
             spatial(&outside, SENSITIVE_BOX, range.clone()).answer,
             "a withheld box inside {range:?} is not observed"
+        );
+    }
+}
+
+#[test]
+fn a_withheld_value_never_changes_how_many_rows_are_projected() {
+    // Inside, the withheld rank and box of `PER_ROW`'s item 1 fall among
+    // `WHOLE`'s; outside, they lie with the rest of `PER_ROW`. Choosing a
+    // path from the candidates would project 10 rows in one and all in the
+    // other.
+    let inside = home(5);
+    let outside = home(PER_ROW_BASE + 1);
+    let (inside, outside) = (
+        inside.view(MAIN, AUDIENCE).unwrap(),
+        outside.view(MAIN, AUDIENCE).unwrap(),
+    );
+    for range in [0..=9, 0..=2 * PER_ROW_BASE] {
+        assert_eq!(
+            ordered(&inside, SENSITIVE_RANK, range.clone()).projected,
+            ordered(&outside, SENSITIVE_RANK, range.clone()).projected,
+            "a withheld rank inside {range:?} does not change the rows projected"
+        );
+        assert_eq!(
+            spatial(&inside, SENSITIVE_BOX, range.clone()).projected,
+            spatial(&outside, SENSITIVE_BOX, range.clone()).projected,
+            "a withheld box inside {range:?} does not change the rows projected"
         );
     }
 }

@@ -5,6 +5,7 @@
 //! concurrent revocation conflicts the write that relied on the old grant.
 
 use std::cell::{OnceCell, RefCell};
+use std::collections::BTreeSet;
 
 use worth_authz::{
     Ability, FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind, Rights,
@@ -12,7 +13,7 @@ use worth_authz::{
 use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_value::Value;
 
-use super::graph::out_range;
+use super::graph::{directory_key, out_range, Placement};
 use crate::rows::{cell, Cell, RowKey, RowRead, Scope, SystemCluster, NO_ITEM, PRESENCE};
 use crate::Error;
 
@@ -116,8 +117,8 @@ pub(crate) struct Facts<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> {
     home: &'a H,
     branch: &'a B,
     failure: RefCell<Option<Error>>,
-    /// Whether any grant on a single entity may deny, read once.
-    entity_denies: OnceCell<bool>,
+    /// Where grants on single entities may deny, read once.
+    row_denies: OnceCell<RowDenies>,
 }
 
 impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
@@ -126,7 +127,7 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
             home,
             branch,
             failure: RefCell::new(None),
-            entity_denies: OnceCell::new(),
+            row_denies: OnceCell::new(),
         }
     }
 
@@ -141,6 +142,70 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
             T::default()
         })
     }
+
+    /// The partitions whose rows a grant on a single entity may deny. Any
+    /// grant row that is not a readable allow counts as a deny. A denied
+    /// entity reaches its own partition, and every partition once anything
+    /// relates to it, since a related row may inherit the deny; an entity
+    /// absent from the branch reaches none. A fact that fails to load
+    /// reaches every partition, and is kept for [`Facts::settle`].
+    fn row_denies(&self) -> &RowDenies {
+        self.row_denies.get_or_init(|| {
+            let range = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
+            let mut denied = BTreeSet::new();
+            let read = self.home.rows(&range, &mut |key, fields| {
+                if key.aspect() == ENTITY_TARGET && fields.get(3) != Some(&Value::Bool(true)) {
+                    denied.insert(key.entity());
+                }
+            });
+            let mut reach = RowDenies {
+                everywhere: read.is_err(),
+                scopes: BTreeSet::new(),
+            };
+            for entity in self.noted(read.map(|()| denied)) {
+                match self.deny_reach(entity) {
+                    Ok(Reach::Nowhere) => {}
+                    Ok(Reach::Partition(scope)) => {
+                        reach.scopes.insert(scope);
+                    }
+                    Ok(Reach::Everywhere) => reach.everywhere = true,
+                    Err(error) => {
+                        self.failure.borrow_mut().get_or_insert(error);
+                        reach.everywhere = true;
+                    }
+                }
+            }
+            reach
+        })
+    }
+
+    fn deny_reach(&self, entity: EntityId) -> Result<Reach, Error> {
+        let mut related = false;
+        self.branch.rows(
+            &RowKey::entity_range(Scope::Branch, SystemCluster::RelationIn.id(), entity),
+            &mut |_, _| related = true,
+        )?;
+        if related {
+            return Ok(Reach::Everywhere);
+        }
+        Ok(match self.branch.row(&directory_key(entity))? {
+            Some(cell) => Reach::Partition(Placement::decode(&cell)?.scope),
+            None => Reach::Nowhere,
+        })
+    }
+}
+
+/// Where grants on single entities may deny.
+struct RowDenies {
+    everywhere: bool,
+    scopes: BTreeSet<ScopeKey>,
+}
+
+/// Where a deny on one entity reaches.
+enum Reach {
+    Nowhere,
+    Partition(ScopeKey),
+    Everywhere,
 }
 
 impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
@@ -187,26 +252,12 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
         self.noted(undecodable);
     }
 
-    /// Whether any grant that targets one entity denies, or may: an
-    /// undecodable grant row counts as a deny, and so does every grant when
-    /// they cannot be read. Without one, no row is denied apart from its
-    /// partition, so a partition-wide decision holds for each of its rows.
-    fn scope_has_row_denies(&self, _scope: ScopeKey) -> bool {
-        *self.entity_denies.get_or_init(|| {
-            let range = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
-            let mut denies = false;
-            let read = self.home.rows(&range, &mut |key, fields| {
-                denies |=
-                    key.aspect() == ENTITY_TARGET && fields.get(3) != Some(&Value::Bool(true));
-            });
-            read.map_or_else(
-                |error| {
-                    self.failure.borrow_mut().get_or_insert(error);
-                    true
-                },
-                |()| denies,
-            )
-        })
+    /// Whether a grant on a single entity may deny some row of `scope`:
+    /// without one, no row is denied apart from its partition, so a
+    /// partition-wide decision holds for each of its rows.
+    fn scope_has_row_denies(&self, scope: ScopeKey) -> bool {
+        let reach = self.row_denies();
+        reach.everywhere || reach.scopes.contains(&scope)
     }
 }
 

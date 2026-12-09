@@ -20,7 +20,7 @@ fn record_key(record: EntityId) -> RowKey {
     RowKey::system(Scope::Home, SystemCluster::Records, record, PRESENCE)
 }
 
-/// Each branch's marker that it took a reference to `record`; a record
+/// Each branch's count of references it took to `record`; a record
 /// deletion reads the whole range, so it conflicts with any new reference.
 fn reference_marker(record: EntityId, branch: BranchId) -> RowKey {
     RowKey::system(
@@ -101,8 +101,14 @@ impl Tx {
         if self.home.get(&record_key(record))?.is_none() {
             return Err(Error::UnknownEntity(record));
         }
-        self.home
-            .put(reference_marker(record, self.branch), cell(Vec::new()))?;
+        // The marker counts references, so a reference taken again after
+        // an unreference still writes it and conflicts a racing deletion.
+        let marker = reference_marker(record, self.branch);
+        let taken = match self.home.get(&marker)?.as_deref() {
+            Some([Value::UInt(taken)]) => *taken,
+            _ => 0,
+        };
+        self.home.put(marker, cell(vec![Value::UInt(taken + 1)]))?;
         Edge {
             kind: RECORD_REFERENCE,
             from,

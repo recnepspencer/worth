@@ -8,7 +8,7 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{encode_column, Value};
 
 use super::graph::Placement;
-use crate::rows::{cell, Cell, Draft, RowKey, Scope, SystemCluster};
+use crate::rows::{cell, Cell, Draft, RowChange, RowKey, Scope, SystemCluster};
 use crate::schema::{Schema, UniqueDecl};
 use crate::{Error, GraphLaw};
 
@@ -81,6 +81,31 @@ pub(crate) fn reclaim(
                 key.with_item(entity),
                 cell(vec![Value::UInt(scope), value.clone()]),
             )?;
+        }
+    }
+    Ok(())
+}
+
+/// Refuses a claim `changes` write while another entity claims the same
+/// value: a merge writes both sides' claim rows without [`reclaim`], so two
+/// entities created apart with one value meet only here.
+pub(crate) fn check_claims(draft: &mut Draft, changes: &[RowChange]) -> Result<(), Error> {
+    for change in changes {
+        let (key, Some(held)) = (change.key, &change.after) else {
+            continue;
+        };
+        if key.scope() != Scope::Branch || key.cluster() != SystemCluster::Unique.id() {
+            continue;
+        }
+        let mut taken = false;
+        draft.scan(&key.items_range(), |claim, other| {
+            taken |= claim.item() != key.item() && other[..] == held[..];
+        })?;
+        if taken {
+            return Err(Error::Law {
+                law: GraphLaw::Uniqueness,
+                entity: key.item(),
+            });
         }
     }
     Ok(())

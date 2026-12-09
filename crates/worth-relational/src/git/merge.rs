@@ -205,14 +205,15 @@ fn merge_counter(
     else {
         return Err(ConflictKind::ModifyDelete);
     };
-    let event = |event, weight: i64| CounterEvent {
+    // Both deltas are exact in i128: two i64 values never differ by more.
+    let event = |event, side: i64| CounterEvent {
         event,
-        weight: SignedDelta::from_i64(weight),
+        weight: SignedDelta::from_i128(i128::from(side) - i128::from(base)),
     };
     let merged = reconcile_counter(
         SignedDelta::from_i64(base),
-        &vec![event(1, target.wrapping_sub(base))],
-        &vec![event(2, source.wrapping_sub(base))],
+        &vec![event(1, target)],
+        &vec![event(2, source)],
         SignedDelta::from_i64(minimum),
         SignedDelta::from_i64(maximum),
     )

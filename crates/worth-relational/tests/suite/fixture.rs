@@ -28,6 +28,8 @@ pub(crate) const ROUND: SchemaAspectId = SchemaAspectId::new(7);
 pub(crate) const SQUARE: SchemaAspectId = SchemaAspectId::new(8);
 /// Two `Int` readings packed in the dense arena.
 pub(crate) const READINGS: SchemaAspectId = SchemaAspectId::new(9);
+/// `[sensitive: Int, open: Int]`.
+pub(crate) const GUARDED: SchemaAspectId = SchemaAspectId::new(10);
 /// Node -> node; acyclic; each node has at most one owner; owned.
 pub(crate) const OWNS: u32 = 1;
 /// Node <-> node; symmetric.
@@ -62,6 +64,11 @@ pub(crate) fn schema_with(
         .aspect(AspectDecl::fields(ROUND, NODE, &[open]))
         .aspect(AspectDecl::fields(SQUARE, NODE, &[open]))
         .aspect(AspectDecl::fields(READINGS, NODE, &[open, open]))
+        .aspect(AspectDecl::fields(
+            GUARDED,
+            NODE,
+            &[FieldPolicy::Sensitive, open],
+        ))
         .relation(
             RelationDecl::new(OWNS, NODE, NODE)
                 .acyclic()

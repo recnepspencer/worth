@@ -131,7 +131,8 @@ pub enum Error {
     Corrupt(&'static str),
     /// A derived output producer refused.
     Producer(String),
-    /// The home's single writer was poisoned by a panic.
+    /// The home's single writer was poisoned by a panic or by a WAL append
+    /// whose outcome is unknown.
     Poisoned,
 }
 

@@ -2,28 +2,28 @@
 //! BM25 ranking, spatial and ordered index probes, orbits and arenas. Hidden
 //! rows never reach a filter, a page boundary, an aggregate or a score.
 //!
-//! An index probe narrows to the index's candidate rows only when that
-//! cannot depend on a withheld field: every indexed field is
-//! [`FieldPolicy::Open`], or every candidate lies in a partition the
-//! audience reads [`PartitionAccess::Whole`]. Otherwise it falls back to
-//! evaluating the predicate on every disclosed row of the aspect. Either
-//! way the predicate reads only disclosed values, so both paths answer the
-//! same.
+//! An index probe narrows to the index's candidate rows only when every
+//! indexed field is [`FieldPolicy::Open`], decided from the schema before
+//! any candidate is read. Otherwise it falls back to evaluating the
+//! predicate on every disclosed row of the aspect. Either way the predicate
+//! reads only disclosed values, so both paths answer the same. On the
+//! narrowed path the number of rows projected follows the index's answer
+//! over open values; which path runs never depends on stored data.
 
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
 
 use worth_authz::{
-    Ability, Aggregate, AggregateValue, DisclosedField, DisclosedRow, Disclosure, FieldPolicy,
-    Page, PageCursor, PartitionAccess, RankedRow, Rights, RowFilter, RowOrder, RowRef, RowShape,
+    Aggregate, AggregateValue, DisclosedField, DisclosedRow, Disclosure, FieldPolicy, Page,
+    PageCursor, RankedRow, RowFilter, RowOrder, RowRef, RowShape,
 };
 use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::Aabb;
 use worth_value::Value;
 
 use super::ReadView;
-use crate::constraints::{aspect_key, in_range, out_range, Placement};
+use crate::constraints::{aspect_key, in_range, out_range};
 use crate::indexes::{aabb_of, component_of, ordered_bytes, Arena};
 use crate::rows::{Cell, RowKey, Scope, NO_ITEM, RESERVED_CLUSTERS};
 use crate::Error;
@@ -168,28 +168,15 @@ impl ReadView {
         self.disclose(|disclosure| Ok(corpus.rank(query, disclosure, limit)?))
     }
 
-    /// Whether an index's `candidates` may stand in for every row of an
-    /// aspect whose indexed `fields` have `shape`'s policies: only when
-    /// which rows are candidates cannot depend on a withheld field.
-    fn narrows(
-        disclosure: &Disclosure<'_>,
-        shape: &RowShape,
-        fields: &Range<usize>,
-        candidates: &[(EntityId, Placement)],
-    ) -> bool {
-        let policies = || fields.clone().map(|field| shape.policy(field));
-        if policies().all(|policy| policy == Some(FieldPolicy::Open)) {
-            return true;
-        }
-        if !policies()
-            .all(|policy| matches!(policy, Some(FieldPolicy::Open | FieldPolicy::Sensitive)))
-        {
-            return false;
-        }
-        let needs = Rights::of(&[Ability::Read, Ability::ReadSensitive]);
-        candidates.iter().all(|(_, placement)| {
-            disclosure.partition_access(placement.scope, needs) == PartitionAccess::Whole
-        })
+    /// Whether an index's candidates may stand in for every row of an
+    /// aspect whose indexed `fields` have `shape`'s policies: only when every
+    /// indexed field is [`FieldPolicy::Open`], so which rows are candidates
+    /// cannot depend on a field any audience may have withheld. Decided from
+    /// the schema alone, never from the candidates themselves.
+    fn narrows(shape: &RowShape, fields: &Range<usize>) -> bool {
+        fields
+            .clone()
+            .all(|field| shape.policy(field) == Some(FieldPolicy::Open))
     }
 
     /// The visible entities of `aspect` whose disclosed `fields` satisfy
@@ -203,33 +190,22 @@ impl ReadView {
         matches: impl Fn(&[&Value]) -> Result<Option<K>, Error>,
     ) -> Result<Vec<EntityId>, Error> {
         let shape = self.shape(aspect)?;
-        let placed = match candidates {
-            Some(candidates) => {
-                let mut placed = Vec::with_capacity(candidates.len());
+        let rows = match candidates {
+            Some(candidates) if Self::narrows(&shape, &fields) => {
+                let mut rows = Vec::with_capacity(candidates.len());
                 for entity in candidates {
-                    if let Some(placement) = self.placement(entity)? {
-                        placed.push((entity, placement));
+                    let Some(placement) = self.placement(entity)? else {
+                        continue;
+                    };
+                    if let Some(row) = self.rows().get(&aspect_key(placement, entity, aspect))? {
+                        rows.push((entity, row.cell().clone()));
                     }
                 }
-                Some(placed)
+                rows
             }
-            None => None,
+            _ => self.aspect_rows(aspect, None)?,
         };
         self.disclose(|disclosure| {
-            let rows = match placed {
-                Some(placed) if Self::narrows(disclosure, &shape, &fields, &placed) => {
-                    let mut rows = Vec::with_capacity(placed.len());
-                    for (entity, placement) in placed {
-                        if let Some(row) =
-                            self.rows().get(&aspect_key(placement, entity, aspect))?
-                        {
-                            rows.push((entity, row.cell().clone()));
-                        }
-                    }
-                    rows
-                }
-                _ => self.aspect_rows(aspect, None)?,
-            };
             let mut found = Vec::new();
             for row in self.project(disclosure, &shape, &rows)? {
                 let values: Option<Vec<&Value>> = fields

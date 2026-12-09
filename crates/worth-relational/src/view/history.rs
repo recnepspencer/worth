@@ -22,8 +22,9 @@ pub struct RowDiff {
 }
 
 impl ReadView {
-    /// The commits on this view's first-parent history that wrote `aspect`
-    /// of `entity`, newest first, at most `limit`.
+    /// The commits on this view's first-parent history whose write changed
+    /// `aspect` of `entity` as the audience sees it, newest first, at most
+    /// `limit`. A write that changes only withheld fields is not listed.
     pub fn why_changed(
         &self,
         entity: EntityId,
@@ -37,28 +38,46 @@ impl ReadView {
             return Ok(Vec::new());
         };
         let key = aspect_key(placement, entity, aspect);
+        let (shape, reference) = (self.shape(aspect)?, RowRef::new(entity, placement.scope));
         let mut found = Vec::new();
-        let mut node = Some(self.selected.clone());
-        while let Some(commit) = node.filter(|_| found.len() < limit) {
-            if commit
-                .writes
-                .load()?
-                .binary_search_by(|write| write.key.cmp(&key))
-                .is_ok()
-            {
-                found.push(commit.id);
+        self.disclose(|disclosure| {
+            let projected = |rows: &RowSpace| -> Result<Option<DisclosedRow>, Error> {
+                Ok(rows
+                    .get(&key)?
+                    .map(|row| disclosure.project(reference, &shape, row.cell()))
+                    .transpose()?
+                    .flatten())
+            };
+            let mut node = Some(self.selected.clone());
+            while let Some(commit) = node.filter(|_| found.len() < limit) {
+                let parent = commit
+                    .parents
+                    .first()
+                    .map(|parent| self.root.commit(*parent))
+                    .transpose()?;
+                let wrote = commit
+                    .writes
+                    .load()?
+                    .binary_search_by(|write| write.key.cmp(&key))
+                    .is_ok();
+                if wrote {
+                    let before = match &parent {
+                        Some(parent) => projected(&parent.snapshot.rows)?,
+                        None => None,
+                    };
+                    if projected(&commit.snapshot.rows)? != before {
+                        found.push(commit.id);
+                    }
+                }
+                node = parent;
             }
-            node = commit
-                .parents
-                .first()
-                .map(|parent| self.root.commit(*parent))
-                .transpose()?;
-        }
+            Ok(())
+        })?;
         Ok(found)
     }
 
-    /// The visible aspect rows that differ from commit `from` to this view's
-    /// commit.
+    /// The aspect rows whose disclosed projection differs from commit `from`
+    /// to this view's commit; a change to withheld fields only is not one.
     pub fn diff_from(&self, from: CommitId) -> Result<Vec<RowDiff>, Error> {
         let from_node = self.root.commit(from)?;
         let old = &from_node.snapshot.rows;
@@ -106,7 +125,7 @@ impl ReadView {
                     .map(|row| disclosure.project(reference, &shape, row.cell()))
                     .transpose()?
                     .flatten();
-                if before.is_some() || after.is_some() {
+                if before != after {
                     diffs.push(RowDiff {
                         entity,
                         aspect: key.aspect(),

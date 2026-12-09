@@ -106,8 +106,8 @@ impl Home {
     ) -> CommitOutcome {
         let shared = &self.shared;
         let mut writer = match self.writer() {
-            Ok(writer) if !writer.poisoned => writer,
-            _ => return CommitOutcome::ProvenNoEffect(Error::Poisoned),
+            Ok(writer) => writer,
+            Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
         };
         let base = writer.root.clone();
         let (delta, sealed) = match decide(&base) {

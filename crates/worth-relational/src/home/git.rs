@@ -239,7 +239,7 @@ impl Home {
             Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
         };
         self.publish(|root| {
-            if root.reference(expected.branch)?.token() != expected {
+            if root.reference(expected.branch)?.token(root.home) != expected {
                 return Err(Error::HeadMoved {
                     branch: expected.branch,
                 });
@@ -256,7 +256,7 @@ impl Home {
         transition: impl FnOnce(&mut Tx) -> Result<R, Error>,
     ) -> Result<(R, Receipt), Error> {
         let mut tx = self.begin(branch)?;
-        let expected = tx.reference.token();
+        let expected = tx.reference.token(tx.base.home);
         let answer = transition(&mut tx)?;
         Ok((
             answer,

@@ -233,7 +233,7 @@ fn a_tag_moves_only_from_the_expected_commit() {
 fn a_program_transition_refuses_when_the_head_moved() {
     let home = home();
     let mut tx = home.begin(MAIN).unwrap();
-    let expected = home.branch(MAIN).unwrap().token();
+    let expected = home.expected_head(MAIN).unwrap();
     label(&mut tx, "program", 1);
     labelled(&home, "meanwhile", 1);
     let outcome = home.commit_expected(tx, expected, CommitKind::ProgramTransition);

@@ -2,7 +2,7 @@
 //! its commits must be, and what undo can bring back.
 
 use worth_authz::BranchProtection;
-use worth_id::{BranchId, CommitId, HomeIncarnation};
+use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation};
 
 /// Who may move a branch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -23,9 +23,11 @@ pub enum DurabilityPolicy {
     PowerLossDurable,
 }
 
-/// The fence a caller presents to say which head it expects.
+/// The fence a caller presents to say which head it expects, bound to the
+/// home that issued it: a token from another home never matches.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExpectedHeadToken {
+    pub(crate) home: HomeId,
     pub(crate) branch: BranchId,
     pub(crate) head: CommitId,
     pub(crate) movement_generation: u64,
@@ -100,8 +102,10 @@ impl BranchRef {
         self.gesture
     }
 
-    pub fn token(&self) -> ExpectedHeadToken {
+    /// The token expecting this reference's head in `home`.
+    pub(crate) fn token(&self, home: HomeId) -> ExpectedHeadToken {
         ExpectedHeadToken {
+            home,
             branch: self.id,
             head: self.head,
             movement_generation: self.movement_generation,

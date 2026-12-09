@@ -22,11 +22,15 @@ MODEL = "IndexedDisclosureEquivalence.lean"
 
 # (label, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str]] = [
-    ("a sensitive field narrows outside a partition read whole",
-     "  p == .opn || cands.all isWhole",
-     "  true"),
+    ("a sensitive field narrows",
+     "def narrows (p : Policy) : Bool := p == .opn",
+     "def narrows (_ : Policy) : Bool := true"),
+    ("narrowing inspects whether the candidates lie in partitions read whole",
+     "answer p (if narrows p then candidates rows lo hi else rows) lo hi",
+     "answer p (if narrows p || (candidates rows lo hi).all isWhole"
+     " then candidates rows lo hi else rows) lo hi"),
     ("the fallback projects only the candidates",
-     "answer p (if narrows p (candidates rows lo hi) then candidates rows lo hi else rows) lo hi",
+     "answer p (if narrows p then candidates rows lo hi else rows) lo hi",
      "answer p (candidates rows lo hi) lo hi"),
     ("a withheld field matches as its stored value",
      "    if visible && (p == .opn || granted) then some r.value else none",

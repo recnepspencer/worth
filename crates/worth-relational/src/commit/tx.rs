@@ -2,6 +2,8 @@
 //! copy-on-write candidate of one branch head, read-tracked, off the writer
 //! lock. Dropping it is the rollback.
 
+use std::cell::RefCell;
+use std::mem;
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
@@ -16,7 +18,7 @@ use super::root::DbRoot;
 use super::seal::Advancing;
 use crate::constraints::{
     all_edges, aspect_key, check_shape, check_stage, deletion_set, directory_key, locate,
-    presence_key, reclaim, require, Edge, Placement,
+    presence_key, reclaim, require, Edge, Facts, Placement,
 };
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, Snapshot};
@@ -303,6 +305,26 @@ impl Tx {
             stage: index,
             cause: Box::new(cause),
         })
+    }
+
+    /// Runs `decide` over authorization facts read through this action's
+    /// tracked drafts, so the writer fence re-proves every fact it relied
+    /// on; refused when a fact failed to load.
+    pub(crate) fn with_facts<R>(
+        &mut self,
+        decide: impl FnOnce(&Facts<'_, RefCell<Draft>, RefCell<Draft>>) -> R,
+    ) -> Result<R, Error> {
+        let base = self.rows.base().clone();
+        let (home, branch) = (
+            RefCell::new(mem::replace(&mut self.home, Draft::new(base.clone()))),
+            RefCell::new(mem::replace(&mut self.rows, Draft::new(base))),
+        );
+        let facts = Facts::new(&home, &branch);
+        let decided = decide(&facts);
+        let loaded = facts.settle();
+        drop(facts);
+        (self.home, self.rows) = (home.into_inner(), branch.into_inner());
+        loaded.map(|()| decided)
     }
 
     /// Checks every law the writes so far can affect.

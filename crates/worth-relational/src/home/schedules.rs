@@ -8,8 +8,10 @@ use worth_signal::Tick;
 
 use super::publish::Receipt;
 use super::Home;
+use crate::rows::Cell;
 use crate::time::{
-    due, frontier_key, schedules_range, tick_of, Definition, Due, Frontier, Occurrence,
+    due, frontier_key, schedule_key, schedules_range, tick_of, Definition, Due, Frontier,
+    Occurrence,
 };
 use crate::Error;
 
@@ -41,34 +43,22 @@ impl Home {
         failed.map_or(Ok(definitions), Err)
     }
 
-    fn frontier(
-        &self,
-        definition: &Definition,
-        branch: BranchId,
-        now: Tick,
-    ) -> Result<(Frontier, bool), Error> {
-        let stored = self
-            .root()?
-            .home_rows
-            .get(&frontier_key(definition.spec.id, branch))?
-            .map(|row| Frontier::decode(row.cell()))
-            .transpose()?;
-        Ok(match stored {
-            Some(frontier) if frontier.generation == definition.generation => (frontier, false),
-            _ => (Frontier::activated(definition, now), true),
-        })
-    }
-
-    /// Fires every occurrence of `branch`'s schedules due now.
+    /// Fires every occurrence of `branch`'s schedules due now. Each firing
+    /// reads the definition and the frontier through its own transaction,
+    /// so it decides from one snapshot and a racing firing of the same
+    /// occurrence conflicts with it.
     pub fn fire_due(&self, branch: BranchId) -> Result<Vec<Fired>, Error> {
         let now = tick_of(self.now()?);
         let mut fired = Vec::new();
-        for definition in self.definitions(branch)? {
+        for listed in self.definitions(branch)? {
             for _ in 0..MAX_CATCH_UP {
-                let (frontier, activated) = self.frontier(&definition, branch, now)?;
-                let key = frontier_key(definition.spec.id, branch);
                 let mut tx = self.begin(branch)?;
-                tx.home.get(&key)?;
+                let Some(stored) = tx.rows.get(&schedule_key(listed.spec.id))? else {
+                    break;
+                };
+                let definition = Definition::decode(listed.spec.id, &stored)?;
+                let key = frontier_key(definition.spec.id, branch);
+                let (frontier, activated) = frontier(&definition, tx.home.get(&key)?, now)?;
                 match due(&definition, &frontier, now)? {
                     Due::Fire {
                         occurrence,
@@ -106,9 +96,14 @@ impl Home {
     /// The earliest tick at which one of `branch`'s schedules is due.
     pub fn next_wake(&self, branch: BranchId) -> Result<Option<Tick>, Error> {
         let now = tick_of(self.now()?);
+        let root = self.root()?;
         let mut earliest: Option<Tick> = None;
         for definition in self.definitions(branch)? {
-            let (frontier, _) = self.frontier(&definition, branch, now)?;
+            let stored = root
+                .home_rows
+                .get(&frontier_key(definition.spec.id, branch))?
+                .map(|row| row.cell().clone());
+            let (frontier, _) = frontier(&definition, stored, now)?;
             let wake = match due(&definition, &frontier, now)? {
                 Due::Fire { .. } => Some(now),
                 Due::Wait(until) => until,
@@ -120,4 +115,18 @@ impl Home {
         }
         Ok(earliest)
     }
+}
+
+/// The stored frontier of `definition`, or a fresh one activated now when
+/// none is stored or the schedule was redefined since; `true` when fresh.
+fn frontier(
+    definition: &Definition,
+    stored: Option<Cell>,
+    now: Tick,
+) -> Result<(Frontier, bool), Error> {
+    let stored = stored.map(|cell| Frontier::decode(&cell)).transpose()?;
+    Ok(match stored {
+        Some(frontier) if frontier.generation == definition.generation => (frontier, false),
+        _ => (Frontier::activated(definition, now), true),
+    })
 }

@@ -5,13 +5,13 @@
 use std::sync::{Arc, Mutex};
 
 use worth_relational::{
-    DriverOutcome, EffectDriver, EffectIntent, EffectPayload, EffectState, Error, IdempotencyKey,
-    MAIN,
+    CommitOutcome, ConflictReason, DriverOutcome, EffectDriver, EffectIntent, EffectPayload,
+    EffectState, Error, IdempotencyKey, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::InlineBytes;
 
-use super::fixture::{clock, config, home, label, open, schema};
+use super::fixture::{clock, config, home, label, labelled, open, schema, LABEL};
 
 fn intent(operation: u64) -> EffectIntent {
     EffectIntent {
@@ -174,4 +174,50 @@ fn an_environment_fork_never_dispatches_inherited_effects() {
     let driver = provider(DriverOutcome::Completed);
     assert_eq!(fork.drive_effects(&driver, 10).unwrap().dispatched, 0);
     assert!(home.effect(effect).unwrap().is_dispatchable());
+}
+
+/// Prepares an action that reads `node` and, finding it, enqueues an effect
+/// without writing a branch row; runs `meanwhile`, then commits it.
+fn effect_decided_from(
+    home: &worth_relational::Home,
+    meanwhile: impl FnOnce(&worth_relational::Home, worth_id::EntityId),
+) -> CommitOutcome {
+    let node = labelled(home, "subject", 1);
+    let mut tx = home.begin(MAIN).unwrap();
+    assert!(tx.get(node, LABEL).unwrap().is_some());
+    tx.enqueue_effect(intent(1));
+    meanwhile(home, node);
+    home.commit(tx)
+}
+
+#[test]
+fn an_effect_decided_from_a_row_deleted_meanwhile_is_refused() {
+    let home = home();
+    let outcome = effect_decided_from(&home, |home, node| {
+        home.act(MAIN, |tx| tx.delete(node).map(drop)).unwrap();
+    });
+    assert!(
+        matches!(
+            outcome,
+            CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged))
+        ),
+        "{outcome:?}"
+    );
+    assert!(home.effects().unwrap().is_empty());
+}
+
+#[test]
+fn an_effect_decided_from_a_row_undone_meanwhile_is_refused() {
+    let home = home();
+    let outcome = effect_decided_from(&home, |home, _| {
+        home.undo(MAIN).unwrap();
+    });
+    assert!(
+        matches!(
+            outcome,
+            CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::Rewound))
+        ),
+        "{outcome:?}"
+    );
+    assert!(home.effects().unwrap().is_empty());
 }

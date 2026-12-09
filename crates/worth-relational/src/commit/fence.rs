@@ -5,13 +5,13 @@
 //! head. Anything else is refused with a typed conflict and no effect.
 
 use sha2::{Digest, Sha256};
-use worth_id::{CommitId, Stamp};
+use worth_id::{BranchId, CommitId, Stamp};
 use worth_value::encode_column;
 
-use super::record::RootDelta;
+use super::record::{Advance, RootDelta};
 use super::root::DbRoot;
 use super::seal::Prepared;
-use crate::git::Snapshot;
+use crate::git::{BranchRef, Snapshot};
 use crate::kernel::{admit_commit, disjoint_deltas, Dependency, Verdict};
 use crate::rows::{RangeStamp, ReadCheck, ReadSet, RowKey, RowSpace};
 use crate::{ConflictReason, Error};
@@ -91,6 +91,27 @@ fn overlaps(
     Ok(!disjoint_deltas(&ours, &theirs))
 }
 
+/// Whether the branch reads of a home-only delta still hold on `now`.
+fn branch_reads_hold(
+    now: &DbRoot,
+    branch: BranchId,
+    seen: &BranchRef,
+    reads: &ReadSet,
+) -> Result<(), Error> {
+    let current = now
+        .branches
+        .get(&branch)
+        .ok_or(Error::Conflict(ConflictReason::BranchGone))?;
+    if current.movement_generation == seen.movement_generation {
+        return Ok(());
+    }
+    validate(
+        reads,
+        &now.graph.get(current.head)?.snapshot.rows,
+        current.rewinds != seen.rewinds,
+    )
+}
+
 /// The delta to publish on `now`, with the sealed head when it is still
 /// valid (`None`: the apply rebuilds the head from the delta).
 pub(crate) fn admit(
@@ -101,7 +122,13 @@ pub(crate) fn admit(
         return Ok(None);
     };
     validate(&prepared.home_reads, &now.home_rows, false)?;
-    let RootDelta::Commit(_) = &delta else {
+    // A home-only delta (records, effects) still rests on every branch row
+    // its action read: an effect enqueued for a row since rewritten, undone
+    // or deleted must not publish.
+    let RootDelta::Commit(record) = &delta else {
+        if !prepared.reads.is_empty() {
+            branch_reads_hold(now, prepared.branch, &prepared.seen, &prepared.reads)?;
+        }
         return Ok(Some((delta, None)));
     };
     let current = now
@@ -110,6 +137,12 @@ pub(crate) fn admit(
         .ok_or(Error::Conflict(ConflictReason::BranchGone))?;
     if current.movement_generation == prepared.seen.movement_generation {
         return Ok(Some((delta, prepared.snapshot)));
+    }
+    // A merge was planned against one target head; it never rebases.
+    if record.advance == Advance::Merge {
+        return Err(Error::HeadMoved {
+            branch: prepared.branch,
+        });
     }
     let head = now.graph.get(current.head)?;
     match validate(
