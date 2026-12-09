@@ -9,6 +9,7 @@ use std::ops::Index;
 use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 
 use crate::graph::paged::Paged;
+use crate::kernel::swap_remove_plan;
 
 #[derive(Clone)]
 pub(crate) struct Dependents {
@@ -50,18 +51,19 @@ impl Dependents {
     }
 
     /// Records that `reader` no longer reads `upstream`: the last reader
-    /// of `upstream` takes its place.
+    /// of `upstream` takes its place, by the verified swap-remove plan that
+    /// keeps every list and the place index each other's inverse.
     pub(crate) fn unlink(&mut self, upstream: usize, reader: usize) {
         let Ok(found) = self.at.get(&(upstream, reader));
         let Some(place) = found.map(|place| *place) else {
             return;
         };
         let list = self.lists.get_mut(upstream);
-        let last = list.len() - 1;
-        let moved = list[last];
+        let plan = swap_remove_plan(place, list.len());
+        let moved = list[plan.last];
         list.swap_remove(place);
         let mut edits = vec![Edit::Remove((upstream, reader))];
-        if place != last {
+        if plan.moves {
             edits.push(Edit::Put((upstream, moved), place));
         }
         let Ok(at) = self.at.edit_batch(edits);

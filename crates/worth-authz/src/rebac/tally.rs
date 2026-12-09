@@ -3,17 +3,8 @@
 
 use super::{Decision, DenialReason};
 use crate::facts::{GrantEffect, Rights};
-
-/// What the applicable grants over some targets allow and deny, and what
-/// the policy's conflict-of-interest rules withhold. Folding is a union, so
-/// a tally over a set of targets does not depend on visit order or on a
-/// target being counted twice.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Tally {
-    pub(crate) allow: Rights,
-    pub(crate) deny: Rights,
-    pub(crate) conflict: Rights,
-}
+use crate::kernel::tally_union;
+pub(crate) use crate::kernel::Tally;
 
 impl Tally {
     /// Allowed rights less denied and conflicted ones.
@@ -21,13 +12,12 @@ impl Tally {
         self.allow.without(self.deny).without(self.conflict)
     }
 
+    /// Both tallies folded: a union of each component, so folding does not
+    /// depend on visit order or on a target counted twice, and it is
+    /// deny-free exactly when both are.
     #[must_use]
     pub(crate) fn union(self, other: Self) -> Self {
-        Self {
-            allow: self.allow.union(other.allow),
-            deny: self.deny.union(other.deny),
-            conflict: self.conflict.union(other.conflict),
-        }
+        tally_union(self, other)
     }
 
     /// The tally with a grant of `effect` holding `rights` folded in.
