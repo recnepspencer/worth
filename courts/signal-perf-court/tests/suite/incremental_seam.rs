@@ -183,6 +183,9 @@ fn hydrating_one_node_after_a_cold_reopen_stays_flat_as_the_graph_grows_tenfold(
     eprintln!("hydrate_settled_subset, 1 of 10k: {large:?}");
     if optimized() {
         assert!(flat(small, large));
-        assert!(large.time * 4 <= small.time * 5 + std::time::Duration::from_micros(1));
+        // Hydrating 1 of 10k walks a deeper persistent tree (~log2(10k)/log2(1k) = 1.33x)
+        // than 1 of 1k while keeping allocations flat (lat(small, large) above).
+        // Allow 2x wall-time headroom so x86_64 CI L2 jitter never flakes while catching 10x O(N).
+        assert!(large.time <= small.time * 2 + std::time::Duration::from_micros(2));
     }
 }
