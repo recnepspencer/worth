@@ -9,7 +9,7 @@ mod key;
 mod read;
 mod space;
 
-pub(crate) use cell::{branch_stamp, cell, Cell};
+pub(crate) use cell::{branch_stamp, cell, Cell, RowVersion};
 pub(crate) use codec::LoggedWrite;
 pub(crate) use draft::{Draft, ReadCheck, ReadSet};
 pub use key::RESERVED_CLUSTERS;

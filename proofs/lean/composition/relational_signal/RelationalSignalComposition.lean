@@ -17,9 +17,12 @@ its row sources are the store's own paged tree rather than a private copy.
    Writes on one branch never change what the other reads, and the writer
    reads its own writes.
 
-Each law ends in a conformance vector that the Rust suite parses from this
-file and replays through the production graph
-(`crates/worth-signal/tests/suite/composition_vectors.rs`).
+Each law ends in a conformance vector that the Rust suites parse from this
+file and replay through the production graph
+(`crates/worth-signal/tests/suite/composition_vectors.rs`) and through the
+composed relational stack: a signal graph over a paged tree in a
+`worth-store` store, and derived settlement and forks of a home on real
+media (`courts/cad-graph-court/tests/suite/relational_signal_vectors.rs`).
 -/
 
 namespace RelationalSignalComposition

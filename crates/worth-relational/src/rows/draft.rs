@@ -126,6 +126,12 @@ impl Draft {
         self.candidate.base()
     }
 
+    /// Records a read of `key` made on the draft's behalf through another
+    /// reader of the same rows, so the fence re-checks it.
+    pub(crate) fn note_read(&mut self, key: &RowKey) -> Result<(), Error> {
+        self.note_point(key)
+    }
+
     fn note_point(&mut self, key: &RowKey) -> Result<(), Error> {
         if !self.reads.points.contains_key(key) {
             let seen = self.candidate.base().get(key)?.map(|row| row.stamp());

@@ -1,10 +1,12 @@
 //! Instruments and the synthetic graph model for the worth-relational
 //! courts. [`allocations_during`] counts heap allocations through a global
 //! allocator the court installs; [`model`] builds face/edge/vertex graphs
-//! through the public relational API only.
+//! through the public relational API only; [`slots`] damages and heals
+//! the page slots of a home on `FsMedia`.
 
 mod allocations;
 mod model;
+pub mod slots;
 
 pub use allocations::{allocations_during, Allocated};
 pub use model::{

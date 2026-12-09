@@ -1,8 +1,8 @@
 //! Sealing a transaction off the writer lock: required derived outputs are
-//! settled (in parallel, in a deterministic order), the laws are checked
-//! once more, and the delta, its candidate head and its read sets are
-//! frozen into a [`Prepared`] commit the fence admits without re-running
-//! the action.
+//! settled through a signal graph over the branch's row tree (in parallel,
+//! in a deterministic order), the laws are checked once more, and the
+//! delta, its candidate head and its read sets are frozen into a
+//! [`Prepared`] commit the fence admits without re-running the action.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -12,14 +12,14 @@ use worth_authz::{BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::{CancellationToken, ExecutionBudget, ExecutionRequestPolicy, Work};
 use worth_id::{BranchId, CommitId};
 use worth_store::BlobStore;
-use worth_value::{BlobRef, Value};
+use worth_value::BlobRef;
 
+use super::derive::settle_derived;
 use super::record::{Advance, CommitRecord, RootDelta};
 use super::tx::Tx;
-use crate::constraints::{aspect_key, directory_key, locate, Facts, Placement};
+use crate::constraints::{directory_key, Facts, Placement};
 use crate::git::{BranchRef, Snapshot};
-use crate::rows::{Cell, Draft, LoggedWrite, ReadSet, Scope, RESERVED_CLUSTERS};
-use crate::schema::{DerivedDecl, DerivedOutput};
+use crate::rows::{Draft, LoggedWrite, ReadSet};
 use crate::Error;
 
 /// A sealed commit waiting for the fence.
@@ -48,7 +48,12 @@ pub(crate) fn seal(
     blobs: &BlobStore,
 ) -> Result<Prepared, Error> {
     tx.check()?;
-    if settle_derived(&mut tx, policy, blobs)? {
+    let work = Work::new(
+        policy,
+        ExecutionBudget::new(None, None),
+        CancellationToken::never(),
+    );
+    if settle_derived(&mut tx, &work, blobs)? {
         tx.check()?;
     }
     authorize(&mut tx)?;
@@ -137,60 +142,6 @@ fn logged(changes: &[crate::rows::RowChange]) -> Vec<LoggedWrite> {
             after: change.after.clone(),
         })
         .collect()
-}
-
-/// Recomputes every derived output whose inputs this action wrote; answers
-/// whether any output was written.
-fn settle_derived(
-    tx: &mut Tx,
-    policy: ExecutionRequestPolicy,
-    blobs: &BlobStore,
-) -> Result<bool, Error> {
-    let decls: Vec<DerivedDecl> = tx.schema.derived().to_vec();
-    let work = Work::new(
-        policy,
-        ExecutionBudget::new(None, None),
-        CancellationToken::never(),
-    );
-    let mut wrote = false;
-    for decl in &decls {
-        let mut entities = BTreeSet::new();
-        for change in tx.rows.changes()? {
-            let key = change.key;
-            if key.scope() == Scope::Branch
-                && key.cluster() < RESERVED_CLUSTERS
-                && decl.inputs.contains(&key.aspect())
-            {
-                entities.insert(key.entity());
-            }
-        }
-        let mut items: Vec<(worth_id::EntityId, Vec<Option<Cell>>)> = Vec::new();
-        for entity in entities {
-            let Some(placement) = locate(&mut tx.rows, entity)? else {
-                continue;
-            };
-            let inputs = decl
-                .inputs
-                .iter()
-                .map(|aspect| tx.rows.get(&aspect_key(placement, entity, *aspect)))
-                .collect::<Result<_, Error>>()?;
-            items.push((entity, inputs));
-        }
-        let outputs = work.map_ordered(&items, |_, (entity, inputs)| {
-            let views: Vec<Option<&[Value]>> =
-                inputs.iter().map(|input| input.as_deref()).collect();
-            (decl.producer)(*entity, &views).map_err(Error::Producer)
-        })?;
-        for ((entity, _), output) in items.iter().zip(outputs) {
-            let fields = match output {
-                DerivedOutput::Inline(fields) => fields,
-                DerivedOutput::Blob(bytes) => vec![Value::Blob(store_blob(blobs, &bytes)?)],
-            };
-            tx.put(*entity, decl.output, fields)?;
-            wrote = true;
-        }
-    }
-    Ok(wrote)
 }
 
 /// Stores `bytes` and answers the reference a row holds for them.

@@ -6,12 +6,12 @@
 //! model `PagedTreeStoreRefinement` proves the flush and cold-read laws;
 //! its conformance vector is replayed here against real paged trees.
 
-use std::fs::{self, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 
+use cad_graph_court::slots::{flip_slot, slot_count};
 use cad_graph_court::{body, clock, config, reader, schema, Body, READER, TAG};
 use worth_id::EntityId;
 use worth_ptree::{Count, Edit, PTree};
@@ -21,9 +21,6 @@ use worth_store::{
     StorageBudgetEnvelope, Store, StoreConfig,
 };
 use worth_value::Value;
-
-const SLOT_BYTES: u64 = 4096;
-const SLOTS: &str = "pages/slots.dat";
 
 fn directory(name: &str) -> PathBuf {
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -164,31 +161,15 @@ fn a_hundred_undone_commits_are_served_from_evictable_pages_under_a_tight_envelo
 
 /// Flips one payload byte of every page slot except `keep`.
 fn damage_slots(directory: &Path, keep: Option<u64>) {
-    let mut file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(directory.join(SLOTS))
-        .unwrap();
-    let slots = file.metadata().unwrap().len().div_ceil(SLOT_BYTES);
-    for slot in (0..slots).filter(|slot| Some(*slot) != keep) {
-        let at = slot * SLOT_BYTES + 16;
-        let mut byte = [0];
-        file.seek(SeekFrom::Start(at)).unwrap();
-        file.read_exact(&mut byte).unwrap();
-        file.seek(SeekFrom::Start(at)).unwrap();
-        file.write_all(&[byte[0] ^ 0x5a]).unwrap();
+    for slot in (0..slot_count(directory)).filter(|slot| Some(*slot) != keep) {
+        flip_slot(directory, slot);
     }
-    file.sync_all().unwrap();
 }
 
 /// The slot written last: the checkpoint's manifest page, since a fresh
 /// store allocates slots in order and the file ends inside the last one.
 fn last_slot(directory: &Path) -> u64 {
-    fs::metadata(directory.join(SLOTS))
-        .unwrap()
-        .len()
-        .div_ceil(SLOT_BYTES)
-        - 1
+    slot_count(directory) - 1
 }
 
 fn is_corrupt(error: &Error) -> bool {
