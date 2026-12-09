@@ -61,8 +61,13 @@ impl AspectInterner {
     /// How many distinct aspects one graph interns.
     pub(crate) const CAPACITY: u8 = 128;
 
+    /// The one-aspect mask of `aspect`, if it is interned.
+    pub(crate) fn get(&self, aspect: SchemaAspectId) -> Option<AspectMask> {
+        self.bits.get(&aspect).map(|bit| AspectMask::from_bit(*bit))
+    }
+
     /// The one-aspect mask of `aspect`, interning it on first sight.
-    pub(crate) fn intern(&mut self, aspect: SchemaAspectId) -> Result<AspectMask, Error> {
+    pub(crate) fn intern<E>(&mut self, aspect: SchemaAspectId) -> Result<AspectMask, Error<E>> {
         let next = self.bits.len();
         let bit = match self.bits.get(&aspect) {
             Some(bit) => *bit,

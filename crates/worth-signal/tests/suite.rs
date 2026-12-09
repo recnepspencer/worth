@@ -3,6 +3,7 @@ mod suite {
     mod async_graph;
     mod async_hydration;
     mod async_lifecycle;
+    mod composition_vectors;
     mod delivery_window;
     mod dirty_cone;
     mod early_cutoff;
@@ -12,21 +13,133 @@ mod suite {
     mod parallel_waves;
     mod quint_traces;
     mod range_scan;
+    mod row_sharing;
+    mod snapshot_mismatch;
+    mod storage_faults;
     mod temporal_gates;
     mod tolerance;
+    mod wave_faults;
 }
 
 use std::num::NonZeroUsize;
 
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
+use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, NodeStore, PTree, Stamped};
 use worth_signal::{
-    AsyncNode, AsyncPolicy, AttemptId, Batch, Command, Completion, Error, FreshNode, Graph, NodeId,
-    ObligationParts, Phase, Serving, Tick,
+    AspectMask, AsyncNode, AsyncPolicy, AttemptId, Batch, Command, Completion, Error, FreshNode,
+    Graph, NodeId, ObligationParts, Pending, Phase, Reads, RowChange, Serving, SourceId, Tick,
 };
 
 pub fn stamp(seq: u64) -> Stamp {
     Stamp::new(RecoveryEpoch::FIRST, CommitSeq::new(seq))
+}
+
+/// A row as a store keeps it: its value and the commit that wrote it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Cell {
+    pub value: i64,
+    pub stamp: Stamp,
+}
+
+impl Stamped for Cell {
+    fn stamp(&self) -> Stamp {
+        self.stamp
+    }
+}
+
+/// A graph whose sources hold heap [`Cell`] rows.
+pub type CellGraph = Graph<u64, i64, Cell>;
+
+/// A fresh node reading [`Cell`] rows: naming the row type lets the
+/// computation read row fields.
+pub fn over_cells<F>(compute: F) -> FreshNode<u64, i64, Cell>
+where
+    F: Fn(&mut Reads<'_, u64, i64, Cell>) -> Result<i64, Pending> + Send + Sync + 'static,
+{
+    FreshNode::new(compute)
+}
+
+/// The store side of one source: the row tree the store owns, edited the
+/// way a store edits it, handed to the graph as an O(1) snapshot with the
+/// keys each commit changed.
+pub struct Table<N: NodeStore<u64, Cell, CountAndMaxStamp> = HeapNodeStore> {
+    pub source: SourceId,
+    pub rows: PTree<u64, Cell, CountAndMaxStamp, N>,
+    edits: Vec<(u64, Option<(i64, AspectMask)>)>,
+}
+
+impl Table {
+    /// A new empty source of `graph`.
+    pub fn new(graph: &mut CellGraph) -> Self {
+        Self::over(graph, PTree::new(HeapNodeStore::new()))
+    }
+}
+
+impl<N> Table<N>
+where
+    N: NodeStore<u64, Cell, CountAndMaxStamp, Handle: Send + Sync, Error: Send + std::fmt::Debug>
+        + Clone
+        + Send
+        + Sync,
+{
+    /// A source of `graph` over `rows`.
+    pub fn over(
+        graph: &mut Graph<u64, i64, Cell, N>,
+        rows: PTree<u64, Cell, CountAndMaxStamp, N>,
+    ) -> Self {
+        let source = graph.add_source(rows.clone()).expect("source");
+        Self {
+            source,
+            rows,
+            edits: Vec::new(),
+        }
+    }
+
+    /// Writes `value` at `key` in the next staged commit, declaring the
+    /// aspects it changed.
+    pub fn put(&mut self, key: u64, value: i64, aspects: AspectMask) -> &mut Self {
+        self.edits.push((key, Some((value, aspects))));
+        self
+    }
+
+    pub fn remove(&mut self, key: u64) -> &mut Self {
+        self.edits.push((key, None));
+        self
+    }
+
+    /// Applies the staged writes at commit `seq` and adds the snapshot and
+    /// the keys it changed to `batch`.
+    pub fn stage<V>(&mut self, batch: &mut Batch<u64, V, Cell, N>, seq: u64) {
+        let at = stamp(seq);
+        let mut tree = Vec::new();
+        let mut changes = Vec::new();
+        for (key, edit) in self.edits.drain(..) {
+            match edit {
+                Some((value, aspects)) => {
+                    tree.push(Edit::Put(key, Cell { value, stamp: at }));
+                    changes.push(RowChange::Written { key, aspects });
+                }
+                None => {
+                    tree.push(Edit::Remove(key));
+                    changes.push(RowChange::Removed { key });
+                }
+            }
+        }
+        self.rows = self.rows.edit_batch(tree).expect("edit rows");
+        batch.rows(self.source, self.rows.clone(), changes);
+    }
+
+    /// Commits the staged writes alone at `seq`.
+    pub fn commit(
+        &mut self,
+        graph: &mut Graph<u64, i64, Cell, N>,
+        seq: u64,
+    ) -> Result<worth_signal::Invalidation, Error<N::Error>> {
+        let mut batch = Batch::new();
+        self.stage(&mut batch, seq);
+        graph.commit(stamp(seq), batch)
+    }
 }
 
 /// Unbounded, uncancelled work under `policy`.
@@ -55,10 +168,10 @@ pub fn policies() -> [ExecutionRequestPolicy; 4] {
 }
 
 /// Sets each input to its value in one commit numbered `seq`.
-pub fn set_inputs<K, V>(graph: &mut Graph<K, V>, seq: u64, writes: &[(NodeId, V)])
+pub fn set_inputs<V, R>(graph: &mut Graph<u64, V, R>, seq: u64, writes: &[(NodeId, V)])
 where
-    K: Ord + Clone + Send + Sync,
     V: Clone + PartialEq + Send + Sync,
+    R: Stamped + Clone + PartialEq + Send + Sync,
 {
     let mut batch = Batch::new();
     for (input, value) in writes {

@@ -9,10 +9,15 @@
 //! pulled serially instead. Every step depends only on the graph, never on
 //! how the work was scheduled, so every policy settles to the same graph
 //! with the same ledger.
+//!
+//! A row read that fails refuses the whole settlement: the journal puts
+//! every node it settled back as it was, so no output derived from a
+//! partly read snapshot survives the call.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_exec::{ChargedBytes, Work};
+use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::dependency::Dep;
 use crate::graph::evaluate::Interrupt;
@@ -28,10 +33,12 @@ struct Waves {
     downstream: BTreeMap<usize, Vec<usize>>,
 }
 
-impl<K, V> Graph<K, V>
+impl<K, V, R, N> Graph<K, V, R, N>
 where
     K: Ord + Clone + Send + Sync,
     V: Clone + PartialEq + Send + Sync,
+    R: Stamped + Clone + PartialEq + Send + Sync,
+    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
 {
     /// Brings every dirty eager node up to date, atomically with respect to
     /// readers: no node evaluates before everything it reads has settled.
@@ -40,21 +47,30 @@ where
     /// exhausted `work` stops between waves with every settled node
     /// consistent; the rest stay dirty for the next call.
     ///
+    /// A row snapshot that cannot be read refuses the call with
+    /// [`Error::SourceRead`] and leaves every node exactly as it was before
+    /// it: no output, read, mark or obligation it settled survives.
+    ///
     /// The report carries every command owed to the host since the last
     /// settlement; a stopped settlement keeps them for the next.
-    pub fn settle_eager(&mut self, work: &Work) -> Result<SettleReport<V>, Error> {
+    pub fn settle_eager(&mut self, work: &Work) -> Result<SettleReport<V>, Error<N::Error>> {
         let mut report = SettleReport::default();
-        let mut ready = std::mem::take(&mut self.scratch.ready);
-        let mut settled = std::mem::take(&mut self.scratch.settled);
+        let mut ready = std::mem::take(&mut self.branch.scratch.ready);
+        let mut settled = std::mem::take(&mut self.branch.scratch.settled);
+        let savepoint = self.savepoint();
         let result = self
             .settle_waves(work, &mut report, &mut ready, &mut settled)
             .map(|()| self.settle_restored_waits());
+        let result = self.conclude(savepoint, result);
         ready.clear();
         settled.clear();
-        (self.scratch.ready, self.scratch.settled) = (ready, settled);
+        (self.branch.scratch.ready, self.branch.scratch.settled) = (ready, settled);
         self.assert_structure();
         result?;
-        report.commands = self.obligations.take_commands();
+        if self.branch.obligations.owes_commands() {
+            report.commands =
+                std::sync::Arc::make_mut(&mut self.branch.obligations).take_commands();
+        }
         Ok(report)
     }
 
@@ -66,7 +82,7 @@ where
         report: &mut SettleReport<V>,
         ready: &mut Vec<usize>,
         settled: &mut Vec<usize>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error<N::Error>> {
         work.checkpoint()?;
         let mut waves = self.plan_waves();
         ready.extend(
@@ -77,30 +93,36 @@ where
                 .map(|(node, _)| *node),
         );
         while !ready.is_empty() {
+            // A failed evaluation fails the wave before anything of it
+            // applies: no pull for an earlier node may retry the read and
+            // hide the failure. `None` is a node blocked on a new read.
             let outcomes = work.map_ordered(ready, |piece, node| {
                 piece.charge(1, ChargedBytes::ZERO)?;
-                Ok::<_, Error>(self.evaluate(*node))
+                match self.evaluate(*node) {
+                    Ok(outcome) => Ok(Some(outcome)),
+                    Err(Interrupt::Blocked(_)) => Ok(None),
+                    Err(Interrupt::Failed(error)) => Err(error),
+                }
             })?;
             settled.clear();
             for (node, outcome) in ready.iter().zip(outcomes) {
                 // A pull for an earlier node of this wave may have settled it.
-                if !self.marks[*node] {
+                if !self.branch.marks[*node] {
                     continue;
                 }
                 match outcome {
-                    Ok(outcome) => {
+                    Some(outcome) => {
                         self.apply(*node, outcome, report);
                         settled.push(*node);
                     }
-                    Err(Interrupt::Blocked(_)) => self.pull(*node, work, report, settled)?,
-                    Err(Interrupt::Failed(error)) => return Err(error),
+                    None => self.pull(*node, work, report, settled)?,
                 }
             }
             ready.clear();
             waves.release(settled, ready);
-            ready.retain(|node| self.marks[*node]);
+            ready.retain(|node| self.branch.marks[*node]);
         }
-        while let Some(&node) = self.eager_marked.first() {
+        while let Some(&node) = self.branch.eager_marked.first() {
             self.pull(node, work, report, settled)?;
         }
         Ok(())
@@ -111,19 +133,26 @@ where
             waiting: BTreeMap::new(),
             downstream: BTreeMap::new(),
         };
-        for &node in &self.eager_marked {
-            let upstream: BTreeSet<usize> = self.nodes[node]
-                .deps
-                .iter()
-                .filter_map(|dep| match dep {
-                    Dep::Node { node: upstream, .. } if self.eager_marked.contains(upstream) => {
-                        Some(*upstream)
-                    }
-                    _ => None,
-                })
-                .collect();
+        let mut upstream = Vec::new();
+        for &node in &self.branch.eager_marked {
+            upstream.clear();
+            upstream.extend(
+                self.branch.slots[node]
+                    .deps
+                    .iter()
+                    .filter_map(|dep| match dep {
+                        Dep::Node { node: upstream, .. }
+                            if self.branch.eager_marked.contains(upstream) =>
+                        {
+                            Some(*upstream)
+                        }
+                        _ => None,
+                    }),
+            );
+            upstream.sort_unstable();
+            upstream.dedup();
             waves.waiting.insert(node, upstream.len());
-            for upstream in upstream {
+            for &upstream in &upstream {
                 waves.downstream.entry(upstream).or_default().push(node);
             }
         }
@@ -138,12 +167,12 @@ where
         work: &Work,
         report: &mut SettleReport<V>,
         settled: &mut Vec<usize>,
-    ) -> Result<(), Error> {
-        let mut stack = std::mem::take(&mut self.scratch.stack);
+    ) -> Result<(), Error<N::Error>> {
+        let mut stack = std::mem::take(&mut self.branch.scratch.stack);
         stack.push(root);
         let result = self.pull_stack(work, report, settled, &mut stack);
         stack.clear();
-        self.scratch.stack = stack;
+        self.branch.scratch.stack = stack;
         result
     }
 
@@ -155,10 +184,10 @@ where
         report: &mut SettleReport<V>,
         settled: &mut Vec<usize>,
         stack: &mut Vec<usize>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error<N::Error>> {
         let mut on_stack: BTreeSet<usize> = stack.iter().copied().collect();
         while let Some(&top) = stack.last() {
-            if !self.marks[top] {
+            if !self.branch.marks[top] {
                 stack.pop();
                 on_stack.remove(&top);
                 continue;

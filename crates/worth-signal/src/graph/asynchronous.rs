@@ -9,8 +9,10 @@
 //! request changed, an attempt ended, or the clock moved.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use worth_id::Stamp;
+use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::batch::Batch;
 use crate::graph::dependency::Dep;
@@ -21,21 +23,24 @@ use crate::graph::Graph;
 use crate::obligation::{AttemptId, Completion, Event, ObligationParts, Record, Serving, View};
 use crate::Error;
 
-impl<K, V> Graph<K, V>
+impl<K, V, R, N> Graph<K, V, R, N>
 where
     K: Ord + Clone + Send + Sync,
     V: Clone + PartialEq + Send + Sync,
+    R: Stamped + Clone + PartialEq + Send + Sync,
+    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
 {
     /// What `node` serves its readers as it last settled. A node that is
     /// not async serves its output, once it has one.
-    pub fn serving(&self, node: NodeId) -> Result<Serving<'_, V>, Error> {
-        self.slot(node)?;
+    pub fn serving(&self, node: NodeId) -> Result<Serving<'_, V>, Error<N::Error>> {
+        self.check(node)?;
         Ok(self.served(node.index()))
     }
 
     pub(crate) fn served(&self, node: usize) -> Serving<'_, V> {
-        let value = self.nodes[node].value.as_ref();
+        let value = self.branch.slots[node].value.as_ref();
         let view = self
+            .branch
             .obligations
             .get(node)
             .map_or(View::Ready, |obligation| obligation.view);
@@ -49,7 +54,7 @@ where
 
     /// Every async node's obligation, in node order, as plain data.
     pub fn export_obligations(&self) -> Vec<ObligationParts<V>> {
-        self.obligations.export()
+        self.branch.obligations.export()
     }
 
     /// Replaces the obligations `parts` describe, as one commit at `stamp`:
@@ -63,22 +68,22 @@ where
         &mut self,
         stamp: Stamp,
         parts: Vec<ObligationParts<V>>,
-    ) -> Result<Invalidation, Error> {
+    ) -> Result<Invalidation, Error<N::Error>> {
         let mut batch = Batch::new();
         batch.restores = parts;
         self.commit(stamp, batch)
     }
 
     /// Refuses `batch`'s completions and restores unless every one applies.
-    pub(crate) fn admit_async(&self, batch: &Batch<K, V>) -> Result<(), Error> {
-        let now = batch.clock.unwrap_or(self.clock);
+    pub(crate) fn admit_async(&self, batch: &Batch<K, V, R, N>) -> Result<(), Error<N::Error>> {
+        let now = batch.clock.unwrap_or(self.branch.clock);
         let mut staged: BTreeMap<usize, Record> = BTreeMap::new();
         for (node, attempt, completion) in &batch.completions {
-            self.slot(*node)?;
+            self.check(*node)?;
             let record = match staged.get(&node.index()) {
                 Some(record) => record,
                 None => {
-                    let obligation = self.obligations.get(node.index());
+                    let obligation = self.branch.obligations.get(node.index());
                     &obligation.ok_or(Error::NotAsync { node: *node })?.record
                 }
             };
@@ -88,12 +93,10 @@ where
         }
         let mut restored = BTreeSet::new();
         for part in &batch.restores {
-            self.slot(part.node)?;
-            self.obligations.restored(part)?;
+            self.check(part.node)?;
+            self.branch.obligations.restored(part)?;
             let derived = |waiter: &NodeId| {
-                self.nodes
-                    .get(waiter.index())
-                    .is_some_and(|slot| slot.derived().is_some())
+                waiter.index() < self.schema.kinds.len() && !self.schema.is_input(waiter.index())
             };
             if !part.waiters.iter().all(derived) {
                 return Err(Error::InvalidRecord { node: part.node });
@@ -108,11 +111,14 @@ where
     /// Applies admitted completions and restores; each node they touch
     /// enters the dirty cone, to serve its new state when it settles.
     pub(crate) fn write_async(&mut self, batch_async: AsyncWrites<V>, seeds: &mut Vec<usize>) {
-        let now = self.clock;
+        if batch_async.completions.is_empty() && batch_async.restores.is_empty() {
+            return;
+        }
+        let now = self.branch.clock;
+        let obligations = Arc::make_mut(&mut self.branch.obligations);
         for (node, attempt, completion) in batch_async.completions {
-            let completed = self
-                .obligations
-                .complete(node.index(), attempt, completion, now);
+            let completed: Result<(), Error> =
+                obligations.complete(node.index(), attempt, completion, now);
             debug_assert!(completed.is_ok(), "admitted completion refused");
             seeds.push(node.index());
         }
@@ -121,22 +127,25 @@ where
             // The restored request is checked against the reads again; each
             // restored waiter is checked against its reads by the end of the
             // next settlement.
-            self.nodes[node].evaluated = false;
+            self.branch.slots.get_mut(node).evaluated = false;
             seeds.push(node);
-            if let Ok(record) = self.obligations.restored(&part) {
-                self.obligations.restore(part, record);
+            let restored: Result<_, Error> = obligations.restored(&part);
+            if let Ok(record) = restored {
+                obligations.restore(part, record);
             }
         }
     }
 
     /// Takes a newly computed request; whether it differs from the last.
     pub(crate) fn take_request(&mut self, node: usize, request: Option<V>) -> bool {
-        let Some(obligation) = self.obligations.get_mut(node) else {
-            return false;
-        };
-        let changed = obligation.request != request;
-        obligation.request = request;
-        changed
+        match self.branch.obligations.get(node) {
+            Some(obligation) if obligation.request != request => {}
+            _ => return false,
+        }
+        if let Some(obligation) = Arc::make_mut(&mut self.branch.obligations).get_mut(node) {
+            obligation.request = request;
+        }
+        true
     }
 
     /// Brings the obligation of async node `node` up to date as it settles:
@@ -148,29 +157,35 @@ where
         request_changed: bool,
         report: &mut SettleReport<V>,
     ) {
-        let now = self.clock;
-        let Some(obligation) = self.obligations.get(node) else {
+        let now = self.branch.clock;
+        let Some(obligation) = self.branch.obligations.get(node) else {
             return;
         };
         let requested = obligation.request.is_some();
-        if !requested {
-            for waiter in obligation.record.waiters.clone() {
-                self.obligations.step(node, Event::Release { waiter }, now);
-            }
+        let released: Vec<usize> = match requested {
+            true => Vec::new(),
+            false => obligation.record.waiters.iter().copied().collect(),
+        };
+        let branch = &mut self.branch;
+        let obligations = Arc::make_mut(&mut branch.obligations);
+        for waiter in released {
+            obligations.step(node, Event::Release { waiter }, now);
         }
         if request_changed {
-            self.obligations.step(node, Event::Invalidate, now);
+            obligations.step(node, Event::Invalidate, now);
         }
         if requested {
-            for &reader in &self.dependents[node] {
-                if !self.waits(node, reader) {
-                    self.obligations
-                        .step(node, Event::Await { waiter: reader }, now);
+            for &reader in &branch.dependents[node] {
+                let waits = obligations
+                    .get(node)
+                    .is_some_and(|obligation| obligation.record.waiters.contains(&reader));
+                if !waits {
+                    obligations.step(node, Event::Await { waiter: reader }, now);
                 }
             }
         }
-        self.obligations.step(node, Event::Elapse, now);
-        let Some(obligation) = self.obligations.get_mut(node) else {
+        obligations.step(node, Event::Elapse, now);
+        let Some(obligation) = obligations.get_mut(node) else {
             return;
         };
         let view = obligation.view_at(now);
@@ -179,15 +194,19 @@ where
             View::Loading | View::Failed => None,
         };
         let wake = obligation.record.wake(now);
-        let changed = obligation.view != view || self.nodes[node].value != served;
+        let changed = obligation.view != view || branch.slots[node].value != served;
         obligation.view = view;
         if changed {
-            let slot = &mut self.nodes[node];
-            slot.value = served;
+            let revision = branch.revision;
+            let slot = branch.slots.get_mut(node);
+            let old = std::mem::replace(&mut slot.value, served);
             slot.stamps = ChangeStamps {
-                exact: self.revision,
-                tolerant: self.revision,
+                exact: revision,
+                tolerant: revision,
             };
+            if branch.scratch.journaling {
+                branch.scratch.keep_value(node, old);
+            }
             report.changed.push(NodeId::new(node));
         }
         self.retime(node, wake);
@@ -196,24 +215,27 @@ where
     /// Brings `reader`'s waits in line with its last evaluation: it waits
     /// on each async node it read that has a request, and on nothing else.
     pub(crate) fn settle_waits(&mut self, reader: usize) {
-        if self.obligations.is_empty() {
+        if self.branch.obligations.is_empty() {
             return;
         }
-        self.obligations.confirm(reader);
-        let read: BTreeSet<usize> = self.nodes[reader]
+        let read: BTreeSet<usize> = self.branch.slots[reader]
             .deps
             .iter()
             .filter_map(|dep| match dep {
-                Dep::Node { node, .. } if self.obligations.get(*node).is_some() => Some(*node),
+                Dep::Node { node, .. } if self.branch.obligations.get(*node).is_some() => {
+                    Some(*node)
+                }
                 _ => None,
             })
             .collect();
-        let mut touched = self.obligations.awaited_by(reader);
+        let mut touched = self.branch.obligations.awaited_by(reader);
         touched.extend(&read);
-        let now = self.clock;
+        Arc::make_mut(&mut self.branch.obligations).confirm(reader);
+        let now = self.branch.clock;
         for node in touched {
             let wanted = read.contains(&node)
                 && self
+                    .branch
                     .obligations
                     .get(node)
                     .is_some_and(|obligation| obligation.request.is_some());
@@ -222,9 +244,10 @@ where
                 (false, true) => Event::Release { waiter: reader },
                 _ => continue,
             };
-            let before = self.obligations.get(node).map(|o| o.view_at(now));
-            self.obligations.step(node, event, now);
-            let Some(obligation) = self.obligations.get(node) else {
+            let obligations = Arc::make_mut(&mut self.branch.obligations);
+            let before = obligations.get(node).map(|o| o.view_at(now));
+            obligations.step(node, event, now);
+            let Some(obligation) = obligations.get(node) else {
                 continue;
             };
             debug_assert!(
@@ -233,8 +256,9 @@ where
             );
             // Starting or cancelling an attempt moves its timeout. A dirty
             // async node retimes as it settles, after its due wakes fire.
-            if !self.marks[node] {
+            if !self.branch.marks[node] {
                 let wake = obligation.record.wake(now);
+                self.touch(node);
                 self.retime(node, wake);
             }
         }
@@ -244,13 +268,17 @@ where
     /// since it was restored, such as a lazy node nobody read: it waits on
     /// what its last evaluation read, and on nothing else.
     pub(crate) fn settle_restored_waits(&mut self) {
-        for reader in self.obligations.unconfirmed() {
+        if self.branch.obligations.is_empty() {
+            return;
+        }
+        for reader in Arc::make_mut(&mut self.branch.obligations).unconfirmed() {
             self.settle_waits(reader);
         }
     }
 
     fn waits(&self, node: usize, reader: usize) -> bool {
-        self.obligations
+        self.branch
+            .obligations
             .get(node)
             .is_some_and(|obligation| obligation.record.waiters.contains(&reader))
     }

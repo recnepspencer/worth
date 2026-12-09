@@ -1,11 +1,12 @@
 //! A recorded dependency, and whether it still holds.
 
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
-use worth_ptree::CountAndMaxStamp;
+use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::aspect::AspectMask;
 use crate::graph::Graph;
 use crate::kernel::{still_holds, Check};
+use crate::Error;
 
 /// One read a node's last evaluation made.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -108,28 +109,29 @@ fn pack_newest(stamp: Option<Stamp>) -> u128 {
     stamp.map_or(0, pack)
 }
 
-impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, V> {
+impl<K, V, R, N> Graph<K, V, R, N>
+where
+    K: Ord + Clone + Send + Sync,
+    V: Clone + PartialEq + Send + Sync,
+    R: Stamped + Clone + PartialEq + Send + Sync,
+    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
+{
     /// Whether `dep` still holds. A node dependency on a node that is not up
-    /// to date answers only once that node settles.
-    pub(crate) fn holds(&self, dep: &Dep<K>) -> Holds {
+    /// to date answers only once that node settles. A row or range read
+    /// that fails is the store's error, never a change or a missing row.
+    pub(crate) fn holds(&self, dep: &Dep<K>) -> Result<Holds, Error<N::Error>> {
         let check = match dep {
             Dep::Node {
                 node,
                 seen,
                 tolerant,
             } => {
-                if self.marks[*node] {
-                    return Holds::After(*node);
+                if self.branch.marks[*node] {
+                    return Ok(Holds::After(*node));
                 }
-                let stamps = self.nodes[*node].stamps;
-                let now = if *tolerant {
-                    stamps.tolerant
-                } else {
-                    stamps.exact
-                };
                 Check::Node {
                     seen: pack(*seen),
-                    now: pack(now),
+                    now: pack(self.change_stamp(*node, *tolerant)),
                 }
             }
             Dep::Row {
@@ -139,13 +141,11 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 read_at,
                 present,
             } => {
-                let Ok(row) = self.sources[*source].rows.get(key);
+                let written = self.written_since(*source, key, *read_at)?;
                 Check::Row {
                     consumed: aspects.bits(),
-                    written: row
-                        .as_ref()
-                        .map_or(0, |row| row.written_since(*read_at).bits()),
-                    presence_changed: row.is_some() != *present,
+                    written: written.map_or(0, AspectMask::bits),
+                    presence_changed: written.is_some() != *present,
                 }
             }
             Dep::Range {
@@ -154,7 +154,7 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 high,
                 seen,
             } => {
-                let Ok(now) = self.sources[*source].rows.range_summary(low..=high);
+                let now = self.range_summary(*source, low, high)?;
                 Check::Range {
                     seen_count: seen.count(),
                     seen_newest: pack_newest(seen.max_stamp()),
@@ -163,29 +163,72 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 }
             }
         };
-        if still_holds(&check) {
+        Ok(if still_holds(&check) {
             Holds::Yes
         } else {
             Holds::No
+        })
+    }
+
+    /// When `node`'s output last changed as an exact or tolerant reader
+    /// sees it.
+    pub(crate) fn change_stamp(&self, node: usize, tolerant: bool) -> Stamp {
+        let stamps = self.branch.slots[node].stamps;
+        if tolerant {
+            stamps.tolerant
+        } else {
+            stamps.exact
         }
     }
 
+    /// `None` if the row at `key` is absent now; otherwise the aspects of
+    /// it written after `read_at`.
+    pub(crate) fn written_since(
+        &self,
+        source: usize,
+        key: &K,
+        read_at: Stamp,
+    ) -> Result<Option<AspectMask>, Error<N::Error>> {
+        let state = &self.branch.sources[source];
+        let Some(row) = state.rows.get(key).map_err(Error::SourceRead)? else {
+            return Ok(None);
+        };
+        let stamp = row.stamp();
+        if stamp <= read_at {
+            return Ok(Some(AspectMask::EMPTY));
+        }
+        let written = match state.readers.get(key) {
+            Some(readers) => readers.written_since(read_at, stamp),
+            None => AspectMask::ALL,
+        };
+        Ok(Some(written))
+    }
+
+    /// A copy of the row at `key`, for a memo entry to compare later.
+    pub(crate) fn row_at(&self, source: usize, key: &K) -> Result<Option<R>, Error<N::Error>> {
+        let rows = &self.branch.sources[source].rows;
+        let row = rows.get(key).map_err(Error::SourceRead)?;
+        Ok(row.map(|row| R::clone(&row)))
+    }
+
+    pub(crate) fn range_summary(
+        &self,
+        source: usize,
+        low: &K,
+        high: &K,
+    ) -> Result<CountAndMaxStamp, Error<N::Error>> {
+        let rows = &self.branch.sources[source].rows;
+        rows.range_summary(low..=high).map_err(Error::SourceRead)
+    }
+
     /// `dep` observed again now, as if read without evaluating.
-    pub(crate) fn reobserved(&self, dep: &Dep<K>) -> Dep<K> {
-        match dep {
-            Dep::Node { node, tolerant, .. } => {
-                let stamps = self.nodes[*node].stamps;
-                let seen = if *tolerant {
-                    stamps.tolerant
-                } else {
-                    stamps.exact
-                };
-                Dep::Node {
-                    node: *node,
-                    seen,
-                    tolerant: *tolerant,
-                }
-            }
+    pub(crate) fn reobserved(&self, dep: &Dep<K>) -> Result<Dep<K>, Error<N::Error>> {
+        Ok(match dep {
+            Dep::Node { node, tolerant, .. } => Dep::Node {
+                node: *node,
+                seen: self.change_stamp(*node, *tolerant),
+                tolerant: *tolerant,
+            },
             Dep::Row {
                 source,
                 key,
@@ -195,8 +238,12 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 source: *source,
                 key: key.clone(),
                 aspects: *aspects,
-                read_at: self.revision,
-                present: matches!(self.sources[*source].rows.get(key), Ok(Some(_))),
+                read_at: self.branch.revision,
+                present: self.branch.sources[*source]
+                    .rows
+                    .get(key)
+                    .map_err(Error::SourceRead)?
+                    .is_some(),
             },
             Dep::Range {
                 source, low, high, ..
@@ -204,11 +251,8 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 source: *source,
                 low: low.clone(),
                 high: high.clone(),
-                seen: {
-                    let Ok(seen) = self.sources[*source].rows.range_summary(low..=high);
-                    seen
-                },
+                seen: self.range_summary(*source, low, high)?,
             },
-        }
+        })
     }
 }

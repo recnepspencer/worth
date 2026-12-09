@@ -5,12 +5,11 @@
 use std::collections::BTreeSet;
 
 use worth_id::Stamp;
-use worth_ptree::Stamped;
+use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::aspect::AspectMask;
 use crate::graph::dependency::Dep;
 use crate::graph::node::NodeId;
-use crate::graph::slot::Kind;
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
 use crate::Error;
@@ -84,14 +83,25 @@ pub enum Cause<K> {
     },
 }
 
-impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, V> {
-    pub fn explain(&self, node: NodeId) -> Result<Explanation<K>, Error> {
-        let slot = self.slot(node)?;
-        let readings = slot.deps.iter().map(|dep| self.reading(dep)).collect();
+impl<K, V, R, N> Graph<K, V, R, N>
+where
+    K: Ord + Clone + Send + Sync,
+    V: Clone + PartialEq + Send + Sync,
+    R: Stamped + Clone + PartialEq + Send + Sync,
+    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
+{
+    pub fn explain(&self, node: NodeId) -> Result<Explanation<K>, Error<N::Error>> {
+        self.check(node)?;
+        let slot = &self.branch.slots[node.index()];
+        let readings = slot
+            .deps
+            .iter()
+            .map(|dep| self.reading(dep))
+            .collect::<Result<_, _>>()?;
         Ok(Explanation {
             node,
-            input: matches!(slot.kind, Kind::Input),
-            current: !self.marks[node.index()],
+            input: self.schema.is_input(node.index()),
+            current: !self.branch.marks[node.index()],
             changed_at: slot.stamps.exact,
             tolerant_changed_at: slot.stamps.tolerant,
             held: slot.held,
@@ -102,36 +112,49 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
     /// Why `node` last changed: the chain from it, through the most recent
     /// change among the reads of each link, down to the write that started
     /// it.
-    pub fn why_changed(&self, node: NodeId) -> Result<Vec<Cause<K>>, Error> {
-        self.slot(node)?;
+    pub fn why_changed(&self, node: NodeId) -> Result<Vec<Cause<K>>, Error<N::Error>> {
+        self.check(node)?;
         let mut chain = Vec::new();
         let mut visited = BTreeSet::new();
         let mut next = Some(node.index());
         while let Some(at) = next.filter(|at| visited.insert(*at)) {
-            next = self.cause_of(at, &mut chain);
+            next = self.cause_of(at, &mut chain)?;
         }
         Ok(chain)
     }
 
     /// Appends the causes `node` itself accounts for; returns the node the
     /// chain continues through, if any.
-    fn cause_of(&self, node: usize, chain: &mut Vec<Cause<K>>) -> Option<usize> {
-        let slot = &self.nodes[node];
+    fn cause_of(
+        &self,
+        node: usize,
+        chain: &mut Vec<Cause<K>>,
+    ) -> Result<Option<usize>, Error<N::Error>> {
+        let slot = &self.branch.slots[node];
         let (id, at) = (NodeId::new(node), slot.stamps.exact);
-        if matches!(slot.kind, Kind::Input) {
+        if self.schema.is_input(node) {
             chain.push(Cause::Input { node: id, at });
-            return None;
+            return Ok(None);
         }
         chain.push(Cause::Node { node: id, at });
-        let newest = slot.deps.iter().max_by_key(|dep| self.changed_at(dep))?;
+        let mut newest: Option<(&Dep<K>, Stamp)> = None;
+        for dep in slot.deps.iter() {
+            let changed = self.changed_at(dep)?;
+            if newest.is_none_or(|(_, best)| changed >= best) {
+                newest = Some((dep, changed));
+            }
+        }
+        let Some((newest, changed)) = newest else {
+            return Ok(None);
+        };
         // An async node that changed after everything it read changed by a
         // result or the clock, not by a read.
-        if self.obligations.get(node).is_some() && self.changed_at(newest) < at {
-            return None;
+        if self.branch.obligations.get(node).is_some() && changed < at {
+            return Ok(None);
         }
-        let at = self.changed_at(newest);
+        let at = changed;
         match newest {
-            Dep::Node { node, .. } => return Some(*node),
+            Dep::Node { node, .. } => return Ok(Some(*node)),
             Dep::Row { source, key, .. } => {
                 chain.push(Cause::Row {
                     source: SourceId::new(*source),
@@ -151,22 +174,13 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 });
             }
         }
-        None
+        Ok(None)
     }
 
     /// When the target of `dep` last changed in a way `dep` would see.
-    fn changed_at(&self, dep: &Dep<K>) -> Stamp {
-        match dep {
-            Dep::Node {
-                node,
-                tolerant: false,
-                ..
-            } => self.nodes[*node].stamps.exact,
-            Dep::Node {
-                node,
-                tolerant: true,
-                ..
-            } => self.nodes[*node].stamps.tolerant,
+    fn changed_at(&self, dep: &Dep<K>) -> Result<Stamp, Error<N::Error>> {
+        Ok(match dep {
+            Dep::Node { node, tolerant, .. } => self.change_stamp(*node, *tolerant),
             // A removed row keeps no stamp; its removal shows as the read.
             Dep::Row {
                 source,
@@ -174,20 +188,21 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 read_at,
                 ..
             } => {
-                let Ok(row) = self.sources[*source].rows.get(key);
+                let rows = &self.branch.sources[*source].rows;
+                let row = rows.get(key).map_err(Error::SourceRead)?;
                 row.map_or(*read_at, |row| row.stamp())
             }
             Dep::Range {
                 source, low, high, ..
             } => {
-                let Ok(rows) = self.sources[*source].rows.range_summary(low..=high);
+                let rows = self.range_summary(*source, low, high)?;
                 rows.max_stamp().unwrap_or(Stamp::ZERO)
             }
-        }
+        })
     }
 
-    fn reading(&self, dep: &Dep<K>) -> Reading<K> {
-        match dep {
+    fn reading(&self, dep: &Dep<K>) -> Result<Reading<K>, Error<N::Error>> {
+        Ok(match dep {
             Dep::Node {
                 node,
                 tolerant,
@@ -196,7 +211,7 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 node: NodeId::new(*node),
                 tolerant: *tolerant,
                 seen: *seen,
-                now: self.changed_at(dep),
+                now: self.changed_at(dep)?,
             },
             Dep::Row {
                 source,
@@ -209,10 +224,9 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 key: key.clone(),
                 aspects: *aspects,
                 read_at: *read_at,
-                written_since: {
-                    let Ok(row) = self.sources[*source].rows.get(key);
-                    row.map_or(AspectMask::ALL, |row| row.written_since(*read_at))
-                },
+                written_since: self
+                    .written_since(*source, key, *read_at)?
+                    .unwrap_or(AspectMask::ALL),
             },
             Dep::Range {
                 source,
@@ -220,7 +234,7 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 high,
                 seen,
             } => {
-                let Ok(now) = self.sources[*source].rows.range_summary(low..=high);
+                let now = self.range_summary(*source, low, high)?;
                 Reading::Range {
                     source: SourceId::new(*source),
                     low: low.clone(),
@@ -230,6 +244,6 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                     newest_now: now.max_stamp(),
                 }
             }
-        }
+        })
     }
 }

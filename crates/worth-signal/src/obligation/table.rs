@@ -133,6 +133,11 @@ impl<V: Clone> ObligationTable<V> {
         self.entries.is_empty()
     }
 
+    /// Whether commands wait to be reported.
+    pub(crate) fn owes_commands(&self) -> bool {
+        !self.outbox.is_empty()
+    }
+
     pub(crate) fn get(&self, node: usize) -> Option<&Obligation<V>> {
         self.entries.get(&node)
     }
@@ -174,13 +179,13 @@ impl<V: Clone> ObligationTable<V> {
 
     /// Applies the end of `attempt` at `now`. A refused completion changes
     /// nothing.
-    pub(crate) fn complete(
+    pub(crate) fn complete<E>(
         &mut self,
         node: usize,
         attempt: AttemptId,
         completion: Completion<V>,
         now: Tick,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error<E>> {
         let obligation = self.entries.get(&node).ok_or(Error::NotAsync {
             node: NodeId::new(node),
         })?;
@@ -302,7 +307,7 @@ impl<V: Clone> ObligationTable<V> {
     /// The record `part` describes under its node's policy, refused if no
     /// sequence of transitions could have produced it or it has issued
     /// more than [`Self::HYDRATION_ATTEMPT_CEILING`] attempts.
-    pub(crate) fn restored(&self, part: &ObligationParts<V>) -> Result<Record, Error> {
+    pub(crate) fn restored<E>(&self, part: &ObligationParts<V>) -> Result<Record, Error<E>> {
         let node = part.node;
         let obligation = self
             .entries

@@ -11,6 +11,9 @@
 use std::fmt;
 use std::sync::Arc;
 
+use worth_id::Stamp;
+use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore};
+
 use crate::graph::memo::RecipeId;
 use crate::graph::reads::{Pending, Reads};
 use crate::obligation::AsyncPolicy;
@@ -84,20 +87,34 @@ impl<V> fmt::Debug for Condition<V> {
     }
 }
 
-type FreshFn<K, V> = dyn Fn(&mut Reads<'_, K, V>) -> Result<V, Pending> + Send + Sync;
-type HistoryFn<K, V> = dyn Fn(&mut Reads<'_, K, V>, Option<&V>) -> Result<V, Pending> + Send + Sync;
+type FreshFn<K, V, R, N> = dyn Fn(&mut Reads<'_, K, V, R, N>) -> Result<V, Pending> + Send + Sync;
+type HistoryFn<K, V, R, N> =
+    dyn Fn(&mut Reads<'_, K, V, R, N>, Option<&V>) -> Result<V, Pending> + Send + Sync;
 
 /// Shared, so a forked graph runs the same computations.
-#[derive(Clone)]
-pub(crate) enum Compute<K, V> {
-    Fresh(Arc<FreshFn<K, V>>),
-    History(Arc<HistoryFn<K, V>>),
+pub(crate) enum Compute<K, V, R, N>
+where
+    N: NodeStore<K, R, CountAndMaxStamp>,
+{
+    Fresh(Arc<FreshFn<K, V, R, N>>),
+    History(Arc<HistoryFn<K, V, R, N>>),
+}
+
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Compute<K, V, R, N> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Fresh(compute) => Self::Fresh(Arc::clone(compute)),
+            Self::History(compute) => Self::History(Arc::clone(compute)),
+        }
+    }
 }
 
 /// Everything a derived node is declared with.
-#[derive(Clone)]
-pub(crate) struct Derived<K, V> {
-    pub(crate) compute: Compute<K, V>,
+pub(crate) struct Derived<K, V, R, N>
+where
+    N: NodeStore<K, R, CountAndMaxStamp>,
+{
+    pub(crate) compute: Compute<K, V, R, N>,
     pub(crate) settlement: Settlement,
     pub(crate) within: Option<fn(&V, &V) -> bool>,
     pub(crate) condition: Option<Condition<V>>,
@@ -106,7 +123,20 @@ pub(crate) struct Derived<K, V> {
     pub(crate) asynchronous: Option<AsyncPolicy>,
 }
 
-impl<K, V> Derived<K, V> {
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Derived<K, V, R, N> {
+    fn clone(&self) -> Self {
+        Self {
+            compute: self.compute.clone(),
+            settlement: self.settlement,
+            within: self.within,
+            condition: self.condition,
+            recipe: self.recipe,
+            asynchronous: self.asynchronous,
+        }
+    }
+}
+
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Derived<K, V, R, N> {
     pub(crate) fn mode(&self) -> EvaluationMode {
         match (&self.compute, self.asynchronous) {
             (_, Some(_)) => EvaluationMode::Async,
@@ -117,24 +147,32 @@ impl<K, V> Derived<K, V> {
 }
 
 /// A derived node, ready to add to a graph.
-pub struct NodeSpec<K, V>(pub(crate) Derived<K, V>);
+pub struct NodeSpec<K, V, R = Stamp, N = HeapNodeStore>(pub(crate) Derived<K, V, R, N>)
+where
+    N: NodeStore<K, R, CountAndMaxStamp>;
 
 /// A pure derived node: its output is a function of what it reads.
-pub struct FreshNode<K, V>(Derived<K, V>);
+pub struct FreshNode<K, V, R = Stamp, N = HeapNodeStore>(Derived<K, V, R, N>)
+where
+    N: NodeStore<K, R, CountAndMaxStamp>;
 
 /// A derived node that also sees its own previous output.
-pub struct HistoryNode<K, V>(Derived<K, V>);
+pub struct HistoryNode<K, V, R = Stamp, N = HeapNodeStore>(Derived<K, V, R, N>)
+where
+    N: NodeStore<K, R, CountAndMaxStamp>;
 
 /// A node whose output comes from outside the graph. Its computation makes
 /// a request from its reads; while any node reads it, the graph asks the
 /// host to run attempts on that request under its policy, and serves the
 /// result the host reports. Readers see it through
 /// [`Reads::serving`](crate::Reads::serving).
-pub struct AsyncNode<K, V>(Derived<K, V>);
+pub struct AsyncNode<K, V, R = Stamp, N = HeapNodeStore>(Derived<K, V, R, N>)
+where
+    N: NodeStore<K, R, CountAndMaxStamp>;
 
 macro_rules! node_builder {
     ($builder:ident) => {
-        impl<K, V> $builder<K, V> {
+        impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> $builder<K, V, R, N> {
             /// Settle only when read, not after every commit.
             pub fn lazy(mut self) -> Self {
                 self.0.settlement = Settlement::Lazy;
@@ -156,8 +194,11 @@ macro_rules! node_builder {
             }
         }
 
-        impl<K, V> From<$builder<K, V>> for NodeSpec<K, V> {
-            fn from(builder: $builder<K, V>) -> Self {
+        impl<K, V, R, N> From<$builder<K, V, R, N>> for NodeSpec<K, V, R, N>
+        where
+            N: NodeStore<K, R, CountAndMaxStamp>,
+        {
+            fn from(builder: $builder<K, V, R, N>) -> Self {
                 NodeSpec(builder.0)
             }
         }
@@ -167,7 +208,10 @@ macro_rules! node_builder {
 node_builder!(FreshNode);
 node_builder!(HistoryNode);
 
-fn derived<K, V>(compute: Compute<K, V>) -> Derived<K, V> {
+fn derived<K, V, R, N>(compute: Compute<K, V, R, N>) -> Derived<K, V, R, N>
+where
+    N: NodeStore<K, R, CountAndMaxStamp>,
+{
     Derived {
         compute,
         settlement: Settlement::Eager,
@@ -178,10 +222,10 @@ fn derived<K, V>(compute: Compute<K, V>) -> Derived<K, V> {
     }
 }
 
-impl<K, V> FreshNode<K, V> {
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> FreshNode<K, V, R, N> {
     pub fn new<F>(compute: F) -> Self
     where
-        F: Fn(&mut Reads<'_, K, V>) -> Result<V, Pending> + Send + Sync + 'static,
+        F: Fn(&mut Reads<'_, K, V, R, N>) -> Result<V, Pending> + Send + Sync + 'static,
     {
         Self(derived(Compute::Fresh(Arc::new(compute))))
     }
@@ -194,20 +238,20 @@ impl<K, V> FreshNode<K, V> {
     }
 }
 
-impl<K, V> HistoryNode<K, V> {
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> HistoryNode<K, V, R, N> {
     /// `compute` receives the node's previous output, if any.
     pub fn new<F>(compute: F) -> Self
     where
-        F: Fn(&mut Reads<'_, K, V>, Option<&V>) -> Result<V, Pending> + Send + Sync + 'static,
+        F: Fn(&mut Reads<'_, K, V, R, N>, Option<&V>) -> Result<V, Pending> + Send + Sync + 'static,
     {
         Self(derived(Compute::History(Arc::new(compute))))
     }
 }
 
-impl<K, V> AsyncNode<K, V> {
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> AsyncNode<K, V, R, N> {
     pub fn new<F>(policy: AsyncPolicy, request: F) -> Self
     where
-        F: Fn(&mut Reads<'_, K, V>) -> Result<V, Pending> + Send + Sync + 'static,
+        F: Fn(&mut Reads<'_, K, V, R, N>) -> Result<V, Pending> + Send + Sync + 'static,
     {
         Self(Derived {
             asynchronous: Some(policy),
@@ -216,8 +260,11 @@ impl<K, V> AsyncNode<K, V> {
     }
 }
 
-impl<K, V> From<AsyncNode<K, V>> for NodeSpec<K, V> {
-    fn from(node: AsyncNode<K, V>) -> Self {
+impl<K, V, R, N> From<AsyncNode<K, V, R, N>> for NodeSpec<K, V, R, N>
+where
+    N: NodeStore<K, R, CountAndMaxStamp>,
+{
+    fn from(node: AsyncNode<K, V, R, N>) -> Self {
         NodeSpec(node.0)
     }
 }

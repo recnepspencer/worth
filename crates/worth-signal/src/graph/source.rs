@@ -1,11 +1,16 @@
-//! Keyed input rows and the two reverse indexes that turn a row write into
-//! the nodes it may invalidate: exact readers by key and aspect, and scanned
-//! key ranges by inverse predicate.
+//! Keyed row sources: the row snapshot a branch last committed for each
+//! source, and the two reverse indexes that turn a row change into the
+//! nodes it may invalidate: exact readers by key and aspect, and scanned key
+//! ranges by inverse predicate.
+//!
+//! The rows are the caller's tree, shared by an O(1) clone: a source holds
+//! no copy of any row, only the snapshot root and who read what.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, HeapNodeStore, IntervalIndex, PTree, Stamped};
+use worth_ptree::{CountAndMaxStamp, HeapNodeStore, IntervalIndex, NodeStore, PTree};
 
 use crate::graph::aspect::AspectMask;
 
@@ -23,78 +28,12 @@ impl SourceId {
     }
 }
 
-/// One input row: its value and the stamps at which it, and each interned
-/// aspect of it, were last written.
-#[derive(Clone, Debug)]
-pub(crate) struct Row<V> {
-    pub(crate) value: V,
-    /// When the whole row was last written: created or rewritten in full.
-    whole: Stamp,
-    /// Interned aspect bit and the stamp that last wrote it, ascending.
-    aspects: Vec<(u8, Stamp)>,
-    newest: Stamp,
-}
-
-impl<V> Row<V> {
-    pub(crate) fn created(value: V, stamp: Stamp) -> Self {
-        Self {
-            value,
-            whole: stamp,
-            aspects: Vec::new(),
-            newest: stamp,
-        }
-    }
-
-    /// This row rewritten to `value` at `stamp`, the `written` aspects
-    /// stamped.
-    pub(crate) fn rewritten(&self, value: V, written: AspectMask, stamp: Stamp) -> Self {
-        let mut aspects = Vec::new();
-        if written != AspectMask::ALL {
-            aspects = self.aspects.clone();
-            for bit in written.positions() {
-                match aspects.binary_search_by_key(&bit, |(at, _)| *at) {
-                    Ok(at) => aspects[at].1 = stamp,
-                    Err(at) => aspects.insert(at, (bit, stamp)),
-                }
-            }
-        }
-        let whole = if written == AspectMask::ALL {
-            stamp
-        } else {
-            self.whole
-        };
-        Self {
-            value,
-            whole,
-            aspects,
-            newest: stamp,
-        }
-    }
-
-    /// The aspects written after `at`: every aspect if the whole row was.
-    pub(crate) fn written_since(&self, at: Stamp) -> AspectMask {
-        if self.whole > at {
-            return AspectMask::ALL;
-        }
-        self.aspects
-            .iter()
-            .filter(|(_, stamp)| *stamp > at)
-            .fold(AspectMask::EMPTY, |mask, (bit, _)| {
-                mask.union(AspectMask::from_bit(*bit))
-            })
-    }
-}
-
-impl<V> Stamped for Row<V> {
-    fn stamp(&self) -> Stamp {
-        self.newest
-    }
-}
-
 /// The nodes that read one row by key, bucketed by what each consumed, so a
 /// write visits only readers of what it wrote: on a row a thousand nodes
-/// read, a write to one aspect touches only that aspect's readers.
-#[derive(Clone, Debug, Default)]
+/// read, a write to one aspect touches only that aspect's readers. Beside
+/// them, when the row's aspects were written while it had readers, which is
+/// all a recorded read needs to tell which aspects changed since it.
+#[derive(Clone, Debug)]
 pub(crate) struct KeyReaders {
     /// Readers of the whole row.
     whole: Vec<usize>,
@@ -102,9 +41,25 @@ pub(crate) struct KeyReaders {
     presence: Vec<usize>,
     /// Readers of each interned aspect, by its bit.
     aspects: BTreeMap<u8, Vec<usize>>,
+    /// When the row was last written whole, created or removed.
+    rewritten: Stamp,
+    /// When each interned aspect was last written since, by bit, ascending.
+    written: Vec<(u8, Stamp)>,
 }
 
 impl KeyReaders {
+    /// No readers yet, recording writes from `stamp` on: a read recorded
+    /// before `stamp` sees every aspect as written.
+    pub(crate) fn since(stamp: Stamp) -> Self {
+        Self {
+            whole: Vec::new(),
+            presence: Vec::new(),
+            aspects: BTreeMap::new(),
+            rewritten: stamp,
+            written: Vec::new(),
+        }
+    }
+
     pub(crate) fn add(&mut self, node: usize, consumed: AspectMask) {
         match consumed {
             AspectMask::ALL => self.whole.push(node),
@@ -173,26 +128,84 @@ impl KeyReaders {
             }
         }
     }
+
+    /// Records a commit at `stamp` that wrote `written` of the row, or
+    /// created or removed it.
+    pub(crate) fn record(&mut self, written: AspectMask, presence_changed: bool, stamp: Stamp) {
+        if presence_changed || written == AspectMask::ALL {
+            self.rewritten = stamp;
+            self.written.clear();
+            return;
+        }
+        for bit in written.positions() {
+            match self.written.binary_search_by_key(&bit, |(at, _)| *at) {
+                Ok(at) => self.written[at].1 = stamp,
+                Err(at) => self.written.insert(at, (bit, stamp)),
+            }
+        }
+    }
+
+    /// The aspects written after `at` of a row now stamped `stamp`: none if
+    /// the row is no newer than `at`, and every aspect if it is newer but
+    /// no recorded write explains it, so an unrecorded write is never
+    /// taken for no write.
+    pub(crate) fn written_since(&self, at: Stamp, stamp: Stamp) -> AspectMask {
+        if stamp <= at {
+            return AspectMask::EMPTY;
+        }
+        if self.rewritten > at {
+            return AspectMask::ALL;
+        }
+        let mask = self
+            .written
+            .iter()
+            .filter(|(_, written)| *written > at)
+            .fold(AspectMask::EMPTY, |mask, (bit, _)| {
+                mask.union(AspectMask::from_bit(*bit))
+            });
+        if mask.is_empty() {
+            AspectMask::ALL
+        } else {
+            mask
+        }
+    }
 }
 
 /// The node at `.0` reads through its dependency numbered `.1`.
 pub(crate) type RangeReader = (usize, u32);
 
-/// One source: its rows and who reads them.
-#[derive(Clone, Debug)]
-pub(crate) struct Source<K, V> {
-    pub(crate) rows: PTree<K, Row<V>, CountAndMaxStamp>,
+/// One source on one branch: the committed row snapshot and who reads it.
+/// Cloning shares the snapshot, both indexes and every row.
+pub(crate) struct SourceState<K, R, N>
+where
+    N: NodeStore<K, R, CountAndMaxStamp>,
+{
+    pub(crate) rows: PTree<K, R, CountAndMaxStamp, N>,
     /// Nodes that read a row by key, by the aspects they consumed.
-    pub(crate) readers: BTreeMap<K, KeyReaders>,
+    pub(crate) readers: Arc<BTreeMap<K, KeyReaders>>,
     /// Key ranges nodes scanned, found by the keys they contain.
     pub(crate) ranges: IntervalIndex<K, RangeReader>,
 }
 
-impl<K: Ord + Clone, V: Clone> Source<K, V> {
-    pub(crate) fn new() -> Self {
+impl<K, R, N> Clone for SourceState<K, R, N>
+where
+    K: Clone,
+    N: NodeStore<K, R, CountAndMaxStamp> + Clone,
+{
+    fn clone(&self) -> Self {
         Self {
-            rows: PTree::new(HeapNodeStore::new()),
-            readers: BTreeMap::new(),
+            rows: self.rows.clone(),
+            readers: Arc::clone(&self.readers),
+            ranges: self.ranges.clone(),
+        }
+    }
+}
+
+impl<K: Ord + Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> SourceState<K, R, N> {
+    pub(crate) fn new(rows: PTree<K, R, CountAndMaxStamp, N>) -> Self {
+        Self {
+            rows,
+            readers: Arc::new(BTreeMap::new()),
             ranges: IntervalIndex::new(HeapNodeStore::new()),
         }
     }

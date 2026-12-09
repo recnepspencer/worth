@@ -113,12 +113,12 @@ impl Record {
 
     /// The record after `attempt` finished at `now`, refusing an attempt
     /// that is not the one running.
-    pub(crate) fn complete(
+    pub(crate) fn complete<E>(
         &self,
         attempt: AttemptId,
         succeeded: bool,
         now: Tick,
-    ) -> Result<(Self, Vec<Effect>), Error> {
+    ) -> Result<(Self, Vec<Effect>), Error<E>> {
         let mut next = self.clone();
         let mut effects = Vec::new();
         next.settle(attempt, succeeded, now, &mut effects)?;
@@ -188,13 +188,13 @@ impl Record {
         }
     }
 
-    fn settle(
+    fn settle<E>(
         &mut self,
         attempt: AttemptId,
         succeeded: bool,
         now: Tick,
         effects: &mut Vec<Effect>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error<E>> {
         let Phase::Running {
             attempt: current,
             try_number,
