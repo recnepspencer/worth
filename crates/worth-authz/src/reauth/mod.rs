@@ -8,4 +8,4 @@ mod proof;
 pub use policy::{
     AuthChallenge, AuthChallengePolicy, FreshAuthAdmission, FreshAuthDecision, FreshAuthRefusal,
 };
-pub use proof::{FreshAuthProof, IntentDigest};
+pub use proof::{FreshAuthProof, FreshAuthenticator, IntentDigest};

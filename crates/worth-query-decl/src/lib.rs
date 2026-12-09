@@ -38,6 +38,7 @@
 mod decl;
 mod error;
 mod field;
+mod filter;
 mod handles;
 mod invariant;
 mod names;
@@ -59,6 +60,7 @@ pub use field::{
     decode_atomic, encode_atomic, BlobField, BoundedString, Counter, DeltaSum, FieldShape,
     FieldType, InlineBytes, MergeLaw, SpatialBox, Summand,
 };
+pub use filter::ExpressionFilter;
 pub use handles::{EntityRef, FieldId, FieldRef, IndexRef, RelationRef, SignalRef};
 pub use invariant::{
     ChangedKey, KeyChange, Row, RowsAreReadInCheck, RuleDecl, Scope, ScopeRows, ScopeSelect,

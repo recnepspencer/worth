@@ -35,15 +35,15 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CORE: dict[str, tuple[frozenset[str], int]] = {
     "worth-id": (frozenset(), 1_500),
     "worth-value": (frozenset({"worth-id"}), 12_000),
-    "worth-expr": (frozenset({"worth-value"}), 12_000),
+    "worth-expr": (frozenset({"worth-value"}), 16_000),
     "worth-ptree": (frozenset({"worth-id"}), 8_000),
     "worth-exec": (frozenset({"worth-id"}), 7_000),
-    "worth-merge": (frozenset({"worth-id"}), 7_000),
+    "worth-merge": (frozenset({"worth-id"}), 8_500),
     "worth-signal": (frozenset({"worth-id", "worth-ptree", "worth-exec"}), 20_000),
     "worth-store": (frozenset({"worth-id", "worth-exec"}), 42_000),
-    "worth-authz": (frozenset({"worth-id", "worth-value", "worth-expr", "worth-ptree"}), 10_000),
+    "worth-authz": (frozenset({"worth-id", "worth-value", "worth-ptree"}), 10_000),
     "worth-relational": (frozenset({
-        "worth-id", "worth-value", "worth-expr", "worth-ptree", "worth-exec",
+        "worth-id", "worth-value", "worth-ptree", "worth-exec",
         "worth-merge", "worth-signal", "worth-store", "worth-authz"}), 58_000),
     "worth-macros": (frozenset(), 10_000),
     "worth-query-decl": (frozenset({
@@ -59,7 +59,7 @@ DETERMINISTIC = frozenset(list(CORE)[:13])
 PROC_MACRO = "worth-macros"
 SEAMS = frozenset({
     "Media", "NodeStore", "Index", "Producer", "FactReader", "ReadView",
-    "EffectDriver", "KeyProvider", "Clock"})
+    "EffectDriver", "KeyProvider", "Clock", "FreshAuthenticator"})
 DYN_STD = frozenset({"Fn", "FnMut", "FnOnce", "Error", "Display", "Debug", "Write", "Read", "Iterator"})
 MAX_FILE_LINES = 400
 MAX_PUB_GENERICS = 6

@@ -50,7 +50,7 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
             Self::FilterOperandUnbound { operand } => {
                 write!(
                     f,
-                    "filter operand `{operand}` is bound to no field; bind it in RowFilter::new"
+                    "filter operand `{operand}` is bound to no field; bind it in ExpressionFilter::new"
                 )
             }
             Self::FilterOperandKind { operand, kind } => {

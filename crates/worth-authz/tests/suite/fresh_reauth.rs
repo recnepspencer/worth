@@ -1,16 +1,19 @@
-//! A fresh-authentication proof satisfies only the challenge it is bound
-//! to, while it is young enough, and once under a single-use policy; and a
-//! step-up decision never tells an audience without baseline rights why a
-//! proof would have failed.
+//! A fresh-authentication proof is issued only for a credential the
+//! authenticator verifies, under the nonce it names; it satisfies only the
+//! challenge it is bound to, while it is young enough, and once under a
+//! single-use policy; and a step-up decision never tells an audience without
+//! baseline rights why a proof would have failed.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use worth_authz::{
     Ability, Access, Audience, AuthChallenge, AuthChallengePolicy, Authorizer, Decision,
-    DenialReason, Error, FreshAuthDecision, FreshAuthProof, FreshAuthRefusal, GrantTarget,
-    IntentDigest, RebacPolicy,
+    DenialReason, Error, FreshAuthDecision, FreshAuthProof, FreshAuthRefusal, FreshAuthenticator,
+    GrantTarget, IntentDigest, RebacPolicy,
 };
+use worth_id::EntityId;
+use worth_value::Timestamp;
 
 use super::world::{at, principal, rights, row, FactWorld, MAIN};
 
@@ -21,8 +24,44 @@ fn subject() -> GrantTarget {
     GrantTarget::Entity(row(1, 1).entity())
 }
 
+/// One-time codes: a code names the principal it was sent to and the
+/// event's nonce, and authenticates only that principal.
+struct OneTimeCodes;
+
+impl FreshAuthenticator for OneTimeCodes {
+    type Credential = (EntityId, u64);
+
+    fn authenticate(
+        &self,
+        who: EntityId,
+        &(sent_to, nonce): &(EntityId, u64),
+        _: Timestamp,
+    ) -> Option<u64> {
+        (sent_to == who).then_some(nonce)
+    }
+}
+
+fn issue(
+    who: u64,
+    intent: IntentDigest,
+    coverage: GrantTarget,
+    issued: i64,
+    nonce: u64,
+) -> FreshAuthProof {
+    let code = (principal(who), nonce);
+    FreshAuthProof::issue(
+        &OneTimeCodes,
+        &code,
+        principal(who),
+        intent,
+        [coverage],
+        at(issued),
+    )
+    .expect("the code authenticates its principal")
+}
+
 fn proof(who: u64, intent: IntentDigest, coverage: GrantTarget, issued: i64) -> FreshAuthProof {
-    FreshAuthProof::issue(principal(who), intent, [coverage], at(issued), 77)
+    issue(who, intent, coverage, issued, 77)
 }
 
 fn admit(
@@ -36,6 +75,30 @@ fn admit(
         Err(Error::FreshAuthRefused { refusal }) => Err(refusal),
         Err(other) => panic!("unexpected {other}"),
     }
+}
+
+#[test]
+fn a_proof_is_issued_only_for_an_authenticated_credential_under_its_nonce() {
+    let someone_elses = (principal(2), 9);
+    assert_eq!(
+        FreshAuthProof::issue(
+            &OneTimeCodes,
+            &someone_elses,
+            principal(1),
+            SIGN,
+            [subject()],
+            at(0)
+        ),
+        Err(Error::FreshAuthRefused {
+            refusal: FreshAuthRefusal::NotAuthenticated
+        })
+    );
+    let issued = issue(1, SIGN, subject(), 3, 9);
+    assert_eq!(
+        (issued.principal(), issued.nonce(), issued.issued_at()),
+        (principal(1), 9, at(3))
+    );
+    assert_eq!(issued.coverage().collect::<Vec<_>>(), [subject()]);
 }
 
 #[test]
@@ -85,7 +148,7 @@ fn a_single_use_proof_names_its_nonce_and_is_refused_once_spent() {
         admit(policy, &proof(1, SIGN, subject(), 0), 5),
         Ok(Some(77))
     );
-    let spent = FreshAuthProof::issue(principal(1), SIGN, [subject()], at(0), 5);
+    let spent = issue(1, SIGN, subject(), 0, 5);
     assert_eq!(
         admit(policy, &spent, 5),
         Err(FreshAuthRefusal::AlreadySpent)

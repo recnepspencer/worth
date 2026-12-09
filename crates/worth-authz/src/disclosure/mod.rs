@@ -7,7 +7,7 @@ mod optional;
 mod row;
 mod shape;
 
-pub use decision::RowDisclosure;
+pub use decision::{FieldAccess, RowDisclosure};
 pub use engine::Disclosure;
 pub use mask::FieldMask;
 pub use optional::DisclosedOptional;

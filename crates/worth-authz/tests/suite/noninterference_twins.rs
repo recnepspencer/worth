@@ -7,9 +7,6 @@ use worth_authz::{
     RankedRow, RebacPolicy, ReleaseFence, RowChange, RowFilter, RowOrder, ScopedCorpus,
     SortDirection, TextDocument,
 };
-use worth_expr::{
-    ExpressionDraft, ExpressionFunctionCatalog, ExpressionProfile, ExpressionSchema, ExpressionType,
-};
 use worth_id::EntityId;
 use worth_value::Value;
 
@@ -28,17 +25,9 @@ struct Observation {
 }
 
 fn filter() -> RowFilter {
-    let schema = ExpressionSchema::builder()
-        .operand("amount", ExpressionType::INT64)
-        .expect("operand")
-        .build();
-    let profile = ExpressionProfile::interactive();
-    let catalog = ExpressionFunctionCatalog::builder(&schema, profile).build();
-    let admitted = ExpressionDraft::parse("amount > 10")
-        .expect("parses")
-        .admit(&schema, &catalog, profile)
-        .expect("admits");
-    RowFilter::new(&admitted, &schema, &[("amount", AMOUNT)]).expect("binds")
+    RowFilter::new([AMOUNT], |values| {
+        Ok(matches!(values, [Value::Int(amount)] if *amount > 10))
+    })
 }
 
 fn corpus(rows: &Rows) -> ScopedCorpus {

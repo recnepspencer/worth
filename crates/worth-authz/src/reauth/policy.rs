@@ -27,9 +27,12 @@ impl AuthChallenge {
     }
 }
 
-/// Why a proof does not satisfy a challenge.
+/// Why a proof is not issued, or does not satisfy a challenge.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum FreshAuthRefusal {
+    /// The authenticator did not verify the presented credential; no proof
+    /// is issued.
+    NotAuthenticated,
     /// Another principal authenticated.
     WrongPrincipal,
     /// The authentication was for another intent.

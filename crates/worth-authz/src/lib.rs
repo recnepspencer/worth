@@ -10,12 +10,14 @@
 //! remembering shared ancestors and stopping at the first covering one when
 //! no deny can reach. [`Disclosure`] turns rights into a visible
 //! [`DisclosedRow`] with per-field influence bits, fenced by the rights the
-//! principal still holds at the current head; filters, ordering, keyset
-//! pages, aggregates, BM25 ranking over a heap or paged [`ScopedCorpus`] and
+//! principal still holds at the current head; [`RowFilter`] predicates,
+//! ordering, keyset pages, aggregates, BM25 ranking over a heap or paged [`ScopedCorpus`] and
 //! the [`ReleaseFence`] read only disclosed rows. [`BranchAuthorization`]
 //! governs writes, merges, forks and deletes under [`BranchProtection`],
 //! separation of duty compares positively recorded actors, and an
-//! [`AuthChallengePolicy`] admits purpose-bound [`FreshAuthProof`]s. Denials
+//! [`AuthChallengePolicy`] admits purpose-bound [`FreshAuthProof`]s that only
+//! the environment's [`FreshAuthenticator`] issues. Each field's disclosure is
+//! one [`FieldAccess`] decision. Denials
 //! are existence-blind: an audience without baseline rights hears only
 //! [`DenialReason::NotGranted`], and a withheld optional field is a
 //! [`DisclosedOptional::Withheld`] whether set or not.
@@ -64,8 +66,8 @@ pub use disclosed::{
     SortDirection,
 };
 pub use disclosure::{
-    DisclosedField, DisclosedOptional, DisclosedRow, Disclosure, FieldMask, FieldPolicy,
-    RowDisclosure, RowShape,
+    DisclosedField, DisclosedOptional, DisclosedRow, Disclosure, FieldAccess, FieldMask,
+    FieldPolicy, RowDisclosure, RowShape,
 };
 pub use error::Error;
 pub use facts::{
@@ -82,7 +84,7 @@ pub use ranking::{
 };
 pub use reauth::{
     AuthChallenge, AuthChallengePolicy, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof,
-    FreshAuthRefusal, IntentDigest,
+    FreshAuthRefusal, FreshAuthenticator, IntentDigest,
 };
 pub use rebac::{
     Access, Audience, Authorizer, Decision, DelegationFault, DenialReason, PartitionAccess,

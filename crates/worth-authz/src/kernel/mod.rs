@@ -23,8 +23,8 @@ mod rights;
 mod tally;
 
 pub(crate) use budget::{charge, charge_root};
-pub use field::FieldPolicy;
-pub(crate) use field::{field_bits, field_view, observes_presence, FieldBits, FieldView};
+pub(crate) use field::{field_access, field_bits, field_view, FieldBits, FieldView};
+pub use field::{FieldAccess, FieldPolicy};
 pub use rights::Rights;
 pub(crate) use rights::{rights_none, rights_union};
 pub(crate) use tally::{tally_union, Tally};

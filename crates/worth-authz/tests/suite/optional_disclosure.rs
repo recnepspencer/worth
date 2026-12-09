@@ -1,11 +1,12 @@
 //! An optional field is present, absent or withheld; a withheld one never
-//! reveals, nor even reads, whether it is set.
+//! reveals, nor even reads, whether it is set. Each field's access is one
+//! decision over the audience's rights.
 
 use std::cell::Cell;
 
 use worth_authz::{
-    Ability, Audience, Authorizer, DisclosedOptional, Disclosure, FieldPolicy, GrantTarget,
-    RebacPolicy, RowDisclosure, RowShape,
+    Ability, Audience, Authorizer, DisclosedOptional, Disclosure, FieldAccess, FieldPolicy,
+    GrantTarget, RebacPolicy, RowDisclosure, RowShape,
 };
 
 use super::world::{at, principal, row, FactWorld, MAIN};
@@ -116,4 +117,43 @@ fn a_secret_optional_field_is_present_or_absent_with_reveal() {
         revealing.optional(2, || None::<i64>),
         DisclosedOptional::Absent
     );
+}
+
+#[test]
+fn field_access_is_one_decision_per_field_from_rights_alone() {
+    use FieldAccess::{Observed, Revealable, Sealed, Withheld};
+    let (read, sensitive, reveal) = (Ability::Read, Ability::ReadSensitive, Ability::Reveal);
+    // Open, sensitive, secret, and one past the row.
+    for (abilities, expected) in [
+        (&[][..], [Withheld, Withheld, Withheld, Withheld]),
+        (
+            &[reveal, sensitive][..],
+            [Withheld, Withheld, Withheld, Withheld],
+        ),
+        (&[read][..], [Observed, Withheld, Sealed, Withheld]),
+        (
+            &[read, sensitive][..],
+            [Observed, Observed, Sealed, Withheld],
+        ),
+        (
+            &[read, reveal][..],
+            [Observed, Withheld, Revealable, Withheld],
+        ),
+        (
+            &[read, sensitive, reveal][..],
+            [Observed, Observed, Revealable, Withheld],
+        ),
+    ] {
+        let row = disclosure(abilities);
+        let access = [0, 1, 2, 3].map(|field| row.field_access(field));
+        assert_eq!(access, expected, "{abilities:?}");
+        for (field, access) in access.into_iter().enumerate() {
+            let observed = matches!(access, Observed | Revealable);
+            assert_eq!(
+                row.optional(field, || Some(1)).influence_bit(),
+                observed,
+                "optional presence follows field {field}'s access under {abilities:?}"
+            );
+        }
+    }
 }

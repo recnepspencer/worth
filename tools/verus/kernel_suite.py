@@ -36,7 +36,7 @@ KERNELS: dict[str, tuple[str, int]] = {
     "store": ("crates/worth-store/src/kernel/mod.rs", 55),
     "relational": ("crates/worth-relational/src/kernel/mod.rs", 34),
     "exec": ("crates/worth-exec/src/kernel/mod.rs", 40),
-    "authz": ("crates/worth-authz/src/kernel/mod.rs", 31),
+    "authz": ("crates/worth-authz/src/kernel/mod.rs", 32),
 }
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
@@ -246,10 +246,12 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "revealable: may_reveal, sealed: !may_reveal", "revealable: may_reveal, sealed: false"),
     ("authz: a sensitive field disclosed without read-sensitive", "authz", "field.rs",
      "FieldBits { disclosed: read_sensitive,", "FieldBits { disclosed: true,"),
-    ("authz: a sealed secret's optional presence observed", "authz", "field.rs",
-     "    body {\n        visible && bits.disclosed && !bits.sealed", "    body {\n        visible && bits.disclosed"),
-    ("authz: a hidden row's optional presence observed", "authz", "field.rs",
-     "    body {\n        visible && bits.disclosed && !bits.sealed", "    body {\n        bits.disclosed && !bits.sealed"),
+    ("authz: a sealed secret's field access observed", "authz", "field.rs",
+     "} else if bits.sealed {\n            FieldAccess::Sealed", "} else if false {\n            FieldAccess::Sealed"),
+    ("authz: a hidden row's field access observed", "authz", "field.rs",
+     "if !visible || !bits.disclosed {", "if !bits.disclosed {"),
+    ("authz: a revealable secret's field access observed as plain", "authz", "field.rs",
+     "} else if bits.revealable {\n            FieldAccess::Revealable", "} else if false {\n            FieldAccess::Revealable"),
     ("authz: a sealed secret projected as revealable", "authz", "field.rs",
      "} else if bits.revealable && !bits.sealed {", "} else if bits.disclosed {"),
     ("authz: an undisclosed field projected", "authz", "field.rs",

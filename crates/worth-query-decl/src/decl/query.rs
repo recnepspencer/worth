@@ -10,7 +10,7 @@ use worth_value::{Value, ValueKind};
 
 use super::entity::{EntityDecl, WorthEntity};
 use crate::field::FieldType;
-use crate::{Error, FieldId, FieldRef};
+use crate::{Error, ExpressionFilter, FieldId, FieldRef};
 
 /// How a parameter compares with its field.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -226,8 +226,8 @@ impl QueryDecl {
         let admitted = ExpressionDraft::parse(source)
             .and_then(|draft| draft.admit(&schema, &catalog, profile))
             .map_err(|e| refuse(e.to_string()))?;
-        RowFilter::new(&admitted, &schema, &bindings)
-            .map(Some)
+        ExpressionFilter::new(&admitted, &schema, &bindings)
+            .map(|filter| Some(filter.into()))
             .map_err(|e| refuse(e.to_string()))
     }
 }
