@@ -90,13 +90,7 @@ pub(crate) fn advance(
             .iter()
             .filter(|change| change.phase == phase)
             .collect();
-        commit_phase(
-            &mut state,
-            schema,
-            &rows,
-            &named,
-            phase_stamp(clock, phase),
-        )?;
+        commit_phase(&mut state, schema, &rows, &named, phase_stamp(clock, phase))?;
     }
     Ok(state)
 }

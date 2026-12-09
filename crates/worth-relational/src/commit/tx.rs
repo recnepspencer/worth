@@ -14,6 +14,7 @@ use worth_value::Value;
 
 use super::expect::Expectation;
 use super::feed::feed_indexes;
+use super::probes::{spatial_answer, SpatialProbe};
 use super::record::Advance;
 use super::root::DbRoot;
 use super::seal::Advancing;
@@ -24,9 +25,7 @@ use crate::constraints::{
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, Snapshot};
 use crate::indexes::IndexSet;
-use crate::rows::{
-    cell, Committed, Draft, RowKey, Scope, PRESENCE, RESERVED_CLUSTERS,
-};
+use crate::rows::{cell, Committed, Draft, RowKey, Scope, PRESENCE, RESERVED_CLUSTERS};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -47,6 +46,8 @@ pub struct Tx {
     pub(crate) stages: usize,
     /// Preconditions on the head this action read.
     pub(crate) expectations: Vec<Expectation>,
+    /// Spatial queries this action ran, re-run at the fence.
+    pub(crate) probes: RefCell<Vec<SpatialProbe>>,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
@@ -85,6 +86,7 @@ impl Tx {
             },
             stages: 0,
             expectations: Vec::new(),
+            probes: RefCell::default(),
             nonce,
             created: 0,
             base,
@@ -273,13 +275,21 @@ impl Tx {
     }
 
     /// Entities of the spatial `aspect` whose box meets `query`, including
-    /// this action's own uncommitted writes.
+    /// this action's own uncommitted writes. The query is recorded, empty
+    /// answer or not, and re-run against the head the commit lands on.
     pub fn spatial(&self, aspect: SchemaAspectId, query: &Aabb) -> Result<Vec<EntityId>, Error> {
-        Ok(self
-            .candidate(self.reference.clock + 1)?
-            .indexes
-            .spatial(&self.schema, aspect, query)?
-            .unwrap_or_default())
+        let seen = spatial_answer(&self.schema, &self.indexes, aspect, query)?;
+        self.probes.borrow_mut().push(SpatialProbe {
+            aspect,
+            query: *query,
+            seen,
+        });
+        spatial_answer(
+            &self.schema,
+            &self.candidate(self.reference.clock + 1)?.indexes,
+            aspect,
+            query,
+        )
     }
 
     /// The head this action would publish at branch clock `clock`: its row

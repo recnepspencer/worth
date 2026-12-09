@@ -295,7 +295,10 @@ fn put_settled(out: &mut ColumnWriter, settled: &Settled) -> Result<(), ValueErr
         put_produced(out, anchor)?;
     }
     out.write(&(settled.reads.len() as u32))?;
-    settled.reads.iter().try_for_each(|read| put_read(out, read))
+    settled
+        .reads
+        .iter()
+        .try_for_each(|read| put_read(out, read))
 }
 
 fn get_settled(input: &mut ColumnReader<'_>) -> Result<Settled, ValueError> {

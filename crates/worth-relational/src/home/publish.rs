@@ -207,8 +207,8 @@ impl Home {
             lsn,
             effects: applied.effects,
             derived: DerivedReport::default(),
-                    stages: Vec::new(),
-                    affected: 0,
+            stages: Vec::new(),
+            affected: 0,
         })
     }
 }

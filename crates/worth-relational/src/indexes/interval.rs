@@ -11,8 +11,7 @@ use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
 use crate::Error;
 
 type Bound = Vec<u8>;
-pub(super) type IntervalStore =
-    PagedTreeStore<(Bound, EntityId), Bound, IntervalSummary<Bound>>;
+pub(super) type IntervalStore = PagedTreeStore<(Bound, EntityId), Bound, IntervalSummary<Bound>>;
 pub(super) type Intervals = IntervalIndex<Bound, EntityId, IntervalStore>;
 
 /// The interval from field `low` to field `high` of `fields`, if both are

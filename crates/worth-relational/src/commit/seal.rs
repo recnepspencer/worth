@@ -14,6 +14,7 @@ use worth_id::{BranchId, CommitId};
 use worth_store::BlobStore;
 use worth_value::BlobRef;
 
+use super::probes::SpatialProbe;
 use super::record::{Advance, CommitRecord, RootDelta};
 use super::stages::{check_effect_posture, discover_affected_scopes, CommitStage};
 use super::tx::Tx;
@@ -21,6 +22,7 @@ use crate::constraints::{directory_key, Placement};
 use crate::derived::{settle_derived, DerivedReport};
 use crate::git::{BranchRef, Snapshot};
 use crate::rows::{LoggedWrite, ReadSet};
+use crate::schema::Schema;
 use crate::Error;
 
 /// A sealed commit waiting for the fence.
@@ -41,6 +43,8 @@ pub(crate) struct Prepared {
     pub(crate) stages: Vec<CommitStage>,
     /// Partitions the action's writes reach that it never opened.
     pub(crate) affected: usize,
+    /// Spatial queries the action ran, and the schema to re-run them under.
+    pub(crate) probes: (Vec<SpatialProbe>, Schema),
 }
 
 /// How a merge or adoption advances the branch, set by the operation that
@@ -126,6 +130,7 @@ pub(crate) fn seal(
         derived: report,
         stages,
         affected: affected.len(),
+        probes: (tx.probes.take(), tx.schema.clone()),
     })
 }
 

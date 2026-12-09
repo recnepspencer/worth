@@ -84,6 +84,7 @@ impl Home {
             actions: RwLock::new(BTreeMap::new()),
             live: Mutex::new(super::live::Live::default()),
             volatile: RwLock::new((RowSpace::new(&pages), 0)),
+            keyed: Default::default(),
             store,
         };
         let home = Self {

@@ -149,6 +149,24 @@ impl ReadView {
         })
     }
 
+    /// The newest stamp of any row of `entity` at the selected commit, for
+    /// [`Tx::expect_stamp`](crate::Tx::expect_stamp); `None` when absent or
+    /// hidden.
+    pub fn stamp(&self, entity: EntityId) -> Result<Option<worth_id::Stamp>, Error> {
+        if !self.exists(entity)? {
+            return Ok(None);
+        }
+        let Some(placement) = self.placement(entity)? else {
+            return Ok(None);
+        };
+        let range = crate::rows::RowKey::entity_range(
+            crate::rows::Scope::Branch,
+            placement.cluster,
+            entity,
+        );
+        Ok(self.rows().range_stamp(&range)?.newest)
+    }
+
     /// `aspect` of `entity` as the audience sees it; `None` when absent or
     /// hidden.
     pub fn get(

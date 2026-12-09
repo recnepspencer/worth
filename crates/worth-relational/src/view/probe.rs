@@ -20,7 +20,11 @@ impl ReadView {
     /// `point`, in entity order.
     pub fn stab(&self, aspect: SchemaAspectId, point: &Value) -> Result<Vec<EntityId>, Error> {
         let Some((low, high)) = self.schema.indexes().iter().find_map(|decl| match *decl {
-            IndexDecl::Interval { aspect: a, low, high } if a == aspect => Some((low, high)),
+            IndexDecl::Interval {
+                aspect: a,
+                low,
+                high,
+            } if a == aspect => Some((low, high)),
             _ => None,
         }) else {
             return Ok(Vec::new());
@@ -34,10 +38,10 @@ impl ReadView {
         self.probe(aspect, fields, candidates, |values| {
             let bound = |at: usize| values[at - first].and_then(ordered_bytes);
             Ok(match (bound(low), bound(high)) {
-                (Some(lower), Some(upper)) => (lower.first() == upper.first()
-                    && lower <= point
-                    && point <= upper)
-                    .then_some(()),
+                (Some(lower), Some(upper)) => {
+                    (lower.first() == upper.first() && lower <= point && point <= upper)
+                        .then_some(())
+                }
                 _ => None,
             })
         })
@@ -50,7 +54,11 @@ impl ReadView {
 
     /// Visible entities of `aspect` posted under every one of `keys`,
     /// intersecting from the shortest posting list.
-    pub fn probe_and(&self, aspect: SchemaAspectId, keys: &[Value]) -> Result<Vec<EntityId>, Error> {
+    pub fn probe_and(
+        &self,
+        aspect: SchemaAspectId,
+        keys: &[Value],
+    ) -> Result<Vec<EntityId>, Error> {
         self.probe_keys(aspect, KeyProbe::All(keys))
     }
 
@@ -73,7 +81,11 @@ impl ReadView {
         &self.selected.snapshot.indexes
     }
 
-    fn probe_keys(&self, aspect: SchemaAspectId, probe: KeyProbe<'_>) -> Result<Vec<EntityId>, Error> {
+    fn probe_keys(
+        &self,
+        aspect: SchemaAspectId,
+        probe: KeyProbe<'_>,
+    ) -> Result<Vec<EntityId>, Error> {
         let decl = IndexDecl::Multikey { aspect };
         if !self.schema.indexes().contains(&decl) {
             return Ok(Vec::new());
@@ -92,7 +104,11 @@ impl ReadView {
                     Some(fields) => IndexSet::row_keys(&self.schema, &decl, &fields, &pages)?,
                     None => return Ok(None),
                 },
-                false => values.iter().flatten().map(|&value| value.clone()).collect(),
+                false => values
+                    .iter()
+                    .flatten()
+                    .map(|&value| value.clone())
+                    .collect(),
             };
             let keys: BTreeSet<Vec<u8>> = keys.iter().filter_map(ordered_bytes).collect();
             Ok(wanted.matches(&keys).then_some(()))
@@ -112,7 +128,9 @@ impl Wanted {
     fn of(probe: KeyProbe<'_>) -> Self {
         let bytes = |keys: &[Value]| keys.iter().map(ordered_bytes).collect::<Option<Vec<_>>>();
         match probe {
-            KeyProbe::Exact(key) => ordered_bytes(key).map_or(Self::Nothing, |key| Self::All(vec![key])),
+            KeyProbe::Exact(key) => {
+                ordered_bytes(key).map_or(Self::Nothing, |key| Self::All(vec![key]))
+            }
             KeyProbe::All(keys) if !keys.is_empty() => bytes(keys).map_or(Self::Nothing, Self::All),
             KeyProbe::All(_) => Self::Nothing,
             KeyProbe::Any(keys) => Self::Any(keys.iter().filter_map(ordered_bytes).collect()),

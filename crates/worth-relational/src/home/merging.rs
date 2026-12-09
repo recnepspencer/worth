@@ -191,7 +191,8 @@ impl Home {
         facts: &Facts<'_, H, B>,
     ) -> Result<(), Error> {
         let protection = facts.protection(target.id, target.sharing);
-        if protection == worth_authz::BranchProtection::open() && target.sharing == Sharing::Private {
+        if protection == worth_authz::BranchProtection::open() && target.sharing == Sharing::Private
+        {
             return Ok(());
         }
         let actor = options

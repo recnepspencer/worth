@@ -91,9 +91,13 @@ impl DerivedState {
     /// Every target, in target order, with its node.
     pub(crate) fn all_targets(&self) -> Vec<(Target, NodeId)> {
         let mut all = Vec::with_capacity(self.nodes.len());
-        let Ok(_) = self.nodes.visit(.., |_| true, |target, node| {
-            all.push((*target, *node));
-        });
+        let Ok(_) = self.nodes.visit(
+            ..,
+            |_| true,
+            |target, node| {
+                all.push((*target, *node));
+            },
+        );
         all
     }
 

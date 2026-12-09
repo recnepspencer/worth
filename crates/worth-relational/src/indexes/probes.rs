@@ -94,9 +94,10 @@ impl IndexSet {
         aspect: SchemaAspectId,
         point: &Value,
     ) -> Result<Option<Vec<EntityId>>, Error> {
-        match self.slot(schema, |decl| {
-            matches!(decl, IndexDecl::Interval { aspect: a, .. } if *a == aspect)
-        }) {
+        match self.slot(
+            schema,
+            |decl| matches!(decl, IndexDecl::Interval { aspect: a, .. } if *a == aspect),
+        ) {
             Some(IndexSlot::Interval(index)) => index.stab(point).map(Some),
             _ => Ok(None),
         }

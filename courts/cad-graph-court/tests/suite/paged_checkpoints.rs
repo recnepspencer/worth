@@ -305,6 +305,9 @@ fn decoded_nodes_stay_within_a_quarter_of_a_tight_envelope_and_warm_reads_load_f
         most = most.max(reader.decoded_bytes());
     }
     println!("decoded bytes peaked at {most} of a {budget}-byte budget");
-    assert!(most <= budget, "decoded nodes held {most} bytes past {budget}");
+    assert!(
+        most <= budget,
+        "decoded nodes held {most} bytes past {budget}"
+    );
     assert!(most > 0, "no decoded node was kept");
 }

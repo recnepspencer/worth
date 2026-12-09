@@ -27,7 +27,9 @@ impl MembershipClosure {
             return Ok(built);
         }
         let mut edges = Vec::new();
-        home.scan(&memberships(), |key, _| edges.push((key.entity(), key.item())))?;
+        home.scan(&memberships(), |key, _| {
+            edges.push((key.entity(), key.item()))
+        })?;
         Ok(self.0.get_or_init(|| ClosureIndex::from_edges(edges)))
     }
 

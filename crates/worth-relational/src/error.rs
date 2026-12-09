@@ -108,6 +108,11 @@ pub enum Error {
     EffectState {
         effect: u64,
     },
+    /// A provider report is pinned to another home, branch incarnation or
+    /// effect than the ledger row it would settle.
+    EffectPinMismatch {
+        effect: u64,
+    },
     /// A gesture is open on the branch.
     GestureActive(BranchId),
     /// The operation needs a gesture branch.
@@ -132,9 +137,13 @@ pub enum Error {
     /// A derived output producer refused.
     Producer(String),
     /// A precondition the action stated about `entity` no longer holds.
-    ExpectationFailed { entity: EntityId },
+    ExpectationFailed {
+        entity: EntityId,
+    },
     /// Effects were declared on a memory-only branch or an open gesture.
-    EffectPosture { branch: BranchId },
+    EffectPosture {
+        branch: BranchId,
+    },
     /// The home's single writer was poisoned by a panic or by a WAL append
     /// whose outcome is unknown.
     Poisoned,
@@ -175,6 +184,7 @@ impl fmt::Display for Error {
             Self::EffectAlreadySent { effect } => write!(f, "effect {effect} already left the home; undo cannot unsend it, so revert with a compensating commit"),
             Self::StaleClaim { effect } => write!(f, "the claim on effect {effect} was superseded or names a dead incarnation; discard the late result"),
             Self::EffectState { effect } => write!(f, "effect {effect} is not in a state this transition starts from"),
+            Self::EffectPinMismatch { effect } => write!(f, "the report for effect {effect} is pinned to another home, branch incarnation or effect; deliver it to the home that enqueued it"),
             Self::GestureActive(b) => write!(f, "branch {} has an open gesture; adopt or cancel it first", b.get()),
             Self::NotAGesture(b) => write!(f, "branch {} is not a gesture branch", b.get()),
             Self::MainBranch => f.write_str("`main` cannot be deleted or re-created"),

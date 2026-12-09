@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use worth_id::{BranchId, CommitId, Stamp};
 use worth_value::encode_column;
 
+use super::probes::probes_hold;
 use super::record::{Advance, RootDelta};
 use super::root::DbRoot;
 use super::seal::Prepared;
@@ -136,8 +137,14 @@ pub(crate) fn admit(
         }
     }
     let RootDelta::Commit(record) = &delta else {
-        if !prepared.reads.is_empty() {
+        if !prepared.reads.is_empty() || !prepared.probes.0.is_empty() {
             branch_reads_hold(now, prepared.branch, &prepared.seen, &prepared.reads)?;
+            let head = now.head(prepared.branch)?;
+            probes_hold(
+                &prepared.probes.1,
+                &prepared.probes.0,
+                &head.snapshot.indexes,
+            )?;
         }
         return Ok(Some((delta, None)));
     };
@@ -166,6 +173,13 @@ pub(crate) fn admit(
             Err(Error::Conflict(ConflictReason::WriteWrite))
         }
         Err(refused) => Err(refused),
-        Ok(()) => Ok(Some((delta, None))),
+        Ok(()) => {
+            probes_hold(
+                &prepared.probes.1,
+                &prepared.probes.0,
+                &head.snapshot.indexes,
+            )?;
+            Ok(Some((delta, None)))
+        }
     }
 }

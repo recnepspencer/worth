@@ -160,7 +160,9 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
     /// protected as `sharing` says. An undecodable row protects fully.
     pub(crate) fn protection(&self, branch: BranchId, sharing: Sharing) -> BranchProtection {
         match self.noted(self.home.row(&protection_key(branch))) {
-            Some(fields) => self.noted(protection_of(&fields).map(Some)).unwrap_or(FULLY),
+            Some(fields) => self
+                .noted(protection_of(&fields).map(Some))
+                .unwrap_or(FULLY),
             None => match sharing {
                 Sharing::Private => BranchProtection::open(),
                 Sharing::Shared(protection) => protection,

@@ -81,7 +81,7 @@ fn cancel_effects(
 }
 
 impl Home {
-    fn moved(
+    pub(super) fn moved(
         &self,
         delta: impl FnOnce(&DbRoot) -> Result<RootDelta, Error>,
     ) -> Result<Receipt, Error> {

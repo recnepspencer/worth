@@ -129,11 +129,13 @@ impl MultikeySlot {
             return Ok(Vec::new());
         };
         let mut numbers = BTreeSet::new();
-        self.postings
-            .tree()
-            .visit((low, 0)..=(high, u64::MAX), |_| true, |(_, number), ()| {
+        self.postings.tree().visit(
+            (low, 0)..=(high, u64::MAX),
+            |_| true,
+            |(_, number), ()| {
                 numbers.insert(*number);
-            })?;
+            },
+        )?;
         self.entities_of(numbers)
     }
 }

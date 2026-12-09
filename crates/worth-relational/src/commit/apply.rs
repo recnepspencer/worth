@@ -270,6 +270,10 @@ fn apply_home(
             intent: intent.clone(),
             origin: origin.0,
             origin_clock: origin.1,
+            origin_incarnation: root
+                .branches
+                .get(&origin.0)
+                .map_or(root.incarnation, |reference| reference.incarnation),
             state: EffectState::Pending,
             claims: 0,
             dispatchable: true,

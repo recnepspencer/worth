@@ -5,7 +5,7 @@
 //! times the rows too.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::{fs, hint};
 
 use cad_graph_court::{allocations_during, clock, config, reader, Allocated, READER, SCOPE};
@@ -13,7 +13,7 @@ use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{AspectDecl, DurabilityPolicy, Home, Schema, MAIN};
 use worth_store::FsMedia;
-use worth_value::Value;
+use worth_value::{Clock, SystemClock, Value};
 
 const CELL: TableId = TableId::new(50);
 const VALUE: SchemaAspectId = SchemaAspectId::new(50);
@@ -77,13 +77,14 @@ fn cold_home(name: &str, rows: u64) -> (Home, EntityId) {
 fn warm_read_cost(home: &Home, cell: EntityId) -> (Allocated, Duration) {
     let view = home.view(MAIN, READER).unwrap();
     assert!(view.get(cell, VALUE).unwrap().is_some(), "the warm-up read");
-    let started = Instant::now();
+    let monotonic = SystemClock::new();
+    let started = monotonic.monotonic();
     let ((), allocated) = allocations_during(|| {
         for _ in 0..READS {
             hint::black_box(view.get(hint::black_box(cell), VALUE).unwrap());
         }
     });
-    let elapsed = started.elapsed() / READS;
+    let elapsed = monotonic.monotonic().saturating_duration_since(started) / READS;
     let per_read = Allocated {
         count: allocated.count / u64::from(READS),
         bytes: allocated.bytes / u64::from(READS),
@@ -106,14 +107,20 @@ fn a_warm_point_read_after_a_cold_reopen_allocates_little_and_holds_flat_at_ten_
         large_allocs.bytes,
         large_time
     );
-    assert!(large_allocs.count < 10, "a warm read allocated {large_allocs:?}");
+    assert!(
+        large_allocs.count < 10,
+        "a warm read allocated {large_allocs:?}"
+    );
     assert!(
         large_allocs.count * 4 <= small_allocs.count * 5,
         "warm read allocations grew with the rows: {small_allocs:?} vs {large_allocs:?}"
     );
     // Wall time only binds an optimized build.
     if !cfg!(debug_assertions) {
-        assert!(large_time < Duration::from_micros(5), "a warm read took {large_time:?}");
+        assert!(
+            large_time < Duration::from_micros(5),
+            "a warm read took {large_time:?}"
+        );
         assert!(
             large_time.as_nanos() * 4 <= small_time.as_nanos() * 5 + 400,
             "warm read time grew with the rows: {small_time:?} vs {large_time:?}"

@@ -55,7 +55,9 @@ pub(crate) fn discover_affected_scopes(tx: &mut Tx) -> Result<BTreeSet<ScopeKey>
     let mut opened = BTreeSet::new();
     let mut entities = BTreeSet::new();
     for change in &changes {
-        if change.key.scope() != Scope::Branch || change.key.cluster() == SystemCluster::Directory.id() {
+        if change.key.scope() != Scope::Branch
+            || change.key.cluster() == SystemCluster::Directory.id()
+        {
             continue;
         }
         entities.insert(change.key.entity());

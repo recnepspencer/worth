@@ -57,10 +57,10 @@ pub(crate) fn settle_derived(
         return Ok(None);
     }
     let base = tx.rows.base().clone();
-    let mut state =
-        tx.base
-            .derived
-            .state_at(&schema, tx.branch, tx.reference.head, &base)?;
+    let mut state = tx
+        .base
+        .derived
+        .state_at(&schema, tx.branch, tx.reference.head, &base)?;
     let clock = tx.reference.clock + 1;
     // One phase per round of outputs; a chain of outputs settles within one
     // round per declaration, so more rounds mean outputs that never settle.

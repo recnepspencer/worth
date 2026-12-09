@@ -23,10 +23,10 @@ type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
 ///
 /// A read that has to wait, or that hit a page the store could not load,
 /// is returned with `?` and the graph settles or refuses for it; a
-/// producer refuses its own inputs with [`ProduceError::refused`], which
+/// producer refuses its own inputs with [`Unproduced::refused`], which
 /// refuses the commit with [`Error::Producer`](crate::Error::Producer).
 #[derive(Debug)]
-pub struct ProduceError(Fault);
+pub struct Unproduced(Fault);
 
 #[derive(Debug)]
 enum Fault {
@@ -34,13 +34,13 @@ enum Fault {
     Refused(String),
 }
 
-impl ProduceError {
+impl Unproduced {
     /// The producer declines the inputs it read, for `reason`.
     pub fn refused(reason: impl Into<String>) -> Self {
         Self(Fault::Refused(reason.into()))
     }
 
-    /// The output this error stands for: a refusal is an output the commit
+    /// The output this stands for: a refusal is an output the commit
     /// refuses; a pending read is the graph's to resolve.
     pub(crate) fn into_output(self) -> Result<Produced, Pending> {
         match self.0 {
@@ -50,7 +50,7 @@ impl ProduceError {
     }
 }
 
-impl From<Pending> for ProduceError {
+impl From<Pending> for Unproduced {
     fn from(pending: Pending) -> Self {
         Self(Fault::Pending(pending))
     }
@@ -68,17 +68,17 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     }
 
     /// Where `entity` lives on the branch, or `None` if it does not exist.
-    fn placement(&mut self, entity: EntityId) -> Result<Option<Placement>, ProduceError> {
+    fn placement(&mut self, entity: EntityId) -> Result<Option<Placement>, Unproduced> {
         let row = self
             .reads
             .row(self.source, &directory_key(entity), AspectMask::ALL)?;
         row.map(|row| Placement::decode(row.cell()))
             .transpose()
-            .map_err(|_| ProduceError::refused("an entity directory row does not decode"))
+            .map_err(|_| Unproduced::refused("an entity directory row does not decode"))
     }
 
     /// Whether `entity` exists on the branch.
-    pub fn exists(&mut self, entity: EntityId) -> Result<bool, ProduceError> {
+    pub fn exists(&mut self, entity: EntityId) -> Result<bool, Unproduced> {
         Ok(self.placement(entity)?.is_some())
     }
 
@@ -90,7 +90,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
-    ) -> Result<Option<Arc<[Value]>>, ProduceError> {
+    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
         let Some(placement) = self.placement(entity)? else {
             return Ok(None);
         };
@@ -109,7 +109,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         entity: EntityId,
         aspect: SchemaAspectId,
         field: usize,
-    ) -> Result<Option<EntityId>, ProduceError> {
+    ) -> Result<Option<EntityId>, Unproduced> {
         Ok(self
             .get(entity, aspect)?
             .and_then(|fields| match fields.get(field) {
@@ -128,9 +128,11 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         cluster: u64,
         aspect: SchemaAspectId,
         mut each: impl FnMut(EntityId, &[Value]),
-    ) -> Result<u64, ProduceError> {
+    ) -> Result<u64, Unproduced> {
         if cluster >= RESERVED_CLUSTERS {
-            return Err(ProduceError::refused("relational's own clusters are not scanned"));
+            return Err(Unproduced::refused(
+                "relational's own clusters are not scanned",
+            ));
         }
         let range = RowKey::cluster_range(Scope::Branch, cluster);
         let mut matched = 0;

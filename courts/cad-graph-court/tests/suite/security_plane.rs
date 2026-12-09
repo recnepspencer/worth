@@ -42,7 +42,12 @@ fn branch_grant(rights: &[Ability]) -> Grant {
 }
 
 /// Bob writes `value` to `item` on `branch` as himself.
-fn bob_writes(home: &Home, branch: worth_id::BranchId, item: EntityId, value: i64) -> Result<(), Error> {
+fn bob_writes(
+    home: &Home,
+    branch: worth_id::BranchId,
+    item: EntityId,
+    value: i64,
+) -> Result<(), Error> {
     let mut tx = home.begin_as(branch, BOB)?;
     tx.put(item, VALUE, vec![Value::Int(value)])?;
     home.commit(tx).into_result().map(|_| ())
@@ -102,7 +107,12 @@ fn a_fork_receives_its_sources_branch_grants_clamped_to_the_ceiling() {
         bob_writes(&home, read_only, item, 1).is_err(),
         "a read-only ceiling still let Bob write"
     );
-    assert!(home.view(read_only, BOB).unwrap().get(item, VALUE).unwrap().is_some());
+    assert!(home
+        .view(read_only, BOB)
+        .unwrap()
+        .get(item, VALUE)
+        .unwrap()
+        .is_some());
 
     home.act(MAIN, |tx| tx.revoke(GrantTarget::Branch(MAIN), BOB_GRANT))
         .unwrap();
@@ -119,11 +129,15 @@ fn every_flag_of_a_branch_protection_survives_a_checkpoint_and_reopen() {
     let branch = {
         let home = open(&disk);
         let branch = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
-        home.set_sharing(branch, Sharing::Shared(protection)).unwrap();
+        home.set_sharing(branch, Sharing::Shared(protection))
+            .unwrap();
         home.checkpoint().unwrap();
         branch
     };
     let home = open(&disk);
     assert_eq!(home.protection(branch).unwrap(), protection);
-    assert!(home.delete_branch(branch).is_err(), "forbid_delete was lost");
+    assert!(
+        home.delete_branch(branch).is_err(),
+        "forbid_delete was lost"
+    );
 }

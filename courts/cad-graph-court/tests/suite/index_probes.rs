@@ -44,16 +44,27 @@ fn probe_schema() -> Schema {
     Schema::builder()
         .table(DOC)
         .aspect(AspectDecl::fields(TAGS, DOC, &[open; 3]))
-        .aspect(AspectDecl::fields(GUARDED, DOC, &[open, FieldPolicy::Sensitive]))
+        .aspect(AspectDecl::fields(
+            GUARDED,
+            DOC,
+            &[open, FieldPolicy::Sensitive],
+        ))
         .aspect(AspectDecl::fields(SPAN, DOC, &[open; 2]))
         .aspect(AspectDecl::fields(BODY, DOC, &[open]))
         .aspect(AspectDecl::fields(TEXT, DOC, &[open]))
         .index(IndexDecl::Multikey { aspect: TAGS })
         .index(IndexDecl::Multikey { aspect: GUARDED })
-        .index(IndexDecl::Interval { aspect: SPAN, low: 0, high: 1 })
+        .index(IndexDecl::Interval {
+            aspect: SPAN,
+            low: 0,
+            high: 1,
+        })
         .index(IndexDecl::Multikey { aspect: BODY })
         .extract(BODY, Extractor::new(split_blob))
-        .index(IndexDecl::Text { aspect: TEXT, field: 0 })
+        .index(IndexDecl::Text {
+            aspect: TEXT,
+            field: 0,
+        })
         .build()
         .expect("the probe schema is valid")
 }
@@ -68,7 +79,12 @@ fn text(value: &str) -> Value {
     Value::Text(value.to_owned())
 }
 
-fn doc(tx: &mut Tx, scope: ScopeKey, aspect: SchemaAspectId, fields: Vec<Value>) -> Result<EntityId, Error> {
+fn doc(
+    tx: &mut Tx,
+    scope: ScopeKey,
+    aspect: SchemaAspectId,
+    fields: Vec<Value>,
+) -> Result<EntityId, Error> {
     let doc = tx.create(DOC, 1, scope)?;
     tx.put(doc, aspect, fields)?;
     Ok(doc)
@@ -80,12 +96,37 @@ fn multikey_probes_narrow_to_posting_lists_and_never_answer_hidden_rows() {
     let (docs, _) = home
         .act(MAIN, |tx| {
             reader(tx)?;
-            let red_big = doc(tx, SCOPE, TAGS, vec![text("red"), text("big"), Value::Int(12)])?;
-            let red = doc(tx, SCOPE, TAGS, vec![text("red"), text("small"), Value::Int(30)])?;
-            let blue_big = doc(tx, SCOPE, TAGS, vec![text("blue"), text("big"), Value::Int(15)])?;
-            let hidden = doc(tx, ELSEWHERE, TAGS, vec![text("red"), text("big"), Value::Int(14)])?;
+            let red_big = doc(
+                tx,
+                SCOPE,
+                TAGS,
+                vec![text("red"), text("big"), Value::Int(12)],
+            )?;
+            let red = doc(
+                tx,
+                SCOPE,
+                TAGS,
+                vec![text("red"), text("small"), Value::Int(30)],
+            )?;
+            let blue_big = doc(
+                tx,
+                SCOPE,
+                TAGS,
+                vec![text("blue"), text("big"), Value::Int(15)],
+            )?;
+            let hidden = doc(
+                tx,
+                ELSEWHERE,
+                TAGS,
+                vec![text("red"), text("big"), Value::Int(14)],
+            )?;
             for at in 0..50 {
-                doc(tx, SCOPE, TAGS, vec![text("grey"), text("filler"), Value::Int(100 + at)])?;
+                doc(
+                    tx,
+                    SCOPE,
+                    TAGS,
+                    vec![text("grey"), text("filler"), Value::Int(100 + at)],
+                )?;
             }
             Ok([red_big, red, blue_big, hidden])
         })
@@ -97,9 +138,15 @@ fn multikey_probes_narrow_to_posting_lists_and_never_answer_hidden_rows() {
         entities
     };
 
-    assert_eq!(view.probe_exact(TAGS, &text("red")).unwrap(), sorted(vec![red_big, red]));
+    assert_eq!(
+        view.probe_exact(TAGS, &text("red")).unwrap(),
+        sorted(vec![red_big, red])
+    );
     let projected = view.rows_projected();
-    assert_eq!(projected, 3, "the probe projected only red's three postings");
+    assert_eq!(
+        projected, 3,
+        "the probe projected only red's three postings"
+    );
     assert_eq!(
         view.probe_and(TAGS, &[text("big"), text("red")]).unwrap(),
         vec![red_big]
@@ -109,10 +156,14 @@ fn multikey_probes_narrow_to_posting_lists_and_never_answer_hidden_rows() {
         sorted(vec![red, blue_big])
     );
     assert_eq!(
-        view.probe_range(TAGS, &Value::Int(10), &Value::Int(20)).unwrap(),
+        view.probe_range(TAGS, &Value::Int(10), &Value::Int(20))
+            .unwrap(),
         sorted(vec![red_big, blue_big])
     );
-    assert!(view.probe_and(TAGS, &[text("red"), text("absent")]).unwrap().is_empty());
+    assert!(view
+        .probe_and(TAGS, &[text("red"), text("absent")])
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -127,9 +178,14 @@ fn a_multikey_index_over_a_sensitive_field_answers_only_from_disclosed_keys() {
         })
         .unwrap();
     let view = home.view(MAIN, READER).unwrap();
-    assert_eq!(view.probe_exact(GUARDED, &text("open")).unwrap(), vec![open_hit]);
+    assert_eq!(
+        view.probe_exact(GUARDED, &text("open")).unwrap(),
+        vec![open_hit]
+    );
     assert!(
-        view.probe_exact(GUARDED, &text("classified")).unwrap().is_empty(),
+        view.probe_exact(GUARDED, &text("classified"))
+            .unwrap()
+            .is_empty(),
         "a key only a withheld field holds was answered"
     );
     assert_eq!(
@@ -149,7 +205,9 @@ fn an_interval_index_answers_stabbing_points_across_a_cold_reopen() {
                 reader(tx)?;
                 [(0, 10), (5, 15), (20, 30)]
                     .into_iter()
-                    .map(|(low, high)| doc(tx, SCOPE, SPAN, vec![Value::Int(low), Value::Int(high)]))
+                    .map(|(low, high)| {
+                        doc(tx, SCOPE, SPAN, vec![Value::Int(low), Value::Int(high)])
+                    })
                     .collect::<Result<Vec<_>, _>>()
             })
             .unwrap();
@@ -185,20 +243,33 @@ fn an_extractor_posts_the_keys_it_reads_from_a_blob_field() {
     let (docs, _) = home
         .act(MAIN, |tx| {
             reader(tx)?;
-            Ok([doc(tx, SCOPE, BODY, vec![first])?, doc(tx, SCOPE, BODY, vec![second])?])
+            Ok([
+                doc(tx, SCOPE, BODY, vec![first])?,
+                doc(tx, SCOPE, BODY, vec![second])?,
+            ])
         })
         .unwrap();
     let view = home.view(MAIN, READER).unwrap();
     let mut both = docs.to_vec();
     both.sort_unstable();
     assert_eq!(view.probe_exact(BODY, &text("beta")).unwrap(), both);
-    assert_eq!(view.probe_exact(BODY, &text("gamma")).unwrap(), vec![docs[1]]);
+    assert_eq!(
+        view.probe_exact(BODY, &text("gamma")).unwrap(),
+        vec![docs[1]]
+    );
 
     let replaced = blob(&home, b"delta");
-    home.act(MAIN, |tx| tx.put(docs[1], BODY, vec![replaced])).unwrap();
+    home.act(MAIN, |tx| tx.put(docs[1], BODY, vec![replaced]))
+        .unwrap();
     let view = home.view(MAIN, READER).unwrap();
-    assert_eq!(view.probe_exact(BODY, &text("beta")).unwrap(), vec![docs[0]]);
-    assert_eq!(view.probe_exact(BODY, &text("delta")).unwrap(), vec![docs[1]]);
+    assert_eq!(
+        view.probe_exact(BODY, &text("beta")).unwrap(),
+        vec![docs[0]]
+    );
+    assert_eq!(
+        view.probe_exact(BODY, &text("delta")).unwrap(),
+        vec![docs[1]]
+    );
 }
 
 #[test]
@@ -221,18 +292,32 @@ fn a_paged_text_corpus_reopens_cold_with_its_ranking_and_no_reindexing() {
             Ok(())
         })
         .unwrap();
-        let ranked = home.view(MAIN, READER).unwrap().rank(TEXT, &["comet"], 5).unwrap();
+        let ranked = home
+            .view(MAIN, READER)
+            .unwrap()
+            .rank(TEXT, &["comet"], 5)
+            .unwrap();
         home.checkpoint().unwrap();
         ranked
     };
     let home = open(&disk);
     let before = home.tree_loads().unwrap();
-    let reopened = home.view(MAIN, READER).unwrap().rank(TEXT, &["comet"], 5).unwrap();
+    let reopened = home
+        .view(MAIN, READER)
+        .unwrap()
+        .rank(TEXT, &["comet"], 5)
+        .unwrap();
     let loads = home.tree_loads().unwrap() - before;
     println!("cold BM25 rank over {DOCS} documents loaded {loads} tree nodes");
-    assert_eq!(reopened, ranked, "the cold corpus ranks as the live one did");
+    assert_eq!(
+        reopened, ranked,
+        "the cold corpus ranks as the live one did"
+    );
     assert_eq!(reopened.len(), 5);
-    assert!(loads < 200, "ranking a cold corpus loaded {loads} nodes: it was re-indexed");
+    assert!(
+        loads < 200,
+        "ranking a cold corpus loaded {loads} nodes: it was re-indexed"
+    );
 }
 
 #[test]
@@ -256,7 +341,13 @@ fn nested_group_membership_grants_through_the_closure_and_revokes_with_its_edge(
             doc(tx, SCOPE, TAGS, vec![text("a"), text("b"), text("c")])
         })
         .unwrap();
-    let sees = |home: &Home| home.view(MAIN, MEMBER).unwrap().get(row, TAGS).unwrap().is_some();
+    let sees = |home: &Home| {
+        home.view(MAIN, MEMBER)
+            .unwrap()
+            .get(row, TAGS)
+            .unwrap()
+            .is_some()
+    };
     assert!(sees(&home), "a member of a member of the grantee reads");
     home.act(MAIN, |tx| tx.remove_member(TEAM, ORG)).unwrap();
     assert!(!sees(&home), "the removed edge still granted");

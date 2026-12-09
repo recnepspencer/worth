@@ -7,6 +7,7 @@ mod apply;
 mod expect;
 mod feed;
 mod fence;
+mod probes;
 mod record;
 mod root;
 mod seal;

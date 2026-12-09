@@ -24,7 +24,7 @@ mod reads;
 mod settle;
 mod state;
 
-pub use reads::{DerivedReads, ProduceError};
+pub use reads::{DerivedReads, Unproduced};
 pub use settle::DerivedReport;
 
 pub(crate) use checkpoint::{put_heads, repointed, take_heads, HeadWire};

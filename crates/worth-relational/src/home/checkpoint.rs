@@ -18,8 +18,8 @@ use worth_value::{
 };
 
 use super::Home;
-use crate::constraints::MembershipClosure;
 use crate::commit::{sharing_fields, sharing_of, DbRoot};
+use crate::constraints::MembershipClosure;
 use crate::derived::{put_heads, repointed, take_heads, DerivedHeads, HeadWire};
 use crate::git::{BranchRef, CommitGraph, DurabilityPolicy};
 use crate::pages::{

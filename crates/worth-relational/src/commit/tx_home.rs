@@ -128,13 +128,24 @@ impl Tx {
 
     /// Defines or redefines a schedule on this branch. Redefinition moves
     /// its generation, so its frontier restarts from the next activation.
+    /// The defining principal is stored with it, and every firing runs
+    /// under that principal's rights as they stand when it fires.
     pub fn define_schedule(&mut self, spec: ScheduleSpec) -> Result<(), Error> {
         let key = schedule_key(spec.id());
         let generation = match self.rows.get(&key)? {
             Some(old) => Definition::decode(spec.id(), &old)?.generation + 1,
             None => 1,
         };
-        self.rows.put(key, Definition { spec, generation }.cell())
+        let actor = self.actor.map(|audience| audience.principal());
+        self.rows.put(
+            key,
+            Definition {
+                spec,
+                generation,
+                actor,
+            }
+            .cell(),
+        )
     }
 
     pub fn remove_schedule(&mut self, schedule: EntityId) -> Result<(), Error> {

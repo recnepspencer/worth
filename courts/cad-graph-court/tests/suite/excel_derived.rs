@@ -12,7 +12,7 @@ use cad_graph_court::{allocations_during, clock, config, reader, READER, SCOPE};
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, Home, ProduceError, Receipt, Schema, Tx,
+    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, Home, Receipt, Schema, Tx, Unproduced,
     MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
@@ -34,7 +34,7 @@ const UPSTREAM: SchemaAspectId = SchemaAspectId::new(46);
 const STAGED: SchemaAspectId = SchemaAspectId::new(47);
 
 type Calls = Arc<AtomicUsize>;
-type Formula = fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<i64, ProduceError>;
+type Formula = fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<i64, Unproduced>;
 
 fn int(value: i64) -> Vec<Value> {
     vec![Value::Int(value)]
@@ -85,12 +85,19 @@ fn home(schema: Schema, disk: &RamDisk) -> Home {
 }
 
 /// Runs `action` on `MAIN` and answers the receipt.
-fn edit(home: &Home, action: impl FnOnce(&mut Tx) -> Result<(), worth_relational::Error>) -> Receipt {
+fn edit(
+    home: &Home,
+    action: impl FnOnce(&mut Tx) -> Result<(), worth_relational::Error>,
+) -> Receipt {
     home.act(MAIN, action).expect("the edit commits").1
 }
 
 fn shown(home: &Home, entity: EntityId, aspect: SchemaAspectId) -> i64 {
-    let row = home.view(MAIN, READER).unwrap().get(entity, aspect).unwrap();
+    let row = home
+        .view(MAIN, READER)
+        .unwrap()
+        .get(entity, aspect)
+        .unwrap();
     row.map_or(0, |row| match row.fields()[0].value() {
         Some(Value::Int(value)) => *value,
         _ => 0,
@@ -104,7 +111,7 @@ fn cell(tx: &mut Tx, cluster: u64, value: i64) -> Result<EntityId, worth_relatio
 }
 
 /// `RESULT = TARGET->VALUE`.
-fn chase(reads: &mut DerivedReads<'_, '_>, formula: EntityId) -> Result<i64, ProduceError> {
+fn chase(reads: &mut DerivedReads<'_, '_>, formula: EntityId) -> Result<i64, Unproduced> {
     match reads.follow(formula, TARGET, 0)? {
         Some(cell) => Ok(int_of(reads.get(cell, VALUE)?)),
         None => Ok(0),
@@ -134,26 +141,39 @@ fn a_pointer_chase_reevaluates_only_for_the_cell_it_points_at() {
 
     let pointed = edit(&home, |tx| tx.put(b, VALUE, int(8)));
     println!("pointer chase, pointed-at edit: {:?}", pointed.derived());
-    assert_eq!((calls.load(Ordering::SeqCst), pointed.derived().evaluated), (1, 1));
+    assert_eq!(
+        (calls.load(Ordering::SeqCst), pointed.derived().evaluated),
+        (1, 1)
+    );
     assert_eq!(shown(&home, formula, RESULT), 8);
 
     // Repointing moves the dependency: B no longer matters, C does.
     edit(&home, |tx| tx.put(formula, TARGET, vec![Value::Entity(c)]));
     assert_eq!(shown(&home, formula, RESULT), 12);
     calls.store(0, Ordering::SeqCst);
-    assert_eq!(edit(&home, |tx| tx.put(b, VALUE, int(9))).derived().evaluated, 0);
-    assert_eq!(edit(&home, |tx| tx.put(c, VALUE, int(13))).derived().evaluated, 1);
+    assert_eq!(
+        edit(&home, |tx| tx.put(b, VALUE, int(9)))
+            .derived()
+            .evaluated,
+        0
+    );
+    assert_eq!(
+        edit(&home, |tx| tx.put(c, VALUE, int(13)))
+            .derived()
+            .evaluated,
+        1
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(shown(&home, formula, RESULT), 13);
 }
 
 /// `RESULT = sign(TARGET->VALUE)`: most edits recompute it equal.
-fn sign(reads: &mut DerivedReads<'_, '_>, formula: EntityId) -> Result<i64, ProduceError> {
+fn sign(reads: &mut DerivedReads<'_, '_>, formula: EntityId) -> Result<i64, Unproduced> {
     Ok(chase(reads, formula)?.signum())
 }
 
 /// `STAGED = UPSTREAM->RESULT * 100`, reading another output.
-fn scaled(reads: &mut DerivedReads<'_, '_>, stage: EntityId) -> Result<i64, ProduceError> {
+fn scaled(reads: &mut DerivedReads<'_, '_>, stage: EntityId) -> Result<i64, Unproduced> {
     match reads.follow(stage, UPSTREAM, 0)? {
         Some(formula) => Ok(int_of(reads.get(formula, RESULT)?) * 100),
         None => Ok(0),
@@ -190,13 +210,16 @@ fn a_three_hop_chain_stops_where_the_middle_output_recomputes_equal() {
 
     let through = edit(&home, |tx| tx.put(a, VALUE, int(-6)));
     println!("three-hop chain, change through: {:?}", through.derived());
-    assert_eq!((middle.load(Ordering::SeqCst), last.load(Ordering::SeqCst)), (2, 1));
+    assert_eq!(
+        (middle.load(Ordering::SeqCst), last.load(Ordering::SeqCst)),
+        (2, 1)
+    );
     assert_eq!(through.derived().evaluated, 2);
     assert_eq!(shown(&home, stage, STAGED), -100);
 }
 
 /// `RESULT = if FLAG { TARGET->VALUE } else { OTHER->VALUE }`.
-fn switch(reads: &mut DerivedReads<'_, '_>, formula: EntityId) -> Result<i64, ProduceError> {
+fn switch(reads: &mut DerivedReads<'_, '_>, formula: EntityId) -> Result<i64, Unproduced> {
     let flag = int_of(reads.get(formula, FLAG)?) != 0;
     let pointer = if flag { TARGET } else { OTHER };
     match reads.follow(formula, pointer, 0)? {
@@ -224,12 +247,19 @@ fn switching_branches_to_an_equal_value_cuts_off_and_moves_the_dependencies() {
 
     let switched = edit(&home, |tx| tx.put(formula, FLAG, int(0)));
     println!("branch switch, X == Y: {:?}", switched.derived());
-    assert_eq!((switched.derived().evaluated, switched.derived().cut_off), (1, 1));
+    assert_eq!(
+        (switched.derived().evaluated, switched.derived().cut_off),
+        (1, 1)
+    );
     assert_eq!(shown(&home, formula, RESULT), 4);
 
     let old = edit(&home, |tx| tx.put(x, VALUE, int(40)));
     println!("branch switch, edit old X: {:?}", old.derived());
-    assert_eq!(old.derived().evaluated, 0, "X, no longer read, re-ran the formula");
+    assert_eq!(
+        old.derived().evaluated,
+        0,
+        "X, no longer read, re-ran the formula"
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     let new = edit(&home, |tx| tx.put(y, VALUE, int(41)));
@@ -239,7 +269,7 @@ fn switching_branches_to_an_equal_value_cuts_off_and_moves_the_dependencies() {
 }
 
 /// `RESULT = sum of VALUE over the cluster TARGET->VALUE names`.
-fn cluster_sum(reads: &mut DerivedReads<'_, '_>, formula: EntityId) -> Result<i64, ProduceError> {
+fn cluster_sum(reads: &mut DerivedReads<'_, '_>, formula: EntityId) -> Result<i64, Unproduced> {
     let cluster = int_of(reads.get(formula, FLAG)?) as u64;
     let mut sum = 0;
     reads.scan_cluster(cluster, VALUE, |_, fields| {
@@ -280,7 +310,12 @@ fn summed_cluster(rows: i64, calls: &Calls) -> (Home, EntityId, EntityId, Entity
         (formula, inside, outside)
     };
     calls.store(0, Ordering::SeqCst);
-    (home(sheet((calls, cluster_sum), None), &disk), formula, inside, outside)
+    (
+        home(sheet((calls, cluster_sum), None), &disk),
+        formula,
+        inside,
+        outside,
+    )
 }
 
 #[test]
@@ -301,7 +336,11 @@ fn a_cluster_scan_over_sixty_five_thousand_rows_ignores_other_clusters_after_a_c
         allocated.count,
         small_allocated.count
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 0, "a cold reopen or an unrelated edit ran the scan");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "a cold reopen or an unrelated edit ran the scan"
+    );
     assert_eq!(unrelated.derived().evaluated, 0);
     assert_eq!(unrelated.derived().range_checks, 0);
     assert!(
@@ -313,7 +352,10 @@ fn a_cluster_scan_over_sixty_five_thousand_rows_ignores_other_clusters_after_a_c
 
     let summed = edit(&home, |tx| tx.put(inside, VALUE, int(2)));
     println!("cluster scan: in-cluster edit {:?}", summed.derived());
-    assert_eq!((calls.load(Ordering::SeqCst), summed.derived().evaluated), (1, 1));
+    assert_eq!(
+        (calls.load(Ordering::SeqCst), summed.derived().evaluated),
+        (1, 1)
+    );
     assert_eq!(shown(&home, formula, RESULT), ROWS + 1);
 }
 
@@ -333,6 +375,9 @@ fn rewriting_a_field_with_its_own_value_commits_no_change_and_runs_no_producer()
     calls.store(0, Ordering::SeqCst);
     let receipt = edit(&home, |tx| tx.put(b, VALUE, int(7)));
     assert!(!receipt.changed(), "a same-value write moved the head");
-    assert_eq!((calls.load(Ordering::SeqCst), receipt.derived().evaluated), (0, 0));
+    assert_eq!(
+        (calls.load(Ordering::SeqCst), receipt.derived().evaluated),
+        (0, 0)
+    );
     assert_eq!(shown(&home, formula, RESULT), 7);
 }

@@ -104,9 +104,13 @@ impl Tx {
         let mut hash = Sha256::new();
         for expectation in &self.expectations {
             let (tag, fields) = match expectation {
-                Expectation::Stamp { entity, stamp } => {
-                    (0u8, vec![Value::Entity(*entity), stamp.map_or(Value::Bool(false), Value::Stamp)])
-                }
+                Expectation::Stamp { entity, stamp } => (
+                    0u8,
+                    vec![
+                        Value::Entity(*entity),
+                        stamp.map_or(Value::Bool(false), Value::Stamp),
+                    ],
+                ),
                 Expectation::Field {
                     entity,
                     aspect,

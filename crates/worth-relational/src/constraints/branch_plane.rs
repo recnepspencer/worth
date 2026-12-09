@@ -52,7 +52,9 @@ impl ForkGrantCeiling {
                 let kept: Vec<Ability> = Ability::ALL
                     .iter()
                     .copied()
-                    .filter(|ability| grant.rights().contains(*ability) && self.0.contains(*ability))
+                    .filter(|ability| {
+                        grant.rights().contains(*ability) && self.0.contains(*ability)
+                    })
                     .collect();
                 if kept.is_empty() {
                     return None;
@@ -121,7 +123,9 @@ pub(crate) fn protection_of(fields: &[Value]) -> Result<BranchProtection, Error>
         .iter()
         .zip(builders)
         .filter(|(on, _)| **on)
-        .fold(BranchProtection::open(), |protection, (_, set)| set(protection)))
+        .fold(BranchProtection::open(), |protection, (_, set)| {
+            set(protection)
+        }))
 }
 
 /// The home writes that give fork `to` the security plane of `from`.
@@ -134,22 +138,31 @@ pub(crate) fn fork_plane(
     let source = GrantTarget::Branch(from);
     let mut grants = Vec::new();
     let mut undecodable = None;
-    home.scan(&grant_key(source, NO_ITEM).items_range(), |_, row| {
-        match decode_grant(source, row.cell()) {
+    home.scan(
+        &grant_key(source, NO_ITEM).items_range(),
+        |_, row| match decode_grant(source, row.cell()) {
             Ok(grant) => grants.push(grant),
             Err(error) => undecodable = Some(error),
-        }
-    })?;
+        },
+    )?;
     if let Some(error) = undecodable {
         return Err(error);
     }
     let mut writes: Vec<LoggedWrite> = grants
         .iter()
         .filter_map(|grant| ceiling.clamp(grant, to))
-        .map(|grant| LoggedWrite::authored(grant_key(grant.target(), grant.id()), Some(grant_cell(&grant))))
+        .map(|grant| {
+            LoggedWrite::authored(
+                grant_key(grant.target(), grant.id()),
+                Some(grant_cell(&grant)),
+            )
+        })
         .collect();
     if let Some(row) = home.get(&protection_key(from))? {
-        writes.push(LoggedWrite::authored(protection_key(to), Some(row.cell().clone())));
+        writes.push(LoggedWrite::authored(
+            protection_key(to),
+            Some(row.cell().clone()),
+        ));
     }
     writes.sort_by_key(|write| write.key);
     Ok(writes)

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
 
-use crate::derived::{DerivedReads, ProduceError};
+use crate::derived::{DerivedReads, Unproduced};
 
 /// What a producer returns.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -23,9 +23,7 @@ pub enum DerivedOutput {
 /// A pure producer: what it reads through [`DerivedReads`] is exactly what
 /// its output depends on, wherever the reads lead.
 pub type Producer = Arc<
-    dyn for<'r, 'g> Fn(&mut DerivedReads<'r, 'g>, EntityId) -> Result<DerivedOutput, ProduceError>
-        + Send
-        + Sync,
+    dyn Fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<DerivedOutput, Unproduced> + Send + Sync,
 >;
 
 /// One tier-one materialized output.
@@ -53,7 +51,7 @@ impl DerivedDecl {
                 .map(|aspect| reads.get(entity, *aspect))
                 .collect::<Result<Vec<_>, _>>()?;
             let views: Vec<Option<&[Value]>> = fields.iter().map(|cell| cell.as_deref()).collect();
-            producer(entity, &views).map_err(ProduceError::refused)
+            producer(entity, &views).map_err(Unproduced::refused)
         })
     }
 
@@ -63,10 +61,7 @@ impl DerivedDecl {
     /// [`DerivedReads`]. Only what it read re-evaluates it.
     pub fn tracked(
         output: SchemaAspectId,
-        producer: impl for<'r, 'g> Fn(
-                &mut DerivedReads<'r, 'g>,
-                EntityId,
-            ) -> Result<DerivedOutput, ProduceError>
+        producer: impl for<'r, 'g> Fn(&mut DerivedReads<'r, 'g>, EntityId) -> Result<DerivedOutput, Unproduced>
             + Send
             + Sync
             + 'static,

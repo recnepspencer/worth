@@ -26,8 +26,8 @@ pub(crate) use components::component_of;
 pub(crate) use corpus::corpus_error;
 pub(crate) use inverse::InversePredicates;
 pub(crate) use ordered::ordered_bytes;
-pub(crate) use spatial::aabb_of;
 pub(crate) use probes::KeyProbe;
+pub(crate) use spatial::aabb_of;
 pub(crate) use wire::SlotWire;
 
 use crate::pages::Pages;
@@ -178,9 +178,15 @@ impl IndexSet {
                 (IndexDecl::Multikey { .. }, IndexSlot::Multikey(index)) => {
                     for change in mine() {
                         let of = |fields| -> Result<BTreeSet<Vec<u8>>, Error> {
-                            Ok(keys(fields, decl)?.map(|values| keys_of(&values)).unwrap_or_default())
+                            Ok(keys(fields, decl)?
+                                .map(|values| keys_of(&values))
+                                .unwrap_or_default())
                         };
-                        index.update(change.key.entity(), &of(change.before)?, &of(change.after)?)?;
+                        index.update(
+                            change.key.entity(),
+                            &of(change.before)?,
+                            &of(change.after)?,
+                        )?;
                     }
                 }
                 (IndexDecl::Arena { .. }, IndexSlot::Arena(index)) => index.update(

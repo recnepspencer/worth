@@ -8,27 +8,23 @@
 //! past the budget sweeps the caches with a CLOCK hand, dropping nodes not
 //! read since the hand last passed, until the ledger is back within it.
 
-use std::collections::HashMap;
-use std::mem::size_of;
+use std::collections::BTreeMap;
+use std::mem::{size_of, size_of_val};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use worth_ptree::{Child, Node, NodeBody};
+use worth_ptree::{Node, NodeBody};
 use worth_store::PageRef;
 
-/// A cache the ledger can ask to free bytes.
-pub(super) trait Evict: Send + Sync {
-    /// Drops nodes not read since the hand last passed them, until `want`
-    /// bytes are freed or the hand has gone round twice; answers the bytes
-    /// freed.
-    fn evict(&self, want: u64) -> u64;
-}
+/// Asks one cache to free `want` bytes; answers the bytes freed, or `None`
+/// once the cache is gone.
+type Sweep = Arc<dyn Fn(u64) -> Option<u64> + Send + Sync>;
 
 /// The decoded bytes every cache of one home holds, against one budget.
 pub(super) struct Ledger {
     budget: u64,
     held: AtomicU64,
-    caches: Mutex<Vec<Weak<dyn Evict>>>,
+    caches: Mutex<Vec<Sweep>>,
     turn: AtomicUsize,
 }
 
@@ -46,14 +42,14 @@ impl Ledger {
         self.held.load(Ordering::Relaxed)
     }
 
-    fn caches(&self) -> MutexGuard<'_, Vec<Weak<dyn Evict>>> {
+    fn caches(&self) -> MutexGuard<'_, Vec<Sweep>> {
         self.caches.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn register(&self, cache: Weak<dyn Evict>) {
+    fn register(&self, sweep: Sweep) {
         let mut caches = self.caches();
-        caches.retain(|cache| cache.strong_count() > 0);
-        caches.push(cache);
+        caches.retain(|sweep| sweep(0).is_some());
+        caches.push(sweep);
     }
 
     fn release(&self, bytes: u64) {
@@ -66,14 +62,14 @@ impl Ledger {
         if held <= self.budget {
             return;
         }
-        let caches: Vec<Arc<dyn Evict>> = self.caches().iter().filter_map(Weak::upgrade).collect();
+        let caches: Vec<Sweep> = self.caches().clone();
         let start = self.turn.fetch_add(1, Ordering::Relaxed);
         for at in 0..caches.len() {
             let over = self.held().saturating_sub(self.budget);
             if over == 0 {
                 break;
             }
-            let freed = caches[(start + at) % caches.len()].evict(over);
+            let freed = caches[(start + at) % caches.len()](over).unwrap_or(0);
             self.release(freed);
         }
     }
@@ -87,7 +83,7 @@ struct Slot<N> {
 }
 
 struct Ring<N> {
-    index: HashMap<PageRef, usize>,
+    index: BTreeMap<PageRef, usize>,
     slots: Vec<Slot<N>>,
     hand: usize,
 }
@@ -109,13 +105,15 @@ where
         let cache = Arc::new(Self {
             ledger: ledger.clone(),
             ring: Mutex::new(Ring {
-                index: HashMap::new(),
+                index: BTreeMap::new(),
                 slots: Vec::new(),
                 hand: 0,
             }),
         });
-        let weak: Weak<dyn Evict> = Arc::downgrade(&cache) as Weak<dyn Evict>;
-        ledger.register(weak);
+        let weak: Weak<Self> = Arc::downgrade(&cache);
+        ledger.register(Arc::new(move |want| {
+            weak.upgrade().map(|cache| cache.evict(want))
+        }));
         cache
     }
 }
@@ -163,12 +161,10 @@ impl<K, V, S> NodeCache<K, V, S> {
     }
 }
 
-impl<K, V, S> Evict for NodeCache<K, V, S>
-where
-    K: Send + Sync,
-    V: Send + Sync,
-    S: Send + Sync,
-{
+impl<K, V, S> NodeCache<K, V, S> {
+    /// Drops nodes not read since the hand last passed them, until `want`
+    /// bytes are freed or the hand has gone round twice; answers the bytes
+    /// freed.
     fn evict(&self, want: u64) -> u64 {
         let mut ring = self.ring();
         let mut freed = 0;
@@ -204,8 +200,8 @@ impl<K, V, S> Drop for NodeCache<K, V, S> {
 /// What a decoded node holds: its page bytes, and its entries or children.
 fn footprint<K, V, S>(node: &Node<K, V, S, PageRef>, body: usize) -> u64 {
     let parts = match node.body() {
-        NodeBody::Leaf(entries) => entries.len() * size_of::<(K, V)>(),
-        NodeBody::Branch(children) => children.len() * size_of::<Child<K, V, S, PageRef>>(),
+        NodeBody::Leaf(entries) => size_of_val(entries),
+        NodeBody::Branch(children) => size_of_val(children),
     };
     (size_of::<Node<K, V, S, PageRef>>() + body + parts) as u64
 }
