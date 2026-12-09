@@ -28,7 +28,11 @@
 //! Nodes come and go: [`Batch::remove`] takes one out in a commit,
 //! invalidating whatever read it, and a later node may reuse its slot under
 //! a new [`NodeId`]. [`Graph::export_settled`] and
-//! [`Graph::hydrate_settled`] carry settled nodes across a cold reopen.
+//! [`Graph::hydrate_settled`] carry settled nodes across a cold reopen;
+//! [`Graph::export_settled_nodes`] and [`Graph::hydrate_settled_subset`]
+//! carry just the nodes named, at a cost bounded by them, not the graph,
+//! and [`Graph::marked`] names the nodes not up to date without visiting
+//! the clean ones.
 
 mod accessors;
 mod apply;
@@ -44,10 +48,12 @@ mod evaluate;
 mod explain;
 mod flags;
 mod hydrate;
+mod hydrated;
 mod invariants;
 mod journal;
 mod key_readers;
 mod lifecycle;
+mod marks;
 mod memo;
 mod node;
 mod ordered_set;

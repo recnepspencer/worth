@@ -1,7 +1,7 @@
-//! Starting a freshly declared graph from settled parts: every check runs
-//! before anything changes, so refused parts leave the graph as it was,
-//! and accepted ones start their nodes clean, indexed under every key,
-//! aspect, range and node they read.
+//! Starting a freshly declared graph from settled parts, whole or a subset
+//! at a time: every check runs before anything changes, so refused parts
+//! leave the graph as it was, and accepted ones start their nodes clean,
+//! indexed under every key, aspect, range and node they read.
 
 use std::collections::BTreeMap;
 
@@ -43,14 +43,51 @@ where
     /// not show open and read first, or a row or range read that the
     /// snapshot does not show.
     pub fn hydrate_settled(&mut self, parts: SettledParts<K, V>) -> Result<(), Error<N::Error>> {
-        self.admit_settled(&parts)?;
+        self.hydrate(parts, Upstream::Parts)
+    }
+
+    /// [`Graph::hydrate_settled`] for a subset of what one export settled,
+    /// so a graph reopened cold can start the nodes it needs now and leave
+    /// the rest to later calls: it costs what `parts` holds and the nodes
+    /// they read, whatever the graph's size. Nodes outside `parts` stay as
+    /// they were; one not yet hydrated stays not current.
+    ///
+    /// A node of `parts` may also read a node outside them that an earlier
+    /// hydration of this branch admitted at `parts.revision`, while the
+    /// graph is still at that revision, so no commit has touched it since:
+    /// the read must see it at its admitted change stamps, and links the
+    /// reader under it, so the commit that next invalidates it invalidates
+    /// the reader too. No other node outside `parts` may be read: an input
+    /// declared afresh or a node this graph evaluated itself need not hold
+    /// what the exporter's did. Every refusal of
+    /// [`Graph::hydrate_settled`] applies, with no effect, so hydrating a
+    /// derived node twice is refused, as is an input that a hydrated node
+    /// already reads. Parts at a revision newer than the graph's move it
+    /// forward, after which nodes admitted before no longer stand.
+    pub fn hydrate_settled_subset(
+        &mut self,
+        parts: SettledParts<K, V>,
+    ) -> Result<(), Error<N::Error>> {
+        self.hydrate(parts, Upstream::Hydrated)
+    }
+
+    fn hydrate(
+        &mut self,
+        parts: SettledParts<K, V>,
+        upstream: Upstream,
+    ) -> Result<(), Error<N::Error>> {
+        self.admit_settled(&parts, upstream)?;
         self.install_settled(parts);
         self.assert_structure();
         Ok(())
     }
 
     /// Checks every node and read of `parts`.
-    fn admit_settled(&self, parts: &SettledParts<K, V>) -> Result<(), Error<N::Error>> {
+    fn admit_settled(
+        &self,
+        parts: &SettledParts<K, V>,
+        upstream: Upstream,
+    ) -> Result<(), Error<N::Error>> {
         let revision = parts.revision;
         if revision < self.branch.revision {
             return Err(Error::StaleStamp {
@@ -65,13 +102,43 @@ where
                 return Err(Error::InvalidSettled { node: settled.node });
             }
         }
+        let standing = Standing {
+            named,
+            upstream,
+            revision,
+        };
         for settled in &parts.nodes {
-            self.admit_gate(settled, &named)?;
+            self.admit_gate(settled, &standing)?;
             for read in &settled.reads {
-                self.admit_read(settled.node, read, &named)?;
+                self.admit_read(settled.node, read, &standing)?;
             }
         }
         acyclic(&parts.nodes)
+    }
+
+    /// How `node`, read by a node being hydrated, stands: as the parts
+    /// settle it, or, where `standing` admits it, as an earlier hydration
+    /// at the same revision left it; `None` if neither.
+    fn standing_of<'a>(
+        &'a self,
+        node: NodeId,
+        standing: &Standing<'a, K, V>,
+    ) -> Option<(Option<&'a V>, ChangeStamps)> {
+        if let Some(settled) = standing.named.get(&node.index()) {
+            let stamps = ChangeStamps {
+                exact: settled.changed,
+                tolerant: settled.changed_beyond_tolerance,
+            };
+            return (settled.node == node).then_some((settled.value.as_ref(), stamps));
+        }
+        let still_at_revision =
+            standing.upstream == Upstream::Hydrated && standing.revision == self.branch.revision;
+        if !still_at_revision || self.check(node).is_err() {
+            return None;
+        }
+        let stands = self.branch.hydrated.stands(standing.revision, node.index());
+        let slot = &self.branch.slots[node.index()];
+        (stands && !self.branch.marks[node.index()]).then_some((slot.value.as_ref(), slot.stamps))
     }
 
     fn admit_node(
@@ -114,7 +181,7 @@ where
     fn admit_gate(
         &self,
         settled: &SettledNode<K, V>,
-        named: &BTreeMap<usize, &SettledNode<K, V>>,
+        standing: &Standing<'_, K, V>,
     ) -> Result<(), Error<N::Error>> {
         let condition = self
             .schema
@@ -127,10 +194,9 @@ where
         else {
             return Ok(());
         };
-        let open = named
-            .get(&predicate.index())
-            .filter(|gate| gate.node == predicate)
-            .is_some_and(|gate| gate.value.as_ref().is_some_and(holds));
+        let open = self
+            .standing_of(predicate, standing)
+            .is_some_and(|(value, _)| value.is_some_and(holds));
         let read_first = matches!(
             settled.reads.first(),
             Some(SettledRead::Node { node, tolerant: false, .. }) if *node == predicate
@@ -145,7 +211,7 @@ where
         &self,
         reader: NodeId,
         read: &SettledRead<K>,
-        named: &BTreeMap<usize, &SettledNode<K, V>>,
+        standing: &Standing<'_, K, V>,
     ) -> Result<(), Error<N::Error>> {
         let invalid = Err(Error::InvalidSettled { node: reader });
         match read {
@@ -154,13 +220,12 @@ where
                 seen,
                 tolerant,
             } => {
-                let upstream = named
-                    .get(&node.index())
-                    .filter(|upstream| upstream.node == *node);
-                let stamp = upstream.map(|upstream| match tolerant {
-                    true => upstream.changed_beyond_tolerance,
-                    false => upstream.changed,
-                });
+                let stamp = self
+                    .standing_of(*node, standing)
+                    .map(|(_, stamps)| match tolerant {
+                        true => stamps.tolerant,
+                        false => stamps.exact,
+                    });
                 match stamp == Some(*seen) && *node != reader {
                     true => Ok(()),
                     false => invalid,
@@ -207,6 +272,8 @@ where
     fn install_settled(&mut self, parts: SettledParts<K, V>) {
         let revision = parts.revision;
         self.branch.revision = revision;
+        let admitted = parts.nodes.iter().map(|settled| settled.node.index());
+        self.branch.hydrated.admit(revision, admitted);
         for settled in parts.nodes {
             let node = settled.node.index();
             let deps = settled
@@ -230,9 +297,28 @@ where
     }
 }
 
+/// Which nodes outside the parts a hydrated node may read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Upstream {
+    /// None: every node read names a node of the parts.
+    Parts,
+    /// Nodes an earlier hydration admitted at the parts' revision, while
+    /// the branch is still at it.
+    Hydrated,
+}
+
+/// What a node read during admission may see: the parts by node, and what
+/// else `upstream` admits.
+struct Standing<'a, K, V> {
+    named: BTreeMap<usize, &'a SettledNode<K, V>>,
+    upstream: Upstream,
+    revision: Stamp,
+}
+
 /// Refuses node reads in a cycle, naming a node on or behind one: no
-/// evaluation reads a node downstream of itself. Every node read names a
-/// node of the parts, which [`Graph::admit_read`] checked first.
+/// evaluation reads a node downstream of itself. Only reads between nodes
+/// of the parts can close one: a node outside them that a hydrated node
+/// reads was admitted before, so reads none of them.
 fn acyclic<K, V, E>(nodes: &[SettledNode<K, V>]) -> Result<(), Error<E>> {
     let at: BTreeMap<usize, usize> = nodes
         .iter()

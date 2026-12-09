@@ -14,7 +14,9 @@ use worth_ptree::{CountAndMaxStamp, NodeStore};
 
 use crate::graph::dependents::Dependents;
 use crate::graph::flags::Flags;
+use crate::graph::hydrated::Hydrated;
 use crate::graph::journal::Undo;
+use crate::graph::marks::Marks;
 use crate::graph::memo::TierTwoCache;
 use crate::graph::ordered_set::OrderedSet;
 use crate::graph::paged::Paged;
@@ -33,7 +35,7 @@ where
     pub(crate) dependents: Dependents,
     pub(crate) subscribed: Flags,
     /// The dirty cone: nodes that may have changed since they settled.
-    pub(crate) marks: Flags,
+    pub(crate) marks: Marks,
     pub(crate) eager_marked: BTreeSet<usize>,
     pub(crate) sources: Vec<SourceState<K, R, N>>,
     pub(crate) revision: Stamp,
@@ -45,6 +47,7 @@ where
     pub(crate) free: OrderedSet<usize>,
     /// Nodes declared and not removed.
     pub(crate) live: usize,
+    pub(crate) hydrated: Hydrated,
     pub(crate) scratch: Scratch<K, V>,
 }
 
@@ -69,6 +72,7 @@ where
             obligations: Arc::clone(&self.obligations),
             free: self.free.clone(),
             live: self.live,
+            hydrated: self.hydrated.clone(),
             scratch: Scratch::default(),
         }
     }
@@ -80,7 +84,7 @@ impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
             slots: Paged::default(),
             dependents: Dependents::default(),
             subscribed: Flags::default(),
-            marks: Flags::default(),
+            marks: Marks::default(),
             eager_marked: BTreeSet::new(),
             sources: Vec::new(),
             revision: Stamp::ZERO,
@@ -90,6 +94,7 @@ impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
             obligations: Arc::new(ObligationTable::new()),
             free: OrderedSet::new(),
             live: 0,
+            hydrated: Hydrated::default(),
             scratch: Scratch::default(),
         }
     }

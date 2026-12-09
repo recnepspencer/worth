@@ -1,6 +1,7 @@
 //! A persistent ordered set for per-branch bookkeeping: the ticks gated
-//! nodes asked to be woken at, the slots removals vacated, and the readers
-//! of each row by what they consumed. A fork
+//! nodes asked to be woken at, the slots removals vacated, the nodes
+//! hydration started since the last commit, and the readers of each row by
+//! what they consumed. A fork
 //! shares the set whole, and either side copies only the path to the
 //! entries it changes.
 
@@ -46,6 +47,14 @@ impl<T: Ord + Clone> OrderedSet<T> {
 
     pub(crate) fn insert(&mut self, entry: T) {
         let Ok(inserted) = self.entries.insert(entry, ());
+        self.entries = inserted;
+    }
+
+    /// Inserts every entry in one batch.
+    pub(crate) fn insert_all(&mut self, entries: impl IntoIterator<Item = T>) {
+        let Ok(inserted) = self
+            .entries
+            .edit_batch(entries.into_iter().map(|entry| Edit::Put(entry, ())));
         self.entries = inserted;
     }
 

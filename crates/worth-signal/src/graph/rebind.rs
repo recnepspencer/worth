@@ -35,6 +35,18 @@ where
         let parts = rebind(parts, binding)?;
         self.hydrate_settled(parts)
     }
+
+    /// [`Graph::hydrate_settled_subset`] for parts exported under other
+    /// ids, bound as [`Graph::hydrate_settled_as`] binds them: `binding`
+    /// must also bind each node outside the parts that one of them reads.
+    pub fn hydrate_settled_subset_as(
+        &mut self,
+        parts: SettledParts<K, V>,
+        binding: &BTreeMap<NodeId, NodeId>,
+    ) -> Result<(), Error<N::Error>> {
+        let parts = rebind(parts, binding)?;
+        self.hydrate_settled_subset(parts)
+    }
 }
 
 /// `parts` with every id rewritten through `binding`.

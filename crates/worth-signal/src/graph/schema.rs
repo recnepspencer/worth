@@ -21,6 +21,13 @@ where
     Removed,
 }
 
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Kind<K, V, R, N> {
+    /// Whether this is a derived node settled after every commit.
+    pub(crate) fn is_eager(&self) -> bool {
+        matches!(self, Self::Derived(derived) if derived.settlement == Settlement::Eager)
+    }
+}
+
 impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Kind<K, V, R, N> {
     fn clone(&self) -> Self {
         match self {
@@ -79,8 +86,7 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> GraphSchema<K, V, R, N> {
     }
 
     pub(crate) fn is_eager(&self, node: usize) -> bool {
-        self.derived(node)
-            .is_some_and(|derived| derived.settlement == Settlement::Eager)
+        self.kinds[node].is_eager()
     }
 
     pub(crate) fn intern<E>(&mut self, aspect: SchemaAspectId) -> Result<AspectMask, Error<E>> {
