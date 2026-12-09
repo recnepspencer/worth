@@ -21,7 +21,8 @@ pub(crate) use authority::{
 };
 pub use branch_plane::ForkGrantCeiling;
 pub(crate) use branch_plane::{
-    drop_plane, fork_plane, protection_cell, protection_key, protection_of,
+    drop_plane, fork_plane, protection_cell, protection_flags, protection_key, protection_of,
+    protection_of_flags,
 };
 pub(crate) use cascade::deletion_set;
 pub(crate) use graph::{

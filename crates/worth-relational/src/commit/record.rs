@@ -2,7 +2,7 @@
 //! Live commits and recovery replay apply the same records through the same
 //! code, so a reopened home is the home that was written.
 
-use worth_authz::BranchProtection;
+use crate::constraints::{protection_flags, protection_of_flags};
 use worth_id::{BranchId, CommitId};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
@@ -111,30 +111,29 @@ pub(crate) fn kind_of(tag: u8) -> Result<CommitKind, Error> {
     })
 }
 
-pub(crate) fn sharing_fields(sharing: Sharing) -> (u8, bool, bool) {
+/// A sharing as its tag and every flag of its protection, one bit each.
+pub(crate) fn sharing_fields(sharing: Sharing) -> (u8, u8) {
     match sharing {
-        Sharing::Private => (0, false, false),
-        Sharing::Shared(protection) => (
-            1,
-            protection.forbids_direct_writes(),
-            protection.requires_distinct_approver(),
-        ),
+        Sharing::Private => (0, 0),
+        Sharing::Shared(protection) => {
+            let flags = protection_flags(protection);
+            let bits = (0..flags.len()).fold(0u8, |bits, at| bits | u8::from(flags[at]) << at);
+            (1, bits)
+        }
     }
 }
 
-pub(crate) fn sharing_of(tag: u8, forbid: bool, approver: bool) -> Result<Sharing, Error> {
-    Ok(match tag {
-        0 => Sharing::Private,
-        1 => {
-            let mut protection = BranchProtection::open();
-            if forbid {
-                protection = protection.forbid_direct_writes();
-            }
-            if approver {
-                protection = protection.require_distinct_approver();
-            }
-            Sharing::Shared(protection)
-        }
+pub(crate) fn sharing_of(tag: u8, bits: u8) -> Result<Sharing, Error> {
+    let mut flags = [false; 7];
+    if bits >> flags.len() != 0 {
+        return Err(bad("branch protection flags"));
+    }
+    for (at, flag) in flags.iter_mut().enumerate() {
+        *flag = bits >> at & 1 == 1;
+    }
+    Ok(match (tag, bits) {
+        (0, 0) => Sharing::Private,
+        (1, _) => Sharing::Shared(protection_of_flags(flags)),
         _ => return Err(bad("branch sharing")),
     })
 }
@@ -210,7 +209,7 @@ impl WorthBinaryValue for CommitRecord {
 }
 
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 2);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 3);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -238,10 +237,9 @@ impl WorthBinaryValue for RootDelta {
                     }
                     Move::Share(sharing) => {
                         out.write(&3u8)?;
-                        let (tag, forbid, approver) = sharing_fields(*sharing);
+                        let (tag, bits) = sharing_fields(*sharing);
                         out.write(&tag)?;
-                        out.write(&forbid)?;
-                        out.write(&approver)?;
+                        out.write(&bits)?;
                     }
                 }
                 out.write(home)?;
@@ -292,7 +290,7 @@ impl WorthBinaryValue for RootDelta {
                     2 => Move::FastForward {
                         to: get_commit(input)?,
                     },
-                    3 => Move::Share(sharing_of(input.read()?, input.read()?, input.read()?)?),
+                    3 => Move::Share(sharing_of(input.read()?, input.read()?)?),
                     _ => return Err(bad("branch movement")),
                 };
                 Self::Move {

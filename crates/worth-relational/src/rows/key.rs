@@ -31,77 +31,79 @@ impl Scope {
 /// Application clusters lie below this; relational's own rows above it.
 pub const RESERVED_CLUSTERS: u64 = u64::MAX - 64;
 
-/// The reserved clusters, one per kind of row relational keeps itself.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum SystemCluster {
+/// Declares the reserved clusters once: the enum, each one's id and the
+/// list of all of them, so the list can never miss one.
+macro_rules! system_clusters {
+    ($($(#[$doc:meta])* $name:ident = $at:literal,)*) => {
+        /// The reserved clusters, one per kind of row relational keeps itself.
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        pub(crate) enum SystemCluster {
+            $($(#[$doc])* $name,)*
+        }
+
+        impl SystemCluster {
+            /// Every reserved cluster, in id order.
+            pub(crate) const ALL: &'static [SystemCluster] = &[$(Self::$name,)*];
+
+            pub(crate) const fn id(self) -> u64 {
+                RESERVED_CLUSTERS + 1 + match self {
+                    $(Self::$name => $at,)*
+                }
+            }
+        }
+    };
+}
+
+system_clusters! {
     /// Branch: entity -> its cluster and disclosure scope.
-    Directory,
+    Directory = 0,
     /// Branch: `(from, relation, to)` edges.
-    RelationOut,
+    RelationOut = 1,
     /// Branch: the same edges keyed by their target.
-    RelationIn,
+    RelationIn = 2,
     /// Branch: unique-key claims.
-    Unique,
+    Unique = 3,
     /// Branch: action idempotency receipts.
-    Receipts,
+    Receipts = 4,
     /// Branch: persistent naming lineage.
-    Names,
+    Names = 5,
     /// Branch: schedule definitions.
-    Schedules,
+    Schedules = 6,
     /// Home: principals and their status.
-    Principals,
+    Principals = 7,
     /// Home: group memberships and relation facts.
-    Memberships,
+    Memberships = 8,
     /// Home: home-wide grants.
-    HomeGrants,
+    HomeGrants = 9,
     /// Home: global records branches may reference.
-    Records,
+    Records = 10,
     /// Home: the effect ledger.
-    Effects,
+    Effects = 11,
     /// Home: schedule frontiers.
-    Frontiers,
+    Frontiers = 12,
     /// Home: tags and durable frontier pins.
-    Tags,
+    Tags = 13,
     /// Home: the tier-two memo slice.
-    Memo,
+    Memo = 14,
     /// Home: each branch's protection, never rewound with the branch.
-    BranchProtections,
+    BranchProtections = 15,
     /// Home: principal-bound idempotency receipts of keyed runs.
-    KeyedRuns,
+    KeyedRuns = 16,
     /// Branch: entity -> the name it holds.
-    NameHolders,
+    NameHolders = 17,
     /// Branch: relation edge -> the name it holds.
-    EdgeNames,
+    EdgeNames = 18,
     /// Home: spent single-use fresh-authentication nonces.
-    SpentNonces,
+    SpentNonces = 19,
 }
 
 impl SystemCluster {
-    pub(crate) const fn id(self) -> u64 {
-        RESERVED_CLUSTERS
-            + 1
-            + match self {
-                Self::Directory => 0,
-                Self::RelationOut => 1,
-                Self::RelationIn => 2,
-                Self::Unique => 3,
-                Self::Receipts => 4,
-                Self::Names => 5,
-                Self::Schedules => 6,
-                Self::Principals => 7,
-                Self::Memberships => 8,
-                Self::HomeGrants => 9,
-                Self::Records => 10,
-                Self::Effects => 11,
-                Self::Frontiers => 12,
-                Self::Tags => 13,
-                Self::Memo => 14,
-                Self::BranchProtections => 15,
-                Self::KeyedRuns => 16,
-                Self::NameHolders => 17,
-                Self::EdgeNames => 18,
-                Self::SpentNonces => 19,
-            }
+    /// The reserved cluster `cluster` names, if any.
+    pub(crate) fn of(cluster: u64) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|system| system.id() == cluster)
     }
 }
 

@@ -5,7 +5,7 @@
 //! [`ForkGrantCeiling`] and every deny copied whole, and copies the
 //! source's protection, all in the fork's own root delta.
 
-use worth_authz::{Ability, AbilityId, BranchProtection, Grant, GrantEffect, GrantTarget, Rights};
+use worth_authz::{BranchProtection, Grant, GrantEffect, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
@@ -21,31 +21,30 @@ const PROTECTED_BRANCHES: TableId = TableId::new(u32::MAX - 3);
 /// not copied. Denies are always copied whole, so a fork never sees more
 /// than its source allowed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ForkGrantCeiling(Rights);
+pub struct ForkGrantCeiling(Ceiling);
+
+/// No clamp at all, or a clamp to these rights: inheriting everything
+/// names no ability list, so an ability added later is inherited too.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Ceiling {
+    Unclamped,
+    Clamped(Rights),
+}
 
 impl ForkGrantCeiling {
     /// Copies every branch grant as it stands, domain abilities included.
     pub fn inherit_all() -> Self {
-        Self(
-            Ability::ALL
-                .into_iter()
-                .chain(custom_abilities())
-                .fold(Rights::NONE, Rights::with),
-        )
+        Self(Ceiling::Unclamped)
     }
 
     /// Copies no allow grant; the fork starts with its source's denies.
     pub fn nothing() -> Self {
-        Self(Rights::of(&[]))
+        Self(Ceiling::Clamped(Rights::NONE))
     }
 
     /// Copies allow grants clamped to `rights`.
     pub fn at_most(rights: Rights) -> Self {
-        Self(rights)
-    }
-
-    pub fn rights(self) -> Rights {
-        self.0
+        Self(Ceiling::Clamped(rights))
     }
 
     /// `grant` as a fork whose source held it receives it, if at all.
@@ -53,7 +52,10 @@ impl ForkGrantCeiling {
         let target = GrantTarget::Branch(fork);
         let rights = match grant.effect() {
             GrantEffect::Deny => grant.rights(),
-            GrantEffect::Allow => grant.rights().intersect(self.0),
+            GrantEffect::Allow => match self.0 {
+                Ceiling::Unclamped => grant.rights(),
+                Ceiling::Clamped(ceiling) => grant.rights().intersect(ceiling),
+            },
         };
         if rights.is_empty() {
             return None;
@@ -79,11 +81,6 @@ impl ForkGrantCeiling {
     }
 }
 
-/// Every domain ability an application may define.
-fn custom_abilities() -> impl Iterator<Item = Ability> {
-    (0..AbilityId::CAPACITY).filter_map(|slot| AbilityId::new(slot).map(Ability::Custom))
-}
-
 pub(crate) fn protection_key(branch: BranchId) -> RowKey {
     RowKey::system(
         Scope::Home,
@@ -93,7 +90,9 @@ pub(crate) fn protection_key(branch: BranchId) -> RowKey {
     )
 }
 
-fn flags(protection: BranchProtection) -> [bool; 7] {
+/// Every flag of `protection`, in one fixed order: the one codec of a
+/// protection, for its home row, the WAL and the checkpoint alike.
+pub(crate) fn protection_flags(protection: BranchProtection) -> [bool; 7] {
     [
         protection.forbids_direct_writes(),
         protection.requires_distinct_approver(),
@@ -106,7 +105,12 @@ fn flags(protection: BranchProtection) -> [bool; 7] {
 }
 
 pub(crate) fn protection_cell(protection: BranchProtection) -> Cell {
-    cell(flags(protection).into_iter().map(Value::Bool).collect())
+    cell(
+        protection_flags(protection)
+            .into_iter()
+            .map(Value::Bool)
+            .collect(),
+    )
 }
 
 /// The protection a protection row holds, every flag of it.
@@ -121,6 +125,11 @@ pub(crate) fn protection_of(fields: &[Value]) -> Result<BranchProtection, Error>
         };
         *flag = *on;
     }
+    Ok(protection_of_flags(set))
+}
+
+/// The protection `set` holds, in [`protection_flags`]' order.
+pub(crate) fn protection_of_flags(set: [bool; 7]) -> BranchProtection {
     let builders: [fn(BranchProtection) -> BranchProtection; 7] = [
         BranchProtection::forbid_direct_writes,
         BranchProtection::require_distinct_approver,
@@ -130,13 +139,12 @@ pub(crate) fn protection_of(fields: &[Value]) -> Result<BranchProtection, Error>
         BranchProtection::forbid_branch_from,
         BranchProtection::share_workspace,
     ];
-    Ok(set
-        .iter()
+    set.iter()
         .zip(builders)
         .filter(|(on, _)| **on)
         .fold(BranchProtection::open(), |protection, (_, set)| {
             set(protection)
-        }))
+        })
 }
 
 /// The home writes that give fork `to` the security plane of `from`.

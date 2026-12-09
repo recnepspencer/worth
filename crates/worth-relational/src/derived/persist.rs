@@ -54,12 +54,14 @@ pub(super) type Base = Option<(PartsTree, Dirty)>;
 impl DerivedState {
     /// The settled state of every node the graph can export.
     pub(super) fn settled_by_node(&self) -> BTreeMap<NodeId, Settled> {
-        self.graph
-            .export_settled()
-            .nodes
-            .iter()
-            .filter_map(|node| Some((node.node, of_settled(node)?)))
-            .collect()
+        by_node(self.graph.export_settled())
+    }
+
+    /// The settled state of each of `nodes` the graph can export, judged
+    /// by walking up only their own node reads: what a checkpoint that
+    /// rewrites `k` dirty targets pays, whatever the graph's size.
+    pub(super) fn settled_of(&self, nodes: Vec<NodeId>) -> BTreeMap<NodeId, Settled> {
+        by_node(self.graph.export_settled_nodes(nodes))
     }
 
     /// Every target, with the settled state of each the graph can export.
@@ -125,7 +127,6 @@ impl DerivedState {
                 }
             }
         }
-        let hydrating: Vec<NodeId> = nodes.iter().map(|node| node.node).collect();
         let settled = SettledParts {
             revision: parts.revision,
             nodes,
@@ -136,12 +137,17 @@ impl DerivedState {
                 Err(worth_signal::Error::SourceRead(store)) => return Err(store),
                 Err(_refused_parts_settle_again) => false,
             };
-        if admitted {
-            hydrating.into_iter().for_each(|node| state.admitted(node));
-        }
         state.stand_on(admitted.then_some(base).flatten(), unsettled);
         Ok(state)
     }
+}
+
+fn by_node(parts: SettledParts<RowKey, Produced>) -> BTreeMap<NodeId, Settled> {
+    parts
+        .nodes
+        .iter()
+        .filter_map(|node| Some((node.node, of_settled(node)?)))
+        .collect()
 }
 
 /// Whether every row and range `settled` read can be loaded from `rows`;

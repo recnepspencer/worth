@@ -4,6 +4,7 @@
 //! replays.
 
 mod apply;
+mod authorized;
 mod expect;
 mod feed;
 mod fence;

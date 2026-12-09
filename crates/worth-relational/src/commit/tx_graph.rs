@@ -6,7 +6,7 @@ use worth_id::EntityId;
 use super::tx::Tx;
 use crate::constraints::{all_edges, deletion_set, directory_key, locate, reclaim, Edge};
 use crate::naming::{NameHolder, RelationEdge};
-use crate::rows::{RowKey, Scope, PRESENCE};
+use crate::rows::{ClusterPolicy, DeleteLaw, RowKey, Scope, PRESENCE};
 use crate::Error;
 
 impl Tx {
@@ -89,6 +89,7 @@ impl Tx {
             },
         )?;
         for (key, before) in aspects {
+            authored(&key)?;
             if key.aspect() != PRESENCE {
                 reclaim(
                     &self.schema,
@@ -111,6 +112,18 @@ impl Tx {
             self.orphan_edge(edge.kind, edge.from, edge.to)?;
             edge.delete(&mut self.rows)?;
         }
-        self.rows.delete(directory_key(entity))
+        let directory = directory_key(entity);
+        authored(&directory)?;
+        self.rows.delete(directory)
+    }
+}
+
+/// Refuses to delete `key` as an entity's own row unless its cluster's
+/// delete law says it is one: rows of a derived-cleanup cluster leave only
+/// through their owner's cleanup, which retires or rebuilds what they index.
+fn authored(key: &RowKey) -> Result<(), Error> {
+    match ClusterPolicy::of(key)?.delete {
+        DeleteLaw::Authored => Ok(()),
+        DeleteLaw::DerivedCleanup => Err(Error::Corrupt("an entity row in a cleanup cluster")),
     }
 }

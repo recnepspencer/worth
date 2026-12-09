@@ -21,7 +21,7 @@ use worth_value::Value;
 /// Plain cells: a value, and a pointer to another cell.
 pub(super) const CELL: TableId = TableId::new(40);
 pub(super) const VALUE: SchemaAspectId = SchemaAspectId::new(40);
-const POINTS: SchemaAspectId = SchemaAspectId::new(41);
+pub(super) const POINTS: SchemaAspectId = SchemaAspectId::new(41);
 /// Formulas: a pointer, a flag, a second pointer, and the result.
 pub(super) const FORMULA: TableId = TableId::new(41);
 pub(super) const TARGET: SchemaAspectId = SchemaAspectId::new(42);
@@ -29,9 +29,9 @@ const FLAG: SchemaAspectId = SchemaAspectId::new(43);
 const OTHER: SchemaAspectId = SchemaAspectId::new(44);
 pub(super) const RESULT: SchemaAspectId = SchemaAspectId::new(45);
 /// Second stage of a chain: a pointer to a formula, and its result.
-const STAGE: TableId = TableId::new(42);
-const UPSTREAM: SchemaAspectId = SchemaAspectId::new(46);
-const STAGED: SchemaAspectId = SchemaAspectId::new(47);
+pub(super) const STAGE: TableId = TableId::new(42);
+pub(super) const UPSTREAM: SchemaAspectId = SchemaAspectId::new(46);
+pub(super) const STAGED: SchemaAspectId = SchemaAspectId::new(47);
 
 pub(super) type Calls = Arc<AtomicUsize>;
 type Formula = fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<i64, Unproduced>;
@@ -180,7 +180,7 @@ fn sign(reads: &mut DerivedReads<'_, '_>, formula: EntityId) -> Result<i64, Unpr
 }
 
 /// `STAGED = UPSTREAM->RESULT * 100`, reading another output.
-fn scaled(reads: &mut DerivedReads<'_, '_>, stage: EntityId) -> Result<i64, Unproduced> {
+pub(super) fn scaled(reads: &mut DerivedReads<'_, '_>, stage: EntityId) -> Result<i64, Unproduced> {
     match reads.follow(stage, UPSTREAM, 0)? {
         Some(formula) => Ok(int_of(reads.get(formula, RESULT)?) * 100),
         None => Ok(0),

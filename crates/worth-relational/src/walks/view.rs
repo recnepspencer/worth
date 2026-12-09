@@ -5,18 +5,17 @@
 
 use std::ops::RangeInclusive;
 
-use worth_authz::{Disclosure, RowRef, RowShape};
+use worth_authz::Disclosure;
 use worth_id::EntityId;
 
 use super::{breadth_first, Adjacency, WalkDirection};
 use crate::rows::RowKey;
-use crate::view::ReadView;
+use crate::view::{DisclosedLookup, ReadView};
 use crate::Error;
 
 struct Disclosed<'a, 'd> {
     view: &'a ReadView,
     disclosure: &'a Disclosure<'d>,
-    shape: RowShape,
 }
 
 impl Adjacency for Disclosed<'_, '_> {
@@ -31,13 +30,10 @@ impl Adjacency for Disclosed<'_, '_> {
     }
 
     fn admits(&mut self, entity: EntityId) -> Result<bool, Error> {
-        let Some(placement) = self.view.placement(entity)? else {
-            return Ok(false);
-        };
-        Ok(self
-            .disclosure
-            .row(RowRef::new(entity, placement.scope), &self.shape)?
-            .is_visible())
+        Ok(matches!(
+            self.view.locate_in(entity, self.disclosure)?,
+            DisclosedLookup::Visible(_)
+        ))
     }
 }
 
@@ -54,7 +50,6 @@ impl ReadView {
             let mut reader = Disclosed {
                 view: self,
                 disclosure,
-                shape: RowShape::new([]),
             };
             breadth_first(&mut reader, relation, direction, roots, target)
         })

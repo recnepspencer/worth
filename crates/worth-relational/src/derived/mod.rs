@@ -37,5 +37,5 @@ pub use settle::DerivedReport;
 pub(crate) use checkpoint::{put_heads, repointed, take_heads, HeadWire};
 pub(crate) use heads::DerivedHeads;
 pub(crate) use rewind::rebase_holds;
-pub(crate) use settle::settle_derived;
+pub(crate) use settle::{settle_derived, Settlement};
 pub(crate) use state::{DerivedState, Target};

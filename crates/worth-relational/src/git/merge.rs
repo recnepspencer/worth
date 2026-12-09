@@ -13,7 +13,7 @@ use worth_merge::{
 use worth_value::{encode_column, Value};
 
 use crate::naming::{is_lineage_row, resolve_lineage, NameResolution};
-use crate::rows::{cell, Cell, RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
+use crate::rows::{cell, Cell, RowKey, RowSpace, Scope, SystemCluster, RESERVED_CLUSTERS};
 use crate::schema::{AspectMerge, Schema};
 use crate::Error;
 
@@ -177,7 +177,69 @@ pub(crate) fn merge_rows(
             Err(kind) => outcome.conflicts.push(MergeConflict { key: *key, kind }),
         }
     }
+    orphans(sides, keys, resolutions, &mut outcome)?;
     Ok(outcome)
+}
+
+/// An entity the merge leaves without a directory row keeps no other row:
+/// one side deleting the entity while the other adds or rewrites one of its
+/// rows is a [`ConflictKind::ModifyDelete`] on that row. Only the deleting
+/// side's absence resolves it; keeping the row would need the entity back,
+/// which a merge never invents.
+fn orphans(
+    sides: &MergeSides<'_>,
+    keys: &BTreeSet<RowKey>,
+    resolutions: &Resolutions,
+    outcome: &mut MergeOutcome,
+) -> Result<(), Error> {
+    let written: BTreeMap<RowKey, bool> = outcome
+        .writes
+        .iter()
+        .map(|(key, row)| (*key, row.is_some()))
+        .collect();
+    let merged = |key: &RowKey| -> Result<bool, Error> {
+        match written.get(key) {
+            Some(present) => Ok(*present),
+            None => Ok(sides.target.get(key)?.is_some()),
+        }
+    };
+    let mut dead = BTreeSet::new();
+    for key in keys.iter().filter(|key| is_directory(key)) {
+        if !merged(key)? {
+            dead.insert(key.entity());
+        }
+    }
+    let mut orphaned = Vec::new();
+    for key in keys {
+        let owned = key.scope() == Scope::Branch && !is_directory(key);
+        if owned && dead.contains(&key.entity()) && merged(key)? {
+            orphaned.push(*key);
+        }
+    }
+    for key in orphaned {
+        outcome.writes.retain(|(written, _)| *written != key);
+        if outcome.conflicts.iter().any(|conflict| conflict.key == key) {
+            continue;
+        }
+        let absent = match resolutions.choice(&key) {
+            Some(Side::Target) => sides.target.get(&key)?.is_none(),
+            Some(Side::Source) => sides.source.get(&key)?.is_none(),
+            None => false,
+        };
+        match (absent, sides.target.get(&key)?.is_some()) {
+            (true, true) => outcome.writes.push((key, None)),
+            (true, false) => {}
+            (false, _) => outcome.conflicts.push(MergeConflict {
+                key,
+                kind: ConflictKind::ModifyDelete,
+            }),
+        }
+    }
+    Ok(())
+}
+
+fn is_directory(key: &RowKey) -> bool {
+    key.scope() == Scope::Branch && key.cluster() == SystemCluster::Directory.id()
 }
 
 /// One key against one base: unchanged on the source keeps the target's,

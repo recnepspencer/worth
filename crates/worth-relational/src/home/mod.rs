@@ -6,6 +6,7 @@
 mod checkpoint;
 mod close;
 mod config;
+mod driving;
 mod effects;
 mod git;
 mod keyed;
@@ -41,7 +42,7 @@ pub(crate) use close::Holder;
 pub use close::HolderCensus;
 use close::{Admission, Role};
 pub use config::HomeConfig;
-pub use effects::DriveReport;
+pub use driving::DriveReport;
 pub use keyed::{KeyedOutcome, KeyedRun};
 pub use live::{LiveChange, Subscription};
 pub use memo::{MemoRequest, MemoTag, Reproducibility};
@@ -114,6 +115,9 @@ pub struct Home {
 impl Home {
     /// The single writer, refused once a lost WAL append poisoned it: no
     /// publish, checkpoint or fork may build on a root the WAL may not hold.
+    /// Maintenance under the lock (checkpoint, close, environment fork)
+    /// takes it here; a publication enters through
+    /// [`enter_writer`](Self::enter_writer), past the close fence.
     pub(crate) fn writer(&self) -> Result<MutexGuard<'_, Writer>, Error> {
         let writer = self.shared.writer.lock().map_err(|_| Error::Poisoned)?;
         if writer.poisoned {

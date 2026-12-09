@@ -125,7 +125,7 @@ impl Home {
         &self,
         decide: impl FnOnce(&DbRoot) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error>,
     ) -> CommitOutcome {
-        self.publish_under(Fence::Open, decide)
+        self.publish_under(Fence::Normal, decide)
     }
 
     /// [`publish`](Self::publish) for what releases a holder a closing
@@ -144,15 +144,10 @@ impl Home {
         decide: impl FnOnce(&DbRoot) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error>,
     ) -> CommitOutcome {
         let shared = &self.shared;
-        let mut writer = match self.writer() {
+        let mut writer = match self.enter_writer(fence) {
             Ok(writer) => writer,
             Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
         };
-        // Decided under the writer lock, as the close's census is, so no
-        // publication lands after a close sealed the home.
-        if let Err(closed) = self.fenced(fence) {
-            return CommitOutcome::ProvenNoEffect(closed);
-        }
         let base = writer.root.clone();
         let (delta, sealed) = match decide(&base) {
             Ok(Some(decided)) => decided,

@@ -6,6 +6,7 @@ mod cell;
 mod codec;
 mod draft;
 mod key;
+mod policy;
 mod read;
 mod space;
 
@@ -14,5 +15,6 @@ pub(crate) use codec::LoggedWrite;
 pub(crate) use draft::{Draft, ReadCheck, ReadSet};
 pub use key::RESERVED_CLUSTERS;
 pub(crate) use key::{RowKey, Scope, SystemCluster, NO_ITEM, PRESENCE};
+pub(crate) use policy::{ClusterPolicy, DeleteLaw, MergeLaw};
 pub(crate) use read::{Committed, RowRead};
 pub(crate) use space::{RangeStamp, RowChange, RowSpace};

@@ -13,16 +13,8 @@ use super::merge::{ConflictKind, MergeConflict, Resolutions, Side};
 use crate::naming::{
     held_name, holder_cell, holder_key, is_lineage_row, lineage_key, LineageOp, NameHolder, Record,
 };
-use crate::rows::{Cell, Draft, RowKey, RowSpace, Scope, SystemCluster};
+use crate::rows::{Cell, Draft, RowKey, RowSpace};
 use crate::Error;
-
-/// Whether `key` is a holder-index row, which a merge derives rather than
-/// merges.
-pub(crate) fn is_holder_row(key: &RowKey) -> bool {
-    key.scope() == Scope::Branch
-        && (key.cluster() == SystemCluster::NameHolders.id()
-            || key.cluster() == SystemCluster::EdgeNames.id())
-}
 
 /// Brings `rows`' holder index in line with the lineage records in
 /// `written`, which the merge of `source` into `target` wrote; a name
