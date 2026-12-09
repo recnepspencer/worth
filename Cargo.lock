@@ -945,6 +945,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-query-host"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "sha2",
+ "worth-authz",
+ "worth-exec",
+ "worth-id",
+ "worth-merge",
+ "worth-query-decl",
+ "worth-relational",
+ "worth-signal",
+ "worth-store",
+ "worth-value",
+]
+
+[[package]]
 name = "worth-relational"
 version = "0.1.0"
 dependencies = [
@@ -958,6 +975,14 @@ dependencies = [
  "worth-signal",
  "worth-store",
  "worth-value",
+]
+
+[[package]]
+name = "worth-review-pkg"
+version = "0.1.0"
+dependencies = [
+ "worth-query-decl",
+ "worth-query-host",
 ]
 
 [[package]]

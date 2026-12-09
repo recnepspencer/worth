@@ -14,7 +14,7 @@ members = [
     "crates/worth-query-decl",
     "crates/worth-relational",
     "crates/worth-query-host",
-    "courts/worth-review-pkg",
+    "packages/worth-review-pkg",
     "courts/store-perf-court",
     "courts/signal-perf-court",
     "courts/cad-graph-court",

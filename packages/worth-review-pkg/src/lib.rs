@@ -1,0 +1,224 @@
+//! Userland change review over the public front door alone: a candidate
+//! names a source branch to land on the reviewer's branch, lists its
+//! conflicts as rows, takes one resolution per conflict, seals the merge
+//! plan's digest, collects an approval from a principal other than the
+//! author and lands the merge compare-and-swap on the sealed digest. The
+//! review keeps its state in memory: the home records nothing for it
+//! until the merge itself.
+//!
+//! ```
+//! use worth_review_pkg::{ConflictRow, Error};
+//! use worth_query_host::{ConflictKind, EntityId, Side, TableId};
+//! let row = ConflictRow { entity: EntityId::new(TableId::new(1), 1, 0), row: Some("cad.part"), kind: ConflictKind::BothModified, resolution: None };
+//! assert!(row.resolution.is_none());
+//! let refused = Error::Unresolved { remaining: 1 };
+//! assert!(refused.to_string().contains("1 conflict"));
+//! let chosen = ConflictRow { resolution: Some(Side::Source), ..row };
+//! assert_eq!(chosen.resolution, Some(Side::Source));
+//! ```
+#![forbid(unsafe_code)]
+
+use std::fmt;
+
+use worth_query_host::{
+    BranchId, ConflictKind, EntityId, MergeConflict, MergeOptions, MergePlanDigest, PrincipalId,
+    Receipt, Resolutions, Session, Side,
+};
+
+/// Why a review step refused.
+#[derive(Debug)]
+pub enum Error {
+    /// The front door refused.
+    Host(Box<worth_query_host::Error>),
+    /// Conflicts remain without a resolution.
+    Unresolved { remaining: usize },
+    /// The candidate's plan is not sealed, or changed since it was.
+    NotSealed,
+    /// The author may not approve their own change.
+    SelfApproval,
+    /// The candidate has no approval yet.
+    NotApproved,
+    /// No conflict of the candidate is on that entity.
+    NoSuchConflict(EntityId),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Host(error) => write!(f, "{error}"),
+            Self::Unresolved { remaining } => write!(
+                f,
+                "{remaining} conflict(s) remain unresolved; resolve each, then seal"
+            ),
+            Self::NotSealed => {
+                f.write_str("the review plan is not sealed; seal it after the last resolution")
+            }
+            Self::SelfApproval => f.write_str("the author may not approve their own change"),
+            Self::NotApproved => f.write_str("the change has no approval yet"),
+            Self::NoSuchConflict(entity) => write!(f, "no conflict of this review is on {entity}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<worth_query_host::Error> for Error {
+    fn from(error: worth_query_host::Error) -> Self {
+        Self::Host(Box::new(error))
+    }
+}
+
+/// One conflict, as a review lists it.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ConflictRow {
+    pub entity: EntityId,
+    /// The declared entity the row belongs to, when the program declares it.
+    pub row: Option<&'static str>,
+    pub kind: ConflictKind,
+    pub resolution: Option<Side>,
+}
+
+/// A change under review: `source` landing on `target`.
+pub struct ReviewCandidate {
+    target: BranchId,
+    source: BranchId,
+    author: PrincipalId,
+    conflicts: Vec<(MergeConflict, Option<&'static str>, Option<Side>)>,
+    sealed: Option<MergePlanDigest>,
+    approver: Option<PrincipalId>,
+}
+
+impl ReviewCandidate {
+    /// Opens a review of `source` landing on `reviewer`'s branch, authored
+    /// by `author`.
+    pub fn open<P>(
+        reviewer: &Session<P>,
+        source: BranchId,
+        author: PrincipalId,
+    ) -> Result<Self, Error> {
+        let preview = reviewer
+            .branches()
+            .preview_merge(source, &Resolutions::new())?;
+        let home = reviewer.home();
+        let program = home.program();
+        let conflicts = (preview.conflicts.into_iter())
+            .map(|conflict| {
+                let table = conflict.entity().table();
+                let row = program
+                    .entities()
+                    .iter()
+                    .find(|entity| entity.table() == table)
+                    .map(|entity| entity.name());
+                (conflict, row, None)
+            })
+            .collect();
+        Ok(Self {
+            target: reviewer.branch()?,
+            source,
+            author,
+            conflicts,
+            sealed: None,
+            approver: None,
+        })
+    }
+
+    pub fn target(&self) -> BranchId {
+        self.target
+    }
+
+    pub fn source(&self) -> BranchId {
+        self.source
+    }
+
+    /// Every conflict, with its chosen resolution.
+    pub fn conflicts(&self) -> Vec<ConflictRow> {
+        (self.conflicts.iter())
+            .map(|(conflict, row, resolution)| ConflictRow {
+                entity: conflict.entity(),
+                row: *row,
+                kind: conflict.kind(),
+                resolution: *resolution,
+            })
+            .collect()
+    }
+
+    /// Keeps `side`'s version of every conflicting row of `entity`. Any
+    /// seal and approval lapse: the plan changed.
+    pub fn resolve(&mut self, entity: EntityId, side: Side) -> Result<(), Error> {
+        let mut found = false;
+        for (conflict, _, resolution) in &mut self.conflicts {
+            if conflict.entity() == entity {
+                *resolution = Some(side);
+                found = true;
+            }
+        }
+        (self.sealed, self.approver) = (None, None);
+        match found {
+            true => Ok(()),
+            false => Err(Error::NoSuchConflict(entity)),
+        }
+    }
+
+    fn resolutions(&self) -> Result<Resolutions, Error> {
+        let remaining = self
+            .conflicts
+            .iter()
+            .filter(|(_, _, side)| side.is_none())
+            .count();
+        if remaining > 0 {
+            return Err(Error::Unresolved { remaining });
+        }
+        let mut resolutions = Resolutions::new();
+        for (conflict, _, side) in &self.conflicts {
+            resolutions.choose(conflict, side.expect("every conflict is resolved"));
+        }
+        Ok(resolutions)
+    }
+
+    /// Seals the plan every resolution makes: the digest the merge must
+    /// still have when it lands.
+    pub fn seal<P>(&mut self, reviewer: &Session<P>) -> Result<MergePlanDigest, Error> {
+        let preview = reviewer
+            .branches()
+            .preview_merge(self.source, &self.resolutions()?)?;
+        if !preview.conflicts.is_empty() {
+            return Err(Error::Unresolved {
+                remaining: preview.conflicts.len(),
+            });
+        }
+        self.sealed = Some(preview.digest);
+        Ok(preview.digest)
+    }
+
+    pub fn sealed(&self) -> Option<MergePlanDigest> {
+        self.sealed
+    }
+
+    /// Records `approver`'s approval of the sealed plan.
+    pub fn approve(&mut self, approver: PrincipalId) -> Result<(), Error> {
+        if self.sealed.is_none() {
+            return Err(Error::NotSealed);
+        }
+        if approver == self.author {
+            return Err(Error::SelfApproval);
+        }
+        self.approver = Some(approver);
+        Ok(())
+    }
+
+    /// Lands the approved plan as `merger`, refused by the home when the
+    /// plan no longer has the sealed digest or the approver lacks the
+    /// right to approve.
+    pub fn merge<P>(&self, merger: &Session<P>) -> Result<Receipt, Error> {
+        let digest = self.sealed.ok_or(Error::NotSealed)?;
+        let approver = self.approver.ok_or(Error::NotApproved)?;
+        let options = MergeOptions {
+            resolutions: self.resolutions()?,
+            expected: Some(digest),
+            actor: None,
+            approver: Some(approver),
+        };
+        Ok(merger.branches().merge_branch(self.source, &options)?)
+    }
+}

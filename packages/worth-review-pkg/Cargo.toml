@@ -1,0 +1,18 @@
+[package]
+name = "worth-review-pkg"
+description = "Userland change review over the public front door: candidates, conflict rows, sealed merge plans, approvals and compare-and-swap merges."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-query-decl.workspace = true
+worth-query-host.workspace = true
+
+[lints]
+workspace = true
