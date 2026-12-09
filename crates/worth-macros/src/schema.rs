@@ -5,12 +5,14 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, Error, Ident, Result};
 
+use crate::abilities::rights;
 use crate::attr::{Attrs, Entry, Value};
+use crate::field_index::{self, FieldIndexes};
 use crate::fields::{emit_row, named_fields, persisted, position, Field};
 
 const ENTITY_KEYS: &str =
     "entity, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..])";
-const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, orbit, same_partition, cross_context, max_out, max_in, min_reachability, on_delete";
+const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, orbit, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), valid_from, expires_at";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -18,14 +20,16 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let ident = &input.ident;
     if let Some(entry) = attrs.take("entity")? {
         let version = attrs.version()?;
-        let row = emit_row(ident, &entry.str()?, version, &mut fields)?;
-        let entity = entity(ident, &mut attrs, &fields)?;
+        let name = entry.str()?;
+        let indexes = field_index::take(&name, &mut fields, true)?;
+        let row = emit_row(ident, &name, version, &mut fields)?;
+        let entity = entity(ident, &mut attrs, &fields, indexes)?;
         attrs.finish(ENTITY_KEYS)?;
         Ok(quote!(#row #entity))
     } else if let Some(entry) = attrs.take("relation")? {
         let version = attrs.version()?;
         let row = emit_row(ident, &entry.str()?, version, &mut fields)?;
-        let relation = relation(ident, &mut attrs)?;
+        let relation = relation(ident, &mut attrs, &fields)?;
         attrs.finish(RELATION_KEYS)?;
         Ok(quote!(#row #relation))
     } else {
@@ -62,9 +66,15 @@ fn positions(entry: &Entry, fields: &[Field]) -> Result<Vec<u16>> {
         .collect()
 }
 
-fn entity(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenStream> {
+fn entity(
+    ident: &Ident,
+    attrs: &mut Attrs,
+    fields: &[Field],
+    indexes: FieldIndexes,
+) -> Result<TokenStream> {
     let scope = row_scope(attrs, "branch")?;
-    let mut unique = Vec::new();
+    let field_indexes = indexes.builder();
+    let mut unique = indexes.unique;
     for (key, constructor) in [
         ("unique", quote!(scoped)),
         ("unique_global", quote!(global)),
@@ -141,6 +151,7 @@ fn entity(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenStr
             .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS)
             .unique(&[#(#unique),*])
             .one_of(&[#(#groups),*])
+            #field_indexes
             #owned_by;
         }
         #owned
@@ -151,7 +162,7 @@ fn entity(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenStr
     })
 }
 
-fn relation(ident: &Ident, attrs: &mut Attrs) -> Result<TokenStream> {
+fn relation(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenStream> {
     let endpoint = |attrs: &mut Attrs, key: &str| match attrs.take(key)? {
         Some(entry) => entry.path().cloned(),
         None => Err(Error::new(
@@ -202,6 +213,24 @@ fn relation(ident: &Ident, attrs: &mut Attrs) -> Result<TokenStream> {
             quote!(::worth_query_decl::GraphLaw::OnDelete(::worth_query_decl::DeleteRule::#rule)),
         );
     }
+    let mut governance = TokenStream::new();
+    if let Some(entry) = attrs.take("deny_on")? {
+        let denied = rights(&entry.names()?)?;
+        governance.extend(quote!(.deny_on_relation(#denied)));
+    }
+    let bound = |attrs: &mut Attrs, key: &str| -> Result<TokenStream> {
+        match attrs.take(key)? {
+            Some(entry) => {
+                let index = position(fields, entry.path()?)?;
+                Ok(quote!(::core::option::Option::Some(#index)))
+            }
+            None => Ok(quote!(::core::option::Option::None)),
+        }
+    };
+    if attrs.has("valid_from") || attrs.has("expires_at") {
+        let (valid_from, expires_at) = (bound(attrs, "valid_from")?, bound(attrs, "expires_at")?);
+        governance.extend(quote!(.validity(#valid_from, #expires_at)));
+    }
     Ok(quote! {
         impl ::worth_query_decl::WorthRelation for #ident {
             type From = #from;
@@ -213,7 +242,8 @@ fn relation(ident: &Ident, attrs: &mut Attrs) -> Result<TokenStream> {
                 <#to as ::worth_query_decl::WorthRow>::NAME,
             )
             .laws(&[#(#laws),*])
-            .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS);
+            .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS)
+            #governance;
         }
     })
 }

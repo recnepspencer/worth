@@ -1,0 +1,5 @@
+error: 65 domain abilities declared; a program has at most 64 (one bit of a rights mask each)
+ --> tests/suite/ui/abilities_over_capacity.rs:4:10
+  |
+4 | pub enum TooMany {
+  |          ^^^^^^^

@@ -1,7 +1,9 @@
 //! Indexes the platform maintains from declared fields.
 
 use worth_authz::FieldPolicy;
+use worth_value::ValueKind;
 
+use super::extract::{ExtractorDecl, RankOrder};
 use crate::field::MergeLaw;
 use crate::row::{FieldDecl, WorthRow};
 use crate::Error;
@@ -17,12 +19,23 @@ pub enum IndexKind {
     /// Many keys per row: the hierarchical-grid cells a box field covers,
     /// `levels` resolutions deep, so huge and tiny boxes both stay precise.
     Spatial { field: u16, levels: u8 },
-    /// Many keys per row: the terms of text fields, ranked by BM25 within
-    /// each disclosure scope so statistics never cross what an audience may
-    /// see.
-    Bm25 { fields: &'static [u16] },
+    /// Many keys per row: the terms of text fields (or, with an
+    /// extractor, the terms it yields from one text, bytes or blob field),
+    /// ranked by BM25 within each disclosure scope so statistics never
+    /// cross what an audience may see, and returned in `rank` order.
+    Bm25 {
+        fields: &'static [u16],
+        extractor: Option<ExtractorDecl>,
+        rank: RankOrder,
+    },
     /// Many keys per row: each element of a set field, or each key of a map.
     Each { field: u16 },
+    /// Many keys per row: the keys an extractor computes from one text,
+    /// bytes or blob field, such as trigrams for `grep`.
+    Postings {
+        field: u16,
+        extractor: ExtractorDecl,
+    },
 }
 
 impl IndexKind {
@@ -30,7 +43,7 @@ impl IndexKind {
     pub const fn is_multikey(&self) -> bool {
         matches!(
             self,
-            Self::Spatial { .. } | Self::Bm25 { .. } | Self::Each { .. }
+            Self::Spatial { .. } | Self::Bm25 { .. } | Self::Each { .. } | Self::Postings { .. }
         )
     }
 }
@@ -72,7 +85,7 @@ impl IndexDecl {
             })
         };
         match self.kind {
-            IndexKind::Ordered { fields: keys } | IndexKind::Bm25 { fields: keys }
+            IndexKind::Ordered { fields: keys } | IndexKind::Bm25 { fields: keys, .. }
                 if keys.is_empty() =>
             {
                 Err(Error::invalid(
@@ -110,16 +123,33 @@ impl IndexDecl {
                 }
                 Ok(())
             }
-            IndexKind::Bm25 { fields: keys } => keys.iter().try_for_each(|&key| {
-                let text = field(key)?;
-                if !text.shape().is_text() || text.shape().policy() == FieldPolicy::Secret {
-                    return Err(Error::invalid(
-                        self.name,
-                        "a BM25 index ranks BoundedString<N> fields that are not secret",
-                    ));
+            IndexKind::Bm25 {
+                fields: keys,
+                extractor,
+                rank,
+            } => {
+                if let RankOrder::RelevanceThen { field: tie } = rank {
+                    self.orderable(field(tie)?)?;
                 }
-                Ok(())
-            }),
+                match (extractor, keys) {
+                    (Some(_), [key]) => self.extractable(field(*key)?),
+                    (Some(_), _) => Err(Error::invalid(
+                        self.name,
+                        "a BM25 extractor reads exactly one field",
+                    )),
+                    (None, keys) => keys.iter().try_for_each(|&key| {
+                        let text = field(key)?;
+                        if !text.shape().is_text() || text.shape().policy() == FieldPolicy::Secret {
+                            return Err(Error::invalid(
+                                self.name,
+                                "a BM25 index ranks BoundedString<N> fields that are not secret; give it an extractor to rank bytes or blob content",
+                            ));
+                        }
+                        Ok(())
+                    }),
+                }
+            }
+            IndexKind::Postings { field: key, .. } => self.extractable(field(key)?),
             IndexKind::Each { field: key } => {
                 if !field(key)?.shape().is_multikey() {
                     return Err(Error::invalid(
@@ -130,6 +160,26 @@ impl IndexDecl {
                 Ok(())
             }
         }
+    }
+
+    /// An extractor reads text, inline bytes or a blob field, never a
+    /// secret.
+    fn extractable(&self, field: &FieldDecl) -> Result<(), Error> {
+        let shape = field.shape();
+        let content = matches!(
+            shape.kind(),
+            ValueKind::Text | ValueKind::Bytes | ValueKind::Blob
+        );
+        if !content || shape.policy() == FieldPolicy::Secret {
+            return Err(Error::invalid(
+                self.name,
+                format!(
+                    "field `{}` cannot feed an extractor; extractors read BoundedString<N>, InlineBytes<N> or BlobField<T> fields that are not secret",
+                    field.name()
+                ),
+            ));
+        }
+        Ok(())
     }
 
     fn orderable(&self, field: &FieldDecl) -> Result<(), Error> {

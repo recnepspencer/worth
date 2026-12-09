@@ -1,0 +1,5 @@
+error: a group has no row of its own: add `continuity(anchor, boundary, producer_role)` (any order, at least one) so its name has a successor
+ --> tests/suite/ui/group_scheme_without_continuity.rs:3:12
+  |
+3 | pub struct ShellNames;
+  |            ^^^^^^^^^^

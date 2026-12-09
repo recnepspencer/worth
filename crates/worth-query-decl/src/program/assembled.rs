@@ -3,17 +3,19 @@
 
 use std::collections::BTreeMap;
 
-use worth_authz::{RowFilter, RowShape};
+use worth_authz::{BranchAuthorization, BranchProtection, Rights, RowFilter, RowShape};
 use worth_value::SchemaDescriptor;
 
-use super::assemble::{check_rows, Catalog};
+use super::assemble::{check_rows, declared_indexes, Catalog};
+use super::governance::check_governance;
 use super::parts::ProgramParts;
 use super::uses::check_uses;
+use crate::decl::protection_for;
 use crate::names::check_name;
 use crate::row::row_shape;
 use crate::{
-    ActionDecl, EntityDecl, Error, IndexDecl, ProducerDecl, QueryDecl, RecordDecl, RelationDecl,
-    RuleDecl,
+    AbilitySetDecl, ActionDecl, BranchRuleDecl, EntityDecl, Error, IndexDecl, NamingSchemeDecl,
+    ProducerDecl, QueryDecl, RecordDecl, RelationDecl, RuleDecl,
 };
 
 /// A checked program: every declaration resolves, every law holds, every
@@ -25,6 +27,8 @@ pub struct ProgramDecl {
     parts: ProgramParts,
     schemas: BTreeMap<&'static str, SchemaDescriptor>,
     filters: BTreeMap<&'static str, RowFilter>,
+    indexes: Vec<IndexDecl>,
+    abilities: Rights,
 }
 
 impl ProgramDecl {
@@ -34,6 +38,7 @@ impl ProgramDecl {
         let catalog = Catalog::new(parts)?;
         check_rows(&catalog)?;
         let filters = check_uses(&catalog)?;
+        let abilities = check_governance(&catalog)?;
         let mut schemas = BTreeMap::new();
         for entity in parts.entities {
             schemas.insert(entity.name(), entity.schema()?);
@@ -53,6 +58,13 @@ impl ProgramDecl {
             parts: *parts,
             schemas,
             filters,
+            indexes: parts
+                .indexes
+                .iter()
+                .chain(declared_indexes(parts))
+                .copied()
+                .collect(),
+            abilities,
         })
     }
 
@@ -126,11 +138,46 @@ impl ProgramDecl {
         self.parts.producers
     }
 
-    pub fn indexes(&self) -> &'static [IndexDecl] {
-        self.parts.indexes
+    /// Every index: those declared as index types, then those declared on
+    /// entity and record fields.
+    pub fn indexes(&self) -> &[IndexDecl] {
+        &self.indexes
     }
 
     pub fn rules(&self) -> &'static [RuleDecl] {
         self.parts.rules
+    }
+
+    pub fn ability_sets(&self) -> &'static [AbilitySetDecl] {
+        self.parts.abilities
+    }
+
+    /// Every declared domain ability.
+    pub fn domain_rights(&self) -> Rights {
+        self.abilities
+    }
+
+    pub fn branch_rules(&self) -> &'static [BranchRuleDecl] {
+        self.parts.branches
+    }
+
+    /// The protection a new branch called `branch` is created with: the
+    /// exact rule for it, else the longest matching prefix rule, else none.
+    pub fn protection_for(&self, branch: &str) -> BranchProtection {
+        protection_for(self.parts.branches, branch)
+    }
+
+    pub fn naming_schemes(&self) -> &'static [NamingSchemeDecl] {
+        self.parts.naming
+    }
+
+    /// `authorization` with every relation's conflict-of-interest rule, so
+    /// rules declared on the schema are decided like the policy's own.
+    pub fn governed(&self, authorization: &BranchAuthorization) -> BranchAuthorization {
+        let policy = (self.relations().iter())
+            .fold(authorization.policy().clone(), |policy, relation| {
+                relation.govern(policy)
+            });
+        BranchAuthorization::all_from(policy)
     }
 }

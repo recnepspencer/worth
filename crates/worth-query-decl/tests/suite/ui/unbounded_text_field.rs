@@ -7,7 +7,7 @@ pub struct Book {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "acme.by_title", from = Book)]
+#[worth(query = "acme.by_title", from = Book, public)]
 pub struct ByTitle {
     #[worth(on = title)]
     pub title: Option<String>,

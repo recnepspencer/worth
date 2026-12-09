@@ -1,18 +1,43 @@
 //! Actions: the named, typed writes a program accepts.
 
+use worth_authz::AuthChallengePolicy;
 use worth_value::SchemaDescriptor;
 
 use crate::row::{lower, FieldDecl};
 use crate::Error;
 
-/// The declaration of one action: its typed input and the rows it may write.
-/// Writes are authorized per row by the program's `BranchAuthorization`.
+/// Whether an action reaches outside the home. The posture decides where it
+/// may run: an external effect cannot be taken back, so it is refused on a
+/// speculative ref (a memory-only branch, a workspace gesture or a preview
+/// before `.adopt()`) at admission.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum EffectPosture {
+    /// Only writes rows; undo, discard and fork take it back completely.
+    #[default]
+    Pure,
+    /// Sends something outside the home (a webhook, an email, a payment)
+    /// through the effect ledger.
+    ExternalEffect,
+}
+
+impl EffectPosture {
+    /// Whether an action of this posture may run on a speculative ref.
+    pub const fn admits_speculative(self) -> bool {
+        matches!(self, Self::Pure)
+    }
+}
+
+/// The declaration of one action: its typed input, the rows it may write,
+/// its effect posture and any step-up authentication it demands. Writes are
+/// authorized per row by the program's `BranchAuthorization`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ActionDecl {
     name: &'static str,
     version: u16,
     fields: &'static [FieldDecl],
     writes: &'static [&'static str],
+    effect: EffectPosture,
+    fresh_auth: Option<AuthChallengePolicy>,
 }
 
 impl ActionDecl {
@@ -22,6 +47,8 @@ impl ActionDecl {
             version,
             fields: &[],
             writes: &[],
+            effect: EffectPosture::Pure,
+            fresh_auth: None,
         }
     }
 
@@ -34,6 +61,24 @@ impl ActionDecl {
         Self { writes, ..self }
     }
 
+    /// The action sends an external effect, so it is refused on
+    /// speculative refs.
+    pub const fn external_effect(self) -> Self {
+        Self {
+            effect: EffectPosture::ExternalEffect,
+            ..self
+        }
+    }
+
+    /// Every run needs a fresh-authentication proof satisfying `policy`,
+    /// bound to the actor, the action's intent and its subject.
+    pub const fn fresh_auth(self, policy: AuthChallengePolicy) -> Self {
+        Self {
+            fresh_auth: Some(policy),
+            ..self
+        }
+    }
+
     pub const fn name(&self) -> &'static str {
         self.name
     }
@@ -44,6 +89,15 @@ impl ActionDecl {
 
     pub const fn written(&self) -> &'static [&'static str] {
         self.writes
+    }
+
+    pub const fn effect(&self) -> EffectPosture {
+        self.effect
+    }
+
+    /// The step-up policy every run must satisfy, if any.
+    pub const fn fresh_auth_policy(&self) -> Option<AuthChallengePolicy> {
+        self.fresh_auth
     }
 
     /// The schema of the action's input, which its idempotency receipt

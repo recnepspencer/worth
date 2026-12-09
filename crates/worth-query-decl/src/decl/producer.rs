@@ -18,6 +18,21 @@ pub enum Evaluation {
     MergeOnly,
 }
 
+/// How far a fresh producer's output is a function of what it read, which
+/// decides when the tier-two cache may reuse it.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum Reproducibility {
+    /// The same reads always produce the same output.
+    #[default]
+    Exact,
+    /// The same reads and the caller's seed always produce the same output;
+    /// the seed is part of every cache key.
+    Seeded,
+    /// The output observes something outside the home, so reuse is reuse
+    /// of an earlier observation; it requires a fresh occurrence.
+    Observational,
+}
+
 /// The fields a memoized reading depends on; edits to any other field never
 /// invalidate it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -50,6 +65,8 @@ pub struct ProducerDecl {
     memo: Option<MemoFootprint>,
     required: bool,
     coupled: &'static [&'static str],
+    reproducibility: Reproducibility,
+    fresh_occurrence: bool,
 }
 
 impl ProducerDecl {
@@ -67,6 +84,37 @@ impl ProducerDecl {
             memo: None,
             required: false,
             coupled: &[],
+            reproducibility: Reproducibility::Exact,
+            fresh_occurrence: false,
+        }
+    }
+
+    /// Declares how reproducible the output is; only fresh producers reach
+    /// the tier-two cache, so only they declare it. An observational
+    /// producer requires a fresh occurrence.
+    pub const fn reproducibility(self, reproducibility: Reproducibility) -> Self {
+        assert!(
+            matches!(self.evaluation, Evaluation::Fresh),
+            "reproducibility is declared on `evaluation = fresh` producers: only they reach the tier-two cache"
+        );
+        Self {
+            reproducibility,
+            fresh_occurrence: self.fresh_occurrence
+                || matches!(reproducibility, Reproducibility::Observational),
+            ..self
+        }
+    }
+
+    /// Every call runs the producer, even when a cached output would
+    /// answer; the output is still recorded for later reuse.
+    pub const fn require_fresh_occurrence(self) -> Self {
+        assert!(
+            matches!(self.evaluation, Evaluation::Fresh),
+            "require_fresh_occurrence is declared on `evaluation = fresh` producers: only they reach the tier-two cache"
+        );
+        Self {
+            fresh_occurrence: true,
+            ..self
         }
     }
 
@@ -134,6 +182,16 @@ impl ProducerDecl {
 
     pub const fn is_required(&self) -> bool {
         self.required
+    }
+
+    pub const fn reproducibility_posture(&self) -> Reproducibility {
+        self.reproducibility
+    }
+
+    /// Whether every call must run the producer rather than reuse a cached
+    /// output.
+    pub const fn requires_fresh_occurrence(&self) -> bool {
+        self.fresh_occurrence
     }
 
     pub const fn coupled_with(&self) -> &'static [&'static str] {

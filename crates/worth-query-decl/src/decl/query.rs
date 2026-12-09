@@ -1,7 +1,7 @@
 //! Queries: parameterized reads of one entity, filtered and ordered after
 //! disclosure.
 
-use worth_authz::{RowFilter, RowOrder, SortDirection};
+use worth_authz::{Ability, RowFilter, RowOrder, SortDirection};
 use worth_expr::{
     ExpressionDraft, ExpressionFunctionCatalog, ExpressionProfile, ExpressionSchema,
     ExpressionType, IntegerType,
@@ -87,11 +87,24 @@ impl OrderDecl {
     }
 }
 
+/// Who may run a query. Every query declares one; assembly refuses a query
+/// without it, so no read is authorized by omission.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum QueryAuthority {
+    /// Any principal may run it; row and field disclosure still filter
+    /// what it returns.
+    Public,
+    /// The caller must hold the ability on the branch it reads; disclosure
+    /// then filters rows and fields as for any read.
+    Requires(Ability),
+}
+
 /// The declaration of one query over rows of one entity.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct QueryDecl {
     name: &'static str,
     from: &'static str,
+    authority: Option<QueryAuthority>,
     params: &'static [ParamDecl],
     filter: Option<&'static str>,
     order: &'static [OrderDecl],
@@ -103,10 +116,27 @@ impl QueryDecl {
         Self {
             name,
             from,
+            authority: None,
             params: &[],
             filter: None,
             order: &[],
             limit: None,
+        }
+    }
+
+    /// Any principal may run the query.
+    pub const fn public(self) -> Self {
+        Self {
+            authority: Some(QueryAuthority::Public),
+            ..self
+        }
+    }
+
+    /// Only a caller holding `ability` may run the query.
+    pub const fn requires(self, ability: Ability) -> Self {
+        Self {
+            authority: Some(QueryAuthority::Requires(ability)),
+            ..self
         }
     }
 
@@ -140,6 +170,12 @@ impl QueryDecl {
 
     pub const fn from(&self) -> &'static str {
         self.from
+    }
+
+    /// The declared authority; `None` only on a hand-built declaration that
+    /// program assembly refuses.
+    pub const fn authority(&self) -> Option<QueryAuthority> {
+        self.authority
     }
 
     pub const fn param_decls(&self) -> &'static [ParamDecl] {

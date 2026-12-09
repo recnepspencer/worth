@@ -1,0 +1,145 @@
+//! Indexes and uniqueness declared on a field:
+//! `#[worth(index(ordered, unique))]`, `index(unique_global)`,
+//! `index(interval = end)`, `index(spatial, levels = 8)`,
+//! `index(multikey)` (set elements), `index(multikey = Extractor)` (computed
+//! postings over text, bytes or a blob), and `index(bm25)` /
+//! `index(bm25 = Extractor, ties = field)` (ranked text).
+
+use proc_macro2::TokenStream;
+use quote::quote;
+use syn::{Error, Result};
+
+use crate::attr::{Entry, Value};
+use crate::fields::{persisted, position, Field};
+
+const FORMS: &str = "ordered, unique, unique_global, interval = end, spatial (levels = N), multikey, multikey = Extractor, bm25, bm25 = Extractor (ties = field)";
+
+/// The field-declared indexes and unique constraints of one row.
+#[derive(Default)]
+pub(crate) struct FieldIndexes {
+    pub(crate) indexes: Vec<TokenStream>,
+    pub(crate) unique: Vec<TokenStream>,
+}
+
+impl FieldIndexes {
+    /// The `.indexes(..)` builder call, or nothing when none is declared.
+    pub(crate) fn builder(&self) -> TokenStream {
+        let indexes = &self.indexes;
+        if indexes.is_empty() {
+            return TokenStream::new();
+        }
+        quote!(.indexes(&[#(#indexes),*]))
+    }
+}
+
+/// Takes every `index(..)` entry off `fields`; `uniqueness` is whether the
+/// row is an entity, the only row with unique constraints.
+pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<FieldIndexes> {
+    let mut declared = FieldIndexes::default();
+    let names: Vec<_> = fields.iter().map(|field| field.ident.clone()).collect();
+    for index in 0..fields.len() {
+        let entries = fields[index].attrs.take_all("index");
+        let field = persisted(&names[index]);
+        let mut forms = Vec::new();
+        for entry in &entries {
+            let Value::List(list) = &entry.value else {
+                return Err(Error::new(
+                    entry.span(),
+                    format!("write `index(form, ...)`; forms: {FORMS}"),
+                ));
+            };
+            forms.extend(list.iter());
+        }
+        let modifier = |key: &str| forms.iter().find(|entry| entry.key() == key).copied();
+        let mut seen = Vec::new();
+        for form in &forms {
+            let key = form.key();
+            if matches!(key.as_str(), "levels" | "ties") {
+                continue;
+            }
+            if seen.contains(&key) {
+                return Err(Error::new(
+                    form.span(),
+                    format!("`{key}` is declared twice on `{field}`"),
+                ));
+            }
+            seen.push(key.clone());
+            let at = index as u16;
+            let kind = match (key.as_str(), &form.value) {
+                ("unique" | "unique_global", Value::Flag) if !uniqueness => {
+                    return Err(Error::new(
+                        form.span(),
+                        "uniqueness is declared on entity fields",
+                    ));
+                }
+                ("unique", Value::Flag) => {
+                    declared
+                        .unique
+                        .push(quote!(::worth_query_decl::UniqueDecl::scoped(&[#at])));
+                    continue;
+                }
+                ("unique_global", Value::Flag) => {
+                    declared
+                        .unique
+                        .push(quote!(::worth_query_decl::UniqueDecl::global(&[#at])));
+                    continue;
+                }
+                ("ordered", Value::Flag) => quote!(Ordered { fields: &[#at] }),
+                ("interval", Value::Path(end)) => {
+                    let end = position(fields, end)?;
+                    quote!(Interval { start: #at, end: #end })
+                }
+                ("spatial", Value::Flag) => {
+                    let levels: u8 = modifier("levels").map_or(Ok(16), Entry::int)?;
+                    quote!(Spatial { field: #at, levels: #levels })
+                }
+                ("multikey", Value::Flag) => quote!(Each { field: #at }),
+                ("multikey", Value::Path(extractor)) => quote! {
+                    Postings { field: #at, extractor: ::worth_query_decl::ExtractorDecl::of::<#extractor>() }
+                },
+                ("bm25", Value::Flag | Value::Path(_)) => {
+                    let extractor = match &form.value {
+                        Value::Path(extractor) => {
+                            quote!(::core::option::Option::Some(::worth_query_decl::ExtractorDecl::of::<#extractor>()))
+                        }
+                        _ => quote!(::core::option::Option::None),
+                    };
+                    let rank = match modifier("ties") {
+                        Some(ties) => {
+                            let tie = position(fields, ties.path()?)?;
+                            quote!(RelevanceThen { field: #tie })
+                        }
+                        None => quote!(Relevance),
+                    };
+                    quote!(Bm25 { fields: &[#at], extractor: #extractor, rank: ::worth_query_decl::RankOrder::#rank })
+                }
+                _ => {
+                    return Err(Error::new(
+                        form.span(),
+                        format!("unknown index form `{key}`; a field declares: {FORMS}"),
+                    ));
+                }
+            };
+            let name = format!("{row}.{field}.{key}");
+            declared.indexes.push(quote! {
+                ::worth_query_decl::IndexDecl::new(#name, #row, ::worth_query_decl::IndexKind::#kind)
+            });
+        }
+        for (modifier, owner) in [("levels", "spatial"), ("ties", "bm25")] {
+            if let Some(entry) = forms.iter().find(|entry| entry.key() == modifier)
+                && !seen.iter().any(|key| key == owner)
+            {
+                {
+                    return Err(Error::new(entry.span(), format!("`{modifier}` qualifies `{owner}`; declare `index({owner}, {modifier} = ..)`")));
+                }
+            }
+        }
+        if seen.iter().any(|key| key == "unique") && seen.iter().any(|key| key == "unique_global") {
+            return Err(Error::new(
+                fields[index].ident.span(),
+                format!("`{field}` is declared both `unique` (within each disclosure scope) and `unique_global` (across every scope); keep one: cross-scope uniqueness reveals that a hidden row holds the value, so it is the explicit `unique_global` opt-in"),
+            ));
+        }
+    }
+    Ok(declared)
+}

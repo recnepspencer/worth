@@ -69,7 +69,7 @@ pub struct Watches;
 pub struct ByScore;
 
 #[derive(WorthQuery)]
-#[worth(query = "refuse.counted", from = Task, filter = "rank + 1")]
+#[worth(query = "refuse.counted", from = Task, public, filter = "rank + 1")]
 pub struct Counted;
 
 #[derive(WorthProducer)]
@@ -192,8 +192,9 @@ fn assembly_refuses_indexes_and_filters_that_cannot_be_evaluated() {
         .entities(TASKS)
         .queries(&[Counted::QUERY]);
     assert!(matches!(refusal(&NUMERIC), Error::Filter { query, .. } if query == "refuse.counted"));
-    const UNKNOWN_FIELD: QueryDecl =
-        QueryDecl::new("refuse.unknown", "refuse.task").filter("missing > 1");
+    const UNKNOWN_FIELD: QueryDecl = QueryDecl::new("refuse.unknown", "refuse.task")
+        .public()
+        .filter("missing > 1");
     const UNKNOWN_FILTER: ProgramParts = ProgramParts::new()
         .entities(TASKS)
         .queries(&[UNKNOWN_FIELD]);
@@ -218,6 +219,7 @@ fn assembly_refuses_actions_and_producers_without_their_row_sets() {
 #[test]
 fn assembly_refuses_query_bindings_to_another_entity_or_a_secret_order() {
     const FOREIGN_PARAM: QueryDecl = QueryDecl::new("refuse.foreign_param", "refuse.task")
+        .public()
         .params(&[ParamDecl::new("code", Site::CODE, CompareOp::Eq)]);
     const PARAM: ProgramParts = ProgramParts::new()
         .entities(TASKS)
@@ -228,6 +230,7 @@ fn assembly_refuses_query_bindings_to_another_entity_or_a_secret_order() {
         "names field 0 of `refuse.site`",
     );
     const FOREIGN_ORDER: QueryDecl = QueryDecl::new("refuse.foreign_order", "refuse.task")
+        .public()
         .order(&[OrderDecl::new(Site::CODE, SortDirection::Ascending)]);
     const ORDER: ProgramParts = ProgramParts::new()
         .entities(TASKS)
@@ -238,12 +241,14 @@ fn assembly_refuses_query_bindings_to_another_entity_or_a_secret_order() {
         "not a field of `refuse.task`",
     );
     const SECRET_ORDER: QueryDecl = QueryDecl::new("refuse.by_pin", "refuse.badge")
+        .public()
         .order(&[OrderDecl::new(Badge::PIN, SortDirection::Descending)]);
     const SECRET: ProgramParts = ProgramParts::new()
         .entities(&[Badge::ENTITY])
         .queries(&[SECRET_ORDER]);
     refused_as(&SECRET, "refuse.by_pin", "orders by a secret field");
     const BY_RANK: QueryDecl = QueryDecl::new("refuse.by_rank", "refuse.badge")
+        .public()
         .order(&[OrderDecl::new(Badge::RANK, SortDirection::Descending)]);
     assert!(ProgramDecl::assemble(
         "refuse.program",
@@ -299,4 +304,13 @@ fn assembly_refuses_an_orbit_that_must_be_reached_twice() {
         &ProgramParts::new().entities(TASKS).relations(&[ONCE])
     )
     .is_ok());
+}
+
+#[test]
+fn declaration_refusals_stay_small_enough_to_return_by_value() {
+    let size = std::mem::size_of::<worth_query_decl::Error>();
+    assert!(
+        size <= 64,
+        "worth_query_decl::Error is {size} bytes; box large payloads"
+    );
 }

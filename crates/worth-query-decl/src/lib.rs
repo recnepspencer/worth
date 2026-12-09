@@ -4,7 +4,8 @@
 //!
 //! Derives declare entities, records and relations ([`WorthSchema`],
 //! [`WorthRecord`]), actions, queries, producers, indexes, naming roles and
-//! atomic binary values; [`worth_program!`] lists them with the program's
+//! schemes, domain abilities, branch protection rules and atomic binary
+//! values; [`worth_program!`] lists them with the program's
 //! [`BranchAuthorization`]. Fields are addressed through typed handles
 //! (`Account::BALANCE` is a [`FieldRef<Account, Counter>`]), so handles of
 //! different tables or types never mix.
@@ -45,10 +46,13 @@ mod program;
 mod row;
 
 pub use decl::{
-    ActionDecl, CompareOp, DeleteRule, EntityDecl, Evaluation, GraphLaw, IndexDecl, IndexKind,
-    MemoFootprint, OneOfDecl, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryDecl, RecordDecl,
-    RecordPlacement, RelationDecl, RowScope, UniqueDecl, WorthAction, WorthAspect, WorthEntity,
-    WorthIndex, WorthOwned, WorthProducer, WorthQuery, WorthRecord, WorthRelation,
+    custom_slot, AbilitySetDecl, ActionDecl, BranchPattern, BranchRuleDecl, CompareOp,
+    ContinuityRule, DeleteRule, EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl,
+    GraphLaw, IndexDecl, IndexKind, LineagePosture, MemoFootprint, NamedKind, NamingSchemeDecl,
+    OneOfDecl, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, RankOrder,
+    RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, UniqueDecl,
+    WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
+    WorthNamingScheme, WorthOwned, WorthProducer, WorthQuery, WorthRecord, WorthRelation,
 };
 pub use error::Error;
 pub use field::{
@@ -65,12 +69,14 @@ pub use program::{ProgramDecl, ProgramParts, WorthProgram};
 pub use row::{FieldDecl, RowSlots, WorthRow};
 
 pub use worth_authz::{
-    BranchAuthorization, FieldPolicy, RebacPolicy, RowFilter, RowOrder, SortDirection,
+    Ability, AbilityId, AuthChallengePolicy, BranchAuthorization, BranchProtection, FieldPolicy,
+    RebacPolicy, RelationKind, Rights, RowFilter, RowOrder, SortDirection,
 };
 pub use worth_id::{EntityId, ScopeKey, TableId};
 pub use worth_macros::{
-    worth_program, WorthAction, WorthBinaryValue, WorthManagedIndex, WorthMultikeyIndex,
-    WorthNameDiscriminator, WorthNameRole, WorthProducer, WorthQuery, WorthRecord, WorthSchema,
+    worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch, WorthManagedIndex,
+    WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer,
+    WorthQuery, WorthRecord, WorthSchema,
 };
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;

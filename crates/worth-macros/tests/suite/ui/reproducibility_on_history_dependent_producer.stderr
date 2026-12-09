@@ -1,0 +1,5 @@
+error: `reproducibility` describes tier-two caching, which only `evaluation = fresh` producers reach; remove it or make the producer fresh
+ --> tests/suite/ui/reproducibility_on_history_dependent_producer.rs:3:23
+  |
+3 |         reads(Order), reproducibility = observational)]
+  |                       ^^^^^^^^^^^^^^^

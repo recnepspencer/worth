@@ -3,6 +3,7 @@
 
 mod assemble;
 mod assembled;
+mod governance;
 mod parts;
 mod uses;
 

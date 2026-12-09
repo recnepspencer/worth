@@ -1,0 +1,5 @@
+error: effect is `pure` (only writes rows) or `external` (sends something outside the home, so it is refused on speculative refs)
+ --> tests/suite/ui/action_with_unknown_effect.rs:2:47
+  |
+2 | #[worth(action = "acme.pay", writes(Invoice), effect = remote)]
+  |                                               ^^^^^^

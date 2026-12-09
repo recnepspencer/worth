@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use worth_authz::{FieldPolicy, RowFilter};
 
-use super::assemble::Catalog;
+use super::assemble::{declared_indexes, Catalog};
 use crate::{CompareOp, EntityDecl, Error, FieldDecl, FieldId, ProducerDecl, QueryDecl};
 
 /// Checks every use and returns each query's admitted filter.
@@ -39,7 +39,7 @@ pub(super) fn check_uses(
     for producer in parts.producers {
         check_producer(catalog, producer)?;
     }
-    for index in parts.indexes {
+    for index in parts.indexes.iter().chain(declared_indexes(parts)) {
         index.validate(catalog.fields(index.name(), index.on())?)?;
     }
     for rule in parts.rules {

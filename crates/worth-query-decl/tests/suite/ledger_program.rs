@@ -73,13 +73,13 @@ pub struct Book {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "ledger.accounts_of", from = Account, order_by(code), limit = 100)]
+#[worth(query = "ledger.accounts_of", from = Account, ability = Read, order_by(code), limit = 100)]
 pub struct AccountsOf {
     pub customer: EntityRef<Customer>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "ledger.solvent_since", from = Account, filter = "balance >= decimal(\"0\")", order_by(opened = desc))]
+#[worth(query = "ledger.solvent_since", from = Account, ability = ReadSensitive, filter = "balance >= decimal(\"0\")", order_by(opened = desc))]
 pub struct SolventSince {
     #[worth(on = opened, cmp = ">=")]
     pub since: CivilDate,

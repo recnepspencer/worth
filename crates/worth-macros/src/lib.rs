@@ -40,9 +40,12 @@
 
 #![forbid(unsafe_code)]
 
+mod abilities;
 mod action;
 mod attr;
 mod binary;
+mod branch;
+mod field_index;
 mod fields;
 mod index;
 mod naming;
@@ -51,6 +54,7 @@ mod program;
 mod query;
 mod record;
 mod schema;
+mod scheme;
 
 use proc_macro::TokenStream;
 use syn::{parse_macro_input, DeriveInput};
@@ -103,7 +107,8 @@ pub fn worth_managed_index(input: TokenStream) -> TokenStream {
     emit(index::managed(parse_macro_input!(input as DeriveInput)))
 }
 
-/// Many keys per row: `spatial(field)`, `bm25(..)` or `each(field)`.
+/// Many keys per row: `spatial(field)`, `bm25(..)`, `each(field)` or
+/// `postings(field)` with `extract = Extractor`.
 #[proc_macro_derive(WorthMultikeyIndex, attributes(worth))]
 pub fn worth_multikey_index(input: TokenStream) -> TokenStream {
     emit(index::multikey(parse_macro_input!(input as DeriveInput)))
@@ -122,6 +127,27 @@ pub fn worth_name_discriminator(input: TokenStream) -> TokenStream {
     emit(naming::discriminator(parse_macro_input!(
         input as DeriveInput
     )))
+}
+
+/// A fieldless enum of domain abilities (`abilities = "..."`), one explicit
+/// slot below 64 per variant.
+#[proc_macro_derive(WorthAbilities, attributes(worth))]
+pub fn worth_abilities(input: TokenStream) -> TokenStream {
+    emit(abilities::derive(parse_macro_input!(input as DeriveInput)))
+}
+
+/// The protection branches of one name (`branch = "..."`) or prefix
+/// (`prefix = "..."`) are created with.
+#[proc_macro_derive(WorthBranch, attributes(worth))]
+pub fn worth_branch(input: TokenStream) -> TokenStream {
+    emit(branch::derive(parse_macro_input!(input as DeriveInput)))
+}
+
+/// A persistent naming scheme over an entity, a relation's edges or the
+/// groups a relation connects.
+#[proc_macro_derive(WorthNamingScheme, attributes(worth))]
+pub fn worth_naming_scheme(input: TokenStream) -> TokenStream {
+    emit(scheme::derive(parse_macro_input!(input as DeriveInput)))
 }
 
 /// Declares a program: `pub struct P;` then `name:`, optional `version:`,
