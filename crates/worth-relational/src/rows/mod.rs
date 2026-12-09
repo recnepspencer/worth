@@ -13,7 +13,8 @@ mod space;
 pub(crate) use cell::{cell, phase_stamp, Cell, Phase, RowVersion, AUTHORED, REPOINTED};
 pub(crate) use codec::{
     BranchSharingRow, DirectoryRow, EffectRow, FrontierRow, GrantRow, KeyedReceiptRow, LoggedWrite,
-    NameHolderRow, PrincipalRow, RetentionRow, ScheduleRow,
+    NameHolderRow, PrincipalRow, ReferenceMarkerRow, RetentionRow, ScheduleRow, TagRow,
+    UniqueClaimRow,
 };
 pub(crate) use draft::{Draft, ReadCheck, ReadSet};
 pub use key::RESERVED_CLUSTERS;

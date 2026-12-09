@@ -3,7 +3,7 @@
 //! writes. Each is one root delta decided under the writer lock.
 
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
-use worth_value::{InlineBytes, Value};
+use worth_value::Value;
 
 use super::publish::{CommitOutcome, Receipt};
 use super::Home;
@@ -11,7 +11,7 @@ use crate::commit::{DbRoot, Move, RootDelta, Tx, MAIN};
 use crate::constraints::{fork_plane, protection_key, ForkGrantCeiling};
 use crate::effects::{cancel, effect_key, reinstate, EffectRecord, EffectState};
 use crate::git::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
-use crate::rows::{cell, BranchSharingRow, LoggedWrite, RowKey, SystemCluster, PRESENCE};
+use crate::rows::{cell, BranchSharingRow, LoggedWrite, RowKey, SystemCluster, TagRow, PRESENCE};
 use crate::Error;
 
 fn tag_key(tag: EntityId) -> RowKey {
@@ -23,20 +23,10 @@ fn memo_key(key: EntityId, aspect: SchemaAspectId) -> RowKey {
 }
 
 fn tagged(root: &DbRoot, tag: EntityId) -> Result<Option<CommitId>, Error> {
-    match root
-        .home_rows
+    root.home_rows
         .get(&tag_key(tag))?
-        .map(|row| row.cell().to_vec())
-        .as_deref()
-    {
-        Some([Value::Bytes(bytes)]) => Ok(Some(CommitId::from_bytes(
-            bytes
-                .as_bytes()
-                .try_into()
-                .map_err(|_| Error::Corrupt("tag row"))?,
-        ))),
-        _ => Ok(None),
-    }
+        .map(|row| TagRow::decode(row.cell()).map(|TagRow { commit }| commit))
+        .transpose()
 }
 
 /// The commits an undo of `branch` rewinds: its head's undo group, newest
@@ -290,9 +280,7 @@ impl Home {
             if tagged(root, tag)? != expected {
                 return Err(Error::TagMoved);
             }
-            let after = cell(vec![Value::Bytes(InlineBytes::from_array(
-                &commit.to_bytes(),
-            ))]);
+            let after = TagRow { commit }.cell();
             Ok(RootDelta::Home {
                 writes: vec![LoggedWrite::authored(tag_key(tag), Some(after))],
                 effects: Vec::new(),

@@ -14,7 +14,7 @@ use worth_exec::Work;
 use worth_store::BlobStore;
 
 use super::tx::Tx;
-use crate::constraints::{check_referential_integrity, directory_key, Origin};
+use crate::constraints::{check_referential_integrity, directory_key};
 use crate::derived::{settle_derived, Settlement};
 use crate::rows::{DirectoryRow, LoggedWrite, RowChange};
 use crate::Error;
@@ -37,7 +37,7 @@ impl CheckedDraft {
     /// tracked draft, so the fence re-proves what it relied on.
     fn check(tx: &mut Tx) -> Result<Self, Error> {
         let changes = tx.rows.changes()?;
-        check_referential_integrity(&mut tx.rows, &changes, Origin::of(tx.kind))?;
+        check_referential_integrity(&mut tx.rows, &changes)?;
         Ok(Self {
             writes: logged(&changes),
             home: logged(&tx.home.changes()?),

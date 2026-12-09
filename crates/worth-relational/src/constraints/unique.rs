@@ -11,7 +11,8 @@ use worth_value::{encode_column, Value};
 
 use super::graph::{directory_key, locate};
 use crate::rows::{
-    cell, Cell, DirectoryRow, Draft, RowKey, Scope, SystemCluster, PRESENCE, RESERVED_CLUSTERS,
+    Cell, DirectoryRow, Draft, RowKey, Scope, SystemCluster, UniqueClaimRow, PRESENCE,
+    RESERVED_CLUSTERS,
 };
 use crate::schema::{Schema, UniqueDecl};
 use crate::{Error, GraphLaw};
@@ -67,8 +68,7 @@ pub(crate) fn reclaim(
             let mut taken = false;
             draft.scan(&key.items_range(), |claim, held| {
                 taken |= claim.item() != entity
-                    && held.get(1) == Some(value)
-                    && held.first() == Some(&Value::UInt(scope));
+                    && UniqueClaimRow::decode(held) == Some(UniqueClaimRow { scope, value });
             })?;
             if taken {
                 return Err(Error::Law {
@@ -78,7 +78,7 @@ pub(crate) fn reclaim(
             }
             draft.put(
                 key.with_item(entity),
-                cell(vec![Value::UInt(scope), value.clone()]),
+                UniqueClaimRow { scope, value }.cell(),
             )?;
         }
     }

@@ -117,8 +117,9 @@ impl Pages {
     }
 
     /// Runs one checkpoint's flushes with a memo, so what many commits
-    /// share is persisted once. The caller holds every tree it flushes for
-    /// the whole pass.
+    /// share is persisted once. The memo keys on content, so a tree the
+    /// pass builds and drops (a branch's derived parts) may free nodes
+    /// whose addresses a later tree reuses without a wrong hit.
     /// The memo is cleared however the pass ends, a panic included.
     pub(crate) fn flushing<R>(&self, pass: impl FnOnce() -> Result<R, Error>) -> Result<R, Error> {
         struct Cleared<'a>(&'a Pages);

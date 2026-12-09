@@ -9,43 +9,29 @@
 //!   or moves leaves no row behind;
 //! - an edge's two halves stand or fall together, each on placed
 //!   endpoints (a record reference's target is a home record);
-//! - a holder that goes takes its live name with it, and in a merged or
-//!   replayed commit every live name it writes, through its lineage
-//!   record or its holder index, names a holder that stands. An action
-//!   may name a holder its branch has not placed (a lineage may predate
-//!   its holder), so that rule binds the rows a three-way merge chose.
+//! - a holder that goes takes its live name with it, and every live name
+//!   a commit writes, through its lineage record or its holder index,
+//!   names a holder that stands.
+//!
+//! Each rule binds actions and three-way merges alike. What an action
+//! reaches through the public API: an unplaced name holder (naming an
+//! entity or edge the branch lacks) and a row written to an unplaced or
+//! deleted entity, which the transaction's own existence checks usually
+//! refuse first. The rest is defence in depth behind `Tx` and the merge's
+//! deletion settlement (`home/deleted.rs`): half edges, rows a directory
+//! row left behind, and a removed holder's live name. It is what a
+//! three-way merge or replay would otherwise leave, and it reads only rows
+//! the commit changes or the ranges they key.
 
 use worth_id::EntityId;
 
 use super::graph::{all_edges, in_key, locate, out_key, Edge, RECORD_REFERENCE};
-use crate::git::{held_by, CommitKind};
+use crate::git::held_by;
 use crate::naming::{NameHolder, Record, RelationEdge};
 use crate::rows::{
     Cell, DirectoryRow, Draft, RowChange, RowKey, Scope, SystemCluster, NO_ITEM, RESERVED_CLUSTERS,
 };
 use crate::Error;
-
-/// Where a commit's rows came from, which decides the name rules they
-/// answer to.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Origin {
-    /// Written by an action through the transaction's own operations.
-    Action,
-    /// Chosen by a three-way merge: a merge, replay or adoption.
-    Merged,
-}
-
-impl Origin {
-    pub(crate) fn of(kind: CommitKind) -> Self {
-        match kind {
-            CommitKind::Root | CommitKind::User | CommitKind::ProgramTransition => Self::Action,
-            CommitKind::Merge
-            | CommitKind::GestureAdopt
-            | CommitKind::Revert
-            | CommitKind::CherryPick => Self::Merged,
-        }
-    }
-}
 
 fn dangling(entity: EntityId, what: &'static str) -> Error {
     Error::DanglingReference { entity, what }
@@ -56,9 +42,7 @@ fn dangling(entity: EntityId, what: &'static str) -> Error {
 pub(crate) fn check_referential_integrity(
     draft: &mut Draft,
     changes: &[RowChange],
-    origin: Origin,
 ) -> Result<(), Error> {
-    let merged = origin == Origin::Merged;
     for change in changes
         .iter()
         .filter(|change| change.key.scope() == Scope::Branch)
@@ -80,11 +64,11 @@ pub(crate) fn check_referential_integrity(
                     half_edge(draft, edge, after.is_some())?;
                 }
             }
-            (Some(SystemCluster::Names), Some(cell)) if merged => lineage(draft, cell)?,
-            (Some(SystemCluster::NameHolders), Some(_)) if merged => {
+            (Some(SystemCluster::Names), Some(cell)) => lineage(draft, cell)?,
+            (Some(SystemCluster::NameHolders), Some(_)) => {
                 indexed(draft, NameHolder::Entity(key.entity()))?;
             }
-            (Some(SystemCluster::EdgeNames), Some(_)) if merged => {
+            (Some(SystemCluster::EdgeNames), Some(_)) => {
                 let edge = RelationEdge::new(key.aspect().get(), key.entity(), key.item());
                 indexed(draft, NameHolder::Relation(edge))?;
             }

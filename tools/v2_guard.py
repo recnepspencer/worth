@@ -617,12 +617,10 @@ SEALED_STRUCTS = ("GrantRow", "BranchSharingRow", "DirectoryRow", "FreshAuthProo
 CAPABILITY = re.compile(r"^(?:(?:Result|Option)\s*<\s*)?(?:\w+\s*::\s*)*(\w+(?:Proof|Receipt|Token))\b")
 BORROWED_TRAIT = re.compile(r"&\s*(?:'\w+\s+)?(?:mut\s+)?(?:impl|dyn)\b")
 CALLER_CLOCK = re.compile(r":.*\b(?:Instant|Timestamp)\b", re.S)
-# TODO(PR #1126): drop once `FreshAuthProof::issue` moves onto
-# `&self` of `FreshAuthIssuer` and stops taking the caller's `issued_at`.
-CAPABILITY_EXEMPT = {("worth-authz", "src/reauth/proof.rs", "issue")}
 ADDRESS_IDENTITY = re.compile(
     r"\b(?:Arc|Rc)\s*::\s*as_ptr\b|\bptr\s*::\s*(?:addr_eq|from_ref|from_mut)\b"
-    r"|\bas\s+\*\s*(?:const|mut)\b")
+    r"|\b(?:Arc|Rc|Box)\s*::\s*into_raw\b|\baddr_of(?:_mut)?\s*!"
+    r"|&\s*raw\s+(?:const|mut)\b|\bas\s+\*\s*(?:const|mut)\b")
 # Existing uses, each pinned to its count: the two worth-expr keys hold the
 # keyed `Arc` alive in the same map or list, so no address is reused while
 # keyed; worth-ptree prints an address in `Debug` only.
@@ -690,7 +688,7 @@ def check_capabilities(guard: Guard, name: str, crate: pathlib.Path, path: pathl
         owner = next((ty for a, b, ty in owners if a < m.start() < b), "")
         returned = re.sub(r"\bSelf\b", owner, signature.split("->", 1)[1].strip())
         capability = CAPABILITY.match(returned)
-        if not capability or (name, local, fn.name) in CAPABILITY_EXEMPT:
+        if not capability:
             continue
         where = f"{guard.rel(path)}:{line_of(code, m.start('name'))}"
         receiverless = len(fn.args) == len(fn.params)

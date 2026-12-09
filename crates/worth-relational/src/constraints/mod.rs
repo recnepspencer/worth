@@ -27,7 +27,7 @@ pub(crate) use graph::{
     all_edges, aspect_key, directory_key, in_range, locate, out_key, out_range, presence_key,
     require, targets, Edge, RECORD_REFERENCE,
 };
-pub(crate) use integrity::{check_referential_integrity, stands, Origin};
+pub(crate) use integrity::{check_referential_integrity, stands};
 pub(crate) use membership::MembershipClosure;
 pub(crate) use references::check_unreferenced;
 pub(crate) use rules::check_shape;
