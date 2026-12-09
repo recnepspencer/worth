@@ -161,9 +161,14 @@ impl KeyReaders {
         if presence_changed {
             self.presence.iter().for_each(|node| visit(*node));
         }
-        let every = presence_changed || written == AspectMask::ALL;
-        for (bit, readers) in &self.aspects {
-            if every || written.has_bit(*bit) {
+        if presence_changed || written == AspectMask::ALL {
+            for readers in self.aspects.values() {
+                readers.iter().for_each(|node| visit(*node));
+            }
+            return;
+        }
+        for bit in written.positions() {
+            if let Some(readers) = self.aspects.get(&bit) {
                 readers.iter().for_each(|node| visit(*node));
             }
         }

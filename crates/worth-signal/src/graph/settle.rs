@@ -46,7 +46,9 @@ where
         let mut report = SettleReport::default();
         let mut ready = std::mem::take(&mut self.scratch.ready);
         let mut settled = std::mem::take(&mut self.scratch.settled);
-        let result = self.settle_waves(work, &mut report, &mut ready, &mut settled);
+        let result = self
+            .settle_waves(work, &mut report, &mut ready, &mut settled)
+            .map(|()| self.settle_restored_waits());
         ready.clear();
         settled.clear();
         (self.scratch.ready, self.scratch.settled) = (ready, settled);

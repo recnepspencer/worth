@@ -5,7 +5,7 @@
 use worth_exec::ExecutionRequestPolicy;
 use worth_signal::{
     AsyncNode, AsyncPolicy, AttemptId, Batch, Command, Completion, Error, FreshNode, Graph, NodeId,
-    ObligationParts, Phase,
+    ObligationParts, Phase, Tick, TickSpan,
 };
 
 use crate::{policies, serial, set_inputs, shown, stamp, work, Fetch, Seed};
@@ -216,4 +216,140 @@ fn switching_readers_over_async_nodes_settle_bit_identically_under_every_policy(
     for run in rest {
         assert_eq!(run, serial);
     }
+}
+
+/// `either` reads `left` while `flag` is set, else `right`; `left` serves
+/// stale results for three ticks. Settled once, so `left` runs attempt 0.
+fn branches() -> (Graph<u64, i64>, NodeId, NodeId, NodeId, NodeId) {
+    let mut graph: Graph<u64, i64> = Graph::new();
+    let flag = graph.add_input(1).expect("flag");
+    let query = graph.add_input(1).expect("query");
+    let window = AsyncPolicy {
+        stale_while_revalidate: TickSpan::new(3),
+        ..AsyncPolicy::once()
+    };
+    let left = graph
+        .add(AsyncNode::new(window, move |reads| Ok(*reads.get(query)?)))
+        .expect("left");
+    let right = graph
+        .add(AsyncNode::new(AsyncPolicy::once(), |_| Ok(20)))
+        .expect("right");
+    let either = graph
+        .add(FreshNode::new(move |reads| {
+            let branch = if *reads.get(flag)? == 1 { left } else { right };
+            Ok(shown(reads.serving(branch)?))
+        }))
+        .expect("either");
+    graph.settle_eager(&serial()).expect("settle");
+    (graph, flag, query, left, either)
+}
+
+#[test]
+fn reading_away_from_an_async_node_whose_result_arrived_unsettled_keeps_it_consistent() {
+    let (mut graph, flag, _, left, either) = branches();
+    let mut batch = Batch::new();
+    batch.complete(left, AttemptId::new(0), Completion::Succeeded(5));
+    batch.set(flag, 0);
+    graph.commit(stamp(1), batch).expect("commit");
+    // The pull settles `either` before `left` has taken its result.
+    assert_eq!(graph.get(either, &serial()), Ok(Some(&-1)));
+    let report = graph.settle_eager(&serial()).expect("settle");
+    let right = graph.export_obligations()[1].node;
+    assert_eq!(report.commands(), [start(right, 0, 20)]);
+    assert_eq!(graph.serving(left), Ok(worth_signal::Serving::Ready(&5)));
+    assert_eq!(graph.export_obligations()[0].waiters, []);
+}
+
+#[test]
+fn reading_away_as_a_stale_window_closes_cancels_and_reports_on_the_next_settlement() {
+    let (mut graph, flag, query, left, either) = branches();
+    complete(&mut graph, 1, left, 0, 5);
+    set_inputs(&mut graph, 2, &[(query, 2)]);
+    let report = graph.settle_eager(&serial()).expect("settle");
+    assert_eq!(report.commands(), [start(left, 1, 2)]);
+    assert_eq!(graph.peek(either), Ok(Some(&1005)));
+    let mut batch = Batch::new();
+    batch.advance_clock(Tick::new(3)).set(flag, 0);
+    graph.commit(stamp(3), batch).expect("commit");
+    // The pull leaves `left`, whose window just closed, before it settles;
+    // the cancel it owes waits for the next settlement.
+    assert_eq!(graph.get(either, &serial()), Ok(Some(&-1)));
+    let report = graph.settle_eager(&serial()).expect("settle");
+    let right = graph.export_obligations()[1].node;
+    let cancel = Command::Cancel {
+        node: left,
+        attempt: AttemptId::new(1),
+    };
+    assert_eq!(report.commands(), [cancel, start(right, 0, 20)]);
+    assert_eq!(graph.serving(left), Ok(worth_signal::Serving::Loading));
+    assert_eq!(graph.next_wake(), None);
+}
+
+#[test]
+fn async_node_requesting_from_another_waits_on_it_and_starts_once_it_is_ready() {
+    let mut graph: Graph<u64, i64> = Graph::new();
+    let query = graph.add_input(1).expect("query");
+    let first = graph
+        .add(AsyncNode::new(AsyncPolicy::once(), move |reads| {
+            Ok(*reads.get(query)?)
+        }))
+        .expect("first");
+    // No request until `first` has a result to send.
+    let second = graph
+        .add(AsyncNode::new(AsyncPolicy::once(), move |reads| {
+            Ok(*reads.get(first)?)
+        }))
+        .expect("second");
+    let reader = graph
+        .add(FreshNode::new(move |reads| {
+            Ok(shown(reads.serving(second)?))
+        }))
+        .expect("reader");
+    let report = graph.settle_eager(&serial()).expect("settle");
+    assert_eq!(report.commands(), [start(first, 0, 1)]);
+    complete(&mut graph, 1, first, 0, 7);
+    let report = graph.settle_eager(&serial()).expect("settle");
+    assert_eq!(report.commands(), [start(second, 0, 7)]);
+    complete(&mut graph, 2, second, 0, 70);
+    graph.settle_eager(&serial()).expect("settle");
+    assert_eq!(graph.peek(reader), Ok(Some(&70)));
+    // A new query leaves `second` without a request until `first` answers.
+    set_inputs(&mut graph, 3, &[(query, 2)]);
+    let report = graph.settle_eager(&serial()).expect("settle");
+    assert_eq!(report.commands(), [start(first, 1, 2)]);
+    let parts = graph.export_obligations();
+    assert_eq!((parts[1].request, parts[1].waiters.len()), (None, 0));
+    assert_eq!(graph.peek(reader), Ok(Some(&-1)));
+}
+
+#[test]
+fn leaving_an_async_node_whose_timeout_just_fell_due_never_reschedules_a_past_wake() {
+    let policy = AsyncPolicy {
+        timeout: TickSpan::new(5),
+        ..AsyncPolicy::once()
+    };
+    let mut f = Fetch::new(policy, 2);
+    let mut batch = Batch::new();
+    batch.advance_clock(Tick::new(5)).set(f.flags[0], 0);
+    f.graph.commit(stamp(1), batch).expect("commit");
+    assert_eq!(f.graph.get(f.readers[0], &serial()), Ok(Some(&0)));
+    // The due timeout is the dirty node's to take as it settles.
+    assert_eq!(f.graph.next_wake(), None);
+    assert_eq!(f.settle(), [f.cancel(0)]);
+    assert_eq!(f.phase(), Phase::Failed { tries: 1 });
+}
+
+#[test]
+fn start_of_an_attempt_that_ended_before_any_settlement_is_never_reported() {
+    let mut graph: Graph<u64, i64> = Graph::new();
+    let fetch = graph
+        .add(AsyncNode::new(AsyncPolicy::once(), |_| Ok(1)))
+        .expect("fetch");
+    let lazy = FreshNode::new(move |reads| Ok(shown(reads.serving(fetch)?))).lazy();
+    let lazy = graph.add(lazy).expect("lazy");
+    assert_eq!(graph.get(lazy, &serial()), Ok(Some(&-1)));
+    complete(&mut graph, 1, fetch, 0, 9);
+    let report = graph.settle_eager(&serial()).expect("settle");
+    assert_eq!(report.commands(), []);
+    assert_eq!(graph.get(lazy, &serial()), Ok(Some(&9)));
 }

@@ -21,9 +21,11 @@ pub enum Phase {
     Backoff { failed: u32, retry_at: Tick },
     /// A result is published.
     Ready,
-    /// Every try failed.
+    /// Every try at the current request failed.
     Failed { tries: u32 },
-    /// Every waiter left before a result arrived.
+    /// Nothing runs and nothing current is published: every waiter left
+    /// before a result arrived, or the request changed after a failure
+    /// while nothing waited. The next waiter starts an attempt.
     Cancelled,
 }
 
@@ -131,12 +133,13 @@ impl Record {
     }
 
     /// Whether a waiter is owed a start: nothing is running or scheduled,
-    /// and nothing current is published.
+    /// nothing current is published, and the current request has not
+    /// already failed.
     fn needs_start(&self) -> bool {
         match self.phase {
             Phase::Idle | Phase::Cancelled => true,
-            Phase::Ready | Phase::Failed { .. } => self.stale_since.is_some(),
-            Phase::Running { .. } | Phase::Backoff { .. } => false,
+            Phase::Ready => self.stale_since.is_some(),
+            Phase::Running { .. } | Phase::Backoff { .. } | Phase::Failed { .. } => false,
         }
     }
 
@@ -177,6 +180,9 @@ impl Record {
             }
             (Phase::Running { .. }, Supersede::AfterCurrent) => self.rerun = true,
             (Phase::Backoff { .. }, _) => self.start(1, now, effects),
+            // The failure was the old request's.
+            (Phase::Failed { .. }, _) if self.waiters.is_empty() => self.phase = Phase::Cancelled,
+            (Phase::Failed { .. }, _) => self.start(1, now, effects),
             _ if !self.waiters.is_empty() && self.needs_start() => self.start(1, now, effects),
             _ => {}
         }
@@ -282,31 +288,45 @@ impl Record {
         elapse.into_iter().chain(expiry).min()
     }
 
-    /// Whether the record could have come from transitions.
+    /// Whether the record could have come from transitions: each phase's
+    /// own shape, enough attempts issued for it, room to issue another,
+    /// nobody waiting on a record owed a start, a current result only
+    /// while ready, and a rerun only of a stale result.
     pub(crate) fn is_consistent(&self) -> bool {
         let max = self.policy.retry.max_attempts.get();
-        let attempts_issued = |attempt: AttemptId| attempt.get() < self.next_attempt;
+        let next = self.next_attempt;
+        let issued = |count: u32| next >= u64::from(count);
         let phase_ok = match self.phase {
-            Phase::Idle => !self.published && self.next_attempt == 0,
+            Phase::Idle => !self.published && next == 0,
             Phase::Running {
                 attempt,
                 try_number,
                 deadline,
             } => {
-                attempts_issued(attempt)
+                attempt.get() < next
+                    && attempt.get() + 1 >= u64::from(try_number)
                     && (1..=max).contains(&try_number)
                     && deadline.is_some() == self.policy.timeout.is_some()
                     && !self.waiters.is_empty()
             }
             Phase::Backoff { failed, .. } => {
-                (1..max).contains(&failed) && !self.waiters.is_empty() && !self.rerun
+                (1..max).contains(&failed) && issued(failed) && !self.waiters.is_empty()
             }
-            Phase::Ready => self.published && !self.rerun,
-            Phase::Failed { tries } => (1..=max).contains(&tries) && !self.rerun,
-            Phase::Cancelled => !self.rerun,
+            Phase::Ready => self.published && issued(1),
+            Phase::Failed { tries } => (1..=max).contains(&tries) && issued(tries),
+            Phase::Cancelled => issued(1),
         };
         let rerun_ok = !self.rerun
-            || (self.running().is_some() && self.policy.supersede == Supersede::AfterCurrent);
-        phase_ok && rerun_ok && (self.stale_since.is_none() || self.next_attempt > 0)
+            || (self.running().is_some()
+                && self.policy.supersede == Supersede::AfterCurrent
+                && self.stale_since.is_some());
+        let current_only_ready =
+            !self.published || self.stale_since.is_some() || self.phase == Phase::Ready;
+        phase_ok
+            && rerun_ok
+            && current_only_ready
+            && next < u64::MAX
+            && !(self.needs_start() && !self.waiters.is_empty())
+            && (self.stale_since.is_none() || next > 0)
     }
 }

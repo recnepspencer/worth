@@ -1,6 +1,7 @@
 //! The reactive kernel through its public API.
 mod suite {
     mod async_graph;
+    mod async_hydration;
     mod async_lifecycle;
     mod delivery_window;
     mod dirty_cone;

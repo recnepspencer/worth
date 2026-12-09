@@ -85,18 +85,13 @@ pub(crate) struct Obligation<V> {
 }
 
 impl<V> Obligation<V> {
-    /// What may be served at `now`. A failure counts only until the
-    /// request changes: after that the obligation is loading again.
+    /// What may be served at `now`: a failure is the current request's,
+    /// since a changed request leaves `Failed`.
     pub(crate) fn view_at(&self, now: Tick) -> View {
         match self.record.freshness(now) {
             Freshness::Fresh => View::Ready,
             Freshness::Stale => View::Stale,
-            Freshness::Nothing
-                if matches!(self.record.phase, Phase::Failed { .. })
-                    && self.record.stale_since.is_none() =>
-            {
-                View::Failed
-            }
+            Freshness::Nothing if matches!(self.record.phase, Phase::Failed { .. }) => View::Failed,
             Freshness::Nothing => View::Loading,
         }
     }
@@ -110,6 +105,8 @@ pub(crate) struct ObligationTable<V> {
     awaiting: BTreeMap<usize, BTreeSet<usize>>,
     /// Commands not reported yet, in the order they arose.
     outbox: Vec<Command<V>>,
+    /// Restored waiters whose waits have not settled since.
+    unconfirmed: BTreeSet<usize>,
 }
 
 impl<V: Clone> ObligationTable<V> {
@@ -118,6 +115,7 @@ impl<V: Clone> ObligationTable<V> {
             entries: BTreeMap::new(),
             awaiting: BTreeMap::new(),
             outbox: Vec::new(),
+            unconfirmed: BTreeSet::new(),
         }
     }
 
@@ -141,6 +139,16 @@ impl<V: Clone> ObligationTable<V> {
 
     pub(crate) fn get_mut(&mut self, node: usize) -> Option<&mut Obligation<V>> {
         self.entries.get_mut(&node)
+    }
+
+    /// Records that `waiter`'s waits are settled.
+    pub(crate) fn confirm(&mut self, waiter: usize) {
+        self.unconfirmed.remove(&waiter);
+    }
+
+    /// Restored waiters whose waits have not settled since, taken.
+    pub(crate) fn unconfirmed(&mut self) -> BTreeSet<usize> {
+        std::mem::take(&mut self.unconfirmed)
     }
 
     /// The async nodes `waiter` waits on.
@@ -178,6 +186,12 @@ impl<V: Clone> ObligationTable<V> {
         })?;
         let succeeded = matches!(completion, Completion::Succeeded(_));
         let (record, effects) = obligation.record.complete(attempt, succeeded, now)?;
+        // An attempt that ended needs no start, reported or not.
+        let id = NodeId::new(node);
+        self.outbox.retain(|command| {
+            !matches!(command, Command::Start { node, attempt: started, .. }
+                if *node == id && *started == attempt)
+        });
         if let (Completion::Succeeded(result), Some(obligation)) =
             (completion, self.entries.get_mut(&node))
         {
@@ -330,6 +344,7 @@ impl<V: Clone> ObligationTable<V> {
         }
         for waiter in new {
             self.awaiting.entry(waiter).or_default().insert(node);
+            self.unconfirmed.insert(waiter);
         }
     }
 }

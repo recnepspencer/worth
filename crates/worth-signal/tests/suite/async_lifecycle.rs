@@ -224,3 +224,26 @@ fn hydrated_waiter_that_no_longer_reads_the_node_is_released() {
     assert_eq!(live.obligation().waiters, [live.readers[0]]);
     assert_eq!(live.set(live.flags[0], 0), [live.cancel(0)]);
 }
+
+#[test]
+fn failure_of_a_new_request_is_served_as_failed_and_only_a_newer_request_retries() {
+    let mut f = Fetch::new(AsyncPolicy::once(), 2);
+    assert_eq!(f.set(f.flags[1], 0), []);
+    assert_eq!(f.complete(0, Completion::Succeeded(5)), Ok(vec![]));
+    assert_eq!(f.set(f.query, 2), [f.start(1, 2)]);
+    assert_eq!(f.complete(1, FAILED), Ok(vec![]));
+    assert_eq!((f.phase(), f.shown(0)), (Phase::Failed { tries: 1 }, -2));
+    // Joining a request that already failed starts nothing.
+    assert_eq!(f.set(f.flags[1], 1), []);
+    assert_eq!(f.shown(1), -2);
+    assert_eq!(f.set(f.query, 3), [f.start(2, 3)]);
+    // With nobody waiting, a newer request is owed a start on the next read.
+    assert_eq!(f.set(f.flags[0], 0), []);
+    assert_eq!(f.set(f.flags[1], 0), [f.cancel(2)]);
+    assert_eq!(f.set(f.flags[1], 1), [f.start(3, 3)]);
+    assert_eq!(f.complete(3, FAILED), Ok(vec![]));
+    assert_eq!(f.set(f.flags[1], 0), []);
+    assert_eq!(f.set(f.query, 4), []);
+    assert_eq!(f.phase(), Phase::Cancelled);
+    assert_eq!(f.set(f.flags[1], 1), [f.start(4, 4)]);
+}

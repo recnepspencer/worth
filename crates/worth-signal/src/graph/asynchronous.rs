@@ -72,6 +72,7 @@ where
         let now = batch.clock.unwrap_or(self.clock);
         let mut staged: BTreeMap<usize, Record> = BTreeMap::new();
         for (node, attempt, completion) in &batch.completions {
+            self.slot(*node)?;
             let record = match staged.get(&node.index()) {
                 Some(record) => record,
                 None => {
@@ -85,6 +86,7 @@ where
         }
         let mut restored = BTreeSet::new();
         for part in &batch.restores {
+            self.slot(part.node)?;
             self.obligations.restored(part)?;
             let derived = |waiter: &NodeId| {
                 self.nodes
@@ -114,11 +116,11 @@ where
         }
         for part in batch_async.restores {
             let node = part.node.index();
-            // The restored request is checked against the reads again, and
-            // each restored waiter checks that it still reads the node.
+            // The restored request is checked against the reads again; each
+            // restored waiter is checked against its reads by the end of the
+            // next settlement.
             self.nodes[node].evaluated = false;
             seeds.push(node);
-            seeds.extend(part.waiters.iter().map(|waiter| waiter.index()));
             if let Ok(record) = self.obligations.restored(&part) {
                 self.obligations.restore(part, record);
             }
@@ -195,6 +197,7 @@ where
         if self.obligations.is_empty() {
             return;
         }
+        self.obligations.confirm(reader);
         let read: BTreeSet<usize> = self.nodes[reader]
             .deps
             .iter()
@@ -217,17 +220,30 @@ where
                 (false, true) => Event::Release { waiter: reader },
                 _ => continue,
             };
+            let before = self.obligations.get(node).map(|o| o.view_at(now));
             self.obligations.step(node, event, now);
             let Some(obligation) = self.obligations.get(node) else {
                 continue;
             };
             debug_assert!(
-                obligation.view_at(now) == obligation.view,
+                before == Some(obligation.view_at(now)),
                 "joining or leaving changed what an async node serves"
             );
-            // Starting or cancelling an attempt moves its timeout.
-            let wake = obligation.record.wake(now);
-            self.retime(node, wake);
+            // Starting or cancelling an attempt moves its timeout. A dirty
+            // async node retimes as it settles, after its due wakes fire.
+            if !self.marks[node] {
+                let wake = obligation.record.wake(now);
+                self.retime(node, wake);
+            }
+        }
+    }
+
+    /// Settles the waits of every restored waiter that has not settled
+    /// since it was restored, such as a lazy node nobody read: it waits on
+    /// what its last evaluation read, and on nothing else.
+    pub(crate) fn settle_restored_waits(&mut self) {
+        for reader in self.obligations.unconfirmed() {
+            self.settle_waits(reader);
         }
     }
 

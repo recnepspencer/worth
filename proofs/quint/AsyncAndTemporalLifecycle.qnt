@@ -34,9 +34,9 @@ module AsyncAndTemporalLifecycle {
   pure def startTry(o: Ob, t: int): Ob =
     { ...o, phase: "Running", running: o.next, tries: t, next: o.next + 1 }
 
+  // A failure is the current request's: only a new request restarts it.
   pure def needsStart(o: Ob): bool =
-    o.phase == "Idle" or o.phase == "Cancelled"
-      or ((o.phase == "Ready" or o.phase == "Failed") and o.stale)
+    o.phase == "Idle" or o.phase == "Cancelled" or (o.phase == "Ready" and o.stale)
 
   pure def failTry(o: Ob): Ob =
     if (o.rerun) startTry({ ...o, rerun: false }, 1)
@@ -60,6 +60,8 @@ module AsyncAndTemporalLifecycle {
     else if (o.phase == "Running" and o.restart) startTry(stale, 1)
     else if (o.phase == "Running") { ...stale, rerun: true }
     else if (o.phase == "Backoff") startTry(stale, 1)
+    else if (o.phase == "Failed" and o.waiters.size() > 0) startTry(stale, 1)
+    else if (o.phase == "Failed") { ...stale, phase: "Cancelled", tries: 0 }
     else if (stale.waiters.size() > 0 and needsStart(stale)) startTry(stale, 1)
     else stale
 
@@ -149,9 +151,15 @@ module AsyncAndTemporalLifecycle {
   val triesBounded = ob.tries <= MAX_TRIES
   /// Only something started can go stale (production `Record::is_consistent`).
   val staleOnlyAfterStart = ob.stale implies ob.next > 0
+  /// Nobody waits on a record owed a start: every waiter is served by an
+  /// attempt, a result or a failure of the current request.
+  val noStrandedWaiters = needsStart(ob) implies ob.waiters.size() == 0
+  /// A result is current only while the record is ready.
+  val currentOnlyWhenReady = (ob.published and not(ob.stale)) implies ob.phase == "Ready"
   /// A gate fires only after its inputs were quiet for QUIET ticks.
   val debounceNeverEarly = not(db.early)
-  val safety = noStaleAcceptance and aliveOnlyWithWaiters and triesBounded and staleOnlyAfterStart and debounceNeverEarly
+  val safety = noStaleAcceptance and aliveOnlyWithWaiters and triesBounded and staleOnlyAfterStart
+    and noStrandedWaiters and currentOnlyWhenReady and debounceNeverEarly
 }
 
 module Production {
