@@ -1,0 +1,21 @@
+[package]
+name = "store-perf-court"
+description = "Day-1 performance gates on worth-store: heap allocations, media reads, writes, syncs and manifest publications per operation, counted from outside the core."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+worth-id.workspace = true
+worth-store.workspace = true
+
+# The court installs a counting global allocator, which needs `unsafe impl
+# GlobalAlloc`; worth-store itself stays `#![forbid(unsafe_code)]`.
+[lints.rust]
+unsafe_code = "deny"
