@@ -6,9 +6,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::thread;
 
+use crate::allowance::Allowance;
 use crate::budget::ExecutionRequestPolicy;
 use crate::ledger::WorkLedger;
-use crate::work::{Allowance, Attempt, Spawner, Work};
+use crate::work::{Attempt, Spawner, Work};
 
 /// Runs items on the calling thread and `helpers` more, claiming them in
 /// item order, until one fails, the settled prefix passes `allowance`, or the
@@ -85,10 +86,12 @@ impl Prefix {
         self.spent[index] = Some(spent);
         let mut crossed = None;
         while let Some(Some(spent)) = self.spent.get(self.settled) {
-            self.total = self.total.then(*spent);
-            if crossed.is_none() && !allowance.admits(self.total) {
+            // The same exact-sum check a serial run makes of this item
+            // against what the items before it left.
+            if crossed.is_none() && !allowance.admits_more(self.total, *spent) {
                 crossed = Some(self.settled);
             }
+            self.total = self.total.then(*spent);
             self.settled += 1;
         }
         crossed

@@ -2,6 +2,7 @@
 
 use std::num::NonZeroUsize;
 
+use crate::kernel;
 use crate::ledger::WorkLedger;
 
 /// How a request may use threads. The answer never depends on it: every
@@ -83,38 +84,69 @@ impl ExecutionBudget {
     #[must_use]
     pub const fn narrow(self, ceilings: Self) -> Self {
         Self {
-            work_units: tighter(self.work_units, ceilings.work_units),
-            charged_bytes: tighter(self.charged_bytes, ceilings.charged_bytes),
+            work_units: kernel::tighter(self.work_units, ceilings.work_units),
+            charged_bytes: kernel::tighter(self.charged_bytes, ceilings.charged_bytes),
         }
+    }
+
+    /// A nested scope bounded by `ceilings` inside this one, which has
+    /// `left` to spend: the scope's static ceilings, this budget narrowed,
+    /// and its balance, `left` narrowed the same way. The ceilings never
+    /// depend on `left`.
+    pub(crate) fn open_scope(self, left: Self, ceilings: Self) -> (Self, Self) {
+        let (work_units, work_left) =
+            kernel::open_scope(self.work_units, left.work_units, ceilings.work_units);
+        let (charged_bytes, bytes_left) = kernel::open_scope(
+            self.charged_bytes,
+            left.charged_bytes,
+            ceilings.charged_bytes,
+        );
+        let scope = Self {
+            work_units,
+            charged_bytes,
+        };
+        let left = Self {
+            work_units: work_left,
+            charged_bytes: bytes_left,
+        };
+        (scope, left)
     }
 
     /// What is left of this budget after `spent`.
     pub(crate) fn after(self, spent: WorkLedger) -> Self {
         Self {
-            work_units: self
-                .work_units
-                .map(|ceiling| ceiling.saturating_sub(spent.work_units())),
-            charged_bytes: self
-                .charged_bytes
-                .map(|ceiling| ceiling.saturating_sub(spent.charged_bytes().get())),
+            work_units: kernel::left_after(self.work_units, spent.work_units()),
+            charged_bytes: kernel::left_after(self.charged_bytes, spent.charged_bytes().get()),
         }
     }
 
     /// Whether `spent` fits within this budget.
     pub(crate) fn admits(self, spent: WorkLedger) -> bool {
-        self.work_units
-            .is_none_or(|ceiling| spent.work_units() <= ceiling)
-            && self
-                .charged_bytes
-                .is_none_or(|ceiling| spent.charged_bytes().get() <= ceiling)
+        kernel::fits(self.work_units, spent.work_units())
+            && kernel::fits(self.charged_bytes, spent.charged_bytes().get())
+    }
+
+    /// The ceiling `units` and `bytes` more on top of `held` would pass, the
+    /// work ceiling first, decided on exact sums that never wrap.
+    pub(crate) fn passed(
+        self,
+        held: WorkLedger,
+        units: u64,
+        bytes: ChargedBytes,
+    ) -> Option<Passed> {
+        if !kernel::fits_more(self.work_units, held.work_units(), units) {
+            Some(Passed::Work)
+        } else if !kernel::fits_more(self.charged_bytes, held.charged_bytes().get(), bytes.get()) {
+            Some(Passed::Bytes)
+        } else {
+            None
+        }
     }
 }
 
-/// The lower of two optional ceilings; a missing one bounds nothing.
-const fn tighter(left: Option<u64>, right: Option<u64>) -> Option<u64> {
-    match (left, right) {
-        (Some(left), Some(right)) if right < left => Some(right),
-        (Some(ceiling), _) | (None, Some(ceiling)) => Some(ceiling),
-        (None, None) => None,
-    }
+/// Which ceiling a charge would pass.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Passed {
+    Work,
+    Bytes,
 }

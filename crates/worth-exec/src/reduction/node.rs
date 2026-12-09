@@ -1,12 +1,12 @@
 //! Treap nodes: an entry, its subtree's reduction and its children, shared
 //! between versions of a tree.
 
-use std::cmp::Ordering;
 use std::sync::Arc;
 
 use super::canonical::{canonical, priority_of, CanonicalBytes};
 use super::Reduce;
 use crate::budget::ChargedBytes;
+use crate::kernel::{outranks, subtree_len};
 use crate::{Error, Work};
 
 pub(crate) type Link<K, V, A> = Option<Arc<Node<K, V, A>>>;
@@ -34,7 +34,7 @@ impl<K: Ord, V> Entry<K, V> {
     /// Whether this entry sits above `other` in the canonical treap: higher
     /// priority, ties broken by the greater key, so distinct keys never tie.
     pub(crate) fn outranks(&self, other: &Self) -> bool {
-        (self.priority, &self.key).cmp(&(other.priority, &other.key)) == Ordering::Greater
+        outranks(self.priority, other.priority, self.key > other.key)
     }
 }
 
@@ -67,7 +67,7 @@ pub(crate) fn assemble<K, V, A: Reduce<V>>(
         Some(right) => A::combine(&with_left, &right.aggregate),
         None => with_left,
     };
-    let len = 1 + len_of(&left) + len_of(&right);
+    let len = subtree_len(len_of(&left), len_of(&right));
     Ok(Arc::new(Node {
         entry,
         aggregate,
@@ -84,7 +84,7 @@ pub(crate) fn relink<K: Clone, V: Clone, A: Clone>(
     left: Link<K, V, A>,
     right: Link<K, V, A>,
 ) -> Arc<Node<K, V, A>> {
-    let len = 1 + len_of(&left) + len_of(&right);
+    let len = subtree_len(len_of(&left), len_of(&right));
     Arc::new(Node {
         entry: node.entry.clone(),
         aggregate: node.aggregate.clone(),

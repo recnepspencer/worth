@@ -34,10 +34,12 @@
 //! assert_eq!(squares(parallel).1.work_units(), 55);
 //! ```
 
+mod allowance;
 mod budget;
 mod cancellation;
 mod error;
 mod fork;
+mod kernel;
 mod lease;
 mod ledger;
 mod nested;
