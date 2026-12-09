@@ -28,6 +28,11 @@ pub enum ConflictKind {
     CounterOutOfRange,
     /// Two incompatible lineage changes of one persistent name.
     Naming,
+    /// Both sides birthed one persistent name on different holders.
+    OccurrenceCollision,
+    /// Two live names claim one holder; resolving by side keeps the name
+    /// that side gave it and retires the other.
+    HolderCollision,
     /// The merged rows break a graph law or row rule.
     Law,
     /// The merge bases disagree on the row's outcome (a criss-cross
@@ -103,7 +108,7 @@ impl Resolutions {
         Ok(plan)
     }
 
-    fn choice(&self, key: &RowKey) -> Option<Side> {
+    pub(crate) fn choice(&self, key: &RowKey) -> Option<Side> {
         self.0.get(&subject(key)).copied()
     }
 }
@@ -224,11 +229,14 @@ fn auto_resolve(
 ) -> Result<Resolution, Error> {
     let (base, target, source) = sides;
     if is_lineage_row(key) {
-        return Ok(match resolve_lineage(target.as_ref(), source.as_ref())? {
-            NameResolution::Target => Ok(None),
-            NameResolution::Source => Ok(Some(source.clone())),
-            NameResolution::Conflict => Err(ConflictKind::Naming),
-        });
+        return Ok(
+            match resolve_lineage(base.as_ref(), target.as_ref(), source.as_ref())? {
+                NameResolution::Target => Ok(None),
+                NameResolution::Source => Ok(Some(source.clone())),
+                NameResolution::Conflict => Err(ConflictKind::Naming),
+                NameResolution::OccurrenceCollision => Err(ConflictKind::OccurrenceCollision),
+            },
+        );
     }
     if key.scope() == Scope::Branch
         && key.cluster() < RESERVED_CLUSTERS

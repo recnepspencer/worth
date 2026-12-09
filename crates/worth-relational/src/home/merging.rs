@@ -14,7 +14,8 @@ use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
 use crate::constraints::{directory_key, reclaim_merged, Facts, Placement};
 use crate::git::{
-    merge_rows, BranchRef, CommitKind, MergeConflict, MergeSides, Resolutions, Sharing,
+    is_holder_row, merge_rows, reconcile_holders, BranchRef, CommitKind, MergeConflict, MergeSides,
+    Resolutions, Sharing,
 };
 use crate::rows::{RowKey, RowRead, RowSpace, Scope, SystemCluster, RESERVED_CLUSTERS};
 use crate::Error;
@@ -112,7 +113,7 @@ impl Home {
         let keys: BTreeSet<RowKey> = keys
             .iter()
             .filter(|key| !derived.contains(&key.aspect()) || key.cluster() >= RESERVED_CLUSTERS)
-            .filter(|key| !is_claim(key))
+            .filter(|key| !is_claim(key) && !is_holder_row(key))
             .copied()
             .collect();
         for key in &keys {
@@ -131,12 +132,21 @@ impl Home {
                 None => tx.rows.delete(*key)?,
             }
         }
+        let clock = tx.reference.clock + 1;
+        let mut conflicts = outcome.conflicts;
+        conflicts.extend(reconcile_holders(
+            &mut tx.rows,
+            (&head, rows.1),
+            &outcome.writes,
+            resolutions,
+            clock,
+        )?);
         // Claims are decided for a complete merge only; until every conflict
         // is resolved there is none to commit, only conflicts to report.
-        if outcome.conflicts.is_empty() {
+        if conflicts.is_empty() {
             reclaim_merged(&tx.schema, &mut tx.rows, &outcome.writes)?;
         }
-        Ok((tx, outcome.conflicts))
+        Ok((tx, conflicts))
     }
 
     fn plan(

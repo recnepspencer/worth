@@ -13,7 +13,9 @@ mod root;
 mod seal;
 mod stages;
 mod tx;
+mod tx_graph;
 mod tx_home;
+mod tx_naming;
 
 pub(crate) use apply::{apply, LogPosition};
 pub(crate) use expect::{expectation_digest, Expectation};

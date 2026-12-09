@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 use worth_authz::Audience;
+use worth_exec::ExecutionBudget;
 use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_ptree::Aabb;
 use worth_value::Value;
@@ -19,13 +20,15 @@ use super::record::Advance;
 use super::root::DbRoot;
 use super::seal::Advancing;
 use crate::constraints::{
-    all_edges, aspect_key, check_shape, check_stage, deletion_set, directory_key, locate,
-    presence_key, reclaim, require, Edge, Facts, Placement,
+    aspect_key, check_shape, check_stage, directory_key, locate, presence_key, reclaim, require,
+    Facts, Placement,
 };
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, Snapshot};
+use crate::home::Holder;
 use crate::indexes::IndexSet;
-use crate::rows::{cell, Committed, Draft, RowKey, Scope, PRESENCE, RESERVED_CLUSTERS};
+use crate::naming::PostureCheck;
+use crate::rows::{cell, Committed, Draft, RowKey, Scope, RESERVED_CLUSTERS};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -48,6 +51,13 @@ pub struct Tx {
     pub(crate) expectations: Vec<Expectation>,
     /// Spatial queries this action ran, re-run at the fence.
     pub(crate) probes: RefCell<Vec<SpatialProbe>>,
+    /// What settling this action's derived outputs may spend.
+    pub(crate) budget: ExecutionBudget,
+    /// Lineage postures its naming operations declared, checked at seal.
+    pub(crate) postures: Vec<PostureCheck>,
+    /// Counts this transaction as a live session of its home.
+    /// The session this transaction counts as until its commit is decided.
+    pub(crate) held: Option<Holder>,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
@@ -87,6 +97,9 @@ impl Tx {
             stages: 0,
             expectations: Vec::new(),
             probes: RefCell::default(),
+            budget: ExecutionBudget::new(None, None),
+            postures: Vec::new(),
+            held: None,
             nonce,
             created: 0,
             base,
@@ -101,6 +114,13 @@ impl Tx {
     /// and is dispatched only after that commit is durable.
     pub fn enqueue_effect(&mut self, intent: EffectIntent) {
         self.effects.push(intent);
+    }
+
+    /// Bounds what settling this action's derived outputs may spend. A
+    /// settlement that passes it refuses the commit with an execution stop
+    /// ([`Error::stop`]), never a producer refusal.
+    pub fn set_budget(&mut self, budget: ExecutionBudget) {
+        self.budget = budget;
     }
 
     /// Joins this commit to undo group `group` (0 for its own group): an
@@ -218,62 +238,6 @@ impl Tx {
         self.rows.delete(key)
     }
 
-    /// Adds the edge `from -[relation]-> to` (and its reverse, for a
-    /// symmetric relation).
-    pub fn relate(&mut self, relation: u32, from: EntityId, to: EntityId) -> Result<(), Error> {
-        let decl = self.schema.relation(relation)?;
-        let symmetric = decl.symmetric;
-        Edge {
-            kind: relation,
-            from,
-            to,
-        }
-        .put(&mut self.rows)?;
-        if symmetric {
-            Edge {
-                kind: relation,
-                from: to,
-                to: from,
-            }
-            .put(&mut self.rows)?;
-        }
-        Ok(())
-    }
-
-    pub fn unrelate(&mut self, relation: u32, from: EntityId, to: EntityId) -> Result<(), Error> {
-        let symmetric = self.schema.relation(relation)?.symmetric;
-        Edge {
-            kind: relation,
-            from,
-            to,
-        }
-        .delete(&mut self.rows)?;
-        if symmetric {
-            Edge {
-                kind: relation,
-                from: to,
-                to: from,
-            }
-            .delete(&mut self.rows)?;
-        }
-        Ok(())
-    }
-
-    /// The targets of `from`'s `relation` edges.
-    pub fn targets(&mut self, relation: u32, from: EntityId) -> Result<Vec<EntityId>, Error> {
-        crate::constraints::targets(&mut self.rows, from, relation)
-    }
-
-    /// Deletes `entity` with everything its delete rules take along; returns
-    /// the deleted entities, `entity` first.
-    pub fn delete(&mut self, entity: EntityId) -> Result<Vec<EntityId>, Error> {
-        let doomed = deletion_set(&self.schema, &mut self.rows, entity)?;
-        for member in &doomed {
-            self.erase(*member)?;
-        }
-        Ok(doomed)
-    }
-
     /// Entities of the spatial `aspect` whose box meets `query`, including
     /// this action's own uncommitted writes. The query is recorded, empty
     /// answer or not, and re-run against the head the commit lands on.
@@ -355,41 +319,5 @@ impl Tx {
     pub(crate) fn check(&mut self) -> Result<(), Error> {
         let changes = self.rows.changes()?;
         check_stage(&self.schema, &mut self.rows, &changes)
-    }
-
-    fn erase(&mut self, entity: EntityId) -> Result<(), Error> {
-        let Some(placement) = locate(&mut self.rows, entity)? else {
-            return Ok(());
-        };
-        let mut aspects = Vec::new();
-        self.rows.scan(
-            &RowKey::entity_range(Scope::Branch, placement.cluster, entity),
-            |key, fields| {
-                aspects.push((*key, fields.clone()));
-            },
-        )?;
-        for (key, before) in aspects {
-            if key.aspect() != PRESENCE {
-                reclaim(
-                    &self.schema,
-                    &mut self.rows,
-                    entity,
-                    placement,
-                    key.aspect(),
-                    (Some(&before), None),
-                )?;
-            }
-            self.rows.delete(key)?;
-        }
-        let mut edges = Vec::new();
-        for range in all_edges(entity) {
-            self.rows.scan(&range, |key, _| {
-                edges.extend(Edge::from_out_row(key).or_else(|| Edge::from_in_row(key)))
-            })?;
-        }
-        for edge in edges {
-            edge.delete(&mut self.rows)?;
-        }
-        self.rows.delete(directory_key(entity))
     }
 }

@@ -9,6 +9,7 @@ pub(crate) fn signal(error: worth_signal::Error<Error>) -> Error {
     use worth_signal::Error as Signal;
     Error::Signal(match error {
         Signal::SourceRead(store) => return store,
+        Signal::Work(stop) => return Error::Exec(stop),
         Signal::UnknownNode { node } => Signal::UnknownNode { node },
         Signal::UnknownSource { source } => Signal::UnknownSource { source },
         Signal::NotAnInput { node } => Signal::NotAnInput { node },
@@ -19,7 +20,6 @@ pub(crate) fn signal(error: worth_signal::Error<Error>) -> Error {
         Signal::Cycle { node } => Signal::Cycle { node },
         Signal::AspectLimit { limit } => Signal::AspectLimit { limit },
         Signal::NodeLimit { limit } => Signal::NodeLimit { limit },
-        Signal::Work(work) => Signal::Work(work),
         Signal::StaleAttempt { current, presented } => Signal::StaleAttempt { current, presented },
         Signal::NotAsync { node } => Signal::NotAsync { node },
         Signal::DuplicateObligation { node } => Signal::DuplicateObligation { node },

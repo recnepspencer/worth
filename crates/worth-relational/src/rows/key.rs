@@ -68,6 +68,12 @@ pub(crate) enum SystemCluster {
     BranchProtections,
     /// Home: principal-bound idempotency receipts of keyed runs.
     KeyedRuns,
+    /// Branch: entity -> the name it holds.
+    NameHolders,
+    /// Branch: relation edge -> the name it holds.
+    EdgeNames,
+    /// Home: spent single-use fresh-authentication nonces.
+    SpentNonces,
 }
 
 impl SystemCluster {
@@ -92,6 +98,9 @@ impl SystemCluster {
                 Self::Memo => 14,
                 Self::BranchProtections => 15,
                 Self::KeyedRuns => 16,
+                Self::NameHolders => 17,
+                Self::EdgeNames => 18,
+                Self::SpentNonces => 19,
             }
     }
 }

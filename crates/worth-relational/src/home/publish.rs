@@ -12,6 +12,7 @@ use worth_id::{BranchId, CommitId, CommitSeq, Stamp};
 use worth_store::{Commit, Durability, Error as StoreError};
 use worth_value::encode_column;
 
+use super::close::Fence;
 use super::Home;
 use crate::commit::{apply, CommitStage, DbRoot, LogPosition, RootDelta};
 use crate::derived::DerivedReport;
@@ -124,11 +125,34 @@ impl Home {
         &self,
         decide: impl FnOnce(&DbRoot) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error>,
     ) -> CommitOutcome {
+        self.publish_under(Fence::Open, decide)
+    }
+
+    /// [`publish`](Self::publish) for what releases a holder a closing
+    /// home waits for — a report settling an effect already in flight, or
+    /// a gesture's cancellation — which it still admits until sealed.
+    pub(crate) fn publish_drain(
+        &self,
+        decide: impl FnOnce(&DbRoot) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error>,
+    ) -> CommitOutcome {
+        self.publish_under(Fence::Drain, decide)
+    }
+
+    fn publish_under(
+        &self,
+        fence: Fence,
+        decide: impl FnOnce(&DbRoot) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error>,
+    ) -> CommitOutcome {
         let shared = &self.shared;
         let mut writer = match self.writer() {
             Ok(writer) => writer,
             Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
         };
+        // Decided under the writer lock, as the close's census is, so no
+        // publication lands after a close sealed the home.
+        if let Err(closed) = self.fenced(fence) {
+            return CommitOutcome::ProvenNoEffect(closed);
+        }
         let base = writer.root.clone();
         let (delta, sealed) = match decide(&base) {
             Ok(Some(decided)) => decided,

@@ -17,7 +17,7 @@ use worth_value::{
     WorthBinaryValue,
 };
 
-use super::Home;
+use super::{Home, Writer};
 use crate::commit::{sharing_fields, sharing_of, DbRoot};
 use crate::constraints::MembershipClosure;
 use crate::derived::{put_heads, repointed, take_heads, DerivedHeads, HeadWire};
@@ -250,7 +250,11 @@ impl Home {
     /// and from then on the store's frame cache alone decides what stays
     /// resident.
     pub fn checkpoint(&self) -> Result<u64, Error> {
-        let mut writer = self.writer()?;
+        self.checkpoint_locked(&mut *self.writer()?)
+    }
+
+    /// [`Home::checkpoint`] under a writer lock the caller already holds.
+    pub(super) fn checkpoint_locked(&self, writer: &mut Writer) -> Result<u64, Error> {
         let store = &self.shared.store;
         let lsn = store.last_lsn();
         let (body, links) = flush(&writer.root)?;

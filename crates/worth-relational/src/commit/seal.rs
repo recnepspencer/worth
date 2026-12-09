@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 use worth_authz::{BranchAuthorization, RowRef, WriteRequest};
-use worth_exec::{CancellationToken, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
 use worth_id::{BranchId, CommitId};
 use worth_store::BlobStore;
 use worth_value::BlobRef;
@@ -21,6 +21,7 @@ use super::tx::Tx;
 use crate::constraints::{directory_key, Placement};
 use crate::derived::{settle_derived, DerivedReport, Target};
 use crate::git::{BranchRef, Snapshot};
+use crate::naming::settle_postures;
 use crate::rows::{LoggedWrite, ReadSet};
 use crate::schema::Schema;
 use crate::Error;
@@ -65,11 +66,7 @@ pub(crate) fn seal(
     policy: ExecutionRequestPolicy,
     blobs: &BlobStore,
 ) -> Result<Prepared, Error> {
-    let work = Work::new(
-        policy,
-        ExecutionBudget::new(None, None),
-        CancellationToken::never(),
-    );
+    let work = Work::new(policy, tx.budget, CancellationToken::never());
     let mut stages = vec![CommitStage::ApplyEdits];
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
@@ -80,6 +77,7 @@ pub(crate) fn seal(
     stages.push(CommitStage::RunConstraintsAndInvariants);
     let edited = tx.rows.changes()?;
     tx.check()?;
+    settle_postures(&tx.postures, &mut tx.rows)?;
     authorize(&mut tx)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     if tx.rows.changes()? != edited {
@@ -143,9 +141,12 @@ pub(crate) fn seal(
 /// of what admitted the write refuses it at the fence.
 fn authorize(tx: &mut Tx) -> Result<(), Error> {
     let Some(actor) = tx.actor else { return Ok(()) };
+    // Every attempted write is judged, not only the effective changes: a
+    // write of a row's own value must refuse exactly as any other write
+    // would, or its silent success would confirm a guessed value.
     let mut touched = BTreeSet::new();
-    for change in tx.rows.changes()? {
-        let entity = change.key.entity();
+    for key in tx.rows.written() {
+        let entity = key.entity();
         let key = directory_key(entity);
         // An entity moved across partitions needs the write right in the
         // one it leaves and the one it enters.

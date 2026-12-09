@@ -5,7 +5,7 @@
 //! [`ForkGrantCeiling`] and every deny copied whole, and copies the
 //! source's protection, all in the fork's own root delta.
 
-use worth_authz::{Ability, BranchProtection, Grant, GrantEffect, GrantTarget, Rights};
+use worth_authz::{Ability, AbilityId, BranchProtection, Grant, GrantEffect, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
@@ -24,9 +24,14 @@ const PROTECTED_BRANCHES: TableId = TableId::new(u32::MAX - 3);
 pub struct ForkGrantCeiling(Rights);
 
 impl ForkGrantCeiling {
-    /// Copies every branch grant as it stands.
+    /// Copies every branch grant as it stands, domain abilities included.
     pub fn inherit_all() -> Self {
-        Self(Rights::of(&Ability::ALL))
+        Self(
+            Ability::ALL
+                .into_iter()
+                .chain(custom_abilities())
+                .fold(Rights::NONE, Rights::with),
+        )
     }
 
     /// Copies no allow grant; the fork starts with its source's denies.
@@ -48,29 +53,35 @@ impl ForkGrantCeiling {
         let target = GrantTarget::Branch(fork);
         let rights = match grant.effect() {
             GrantEffect::Deny => grant.rights(),
-            GrantEffect::Allow => {
-                let kept: Vec<Ability> = Ability::ALL
-                    .iter()
-                    .copied()
-                    .filter(|ability| {
-                        grant.rights().contains(*ability) && self.0.contains(*ability)
-                    })
-                    .collect();
-                if kept.is_empty() {
-                    return None;
-                }
-                Rights::of(&kept)
-            }
+            GrantEffect::Allow => grant.rights().intersect(self.0),
         };
-        let copied = match grant.effect() {
+        if rights.is_empty() {
+            return None;
+        }
+        let mut copied = match grant.effect() {
             GrantEffect::Allow => Grant::allow(grant.id(), grant.subject(), rights, target),
             GrantEffect::Deny => Grant::deny(grant.id(), grant.subject(), rights, target),
         };
-        Some(match grant.expires_at() {
-            Some(at) => copied.expiring_at(at),
-            None => copied,
+        if let Some(at) = grant.valid_from() {
+            copied = copied.starting_at(at);
+        }
+        if let Some(at) = grant.expires_at() {
+            copied = copied.expiring_at(at);
+        }
+        if let Some(parent) = grant.parent_grant() {
+            copied = copied.delegated_from(parent);
+        }
+        Some(if grant.is_delegable() {
+            copied.delegable()
+        } else {
+            copied
         })
     }
+}
+
+/// Every domain ability an application may define.
+fn custom_abilities() -> impl Iterator<Item = Ability> {
+    (0..AbilityId::CAPACITY).filter_map(|slot| AbilityId::new(slot).map(Ability::Custom))
 }
 
 pub(crate) fn protection_key(branch: BranchId) -> RowKey {

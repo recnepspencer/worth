@@ -161,6 +161,12 @@ impl BlobStore {
         self.inner.media.remove(&lease_name(lease))
     }
 
+    /// How many staging leases are open: attached to a live writer, or
+    /// left resumable, until committed or aborted.
+    pub fn open_leases(&self) -> usize {
+        self.inner.state().leases.len()
+    }
+
     /// The leases that can be resumed.
     pub fn staged_leases(&self) -> Vec<LeaseId> {
         self.inner

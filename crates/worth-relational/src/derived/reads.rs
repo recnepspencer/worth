@@ -7,6 +7,7 @@
 //! checked in O(log N) and found by key, so a write elsewhere never wakes
 //! it.
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId};
@@ -116,6 +117,27 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
                 Some(Value::Entity(target)) => Some(*target),
                 _ => None,
             }))
+    }
+
+    /// A tracked scan of `range` showing `each` every row key: one range
+    /// dependency on its count and newest stamp, recorded even when the
+    /// range is empty, so a row appearing in it re-evaluates the reader.
+    pub(crate) fn scan_keys(
+        &mut self,
+        range: &RangeInclusive<RowKey>,
+        mut each: impl FnMut(&RowKey, &[Value]),
+    ) -> Result<u64, Unproduced> {
+        Ok(self
+            .reads
+            .scan(self.source, range.start()..=range.end(), |key, row| {
+                each(key, row.cell())
+            })?)
+    }
+
+    /// A tracked read of the row at `key`, present or absent.
+    pub(crate) fn tracked(&mut self, key: &RowKey) -> Result<Option<Arc<[Value]>>, Unproduced> {
+        let row = self.reads.row(self.source, key, AspectMask::ALL)?;
+        Ok(row.map(|row| Arc::clone(row.cell())))
     }
 
     /// Calls `each` with every entity of `cluster` holding `aspect`, in

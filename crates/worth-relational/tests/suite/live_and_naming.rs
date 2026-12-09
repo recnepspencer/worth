@@ -1,8 +1,7 @@
 //! Live subscriptions wake only on changes the audience can observe, and
 //! a change whose observability cannot be decided leaves the subscriber
-//! lagged rather than delivered; persistent names keep lineage through
-//! splits and merges; idempotent actions, global records and volatile
-//! channels behave as declared.
+//! lagged rather than delivered; idempotent actions, global records and
+//! volatile channels behave as declared.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -10,7 +9,7 @@ use std::time::Duration;
 
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_id::{EntityId, HomeId, ScopeKey, TableId};
-use worth_relational::{Error, Home, HomeConfig, LineageOp, NameInput, NamingBatch, MAIN};
+use worth_relational::{Error, Home, HomeConfig, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Clock, ManualClock, MonotonicInstant, Timestamp, Value};
 
@@ -118,67 +117,6 @@ fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
     let (changes, missed) = subscription.poll().unwrap();
     assert!(changes.is_empty() && missed == 0);
-}
-
-#[test]
-fn split_and_merge_keep_name_lineage() {
-    let home = home();
-    let node = labelled(&home, "named", 1);
-    let names = home
-        .act(MAIN, |tx| {
-            let mut batch = NamingBatch::new();
-            let created = batch.create(node, 1);
-            let split = batch.split(
-                NameInput::Minted {
-                    op: created,
-                    part: 0,
-                },
-                2,
-            );
-            batch.merge(
-                &[
-                    NameInput::Minted { op: split, part: 0 },
-                    NameInput::Minted { op: split, part: 1 },
-                ],
-                node,
-            );
-            tx.name(&batch)
-        })
-        .unwrap()
-        .0;
-    let mut tx = home.begin(MAIN).unwrap();
-    let merged = tx.lineage(names[2][0]).unwrap();
-    assert_eq!(merged.op(), LineageOp::Merge);
-    assert_eq!(merged.parents(), &names[1][..]);
-    assert!(!tx.lineage(names[0][0]).unwrap().is_live());
-}
-
-#[test]
-fn naming_results_do_not_depend_on_batch_order() {
-    let home = home();
-    let node = labelled(&home, "named", 1);
-    let forward = home
-        .fork(MAIN, worth_relational::DurabilityPolicy::PowerLossDurable)
-        .unwrap();
-    let backward = home
-        .fork(MAIN, worth_relational::DurabilityPolicy::PowerLossDurable)
-        .unwrap();
-    let mint = |branch, reversed: bool| {
-        home.act(branch, |tx| {
-            let mut batch = NamingBatch::new();
-            let ops = if reversed { [2, 1] } else { [1, 2] };
-            let made: Vec<usize> = ops.iter().map(|d| batch.create(node, *d)).collect();
-            let mut names = tx.name(&batch)?;
-            if reversed {
-                names.reverse();
-            }
-            Ok((made.len(), names))
-        })
-        .unwrap()
-        .0
-         .1
-    };
-    assert_eq!(mint(forward, false), mint(backward, true));
 }
 
 #[test]

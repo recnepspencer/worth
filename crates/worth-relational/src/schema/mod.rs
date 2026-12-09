@@ -4,18 +4,20 @@
 mod aspect;
 mod derived;
 mod index;
+mod naming;
 mod relation;
 mod rules;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use worth_authz::RebacPolicy;
+use worth_authz::{Ability, RebacPolicy};
 use worth_id::{SchemaAspectId, TableId};
 
 pub use aspect::{AspectDecl, AspectMerge};
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
 pub use index::{ExtractInput, Extractor, IndexDecl};
+pub use naming::{ContinuityRule, NamingScheme};
 pub use relation::{DeleteRule, RelationDecl};
 pub use rules::{InvariantDecl, RowPredicate, UniqueDecl};
 
@@ -38,6 +40,9 @@ pub(crate) struct Catalog {
     indexes: Vec<IndexDecl>,
     extractors: BTreeMap<SchemaAspectId, Extractor>,
     policy: RebacPolicy,
+    schemes: Vec<NamingScheme>,
+    /// The ability a program transition demands, when one is declared.
+    transition: Option<Ability>,
 }
 
 /// Collects declarations; [`SchemaBuilder::build`] validates them together.
@@ -101,6 +106,19 @@ impl Schema {
     pub(crate) fn policy(&self) -> &RebacPolicy {
         &self.0.policy
     }
+
+    pub(crate) fn scheme(&self, id: u32) -> Result<&NamingScheme, Error> {
+        self.0
+            .schemes
+            .iter()
+            .find(|scheme| scheme.id == id)
+            .ok_or(Error::Naming("the naming scheme is not declared"))
+    }
+
+    /// The ability a program transition demands on its branch.
+    pub(crate) fn transition_ability(&self) -> Option<Ability> {
+        self.0.transition
+    }
 }
 
 impl SchemaBuilder {
@@ -157,6 +175,18 @@ impl SchemaBuilder {
         self
     }
 
+    pub fn naming(mut self, scheme: NamingScheme) -> Self {
+        self.0.schemes.push(scheme);
+        self
+    }
+
+    /// Declares the capability a program transition demands: only a
+    /// principal holding `ability` on the branch may run one.
+    pub fn program_transitions(mut self, ability: Ability) -> Self {
+        self.0.transition = Some(ability);
+        self
+    }
+
     pub fn build(self) -> Result<Schema, Error> {
         let catalog = self.0;
         validate(&catalog)?;
@@ -165,6 +195,7 @@ impl SchemaBuilder {
 }
 
 fn validate(catalog: &Catalog) -> Result<(), Error> {
+    naming::validate_schemes(&catalog.schemes)?;
     let aspect = |id: &SchemaAspectId| catalog.aspects.get(id).ok_or(Error::UnknownAspect(*id));
     for decl in catalog.aspects.values() {
         if decl.id() == PRESENCE {

@@ -8,11 +8,11 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeSet;
 
 use worth_authz::{
-    Ability, BranchProtection, FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus,
-    RelationKind, Rights,
+    Ability, AbilityId, BranchProtection, FactReader, Grant, GrantEffect, GrantTarget,
+    PrincipalStatus, RelationKind, Rights,
 };
 use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
-use worth_value::Value;
+use worth_value::{Timestamp, Value};
 
 use super::branch_plane::{protection_key, protection_of};
 use super::graph::{directory_key, out_range, Placement};
@@ -67,55 +67,86 @@ fn grants_range(target: GrantTarget) -> std::ops::RangeInclusive<RowKey> {
     grant_key(target, NO_ITEM).items_range()
 }
 
-fn rights_mask(rights: Rights) -> u64 {
-    Ability::ALL
+/// A grant's rights as its built-in and custom bit masks.
+fn rights_masks(rights: Rights) -> (u64, u64) {
+    rights
         .iter()
-        .enumerate()
-        .filter(|(_, ability)| rights.contains(**ability))
-        .map(|(bit, _)| 1 << bit)
-        .sum()
+        .fold((0, 0), |(builtin, custom), ability| match ability {
+            Ability::Custom(id) => (builtin, custom | 1 << id.get()),
+            builtin_ability => {
+                let bit = Ability::ALL
+                    .iter()
+                    .position(|a| *a == builtin_ability)
+                    .unwrap_or(0);
+                (builtin | 1 << bit, custom)
+            }
+        })
 }
 
-fn rights_of(mask: u64) -> Rights {
-    let abilities: Vec<Ability> = Ability::ALL
+fn rights_of(builtin: u64, custom: u64) -> Rights {
+    let mut abilities: Vec<Ability> = Ability::ALL
         .iter()
         .enumerate()
-        .filter(|(bit, _)| mask >> bit & 1 == 1)
+        .filter(|(bit, _)| builtin >> bit & 1 == 1)
         .map(|(_, a)| *a)
         .collect();
+    abilities.extend(
+        (0..AbilityId::CAPACITY)
+            .filter(|bit| custom >> bit & 1 == 1)
+            .filter_map(AbilityId::new)
+            .map(Ability::Custom),
+    );
     Rights::of(&abilities)
 }
 
+fn instant(at: Option<Timestamp>) -> Value {
+    at.map_or(Value::Bool(false), Value::Timestamp)
+}
+
+/// A grant row: id, subject, built-in rights, allow, expiry, custom
+/// rights, start, parent grant and delegability.
 pub(crate) fn grant_cell(grant: &Grant) -> Cell {
-    let expiry = grant
-        .expires_at()
-        .map_or(Value::Bool(false), Value::Timestamp);
+    let (builtin, custom) = rights_masks(grant.rights());
     cell(vec![
         Value::Entity(grant.id()),
         Value::Entity(grant.subject()),
-        Value::UInt(rights_mask(grant.rights())),
+        Value::UInt(builtin),
         Value::Bool(grant.effect() == GrantEffect::Allow),
-        expiry,
+        instant(grant.expires_at()),
+        Value::UInt(custom),
+        instant(grant.valid_from()),
+        grant
+            .parent_grant()
+            .map_or(Value::Bool(false), Value::Entity),
+        Value::Bool(grant.is_delegable()),
     ])
 }
 
 pub(crate) fn decode_grant(target: GrantTarget, fields: &[Value]) -> Result<Grant, Error> {
-    let corrupt = Error::Corrupt("grant row");
-    let [Value::Entity(id), Value::Entity(subject), Value::UInt(mask), Value::Bool(allow), expiry] =
+    let [Value::Entity(id), Value::Entity(subject), Value::UInt(builtin), Value::Bool(allow), expiry, Value::UInt(custom), start, parent, Value::Bool(delegable)] =
         fields
     else {
-        return Err(corrupt);
+        return Err(Error::Corrupt("grant row"));
     };
-    let rights = rights_of(*mask);
-    let grant = if *allow {
+    let rights = rights_of(*builtin, *custom);
+    let mut grant = if *allow {
         Grant::allow(*id, *subject, rights, target)
     } else {
         Grant::deny(*id, *subject, rights, target)
     };
-    Ok(match expiry {
-        Value::Timestamp(at) => grant.expiring_at(*at),
-        _ => grant,
-    })
+    if let Value::Timestamp(at) = expiry {
+        grant = grant.expiring_at(*at);
+    }
+    if let Value::Timestamp(at) = start {
+        grant = grant.starting_at(*at);
+    }
+    if let Value::Entity(parent) = parent {
+        grant = grant.delegated_from(*parent);
+    }
+    if *delegable {
+        grant = grant.delegable();
+    }
+    Ok(grant)
 }
 
 /// The facts of one branch: home rows `H` and branch rows `B`.
@@ -277,6 +308,12 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
                 ),
         );
         self.noted(undecodable);
+    }
+
+    /// The grant row `id` on `target`.
+    fn grant(&self, target: GrantTarget, id: EntityId) -> Option<Grant> {
+        let fields = self.noted(self.home.row(&grant_key(target, id)))?;
+        self.noted(decode_grant(target, &fields).map(Some))
     }
 
     /// Whether a grant on a single entity may deny some row of `scope`:

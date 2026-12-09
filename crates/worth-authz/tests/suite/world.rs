@@ -128,8 +128,11 @@ impl FactReader for FactWorld {
         grants.extend(self.grants.iter().filter(|grant| grant.target() == target));
     }
 
-    fn grant(&self, id: EntityId) -> Option<Grant> {
-        self.grants.iter().find(|grant| grant.id() == id).copied()
+    fn grant(&self, target: GrantTarget, id: EntityId) -> Option<Grant> {
+        self.grants
+            .iter()
+            .find(|grant| grant.id() == id && grant.target() == target)
+            .copied()
     }
 
     /// Conservative: a scope has row denies when an entity deny targets one

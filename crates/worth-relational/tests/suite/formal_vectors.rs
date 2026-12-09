@@ -8,11 +8,12 @@ use std::collections::BTreeMap;
 
 use worth_id::EntityId;
 use worth_relational::{
-    CommitOutcome, ConflictReason, DurabilityPolicy, Error, Home, NameInput, NamingBatch, MAIN,
+    CommitOutcome, ConflictReason, DurabilityPolicy, Error, Home, MergePosture, NameInput,
+    NameSpec, NamingBatch, OfEntity, SplitPosture, MAIN,
 };
 use worth_value::PersistentNameId;
 
-use super::fixture::{home, text, NODE, NOTE, SCOPE};
+use super::fixture::{home, text, NAMES, NODE, NOTE, SCOPE};
 
 const FENCE: &str = include_str!("../../../../proofs/lean/relational/CommitExactness.lean");
 const NAMING: &str = include_str!("../../../../proofs/lean/relational/PersistentNaming.lean");
@@ -84,20 +85,32 @@ fn the_writer_fence_matches_the_lean_commit_exactness_vector() {
 }
 
 /// The Lean `sample` batch, written with its operations at `layout`
-/// (`layout[i]` is the sample operation written at position `i`).
-fn sample(layout: &[usize]) -> NamingBatch {
+/// (`layout[i]` is the sample operation written at position `i`). The
+/// model's creates differ by discriminator, as the grammar's births do;
+/// every output is held by its own entity.
+fn sample(layout: &[usize]) -> NamingBatch<OfEntity> {
     let at = |sample_op: usize| layout.iter().position(|op| *op == sample_op).unwrap();
     let minted = |op, part| NameInput::Minted { op: at(op), part };
     let holder = |slot| EntityId::new(NODE, slot, 0);
+    let spec = |discriminator| NameSpec::new(NAMES, b"sample").discriminator(discriminator);
+    let parts = [(0, holder(10)), (1, holder(11)), (2, holder(12))];
     let mut batch = NamingBatch::new();
     for op in layout {
         match op {
-            0 => batch.create(holder(1), 1),
-            1 => batch.split(minted(0, 0), 3),
-            2 => batch.merge(&[minted(1, 2), minted(1, 0)], holder(2)),
+            0 => batch.birth(holder(1), spec(1)),
+            1 => batch.split(minted(0, 0), SplitPosture::MintNew, &parts),
+            2 => batch.merge(
+                &[minted(1, 2), minted(1, 0)],
+                MergePosture::MintNew,
+                holder(2),
+            ),
             3 => batch.preserve(minted(1, 1), holder(3)),
-            4 => batch.create(holder(1), 2),
-            _ => batch.merge(&[minted(4, 0), minted(2, 0)], holder(4)),
+            4 => batch.birth(holder(5), spec(2)),
+            _ => batch.merge(
+                &[minted(4, 0), minted(2, 0)],
+                MergePosture::MintNew,
+                holder(4),
+            ),
         };
     }
     batch
@@ -121,9 +134,19 @@ fn minted(
         }
         let mut parents = BTreeMap::new();
         for name in by_sample.iter().flatten() {
-            parents.insert(*name, tx.lineage(*name)?.parents().to_vec());
+            let from = tx
+                .lineage(*name)?
+                .parents()
+                .iter()
+                .map(|p| p.id())
+                .collect();
+            parents.insert(name.id(), from);
         }
-        Ok((by_sample, parents))
+        let ids = by_sample
+            .iter()
+            .map(|names| names.iter().map(|name| name.id()).collect())
+            .collect();
+        Ok((ids, parents))
     })
     .unwrap()
     .0

@@ -85,6 +85,7 @@ impl Home {
             live: Mutex::new(super::live::Live::default()),
             volatile: RwLock::new((RowSpace::new(&pages), 0)),
             keyed: Default::default(),
+            admission: Default::default(),
             store,
         };
         let home = Self {

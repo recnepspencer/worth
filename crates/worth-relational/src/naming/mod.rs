@@ -1,19 +1,36 @@
-//! Persistent naming: binary 32-byte names whose lineage (create, preserve,
-//! split, merge, retire, restore) lives in branch rows, minted in Kahn order
-//! and merged with structural precedence over amendments.
+//! Persistent naming over entities, relation edges and groups: 32-byte
+//! names minted by an allocation-independent grammar, whose lineage
+//! (birth, preserve, split, merge, retire, restore) lives in branch rows of
+//! the one row tree beside a holder index, so naming forks, rewinds,
+//! checkpoints, reopens and merges with the branch. Resolution reads
+//! through the same rows, so a derived reader tracks exactly the records
+//! it walked.
 
 mod batch;
+mod groups;
 mod lineage;
+mod name;
+mod ops;
+mod posture;
 mod precedence;
+mod record;
+mod resolve;
 
-pub(crate) use batch::read as read_lineage;
-pub use batch::{NameInput, NamingBatch};
-pub use lineage::{Lineage, LineageOp};
+pub use batch::{MergePosture, NameInput, NamingBatch};
+pub use groups::GroupPart;
+pub use lineage::Lineage;
+pub use name::{
+    EntityName, GroupName, NameHolder, NameKind, NameSpec, OfEntity, OfGroup, OfRelation,
+    PersistentName, RelationEdge, RelationName,
+};
+pub use ops::Birth;
+pub use posture::SplitPosture;
+pub use record::LineageOp;
+pub use resolve::{NameSelection, ResolvedName};
+
+pub(crate) use batch::{birth, grammar_of};
+pub(crate) use ops::Naming;
+pub(crate) use posture::{settle_postures, PostureCheck};
 pub(crate) use precedence::{resolve_lineage, NameResolution};
-
-use crate::rows::{Scope, SystemCluster};
-
-/// Whether `key` holds a lineage record.
-pub(crate) fn is_lineage_row(key: &crate::rows::RowKey) -> bool {
-    key.scope() == Scope::Branch && key.cluster() == SystemCluster::Names.id()
-}
+pub(crate) use record::{held_name, holder_cell, holder_key, is_lineage_row, lineage_key, Record};
+pub(crate) use resolve::{resolve_raw, typed, LineageSource};

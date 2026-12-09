@@ -43,6 +43,7 @@ mod rows;
 mod schema;
 mod time;
 mod view;
+mod walks;
 
 pub use commit::{CommitStage, Tx, MAIN};
 pub use constraints::ForkGrantCeiling;
@@ -57,18 +58,23 @@ pub use git::{
     MergeConflict, Movement, Resolutions, Sharing, Side,
 };
 pub use home::{
-    CommitOutcome, DriveReport, Fired, Home, HomeConfig, KeyedOutcome, KeyedRun, LiveChange,
-    MemoRequest, MemoTag, MergeOptions, MergePreview, OpenReport, Receipt, Reproducibility,
-    Subscription,
+    CommitOutcome, DriveReport, Fired, HolderCensus, Home, HomeConfig, KeyedOutcome, KeyedRun,
+    LiveChange, MemoRequest, MemoTag, MergeOptions, MergePreview, OpenReport, Receipt,
+    Reproducibility, Subscription,
 };
 pub use indexes::Arena;
-pub use naming::{Lineage, LineageOp, NameInput, NamingBatch};
+pub use naming::{
+    Birth, EntityName, GroupName, GroupPart, Lineage, LineageOp, MergePosture, NameHolder,
+    NameInput, NameKind, NameSelection, NameSpec, NamingBatch, OfEntity, OfGroup, OfRelation,
+    PersistentName, RelationEdge, RelationName, ResolvedName, SplitPosture,
+};
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::RESERVED_CLUSTERS;
 pub use schema::{
-    AspectDecl, AspectMerge, DeleteRule, DerivedDecl, DerivedOutput, ExtractInput, Extractor,
-    IndexDecl, InvariantDecl, Producer, RelationDecl, RowPredicate, Schema, SchemaBuilder,
-    UniqueDecl,
+    AspectDecl, AspectMerge, ContinuityRule, DeleteRule, DerivedDecl, DerivedOutput, ExtractInput,
+    Extractor, IndexDecl, InvariantDecl, NamingScheme, Producer, RelationDecl, RowPredicate,
+    Schema, SchemaBuilder, UniqueDecl,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
-pub use view::{ReadView, RevealRequest, RowDiff, Select};
+pub use view::{ReadView, RevealRequest, RowDiff, Select, StepUp};
+pub use walks::WalkDirection;

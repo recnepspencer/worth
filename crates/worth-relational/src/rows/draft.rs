@@ -122,6 +122,11 @@ impl Draft {
         self.candidate.changes()
     }
 
+    /// Every key written, a write of a row's own value included.
+    pub(crate) fn written(&self) -> Vec<RowKey> {
+        self.candidate.written()
+    }
+
     /// Makes every later write take `phase` of the commit.
     pub(crate) fn enter_phase(&mut self, phase: Phase) {
         self.candidate.enter_phase(phase);
