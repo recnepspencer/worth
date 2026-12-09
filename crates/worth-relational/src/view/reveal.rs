@@ -4,7 +4,11 @@
 
 use worth_authz::{Ability, DisclosedField, GrantTarget};
 use worth_id::{EntityId, SchemaAspectId};
-use worth_value::{reveal_secret, KeyProvider, KmsScope, RevealedSecret, SecretBinding};
+use worth_value::{
+    reveal_secret, KeyProvider, KmsScope, RevealedSecret, SecretBinding, SecretEnvelope,
+    WorthBinaryValue,
+};
+use zeroize::Zeroize;
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
@@ -23,12 +27,23 @@ pub struct RevealRequest<'a> {
 }
 
 impl ReadView {
-    /// The plaintext of a sealed text field.
-    pub fn reveal_field(
+    /// The plaintext of a sealed field, decoded as the type it was sealed
+    /// as; a plaintext of another type refuses as tampered.
+    pub fn reveal_field<T: WorthBinaryValue + Zeroize>(
         &self,
         request: &RevealRequest<'_>,
         provider: &dyn KeyProvider,
-    ) -> Result<RevealedSecret<String>, Error> {
+    ) -> Result<RevealedSecret<T>, Error> {
+        let (binding, envelope) = self.revealable(request)?;
+        Ok(reveal_secret(provider, binding, &envelope)?)
+    }
+
+    /// The envelope `request` names and the binding it was sealed under,
+    /// refused alike when it is absent, withheld or unrevealable.
+    fn revealable<'r>(
+        &self,
+        request: &RevealRequest<'r>,
+    ) -> Result<(SecretBinding<'r>, SecretEnvelope), Error> {
         let shape = self.shape(request.aspect)?;
         // Absent, withheld and unrevealable refuse alike, so a refusal
         // never tells whether the entity or its row exists.
@@ -57,6 +72,6 @@ impl ReadView {
             field: request.field_name,
             scope: request.kms,
         };
-        Ok(reveal_secret(provider, binding, &envelope)?)
+        Ok((binding, envelope))
     }
 }

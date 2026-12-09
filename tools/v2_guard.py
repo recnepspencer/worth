@@ -49,13 +49,17 @@ CORE: dict[str, tuple[frozenset[str], int]] = {
     "worth-query-decl": (frozenset({
         "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}), 8_000),
     "worth-query-host": (frozenset({
-        "worth-query-decl", "worth-relational", "worth-signal", "worth-store",
-        "worth-exec", "worth-authz", "worth-merge"}), 24_000),
+        "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-signal",
+        "worth-store", "worth-exec", "worth-authz", "worth-merge"}), 24_000),
     "worth-http": (frozenset({"worth-query-decl", "worth-query-host"}), 8_000),
     "worth-net": (frozenset({"worth-http", "worth-query-host"}), 4_000),
     "worth-devtools": (frozenset({"worth-query-host", "worth-store"}), 7_000),
 }
 DETERMINISTIC = frozenset(list(CORE)[:13])
+# Userland packages in packages/ sit above the facade, outside the core and
+# its ceiling, and may import only the consumer facades: the firewall that
+# proves an application builds on worth-query-decl + worth-query-host alone.
+USERLAND_FACADE = frozenset({"worth-query-decl", "worth-query-host", "worth-macros"})
 PROC_MACRO = "worth-macros"
 SEAMS = frozenset({
     "Media", "NodeStore", "Index", "Producer", "FactReader", "ReadView",
@@ -253,12 +257,24 @@ class Guard:
 
     # -- manifests -----------------------------------------------------------
     def dependencies(self, manifest: dict, kinds: tuple[str, ...]) -> dict[str, object]:
-        deps: dict[str, object] = {}
-        for kind in kinds:
-            deps.update(manifest.get(kind, {}))
+        """Dependencies keyed by the package they resolve to, so a rename
+        (`store = { package = "worth-store" }`, directly or through a
+        workspace dependency) cannot hide one."""
+        tables: list[dict] = [manifest.get(kind, {}) for kind in kinds]
         for target in manifest.get("target", {}).values():
-            for kind in kinds:
-                deps.update(target.get(kind, {}))
+            tables.extend(target.get(kind, {}) for kind in kinds)
+        workspace = tomllib.loads((ROOT / "Cargo.toml").read_text()).get("workspace", {})
+        shared = workspace.get("dependencies", {})
+        deps: dict[str, object] = {}
+        for table in tables:
+            for dep, spec in table.items():
+                package = dep
+                if isinstance(spec, dict):
+                    inherited = shared.get(dep, {}) if spec.get("workspace") else {}
+                    if isinstance(inherited, dict):
+                        package = inherited.get("package", package)
+                    package = spec.get("package", package)
+                deps[package] = spec
         return deps
 
     def check_manifest(self, name: str, crate: pathlib.Path, courts: set[str]) -> None:
@@ -288,6 +304,17 @@ class Guard:
         is_proc = bool(manifest.get("lib", {}).get("proc-macro"))
         if (name == PROC_MACRO) != is_proc:
             self.error(where, "only worth-macros is a proc-macro crate, and it must be one")
+
+    def check_userland(self, member: str) -> None:
+        """A userland package imports only the consumer facades, never the core beneath them."""
+        where = f"{member}/Cargo.toml"
+        manifest = tomllib.loads((ROOT / member / "Cargo.toml").read_text())
+        every = self.dependencies(manifest, ("dependencies", "build-dependencies", "dev-dependencies"))
+        for dep in every:
+            if "serde_json" in dep:
+                self.error(where, "serde_json is banned behind the consumer facade")
+            elif dep.startswith("worth-") and dep not in USERLAND_FACADE:
+                self.error(where, f"userland package depends on {dep}; import only {sorted(USERLAND_FACADE)}")
 
     def closure(self, name: str) -> set[str]:
         seen: set[str] = set()
@@ -508,8 +535,11 @@ class Guard:
             name = pathlib.Path(member).name
             if member.startswith("courts/"):
                 continue
+            if member == f"packages/{name}":
+                self.check_userland(member)
+                continue
             if member != f"crates/{name}" or name not in CORE:
-                self.error(member, "workspace member is neither a core package in crates/ nor a court in courts/")
+                self.error(member, "workspace member is neither a core package in crates/, a userland package in packages/ nor a court in courts/")
         for crate in sorted((ROOT / "crates").iterdir()):
             if not (crate / "Cargo.toml").exists():
                 continue

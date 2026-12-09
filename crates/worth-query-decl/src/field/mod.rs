@@ -10,6 +10,7 @@ mod spatial;
 
 pub use blob::BlobField;
 pub use bounded::{BoundedString, InlineBytes};
+pub use collections::{ElementKeys, MultikeyField};
 pub use delta::{Counter, DeltaSum, Summand};
 pub use spatial::SpatialBox;
 

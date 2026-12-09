@@ -1,0 +1,80 @@
+//! Preconditions and naming inside a batch: optimistic checks on a row's
+//! stamp or one field, judged only once the writer is known to observe
+//! them, and persistent names given to the batch's rows.
+
+use worth_id::{EntityId, Stamp};
+use worth_query_decl::{EntityRef, FieldRef, FieldType, WorthEntity};
+use worth_relational::{Birth, EntityName, NameSpec, NamingBatch, OfEntity};
+
+use super::Write;
+use crate::Error;
+
+impl<P> Write<'_, P> {
+    /// Commits only if row `id`'s newest stamp is still `stamp`. The row
+    /// must be visible: a precondition on a row the writer may not see
+    /// refuses exactly as one on an absent row ([`Error::NotFound`]).
+    pub fn expect_stamp<E: WorthEntity>(
+        &mut self,
+        id: EntityRef<E>,
+        stamp: Option<Stamp>,
+    ) -> Result<&mut Self, Error> {
+        self.expect_stamp_of(id.id(), stamp)?;
+        Ok(self)
+    }
+
+    /// Commits only if `field` of row `id` still holds `expected`. The
+    /// field must be disclosed to the writer in full, so a precondition can
+    /// never confirm a guess at a withheld value ([`Error::Withheld`]).
+    pub fn expect_field<E: WorthEntity, T: FieldType>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, T>,
+        expected: Option<T>,
+    ) -> Result<&mut Self, Error> {
+        let expected = expected.map(T::to_value).transpose()?;
+        self.expect_cell(id.id(), (E::NAME, field.index()), expected)?;
+        Ok(self)
+    }
+
+    pub(crate) fn expect_stamp_of(
+        &mut self,
+        entity: EntityId,
+        stamp: Option<Stamp>,
+    ) -> Result<(), Error> {
+        self.visible(entity)?;
+        self.tx.expect_stamp(entity, stamp);
+        Ok(())
+    }
+
+    pub(crate) fn expect_cell(
+        &mut self,
+        entity: EntityId,
+        (name, field): (&'static str, usize),
+        expected: Option<worth_value::Value>,
+    ) -> Result<(), Error> {
+        self.visible(entity)?;
+        let (aspect, position) =
+            crate::disclose::disclosed_cell(self.core, self.view, (entity, name), field)?;
+        self.tx.expect_field(entity, aspect, position, expected);
+        Ok(())
+    }
+
+    /// Gives row `id` a persistent name of declared scheme `scheme`, born
+    /// from `occurrence` (the stable bytes that identify how it arose).
+    pub fn name_entity<E: WorthEntity>(
+        &mut self,
+        id: EntityRef<E>,
+        scheme: &'static str,
+        occurrence: &[u8],
+    ) -> Result<(EntityName, Birth), Error> {
+        self.visible(id.id())?;
+        let spec = NameSpec::new(self.core.lowered.scheme(scheme)?, occurrence);
+        Ok(self.tx.name_entity(id.id(), &spec)?)
+    }
+
+    /// Applies a naming batch (splits, merges, preserves and retirements),
+    /// answering each operation's output names.
+    pub fn rename(&mut self, batch: &NamingBatch<OfEntity>) -> Result<Vec<Vec<EntityName>>, Error> {
+        Ok(self.tx.name(batch)?)
+    }
+}

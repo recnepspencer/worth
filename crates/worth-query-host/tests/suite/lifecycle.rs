@@ -1,0 +1,183 @@
+//! Close refuses while holders live and reports them; transitions demand
+//! their ability; compute jobs meter, cancel and resume; keyed runs commit
+//! once; commit diffs name the rows that changed.
+
+use worth_query_host::{
+    Ability, ChangeKind, Error, ExecutionBudget, Grant, GrantTarget, KeyedOutcome, ReadAccess,
+    Rights, MAIN,
+};
+
+use super::fixture::{config, editor_home, part, principal, ram_home, Part, EDITOR, SCOPE};
+
+#[test]
+fn close_refuses_with_a_census_until_every_holder_drops() {
+    let (home, session) = editor_home();
+    let snapshot = session.pin().unwrap();
+    let Err(Error::HoldersRemain(census)) = home.close() else {
+        panic!("holders remain")
+    };
+    assert_eq!((census.sessions, census.pinned_snapshots), (1, 1));
+    assert!(matches!(
+        home.session(session.principal()),
+        Err(Error::HomeClosed)
+    ));
+    drop(snapshot);
+    drop(session);
+    home.close().unwrap();
+}
+
+#[test]
+fn program_transition_demands_the_declared_ability() {
+    let home = super::fixture::open_on(
+        worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
+        config().program_transitions(Ability::Approve),
+    );
+    let editor = principal(&home, "editor", EDITOR);
+    let refused = home.with_program_transition(editor, MAIN, |w| w.insert(part("migrated", 1, 1)));
+    assert!(
+        refused.is_err(),
+        "an editor without the transition ability may not migrate"
+    );
+    let governance = home.governance();
+    let admin = Grant::allow(
+        governance.grant_id(b"migrator"),
+        editor,
+        Rights::of(&[Ability::Approve]),
+        GrantTarget::Branch(MAIN),
+    );
+    governance.grant(&admin).unwrap();
+    let (migrated, receipt) = home
+        .with_program_transition(editor, MAIN, |w| w.insert(part("migrated", 1, 1)))
+        .unwrap();
+    assert!(receipt.commit().is_some());
+    assert!(home.session(editor).unwrap().exists(migrated).unwrap());
+}
+
+#[test]
+fn compute_job_checkpoints_and_resumes_and_stops_when_cancelled() {
+    let (_home, session) = editor_home();
+    session
+        .batch()
+        .unwrap()
+        .run(|w| w.insert(part("bolt", 1, 1)))
+        .unwrap();
+    let job = session
+        .compute_job("tally", ExecutionBudget::new(Some(1_000), None))
+        .unwrap();
+    let (first, ledger) = job
+        .run(|ctx| {
+            assert!(ctx.resumed().is_none());
+            ctx.charge(10, 0)?;
+            ctx.checkpoint(b"half")?;
+            Ok(5u32)
+        })
+        .unwrap();
+    assert_eq!((first, ledger.work_units()), (5, 10));
+    let again = session
+        .compute_job("tally", ExecutionBudget::new(Some(1_000), None))
+        .unwrap();
+    let resumed = again
+        .run(|ctx| Ok(ctx.resumed().map(<[u8]>::to_vec)))
+        .unwrap()
+        .0;
+    assert_eq!(resumed.as_deref(), Some(&b"half"[..]));
+    again.cancellation().cancel();
+    assert!(again
+        .run(|ctx| ctx.check_stop())
+        .unwrap_err()
+        .stop()
+        .is_some());
+    let over = session
+        .compute_job("over", ExecutionBudget::new(Some(5), None))
+        .unwrap();
+    assert!(over.run(|ctx| ctx.charge(10, 0)).is_err());
+}
+
+#[test]
+fn keyed_run_commits_once_and_replays_the_retry() {
+    let (_home, session) = editor_home();
+    let first = session
+        .run_with_key([1; 32], [2; 32], |w| w.insert(part("bolt", 1, 1)))
+        .unwrap();
+    let KeyedOutcome::Executed(bolt, _) = first else {
+        panic!("the first run executes")
+    };
+    let retry = session
+        .run_with_key([1; 32], [2; 32], |w| w.insert(part("bolt", 1, 1)))
+        .unwrap();
+    assert!(matches!(retry, KeyedOutcome::Replayed { .. }));
+    let reused = session
+        .run_with_key([1; 32], [3; 32], |w| w.insert(part("other", 1, 1)))
+        .unwrap();
+    assert!(matches!(reused, KeyedOutcome::Conflict));
+    assert!(session.exists(bolt).unwrap());
+}
+
+#[test]
+fn diff_commits_names_inserted_updated_and_removed_rows() {
+    let (_home, session) = editor_home();
+    let (keep, gone) = session
+        .batch()
+        .unwrap()
+        .run(|w| Ok((w.insert(part("keep", 1, 1))?, w.insert(part("gone", 2, 2))?)))
+        .unwrap()
+        .0;
+    let from = session.pin().unwrap().commit();
+    let added = session
+        .batch()
+        .unwrap()
+        .run(|w| {
+            w.set(keep, Part::X, 5)?;
+            w.delete(gone)?;
+            w.insert(part("new", 3, 3))
+        })
+        .unwrap()
+        .0;
+    let to = session.pin().unwrap().commit();
+    let changes = session.diff_commits(from, to).unwrap();
+    let kind = |entity| {
+        changes
+            .iter()
+            .find(|change| change.entity == entity)
+            .map(|change| change.kind)
+    };
+    assert_eq!(
+        kind(keep.id()),
+        Some(ChangeKind::Updated { aspect_mask: 1 })
+    );
+    assert_eq!(kind(gone.id()), Some(ChangeKind::Removed));
+    assert_eq!(kind(added.id()), Some(ChangeKind::Inserted));
+    assert_eq!(
+        changes.len(),
+        3,
+        "the commit record is not a program row: {changes:?}"
+    );
+}
+
+#[test]
+fn transaction_feed_reports_batches_and_undo() {
+    let home = ram_home();
+    let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let feed = home.diagnostics().subscribe_transactions().unwrap();
+    session
+        .batch()
+        .unwrap()
+        .run(|w| w.insert(part("bolt", 1, 1)))
+        .unwrap();
+    session.history().undo().unwrap();
+    let kinds: Vec<_> = feed
+        .poll()
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|event| event.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            worth_query_host::TransactionKind::Batch,
+            worth_query_host::TransactionKind::Undo
+        ]
+    );
+    let _ = SCOPE;
+}

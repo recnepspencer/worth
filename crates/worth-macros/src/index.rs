@@ -85,7 +85,15 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
                 quote!(Postings { field: #field, extractor: #extractor })
             }
             ("interval", [start, end]) => quote!(Interval { start: #start, end: #end }),
-            ("each", [field]) => quote!(Each { field: #field }),
+            ("each", [field]) => {
+                let named = entry.names()?;
+                let ident = named[0]
+                    .get_ident()
+                    .ok_or_else(|| Error::new_spanned(&named[0], "name one field"))?;
+                let constant = constant(ident);
+                let keys = quote!(::worth_query_decl::ElementKeys::of_field(<#on>::#constant));
+                quote!(Each { field: #field, keys: #keys })
+            }
             ("spatial", [field]) => {
                 let levels: u8 = attrs.take("levels")?.map_or(Ok(16), |entry| entry.int())?;
                 quote!(Spatial { field: #field, levels: #levels })

@@ -4,6 +4,8 @@
 //! revocation reaches history too. Secret fields stay sealed unless
 //! explicitly revealed with the `Reveal` ability.
 
+mod branch_rights;
+mod commit_facts;
 mod fingerprint;
 mod fresh_auth;
 mod history;
@@ -28,6 +30,7 @@ use crate::rows::RowSpace;
 use crate::schema::Schema;
 use crate::Error;
 
+pub use commit_facts::CommitFacts;
 pub use fingerprint::DisclosureFingerprint;
 pub(crate) use fresh_auth::nonce_key;
 pub use fresh_auth::StepUp;

@@ -58,9 +58,9 @@ pub use git::{
     MergeConflict, Movement, Resolutions, Sharing, Side,
 };
 pub use home::{
-    CommitOutcome, DriveReport, Fired, HolderCensus, Home, HomeConfig, KeyedOutcome, KeyedRun,
-    LiveChange, MemoRequest, MemoTag, MergeOptions, MergePreview, OpenReport, Receipt,
-    Reproducibility, Subscription,
+    CommitNote, CommitOutcome, DriveReport, Fired, ForkPlan, ForkProtection, HolderCensus, Home,
+    HomeConfig, KeyedOutcome, KeyedRun, LiveChange, MemoRequest, MemoTag, MergeOptions,
+    MergePreview, OpenReport, Receipt, RecordWrites, Reproducibility, Subscription,
 };
 pub use indexes::Arena;
 pub use naming::{
@@ -76,5 +76,8 @@ pub use schema::{
     Schema, SchemaBuilder, UniqueDecl,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
-pub use view::{DisclosureFingerprint, ReadView, RevealRequest, RowDiff, Select, StepUp};
+pub use view::{
+    CommitFacts, DisclosureFingerprint, ReadView, RevealRequest, RowDiff, Select, StepUp,
+};
 pub use walks::WalkDirection;
+pub use worth_ptree::Aabb;

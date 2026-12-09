@@ -153,7 +153,7 @@ pub(crate) fn apply(
             next.next_branch = next.next_branch.max(branch.get() + 1);
             next.derived.fork(*from, *branch);
         }
-        RootDelta::Delete { branch } => {
+        RootDelta::Delete { branch, home } => {
             let gone = next
                 .branches
                 .remove(branch)
@@ -161,6 +161,7 @@ pub(crate) fn apply(
             next.derived.forget(*branch);
             let plane = drop_plane(&next.home_rows, *branch)?;
             apply_home(&mut next, &plane, &[], (*branch, 0), at)?;
+            apply_home(&mut next, home, &[], (*branch, 0), at)?;
             if let Some(parent) = gone
                 .gesture_of
                 .and_then(|parent| next.branches.get_mut(&parent))

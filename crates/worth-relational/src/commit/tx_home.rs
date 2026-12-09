@@ -15,7 +15,7 @@ use crate::rows::{cell, ReferenceMarkerRow, RowKey, SystemCluster, NO_ITEM, PRES
 use crate::time::{schedule_key, Definition, ScheduleSpec};
 use crate::Error;
 
-fn record_key(record: EntityId) -> RowKey {
+pub(crate) fn record_key(record: EntityId) -> RowKey {
     RowKey::system(SystemCluster::Records, record, PRESENCE)
 }
 

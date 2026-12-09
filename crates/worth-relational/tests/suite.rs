@@ -9,6 +9,7 @@ mod suite {
     mod criss_cross_merges;
     mod disclosed_reads;
     mod effect_ledger;
+    mod field_merges;
     mod formal_vectors;
     mod gesture_adoption;
     mod graph_laws;
