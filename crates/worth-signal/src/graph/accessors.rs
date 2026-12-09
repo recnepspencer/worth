@@ -27,13 +27,13 @@ where
     /// [`Invalidation::woken`](crate::Invalidation::woken).
     pub fn subscribe(&mut self, node: NodeId) -> Result<(), Error<N::Error>> {
         self.check(node)?;
-        self.branch.subscribed[node.index()] = true;
+        self.branch.subscribed.set(node.index(), true);
         Ok(())
     }
 
     pub fn unsubscribe(&mut self, node: NodeId) -> Result<(), Error<N::Error>> {
         self.check(node)?;
-        self.branch.subscribed[node.index()] = false;
+        self.branch.subscribed.set(node.index(), false);
         Ok(())
     }
 

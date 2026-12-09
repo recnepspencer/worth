@@ -31,6 +31,7 @@ use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::aspect::AspectMask;
 use crate::graph::dependency::Dep;
+use crate::graph::node::NodeId;
 use crate::graph::Graph;
 use crate::Error;
 
@@ -78,8 +79,10 @@ pub(crate) struct Entry<K, V, R> {
 
 /// One read and the content it saw.
 enum Observed<K, V, R> {
+    /// The node by id, so a node declared into a removed node's slot is
+    /// never taken for the node read.
     Node {
-        node: usize,
+        node: NodeId,
         tolerant: bool,
         value: Option<V>,
     },
@@ -212,7 +215,7 @@ where
                 return Ok(None)
             }
             Dep::Node { node, tolerant, .. } => Self::Node {
-                node: *node,
+                node: graph.id(*node),
                 tolerant: *tolerant,
                 value: graph.branch.slots[*node].value.clone(),
             },
@@ -242,11 +245,11 @@ where
     {
         Ok(match self {
             Self::Node { node, value, .. } => {
-                *node < graph.branch.slots.len()
-                    && !graph.schema.is_removed(*node)
-                    && !graph.branch.marks[*node]
-                    && graph.branch.obligations.get(*node).is_none()
-                    && graph.branch.slots[*node].value == *value
+                let index = node.index();
+                graph.check(*node).is_ok()
+                    && !graph.branch.marks[index]
+                    && graph.branch.obligations.get(index).is_none()
+                    && graph.branch.slots[index].value == *value
             }
             Self::Row {
                 source, key, row, ..
@@ -264,7 +267,7 @@ where
     fn as_dep(&self) -> Dep<K> {
         match self {
             Self::Node { node, tolerant, .. } => Dep::Node {
-                node: *node,
+                node: node.index(),
                 seen: Stamp::ZERO,
                 tolerant: *tolerant,
             },

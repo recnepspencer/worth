@@ -10,6 +10,7 @@ use std::sync::Arc;
 use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::node::NodeId;
+use crate::graph::paged::Paged;
 use crate::graph::schema::Kind;
 use crate::graph::slot::Slot;
 use crate::graph::Graph;
@@ -48,7 +49,7 @@ where
             Some(node) => {
                 self.branch.free.remove(node);
                 slot.generation = self.branch.slots[node].generation;
-                Arc::make_mut(&mut self.schema).kinds[node] = kind;
+                *Arc::make_mut(&mut self.schema).kinds.get_mut(node) = kind;
                 *self.branch.slots.get_mut(node) = slot;
                 node
             }
@@ -58,7 +59,7 @@ where
                 }
                 Arc::make_mut(&mut self.schema).kinds.push(kind);
                 self.branch.slots.push(slot);
-                self.branch.dependents.push(Vec::new());
+                self.branch.dependents.push(Paged::default());
                 self.branch.subscribed.push(false);
                 self.branch.marks.push(false);
                 self.branch.slots.len() - 1
@@ -87,9 +88,9 @@ where
     /// is vacated under the next generation.
     pub(crate) fn remove(&mut self, node: usize, seeds: &mut Vec<usize>) {
         let readers = std::mem::take(self.branch.dependents.get_mut(node));
-        for reader in readers {
-            self.forget_reads(reader);
-            seeds.push(reader);
+        for reader in readers.iter() {
+            self.forget_reads(*reader);
+            seeds.push(*reader);
         }
         self.forget_reads(node);
         self.settle_waits(node);
@@ -97,15 +98,15 @@ where
             Arc::make_mut(&mut self.branch.obligations).unregister(node);
         }
         self.retime(node, None);
-        self.branch.marks[node] = false;
+        self.branch.marks.set(node, false);
         self.branch.eager_marked.remove(&node);
-        self.branch.subscribed[node] = false;
+        self.branch.subscribed.set(node, false);
         let generation = self.branch.slots[node].generation;
         let mut vacated = Slot::new(None, false, self.branch.revision);
         vacated.generation = generation.saturating_add(1);
         vacated.vacated = true;
         *self.branch.slots.get_mut(node) = vacated;
-        Arc::make_mut(&mut self.schema).kinds[node] = Kind::Removed;
+        *Arc::make_mut(&mut self.schema).kinds.get_mut(node) = Kind::Removed;
         // A slot out of generations is retired, never reused.
         if generation.saturating_add(1) < u32::MAX {
             self.branch.free.insert(node);

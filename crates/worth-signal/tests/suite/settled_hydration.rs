@@ -338,10 +338,10 @@ fn malformed_parts_are_refused_with_nothing_changed() {
         );
         assert_eq!(cold.values(), unhydrated.values());
     }
-    // Hydrating twice finds the nodes evaluated.
+    // Hydrating twice finds the input read by evaluated nodes.
     let mut cold = reopened(&live, 2);
     cold.graph.hydrate_settled(parts.clone()).expect("hydrate");
-    assert_eq!(cold.graph.hydrate_settled(parts), Err(invalid(live.name)));
+    assert_eq!(cold.graph.hydrate_settled(parts), Err(invalid(live.price)));
 }
 
 /// Applies `change` to every read of node `at` of `parts`.

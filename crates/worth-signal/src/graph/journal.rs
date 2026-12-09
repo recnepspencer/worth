@@ -156,7 +156,7 @@ where
         if let Some(anchor) = undo.anchor {
             slot.anchor = anchor;
         }
-        self.branch.marks[node] = undo.marked;
+        self.branch.marks.set(node, undo.marked);
         if undo.marked && self.schema.is_eager(node) {
             self.branch.eager_marked.insert(node);
         }

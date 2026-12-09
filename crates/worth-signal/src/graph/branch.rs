@@ -1,11 +1,10 @@
 //! The state one branch of a graph owns: everything that diverges when a
-//! graph is forked. Each part is cheap to fork and to write after a fork:
-//! per-node slots and dependent lists live in shared pages copied a page at
-//! a time; row snapshots, both reverse indexes, obligations, wakes and free
-//! slots live in persistent trees copied a path at a time. The per-node
-//! flags are flat vectors, copied whole by a fork at one byte per node,
-//! since the verified cone walk marks them in place; the set of dirty eager
-//! nodes is copied too, and is empty once a branch has settled.
+//! graph is forked, and a fork copies none of it whole. Per-node slots,
+//! flags and each node's dependents live in shared pages, copied a page, a
+//! table and the directory at a time; row snapshots, both reverse indexes,
+//! obligations, wakes and free slots live in persistent trees copied a path
+//! at a time. Only the set of dirty eager nodes is copied by a fork, and it
+//! is empty once a branch has settled.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -13,6 +12,7 @@ use std::sync::Arc;
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, NodeStore};
 
+use crate::graph::flags::Flags;
 use crate::graph::journal::Undo;
 use crate::graph::memo::TierTwoCache;
 use crate::graph::ordered_set::OrderedSet;
@@ -29,10 +29,10 @@ where
 {
     pub(crate) slots: Paged<Slot<K, V>>,
     /// For each node, the nodes whose last evaluation read it, once each.
-    pub(crate) dependents: Paged<Vec<usize>>,
-    pub(crate) subscribed: Vec<bool>,
+    pub(crate) dependents: Paged<Paged<usize>>,
+    pub(crate) subscribed: Flags,
     /// The dirty cone: nodes that may have changed since they settled.
-    pub(crate) marks: Vec<bool>,
+    pub(crate) marks: Flags,
     pub(crate) eager_marked: BTreeSet<usize>,
     pub(crate) sources: Vec<SourceState<K, R, N>>,
     pub(crate) revision: Stamp,
@@ -78,8 +78,8 @@ impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
         Self {
             slots: Paged::default(),
             dependents: Paged::default(),
-            subscribed: Vec::new(),
-            marks: Vec::new(),
+            subscribed: Flags::default(),
+            marks: Flags::default(),
             eager_marked: BTreeSet::new(),
             sources: Vec::new(),
             revision: Stamp::ZERO,

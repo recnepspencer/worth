@@ -16,6 +16,8 @@ mod suite {
     mod range_scan;
     mod row_sharing;
     mod settled_hydration;
+    mod settled_rebind;
+    pub(crate) mod settled_reopen;
     mod snapshot_mismatch;
     mod storage_faults;
     mod temporal_gates;

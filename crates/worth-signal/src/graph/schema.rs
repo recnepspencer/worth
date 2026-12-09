@@ -8,6 +8,7 @@ use worth_ptree::{CountAndMaxStamp, NodeStore};
 
 use crate::graph::aspect::{AspectInterner, AspectMask};
 use crate::graph::node::{Derived, Settlement};
+use crate::graph::paged::Paged;
 use crate::Error;
 
 pub(crate) enum Kind<K, V, R, N>
@@ -31,14 +32,14 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Kind<K, V, R, N> {
 }
 
 /// Immutable once a branch shares it: declaring or removing a node or
-/// declaring a source on a forked graph gives that graph its own copy, one
-/// shared computation per node, so the fork it came from never sees the
-/// change. Kinds stay one flat vector: every evaluation looks its node up.
+/// declaring a source on a forked graph gives that graph its own copy, so
+/// the fork it came from never sees the change. The copy shares the kinds'
+/// pages and copies only the page it changes, never one computation.
 pub(crate) struct GraphSchema<K, V, R, N>
 where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
-    pub(crate) kinds: Vec<Kind<K, V, R, N>>,
+    pub(crate) kinds: Paged<Kind<K, V, R, N>>,
     pub(crate) aspects: AspectInterner,
     pub(crate) sources: usize,
 }
@@ -56,7 +57,7 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for GraphSchema<K, V, 
 impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> GraphSchema<K, V, R, N> {
     pub(crate) fn new() -> Self {
         Self {
-            kinds: Vec::new(),
+            kinds: Paged::default(),
             aspects: AspectInterner::default(),
             sources: 0,
         }

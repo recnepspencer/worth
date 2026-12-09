@@ -173,7 +173,7 @@ where
             obligations.step(node, Event::Invalidate, now);
         }
         if requested {
-            for &reader in &branch.dependents[node] {
+            for &reader in branch.dependents[node].iter() {
                 let waits = obligations
                     .get(node)
                     .is_some_and(|obligation| obligation.record.waiters.contains(&reader));

@@ -119,6 +119,8 @@ fn fork_and_first_write_stay_flat_as_readers_grow_tenfold() {
     eprintln!("fork+write+settle 1k readers:  {small_write:?}");
     eprintln!("fork+write+settle 10k readers: {large_write:?}");
     assert_eq!(small_fork.allocations, large_fork.allocations);
+    // No per-node state is copied whole: not even one byte per node.
+    assert!(large_fork.bytes * 4 <= small_fork.bytes * 5);
     // The structural self-checks of a debug graph walk every node.
     if optimized() {
         // O(log N): at most 1.25 times the allocations for ten times the readers.

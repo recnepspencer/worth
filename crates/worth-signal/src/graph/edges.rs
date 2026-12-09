@@ -92,10 +92,7 @@ where
         let upstream = upstream_nodes(deps);
         if !upstream.is_empty() {
             for upstream in upstream {
-                let dependents = self.branch.dependents.get_mut(upstream);
-                if let Some(at) = dependents.iter().position(|dependent| *dependent == node) {
-                    dependents.swap_remove(at);
-                }
+                self.branch.dependents.get_mut(upstream).remove_one(&node);
             }
         }
         let mut stage = ReaderStage::new();

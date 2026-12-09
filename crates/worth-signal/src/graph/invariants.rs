@@ -1,6 +1,8 @@
 //! The structural invariants every public operation leaves the graph in,
 //! checked in debug builds after each one.
 
+use std::collections::BTreeSet;
+
 use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::aspect::AspectMask;
@@ -28,7 +30,10 @@ where
                 && self.schema.kinds.len() == count
                 && self.schema.sources == branch.sources.len()
         );
-        let (mut row_reads, mut range_reads) = (0, 0);
+        // Each reader sits once in each bucket it reads a key through: the
+        // whole row, its presence, or one bucket per aspect.
+        let mut row_reads = BTreeSet::new();
+        let mut range_reads = 0;
         for (node, slot) in branch.slots.iter().enumerate() {
             for upstream in upstream_nodes(&slot.deps) {
                 assert!(
@@ -46,10 +51,19 @@ where
                     Dep::Node { .. } => {}
                     // One bucket entry per aspect read, or one for the whole row
                     // or its mere presence.
-                    Dep::Row { aspects, .. } => {
-                        row_reads += match *aspects {
-                            AspectMask::ALL | AspectMask::EMPTY => 1,
-                            some => some.positions().count(),
+                    Dep::Row {
+                        source,
+                        key,
+                        aspects,
+                        ..
+                    } => {
+                        let buckets: Vec<u16> = match *aspects {
+                            AspectMask::ALL => vec![u16::MAX],
+                            AspectMask::EMPTY => vec![u16::MAX - 1],
+                            some => some.positions().map(u16::from).collect(),
+                        };
+                        for bucket in buckets {
+                            row_reads.insert((*source, key.clone(), bucket, node));
                         }
                     }
                     Dep::Range { low, high, .. } => range_reads += usize::from(low <= high),
@@ -67,7 +81,7 @@ where
             }
         }
         for (upstream, dependents) in branch.dependents.iter().enumerate() {
-            for dependent in dependents {
+            for dependent in dependents.iter() {
                 assert!(upstream_nodes(&branch.slots[*dependent].deps).contains(&upstream));
             }
         }
@@ -84,7 +98,7 @@ where
             .sum();
         assert_eq!(
             (indexed_rows, indexed_ranges),
-            (row_reads, range_reads),
+            (row_reads.len(), range_reads),
             "reverse indexes drifted"
         );
         assert!(branch

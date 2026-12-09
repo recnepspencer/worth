@@ -83,7 +83,7 @@ where
                 slot.held = false;
             }
         }
-        self.branch.marks[node] = false;
+        self.branch.marks.set(node, false);
         self.branch.eager_marked.remove(&node);
         self.settle_waits(node);
         self.settle_async(node, request_changed, report);

@@ -2,13 +2,12 @@
 //! them clean: their outputs, when those last changed, and exactly what each
 //! last read. [`Graph::hydrate_settled`] takes them back.
 
-use std::collections::BTreeSet;
-
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::aspect::AspectMask;
 use crate::graph::dependency::Dep;
+use crate::graph::memo::RecipeId;
 use crate::graph::node::{Condition, EvaluationMode, NodeId};
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
@@ -21,7 +20,7 @@ use crate::graph::Graph;
 pub struct SettledParts<K, V> {
     /// The revision the nodes are settled at.
     pub revision: Stamp,
-    /// In node order.
+    /// In node order as exported.
     pub nodes: Vec<SettledNode<K, V>>,
 }
 
@@ -30,6 +29,9 @@ pub struct SettledParts<K, V> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SettledNode<K, V> {
     pub node: NodeId,
+    /// What the node was declared as; hydration refuses a node declared
+    /// otherwise.
+    pub shape: SettledShape,
     pub value: Option<V>,
     /// When the output last changed.
     pub changed: Stamp,
@@ -39,6 +41,17 @@ pub struct SettledNode<K, V> {
     pub anchor: Option<V>,
     /// What its last evaluation read, in read order; none for an input.
     pub reads: Vec<SettledRead<K>>,
+}
+
+// v2-guard: plain-data
+/// What a settled node was declared as.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SettledShape {
+    Input,
+    Derived {
+        mode: EvaluationMode,
+        recipe: Option<RecipeId>,
+    },
 }
 
 /// One read a settled node's last evaluation made. A row or range read is
@@ -92,24 +105,32 @@ where
         }
     }
 
-    fn exportable(&self) -> BTreeSet<usize> {
-        let mut included: BTreeSet<usize> = (0..self.branch.slots.len())
-            .filter(|node| self.exports_alone(*node))
-            .collect();
-        loop {
-            let reads_left_out = |node: &usize| {
-                self.branch.slots[*node].deps.iter().any(|dep| match dep {
-                    Dep::Node { node, .. } => !included.contains(node),
-                    _ => false,
-                })
-            };
-            let dropped: Vec<usize> = included.iter().copied().filter(reads_left_out).collect();
-            if dropped.is_empty() {
-                return included;
+    /// The nodes to export, in node order: those that can export alone,
+    /// less everything downstream of one that cannot, found by one walk
+    /// over dependents from the nodes left out, each node and edge once.
+    fn exportable(&self) -> Vec<usize> {
+        let count = self.branch.slots.len();
+        let mut included: Vec<bool> = (0..count).map(|node| self.exports_alone(node)).collect();
+        let mut left_out: Vec<usize> = (0..count).filter(|node| !included[*node]).collect();
+        while let Some(node) = left_out.pop() {
+            for reader in self.branch.dependents[node].iter() {
+                if included[*reader] {
+                    included[*reader] = false;
+                    left_out.push(*reader);
+                }
             }
-            for node in dropped {
-                included.remove(&node);
-            }
+        }
+        (0..count).filter(|node| included[*node]).collect()
+    }
+
+    /// What `node` is declared as.
+    pub(crate) fn shape(&self, node: usize) -> SettledShape {
+        match self.schema.derived(node) {
+            None => SettledShape::Input,
+            Some(derived) => SettledShape::Derived {
+                mode: derived.mode(),
+                recipe: derived.recipe,
+            },
         }
     }
 
@@ -135,6 +156,7 @@ where
         let reads = slot.deps.iter().map(|dep| self.settled_read(dep)).collect();
         SettledNode {
             node: self.id(node),
+            shape: self.shape(node),
             value: slot.value.clone(),
             changed: slot.stamps.exact,
             changed_beyond_tolerance: slot.stamps.tolerant,

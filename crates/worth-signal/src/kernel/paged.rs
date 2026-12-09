@@ -1,7 +1,7 @@
 //! A vector in fixed pages that forks share: the shape the cone walk reads
-//! the dependent index through. Reading an entry is proved here; pushing
-//! and copy-on-write writing live with the graph, which keeps every page
-//! but the last full.
+//! the dependent index through, one paged vector of each node's paged
+//! dependents. Reading an entry is proved here; pushing and copy-on-write
+//! writing live with the graph, which keeps every page but the last full.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -9,13 +9,19 @@ use vstd::prelude::*;
 use std::sync::Arc;
 
 verus_items! {
-    /// Entries per page: a fork of a 1,000-node graph shares 32 pages, and a
-    /// write after a fork copies 32 entries.
+    /// Entries per page, and pages per table: a write after a fork copies
+    /// one page of 32 entries, one table of 32 pages and the directory of
+    /// tables, one pointer per 1,024 entries, never another page.
     pub(crate) const PAGE: usize = 32;
 
-    /// Entry `at` lives at `pages[at / PAGE][at % PAGE]`.
+    /// Entries per table.
+    pub(crate) const TABLE: usize = 1024;
+
+    /// Entry `at` lives at `tables[at / TABLE][at % TABLE / PAGE][at % PAGE]`.
+    /// The directory sits behind its own `Arc`, so a fork copies one
+    /// pointer.
     pub(crate) struct Paged<T> {
-        pub(crate) pages: Vec<Arc<Vec<T>>>,
+        pub(crate) tables: Arc<Vec<Arc<Vec<Arc<Vec<T>>>>>>,
         pub(crate) len: usize,
     }
 }
@@ -26,26 +32,51 @@ verus! {
         type V = Seq<T>;
 
         closed spec fn view(&self) -> Seq<T> {
-            Seq::new(self.len as nat, |at: int| self.pages@[at / PAGE as int]@[at % PAGE as int])
+            Seq::new(self.len as nat, |at: int|
+                self.tables@[at / TABLE as int]@[(at % TABLE as int) / PAGE as int]@[at % PAGE as int])
         }
     }
 
-    /// Every entry below the length has its page and its place in it.
-    pub(crate) open spec fn paged<T>(entries: &Paged<T>) -> bool {
+    /// Every entry below the length has its table, its page and its place.
+    pub(crate) open spec fn paged<T>(entries: Paged<T>) -> bool {
         forall|at: int| 0 <= at < entries.len ==> {
-            &&& #[trigger] (at / PAGE as int) < entries.pages@.len()
-            &&& (at % PAGE as int) < entries.pages@[at / PAGE as int]@.len()
+            &&& #[trigger] (at / TABLE as int) < entries.tables@.len()
+            &&& ((at % TABLE as int) / PAGE as int) < entries.tables@[at / TABLE as int]@.len()
+            &&& (at % PAGE as int)
+                < entries.tables@[at / TABLE as int]@[(at % TABLE as int) / PAGE as int]@.len()
         }
     }
 }
 
 verus_fn! {
     /// The dependents of node `at`, read through its page.
-    pub(crate) fn paged_get(entries: &Paged<Vec<usize>>, at: usize) -> (entry: &Vec<usize>);
-    requires { paged(entries), at < entries@.len(), }
+    pub(crate) fn paged_get(entries: &Paged<Paged<usize>>, at: usize) -> (entry: &Paged<usize>);
+    requires { paged(*entries), at < entries@.len(), }
     ensures { *entry == entries@[at as int], }
     body {
-        let page = &entries.pages[at / PAGE];
+        let table = &entries.tables[at / TABLE];
+        let page = &table[at % TABLE / PAGE];
         &page[at % PAGE]
+    }
+}
+
+verus_fn! {
+    /// Dependent `at` of one node, read through its page.
+    pub(crate) fn paged_at(entries: &Paged<usize>, at: usize) -> (entry: usize);
+    requires { paged(*entries), at < entries@.len(), }
+    ensures { entry == entries@[at as int], }
+    body {
+        let pages = &entries.tables[at / TABLE];
+        let block = &pages[at % TABLE / PAGE];
+        block[at % PAGE]
+    }
+}
+
+verus_fn! {
+    /// How many dependents one node has.
+    pub(crate) fn paged_len(entries: &Paged<usize>) -> (len: usize);
+    ensures { len == entries@.len(), }
+    body {
+        entries.len
     }
 }

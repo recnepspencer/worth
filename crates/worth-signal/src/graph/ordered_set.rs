@@ -1,5 +1,6 @@
 //! A persistent ordered set for per-branch bookkeeping: the ticks gated
-//! nodes asked to be woken at, and the slots removals vacated. A fork
+//! nodes asked to be woken at, the slots removals vacated, and the readers
+//! of each row by what they consumed. A fork
 //! shares the set whole, and either side copies only the path to the
 //! entries it changes.
 
@@ -17,11 +18,25 @@ impl<T> Clone for OrderedSet<T> {
     }
 }
 
+impl<T: Ord + Clone> Default for OrderedSet<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T: Ord + Clone> OrderedSet<T> {
     pub(crate) fn new() -> Self {
         Self {
             entries: PTree::new(HeapNodeStore::new()),
         }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 
     /// The least entry.

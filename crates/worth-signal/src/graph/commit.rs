@@ -10,6 +10,7 @@ use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::asynchronous::AsyncWrites;
 use crate::graph::batch::Batch;
+use crate::graph::flags::Flags;
 use crate::graph::node::NodeId;
 use crate::graph::paged::Paged;
 use crate::graph::report::{Invalidation, InvalidationCost};
@@ -23,9 +24,9 @@ use crate::Error;
 /// The parts of a graph the dirty-cone walk updates.
 struct Marking<'g, K, V> {
     slots: &'g Paged<Slot<K, V>>,
-    dependents: &'g Paged<Vec<usize>>,
-    subscribed: &'g [bool],
-    marks: &'g mut Vec<bool>,
+    dependents: &'g Paged<Paged<usize>>,
+    subscribed: &'g Flags,
+    marks: &'g mut Flags,
     eager_marked: &'g mut BTreeSet<usize>,
 }
 
@@ -164,7 +165,7 @@ where
             exact: revision,
             tolerant: revision,
         };
-        seeds.extend_from_slice(&self.branch.dependents[input]);
+        seeds.extend(self.branch.dependents[input].iter().copied());
     }
 
     /// Seeds the nodes a row change may invalidate: readers that consumed a

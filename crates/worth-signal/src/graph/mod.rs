@@ -41,6 +41,7 @@ mod dependency;
 mod edges;
 mod evaluate;
 mod explain;
+mod flags;
 mod hydrate;
 mod invariants;
 mod journal;
@@ -51,6 +52,7 @@ mod node;
 mod ordered_set;
 mod paged;
 mod reads;
+mod rebind;
 mod report;
 mod schema;
 mod settle;
@@ -73,7 +75,7 @@ pub use node::{
 };
 pub use reads::{Pending, Reads};
 pub use report::{Invalidation, InvalidationCost, SettleReport};
-pub use settled::{SettledNode, SettledParts, SettledRead};
+pub use settled::{SettledNode, SettledParts, SettledRead, SettledShape};
 pub use source::SourceId;
 
 use crate::graph::branch::Branch;
@@ -174,7 +176,7 @@ where
         if let Some(policy) = policy {
             Arc::make_mut(&mut self.branch.obligations).register(node, policy);
         }
-        self.branch.marks[node.index()] = true;
+        self.branch.marks.set(node.index(), true);
         if eager {
             self.branch.eager_marked.insert(node.index());
         }

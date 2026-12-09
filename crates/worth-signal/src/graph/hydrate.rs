@@ -30,12 +30,17 @@ where
     /// in the graph that exported them. Inputs take their exported values.
     ///
     /// Hydrate only what [`Graph::export_settled`] produced for the same
-    /// declarations, over row snapshots as of `parts.revision`. Refuses,
-    /// with no effect, a revision older than the graph's, an id this graph does not have, a derived node already
-    /// evaluated, async or temporally gated, and parts that contradict
-    /// themselves or the rows: a node named twice, change stamps after the
-    /// revision or out of order, a read of a node not in the parts or seen
-    /// at another stamp than its output's, or a row or range read that the
+    /// declarations under the same ids, over row snapshots as of
+    /// `parts.revision`; [`Graph::hydrate_settled_as`] takes parts exported
+    /// under other ids. Refuses, with no effect, a revision older than the
+    /// graph's; an id this graph does not have, or a node declared as
+    /// another shape; an input without a value or already read by an
+    /// evaluated node; a derived node already evaluated, async or
+    /// temporally gated; and parts that contradict themselves or the rows:
+    /// a node named twice, change stamps after the revision or out of
+    /// order, a read of a node not in the parts or seen at another stamp
+    /// than its output's, node reads in a cycle, a `When` gate the parts do
+    /// not show open and read first, or a row or range read that the
     /// snapshot does not show.
     pub fn hydrate_settled(&mut self, parts: SettledParts<K, V>) -> Result<(), Error<N::Error>> {
         self.admit_settled(&parts)?;
@@ -61,11 +66,12 @@ where
             }
         }
         for settled in &parts.nodes {
+            self.admit_gate(settled, &named)?;
             for read in &settled.reads {
                 self.admit_read(settled.node, read, &named)?;
             }
         }
-        Ok(())
+        acyclic(&parts.nodes)
     }
 
     fn admit_node(
@@ -78,8 +84,18 @@ where
         let invalid = Err(Error::InvalidSettled { node });
         let ordered =
             settled.changed_beyond_tolerance <= settled.changed && settled.changed <= revision;
+        if settled.shape != self.shape(node.index()) {
+            return invalid;
+        }
         match self.schema.derived(node.index()) {
-            None if !ordered || !settled.reads.is_empty() => invalid,
+            // A clean reader of an input would miss its new value.
+            None if !ordered
+                || !settled.reads.is_empty()
+                || settled.value.is_none()
+                || !self.branch.dependents[node.index()].is_empty() =>
+            {
+                invalid
+            }
             None => Ok(()),
             Some(derived)
                 if !ordered
@@ -90,6 +106,38 @@ where
                 invalid
             }
             Some(_) => Ok(()),
+        }
+    }
+
+    /// A node behind a `When` gate settled only while the gate was open,
+    /// having read its predicate first and exactly.
+    fn admit_gate(
+        &self,
+        settled: &SettledNode<K, V>,
+        named: &BTreeMap<usize, &SettledNode<K, V>>,
+    ) -> Result<(), Error<N::Error>> {
+        let condition = self
+            .schema
+            .derived(settled.node.index())
+            .and_then(|derived| derived.condition);
+        let Some(Condition::When {
+            node: predicate,
+            holds,
+        }) = condition
+        else {
+            return Ok(());
+        };
+        let open = named
+            .get(&predicate.index())
+            .filter(|gate| gate.node == predicate)
+            .is_some_and(|gate| gate.value.as_ref().is_some_and(holds));
+        let read_first = matches!(
+            settled.reads.first(),
+            Some(SettledRead::Node { node, tolerant: false, .. }) if *node == predicate
+        );
+        match open && read_first {
+            true => Ok(()),
+            false => Err(Error::InvalidSettled { node: settled.node }),
         }
     }
 
@@ -176,9 +224,47 @@ where
             };
             slot.evaluated = true;
             slot.held = false;
-            self.branch.marks[node] = false;
+            self.branch.marks.set(node, false);
             self.branch.eager_marked.remove(&node);
         }
+    }
+}
+
+/// Refuses node reads in a cycle, naming a node on or behind one: no
+/// evaluation reads a node downstream of itself. Every node read names a
+/// node of the parts, which [`Graph::admit_read`] checked first.
+fn acyclic<K, V, E>(nodes: &[SettledNode<K, V>]) -> Result<(), Error<E>> {
+    let at: BTreeMap<usize, usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(at, settled)| (settled.node.index(), at))
+        .collect();
+    let mut readers = vec![Vec::new(); nodes.len()];
+    let mut unread = vec![0usize; nodes.len()];
+    for (reader, settled) in nodes.iter().enumerate() {
+        for read in &settled.reads {
+            if let SettledRead::Node { node, .. } = read
+                && let Some(upstream) = at.get(&node.index())
+            {
+                readers[*upstream].push(reader);
+                unread[reader] += 1;
+            }
+        }
+    }
+    let mut ready: Vec<usize> = (0..nodes.len()).filter(|node| unread[*node] == 0).collect();
+    while let Some(node) = ready.pop() {
+        for reader in &readers[node] {
+            unread[*reader] -= 1;
+            if unread[*reader] == 0 {
+                ready.push(*reader);
+            }
+        }
+    }
+    match unread.iter().position(|left| *left > 0) {
+        Some(at) => Err(Error::InvalidSettled {
+            node: nodes[at].node,
+        }),
+        None => Ok(()),
     }
 }
 

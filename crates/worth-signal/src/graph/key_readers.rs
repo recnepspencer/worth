@@ -7,6 +7,7 @@ use std::sync::Arc;
 use worth_id::Stamp;
 
 use crate::graph::aspect::AspectMask;
+use crate::graph::ordered_set::OrderedSet;
 
 /// The nodes that read one row by key, bucketed by what each consumed, so a
 /// write visits only readers of what it wrote: on a row a thousand nodes
@@ -14,9 +15,11 @@ use crate::graph::aspect::AspectMask;
 /// them, when the row's aspects were written while it had readers, which is
 /// all a recorded read needs to tell which aspects changed since it.
 ///
-/// The buckets sit behind their own `Arc`, so recording a write copies
-/// only the stamps, never the reader lists.
-#[derive(Clone, Debug)]
+/// Each bucket is a persistent set and the buckets sit behind their own
+/// `Arc`: recording a write copies only the stamps, and adding or removing
+/// one reader of a row a thousand nodes read copies one path of one
+/// bucket, even while a fork or the index shares it.
+#[derive(Clone)]
 pub(crate) struct KeyReaders {
     buckets: Arc<Buckets>,
     /// When the row was last written whole, created or removed.
@@ -25,14 +28,14 @@ pub(crate) struct KeyReaders {
     written: Vec<(u8, Stamp)>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 struct Buckets {
     /// Readers of the whole row.
-    whole: Vec<usize>,
+    whole: OrderedSet<usize>,
     /// Readers of no aspect, only of whether the row exists.
-    presence: Vec<usize>,
+    presence: OrderedSet<usize>,
     /// Readers of each interned aspect, by its bit.
-    aspects: BTreeMap<u8, Vec<usize>>,
+    aspects: BTreeMap<u8, OrderedSet<usize>>,
 }
 
 impl KeyReaders {
@@ -49,30 +52,25 @@ impl KeyReaders {
     pub(crate) fn add(&mut self, node: usize, consumed: AspectMask) {
         let buckets = Arc::make_mut(&mut self.buckets);
         match consumed {
-            AspectMask::ALL => buckets.whole.push(node),
-            AspectMask::EMPTY => buckets.presence.push(node),
+            AspectMask::ALL => buckets.whole.insert(node),
+            AspectMask::EMPTY => buckets.presence.insert(node),
             _ => {
                 for bit in consumed.positions() {
-                    buckets.aspects.entry(bit).or_default().push(node);
+                    buckets.aspects.entry(bit).or_default().insert(node);
                 }
             }
         }
     }
 
     pub(crate) fn remove(&mut self, node: usize, consumed: AspectMask) {
-        let drop_one = |readers: &mut Vec<usize>| {
-            if let Some(at) = readers.iter().position(|reader| *reader == node) {
-                readers.swap_remove(at);
-            }
-        };
         let buckets = Arc::make_mut(&mut self.buckets);
         match consumed {
-            AspectMask::ALL => drop_one(&mut buckets.whole),
-            AspectMask::EMPTY => drop_one(&mut buckets.presence),
+            AspectMask::ALL => buckets.whole.remove(node),
+            AspectMask::EMPTY => buckets.presence.remove(node),
             _ => {
                 for bit in consumed.positions() {
                     if let Some(readers) = buckets.aspects.get_mut(&bit) {
-                        drop_one(readers);
+                        readers.remove(node);
                         if readers.is_empty() {
                             buckets.aspects.remove(&bit);
                         }
@@ -82,12 +80,12 @@ impl KeyReaders {
         }
     }
 
-    /// How many entries the buckets hold.
+    /// How many entries the buckets hold, one per reader per bucket.
     pub(crate) fn len(&self) -> usize {
         let buckets = &self.buckets;
         buckets.whole.len()
             + buckets.presence.len()
-            + buckets.aspects.values().map(Vec::len).sum::<usize>()
+            + buckets.aspects.values().map(OrderedSet::len).sum::<usize>()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -104,19 +102,19 @@ impl KeyReaders {
         mut visit: impl FnMut(usize),
     ) {
         let buckets = &self.buckets;
-        buckets.whole.iter().for_each(|node| visit(*node));
+        buckets.whole.iter().for_each(&mut visit);
         if presence_changed {
-            buckets.presence.iter().for_each(|node| visit(*node));
+            buckets.presence.iter().for_each(&mut visit);
         }
         if presence_changed || written == AspectMask::ALL {
             for readers in buckets.aspects.values() {
-                readers.iter().for_each(|node| visit(*node));
+                readers.iter().for_each(&mut visit);
             }
             return;
         }
         for bit in written.positions() {
             if let Some(readers) = buckets.aspects.get(&bit) {
-                readers.iter().for_each(|node| visit(*node));
+                readers.iter().for_each(&mut visit);
             }
         }
     }

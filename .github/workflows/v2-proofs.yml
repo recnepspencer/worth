@@ -83,11 +83,14 @@ jobs:
           [ "$found" = 1 ] || { echo "::error::no Lean project found under proofs/lean"; exit 1; }
       - name: Kill every Lean model mutant
         run: |
+          found=0
           while IFS= read -r script; do
+            found=1
             echo "::group::$script"
             python3 "$script"
             echo "::endgroup::"
           done < <(find proofs/lean -name mutants.py -not -path '*/.lake/*' | sort)
+          [ "$found" = 1 ] || { echo "::error::no Lean mutant script found under proofs/lean"; exit 1; }
 
   verus:
     name: Verus kernels and mutants
