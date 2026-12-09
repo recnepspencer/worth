@@ -83,14 +83,26 @@ for label, rel, old, new, expect in cases:
 assert ' 0 errors' in run()
 
 # Blast radius follows declared dependencies: once worth-exec also declares
-# worth-id, every package depends on worth-id and its blast is the whole core.
+# worth-id, worth-id gains exactly one dependent, and its blast grows by exactly
+# worth-exec's prod LOC (worth-exec's own dependents already reach worth-id).
+def radius_rows(out):
+    rows = {}
+    for line in out.splitlines():
+        cells = [c.strip().replace(',', '') for c in line.split('|')[1:-1]]
+        if len(cells) == 4 and cells[0].startswith('worth-'):
+            rows[cells[0]] = tuple(int(c) for c in cells[1:])
+    return rows
+blast_args = [sys.executable, str(S/'tools/v2_guard.py'), '--blast-radius']
+before = radius_rows(subprocess.run(blast_args, capture_output=True, text=True).stdout)
 exec_manifest = P('crates/worth-exec/Cargo.toml'); text = exec_manifest.read_text()
+assert '[dependencies]' not in text and 'worth-id' not in text, 'blast-radius plant must add a new edge'
 exec_manifest.write_text(text.replace('[dev-dependencies]\n', '[dependencies]\nworth-id.workspace = true\n\n[dev-dependencies]\n', 1))
-radius = subprocess.run([sys.executable, str(S/'tools/v2_guard.py'), '--blast-radius'], capture_output=True, text=True).stdout
+radius = subprocess.run(blast_args, capture_output=True, text=True).stdout
 exec_manifest.write_text(text)
-total = int(radius.split(' core packages, ')[1].split(' prod LOC')[0])
-row = next(line for line in radius.splitlines() if line.startswith('| worth-id |'))
-blast_hit = int(row.split('|')[4].strip().replace(',', '')) == total and 'critical path (LOC):' in radius
+after = radius_rows(radius)
+id_before, id_after, exec_loc = before['worth-id'], after['worth-id'], before['worth-exec'][0]
+blast_hit = (id_after[1] == id_before[1] + 1 and id_after[2] == id_before[2] + exec_loc
+             and 'critical path (LOC):' in radius)
 fails += not blast_hit
 print(('KILLED ' if blast_hit else 'SURVIVED ') + 'blast radius' + ('' if blast_hit else '\n' + radius[-600:]))
 # A cyclic manifest is reported, not a recursion crash.
