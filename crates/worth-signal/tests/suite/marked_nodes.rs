@@ -78,6 +78,38 @@ fn the_marked_set_follows_every_change_of_currentness() {
 }
 
 #[test]
+fn an_eager_node_in_a_dirty_lazy_nodes_slot_is_marked_once() {
+    let mut graph: Graph<u64, i64> = Graph::new();
+    let a = graph.add_input(1).expect("a");
+    let lazy = || FreshNode::new(move |reads| Ok(reads.get(a)? * 2)).lazy();
+    let first = graph.add(lazy()).expect("first");
+    let second = graph.add(lazy()).expect("second");
+    assert_marked(&graph, &[a, first, second], &[first, second]);
+
+    // `second` leaves while `first` keeps the lazy marks alive, and an
+    // eager node takes its slot.
+    commit(&mut graph, 1, |batch| {
+        batch.remove(second);
+    });
+    let eager = graph
+        .add(FreshNode::new(move |reads| Ok(reads.get(a)? + 1)))
+        .expect("eager");
+    assert_ne!(eager, second);
+    let live = [a, first, eager];
+    assert_marked(&graph, &live, &[first, eager]);
+
+    graph.settle_eager(&serial()).expect("settle");
+    assert_marked(&graph, &live, &[first]);
+    commit(&mut graph, 2, |batch| {
+        batch.set(a, 3);
+    });
+    assert_marked(&graph, &live, &[first, eager]);
+    graph.settle_eager(&serial()).expect("settle");
+    graph.get(first, &serial()).expect("first");
+    assert_marked(&graph, &live, &[]);
+}
+
+#[test]
 fn a_fork_marks_and_clears_apart_from_its_origin() {
     let mut base: Graph<u64, i64> = Graph::new();
     let a = base.add_input(1).expect("a");
@@ -160,11 +192,13 @@ fn a_long_lived_marked_set_stays_exact_as_it_churns() {
     let hot = graph
         .add(FreshNode::new(move |reads| Ok(*reads.get(b)?)))
         .expect("hot");
+    let idle = FreshNode::new(move |reads| Ok(*reads.get(b)? * 2));
+    let idle = graph.add(idle.lazy()).expect("idle");
     graph.settle_eager(&serial()).expect("settle");
-    for reader in &crowd {
+    for reader in crowd.iter().chain([&idle]) {
         graph.get(*reader, &serial()).expect("reader");
     }
-    let live: Vec<NodeId> = [a, b, hot]
+    let live: Vec<NodeId> = [a, b, hot, idle]
         .into_iter()
         .chain(crowd.iter().copied())
         .collect();
@@ -180,15 +214,20 @@ fn a_long_lived_marked_set_stays_exact_as_it_churns() {
     }
     assert_marked(&graph, &live, waiting);
 
-    // One node marked and settled again and again beside the ones waiting.
-    for seq in 2..120 {
+    // An eager and a lazy node marked and settled again and again beside
+    // the ones waiting: each lazy mark is logged, so the log compacts
+    // over and over.
+    for seq in 2..240 {
         commit(&mut graph, seq, |batch| {
             batch.set(b, seq as i64);
         });
         let mut expected = waiting.to_vec();
-        expected.push(hot);
+        expected.extend([hot, idle]);
         assert_marked(&graph, &live, &expected);
         graph.settle_eager(&serial()).expect("settle");
+        expected.retain(|node| *node != hot);
+        assert_marked(&graph, &live, &expected);
+        graph.get(idle, &serial()).expect("idle");
         assert_marked(&graph, &live, waiting);
     }
 }

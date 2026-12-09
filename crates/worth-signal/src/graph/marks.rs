@@ -71,13 +71,18 @@ impl Marks {
         self.marked > 0
     }
 
-    /// The marked lazy nodes, in node order: the logged nodes still
-    /// marked, sorted and each once. Costs O(m log m) for m marked lazy
-    /// nodes, since the log holds at most twice them and one page more.
+    /// The marked lazy nodes, in node order: the logged nodes still marked
+    /// and still lazy, sorted and each once. A logged slot may since have
+    /// been vacated and taken by an eager node, which the dirty eager set
+    /// lists instead. Costs O(m log m) for m marked lazy nodes, since the
+    /// log holds at most twice them and one page more.
     pub(crate) fn lazy_sorted(&self) -> Vec<usize> {
         let mut marked: Vec<usize> = (0..self.logged)
             .map(|at| self.log[at] as usize)
-            .filter(|node| self.nodes[*node].marked)
+            .filter(|node| {
+                let mark = self.nodes[*node];
+                mark.marked && !mark.eager
+            })
             .collect();
         marked.sort_unstable();
         marked.dedup();

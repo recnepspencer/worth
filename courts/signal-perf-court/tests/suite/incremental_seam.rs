@@ -6,7 +6,7 @@
 //! grows with them.
 
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree};
-use worth_signal::{AspectMask, Batch, FreshNode, NodeId, RowChange};
+use worth_signal::{AspectMask, Batch, FreshNode, NodeId, RowChange, Settlement};
 
 use crate::{alone, optimized, per_run, serial, stamp, PerRun, Row, RowGraph, RowReads};
 
@@ -14,7 +14,8 @@ type Rows = PTree<u64, Row, CountAndMaxStamp>;
 
 const ROUNDS: u32 = 2_000;
 
-/// `target` reading input `hot` and row 7, then `bystanders` eager nodes
+/// `target`, settled as asked, reading input `hot` and row 7, then
+/// `bystanders` eager nodes
 /// reading input `still`, over 64 rows committed at 1. `hot` and `target`
 /// sit on the first, full page of node state whatever the bystanders, so
 /// the scales compare the same page copies.
@@ -26,7 +27,7 @@ struct Wide {
 
 impl Wide {
     /// Declared and committed, nothing settled: a graph reopened cold.
-    fn cold(bystanders: u64) -> Self {
+    fn cold(bystanders: u64, settlement: Settlement) -> Self {
         let mut graph = RowGraph::new();
         let empty: Rows = PTree::new(HeapNodeStore::new());
         let source = graph.add_source(empty.clone()).expect("source");
@@ -35,7 +36,11 @@ impl Wide {
             let row = reads.row(source, &7, AspectMask::ALL)?;
             Ok(reads.get(hot)? + row.map_or(0, |row| row.value))
         });
-        let target = graph.add(target).expect("target");
+        let target = match settlement {
+            Settlement::Eager => graph.add(target),
+            Settlement::Lazy => graph.add(target.lazy()),
+        };
+        let target = target.expect("target");
         let still = graph.add_input(1).expect("still");
         for at in 0..bystanders as i64 {
             let bystander = FreshNode::new(move |reads: &mut RowReads| Ok(reads.get(still)? + at));
@@ -59,9 +64,10 @@ impl Wide {
         Self { graph, hot, target }
     }
 
-    /// Settled, then `hot` written at 2: `target` alone is dirty.
-    fn one_dirty(bystanders: u64) -> Self {
-        let mut wide = Self::cold(bystanders);
+    /// Settled, then `hot` written at 2: `target` alone is dirty, logged
+    /// as a lazy mark if it is lazy.
+    fn one_dirty(bystanders: u64, settlement: Settlement) -> Self {
+        let mut wide = Self::cold(bystanders, settlement);
         wide.graph.settle_eager(&serial()).expect("settle");
         let mut batch = Batch::new();
         batch.set(wide.hot, 5);
@@ -94,10 +100,10 @@ impl Wide {
     /// Hydrating `hot` and `target` on forks of a cold graph, from the
     /// parts the settled graph exports for them.
     fn hydrate_one(bystanders: u64) -> PerRun {
-        let live = Self::one_dirty(bystanders);
+        let live = Self::one_dirty(bystanders, Settlement::Eager);
         let mut live = live.graph;
         live.settle_eager(&serial()).expect("settle");
-        let cold = Self::cold(bystanders);
+        let cold = Self::cold(bystanders, Settlement::Eager);
         let cold_graph = cold.graph;
         let parts = live.export_settled_nodes([cold.hot, cold.target]);
         assert_eq!(parts.nodes.len(), 2);
@@ -137,13 +143,15 @@ fn flat(small: PerRun, large: PerRun) -> bool {
 fn naming_the_dirty_nodes_stays_flat_as_the_graph_grows_tenfold() {
     let _alone = alone();
     let (few, many) = scales();
-    let small = Wide::one_dirty(few).marked();
-    let large = Wide::one_dirty(many).marked();
-    eprintln!("has_marked+marked, 1 dirty of 1k:  {small:?}");
-    eprintln!("has_marked+marked, 1 dirty of 10k: {large:?}");
-    assert!(flat(small, large));
-    if optimized() {
-        assert!(large.time * 4 <= small.time * 5 + std::time::Duration::from_nanos(200));
+    for settlement in [Settlement::Eager, Settlement::Lazy] {
+        let small = Wide::one_dirty(few, settlement).marked();
+        let large = Wide::one_dirty(many, settlement).marked();
+        eprintln!("has_marked+marked, 1 {settlement:?} dirty of 1k:  {small:?}");
+        eprintln!("has_marked+marked, 1 {settlement:?} dirty of 10k: {large:?}");
+        assert!(flat(small, large));
+        if optimized() {
+            assert!(large.time * 4 <= small.time * 5 + std::time::Duration::from_nanos(200));
+        }
     }
 }
 
@@ -151,8 +159,8 @@ fn naming_the_dirty_nodes_stays_flat_as_the_graph_grows_tenfold() {
 fn exporting_the_settled_node_stays_flat_where_the_whole_export_grows() {
     let _alone = alone();
     let (few, many) = scales();
-    let (small, small_whole) = Wide::one_dirty(few).export();
-    let (large, large_whole) = Wide::one_dirty(many).export();
+    let (small, small_whole) = Wide::one_dirty(few, Settlement::Eager).export();
+    let (large, large_whole) = Wide::one_dirty(many, Settlement::Eager).export();
     eprintln!("export_settled_nodes, 1 of 1k:  {small:?}");
     eprintln!("export_settled_nodes, 1 of 10k: {large:?}");
     eprintln!("export_settled, 1k:  {small_whole:?}");
