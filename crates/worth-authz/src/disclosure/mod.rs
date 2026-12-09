@@ -1,0 +1,13 @@
+//! S8 row and field disclosure: what one audience may observe of a row.
+
+mod decision;
+mod engine;
+mod mask;
+mod row;
+mod shape;
+
+pub use decision::RowDisclosure;
+pub use engine::Disclosure;
+pub use mask::FieldMask;
+pub use row::{DisclosedField, DisclosedRow};
+pub use shape::{FieldPolicy, RowShape};

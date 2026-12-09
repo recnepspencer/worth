@@ -1,0 +1,308 @@
+/-!
+# Field disclosure non-interference
+
+Models `crates/worth-authz/src/disclosure` (`FieldPolicy`, `RowDisclosure`,
+`DisclosedRow::project`) and the post-disclosure operations of
+`crates/worth-authz/src/disclosed` (filter, order, keyset page, aggregates,
+ranking statistics, release fence).
+
+The hypothesis is about *domain inputs*, not outputs: two worlds correspond
+when their visible rows agree on identity, rights and the fields those rights
+disclose, while hidden rows may be inserted anywhere with arbitrary values and
+visible rows may differ in every withheld field. Under that hypothesis the
+audience's view is identical, so every operation computed from the view is
+identical, and a commit touching only hidden inputs wakes no one.
+
+Mutant check: making `discloseField` show a sensitive field without
+`readSensitive`, or `disclose` keep a row without `read`, breaks
+`field_noninterference` / `view_noninterference`; releasing a secret without
+`reveal` breaks `revealable_requires_read_and_reveal`.
+
+`tests/suite/lean_conformance.rs` runs the fixture below through production
+and compares with `pageOrderVector` and `aggregateVector`.
+-/
+
+namespace FieldDisclosureNonInterference
+
+inductive Policy where
+  | open
+  | sensitive
+  | secret
+  deriving DecidableEq, Repr
+
+/-- The abilities disclosure reads, already resolved for one row and audience. -/
+structure Rights where
+  read : Bool
+  readSensitive : Bool
+  reveal : Bool
+  deriving DecidableEq, Repr
+
+/-- A stored row: identity, the audience's rights over it, field values. A
+secret field's value stands for its sealed envelope. -/
+structure Row where
+  id : Nat
+  rights : Rights
+  values : List Nat
+  deriving DecidableEq, Repr
+
+inductive Field where
+  | value (v : Nat)
+  | withheld
+  | redacted (summary : Nat)
+  | revealable (envelope : Nat)
+  deriving DecidableEq, Repr
+
+section
+-- The public summary of a sealed envelope.
+variable (summary : Nat → Nat)
+
+/-- `FieldPolicy::discloses` on a visible row: the influence bit. -/
+def influences (r : Rights) : Policy → Bool
+  | .open => true
+  | .sensitive => r.readSensitive
+  | .secret => true
+
+def discloseField (r : Rights) : Policy → Nat → Field
+  | .open, v => .value v
+  | .sensitive, v => if r.readSensitive then .value v else .withheld
+  | .secret, v => if r.reveal then .revealable v else .redacted (summary v)
+
+structure Disclosed where
+  id : Nat
+  fields : List Field
+  deriving DecidableEq, Repr
+
+/-- `DisclosedRow::project`: a hidden row discloses nothing. -/
+def disclose (schema : List Policy) (row : Row) : Option Disclosed :=
+  if row.rights.read then
+    some ⟨row.id, schema.mapIdx fun i p => discloseField summary row.rights p (row.values.getD i 0)⟩
+  else none
+
+def view (schema : List Policy) (rows : List Row) : List Disclosed :=
+  rows.filterMap (disclose summary schema)
+
+/-- Two copies of one visible row the audience cannot tell apart: same
+identity and rights, same value in every field the rights disclose. -/
+def RowAgree (schema : List Policy) (r₁ r₂ : Row) : Prop :=
+  r₁.id = r₂.id ∧ r₁.rights = r₂.rights ∧ r₁.rights.read = true ∧
+    ∀ i p, schema[i]? = some p → influences r₁.rights p = true →
+      r₁.values.getD i 0 = r₂.values.getD i 0
+
+/-- Corresponding worlds: visible rows agree pairwise in order; hidden rows
+appear on either side with any values. -/
+inductive Corresponds (schema : List Policy) : List Row → List Row → Prop
+  | nil : Corresponds schema [] []
+  | both {r₁ r₂ rs₁ rs₂} :
+      RowAgree schema r₁ r₂ → Corresponds schema rs₁ rs₂ →
+      Corresponds schema (r₁ :: rs₁) (r₂ :: rs₂)
+  | hiddenLeft {r rs₁ rs₂} :
+      r.rights.read = false → Corresponds schema rs₁ rs₂ → Corresponds schema (r :: rs₁) rs₂
+  | hiddenRight {r rs₁ rs₂} :
+      r.rights.read = false → Corresponds schema rs₁ rs₂ → Corresponds schema rs₁ (r :: rs₂)
+
+theorem field_noninterference {r : Rights} {p : Policy} {v₁ v₂ : Nat}
+    (agree : influences r p = true → v₁ = v₂) :
+    discloseField summary r p v₁ = discloseField summary r p v₂ := by
+  cases p with
+  | «open» => simp [discloseField, agree rfl]
+  | sensitive =>
+    by_cases h : r.readSensitive = true
+    · simp [discloseField, agree (by simp [influences, h])]
+    · simp [discloseField, h]
+  | secret => simp [discloseField, agree rfl]
+
+theorem row_noninterference {schema : List Policy} {r₁ r₂ : Row}
+    (agree : RowAgree schema r₁ r₂) : disclose summary schema r₁ = disclose summary schema r₂ := by
+  obtain ⟨id₁, rights, values₁⟩ := r₁
+  obtain ⟨id₂, rights₂, values₂⟩ := r₂
+  obtain ⟨same_id, same_rights, read, fields⟩ := agree
+  simp only at same_id same_rights read fields
+  subst same_id same_rights
+  simp only [disclose, read, ite_true, Option.some.injEq, Disclosed.mk.injEq, true_and]
+  apply List.ext_getElem (by simp)
+  intro i h₁ _
+  simp only [List.getElem_mapIdx]
+  have bound : i < schema.length := by simpa using h₁
+  exact field_noninterference summary
+    (fields i schema[i] (List.getElem?_eq_getElem bound))
+
+theorem view_noninterference {schema : List Policy} {rows₁ rows₂ : List Row}
+    (corr : Corresponds schema rows₁ rows₂) :
+    view summary schema rows₁ = view summary schema rows₂ := by
+  induction corr with
+  | nil => rfl
+  | both agree _ ih =>
+    simp only [view, List.filterMap_cons] at ih ⊢
+    rw [row_noninterference summary agree, ih]
+  | hiddenLeft hidden _ ih =>
+    simp only [view, List.filterMap_cons, disclose, hidden] at ih ⊢
+    exact ih
+  | hiddenRight hidden _ ih =>
+    simp only [view, List.filterMap_cons, disclose, hidden] at ih ⊢
+    exact ih
+
+theorem revealable_field {r : Rights} {p : Policy} {v e : Nat}
+    (hit : discloseField summary r p v = .revealable e) : r.reveal = true := by
+  cases p <;> cases hr : r.reveal <;> cases hs : r.readSensitive <;>
+    simp_all [discloseField]
+
+/-- Dual ability: a secret field is released for revealing only on a row the
+audience may read *and* only when it holds `reveal`. -/
+theorem revealable_requires_read_and_reveal {schema : List Policy} {row : Row} {d : Disclosed}
+    {e : Nat} (disclosed : disclose summary schema row = some d) (mem : Field.revealable e ∈ d.fields) :
+    row.rights.read = true ∧ row.rights.reveal = true := by
+  unfold disclose at disclosed
+  by_cases read : row.rights.read = true
+  · simp only [read, ite_true, Option.some.injEq] at disclosed
+    subst disclosed
+    obtain ⟨i, bound, hit⟩ := List.getElem_of_mem mem
+    simp only [List.getElem_mapIdx] at hit
+    exact ⟨read, revealable_field summary hit⟩
+  · simp [read] at disclosed
+
+/-! ## Non-vacuity: the hypothesis admits differing worlds -/
+
+theorem corresponds_refl_visible (schema : List Policy) :
+    ∀ rows : List Row, (∀ r ∈ rows, r.rights.read = true) → Corresponds schema rows rows
+  | [], _ => .nil
+  | r :: rs, all =>
+    .both ⟨rfl, rfl, all r (by simp), fun _ _ _ _ => rfl⟩
+      (corresponds_refl_visible schema rs fun x mem => all x (by simp [mem]))
+
+/-- Appending any hidden rows to one world keeps it corresponding. -/
+theorem hidden_suffix {schema : List Policy} {rows₁ rows₂ : List Row}
+    (corr : Corresponds schema rows₁ rows₂) :
+    ∀ hidden : List Row, (∀ r ∈ hidden, r.rights.read = false) →
+      Corresponds schema rows₁ (rows₂ ++ hidden) := by
+  induction corr with
+  | nil =>
+    intro hidden all
+    induction hidden with
+    | nil => exact .nil
+    | cons r rs ih =>
+      exact .hiddenRight (all r (by simp)) (ih fun x mem => all x (by simp [mem]))
+  | both agree _ ih => exact fun hidden all => .both agree (ih hidden all)
+  | hiddenLeft h _ ih => exact fun hidden all => .hiddenLeft h (ih hidden all)
+  | hiddenRight h _ ih => exact fun hidden all => .hiddenRight h (ih hidden all)
+
+/-! ## Post-disclosure operations -/
+
+/-- The disclosed value of `field`, if the row discloses a plain value. -/
+def valueOf (row : Disclosed) (field : Nat) : Option Nat :=
+  match row.fields[field]? with
+  | some (.value v) => some v
+  | _ => none
+
+/-- `RowFilter`: `field > bound`; an undisclosed field never matches. -/
+def filterAbove (field bound : Nat) (rows : List Disclosed) : List Disclosed :=
+  rows.filter fun row => (valueOf row field).any (· > bound)
+
+/-- Descending by `field`, ties by row identity, as `RowOrder` with one key. -/
+def before (field : Nat) (a b : Disclosed) : Bool :=
+  let ka := (valueOf a field).getD 0
+  let kb := (valueOf b field).getD 0
+  ka > kb || (ka == kb && a.id < b.id)
+
+def insertSorted (field : Nat) (x : Disclosed) : List Disclosed → List Disclosed
+  | [] => [x]
+  | y :: ys => if before field x y then x :: y :: ys else y :: insertSorted field x ys
+
+def sortDesc (field : Nat) (rows : List Disclosed) : List Disclosed :=
+  rows.foldr (insertSorted field) []
+
+/-- Keyset page: rows strictly after the cursor row, then `limit` of them. -/
+def page (field limit : Nat) (after : Option Disclosed) (rows : List Disclosed) :
+    List Disclosed :=
+  let sorted := sortDesc field rows
+  let rest := match after with
+    | none => sorted
+    | some cursor => sorted.filter fun row => before field cursor row
+  rest.take limit
+
+def countRows (rows : List Disclosed) : Nat := rows.length
+
+def countDisclosed (field : Nat) (rows : List Disclosed) : Nat :=
+  (rows.filter fun row => (valueOf row field).isSome).length
+
+def sumField (field : Nat) (rows : List Disclosed) : Nat :=
+  (rows.map fun row => (valueOf row field).getD 0).sum
+
+/-- The collection statistics BM25 scores with: documents disclosing the text
+field and their total length. Computed over the view, never a hidden row. -/
+def corpusStats (field : Nat) (rows : List Disclosed) : Nat × Nat :=
+  (countDisclosed field rows, sumField field rows)
+
+/-- `ReleaseFence::wakes`: whether the audience's observation changed. -/
+def wakes (schema : List Policy) (before after : List Row) : Bool :=
+  view summary schema before != view summary schema after
+
+theorem operations_noninterference {schema : List Policy} {rows₁ rows₂ : List Row}
+    (corr : Corresponds schema rows₁ rows₂) (field bound limit : Nat)
+    (after : Option Disclosed) :
+    let v₁ := filterAbove field bound (view summary schema rows₁)
+    let v₂ := filterAbove field bound (view summary schema rows₂)
+    page field limit after v₁ = page field limit after v₂ ∧
+      countRows v₁ = countRows v₂ ∧ sumField field v₁ = sumField field v₂ ∧
+      countDisclosed field v₁ = countDisclosed field v₂ ∧
+      corpusStats field (view summary schema rows₁) =
+        corpusStats field (view summary schema rows₂) := by
+  simp only [view_noninterference summary corr, and_self]
+
+/-- A commit changing only inputs the audience cannot observe wakes no one. -/
+theorem hidden_commit_does_not_wake {schema : List Policy} {before after : List Row}
+    (corr : Corresponds schema before after) : wakes summary schema before after = false := by
+  simp [wakes, view_noninterference summary corr]
+
+end
+
+/-! ## Concrete fixture -/
+
+/-- Field 0 kind (open), field 1 amount (open), field 2 salary (sensitive). -/
+def fixtureSchema : List Policy := [.open, .open, .sensitive]
+
+def readOnly : Rights := ⟨true, false, false⟩
+def readAll : Rights := ⟨true, true, false⟩
+def hidden : Rights := ⟨false, false, false⟩
+
+def fixtureRows : List Row :=
+  [⟨0, readOnly, [1, 5, 100]⟩, ⟨1, readOnly, [2, 30, 7]⟩, ⟨2, hidden, [3, 50, 9]⟩,
+   ⟨3, readOnly, [1, 20, 4]⟩, ⟨4, readAll, [2, 20, 8]⟩, ⟨5, readOnly, [3, 12, 3]⟩]
+
+def fixtureSummary : Nat → Nat := id
+
+def fixtureView : List Disclosed :=
+  filterAbove 1 10 (view fixtureSummary fixtureSchema fixtureRows)
+
+/-- Row identities of the first page of two, then of the page after it. -/
+def fixturePages : List Nat :=
+  let first := page 1 2 none fixtureView
+  let second := page 1 2 first.getLast? fixtureView
+  (first ++ second).map (·.id)
+
+def pageOrderVector : Array Nat := #[1, 3, 4, 5]
+
+/-- Count, sum of amount, count of disclosed salaries, over the filtered view. -/
+def aggregateVector : Array Nat := #[4, 82, 1]
+
+theorem page_order_vector : fixturePages = pageOrderVector.toList := by decide
+
+theorem aggregate_vector :
+    [countRows fixtureView, sumField 1 fixtureView, countDisclosed 2 fixtureView] =
+      aggregateVector.toList := by decide
+
+/-- Hidden row 2 holds a larger amount and any salary; changing it is invisible. -/
+theorem hidden_row_change_is_invisible :
+    wakes fixtureSummary fixtureSchema fixtureRows
+      (fixtureRows.set 2 ⟨2, hidden, [9, 999, 999]⟩) = false := by decide
+
+/-- A withheld salary changing is invisible too. -/
+theorem withheld_field_change_is_invisible :
+    wakes fixtureSummary fixtureSchema fixtureRows
+      (fixtureRows.set 1 ⟨1, readOnly, [2, 30, 70000]⟩) = false := by decide
+
+/-- But an observed amount changing wakes the audience: the model is not vacuous. -/
+theorem observed_change_wakes :
+    wakes fixtureSummary fixtureSchema fixtureRows
+      (fixtureRows.set 1 ⟨1, readOnly, [2, 31, 7]⟩) = true := by decide
+
+end FieldDisclosureNonInterference
