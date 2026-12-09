@@ -21,7 +21,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_ptree::{Node, NodeStore};
-use worth_store::{PageRef, PagedNodeStore};
+use worth_store::{BlobId, BlobStore, PageRef, PagedNodeStore};
+use worth_value::BlobRef;
 
 use crate::Error;
 use cache::{Ledger, NodeCache};
@@ -44,6 +45,7 @@ struct PagesShared {
     persists: AtomicU64,
     memo: Mutex<Option<Memo>>,
     decoded: Arc<Ledger>,
+    blobs: Option<BlobStore>,
 }
 
 /// The share of the store's resident budget decoded nodes may hold.
@@ -69,10 +71,20 @@ pub(crate) enum MemoKey {
 
 impl Pages {
     pub(crate) fn new(store: PagedNodeStore) -> Self {
+        Self::build(store, None)
+    }
+
+    /// Pages whose trees may read `blobs`, as index extractors do.
+    pub(crate) fn with_blobs(store: PagedNodeStore, blobs: BlobStore) -> Self {
+        Self::build(store, Some(blobs))
+    }
+
+    fn build(store: PagedNodeStore, blobs: Option<BlobStore>) -> Self {
         let budget = store.cache_pool().envelope().cache_bytes() / DECODED_SHARE;
         Self {
             shared: Arc::new(PagesShared {
                 decoded: Arc::new(Ledger::new(budget)),
+                blobs,
                 store,
                 loads: AtomicU64::new(0),
                 persists: AtomicU64::new(0),
@@ -89,6 +101,16 @@ impl Pages {
     /// afresh or served by a decoded-node cache.
     pub(crate) fn loads(&self) -> u64 {
         self.shared.loads.load(Ordering::Relaxed)
+    }
+
+    /// The bytes `blob` refers to.
+    pub(crate) fn blob(&self, blob: &BlobRef) -> Result<Vec<u8>, Error> {
+        let blobs = self
+            .shared
+            .blobs
+            .as_ref()
+            .ok_or(Error::Schema("these pages read no blobs"))?;
+        Ok(blobs.read_all(BlobId::from_bytes(blob.chunk_root()))?)
     }
 
     /// Bytes of decoded nodes every tree of this home keeps.

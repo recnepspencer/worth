@@ -8,6 +8,7 @@ use std::sync::Arc;
 use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation};
 use worth_store::RootPin;
 
+use crate::constraints::MembershipClosure;
 use crate::derived::DerivedHeads;
 use crate::git::{
     commit_id, BranchRef, CommitGraph, CommitKind, CommitNode, DurabilityPolicy, Sharing, Snapshot,
@@ -25,6 +26,8 @@ pub const MAIN: BranchId = BranchId::new(0);
 pub(crate) struct DbRoot {
     pub(crate) home: HomeId,
     pub(crate) home_rows: RowSpace,
+    /// Group membership closed transitively over `home_rows`.
+    pub(crate) membership: MembershipClosure,
     pub(crate) branches: BTreeMap<BranchId, BranchRef>,
     pub(crate) graph: CommitGraph,
     pub(crate) incarnation: HomeIncarnation,
@@ -78,6 +81,7 @@ impl DbRoot {
         Ok(Self {
             home,
             home_rows: RowSpace::new(pages),
+            membership: MembershipClosure::default(),
             branches: BTreeMap::from([(MAIN, main)]),
             graph,
             incarnation: HomeIncarnation::new(0),
@@ -93,6 +97,7 @@ impl DbRoot {
         Self {
             home: root.home,
             home_rows: RowSpace::new(&root.pages),
+            membership: MembershipClosure::default(),
             branches: BTreeMap::new(),
             graph: CommitGraph::new(&root.pages),
             incarnation: root.incarnation,

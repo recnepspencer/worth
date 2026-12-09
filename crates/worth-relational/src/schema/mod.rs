@@ -15,7 +15,7 @@ use worth_id::{SchemaAspectId, TableId};
 
 pub use aspect::{AspectDecl, AspectMerge};
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
-pub use index::IndexDecl;
+pub use index::{ExtractInput, Extractor, IndexDecl};
 pub use relation::{DeleteRule, RelationDecl};
 pub use rules::{InvariantDecl, RowPredicate, UniqueDecl};
 
@@ -36,6 +36,7 @@ pub(crate) struct Catalog {
     invariants: Vec<InvariantDecl>,
     derived: Vec<DerivedDecl>,
     indexes: Vec<IndexDecl>,
+    extractors: BTreeMap<SchemaAspectId, Extractor>,
     policy: RebacPolicy,
 }
 
@@ -92,6 +93,11 @@ impl Schema {
         &self.0.indexes
     }
 
+    /// The extractor feeding `aspect`'s multikey and text indexes, if any.
+    pub(crate) fn extractor(&self, aspect: SchemaAspectId) -> Option<&Extractor> {
+        self.0.extractors.get(&aspect)
+    }
+
     pub(crate) fn policy(&self) -> &RebacPolicy {
         &self.0.policy
     }
@@ -136,6 +142,13 @@ impl SchemaBuilder {
 
     pub fn index(mut self, index: IndexDecl) -> Self {
         self.0.indexes.push(index);
+        self
+    }
+
+    /// Feeds `aspect`'s multikey and text indexes through `extractor`
+    /// instead of its fields as stored.
+    pub fn extract(mut self, aspect: SchemaAspectId, extractor: Extractor) -> Self {
+        self.0.extractors.insert(aspect, extractor);
         self
     }
 
@@ -203,11 +216,23 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
                 field < decl.width()
             }
             IndexDecl::Spatial { .. } => decl.width() >= 6,
-            IndexDecl::Arena { .. } => decl.width() >= 1,
+            IndexDecl::Arena { .. } | IndexDecl::Multikey { .. } => decl.width() >= 1,
+            IndexDecl::Interval { low, high, .. } => low < decl.width() && high < decl.width(),
         };
         if !fits {
             return Err(Error::Schema(
                 "an index names fields its aspect does not have",
+            ));
+        }
+    }
+    for aspect in catalog.extractors.keys() {
+        let fed = catalog.indexes.iter().any(|index| {
+            index.aspect() == *aspect
+                && matches!(index, IndexDecl::Multikey { .. } | IndexDecl::Text { .. })
+        });
+        if !fed {
+            return Err(Error::Schema(
+                "an extractor feeds no multikey or text index",
             ));
         }
     }

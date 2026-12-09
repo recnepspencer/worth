@@ -5,6 +5,7 @@ mod suite {
     mod derived_settlement;
     mod excel_derived;
     mod hundred_thousand_cell_gate;
+    mod index_probes;
     mod indexed_disclosure;
     mod multi_branch_concurrency;
     mod paged_checkpoints;

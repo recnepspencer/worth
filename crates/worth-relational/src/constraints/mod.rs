@@ -8,6 +8,7 @@ mod authority;
 mod cascade;
 mod graph;
 mod laws;
+mod membership;
 mod references;
 mod rules;
 mod unique;
@@ -22,6 +23,7 @@ pub(crate) use graph::{
     all_edges, aspect_key, directory_key, in_range, locate, out_range, presence_key, require,
     targets, Edge, Placement, RECORD_REFERENCE,
 };
+pub(crate) use membership::MembershipClosure;
 pub(crate) use references::check_unreferenced;
 pub(crate) use rules::check_shape;
 pub(crate) use unique::{reclaim, reclaim_merged};

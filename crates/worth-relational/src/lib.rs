@@ -64,7 +64,8 @@ pub use naming::{Lineage, LineageOp, NameInput, NamingBatch};
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::RESERVED_CLUSTERS;
 pub use schema::{
-    AspectDecl, AspectMerge, DeleteRule, DerivedDecl, DerivedOutput, IndexDecl, InvariantDecl,
+    AspectDecl, AspectMerge, DeleteRule, DerivedDecl, DerivedOutput, ExtractInput, Extractor,
+    IndexDecl, InvariantDecl,
     Producer, RelationDecl, RowPredicate, Schema, SchemaBuilder, UniqueDecl,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};

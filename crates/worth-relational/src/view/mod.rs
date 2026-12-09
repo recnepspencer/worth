@@ -5,6 +5,7 @@
 //! explicitly revealed with the `Reveal` ability.
 
 mod history;
+mod probe;
 mod query;
 mod reveal;
 
@@ -113,14 +114,13 @@ impl ReadView {
         read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let policy = self.schema.policy();
-        let selected_access = Authorizer::new(selected, policy).access(self.audience)?;
+        let membership = self.root.membership.of(&self.root.home_rows)?;
+        let authorizer = |facts| Authorizer::new(facts, policy).with_membership_closure(membership);
+        let selected_access = authorizer(selected).access(self.audience)?;
         let disclosure = if self.selected.id == self.head.id {
             Disclosure::at_head(selected_access)
         } else {
-            Disclosure::fenced(
-                selected_access,
-                Authorizer::new(head, policy).access(self.audience)?,
-            )?
+            Disclosure::fenced(selected_access, authorizer(head).access(self.audience)?)?
         };
         read(&disclosure)
     }

@@ -18,6 +18,7 @@ use worth_value::{
 };
 
 use super::Home;
+use crate::constraints::MembershipClosure;
 use crate::commit::{sharing_fields, sharing_of, DbRoot};
 use crate::derived::{put_heads, repointed, take_heads, DerivedHeads, HeadWire};
 use crate::git::{BranchRef, CommitGraph, DurabilityPolicy};
@@ -199,6 +200,7 @@ pub(crate) fn load(
     Ok(Some(DbRoot {
         home,
         home_rows: opened.home_rows,
+        membership: MembershipClosure::default(),
         branches: opened
             .manifest
             .branches

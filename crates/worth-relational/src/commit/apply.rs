@@ -281,6 +281,7 @@ fn apply_home(
     }
     changes.sort_by_key(|change| change.key);
     root.home_rows.apply(&changes, at.stamp)?;
+    root.membership = root.membership.advanced(&changes)?;
     Ok(ids)
 }
 

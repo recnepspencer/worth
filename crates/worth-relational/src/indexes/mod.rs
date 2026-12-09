@@ -4,34 +4,42 @@
 
 mod arena;
 mod components;
+mod corpus;
+mod interval;
 mod inverse;
+mod multikey;
 mod ordered;
+mod probes;
 mod spatial;
 mod text;
 mod wire;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_authz::ScopedCorpus;
-use worth_id::{EntityId, ScopeKey};
-use worth_ptree::Aabb;
+use worth_authz::FieldPolicy;
+use worth_id::ScopeKey;
 use worth_value::Value;
 
 pub use arena::Arena;
 pub(crate) use components::component_of;
+pub(crate) use corpus::corpus_error;
 pub(crate) use inverse::InversePredicates;
 pub(crate) use ordered::ordered_bytes;
 pub(crate) use spatial::aabb_of;
+pub(crate) use probes::KeyProbe;
 pub(crate) use wire::SlotWire;
 
 use crate::pages::Pages;
 use crate::rows::{RowKey, Scope, RESERVED_CLUSTERS};
-use crate::schema::{IndexDecl, Schema};
+use crate::schema::{ExtractInput, IndexDecl, Schema};
 use crate::Error;
 use arena::DenseArena;
+use interval::{interval_of, IntervalSlot};
+use multikey::{keys_of, MultikeySlot};
 use ordered::OrderedIndex;
 use spatial::GridIndex;
-use text::TextIndex;
+use text::{text_tokens, TextIndex};
 
 #[derive(Clone)]
 enum IndexSlot {
@@ -39,6 +47,8 @@ enum IndexSlot {
     Spatial(GridIndex),
     Text(TextIndex),
     Arena(DenseArena),
+    Interval(IntervalSlot),
+    Multikey(MultikeySlot),
 }
 
 /// One row change as an index sees it.
@@ -53,6 +63,7 @@ pub(crate) struct IndexedChange<'a> {
 #[derive(Clone)]
 pub(crate) struct IndexSet {
     slots: Arc<Vec<IndexSlot>>,
+    pages: Pages,
 }
 
 impl IndexSet {
@@ -65,19 +76,40 @@ impl IndexSet {
                     IndexDecl::Ordered { .. } => IndexSlot::Ordered(OrderedIndex::new(pages)),
                     IndexDecl::Spatial { .. } => IndexSlot::Spatial(GridIndex::new(pages)),
                     IndexDecl::Text { aspect, field } => {
-                        let policy = schema
-                            .aspect(aspect)?
-                            .shape()
-                            .policy(field)
-                            .ok_or(Error::Schema("text field"))?;
+                        let policy = text_policy(schema, aspect, field)?;
                         IndexSlot::Text(TextIndex::new(field, policy, pages)?)
                     }
                     IndexDecl::Arena { .. } => IndexSlot::Arena(DenseArena::new(pages)),
+                    IndexDecl::Interval { .. } => IndexSlot::Interval(IntervalSlot::new(pages)),
+                    IndexDecl::Multikey { .. } => IndexSlot::Multikey(MultikeySlot::new(pages)),
                 })
             })
             .collect::<Result<_, Error>>()?;
         Ok(Self {
             slots: Arc::new(slots),
+            pages: pages.clone(),
+        })
+    }
+
+    /// The pages this head's indexes live on.
+    pub(crate) fn pages(&self) -> &Pages {
+        &self.pages
+    }
+
+    /// The values `fields` yield for the multikey or text index `decl`:
+    /// what its aspect's extractor answers, or else its fields as stored.
+    pub(crate) fn row_keys(
+        schema: &Schema,
+        decl: &IndexDecl,
+        fields: &[Value],
+        pages: &Pages,
+    ) -> Result<Vec<Value>, Error> {
+        if let Some(extractor) = schema.extractor(decl.aspect()) {
+            return extractor.extract(&ExtractInput::new(fields, pages));
+        }
+        Ok(match *decl {
+            IndexDecl::Text { field, .. } => fields.get(field).cloned().into_iter().collect(),
+            _ => fields.to_vec(),
         })
     }
 
@@ -101,6 +133,12 @@ impl IndexSet {
         if changes.is_empty() {
             return Ok(());
         }
+        let pages = self.pages.clone();
+        let keys = |fields: Option<&[Value]>, decl: &IndexDecl| {
+            fields
+                .map(|fields| Self::row_keys(schema, decl, fields, &pages))
+                .transpose()
+        };
         let slots = Arc::make_mut(&mut self.slots);
         for (decl, slot) in schema.indexes().iter().zip(slots.iter_mut()) {
             let mine = || {
@@ -125,7 +163,24 @@ impl IndexSet {
                 }
                 (IndexDecl::Text { .. }, IndexSlot::Text(index)) => {
                     for change in mine() {
-                        index.update(change.key.entity(), change.scope, change.after)?;
+                        let tokens = keys(change.after, decl)?.map(|text| text_tokens(&text));
+                        index.update(change.key.entity(), change.scope, tokens)?;
+                    }
+                }
+                (IndexDecl::Interval { low, high, .. }, IndexSlot::Interval(index)) => {
+                    for change in mine() {
+                        let of = |fields: Option<&[Value]>| {
+                            fields.and_then(|fields| interval_of(fields, *low, *high))
+                        };
+                        index.update(change.key.entity(), of(change.before), of(change.after))?;
+                    }
+                }
+                (IndexDecl::Multikey { .. }, IndexSlot::Multikey(index)) => {
+                    for change in mine() {
+                        let of = |fields| -> Result<BTreeSet<Vec<u8>>, Error> {
+                            Ok(keys(fields, decl)?.map(|values| keys_of(&values)).unwrap_or_default())
+                        };
+                        index.update(change.key.entity(), &of(change.before)?, &of(change.after)?)?;
                     }
                 }
                 (IndexDecl::Arena { .. }, IndexSlot::Arena(index)) => index.update(
@@ -136,68 +191,29 @@ impl IndexSet {
         }
         Ok(())
     }
+}
 
-    fn slot(&self, schema: &Schema, wanted: impl Fn(&IndexDecl) -> bool) -> Option<&IndexSlot> {
-        schema
-            .indexes()
-            .iter()
-            .position(wanted)
-            .and_then(|at| self.slots.get(at))
-    }
-
-    /// Entities whose `field` of `aspect` lies in `low..=high`; `None` when
-    /// no ordered index covers it.
-    pub(crate) fn ordered_range(
-        &self,
-        schema: &Schema,
-        aspect: worth_id::SchemaAspectId,
-        field: usize,
-        low: &Value,
-        high: &Value,
-    ) -> Result<Option<Vec<EntityId>>, Error> {
-        match self.slot(schema, |decl| *decl == IndexDecl::Ordered { aspect, field }) {
-            Some(IndexSlot::Ordered(index)) => index.range(low, high).map(Some),
-            _ => Ok(None),
+/// How the text an index tokenizes is disclosed: its field's policy, or,
+/// for text an extractor draws from the whole row, the strictest policy of
+/// any field. A sealed secret field cannot feed a text index at all.
+fn text_policy(
+    schema: &Schema,
+    aspect: worth_id::SchemaAspectId,
+    field: usize,
+) -> Result<FieldPolicy, Error> {
+    let decl = schema.aspect(aspect)?;
+    let shape = decl.shape();
+    let fields = match schema.extractor(aspect) {
+        Some(_) => 0..decl.width(),
+        None => field..field + 1,
+    };
+    let mut policy = FieldPolicy::Open;
+    for field in fields {
+        match shape.policy(field).ok_or(Error::Schema("text field"))? {
+            FieldPolicy::Open => {}
+            FieldPolicy::Sensitive => policy = FieldPolicy::Sensitive,
+            FieldPolicy::Secret => return Err(worth_authz::Error::SecretFieldNotIndexable.into()),
         }
     }
-
-    /// Entities whose `aspect` box meets `query`; `None` when no spatial
-    /// index covers the aspect.
-    pub(crate) fn spatial(
-        &self,
-        schema: &Schema,
-        aspect: worth_id::SchemaAspectId,
-        query: &Aabb,
-    ) -> Result<Option<Vec<EntityId>>, Error> {
-        match self.slot(schema, |decl| *decl == IndexDecl::Spatial { aspect }) {
-            Some(IndexSlot::Spatial(index)) => index.query(query).map(Some),
-            _ => Ok(None),
-        }
-    }
-
-    pub(crate) fn corpus(
-        &self,
-        schema: &Schema,
-        aspect: worth_id::SchemaAspectId,
-    ) -> Result<Option<&ScopedCorpus>, Error> {
-        match self.slot(
-            schema,
-            |decl| matches!(decl, IndexDecl::Text { aspect: a, .. } if *a == aspect),
-        ) {
-            Some(IndexSlot::Text(index)) => index.corpus().map(Some),
-            _ => Ok(None),
-        }
-    }
-
-    pub(crate) fn arena(
-        &self,
-        schema: &Schema,
-        aspect: worth_id::SchemaAspectId,
-        cluster: u64,
-    ) -> Result<Option<Arc<Arena>>, Error> {
-        match self.slot(schema, |decl| *decl == IndexDecl::Arena { aspect }) {
-            Some(IndexSlot::Arena(index)) => index.part(cluster),
-            _ => Ok(None),
-        }
-    }
+    Ok(policy)
 }
