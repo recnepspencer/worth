@@ -14,7 +14,7 @@ use crate::naming::{
 use crate::Error;
 
 impl Tx {
-    fn naming(&mut self) -> Naming<'_> {
+    pub(super) fn naming(&mut self) -> Naming<'_> {
         Naming {
             schema: &self.schema,
             rows: &mut self.rows,

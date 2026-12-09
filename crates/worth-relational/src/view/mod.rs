@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef, RowShape};
-use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
+use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, ScopeKey};
 
 use crate::commit::DbRoot;
 use crate::constraints::{aspect_key, directory_key, Facts, Placement};
@@ -152,13 +152,19 @@ impl ReadView {
 
     /// Whether `entity` exists and the audience may see it.
     pub fn exists(&self, entity: EntityId) -> Result<bool, Error> {
-        let Some(placement) = self.placement(entity)? else {
-            return Ok(false);
-        };
+        match self.placement(entity)? {
+            Some(placement) => self.may_see(entity, placement.scope),
+            None => Ok(false),
+        }
+    }
+
+    /// Whether the audience may see `entity` placed in `scope`, whether or
+    /// not it is placed there now.
+    pub(crate) fn may_see(&self, entity: EntityId, scope: ScopeKey) -> Result<bool, Error> {
         let shape = RowShape::new([]);
         self.disclose(|disclosure| {
             Ok(disclosure
-                .row(RowRef::new(entity, placement.scope), &shape)?
+                .row(RowRef::new(entity, scope), &shape)?
                 .is_visible())
         })
     }

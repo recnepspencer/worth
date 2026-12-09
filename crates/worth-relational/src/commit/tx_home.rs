@@ -8,8 +8,8 @@ use worth_value::Value;
 
 use super::tx::Tx;
 use crate::constraints::{
-    check_unreferenced, grant_id_key, grant_key, grant_writes, membership_key, principal_cell,
-    principal_key, Edge, RECORD_REFERENCE,
+    check_unreferenced, grant_cell, grant_key, membership_key, principal_cell, principal_key, Edge,
+    RECORD_REFERENCE,
 };
 use crate::rows::{cell, RowKey, Scope, SystemCluster, NO_ITEM, PRESENCE};
 use crate::time::{schedule_key, Definition, ScheduleSpec};
@@ -48,22 +48,16 @@ impl Tx {
     }
 
     /// Writes `grant` with its validity window, parent grant and
-    /// delegability, indexed by id so grants delegated from it find it.
+    /// delegability.
     pub fn grant(&mut self, grant: &Grant) -> Result<(), Error> {
-        for (key, after) in grant_writes(grant) {
-            match after {
-                Some(after) => self.home.put(key, after)?,
-                None => self.home.delete(key)?,
-            }
-        }
-        Ok(())
+        self.home
+            .put(grant_key(grant.target(), grant.id()), grant_cell(grant))
     }
 
     /// Revokes grant `grant` on `target`; every grant delegated from it
     /// grants nothing from then on.
     pub fn revoke(&mut self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
-        self.home.delete(grant_key(target, grant))?;
-        self.home.delete(grant_id_key(grant, target))
+        self.home.delete(grant_key(target, grant))
     }
 
     /// Writes a home-global record every branch may reference.

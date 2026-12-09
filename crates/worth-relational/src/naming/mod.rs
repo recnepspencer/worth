@@ -32,5 +32,5 @@ pub(crate) use batch::{birth, grammar_of};
 pub(crate) use ops::Naming;
 pub(crate) use posture::{settle_postures, PostureCheck};
 pub(crate) use precedence::{resolve_lineage, NameResolution};
-pub(crate) use record::{held_name, holder_key, is_lineage_row, lineage_key, Record};
+pub(crate) use record::{held_name, holder_cell, holder_key, is_lineage_row, lineage_key, Record};
 pub(crate) use resolve::{resolve_raw, typed, LineageSource};

@@ -141,9 +141,12 @@ pub(crate) fn seal(
 /// of what admitted the write refuses it at the fence.
 fn authorize(tx: &mut Tx) -> Result<(), Error> {
     let Some(actor) = tx.actor else { return Ok(()) };
+    // Every attempted write is judged, not only the effective changes: a
+    // write of a row's own value must refuse exactly as any other write
+    // would, or its silent success would confirm a guessed value.
     let mut touched = BTreeSet::new();
-    for change in tx.rows.changes()? {
-        let entity = change.key.entity();
+    for key in tx.rows.written() {
+        let entity = key.entity();
         let key = directory_key(entity);
         // An entity moved across partitions needs the write right in the
         // one it leaves and the one it enters.

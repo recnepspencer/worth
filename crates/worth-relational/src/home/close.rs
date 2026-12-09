@@ -48,10 +48,24 @@ pub(crate) enum Role {
     PinnedSnapshot,
 }
 
+/// Which publications a closing home still admits.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Fence {
+    /// Everything that changes the home: refused once it begins closing.
+    Open,
+    /// A report settling an effect already in flight: admitted while the
+    /// home drains, refused once it is sealed.
+    Drain,
+}
+
 /// The fence and the refcounted holder counts.
 #[derive(Default)]
 pub(crate) struct Admission {
     closing: AtomicBool,
+    /// No publication at all: set under the writer lock once the census
+    /// is empty.
+    sealed: AtomicBool,
+    /// Sealed and checkpointed.
     closed: AtomicBool,
     sessions: AtomicU64,
     snapshots: AtomicU64,
@@ -117,6 +131,18 @@ impl Home {
         }
     }
 
+    /// Refuses a publication the fence no longer admits; called under the
+    /// writer lock.
+    pub(crate) fn fenced(&self, fence: Fence) -> Result<(), Error> {
+        let admission = &self.shared.admission;
+        let refused = admission.sealed.load(Ordering::SeqCst)
+            || (fence == Fence::Open && admission.closing.load(Ordering::SeqCst));
+        match refused {
+            true => Err(Error::HomeClosed),
+            false => Ok(()),
+        }
+    }
+
     pub(crate) fn hold(&self, role: Role) -> Result<Holder, Error> {
         Holder::admit(&self.shared.admission, role)
     }
@@ -150,19 +176,25 @@ impl Home {
 
     /// Closes the home. The first call raises the admission fence: from
     /// then on no new session, snapshot, gesture, subscription, blob lease
-    /// or commit is admitted, while effect settlement still runs so claims
-    /// can drain. While any holder is live it refuses with the census
-    /// rather than abandon them; once the census is empty it checkpoints,
-    /// and the home is closed.
+    /// or publication of any kind is admitted, except a report settling an
+    /// effect already in flight, so claims can drain. While any holder is
+    /// live it refuses with the census rather than abandon them. Once the
+    /// census is empty — decided under the writer lock, so nothing can
+    /// publish in between — the home is sealed against every publication,
+    /// then checkpointed, and closed.
     pub fn close(&self) -> Result<(), Error> {
         let admission = &self.shared.admission;
         admission.closing.store(true, Ordering::SeqCst);
         if admission.closed.load(Ordering::SeqCst) {
             return Ok(());
         }
-        let census = self.census()?;
-        if census.total() > 0 {
-            return Err(Error::HoldersRemain(census));
+        if !admission.sealed.load(Ordering::SeqCst) {
+            let _writer = self.writer()?;
+            let census = self.census()?;
+            if census.total() > 0 {
+                return Err(Error::HoldersRemain(census));
+            }
+            admission.sealed.store(true, Ordering::SeqCst);
         }
         self.checkpoint()?;
         admission.closed.store(true, Ordering::SeqCst);
@@ -177,7 +209,13 @@ impl Home {
     /// Stages a blob upload under a lease the census counts until it is
     /// committed or aborted.
     pub fn stage_blob(&self) -> Result<BlobWriter, Error> {
-        self.admit()?;
-        Ok(self.shared.store.blobs().writer()?)
+        // The lease exists before the fence is checked, as a holder is
+        // counted first: a close either counts it or this aborts it.
+        let writer = self.shared.store.blobs().writer()?;
+        if let Err(closed) = self.admit() {
+            writer.abort()?;
+            return Err(closed);
+        }
+        Ok(writer)
     }
 }

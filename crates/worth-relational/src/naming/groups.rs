@@ -142,7 +142,7 @@ impl Naming<'_> {
                     kind: OfGroup::TAG,
                     scheme: first.scheme,
                     occurrence: &first.occurrence,
-                    roles: &first.roles,
+                    roles: &[parts[*at].role],
                     parents: &parents,
                     discriminator: least_member(&sets[*at]),
                 },

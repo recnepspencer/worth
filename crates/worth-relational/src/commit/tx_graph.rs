@@ -5,6 +5,7 @@ use worth_id::EntityId;
 
 use super::tx::Tx;
 use crate::constraints::{all_edges, deletion_set, directory_key, locate, reclaim, Edge};
+use crate::naming::{NameHolder, RelationEdge};
 use crate::rows::{RowKey, Scope, PRESENCE};
 use crate::Error;
 
@@ -39,6 +40,7 @@ impl Tx {
             to,
         }
         .delete(&mut self.rows)?;
+        self.orphan_edge(relation, from, to)?;
         if symmetric {
             Edge {
                 kind: relation,
@@ -46,8 +48,15 @@ impl Tx {
                 to: from,
             }
             .delete(&mut self.rows)?;
+            self.orphan_edge(relation, to, from)?;
         }
         Ok(())
+    }
+
+    /// Retires the name a removed edge held.
+    fn orphan_edge(&mut self, relation: u32, from: EntityId, to: EntityId) -> Result<(), Error> {
+        let edge = RelationEdge::new(relation, from, to);
+        self.naming().orphan(NameHolder::Relation(edge))
     }
 
     /// The targets of `from`'s `relation` edges.
@@ -69,6 +78,9 @@ impl Tx {
         let Some(placement) = locate(&mut self.rows, entity)? else {
             return Ok(());
         };
+        // A deleted holder's name retires while the holder is still placed,
+        // so the record keeps the scope it is disclosed by.
+        self.naming().orphan(NameHolder::Entity(entity))?;
         let mut aspects = Vec::new();
         self.rows.scan(
             &RowKey::entity_range(Scope::Branch, placement.cluster, entity),
@@ -96,6 +108,7 @@ impl Tx {
             })?;
         }
         for edge in edges {
+            self.orphan_edge(edge.kind, edge.from, edge.to)?;
             edge.delete(&mut self.rows)?;
         }
         self.rows.delete(directory_key(entity))

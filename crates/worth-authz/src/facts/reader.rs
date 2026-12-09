@@ -35,12 +35,14 @@ pub trait FactReader {
     /// Every grant whose target is exactly `target`, expired ones included.
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>);
 
-    /// The grant row `id`, wherever it targets, so a delegated grant's
-    /// parent chain can be followed. Answering `None` withdraws every grant
-    /// delegated from it: a reader that cannot look grants up by id leaves
-    /// delegated grants granting nothing, which is safe.
-    fn grant(&self, id: EntityId) -> Option<Grant> {
-        let _ = id;
+    /// The grant row `id` on `target`, so a delegated grant's parent chain
+    /// can be followed: a parent stands on its child's own target, so the
+    /// lookup is exact even when copies of one grant share its id on other
+    /// targets. Answering `None` withdraws every grant delegated from it:
+    /// a reader that cannot look grants up leaves delegated grants
+    /// granting nothing, which is safe.
+    fn grant(&self, target: GrantTarget, id: EntityId) -> Option<Grant> {
+        let _ = (target, id);
         None
     }
 

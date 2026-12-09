@@ -2,7 +2,9 @@
 //! the home's clock, down to a live subscription; delegation that a
 //! revocation cascades through; a conflict of interest withholding a
 //! write; separation of duty against the recorded author; optional fields
-//! disclosed three ways; and a single-use step-up spent atomically.
+//! disclosed three ways; a single-use step-up spent atomically and blind
+//! to whether its entity exists; and a write of a row's own value judged
+//! like any other, so its success never confirms a guessed value.
 
 use std::time::Duration;
 
@@ -182,4 +184,55 @@ fn a_single_use_step_up_admits_once_and_its_spent_nonce_refuses_a_second_spend()
             refusal: FreshAuthRefusal::AlreadySpent
         }))
     ));
+}
+
+#[test]
+fn a_step_up_on_a_withheld_or_absent_entity_denies_alike() {
+    let parts = Parts::new(blank());
+    let hidden = parts.act(|tx| part(tx, HIDDEN));
+    let absent = EntityId::new(PART, 4_242, 0);
+    let policy = AuthChallengePolicy::new(60_000_000);
+    let intent = IntentDigest::new([3; 32]);
+    let step = StepUp {
+        policy: &policy,
+        intent,
+        needed: Rights::of(&[Ability::Read]),
+    };
+    let now = parts.home.clock().unwrap();
+    let proof = FreshAuthProof::issue(READER, intent, [GrantTarget::Scope(HIDDEN)], now, 1);
+    let view = parts.home.view(MAIN, READER).unwrap();
+    let decide = |entity| view.step_up(entity, step, Some(&proof)).unwrap();
+    let denied = FreshAuthDecision::Denied(DenialReason::NotGranted);
+    assert_eq!((decide(hidden), decide(absent)), (denied, denied));
+}
+
+#[test]
+fn a_write_of_a_rows_own_value_refuses_whoever_may_not_write_it() {
+    let parts = Parts::new(blank());
+    let (author, own) = parts.act(|tx| {
+        let author = tx.create(PERSON, 0, SEEN)?;
+        let own = part(tx, SEEN)?;
+        tx.relate(AUTHORED, own, author)?;
+        Ok((author, own))
+    });
+    let writers = [Ability::Read, Ability::Write];
+    admit(
+        &parts,
+        &[on_seen(1, author, &writers), on_seen(2, BOB, &writers)],
+    );
+    let rewrite = |who: EntityId| {
+        let mut tx = parts.home.begin_as(MAIN, who).unwrap();
+        tx.put(own, SHAPE, vec![Value::Int(1)]).unwrap();
+        parts.home.commit(tx).into_result()
+    };
+    assert!(matches!(rewrite(READER), Err(Error::Authz(_))), "read-only");
+    assert!(
+        matches!(rewrite(author), Err(Error::Authz(_))),
+        "its author"
+    );
+    let head = parts.home.branch(MAIN).unwrap().head();
+    let receipt = rewrite(BOB).unwrap();
+    assert!(!receipt.changed());
+    assert_eq!(receipt.derived().evaluated, 0);
+    assert_eq!(parts.home.branch(MAIN).unwrap().head(), head);
 }

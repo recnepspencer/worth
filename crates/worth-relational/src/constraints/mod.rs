@@ -17,7 +17,7 @@ mod unique;
 use std::collections::BTreeSet;
 
 pub(crate) use authority::{
-    grant_id_key, grant_key, grant_writes, membership_key, principal_cell, principal_key, Facts,
+    grant_cell, grant_key, membership_key, principal_cell, principal_key, Facts,
 };
 pub use branch_plane::ForkGrantCeiling;
 pub(crate) use branch_plane::{

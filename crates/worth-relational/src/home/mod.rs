@@ -177,7 +177,7 @@ impl Home {
             None,
             self.shared.begun.fetch_add(1, Ordering::Relaxed),
         )?;
-        tx._held = Some(held);
+        tx.held = Some(held);
         Ok(tx)
     }
 
@@ -193,12 +193,25 @@ impl Home {
             Some(audience),
             self.shared.begun.fetch_add(1, Ordering::Relaxed),
         )?;
-        tx._held = Some(held);
+        tx.held = Some(held);
         Ok(tx)
     }
 
     /// Seals `tx` off the writer lock, then admits it through the fence.
     pub fn commit(&self, tx: Tx) -> CommitOutcome {
+        self.commit_checked(tx, |_| Ok(()))
+    }
+
+    /// [`commit`](Self::commit), publishing only if `check` holds of the
+    /// root it would publish onto. The transaction's session stays counted
+    /// until the publication is decided, so a close never seals between
+    /// the two.
+    pub(crate) fn commit_checked(
+        &self,
+        mut tx: Tx,
+        check: impl FnOnce(&crate::commit::DbRoot) -> Result<(), Error>,
+    ) -> CommitOutcome {
+        let _session = tx.held.take();
         if let Err(closed) = self.admit() {
             return CommitOutcome::ProvenNoEffect(closed);
         }
@@ -206,7 +219,11 @@ impl Home {
             Ok(prepared) => {
                 let (derived, affected) = (prepared.derived, prepared.affected);
                 let mut stages = prepared.stages.clone();
-                match self.publish(|root| crate::commit::admit(root, prepared)) {
+                let admitted = |root: &crate::commit::DbRoot| {
+                    check(root)?;
+                    crate::commit::admit(root, prepared)
+                };
+                match self.publish(admitted) {
                     CommitOutcome::Committed(mut receipt) => {
                         stages.push(CommitStage::CompareAndSwapRoot);
                         (receipt.derived, receipt.stages, receipt.affected) =

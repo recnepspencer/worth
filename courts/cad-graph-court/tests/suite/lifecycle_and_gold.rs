@@ -4,6 +4,7 @@
 //! capability may run — atomic, revalidated, and leaving the effects of a
 //! retired action settleable — a work budget that stops settlement as an
 //! execution stop, and an empty spatial probe that still re-evaluates.
+//! Once closed, nothing of any kind publishes.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,8 +15,9 @@ use worth_exec::ExecutionBudget;
 use worth_id::{EntityId, TableId};
 use worth_ptree::Aabb;
 use worth_relational::{
-    DriverOutcome, EffectDriver, EffectIntent, EffectPayload, EffectState, Error, HolderCensus,
-    IdempotencyKey, Inbound, ReconcileOutcome, ScheduleSpec, Tx, WalkDirection, MAIN,
+    DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPayload, EffectState, Error,
+    HolderCensus, IdempotencyKey, Inbound, ReconcileOutcome, ScheduleSpec, Sharing, Tx,
+    WalkDirection, MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_value::{InlineBytes, Value};
@@ -43,6 +45,29 @@ fn intent() -> EffectIntent {
         operation: 1,
         payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
     }
+}
+
+/// Lets `OPERATOR` run program transitions on `MAIN`.
+fn operator(parts: &Parts) {
+    parts.act(|tx| {
+        tx.set_principal(OPERATOR, true)?;
+        tx.grant(&Grant::allow(
+            EntityId::new(TableId::new(92), 1, 0),
+            OPERATOR,
+            Rights::of(&[TRANSITION]),
+            GrantTarget::Branch(MAIN),
+        ))
+    });
+}
+
+/// Commits an enqueued effect; answers its id.
+fn enqueue(parts: &Parts) -> u64 {
+    let receipt = parts.home.act(MAIN, |tx| {
+        part(tx, SEEN)?;
+        tx.enqueue_effect(intent());
+        Ok(())
+    });
+    receipt.unwrap().1.effects()[0]
 }
 
 fn shape(tx: &mut Tx, part: EntityId, value: i64) -> Result<(), Error> {
@@ -131,15 +156,7 @@ fn a_program_transition_needs_its_declared_capability_and_refused_leaves_no_trac
         .with_program_transition(OPERATOR, MAIN, |tx| shape(tx, target, 2));
     assert!(matches!(refused, Err(Error::Authz(_))));
     assert_eq!(parts.home.branch(MAIN).unwrap().head(), head);
-    parts.act(|tx| {
-        tx.set_principal(OPERATOR, true)?;
-        tx.grant(&Grant::allow(
-            EntityId::new(TableId::new(92), 1, 0),
-            OPERATOR,
-            Rights::of(&[TRANSITION]),
-            GrantTarget::Branch(MAIN),
-        ))
-    });
+    operator(&parts);
     let broken = parts.home.with_program_transition(OPERATOR, MAIN, |tx| {
         shape(tx, target, 3)?;
         tx.relate(LINK, target, EntityId::new(PART, 999, 0))
@@ -231,4 +248,81 @@ fn an_empty_spatial_probe_reevaluates_when_a_matching_box_arrives_in_its_cluster
     boxed(PROBED, 1);
     assert_eq!(parts.calls(), before + 1);
     assert_eq!(parts.shown(label), 1);
+}
+
+fn refused<T>(result: Result<T, Error>) {
+    match result {
+        Err(Error::HomeClosed) => {}
+        Err(other) => panic!("refused for another reason: {other:?}"),
+        Ok(_) => panic!("admitted after close"),
+    }
+}
+
+#[test]
+fn a_closed_home_publishes_nothing_of_any_kind() {
+    let parts = Parts::new(blank());
+    let target = parts.parts(1)[0];
+    let effect = enqueue(&parts);
+    let fork = parts.home.fork(MAIN, DurabilityPolicy::MemoryOnly).unwrap();
+    parts.home.close().unwrap();
+    let head = parts.home.branch(MAIN).unwrap().head();
+    refused(parts.home.undo(MAIN));
+    refused(parts.home.redo(MAIN));
+    refused(parts.home.fork(MAIN, DurabilityPolicy::MemoryOnly));
+    refused(parts.home.set_sharing(MAIN, Sharing::Private));
+    refused(parts.home.delete_branch(fork));
+    refused(parts.home.tag_frontier_expected(target, None, head));
+    refused(parts.home.claim_effect(effect));
+    refused(parts.home.begin_gesture(MAIN));
+    refused(parts.home.subscribe(MAIN, READER));
+    refused(parts.home.stage_blob());
+    refused(parts.home.begin(MAIN));
+    assert_eq!(parts.home.branch(MAIN).unwrap().head(), head);
+    assert_eq!(
+        parts.home.effect(effect).unwrap().state(),
+        EffectState::Pending
+    );
+    assert!(
+        parts.home.branch(fork).is_ok(),
+        "the fork outlives the refused delete"
+    );
+}
+
+#[test]
+fn a_closing_home_drains_a_provider_report_for_an_effect_in_flight_then_seals() {
+    let parts = Parts::new(blank());
+    let (effect, other) = (enqueue(&parts), enqueue(&parts));
+    parts.home.claim_effect(effect).unwrap();
+    match parts.home.close() {
+        Err(Error::HoldersRemain(census)) => assert_eq!(census.in_flight_effects, 1),
+        other => panic!("an effect in flight holds the home open, got {other:?}"),
+    }
+    refused(parts.home.claim_effect(other));
+    let pin = parts.home.effect_pin(effect).unwrap();
+    let report = parts.home.complete_effect(pin, ReconcileOutcome::Confirmed);
+    assert!(matches!(report.unwrap(), Inbound::Recorded(_)));
+    assert_eq!(
+        parts.home.effect(effect).unwrap().state(),
+        EffectState::Completed
+    );
+    parts.home.close().unwrap();
+    refused(parts.home.complete_effect(pin, ReconcileOutcome::Confirmed));
+}
+
+#[test]
+fn a_program_transition_receipt_reports_the_outputs_it_settled() {
+    let parts = Parts::new(Arc::new(|reads, label| {
+        let root = root_of(reads, label)?;
+        Ok(reads.walk(LINK, WalkDirection::Out, root)?.len() as i64)
+    }));
+    let nodes = parts.parts(2);
+    let label = parts.label(nodes[0]);
+    operator(&parts);
+    let (_, receipt) = parts
+        .home
+        .with_program_transition(OPERATOR, MAIN, |tx| tx.relate(LINK, nodes[0], nodes[1]))
+        .unwrap();
+    assert_eq!(receipt.derived().evaluated, 1);
+    assert!(!receipt.stages().is_empty());
+    assert_eq!(parts.shown(label), 2);
 }

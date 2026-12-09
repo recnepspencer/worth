@@ -25,7 +25,22 @@ impl LineageSource for &ReadView {
             .transpose()
     }
 
+    /// A live holder by what the audience sees now; a retired one by the
+    /// scopes it was last placed in, so a name never outlives the
+    /// disclosure of what it named.
     fn visible(&mut self, record: &Record) -> Result<bool, Error> {
+        if !record.live && record.holder != NameHolder::Group {
+            let entities = record.holder.entities();
+            if entities.len() != record.scopes.len() {
+                return Ok(false);
+            }
+            for (entity, scope) in entities.into_iter().zip(&record.scopes) {
+                if !self.may_see(entity, *scope)? {
+                    return Ok(false);
+                }
+            }
+            return Ok(true);
+        }
         match record.holder {
             NameHolder::Entity(entity) => self.exists(entity),
             NameHolder::Relation(edge) => self.edge_visible(edge),
@@ -122,7 +137,7 @@ impl ReadView {
     fn verified(&self, kind: u8, name: PersistentNameId) -> Result<PersistentNameId, Error> {
         let mut source = self;
         let record = source.record(name)?.ok_or(Error::UnknownName(name))?;
-        let shown = !record.live || source.visible(&record)?;
+        let shown = source.visible(&record)?;
         match record.kind == kind && record.is_born() && shown {
             true => Ok(name),
             false => Err(Error::UnknownName(name)),

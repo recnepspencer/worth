@@ -161,8 +161,10 @@ impl Home {
         principal: EntityId,
         range: Option<FieldRange>,
     ) -> Result<Subscription, Error> {
-        self.admit()?;
+        // Checked under the lock the close's census reads, so a watch is
+        // either counted or refused.
         let mut live = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
+        self.admit()?;
         let mut window = DeliveryWindow::new(self.shared.config.live_capacity);
         let subscriber = window.subscribe();
         let id = live.next;

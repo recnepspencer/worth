@@ -110,7 +110,7 @@ fn a_parent_that_is_not_delegable_or_targets_elsewhere_stands_behind_nothing() {
     );
     assert_eq!(
         fault(&world, &widened, at(0)),
-        Some(DelegationFault::TargetMismatch)
+        Some(DelegationFault::ParentMissing)
     );
     assert_eq!(
         fault(&world, &under_deny, at(0)),

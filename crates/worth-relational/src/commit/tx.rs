@@ -56,7 +56,8 @@ pub struct Tx {
     /// Lineage postures its naming operations declared, checked at seal.
     pub(crate) postures: Vec<PostureCheck>,
     /// Counts this transaction as a live session of its home.
-    pub(crate) _held: Option<Holder>,
+    /// The session this transaction counts as until its commit is decided.
+    pub(crate) held: Option<Holder>,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
@@ -98,7 +99,7 @@ impl Tx {
             probes: RefCell::default(),
             budget: ExecutionBudget::new(None, None),
             postures: Vec::new(),
-            _held: None,
+            held: None,
             nonce,
             created: 0,
             base,

@@ -28,6 +28,17 @@ pub enum NameHolder {
     Group,
 }
 
+impl NameHolder {
+    /// The entities the holder stands on: none for a group.
+    pub(crate) fn entities(self) -> Vec<EntityId> {
+        match self {
+            Self::Entity(entity) => vec![entity],
+            Self::Relation(edge) => vec![edge.from(), edge.to()],
+            Self::Group => Vec::new(),
+        }
+    }
+}
+
 /// One relation edge `from -[relation]-> to`, the holder of a relation name.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct RelationEdge {

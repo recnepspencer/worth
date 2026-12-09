@@ -149,44 +149,6 @@ pub(crate) fn decode_grant(target: GrantTarget, fields: &[Value]) -> Result<Gran
     Ok(grant)
 }
 
-/// The index row recording that grant `grant` lies under `target`, so a
-/// delegated grant's parent is found by id.
-pub(crate) fn grant_id_key(grant: EntityId, target: GrantTarget) -> RowKey {
-    let (entity, tag) = target_slot(target);
-    RowKey::system(
-        Scope::Home,
-        SystemCluster::GrantIds,
-        grant,
-        SchemaAspectId::new(tag),
-    )
-    .with_item(entity)
-}
-
-/// The target a grant-id index row records.
-fn target_of(key: &RowKey) -> Option<GrantTarget> {
-    let entity = key.item();
-    match key.aspect().get() {
-        0 => Some(GrantTarget::Entity(entity)),
-        1 => Some(GrantTarget::Scope(ScopeKey::new(entity.slot()))),
-        2 => Some(GrantTarget::Branch(BranchId::new(entity.slot()))),
-        _ => None,
-    }
-}
-
-/// The writes that put `grant` (its row and its id index row).
-pub(crate) fn grant_writes(grant: &Grant) -> [(RowKey, Option<Cell>); 2] {
-    [
-        (
-            grant_key(grant.target(), grant.id()),
-            Some(grant_cell(grant)),
-        ),
-        (
-            grant_id_key(grant.id(), grant.target()),
-            Some(cell(Vec::new())),
-        ),
-    ]
-}
-
 /// The facts of one branch: home rows `H` and branch rows `B`.
 ///
 /// [`FactReader`] cannot refuse, so a fact that fails to load (or a grant
@@ -348,27 +310,8 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
         self.noted(undecodable);
     }
 
-    /// The grant row `id`, through its id index. A forked branch grant
-    /// shares its id with the row it was copied from; an id under more
-    /// than one target answers `None`, which grants nothing delegated from
-    /// it — the safe side.
-    fn grant(&self, id: EntityId) -> Option<Grant> {
-        let range = grant_id_key(id, GrantTarget::Entity(NO_ITEM)).with_item(NO_ITEM)
-            ..=RowKey::system(
-                Scope::Home,
-                SystemCluster::GrantIds,
-                id,
-                SchemaAspectId::new(u32::MAX),
-            )
-            .with_item(EntityId::new(TableId::new(u32::MAX), u64::MAX, u32::MAX));
-        let mut targets = Vec::new();
-        self.noted(
-            self.home
-                .rows(&range, &mut |key, _| targets.extend(target_of(key))),
-        );
-        let [target] = targets[..] else {
-            return None;
-        };
+    /// The grant row `id` on `target`.
+    fn grant(&self, target: GrantTarget, id: EntityId) -> Option<Grant> {
         let fields = self.noted(self.home.row(&grant_key(target, id)))?;
         self.noted(decode_grant(target, &fields).map(Some))
     }

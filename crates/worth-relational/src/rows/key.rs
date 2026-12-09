@@ -72,8 +72,6 @@ pub(crate) enum SystemCluster {
     NameHolders,
     /// Branch: relation edge -> the name it holds.
     EdgeNames,
-    /// Home: grant id -> the target its row lies under.
-    GrantIds,
     /// Home: spent single-use fresh-authentication nonces.
     SpentNonces,
 }
@@ -102,8 +100,7 @@ impl SystemCluster {
                 Self::KeyedRuns => 16,
                 Self::NameHolders => 17,
                 Self::EdgeNames => 18,
-                Self::GrantIds => 19,
-                Self::SpentNonces => 20,
+                Self::SpentNonces => 19,
             }
     }
 }

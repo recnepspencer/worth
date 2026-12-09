@@ -81,8 +81,8 @@ impl FactReader for CountingFacts<'_> {
         self.world.grants_on(target, grants);
     }
 
-    fn grant(&self, id: EntityId) -> Option<Grant> {
-        self.world.grant(id)
+    fn grant(&self, target: GrantTarget, id: EntityId) -> Option<Grant> {
+        self.world.grant(target, id)
     }
 
     fn scope_has_row_denies(&self, scope: ScopeKey) -> bool {

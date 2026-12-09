@@ -59,7 +59,10 @@ pub(crate) trait LineageSource {
 pub(crate) type Candidate = (PersistentNameId, Record);
 
 /// Resolves `held` of kind `kind`; `None` when the name was never born on
-/// the branch, is of another kind, or names nothing the reader may see.
+/// the branch, is of another kind, names what the reader may not see, or
+/// has live descendants of which the reader may see none — so a withheld
+/// name reads exactly like an unborn one, and `Retired` means that no
+/// live descendant exists at all.
 pub(crate) fn resolve_raw<S: LineageSource>(
     source: &mut S,
     kind: u8,
@@ -69,16 +72,15 @@ pub(crate) fn resolve_raw<S: LineageSource>(
     let Some(record) = source.record(held)? else {
         return Ok(None);
     };
-    if record.kind != kind {
+    if record.kind != kind || !source.visible(&record)? {
         return Ok(None);
     }
     if record.live {
-        return Ok(source
-            .visible(&record)?
-            .then_some(ResolvedName::Exact((held, record))));
+        return Ok(Some(ResolvedName::Exact((held, record))));
     }
     let retired = record.retired;
     let mut candidates = Vec::new();
+    let mut withheld = false;
     let mut seen = BTreeSet::from([held]);
     let mut frontier = record.successors.clone();
     while let Some(next) = frontier.pop() {
@@ -88,31 +90,29 @@ pub(crate) fn resolve_raw<S: LineageSource>(
         let Some(found) = source.record(next)? else {
             continue;
         };
-        if found.live {
-            if source.visible(&found)? {
-                candidates.push((next, found));
-            }
-        } else {
+        if !found.live {
             frontier.extend(found.successors.iter().copied());
+        } else if source.visible(&found)? {
+            candidates.push((next, found));
+        } else {
+            withheld = true;
         }
     }
     candidates.sort_by_key(|(name, _)| *name);
     if candidates.is_empty() {
-        return Ok(Some(ResolvedName::Retired { at_commit: retired }));
+        return Ok((!withheld).then_some(ResolvedName::Retired { at_commit: retired }));
     }
-    let chosen: Vec<Candidate> = match selection {
-        NameSelection::Exact | NameSelection::AllDescendants => candidates.clone(),
-        NameSelection::BoundedByCarriers(carriers) => candidates
-            .iter()
-            .filter(|(_, record)| touches(record, carriers))
-            .cloned()
-            .collect(),
-        NameSelection::KeepSide(side) => candidates
-            .iter()
-            .filter(|(_, record)| record.discriminator == side)
-            .cloned()
-            .collect(),
-    };
+    let mut chosen: Vec<Candidate> = Vec::new();
+    for candidate in &candidates {
+        let selected = match selection {
+            NameSelection::Exact | NameSelection::AllDescendants => true,
+            NameSelection::BoundedByCarriers(carriers) => touches(source, &candidate.1, carriers)?,
+            NameSelection::KeepSide(side) => candidate.1.discriminator == side,
+        };
+        if selected {
+            chosen.push(candidate.clone());
+        }
+    }
     Ok(Some(match (selection, chosen.len()) {
         (_, 1) => ResolvedName::Exact(chosen.into_iter().next().expect("one candidate")),
         (NameSelection::AllDescendants, _) => ResolvedName::Plural(chosen),
@@ -120,14 +120,34 @@ pub(crate) fn resolve_raw<S: LineageSource>(
     }))
 }
 
-/// Whether a candidate's holder is, or touches, one of `carriers`.
-fn touches(record: &Record, carriers: &[EntityId]) -> bool {
+/// Whether a candidate's holder is, or touches, one of `carriers`: an
+/// entity by being one, an edge by an endpoint, a group by a live member
+/// the reader may see.
+fn touches<S: LineageSource>(
+    source: &mut S,
+    record: &Record,
+    carriers: &[EntityId],
+) -> Result<bool, S::Fault> {
     match record.holder {
-        NameHolder::Entity(entity) => carriers.contains(&entity),
+        NameHolder::Entity(entity) => Ok(carriers.contains(&entity)),
         NameHolder::Relation(edge) => {
-            carriers.contains(&edge.from()) || carriers.contains(&edge.to())
+            Ok(carriers.contains(&edge.from()) || carriers.contains(&edge.to()))
         }
-        NameHolder::Group => false,
+        NameHolder::Group => {
+            for member in &record.members {
+                let Some(found) = source.record(*member)? else {
+                    continue;
+                };
+                if let NameHolder::Entity(entity) = found.holder
+                    && found.live
+                    && carriers.contains(&entity)
+                    && source.visible(&found)?
+                {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
     }
 }
 

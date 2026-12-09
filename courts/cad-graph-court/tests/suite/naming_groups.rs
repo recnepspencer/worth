@@ -2,7 +2,9 @@
 //! alone; when its members regroup, its scheme's continuity rule decides
 //! which successor keeps the identity — the one holding its anchor, the
 //! one sharing most of its boundary, or the one its producer tags with the
-//! same role — and a dissolved group revives on the same lineage row.
+//! same role — and a dissolved group revives on the same lineage row. A
+//! spin-off carries the role its producer tagged it with, and a group's
+//! successors are found by the carriers their members stand on.
 
 use cad_graph_court::READER;
 use worth_id::EntityId;
@@ -157,4 +159,47 @@ fn a_dissolved_group_revives_on_its_lineage_with_new_members() {
     assert_eq!(revived, (g, Birth::Restored));
     let view = parts.home.view(MAIN, READER).unwrap();
     assert_eq!(view.group_members(g).unwrap(), vec![holders[2]]);
+}
+
+#[test]
+fn a_retired_group_resolves_by_carrier_to_the_successor_holding_that_member() {
+    let parts = Parts::new(blank());
+    let (holders, names) = members(&parts, 4);
+    let g = group(&parts, ROLED, 7, &names);
+    let next = regroup(
+        &parts,
+        g,
+        &[(7, pick(&names, &[0, 1])), (7, pick(&names, &[2, 3]))],
+    );
+    let view = parts.home.view(MAIN, READER).unwrap();
+    let carried = |carrier: usize| {
+        let carriers = [holders[carrier]];
+        view.resolve(g, NameSelection::BoundedByCarriers(&carriers))
+            .unwrap()
+    };
+    assert_eq!(carried(1), ResolvedName::Exact(next[0]));
+    assert_eq!(carried(2), ResolvedName::Exact(next[1]));
+}
+
+#[test]
+fn a_spin_off_continues_under_the_role_its_producer_tagged_it_with() {
+    let parts = Parts::new(blank());
+    let (_, names) = members(&parts, 4);
+    let g = group(&parts, ROLED, 7, &names);
+    let next = regroup(
+        &parts,
+        g,
+        &[(7, pick(&names, &[0, 1])), (3, pick(&names, &[2, 3]))],
+    );
+    let spin_off = next[1];
+    assert_eq!(next[0], g);
+    let again = regroup(
+        &parts,
+        spin_off,
+        &[(5, pick(&names, &[2])), (3, pick(&names, &[3]))],
+    );
+    assert_eq!(
+        again[1], spin_off,
+        "the role-3 side continues the role-3 spin-off"
+    );
 }

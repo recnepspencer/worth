@@ -6,6 +6,7 @@ mod suite {
     mod derived_settlement;
     mod excel_derived;
     mod excel_moves;
+    mod fork_grants;
     mod grants_and_step_up;
     mod hundred_thousand_cell_gate;
     mod index_probes;
@@ -14,7 +15,9 @@ mod suite {
     mod lifecycle_and_gold;
     mod multi_branch_concurrency;
     mod naming;
+    mod naming_disclosure;
     mod naming_groups;
+    mod naming_merges;
     mod paged_checkpoints;
     mod part_graph;
     mod policy_equivalence;

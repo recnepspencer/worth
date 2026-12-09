@@ -85,7 +85,7 @@ impl Home {
         claim: EffectClaim,
         outcome: DriverOutcome,
     ) -> Result<Receipt, Error> {
-        self.publish(|root| {
+        self.publish_drain(|root| {
             Ok(Some((
                 rewrite(&settle(
                     record(root, claim.effect)?,
@@ -100,7 +100,7 @@ impl Home {
     }
 
     pub fn reconcile_effect(&self, id: u64, outcome: DriverOutcome) -> Result<Receipt, Error> {
-        self.publish(|root| {
+        self.publish_drain(|root| {
             Ok(Some((
                 rewrite(&reconcile(record(root, id)?, outcome)?),
                 None,
@@ -131,7 +131,7 @@ impl Home {
     ) -> Result<Inbound<Receipt>, Error> {
         let mut answer = None;
         let receipt = self
-            .publish(|root| {
+            .publish_drain(|root| {
                 let found = record(root, pin.effect)?;
                 check_pin(&found, root.home, &pin)?;
                 Ok(match report(found, outcome)? {

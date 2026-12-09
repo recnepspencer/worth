@@ -7,7 +7,7 @@ use worth_value::{InlineBytes, Value};
 
 use super::publish::{CommitOutcome, Receipt};
 use super::Home;
-use crate::commit::{admit, seal, DbRoot, Move, RootDelta, Tx, MAIN};
+use crate::commit::{DbRoot, Move, RootDelta, Tx, MAIN};
 use crate::constraints::{fork_plane, protection_cell, protection_key, ForkGrantCeiling};
 use crate::effects::{cancel, effect_key, reinstate, EffectRecord, EffectState};
 use crate::git::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
@@ -144,14 +144,16 @@ impl Home {
         gesture.ok_or(Error::Poisoned)
     }
 
-    /// Discards a gesture branch.
+    /// Discards a gesture branch; a closing home still admits it, as it
+    /// releases a holder the close waits for.
     pub fn cancel_gesture(&self, gesture: BranchId) -> Result<Receipt, Error> {
-        self.moved(|root| {
+        self.publish_drain(|root| {
             root.reference(gesture)?
                 .gesture_of
                 .ok_or(Error::NotAGesture(gesture))?;
-            Ok(RootDelta::Delete { branch: gesture })
+            Ok(Some((RootDelta::Delete { branch: gesture }, None)))
         })
+        .into_result()
     }
 
     pub fn delete_branch(&self, branch: BranchId) -> Result<Receipt, Error> {
@@ -264,22 +266,15 @@ impl Home {
         expected: ExpectedHeadToken,
         kind: CommitKind,
     ) -> CommitOutcome {
-        if let Err(closed) = self.admit() {
-            return CommitOutcome::ProvenNoEffect(closed);
-        }
         let mut tx = tx;
         tx.kind = kind;
-        let prepared = match seal(tx, self.shared.config.workers, self.shared.store.blobs()) {
-            Ok(prepared) => prepared,
-            Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
-        };
-        self.publish(|root| {
-            if root.reference(expected.branch)?.token(root.home) != expected {
-                return Err(Error::HeadMoved {
+        self.commit_checked(tx, |root| {
+            match root.reference(expected.branch)?.token(root.home) == expected {
+                true => Ok(()),
+                false => Err(Error::HeadMoved {
                     branch: expected.branch,
-                });
+                }),
             }
-            admit(root, prepared)
         })
     }
 

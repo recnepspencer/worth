@@ -17,7 +17,9 @@ pub const MAX_DELEGATION_DEPTH: usize = 8;
 /// Why a delegated grant's parent chain grants nothing.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum DelegationFault {
-    /// The parent grant row is gone: revoked, or never written.
+    /// The parent grant row is not on the child's target: revoked, never
+    /// written, or written on another target, since delegation never
+    /// widens scope.
     ParentMissing,
     /// The parent does not allow delegation from it.
     ParentNotDelegable,
@@ -25,8 +27,6 @@ pub enum DelegationFault {
     ParentNotLive,
     /// The parent is a deny; only an allow can be delegated.
     ParentIsDeny,
-    /// The parent targets something else; delegation never widens scope.
-    TargetMismatch,
     /// The chain returns to a grant it already passed.
     Cycle,
     /// The chain is deeper than [`MAX_DELEGATION_DEPTH`].
@@ -75,8 +75,8 @@ impl Authorizer<'_> {
     ) -> Result<Grant, DelegationFault> {
         let link = self
             .facts()
-            .grant(parent)
-            .filter(|link| link.id() == parent)
+            .grant(child.target(), parent)
+            .filter(|link| link.id() == parent && link.target() == child.target())
             .ok_or(DelegationFault::ParentMissing)?;
         if link.effect() == GrantEffect::Deny {
             Err(DelegationFault::ParentIsDeny)
@@ -84,8 +84,6 @@ impl Authorizer<'_> {
             Err(DelegationFault::ParentNotDelegable)
         } else if !link.is_live_at(at) {
             Err(DelegationFault::ParentNotLive)
-        } else if link.target() != child.target() {
-            Err(DelegationFault::TargetMismatch)
         } else {
             Ok(link)
         }

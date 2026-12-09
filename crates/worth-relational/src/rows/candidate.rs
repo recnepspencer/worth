@@ -102,6 +102,11 @@ impl RowCandidate {
         Ok(count)
     }
 
+    /// Every key written, whether or not the write changed it.
+    pub(crate) fn written(&self) -> Vec<RowKey> {
+        self.writes.keys().copied().collect()
+    }
+
     /// The effective changes against the base. An authored write that
     /// leaves a row's canonical value as it was is no change at all, so it
     /// never bumps the row's stamp. A later phase writes only what differs

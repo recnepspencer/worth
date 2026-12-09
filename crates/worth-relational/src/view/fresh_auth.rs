@@ -4,8 +4,8 @@
 //! already spent.
 
 use worth_authz::{
-    AuthChallengePolicy, Authorizer, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights,
-    RowRef,
+    AuthChallengePolicy, Authorizer, DenialReason, FreshAuthDecision, FreshAuthProof, IntentDigest,
+    Rights, RowRef,
 };
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
@@ -48,9 +48,11 @@ impl ReadView {
         step: StepUp<'_>,
         proof: Option<&FreshAuthProof>,
     ) -> Result<FreshAuthDecision, Error> {
-        let placement = self
-            .placement(entity)?
-            .ok_or(Error::UnknownEntity(entity))?;
+        // Absent and withheld deny alike, so the answer says nothing of
+        // whether the entity exists.
+        let Some(placement) = self.placement(entity)? else {
+            return Ok(FreshAuthDecision::Denied(DenialReason::NotGranted));
+        };
         let facts = Facts::new(&self.root.home_rows, &self.head.snapshot.rows);
         let principal = self.audience.principal();
         let spent = |nonce| {

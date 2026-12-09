@@ -5,11 +5,11 @@
 //! [`ForkGrantCeiling`] and every deny copied whole, and copies the
 //! source's protection, all in the fork's own root delta.
 
-use worth_authz::{Ability, BranchProtection, Grant, GrantEffect, GrantTarget, Rights};
+use worth_authz::{Ability, AbilityId, BranchProtection, Grant, GrantEffect, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
-use super::authority::{decode_grant, grant_id_key, grant_key, grant_writes};
+use super::authority::{decode_grant, grant_cell, grant_key};
 use crate::rows::{cell, Cell, LoggedWrite, RowKey, RowSpace, Scope, SystemCluster, NO_ITEM};
 use crate::Error;
 
@@ -24,9 +24,14 @@ const PROTECTED_BRANCHES: TableId = TableId::new(u32::MAX - 3);
 pub struct ForkGrantCeiling(Rights);
 
 impl ForkGrantCeiling {
-    /// Copies every branch grant as it stands.
+    /// Copies every branch grant as it stands, domain abilities included.
     pub fn inherit_all() -> Self {
-        Self(Rights::of(&Ability::ALL))
+        Self(
+            Ability::ALL
+                .into_iter()
+                .chain(custom_abilities())
+                .fold(Rights::NONE, Rights::with),
+        )
     }
 
     /// Copies no allow grant; the fork starts with its source's denies.
@@ -72,6 +77,11 @@ impl ForkGrantCeiling {
             copied
         })
     }
+}
+
+/// Every domain ability an application may define.
+fn custom_abilities() -> impl Iterator<Item = Ability> {
+    (0..AbilityId::CAPACITY).filter_map(|slot| AbilityId::new(slot).map(Ability::Custom))
 }
 
 pub(crate) fn protection_key(branch: BranchId) -> RowKey {
@@ -152,8 +162,12 @@ pub(crate) fn fork_plane(
     let mut writes: Vec<LoggedWrite> = grants
         .iter()
         .filter_map(|grant| ceiling.clamp(grant, to))
-        .flat_map(|grant| grant_writes(&grant))
-        .map(|(key, after)| LoggedWrite::authored(key, after))
+        .map(|grant| {
+            LoggedWrite::authored(
+                grant_key(grant.target(), grant.id()),
+                Some(grant_cell(&grant)),
+            )
+        })
         .collect();
     if let Some(row) = home.get(&protection_key(from))? {
         writes.push(LoggedWrite::authored(
@@ -171,13 +185,7 @@ pub(crate) fn drop_plane(home: &RowSpace, branch: BranchId) -> Result<Vec<Logged
     let mut writes = Vec::new();
     home.scan(
         &grant_key(GrantTarget::Branch(branch), NO_ITEM).items_range(),
-        |key, _| {
-            writes.push(LoggedWrite::authored(*key, None));
-            writes.push(LoggedWrite::authored(
-                grant_id_key(key.item(), GrantTarget::Branch(branch)),
-                None,
-            ));
-        },
+        |key, _| writes.push(LoggedWrite::authored(*key, None)),
     )?;
     if home.get(&protection_key(branch))?.is_some() {
         writes.push(LoggedWrite::authored(protection_key(branch), None));

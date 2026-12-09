@@ -5,7 +5,7 @@
 //! Records and the holder index are branch rows of the one row tree, so
 //! naming forks, rewinds, checkpoints and merges with the branch.
 
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_value::{InlineBytes, PersistentNameId, Value};
 
 use super::name::{Grammar, NameHolder, RelationEdge};
@@ -69,6 +69,10 @@ pub(crate) struct Record {
     /// A group's member entity names, sorted; empty otherwise.
     pub(crate) members: Vec<PersistentNameId>,
     pub(crate) anchor: Option<PersistentNameId>,
+    /// The scopes the holder's entities were last placed in (an edge's
+    /// source, then its target), by which an audience's sight of a name
+    /// is decided once its holder is gone.
+    pub(crate) scopes: Vec<ScopeKey>,
 }
 
 impl Record {
@@ -121,6 +125,8 @@ impl Record {
             out.extend(list.iter().map(|name| Value::Name(*name)));
         }
         out.push(self.anchor.map_or(Value::Bool(false), Value::Name));
+        out.push(Value::UInt(self.scopes.len() as u64));
+        out.extend(self.scopes.iter().map(|scope| Value::UInt(scope.get())));
         cell(out)
     }
 
@@ -163,6 +169,9 @@ impl Record {
             Value::Name(anchor) => Some(*anchor),
             _ => None,
         };
+        let scopes = (0..at.uint()?)
+            .map(|_| at.uint().map(ScopeKey::new))
+            .collect::<Result<_, _>>()?;
         let [parents, successors, members] = lists;
         Ok(Self {
             name,
@@ -179,6 +188,7 @@ impl Record {
             retired,
             members,
             anchor,
+            scopes,
         })
     }
 }

@@ -3,11 +3,13 @@
 //! explicit posture, and retirement. Each keeps the holder index in step
 //! with the records and leaves a posture check the commit settles.
 
+use worth_id::ScopeKey;
 use worth_value::PersistentNameId;
 
 use super::name::{Grammar, NameHolder};
 use super::posture::{PostureCheck, SplitPosture};
 use super::record::{held_name, holder_cell, holder_key, lineage_key, LineageOp, Record};
+use crate::constraints::locate;
 use crate::rows::Draft;
 use crate::schema::Schema;
 use crate::Error;
@@ -54,8 +56,42 @@ impl Naming<'_> {
         Ok(record)
     }
 
+    /// Writes `record`, noting the scopes its holder is placed in now.
     pub(crate) fn write(&mut self, record: &Record) -> Result<(), Error> {
+        let mut record = record.clone();
+        if let Some(scopes) = self.placed(record.holder)? {
+            record.scopes = scopes;
+        }
         self.rows.put(lineage_key(record.name), record.cell())
+    }
+
+    /// The scopes of `holder`'s entities, when every one of them exists.
+    fn placed(&mut self, holder: NameHolder) -> Result<Option<Vec<ScopeKey>>, Error> {
+        let entities = holder.entities();
+        let mut scopes = Vec::with_capacity(entities.len());
+        for entity in entities {
+            match locate(self.rows, entity)? {
+                Some(placement) => scopes.push(placement.scope),
+                None => return Ok(None),
+            }
+        }
+        Ok((!scopes.is_empty()).then_some(scopes))
+    }
+
+    /// Retires the live name `holder` holds, as the holder goes away, and
+    /// drops its index row.
+    pub(crate) fn orphan(&mut self, holder: NameHolder) -> Result<(), Error> {
+        let Some(key) = holder_key(holder) else {
+            return Ok(());
+        };
+        let Some(cell) = self.rows.get(&key)? else {
+            return Ok(());
+        };
+        let mut record = self.record(held_name(&cell)?)?;
+        match record.live && record.holder == holder {
+            true => self.retire_record(&mut record, LineageOp::Retire, &[]),
+            false => self.rows.delete(key),
+        }
     }
 
     /// Points `holder`'s index row at `name`, refusing a holder that
@@ -66,7 +102,8 @@ impl Naming<'_> {
         };
         if let Some(cell) = self.rows.get(&key)? {
             let other = held_name(&cell)?;
-            if other != name && self.read(other)?.is_some_and(|held| held.live) {
+            let holds = |held: Record| held.live && held.holder == holder;
+            if other != name && self.read(other)?.is_some_and(holds) {
                 return Err(Error::Naming("the holder already holds another live name"));
             }
         }
@@ -147,6 +184,7 @@ impl Naming<'_> {
             retired: 0,
             members: Vec::new(),
             anchor: None,
+            scopes: Vec::new(),
         }
     }
 
