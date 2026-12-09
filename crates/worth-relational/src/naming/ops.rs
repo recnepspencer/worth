@@ -8,9 +8,9 @@ use worth_value::PersistentNameId;
 
 use super::name::{Grammar, NameHolder};
 use super::posture::{PostureCheck, SplitPosture};
-use super::record::{held_name, holder_cell, holder_key, lineage_key, LineageOp, Record};
+use super::record::{holder_key, lineage_key, LineageOp, Record};
 use crate::constraints::locate;
-use crate::rows::Draft;
+use crate::rows::{Draft, NameHolderRow};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -87,7 +87,7 @@ impl Naming<'_> {
         let Some(cell) = self.rows.get(&key)? else {
             return Ok(());
         };
-        let mut record = self.record(held_name(&cell)?)?;
+        let mut record = self.record(NameHolderRow::decode(&cell)?.name)?;
         match record.live && record.holder == holder {
             true => self.retire_record(&mut record, LineageOp::Retire, &[]),
             false => self.rows.delete(key),
@@ -101,13 +101,13 @@ impl Naming<'_> {
             return Ok(());
         };
         if let Some(cell) = self.rows.get(&key)? {
-            let other = held_name(&cell)?;
+            let other = NameHolderRow::decode(&cell)?.name;
             let holds = |held: Record| held.live && held.holder == holder;
             if other != name && self.read(other)?.is_some_and(holds) {
                 return Err(Error::Naming("the holder already holds another live name"));
             }
         }
-        self.rows.put(key, holder_cell(name))
+        self.rows.put(key, NameHolderRow { name }.cell())
     }
 
     /// Clears `holder`'s index row if it still points at `name`.
@@ -116,7 +116,7 @@ impl Naming<'_> {
             return Ok(());
         };
         match self.rows.get(&key)? {
-            Some(cell) if held_name(&cell)? == name => self.rows.delete(key),
+            Some(cell) if NameHolderRow::decode(&cell)?.name == name => self.rows.delete(key),
             _ => Ok(()),
         }
     }

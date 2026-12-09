@@ -51,22 +51,15 @@ struct PagesShared {
 /// The share of the store's resident budget decoded nodes may hold.
 const DECODED_SHARE: u64 = 4;
 
-/// What one checkpoint already persisted. Leaves and spilled values are
-/// remembered by address: the root being checkpointed keeps every one of
-/// them alive for the whole pass, and a flush hands the store those very
-/// nodes. Branches a flush rebuilds are remembered by content, so a
-/// resident subtree shared by many commits is written once.
+/// What one checkpoint already persisted, by content: the digest of a
+/// page's body and links. A pass builds and drops trees as it goes (each
+/// live branch's derived parts, each branch it rebuilds), so an address
+/// it saw may name a different node later in the same pass; a content
+/// digest names one page whatever allocated it, and a subtree or value
+/// shared by many commits is still written once.
 #[derive(Default)]
 struct Memo {
-    by_address: BTreeMap<usize, PageRef>,
     by_content: BTreeMap<[u8; 32], PageRef>,
-}
-
-/// A memo key: an address that the pass keeps alive, or a content digest.
-#[derive(Clone, Copy)]
-pub(crate) enum MemoKey {
-    Address(usize),
-    Content([u8; 32]),
 }
 
 impl Pages {
@@ -146,21 +139,14 @@ impl Pages {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn remembered(&self, key: MemoKey) -> Option<PageRef> {
-        let memo = self.memo();
-        let memo = memo.as_ref()?;
-        match key {
-            MemoKey::Address(at) => memo.by_address.get(&at).copied(),
-            MemoKey::Content(digest) => memo.by_content.get(&digest).copied(),
-        }
+    /// The page this pass already wrote with content `digest`, if any.
+    pub(crate) fn remembered(&self, digest: [u8; 32]) -> Option<PageRef> {
+        self.memo().as_ref()?.by_content.get(&digest).copied()
     }
 
-    pub(crate) fn remember(&self, key: MemoKey, page: PageRef) {
+    pub(crate) fn remember(&self, digest: [u8; 32], page: PageRef) {
         if let Some(memo) = self.memo().as_mut() {
-            match key {
-                MemoKey::Address(at) => memo.by_address.insert(at, page),
-                MemoKey::Content(digest) => memo.by_content.insert(digest, page),
-            };
+            memo.by_content.insert(digest, page);
         }
     }
 

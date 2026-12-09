@@ -12,8 +12,8 @@ use worth_authz::{DisclosedRow, Disclosure, RowRef, RowShape};
 use worth_id::{EntityId, SchemaAspectId};
 
 use super::ReadView;
-use crate::constraints::{aspect_key, directory_key, Placement};
-use crate::rows::{Cell, RowKey, Scope};
+use crate::constraints::{aspect_key, directory_key};
+use crate::rows::{Cell, DirectoryRow, RowKey, Scope};
 use crate::Error;
 
 /// What a point lookup shows the audience.
@@ -27,7 +27,7 @@ pub(crate) enum DisclosedLookup<T> {
 #[derive(Clone, Copy)]
 pub(crate) struct Located {
     entity: EntityId,
-    placement: Placement,
+    placement: DirectoryRow,
 }
 
 impl Located {
@@ -47,10 +47,10 @@ impl Located {
 }
 
 impl ReadView {
-    fn placement(&self, entity: EntityId) -> Result<Option<Placement>, Error> {
+    fn placement(&self, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
         self.rows()
             .get(&directory_key(entity))?
-            .map(|row| Placement::decode(row.cell()))
+            .map(|row| DirectoryRow::decode(row.cell()))
             .transpose()
     }
 

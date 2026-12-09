@@ -4,8 +4,8 @@
 use worth_id::{EntityId, SchemaAspectId, Stamp};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
-use super::cell::{cell, Cell, Phase, RowVersion};
-use super::key::{RowKey, Scope};
+use super::super::cell::{cell, Cell, Phase, RowVersion};
+use super::super::key::{RowKey, Scope};
 use crate::pages::{Incoming, Outgoing, PageCodec};
 
 impl WorthBinaryValue for RowKey {

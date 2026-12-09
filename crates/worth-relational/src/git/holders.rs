@@ -10,10 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_value::PersistentNameId;
 
 use super::merge::{ConflictKind, MergeConflict, Resolutions, Side};
-use crate::naming::{
-    held_name, holder_cell, holder_key, is_lineage_row, lineage_key, LineageOp, NameHolder, Record,
-};
-use crate::rows::{Cell, Draft, RowKey, RowSpace};
+use crate::naming::{holder_key, is_lineage_row, lineage_key, LineageOp, NameHolder, Record};
+use crate::rows::{Cell, Draft, NameHolderRow, RowKey, RowSpace};
 use crate::Error;
 
 /// Brings `rows`' holder index in line with the lineage records in
@@ -46,7 +44,7 @@ pub(crate) fn reconcile_holders(
     let mut conflicts = Vec::new();
     for (index, (holder, mut names)) in claims {
         if let Some(cell) = rows.get(&index)? {
-            let staying = held_name(&cell)?;
+            let staying = NameHolderRow::decode(&cell)?.name;
             if live_on(rows, staying, holder)? {
                 names.insert(staying);
             }
@@ -59,7 +57,8 @@ pub(crate) fn reconcile_holders(
                     Side::Source => source.get(&index)?,
                 };
                 match chosen {
-                    Some(row) => Some(held_name(row.cell())?).filter(|name| names.contains(name)),
+                    Some(row) => Some(NameHolderRow::decode(row.cell())?.name)
+                        .filter(|name| names.contains(name)),
                     None => None,
                 }
             }
@@ -75,7 +74,7 @@ pub(crate) fn reconcile_holders(
         for loser in names.iter().filter(|name| **name != kept) {
             retire(rows, *loser, clock)?;
         }
-        rows.put(index, holder_cell(kept))?;
+        rows.put(index, NameHolderRow { name: kept }.cell())?;
     }
     Ok(conflicts)
 }
@@ -93,7 +92,7 @@ fn live_on(rows: &mut Draft, name: PersistentNameId, holder: NameHolder) -> Resu
 /// Clears index row `index` if it still points at `name`.
 fn release(rows: &mut Draft, index: RowKey, name: PersistentNameId) -> Result<(), Error> {
     match rows.get(&index)? {
-        Some(cell) if held_name(&cell)? == name => rows.delete(index),
+        Some(cell) if NameHolderRow::decode(&cell)?.name == name => rows.delete(index),
         _ => Ok(()),
     }
 }
@@ -118,7 +117,7 @@ pub(crate) fn held_by(
     let Some(cell) = rows.get(&index)? else {
         return Ok(None);
     };
-    let name = held_name(&cell)?;
+    let name = NameHolderRow::decode(&cell)?.name;
     Ok(live_on(rows, name, holder)?.then_some(name))
 }
 

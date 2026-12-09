@@ -8,8 +8,8 @@ use worth_id::{CommitId, EntityId, SchemaAspectId};
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::constraints::{directory_key, Placement};
-use crate::rows::{RowSpace, PRESENCE, RESERVED_CLUSTERS};
+use crate::constraints::directory_key;
+use crate::rows::{DirectoryRow, RowSpace, PRESENCE, RESERVED_CLUSTERS};
 use crate::Error;
 
 /// One visible aspect row that differs between two commits.
@@ -98,7 +98,7 @@ impl ReadView {
         }
         let placement = |rows: &RowSpace, entity| {
             rows.get(&directory_key(entity))?
-                .map(|row| Placement::decode(row.cell()))
+                .map(|row| DirectoryRow::decode(row.cell()))
                 .transpose()
         };
         let mut diffs = Vec::new();

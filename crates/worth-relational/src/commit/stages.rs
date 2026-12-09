@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 use worth_id::ScopeKey;
 
 use super::tx::Tx;
-use crate::constraints::{directory_key, Placement};
+use crate::constraints::directory_key;
 use crate::git::DurabilityPolicy;
-use crate::rows::{RowKey, Scope, SystemCluster};
+use crate::rows::{DirectoryRow, RowKey, Scope, SystemCluster};
 use crate::Error;
 
 /// One stage of a commit, in pipeline order.
@@ -65,7 +65,7 @@ pub(crate) fn discover_affected_scopes(tx: &mut Tx) -> Result<BTreeSet<ScopeKey>
     let mut related = BTreeSet::new();
     for entity in &entities {
         if let Some(cell) = tx.rows.get(&directory_key(*entity))? {
-            opened.insert(Placement::decode(&cell)?.scope);
+            opened.insert(DirectoryRow::decode(&cell)?.scope);
         }
         for range in [
             RowKey::entity_range(Scope::Branch, SystemCluster::RelationOut.id(), *entity),
@@ -79,7 +79,7 @@ pub(crate) fn discover_affected_scopes(tx: &mut Tx) -> Result<BTreeSet<ScopeKey>
     let mut scopes = BTreeSet::new();
     for entity in related {
         if let Some(cell) = tx.rows.get(&directory_key(entity))? {
-            scopes.insert(Placement::decode(&cell)?.scope);
+            scopes.insert(DirectoryRow::decode(&cell)?.scope);
         }
     }
     Ok(scopes.difference(&opened).copied().collect())

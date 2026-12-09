@@ -9,8 +9,10 @@ use sha2::{Digest, Sha256};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{encode_column, Value};
 
-use super::graph::{directory_key, locate, Placement};
-use crate::rows::{cell, Cell, Draft, RowKey, Scope, SystemCluster, PRESENCE, RESERVED_CLUSTERS};
+use super::graph::{directory_key, locate};
+use crate::rows::{
+    cell, Cell, DirectoryRow, Draft, RowKey, Scope, SystemCluster, PRESENCE, RESERVED_CLUSTERS,
+};
 use crate::schema::{Schema, UniqueDecl};
 use crate::{Error, GraphLaw};
 
@@ -26,7 +28,7 @@ fn claim_key(rule: usize, decl: &UniqueDecl, scope: u64, value: &Value) -> Resul
     Ok(RowKey::system(SystemCluster::Unique, holder, decl.aspect))
 }
 
-fn claim_scope(decl: &UniqueDecl, placement: Placement) -> u64 {
+fn claim_scope(decl: &UniqueDecl, placement: DirectoryRow) -> u64 {
     if decl.global {
         u64::MAX
     } else {
@@ -40,7 +42,7 @@ pub(crate) fn reclaim(
     schema: &Schema,
     draft: &mut Draft,
     entity: EntityId,
-    placement: Placement,
+    placement: DirectoryRow,
     aspect: SchemaAspectId,
     fields: (Option<&Cell>, Option<&Cell>),
 ) -> Result<(), Error> {
@@ -85,7 +87,7 @@ pub(crate) fn reclaim(
 
 /// One entity's fields on one aspect, at one placement: a claim to release
 /// or to take.
-type Held = (EntityId, Placement, SchemaAspectId, Option<Cell>);
+type Held = (EntityId, DirectoryRow, SchemaAspectId, Option<Cell>);
 
 /// Moves the unique claims of every entity a merge wrote from the rows as
 /// committed (the target head) to the merged rows in `draft`.
@@ -118,7 +120,7 @@ pub(crate) fn reclaim_merged(
     for (entity, keys) in written {
         let old = draft
             .get_committed(&directory_key(entity))?
-            .map(|found| Placement::decode(&found))
+            .map(|found| DirectoryRow::decode(&found))
             .transpose()?;
         let new = locate(draft, entity)?;
         if old == new {

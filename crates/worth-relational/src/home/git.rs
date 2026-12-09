@@ -8,10 +8,10 @@ use worth_value::{InlineBytes, Value};
 use super::publish::{CommitOutcome, Receipt};
 use super::Home;
 use crate::commit::{DbRoot, Move, RootDelta, Tx, MAIN};
-use crate::constraints::{fork_plane, protection_cell, protection_key, ForkGrantCeiling};
+use crate::constraints::{fork_plane, protection_key, ForkGrantCeiling};
 use crate::effects::{cancel, effect_key, reinstate, EffectRecord, EffectState};
 use crate::git::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
-use crate::rows::{cell, LoggedWrite, RowKey, SystemCluster, PRESENCE};
+use crate::rows::{cell, BranchSharingRow, LoggedWrite, RowKey, SystemCluster, PRESENCE};
 use crate::Error;
 
 fn tag_key(tag: EntityId) -> RowKey {
@@ -181,7 +181,7 @@ impl Home {
             root.reference(branch)?;
             let protection = match sharing {
                 Sharing::Private => None,
-                Sharing::Shared(protection) => Some(protection_cell(protection)),
+                Sharing::Shared(protection) => Some(BranchSharingRow::of(protection).cell()),
             };
             Ok(RootDelta::Move {
                 branch,

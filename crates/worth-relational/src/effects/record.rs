@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use worth_id::{BranchId, EntityId, HomeIncarnation, SchemaAspectId, TableId};
 use worth_value::{BlobRef, InlineBytes, Value};
 
-use crate::rows::{cell, Cell, RowKey, SystemCluster};
+use crate::rows::{Cell, EffectRow, RowKey, SystemCluster};
 use crate::Error;
 
 /// Where an effect's state machine stands.
@@ -160,53 +160,62 @@ impl EffectRecord {
     }
 
     pub(crate) fn cell(&self) -> Cell {
-        let payload = match &self.intent.payload {
-            EffectPayload::Inline(bytes) => Value::Bytes(bytes.clone()),
-            EffectPayload::Blob(blob) => Value::Blob(*blob),
-        };
-        let mut fields = vec![
-            Value::UInt(self.id),
-            Value::UInt(self.intent.destination),
-            Value::UInt(self.intent.operation),
-            payload,
-            Value::UInt(self.origin.get()),
-            Value::UInt(self.origin_clock),
-            Value::UInt(self.claims),
-            Value::Bool(self.dispatchable),
-        ];
-        fields.extend(self.state.fields().map(Value::UInt));
-        fields.push(Value::UInt(self.origin_incarnation.get()));
-        cell(fields)
+        let Self {
+            id,
+            intent:
+                EffectIntent {
+                    destination,
+                    operation,
+                    payload,
+                },
+            origin,
+            origin_clock,
+            origin_incarnation,
+            state,
+            claims,
+            dispatchable,
+        } = self;
+        EffectRow {
+            id: *id,
+            destination: *destination,
+            operation: *operation,
+            payload: payload.clone(),
+            origin: origin.get(),
+            origin_clock: *origin_clock,
+            claims: *claims,
+            dispatchable: *dispatchable,
+            state: state.fields(),
+            origin_incarnation: origin_incarnation.get(),
+        }
+        .cell()
     }
 
-    pub(crate) fn decode(cell: &Cell) -> Result<Self, Error> {
-        let corrupt = Error::Corrupt("effect ledger row");
-        let uint = |at: usize| match cell.get(at) {
-            Some(Value::UInt(value)) => Ok(*value),
-            _ => Err(corrupt.clone()),
-        };
-        let payload = match cell.get(3) {
-            Some(Value::Bytes(bytes)) => EffectPayload::Inline(bytes.clone()),
-            Some(Value::Blob(blob)) => EffectPayload::Blob(*blob),
-            _ => return Err(corrupt.clone()),
-        };
-        let dispatchable = match cell.get(7) {
-            Some(Value::Bool(flag)) => *flag,
-            _ => return Err(corrupt.clone()),
-        };
+    pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
+        let EffectRow {
+            id,
+            destination,
+            operation,
+            payload,
+            origin,
+            origin_clock,
+            claims,
+            dispatchable,
+            state,
+            origin_incarnation,
+        } = EffectRow::decode(fields)?;
         Ok(Self {
-            id: uint(0)?,
+            id,
             intent: EffectIntent {
-                destination: uint(1)?,
-                operation: uint(2)?,
+                destination,
+                operation,
                 payload,
             },
-            origin: BranchId::new(uint(4)?),
-            origin_clock: uint(5)?,
-            origin_incarnation: HomeIncarnation::new(uint(12)?),
-            claims: uint(6)?,
+            origin: BranchId::new(origin),
+            origin_clock,
+            origin_incarnation: HomeIncarnation::new(origin_incarnation),
+            claims,
             dispatchable,
-            state: EffectState::from_fields([uint(8)?, uint(9)?, uint(10)?, uint(11)?])?,
+            state: EffectState::from_fields(state)?,
         })
     }
 }

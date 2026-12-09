@@ -4,8 +4,8 @@
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
 
-use super::graph::{aspect_key, Placement};
-use crate::rows::Draft;
+use super::graph::aspect_key;
+use crate::rows::{DirectoryRow, Draft};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -50,7 +50,7 @@ pub(crate) fn check_entity(
     schema: &Schema,
     draft: &mut Draft,
     entity: EntityId,
-    placement: Placement,
+    placement: DirectoryRow,
 ) -> Result<(), Error> {
     for group in schema.one_of() {
         let mut present = 0;

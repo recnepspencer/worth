@@ -592,12 +592,137 @@ class Guard:
 
 def main() -> int:
     guard = Guard()
+    check_rows_and_capabilities(guard)
     status = guard.run()
     if "--table" in sys.argv[1:]:
         guard.table()
     if "--blast-radius" in sys.argv[1:]:
         status |= guard.blast_radius()
     return status
+
+
+
+# -- typed rows, sealed security structs and capability proofs ---------------
+# Each rule runs on sanitized source, so prose and literals may name what code
+# may not do. Rule A keeps worth-relational's positional row layouts inside
+# its codec module; rule B keeps every security field of the designated
+# structs named at each destructuring; rule C keeps capability proofs minted
+# by their issuer, at its own clock; rule D bans pointer-address identity,
+# which a freed and reallocated object silently inherits.
+
+RELATIONAL_SRC = ROOT / "crates/worth-relational/src"
+ROW_CODEC = RELATIONAL_SRC / "rows/codec"
+RAW_CELL = re.compile(r"\.cell\(\)\s*(?:\.get\s*\(|\[)")
+SEALED_STRUCTS = ("GrantRow", "BranchSharingRow", "DirectoryRow", "FreshAuthProof")
+CAPABILITY = re.compile(r"^(?:(?:Result|Option)\s*<\s*)?(?:\w+\s*::\s*)*(\w+(?:Proof|Receipt|Token))\b")
+BORROWED_TRAIT = re.compile(r"&\s*(?:'\w+\s+)?(?:mut\s+)?(?:impl|dyn)\b")
+CALLER_CLOCK = re.compile(r":.*\b(?:Instant|Timestamp)\b", re.S)
+# TODO(PR #1126): drop once `FreshAuthProof::issue` moves onto
+# `&self` of `FreshAuthIssuer` and stops taking the caller's `issued_at`.
+CAPABILITY_EXEMPT = {("worth-authz", "src/reauth/proof.rs", "issue")}
+ADDRESS_IDENTITY = re.compile(
+    r"\b(?:Arc|Rc)\s*::\s*as_ptr\b|\bptr\s*::\s*(?:addr_eq|from_ref|from_mut)\b"
+    r"|\bas\s+\*\s*(?:const|mut)\b")
+# Existing uses, each pinned to its count: the two worth-expr keys hold the
+# keyed `Arc` alive in the same map or list, so no address is reused while
+# keyed; worth-ptree prints an address in `Debug` only.
+ADDRESS_ALLOWED = {
+    "crates/worth-expr/src/evaluation/paths.rs": 1,
+    "crates/worth-expr/src/evaluation/compile.rs": 1,
+    "crates/worth-ptree/src/store.rs": 1,
+}
+
+
+def impl_owners(code: str) -> list[tuple[int, int, str]]:
+    """Every impl block's span and the type it implements for."""
+    owners = []
+    for m in re.finditer(r"\bimpl\b", code):
+        k = m.end()
+        while k < len(code) and code[k].isspace():
+            k += 1
+        if code.startswith("<", k):
+            k = angle_end(code, k) + 1
+        brace, semi = code.find("{", k), code.find(";", k)
+        if brace < 0 or 0 <= semi < brace:
+            continue
+        target = re.split(r"\bfor\b", re.split(r"\bwhere\b", code[k:brace])[0])[-1]
+        name = re.search(r"(\w+)\s*(?:<.*)?$", target.strip(), re.S)
+        owners.append((brace, matching(code, brace), name.group(1) if name else ""))
+    return owners
+
+
+def check_raw_cells(guard: Guard) -> None:
+    for path in sorted(RELATIONAL_SRC.rglob("*.rs")):
+        if ROW_CODEC in path.parents:
+            continue
+        code = sanitize(path.read_text())
+        for m in RAW_CELL.finditer(code):
+            guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
+                        "raw positional system-row access (`.cell().get(` / `.cell()[`); "
+                        "decode the typed row in worth-relational/src/rows/codec/")
+
+
+def check_sealed_structs(guard: Guard, code: str, rel: str) -> None:
+    for m in re.finditer(r"\b(" + "|".join(SEALED_STRUCTS) + r")\s*\{", code):
+        before = code[max(0, m.start() - 48):m.start()]
+        if re.search(r"(?:\b(?:struct|enum|impl|for|trait)|->)\s*$", before):
+            continue
+        brace = m.end() - 1
+        if any(part.startswith("..") for part in split_top(code[brace + 1:matching(code, brace)])):
+            guard.error(f"{rel}:{line_of(code, m.start())}",
+                        f"`{m.group(1)} {{ .. }}` hides fields; name every field so a new "
+                        "security field is a compile error here")
+
+
+def check_capabilities(guard: Guard, name: str, crate: pathlib.Path, path: pathlib.Path, code: str) -> None:
+    owners = impl_owners(code)
+    local = str(path.relative_to(crate))
+    for m in re.finditer(r"\bpub\s+(?:(?:const|async|unsafe)\s+)*fn\s+(?P<name>\w+)", code):
+        try:
+            fn = Fn(code, m)
+        except ValueError:
+            continue
+        close = matching(code, code.index("(", m.end()), "(", ")")
+        end = fn.body[0] if fn.body else code.find(";", close)
+        signature = re.split(r"\bwhere\b", code[close + 1:end])[0]
+        if "->" not in signature:
+            continue
+        owner = next((ty for a, b, ty in owners if a < m.start() < b), "")
+        returned = re.sub(r"\bSelf\b", owner, signature.split("->", 1)[1].strip())
+        capability = CAPABILITY.match(returned)
+        if not capability or (name, local, fn.name) in CAPABILITY_EXEMPT:
+            continue
+        where = f"{guard.rel(path)}:{line_of(code, m.start('name'))}"
+        receiverless = len(fn.args) == len(fn.params)
+        if receiverless and any(BORROWED_TRAIT.search(arg) for arg in fn.args):
+            guard.error(where, f"`{fn.name}` mints `{capability.group(1)}` from a borrowed trait argument "
+                               "without a receiver; mint it on its issuer's `&self`")
+        if fn.name in ("issue", "mint") and any(CALLER_CLOCK.search(arg) for arg in fn.args):
+            guard.error(where, f"`{fn.name}` mints `{capability.group(1)}` at a caller-supplied instant; "
+                               "the issuer reads its own clock")
+
+
+def check_address_identity(guard: Guard, path: pathlib.Path, code: str) -> None:
+    rel = guard.rel(path)
+    found = [m.start() for m in ADDRESS_IDENTITY.finditer(code)]
+    if len(found) <= ADDRESS_ALLOWED.get(rel, 0):
+        return
+    for offset in found:
+        guard.error(f"{rel}:{line_of(code, offset)}",
+                    "pointer-address identity is banned: a freed object's address names the next "
+                    "one allocated there; key by content or an owned id")
+
+
+def check_rows_and_capabilities(guard: Guard) -> None:
+    check_raw_cells(guard)
+    for crate in sorted((ROOT / "crates").iterdir()):
+        if crate.name not in CORE or not (crate / "src").is_dir():
+            continue
+        for path in sorted((crate / "src").rglob("*.rs")):
+            code = sanitize(path.read_text())
+            check_sealed_structs(guard, code, guard.rel(path))
+            check_capabilities(guard, crate.name, crate, path, code)
+            check_address_identity(guard, path, code)
 
 
 if __name__ == "__main__":

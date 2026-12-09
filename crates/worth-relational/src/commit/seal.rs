@@ -1,6 +1,7 @@
 //! Sealing a transaction off the writer lock: required derived outputs are
 //! settled on the branch head's long-lived signal graph (in parallel, in a
-//! deterministic order), the laws are checked once more, and the delta,
+//! deterministic order), the laws are checked once more, the final writes
+//! pass the referential-integrity gate, and the delta,
 //! its candidate head (with the settled graph) and its read sets are
 //! frozen into a [`Prepared`] commit the fence admits without re-running
 //! the action.
@@ -79,7 +80,8 @@ pub(crate) fn seal(
     settle_postures(&tx.postures, &mut tx.rows)?;
     let authorized = authorize(&mut tx)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
-    let (settled, (writes, home)) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
+    let (settled, checked) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
+    let (writes, home) = checked.into_writes();
     let (state, report, settled) = match settled {
         Some((state, report, targets)) => (Some(state), report, targets),
         None => (None, DerivedReport::default(), BTreeSet::new()),

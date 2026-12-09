@@ -11,7 +11,7 @@ use worth_value::{
 
 use super::body::{read_body, write_body};
 use super::codec::{Incoming, Outgoing, PageCodec};
-use super::{MemoKey, Pages};
+use super::Pages;
 use crate::Error;
 
 const LEAF: u8 = 0;
@@ -61,8 +61,8 @@ where
 }
 
 /// Writes `node`, whose children are all persisted, and answers its page.
-/// Within a checkpoint a leaf already written or a branch with the same
-/// content answers the page it already has.
+/// Within a checkpoint a node with the same content as one already
+/// written answers the page it already has.
 pub(super) fn persist<K, V, S>(
     pages: &Pages,
     node: &Node<K, V, S, PageRef>,
@@ -72,11 +72,6 @@ where
     V: PageCodec,
     S: PageCodec,
 {
-    let leaf = matches!(node.body(), NodeBody::Leaf(_))
-        .then(|| MemoKey::Address(std::ptr::from_ref(node) as usize));
-    if let Some(page) = leaf.and_then(|key| pages.remembered(key)) {
-        return Ok(page);
-    }
     let mut out = Outgoing::new(pages);
     let wire = match node.body() {
         NodeBody::Leaf(entries) => NodeWire::Leaf(
@@ -102,7 +97,7 @@ where
     };
     let body = encode_column(&wire)?.into_vec();
     let links = out.into_links();
-    let key = leaf.unwrap_or_else(|| MemoKey::Content(digest(&body, &links)));
+    let key = digest(&body, &links);
     if let Some(page) = pages.remembered(key) {
         return Ok(page);
     }

@@ -19,10 +19,10 @@ use worth_value::Value;
 
 use super::Home;
 use crate::commit::DbRoot;
-use crate::constraints::{directory_key, Facts, Placement};
+use crate::constraints::{directory_key, Facts};
 use crate::git::CommitNode;
 use crate::indexes::InversePredicates;
-use crate::rows::{RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS};
+use crate::rows::{DirectoryRow, RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS};
 use crate::Error;
 
 /// The rows of one commit an audience can observe.
@@ -101,7 +101,10 @@ impl Live {
                 .range((change.key.aspect(), 0)..=(change.key.aspect(), usize::MAX))
             {
                 let values = [
-                    int_at(change.before.as_ref().map(|row| &row.cell()[..]), *field),
+                    int_at(
+                        change.before.as_ref().map(|row| row.cell().as_ref()),
+                        *field,
+                    ),
                     int_at(change.after.as_deref(), *field),
                 ];
                 let mut hit: Vec<u64> = values
@@ -323,7 +326,10 @@ impl Home {
                     Some(cell) => disclosure.project(reference, &shape, cell),
                     None => Ok(None),
                 };
-                let was = seen(&before, change.before.as_ref().map(|row| &row.cell()[..]))?;
+                let was = seen(
+                    &before,
+                    change.before.as_ref().map(|row| row.cell().as_ref()),
+                )?;
                 let now = seen(&after, change.after.as_deref())?;
                 if !range.holds(was.as_ref()) && !range.holds(now.as_ref()) {
                     continue;
@@ -339,7 +345,7 @@ type LiveFacts<'a> = Facts<'a, RowSpace, RowSpace>;
 
 fn scope_of(rows: &RowSpace, entity: EntityId) -> Result<Option<worth_id::ScopeKey>, Error> {
     rows.get(&directory_key(entity))?
-        .map(|row| Placement::decode(row.cell()).map(|found| found.scope))
+        .map(|row| DirectoryRow::decode(row.cell()).map(|found| found.scope))
         .transpose()
 }
 

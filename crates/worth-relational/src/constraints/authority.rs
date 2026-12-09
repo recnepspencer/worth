@@ -12,12 +12,15 @@ use worth_authz::{
     PrincipalStatus, RelationKind, Rights,
 };
 use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
-use worth_value::{Timestamp, Value};
+use worth_value::Value;
 
-use super::branch_plane::{protection_key, protection_of};
-use super::graph::{directory_key, out_range, Placement};
+use super::branch_plane::protection_key;
+use super::graph::{directory_key, out_range};
 use crate::git::Sharing;
-use crate::rows::{cell, Cell, RowKey, RowRead, Scope, SystemCluster, NO_ITEM, PRESENCE};
+use crate::rows::{
+    BranchSharingRow, Cell, DirectoryRow, GrantRow, PrincipalRow, RowKey, RowRead, Scope,
+    SystemCluster, NO_ITEM, PRESENCE,
+};
 use crate::Error;
 
 /// Stand-in entity ids for scope and branch grant targets.
@@ -93,54 +96,73 @@ fn rights_of(builtin: u64, custom: u64) -> Rights {
     Rights::of(&abilities)
 }
 
-fn instant(at: Option<Timestamp>) -> Value {
-    at.map_or(Value::Bool(false), Value::Timestamp)
-}
-
-/// A grant row: id, subject, built-in rights, allow, expiry, custom
-/// rights, start, parent grant and delegability.
+/// A grant as its row.
 pub(crate) fn grant_cell(grant: &Grant) -> Cell {
     let (builtin, custom) = rights_masks(grant.rights());
-    cell(vec![
-        Value::Entity(grant.id()),
-        Value::Entity(grant.subject()),
-        Value::UInt(builtin),
-        Value::Bool(grant.effect() == GrantEffect::Allow),
-        instant(grant.expires_at()),
-        Value::UInt(custom),
-        instant(grant.valid_from()),
-        grant
-            .parent_grant()
-            .map_or(Value::Bool(false), Value::Entity),
-        Value::Bool(grant.is_delegable()),
-    ])
+    GrantRow {
+        id: grant.id(),
+        subject: grant.subject(),
+        builtin,
+        allow: grant.effect() == GrantEffect::Allow,
+        expires_at: grant.expires_at(),
+        custom,
+        valid_from: grant.valid_from(),
+        parent: grant.parent_grant(),
+        delegable: grant.is_delegable(),
+    }
+    .cell()
 }
 
+/// The grant on `target` a grant row holds, every field of it.
 pub(crate) fn decode_grant(target: GrantTarget, fields: &[Value]) -> Result<Grant, Error> {
-    let [Value::Entity(id), Value::Entity(subject), Value::UInt(builtin), Value::Bool(allow), expiry, Value::UInt(custom), start, parent, Value::Bool(delegable)] =
-        fields
-    else {
-        return Err(Error::Corrupt("grant row"));
-    };
-    let rights = rights_of(*builtin, *custom);
-    let mut grant = if *allow {
-        Grant::allow(*id, *subject, rights, target)
+    let GrantRow {
+        id,
+        subject,
+        builtin,
+        allow,
+        expires_at,
+        custom,
+        valid_from,
+        parent,
+        delegable,
+    } = GrantRow::decode(fields)?;
+    let rights = rights_of(builtin, custom);
+    let mut grant = if allow {
+        Grant::allow(id, subject, rights, target)
     } else {
-        Grant::deny(*id, *subject, rights, target)
+        Grant::deny(id, subject, rights, target)
     };
-    if let Value::Timestamp(at) = expiry {
-        grant = grant.expiring_at(*at);
+    if let Some(at) = expires_at {
+        grant = grant.expiring_at(at);
     }
-    if let Value::Timestamp(at) = start {
-        grant = grant.starting_at(*at);
+    if let Some(at) = valid_from {
+        grant = grant.starting_at(at);
     }
-    if let Value::Entity(parent) = parent {
-        grant = grant.delegated_from(*parent);
+    if let Some(parent) = parent {
+        grant = grant.delegated_from(parent);
     }
-    if *delegable {
+    if delegable {
         grant = grant.delegable();
     }
     Ok(grant)
+}
+
+/// Whether a grant row is a readable allow; any other row may deny.
+fn readable_allow(fields: &[Value]) -> bool {
+    match GrantRow::decode(fields) {
+        Ok(GrantRow {
+            id: _,
+            subject: _,
+            builtin: _,
+            allow,
+            expires_at: _,
+            custom: _,
+            valid_from: _,
+            parent: _,
+            delegable: _,
+        }) => allow,
+        Err(_) => false,
+    }
 }
 
 /// The facts of one branch: home rows `H` and branch rows `B`.
@@ -186,8 +208,8 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
     pub(crate) fn protection(&self, branch: BranchId, sharing: Sharing) -> BranchProtection {
         match self.noted(self.home.row(&protection_key(branch))) {
             Some(fields) => self
-                .noted(protection_of(&fields).map(Some))
-                .unwrap_or(FULLY),
+                .noted(BranchSharingRow::decode(&fields).map(Some))
+                .map_or(FULLY, BranchSharingRow::protection),
             None => match sharing {
                 Sharing::Private => BranchProtection::open(),
                 Sharing::Shared(protection) => protection,
@@ -206,7 +228,7 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
             let range = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
             let mut denied = BTreeSet::new();
             let read = self.home.rows(&range, &mut |key, fields| {
-                if key.aspect() == ENTITY_TARGET && fields.get(3) != Some(&Value::Bool(true)) {
+                if key.aspect() == ENTITY_TARGET && !readable_allow(fields) {
                     denied.insert(key.entity());
                 }
             });
@@ -241,7 +263,7 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
             return Ok(Reach::Everywhere);
         }
         Ok(match self.branch.row(&directory_key(entity))? {
-            Some(cell) => Reach::Partition(Placement::decode(&cell)?.scope),
+            Some(cell) => Reach::Partition(DirectoryRow::decode(&cell)?.scope),
             None => Reach::Nowhere,
         })
     }
@@ -264,9 +286,9 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
     fn principal_status(&self, principal: EntityId) -> PrincipalStatus {
         match self
             .noted(self.home.row(&principal_key(principal)))
-            .as_deref()
+            .map(|fields| PrincipalRow::decode(&fields))
         {
-            Some([Value::Bool(true)]) => PrincipalStatus::Active,
+            Some(Ok(PrincipalRow { active: true })) => PrincipalStatus::Active,
             Some(_) => PrincipalStatus::Suspended,
             None => PrincipalStatus::Unknown,
         }
@@ -321,5 +343,5 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
 
 /// A principal's status row.
 pub(crate) fn principal_cell(active: bool) -> Cell {
-    cell(vec![Value::Bool(active)])
+    PrincipalRow { active }.cell()
 }

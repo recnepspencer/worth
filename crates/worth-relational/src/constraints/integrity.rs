@@ -1,0 +1,227 @@
+//! Referential integrity: what every committed branch keeps, whichever
+//! operation wrote it — an action, a merge or a replay. It is checked
+//! once per commit, after its last write, over the rows the commit
+//! changes, and reads through the draft so the fence re-proves every
+//! fact it relied on before the commit lands on a moved head:
+//!
+//! - an application row (authored or derived) lies in the cluster its
+//!   entity's directory row places it in, and a directory row that goes
+//!   or moves leaves no row behind;
+//! - an edge's two halves stand or fall together, each on placed
+//!   endpoints (a record reference's target is a home record);
+//! - a holder that goes takes its live name with it, and in a merged or
+//!   replayed commit every live name it writes, through its lineage
+//!   record or its holder index, names a holder that stands. An action
+//!   may name a holder its branch has not placed (a lineage may predate
+//!   its holder), so that rule binds the rows a three-way merge chose.
+
+use worth_id::EntityId;
+
+use super::graph::{all_edges, in_key, locate, out_key, Edge, RECORD_REFERENCE};
+use crate::git::{held_by, CommitKind};
+use crate::naming::{NameHolder, Record, RelationEdge};
+use crate::rows::{
+    Cell, DirectoryRow, Draft, RowChange, RowKey, Scope, SystemCluster, NO_ITEM, RESERVED_CLUSTERS,
+};
+use crate::Error;
+
+/// Where a commit's rows came from, which decides the name rules they
+/// answer to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Origin {
+    /// Written by an action through the transaction's own operations.
+    Action,
+    /// Chosen by a three-way merge: a merge, replay or adoption.
+    Merged,
+}
+
+impl Origin {
+    pub(crate) fn of(kind: CommitKind) -> Self {
+        match kind {
+            CommitKind::Root | CommitKind::User | CommitKind::ProgramTransition => Self::Action,
+            CommitKind::Merge
+            | CommitKind::GestureAdopt
+            | CommitKind::Revert
+            | CommitKind::CherryPick => Self::Merged,
+        }
+    }
+}
+
+fn dangling(entity: EntityId, what: &'static str) -> Error {
+    Error::DanglingReference { entity, what }
+}
+
+/// Refuses `changes` when they leave the draft referring to something it
+/// no longer has.
+pub(crate) fn check_referential_integrity(
+    draft: &mut Draft,
+    changes: &[RowChange],
+    origin: Origin,
+) -> Result<(), Error> {
+    let merged = origin == Origin::Merged;
+    for change in changes
+        .iter()
+        .filter(|change| change.key.scope() == Scope::Branch)
+    {
+        let (key, after) = (&change.key, change.after.as_ref());
+        if key.cluster() < RESERVED_CLUSTERS {
+            if after.is_some() {
+                placed_in(draft, key)?;
+            }
+            continue;
+        }
+        match (SystemCluster::of(key.cluster()), after) {
+            (Some(SystemCluster::Directory), _) => {
+                let before = change.before.as_ref().map(|row| row.cell());
+                directory(draft, key.entity(), (before, after))?;
+            }
+            (Some(SystemCluster::RelationOut | SystemCluster::RelationIn), _) => {
+                if let Some(edge) = Edge::from_row(key) {
+                    half_edge(draft, edge, after.is_some())?;
+                }
+            }
+            (Some(SystemCluster::Names), Some(cell)) if merged => lineage(draft, cell)?,
+            (Some(SystemCluster::NameHolders), Some(_)) if merged => {
+                indexed(draft, NameHolder::Entity(key.entity()))?;
+            }
+            (Some(SystemCluster::EdgeNames), Some(_)) if merged => {
+                let edge = RelationEdge::new(key.aspect().get(), key.entity(), key.item());
+                indexed(draft, NameHolder::Relation(edge))?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// An application row's entity is placed in the row's cluster.
+fn placed_in(draft: &mut Draft, key: &RowKey) -> Result<(), Error> {
+    match locate(draft, key.entity())? {
+        Some(DirectoryRow { cluster, scope: _ }) if cluster == key.cluster() => Ok(()),
+        Some(_) => Err(dangling(key.entity(), "a row outside its entity's cluster")),
+        None => Err(dangling(
+            key.entity(),
+            "a row of an entity without a directory row",
+        )),
+    }
+}
+
+/// A directory row that goes takes every row, edge and live name of its
+/// entity with it; one that moves leaves no row in the cluster it left.
+fn directory(
+    draft: &mut Draft,
+    entity: EntityId,
+    (before, after): (Option<&Cell>, Option<&Cell>),
+) -> Result<(), Error> {
+    let Some(before) = before else {
+        return Ok(());
+    };
+    let DirectoryRow { cluster, scope: _ } = DirectoryRow::decode(before)?;
+    let moved_to = after.map(|cell| DirectoryRow::decode(cell)).transpose()?;
+    if moved_to.is_some_and(
+        |DirectoryRow {
+             cluster: now,
+             scope: _,
+         }| now == cluster,
+    ) {
+        return Ok(());
+    }
+    let left = RowKey::entity_range(Scope::Branch, cluster, entity);
+    if draft.count(&left)? > 0 {
+        return Err(dangling(entity, "a row left behind by its entity"));
+    }
+    if moved_to.is_some() {
+        return Ok(());
+    }
+    for range in all_edges(entity) {
+        if draft.count(&range)? > 0 {
+            return Err(dangling(entity, "an edge on a deleted entity"));
+        }
+    }
+    if held_by(draft, NameHolder::Entity(entity))?.is_some() {
+        return Err(dangling(entity, "a live name on a deleted entity"));
+    }
+    Ok(())
+}
+
+/// An edge half stands with its twin on placed endpoints, or falls with
+/// its twin and the live name it held.
+fn half_edge(draft: &mut Draft, edge: Edge, present: bool) -> Result<(), Error> {
+    let Edge { kind, from, to } = edge;
+    let both = [out_key(from, kind, to), in_key(from, kind, to)];
+    let mut standing = 0;
+    for half in &both {
+        standing += usize::from(draft.contains(half)?);
+    }
+    if present {
+        if standing != both.len() {
+            return Err(dangling(from, "a half edge"));
+        }
+        let endpoints: &[EntityId] = if kind == RECORD_REFERENCE {
+            &[from]
+        } else {
+            &[from, to]
+        };
+        for endpoint in endpoints {
+            if locate(draft, *endpoint)?.is_none() {
+                return Err(dangling(*endpoint, "an edge on a deleted entity"));
+            }
+        }
+        return Ok(());
+    }
+    if standing != 0 {
+        return Err(dangling(from, "a half edge"));
+    }
+    let holder = NameHolder::Relation(RelationEdge::new(kind, from, to));
+    if held_by(draft, holder)?.is_some() {
+        return Err(dangling(from, "a live name on a removed edge"));
+    }
+    Ok(())
+}
+
+/// A live lineage record names a holder that stands.
+fn lineage(draft: &mut Draft, cell: &Cell) -> Result<(), Error> {
+    let record = Record::decode(cell)?;
+    if record.live && !stands(draft, record.holder)? {
+        return Err(dangling(
+            first(record.holder),
+            "a live name on a holder that is gone",
+        ));
+    }
+    Ok(())
+}
+
+/// A holder-index row that resolves to a live name sits on a holder that
+/// stands.
+fn indexed(draft: &mut Draft, holder: NameHolder) -> Result<(), Error> {
+    if held_by(draft, holder)?.is_some() && !stands(draft, holder)? {
+        return Err(dangling(
+            first(holder),
+            "a holder index row on a holder that is gone",
+        ));
+    }
+    Ok(())
+}
+
+/// The entity a refusal about `holder` names: its first entity.
+fn first(holder: NameHolder) -> EntityId {
+    match holder {
+        NameHolder::Entity(entity) => entity,
+        NameHolder::Relation(edge) => edge.from(),
+        NameHolder::Group => NO_ITEM,
+    }
+}
+
+/// Whether `holder` stands on `draft`: a placed entity, or an edge whose
+/// forward row and both endpoints remain.
+pub(crate) fn stands(draft: &mut Draft, holder: NameHolder) -> Result<bool, Error> {
+    Ok(match holder {
+        NameHolder::Entity(entity) => locate(draft, entity)?.is_some(),
+        NameHolder::Relation(edge) => {
+            draft.contains(&out_key(edge.from(), edge.relation(), edge.to()))?
+                && locate(draft, edge.from())?.is_some()
+                && locate(draft, edge.to())?.is_some()
+        }
+        NameHolder::Group => true,
+    })
+}

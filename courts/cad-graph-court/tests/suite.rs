@@ -1,6 +1,7 @@
 //! Tier-2 courts of worth-relational.
 
 mod suite {
+    mod checkpointed_derived_parts;
     mod close_under_publication;
     mod commit_pipeline;
     mod concurrent_branches;
