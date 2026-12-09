@@ -3,7 +3,8 @@
 use worth_id::EntityId;
 use worth_value::Timestamp;
 
-use super::{FreshAuthProof, IntentDigest};
+use super::issuer::IssuerId;
+use super::{FreshAuthIssuer, FreshAuthProof, IntentDigest};
 use crate::facts::{GrantTarget, Rights, RowRef};
 use crate::rebac::{Access, Decision, DenialReason};
 use crate::Error;
@@ -30,9 +31,12 @@ impl AuthChallenge {
 /// Why a proof is not issued, or does not satisfy a challenge.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum FreshAuthRefusal {
-    /// The authenticator did not verify the presented credential; no proof
-    /// is issued.
+    /// The authenticator did not verify the presented credential for the
+    /// request; no proof is issued.
     NotAuthenticated,
+    /// The proof was minted by an issuer the policy does not trust, or the
+    /// policy trusts none yet.
+    UntrustedIssuer,
     /// Another principal authenticated.
     WrongPrincipal,
     /// The authentication was for another intent.
@@ -74,12 +78,16 @@ pub enum FreshAuthDecision {
     Denied(DenialReason),
 }
 
-/// How fresh, and how reusable, a re-authentication must be. Time is an
-/// explicit input: nothing here reads a clock.
+/// How fresh, and how reusable, a re-authentication must be, and which
+/// issuer's proofs count. A declared policy trusts no issuer and refuses
+/// every proof until the installation binds it to its issuer with
+/// [`trusting`](Self::trusting). Time is an explicit input: nothing here
+/// reads a clock.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct AuthChallengePolicy {
     max_age_micros: u64,
     single_use: bool,
+    trusted: Option<IssuerId>,
 }
 
 impl AuthChallengePolicy {
@@ -89,7 +97,15 @@ impl AuthChallengePolicy {
         Self {
             max_age_micros,
             single_use: false,
+            trusted: None,
         }
+    }
+
+    /// The same policy, admitting only proofs `issuer` minted.
+    #[must_use]
+    pub const fn trusting<A>(mut self, issuer: &FreshAuthIssuer<A>) -> Self {
+        self.trusted = Some(issuer.id());
+        self
     }
 
     /// Each proof satisfies one challenge only.
@@ -99,8 +115,9 @@ impl AuthChallengePolicy {
         self
     }
 
-    /// Admits `proof` for `challenge` at `at`, refusing a proof bound to
-    /// another principal, intent or subject, a stale or future one, and,
+    /// Admits `proof` for `challenge` at `at`, refusing a proof from an
+    /// issuer the policy does not trust, one bound to another principal,
+    /// intent or subject, a stale or future one, and,
     /// under a single-use policy, one whose nonce `spent` reports retired.
     pub fn admit(
         &self,
@@ -164,7 +181,8 @@ impl AuthChallengePolicy {
         })
     }
 
-    /// Checks the proof's bindings, then its age, then its use.
+    /// Checks the proof's issuer, then its bindings, then its age, then its
+    /// use.
     fn check(
         &self,
         proof: &FreshAuthProof,
@@ -173,7 +191,9 @@ impl AuthChallengePolicy {
     ) -> Result<FreshAuthAdmission, FreshAuthRefusal> {
         let age =
             i128::from(binding.at.unix_micros()) - i128::from(proof.issued_at().unix_micros());
-        if proof.principal() != binding.principal {
+        if self.trusted != Some(proof.issuer()) {
+            Err(FreshAuthRefusal::UntrustedIssuer)
+        } else if proof.principal() != binding.principal {
             Err(FreshAuthRefusal::WrongPrincipal)
         } else if proof.intent() != binding.intent {
             Err(FreshAuthRefusal::WrongIntent)

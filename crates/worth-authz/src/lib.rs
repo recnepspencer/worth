@@ -15,8 +15,10 @@
 //! the [`ReleaseFence`] read only disclosed rows. [`BranchAuthorization`]
 //! governs writes, merges, forks and deletes under [`BranchProtection`],
 //! separation of duty compares positively recorded actors, and an
-//! [`AuthChallengePolicy`] admits purpose-bound [`FreshAuthProof`]s that only
-//! the environment's [`FreshAuthenticator`] issues. Each field's disclosure is
+//! [`AuthChallengePolicy`] admits purpose-bound [`FreshAuthProof`]s only from
+//! the [`FreshAuthIssuer`] it trusts, which mints them only for a request
+//! its [`FreshAuthenticator`] verified. Each field's disclosure, for
+//! projection and optional presence alike, is
 //! one [`FieldAccess`] decision. Denials
 //! are existence-blind: an audience without baseline rights hears only
 //! [`DenialReason::NotGranted`], and a withheld optional field is a
@@ -83,8 +85,9 @@ pub use ranking::{
     ScopedCorpus, TextDocument,
 };
 pub use reauth::{
-    AuthChallenge, AuthChallengePolicy, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof,
-    FreshAuthRefusal, FreshAuthenticator, IntentDigest,
+    AuthChallenge, AuthChallengePolicy, AuthenticatedEvent, FreshAuthAdmission, FreshAuthDecision,
+    FreshAuthIssuer, FreshAuthProof, FreshAuthRefusal, FreshAuthRequest, FreshAuthenticator,
+    IntentDigest,
 };
 pub use rebac::{
     Access, Audience, Authorizer, Decision, DelegationFault, DenialReason, PartitionAccess,

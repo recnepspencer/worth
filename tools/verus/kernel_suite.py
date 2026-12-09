@@ -253,9 +253,11 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("authz: a revealable secret's field access observed as plain", "authz", "field.rs",
      "} else if bits.revealable {\n            FieldAccess::Revealable", "} else if false {\n            FieldAccess::Revealable"),
     ("authz: a sealed secret projected as revealable", "authz", "field.rs",
-     "} else if bits.revealable && !bits.sealed {", "} else if bits.disclosed {"),
+     "} else if matches!(access, FieldAccess::Revealable) {", "} else if !matches!(access, FieldAccess::Withheld) {"),
     ("authz: an undisclosed field projected", "authz", "field.rs",
-     "if !bits.disclosed {\n            FieldView::Withheld", "if false {\n            FieldView::Withheld"),
+     "if matches!(access, FieldAccess::Withheld) {\n            FieldView::Withheld", "if false {\n            FieldView::Withheld"),
+    ("authz: a field not observed projected as its plain value", "authz", "field.rs",
+     "} else if matches!(access, FieldAccess::Observed) {\n            FieldView::Plain", "} else if true {\n            FieldView::Plain"),
     ("authz: a secret field's plain value projected as a secret", "authz", "field.rs",
      "if !sealed_value {\n                FieldView::Unsealed", "if false {\n                FieldView::Unsealed"),
 ]
