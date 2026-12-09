@@ -11,6 +11,7 @@
 mod policy;
 mod record;
 mod table;
+mod transfer;
 
 pub use policy::{AsyncPolicy, AttemptId, Backoff, RetryPolicy, Supersede};
 pub use record::Phase;

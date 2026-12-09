@@ -1,6 +1,6 @@
 //! Atomic batches: every write of one commit, applied together under one
 //! stamp. Writes are inputs, row snapshots with the keys they changed, the
-//! clock, and the ends of async attempts.
+//! clock, the ends of async attempts, and nodes leaving the graph.
 
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
@@ -34,6 +34,7 @@ where
     pub(crate) clock: Option<Tick>,
     pub(crate) completions: Vec<(NodeId, AttemptId, Completion<V>)>,
     pub(crate) restores: Vec<ObligationParts<V>>,
+    pub(crate) removals: Vec<NodeId>,
 }
 
 /// A source's rows as of a commit, and the keys the commit changed.
@@ -60,6 +61,7 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Batch<K, V, R, N> {
             clock: None,
             completions: Vec::new(),
             restores: Vec::new(),
+            removals: Vec::new(),
         }
     }
 
@@ -109,11 +111,27 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Batch<K, V, R, N> {
         self
     }
 
+    /// Removes `node` from the graph once every other write of the batch
+    /// is applied. It stops reading anything and its obligation ends,
+    /// cancelling an attempt the host was told to start. Every node whose
+    /// last evaluation read it is invalidated and recomputes when next
+    /// settled, so a reader that still reads it then is refused with
+    /// [`Error::UnknownNode`](crate::Error::UnknownNode). Its id is refused
+    /// from then on, and its slot may be reused by a later node under a new
+    /// id. Only the graph committing the batch changes: a fork keeps the
+    /// node. The commit is refused unless `node` is in the graph, and a
+    /// node removed twice in one batch is unknown the second time.
+    pub fn remove(&mut self, node: NodeId) -> &mut Self {
+        self.removals.push(node);
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
         self.inputs.is_empty()
             && self.rows.is_empty()
             && self.clock.is_none()
             && self.completions.is_empty()
             && self.restores.is_empty()
+            && self.removals.is_empty()
     }
 }

@@ -7,14 +7,14 @@
 macro_rules! verus_fn {
     (
         $(#[$meta:meta])*
-        $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
+        $vis:vis fn $name:ident $(< $($gen:ident : $bound:path),+ >)? ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(requires { $($req:tt)* })?
         ensures { $($ens:tt)* }
         body { $($body:tt)* }
     ) => {
         verus! {
             $(#[$meta])*
-            $vis fn $name ( $($args)* ) -> ($res: $ret)
+            $vis fn $name $(< $($gen : $bound),+ >)? ( $($args)* ) -> ($res: $ret)
                 $(requires $($req)*)?
                 ensures $($ens)*
             {
@@ -28,13 +28,13 @@ macro_rules! verus_fn {
 macro_rules! verus_fn {
     (
         $(#[$meta:meta])*
-        $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
+        $vis:vis fn $name:ident $(< $($gen:ident : $bound:path),+ >)? ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(requires { $($req:tt)* })?
         ensures { $($ens:tt)* }
         body { $($body:tt)* }
     ) => {
         $(#[$meta])*
-        $vis fn $name ( $($args)* ) -> $ret {
+        $vis fn $name $(< $($gen : $bound),+ >)? ( $($args)* ) -> $ret {
             $($body)*
         }
     };
@@ -73,7 +73,7 @@ macro_rules! verus_items {
 macro_rules! verus_loop_fn {
     (
         $(#[$meta:meta])*
-        $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
+        $vis:vis fn $name:ident $(< $($gen:ident : $bound:path),+ >)? ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(requires { $($req:tt)* })?
         ensures { $($ens:tt)* }
         init { $($init:tt)* }
@@ -85,7 +85,7 @@ macro_rules! verus_loop_fn {
     ) => {
         verus! {
             $(#[$meta])*
-            $vis fn $name ( $($args)* ) -> ($res: $ret)
+            $vis fn $name $(< $($gen : $bound),+ >)? ( $($args)* ) -> ($res: $ret)
                 $(requires $($req)*)?
                 ensures $($ens)*
             {
@@ -104,7 +104,7 @@ macro_rules! verus_loop_fn {
 macro_rules! verus_loop_fn {
     (
         $(#[$meta:meta])*
-        $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
+        $vis:vis fn $name:ident $(< $($gen:ident : $bound:path),+ >)? ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(requires { $($req:tt)* })?
         ensures { $($ens:tt)* }
         init { $($init:tt)* }
@@ -115,7 +115,7 @@ macro_rules! verus_loop_fn {
         after { $($after:tt)* }
     ) => {
         $(#[$meta])*
-        $vis fn $name ( $($args)* ) -> $ret {
+        $vis fn $name $(< $($gen : $bound),+ >)? ( $($args)* ) -> $ret {
             $($init)*
             while $cond
             $step

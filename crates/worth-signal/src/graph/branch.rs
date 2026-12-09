@@ -1,8 +1,10 @@
 //! The state one branch of a graph owns: everything that diverges when a
-//! graph is forked. Each part is cheap to fork: per-node slots live in
-//! shared pages, the reverse indexes and obligations behind `Arc`s copied
-//! on first write, row snapshots and range indexes in persistent trees, and
-//! the per-node flags in flat vectors.
+//! graph is forked, and a fork copies none of it whole. Per-node slots,
+//! flags and each node's dependents live in shared pages, copied a page, a
+//! table and the directory at a time; row snapshots, both reverse indexes,
+//! obligations, wakes and free slots live in persistent trees copied a path
+//! at a time. Only the set of dirty eager nodes is copied by a fork, and it
+//! is empty once a branch has settled.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -10,11 +12,15 @@ use std::sync::Arc;
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, NodeStore};
 
+use crate::graph::dependents::Dependents;
+use crate::graph::flags::Flags;
 use crate::graph::journal::Undo;
 use crate::graph::memo::TierTwoCache;
+use crate::graph::ordered_set::OrderedSet;
 use crate::graph::paged::Paged;
 use crate::graph::slot::Slot;
 use crate::graph::source::SourceState;
+
 use crate::obligation::ObligationTable;
 use crate::time::Tick;
 
@@ -24,17 +30,21 @@ where
 {
     pub(crate) slots: Paged<Slot<K, V>>,
     /// For each node, the nodes whose last evaluation read it, once each.
-    pub(crate) dependents: Arc<Vec<Vec<usize>>>,
-    pub(crate) subscribed: Vec<bool>,
+    pub(crate) dependents: Dependents,
+    pub(crate) subscribed: Flags,
     /// The dirty cone: nodes that may have changed since they settled.
-    pub(crate) marks: Vec<bool>,
+    pub(crate) marks: Flags,
     pub(crate) eager_marked: BTreeSet<usize>,
     pub(crate) sources: Vec<SourceState<K, R, N>>,
     pub(crate) revision: Stamp,
     pub(crate) clock: Tick,
-    pub(crate) wakes: BTreeSet<(Tick, usize)>,
+    pub(crate) wakes: OrderedSet<(Tick, usize)>,
     pub(crate) cache: Option<TierTwoCache<K, V, R>>,
     pub(crate) obligations: Arc<ObligationTable<V>>,
+    /// Slots removals vacated, for the next nodes declared.
+    pub(crate) free: OrderedSet<usize>,
+    /// Nodes declared and not removed.
+    pub(crate) live: usize,
     pub(crate) scratch: Scratch<K, V>,
 }
 
@@ -47,7 +57,7 @@ where
     fn clone(&self) -> Self {
         Self {
             slots: self.slots.clone(),
-            dependents: Arc::clone(&self.dependents),
+            dependents: self.dependents.clone(),
             subscribed: self.subscribed.clone(),
             marks: self.marks.clone(),
             eager_marked: self.eager_marked.clone(),
@@ -57,6 +67,8 @@ where
             wakes: self.wakes.clone(),
             cache: self.cache.clone(),
             obligations: Arc::clone(&self.obligations),
+            free: self.free.clone(),
+            live: self.live,
             scratch: Scratch::default(),
         }
     }
@@ -66,16 +78,18 @@ impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
     pub(crate) fn new(cache: Option<TierTwoCache<K, V, R>>) -> Self {
         Self {
             slots: Paged::default(),
-            dependents: Arc::new(Vec::new()),
-            subscribed: Vec::new(),
-            marks: Vec::new(),
+            dependents: Dependents::default(),
+            subscribed: Flags::default(),
+            marks: Flags::default(),
             eager_marked: BTreeSet::new(),
             sources: Vec::new(),
             revision: Stamp::ZERO,
             clock: Tick::ZERO,
-            wakes: BTreeSet::new(),
+            wakes: OrderedSet::new(),
             cache,
             obligations: Arc::new(ObligationTable::new()),
+            free: OrderedSet::new(),
+            live: 0,
             scratch: Scratch::default(),
         }
     }

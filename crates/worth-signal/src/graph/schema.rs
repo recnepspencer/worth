@@ -8,6 +8,7 @@ use worth_ptree::{CountAndMaxStamp, NodeStore};
 
 use crate::graph::aspect::{AspectInterner, AspectMask};
 use crate::graph::node::{Derived, Settlement};
+use crate::graph::paged::Paged;
 use crate::Error;
 
 pub(crate) enum Kind<K, V, R, N>
@@ -16,6 +17,8 @@ where
 {
     Input,
     Derived(Derived<K, V, R, N>),
+    /// A slot a removal vacated, free for the next node declared.
+    Removed,
 }
 
 impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Kind<K, V, R, N> {
@@ -23,17 +26,20 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Kind<K, V, R, N> {
         match self {
             Self::Input => Self::Input,
             Self::Derived(derived) => Self::Derived(derived.clone()),
+            Self::Removed => Self::Removed,
         }
     }
 }
 
-/// Immutable once a branch shares it: declaring a node or source on a
-/// forked graph gives that graph its own schema.
+/// Immutable once a branch shares it: declaring or removing a node or
+/// declaring a source on a forked graph gives that graph its own copy, so
+/// the fork it came from never sees the change. The copy shares the kinds'
+/// pages and copies only the page it changes, never one computation.
 pub(crate) struct GraphSchema<K, V, R, N>
 where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
-    pub(crate) kinds: Vec<Kind<K, V, R, N>>,
+    pub(crate) kinds: Paged<Kind<K, V, R, N>>,
     pub(crate) aspects: AspectInterner,
     pub(crate) sources: usize,
 }
@@ -51,7 +57,7 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for GraphSchema<K, V, 
 impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> GraphSchema<K, V, R, N> {
     pub(crate) fn new() -> Self {
         Self {
-            kinds: Vec::new(),
+            kinds: Paged::default(),
             aspects: AspectInterner::default(),
             sources: 0,
         }
@@ -59,13 +65,17 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> GraphSchema<K, V, R, N> {
 
     pub(crate) fn derived(&self, node: usize) -> Option<&Derived<K, V, R, N>> {
         match &self.kinds[node] {
-            Kind::Input => None,
+            Kind::Input | Kind::Removed => None,
             Kind::Derived(derived) => Some(derived),
         }
     }
 
     pub(crate) fn is_input(&self, node: usize) -> bool {
         matches!(self.kinds[node], Kind::Input)
+    }
+
+    pub(crate) fn is_removed(&self, node: usize) -> bool {
+        matches!(self.kinds[node], Kind::Removed)
     }
 
     pub(crate) fn is_eager(&self, node: usize) -> bool {

@@ -13,7 +13,7 @@ use crate::graph::branch::Scratch;
 use crate::graph::dependency::Dep;
 use crate::graph::journal::Prior;
 use crate::graph::slot::Slot;
-use crate::graph::source::KeyReaders;
+use crate::graph::source::ReaderStage;
 use crate::graph::Graph;
 
 impl<K, V, R, N> Graph<K, V, R, N>
@@ -52,12 +52,12 @@ where
     fn link(&mut self, node: usize, deps: &[Dep<K>]) {
         let upstream = upstream_nodes(deps);
         if !upstream.is_empty() {
-            let dependents = Arc::make_mut(&mut self.branch.dependents);
             for upstream in upstream {
-                dependents[upstream].push(node);
+                self.branch.dependents.link(upstream, node);
             }
         }
         let revision = self.branch.revision;
+        let mut stage = ReaderStage::new();
         for (ordinal, dep) in deps.iter().enumerate() {
             match dep {
                 Dep::Node { .. } => {}
@@ -70,9 +70,8 @@ where
                     // A key gaining its first reader starts recording writes
                     // now: a read recorded earlier, put back by a refused
                     // settlement, sees every aspect as written.
-                    Arc::make_mut(&mut self.branch.sources[*source].readers)
-                        .entry(key.clone())
-                        .or_insert_with(|| KeyReaders::since(revision))
+                    stage
+                        .entry(&self.branch.sources, *source, key, revision)
                         .add(node, *aspects);
                 }
                 Dep::Range {
@@ -86,19 +85,17 @@ where
                 }
             }
         }
+        stage.apply(&mut self.branch.sources);
     }
 
     fn unlink(&mut self, node: usize, deps: &[Dep<K>]) {
         let upstream = upstream_nodes(deps);
         if !upstream.is_empty() {
-            let all = Arc::make_mut(&mut self.branch.dependents);
             for upstream in upstream {
-                let dependents = &mut all[upstream];
-                if let Some(at) = dependents.iter().position(|dependent| *dependent == node) {
-                    dependents.swap_remove(at);
-                }
+                self.branch.dependents.unlink(upstream, node);
             }
         }
+        let mut stage = ReaderStage::new();
         for (ordinal, dep) in deps.iter().enumerate() {
             match dep {
                 Dep::Node { .. } => {}
@@ -108,12 +105,8 @@ where
                     aspects,
                     ..
                 } => {
-                    let readers = Arc::make_mut(&mut self.branch.sources[*source].readers);
-                    if let Some(entries) = readers.get_mut(key) {
+                    if let Some(entries) = stage.existing(&self.branch.sources, *source, key) {
                         entries.remove(node, *aspects);
-                        if entries.is_empty() {
-                            readers.remove(key);
-                        }
                     }
                 }
                 Dep::Range {
@@ -127,6 +120,7 @@ where
                 }
             }
         }
+        stage.apply(&mut self.branch.sources);
     }
 }
 

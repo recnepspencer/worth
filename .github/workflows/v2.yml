@@ -53,3 +53,5 @@ jobs:
         run: cargo nextest run --workspace
       - name: Doc-tests
         run: cargo test --workspace --doc
+      - name: Signal performance court (release allocation and byte gates)
+        run: cargo test --release -p signal-perf-court

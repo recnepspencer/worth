@@ -11,6 +11,11 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use super::flags::NodeFlags;
+#[cfg(verus_keep_ghost)]
+use super::paged::paged;
+use super::paged::{paged_at, paged_get, paged_len, Paged};
+
 verus_items! {
     /// The most nodes a graph holds, and the most dependents one node has.
     pub(crate) const MAX_NODES: usize = 0xFFFF_FFFF;
@@ -32,17 +37,19 @@ verus_items! {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    /// Every dependent named is a node, and neither the node count nor any
-    /// node's dependent count passes [`MAX_NODES`].
-    pub(crate) open spec fn well_formed(dependents: Seq<Vec<usize>>) -> bool {
+    /// Every node's dependents are paged, every dependent named is a node,
+    /// and neither the node count nor any node's dependent count passes
+    /// [`MAX_NODES`].
+    pub(crate) open spec fn well_formed(dependents: Seq<Paged<usize>>) -> bool {
         &&& dependents.len() <= MAX_NODES
+        &&& forall|v: int| 0 <= v < dependents.len() ==> paged(#[trigger] dependents[v])
         &&& forall|v: int| 0 <= v < dependents.len() ==> #[trigger] dependents[v]@.len() <= MAX_NODES
         &&& forall|v: int, e: int| 0 <= v < dependents.len() && 0 <= e < dependents[v]@.len()
             ==> (#[trigger] dependents[v]@[e]) < dependents.len()
     }
 
     /// A marked node's dependents are all marked.
-    pub(crate) open spec fn closed(marks: Seq<bool>, dependents: Seq<Vec<usize>>) -> bool {
+    pub(crate) open spec fn closed(marks: Seq<bool>, dependents: Seq<Paged<usize>>) -> bool {
         forall|v: int, e: int| 0 <= v < marks.len() && marks[v] && 0 <= e < dependents[v]@.len()
             ==> marks[(#[trigger] dependents[v]@[e]) as int]
     }
@@ -54,7 +61,7 @@ verus! {
     }
 
     /// The out-degrees of `nodes`, summed: the edges a walk follows out of them.
-    pub(crate) open spec fn degree_sum(dependents: Seq<Vec<usize>>, nodes: Seq<usize>) -> nat
+    pub(crate) open spec fn degree_sum(dependents: Seq<Paged<usize>>, nodes: Seq<usize>) -> nat
         decreases nodes.len(),
     {
         if nodes.len() == 0 {
@@ -124,7 +131,7 @@ verus! {
         }
     }
 
-    proof fn lemma_degree_bound(dependents: Seq<Vec<usize>>, nodes: Seq<usize>)
+    proof fn lemma_degree_bound(dependents: Seq<Paged<usize>>, nodes: Seq<usize>)
         requires
             well_formed(dependents),
             forall|i: int| 0 <= i < nodes.len() ==> (#[trigger] nodes[i]) < dependents.len(),
@@ -149,13 +156,14 @@ verus_loop_fn! {
     /// downstream of them, seeds first, then breadth-first. `marks` must
     /// already be closed: a marked node's dependents are marked, so the walk
     /// stops at the old cone's edge.
-    pub(crate) fn extend_cone(
-        dependents: &[Vec<usize>],
-        subscribed: &[bool],
+    pub(crate) fn extend_cone<S: NodeFlags, M: NodeFlags>(
+        dependents: &Paged<Paged<usize>>,
+        subscribed: &S,
         seeds: &[usize],
-        marks: &mut Vec<bool>,
+        marks: &mut M,
     ) -> (cone: Cone);
     requires {
+        paged(*dependents),
         well_formed(dependents@),
         old(marks)@.len() == dependents@.len(),
         subscribed@.len() == dependents@.len(),
@@ -186,6 +194,7 @@ verus_loop_fn! {
     }
     while (next < seeds.len() || head < entered.len())
     invariant {
+        paged(*dependents),
         well_formed(dependents@),
         marks@.len() == dependents@.len(),
         subscribed@.len() == dependents@.len(),
@@ -218,7 +227,7 @@ verus_loop_fn! {
         }
         if next < seeds.len() {
             let seed = seeds[next];
-            if !marks[seed] {
+            if !marks.flag(seed) {
                 verified! {
                     lemma_enter_exact(entered@, old(marks)@, marks@, seed);
                     lemma_count_true_set(marks@, seed as int);
@@ -243,9 +252,10 @@ verus_loop_fn! {
                     requires sum <= done.len() * MAX_NODES, done.len() == head, head < MAX_NODES,
                         edge <= MAX_NODES;
             }
-            if edge < dependents[node].len() {
-                let target = dependents[node][edge];
-                if !marks[target] {
+            let out = paged_get(dependents, node);
+            if edge < paged_len(out) {
+                let target = paged_at(out, edge);
+                if !marks.flag(target) {
                     verified! {
                         lemma_enter_exact(entered@, old(marks)@, marks@, target);
                     lemma_count_true_set(marks@, target as int);
@@ -289,10 +299,8 @@ verus_loop_fn! {
 }
 
 verus_fn! {
-    /// Marks the unmarked `node` and appends it to the cone. Verus proves
-    /// mark updates through `Vec`, so the borrow stays a `Vec`.
-    #[allow(clippy::ptr_arg)]
-    fn enter(subscribed: &[bool], node: usize, marks: &mut Vec<bool>, entered: &mut Vec<usize>, callbacks: &mut u64) -> (done: ());
+    /// Marks the unmarked `node` and appends it to the cone.
+    fn enter<S: NodeFlags, M: NodeFlags>(subscribed: &S, node: usize, marks: &mut M, entered: &mut Vec<usize>, callbacks: &mut u64) -> (done: ());
     requires {
         node < old(marks)@.len(),
         !old(marks)@[node as int],
@@ -311,9 +319,9 @@ verus_fn! {
             lemma_subscribed_bound(subscribed@, old(entered)@);
             assert(old(entered)@.push(node).drop_last() =~= old(entered)@);
         }
-        marks[node] = true;
+        marks.raise(node);
         entered.push(node);
-        if subscribed[node] {
+        if subscribed.flag(node) {
             *callbacks += 1;
         }
     }

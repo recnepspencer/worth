@@ -31,6 +31,10 @@ pub(crate) struct Slot<K, V> {
     pub(crate) held: bool,
     pub(crate) timing: TemporalState,
     pub(crate) wake: Option<Tick>,
+    /// How many times this slot was vacated by a removal.
+    pub(crate) generation: u32,
+    /// A removal vacated the slot and no node has taken it since.
+    pub(crate) vacated: bool,
 }
 
 impl<K, V> Slot<K, V> {
@@ -48,6 +52,8 @@ impl<K, V> Slot<K, V> {
             held: false,
             timing: TemporalState::default(),
             wake: None,
+            generation: 0,
+            vacated: false,
         }
     }
 }

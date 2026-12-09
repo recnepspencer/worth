@@ -54,7 +54,7 @@ where
 
     /// Every async node's obligation, in node order, as plain data.
     pub fn export_obligations(&self) -> Vec<ObligationParts<V>> {
-        self.branch.obligations.export()
+        self.branch.obligations.export(|node| self.id(node))
     }
 
     /// Replaces the obligations `parts` describe, as one commit at `stamp`:
@@ -96,7 +96,7 @@ where
             self.check(part.node)?;
             self.branch.obligations.restored(part)?;
             let derived = |waiter: &NodeId| {
-                waiter.index() < self.schema.kinds.len() && !self.schema.is_input(waiter.index())
+                self.check(*waiter).is_ok() && !self.schema.is_input(waiter.index())
             };
             if !part.waiters.iter().all(derived) {
                 return Err(Error::InvalidRecord { node: part.node });
@@ -117,8 +117,7 @@ where
         let now = self.branch.clock;
         let obligations = Arc::make_mut(&mut self.branch.obligations);
         for (node, attempt, completion) in batch_async.completions {
-            let completed: Result<(), Error> =
-                obligations.complete(node.index(), attempt, completion, now);
+            let completed: Result<(), Error> = obligations.complete(node, attempt, completion, now);
             debug_assert!(completed.is_ok(), "admitted completion refused");
             seeds.push(node.index());
         }
@@ -142,9 +141,8 @@ where
             Some(obligation) if obligation.request != request => {}
             _ => return false,
         }
-        if let Some(obligation) = Arc::make_mut(&mut self.branch.obligations).get_mut(node) {
-            obligation.request = request;
-        }
+        Arc::make_mut(&mut self.branch.obligations)
+            .update(node, |obligation| obligation.request = request);
         true
     }
 
@@ -175,7 +173,7 @@ where
             obligations.step(node, Event::Invalidate, now);
         }
         if requested {
-            for &reader in &branch.dependents[node] {
+            for &reader in branch.dependents[node].iter() {
                 let waits = obligations
                     .get(node)
                     .is_some_and(|obligation| obligation.record.waiters.contains(&reader));
@@ -185,7 +183,7 @@ where
             }
         }
         obligations.step(node, Event::Elapse, now);
-        let Some(obligation) = obligations.get_mut(node) else {
+        let Some(obligation) = obligations.get(node) else {
             return;
         };
         let view = obligation.view_at(now);
@@ -194,9 +192,11 @@ where
             View::Loading | View::Failed => None,
         };
         let wake = obligation.record.wake(now);
-        let changed = obligation.view != view || branch.slots[node].value != served;
-        obligation.view = view;
-        if changed {
+        let view_changed = obligation.view != view;
+        if view_changed {
+            obligations.update(node, |obligation| obligation.view = view);
+        }
+        if view_changed || branch.slots[node].value != served {
             let revision = branch.revision;
             let slot = branch.slots.get_mut(node);
             let old = std::mem::replace(&mut slot.value, served);
@@ -207,7 +207,7 @@ where
             if branch.scratch.journaling {
                 branch.scratch.keep_value(node, old);
             }
-            report.changed.push(NodeId::new(node));
+            report.changed.push(NodeId::new(node, slot.generation));
         }
         self.retime(node, wake);
     }
