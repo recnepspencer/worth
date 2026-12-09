@@ -107,17 +107,11 @@ fn retire(rows: &mut Draft, name: PersistentNameId, clock: u64) -> Result<(), Er
     rows.put(lineage_key(name), record.cell())
 }
 
-/// Settles the live name a holder the merge deleted still holds: the side
-/// that deleted the holder never gave it this name, so keeping it is a
-/// [`ConflictKind::ModifyDelete`] on its lineage row, resolved only by the
-/// side whose lineage row has no such name, which retires it at `clock`.
-pub(crate) fn settle_dead_holder(
+/// The live name `holder` holds, by its index row.
+pub(crate) fn held_by(
     rows: &mut Draft,
-    sides: (&RowSpace, &RowSpace),
     holder: NameHolder,
-    resolutions: &Resolutions,
-    clock: u64,
-) -> Result<Option<MergeConflict>, Error> {
+) -> Result<Option<PersistentNameId>, Error> {
     let Some(index) = holder_key(holder) else {
         return Ok(None);
     };
@@ -125,15 +119,34 @@ pub(crate) fn settle_dead_holder(
         return Ok(None);
     };
     let name = held_name(&cell)?;
-    if !live_on(rows, name, holder)? {
+    Ok(live_on(rows, name, holder)?.then_some(name))
+}
+
+/// Settles live `name`, whose holder the merge left dead: the side that
+/// removed the holder never gave it this name, so keeping it is a
+/// [`ConflictKind::ModifyDelete`] on its lineage row, resolved only by the
+/// side whose lineage row has no such name, which retires it at `clock`
+/// and drops its index row. A lineage row in `reported` is already a
+/// conflict and is not reported again.
+pub(crate) fn settle_dead_name(
+    rows: &mut Draft,
+    sides: (&RowSpace, &RowSpace),
+    name: PersistentNameId,
+    resolutions: &Resolutions,
+    (clock, reported): (u64, &BTreeSet<RowKey>),
+) -> Result<Option<MergeConflict>, Error> {
+    let key = lineage_key(name);
+    let Some(live) = record(rows, name)?.filter(|record| record.live) else {
+        return Ok(None);
+    };
+    if reported.contains(&key) {
         return Ok(None);
     }
-    let key = lineage_key(name);
     let named = |side: &RowSpace| -> Result<bool, Error> {
         Ok(match side.get(&key)? {
             Some(row) => {
                 let record = Record::decode(row.cell())?;
-                record.live && record.holder == holder
+                record.live && record.holder == live.holder
             }
             None => false,
         })
@@ -150,5 +163,8 @@ pub(crate) fn settle_dead_holder(
         }));
     }
     retire(rows, name, clock)?;
-    rows.delete(index).map(|()| None)
+    match holder_key(live.holder) {
+        Some(index) => release(rows, index, name).map(|()| None),
+        None => Ok(None),
+    }
 }

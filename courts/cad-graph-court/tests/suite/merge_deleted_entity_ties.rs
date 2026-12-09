@@ -12,14 +12,14 @@ use worth_value::Value;
 
 use super::part_graph::{blank, Parts, ADMIN, BOX, LABEL, LINK, PARTS, ROOT, SEEN, SHAPE};
 
-fn fork(parts: &Parts) -> BranchId {
+pub(super) fn fork(parts: &Parts) -> BranchId {
     parts
         .home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable)
         .unwrap()
 }
 
-fn on(
+pub(super) fn on(
     parts: &Parts,
     branch: BranchId,
     action: impl FnOnce(&mut Tx) -> Result<(), Error>,
@@ -27,7 +27,7 @@ fn on(
     parts.home.act(branch, action).unwrap().1
 }
 
-fn delete(parts: &Parts, branch: BranchId, entity: EntityId) -> Receipt {
+pub(super) fn delete(parts: &Parts, branch: BranchId, entity: EntityId) -> Receipt {
     on(parts, branch, |tx| tx.delete(entity).map(drop))
 }
 
@@ -49,7 +49,7 @@ fn rows(parts: &Parts, cluster: u64) -> u64 {
 
 /// The one conflict merging `from` into `MAIN` would meet, then the merge
 /// with it resolved for `side`.
-fn merge_resolving(parts: &Parts, from: BranchId, side: Side) -> ConflictKind {
+pub(super) fn merge_resolving(parts: &Parts, from: BranchId, side: Side) -> ConflictKind {
     let preview = parts
         .home
         .preview_merge(MAIN, from, &Resolutions::new())

@@ -19,6 +19,7 @@ mod suite {
     mod keyed_runs;
     mod lifecycle_and_gold;
     mod memo_grant_windows;
+    mod merge_dead_names;
     mod merge_deleted_entities;
     mod merge_deleted_entity_ties;
     mod multi_branch_concurrency;

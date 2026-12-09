@@ -5,16 +5,21 @@
 //! by both its endpoints) or a live name that one side still gives it is a
 //! [`ConflictKind::ModifyDelete`] on that row, resolved only by choosing a
 //! side that lacks it, which removes it (an edge's two halves together).
+//! Every name record the merge touched is held by a live holder after it,
+//! so a name never outlives its entity or edge, however it died.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId};
 
-use crate::constraints::{all_edges, directory_key, locate, Edge, Placement};
-use crate::git::{settle_dead_holder, ConflictKind, MergeConflict, MergeSides, Resolutions, Side};
-use crate::naming::{NameHolder, RelationEdge};
+use crate::constraints::{all_edges, directory_key, locate, out_key, Edge, Placement};
+use crate::git::{
+    held_by, settle_dead_name, ConflictKind, MergeConflict, MergeSides, Resolutions, Side,
+};
+use crate::naming::{is_lineage_row, NameHolder, Record, RelationEdge};
 use crate::rows::{Draft, RowKey, Scope, SystemCluster, PRESENCE, RESERVED_CLUSTERS};
 use crate::Error;
+use worth_value::PersistentNameId;
 
 /// What settling a merge's deleted entities reads.
 pub(super) struct Deletions<'a> {
@@ -26,6 +31,20 @@ pub(super) struct Deletions<'a> {
 
 /// The rows settling removed, and the conflicts it found.
 pub(super) type Settled = (Vec<RowKey>, Vec<MergeConflict>);
+
+/// The conflicts found so far, and every row already a conflict.
+struct Found {
+    conflicts: Vec<MergeConflict>,
+    reported: BTreeSet<RowKey>,
+}
+
+impl Found {
+    fn push(&mut self, conflict: MergeConflict) {
+        if self.reported.insert(conflict.key) {
+            self.conflicts.push(conflict);
+        }
+    }
+}
 
 impl Deletions<'_> {
     /// Settles every entity a key of `keys` names (both endpoints of an
@@ -46,7 +65,11 @@ impl Deletions<'_> {
                 }
             }
         }
-        let (mut removed, mut conflicts, mut edges) = (Vec::new(), Vec::new(), BTreeSet::new());
+        let (mut removed, mut edges) = (Vec::new(), BTreeSet::new());
+        let mut found = Found {
+            conflicts: Vec::new(),
+            reported: conflicted.clone(),
+        };
         for (entity, mut clusters) in named {
             if locate(rows, entity)?.is_some() {
                 continue;
@@ -72,34 +95,46 @@ impl Deletions<'_> {
             for key in left {
                 let edge = Edge::from_out_row(&key).or_else(|| Edge::from_in_row(&key));
                 if let Some(edge) = edge {
-                    if edges.insert(edge) && self.removable(&key, conflicted, &mut conflicts)? {
+                    if !edges.insert(edge) {
+                        continue;
+                    }
+                    if self.removable(&key, &mut found)? {
                         edge.delete(rows)?;
                         removed.push(key);
-                        let relation = RelationEdge::new(edge.kind, edge.from, edge.to);
-                        conflicts.extend(self.name(rows, NameHolder::Relation(relation))?);
                     }
+                    // Its name is settled whether or not the edge is, so
+                    // one preview shows every conflict the delete meets.
+                    let relation = RelationEdge::new(edge.kind, edge.from, edge.to);
+                    self.holder(rows, NameHolder::Relation(relation), &mut found)?;
                 } else if key.aspect() == PRESENCE
                     || self.derived.contains(&key.aspect())
-                    || self.removable(&key, conflicted, &mut conflicts)?
+                    || self.removable(&key, &mut found)?
                 {
                     rows.delete(key)?;
                     removed.push(key);
                 }
             }
-            conflicts.extend(self.name(rows, NameHolder::Entity(entity))?);
+            self.holder(rows, NameHolder::Entity(entity), &mut found)?;
         }
-        Ok((removed, conflicts))
+        // A name record either side wrote names a holder that must still
+        // live: an unplaced entity, or an edge removed or on a dead
+        // endpoint, cannot hold it.
+        for key in keys.iter().filter(|key| is_lineage_row(key)) {
+            let Some(cell) = rows.get(key)? else {
+                continue;
+            };
+            let record = Record::decode(&cell)?;
+            if record.live && !holds(rows, record.holder)? {
+                self.name(rows, record.name, &mut found)?;
+            }
+        }
+        Ok((removed, found.conflicts))
     }
 
     /// Whether `key`, which one side gives a dead entity, leaves: only when
     /// the caller chose a side that lacks it; otherwise it is a conflict.
-    fn removable(
-        &self,
-        key: &RowKey,
-        conflicted: &BTreeSet<RowKey>,
-        conflicts: &mut Vec<MergeConflict>,
-    ) -> Result<bool, Error> {
-        if conflicted.contains(key) {
+    fn removable(&self, key: &RowKey, found: &mut Found) -> Result<bool, Error> {
+        if found.reported.contains(key) {
             return Ok(false);
         }
         let absent = match self.resolutions.choice(key) {
@@ -108,7 +143,7 @@ impl Deletions<'_> {
             None => false,
         };
         if !absent {
-            conflicts.push(MergeConflict {
+            found.push(MergeConflict {
                 key: *key,
                 kind: ConflictKind::ModifyDelete,
             });
@@ -116,10 +151,42 @@ impl Deletions<'_> {
         Ok(absent)
     }
 
-    fn name(&self, rows: &mut Draft, holder: NameHolder) -> Result<Option<MergeConflict>, Error> {
-        let sides = (self.sides.target, self.sides.source);
-        settle_dead_holder(rows, sides, holder, self.resolutions, self.clock)
+    /// Settles the live name a dead `holder` holds, if any.
+    fn holder(&self, rows: &mut Draft, holder: NameHolder, found: &mut Found) -> Result<(), Error> {
+        match held_by(rows, holder)? {
+            Some(name) => self.name(rows, name, found),
+            None => Ok(()),
+        }
     }
+
+    fn name(
+        &self,
+        rows: &mut Draft,
+        name: PersistentNameId,
+        found: &mut Found,
+    ) -> Result<(), Error> {
+        let sides = (self.sides.target, self.sides.source);
+        let at = (self.clock, &found.reported);
+        if let Some(conflict) = settle_dead_name(rows, sides, name, self.resolutions, at)? {
+            found.push(conflict);
+        }
+        Ok(())
+    }
+}
+
+/// Whether `holder` still stands on the merged rows: a placed entity, or
+/// an edge whose row and both endpoints remain.
+fn holds(rows: &mut Draft, holder: NameHolder) -> Result<bool, Error> {
+    Ok(match holder {
+        NameHolder::Entity(entity) => locate(rows, entity)?.is_some(),
+        NameHolder::Relation(edge) => {
+            rows.get(&out_key(edge.from(), edge.relation(), edge.to()))?
+                .is_some()
+                && locate(rows, edge.from())?.is_some()
+                && locate(rows, edge.to())?.is_some()
+        }
+        NameHolder::Group => true,
+    })
 }
 
 /// The entities a row belongs to: an application or directory row's
