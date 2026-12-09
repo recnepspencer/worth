@@ -67,6 +67,24 @@ where
         Ok(!self.branch.marks[node.index()])
     }
 
+    /// Whether any node is not up to date at the current revision: one
+    /// comparison, whatever the node count. A removed node never counts.
+    pub fn has_marked(&self) -> bool {
+        self.branch.marks.any()
+    }
+
+    /// Every node not up to date at the current revision, in node order:
+    /// exactly the live nodes [`Graph::is_current`] calls not current.
+    /// Reads only the dirty eager set and a log of the marked lazy nodes,
+    /// never a clean node, then sorts them: O(m log m) for m marked nodes,
+    /// whatever the node count.
+    pub fn marked(&self) -> Vec<NodeId> {
+        let mut marked = self.branch.marks.lazy_sorted();
+        marked.extend(self.branch.eager_marked.iter().copied());
+        marked.sort_unstable();
+        marked.into_iter().map(|node| self.id(node)).collect()
+    }
+
     /// The output `node` last settled to, current or not.
     pub fn peek(&self, node: NodeId) -> Result<Option<&V>, Error<N::Error>> {
         self.check(node)?;

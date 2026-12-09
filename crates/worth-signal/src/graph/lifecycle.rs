@@ -44,9 +44,11 @@ where
         kind: Kind<K, V, R, N>,
         mut slot: Slot<K, V>,
     ) -> Result<NodeId, Error<N::Error>> {
+        let eager = kind.is_eager();
         let node = match self.branch.free.first() {
             Some(node) => {
                 self.branch.free.remove(node);
+                self.branch.marks.declare(node, eager);
                 slot.generation = self.branch.slots[node].generation;
                 *Arc::make_mut(&mut self.schema).kinds.get_mut(node) = kind;
                 *self.branch.slots.get_mut(node) = slot;
@@ -60,7 +62,7 @@ where
                 self.branch.slots.push(slot);
                 self.branch.dependents.push_node();
                 self.branch.subscribed.push(false);
-                self.branch.marks.push(false);
+                self.branch.marks.push(eager);
                 self.branch.slots.len() - 1
             }
         };

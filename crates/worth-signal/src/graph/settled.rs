@@ -2,11 +2,15 @@
 //! them clean: their outputs, when those last changed, and exactly what each
 //! last read. [`Graph::hydrate_settled`] takes them back.
 
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
+
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::aspect::AspectMask;
 use crate::graph::dependency::Dep;
+use crate::graph::edges::upstream_nodes;
 use crate::graph::memo::RecipeId;
 use crate::graph::node::{Condition, EvaluationMode, NodeId};
 use crate::graph::source::SourceId;
@@ -97,11 +101,42 @@ where
     /// a `When` gate is holding, nodes not up to date, and every node that
     /// reads a node left out.
     pub fn export_settled(&self) -> SettledParts<K, V> {
-        let included = self.exportable();
-        let nodes = included.iter().map(|node| self.settled(*node)).collect();
+        self.parts_of(self.exportable())
+    }
+
+    /// [`Graph::export_settled`] restricted to `nodes`: each node named
+    /// that the whole export would include, once, in node order, and
+    /// nothing else. A node not up to date, removed, never this graph's, or
+    /// left out of the whole export for itself or for what it reads, is
+    /// left out here too. Walks only up the node reads of the nodes named,
+    /// each node once, and never visits the rest of the graph, so a
+    /// checkpoint that exports just the nodes it settled costs what those
+    /// nodes and their upstream cost, whatever the node count.
+    pub fn export_settled_nodes(
+        &self,
+        nodes: impl IntoIterator<Item = NodeId>,
+    ) -> SettledParts<K, V> {
+        let named: BTreeSet<usize> = nodes
+            .into_iter()
+            .filter(|node| self.check(*node).is_ok())
+            .map(NodeId::index)
+            .collect();
+        let mut verdicts = BTreeMap::new();
+        let included = named
+            .into_iter()
+            .filter(|node| self.exports_through(*node, &mut verdicts))
+            .collect();
+        self.parts_of(included)
+    }
+
+    /// The parts holding `included`, given in node order.
+    fn parts_of(&self, included: Vec<usize>) -> SettledParts<K, V> {
         SettledParts {
             revision: self.branch.revision,
-            nodes,
+            nodes: included
+                .into_iter()
+                .map(|node| self.settled(node))
+                .collect(),
         }
     }
 
@@ -121,6 +156,35 @@ where
             }
         }
         (0..count).filter(|node| included[*node]).collect()
+    }
+
+    /// Whether `root` exports with everything it reads: one walk up its
+    /// node reads, keeping each node's verdict in `verdicts` so no node is
+    /// judged twice across calls. A node on the walk is provisionally left
+    /// out until its reads are judged; only a cycle, which no settled node
+    /// reads through, could see that.
+    fn exports_through(&self, root: usize, verdicts: &mut BTreeMap<usize, bool>) -> bool {
+        let mut walk = vec![(root, false)];
+        while let Some((node, reads_judged)) = walk.pop() {
+            let upstream = || upstream_nodes(&self.branch.slots[node].deps);
+            if reads_judged {
+                let all = upstream().iter().all(|up| verdicts.get(up) == Some(&true));
+                verdicts.insert(node, all);
+                continue;
+            }
+            let Entry::Vacant(verdict) = verdicts.entry(node) else {
+                continue;
+            };
+            verdict.insert(false);
+            if self.exports_alone(node) {
+                walk.push((node, true));
+                let unjudged = upstream()
+                    .into_iter()
+                    .filter(|up| !verdicts.contains_key(up));
+                walk.extend(unjudged.map(|up| (up, false)));
+            }
+        }
+        verdicts.get(&root) == Some(&true)
     }
 
     /// What `node` is declared as.

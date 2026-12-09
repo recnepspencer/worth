@@ -11,6 +11,7 @@ use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 use crate::graph::asynchronous::AsyncWrites;
 use crate::graph::batch::Batch;
 use crate::graph::flags::Flags;
+use crate::graph::marks::Marks;
 use crate::graph::node::NodeId;
 use crate::graph::paged::Paged;
 use crate::graph::report::{Invalidation, InvalidationCost};
@@ -26,7 +27,7 @@ struct Marking<'g, K, V> {
     slots: &'g Paged<Slot<K, V>>,
     dependents: &'g Paged<Paged<usize>>,
     subscribed: &'g Flags,
-    marks: &'g mut Flags,
+    marks: &'g mut Marks,
     eager_marked: &'g mut BTreeSet<usize>,
 }
 
@@ -74,6 +75,7 @@ where
     ) -> Result<Invalidation, Error<N::Error>> {
         let staged = self.admit(stamp, &batch)?;
         self.branch.revision = stamp;
+        self.branch.hydrated.forget();
         let mut seeds = std::mem::take(&mut self.branch.scratch.seeds);
         self.write(batch, staged, &mut seeds);
         let schema = &self.schema;

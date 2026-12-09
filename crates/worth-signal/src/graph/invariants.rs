@@ -73,6 +73,12 @@ where
                 branch.eager_marked.contains(&node),
                 branch.marks[node] && self.schema.is_eager(node)
             );
+            if !self.schema.is_removed(node) {
+                assert_eq!(
+                    branch.marks.declared_eager(node),
+                    self.schema.is_eager(node)
+                );
+            }
             if let Some(wake) = slot.wake {
                 assert!(
                     branch.wakes.contains(&(wake, node)),
@@ -81,6 +87,7 @@ where
             }
         }
         assert!(branch.dependents.places_agree(), "dependent places drifted");
+        assert!(branch.marks.log_agrees(), "marked log drifted");
         for (upstream, dependents) in branch.dependents.iter().enumerate() {
             for dependent in dependents.iter() {
                 assert!(upstream_nodes(&branch.slots[*dependent].deps).contains(&upstream));
