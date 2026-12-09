@@ -71,7 +71,9 @@ verus_items! {
     pub enum FieldOutcome {
         /// The target's value stands.
         Target,
-        /// The source's value, which differs from the target's.
+        /// The source's value. It differs from the target's, except under a
+        /// `TargetBiased` comparator, which decides alone and may name the
+        /// source even when both images are equal.
         Source,
         Count(SignedDelta),
         /// The live add tags of a set member.
