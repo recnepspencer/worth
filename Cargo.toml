@@ -16,6 +16,7 @@ members = [
     "courts/store-perf-court",
     "courts/signal-perf-court",
     "courts/cad-graph-court",
+    "courts/dst-court",
 ]
 
 [workspace.package]

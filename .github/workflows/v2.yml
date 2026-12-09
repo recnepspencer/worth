@@ -55,3 +55,5 @@ jobs:
         run: cargo test --workspace --doc
       - name: Signal performance court (release allocation and byte gates)
         run: cargo test --release -p signal-perf-court
+      - name: Deterministic simulation court (seeded crash, merge and authority matrix)
+        run: cargo test --release -p dst-court
