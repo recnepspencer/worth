@@ -43,7 +43,8 @@ impl StoreConfig {
         self
     }
 
-    /// Shares `pool` (and its envelope) with other stores.
+    /// Shares `pool` (and its envelope) with other stores. Each store open
+    /// on one pool must have a distinct `HomeId`: see [`SharedCachePool`].
     pub fn with_cache_pool(mut self, pool: SharedCachePool) -> Self {
         self.envelope = pool.envelope();
         self.pool = Some(pool);

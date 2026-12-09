@@ -2,7 +2,7 @@
 
 use worth_store::{Durability, PageRef, RamDisk, RootPin, StorageBudgetEnvelope, Store};
 
-use crate::{config, open_ram};
+use crate::{config, home, open_ram};
 
 const VERSIONS: usize = 100;
 const LEAVES: usize = 8;
@@ -118,4 +118,30 @@ fn checkpointed_roots_survive_reopen_and_read_back_from_the_media() {
     assert_eq!(store.pages().children(root).unwrap(), [child]);
     assert_eq!(&*store.pages().read(child).unwrap(), b"child");
     assert!(store.media_counters().reads >= 2);
+}
+
+/// Regression for `WORTH_DST_SEED=199 cargo test --release -p dst-court
+/// relational_home_dst`: a cold page read into a shard whose slice of the
+/// cache is held by a dirty frame was refused with `CacheSaturated`, while
+/// the store sat far under its dirty budget. Residency is an optimization;
+/// the read is served whether or not its frame stays resident.
+#[test]
+fn a_cold_read_into_a_shard_held_by_a_dirty_frame_is_served() {
+    let envelope = StorageBudgetEnvelope::new(64 << 10, 0, 60 << 10, 64 << 10).unwrap();
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1).with_envelope(envelope));
+    let cold = store.pages().write(&[7; 3000], &[]).unwrap();
+    store.checkpoint(&[cold], store.last_lsn()).unwrap();
+    drop(store);
+    let (store, _) = open_ram(&disk, config(1).with_envelope(envelope));
+    let pages = store.pages();
+    let shard = pages.cache_pool().shard_of(home(1), cold.slot());
+    while pages
+        .cache_pool()
+        .shard_of(home(1), pages.write(&[9; 3000], &[]).unwrap().slot())
+        != shard
+    {}
+    assert_eq!(&*pages.read(cold).unwrap(), &[7; 3000][..]);
+    let stats = pages.cache_pool().stats();
+    assert!(stats.resident_bytes <= envelope.cache_bytes());
 }

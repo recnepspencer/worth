@@ -17,6 +17,11 @@ pub const CACHE_SHARDS: usize = 16;
 /// (`StoreConfig::with_cache_pool`) and a thousand tenant homes in one process
 /// share one memory budget instead of a thousand: frames of different homes
 /// never collide, and the envelope bounds them all.
+///
+/// Each open store sharing a pool must have its own `HomeId`. Frames are
+/// keyed by home, and opening a store first drops every frame of its home
+/// (an earlier, crashed open's leftovers), so a second live handle on the
+/// same home and pool would lose its unwritten frames.
 #[derive(Clone)]
 pub struct SharedCachePool {
     inner: Arc<PoolInner>,
@@ -122,6 +127,21 @@ impl SharedCachePool {
 
     pub(crate) fn remove(&self, key: FrameKey) {
         let released = self.shard(key).remove(key);
+        if released > 0 {
+            *self.pinned() -= released;
+        }
+    }
+
+    /// Drops every frame of `home`. A fresh open of a home owns no frame an
+    /// earlier open left behind: one that crashed or closed with unwritten
+    /// frames would otherwise hold them dirty, unevictable, for good.
+    pub(crate) fn forget(&self, home: HomeId) {
+        let released: u64 = self
+            .inner
+            .shards
+            .iter()
+            .map(|shard| lock(shard).forget(home))
+            .sum();
         if released > 0 {
             *self.pinned() -= released;
         }

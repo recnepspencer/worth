@@ -72,6 +72,7 @@ impl PagedNodeStore {
         pool: SharedCachePool,
         table: PageTable,
     ) -> Self {
+        pool.forget(home);
         let state = PagesState {
             table,
             pins: PinTableKernel::new(),
@@ -289,9 +290,15 @@ impl PagesInner {
         if let Some(bytes) = self.pool.lookup(key, page.generation()) {
             return Ok(bytes);
         }
-        self.pool
-            .insert(key, page.generation(), payload.clone(), false)?;
-        Ok(payload)
+        // Residency only spares a later read: a shard whose slice of the
+        // cache dirty or pinned frames hold refuses the frame, not the read.
+        match self
+            .pool
+            .insert(key, page.generation(), payload.clone(), false)
+        {
+            Ok(()) | Err(Error::CacheSaturated { .. }) => Ok(payload),
+            Err(error) => Err(error),
+        }
     }
 
     /// Writes every dirty frame of this home into its slot (no sync),
