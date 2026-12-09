@@ -1,0 +1,251 @@
+//! Declarable field types: how each Rust type is stored, merged, disclosed
+//! and indexed.
+
+mod blob;
+mod bounded;
+mod collections;
+mod delta;
+mod scalars;
+mod spatial;
+
+pub use blob::BlobField;
+pub use bounded::{BoundedString, InlineBytes};
+pub use delta::{Counter, DeltaSum, Summand};
+pub use spatial::SpatialBox;
+
+use worth_authz::FieldPolicy;
+use worth_value::{decode_column, encode_column, Value, ValueKind, WorthBinaryValue};
+
+use crate::Error;
+
+/// How concurrent edits of one field merge structurally.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum MergeLaw {
+    /// `(base, ours, theirs)`: one side's change wins, two changes conflict.
+    ThreeWay,
+    /// Signed deltas add: concurrent increments both land.
+    DeltaSum,
+}
+
+const KEY: u8 = 1;
+const TEXT: u8 = 2;
+const MULTIKEY: u8 = 4;
+
+/// The storage, merge, disclosure and indexing shape of a field type.
+///
+/// Every [`FieldType`] states one, and every declaration copies it, so the
+/// schema descriptor, the disclosure shape and index validation all read the
+/// same facts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FieldShape {
+    kind: ValueKind,
+    optional: bool,
+    merge: MergeLaw,
+    policy: FieldPolicy,
+    target: Option<&'static str>,
+    caps: u8,
+    spatial: u8,
+}
+
+impl FieldShape {
+    /// A required, three-way merged, openly disclosed value of `kind`.
+    pub const fn stored(kind: ValueKind) -> Self {
+        Self {
+            kind,
+            optional: false,
+            merge: MergeLaw::ThreeWay,
+            policy: FieldPolicy::Open,
+            target: None,
+            caps: 0,
+            spatial: 0,
+        }
+    }
+
+    /// An atomic [`WorthBinaryValue`] held as its fingerprinted column bytes.
+    pub const fn atomic() -> Self {
+        Self::stored(ValueKind::Bytes)
+    }
+
+    /// Encodes as an ordered index key.
+    pub const fn keyed(self) -> Self {
+        Self {
+            caps: self.caps | KEY,
+            ..self
+        }
+    }
+
+    /// Text a BM25 index can tokenize.
+    pub const fn text(self) -> Self {
+        Self {
+            caps: self.caps | TEXT,
+            ..self
+        }
+    }
+
+    /// A collection whose elements are each an ordered index key.
+    pub const fn multikey(self) -> Self {
+        Self {
+            caps: self.caps | MULTIKEY,
+            ..self
+        }
+    }
+
+    /// A box of `dimensions` axes a spatial index can place.
+    pub const fn spatial(self, dimensions: u8) -> Self {
+        Self {
+            spatial: dimensions,
+            ..self
+        }
+    }
+
+    pub const fn optional(self) -> Self {
+        Self {
+            optional: true,
+            ..self
+        }
+    }
+
+    pub const fn merged(self, merge: MergeLaw) -> Self {
+        Self { merge, ..self }
+    }
+
+    pub const fn disclosed(self, policy: FieldPolicy) -> Self {
+        Self { policy, ..self }
+    }
+
+    /// A reference to rows of the entity named `entity`.
+    pub const fn referencing(self, entity: &'static str) -> Self {
+        Self {
+            target: Some(entity),
+            ..self
+        }
+    }
+
+    pub const fn kind(self) -> ValueKind {
+        self.kind
+    }
+
+    pub const fn is_optional(self) -> bool {
+        self.optional
+    }
+
+    pub const fn merge(self) -> MergeLaw {
+        self.merge
+    }
+
+    pub const fn policy(self) -> FieldPolicy {
+        self.policy
+    }
+
+    /// The entity a reference field points at.
+    pub const fn target(self) -> Option<&'static str> {
+        self.target
+    }
+
+    pub const fn is_key(self) -> bool {
+        self.caps & KEY != 0
+    }
+
+    pub const fn is_text(self) -> bool {
+        self.caps & TEXT != 0
+    }
+
+    pub const fn is_multikey(self) -> bool {
+        self.caps & MULTIKEY != 0
+    }
+
+    /// The axes of a spatial box field, if it is one.
+    pub const fn spatial_dimensions(self) -> Option<u8> {
+        match self.spatial {
+            0 => None,
+            dimensions => Some(dimensions),
+        }
+    }
+}
+
+/// A Rust type an authoritative field may hold.
+///
+/// Raw `f64`, `f32`, `String` and `Vec<u8>` are not field types: their
+/// canonical, bounded replacements are [`worth_value::CanonicalF64`],
+/// [`worth_value::CanonicalF32`], [`BoundedString`], and [`InlineBytes`] or
+/// [`BlobField`].
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a declarable field type",
+    label = "not a field type",
+    note = "use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value"
+)]
+// v2-guard: law-trait
+pub trait FieldType: Sized {
+    const SHAPE: FieldShape;
+
+    fn to_value(self) -> Result<Value, Error>;
+
+    fn from_value(value: &Value) -> Result<Self, Error>;
+
+    /// Reads one row slot; only optional types accept an absent value.
+    fn read_slot(slot: Option<&Value>, field: &str) -> Result<Self, Error> {
+        match slot {
+            Some(value) => Self::from_value(value),
+            None => Err(Error::MissingField {
+                field: field.to_owned(),
+            }),
+        }
+    }
+
+    /// The slot a write stores; only optional types store an empty one.
+    fn write_slot(self) -> Result<Option<Value>, Error> {
+        self.to_value().map(Some)
+    }
+}
+
+impl<T: FieldType> FieldType for Option<T> {
+    const SHAPE: FieldShape = T::SHAPE.optional();
+
+    fn to_value(self) -> Result<Value, Error> {
+        match self {
+            Some(value) => value.to_value(),
+            None => Err(Error::invalid(
+                "Option<T>",
+                "an absent optional value is written as an empty slot, not a value",
+            )),
+        }
+    }
+
+    fn from_value(value: &Value) -> Result<Self, Error> {
+        T::from_value(value).map(Some)
+    }
+
+    fn read_slot(slot: Option<&Value>, _field: &str) -> Result<Self, Error> {
+        slot.map(T::from_value).transpose()
+    }
+
+    fn write_slot(self) -> Result<Option<Value>, Error> {
+        self.map(T::to_value).transpose()
+    }
+}
+
+/// The field value of an atomic [`WorthBinaryValue`]: its fingerprinted
+/// column bytes.
+pub fn encode_atomic<T: WorthBinaryValue>(value: &T) -> Result<Value, Error> {
+    let bytes = encode_column(value)?.into_vec();
+    Ok(Value::Bytes(worth_value::InlineBytes::try_new(bytes)?))
+}
+
+/// Decodes an atomic field value, refusing bytes another type wrote even
+/// when their layout is identical.
+pub fn decode_atomic<T: WorthBinaryValue>(value: &Value) -> Result<T, Error> {
+    match value {
+        Value::Bytes(bytes) => Ok(decode_column(bytes.as_bytes())?),
+        other => Err(kind_mismatch(ValueKind::Bytes, other)),
+    }
+}
+
+/// The refusal for a value of the wrong kind; the field is named by the
+/// caller that knows it.
+pub(crate) fn kind_mismatch(expected: ValueKind, found: &Value) -> Error {
+    Error::FieldKind {
+        field: String::new(),
+        expected,
+        found: found.kind(),
+    }
+}

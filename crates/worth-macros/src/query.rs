@@ -1,0 +1,121 @@
+//! `#[derive(WorthQuery)]`: parameters bound to the fields they compare
+//! with, a filter, an order and a limit.
+
+use proc_macro2::TokenStream;
+use quote::quote;
+use syn::{DeriveInput, Error, Path, Result};
+
+use crate::attr::{Attrs, Entry, Value};
+use crate::fields::{constant, named_fields, Field};
+
+const KEYS: &str = "query, from, filter, order_by(..), limit";
+const FIELD_KEYS: &str = "on, cmp";
+
+pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
+    let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
+    let fields = named_fields(&input, "query")?;
+    let name = attrs.name("query", "acme.accounts_by_owner")?;
+    let from = match attrs.take("from")? {
+        Some(entry) => entry.path()?.clone(),
+        None => {
+            return Err(Error::new(
+                attrs.span(),
+                "a query reads one entity: add `from = Entity`",
+            ))
+        }
+    };
+    let mut decl = quote!(::worth_query_decl::QueryDecl::new(#name, <#from as ::worth_query_decl::WorthRow>::NAME));
+    let idents: Vec<_> = fields.iter().map(|field| field.ident.clone()).collect();
+    let params = fields
+        .into_iter()
+        .map(|field| param(field, &from))
+        .collect::<Result<Vec<_>>>()?;
+    decl.extend(quote!(.params(&[#(#params),*])));
+    if let Some(entry) = attrs.take("filter")? {
+        let source = entry.str()?;
+        decl.extend(quote!(.filter(#source)));
+    }
+    if let Some(entry) = attrs.take("order_by")? {
+        let order = order(&entry, &from)?;
+        decl.extend(quote!(.order(&[#(#order),*])));
+    }
+    if let Some(entry) = attrs.take("limit")? {
+        let limit: u32 = entry.int()?;
+        decl.extend(quote!(.limit(#limit)));
+    }
+    attrs.finish(KEYS)?;
+    let ident = &input.ident;
+    Ok(quote! {
+        impl ::worth_query_decl::WorthQuery for #ident {
+            type From = #from;
+            const QUERY: ::worth_query_decl::QueryDecl = #decl;
+            fn into_params(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
+                ::core::result::Result::Ok(::std::vec![#(::worth_query_decl::FieldType::write_slot(self.#idents)?),*])
+            }
+        }
+    })
+}
+
+/// One parameter: the field it compares with (`on`, default its own name)
+/// and the comparison (`cmp`, default `==`).
+fn param(mut field: Field, from: &Path) -> Result<TokenStream> {
+    let target = match field.attrs.take("on")? {
+        Some(entry) => constant(
+            entry
+                .path()?
+                .get_ident()
+                .ok_or_else(|| Error::new(entry.span(), "`on` names one field"))?,
+        ),
+        None => constant(&field.ident),
+    };
+    let op = match field.attrs.take("cmp")? {
+        None => quote!(Eq),
+        Some(entry) => match entry.str()?.as_str() {
+            "==" => quote!(Eq),
+            "!=" => quote!(Ne),
+            "<" => quote!(Lt),
+            "<=" => quote!(Le),
+            ">" => quote!(Gt),
+            ">=" => quote!(Ge),
+            _ => {
+                return Err(Error::new(
+                    entry.span(),
+                    "cmp is one of \"==\", \"!=\", \"<\", \"<=\", \">\", \">=\"",
+                ))
+            }
+        },
+    };
+    field.attrs.finish(FIELD_KEYS)?;
+    let (ty, name) = (&field.ty, field.ident.to_string());
+    Ok(quote! {
+        ::worth_query_decl::ParamDecl::new::<#from, #ty>(#name, <#from>::#target, ::worth_query_decl::CompareOp::#op)
+    })
+}
+
+/// The sort keys of `order_by(field, other = desc)`.
+fn order(entry: &Entry, from: &Path) -> Result<Vec<TokenStream>> {
+    let Value::List(keys) = &entry.value else {
+        return Err(Error::new(
+            entry.span(),
+            "write `order_by(field, other = desc)`",
+        ));
+    };
+    keys.iter()
+        .map(|key| {
+            let direction = match &key.value {
+                Value::Flag => quote!(Ascending),
+                _ => match key.word()?.as_str() {
+                    "asc" => quote!(Ascending),
+                    "desc" => quote!(Descending),
+                    _ => return Err(Error::new(key.span(), "a sort direction is `asc` or `desc`")),
+                },
+            };
+            let field = constant(
+                key.path
+                    .get_ident()
+                    .ok_or_else(|| Error::new(key.span(), "order by one field name"))?,
+            );
+            Ok(quote!(::worth_query_decl::OrderDecl::new(<#from>::#field, ::worth_query_decl::SortDirection::#direction)))
+        })
+        .collect()
+}

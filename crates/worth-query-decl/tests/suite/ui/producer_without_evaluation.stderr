@@ -1,0 +1,5 @@
+error: a producer declares how its output relates to its inputs: add `evaluation = fresh` (a pure function of the current inputs; may be memoized), `evaluation = history_dependent` (depends on its previous output; materialized) or `evaluation = merge_only` (settles when branches merge)
+  --> tests/suite/ui/producer_without_evaluation.rs:11:12
+   |
+11 | pub struct OrderCount;
+   |            ^^^^^^^^^^

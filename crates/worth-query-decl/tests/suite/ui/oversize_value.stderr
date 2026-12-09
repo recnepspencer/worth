@@ -1,0 +1,13 @@
+error[E0080]: evaluation panicked: a WorthBinaryValue's minimum encoding exceeds the column bound; store large payloads in a BlobField
+ --> tests/suite/ui/oversize_value.rs:3:10
+  |
+3 | #[derive(WorthBinaryValue)]
+  |          ^^^^^^^^^^^^^^^^ evaluation of `<Huge as worth_query_decl::WorthBinaryValue>::MIN_WIRE_BYTES` failed here
+
+note: erroneous constant encountered
+ --> tests/suite/ui/oversize_value.rs:3:10
+  |
+3 | #[derive(WorthBinaryValue)]
+  |          ^^^^^^^^^^^^^^^^
+  |
+  = note: this note originates in the derive macro `WorthBinaryValue` (in Nightly builds, run with -Z macro-backtrace for more info)

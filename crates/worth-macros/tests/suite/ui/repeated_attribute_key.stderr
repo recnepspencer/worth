@@ -1,0 +1,5 @@
+error: `entity` is given twice
+ --> tests/suite/ui/repeated_attribute_key.rs:2:32
+  |
+2 | #[worth(entity = "acme.order", entity = "acme.purchase")]
+  |                                ^^^^^^

@@ -1,0 +1,5 @@
+error: unbounded `String` cannot be stored; use `BoundedString<N>` with an explicit byte bound
+  --> tests/suite/ui/unbounded_text_field.rs:13:23
+   |
+13 |     pub title: Option<String>,
+   |                       ^^^^^^

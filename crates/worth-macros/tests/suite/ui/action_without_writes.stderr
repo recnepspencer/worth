@@ -1,0 +1,5 @@
+error: an action declares the rows it may write: add `writes(Entity, ...)`; each written row is authorized by the program's BranchAuthorization
+ --> tests/suite/ui/action_without_writes.rs:3:12
+  |
+3 | pub struct Place {
+  |            ^^^^^

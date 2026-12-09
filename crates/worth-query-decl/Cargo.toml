@@ -1,0 +1,25 @@
+[package]
+name = "worth-query-decl"
+description = "The consumer declaration facade: typed handles, schema lowering, invariants and programs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-id.workspace = true
+worth-value.workspace = true
+worth-expr.workspace = true
+worth-authz.workspace = true
+worth-macros.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+trybuild.workspace = true
+
+[lints]
+workspace = true

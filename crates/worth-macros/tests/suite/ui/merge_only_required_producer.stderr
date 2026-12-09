@@ -1,0 +1,5 @@
+error: a merge_only producer settles when branches merge, so it cannot be `required` on every edit. Remove `required` or choose `fresh` or `history_dependent`
+ --> tests/suite/ui/merge_only_required_producer.rs:2:41
+  |
+2 | #[worth(producer = "acme.merge_report", evaluation = merge_only, output = u64, reads(Order), required)]
+  |                                         ^^^^^^^^^^

@@ -1,0 +1,5 @@
+error: raw `f64` has no canonical encoding (NaN payloads, signed zero); use `CanonicalF64`
+ --> tests/suite/ui/raw_float_field.rs:6:18
+  |
+6 |     pub celsius: f64,
+  |                  ^^^

@@ -1,0 +1,5 @@
+error: a WorthBinaryValue enum needs an explicit tag width: add #[repr(u8)] or #[repr(u16)] and give every variant an explicit tag (`Variant = 1`)
+ --> tests/suite/ui/untagged_enum_value.rs:5:10
+  |
+5 | pub enum Priority {
+  |          ^^^^^^^^

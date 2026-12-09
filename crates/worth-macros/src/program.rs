@@ -1,0 +1,147 @@
+//! `worth_program!`: one flat list of everything a program declares, and
+//! how its branches are authorized.
+
+use proc_macro2::{Span, TokenStream, TokenTree};
+use quote::quote;
+use syn::parse::{Parse, ParseStream};
+use syn::punctuated::Punctuated;
+use syn::{bracketed, Error, Ident, LitInt, LitStr, Result, Token, Type, Visibility};
+
+const LISTS: [&str; 8] = [
+    "entities",
+    "records",
+    "relations",
+    "actions",
+    "queries",
+    "producers",
+    "indexes",
+    "rules",
+];
+
+pub(crate) struct Program {
+    vis: Visibility,
+    ident: Ident,
+    name: Option<LitStr>,
+    version: Option<LitInt>,
+    lists: Vec<(Ident, Vec<Type>)>,
+    authorization: Option<TokenStream>,
+    span: Span,
+}
+
+impl Parse for Program {
+    fn parse(input: ParseStream<'_>) -> Result<Self> {
+        let span = input.span();
+        let vis = input.parse()?;
+        input.parse::<Token![struct]>()?;
+        let ident = input.parse()?;
+        input.parse::<Token![;]>()?;
+        let mut program = Self {
+            vis,
+            ident,
+            name: None,
+            version: None,
+            lists: Vec::new(),
+            authorization: None,
+            span,
+        };
+        while !input.is_empty() {
+            let key: Ident = input.parse()?;
+            input.parse::<Token![:]>()?;
+            let repeated = || Error::new(key.span(), format!("`{key}` is given twice"));
+            match key.to_string().as_str() {
+                "name" if program.name.is_none() => program.name = Some(input.parse()?),
+                "version" if program.version.is_none() => program.version = Some(input.parse()?),
+                "authorization" if program.authorization.is_none() => {
+                    program.authorization = Some(expression(input)?)
+                }
+                "name" | "version" | "authorization" => return Err(repeated()),
+                list if LISTS.contains(&list) => {
+                    if program.lists.iter().any(|(seen, _)| *seen == key) {
+                        return Err(repeated());
+                    }
+                    let content;
+                    bracketed!(content in input);
+                    let types = Punctuated::<Type, Token![,]>::parse_terminated(&content)?;
+                    program.lists.push((key, types.into_iter().collect()));
+                }
+                _ => {
+                    return Err(Error::new(
+                        key.span(),
+                        format!("unknown key `{key}`; worth_program! accepts name, version, {}, authorization", LISTS.join(", ")),
+                    ));
+                }
+            }
+            if !input.is_empty() {
+                input.parse::<Token![,]>()?;
+            }
+        }
+        Ok(program)
+    }
+}
+
+/// The tokens up to the next top-level comma: the authorization expression.
+fn expression(input: ParseStream<'_>) -> Result<TokenStream> {
+    let mut tokens = TokenStream::new();
+    while !input.is_empty() && !input.peek(Token![,]) {
+        tokens.extend([input.parse::<TokenTree>()?]);
+    }
+    if tokens.is_empty() {
+        return Err(input.error("`authorization:` needs an expression"));
+    }
+    Ok(tokens)
+}
+
+pub(crate) fn expand(program: Program) -> Result<TokenStream> {
+    let Program {
+        vis,
+        ident,
+        name,
+        version,
+        lists,
+        authorization,
+        span,
+    } = program;
+    let name = name.ok_or_else(|| {
+        Error::new(span, "worth_program! needs `name: \"acme.ledger\"`: the program name is persisted, so it is explicit")
+    })?;
+    let authorization = authorization.ok_or_else(|| {
+        Error::new(
+            span,
+            "worth_program! needs `authorization: <BranchAuthorization>`, e.g. `authorization: BranchAuthorization::all_from(RebacPolicy::new())`: every program states how reads, writes and merges of its branches are authorized",
+        )
+    })?;
+    let version = version.map_or(quote!(1u16), |version| quote!(#version));
+    let list = |key: &str| {
+        lists
+            .iter()
+            .find(|(seen, _)| seen == key)
+            .map_or(&[][..], |(_, types)| types.as_slice())
+    };
+    let entities = list("entities");
+    let records = list("records");
+    let relations = list("relations");
+    let actions = list("actions");
+    let queries = list("queries");
+    let producers = list("producers");
+    let indexes = list("indexes");
+    let rules = list("rules");
+    Ok(quote! {
+        #vis struct #ident;
+        impl ::worth_query_decl::WorthProgram for #ident {
+            const NAME: &'static str = #name;
+            const VERSION: u16 = #version;
+            const PARTS: ::worth_query_decl::ProgramParts = ::worth_query_decl::ProgramParts::new()
+                .entities(&[#(<#entities as ::worth_query_decl::WorthEntity>::ENTITY),*])
+                .records(&[#(<#records as ::worth_query_decl::WorthRecord>::RECORD),*])
+                .relations(&[#(<#relations as ::worth_query_decl::WorthRelation>::RELATION),*])
+                .actions(&[#(<#actions as ::worth_query_decl::WorthAction>::ACTION),*])
+                .queries(&[#(<#queries as ::worth_query_decl::WorthQuery>::QUERY),*])
+                .producers(&[#(<#producers as ::worth_query_decl::WorthProducer>::PRODUCER),*])
+                .indexes(&[#(<#indexes as ::worth_query_decl::WorthIndex>::INDEX),*])
+                .rules(&[#(::worth_query_decl::RuleDecl::of::<#rules>()),*]);
+            fn authorization() -> ::worth_query_decl::BranchAuthorization {
+                #authorization
+            }
+        }
+    })
+}

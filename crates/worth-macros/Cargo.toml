@@ -1,0 +1,23 @@
+[package]
+name = "worth-macros"
+description = "Direct-emitting declaration derives and the program macro behind worth-query-decl."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+proc-macro = true
+test = false
+
+[dependencies]
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true
+
+[dev-dependencies]
+trybuild.workspace = true
+
+[lints]
+workspace = true

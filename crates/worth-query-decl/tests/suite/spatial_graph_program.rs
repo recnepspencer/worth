@@ -1,0 +1,162 @@
+//! A spatial graph: regions owning nodes placed in 3-D, an orbit relation
+//! that closes every node into a cycle, a symmetric adjacency, interval
+//! spans, counters, persistent names and a per-region capacity rule.
+
+use worth_query_decl::{
+    worth_program, BranchAuthorization, CanonicalF64, ChangedKey, Counter, DeleteRule, GraphLaw,
+    IndexKind, MergeLaw, PersistentNameId, RebacPolicy, RowOrder, Scope, ScopeRows, SortDirection,
+    SpatialBox, Violation, WorthEntity, WorthIndex, WorthInvariant, WorthManagedIndex,
+    WorthMultikeyIndex, WorthProgram, WorthQuery, WorthRelation, WorthRow, WorthSchema,
+};
+
+#[derive(WorthSchema)]
+#[worth(entity = "graph.region")]
+pub struct Region {
+    pub name: PersistentNameId,
+    pub bounds: SpatialBox<3>,
+    pub visits: Counter,
+}
+
+#[derive(Clone, Debug, PartialEq, WorthSchema)]
+#[worth(entity = "graph.node", owned_by = Region, key = slot)]
+pub struct Node {
+    pub slot: u32,
+    pub position: SpatialBox<3>,
+    pub weight: CanonicalF64,
+    pub label: Option<PersistentNameId>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "graph.next", from = Node, to = Node, orbit, same_partition, on_delete = cascade)]
+pub struct Next;
+
+#[derive(WorthSchema)]
+#[worth(relation = "graph.adjacent", from = Node, to = Node, symmetric, no_self_edge, unique_edge, min_reachability = 1, max_in = 6)]
+pub struct Adjacent {
+    pub cost: CanonicalF64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "graph.span")]
+pub struct Span {
+    pub start: i64,
+    pub end: i64,
+}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "graph.node_grid", on = Node, spatial(position))]
+pub struct NodeGrid;
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "graph.spans", on = Span, interval(start, end))]
+pub struct Spans;
+
+#[derive(WorthQuery)]
+#[worth(query = "graph.wide_spans", from = Span, filter = "end - start > 10", order_by(start = desc, end))]
+pub struct WideSpans {
+    #[worth(on = start, cmp = ">")]
+    pub after: i64,
+}
+
+/// A region holds at most four nodes.
+pub struct RegionCapacity;
+
+impl WorthInvariant for RegionCapacity {
+    const NAME: &'static str = "graph.region_capacity";
+    type Entity = Node;
+
+    fn prepare_scope(changed: ChangedKey<'_, Node>) -> Scope<Node> {
+        Scope::children_of(changed.parent())
+    }
+
+    fn check(_: &Scope<Node>, rows: ScopeRows<'_, Node>) -> Result<(), Violation> {
+        if rows.len() > 4 {
+            return Err(Violation::new(format!(
+                "{} nodes exceed the region's capacity of 4",
+                rows.len()
+            )));
+        }
+        Ok(())
+    }
+}
+
+worth_program! {
+    pub struct SpatialGraph;
+    name: "graph.core",
+    entities: [Region, Node, Span],
+    relations: [Next, Adjacent],
+    queries: [WideSpans],
+    indexes: [NodeGrid, Spans],
+    rules: [RegionCapacity],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn spatial_graph_program_assembles_with_orbit_and_symmetric_laws() {
+    let program = SpatialGraph::declaration().expect("the graph assembles");
+    assert_eq!(
+        program
+            .rules()
+            .iter()
+            .map(|rule| (rule.name(), rule.entity()))
+            .collect::<Vec<_>>(),
+        [("graph.region_capacity", "graph.node")]
+    );
+    let next = Next::RELATION;
+    assert!(next.has(GraphLaw::Orbit) && next.has(GraphLaw::SamePartition));
+    assert_eq!(next.on_delete(), DeleteRule::Cascade);
+    assert_eq!(Adjacent::RELATION.on_delete(), DeleteRule::Block);
+    assert!(Adjacent::RELATION
+        .graph_laws()
+        .contains(&GraphLaw::MinReachability(1)));
+    assert!(program
+        .schema("graph.next")
+        .is_some_and(|schema| schema.fields().is_empty()));
+}
+
+#[test]
+fn spatial_graph_fields_keep_their_merge_law_and_typed_handles() {
+    assert_eq!(Region::FIELDS[2].shape().merge(), MergeLaw::DeltaSum);
+    assert_eq!(Region::FIELDS[0].shape().merge(), MergeLaw::ThreeWay);
+    assert_eq!(
+        Node::FIELDS[Node::POSITION.index()]
+            .shape()
+            .spatial_dimensions(),
+        Some(3)
+    );
+    assert_eq!((Node::WEIGHT.index(), Node::WEIGHT.name()), (2, "weight"));
+    assert_eq!(Node::LABEL.id().row(), "graph.node");
+    assert!(matches!(
+        NodeGrid::INDEX.kind(),
+        IndexKind::Spatial {
+            field: 1,
+            levels: 16
+        }
+    ));
+    assert!(matches!(
+        Spans::INDEX.kind(),
+        IndexKind::Interval { start: 0, end: 1 }
+    ));
+    assert_eq!(WideSpans::QUERY.row_limit(), None);
+    assert_ne!(Node::TABLE, Region::TABLE);
+    assert_eq!(Node::ENTITY.table(), Node::TABLE);
+}
+
+#[test]
+fn spatial_graph_rows_round_trip_through_their_slots() {
+    let node = Node {
+        slot: 7,
+        position: SpatialBox::new([0.0, 0.0, 0.0], [1.0, 2.0, 3.0]).expect("finite box"),
+        weight: CanonicalF64::from_f64(0.5),
+        label: None,
+    };
+    let slots = node.clone().into_slots().expect("a node writes");
+    assert_eq!(slots.len(), 4);
+    assert!(slots[3].is_none());
+    assert_eq!(Node::from_slots(&slots).expect("a node reads"), node);
+    assert!(Node::from_slots(&slots[..3]).is_err());
+    let order = RowOrder::new()
+        .then_by(0, SortDirection::Descending)
+        .then_by(1, SortDirection::Ascending);
+    assert_eq!(WideSpans::QUERY.row_order(), order);
+}

@@ -1,0 +1,5 @@
+error: worth_program! needs `authorization: <BranchAuthorization>`, e.g. `authorization: BranchAuthorization::all_from(RebacPolicy::new())`: every program states how reads, writes and merges of its branches are authorized
+  --> tests/suite/ui/program_without_authorization.rs:10:5
+   |
+10 |     pub struct Shop;
+   |     ^^^
