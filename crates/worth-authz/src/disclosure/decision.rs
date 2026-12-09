@@ -2,7 +2,8 @@
 
 use super::{FieldMask, RowShape};
 use crate::facts::{Ability, Rights};
-use crate::kernel::{field_bits, FieldBits};
+pub use crate::kernel::FieldAccess;
+use crate::kernel::{field_access, field_bits, FieldBits};
 
 /// The disclosure of one row to one audience: its visibility, the fields that
 /// may influence the audience's observations, the secret fields released
@@ -61,8 +62,16 @@ impl RowDisclosure {
         &self.revealable
     }
 
+    /// What the audience may observe of `field`: the one decision every
+    /// field accessor matches on (projection and optional presence alike),
+    /// so none re-derives it from the masks. Withheld outside the row and
+    /// on a hidden row.
+    pub fn field_access(&self, field: usize) -> FieldAccess {
+        field_access(self.visible, self.bits(field))
+    }
+
     /// The disclosure bits of `field`; all clear outside the row.
-    pub(crate) fn bits(&self, field: usize) -> FieldBits {
+    fn bits(&self, field: usize) -> FieldBits {
         FieldBits {
             disclosed: self.disclosed.influence_bit(field),
             revealable: self.revealable.influence_bit(field),

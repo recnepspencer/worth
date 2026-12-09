@@ -7,9 +7,6 @@ use worth_authz::{
     DisclosedOptional, DisclosedRow, Disclosure, FieldPolicy, GrantTarget, RebacPolicy, RowFilter,
     RowOrder, RowShape, SortDirection,
 };
-use worth_expr::{
-    ExpressionDraft, ExpressionFunctionCatalog, ExpressionProfile, ExpressionSchema, ExpressionType,
-};
 use worth_id::EntityId;
 use worth_value::Value;
 
@@ -108,18 +105,11 @@ fn fixture_rows() -> Vec<(u64, Vec<Ability>, Vec<i64>)> {
         .collect()
 }
 
+/// The Lean model's `filterAbove 1 10`: a disclosed amount above ten.
 fn amount_above_ten() -> RowFilter {
-    let schema = ExpressionSchema::builder()
-        .operand("amount", ExpressionType::INT64)
-        .expect("operand")
-        .build();
-    let profile = ExpressionProfile::interactive();
-    let catalog = ExpressionFunctionCatalog::builder(&schema, profile).build();
-    let admitted = ExpressionDraft::parse("amount > 10")
-        .expect("parses")
-        .admit(&schema, &catalog, profile)
-        .expect("admits");
-    RowFilter::new(&admitted, &schema, &[("amount", 1)]).expect("binds")
+    RowFilter::new([1], |values| {
+        Ok(matches!(values, [Value::Int(amount)] if *amount > 10))
+    })
 }
 
 /// The Lean fixture's filtered view, as principal 1 observes it in production.

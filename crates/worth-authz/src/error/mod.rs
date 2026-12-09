@@ -55,19 +55,20 @@ pub enum Error<E = Infallible> {
     },
     /// A secret field cannot be text-indexed.
     SecretFieldNotIndexable,
-    /// A filter expression does not produce a boolean.
+    /// A row filter's predicate does not produce a boolean.
     FilterNotBoolean,
     /// A filter operand is bound to no field.
     FilterOperandUnbound {
         operand: String,
     },
-    /// A filter operand reads a value kind the expression language lacks.
+    /// A filter operand reads a value kind its predicate cannot take.
     FilterOperandKind {
         operand: String,
         kind: ValueKind,
     },
-    /// Binding or evaluating a filter expression failed.
-    Expression(Box<worth_expr::Error>),
+    /// Binding or evaluating a filter's expression failed: the evaluator's
+    /// refusal, rendered.
+    Expression(String),
     /// A sum reads a field holding a non-integer value.
     NotSummable {
         field: usize,
@@ -138,10 +139,4 @@ pub enum Error<E = Infallible> {
     /// Reading or writing a corpus tree failed in its node store. The
     /// corpus is as it was before the call.
     CorpusStore(E),
-}
-
-impl Error {
-    pub(crate) fn expression(error: worth_expr::Error) -> Self {
-        Self::Expression(Box::new(error))
-    }
 }

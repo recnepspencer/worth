@@ -1,84 +1,62 @@
-//! Post-disclosure `where` filters written in the expression language.
+//! Post-disclosure `where` filters: a predicate over the disclosed values of
+//! the fields it reads.
 
-use worth_expr::{
-    AdmittedExpression, CompiledExpression, ExpressionInputs, ExpressionProfile, ExpressionSchema,
-    ExpressionType, ExpressionValue,
-};
+use std::fmt;
+use std::sync::Arc;
+
 use worth_value::Value;
 
 use crate::disclosure::{DisclosedField, DisclosedRow};
 use crate::Error;
 
-/// A boolean expression over the disclosed fields of a row.
+/// A filter's predicate: the values of the fields it reads, in read order.
+type Predicate = dyn Fn(&[&Value]) -> Result<bool, Error> + Send + Sync;
+
+/// A boolean predicate over the disclosed fields of a row.
 ///
-/// Each operand reads one field. The filter sees rows only after disclosure,
-/// and a row whose filter would read a withheld or sealed field never
-/// matches, so whether a row matches depends only on what the audience
-/// observes of it.
-#[derive(Clone, Debug)]
+/// The filter names the fields its predicate reads, and the predicate is
+/// handed only their stored values. It sees rows only after disclosure, and
+/// a row any of whose read fields is not a plain disclosed value (withheld,
+/// shown only as a sealed secret's summary, or released only as an envelope
+/// to open) never matches, without the predicate being called. So whether a
+/// row matches depends only on what the audience observes of it, whatever
+/// the predicate does. The expression language lowers into this seam from
+/// `worth-query-decl`.
+#[derive(Clone)]
 pub struct RowFilter {
-    program: CompiledExpression,
-    schema: ExpressionSchema,
-    operands: Vec<(String, usize)>,
-    profile: ExpressionProfile,
+    reads: Arc<[usize]>,
+    predicate: Arc<Predicate>,
 }
 
 impl RowFilter {
-    /// Binds every operand `expression` reads to a field through `fields`
-    /// (operand name, field index). Refuses a non-boolean expression or an
-    /// operand without a field.
+    /// A filter whose `predicate` reads the fields `reads`, receiving their
+    /// values in that order.
     pub fn new(
-        expression: &AdmittedExpression,
-        schema: &ExpressionSchema,
-        fields: &[(&str, usize)],
-    ) -> Result<Self, Error> {
-        if *expression.result_type() != ExpressionType::Bool {
-            return Err(Error::FilterNotBoolean);
+        reads: impl IntoIterator<Item = usize>,
+        predicate: impl Fn(&[&Value]) -> Result<bool, Error> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            reads: reads.into_iter().collect(),
+            predicate: Arc::new(predicate),
         }
-        let operands = expression
-            .slots()
-            .map(|(operand, _)| {
-                fields
-                    .iter()
-                    .find(|(name, _)| *name == operand)
-                    .map(|&(_, field)| (operand.to_owned(), field))
-                    .ok_or_else(|| Error::FilterOperandUnbound {
-                        operand: operand.to_owned(),
-                    })
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Self {
-            program: expression.compile(),
-            schema: schema.clone(),
-            operands,
-            profile: ExpressionProfile::interactive(),
-        })
     }
 
-    /// Evaluates under `profile`'s limits instead of the interactive ones.
-    #[must_use]
-    pub fn with_profile(mut self, profile: ExpressionProfile) -> Self {
-        self.profile = profile;
-        self
+    /// The fields the predicate reads, in the order it receives them.
+    pub fn reads(&self) -> &[usize] {
+        &self.reads
     }
 
-    /// Whether `row` matches.
+    /// Whether `row` matches. A row that does not disclose a plain value for
+    /// every read field does not, and the predicate never sees it.
     pub fn matches(&self, row: &DisclosedRow) -> Result<bool, Error> {
-        let mut inputs = ExpressionInputs::builder(&self.schema);
-        for (operand, field) in &self.operands {
-            let Some(DisclosedField::Value(value)) = row.field(*field) else {
+        let mut values = Vec::with_capacity(self.reads.len());
+        for &field in self.reads.iter() {
+            let Some(DisclosedField::Value(value)) = row.field(field) else {
                 return Ok(false);
             };
-            inputs = inputs
-                .bind(operand, operand_value(operand, value)?)
-                .map_err(Error::expression)?;
+            values.push(value);
         }
-        let result = self
-            .program
-            .evaluate(&inputs.build(), &self.profile)
-            .into_result()
-            .map_err(Error::expression)?;
-        result.as_bool().ok_or(Error::FilterNotBoolean)
+        (self.predicate)(&values)
     }
 
     /// The rows of `rows` that match, in their order.
@@ -93,24 +71,10 @@ impl RowFilter {
     }
 }
 
-/// The expression value of a stored value, for the kinds the expression
-/// language reads.
-fn operand_value(operand: &str, value: &Value) -> Result<ExpressionValue, Error> {
-    let converted = match value {
-        Value::Bool(value) => ExpressionValue::bool(*value),
-        Value::Int(value) => ExpressionValue::integer(i128::from(*value)),
-        Value::UInt(value) => ExpressionValue::integer(i128::from(*value)),
-        Value::Float(value) => ExpressionValue::float64(*value).map_err(Error::expression)?,
-        Value::Decimal(value) => ExpressionValue::decimal(*value),
-        Value::Text(value) => ExpressionValue::string(value.as_str()),
-        Value::Bytes(value) => ExpressionValue::bytes(value.as_bytes()),
-        Value::Date(value) => ExpressionValue::date(*value),
-        other => {
-            return Err(Error::FilterOperandKind {
-                operand: operand.to_owned(),
-                kind: other.kind(),
-            })
-        }
-    };
-    Ok(converted)
+impl fmt::Debug for RowFilter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RowFilter")
+            .field("reads", &self.reads)
+            .finish_non_exhaustive()
+    }
 }

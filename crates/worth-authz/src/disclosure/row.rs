@@ -4,7 +4,7 @@ use worth_value::{SecretEnvelope, SecretSummary, Value};
 
 use super::{FieldPolicy, RowDisclosure, RowShape};
 use crate::facts::RowRef;
-use crate::kernel::{field_view, FieldBits, FieldView};
+use crate::kernel::{field_view, FieldAccess, FieldView};
 use crate::Error;
 
 /// One field of a disclosed row.
@@ -70,7 +70,7 @@ impl DisclosedRow {
             .zip(values)
             .enumerate()
             .map(|(field, (&policy, value))| {
-                disclose_field(field, policy, disclosure.bits(field), value)
+                disclose_field(field, policy, disclosure.field_access(field), value)
             })
             .collect::<Result<_, _>>()?;
         Ok(Some(Self { row, fields }))
@@ -95,17 +95,18 @@ impl DisclosedRow {
     }
 }
 
-/// One field's projection under the verified [`field_view`]. A sealed secret
-/// never appears as a plain value or a revealable envelope, and a secret
-/// field never holds anything but a sealed secret.
+/// One field's projection of its [`FieldAccess`] under the verified
+/// [`field_view`]. A sealed secret never appears as a plain value or a
+/// revealable envelope, and a secret field never holds anything but a sealed
+/// secret.
 fn disclose_field(
     field: usize,
     policy: FieldPolicy,
-    bits: FieldBits,
+    access: FieldAccess,
     value: &Value,
 ) -> Result<DisclosedField, Error> {
     let sealed_value = matches!(value, Value::Secret(_));
-    match (field_view(bits, policy, sealed_value), value) {
+    match (field_view(access, policy, sealed_value), value) {
         (FieldView::Withheld, _) => Ok(DisclosedField::Withheld),
         (FieldView::Plain, value) => Ok(DisclosedField::Value(value.clone())),
         (FieldView::Revealable, Value::Secret(envelope)) => {

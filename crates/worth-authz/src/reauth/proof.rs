@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
+use super::issuer::IssuerId;
+use super::FreshAuthIssuer;
 use crate::facts::{GrantTarget, RowRef};
 
 /// The digest of what a step-up authorizes: the action and its arguments,
@@ -23,15 +25,18 @@ impl IntentDigest {
 }
 
 /// Proof that `principal` authenticated afresh at `issued_at` for one
-/// intent, over the subjects it covers. Sealed at issuance: nothing about
-/// it changes afterwards, and it is not `Clone`. Admitting it only borrows
-/// it; under a single-use policy it is retired when the caller records the
-/// nonce its admission [`spends`](super::FreshAuthAdmission::spends), after
-/// which the policy refuses it as already spent. The authenticator that
-/// observed the authentication issues it; this crate only decides whether
-/// it satisfies a challenge.
+/// intent, over the subjects it covers, as one [`FreshAuthIssuer`]'s
+/// authenticator verified and observed it. Sealed at issuance: its fields
+/// are private, only an issuer mints it, it carries that issuer's identity,
+/// nothing about it changes afterwards, and it is not `Clone`. A challenge
+/// policy admits it only when it trusts that issuer. Admitting it only
+/// borrows it; under a single-use policy it is retired when the caller
+/// records the nonce its admission
+/// [`spends`](super::FreshAuthAdmission::spends), after which the policy
+/// refuses it as already spent.
 #[derive(Debug, Eq, PartialEq)]
 pub struct FreshAuthProof {
+    issuer: IssuerId,
     principal: EntityId,
     intent: IntentDigest,
     coverage: BTreeSet<GrantTarget>,
@@ -40,22 +45,32 @@ pub struct FreshAuthProof {
 }
 
 impl FreshAuthProof {
-    /// The proof of one authentication event. `nonce` is unique per event,
-    /// so a single-use policy can retire it.
-    pub fn issue(
+    /// The proof an issuer mints for the event its authenticator observed.
+    pub(super) fn issued(
+        issuer: IssuerId,
         principal: EntityId,
         intent: IntentDigest,
-        coverage: impl IntoIterator<Item = GrantTarget>,
+        coverage: Vec<GrantTarget>,
         issued_at: Timestamp,
         nonce: u64,
     ) -> Self {
         Self {
+            issuer,
             principal,
             intent,
             coverage: coverage.into_iter().collect(),
             issued_at,
             nonce,
         }
+    }
+
+    /// Whether `issuer` minted this proof.
+    pub fn issued_by<A>(&self, issuer: &FreshAuthIssuer<A>) -> bool {
+        self.issuer == issuer.id()
+    }
+
+    pub(crate) fn issuer(&self) -> IssuerId {
+        self.issuer
     }
 
     pub fn principal(&self) -> EntityId {

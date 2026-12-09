@@ -37,6 +37,24 @@ verus_items! {
         pub(crate) sealed: bool,
     }
 
+    /// What one audience may observe of one field of a row: the single
+    /// decision every accessor matches on.
+    #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+    pub enum FieldAccess {
+        /// Nothing: the row is hidden or the field withheld. Neither its
+        /// value nor whether it is set may influence what the audience
+        /// observes.
+        Withheld,
+        /// A secret shown only as its summary: neither its value nor whether
+        /// it is set.
+        Sealed,
+        /// A secret whose sealed envelope the audience may open, and whether
+        /// it is set.
+        Revealable,
+        /// The stored value, and whether it is set.
+        Observed,
+    }
+
     /// How one disclosed field is projected, or why its stored value cannot
     /// be.
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -96,56 +114,77 @@ verus_fn! {
 }
 
 verus_fn! {
-    /// Whether an optional field's presence may be observed: the row is
-    /// visible and the field disclosed and not sealed. A sealed secret is
-    /// withheld, set or not.
-    pub(crate) fn observes_presence(visible: bool, bits: FieldBits) -> (observed: bool);
+    /// What the audience may observe of a field of a row that is `visible`
+    /// or not, with `bits`. A hidden row's fields and an undisclosed field
+    /// are withheld; a sealed secret shows its summary only; nothing but a
+    /// readable field yields its value, its envelope or whether it is set.
+    pub(crate) fn field_access(visible: bool, bits: FieldBits) -> (access: FieldAccess);
     ensures {
-        observed ==> visible && bits.disclosed && !bits.sealed,
+        !visible || !bits.disclosed ==> access == FieldAccess::Withheld,
+        access == FieldAccess::Sealed ==> visible && bits.disclosed && bits.sealed,
+        (access == FieldAccess::Observed || access == FieldAccess::Revealable)
+            <==> visible && bits.disclosed && !bits.sealed,
         forall|policy: FieldPolicy, read_sensitive: bool, may_reveal: bool|
             #[trigger] bits_of(policy, read_sensitive, may_reveal) == bits
-            ==> (observed <==> visible && readable(policy, read_sensitive, may_reveal)),
+            ==> (access == FieldAccess::Observed
+                    <==> visible && policy != FieldPolicy::Secret && readable(policy, read_sensitive, may_reveal))
+                && (access == FieldAccess::Revealable
+                    <==> visible && policy == FieldPolicy::Secret && may_reveal)
+                && (access == FieldAccess::Sealed
+                    <==> visible && policy == FieldPolicy::Secret && !may_reveal),
     }
     body {
-        visible && bits.disclosed && !bits.sealed
+        if !visible || !bits.disclosed {
+            FieldAccess::Withheld
+        } else if bits.sealed {
+            FieldAccess::Sealed
+        } else if bits.revealable {
+            FieldAccess::Revealable
+        } else {
+            FieldAccess::Observed
+        }
     }
 }
 
 verus_fn! {
-    /// How a field of a visible row is projected under `policy`, given
-    /// whether its stored value is a sealed secret. Only a readable field
-    /// shows its value or releases its envelope; a sealed one shows its
-    /// summary at most.
-    pub(crate) fn field_view(bits: FieldBits, policy: FieldPolicy, sealed_value: bool) -> (view: FieldView);
+    /// How a field of a visible row is projected under `policy`, given its
+    /// [`field_access`] and whether its stored value is a sealed secret.
+    /// Only an observed field shows its value and only a revealable one
+    /// releases its envelope; a sealed secret shows its summary at most.
+    pub(crate) fn field_view(access: FieldAccess, policy: FieldPolicy, sealed_value: bool) -> (view: FieldView);
     ensures {
-        !bits.disclosed ==> view == FieldView::Withheld,
-        view == FieldView::Plain ==> policy != FieldPolicy::Secret && !sealed_value,
-        view == FieldView::Revealable || view == FieldView::Redacted
-            ==> policy == FieldPolicy::Secret && sealed_value,
-        forall|read_sensitive: bool, may_reveal: bool|
-            #[trigger] bits_of(policy, read_sensitive, may_reveal) == bits
-            ==> ((view == FieldView::Plain || view == FieldView::Revealable)
-                ==> readable(policy, read_sensitive, may_reveal)),
-        forall|read_sensitive: bool, may_reveal: bool|
-            #[trigger] bits_of(policy, read_sensitive, may_reveal) == bits
-            && policy == FieldPolicy::Secret && sealed_value
-            ==> (view == FieldView::Revealable <==> may_reveal) && (view == FieldView::Redacted <==> !may_reveal),
+        access == FieldAccess::Withheld ==> view == FieldView::Withheld,
+        view == FieldView::Plain
+            ==> access == FieldAccess::Observed && policy != FieldPolicy::Secret && !sealed_value,
+        view == FieldView::Revealable
+            ==> access == FieldAccess::Revealable && policy == FieldPolicy::Secret && sealed_value,
+        view == FieldView::Redacted
+            ==> access != FieldAccess::Withheld && access != FieldAccess::Revealable
+                && policy == FieldPolicy::Secret && sealed_value,
+        policy == FieldPolicy::Secret && sealed_value && access == FieldAccess::Revealable
+            ==> view == FieldView::Revealable,
+        policy == FieldPolicy::Secret && sealed_value && access == FieldAccess::Sealed
+            ==> view == FieldView::Redacted,
+        policy != FieldPolicy::Secret && !sealed_value && access == FieldAccess::Observed
+            ==> view == FieldView::Plain,
     }
     body {
-        if !bits.disclosed {
+        if matches!(access, FieldAccess::Withheld) {
             FieldView::Withheld
         } else if matches!(policy, FieldPolicy::Secret) {
             if !sealed_value {
                 FieldView::Unsealed
-            } else if bits.revealable && !bits.sealed {
+            } else if matches!(access, FieldAccess::Revealable) {
                 FieldView::Revealable
             } else {
                 FieldView::Redacted
             }
         } else if sealed_value {
             FieldView::Misplaced
-        } else {
+        } else if matches!(access, FieldAccess::Observed) {
             FieldView::Plain
+        } else {
+            FieldView::Withheld
         }
     }
 }

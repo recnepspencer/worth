@@ -13,7 +13,6 @@ test = false
 [dependencies]
 worth-id.workspace = true
 worth-value.workspace = true
-worth-expr.workspace = true
 worth-ptree.workspace = true
 
 [lints]

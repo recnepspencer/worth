@@ -1,15 +1,16 @@
 //! Filters, keyset pages and aggregates over disclosed rows: exact paging
 //! under ties, refusals, and fields the audience cannot observe.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
 use worth_authz::{
     Ability, Aggregate, AggregateValue, Audience, Authorizer, DisclosedRow, Disclosure, Error,
     FieldPolicy, GrantTarget, RebacPolicy, RowFilter, RowOrder, RowShape, SortDirection,
 };
-use worth_expr::{
-    ExpressionDraft, ExpressionFunctionCatalog, ExpressionProfile, ExpressionSchema, ExpressionType,
-};
 use worth_value::Value;
 
+use super::disclosure_projection::sealed;
 use super::world::{at, principal, row, FactWorld, MAIN};
 
 /// Rows `(group, amount, note)` with the note sensitive, as principal 1
@@ -36,18 +37,26 @@ fn disclosed(values: &[(i64, i64)]) -> Vec<DisclosedRow> {
         .collect()
 }
 
-fn filter(source: &str, operand: &str, field: usize) -> Result<RowFilter, Error> {
-    let schema = ExpressionSchema::builder()
-        .operand(operand, ExpressionType::INT64)
-        .expect("operand")
-        .build();
-    let profile = ExpressionProfile::interactive();
-    let catalog = ExpressionFunctionCatalog::builder(&schema, profile).build();
-    let admitted = ExpressionDraft::parse(source)
-        .expect("parses")
-        .admit(&schema, &catalog, profile)
-        .expect("admits");
-    RowFilter::new(&admitted, &schema, &[(operand, field)])
+/// A filter whose `predicate` reads `reads`, and how often it has run.
+fn counted(
+    reads: &[usize],
+    predicate: impl Fn(&[&Value]) -> bool + Send + Sync + 'static,
+) -> (RowFilter, Arc<AtomicUsize>) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&calls);
+    let filter = RowFilter::new(reads.iter().copied(), move |values| {
+        counter.fetch_add(1, Ordering::Relaxed);
+        Ok(predicate(values))
+    });
+    (filter, calls)
+}
+
+/// A filter reading `field` that matches an integer above `bound`.
+fn above(field: usize, bound: i64) -> (RowFilter, Arc<AtomicUsize>) {
+    counted(
+        &[field],
+        move |values| matches!(values, [Value::Int(value)] if *value > bound),
+    )
 }
 
 #[test]
@@ -82,10 +91,15 @@ fn keyset_pages_visit_every_row_once_despite_ties() {
 #[test]
 fn withheld_fields_never_match_filters_and_sort_last() {
     let rows = disclosed(&[(1, 50), (2, 5)]);
-    let on_open = filter("amount > 10", "amount", 1).expect("binds");
+    let (on_open, _) = above(1, 10);
     assert_eq!(on_open.retain(rows.clone()).expect("filters").len(), 1);
-    let on_withheld = filter("note > 0 || note <= 0", "note", 2).expect("binds");
+    let (on_withheld, calls) = above(2, i64::MIN);
     assert_eq!(on_withheld.retain(rows.clone()).expect("filters"), vec![]);
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        0,
+        "a withheld note is never read"
+    );
     let mut sorted = rows.clone();
     RowOrder::new()
         .then_by(2, SortDirection::Ascending)
@@ -98,29 +112,45 @@ fn withheld_fields_never_match_filters_and_sort_last() {
 }
 
 #[test]
-fn filters_refuse_unbound_operands_and_non_boolean_results() {
-    let schema = ExpressionSchema::builder()
-        .operand("amount", ExpressionType::INT64)
-        .expect("operand")
-        .build();
-    let profile = ExpressionProfile::interactive();
-    let catalog = ExpressionFunctionCatalog::builder(&schema, profile).build();
-    let admit = |source: &str| {
-        ExpressionDraft::parse(source)
-            .expect("parses")
-            .admit(&schema, &catalog, profile)
-            .expect("admits")
-    };
-    assert_eq!(
-        RowFilter::new(&admit("amount > 1"), &schema, &[]).err(),
-        Some(Error::FilterOperandUnbound {
-            operand: "amount".into()
-        })
-    );
-    assert_eq!(
-        RowFilter::new(&admit("amount + 1"), &schema, &[("amount", 1)]).err(),
-        Some(Error::FilterNotBoolean)
-    );
+fn sealed_or_revealable_secrets_never_reach_a_filter_predicate() {
+    let shape = RowShape::new([FieldPolicy::Open, FieldPolicy::Secret]);
+    let values = [Value::Int(50), Value::Secret(sealed(50))];
+    for abilities in [&[Ability::Read][..], &[Ability::Read, Ability::Reveal]] {
+        let mut world = FactWorld::new();
+        world.allow(principal(1), abilities, GrantTarget::Branch(MAIN));
+        let policy = RebacPolicy::new();
+        let access = Authorizer::new(&world, &policy)
+            .access(Audience::new(principal(1), MAIN, at(0)))
+            .expect("access");
+        let seen = Disclosure::at_head(access)
+            .project(row(1, 0), &shape, &values)
+            .expect("projects")
+            .expect("visible");
+        let (on_open, open_calls) = above(0, 10);
+        assert_eq!(on_open.matches(&seen), Ok(true), "{abilities:?}");
+        assert_eq!(open_calls.load(Ordering::Relaxed), 1);
+        for reads in [&[1][..], &[0, 1]] {
+            let (on_secret, calls) = counted(reads, |_| true);
+            assert_eq!(
+                on_secret.matches(&seen),
+                Ok(false),
+                "{abilities:?} {reads:?}"
+            );
+            assert_eq!(calls.load(Ordering::Relaxed), 0, "{abilities:?} {reads:?}");
+        }
+    }
+}
+
+#[test]
+fn a_predicate_sees_only_its_read_fields_in_order_and_its_refusal_surfaces() {
+    let rows = disclosed(&[(3, 50)]);
+    let ordered = RowFilter::new([1, 0], |values| {
+        Ok(matches!(values, [Value::Int(50), Value::Int(3)]))
+    });
+    assert_eq!(ordered.reads(), [1, 0]);
+    assert_eq!(ordered.matches(&rows[0]), Ok(true));
+    let refusing = RowFilter::new([0], |_| Err(Error::FilterNotBoolean));
+    assert_eq!(refusing.retain(rows).err(), Some(Error::FilterNotBoolean));
 }
 
 #[test]

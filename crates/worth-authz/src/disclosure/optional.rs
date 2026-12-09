@@ -2,7 +2,7 @@
 //! withheld field never tells which of the first two it is.
 
 use super::RowDisclosure;
-use crate::kernel::observes_presence;
+use crate::kernel::FieldAccess;
 
 /// What the audience observes of an optional field. `Withheld` covers both
 /// a value and its absence, so an audience that may not observe the field
@@ -44,9 +44,11 @@ impl RowDisclosure {
         field: usize,
         read: impl FnOnce() -> Option<T>,
     ) -> DisclosedOptional<T> {
-        if !observes_presence(self.is_visible(), self.bits(field)) {
-            return DisclosedOptional::Withheld;
+        match self.field_access(field) {
+            FieldAccess::Withheld | FieldAccess::Sealed => DisclosedOptional::Withheld,
+            FieldAccess::Revealable | FieldAccess::Observed => {
+                read().map_or(DisclosedOptional::Absent, DisclosedOptional::Present)
+            }
         }
-        read().map_or(DisclosedOptional::Absent, DisclosedOptional::Present)
     }
 }

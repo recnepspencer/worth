@@ -10,10 +10,12 @@ use std::time::Duration;
 
 use cad_graph_court::READER;
 use worth_authz::{
-    require_distinct_recorded_actor, Ability, AuthChallengePolicy, DenialReason, DisclosedOptional,
-    FreshAuthDecision, FreshAuthProof, FreshAuthRefusal, Grant, GrantTarget, IntentDigest, Rights,
+    require_distinct_recorded_actor, Ability, AuthChallengePolicy, AuthenticatedEvent,
+    DenialReason, DisclosedOptional, FreshAuthDecision, FreshAuthIssuer, FreshAuthProof,
+    FreshAuthRefusal, FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, IntentDigest,
+    Rights,
 };
-use worth_id::{EntityId, TableId};
+use worth_id::{EntityId, ScopeKey, TableId};
 use worth_relational::{Error, StepUp, MAIN};
 use worth_value::{Timestamp, Value};
 
@@ -21,6 +23,35 @@ use super::part_graph::{blank, part, Parts, ADMIN, AUTHORED, HIDDEN, PART, PERSO
 
 const BOB: EntityId = EntityId::new(TableId::new(90), 1, 0);
 const CAROL: EntityId = EntityId::new(TableId::new(90), 2, 0);
+
+/// The court's authenticator: a credential is the nonce and instant of the
+/// event it proves. What step-up admits is under test here, not
+/// authentication.
+struct Passkeys;
+
+impl FreshAuthenticator for Passkeys {
+    type Credential = (u64, Timestamp);
+
+    fn authenticate(
+        &self,
+        _: FreshAuthRequest<'_>,
+        &(nonce, at): &(u64, Timestamp),
+    ) -> Option<AuthenticatedEvent> {
+        Some(AuthenticatedEvent::new(nonce, at))
+    }
+}
+
+fn step_up_proof(
+    issuer: &FreshAuthIssuer<Passkeys>,
+    who: EntityId,
+    intent: IntentDigest,
+    on: ScopeKey,
+    event: (u64, Timestamp),
+) -> FreshAuthProof {
+    issuer
+        .issue(&event, who, intent, [GrantTarget::Scope(on)])
+        .expect("passkeys authenticate")
+}
 
 fn grant_id(slot: u64) -> EntityId {
     EntityId::new(TableId::new(89), slot, 0)
@@ -147,7 +178,10 @@ fn a_single_use_step_up_admits_once_and_its_spent_nonce_refuses_a_second_spend()
     let parts = Parts::new(blank());
     let target = parts.parts(1)[0];
     admit(&parts, &[on_seen(1, BOB, &[Ability::Read, Ability::Write])]);
-    let policy = AuthChallengePolicy::new(60_000_000).single_use();
+    let passkeys = FreshAuthIssuer::new(Passkeys);
+    let policy = AuthChallengePolicy::new(60_000_000)
+        .single_use()
+        .trusting(&passkeys);
     let intent = IntentDigest::new([7; 32]);
     let step = StepUp {
         policy: &policy,
@@ -155,7 +189,7 @@ fn a_single_use_step_up_admits_once_and_its_spent_nonce_refuses_a_second_spend()
         needed: Rights::of(&[Ability::Write]),
     };
     let now = parts.home.clock().unwrap();
-    let proof = |who| FreshAuthProof::issue(who, intent, [GrantTarget::Scope(SEEN)], now, 42);
+    let proof = |who| step_up_proof(&passkeys, who, intent, SEEN, (42, now));
     let decide = |who, proof: Option<&FreshAuthProof>| {
         let view = parts.home.view(MAIN, who).unwrap();
         view.step_up(target, step, proof).unwrap()
@@ -191,7 +225,8 @@ fn a_step_up_on_a_withheld_or_absent_entity_denies_alike() {
     let parts = Parts::new(blank());
     let hidden = parts.act(|tx| part(tx, HIDDEN));
     let absent = EntityId::new(PART, 4_242, 0);
-    let policy = AuthChallengePolicy::new(60_000_000);
+    let passkeys = FreshAuthIssuer::new(Passkeys);
+    let policy = AuthChallengePolicy::new(60_000_000).trusting(&passkeys);
     let intent = IntentDigest::new([3; 32]);
     let step = StepUp {
         policy: &policy,
@@ -199,7 +234,7 @@ fn a_step_up_on_a_withheld_or_absent_entity_denies_alike() {
         needed: Rights::of(&[Ability::Read]),
     };
     let now = parts.home.clock().unwrap();
-    let proof = FreshAuthProof::issue(READER, intent, [GrantTarget::Scope(HIDDEN)], now, 1);
+    let proof = step_up_proof(&passkeys, READER, intent, HIDDEN, (1, now));
     let view = parts.home.view(MAIN, READER).unwrap();
     let decide = |entity| view.step_up(entity, step, Some(&proof)).unwrap();
     let denied = FreshAuthDecision::Denied(DenialReason::NotGranted);
