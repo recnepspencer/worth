@@ -2,8 +2,10 @@
 
 use std::cell::Cell;
 
-use crate::budget::{ChargedBytes, ExecutionBudget, ExecutionRequestPolicy};
+use crate::allowance::{Allowance, RemainingBalance, StaticCeiling};
+use crate::budget::{ChargedBytes, ExecutionBudget, ExecutionRequestPolicy, Passed};
 use crate::cancellation::CancellationToken;
+use crate::kernel;
 use crate::lease::WorkerLease;
 use crate::ledger::WorkLedger;
 use crate::Error;
@@ -32,7 +34,7 @@ pub struct Work {
     /// The request's budget, whose ceilings refusals name.
     budget: ExecutionBudget,
     /// The ceilings of the nested scope this piece runs in, if any.
-    nested: Option<ExecutionBudget>,
+    nested: Option<StaticCeiling>,
     cancellation: CancellationToken,
     lease: WorkerLease,
     ledger: Cell<WorkLedger>,
@@ -65,7 +67,7 @@ impl Work {
     /// spent, so a piece answers alike under every policy.
     pub fn budget(&self) -> ExecutionBudget {
         self.nested
-            .map_or(self.budget, |nested| self.budget.narrow(nested))
+            .map_or(self.budget, |nested| self.budget.narrow(nested.get()))
     }
 
     /// What this work has spent, including every operation it settled.
@@ -97,43 +99,41 @@ impl Work {
 
     /// Accounts `units` of work and `bytes` of held memory, or refuses without
     /// accounting anything when either would pass a ceiling: the nested
-    /// scope's first, then the request's.
+    /// scope's first, then the request's. A ceiling is passed exactly when
+    /// the exact sum of what is held and the charge is above it, however
+    /// close to `u64::MAX` either is.
     pub fn charge(&self, units: u64, bytes: ChargedBytes) -> Result<(), Error> {
         self.checkpoint()?;
-        let next = self.ledger.get().plus(units, bytes);
-        let refusal = match self.nested_refusal(next) {
+        let held = self.ledger.get();
+        let refusal = match self.nested_refusal(held, units, bytes) {
             Some(stop) => Some(Error::NestedBudgetExceeded(stop)),
-            None => self.request_refusal(next),
+            None => self.request_refusal(held, units, bytes),
         };
         if let Some(refusal) = refusal {
             self.refused.set(true);
             return Err(refusal);
         }
-        self.ledger.set(next);
+        self.ledger.set(held.plus(units, bytes));
         Ok(())
     }
 
-    /// The request ceiling `next` would pass, named by the request budget.
-    fn request_refusal(&self, next: WorkLedger) -> Option<Error> {
-        let allowance = self.allowance.request;
-        if allowance.admits(next) {
-            return None;
-        }
-        Some(match allowance.work_units() {
-            Some(left) if next.work_units() > left => Error::WorkCeilingReached {
-                ceiling: self.budget.work_units().unwrap_or(left),
+    /// The request ceiling the charge would pass, named by the request budget.
+    fn request_refusal(&self, held: WorkLedger, units: u64, bytes: ChargedBytes) -> Option<Error> {
+        Some(match self.allowance.request.passed(held, units, bytes)? {
+            Passed::Work => Error::WorkCeilingReached {
+                ceiling: self.budget.work_units().unwrap_or(0),
             },
-            _ => Error::ByteCeilingReached {
+            Passed::Bytes => Error::ByteCeilingReached {
                 ceiling: self.budget.charged_bytes().map_or(0, ChargedBytes::get),
             },
         })
     }
 
-    pub(crate) fn nested_allowance(&self) -> Option<ExecutionBudget> {
+    pub(crate) fn nested_allowance(&self) -> Option<RemainingBalance> {
         self.allowance.nested
     }
 
-    pub(crate) fn nested_ceilings(&self) -> Option<ExecutionBudget> {
+    pub(crate) fn nested_ceilings(&self) -> Option<StaticCeiling> {
         self.nested
     }
 
@@ -173,47 +173,21 @@ impl Work {
         if attempt.refused {
             self.refused.set(true);
         }
-        let result = match attempt.stopped {
-            Some(stop) => Err(E::from(self.latch(stop))),
+        let (latched, answered) = kernel::settle_stop(self.stopped.get(), attempt.stopped);
+        self.stopped.set(latched);
+        let result = match answered {
+            Some(stop) => Err(E::from(stop)),
             None => attempt.result,
         };
         (result, attempt.spent)
     }
 
+    /// Latches `stop` unless an earlier stop is latched, and answers the
+    /// first.
     fn latch(&self, stop: Error) -> Error {
-        let first = self.stopped.get().unwrap_or(stop);
-        self.stopped.set(Some(first));
+        let (latched, first) = kernel::latch(self.stopped.get(), stop);
+        self.stopped.set(latched);
         first
-    }
-}
-
-/// What a piece may spend: the request's ceilings, and the nested scope's
-/// when it runs in one, each less what was settled before it.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Allowance {
-    pub(crate) request: ExecutionBudget,
-    pub(crate) nested: Option<ExecutionBudget>,
-}
-
-impl Allowance {
-    pub(crate) fn request(budget: ExecutionBudget) -> Self {
-        Self {
-            request: budget,
-            nested: None,
-        }
-    }
-
-    /// What is left after `spent`.
-    pub(crate) fn after(self, spent: WorkLedger) -> Self {
-        Self {
-            request: self.request.after(spent),
-            nested: self.nested.map(|nested| nested.after(spent)),
-        }
-    }
-
-    /// Whether `spent` fits every ceiling.
-    pub(crate) fn admits(self, spent: WorkLedger) -> bool {
-        self.request.admits(spent) && self.nested.is_none_or(|nested| nested.admits(spent))
     }
 }
 
@@ -238,7 +212,7 @@ impl<R, E> Attempt<R, E> {
 #[derive(Clone, Debug)]
 pub(crate) struct Spawner {
     budget: ExecutionBudget,
-    nested: Option<ExecutionBudget>,
+    nested: Option<StaticCeiling>,
     cancellation: CancellationToken,
     lease: WorkerLease,
 }
@@ -249,7 +223,7 @@ impl Spawner {
     }
 
     /// The same spawner, for pieces of a nested scope bounded by `ceilings`.
-    pub(crate) fn within(mut self, ceilings: ExecutionBudget) -> Self {
+    pub(crate) fn within(mut self, ceilings: StaticCeiling) -> Self {
         self.nested = Some(ceilings);
         self
     }

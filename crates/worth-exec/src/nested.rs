@@ -1,9 +1,10 @@
 //! Nested scopes: a narrower budget whose exhaustion stops only the scope.
 
-use crate::budget::{ChargedBytes, ExecutionBudget};
+use crate::allowance::{Allowance, StaticCeiling};
+use crate::budget::{ChargedBytes, ExecutionBudget, Passed};
 use crate::error::NestedBudgetStop;
 use crate::ledger::WorkLedger;
-use crate::work::{Allowance, Work};
+use crate::work::Work;
 use crate::Error;
 
 impl Work {
@@ -27,15 +28,11 @@ impl Work {
     {
         self.checkpoint()?;
         // The scope's ceilings are static, like the request's budget, so a
-        // piece reads the same ones under every policy; only its allowance
+        // piece reads the same ones under every policy; only its balance
         // shrinks by what was settled before it.
-        let ceilings = self
-            .nested_ceilings()
-            .map_or(ceilings, |outer| outer.narrow(ceilings));
         let allowance = self.remaining();
-        let left = allowance
-            .nested
-            .map_or(ceilings, |outer| outer.narrow(ceilings));
+        let (ceilings, left) =
+            StaticCeiling::open(self.nested_ceilings(), allowance.nested, ceilings);
         let scoped = Allowance {
             nested: Some(left),
             ..allowance
@@ -49,18 +46,23 @@ impl Work {
         result
     }
 
-    /// The nested ceiling `next` would pass, named by the scope's ceilings.
-    pub(crate) fn nested_refusal(&self, next: WorkLedger) -> Option<NestedBudgetStop> {
-        let left = self.nested_allowance()?;
-        if left.admits(next) {
-            return None;
-        }
-        let ceilings = self.nested_ceilings().unwrap_or(left);
-        Some(match left.work_units() {
-            Some(units) if next.work_units() > units => NestedBudgetStop::WorkCeilingReached {
-                ceiling: ceilings.work_units().unwrap_or(units),
+    /// The nested ceiling a charge of `units` and `bytes` on top of `held`
+    /// would pass, named by the scope's static ceilings.
+    pub(crate) fn nested_refusal(
+        &self,
+        held: WorkLedger,
+        units: u64,
+        bytes: ChargedBytes,
+    ) -> Option<NestedBudgetStop> {
+        let passed = self.nested_allowance()?.passed(held, units, bytes)?;
+        let ceilings = self
+            .nested_ceilings()
+            .map_or(ExecutionBudget::UNLIMITED, StaticCeiling::get);
+        Some(match passed {
+            Passed::Work => NestedBudgetStop::WorkCeilingReached {
+                ceiling: ceilings.work_units().unwrap_or(0),
             },
-            _ => NestedBudgetStop::ByteCeilingReached {
+            Passed::Bytes => NestedBudgetStop::ByteCeilingReached {
                 ceiling: ceilings.charged_bytes().map_or(0, ChargedBytes::get),
             },
         })

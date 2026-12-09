@@ -1,6 +1,7 @@
 //! What work spent: its total work, its critical path and its held bytes.
 
 use crate::budget::ChargedBytes;
+use crate::kernel::accrue;
 
 /// What work spent: the units and bytes of every accepted charge, and the
 /// span, the units along the longest chain of charges that had to run one
@@ -40,27 +41,27 @@ impl WorkLedger {
     /// This ledger after one more charge, made after everything in it.
     pub(crate) fn plus(self, units: u64, bytes: ChargedBytes) -> Self {
         Self {
-            work_units: self.work_units.saturating_add(units),
-            span_units: self.span_units.saturating_add(units),
-            charged_bytes: self.charged_bytes.saturating_add(bytes.get()),
+            work_units: accrue(self.work_units, units),
+            span_units: accrue(self.span_units, units),
+            charged_bytes: accrue(self.charged_bytes, bytes.get()),
         }
     }
 
     /// This ledger followed by `later`, which ran after all of it.
     pub(crate) fn then(self, later: Self) -> Self {
         Self {
-            work_units: self.work_units.saturating_add(later.work_units),
-            span_units: self.span_units.saturating_add(later.span_units),
-            charged_bytes: self.charged_bytes.saturating_add(later.charged_bytes),
+            work_units: accrue(self.work_units, later.work_units),
+            span_units: accrue(self.span_units, later.span_units),
+            charged_bytes: accrue(self.charged_bytes, later.charged_bytes),
         }
     }
 
     /// This ledger beside `independent`, which depended on none of it.
     pub(crate) fn alongside(self, independent: Self) -> Self {
         Self {
-            work_units: self.work_units.saturating_add(independent.work_units),
+            work_units: accrue(self.work_units, independent.work_units),
             span_units: self.span_units.max(independent.span_units),
-            charged_bytes: self.charged_bytes.saturating_add(independent.charged_bytes),
+            charged_bytes: accrue(self.charged_bytes, independent.charged_bytes),
         }
     }
 }

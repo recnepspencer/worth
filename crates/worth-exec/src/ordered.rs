@@ -1,8 +1,9 @@
 //! Ordered map and reduce: speculative in parallel, settled serially.
 
+use crate::allowance::Allowance;
 use crate::ledger::WorkLedger;
 use crate::speculate::speculate;
-use crate::work::{Allowance, Attempt, Work};
+use crate::work::{Attempt, Work};
 use crate::Error;
 
 impl Work {

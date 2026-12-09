@@ -92,3 +92,24 @@ fn every_piece_reads_the_request_budget_whatever_earlier_pieces_spent() {
         assert_eq!(joined, Ok((Some(100), Some(100))), "{policy:?}");
     }
 }
+
+#[test]
+fn a_charge_whose_exact_sum_passes_u64_max_passes_a_u64_max_ceiling() {
+    let ceilings = ExecutionBudget::new(Some(u64::MAX), Some(ChargedBytes::new(u64::MAX)));
+    let work = Work::new(policies()[0], ceilings, CancellationToken::never());
+    work.charge(u64::MAX - 1, ChargedBytes::new(u64::MAX - 1))
+        .unwrap();
+    assert_eq!(
+        work.charge(2, ChargedBytes::ZERO),
+        Err(Error::WorkCeilingReached { ceiling: u64::MAX }),
+        "the exact sum passes the ceiling even where a u64 sum would saturate"
+    );
+    assert_eq!(
+        work.charge(0, ChargedBytes::new(2)),
+        Err(Error::ByteCeilingReached { ceiling: u64::MAX })
+    );
+    assert_eq!(work.ledger().work_units(), u64::MAX - 1);
+    assert_eq!(work.ledger().charged_bytes(), ChargedBytes::new(u64::MAX - 1));
+    work.charge(1, ChargedBytes::new(1)).unwrap();
+    assert_eq!(work.ledger().work_units(), u64::MAX);
+}

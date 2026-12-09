@@ -7,6 +7,7 @@ use std::sync::Arc;
 use super::canonical::CanonicalBytes;
 use super::node::{assemble, Entry, Link, Node};
 use super::Reduce;
+use crate::kernel::{cartesian, Shape};
 use crate::{Error, Work};
 
 /// Subtrees at least this large reduce their two sides with
@@ -15,7 +16,9 @@ use crate::{Error, Work};
 const PARALLEL_SUBTREE: usize = 512;
 
 /// The canonical treap of `entries`, the last value of a repeated key
-/// winning, reduced under `work`.
+/// winning, reduced under `work`. The sorted keys are distinct, so the
+/// greater of two is the later: the kernel ranks positions exactly as
+/// [`Entry::outranks`](super::node::Entry::outranks) ranks the entries.
 pub(crate) fn build<K, V, A>(work: &Work, entries: Vec<(K, V)>) -> Result<Link<K, V, A>, Error>
 where
     K: Ord + Clone + CanonicalBytes + Send + Sync,
@@ -28,7 +31,8 @@ where
         .into_iter()
         .map(|(key, value)| Entry::new(key, value))
         .collect();
-    let shape = Shape::of(&sorted);
+    let priorities: Vec<u64> = sorted.iter().map(|entry| entry.priority).collect();
+    let shape = cartesian(&priorities);
     let Some(root) = shape.root else {
         return Ok(None);
     };
@@ -37,43 +41,6 @@ where
         shape: &shape,
     };
     Ok(Some(subtree.reduce(work, root, 0, sorted.len())?))
-}
-
-/// Each sorted entry's children in the canonical treap: the Cartesian tree
-/// of the entries by key, ranked by priority.
-struct Shape {
-    root: Option<usize>,
-    left: Vec<Option<usize>>,
-    right: Vec<Option<usize>>,
-}
-
-impl Shape {
-    /// One left-to-right pass over a stack of the entries still open on the
-    /// right spine: `O(P)`.
-    fn of<K: Ord, V>(sorted: &[Entry<K, V>]) -> Self {
-        let mut shape = Self {
-            root: None,
-            left: vec![None; sorted.len()],
-            right: vec![None; sorted.len()],
-        };
-        let mut spine: Vec<usize> = Vec::new();
-        for at in 0..sorted.len() {
-            let mut below = None;
-            while let Some(&top) = spine.last() {
-                if sorted[top].outranks(&sorted[at]) {
-                    break;
-                }
-                below = spine.pop();
-            }
-            shape.left[at] = below;
-            if let Some(&top) = spine.last() {
-                shape.right[top] = Some(at);
-            }
-            spine.push(at);
-        }
-        shape.root = spine.first().copied();
-        shape
-    }
 }
 
 /// The sorted entries and their shape, shared by every subtree reduction.
