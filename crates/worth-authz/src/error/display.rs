@@ -1,108 +1,10 @@
-//! Every way authorization and disclosure refuse.
+//! How every refusal reads: what failed and how to proceed.
 
 use std::fmt;
 
-use worth_id::{BranchId, EntityId};
-use worth_value::ValueKind;
+use super::Error;
 
-use crate::facts::{Ability, GrantTarget};
-
-/// Why an authorization, disclosure or governance call refused. Each variant
-/// names what failed and how to proceed.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Error {
-    /// A membership or inheritance traversal would expand more entities than
-    /// the policy allows; the decision fails closed.
-    TraversalBudgetExceeded {
-        budget: usize,
-    },
-    /// A closure delta removes an edge more often than it is present.
-    UnknownEdge {
-        from: EntityId,
-        to: EntityId,
-    },
-    /// A closure delta would hold an edge more than `u32::MAX` times.
-    EdgeOverflow {
-        from: EntityId,
-        to: EntityId,
-    },
-    /// A head fence was built from a different principal's access.
-    AudienceMismatch {
-        selected: EntityId,
-        head: EntityId,
-    },
-    /// A row's values do not match its shape's width.
-    FieldCountMismatch {
-        expected: usize,
-        found: usize,
-    },
-    /// A field declared secret holds an unsealed value.
-    UnsealedSecretField {
-        field: usize,
-    },
-    /// A sealed secret sits in a field not declared secret.
-    SecretOutsideSecretField {
-        field: usize,
-    },
-    /// A secret field cannot be text-indexed.
-    SecretFieldNotIndexable,
-    /// A filter expression does not produce a boolean.
-    FilterNotBoolean,
-    /// A filter operand is bound to no field.
-    FilterOperandUnbound {
-        operand: String,
-    },
-    /// A filter operand reads a value kind the expression language lacks.
-    FilterOperandKind {
-        operand: String,
-        kind: ValueKind,
-    },
-    /// Binding or evaluating a filter expression failed.
-    Expression(Box<worth_expr::Error>),
-    /// A sum reads a field holding a non-integer value.
-    NotSummable {
-        field: usize,
-        kind: ValueKind,
-    },
-    AggregateOverflow {
-        field: usize,
-    },
-    /// A page cursor was issued for a different order.
-    CursorOrderMismatch,
-    /// A page or ranking asked for no rows.
-    ZeroLimit,
-    PrincipalInactive {
-        principal: EntityId,
-    },
-    MissingRight {
-        principal: EntityId,
-        ability: Ability,
-        target: GrantTarget,
-    },
-    /// Some rows an operation touches lack `ability` for the actor.
-    RowsOutOfReach {
-        ability: Ability,
-        branch: BranchId,
-        unreachable: usize,
-    },
-    DirectWriteForbidden {
-        branch: BranchId,
-    },
-    ApproverRequired {
-        branch: BranchId,
-    },
-    ApproverNotDistinct {
-        principal: EntityId,
-    },
-}
-
-impl Error {
-    pub(crate) fn expression(error: worth_expr::Error) -> Self {
-        Self::Expression(Box::new(error))
-    }
-}
-
-impl fmt::Display for Error {
+impl<E: fmt::Display> fmt::Display for Error<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TraversalBudgetExceeded { budget } => write!(
@@ -208,8 +110,32 @@ impl fmt::Display for Error {
                 f,
                 "principal {principal:?} cannot approve its own merge; another principal must"
             ),
+            Self::DeleteForbidden { branch } => write!(
+                f,
+                "branch {} is protected from deletion; lift forbid_delete first",
+                branch.get()
+            ),
+            Self::MergeAsSourceForbidden { branch } => write!(
+                f,
+                "branch {} never merges into another branch; copy what is needed instead",
+                branch.get()
+            ),
+            Self::MergeIntoForbidden { branch } => write!(
+                f,
+                "branch {} admits no merge into it; merge into another branch",
+                branch.get()
+            ),
+            Self::BranchFromForbidden { branch } => write!(
+                f,
+                "branch {} cannot be forked; fork another branch",
+                branch.get()
+            ),
+            Self::CorpusStore(error) => write!(
+                f,
+                "a corpus tree failed in its node store: {error}; the corpus is unchanged"
+            ),
         }
     }
 }
 
-impl std::error::Error for Error {}
+impl<E: fmt::Debug + fmt::Display> std::error::Error for Error<E> {}

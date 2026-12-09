@@ -1,108 +1,17 @@
-//! A text corpus partitioned by disclosure scope, kept in persistent trees.
-
-use std::collections::BTreeMap;
-use std::sync::Arc;
+//! A text corpus partitioned by disclosure scope, kept in persistent trees
+//! over any node store.
 
 use worth_id::{EntityId, ScopeKey, TableId};
-use worth_ptree::{Count, Edit, HeapNodeStore, PTree, Summary};
+use worth_ptree::{Count, Edit, HeapNodeStore, NodeStore, PTree};
 
+use super::document::{CorpusEntry, CorpusStats, TextDocument};
+use super::store::{CorpusStore, DocumentKey, PostingKey};
 use crate::disclosure::FieldPolicy;
-use crate::facts::{Ability, Rights, RowRef};
+use crate::facts::{Ability, Rights};
 use crate::Error;
 
 pub(crate) const FIRST: EntityId = EntityId::new(TableId::new(0), 0, 0);
 pub(crate) const LAST: EntityId = EntityId::new(TableId::new(u32::MAX), u64::MAX, u32::MAX);
-
-/// The terms of one row's indexed text field.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TextDocument {
-    row: RowRef,
-    terms: Vec<(String, u32)>,
-    length: u32,
-}
-
-impl TextDocument {
-    /// A document holding `tokens`, in any order and with repeats.
-    pub fn new<T: AsRef<str>>(row: RowRef, tokens: impl IntoIterator<Item = T>) -> Self {
-        let mut counts = BTreeMap::<String, u32>::new();
-        for token in tokens {
-            let count = counts.entry(token.as_ref().to_owned()).or_default();
-            *count = count.saturating_add(1);
-        }
-        Self::from_counts(row, counts)
-    }
-
-    fn from_counts(row: RowRef, counts: BTreeMap<String, u32>) -> Self {
-        let length = counts
-            .values()
-            .fold(0u32, |sum, count| sum.saturating_add(*count));
-        Self {
-            row,
-            terms: counts.into_iter().collect(),
-            length,
-        }
-    }
-
-    pub fn row(&self) -> RowRef {
-        self.row
-    }
-
-    /// Tokens in the document.
-    pub fn length(&self) -> u32 {
-        self.length
-    }
-
-    pub fn term_frequency(&self, term: &str) -> u32 {
-        term_frequency(&self.terms, term)
-    }
-}
-
-/// One indexed document as the corpus stores it.
-#[derive(Clone, Debug)]
-pub(crate) struct Entry {
-    pub(crate) length: u32,
-    pub(crate) terms: Arc<[(String, u32)]>,
-}
-
-impl Entry {
-    pub(crate) fn term_frequency(&self, term: &str) -> u32 {
-        term_frequency(&self.terms, term)
-    }
-}
-
-fn term_frequency(terms: &[(String, u32)], term: &str) -> u32 {
-    terms
-        .binary_search_by(|(probe, _)| probe.as_str().cmp(term))
-        .map_or(0, |at| terms[at].1)
-}
-
-/// Documents and total length of a key range, so a whole partition's corpus
-/// statistics are one range summary.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct CorpusStats {
-    pub(crate) documents: u64,
-    pub(crate) total_length: u64,
-}
-
-impl Summary<(ScopeKey, EntityId), Entry> for CorpusStats {
-    fn empty() -> Self {
-        Self::default()
-    }
-
-    fn entry(_: &(ScopeKey, EntityId), entry: &Entry) -> Self {
-        Self {
-            documents: 1,
-            total_length: u64::from(entry.length),
-        }
-    }
-
-    fn combine(&self, right: &Self) -> Self {
-        Self {
-            documents: self.documents.saturating_add(right.documents),
-            total_length: self.total_length.saturating_add(right.total_length),
-        }
-    }
-}
 
 /// A BM25 corpus over one text field, partitioned by disclosure scope.
 ///
@@ -112,31 +21,61 @@ impl Summary<(ScopeKey, EntityId), Entry> for CorpusStats {
 /// of a partially visible one, and scores every candidate once against those
 /// visible statistics before choosing the top rows. It never merges top lists
 /// ranked per partition, and never counts a document the audience cannot see.
+///
+/// The trees live in a node store `N`: on the heap by default, or in a paged
+/// store, where [`flush`](Self::flush) persists them and
+/// [`from_cold_roots`](Self::from_cold_roots) reopens them without
+/// re-indexing a document.
 #[derive(Clone, Debug)]
-pub struct ScopedCorpus {
+pub struct ScopedCorpus<N = HeapNodeStore>
+where
+    N: NodeStore<DocumentKey, CorpusEntry, CorpusStats>
+        + NodeStore<PostingKey, u32, Count>
+        + NodeStore<EntityId, ScopeKey, Count>
+        + NodeStore<ScopeKey, u64, Count>,
+{
     pub(crate) needs: Rights,
-    pub(crate) documents: PTree<(ScopeKey, EntityId), Entry, CorpusStats>,
-    pub(crate) postings: PTree<(ScopeKey, String, EntityId), u32, Count>,
-    located: PTree<EntityId, ScopeKey, Count>,
-    pub(crate) scopes: PTree<ScopeKey, u64, Count>,
+    pub(crate) documents: PTree<DocumentKey, CorpusEntry, CorpusStats, N>,
+    pub(crate) postings: PTree<PostingKey, u32, Count, N>,
+    pub(crate) located: PTree<EntityId, ScopeKey, Count, N>,
+    pub(crate) scopes: PTree<ScopeKey, u64, Count, N>,
 }
 
 impl ScopedCorpus {
-    /// An empty corpus over a field disclosed by `text_field`. A row's text
-    /// counts only for audiences to whom the field is disclosed; a sealed
-    /// secret field cannot be indexed at all.
+    /// An empty heap corpus over a field disclosed by `text_field`. A row's
+    /// text counts only for audiences to whom the field is disclosed; a
+    /// sealed secret field cannot be indexed at all.
     pub fn new(text_field: FieldPolicy) -> Result<Self, Error> {
-        let needs = match text_field {
-            FieldPolicy::Open => Rights::of(&[Ability::Read]),
-            FieldPolicy::Sensitive => Rights::of(&[Ability::Read, Ability::ReadSensitive]),
-            FieldPolicy::Secret => return Err(Error::SecretFieldNotIndexable),
-        };
+        Self::in_store(text_field, HeapNodeStore::new())
+    }
+
+    /// Indexes `document`, replacing whatever its entity held before, in
+    /// whichever partition.
+    pub fn upsert(&mut self, document: TextDocument) {
+        let Ok(next) = self.upserted(document);
+        *self = next;
+    }
+
+    /// Drops `entity`'s document; `false` when none was indexed.
+    pub fn remove(&mut self, entity: EntityId) -> bool {
+        let Ok(removed) = self.without(entity);
+        removed.map(|next| *self = next).is_some()
+    }
+}
+
+impl<N, E> ScopedCorpus<N>
+where
+    N: CorpusStore<E> + NodeStore<DocumentKey, CorpusEntry, CorpusStats, Error = E>,
+{
+    /// An empty corpus over a field disclosed by `text_field`, keeping its
+    /// trees in `store`.
+    pub fn in_store(text_field: FieldPolicy, store: N) -> Result<Self, Error> {
         Ok(Self {
-            needs,
-            documents: PTree::new(HeapNodeStore::new()),
-            postings: PTree::new(HeapNodeStore::new()),
-            located: PTree::new(HeapNodeStore::new()),
-            scopes: PTree::new(HeapNodeStore::new()),
+            needs: needed_rights(text_field)?,
+            documents: PTree::new(store.clone()),
+            postings: PTree::new(store.clone()),
+            located: PTree::new(store.clone()),
+            scopes: PTree::new(store),
         })
     }
 
@@ -150,61 +89,83 @@ impl ScopedCorpus {
     }
 
     /// Indexes `document`, replacing whatever its entity held before, in
-    /// whichever partition.
-    pub fn upsert(&mut self, document: TextDocument) {
+    /// whichever partition. A store failure leaves the corpus as it was.
+    pub fn try_upsert(&mut self, document: TextDocument) -> Result<(), Error<E>> {
+        *self = self.upserted(document).map_err(Error::CorpusStore)?;
+        Ok(())
+    }
+
+    /// Drops `entity`'s document; `false` when none was indexed. A store
+    /// failure leaves the corpus as it was.
+    pub fn try_remove(&mut self, entity: EntityId) -> Result<bool, Error<E>> {
+        match self.without(entity).map_err(Error::CorpusStore)? {
+            Some(next) => {
+                *self = next;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// The corpus with `document` replacing its entity's document.
+    fn upserted(&self, document: TextDocument) -> Result<Self, E> {
+        let mut next = self
+            .without(document.row().entity())?
+            .unwrap_or_else(|| self.clone());
+        next.insert(document)?;
+        Ok(next)
+    }
+
+    /// Adds `document`, whose entity holds no document.
+    fn insert(&mut self, document: TextDocument) -> Result<(), E> {
         let row = document.row();
-        self.remove(row.entity());
         let (scope, entity) = (row.scope(), row.entity());
-        let postings = document
-            .terms
+        let entry = CorpusEntry::from(document);
+        let postings = entry
+            .terms()
             .iter()
             .map(|(term, frequency)| Edit::Put((scope, term.clone(), entity), *frequency));
-        let Ok(postings) = self.postings.edit_batch(postings);
-        self.postings = postings;
-        let entry = Entry {
-            length: document.length,
-            terms: document.terms.into(),
-        };
-        let Ok(documents) = self.documents.insert((scope, entity), entry);
-        let Ok(located) = self.located.insert(entity, scope);
-        (self.documents, self.located) = (documents, located);
-        self.adjust_scope(scope, 1);
+        self.postings = self.postings.edit_batch(postings)?;
+        self.documents = self.documents.insert((scope, entity), entry)?;
+        self.located = self.located.insert(entity, scope)?;
+        self.adjust_scope(scope, 1)
     }
 
-    /// Drops `entity`'s document; `false` when none was indexed.
-    pub fn remove(&mut self, entity: EntityId) -> bool {
-        let Ok(Some(scope)) = self
-            .located
-            .get(&entity)
-            .map(|found| found.as_deref().copied())
-        else {
-            return false;
+    /// The corpus without `entity`'s document, or `None` when it has none.
+    fn without(&self, entity: EntityId) -> Result<Option<Self>, E> {
+        let Some(scope) = self.located.get(&entity)?.as_deref().copied() else {
+            return Ok(None);
         };
-        let Ok(entry) = self.documents.get(&(scope, entity));
-        if let Some(entry) = entry {
+        let mut next = self.clone();
+        if let Some(entry) = self.documents.get(&(scope, entity))? {
             let postings = entry
-                .terms
+                .terms()
                 .iter()
                 .map(|(term, _)| Edit::Remove((scope, term.clone(), entity)));
-            let Ok(postings) = self.postings.edit_batch(postings);
-            self.postings = postings;
+            next.postings = next.postings.edit_batch(postings)?;
         }
-        let Ok(documents) = self.documents.remove(&(scope, entity));
-        let Ok(located) = self.located.remove(&entity);
-        (self.documents, self.located) = (documents, located);
-        self.adjust_scope(scope, -1);
-        true
+        next.documents = next.documents.remove(&(scope, entity))?;
+        next.located = next.located.remove(&entity)?;
+        next.adjust_scope(scope, -1)?;
+        Ok(Some(next))
     }
 
-    fn adjust_scope(&mut self, scope: ScopeKey, change: i64) {
-        let Ok(before) = self.scopes.get(&scope);
-        let after = before
-            .map_or(0, |count| *count)
-            .saturating_add_signed(change);
-        let Ok(scopes) = match after {
-            0 => self.scopes.remove(&scope),
-            _ => self.scopes.insert(scope, after),
+    fn adjust_scope(&mut self, scope: ScopeKey, change: i64) -> Result<(), E> {
+        let before = self.scopes.get(&scope)?.as_deref().copied();
+        let after = before.unwrap_or(0).saturating_add_signed(change);
+        self.scopes = match after {
+            0 => self.scopes.remove(&scope)?,
+            _ => self.scopes.insert(scope, after)?,
         };
-        self.scopes = scopes;
+        Ok(())
+    }
+}
+
+/// The rights a row's text needs before it may count for an audience.
+fn needed_rights(text_field: FieldPolicy) -> Result<Rights, Error> {
+    match text_field {
+        FieldPolicy::Open => Ok(Rights::of(&[Ability::Read])),
+        FieldPolicy::Sensitive => Ok(Rights::of(&[Ability::Read, Ability::ReadSensitive])),
+        FieldPolicy::Secret => Err(Error::SecretFieldNotIndexable),
     }
 }

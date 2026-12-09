@@ -3,9 +3,9 @@
 
 use worth_id::{BranchId, EntityId};
 
-use super::branch::require_on_rows;
-use super::{BranchAuthorization, BranchProtection};
-use crate::facts::{Ability, FactReader, GrantTarget, RowRef};
+use super::branch::{require_on_rows, require_unprotected};
+use super::{BranchAuthorization, BranchOperation, BranchProtection};
+use crate::facts::{Ability, FactReader, GrantTarget, Rights, RowRef};
 use crate::rebac::{Access, Audience};
 use crate::Error;
 
@@ -16,18 +16,23 @@ pub struct MergeRequest<'a> {
     source: BranchId,
     touched: &'a [RowRef],
     protection: BranchProtection,
+    source_protection: BranchProtection,
+    required: Rights,
     approver: Option<EntityId>,
 }
 
 impl<'a> MergeRequest<'a> {
     /// `actor` merges `source` into `actor.branch()`, touching `touched`.
-    /// The target is unprotected until [`protected_by`](Self::protected_by).
+    /// Both branches are unprotected until [`protected_by`](Self::protected_by)
+    /// and [`source_protected_by`](Self::source_protected_by).
     pub fn new(actor: Audience, source: BranchId, touched: &'a [RowRef]) -> Self {
         Self {
             actor,
             source,
             touched,
             protection: BranchProtection::open(),
+            source_protection: BranchProtection::open(),
+            required: Rights::NONE,
             approver: None,
         }
     }
@@ -36,6 +41,22 @@ impl<'a> MergeRequest<'a> {
     #[must_use]
     pub fn protected_by(mut self, protection: BranchProtection) -> Self {
         self.protection = protection;
+        self
+    }
+
+    /// The source branch's protection.
+    #[must_use]
+    pub fn source_protected_by(mut self, protection: BranchProtection) -> Self {
+        self.source_protection = protection;
+        self
+    }
+
+    /// Rights the actor must also hold on the target branch, such as a
+    /// domain ability ([`Ability::Custom`]) the application reserves for
+    /// landing merges there.
+    #[must_use]
+    pub fn requiring(mut self, rights: Rights) -> Self {
+        self.required = self.required.union(rights);
         self
     }
 
@@ -58,10 +79,12 @@ impl<'a> RebacMergeGate<'a> {
     }
 
     /// Admits `request`, or refuses it naming the first unmet requirement:
-    /// an active actor; read on the source branch and merge on the target;
-    /// read at the source and write at the target on every touched row; and,
-    /// when the target demands it or an approver is named, an active approver
-    /// other than the actor holding approve on the target.
+    /// an active actor; a target that admits merges into it and a source that
+    /// may merge into another branch; read on the source branch, merge and
+    /// every [required](MergeRequest::requiring) right on the target; read at
+    /// the source and write at the target on every touched row; and, when the
+    /// target demands it or an approver is named, an active approver other
+    /// than the actor holding approve on the target.
     pub fn admit(
         &self,
         facts: &dyn FactReader,
@@ -72,8 +95,17 @@ impl<'a> RebacMergeGate<'a> {
         let at_source = self
             .authorization
             .active_access(facts, request.actor.on_branch(request.source))?;
+        require_unprotected(request.protection, BranchOperation::MergeInto, target)?;
+        require_unprotected(
+            request.source_protection,
+            BranchOperation::MergeAsSource,
+            request.source,
+        )?;
         require_on_branch(&at_source, Ability::Read, request.source)?;
         require_on_branch(&at_target, Ability::Merge, target)?;
+        for ability in request.required.iter() {
+            require_on_branch(&at_target, ability, target)?;
+        }
         require_on_rows(&at_source, Ability::Read, request.touched)?;
         require_on_rows(&at_target, Ability::Write, request.touched)?;
         let approver = self.approval(facts, request)?;
@@ -111,7 +143,11 @@ impl<'a> RebacMergeGate<'a> {
     }
 }
 
-fn require_on_branch(access: &Access<'_>, ability: Ability, branch: BranchId) -> Result<(), Error> {
+pub(crate) fn require_on_branch(
+    access: &Access<'_>,
+    ability: Ability,
+    branch: BranchId,
+) -> Result<(), Error> {
     if access.check_branch(ability, branch).is_allowed() {
         return Ok(());
     }

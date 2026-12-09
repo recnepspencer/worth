@@ -1,10 +1,32 @@
 //! A branch's protection settings, as its branch ref records them.
 
+use crate::rebac::{Decision, DenialReason};
+
 /// What a branch demands beyond ordinary rights.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct BranchProtection {
     forbid_direct_writes: bool,
     require_distinct_approver: bool,
+    forbid_delete: bool,
+    forbid_merge_as_source: bool,
+    forbid_merge_into: bool,
+    forbid_branch_from: bool,
+    share_workspace: bool,
+}
+
+/// An operation on a branch that its protection may forbid outright.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum BranchOperation {
+    /// Writing rows on the branch without a merge.
+    DirectWrite,
+    /// Deleting the branch ref.
+    Delete,
+    /// Merging the branch into another one.
+    MergeAsSource,
+    /// Merging another branch into this one.
+    MergeInto,
+    /// Forking a new branch from this one.
+    BranchFrom,
 }
 
 impl BranchProtection {
@@ -13,6 +35,11 @@ impl BranchProtection {
         Self {
             forbid_direct_writes: false,
             require_distinct_approver: false,
+            forbid_delete: false,
+            forbid_merge_as_source: false,
+            forbid_merge_into: false,
+            forbid_branch_from: false,
+            share_workspace: false,
         }
     }
 
@@ -30,11 +57,96 @@ impl BranchProtection {
         self
     }
 
+    /// The branch ref cannot be deleted.
+    #[must_use]
+    pub const fn forbid_delete(mut self) -> Self {
+        self.forbid_delete = true;
+        self
+    }
+
+    /// The branch never merges into another branch, so what it holds (such
+    /// as a control plane) cannot leak into one by merge.
+    #[must_use]
+    pub const fn forbid_merge_as_source(mut self) -> Self {
+        self.forbid_merge_as_source = true;
+        self
+    }
+
+    /// No other branch merges into this one.
+    #[must_use]
+    pub const fn forbid_merge_into(mut self) -> Self {
+        self.forbid_merge_into = true;
+        self
+    }
+
+    /// No branch can be forked from this one.
+    #[must_use]
+    pub const fn forbid_branch_from(mut self) -> Self {
+        self.forbid_branch_from = true;
+        self
+    }
+
+    /// The branch is a workspace other principals share rather than one
+    /// principal's private one. Authorization records the setting for the
+    /// branch ref; it decides nothing from it.
+    #[must_use]
+    pub const fn share_workspace(mut self) -> Self {
+        self.share_workspace = true;
+        self
+    }
+
     pub const fn forbids_direct_writes(self) -> bool {
         self.forbid_direct_writes
     }
 
     pub const fn requires_distinct_approver(self) -> bool {
         self.require_distinct_approver
+    }
+
+    pub const fn forbids_delete(self) -> bool {
+        self.forbid_delete
+    }
+
+    pub const fn forbids_merge_as_source(self) -> bool {
+        self.forbid_merge_as_source
+    }
+
+    pub const fn forbids_merge_into(self) -> bool {
+        self.forbid_merge_into
+    }
+
+    pub const fn forbids_branch_from(self) -> bool {
+        self.forbid_branch_from
+    }
+
+    pub const fn shares_workspace(self) -> bool {
+        self.share_workspace
+    }
+
+    /// Whether the protection alone admits `operation` on this branch; rights
+    /// are decided separately and cannot override a refusal.
+    pub const fn decide(self, operation: BranchOperation) -> Decision {
+        let (forbidden, reason) = match operation {
+            BranchOperation::DirectWrite => (
+                self.forbid_direct_writes,
+                DenialReason::DirectWriteForbidden,
+            ),
+            BranchOperation::Delete => (self.forbid_delete, DenialReason::DeleteForbidden),
+            BranchOperation::MergeAsSource => (
+                self.forbid_merge_as_source,
+                DenialReason::MergeAsSourceForbidden,
+            ),
+            BranchOperation::MergeInto => {
+                (self.forbid_merge_into, DenialReason::MergeIntoForbidden)
+            }
+            BranchOperation::BranchFrom => {
+                (self.forbid_branch_from, DenialReason::BranchFromForbidden)
+            }
+        };
+        if forbidden {
+            Decision::Denied(reason)
+        } else {
+            Decision::Allowed
+        }
     }
 }

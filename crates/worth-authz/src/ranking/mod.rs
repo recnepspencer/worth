@@ -1,9 +1,13 @@
 //! Scope-partitioned BM25 whose corpus statistics are those of the visible
-//! documents only.
+//! documents only, kept in persistent trees over any node store.
 
 mod corpus;
+mod document;
 mod ln;
 mod score;
+mod store;
 
-pub use corpus::{ScopedCorpus, TextDocument};
+pub use corpus::ScopedCorpus;
+pub use document::{CorpusEntry, CorpusStats, TextDocument};
 pub use score::RankedRow;
+pub use store::{CorpusRoots, CorpusStore, DocumentKey, PostingKey};

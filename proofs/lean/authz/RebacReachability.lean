@@ -12,9 +12,10 @@ steps, modelled here one theorem each:
   `{u} ∪ reaching(u)` to `{v} ∪ reachable_from(v)`, skipping sources that
   already reach `v` (the production pruning).
 
-Deny dominance (`crates/worth-authz/src/rebac/access.rs`, `decide`) is
+Deny dominance (`crates/worth-authz/src/rebac/tally.rs`, `Tally::decide`) is
 `deny_dominates` and, through an exact membership closure,
-`transitive_deny_dominates`.
+`transitive_deny_dominates`. The deny-aware early exit that skips the rest of
+the walk is proved equivalent in the sibling `RebacEarlyExit.lean`.
 
 Conformance: `closureVector` is the closure the Rust suite
 (`tests/suite/lean_conformance.rs`) must find in a `ClosureIndex` built from
