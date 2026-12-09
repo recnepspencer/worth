@@ -56,7 +56,9 @@ where
     /// each named async node then serves what its restored record allows.
     /// Refuses, with no effect, a stale stamp, a node that is not async or
     /// is named twice, and any record no sequence of transitions could
-    /// have produced or whose waiters are not derived nodes.
+    /// have produced, whose waiters are not derived nodes, or that has
+    /// issued more than `u64::MAX / 2` attempts, which leaves every
+    /// restored obligation room for more attempts than any run can start.
     pub fn hydrate_obligations(
         &mut self,
         stamp: Stamp,

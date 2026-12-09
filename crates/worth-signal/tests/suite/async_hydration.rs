@@ -31,8 +31,8 @@ fn unreachable_records_are_refused_before_anything_changes() {
     let mut target = Fetch::new(patient(), 1);
     let before = target.graph.export_obligations();
     let corrupt: [&dyn Fn(&mut ObligationParts<i64>); 9] = [
-        // No attempt id is left to issue.
-        &|p| p.next_attempt = u64::MAX,
+        // The running attempt is always the last one issued.
+        &|p| p.next_attempt = 2,
         // A waiter on a record owed a start would wait forever.
         &|p| (p.phase, p.next_attempt) = (Phase::Idle, 0),
         &|p| p.phase = Phase::Cancelled,
@@ -177,4 +177,39 @@ fn restored_lazy_waiter_keeps_the_attempt_only_if_read_before_the_settlement() {
         []
     );
     assert_eq!(rebuilt.export_obligations(), parts);
+}
+
+#[test]
+fn hydrated_attempt_counter_keeps_room_for_every_later_start() {
+    let f = Fetch::new(patient(), 1);
+    let running = |next: u64| {
+        let mut part = f.obligation();
+        let attempt = AttemptId::new(next - 1);
+        (part.next_attempt, part.phase) = (
+            next,
+            Phase::Running {
+                attempt,
+                try_number: 1,
+                deadline: None,
+            },
+        );
+        part
+    };
+    let mut target = Fetch::new(patient(), 1);
+    let ceiling = u64::MAX / 2;
+    for next in [u64::MAX, u64::MAX - 1, ceiling + 1] {
+        assert_eq!(
+            target.hydrate(vec![running(next)]),
+            Err(Error::InvalidRecord { node: f.fetch })
+        );
+    }
+    assert_eq!(target.hydrate(vec![running(ceiling)]), Ok(vec![]));
+    // A new request lets the running attempt finish, then starts the next.
+    assert_eq!(target.set(target.query, 2), []);
+    let next = target.start(ceiling, 2);
+    assert_eq!(
+        target.complete(ceiling - 1, Completion::Succeeded(5)),
+        Ok(vec![next])
+    );
+    assert_eq!(target.obligation().next_attempt, ceiling + 1);
 }

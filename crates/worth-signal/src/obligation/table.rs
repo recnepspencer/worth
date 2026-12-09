@@ -294,8 +294,14 @@ impl<V: Clone> ObligationTable<V> {
             .collect()
     }
 
+    /// The most attempts a hydrated record may have issued. Far below
+    /// `u64::MAX`, so a restored obligation can never run out of attempt
+    /// ids however many attempts it starts after.
+    pub(crate) const HYDRATION_ATTEMPT_CEILING: u64 = u64::MAX / 2;
+
     /// The record `part` describes under its node's policy, refused if no
-    /// sequence of transitions could have produced it.
+    /// sequence of transitions could have produced it or it has issued
+    /// more than [`Self::HYDRATION_ATTEMPT_CEILING`] attempts.
     pub(crate) fn restored(&self, part: &ObligationParts<V>) -> Result<Record, Error> {
         let node = part.node;
         let obligation = self
@@ -313,7 +319,8 @@ impl<V: Clone> ObligationTable<V> {
             waiters,
         };
         let starts_need_request = part.request.is_some() || record.waiters.is_empty();
-        if record.waiters.len() != part.waiters.len()
+        if part.next_attempt > Self::HYDRATION_ATTEMPT_CEILING
+            || record.waiters.len() != part.waiters.len()
             || record.waiters.contains(&node.index())
             || !starts_need_request
             || !record.is_consistent()
