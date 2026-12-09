@@ -128,6 +128,18 @@ impl Deletions<'_> {
                 self.name(rows, record.name, &mut found)?;
             }
         }
+        // An edge either side wrote that no longer stands takes the name it
+        // holds, found through its holder index: a replayed removal carries
+        // no lineage row of the name the branch gave the edge since.
+        for key in keys {
+            let Some(edge) = Edge::from_out_row(key).or_else(|| Edge::from_in_row(key)) else {
+                continue;
+            };
+            let holder = NameHolder::Relation(RelationEdge::new(edge.kind, edge.from, edge.to));
+            if !holds(rows, holder)? {
+                self.holder(rows, holder, &mut found)?;
+            }
+        }
         Ok((removed, found.conflicts))
     }
 

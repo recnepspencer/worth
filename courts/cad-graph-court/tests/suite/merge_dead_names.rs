@@ -1,7 +1,8 @@
 //! A name never outlives its holder across a merge or a replay: a name
 //! given to an entity or an edge the other side removed (by deleting an
 //! endpoint, or unrelating an edge both of whose ends live) conflicts with
-//! that removal, whichever keys the replayed commit wrote, and one preview
+//! that removal, whichever keys the replayed commit wrote (a replayed
+//! removal of an edge the branch named since included), and one preview
 //! shows every conflict a delete meets.
 
 use worth_id::EntityId;
@@ -143,4 +144,48 @@ fn an_edge_added_and_named_against_a_deleted_endpoint_shows_both_conflicts_at_on
     let mut tx = parts.home.begin(MAIN).unwrap();
     assert_eq!(tx.targets(LINK, from).unwrap(), Vec::new());
     assert!(retired(&parts, name));
+}
+
+/// Replays the edge removal `removal` makes on a fork of `MAIN` (by
+/// `replay`) after `MAIN` named the edge; the replay refuses on the name
+/// and leaves it live.
+fn replayed_removal(
+    removal: impl FnOnce(&Parts, worth_id::BranchId, EntityId, EntityId) -> Receipt,
+    replay: impl FnOnce(&Parts, worth_id::CommitId) -> Result<Receipt, Error>,
+) {
+    let parts = Parts::new(blank());
+    let (from, to, edge) = linked(&parts);
+    let side = fork(&parts);
+    let removed = removal(&parts, side, from, to);
+    let (name, _) = name_edge(&parts, MAIN, edge);
+    conflicted(replay(&parts, removed.commit().unwrap()), 1);
+    assert!(!retired(&parts, name), "a refused replay changed nothing");
+}
+
+#[test]
+fn cherry_picking_an_unrelate_onto_a_named_edge_is_a_conflict() {
+    replayed_removal(
+        |parts, side, from, to| on(parts, side, |tx| tx.unrelate(LINK, from, to)),
+        |parts, commit| parts.home.cherry_pick(MAIN, commit),
+    );
+}
+
+#[test]
+fn cherry_picking_an_endpoint_delete_onto_a_named_edge_is_a_conflict() {
+    replayed_removal(
+        |parts, side, _, to| delete(parts, side, to),
+        |parts, commit| parts.home.cherry_pick(MAIN, commit),
+    );
+}
+
+#[test]
+fn reverting_the_relate_of_an_edge_named_since_is_a_conflict() {
+    let parts = Parts::new(blank());
+    let [from, to] = parts.parts(2)[..] else {
+        unreachable!()
+    };
+    let related = on(&parts, MAIN, |tx| tx.relate(LINK, from, to));
+    let (name, _) = name_edge(&parts, MAIN, RelationEdge::new(LINK, from, to));
+    conflicted(parts.home.revert_commit(MAIN, related.commit().unwrap()), 1);
+    assert!(!retired(&parts, name), "a refused revert changed nothing");
 }
