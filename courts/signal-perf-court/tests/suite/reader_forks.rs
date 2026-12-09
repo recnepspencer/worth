@@ -12,8 +12,6 @@ use crate::{
     RowGraph, RowReads,
 };
 
-const ROUNDS: u32 = 500;
-
 type Rows = PTree<u64, Row, CountAndMaxStamp>;
 
 /// A settled graph of `readers` eager readers, reader `k` reading row `k`,
@@ -77,8 +75,11 @@ impl Readers {
 
     /// The fork alone, and the fork with one key written and settled.
     fn cost(&self) -> (PerRun, PerRun) {
-        let mut forks = Vec::with_capacity(ROUNDS as usize);
-        let fork = per_run(ROUNDS, |_| forks.push(self.graph.clone()));
+        // A debug graph checks its whole structure after every operation,
+        // so there a few rounds only exercise the path.
+        let rounds = if optimized() { 500 } else { 3 };
+        let mut forks = Vec::with_capacity(rounds as usize);
+        let fork = per_run(rounds, |_| forks.push(self.graph.clone()));
         drop(forks);
         let key = self.rows.len() as u64 / 2;
         let written = self
@@ -92,7 +93,7 @@ impl Readers {
             )
             .expect("write");
         let work = serial();
-        let write = per_run(ROUNDS, |_| {
+        let write = per_run(rounds, |_| {
             let mut fork = self.graph.clone();
             let mut batch = Batch::new();
             let change = RowChange::Written {
@@ -118,9 +119,10 @@ fn fork_and_first_write_stay_flat_as_readers_grow_tenfold() {
     eprintln!("fork+write+settle 1k readers:  {small_write:?}");
     eprintln!("fork+write+settle 10k readers: {large_write:?}");
     assert_eq!(small_fork.allocations, large_fork.allocations);
-    // O(log N): at most 1.25 times the allocations for ten times the readers.
-    assert!(large_write.allocations * 4 <= small_write.allocations * 5);
+    // The structural self-checks of a debug graph walk every node.
     if optimized() {
+        // O(log N): at most 1.25 times the allocations for ten times the readers.
+        assert!(large_write.allocations * 4 <= small_write.allocations * 5);
         assert!(large_write.allocations * 100 <= before::READER_WRITE_ALLOCATIONS);
         assert!(large_write.bytes * 20 <= before::READER_WRITE_BYTES);
     }
