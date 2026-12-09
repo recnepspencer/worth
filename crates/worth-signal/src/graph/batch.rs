@@ -1,41 +1,58 @@
-//! Atomic batches: every write of one commit applied together under one
-//! stamp, then one dirty-cone walk over everything they touched. Writes are
-//! inputs, rows, the clock, and the ends of async attempts.
-
-use std::collections::{BTreeMap, BTreeSet};
+//! Atomic batches: every write of one commit, applied together under one
+//! stamp. Writes are inputs, row snapshots with the keys they changed, the
+//! clock, and the ends of async attempts.
 
 use worth_id::Stamp;
-use worth_ptree::Edit;
+use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
 
 use crate::graph::aspect::AspectMask;
-use crate::graph::asynchronous::AsyncWrites;
 use crate::graph::node::NodeId;
-use crate::graph::report::{Invalidation, InvalidationCost};
-use crate::graph::slot::{ChangeStamps, Kind};
-use crate::graph::source::{Row, SourceId};
-use crate::graph::Graph;
-use crate::kernel::extend_cone;
+use crate::graph::source::SourceId;
 use crate::obligation::{AttemptId, Completion, ObligationParts};
 use crate::time::Tick;
-use crate::Error;
+
+/// One key a commit changed in a source's rows.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RowChange<K> {
+    /// The row at `key` was created or rewritten at the commit's stamp;
+    /// `aspects` names what the write changed, and [`AspectMask::ALL`], or
+    /// an empty mask, rewrites the whole row.
+    Written { key: K, aspects: AspectMask },
+    /// The row at `key` is gone.
+    Removed { key: K },
+}
 
 /// Writes one commit applies together. Within a batch a later write to the
-/// same input or row wins.
-pub struct Batch<K, V> {
-    inputs: Vec<(NodeId, V)>,
-    rows: Vec<(SourceId, K, Option<(V, AspectMask)>)>,
+/// same input wins, and a later snapshot of the same source replaces an
+/// earlier one while their changes add up.
+pub struct Batch<K, V, R = Stamp, N = HeapNodeStore>
+where
+    N: NodeStore<K, R, CountAndMaxStamp>,
+{
+    pub(crate) inputs: Vec<(NodeId, V)>,
+    pub(crate) rows: Vec<Snapshot<K, R, N>>,
     pub(crate) clock: Option<Tick>,
     pub(crate) completions: Vec<(NodeId, AttemptId, Completion<V>)>,
     pub(crate) restores: Vec<ObligationParts<V>>,
 }
 
-impl<K, V> Default for Batch<K, V> {
+/// A source's rows as of a commit, and the keys the commit changed.
+pub(crate) struct Snapshot<K, R, N>
+where
+    N: NodeStore<K, R, CountAndMaxStamp>,
+{
+    pub(crate) source: SourceId,
+    pub(crate) rows: PTree<K, R, CountAndMaxStamp, N>,
+    pub(crate) changes: Vec<RowChange<K>>,
+}
+
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Default for Batch<K, V, R, N> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<K, V> Batch<K, V> {
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Batch<K, V, R, N> {
     pub fn new() -> Self {
         Self {
             inputs: Vec::new(),
@@ -52,20 +69,24 @@ impl<K, V> Batch<K, V> {
         self
     }
 
-    /// Writes the row at `key`, declaring which aspects of it the write
-    /// changed; [`AspectMask::ALL`], or an empty mask, rewrites the whole row.
-    pub fn put(&mut self, source: SourceId, key: K, value: V, aspects: AspectMask) -> &mut Self {
-        let aspects = if aspects.is_empty() {
-            AspectMask::ALL
-        } else {
-            aspects
-        };
-        self.rows.push((source, key, Some((value, aspects))));
-        self
-    }
-
-    pub fn remove(&mut self, source: SourceId, key: K) -> &mut Self {
-        self.rows.push((source, key, None));
+    /// Commits `rows` as the snapshot of `source`, with every key it
+    /// changed since the last one. The snapshot is the caller's tree,
+    /// cloned in O(1) and never copied: written rows must carry the commit
+    /// stamp, removed rows must be gone, and rows the changes do not name
+    /// must be as they were, which the commit checks for the keys named and
+    /// for the snapshot's newest stamp.
+    pub fn rows(
+        &mut self,
+        source: SourceId,
+        rows: PTree<K, R, CountAndMaxStamp, N>,
+        changes: impl IntoIterator<Item = RowChange<K>>,
+    ) -> &mut Self {
+        let changes = changes.into_iter().collect();
+        self.rows.push(Snapshot {
+            source,
+            rows,
+            changes,
+        });
         self
     }
 
@@ -94,229 +115,5 @@ impl<K, V> Batch<K, V> {
             && self.clock.is_none()
             && self.completions.is_empty()
             && self.restores.is_empty()
-    }
-}
-
-/// The parts of a graph the dirty-cone walk updates, apart from its
-/// value types.
-struct Marking<'g> {
-    dependents: &'g [Vec<usize>],
-    subscribed: &'g [bool],
-    marks: &'g mut Vec<bool>,
-    eager_marked: &'g mut BTreeSet<usize>,
-}
-
-impl Marking<'_> {
-    /// Extends the dirty cone from `seeds` and reports it.
-    fn mark(self, stamp: Stamp, seeds: &[usize], is_eager: &dyn Fn(usize) -> bool) -> Invalidation {
-        let cone = extend_cone(self.dependents, self.subscribed, seeds, self.marks);
-        self.eager_marked
-            .extend(cone.entered.iter().copied().filter(|node| is_eager(*node)));
-        let entered: Vec<NodeId> = cone.entered.iter().map(|node| NodeId::new(*node)).collect();
-        let woken = entered
-            .iter()
-            .copied()
-            .filter(|node| self.subscribed[node.index()])
-            .collect();
-        Invalidation {
-            stamp,
-            entered,
-            woken,
-            cost: InvalidationCost::from_fuel(&cone.fuel),
-        }
-    }
-}
-
-/// A row's fate within one batch: its final value, the aspects any of its
-/// writes declared, and whether it was removed along the way.
-struct RowFate<V> {
-    value: Option<V>,
-    aspects: AspectMask,
-    removed: bool,
-}
-
-impl<K, V> Graph<K, V>
-where
-    K: Ord + Clone + Send + Sync,
-    V: Clone + PartialEq + Send + Sync,
-{
-    /// Applies `batch` atomically at `stamp` and marks everything it may
-    /// have changed. Refuses, with no effect, a stamp not newer than the
-    /// revision, a clock moving backwards, a write to anything but an input
-    /// or a known source, or the end of an attempt that is not running.
-    pub fn commit(&mut self, stamp: Stamp, batch: Batch<K, V>) -> Result<Invalidation, Error> {
-        self.admit(stamp, &batch)?;
-        self.revision = stamp;
-        let mut seeds = std::mem::take(&mut self.scratch.seeds);
-        self.write(batch, &mut seeds);
-        let nodes = &self.nodes;
-        let marking = Marking {
-            dependents: &self.dependents,
-            subscribed: &self.subscribed,
-            marks: &mut self.marks,
-            eager_marked: &mut self.eager_marked,
-        };
-        let invalidation = marking.mark(stamp, &seeds, &|node| nodes[node].is_eager());
-        seeds.clear();
-        self.scratch.seeds = seeds;
-        self.assert_structure();
-        Ok(invalidation)
-    }
-
-    /// Applies every write of an admitted batch, collecting the nodes they
-    /// may invalidate into `seeds`.
-    fn write(&mut self, batch: Batch<K, V>, seeds: &mut Vec<usize>) {
-        for (input, value) in batch.inputs {
-            self.write_input(input.index(), value, seeds);
-        }
-        for (source, fates) in Self::row_fates(batch.rows) {
-            self.write_rows(source, fates, seeds);
-        }
-        if let Some(to) = batch.clock {
-            self.clock = to;
-        }
-        let writes = AsyncWrites {
-            completions: batch.completions,
-            restores: batch.restores,
-        };
-        self.write_async(writes, seeds);
-        self.wake_due(seeds);
-    }
-
-    fn admit(&self, stamp: Stamp, batch: &Batch<K, V>) -> Result<(), Error> {
-        if stamp <= self.revision {
-            return Err(Error::StaleStamp {
-                current: self.revision,
-                presented: stamp,
-            });
-        }
-        if let Some(to) = batch.clock.filter(|to| *to < self.clock) {
-            return Err(Error::ClockRegressed {
-                current: self.clock,
-                presented: to,
-            });
-        }
-        for (input, _) in &batch.inputs {
-            if !matches!(self.slot(*input)?.kind, Kind::Input) {
-                return Err(Error::NotAnInput { node: *input });
-            }
-        }
-        for (source, _, _) in &batch.rows {
-            if source.index() >= self.sources.len() {
-                return Err(Error::UnknownSource { source: *source });
-            }
-        }
-        self.admit_async(batch)
-    }
-
-    fn write_input(&mut self, input: usize, value: V, seeds: &mut Vec<usize>) {
-        let slot = &mut self.nodes[input];
-        if slot.value.as_ref() == Some(&value) {
-            return;
-        }
-        slot.value = Some(value);
-        slot.stamps = ChangeStamps {
-            exact: self.revision,
-            tolerant: self.revision,
-        };
-        seeds.extend_from_slice(&self.dependents[input]);
-    }
-
-    /// Each source's rows with their final fate, folded in write order.
-    fn row_fates(
-        rows: Vec<(SourceId, K, Option<(V, AspectMask)>)>,
-    ) -> BTreeMap<usize, BTreeMap<K, RowFate<V>>> {
-        let mut fates: BTreeMap<usize, BTreeMap<K, RowFate<V>>> = BTreeMap::new();
-        for (source, key, write) in rows {
-            let fate = fates
-                .entry(source.index())
-                .or_default()
-                .entry(key)
-                .or_insert(RowFate {
-                    value: None,
-                    aspects: AspectMask::EMPTY,
-                    removed: false,
-                });
-            match write {
-                Some((value, aspects)) => {
-                    fate.value = Some(value);
-                    fate.aspects = fate.aspects.union(aspects);
-                }
-                None => {
-                    fate.value = None;
-                    fate.removed = true;
-                }
-            }
-        }
-        fates
-    }
-
-    fn write_rows(
-        &mut self,
-        source: usize,
-        fates: BTreeMap<K, RowFate<V>>,
-        seeds: &mut Vec<usize>,
-    ) {
-        let stamp = self.revision;
-        let mut edits = Vec::new();
-        for (key, fate) in fates {
-            let Ok(existing) = self.sources[source].rows.get(&key);
-            let (written, presence_changed) = match (existing, fate.value) {
-                (None, None) => continue,
-                (Some(_), None) => {
-                    edits.push(Edit::Remove(key.clone()));
-                    (AspectMask::ALL, true)
-                }
-                (None, Some(value)) => {
-                    edits.push(Edit::Put(key.clone(), Row::created(value, stamp)));
-                    (AspectMask::ALL, true)
-                }
-                (Some(row), Some(value)) => {
-                    if row.value == value && !fate.removed {
-                        continue;
-                    }
-                    let aspects = if fate.removed {
-                        AspectMask::ALL
-                    } else {
-                        fate.aspects
-                    };
-                    edits.push(Edit::Put(key.clone(), row.rewritten(value, aspects, stamp)));
-                    (aspects, false)
-                }
-            };
-            self.seed_readers(source, &key, written, presence_changed, seeds);
-        }
-        let Ok(rows) = self.sources[source].rows.edit_batch(edits);
-        self.sources[source].rows = rows;
-    }
-
-    /// The nodes whose reads of `key` a write may invalidate: readers that
-    /// consumed a written aspect (all of them if the row appeared or
-    /// vanished), and every scanned range containing the key.
-    fn seed_readers(
-        &self,
-        source: usize,
-        key: &K,
-        written: AspectMask,
-        presence_changed: bool,
-        seeds: &mut Vec<usize>,
-    ) {
-        let source = &self.sources[source];
-        if let Some(readers) = source.readers.get(key) {
-            readers.visit(written, presence_changed, |node| seeds.push(node));
-        }
-        let Ok(_entered) = source.ranges.stab(key, |(node, _), _, _| seeds.push(*node));
-    }
-
-    /// Takes every wake due by the clock.
-    fn wake_due(&mut self, seeds: &mut Vec<usize>) {
-        while let Some(&(tick, node)) = self.wakes.first() {
-            if tick > self.clock {
-                break;
-            }
-            self.wakes.pop_first();
-            self.nodes[node].wake = None;
-            seeds.push(node);
-        }
     }
 }

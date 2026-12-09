@@ -3,9 +3,10 @@
 //! during settlement, leaves the same graph and the same ledger.
 
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work, WorkLedger};
+use worth_ptree::Stamped;
 use worth_signal::{AspectMask, Batch, Error, Explanation, FreshNode, Graph, NodeId, SettleReport};
 
-use crate::{policies, set_inputs, work, Seed};
+use crate::{over_cells, policies, set_inputs, work, CellGraph, Seed, Table};
 
 const INPUTS: usize = 16;
 const LAYERS: usize = 6;
@@ -61,10 +62,13 @@ fn wide(seed: u64) -> Wide {
 }
 
 /// Everything observable about a graph's nodes.
-fn snapshot(
-    graph: &Graph<u64, i64>,
+fn snapshot<R>(
+    graph: &Graph<u64, i64, R>,
     nodes: &[NodeId],
-) -> Vec<(Option<i64>, bool, Explanation<u64>)> {
+) -> Vec<(Option<i64>, bool, Explanation<u64>)>
+where
+    R: Stamped + Clone + PartialEq + Send + Sync,
+{
     nodes
         .iter()
         .map(|node| {
@@ -240,19 +244,22 @@ fn budget_capped_settlement_stops_identically_and_resumes_to_the_full_result() {
 #[test]
 fn every_kind_of_read_settles_bit_identically_under_every_policy() {
     let run = |policy| {
-        let mut graph: Graph<u64, i64> = Graph::new();
-        let rows = graph.add_source();
+        let mut graph = CellGraph::new();
+        let mut table = Table::new(&mut graph);
+        let rows = table.source;
         let input = graph.add_input(0).expect("input");
         let level = FreshNode::new(move |reads| Ok(*reads.get(input)?))
             .within(|anchor: &i64, next: &i64| (anchor - next).abs() < 50);
         let level = graph.add(level).expect("level");
         let mut nodes = vec![level];
         for column in 0..24u64 {
-            let node = FreshNode::new(move |reads| {
+            let node = over_cells(move |reads| {
                 let tolerant = *reads.get_within_tolerance(level)?;
-                let row = reads.row(rows, &column, AspectMask::ALL)?.unwrap_or(0);
+                let row = reads
+                    .row(rows, &column, AspectMask::ALL)?
+                    .map_or(0, |row| row.value);
                 let mut scanned = 0;
-                reads.scan(rows, &column..=&(column + 8), |_, value| scanned += value)?;
+                reads.scan(rows, &column..=&(column + 8), |_, row| scanned += row.value)?;
                 let revision = reads.revision().seq().get() as i64;
                 Ok(tolerant + row * 3 + scanned + revision % 2)
             });
@@ -265,16 +272,12 @@ fn every_kind_of_read_settles_bit_identically_under_every_policy() {
                 let mut batch = Batch::new();
                 batch.set(input, seed.below(200) as i64);
                 for _ in 0..seed.below(4) {
-                    batch.put(
-                        rows,
-                        seed.below(32),
-                        seed.below(100) as i64,
-                        AspectMask::ALL,
-                    );
+                    table.put(seed.below(32), seed.below(100) as i64, AspectMask::ALL);
                 }
                 if seed.below(3) == 0 {
-                    batch.remove(rows, seed.below(32));
+                    table.remove(seed.below(32));
                 }
+                table.stage(&mut batch, seq);
                 graph.commit(crate::stamp(seq), batch).expect("commit");
             }
             let work = work(policy);

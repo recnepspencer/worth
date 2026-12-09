@@ -1,0 +1,185 @@
+//! Committing a batch: admit every write, then apply them together under
+//! one stamp and walk the dirty cone once over everything they touched.
+//! Admission reads the row snapshots and refuses with nothing applied;
+//! applying cannot fail.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use worth_id::Stamp;
+use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
+
+use crate::graph::asynchronous::AsyncWrites;
+use crate::graph::batch::Batch;
+use crate::graph::node::NodeId;
+use crate::graph::report::{Invalidation, InvalidationCost};
+use crate::graph::slot::ChangeStamps;
+use crate::graph::staging::Staged;
+use crate::graph::Graph;
+use crate::kernel::extend_cone;
+use crate::Error;
+
+/// The parts of a graph the dirty-cone walk updates.
+struct Marking<'g> {
+    dependents: &'g [Vec<usize>],
+    subscribed: &'g [bool],
+    marks: &'g mut Vec<bool>,
+    eager_marked: &'g mut BTreeSet<usize>,
+}
+
+impl Marking<'_> {
+    /// Extends the dirty cone from `seeds` and reports it.
+    fn mark(self, stamp: Stamp, seeds: &[usize], is_eager: impl Fn(usize) -> bool) -> Invalidation {
+        let cone = extend_cone(self.dependents, self.subscribed, seeds, self.marks);
+        self.eager_marked
+            .extend(cone.entered.iter().copied().filter(|node| is_eager(*node)));
+        let entered: Vec<NodeId> = cone.entered.iter().map(|node| NodeId::new(*node)).collect();
+        let woken = entered
+            .iter()
+            .copied()
+            .filter(|node| self.subscribed[node.index()])
+            .collect();
+        Invalidation {
+            stamp,
+            entered,
+            woken,
+            cost: InvalidationCost::from_fuel(&cone.fuel),
+        }
+    }
+}
+
+impl<K, V, R, N> Graph<K, V, R, N>
+where
+    K: Ord + Clone + Send + Sync,
+    V: Clone + PartialEq + Send + Sync,
+    R: Stamped + Clone + PartialEq + Send + Sync,
+    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
+{
+    /// Applies `batch` atomically at `stamp` and marks everything it may
+    /// have changed. Refuses, with no effect, a stamp not newer than the
+    /// revision, a clock moving backwards, a write to anything but an input
+    /// or a known source, a row snapshot that contradicts its changes or
+    /// cannot be read, or the end of an attempt that is not running.
+    pub fn commit(
+        &mut self,
+        stamp: Stamp,
+        batch: Batch<K, V, R, N>,
+    ) -> Result<Invalidation, Error<N::Error>> {
+        let staged = self.admit(stamp, &batch)?;
+        self.branch.revision = stamp;
+        let mut seeds = std::mem::take(&mut self.branch.scratch.seeds);
+        self.write(batch, staged, &mut seeds);
+        let schema = &self.schema;
+        let branch = &mut self.branch;
+        let marking = Marking {
+            dependents: &branch.dependents,
+            subscribed: &branch.subscribed,
+            marks: &mut branch.marks,
+            eager_marked: &mut branch.eager_marked,
+        };
+        let invalidation = marking.mark(stamp, &seeds, |node| schema.is_eager(node));
+        seeds.clear();
+        self.branch.scratch.seeds = seeds;
+        self.assert_structure();
+        Ok(invalidation)
+    }
+
+    fn admit(
+        &self,
+        stamp: Stamp,
+        batch: &Batch<K, V, R, N>,
+    ) -> Result<Vec<Staged<K>>, Error<N::Error>> {
+        let revision = self.branch.revision;
+        if stamp <= revision {
+            return Err(Error::StaleStamp {
+                current: revision,
+                presented: stamp,
+            });
+        }
+        if let Some(to) = batch.clock.filter(|to| *to < self.branch.clock) {
+            return Err(Error::ClockRegressed {
+                current: self.branch.clock,
+                presented: to,
+            });
+        }
+        for (input, _) in &batch.inputs {
+            self.check(*input)?;
+            if !self.schema.is_input(input.index()) {
+                return Err(Error::NotAnInput { node: *input });
+            }
+        }
+        self.admit_async(batch)?;
+        self.stage_rows(stamp, &batch.rows)
+    }
+
+    /// Applies every write of an admitted batch, collecting the nodes they
+    /// may invalidate into `seeds`.
+    fn write(&mut self, batch: Batch<K, V, R, N>, staged: Vec<Staged<K>>, seeds: &mut Vec<usize>) {
+        for (input, value) in batch.inputs {
+            self.write_input(input.index(), value, seeds);
+        }
+        for snapshot in batch.rows {
+            self.branch.sources[snapshot.source.index()].rows = snapshot.rows;
+        }
+        for change in staged {
+            self.write_row(change, seeds);
+        }
+        if let Some(to) = batch.clock {
+            self.branch.clock = to;
+        }
+        let writes = AsyncWrites {
+            completions: batch.completions,
+            restores: batch.restores,
+        };
+        self.write_async(writes, seeds);
+        self.wake_due(seeds);
+    }
+
+    fn write_input(&mut self, input: usize, value: V, seeds: &mut Vec<usize>) {
+        let revision = self.branch.revision;
+        if self.branch.slots[input].value.as_ref() == Some(&value) {
+            return;
+        }
+        let slot = self.branch.slots.get_mut(input);
+        slot.value = Some(value);
+        slot.stamps = ChangeStamps {
+            exact: revision,
+            tolerant: revision,
+        };
+        seeds.extend_from_slice(&self.branch.dependents[input]);
+    }
+
+    /// Seeds the nodes a row change may invalidate: readers that consumed a
+    /// written aspect (all of them if the row appeared or vanished), and
+    /// every scanned range containing the key. The key's readers record
+    /// the write, so a later check of their reads knows what it touched.
+    fn write_row(&mut self, change: Staged<K>, seeds: &mut Vec<usize>) {
+        let Staged {
+            source,
+            key,
+            written,
+            presence_changed,
+        } = change;
+        let revision = self.branch.revision;
+        let state = &mut self.branch.sources[source];
+        if let Some(readers) = state.readers.get(&key) {
+            readers.visit(written, presence_changed, |node| seeds.push(node));
+            if let Some(readers) = Arc::make_mut(&mut state.readers).get_mut(&key) {
+                readers.record(written, presence_changed, revision);
+            }
+        }
+        let Ok(_entered) = state.ranges.stab(&key, |(node, _), _, _| seeds.push(*node));
+    }
+
+    /// Takes every wake due by the clock.
+    fn wake_due(&mut self, seeds: &mut Vec<usize>) {
+        while let Some(&(tick, node)) = self.branch.wakes.first() {
+            if tick > self.branch.clock {
+                break;
+            }
+            self.branch.wakes.pop_first();
+            self.branch.slots.get_mut(node).wake = None;
+            seeds.push(node);
+        }
+    }
+}

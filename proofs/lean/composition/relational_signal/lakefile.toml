@@ -1,0 +1,6 @@
+name = "relational_signal"
+version = "0.1.0"
+defaultTargets = ["RelationalSignalComposition"]
+
+[[lean_lib]]
+name = "RelationalSignalComposition"

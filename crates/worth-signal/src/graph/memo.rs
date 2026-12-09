@@ -16,6 +16,10 @@
 //! dependency. Nor is an evaluation that read an async node: what an async
 //! node serves is more than its value.
 //!
+//! An entry keeps a copy of each row its recipe read, since a row's stamp
+//! names its content only within one history; rows a memoized recipe never
+//! read are never copied.
+//!
 //! [`FreshNode`]: crate::FreshNode
 
 use std::collections::{BTreeMap, VecDeque};
@@ -23,10 +27,12 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use worth_id::Stamp;
+use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::aspect::AspectMask;
 use crate::graph::dependency::Dep;
 use crate::graph::Graph;
+use crate::Error;
 
 /// Names one pure computation, whichever node or graph runs it. Two nodes
 /// may name one recipe only if they compute the same function of the same
@@ -51,12 +57,12 @@ impl RecipeId {
 ///
 /// Each recipe keeps its `per_recipe` most recent entries; older ones are
 /// evicted first.
-pub struct TierTwoCache<K, V> {
+pub struct TierTwoCache<K, V, R = Stamp> {
     per_recipe: usize,
-    entries: Arc<BTreeMap<RecipeId, Arc<VecDeque<Entry<K, V>>>>>,
+    entries: Arc<BTreeMap<RecipeId, Arc<VecDeque<Arc<Entry<K, V, R>>>>>>,
 }
 
-impl<K, V> Clone for TierTwoCache<K, V> {
+impl<K, V, R> Clone for TierTwoCache<K, V, R> {
     fn clone(&self) -> Self {
         Self {
             per_recipe: self.per_recipe,
@@ -65,15 +71,13 @@ impl<K, V> Clone for TierTwoCache<K, V> {
     }
 }
 
-#[derive(Clone)]
-pub(crate) struct Entry<K, V> {
-    reads: Vec<Observed<K, V>>,
+pub(crate) struct Entry<K, V, R> {
+    reads: Vec<Observed<K, V, R>>,
     output: Option<V>,
 }
 
 /// One read and the content it saw.
-#[derive(Clone)]
-enum Observed<K, V> {
+enum Observed<K, V, R> {
     Node {
         node: usize,
         tolerant: bool,
@@ -83,11 +87,11 @@ enum Observed<K, V> {
         source: usize,
         key: K,
         aspects: AspectMask,
-        value: Option<V>,
+        row: Option<R>,
     },
 }
 
-impl<K, V> TierTwoCache<K, V> {
+impl<K, V, R> TierTwoCache<K, V, R> {
     pub fn new(per_recipe: NonZeroUsize) -> Self {
         Self {
             per_recipe: per_recipe.get(),
@@ -105,54 +109,112 @@ impl<K, V> TierTwoCache<K, V> {
     }
 }
 
-impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> TierTwoCache<K, V> {
+impl<K, V, R> TierTwoCache<K, V, R>
+where
+    K: Ord + Clone + Send + Sync,
+    V: Clone + PartialEq + Send + Sync,
+    R: Stamped + Clone + PartialEq + Send + Sync,
+{
     /// The output and reads of an entry for `recipe` whose every read sees
     /// the same content in `graph` now, newest entry first.
-    pub(crate) fn lookup(
+    pub(crate) fn lookup<N>(
         &self,
-        graph: &Graph<K, V>,
+        graph: &Graph<K, V, R, N>,
         recipe: RecipeId,
-    ) -> Option<(Option<V>, Vec<Dep<K>>)> {
-        let entry = self
-            .entries
-            .get(&recipe)?
-            .iter()
-            .find(|entry| entry.reads.iter().all(|read| read.still_seen(graph)))?;
-        let deps = entry.reads.iter().map(|read| read.as_dep(graph)).collect();
-        Some((entry.output.clone(), deps))
+    ) -> Result<Option<(Option<V>, Vec<Dep<K>>)>, Error<N::Error>>
+    where
+        N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send>
+            + Clone
+            + Send
+            + Sync,
+    {
+        let Some(entries) = self.entries.get(&recipe) else {
+            return Ok(None);
+        };
+        for entry in entries.iter() {
+            if still_seen_all(&entry.reads, graph)? {
+                let deps = entry
+                    .reads
+                    .iter()
+                    .map(|read| graph.reobserved(&read.as_dep()))
+                    .collect::<Result<_, _>>()?;
+                return Ok(Some((entry.output.clone(), deps)));
+            }
+        }
+        Ok(None)
     }
 
-    /// Records that `deps`, as `graph` holds them now, produced `output`.
-    pub(crate) fn insert(&mut self, entry: Entry<K, V>, recipe: RecipeId) {
+    /// Records an entry for `recipe`.
+    pub(crate) fn insert(&mut self, entry: Entry<K, V, R>, recipe: RecipeId) {
         let entries = Arc::make_mut(&mut self.entries).entry(recipe).or_default();
         let entries = Arc::make_mut(entries);
-        entries.push_front(entry);
+        entries.push_front(Arc::new(entry));
         entries.truncate(self.per_recipe);
     }
 
     /// The entry recording that `deps`, as `graph` holds them now, produced
     /// `output`; none if they include a range scan or an async node.
-    pub(crate) fn entry(
-        graph: &Graph<K, V>,
+    pub(crate) fn entry<N>(
+        graph: &Graph<K, V, R, N>,
         deps: &[Dep<K>],
         output: Option<V>,
-    ) -> Option<Entry<K, V>> {
-        let reads = deps
-            .iter()
-            .map(|dep| Observed::of(graph, dep))
-            .collect::<Option<_>>()?;
-        Some(Entry { reads, output })
+    ) -> Result<Option<Entry<K, V, R>>, Error<N::Error>>
+    where
+        N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send>
+            + Clone
+            + Send
+            + Sync,
+    {
+        let mut reads = Vec::with_capacity(deps.len());
+        for dep in deps {
+            match Observed::of(graph, dep)? {
+                Some(read) => reads.push(read),
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(Entry { reads, output }))
     }
 }
 
-impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Observed<K, V> {
-    fn of(graph: &Graph<K, V>, dep: &Dep<K>) -> Option<Self> {
-        Some(match dep {
-            Dep::Node { node, .. } if graph.obligations.get(*node).is_some() => return None,
+fn still_seen_all<K, V, R, N>(
+    reads: &[Observed<K, V, R>],
+    graph: &Graph<K, V, R, N>,
+) -> Result<bool, Error<N::Error>>
+where
+    K: Ord + Clone + Send + Sync,
+    V: Clone + PartialEq + Send + Sync,
+    R: Stamped + Clone + PartialEq + Send + Sync,
+    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
+{
+    for read in reads {
+        if !read.still_seen(graph)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+impl<K, V, R> Observed<K, V, R>
+where
+    K: Ord + Clone + Send + Sync,
+    V: Clone + PartialEq + Send + Sync,
+    R: Stamped + Clone + PartialEq + Send + Sync,
+{
+    fn of<N>(graph: &Graph<K, V, R, N>, dep: &Dep<K>) -> Result<Option<Self>, Error<N::Error>>
+    where
+        N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send>
+            + Clone
+            + Send
+            + Sync,
+    {
+        Ok(Some(match dep {
+            Dep::Node { node, .. } if graph.branch.obligations.get(*node).is_some() => {
+                return Ok(None)
+            }
             Dep::Node { node, tolerant, .. } => Self::Node {
                 node: *node,
                 tolerant: *tolerant,
-                value: graph.nodes[*node].value.clone(),
+                value: graph.branch.slots[*node].value.clone(),
             },
             Dep::Row {
                 source,
@@ -163,36 +225,43 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Observed<
                 source: *source,
                 key: key.clone(),
                 aspects: *aspects,
-                value: {
-                    let Ok(row) = graph.sources[*source].rows.get(key);
-                    row.map(|row| row.value.clone())
-                },
+                row: graph.row_at(*source, key)?,
             },
-            Dep::Range { .. } => return None,
-        })
+            Dep::Range { .. } => return Ok(None),
+        }))
     }
 
     /// Whether reading again in `graph` would see this content. A node not
     /// up to date, or a target the graph does not have, never matches.
-    fn still_seen(&self, graph: &Graph<K, V>) -> bool {
-        match self {
+    fn still_seen<N>(&self, graph: &Graph<K, V, R, N>) -> Result<bool, Error<N::Error>>
+    where
+        N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send>
+            + Clone
+            + Send
+            + Sync,
+    {
+        Ok(match self {
             Self::Node { node, value, .. } => {
-                *node < graph.nodes.len()
-                    && !graph.marks[*node]
-                    && graph.obligations.get(*node).is_none()
-                    && graph.nodes[*node].value == *value
+                *node < graph.branch.slots.len()
+                    && !graph.branch.marks[*node]
+                    && graph.branch.obligations.get(*node).is_none()
+                    && graph.branch.slots[*node].value == *value
             }
             Self::Row {
-                source, key, value, ..
-            } => graph.sources.get(*source).is_some_and(|rows| {
-                let Ok(row) = rows.rows.get(key);
-                row.as_deref().map(|row| &row.value) == value.as_ref()
-            }),
-        }
+                source, key, row, ..
+            } => match graph.branch.sources.get(*source) {
+                Some(state) => {
+                    let now = state.rows.get(key).map_err(Error::SourceRead)?;
+                    now.as_deref() == row.as_ref()
+                }
+                None => false,
+            },
+        })
     }
 
-    fn as_dep(&self, graph: &Graph<K, V>) -> Dep<K> {
-        let dep = match self {
+    /// This read as a dependency; its stamps are observed again before use.
+    fn as_dep(&self) -> Dep<K> {
+        match self {
             Self::Node { node, tolerant, .. } => Dep::Node {
                 node: *node,
                 seen: Stamp::ZERO,
@@ -202,15 +271,14 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Observed<
                 source,
                 key,
                 aspects,
-                value,
+                row,
             } => Dep::Row {
                 source: *source,
                 key: key.clone(),
                 aspects: *aspects,
                 read_at: Stamp::ZERO,
-                present: value.is_some(),
+                present: row.is_some(),
             },
-        };
-        graph.reobserved(&dep)
+        }
     }
 }

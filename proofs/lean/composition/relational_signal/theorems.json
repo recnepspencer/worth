@@ -1,0 +1,25 @@
+{
+  "imports": ["RelationalSignalComposition"],
+  "theorems": [
+    {"name": "RelationalSignalComposition.range_stamp_sound",
+     "type": "∀ {old : RelationalSignalComposition.Rows} {c : RelationalSignalComposition.Commit} {lo n : Nat}, RelationalSignalComposition.Predates old c.stamp → RelationalSignalComposition.count (c.apply old) lo n = RelationalSignalComposition.count old lo n → RelationalSignalComposition.newest (c.apply old) lo n = RelationalSignalComposition.newest old lo n → ∀ i, i < n → c.apply old (lo + i) = old (lo + i)"},
+    {"name": "RelationalSignalComposition.range_stamp_needs_newer_commits",
+     "type": "let old : RelationalSignalComposition.Rows := fun k => if k = 0 then some 5 else none; let c : RelationalSignalComposition.Commit := ⟨5, fun k => k = 0, fun _ => false⟩; RelationalSignalComposition.count (c.apply old) 0 1 = RelationalSignalComposition.count old 0 1 ∧ RelationalSignalComposition.newest (c.apply old) 0 1 = RelationalSignalComposition.newest old 0 1 ∧ ¬ RelationalSignalComposition.Predates old c.stamp"},
+    {"name": "RelationalSignalComposition.range_vector_conforms",
+     "type": "RelationalSignalComposition.rangeVector.all (fun t => t.moved == t.summaryMoved && t.moved == t.contentMoved) = true"},
+    {"name": "RelationalSignalComposition.refused_settlement_keeps_outputs",
+     "type": "∀ {st : RelationalSignalComposition.Store} {f : Nat → Nat} {nodes : List (Nat × Nat)} {o : RelationalSignalComposition.Outputs}, (RelationalSignalComposition.settle st f nodes o []).1 = false → (RelationalSignalComposition.settle st f nodes o []).2 = o"},
+    {"name": "RelationalSignalComposition.failed_read_refuses",
+     "type": "∀ {st : RelationalSignalComposition.Store} {f : Nat → Nat} (nodes : List (Nat × Nat)) (o : RelationalSignalComposition.Outputs) (j : RelationalSignalComposition.Journal), (∃ node, node ∈ nodes ∧ st.failing node.2 = true) → (RelationalSignalComposition.settle st f nodes o j).1 = false"},
+    {"name": "RelationalSignalComposition.accepted_settlement_reads_the_rows",
+     "type": "∀ {st : RelationalSignalComposition.Store} {f : Nat → Nat} (nodes : List (Nat × Nat)) (o : RelationalSignalComposition.Outputs) (j : RelationalSignalComposition.Journal), (RelationalSignalComposition.settle st f nodes o j).1 = true → (RelationalSignalComposition.settle st f nodes o j).2 = RelationalSignalComposition.settleUnfaulted st f nodes o"},
+    {"name": "RelationalSignalComposition.fault_vector_conforms",
+     "type": "RelationalSignalComposition.faultVector.all (fun t => t.result == (t.accepted, t.outputs)) = true"},
+    {"name": "RelationalSignalComposition.fork_isolation",
+     "type": "∀ {a : RelationalSignalComposition.Table} {pages : Nat} (ws : List (Nat × Nat × Nat)) (s : RelationalSignalComposition.Heap × RelationalSignalComposition.Table), RelationalSignalComposition.Fresh s.1 a pages → ∀ q o, q < pages → (RelationalSignalComposition.writes a pages s ws).1.read a q o = s.1.read a q o"},
+    {"name": "RelationalSignalComposition.write_visible",
+     "type": "∀ {a : RelationalSignalComposition.Table} {pages : Nat} {s : RelationalSignalComposition.Heap × RelationalSignalComposition.Table} {p o v : Nat}, let s' := RelationalSignalComposition.write a pages s p o v; s'.1.read s'.2 p o = v"},
+    {"name": "RelationalSignalComposition.fork_vector_conforms",
+     "type": "RelationalSignalComposition.forkVector.all (fun t => t.result == (t.before, t.after)) = true"}
+  ]
+}

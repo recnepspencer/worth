@@ -13,6 +13,7 @@ members = [
     "crates/worth-macros",
     "crates/worth-query-decl",
     "courts/store-perf-court",
+    "courts/signal-perf-court",
 ]
 
 [workspace.package]

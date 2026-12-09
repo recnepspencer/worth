@@ -1,8 +1,8 @@
 //! Explanations come from recorded reads and their change stamps alone.
 
-use worth_signal::{AspectMask, Batch, Cause, FreshNode, Graph, Reading};
+use worth_signal::{AspectMask, Cause, FreshNode, Graph, Reading};
 
-use crate::{serial, set_inputs, stamp};
+use crate::{over_cells, serial, set_inputs, stamp, CellGraph, Table};
 
 #[test]
 fn why_changed_follows_the_newest_read_down_to_the_input_written() {
@@ -42,25 +42,25 @@ fn why_changed_follows_the_newest_read_down_to_the_input_written() {
 
 #[test]
 fn why_changed_ends_at_the_row_or_range_that_moved() {
-    let mut graph: Graph<u64, i64> = Graph::new();
-    let rows = graph.add_source();
+    let mut graph = CellGraph::new();
+    let mut table = Table::new(&mut graph);
+    let rows = table.source;
     let single = graph
-        .add(FreshNode::new(move |reads| {
-            Ok(reads.row(rows, &3, AspectMask::ALL)?.unwrap_or(0))
+        .add(over_cells(move |reads| {
+            Ok(reads
+                .row(rows, &3, AspectMask::ALL)?
+                .map_or(0, |row| row.value))
         }))
         .expect("single");
     let total = graph
-        .add(FreshNode::new(move |reads| {
+        .add(over_cells(move |reads| {
             let mut sum = 0;
-            reads.scan(rows, &10..=&20, |_, value| sum += value)?;
+            reads.scan(rows, &10..=&20, |_, row| sum += row.value)?;
             Ok(sum)
         }))
         .expect("total");
-    let mut batch = Batch::new();
-    batch
-        .put(rows, 3, 1, AspectMask::ALL)
-        .put(rows, 15, 4, AspectMask::ALL);
-    graph.commit(stamp(1), batch).expect("commit");
+    table.put(3, 1, AspectMask::ALL).put(15, 4, AspectMask::ALL);
+    table.commit(&mut graph, 1).expect("commit");
     graph.settle_eager(&serial()).expect("settle");
 
     assert_eq!(

@@ -6,11 +6,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_signal::{
-    AspectMask, Batch, Condition, EvaluationMode, FreshNode, Graph, HistoryNode, NodeId, Reading,
+    AspectMask, Condition, EvaluationMode, FreshNode, Graph, HistoryNode, NodeId, Reading,
     RecipeId, TierTwoCache,
 };
 
-use crate::{serial, set_inputs};
+use crate::{over_cells, serial, set_inputs, Cell, CellGraph, Table};
 
 const DOUBLE: RecipeId = RecipeId::new(1);
 
@@ -132,24 +132,28 @@ const SUM: RecipeId = RecipeId::new(2);
 
 /// Rows `writes` committed at stamp 1, and a memoized node summing keys 1..=2.
 fn summing(
-    cache: TierTwoCache<u64, i64>,
+    cache: TierTwoCache<u64, i64, Cell>,
     writes: &[(u64, i64)],
-) -> (Graph<u64, i64>, NodeId, worth_signal::SourceId) {
-    let mut graph = Graph::with_cache(cache);
-    let rows = graph.add_source();
-    let sum = FreshNode::new(move |reads| {
+) -> (CellGraph, NodeId, Table) {
+    let mut graph = CellGraph::with_cache(cache);
+    let mut table = Table::new(&mut graph);
+    let rows = table.source;
+    let sum = over_cells(move |reads| {
         let mut total = 0;
-        reads.scan(rows, &1..=&2, |_, value| total += value)?;
+        reads.scan(rows, &1..=&2, |_, row| total += row.value)?;
         Ok(total)
     });
     let sum = graph.add(sum.memoized(SUM)).expect("sum");
-    let mut batch = Batch::new();
     for (key, value) in writes {
-        batch.put(rows, *key, *value, AspectMask::ALL);
+        table.put(*key, *value, AspectMask::ALL);
     }
-    graph.commit(crate::stamp(1), batch).expect("commit");
+    table.commit(&mut graph, 1).expect("commit");
     graph.settle_eager(&serial()).expect("settle");
-    (graph, sum, rows)
+    (graph, sum, table)
+}
+
+fn cell_cache() -> TierTwoCache<u64, i64, Cell> {
+    TierTwoCache::new(NonZeroUsize::new(4).expect("nonzero"))
 }
 
 fn cache() -> TierTwoCache<u64, i64> {
@@ -161,7 +165,7 @@ fn cache() -> TierTwoCache<u64, i64> {
 /// graphs, so the memo must never answer one scan with the other's output.
 #[test]
 fn shared_memo_never_answers_a_scan_over_different_rows_with_an_equal_summary() {
-    let (first, _, _) = summing(cache(), &[(1, 10)]);
+    let (first, _, _) = summing(cell_cache(), &[(1, 10)]);
     let (second, sum, _) = summing(first.cache().expect("cache").clone(), &[(1, 20)]);
     assert_eq!(second.peek(sum).expect("peek"), Some(&20));
 }
@@ -170,17 +174,13 @@ fn shared_memo_never_answers_a_scan_over_different_rows_with_an_equal_summary() 
 /// commit are left with equal range summaries over different rows.
 #[test]
 fn graphs_removing_different_rows_never_share_a_memoized_scan() {
-    let (mut first, _, rows) = summing(cache(), &[(1, 10), (2, 20)]);
-    let mut batch = Batch::new();
-    batch.remove(rows, 1);
-    first.commit(crate::stamp(2), batch).expect("commit");
+    let (mut first, _, mut rows) = summing(cell_cache(), &[(1, 10), (2, 20)]);
+    rows.remove(1).commit(&mut first, 2).expect("commit");
     first.settle_eager(&serial()).expect("settle");
 
-    let (mut second, sum, rows) =
+    let (mut second, sum, mut rows) =
         summing(first.cache().expect("cache").clone(), &[(1, 10), (2, 20)]);
-    let mut batch = Batch::new();
-    batch.remove(rows, 2);
-    second.commit(crate::stamp(2), batch).expect("commit");
+    rows.remove(2).commit(&mut second, 2).expect("commit");
     second.settle_eager(&serial()).expect("settle");
     assert_eq!(second.peek(sum).expect("peek"), Some(&10));
 }

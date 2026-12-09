@@ -1,33 +1,41 @@
 //! Settling one evaluation outcome into the graph. Outcomes apply one at a
 //! time, in a fixed order, whatever evaluated them. An async node's
 //! computation makes its request, not its output: what it serves is settled
-//! from its obligation instead.
+//! from its obligation instead. Applying reads no row, so it cannot fail.
 
+use worth_id::Stamp;
+use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
+
+use crate::graph::branch::Scratch;
 use crate::graph::dependency::{pack, unpack};
+use crate::graph::edges::replace_reads;
 use crate::graph::evaluate::{Outcome, Verdict};
-use crate::graph::memo::TierTwoCache;
-use crate::graph::node::{Compute, Condition, NodeId};
+use crate::graph::memo::Entry;
+use crate::graph::node::NodeId;
 use crate::graph::report::SettleReport;
-use crate::graph::slot::ChangeStamps;
+use crate::graph::slot::{ChangeStamps, Slot};
 use crate::graph::Graph;
 use crate::kernel::{settle_stamps, Stamps};
 use crate::time::Tick;
 
-impl<K, V> Graph<K, V>
+impl<K, V, R, N> Graph<K, V, R, N>
 where
     K: Ord + Clone + Send + Sync,
     V: Clone + PartialEq + Send + Sync,
+    R: Stamped + Clone + PartialEq + Send + Sync,
+    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
 {
     /// Settles `outcome` for `node`, which leaves the dirty cone.
     pub(crate) fn apply(
         &mut self,
         node: usize,
-        outcome: Outcome<K, V>,
+        outcome: Outcome<K, V, R>,
         report: &mut SettleReport<V>,
     ) {
+        self.touch(node);
         report.range_checks += outcome.range_checks;
         if let Some((timing, wake)) = outcome.timing {
-            self.nodes[node].timing = timing;
+            self.branch.slots.get_mut(node).timing = timing;
             self.retime(node, wake);
         }
         let mut request_changed = false;
@@ -37,48 +45,93 @@ where
                 if let Some(deps) = deps {
                     self.relink(node, deps);
                 }
-                self.nodes[node].held = closed;
+                self.branch.slots.get_mut(node).held = closed;
                 report.held += 1;
             }
             Verdict::Computed {
                 value,
                 deps,
                 memo_hit,
+                memo,
             } => {
-                if self.obligations.get(node).is_some() {
-                    request_changed = self.take_request(node, value);
-                } else {
-                    self.settle_output(node, value, report);
-                }
-                self.relink(node, deps);
+                let output = match self.branch.obligations.get(node) {
+                    Some(_) => {
+                        request_changed = self.take_request(node, value);
+                        None
+                    }
+                    None => Some(value),
+                };
                 if memo_hit {
                     report.memo_hits += 1;
                 } else {
-                    self.remember(node);
+                    self.remember(node, memo);
                     report.evaluated += 1;
                 }
-                let slot = &mut self.nodes[node];
+                self.reindex_reads(node, &deps);
+                let change = Change {
+                    node,
+                    now: self.branch.revision,
+                    within: self.schema.derived(node).and_then(|derived| derived.within),
+                };
+                let branch = &mut self.branch;
+                let slot = branch.slots.get_mut(node);
+                if let Some(value) = output {
+                    change.settle(slot, &mut branch.scratch, value, report);
+                }
+                replace_reads(slot, &mut branch.scratch, node, deps);
                 slot.evaluated = true;
                 slot.held = false;
             }
         }
-        self.marks[node] = false;
-        self.eager_marked.remove(&node);
+        self.branch.marks[node] = false;
+        self.branch.eager_marked.remove(&node);
         self.settle_waits(node);
         self.settle_async(node, request_changed, report);
     }
 
-    /// Takes a recomputed output. An equal output is cut off: its change
+    /// Records the Tier-2 entry a fresh, memoized evaluation of `node` made.
+    fn remember(&mut self, node: usize, memo: Option<Entry<K, V, R>>) {
+        let recipe = self.schema.derived(node).and_then(|derived| derived.recipe);
+        if let (Some(entry), Some(recipe), Some(cache)) = (memo, recipe, &mut self.branch.cache) {
+            cache.insert(entry, recipe);
+        }
+    }
+
+    /// Moves the node's pending wake to `wake`.
+    pub(crate) fn retime(&mut self, node: usize, wake: Option<Tick>) {
+        let slot = self.branch.slots.get_mut(node);
+        let old = std::mem::replace(&mut slot.wake, wake);
+        if let Some(old) = old {
+            self.branch.wakes.remove(&(old, node));
+        }
+        if let Some(wake) = wake {
+            self.branch.wakes.insert((wake, node));
+        }
+    }
+}
+
+/// A recomputed output of `node` arriving at revision `now`.
+struct Change<V> {
+    node: usize,
+    now: Stamp,
+    within: Option<fn(&V, &V) -> bool>,
+}
+
+impl<V: Clone + PartialEq> Change<V> {
+    /// Takes the output into `slot`. An equal output is cut off: its change
     /// stamps stand, so nothing that read it re-evaluates. A change within
     /// the node's tolerance moves only the exact stamp, so exact readers see
     /// it and tolerant ones do not.
-    fn settle_output(&mut self, node: usize, value: Option<V>, report: &mut SettleReport<V>) {
-        let now = self.revision;
-        let slot = &mut self.nodes[node];
+    fn settle<K>(
+        &self,
+        slot: &mut Slot<K, V>,
+        journal: &mut Scratch<K, V>,
+        value: Option<V>,
+        report: &mut SettleReport<V>,
+    ) {
         let equal = slot.evaluated && slot.value == value;
-        let within = slot.derived().and_then(|derived| derived.within);
         let within_tolerance = !equal
-            && match (within, &slot.anchor, &value) {
+            && match (self.within, &slot.anchor, &value) {
                 (Some(within), Some(anchor), Some(value)) => within(anchor, value),
                 _ => false,
             };
@@ -86,7 +139,7 @@ where
             exact: pack(slot.stamps.exact),
             tolerant: pack(slot.stamps.tolerant),
         };
-        let next = settle_stamps(previous, equal, within_tolerance, pack(now));
+        let next = settle_stamps(previous, equal, within_tolerance, pack(self.now));
         slot.stamps = ChangeStamps {
             exact: unpack(next.exact),
             tolerant: unpack(next.tolerant),
@@ -95,43 +148,16 @@ where
             report.cut_off += 1;
             return;
         }
-        if within.is_some() && !within_tolerance {
-            slot.anchor = value.clone();
+        if self.within.is_some() && !within_tolerance {
+            let old = std::mem::replace(&mut slot.anchor, value.clone());
+            if journal.journaling {
+                journal.keep_anchor(self.node, old);
+            }
         }
-        slot.value = value;
-        report.changed.push(NodeId::new(node));
-    }
-
-    /// Records a fresh memoized output in the Tier-2 memo. A `When` gate's
-    /// read is the node's own, not its recipe's: it stays out of the entry,
-    /// and a node reusing the entry records its own gate in front of it.
-    fn remember(&mut self, node: usize) {
-        let Some(derived) = self.nodes[node].derived() else {
-            return;
-        };
-        let (Some(recipe), Compute::Fresh(_)) = (derived.recipe, &derived.compute) else {
-            return;
-        };
-        if self.cache.is_none() {
-            return;
+        let old = std::mem::replace(&mut slot.value, value);
+        if journal.journaling {
+            journal.keep_value(self.node, old);
         }
-        let gated = matches!(derived.condition, Some(Condition::When { .. }));
-        let deps = &self.nodes[node].deps;
-        let reads = &deps[usize::from(gated).min(deps.len())..];
-        let entry = TierTwoCache::entry(self, reads, self.nodes[node].value.clone());
-        if let (Some(entry), Some(cache)) = (entry, &mut self.cache) {
-            cache.insert(entry, recipe);
-        }
-    }
-
-    /// Moves the node's pending wake to `wake`.
-    pub(crate) fn retime(&mut self, node: usize, wake: Option<Tick>) {
-        if let Some(old) = self.nodes[node].wake.take() {
-            self.wakes.remove(&(old, node));
-        }
-        if let Some(wake) = wake {
-            self.wakes.insert((wake, node));
-        }
-        self.nodes[node].wake = wake;
+        report.changed.push(NodeId::new(self.node));
     }
 }

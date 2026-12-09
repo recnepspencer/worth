@@ -1,5 +1,6 @@
 //! The one way this crate refuses.
 
+use std::convert::Infallible;
 use std::fmt;
 
 use worth_id::Stamp;
@@ -10,8 +11,11 @@ use crate::time::Tick;
 /// Why a graph or delivery window refused an operation.
 /// A refused operation changes nothing, except that settlement keeps the
 /// nodes it settled before work ran out.
+///
+/// `E` is the error of the row store a graph reads through: a graph over
+/// heap rows never sees one, so its errors are plain `Error`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Error {
+pub enum Error<E = Infallible> {
     UnknownNode {
         node: NodeId,
     },
@@ -61,15 +65,26 @@ pub enum Error {
     UnknownSubscriber {
         subscriber: u64,
     },
+    /// Reading a row snapshot failed in its store. The operation that read
+    /// it refused as a whole: a settlement keeps every node as it was
+    /// before the call, and the failure is never taken for a missing row.
+    SourceRead(E),
+    /// A commit's row snapshot for `source` contradicts its row changes or
+    /// the commit stamp: a written row not stamped with the commit, a
+    /// removed row still present, a row stamped after the commit, or rows
+    /// that moved with no change named.
+    SnapshotMismatch {
+        source: SourceId,
+    },
 }
 
-impl From<worth_exec::Error> for Error {
+impl<E> From<worth_exec::Error> for Error<E> {
     fn from(error: worth_exec::Error) -> Self {
         Self::Work(error)
     }
 }
 
-impl fmt::Display for Error {
+impl<E: fmt::Display> fmt::Display for Error<E> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnknownNode { node } => write!(formatter, "{node} is not in this graph; use an id this graph returned"),
@@ -112,8 +127,16 @@ impl fmt::Display for Error {
             Self::UnknownSubscriber { subscriber } => {
                 write!(formatter, "subscriber {subscriber} is not subscribed to this window")
             }
+            Self::SourceRead(error) => write!(
+                formatter,
+                "reading a row snapshot failed: {error}; the graph is as it was before the call",
+            ),
+            Self::SnapshotMismatch { source } => write!(
+                formatter,
+                "the row snapshot of source {source:?} does not match its row changes; stamp written rows with the commit stamp and name every changed key",
+            ),
         }
     }
 }
 
-impl std::error::Error for Error {}
+impl<E: fmt::Debug + fmt::Display> std::error::Error for Error<E> {}

@@ -1,0 +1,79 @@
+//! The program a graph runs: what each node is, how it computes, which
+//! aspects are interned and how many row sources there are. Every branch
+//! forked from a graph shares one schema behind an `Arc`, so a fork never
+//! copies a computation.
+
+use worth_id::SchemaAspectId;
+use worth_ptree::{CountAndMaxStamp, NodeStore};
+
+use crate::graph::aspect::{AspectInterner, AspectMask};
+use crate::graph::node::{Derived, Settlement};
+use crate::Error;
+
+pub(crate) enum Kind<K, V, R, N>
+where
+    N: NodeStore<K, R, CountAndMaxStamp>,
+{
+    Input,
+    Derived(Derived<K, V, R, N>),
+}
+
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for Kind<K, V, R, N> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Input => Self::Input,
+            Self::Derived(derived) => Self::Derived(derived.clone()),
+        }
+    }
+}
+
+/// Immutable once a branch shares it: declaring a node or source on a
+/// forked graph gives that graph its own schema.
+pub(crate) struct GraphSchema<K, V, R, N>
+where
+    N: NodeStore<K, R, CountAndMaxStamp>,
+{
+    pub(crate) kinds: Vec<Kind<K, V, R, N>>,
+    pub(crate) aspects: AspectInterner,
+    pub(crate) sources: usize,
+}
+
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Clone for GraphSchema<K, V, R, N> {
+    fn clone(&self) -> Self {
+        Self {
+            kinds: self.kinds.clone(),
+            aspects: self.aspects.clone(),
+            sources: self.sources,
+        }
+    }
+}
+
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> GraphSchema<K, V, R, N> {
+    pub(crate) fn new() -> Self {
+        Self {
+            kinds: Vec::new(),
+            aspects: AspectInterner::default(),
+            sources: 0,
+        }
+    }
+
+    pub(crate) fn derived(&self, node: usize) -> Option<&Derived<K, V, R, N>> {
+        match &self.kinds[node] {
+            Kind::Input => None,
+            Kind::Derived(derived) => Some(derived),
+        }
+    }
+
+    pub(crate) fn is_input(&self, node: usize) -> bool {
+        matches!(self.kinds[node], Kind::Input)
+    }
+
+    pub(crate) fn is_eager(&self, node: usize) -> bool {
+        self.derived(node)
+            .is_some_and(|derived| derived.settlement == Settlement::Eager)
+    }
+
+    pub(crate) fn intern<E>(&mut self, aspect: SchemaAspectId) -> Result<AspectMask, Error<E>> {
+        self.aspects.intern(aspect)
+    }
+}
