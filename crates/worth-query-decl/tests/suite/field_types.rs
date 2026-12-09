@@ -4,9 +4,10 @@
 use std::mem::size_of;
 
 use worth_query_decl::{
-    BoundedString, CanonicalF32, CanonicalF64, EntityId, EntityRef, Error, FieldPolicy, FieldType,
-    IndexRef, InlineBytes, SecretEnvelope, SecretField, SpatialBox, Value, ValueError, ValueKind,
-    WorthEntity, WorthManagedIndex, WorthRow, WorthSchema,
+    decode_column, encode_column, BlobField, BoundedString, CanonicalF32, CanonicalF64, EntityId,
+    EntityRef, Error, FieldPolicy, FieldType, IndexRef, InlineBytes, SecretEnvelope, SecretField,
+    SpatialBox, TypeFingerprint, Value, ValueError, ValueKind, WorthEntity, WorthManagedIndex,
+    WorthRow, WorthSchema,
 };
 
 #[derive(Debug, WorthSchema)]
@@ -21,6 +22,12 @@ pub struct Crate {
     pub depot: EntityRef<Depot>,
     pub weight: u16,
     pub note: Option<BoundedString<16>>,
+}
+
+#[derive(Debug, WorthSchema)]
+#[worth(entity = "acme.label", unique(r#type))]
+pub struct Label {
+    pub r#type: BoundedString<8>,
 }
 
 #[derive(WorthManagedIndex)]
@@ -131,10 +138,12 @@ fn field_type_row_decoding_names_the_refusing_field() {
 }
 
 #[test]
-fn field_type_secret_projection_and_envelope_share_one_stored_shape() {
+fn field_type_secret_projection_and_envelope_share_a_stored_shape_not_an_identity() {
     let read = <SecretField<BoundedString<8>> as FieldType>::SHAPE;
     let write = <SecretEnvelope as FieldType>::SHAPE;
     assert_eq!(read, write);
+    let projection = <SecretField<BoundedString<8>>>::IDENTITY;
+    assert_ne!(projection, SecretEnvelope::IDENTITY);
     assert_eq!(
         (read.kind(), read.policy()),
         (ValueKind::Secret, FieldPolicy::Secret)
@@ -146,4 +155,57 @@ fn field_type_secret_projection_and_envelope_share_one_stored_shape() {
             ..
         })
     ));
+}
+
+/// Field handles are checked against this identity, so each pair here is a
+/// forgery `FieldRef::new` refuses (see `ui/forged_field_ref.rs`).
+#[test]
+fn field_type_identities_tell_apart_types_of_one_stored_shape() {
+    fn id<T: FieldType>() -> TypeFingerprint {
+        T::IDENTITY
+    }
+    let pairs = [
+        (id::<BoundedString<16>>(), id::<BoundedString<64>>()),
+        (id::<InlineBytes<16>>(), id::<InlineBytes<64>>()),
+        (id::<BlobField<u32>>(), id::<BlobField<u64>>()),
+        (id::<EntityRef<Depot>>(), id::<EntityRef<Crate>>()),
+        (id::<u16>(), id::<u64>()),
+        (id::<CanonicalF32>(), id::<CanonicalF64>()),
+        (id::<SpatialBox<2>>(), id::<SpatialBox<3>>()),
+        (id::<Option<u16>>(), id::<u16>()),
+    ];
+    for (left, right) in pairs {
+        assert_ne!(
+            left.wire_tag(),
+            right.wire_tag(),
+            "{left:?} and {right:?} collide"
+        );
+    }
+    assert_eq!(Crate::FIELDS[1].identity(), id::<u16>());
+    assert_eq!(Crate::FIELDS[1].sensitive().identity(), id::<u16>());
+}
+
+#[test]
+fn field_type_spatial_boxes_have_one_zero_and_refuse_negative_zero_bytes() {
+    let signed = SpatialBox::<1>::new([0.0], [-0.0]).expect("a degenerate box at zero");
+    let unsigned = SpatialBox::<1>::new([0.0], [0.0]).expect("a degenerate box at zero");
+    assert_eq!(signed, unsigned);
+    assert_eq!(signed.max()[0].to_bits(), 0.0f64.to_bits());
+    let mut bytes = encode_column(&unsigned).expect("a box encodes").into_vec();
+    let last = bytes.len() - 1;
+    bytes[last] = 0x80;
+    assert!(matches!(
+        decode_column::<SpatialBox<1>>(&bytes),
+        Err(ValueError::NonCanonical { .. })
+    ));
+}
+
+#[test]
+fn field_type_raw_identifiers_persist_without_their_prefix() {
+    assert_eq!(Label::FIELDS[0].name(), "type");
+    assert_eq!(Label::TYPE.name(), "type");
+    assert_eq!(
+        Label::ENTITY.unique_decls()[0].fields().collect::<Vec<_>>(),
+        [0]
+    );
 }

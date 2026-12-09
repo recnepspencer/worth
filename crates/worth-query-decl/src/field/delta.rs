@@ -49,6 +49,7 @@ impl<T: Summand> WorthBinaryValue for DeltaSum<T> {
 /// merges by addition cannot promise uniqueness or a stable position.
 impl<T: Summand> FieldType for DeltaSum<T> {
     const SHAPE: FieldShape = FieldShape::stored(T::SHAPE.kind()).merged(MergeLaw::DeltaSum);
+    const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
     fn to_value(self) -> Result<Value, Error> {
         self.0.to_value()

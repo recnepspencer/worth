@@ -1,0 +1,5 @@
+error: #[worth(..)] has no meaning on a name role's variant; this derive reads only the type's own #[worth(..)]
+ --> tests/suite/ui/attribute_on_name_role_variant.rs:6:5
+  |
+6 |     #[worth(rename = "para")]
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -133,7 +133,15 @@ pub(super) fn check_rows(catalog: &Catalog<'_>) -> Result<(), Error> {
                 "a unique constraint",
             )?;
         }
+        let mut groups = BTreeSet::new();
         for group in entity.one_of_decls() {
+            check_name(group.group())?;
+            if !groups.insert(group.group()) {
+                return Err(Error::invalid(
+                    entity.name(),
+                    format!("the one_of group `{}` is declared twice", group.group()),
+                ));
+            }
             if group.aspects().len() < 2 {
                 return Err(Error::invalid(
                     entity.name(),
@@ -315,6 +323,12 @@ fn check_relation(catalog: &Catalog<'_>, relation: &RelationDecl) -> Result<(), 
         return Err(Error::invalid(
             relation.name(),
             "min_reachability exceeds max_in, so no graph satisfies both",
+        ));
+    }
+    if relation.has(GraphLaw::Orbit) && min_in.is_some_and(|min_in| min_in > 1) {
+        return Err(Error::invalid(
+            relation.name(),
+            "an orbit gives every row exactly one incoming edge, so min_reachability is at most 1",
         ));
     }
     Ok(())

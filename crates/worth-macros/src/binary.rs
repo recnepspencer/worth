@@ -5,8 +5,8 @@ use proc_macro2::{Literal, TokenStream};
 use quote::{format_ident, quote};
 use syn::{parse_quote, Data, DeriveInput, Error, Expr, ExprLit, Fields, Lit, Result};
 
-use crate::attr::Attrs;
-use crate::fields::check_scalar;
+use crate::attr::{refuse_on, Attrs};
+use crate::fields::{check_scalar, persisted};
 
 const KEYS: &str = "namespace, version";
 
@@ -81,6 +81,7 @@ pub(crate) fn emit(mut input: DeriveInput, attrs: &mut Attrs) -> Result<TokenStr
         }
         impl #impl_generics ::worth_query_decl::FieldType for #ident #ty_generics #where_clause {
             const SHAPE: ::worth_query_decl::FieldShape = ::worth_query_decl::FieldShape::atomic();
+            const IDENTITY: ::worth_query_decl::TypeFingerprint = <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT;
             fn to_value(self) -> ::core::result::Result<::worth_query_decl::Value, ::worth_query_decl::Error> {
                 ::worth_query_decl::encode_atomic(&self)
             }
@@ -113,12 +114,13 @@ fn shape(fields: &Fields) -> Result<Shape> {
     let mut widths = Vec::new();
     let mut names = Vec::new();
     for (index, field) in fields.iter().enumerate() {
+        refuse_on(&field.attrs, "a binary value's field")?;
         check_scalar(&field.ty)?;
         let ty = &field.ty;
         let label = field
             .ident
             .as_ref()
-            .map_or_else(|| index.to_string(), ToString::to_string);
+            .map_or_else(|| index.to_string(), persisted);
         fingerprint.extend(
             quote!(.field(#label, <#ty as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT)),
         );
@@ -195,8 +197,9 @@ fn enum_codec(input: &DeriveInput, data: &syn::DataEnum) -> Result<Codec> {
     let mut encode_arms = Vec::new();
     let mut decode_arms = Vec::new();
     for variant in &data.variants {
+        refuse_on(&variant.attrs, "a binary value's variant")?;
         let tag = explicit_tag(variant, repr)?;
-        let (name, literal) = (variant.ident.to_string(), Literal::u16_unsuffixed(tag));
+        let (name, literal) = (persisted(&variant.ident), Literal::u16_unsuffixed(tag));
         let tag_lit = if repr == 8 {
             Literal::u8_suffixed(tag as u8)
         } else {

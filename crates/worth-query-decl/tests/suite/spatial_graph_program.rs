@@ -106,12 +106,27 @@ fn spatial_graph_program_assembles_with_orbit_and_symmetric_laws() {
     assert!(next.has(GraphLaw::Orbit) && next.has(GraphLaw::SamePartition));
     assert_eq!(next.on_delete(), DeleteRule::Cascade);
     assert_eq!(Adjacent::RELATION.on_delete(), DeleteRule::Block);
-    assert!(Adjacent::RELATION
-        .graph_laws()
-        .contains(&GraphLaw::MinReachability(1)));
+    assert!(Adjacent::RELATION.has(GraphLaw::MinReachability(1)));
+    let bounded = GraphLaw::Cardinality {
+        max_out: None,
+        max_in: Some(6),
+    };
+    assert!(Adjacent::RELATION.has(bounded));
     assert!(program
         .schema("graph.next")
         .is_some_and(|schema| schema.fields().is_empty()));
+}
+
+#[test]
+fn spatial_graph_relation_laws_match_by_payload_not_family() {
+    assert!(!Next::RELATION.has(GraphLaw::OnDelete(DeleteRule::Block)));
+    assert!(!Adjacent::RELATION.has(GraphLaw::OnDelete(DeleteRule::Cascade)));
+    assert!(!Adjacent::RELATION.has(GraphLaw::MinReachability(2)));
+    let looser = GraphLaw::Cardinality {
+        max_out: None,
+        max_in: Some(7),
+    };
+    assert!(!Adjacent::RELATION.has(looser));
 }
 
 #[test]

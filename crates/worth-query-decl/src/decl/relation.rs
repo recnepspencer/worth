@@ -159,10 +159,9 @@ impl RelationDecl {
         self.fields
     }
 
+    /// Whether exactly `law`, payload included, is declared.
     pub fn has(&self, law: GraphLaw) -> bool {
-        self.laws
-            .iter()
-            .any(|declared| declared.ordinal() == law.ordinal())
+        self.laws.contains(&law)
     }
 
     /// The declared delete rule, `Block` when none is declared.

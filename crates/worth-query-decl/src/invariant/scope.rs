@@ -44,7 +44,28 @@ impl<E: WorthEntity> Scope<E> {
         self.select
     }
 
-    pub(crate) fn from_select(select: ScopeSelect) -> Self {
+    /// Admits a scope a loader hands back: a row of `E`'s table, or the
+    /// children of a row of `E`'s owner.
+    pub(crate) fn admit(select: ScopeSelect) -> Result<Self, Error> {
+        match select {
+            ScopeSelect::Row(row) => {
+                EntityRef::<E>::new(row)?;
+            }
+            ScopeSelect::ChildrenOf(parent) => {
+                let owned = E::ENTITY.owner();
+                if !owned.is_some_and(|owner| parent.table() == table_of(owner.parent())) {
+                    return Err(Error::invalid(
+                        E::NAME,
+                        "a children scope names a row of the entity's owner",
+                    ));
+                }
+            }
+            ScopeSelect::Partition(_) | ScopeSelect::Table => {}
+        }
+        Ok(Self::from_select(select))
+    }
+
+    fn from_select(select: ScopeSelect) -> Self {
         Self {
             select,
             entity: PhantomData,
@@ -147,6 +168,12 @@ impl<E: WorthOwned> ChangedKey<'_, E> {
     note = "choose the scope from `changed.entity()`, `changed.parent()` or `changed.scope_key()`, then read rows once in `WorthInvariant::check`"
 )]
 // v2-guard: law-trait
-pub trait RowsAreReadInCheck {
+pub trait RowsAreReadInCheck: sealed::Sealed {
     fn unreadable<T>(&self, field: usize) -> Result<T, Error>;
+}
+
+mod sealed {
+    /// Implemented by nothing, so no crate can make `prepare_scope` read.
+    // v2-guard: law-trait
+    pub trait Sealed {}
 }

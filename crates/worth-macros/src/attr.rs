@@ -212,3 +212,15 @@ fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
     };
     Ok(Entry { path, value })
 }
+
+/// Refuses `#[worth(..)]` where a derive reads none, rather than ignoring
+/// it silently.
+pub(crate) fn refuse_on(attrs: &[Attribute], what: &str) -> Result<()> {
+    match attrs.iter().find(|attr| attr.path().is_ident("worth")) {
+        Some(attr) => Err(Error::new_spanned(
+            attr,
+            format!("#[worth(..)] has no meaning on {what}; this derive reads only the type's own #[worth(..)]"),
+        )),
+        None => Ok(()),
+    }
+}

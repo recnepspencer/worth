@@ -126,8 +126,9 @@ fn prepare<I: WorthInvariant>(change: &KeyChange) -> Result<ScopeSelect, Error> 
 }
 
 fn check<I: WorthInvariant>(scope: ScopeSelect, rows: &[StoredRow]) -> Result<(), Error> {
+    let scope = Scope::admit(scope)?;
     let rows = ScopeRows::admit(rows)?;
-    I::check(&Scope::from_select(scope), rows).map_err(|violation| Error::RuleViolated {
+    I::check(&scope, rows).map_err(|violation| Error::RuleViolated {
         rule: I::NAME,
         message: violation.message,
     })

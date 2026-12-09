@@ -6,7 +6,7 @@ use quote::quote;
 use syn::{DeriveInput, Error, Path, Result};
 
 use crate::attr::{Attrs, Entry, Value};
-use crate::fields::{constant, named_fields, Field};
+use crate::fields::{constant, named_fields, persisted, Field};
 
 const KEYS: &str = "query, from, filter, order_by(..), limit";
 const FIELD_KEYS: &str = "on, cmp";
@@ -86,7 +86,7 @@ fn param(mut field: Field, from: &Path) -> Result<TokenStream> {
         },
     };
     field.attrs.finish(FIELD_KEYS)?;
-    let (ty, name) = (&field.ty, field.ident.to_string());
+    let (ty, name) = (&field.ty, persisted(&field.ident));
     Ok(quote! {
         ::worth_query_decl::ParamDecl::new::<#from, #ty>(#name, <#from>::#target, ::worth_query_decl::CompareOp::#op)
     })

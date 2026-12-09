@@ -125,6 +125,7 @@ impl<E: WorthEntity> FieldType for EntityRef<E> {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity)
         .keyed()
         .referencing(E::NAME);
+    const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
     fn to_value(self) -> Result<Value, Error> {
         Ok(Value::Entity(self.id))
@@ -148,19 +149,15 @@ pub struct FieldRef<R, T> {
 
 impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
     /// Refuses, at compile time when used in a constant, an index past `R`'s
-    /// fields or a `T` whose shape differs from the declared field's.
+    /// fields or a `T` other than the declared field's Rust type.
     pub const fn new(index: u16) -> Self {
         assert!(
             (index as usize) < R::FIELDS.len(),
             "FieldRef index is past the row's declared fields"
         );
-        let declared = R::FIELDS[index as usize].shape();
-        let wanted = T::SHAPE;
         assert!(
-            declared.kind() as u8 == wanted.kind() as u8
-                && declared.is_optional() == wanted.is_optional()
-                && declared.merge() as u8 == wanted.merge() as u8,
-            "FieldRef value type differs from the declared field type"
+            R::FIELDS[index as usize].identity().wire_tag() == T::IDENTITY.wire_tag(),
+            "FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)"
         );
         Self {
             index,

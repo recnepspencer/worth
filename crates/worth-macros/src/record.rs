@@ -19,6 +19,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let row = emit_row(ident, &name, version, &mut fields)?;
     let (placement, aspect) = match attrs.take("aspect_of")? {
         Some(entry) => {
+            for extra in ["scope", "key"] {
+                if let Some(extra) = attrs.take(extra)? {
+                    return Err(Error::new(
+                        extra.span(),
+                        format!("an aspect lives in its entity's row and scope; remove `{}`, or drop `aspect_of` for a keyed record", extra.key()),
+                    ));
+                }
+            }
             let of = entry.path()?;
             (
                 quote!(aspect(NAME, VERSION, <#of as ::worth_query_decl::WorthRow>::NAME)),

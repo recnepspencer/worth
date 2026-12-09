@@ -2,9 +2,10 @@
 //! the declaration at fault and the fix.
 
 use worth_query_decl::{
-    BoundedString, CanonicalF64, EntityDecl, EntityRef, Error, Evaluation, FieldDecl, IndexDecl,
-    IndexKind, MemoFootprint, OneOfDecl, ProducerDecl, ProgramDecl, ProgramParts, QueryDecl,
-    RelationDecl, RowScope, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer, WorthQuery,
+    ActionDecl, BoundedString, CanonicalF64, CompareOp, EntityDecl, EntityRef, Error, Evaluation,
+    FieldDecl, GraphLaw, IndexDecl, IndexKind, MemoFootprint, OneOfDecl, OrderDecl, ParamDecl,
+    ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RelationDecl, RowScope, SecretField,
+    SortDirection, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer, WorthQuery,
     WorthRecord, WorthRelation, WorthRow, WorthSchema,
 };
 
@@ -38,6 +39,19 @@ pub struct Lane {
 #[worth(record = "refuse.active", aspect_of = Lane)]
 pub struct Active {
     pub since: u32,
+}
+
+#[derive(WorthRecord)]
+#[worth(record = "refuse.idle", aspect_of = Lane)]
+pub struct Idle {
+    pub since: u32,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "refuse.badge")]
+pub struct Badge {
+    pub pin: SecretField<u32>,
+    pub rank: u32,
 }
 
 #[derive(WorthRecord)]
@@ -199,4 +213,90 @@ fn assembly_refuses_actions_and_producers_without_their_row_sets() {
         ProducerDecl::new::<u32>("refuse.blind", 1, Evaluation::HistoryDependent);
     const PRODUCER: ProgramParts = ProgramParts::new().entities(TASKS).producers(&[BLIND]);
     refused_as(&PRODUCER, "refuse.blind", "declares what it reads");
+}
+
+#[test]
+fn assembly_refuses_query_bindings_to_another_entity_or_a_secret_order() {
+    const FOREIGN_PARAM: QueryDecl = QueryDecl::new("refuse.foreign_param", "refuse.task")
+        .params(&[ParamDecl::new("code", Site::CODE, CompareOp::Eq)]);
+    const PARAM: ProgramParts = ProgramParts::new()
+        .entities(TASKS)
+        .queries(&[FOREIGN_PARAM]);
+    refused_as(
+        &PARAM,
+        "refuse.foreign_param",
+        "names field 0 of `refuse.site`",
+    );
+    const FOREIGN_ORDER: QueryDecl = QueryDecl::new("refuse.foreign_order", "refuse.task")
+        .order(&[OrderDecl::new(Site::CODE, SortDirection::Ascending)]);
+    const ORDER: ProgramParts = ProgramParts::new()
+        .entities(TASKS)
+        .queries(&[FOREIGN_ORDER]);
+    refused_as(
+        &ORDER,
+        "refuse.foreign_order",
+        "not a field of `refuse.task`",
+    );
+    const SECRET_ORDER: QueryDecl = QueryDecl::new("refuse.by_pin", "refuse.badge")
+        .order(&[OrderDecl::new(Badge::PIN, SortDirection::Descending)]);
+    const SECRET: ProgramParts = ProgramParts::new()
+        .entities(&[Badge::ENTITY])
+        .queries(&[SECRET_ORDER]);
+    refused_as(&SECRET, "refuse.by_pin", "orders by a secret field");
+    const BY_RANK: QueryDecl = QueryDecl::new("refuse.by_rank", "refuse.badge")
+        .order(&[OrderDecl::new(Badge::RANK, SortDirection::Descending)]);
+    assert!(ProgramDecl::assemble(
+        "refuse.program",
+        1,
+        &ProgramParts::new()
+            .entities(&[Badge::ENTITY])
+            .queries(&[BY_RANK])
+    )
+    .is_ok());
+}
+
+#[test]
+fn assembly_refuses_action_references_and_one_of_group_names_it_cannot_resolve() {
+    const DANGLING: ActionDecl = ActionDecl::new("refuse.dangling", 1)
+        .fields(&[FieldDecl::of::<EntityRef<Pin>>("pin")])
+        .writes(&["refuse.task"]);
+    const ACTION: ProgramParts = ProgramParts::new().entities(TASKS).actions(&[DANGLING]);
+    assert!(
+        matches!(refusal(&ACTION), Error::Undeclared { by, missing, .. } if by == "refuse.dangling" && missing == "refuse.pin")
+    );
+    const STATES: &[OneOfDecl] = &[
+        OneOfDecl::new("state", &["refuse.active", "refuse.idle"]),
+        OneOfDecl::new("state", &["refuse.loose", "refuse.active"]),
+    ];
+    const TWICE: EntityDecl = EntityDecl::new("refuse.lane", 1, RowScope::Branch)
+        .fields(Lane::FIELDS)
+        .one_of(STATES);
+    const RECORDS: &[worth_query_decl::RecordDecl] = &[Active::RECORD, Idle::RECORD, Loose::RECORD];
+    const DUPLICATE: ProgramParts = ProgramParts::new().entities(&[TWICE]).records(RECORDS);
+    refused_as(
+        &DUPLICATE,
+        "refuse.lane",
+        "the one_of group `state` is declared twice",
+    );
+    const UNNAMED: EntityDecl = EntityDecl::new("refuse.lane", 1, RowScope::Branch)
+        .fields(Lane::FIELDS)
+        .one_of(&[OneOfDecl::new("", &["refuse.active", "refuse.idle"])]);
+    const NAMELESS: ProgramParts = ProgramParts::new().entities(&[UNNAMED]).records(RECORDS);
+    assert!(matches!(refusal(&NAMELESS), Error::InvalidName { name } if name.is_empty()));
+}
+
+#[test]
+fn assembly_refuses_an_orbit_that_must_be_reached_twice() {
+    const LOOP: RelationDecl = RelationDecl::new("refuse.loop", 1, "refuse.task", "refuse.task")
+        .laws(&[GraphLaw::Orbit, GraphLaw::MinReachability(2)]);
+    const LOOPS: ProgramParts = ProgramParts::new().entities(TASKS).relations(&[LOOP]);
+    refused_as(&LOOPS, "refuse.loop", "min_reachability is at most 1");
+    const ONCE: RelationDecl = RelationDecl::new("refuse.loop", 1, "refuse.task", "refuse.task")
+        .laws(&[GraphLaw::Orbit, GraphLaw::MinReachability(1)]);
+    assert!(ProgramDecl::assemble(
+        "refuse.program",
+        1,
+        &ProgramParts::new().entities(TASKS).relations(&[ONCE])
+    )
+    .is_ok());
 }

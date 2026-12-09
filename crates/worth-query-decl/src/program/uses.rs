@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use worth_authz::{FieldPolicy, RowFilter};
 
 use super::assemble::Catalog;
-use crate::{CompareOp, Error, ProducerDecl, QueryDecl};
+use crate::{CompareOp, EntityDecl, Error, FieldDecl, FieldId, ProducerDecl, QueryDecl};
 
 /// Checks every use and returns each query's admitted filter.
 pub(super) fn check_uses(
@@ -24,6 +24,11 @@ pub(super) fn check_uses(
             .written()
             .iter()
             .try_for_each(|&row| catalog.row(action.name(), row))?;
+        for field in action.field_decls() {
+            if let Some(target) = field.shape().target() {
+                catalog.entity(action.name(), target)?;
+            }
+        }
     }
     let mut filters = BTreeMap::new();
     for query in parts.queries {
@@ -45,8 +50,18 @@ pub(super) fn check_uses(
 
 fn check_query(catalog: &Catalog<'_>, query: &QueryDecl) -> Result<Option<RowFilter>, Error> {
     let entity = catalog.entity(query.name(), query.from())?;
+    for key in query.order_decls() {
+        let shape = query_field(query, entity, key.field(), "a sort key")?.shape();
+        if shape.policy() == FieldPolicy::Secret {
+            return Err(Error::invalid(
+                query.name(),
+                "a sort key orders by a secret field; secrets never position rows",
+            ));
+        }
+    }
     for param in query.param_decls() {
-        let shape = entity.field_decls()[param.field()].shape();
+        let what = format!("parameter `{}`", param.name());
+        let shape = query_field(query, entity, param.field(), &what)?.shape();
         if shape.policy() == FieldPolicy::Secret {
             return Err(Error::invalid(
                 query.name(),
@@ -64,6 +79,31 @@ fn check_query(catalog: &Catalog<'_>, query: &QueryDecl) -> Result<Option<RowFil
         }
     }
     query.admit_filter(entity)
+}
+
+/// The field of `query`'s entity that `field` addresses, refusing a field
+/// of another row or past the entity's fields.
+fn query_field<'e>(
+    query: &QueryDecl,
+    entity: &'e EntityDecl,
+    field: FieldId,
+    what: &str,
+) -> Result<&'e FieldDecl, Error> {
+    let declared = (field.row() == entity.name())
+        .then(|| entity.field_decls().get(field.index()))
+        .flatten();
+    declared.ok_or_else(|| {
+        Error::invalid(
+            query.name(),
+            format!(
+                "{what} names field {} of `{}`, not a field of `{}`; bind it with `{}`'s own field constants",
+                field.index(),
+                field.row(),
+                entity.name(),
+                entity.name()
+            ),
+        )
+    })
 }
 
 fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), Error> {

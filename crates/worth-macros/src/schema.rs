@@ -90,6 +90,12 @@ fn entity(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenStr
                     "write `group = [AspectA, AspectB]`",
                 ));
             };
+            if group.path.get_ident().is_none() {
+                return Err(Error::new(
+                    group.span(),
+                    "a one_of group is named by one lowercase word: `one_of(state = [Open, Closed])`",
+                ));
+            }
             let name = group.key();
             groups.push(quote! {
                 ::worth_query_decl::OneOfDecl::new(#name, &[#(<#aspects as ::worth_query_decl::WorthRow>::NAME),*])

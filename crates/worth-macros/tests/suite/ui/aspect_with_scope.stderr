@@ -1,0 +1,5 @@
+error: an aspect lives in its entity's row and scope; remove `scope`, or drop `aspect_of` for a keyed record
+ --> tests/suite/ui/aspect_with_scope.rs:2:49
+  |
+2 | #[worth(record = "acme.open", aspect_of = Door, scope = home)]
+  |                                                 ^^^^^

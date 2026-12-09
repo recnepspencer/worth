@@ -10,7 +10,7 @@ use worth_value::{Value, ValueKind};
 
 use super::entity::{EntityDecl, WorthEntity};
 use crate::field::FieldType;
-use crate::{Error, FieldRef};
+use crate::{Error, FieldId, FieldRef};
 
 /// How a parameter compares with its field.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -28,7 +28,7 @@ pub enum CompareOp {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ParamDecl {
     name: &'static str,
-    field: u16,
+    field: FieldId,
     op: CompareOp,
 }
 
@@ -40,7 +40,7 @@ impl ParamDecl {
     ) -> Self {
         Self {
             name,
-            field: field.index() as u16,
+            field: field.id(),
             op,
         }
     }
@@ -49,8 +49,9 @@ impl ParamDecl {
         self.name
     }
 
-    pub const fn field(&self) -> usize {
-        self.field as usize
+    /// The compared field; assembly refuses one of another entity.
+    pub const fn field(&self) -> FieldId {
+        self.field
     }
 
     pub const fn op(&self) -> CompareOp {
@@ -61,7 +62,7 @@ impl ParamDecl {
 /// One sort key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OrderDecl {
-    field: u16,
+    field: FieldId,
     direction: SortDirection,
 }
 
@@ -71,9 +72,18 @@ impl OrderDecl {
         direction: SortDirection,
     ) -> Self {
         Self {
-            field: field.index() as u16,
+            field: field.id(),
             direction,
         }
+    }
+
+    /// The sorted field; assembly refuses one of another entity.
+    pub const fn field(&self) -> FieldId {
+        self.field
+    }
+
+    pub const fn direction(&self) -> SortDirection {
+        self.direction
     }
 }
 
@@ -136,6 +146,10 @@ impl QueryDecl {
         self.params
     }
 
+    pub const fn order_decls(&self) -> &'static [OrderDecl] {
+        self.order
+    }
+
     pub const fn filter_source(&self) -> Option<&'static str> {
         self.filter
     }
@@ -147,7 +161,7 @@ impl QueryDecl {
     /// The declared sort keys over disclosed rows.
     pub fn row_order(&self) -> RowOrder {
         self.order.iter().fold(RowOrder::new(), |order, key| {
-            order.then_by(usize::from(key.field), key.direction)
+            order.then_by(key.field.index(), key.direction)
         })
     }
 

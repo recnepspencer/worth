@@ -32,9 +32,12 @@ impl<const D: usize> SpatialBox<D> {
                 what: "SpatialBox corners (finite, min <= max on every axis)",
             }));
         }
+        // `-0.0 + 0.0` is `+0.0`: one zero, so equal boxes have equal bits
+        // and `min <= max` also holds under the total order.
+        let corner = |value: f64| CanonicalF64::from_f64(value + 0.0);
         Ok(Self {
-            min: min.map(CanonicalF64::from_f64),
-            max: max.map(CanonicalF64::from_f64),
+            min: min.map(corner),
+            max: max.map(corner),
         })
     }
 
@@ -71,16 +74,21 @@ impl<const D: usize> WorthBinaryValue for SpatialBox<D> {
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, worth_value::Error> {
         let min: [CanonicalF64; D] = input.read()?;
         let max: [CanonicalF64; D] = input.read()?;
-        Self::new(min.map(CanonicalF64::to_f64), max.map(CanonicalF64::to_f64)).map_err(|_| {
-            worth_value::Error::NonCanonical {
-                reason: "spatial box corners are not finite with min <= max",
-            }
-        })
+        let refused = worth_value::Error::NonCanonical {
+            reason: "spatial box corners are not finite, ordered and free of -0.0",
+        };
+        let admitted = Self::new(min.map(CanonicalF64::to_f64), max.map(CanonicalF64::to_f64))
+            .map_err(|_| refused.clone())?;
+        if admitted.min != min || admitted.max != max {
+            return Err(refused);
+        }
+        Ok(admitted)
     }
 }
 
 impl<const D: usize> FieldType for SpatialBox<D> {
     const SHAPE: FieldShape = FieldShape::atomic().spatial(Self::AXES);
+    const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
     fn to_value(self) -> Result<Value, Error> {
         encode_atomic(&self)

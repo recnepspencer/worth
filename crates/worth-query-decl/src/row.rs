@@ -2,7 +2,7 @@
 //! action input, lowered to the one schema descriptor.
 
 use worth_authz::{FieldPolicy, RowShape};
-use worth_value::{FieldDescriptor, SchemaDescriptor, Value};
+use worth_value::{FieldDescriptor, SchemaDescriptor, TypeFingerprint, Value};
 
 use crate::field::{FieldShape, FieldType};
 use crate::Error;
@@ -12,6 +12,7 @@ use crate::Error;
 pub struct FieldDecl {
     name: &'static str,
     shape: FieldShape,
+    identity: TypeFingerprint,
 }
 
 impl FieldDecl {
@@ -20,6 +21,7 @@ impl FieldDecl {
         Self {
             name,
             shape: T::SHAPE,
+            identity: T::IDENTITY,
         }
     }
 
@@ -39,6 +41,11 @@ impl FieldDecl {
 
     pub const fn shape(&self) -> FieldShape {
         self.shape
+    }
+
+    /// The declared Rust type's [`FieldType::IDENTITY`].
+    pub const fn identity(&self) -> TypeFingerprint {
+        self.identity
     }
 }
 

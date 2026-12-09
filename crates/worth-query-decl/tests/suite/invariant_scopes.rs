@@ -203,3 +203,21 @@ fn invariant_scope_rows_refuse_foreign_or_misshapen_rows_and_name_bad_fields() {
         other => panic!("expected the mistyped `load` field to be named, got {other:?}"),
     }
 }
+
+#[test]
+fn invariant_checks_refuse_scopes_outside_the_rules_entity() {
+    let rule = RuleDecl::of::<BayLoad>();
+    let rows = [slot_row(1, 2)];
+    assert!(matches!(
+        rule.check(ScopeSelect::Row(bay(1)), &rows),
+        Err(Error::WrongTable { .. })
+    ));
+    let foreign_parent = rule.check(ScopeSelect::ChildrenOf(slot(2)), &rows);
+    assert!(
+        matches!(foreign_parent, Err(Error::InvalidDeclaration { item, .. }) if item == "yard.slot")
+    );
+    let unowned = RuleDecl::of::<DistinctCodes>().check(ScopeSelect::ChildrenOf(bay(1)), &[]);
+    assert!(matches!(unowned, Err(Error::InvalidDeclaration { item, .. }) if item == "yard.bay"));
+    assert!(rule.check(ScopeSelect::Row(slot(1)), &rows).is_ok());
+    assert!(rule.check(ScopeSelect::ChildrenOf(bay(1)), &rows).is_ok());
+}

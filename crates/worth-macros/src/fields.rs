@@ -3,6 +3,7 @@
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
+use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{
     Data, DeriveInput, Error, Fields, GenericArgument, Ident, PathArguments, Result, Type,
@@ -103,11 +104,18 @@ fn is_vec_of_u8(arguments: &PathArguments) -> bool {
     matches!(args.args.first(), Some(GenericArgument::Type(Type::Path(inner))) if inner.path.is_ident("u8"))
 }
 
+/// The persisted name of a field or variant: its identifier without `r#`.
+pub(crate) fn persisted(ident: &Ident) -> String {
+    ident.unraw().to_string()
+}
+
 /// `field_name` as an associated constant name: `FIELD_NAME`.
 pub(crate) fn constant(ident: &Ident) -> Ident {
-    let text = ident.to_string();
-    let text = text.strip_prefix("r#").unwrap_or(&text);
-    format_ident!("{}", text.to_ascii_uppercase(), span = ident.span())
+    format_ident!(
+        "{}",
+        persisted(ident).to_ascii_uppercase(),
+        span = ident.span()
+    )
 }
 
 /// The position of the field called `name`, or a diagnostic listing them.
@@ -118,7 +126,7 @@ pub(crate) fn position(fields: &[Field], name: &syn::Path) -> Result<u16> {
     match found {
         Some(index) => Ok(index as u16),
         None => {
-            let known: Vec<_> = fields.iter().map(|field| field.ident.to_string()).collect();
+            let known: Vec<_> = fields.iter().map(|field| persisted(&field.ident)).collect();
             Err(Error::new(
                 name.span(),
                 format!(
@@ -145,7 +153,7 @@ pub(crate) fn emit_row(
         let sensitive = field.attrs.flag("sensitive")?;
         let attrs = std::mem::replace(&mut field.attrs, Attrs::empty(field.ident.span()));
         attrs.finish("sensitive")?;
-        let (field_ty, field_name) = (&field.ty, field.ident.to_string());
+        let (field_ty, field_name) = (&field.ty, persisted(&field.ident));
         let sensitive = sensitive.then(|| quote!(.sensitive()));
         decls.push(quote_spanned! {field_ty.span()=>
             ::worth_query_decl::FieldDecl::of::<#field_ty>(#field_name) #sensitive

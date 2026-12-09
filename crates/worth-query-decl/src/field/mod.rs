@@ -14,7 +14,9 @@ pub use delta::{Counter, DeltaSum, Summand};
 pub use spatial::SpatialBox;
 
 use worth_authz::FieldPolicy;
-use worth_value::{decode_column, encode_column, Value, ValueKind, WorthBinaryValue};
+use worth_value::{
+    decode_column, encode_column, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
+};
 
 use crate::Error;
 
@@ -177,6 +179,12 @@ impl FieldShape {
 // v2-guard: law-trait
 pub trait FieldType: Sized {
     const SHAPE: FieldShape;
+    /// The Rust type's identity: distinct for every field type, including
+    /// each bound `N`, entity target and payload type, so a [`FieldRef`]
+    /// cannot read a declared field as another type of the same shape.
+    ///
+    /// [`FieldRef`]: crate::FieldRef
+    const IDENTITY: TypeFingerprint;
 
     fn to_value(self) -> Result<Value, Error>;
 
@@ -200,6 +208,8 @@ pub trait FieldType: Sized {
 
 impl<T: FieldType> FieldType for Option<T> {
     const SHAPE: FieldShape = T::SHAPE.optional();
+    const IDENTITY: TypeFingerprint =
+        TypeFingerprint::new("worth.option", 1).field("some", T::IDENTITY);
 
     fn to_value(self) -> Result<Value, Error> {
         match self {
@@ -222,6 +232,17 @@ impl<T: FieldType> FieldType for Option<T> {
     fn write_slot(self) -> Result<Option<Value>, Error> {
         self.map(T::to_value).transpose()
     }
+}
+
+/// `identity` refined by a size bound, so `BoundedString<16>` and
+/// `BoundedString<64>` are different field types.
+pub(crate) const fn bounded(identity: TypeFingerprint, bound: usize) -> TypeFingerprint {
+    let bound = bound as u64;
+    identity
+        .variant(bound as u16, "bound")
+        .variant((bound >> 16) as u16, "bound")
+        .variant((bound >> 32) as u16, "bound")
+        .variant((bound >> 48) as u16, "bound")
 }
 
 /// The field value of an atomic [`WorthBinaryValue`]: its fingerprinted

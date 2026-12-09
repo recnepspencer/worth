@@ -11,7 +11,7 @@ use worth_value::{
     ValueKind, WorthBinaryValue,
 };
 
-use super::{kind_mismatch, FieldShape, FieldType};
+use super::{bounded, kind_mismatch, FieldShape, FieldType};
 use crate::Error;
 
 fn admit(length: usize, maximum: usize) -> Result<(), worth_value::Error> {
@@ -78,6 +78,7 @@ impl<const N: usize> OrderedKey for BoundedString<N> {
 
 impl<const N: usize> FieldType for BoundedString<N> {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Text).keyed().text();
+    const IDENTITY: TypeFingerprint = bounded(TypeFingerprint::new("worth.bounded_string", 1), N);
 
     fn to_value(self) -> Result<Value, Error> {
         Ok(Value::Text(self.0))
@@ -144,6 +145,7 @@ impl<const N: usize> OrderedKey for InlineBytes<N> {
 
 impl<const N: usize> FieldType for InlineBytes<N> {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Bytes).keyed();
+    const IDENTITY: TypeFingerprint = bounded(TypeFingerprint::new("worth.inline_bytes", 1), N);
 
     fn to_value(self) -> Result<Value, Error> {
         Ok(Value::Bytes(self.0))

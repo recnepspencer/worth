@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use worth_query_decl::{
     decode_atomic, decode_column, encode_atomic, encode_column, encode_key, BoundedString, Error,
-    ValueError, WorthBinaryValue,
+    TypeFingerprint, ValueError, WorthBinaryValue,
 };
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
@@ -62,6 +62,18 @@ pub struct Pair<T> {
 pub struct Inventory {
     pub counts: BTreeMap<u32, BoundedString<8>>,
     pub shape: Shape,
+}
+
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "acme.tagged")]
+pub struct Tagged {
+    pub r#type: u32,
+}
+
+#[test]
+fn binary_value_raw_identifiers_persist_without_their_prefix() {
+    let expected = TypeFingerprint::new("acme.tagged", 1).field("type", u32::FINGERPRINT);
+    assert_eq!(Tagged::FINGERPRINT, expected);
 }
 
 #[test]

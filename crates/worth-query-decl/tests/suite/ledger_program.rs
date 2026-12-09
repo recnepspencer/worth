@@ -229,7 +229,10 @@ fn ledger_uses_name_their_inputs_evaluation_and_keys() {
     ));
     assert!(TransferSearch::INDEX.kind().is_multikey());
     let params = SolventSince::QUERY.param_decls();
-    assert_eq!((params[0].name(), params[0].field()), ("since", 4));
+    assert_eq!(
+        (params[0].name(), params[0].field()),
+        ("since", Account::OPENED.id())
+    );
     assert_eq!(
         Book::ACTION.written(),
         ["ledger.transfer", "ledger.posting", "ledger.account"]

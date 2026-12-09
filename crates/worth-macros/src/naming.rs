@@ -4,8 +4,9 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{Data, DeriveInput, Error, Fields, Result};
 
-use crate::attr::Attrs;
+use crate::attr::{refuse_on, Attrs};
 use crate::binary::explicit_tag;
+use crate::fields::persisted;
 
 pub(crate) fn role(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -24,6 +25,7 @@ pub(crate) fn role(input: DeriveInput) -> Result<TokenStream> {
     let mut tags = Vec::new();
     let mut variants = Vec::new();
     for variant in &data.variants {
+        refuse_on(&variant.attrs, "a name role's variant")?;
         if !matches!(variant.fields, Fields::Unit) {
             return Err(Error::new(
                 variant.ident.span(),
@@ -31,7 +33,7 @@ pub(crate) fn role(input: DeriveInput) -> Result<TokenStream> {
             ));
         }
         let tag = explicit_tag(variant, 16)?;
-        let name = variant.ident.to_string();
+        let name = persisted(&variant.ident);
         roles.push(quote!((#tag, #name)));
         tags.push(tag);
         variants.push(variant.ident.clone());

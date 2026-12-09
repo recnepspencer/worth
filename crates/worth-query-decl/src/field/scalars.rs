@@ -4,7 +4,7 @@ use worth_authz::FieldPolicy;
 use worth_id::Stamp;
 use worth_value::{
     BigInt, CanonicalF32, CanonicalF64, CivilDate, Decimal, PersistentNameId, SecretEnvelope,
-    SecretField, Timestamp, Value, ValueKind,
+    SecretField, Timestamp, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
 };
 
 use super::{kind_mismatch, FieldShape, FieldType};
@@ -15,6 +15,7 @@ macro_rules! direct_field {
     ($($ty:ty => $variant:ident, $shape:expr;)*) => {$(
         impl FieldType for $ty {
             const SHAPE: FieldShape = $shape;
+            const IDENTITY: TypeFingerprint = <$ty as WorthBinaryValue>::FINGERPRINT;
 
             fn to_value(self) -> Result<Value, Error> {
                 Ok(Value::$variant(self))
@@ -48,6 +49,7 @@ macro_rules! narrow_int {
     ($($ty:ty => $variant:ident($wide:ty);)*) => {$(
         impl FieldType for $ty {
             const SHAPE: FieldShape = FieldShape::stored(ValueKind::$variant).keyed();
+            const IDENTITY: TypeFingerprint = <$ty as WorthBinaryValue>::FINGERPRINT;
 
             fn to_value(self) -> Result<Value, Error> {
                 Ok(Value::$variant(<$wide>::from(self)))
@@ -76,6 +78,7 @@ narrow_int! {
 
 impl FieldType for CanonicalF32 {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Float);
+    const IDENTITY: TypeFingerprint = <Self as WorthBinaryValue>::FINGERPRINT;
 
     fn to_value(self) -> Result<Value, Error> {
         Ok(Value::Float(CanonicalF64::from_f64(f64::from(
@@ -103,8 +106,10 @@ const SECRET: FieldShape = FieldShape::stored(ValueKind::Secret).disclosed(Field
 
 /// A sealed secret: rows disclose its summary. The summary cannot be
 /// written back; a write stores an envelope sealed through key custody.
-impl<T> FieldType for SecretField<T> {
+impl<T: WorthBinaryValue> FieldType for SecretField<T> {
     const SHAPE: FieldShape = SECRET;
+    const IDENTITY: TypeFingerprint =
+        TypeFingerprint::new("worth.secret_field", 1).field("plaintext", T::FINGERPRINT);
 
     fn to_value(self) -> Result<Value, Error> {
         Err(Error::invalid(
@@ -125,6 +130,7 @@ impl<T> FieldType for SecretField<T> {
 /// custody, with the same stored shape as the [`SecretField`] rows disclose.
 impl FieldType for SecretEnvelope {
     const SHAPE: FieldShape = SECRET;
+    const IDENTITY: TypeFingerprint = TypeFingerprint::new("worth.secret_envelope", 1);
 
     fn to_value(self) -> Result<Value, Error> {
         Ok(Value::Secret(self))
