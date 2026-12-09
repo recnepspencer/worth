@@ -4,8 +4,8 @@
 
 use worth_authz::{
     Ability, Aggregate, AggregateValue, Audience, Authorizer, ClosureDelta, ClosureIndex,
-    DisclosedRow, Disclosure, FieldPolicy, GrantTarget, RebacPolicy, RowFilter, RowOrder, RowShape,
-    SortDirection,
+    DisclosedOptional, DisclosedRow, Disclosure, FieldPolicy, GrantTarget, RebacPolicy, RowFilter,
+    RowOrder, RowShape, SortDirection,
 };
 use worth_expr::{
     ExpressionDraft, ExpressionFunctionCatalog, ExpressionProfile, ExpressionSchema, ExpressionType,
@@ -188,6 +188,52 @@ fn production_aggregates_match_the_lean_aggregate_vector() {
 }
 
 /// The `⟨subject, target, allow, [abilities]⟩` grants written in `text`.
+/// `encodeOptional` of production's projection of one `optionalCases` row:
+/// `0` withheld, `1` absent, `2 + v` present `v`.
+fn production_optional(case: &[u64]) -> u64 {
+    let [read, sensitive, policy, set, value] = case else {
+        panic!("a five-number case");
+    };
+    let abilities: Vec<Ability> = [(*read, Ability::Read), (*sensitive, Ability::ReadSensitive)]
+        .into_iter()
+        .filter_map(|(held, ability)| (held == 1).then_some(ability))
+        .collect();
+    let mut world = FactWorld::new();
+    if !abilities.is_empty() {
+        world.allow(
+            principal(1),
+            &abilities,
+            GrantTarget::Entity(row(1, 0).entity()),
+        );
+    }
+    let policy_of = if *policy == 1 {
+        FieldPolicy::Sensitive
+    } else {
+        FieldPolicy::Open
+    };
+    let rules = RebacPolicy::new();
+    let access = Authorizer::new(&world, &rules)
+        .access(Audience::new(principal(1), MAIN, at(0)))
+        .expect("access");
+    let disclosure = Disclosure::at_head(access)
+        .row(row(1, 0), &RowShape::new([policy_of]))
+        .expect("disclosure");
+    match disclosure.optional(0, || (*set == 1).then_some(*value)) {
+        DisclosedOptional::Withheld => 0,
+        DisclosedOptional::Absent => 1,
+        DisclosedOptional::Present(value) => 2 + value,
+    }
+}
+
+#[test]
+fn production_optional_fields_match_the_lean_optional_vector() {
+    let produced: Vec<u64> = numbers(definition(DISCLOSURE, "optionalCases"))
+        .chunks(5)
+        .map(production_optional)
+        .collect();
+    assert_eq!(produced, numbers(definition(DISCLOSURE, "optionalVector")));
+}
+
 fn rights_grants(text: &str) -> Vec<(u64, u64, bool, Vec<u64>)> {
     text.split('⟨')
         .skip(1)

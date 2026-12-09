@@ -13,13 +13,14 @@ visible rows may differ in every withheld field. Under that hypothesis the
 audience's view is identical, so every operation computed from the view is
 identical, and a commit touching only hidden inputs wakes no one.
 
-Mutant check: making `discloseField` show a sensitive field without
-`readSensitive`, or `disclose` keep a row without `read`, breaks
+Mutant check (`mutants.py`): making `discloseField` show a sensitive field
+without `readSensitive`, or `disclose` keep a row without `read`, breaks
 `field_noninterference` / `view_noninterference`; releasing a secret without
-`reveal` breaks `revealable_requires_read_and_reveal`.
+`reveal` breaks `revealable_requires_read_and_reveal`; letting a withheld
+optional field tell set from unset breaks `optional_withheld_hides_presence`.
 
-`tests/suite/lean_conformance.rs` runs the fixture below through production
-and compares with `pageOrderVector` and `aggregateVector`.
+`tests/suite/lean_conformance.rs` runs the fixtures below through production
+and compares with `pageOrderVector`, `aggregateVector` and `optionalVector`.
 -/
 
 namespace FieldDisclosureNonInterference
@@ -254,6 +255,75 @@ theorem hidden_commit_does_not_wake {schema : List Policy} {before after : List 
   simp [wakes, view_noninterference summary corr]
 
 end
+
+/-! ## Optional fields: present, absent or withheld
+
+Models `DisclosedOptional` and `RowDisclosure::optional`: a field the audience
+may observe discloses whether it is set; one it may not observe is withheld,
+set or not, so presence never leaks through a withheld field. -/
+
+inductive OptField where
+  | present (v : Nat)
+  | absent
+  | withheld
+  deriving DecidableEq, Repr
+
+/-- `RowDisclosure::optional`: withheld on a hidden row or an undisclosed field. -/
+def discloseOptional (r : Rights) (p : Policy) (o : Option Nat) : OptField :=
+  if r.read && influences r p then
+    match o with
+    | some v => .present v
+    | none => .absent
+  else .withheld
+
+/-- Withheld exactly when the row is hidden or the field undisclosed. -/
+theorem optional_withheld_iff {r : Rights} {p : Policy} {o : Option Nat} :
+    discloseOptional r p o = .withheld ↔ (r.read && influences r p) = false := by
+  cases h : (r.read && influences r p) <;> cases o <;> simp [discloseOptional, h]
+
+/-- A withheld field does not depend on what it holds: set, unset, any value. -/
+theorem optional_withheld_hides_presence {r : Rights} {p : Policy}
+    (hidden : (r.read && influences r p) = false) (o₁ o₂ : Option Nat) :
+    discloseOptional r p o₁ = discloseOptional r p o₂ := by
+  simp [discloseOptional, hidden]
+
+/-- Non-interference: options that agree wherever the audience may look
+disclose alike. -/
+theorem optional_noninterference {r : Rights} {p : Policy} {o₁ o₂ : Option Nat}
+    (agree : (r.read && influences r p) = true → o₁ = o₂) :
+    discloseOptional r p o₁ = discloseOptional r p o₂ := by
+  cases h : (r.read && influences r p)
+  · exact optional_withheld_hides_presence h o₁ o₂
+  · rw [agree h]
+
+/-- `0` withheld, `1` absent, `2 + v` present `v`. -/
+def encodeOptional : OptField → Nat
+  | .withheld => 0
+  | .absent => 1
+  | .present v => 2 + v
+
+/-- One case per row: read, readSensitive, policy (`0` open, `1` sensitive),
+whether the field is set, and its value. -/
+def optionalCases : List (Nat × Nat × Nat × Nat × Nat) :=
+  [(1, 0, 0, 1, 4), (1, 0, 0, 0, 4), (1, 0, 1, 1, 4), (1, 0, 1, 0, 4),
+   (1, 1, 1, 1, 9), (1, 1, 1, 0, 9), (0, 0, 0, 1, 4), (0, 1, 1, 0, 4)]
+
+def decideOptionalCase (c : Nat × Nat × Nat × Nat × Nat) : Nat :=
+  let (read, sensitive, policy, set, value) := c
+  let rights : Rights := ⟨read == 1, sensitive == 1, false⟩
+  let p : Policy := if policy == 1 then .sensitive else .open
+  encodeOptional (discloseOptional rights p (if set == 1 then some value else none))
+
+def optionalVector : Array Nat := #[6, 1, 0, 0, 11, 1, 0, 0]
+
+theorem optional_vector : optionalCases.map decideOptionalCase = optionalVector.toList := by
+  decide
+
+/-- Non-vacuity: a disclosed optional field does tell set from unset. -/
+theorem disclosed_optional_tells_presence :
+    discloseOptional ⟨true, true, false⟩ .sensitive (some 1) ≠
+      discloseOptional ⟨true, true, false⟩ .sensitive none := by
+  decide
 
 /-! ## Concrete fixture -/
 

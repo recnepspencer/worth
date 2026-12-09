@@ -4,7 +4,8 @@
 //!
 //! Items carry consecutive sequence numbers. The ring retains the newest
 //! `capacity` of them, `oldest..next`; publishing into a full ring evicts the
-//! oldest. Retained items occupy distinct slots, so publishing never
+//! oldest, and a publish may retire more of the oldest items at once when a
+//! byte bound no longer holds them. Retained items occupy distinct slots, so publishing never
 //! overwrites an item a reader can still receive, and a reader at any cursor
 //! is told exactly how many items it will never see.
 
@@ -64,21 +65,28 @@ verus_fn! {
 }
 
 verus_fn! {
-    /// The ring after one more item, and whether it evicted the oldest.
+    /// The ring after one more item, and whether the item count alone
+    /// evicted the oldest. `retired` more of the oldest items, possibly the
+    /// new one too, leave with it: those a byte bound no longer holds.
     /// Constant work whatever the capacity or the readers.
-    pub(crate) fn ring_push(ring: Ring) -> (pushed: (Ring, bool));
-    requires { valid(ring), ring.next < u64::MAX, }
+    pub(crate) fn ring_push(ring: Ring, retired: u64) -> (pushed: (Ring, bool));
+    requires {
+        valid(ring),
+        ring.next < u64::MAX,
+        ring.oldest + retired + (if ring.next - ring.oldest == ring.capacity { 1int } else { 0int })
+            <= ring.next + 1,
+    }
     ensures {
         valid(pushed.0),
         pushed.0.capacity == ring.capacity,
         pushed.0.next == ring.next + 1,
         pushed.1 == (ring.next - ring.oldest == ring.capacity),
-        pushed.0.oldest == if pushed.1 { ring.oldest + 1 } else { ring.oldest as int },
+        pushed.0.oldest == retired + if pushed.1 { ring.oldest + 1 } else { ring.oldest as int },
     }
     body {
         let evicts = ring.next - ring.oldest == ring.capacity;
         let oldest = if evicts { ring.oldest + 1 } else { ring.oldest };
-        (Ring { capacity: ring.capacity, oldest, next: ring.next + 1 }, evicts)
+        (Ring { capacity: ring.capacity, oldest: oldest + retired, next: ring.next + 1 }, evicts)
     }
 }
 

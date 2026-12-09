@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
+use worth_exec::ChargedBytes;
+
 use crate::delivery::signal::{DirtySignal, Wakes};
 use crate::kernel::{ring_catchup, ring_new, ring_push, ring_slot, Ring};
 use crate::Error;
@@ -31,11 +33,27 @@ struct Subscriber {
     armed_at: Option<u64>,
 }
 
+/// A retained item and the bytes its publisher charged for it.
+struct Retained<T> {
+    item: Arc<T>,
+    bytes: u64,
+}
+
 /// A bounded window of published items. Owned by its publisher; share it
 /// as the embedding requires.
+///
+/// It retains at most `capacity` items and, when
+/// [`with_max_bytes`](Self::with_max_bytes) sets one, at most that many
+/// charged bytes: a publish that would pass either bound retires the oldest
+/// items first, and an item larger than the byte bound on its own is
+/// retired as it is published. A stalled subscriber therefore never holds
+/// more than both bounds; it polls [`Delivery::Lagged`] with the exact
+/// count it missed.
 pub struct DeliveryWindow<T> {
     ring: Ring,
-    slots: Vec<Option<Arc<T>>>,
+    slots: Vec<Option<Retained<T>>>,
+    max_bytes: Option<u64>,
+    retained_bytes: u64,
     subscribers: BTreeMap<u64, Subscriber>,
     next_subscriber: u64,
     armed: Vec<Arc<DirtySignal>>,
@@ -46,14 +64,34 @@ impl<T> DeliveryWindow<T> {
         Self {
             ring: ring_new(capacity.get() as u64),
             slots: (0..capacity.get()).map(|_| None).collect(),
+            max_bytes: None,
+            retained_bytes: 0,
             subscribers: BTreeMap::new(),
             next_subscriber: 0,
             armed: Vec::new(),
         }
     }
 
+    /// The same window, retaining at most `max_bytes` of charged bytes as
+    /// well as at most `capacity` items. Set it before publishing.
+    #[must_use]
+    pub fn with_max_bytes(mut self, max_bytes: ChargedBytes) -> Self {
+        self.max_bytes = Some(max_bytes.get());
+        self
+    }
+
     pub fn capacity(&self) -> usize {
         self.slots.len()
+    }
+
+    /// The byte bound, when one is set.
+    pub fn max_bytes(&self) -> Option<ChargedBytes> {
+        self.max_bytes.map(ChargedBytes::new)
+    }
+
+    /// The charged bytes of every retained item.
+    pub fn retained_bytes(&self) -> ChargedBytes {
+        ChargedBytes::new(self.retained_bytes)
     }
 
     /// How many items are retained.
@@ -116,15 +154,72 @@ impl<T> DeliveryWindow<T> {
         Ok(())
     }
 
-    /// Publishes `item`, evicting the oldest item if the window is full.
-    /// Constant work, whatever the subscribers; returns the wakes owed to
-    /// subscribers that were caught up.
+    /// Publishes `item`, charged at no bytes, evicting the oldest item if
+    /// the window is full. Constant work, whatever the subscribers; returns
+    /// the wakes owed to subscribers that were caught up.
     pub fn publish(&mut self, item: T) -> Wakes {
-        let (ring, _evicted) = ring_push(self.ring);
+        self.publish_charged(item, ChargedBytes::ZERO)
+    }
+
+    /// Publishes `item`, which holds `bytes` while retained, retiring the
+    /// oldest items until both the item and byte bounds hold again. Work is
+    /// one step per retired item, whatever the subscribers; returns the
+    /// wakes owed to subscribers that were caught up.
+    pub fn publish_charged(&mut self, item: T, bytes: ChargedBytes) -> Wakes {
+        let before = self.ring;
+        let (ring, _evicted) = ring_push(before, self.retired_by(bytes.get()));
+        self.release(&before, ring.oldest.min(before.next));
         self.ring = ring;
-        let slot = ring_slot(&self.ring, self.ring.next - 1);
-        self.slots[slot] = Some(Arc::new(item));
+        if ring.oldest < ring.next {
+            let slot = ring_slot(&ring, ring.next - 1);
+            let item = Arc::new(item);
+            self.slots[slot] = Some(Retained {
+                item,
+                bytes: bytes.get(),
+            });
+            self.retained_bytes = self.retained_bytes.saturating_add(bytes.get());
+        }
         Wakes(std::mem::take(&mut self.armed))
+    }
+
+    /// How many items beyond the one the item bound evicts must leave so
+    /// that the retained items and a new one of `incoming` bytes fit the
+    /// byte bound: the oldest first, then the new item itself if it alone
+    /// passes the bound.
+    fn retired_by(&self, incoming: u64) -> u64 {
+        let Some(max_bytes) = self.max_bytes else {
+            return 0;
+        };
+        let ring = self.ring;
+        let mut held = self.retained_bytes.saturating_add(incoming);
+        let mut seq = ring.oldest;
+        if ring.next - ring.oldest == ring.capacity {
+            held = held.saturating_sub(self.bytes_at(seq));
+            seq += 1;
+        }
+        let mut retired = 0;
+        while held > max_bytes && seq < ring.next {
+            held = held.saturating_sub(self.bytes_at(seq));
+            seq += 1;
+            retired += 1;
+        }
+        retired + u64::from(held > max_bytes)
+    }
+
+    /// The charged bytes of the retained item numbered `seq`.
+    fn bytes_at(&self, seq: u64) -> u64 {
+        self.slots[ring_slot(&self.ring, seq)]
+            .as_ref()
+            .map_or(0, |retained| retained.bytes)
+    }
+
+    /// Drops the items `before` retained below `until`, and their bytes.
+    fn release(&mut self, before: &Ring, until: u64) {
+        for seq in before.oldest..until {
+            if let Some(retained) = self.slots[ring_slot(before, seq)].take() {
+                self.retained_bytes = self.retained_bytes.saturating_sub(retained.bytes);
+            }
+        }
     }
 
     /// Everything published for `subscriber` since its last poll, or how
@@ -140,7 +235,10 @@ impl<T> DeliveryWindow<T> {
             });
         }
         let items = (state.cursor..ring.next)
-            .filter_map(|seq| self.slots[ring_slot(&ring, seq)].clone())
+            .filter_map(|seq| {
+                let retained = self.slots[ring_slot(&ring, seq)].as_ref()?;
+                Some(Arc::clone(&retained.item))
+            })
             .collect();
         self.subscriber(subscriber)?.cursor = ring.next;
         self.arm(subscriber.0);

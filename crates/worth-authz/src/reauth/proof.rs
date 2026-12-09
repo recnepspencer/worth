@@ -1,0 +1,96 @@
+//! The sealed record of one fresh authentication.
+
+use std::collections::BTreeSet;
+
+use worth_id::{BranchId, EntityId};
+use worth_value::Timestamp;
+
+use crate::facts::{GrantTarget, RowRef};
+
+/// The digest of what a step-up authorizes: the action and its arguments,
+/// canonically encoded by whoever issues the challenge.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct IntentDigest([u8; 32]);
+
+impl IntentDigest {
+    pub const fn new(digest: [u8; 32]) -> Self {
+        Self(digest)
+    }
+
+    pub const fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+/// Proof that `principal` authenticated afresh at `issued_at` for one
+/// intent, over the subjects it covers. Sealed at issuance: nothing about
+/// it changes afterwards, and it is not `Clone`, so a single-use admission
+/// consumes the one value. The authenticator that observed the
+/// authentication issues it; this crate only decides whether it satisfies a
+/// challenge.
+#[derive(Debug, Eq, PartialEq)]
+pub struct FreshAuthProof {
+    principal: EntityId,
+    intent: IntentDigest,
+    coverage: BTreeSet<GrantTarget>,
+    issued_at: Timestamp,
+    nonce: u64,
+}
+
+impl FreshAuthProof {
+    /// The proof of one authentication event. `nonce` is unique per event,
+    /// so a single-use policy can retire it.
+    pub fn issue(
+        principal: EntityId,
+        intent: IntentDigest,
+        coverage: impl IntoIterator<Item = GrantTarget>,
+        issued_at: Timestamp,
+        nonce: u64,
+    ) -> Self {
+        Self {
+            principal,
+            intent,
+            coverage: coverage.into_iter().collect(),
+            issued_at,
+            nonce,
+        }
+    }
+
+    pub fn principal(&self) -> EntityId {
+        self.principal
+    }
+
+    pub fn intent(&self) -> IntentDigest {
+        self.intent
+    }
+
+    /// The subjects the authentication covers, ascending.
+    pub fn coverage(&self) -> impl Iterator<Item = GrantTarget> + '_ {
+        self.coverage.iter().copied()
+    }
+
+    pub fn issued_at(&self) -> Timestamp {
+        self.issued_at
+    }
+
+    pub fn nonce(&self) -> u64 {
+        self.nonce
+    }
+
+    /// Whether the proof names `subject` itself.
+    pub fn covers(&self, subject: GrantTarget) -> bool {
+        self.coverage.contains(&subject)
+    }
+
+    /// Whether the proof covers `row` read on `branch`: its entity, its
+    /// scope or the branch.
+    pub(crate) fn covers_row(&self, row: RowRef, branch: BranchId) -> bool {
+        [
+            GrantTarget::Entity(row.entity()),
+            GrantTarget::Scope(row.scope()),
+            GrantTarget::Branch(branch),
+        ]
+        .into_iter()
+        .any(|subject| self.covers(subject))
+    }
+}

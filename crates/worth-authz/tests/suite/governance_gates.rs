@@ -174,7 +174,7 @@ fn a_distinct_approver_is_required_named_and_entitled() {
     );
     assert_eq!(
         protected(merge(1, 0, &touched).approved_by(principal(1))).err(),
-        Some(Error::ApproverNotDistinct {
+        Some(Error::ActorNotDistinct {
             principal: principal(1)
         })
     );

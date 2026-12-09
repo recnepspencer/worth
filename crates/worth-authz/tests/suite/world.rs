@@ -65,7 +65,16 @@ impl FactWorld {
     }
 
     pub fn relate(&mut self, from: EntityId, to: EntityId) -> &mut Self {
-        self.relations.insert((from, PARENT, to));
+        self.relate_through(from, PARENT, to)
+    }
+
+    pub fn relate_through(
+        &mut self,
+        from: EntityId,
+        relation: RelationKind,
+        to: EntityId,
+    ) -> &mut Self {
+        self.relations.insert((from, relation, to));
         self
     }
 
@@ -117,6 +126,10 @@ impl FactReader for FactWorld {
 
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>) {
         grants.extend(self.grants.iter().filter(|grant| grant.target() == target));
+    }
+
+    fn grant(&self, id: EntityId) -> Option<Grant> {
+        self.grants.iter().find(|grant| grant.id() == id).copied()
     }
 
     /// Conservative: a scope has row denies when an entity deny targets one

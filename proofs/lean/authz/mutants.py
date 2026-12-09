@@ -22,6 +22,7 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 # (label, file, production text (exactly once), mutant text)
 R = "RebacReachability.lean"
 E = "RebacEarlyExit.lean"
+F = "FieldDisclosureNonInterference.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
     ("early exit drops the no-active-deny guard", E,
      "    (guard : NoActiveDenyFor holds grants) (needed reached : List Nat) :\n"
@@ -49,6 +50,21 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "  else if grants.any (fun g => g.allow && applies holds reaches g) then .allowed",
      "  if grants.any (fun g => g.allow && applies holds reaches g) then .allowed\n"
      "  else if grants.any (fun g => !g.allow && applies holds reaches g) then .denied"),
+    ("a sensitive field shows without readSensitive", F,
+     "  | .sensitive, v => if r.readSensitive then .value v else .withheld",
+     "  | .sensitive, v => .value v"),
+    ("a hidden row is disclosed", F,
+     "  if row.rights.read then\n    some ⟨row.id,",
+     "  if true then\n    some ⟨row.id,"),
+    ("a withheld optional field tells set from unset", F,
+     "    | none => .absent\n  else .withheld",
+     "    | none => .absent\n  else match o with\n    | some _ => .withheld\n    | none => .absent"),
+    ("optional disclosure ignores row visibility", F,
+     "  if r.read && influences r p then",
+     "  if influences r p then"),
+    ("the optional vector is wrong", F,
+     "def optionalVector : Array Nat := #[6, 1, 0, 0, 11, 1, 0, 0]",
+     "def optionalVector : Array Nat := #[6, 1, 6, 1, 11, 1, 0, 0]"),
     ("the early-exit vector is wrong", E,
      "theorem early_exit_vector : earlyExitVector = [true, true, true, false, true] := by decide",
      "theorem early_exit_vector : earlyExitVector = [true, true, true, true, true] := by decide"),

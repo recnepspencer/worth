@@ -1,0 +1,48 @@
+//! Optional fields under disclosure: present, absent, or withheld, and a
+//! withheld field never tells which of the first two it is.
+
+use super::RowDisclosure;
+
+/// What the audience observes of an optional field. `Withheld` covers both
+/// a value and its absence, so an audience that may not observe the field
+/// cannot learn whether it is set.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum DisclosedOptional<T> {
+    /// The field is disclosed and holds a value.
+    Present(T),
+    /// The field is disclosed and holds nothing.
+    Absent,
+    /// The audience may not observe the field, set or not.
+    Withheld,
+}
+
+impl<T> DisclosedOptional<T> {
+    /// The disclosed value, when there is one.
+    pub fn present(self) -> Option<T> {
+        match self {
+            Self::Present(value) => Some(value),
+            Self::Absent | Self::Withheld => None,
+        }
+    }
+
+    /// Whether the field may influence the audience's observations.
+    pub fn influence_bit(&self) -> bool {
+        !matches!(self, Self::Withheld)
+    }
+}
+
+impl RowDisclosure {
+    /// The optional field `field` as the audience observes it. `read` is
+    /// called only when the row is visible and the field disclosed, so a
+    /// withheld field's presence is never even read.
+    pub fn optional<T>(
+        &self,
+        field: usize,
+        read: impl FnOnce() -> Option<T>,
+    ) -> DisclosedOptional<T> {
+        if !self.is_visible() || !self.field_mask().influence_bit(field) {
+            return DisclosedOptional::Withheld;
+        }
+        read().map_or(DisclosedOptional::Absent, DisclosedOptional::Present)
+    }
+}

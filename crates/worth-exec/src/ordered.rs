@@ -1,22 +1,24 @@
-//! Ordered map, reduce and fork-join: speculative in parallel, settled serially.
+//! Ordered map and reduce: speculative in parallel, settled serially.
 
-use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
-use std::thread;
-
-use crate::budget::{ExecutionBudget, ExecutionRequestPolicy, WorkLedger};
-use crate::work::{Attempt, Spawner, Work};
+use crate::ledger::WorkLedger;
+use crate::speculate::speculate;
+use crate::work::{Allowance, Attempt, Work};
 use crate::Error;
-
-const SERIAL: ExecutionRequestPolicy = ExecutionRequestPolicy::Serial;
 
 impl Work {
     /// Applies `map` to every item and returns the results in item order.
     ///
-    /// Each item runs under a serial child of this work. The first item, in
-    /// item order, that fails decides the error, and the ledger holds exactly
-    /// the charges of the items a serial run would have run.
+    /// Each item runs under a child of this work. The least-indexed item
+    /// that fails decides the error, and every ceiling is checked against the
+    /// canonical prefix sum: item `i` may spend only what the items before it
+    /// left, so the ledger holds exactly the charges of the items a serial
+    /// run would have run. The items add their work and their longest span.
+    ///
+    /// Under a parallel policy the calling thread runs items too, with as
+    /// many helpers as the request's workers have spare. An item may nest
+    /// operations of its own: they draw helpers from the same lease and run
+    /// inline on their thread when none are spare, so nesting never runs
+    /// more threads than the policy allows and never waits for a worker.
     pub fn map_ordered<T, R, E, F>(&self, items: &[T], map: F) -> Result<Vec<R>, E>
     where
         T: Sync,
@@ -24,44 +26,67 @@ impl Work {
         E: From<Error> + Send,
         F: Fn(&Work, &T) -> Result<R, E> + Sync,
     {
-        let workers = self.policy().max_workers().get().min(items.len());
-        let mut speculated = match workers {
-            0 | 1 => Vec::new(),
-            _ => speculate(items, &map, workers, self.remaining(), &self.spawner()),
-        };
-        let spawner = self.spawner();
+        let mut speculated = self.speculate_map(items, &map);
+        let (spawner, policy) = (self.spawner(), self.policy());
         let (mut results, mut failure) = (Vec::with_capacity(items.len()), None);
         self.settle_in_order(items.len(), &mut |index, allowance| {
             let attempt = match speculated.get_mut(index).and_then(Option::take) {
                 Some(attempt) if attempt.holds_under(allowance) => attempt,
-                _ => spawner.attempt(SERIAL, allowance, |work| map(work, &items[index])),
+                _ => spawner.attempt(policy, allowance, |work| map(work, &items[index])),
             };
-            match attempt.result {
+            let (result, spent) = self.adopt(attempt);
+            match result {
                 Ok(result) => results.push(result),
                 Err(error) => failure = Some(error),
             }
-            (attempt.spent, failure.is_none())
+            (spent, failure.is_none())
         })?;
         failure.map_or(Ok(results), Err)
     }
 
+    /// Speculative attempts of `items` on the helpers the lease can spare
+    /// now, or none when the policy is serial or no helper is spare.
+    fn speculate_map<T, R, E, F>(&self, items: &[T], map: &F) -> Vec<Option<Attempt<R, E>>>
+    where
+        T: Sync,
+        R: Send,
+        E: Send,
+        F: Fn(&Work, &T) -> Result<R, E> + Sync,
+    {
+        let workers = self.policy().max_workers().get().min(items.len());
+        let helpers = self.lease().take(workers.saturating_sub(1));
+        if helpers.count() == 0 {
+            return Vec::new();
+        }
+        let (allowance, spawner) = (self.remaining(), self.spawner());
+        speculate(
+            items,
+            map,
+            helpers.count(),
+            allowance,
+            &spawner,
+            self.policy(),
+        )
+    }
+
     /// Settles `count` pieces in order, each under what the earlier ones left,
-    /// until one reports failure or the request is cancelled; the ledger then
-    /// holds exactly what the settled pieces spent. `piece` answers what it
-    /// spent and whether to go on.
+    /// until one reports failure or the request is stopped; the ledger then
+    /// holds exactly what the settled pieces spent, side by side. `piece`
+    /// answers what it spent and whether to go on.
     fn settle_in_order(
         &self,
         count: usize,
-        piece: &mut dyn FnMut(usize, ExecutionBudget) -> (WorkLedger, bool),
+        piece: &mut dyn FnMut(usize, Allowance) -> (WorkLedger, bool),
     ) -> Result<(), Error> {
-        let mut spent = WorkLedger::default();
+        let (mut spent, mut taken) = (WorkLedger::default(), WorkLedger::default());
         for index in 0..count {
-            if let Err(cancelled) = self.checkpoint() {
+            if let Err(stopped) = self.checkpoint() {
                 self.absorb(spent);
-                return Err(cancelled);
+                return Err(stopped);
             }
-            let (cost, go_on) = piece(index, self.remaining().after(spent));
-            spent = spent.combined(cost);
+            let (cost, go_on) = piece(index, self.remaining().after(taken));
+            spent = spent.alongside(cost);
+            taken = taken.then(cost);
             if !go_on {
                 break;
             }
@@ -71,7 +96,10 @@ impl Work {
     }
 
     /// Combines the items pairwise, level by level, in a tree whose shape
-    /// depends only on how many items there are.
+    /// depends only on how many items there are. Each level is one
+    /// [`map_ordered`](Self::map_ordered), so the least-indexed failing pair
+    /// of the first failing level decides the error, and the span grows by
+    /// one level's longest combine per level.
     pub fn reduce<R, E, F>(&self, items: Vec<R>, combine: F) -> Result<Option<R>, E>
     where
         R: Send + Sync,
@@ -91,152 +119,4 @@ impl Work {
         }
         Ok(level.pop())
     }
-
-    /// Runs `left`, then `right`, each under a child of this work, and returns
-    /// both results. Under a parallel policy `right` starts at once.
-    pub fn fork_join<A, B, E, FA, FB>(&self, left: FA, right: FB) -> Result<(A, B), E>
-    where
-        A: Send,
-        B: Send,
-        E: From<Error> + Send,
-        FA: Fn(&Work) -> Result<A, E> + Sync,
-        FB: Fn(&Work) -> Result<B, E> + Sync,
-    {
-        self.checkpoint()?;
-        let (allowance, spawner) = (self.remaining(), self.spawner());
-        let (left_policy, right_policy) = halves(self.policy());
-        let (left_attempt, speculated) = if self.policy().max_workers().get() > 1 {
-            thread::scope(|scope| {
-                let right = scope.spawn(|| spawner.attempt(right_policy, allowance, &right));
-                let left = spawner.attempt(left_policy, allowance, &left);
-                (left, Some(joined(right)))
-            })
-        } else {
-            (spawner.attempt(left_policy, allowance, &left), None)
-        };
-        self.absorb(left_attempt.spent);
-        let left = left_attempt.result?;
-        self.checkpoint()?;
-        let allowance = self.remaining();
-        let right_attempt = match speculated {
-            Some(attempt) if attempt.holds_under(allowance) => attempt,
-            _ => spawner.attempt(right_policy, allowance, &right),
-        };
-        self.absorb(right_attempt.spent);
-        Ok((left, right_attempt.result?))
-    }
-}
-
-/// The request's workers divided between the two sides of a fork, so nested
-/// forks never run more threads than the request allows. A side left with
-/// one worker runs serially.
-fn halves(policy: ExecutionRequestPolicy) -> (ExecutionRequestPolicy, ExecutionRequestPolicy) {
-    let workers = policy.max_workers().get();
-    let of = |share: usize| match NonZeroUsize::new(share) {
-        Some(share) if share.get() > 1 => ExecutionRequestPolicy::Automatic(share),
-        _ => SERIAL,
-    };
-    (of(workers - workers / 2), of(workers / 2))
-}
-
-/// Runs items on `workers` threads, claiming them in item order, until one
-/// fails, the settled prefix passes `allowance`, or the request is cancelled.
-fn speculate<T, R, E, F>(
-    items: &[T],
-    map: &F,
-    workers: usize,
-    allowance: ExecutionBudget,
-    spawner: &Spawner,
-) -> Vec<Option<Attempt<R, E>>>
-where
-    T: Sync,
-    R: Send,
-    E: Send,
-    F: Fn(&Work, &T) -> Result<R, E> + Sync,
-{
-    let claim = AtomicUsize::new(0);
-    let stop = AtomicUsize::new(usize::MAX);
-    let prefix = Mutex::new(Prefix::new(items.len()));
-    let runs = thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut ran = Vec::new();
-                    loop {
-                        let index = claim.fetch_add(1, Ordering::Relaxed);
-                        if index >= items.len()
-                            || index > stop.load(Ordering::Acquire)
-                            || spawner.is_cancelled()
-                        {
-                            return ran;
-                        }
-                        let item = &items[index];
-                        let attempt = spawner.attempt(SERIAL, allowance, |work| map(work, item));
-                        let failed = attempt.refused || attempt.result.is_err();
-                        let crossed = lock(&prefix).settle(index, attempt.spent, allowance);
-                        if let Some(at) = crossed.or(failed.then_some(index)) {
-                            stop.fetch_min(at, Ordering::AcqRel);
-                        }
-                        ran.push((index, attempt));
-                    }
-                })
-            })
-            .collect();
-        handles.into_iter().flat_map(joined).collect::<Vec<_>>()
-    });
-    let mut speculated: Vec<Option<Attempt<R, E>>> = (0..items.len()).map(|_| None).collect();
-    for (index, attempt) in runs {
-        speculated[index] = Some(attempt);
-    }
-    speculated
-}
-
-/// The contiguous run of finished items from the first, and what it spent.
-struct Prefix {
-    spent: Vec<Option<WorkLedger>>,
-    settled: usize,
-    total: WorkLedger,
-}
-
-impl Prefix {
-    fn new(items: usize) -> Self {
-        Self {
-            spent: vec![None; items],
-            settled: 0,
-            total: WorkLedger::default(),
-        }
-    }
-
-    /// Records one finished item and returns the first item at which the
-    /// settled prefix passes `allowance`, if it now does.
-    fn settle(
-        &mut self,
-        index: usize,
-        spent: WorkLedger,
-        allowance: ExecutionBudget,
-    ) -> Option<usize> {
-        self.spent[index] = Some(spent);
-        let mut crossed = None;
-        while let Some(Some(spent)) = self.spent.get(self.settled) {
-            self.total = self.total.combined(*spent);
-            if crossed.is_none() && !allowance.admits(self.total) {
-                crossed = Some(self.settled);
-            }
-            self.settled += 1;
-        }
-        crossed
-    }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Joins a scoped thread, resuming its panic on this thread.
-fn joined<T>(handle: thread::ScopedJoinHandle<'_, T>) -> T {
-    handle
-        .join()
-        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
