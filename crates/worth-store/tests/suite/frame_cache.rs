@@ -241,3 +241,39 @@ fn a_write_whose_saturated_write_back_fails_leaves_no_slot_behind() {
     store.checkpoint(&[later], store.last_lsn()).unwrap();
     assert_eq!(&*pages.read(later).unwrap(), &[0xee; 3000]);
 }
+
+/// Regression for `WORTH_DST_SEED=143 cargo test --release -p dst-court
+/// relational_home_dst` (its checkpoint refusal): an open that crashed with
+/// an unwritten frame left it dirty in the shared pool, held for good, and
+/// the reopened home could no longer admit a frame into that shard.
+#[test]
+fn a_reopened_home_reclaims_the_frames_its_crashed_open_left_dirty() {
+    let pool =
+        SharedCachePool::new(StorageBudgetEnvelope::new(64 << 10, 0, 60 << 10, 64 << 10).unwrap());
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1).with_cache_pool(pool.clone()));
+    let shard = |page: PageRef| pool.shard_of(home(1), page.slot());
+    let mut shards = Vec::new();
+    let lost = loop {
+        let page = store.pages().write(&[7; 3000], &[]).unwrap();
+        if shards.contains(&shard(page)) {
+            break page;
+        }
+        shards.push(shard(page));
+    };
+    assert!(
+        pool.stats().dirty_bytes > 0,
+        "the last frame is still unwritten"
+    );
+    drop(store);
+    disk.crash();
+    let (store, _) = open_ram(&disk, config(1).with_cache_pool(pool.clone()));
+    while store
+        .pages()
+        .write(&[9; 3000], &[])
+        .expect("the crashed open's frames hold nothing")
+        .slot()
+        < lost.slot()
+    {}
+    assert!(pool.stats().resident_bytes <= pool.envelope().cache_bytes());
+}

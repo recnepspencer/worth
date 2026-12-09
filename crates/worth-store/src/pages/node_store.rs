@@ -72,6 +72,7 @@ impl PagedNodeStore {
         pool: SharedCachePool,
         table: PageTable,
     ) -> Self {
+        pool.forget(home);
         let state = PagesState {
             table,
             pins: PinTableKernel::new(),

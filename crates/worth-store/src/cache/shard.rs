@@ -225,6 +225,17 @@ impl Shard {
         released
     }
 
+    /// Drops every frame of `home`; returns the pinned bytes released.
+    pub(crate) fn forget(&mut self, home: HomeId) -> u64 {
+        let keys: Vec<FrameKey> = self
+            .frames
+            .iter()
+            .filter(|frame| frame.key.home == home)
+            .map(|frame| frame.key)
+            .collect();
+        keys.into_iter().map(|key| self.remove(key)).sum()
+    }
+
     pub(crate) fn mark_clean(&mut self, key: FrameKey, generation: u64) {
         if let Some(&at) = self.index.get(&key)
             && self.frames[at].generation == generation

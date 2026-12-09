@@ -127,6 +127,21 @@ impl SharedCachePool {
         }
     }
 
+    /// Drops every frame of `home`. A fresh open of a home owns no frame an
+    /// earlier open left behind: one that crashed or closed with unwritten
+    /// frames would otherwise hold them dirty, unevictable, for good.
+    pub(crate) fn forget(&self, home: HomeId) {
+        let released: u64 = self
+            .inner
+            .shards
+            .iter()
+            .map(|shard| lock(shard).forget(home))
+            .sum();
+        if released > 0 {
+            *self.pinned() -= released;
+        }
+    }
+
     pub(crate) fn dirty_frames(&self, home: HomeId) -> Vec<(u64, u64, Arc<[u8]>)> {
         let mut frames: Vec<_> = self
             .inner
