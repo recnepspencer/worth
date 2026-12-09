@@ -7,7 +7,9 @@ use std::sync::atomic::Ordering;
 
 use cad_graph_court::{reader, SCOPE};
 use worth_id::EntityId;
-use worth_relational::{CommitOutcome, ConflictReason, DurabilityPolicy, Error, Home, MAIN};
+use worth_relational::{
+    CommitOutcome, ConflictReason, DerivedReads, DurabilityPolicy, Error, Home, Unproduced, MAIN,
+};
 use worth_store::RamDisk;
 use worth_value::Value;
 
@@ -240,4 +242,60 @@ fn a_formula_an_undo_left_unsettled_fences_its_reads_in_the_commit_that_settles_
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     assert_eq!(shown(&reopened, formula, RESULT), 1);
+}
+
+/// `chase`, refusing a formula that no longer exists.
+fn chase_present(reads: &mut DerivedReads<'_, '_>, formula: EntityId) -> Result<i64, Unproduced> {
+    if !reads.exists(formula)? {
+        return Err(Unproduced::refused("the formula is gone"));
+    }
+    chase(reads, formula)
+}
+
+#[test]
+fn deleting_an_entity_with_a_settled_output_drops_its_node_for_good() {
+    let calls = Calls::default();
+    let disk = RamDisk::new();
+    let first = home(sheet((&calls, chase_present), None), &disk);
+    let ((doomed, kept, x), _) = first
+        .act(MAIN, |tx| {
+            reader(tx)?;
+            let x = cell(tx, 1, 5)?;
+            let (doomed, kept) = (tx.create(FORMULA, 3, SCOPE)?, tx.create(FORMULA, 3, SCOPE)?);
+            tx.put(doomed, TARGET, vec![Value::Entity(x)])?;
+            tx.put(kept, TARGET, vec![Value::Entity(x)])?;
+            Ok((doomed, kept, x))
+        })
+        .unwrap();
+    assert_eq!(shown(&first, doomed, RESULT), 5);
+
+    calls.store(0, Ordering::SeqCst);
+    let (_, receipt) = first
+        .act(MAIN, |tx| tx.delete(doomed).map(drop))
+        .expect("the delete commits without settling the deleted formula");
+    assert_eq!(receipt.derived().evaluated, 0);
+    let (_, receipt) = first.act(MAIN, |tx| tx.put(x, VALUE, int(6))).unwrap();
+    assert_eq!(
+        receipt.derived().evaluated,
+        1,
+        "only the kept formula reads X"
+    );
+
+    first.checkpoint().unwrap();
+    drop(first);
+    let reopened = home(sheet((&calls, chase_present), None), &disk);
+    calls.store(0, Ordering::SeqCst);
+    let (_, receipt) = reopened.act(MAIN, |tx| tx.put(x, VALUE, int(7))).unwrap();
+    assert_eq!(
+        receipt.derived().evaluated,
+        1,
+        "no node of the deleted formula came back"
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(shown(&reopened, kept, RESULT), 7);
+    assert_eq!(
+        shown(&reopened, doomed, RESULT),
+        0,
+        "the deleted formula shows nothing"
+    );
 }

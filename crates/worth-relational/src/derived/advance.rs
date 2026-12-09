@@ -124,7 +124,7 @@ fn target_changes(
 ) -> Result<TargetChanges, Error> {
     let decls = schema.derived();
     let mut found = TargetChanges::default();
-    let mut created = Vec::new();
+    let (mut created, mut deleted) = (Vec::new(), BTreeSet::new());
     for change in changes {
         let key = &change.key;
         if is_directory(key) {
@@ -135,6 +135,7 @@ fn target_changes(
                     found.remove.extend(
                         (0..decls.len() as u32).filter_map(|decl| state.node_of((decl, entity))),
                     );
+                    deleted.insert(entity);
                 }
                 _ => {}
             }
@@ -158,6 +159,10 @@ fn target_changes(
     for entity in created {
         declare_for(schema, entity, &mut found.declare)?;
     }
+    // A deleted entity's output rows go with it; no node replaces its own.
+    found
+        .declare
+        .retain(|(_, entity)| !deleted.contains(entity));
     found.declare.sort_unstable();
     found.declare.dedup();
     found.remove.sort_unstable();
