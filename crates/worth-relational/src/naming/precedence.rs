@@ -1,11 +1,13 @@
 //! How a lineage record both branches changed merges: structural lineage
-//! changes (split, merge, retire, restore) take precedence over amendments of
-//! the holder, and two different structural changes conflict. The decision
-//! is worth-merge's verified naming rule.
+//! changes (split, merge, retire, restore) take precedence over amendments
+//! of the holder, and two different structural changes conflict. The
+//! decision is worth-merge's verified naming rule. Two branches that each
+//! birthed one identity on different holders collide on the occurrence,
+//! which no precedence can settle.
 
 use worth_merge::{decide_naming, NamingVerdict};
 
-use super::lineage::Lineage;
+use super::record::Record;
 use crate::rows::Cell;
 use crate::Error;
 
@@ -15,19 +17,27 @@ pub(crate) enum NameResolution {
     Target,
     Source,
     Conflict,
+    /// Both sides birthed the identity, held differently.
+    OccurrenceCollision,
 }
 
-/// Resolves a lineage record changed on both sides since the base.
+/// Resolves a lineage record changed on both sides since `base`.
 pub(crate) fn resolve_lineage(
+    base: Option<&Cell>,
     target: Option<&Cell>,
     source: Option<&Cell>,
 ) -> Result<NameResolution, Error> {
     let (Some(target), Some(source)) = (target, source) else {
         return Ok(NameResolution::Conflict);
     };
-    let (target, source) = (Lineage::decode(target)?, Lineage::decode(source)?);
-    let same_lineage =
-        target.op == source.op && target.live == source.live && target.parents == source.parents;
+    let (target, source) = (Record::decode(target)?, Record::decode(source)?);
+    if base.is_none() && target.holder != source.holder {
+        return Ok(NameResolution::OccurrenceCollision);
+    }
+    let same_lineage = target.op == source.op
+        && target.live == source.live
+        && target.parents == source.parents
+        && target.successors == source.successors;
     let verdict = decide_naming(
         target.op.is_structural(),
         source.op.is_structural(),

@@ -17,7 +17,7 @@ mod unique;
 use std::collections::BTreeSet;
 
 pub(crate) use authority::{
-    grant_cell, grant_key, membership_key, principal_cell, principal_key, Facts,
+    grant_id_key, grant_key, grant_writes, membership_key, principal_cell, principal_key, Facts,
 };
 pub use branch_plane::ForkGrantCeiling;
 pub(crate) use branch_plane::{
@@ -25,8 +25,8 @@ pub(crate) use branch_plane::{
 };
 pub(crate) use cascade::deletion_set;
 pub(crate) use graph::{
-    all_edges, aspect_key, directory_key, in_range, locate, out_range, presence_key, require,
-    targets, Edge, Placement, RECORD_REFERENCE,
+    all_edges, aspect_key, directory_key, in_range, locate, out_key, out_range, presence_key,
+    require, targets, Edge, Placement, RECORD_REFERENCE,
 };
 pub(crate) use membership::MembershipClosure;
 pub(crate) use references::check_unreferenced;
@@ -66,6 +66,37 @@ pub(crate) fn check_stage(
     }
     for edge in removed {
         laws::check_removed_edge(schema, draft, edge)?;
+    }
+    for entity in entities {
+        if let Some(placement) = locate(draft, entity)? {
+            rules::check_entity(schema, draft, entity, placement)?;
+            laws::check_reachability(schema, draft, entity)?;
+        }
+    }
+    Ok(())
+}
+
+/// Checks every law and row rule over the whole branch, as a program
+/// transition must before it publishes: every entity's rules and
+/// reachability, and every edge as if it were added now.
+pub(crate) fn check_all(schema: &Schema, draft: &mut Draft) -> Result<(), Error> {
+    let mut entities = Vec::new();
+    let directory = crate::rows::RowKey::cluster_range(
+        Scope::Branch,
+        crate::rows::SystemCluster::Directory.id(),
+    );
+    draft.scan(&directory, |key, _| entities.push(key.entity()))?;
+    let mut edges = Vec::new();
+    let out = crate::rows::RowKey::cluster_range(
+        Scope::Branch,
+        crate::rows::SystemCluster::RelationOut.id(),
+    );
+    draft.scan(&out, |key, _| edges.extend(Edge::from_out_row(key)))?;
+    for edge in edges
+        .into_iter()
+        .filter(|edge| edge.kind != RECORD_REFERENCE)
+    {
+        laws::check_added_edge(schema, draft, edge)?;
     }
     for entity in entities {
         if let Some(placement) = locate(draft, entity)? {

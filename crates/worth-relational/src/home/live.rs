@@ -76,6 +76,13 @@ pub(crate) struct Live {
     ranges: BTreeMap<(SchemaAspectId, usize), InversePredicates>,
 }
 
+impl Live {
+    /// Subscriptions open now.
+    pub(crate) fn len(&self) -> usize {
+        self.watches.len()
+    }
+}
+
 fn int_at(fields: Option<&[Value]>, field: usize) -> Option<i64> {
     match fields?.get(field)? {
         Value::Int(value) => Some(*value),
@@ -154,6 +161,7 @@ impl Home {
         principal: EntityId,
         range: Option<FieldRange>,
     ) -> Result<Subscription, Error> {
+        self.admit()?;
         let mut live = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
         let mut window = DeliveryWindow::new(self.shared.config.live_capacity);
         let subscriber = window.subscribe();

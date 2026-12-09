@@ -4,7 +4,10 @@
 //! revocation reaches history too. Secret fields stay sealed unless
 //! explicitly revealed with the `Reveal` ability.
 
+mod fresh_auth;
 mod history;
+mod naming;
+mod optional;
 mod probe;
 mod query;
 mod reveal;
@@ -18,10 +21,13 @@ use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use crate::commit::DbRoot;
 use crate::constraints::{aspect_key, directory_key, Facts, Placement};
 use crate::git::CommitNode;
+use crate::home::Holder;
 use crate::rows::RowSpace;
 use crate::schema::Schema;
 use crate::Error;
 
+pub(crate) use fresh_auth::nonce_key;
+pub use fresh_auth::StepUp;
 pub use history::RowDiff;
 
 type ViewFacts<'a> = Facts<'a, RowSpace, RowSpace>;
@@ -39,6 +45,8 @@ pub struct ReadView {
     pub(crate) audience: Audience,
     /// Rows this view and its clones have projected through disclosure.
     projected: Arc<AtomicU64>,
+    /// Counts the view (and each clone) as a pinned snapshot of its home.
+    held: Option<Holder>,
 }
 
 impl ReadView {
@@ -62,7 +70,13 @@ impl ReadView {
             head,
             audience,
             projected: Arc::default(),
+            held: None,
         })
+    }
+
+    pub(crate) fn held(mut self, holder: Holder) -> Self {
+        self.held = Some(holder);
+        self
     }
 
     /// How many rows queries on this view (and its clones) have projected

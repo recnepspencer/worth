@@ -1,17 +1,16 @@
 //! A transaction's home-row and system-row operations: principals,
 //! memberships and grants; global records and the references branches hold
-//! to them; schedule definitions; and persistent-naming batches.
+//! to them; and schedule definitions.
 
 use worth_authz::{Grant, GrantTarget};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
-use worth_value::{PersistentNameId, Value};
+use worth_value::Value;
 
 use super::tx::Tx;
 use crate::constraints::{
-    check_unreferenced, grant_cell, grant_key, membership_key, principal_cell, principal_key, Edge,
-    RECORD_REFERENCE,
+    check_unreferenced, grant_id_key, grant_key, grant_writes, membership_key, principal_cell,
+    principal_key, Edge, RECORD_REFERENCE,
 };
-use crate::naming::{read_lineage, Lineage, NamingBatch};
 use crate::rows::{cell, RowKey, Scope, SystemCluster, NO_ITEM, PRESENCE};
 use crate::time::{schedule_key, Definition, ScheduleSpec};
 use crate::Error;
@@ -48,13 +47,23 @@ impl Tx {
         self.home.delete(membership_key(member, group))
     }
 
+    /// Writes `grant` with its validity window, parent grant and
+    /// delegability, indexed by id so grants delegated from it find it.
     pub fn grant(&mut self, grant: &Grant) -> Result<(), Error> {
-        self.home
-            .put(grant_key(grant.target(), grant.id()), grant_cell(grant))
+        for (key, after) in grant_writes(grant) {
+            match after {
+                Some(after) => self.home.put(key, after)?,
+                None => self.home.delete(key)?,
+            }
+        }
+        Ok(())
     }
 
+    /// Revokes grant `grant` on `target`; every grant delegated from it
+    /// grants nothing from then on.
     pub fn revoke(&mut self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
-        self.home.delete(grant_key(target, grant))
+        self.home.delete(grant_key(target, grant))?;
+        self.home.delete(grant_id_key(grant, target))
     }
 
     /// Writes a home-global record every branch may reference.
@@ -152,14 +161,24 @@ impl Tx {
         self.rows.delete(schedule_key(schedule))
     }
 
-    /// Applies a naming batch in its verified mint order; answers each
-    /// operation's output names.
-    /// The lineage of `name` on this branch as this action sees it.
-    pub fn lineage(&mut self, name: PersistentNameId) -> Result<Lineage, Error> {
-        read_lineage(&mut self.rows, name)
-    }
-
-    pub fn name(&mut self, batch: &NamingBatch) -> Result<Vec<Vec<PersistentNameId>>, Error> {
-        batch.apply(&mut self.rows)
+    /// Spends the single-use nonce an allowed step-up carries, in this
+    /// commit: a proof already spent here refuses, and two commits racing
+    /// to spend one proof conflict at the fence.
+    pub fn spend_fresh_auth(
+        &mut self,
+        principal: EntityId,
+        admission: worth_authz::FreshAuthAdmission,
+    ) -> Result<(), Error> {
+        let Some(nonce) = admission.spends() else {
+            return Ok(());
+        };
+        let key = crate::view::nonce_key(principal, nonce);
+        if self.home.get(&key)?.is_some() {
+            return Err(worth_authz::Error::FreshAuthRefused {
+                refusal: worth_authz::FreshAuthRefusal::AlreadySpent,
+            }
+            .into());
+        }
+        self.home.put(key, cell(Vec::new()))
     }
 }

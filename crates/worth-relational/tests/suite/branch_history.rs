@@ -241,6 +241,4 @@ fn a_program_transition_refuses_when_the_head_moved() {
         outcome.into_result(),
         Err(Error::HeadMoved { .. })
     ));
-    home.with_program_transition(MAIN, |tx| Ok(label(tx, "now", 1)))
-        .unwrap();
 }

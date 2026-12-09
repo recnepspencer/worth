@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 use worth_authz::{BranchAuthorization, RowRef, WriteRequest};
-use worth_exec::{CancellationToken, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
 use worth_id::{BranchId, CommitId};
 use worth_store::BlobStore;
 use worth_value::BlobRef;
@@ -21,6 +21,7 @@ use super::tx::Tx;
 use crate::constraints::{directory_key, Placement};
 use crate::derived::{settle_derived, DerivedReport, Target};
 use crate::git::{BranchRef, Snapshot};
+use crate::naming::settle_postures;
 use crate::rows::{LoggedWrite, ReadSet};
 use crate::schema::Schema;
 use crate::Error;
@@ -65,11 +66,7 @@ pub(crate) fn seal(
     policy: ExecutionRequestPolicy,
     blobs: &BlobStore,
 ) -> Result<Prepared, Error> {
-    let work = Work::new(
-        policy,
-        ExecutionBudget::new(None, None),
-        CancellationToken::never(),
-    );
+    let work = Work::new(policy, tx.budget, CancellationToken::never());
     let mut stages = vec![CommitStage::ApplyEdits];
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
@@ -80,6 +77,7 @@ pub(crate) fn seal(
     stages.push(CommitStage::RunConstraintsAndInvariants);
     let edited = tx.rows.changes()?;
     tx.check()?;
+    settle_postures(&tx.postures, &mut tx.rows)?;
     authorize(&mut tx)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     if tx.rows.changes()? != edited {

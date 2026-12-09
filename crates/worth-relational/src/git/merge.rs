@@ -28,6 +28,8 @@ pub enum ConflictKind {
     CounterOutOfRange,
     /// Two incompatible lineage changes of one persistent name.
     Naming,
+    /// Both sides birthed one persistent name on different holders.
+    OccurrenceCollision,
     /// The merged rows break a graph law or row rule.
     Law,
     /// The merge bases disagree on the row's outcome (a criss-cross
@@ -224,11 +226,14 @@ fn auto_resolve(
 ) -> Result<Resolution, Error> {
     let (base, target, source) = sides;
     if is_lineage_row(key) {
-        return Ok(match resolve_lineage(target.as_ref(), source.as_ref())? {
-            NameResolution::Target => Ok(None),
-            NameResolution::Source => Ok(Some(source.clone())),
-            NameResolution::Conflict => Err(ConflictKind::Naming),
-        });
+        return Ok(
+            match resolve_lineage(base.as_ref(), target.as_ref(), source.as_ref())? {
+                NameResolution::Target => Ok(None),
+                NameResolution::Source => Ok(Some(source.clone())),
+                NameResolution::Conflict => Err(ConflictKind::Naming),
+                NameResolution::OccurrenceCollision => Err(ConflictKind::OccurrenceCollision),
+            },
+        );
     }
     if key.scope() == Scope::Branch
         && key.cluster() < RESERVED_CLUSTERS

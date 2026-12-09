@@ -3,6 +3,10 @@
 use std::fmt;
 
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
+use worth_value::PersistentNameId;
+
+use crate::home::HolderCensus;
+use crate::naming::NameHolder;
 
 /// Which native graph law a write broke.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -134,6 +138,25 @@ pub enum Error {
     },
     /// A naming operation does not fit the name's lineage.
     Naming(&'static str),
+    /// A birth minted a name that is still live on another holder. The
+    /// holders are boxed to keep every `Result<_, Error>` small.
+    DuplicateBirth {
+        identity: PersistentNameId,
+        first: Box<NameHolder>,
+        second: Box<NameHolder>,
+    },
+    /// A split or merge declared a posture its effect on the holders
+    /// contradicts.
+    LineagePostureMismatch {
+        identity: PersistentNameId,
+    },
+    /// A merge keeps a name that is not one of its inputs.
+    InvalidMergeKeeper {
+        keeper: PersistentNameId,
+    },
+    /// The name was never born on this branch (or is of another kind, or
+    /// names nothing the reader may see).
+    UnknownName(PersistentNameId),
     /// A durable image failed to decode.
     Corrupt(&'static str),
     /// A derived output producer refused.
@@ -146,6 +169,10 @@ pub enum Error {
     EffectPosture {
         branch: BranchId,
     },
+    /// The home is closing or closed: it admits no new holder or commit.
+    HomeClosed,
+    /// The home cannot close while these holders are live.
+    HoldersRemain(HolderCensus),
     /// The home's single writer was poisoned by a panic or by a WAL append
     /// whose outcome is unknown.
     Poisoned,
@@ -195,16 +222,34 @@ impl fmt::Display for Error {
             Self::MergePlanChanged => f.write_str("the merge plan no longer matches the previewed digest; preview again"),
             Self::Stage { stage, cause } => write!(f, "batch stage {stage} refused: {cause}"),
             Self::Naming(why) => write!(f, "naming: {why}"),
+            Self::DuplicateBirth { identity, first, second } => write!(f, "name {identity:?} is still live on {first:?}; {second:?} cannot be born with it, so retire it first or give a distinct discriminator"),
+            Self::LineagePostureMismatch { identity } => write!(f, "the posture declared for name {identity:?} does not match what the commit did to its holders"),
+            Self::InvalidMergeKeeper { keeper } => write!(f, "merge keeper {keeper:?} is not one of the merged names"),
+            Self::UnknownName(name) => write!(f, "name {name:?} was never born on this branch"),
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
             Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
             Self::ExpectationFailed { entity } => write!(f, "a precondition on {entity:?} no longer holds; re-read and retry"),
             Self::EffectPosture { branch } => write!(f, "branch {} cannot declare effects: it is memory-only or an open gesture; adopt it first", branch.get()),
+            Self::HomeClosed => f.write_str("the home is closing; it admits no new session, snapshot, gesture, subscription, lease or commit"),
+            Self::HoldersRemain(census) => write!(f, "the home still has live holders ({census:?}); drop them, then close again"),
             Self::Poisoned => f.write_str("the home writer panicked; reopen the home"),
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+impl Error {
+    /// The execution stop this refusal is, apart from any domain refusal:
+    /// a cancelled, timed-out or over-budget derived settlement is a stop,
+    /// never [`Error::Producer`].
+    pub fn stop(&self) -> Option<worth_exec::ExecutionStop> {
+        match self {
+            Self::Exec(error) => Some(error.stop()),
+            _ => None,
+        }
+    }
+}
 
 macro_rules! from_dependency {
     ($($ty:path => $variant:ident),* $(,)?) => {$(

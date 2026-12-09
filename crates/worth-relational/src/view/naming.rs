@@ -1,0 +1,141 @@
+//! Persistent names as an audience sees them. Every holder is checked
+//! against the view's disclosure before it can answer, decide a
+//! resolution or count as a candidate, so a withheld entity's name, its
+//! existence and its place in a lineage never show through.
+
+use worth_id::EntityId;
+use worth_value::PersistentNameId;
+
+use super::ReadView;
+use crate::constraints::out_key;
+use crate::naming::{
+    held_name, holder_key, lineage_key, resolve_raw, typed, EntityName, GroupName, LineageSource,
+    NameHolder, NameKind, NameSelection, OfGroup, PersistentName, Record, RelationEdge,
+    RelationName, ResolvedName,
+};
+use crate::Error;
+
+impl LineageSource for &ReadView {
+    type Fault = Error;
+
+    fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, Error> {
+        self.rows()
+            .get(&lineage_key(name))?
+            .map(|row| Record::decode(row.cell()))
+            .transpose()
+    }
+
+    fn visible(&mut self, record: &Record) -> Result<bool, Error> {
+        match record.holder {
+            NameHolder::Entity(entity) => self.exists(entity),
+            NameHolder::Relation(edge) => self.edge_visible(edge),
+            NameHolder::Group => Ok(!self.members_of(record)?.is_empty()),
+        }
+    }
+}
+
+impl ReadView {
+    fn edge_visible(&self, edge: RelationEdge) -> Result<bool, Error> {
+        Ok(self.exists(edge.from())?
+            && self.exists(edge.to())?
+            && self
+                .rows()
+                .get(&out_key(edge.from(), edge.relation(), edge.to()))?
+                .is_some())
+    }
+
+    /// The visible live holders of a group's members.
+    fn members_of(&self, group: &Record) -> Result<Vec<EntityId>, Error> {
+        let mut visible = Vec::new();
+        for member in &group.members {
+            let Some(row) = self.rows().get(&lineage_key(*member))? else {
+                continue;
+            };
+            let record = Record::decode(row.cell())?;
+            if let (true, NameHolder::Entity(entity)) = (record.live, record.holder)
+                && self.exists(entity)?
+            {
+                visible.push(entity);
+            }
+        }
+        visible.sort_unstable();
+        Ok(visible)
+    }
+
+    /// The live name `holder` holds, if the audience may see the holder.
+    fn held_by(&self, holder: NameHolder) -> Result<Option<PersistentNameId>, Error> {
+        let Some(key) = holder_key(holder) else {
+            return Ok(None);
+        };
+        let Some(row) = self.rows().get(&key)? else {
+            return Ok(None);
+        };
+        let name = held_name(row.cell())?;
+        let record = (&mut &*self).record(name)?;
+        Ok(record
+            .filter(|record| record.live && record.holder == holder)
+            .map(|_| name))
+    }
+
+    /// The name `entity` holds; `None` when it holds none or the audience
+    /// may not see it.
+    pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
+        if !self.exists(entity)? {
+            return Ok(None);
+        }
+        Ok(self
+            .held_by(NameHolder::Entity(entity))?
+            .map(PersistentName::minted))
+    }
+
+    /// The name relation edge `edge` holds, when the audience sees the edge.
+    pub fn relation_name_of(&self, edge: RelationEdge) -> Result<Option<RelationName>, Error> {
+        if !self.edge_visible(edge)? {
+            return Ok(None);
+        }
+        Ok(self
+            .held_by(NameHolder::Relation(edge))?
+            .map(PersistentName::minted))
+    }
+
+    /// What `held` names now, as the audience sees it. A name never born
+    /// on the branch, or naming only what the audience may not see,
+    /// refuses as [`Error::UnknownName`], exactly alike.
+    pub fn resolve<K: NameKind>(
+        &self,
+        held: PersistentName<K>,
+        selection: NameSelection<'_>,
+    ) -> Result<ResolvedName<K::Target>, Error> {
+        let raw = resolve_raw(&mut &*self, K::TAG, held.id(), selection)?;
+        typed::<K>(raw.ok_or(Error::UnknownName(held.id()))?)
+    }
+
+    /// A name of kind `K` from its 32 bytes, accepted only when the branch
+    /// persisted its birth and the birth's inputs mint exactly these
+    /// bytes, and the audience may see what it names. Raw bytes from
+    /// anywhere else never become a name.
+    pub fn verify_name<K: NameKind>(&self, bytes: [u8; 32]) -> Result<PersistentName<K>, Error> {
+        self.verified(K::TAG, PersistentNameId::from_bytes(bytes))
+            .map(PersistentName::minted)
+    }
+
+    fn verified(&self, kind: u8, name: PersistentNameId) -> Result<PersistentNameId, Error> {
+        let mut source = self;
+        let record = source.record(name)?.ok_or(Error::UnknownName(name))?;
+        let shown = !record.live || source.visible(&record)?;
+        match record.kind == kind && record.is_born() && shown {
+            true => Ok(name),
+            false => Err(Error::UnknownName(name)),
+        }
+    }
+
+    /// The members of `group` the audience may see, as live entities.
+    pub fn group_members(&self, group: GroupName) -> Result<Vec<EntityId>, Error> {
+        let mut source = self;
+        let record = source.record(group.id())?;
+        match record {
+            Some(record) if record.kind == OfGroup::TAG => self.members_of(&record),
+            _ => Err(Error::UnknownName(group.id())),
+        }
+    }
+}

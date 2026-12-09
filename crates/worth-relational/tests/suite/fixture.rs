@@ -9,7 +9,8 @@ use worth_authz::{
 use worth_id::{BranchId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
     AspectDecl, DeleteRule, DerivedDecl, DerivedOutput, DurabilityPolicy, Home, HomeConfig,
-    IndexDecl, InvariantDecl, MergeOptions, RelationDecl, Schema, Sharing, Tx, UniqueDecl, MAIN,
+    IndexDecl, InvariantDecl, MergeOptions, NamingScheme, RelationDecl, Schema, Sharing, Tx,
+    UniqueDecl, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{ManualClock, Timestamp, Value};
@@ -41,6 +42,8 @@ pub(crate) const LINK: u32 = 2;
 /// Node -> other; blocks deleting its target.
 pub(crate) const GUARDS: u32 = 3;
 pub(crate) const SCOPE: ScopeKey = ScopeKey::new(1);
+/// The naming scheme: births, and splits into three parts.
+pub(crate) const NAMES: u32 = 1;
 
 pub(crate) fn schema() -> Schema {
     schema_with(|_, _| {})
@@ -55,6 +58,7 @@ pub(crate) fn schema_with(
     Schema::builder()
         .table(NODE)
         .table(OTHER)
+        .naming(NamingScheme::new(NAMES).split_into(&[0, 1, 2]))
         .aspect(AspectDecl::fields(LABEL, NODE, &[open, open]))
         .aspect(AspectDecl::counter(SCORE, NODE, 0, 100))
         .aspect(AspectDecl::fields(BOUNDS, NODE, &[open; 6]))

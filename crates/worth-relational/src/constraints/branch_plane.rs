@@ -9,7 +9,7 @@ use worth_authz::{Ability, BranchProtection, Grant, GrantEffect, GrantTarget, Ri
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
-use super::authority::{decode_grant, grant_cell, grant_key};
+use super::authority::{decode_grant, grant_id_key, grant_key, grant_writes};
 use crate::rows::{cell, Cell, LoggedWrite, RowKey, RowSpace, Scope, SystemCluster, NO_ITEM};
 use crate::Error;
 
@@ -48,27 +48,28 @@ impl ForkGrantCeiling {
         let target = GrantTarget::Branch(fork);
         let rights = match grant.effect() {
             GrantEffect::Deny => grant.rights(),
-            GrantEffect::Allow => {
-                let kept: Vec<Ability> = Ability::ALL
-                    .iter()
-                    .copied()
-                    .filter(|ability| {
-                        grant.rights().contains(*ability) && self.0.contains(*ability)
-                    })
-                    .collect();
-                if kept.is_empty() {
-                    return None;
-                }
-                Rights::of(&kept)
-            }
+            GrantEffect::Allow => grant.rights().intersect(self.0),
         };
-        let copied = match grant.effect() {
+        if rights.is_empty() {
+            return None;
+        }
+        let mut copied = match grant.effect() {
             GrantEffect::Allow => Grant::allow(grant.id(), grant.subject(), rights, target),
             GrantEffect::Deny => Grant::deny(grant.id(), grant.subject(), rights, target),
         };
-        Some(match grant.expires_at() {
-            Some(at) => copied.expiring_at(at),
-            None => copied,
+        if let Some(at) = grant.valid_from() {
+            copied = copied.starting_at(at);
+        }
+        if let Some(at) = grant.expires_at() {
+            copied = copied.expiring_at(at);
+        }
+        if let Some(parent) = grant.parent_grant() {
+            copied = copied.delegated_from(parent);
+        }
+        Some(if grant.is_delegable() {
+            copied.delegable()
+        } else {
+            copied
         })
     }
 }
@@ -151,12 +152,8 @@ pub(crate) fn fork_plane(
     let mut writes: Vec<LoggedWrite> = grants
         .iter()
         .filter_map(|grant| ceiling.clamp(grant, to))
-        .map(|grant| {
-            LoggedWrite::authored(
-                grant_key(grant.target(), grant.id()),
-                Some(grant_cell(&grant)),
-            )
-        })
+        .flat_map(|grant| grant_writes(&grant))
+        .map(|(key, after)| LoggedWrite::authored(key, after))
         .collect();
     if let Some(row) = home.get(&protection_key(from))? {
         writes.push(LoggedWrite::authored(
@@ -174,7 +171,13 @@ pub(crate) fn drop_plane(home: &RowSpace, branch: BranchId) -> Result<Vec<Logged
     let mut writes = Vec::new();
     home.scan(
         &grant_key(GrantTarget::Branch(branch), NO_ITEM).items_range(),
-        |key, _| writes.push(LoggedWrite::authored(*key, None)),
+        |key, _| {
+            writes.push(LoggedWrite::authored(*key, None));
+            writes.push(LoggedWrite::authored(
+                grant_id_key(key.item(), GrantTarget::Branch(branch)),
+                None,
+            ));
+        },
     )?;
     if home.get(&protection_key(branch))?.is_some() {
         writes.push(LoggedWrite::authored(protection_key(branch), None));

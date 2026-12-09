@@ -125,6 +125,7 @@ impl Home {
 
     /// Opens a memory-only gesture branch over `branch`; one at a time.
     pub fn begin_gesture(&self, branch: BranchId) -> Result<BranchId, Error> {
+        self.admit()?;
         let mut gesture = None;
         self.moved(|root| {
             if let Some(open) = root.reference(branch)?.gesture {
@@ -263,6 +264,9 @@ impl Home {
         expected: ExpectedHeadToken,
         kind: CommitKind,
     ) -> CommitOutcome {
+        if let Err(closed) = self.admit() {
+            return CommitOutcome::ProvenNoEffect(closed);
+        }
         let mut tx = tx;
         tx.kind = kind;
         let prepared = match seal(tx, self.shared.config.workers, self.shared.store.blobs()) {
@@ -277,23 +281,6 @@ impl Home {
             }
             admit(root, prepared)
         })
-    }
-
-    /// Runs `transition` on `branch` and publishes it as one program
-    /// transition commit, refused if the head moved meanwhile.
-    pub fn with_program_transition<R>(
-        &self,
-        branch: BranchId,
-        transition: impl FnOnce(&mut Tx) -> Result<R, Error>,
-    ) -> Result<(R, Receipt), Error> {
-        let mut tx = self.begin(branch)?;
-        let expected = tx.reference.token(tx.base.home);
-        let answer = transition(&mut tx)?;
-        Ok((
-            answer,
-            self.commit_expected(tx, expected, CommitKind::ProgramTransition)
-                .into_result()?,
-        ))
     }
 
     /// Points `tag` at `commit` if it currently points at `expected`.

@@ -4,6 +4,7 @@
 //! same apply recovery replays.
 
 mod checkpoint;
+mod close;
 mod config;
 mod effects;
 mod git;
@@ -15,6 +16,7 @@ mod open;
 mod publish;
 mod replay;
 mod schedules;
+mod transition;
 mod volatile;
 
 use std::collections::BTreeMap;
@@ -35,6 +37,9 @@ use crate::time::Occurrence;
 use crate::view::ReadView;
 use crate::Error;
 
+pub(crate) use close::Holder;
+pub use close::HolderCensus;
+use close::{Admission, Role};
 pub use config::HomeConfig;
 pub use effects::DriveReport;
 pub use keyed::{KeyedOutcome, KeyedRun};
@@ -71,6 +76,8 @@ pub(crate) struct Shared {
     pub(crate) volatile: RwLock<(RowSpace, u64)>,
     /// Keyed runs executing now.
     pub(crate) keyed: keyed::InFlight,
+    /// The close fence and the counts of sessions and snapshots.
+    pub(crate) admission: Arc<Admission>,
 }
 
 /// The two entity ids a 32-byte key splits into, for row keys.
@@ -130,6 +137,12 @@ impl Home {
         Ok(self.shared.config.clock.wall()?)
     }
 
+    /// The home's clock now: the instant grant validity windows, live
+    /// delivery cutoffs and schedules are decided against.
+    pub fn clock(&self) -> Result<Timestamp, Error> {
+        self.now()
+    }
+
     pub fn schema(&self) -> &Schema {
         &self.shared.schema
     }
@@ -156,30 +169,39 @@ impl Home {
 
     /// Starts an unauthenticated action on `branch`'s current head.
     pub fn begin(&self, branch: BranchId) -> Result<Tx, Error> {
-        Tx::new(
+        let held = self.hold(Role::Session)?;
+        let mut tx = Tx::new(
             self.shared.schema.clone(),
             self.root()?,
             branch,
             None,
             self.shared.begun.fetch_add(1, Ordering::Relaxed),
-        )
+        )?;
+        tx._held = Some(held);
+        Ok(tx)
     }
 
     /// Starts an action by `principal`; its writes are admitted by the
     /// branch's ReBAC policy at commit.
     pub fn begin_as(&self, branch: BranchId, principal: EntityId) -> Result<Tx, Error> {
+        let held = self.hold(Role::Session)?;
         let audience = Audience::new(principal, branch, self.now()?);
-        Tx::new(
+        let mut tx = Tx::new(
             self.shared.schema.clone(),
             self.root()?,
             branch,
             Some(audience),
             self.shared.begun.fetch_add(1, Ordering::Relaxed),
-        )
+        )?;
+        tx._held = Some(held);
+        Ok(tx)
     }
 
     /// Seals `tx` off the writer lock, then admits it through the fence.
     pub fn commit(&self, tx: Tx) -> CommitOutcome {
+        if let Err(closed) = self.admit() {
+            return CommitOutcome::ProvenNoEffect(closed);
+        }
         match seal(tx, self.shared.config.workers, self.shared.store.blobs()) {
             Ok(prepared) => {
                 let (derived, affected) = (prepared.derived, prepared.affected);
@@ -211,12 +233,14 @@ impl Home {
 
     /// `principal`'s view of `branch`'s head.
     pub fn view(&self, branch: BranchId, principal: EntityId) -> Result<ReadView, Error> {
+        let held = self.hold(Role::PinnedSnapshot)?;
         ReadView::at(
             self.shared.schema.clone(),
             self.root()?,
             Audience::new(principal, branch, self.now()?),
             None,
         )
+        .map(|view| view.held(held))
     }
 
     /// `principal`'s view of an earlier commit of `branch`, disclosed no
@@ -229,12 +253,14 @@ impl Home {
         principal: EntityId,
         commit: worth_id::CommitId,
     ) -> Result<ReadView, Error> {
+        let held = self.hold(Role::PinnedSnapshot)?;
         ReadView::at(
             self.shared.schema.clone(),
             self.root()?,
             Audience::new(principal, branch, self.now()?),
             Some(commit),
         )
+        .map(|view| view.held(held))
     }
 
     /// Runs `action` at most once per `key` on `branch`: the idempotency
