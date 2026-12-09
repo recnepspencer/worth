@@ -1,0 +1,149 @@
+//! An in-memory fact world: the second implementation of `FactReader`, standing
+//! in for the relational snapshot that implements it in production.
+
+use std::collections::BTreeSet;
+
+use worth_authz::{
+    Ability, FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind, Rights,
+    RowRef,
+};
+use worth_id::{BranchId, EntityId, ScopeKey, TableId};
+use worth_value::Timestamp;
+
+pub const MAIN: BranchId = BranchId::new(0);
+pub const PARENT: RelationKind = RelationKind::new(1);
+
+/// A principal or group: table 100.
+pub fn principal(slot: u64) -> EntityId {
+    EntityId::new(TableId::new(100), slot, 0)
+}
+
+/// A grant row: table 200.
+pub fn grant_id(slot: u64) -> EntityId {
+    EntityId::new(TableId::new(200), slot, 0)
+}
+
+/// A row of scope `scope`; its entity lives in table `scope`, so the fixture
+/// can tell which scope an entity-level deny falls in.
+pub fn row(scope: u64, slot: u64) -> RowRef {
+    RowRef::new(
+        EntityId::new(TableId::new(scope as u32), slot, 0),
+        ScopeKey::new(scope),
+    )
+}
+
+pub fn at(micros: i64) -> Timestamp {
+    Timestamp::from_unix_micros(micros)
+}
+
+pub fn rights(abilities: &[Ability]) -> Rights {
+    Rights::of(abilities)
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct FactWorld {
+    pub suspended: BTreeSet<EntityId>,
+    /// `(member, group)`.
+    pub memberships: BTreeSet<(EntityId, EntityId)>,
+    /// `(from, relation, to)`: `from` inherits from `to` when the relation
+    /// is inheriting.
+    pub relations: BTreeSet<(EntityId, RelationKind, EntityId)>,
+    pub grants: Vec<Grant>,
+    next_grant: u64,
+}
+
+impl FactWorld {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn join(&mut self, member: EntityId, group: EntityId) -> &mut Self {
+        self.memberships.insert((member, group));
+        self
+    }
+
+    pub fn relate(&mut self, from: EntityId, to: EntityId) -> &mut Self {
+        self.relations.insert((from, PARENT, to));
+        self
+    }
+
+    pub fn allow(&mut self, subject: EntityId, granted: &[Ability], target: GrantTarget) -> Grant {
+        let id = self.fresh_id();
+        self.push(Grant::allow(id, subject, rights(granted), target))
+    }
+
+    pub fn deny(&mut self, subject: EntityId, denied: &[Ability], target: GrantTarget) -> Grant {
+        let id = self.fresh_id();
+        self.push(Grant::deny(id, subject, rights(denied), target))
+    }
+
+    pub fn push(&mut self, grant: Grant) -> Grant {
+        self.grants.push(grant);
+        grant
+    }
+
+    pub fn revoke(&mut self, grant: Grant) {
+        self.grants.retain(|held| held.id() != grant.id());
+    }
+
+    fn fresh_id(&mut self) -> EntityId {
+        self.next_grant += 1;
+        grant_id(self.next_grant)
+    }
+}
+
+impl FactReader for FactWorld {
+    fn principal_status(&self, principal: EntityId) -> PrincipalStatus {
+        if self.suspended.contains(&principal) {
+            PrincipalStatus::Suspended
+        } else {
+            PrincipalStatus::Active
+        }
+    }
+
+    fn groups_of(&self, member: EntityId, groups: &mut Vec<EntityId>) {
+        groups.extend(
+            self.memberships
+                .iter()
+                .filter(|(from, _)| *from == member)
+                .map(|(_, group)| *group),
+        );
+    }
+
+    fn related(&self, entity: EntityId, relation: RelationKind, targets: &mut Vec<EntityId>) {
+        targets.extend(
+            self.relations
+                .iter()
+                .filter(|(from, kind, _)| *from == entity && *kind == relation)
+                .map(|(_, _, to)| *to),
+        );
+    }
+
+    fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>) {
+        grants.extend(self.grants.iter().filter(|grant| grant.target() == target));
+    }
+
+    /// Conservative: a scope has row denies when an entity deny targets one
+    /// of its rows or any entity something inherits from.
+    fn scope_has_row_denies(&self, scope: ScopeKey) -> bool {
+        self.grants.iter().any(|grant| match grant.target() {
+            GrantTarget::Entity(entity) if grant.effect() == GrantEffect::Deny => {
+                u64::from(entity.table().get()) == scope.get()
+                    || self.relations.iter().any(|(_, _, to)| *to == entity)
+            }
+            _ => false,
+        })
+    }
+}
+
+/// A small deterministic generator, so sized tests need no seed plumbing.
+pub struct Seed(pub u64);
+
+impl Seed {
+    pub fn below(&mut self, limit: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % limit
+    }
+}

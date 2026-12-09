@@ -1,0 +1,156 @@
+//! Admitting a merge: the actor's rights on both branches, its reach over
+//! every touched row, and the separation of merging from approving.
+
+use worth_id::{BranchId, EntityId};
+
+use super::branch::require_on_rows;
+use super::{BranchAuthorization, BranchProtection};
+use crate::facts::{Ability, FactReader, GrantTarget, RowRef};
+use crate::rebac::{Access, Audience};
+use crate::Error;
+
+/// A merge of `source` into the actor audience's branch.
+#[derive(Clone, Copy, Debug)]
+pub struct MergeRequest<'a> {
+    actor: Audience,
+    source: BranchId,
+    touched: &'a [RowRef],
+    protection: BranchProtection,
+    approver: Option<EntityId>,
+}
+
+impl<'a> MergeRequest<'a> {
+    /// `actor` merges `source` into `actor.branch()`, touching `touched`.
+    /// The target is unprotected until [`protected_by`](Self::protected_by).
+    pub fn new(actor: Audience, source: BranchId, touched: &'a [RowRef]) -> Self {
+        Self {
+            actor,
+            source,
+            touched,
+            protection: BranchProtection::open(),
+            approver: None,
+        }
+    }
+
+    /// The target branch's protection.
+    #[must_use]
+    pub fn protected_by(mut self, protection: BranchProtection) -> Self {
+        self.protection = protection;
+        self
+    }
+
+    #[must_use]
+    pub fn approved_by(mut self, approver: EntityId) -> Self {
+        self.approver = Some(approver);
+        self
+    }
+}
+
+/// Admits merges under a [`BranchAuthorization`].
+#[derive(Clone, Copy, Debug)]
+pub struct RebacMergeGate<'a> {
+    authorization: &'a BranchAuthorization,
+}
+
+impl<'a> RebacMergeGate<'a> {
+    pub(crate) fn new(authorization: &'a BranchAuthorization) -> Self {
+        Self { authorization }
+    }
+
+    /// Admits `request`, or refuses it naming the first unmet requirement:
+    /// an active actor; read on the source branch and merge on the target;
+    /// read at the source and write at the target on every touched row; and,
+    /// when the target demands it or an approver is named, an active approver
+    /// other than the actor holding approve on the target.
+    pub fn admit(
+        &self,
+        facts: &dyn FactReader,
+        request: &MergeRequest<'_>,
+    ) -> Result<MergeAdmission, Error> {
+        let target = request.actor.branch();
+        let at_target = self.authorization.active_access(facts, request.actor)?;
+        let at_source = self
+            .authorization
+            .active_access(facts, request.actor.on_branch(request.source))?;
+        require_on_branch(&at_source, Ability::Read, request.source)?;
+        require_on_branch(&at_target, Ability::Merge, target)?;
+        require_on_rows(&at_source, Ability::Read, request.touched)?;
+        require_on_rows(&at_target, Ability::Write, request.touched)?;
+        let approver = self.approval(facts, request)?;
+        Ok(MergeAdmission {
+            actor: request.actor.principal(),
+            approver,
+            source: request.source,
+            target,
+            touched: request.touched.len(),
+        })
+    }
+
+    /// The approver standing behind the merge, when one is required or named.
+    fn approval(
+        &self,
+        facts: &dyn FactReader,
+        request: &MergeRequest<'_>,
+    ) -> Result<Option<EntityId>, Error> {
+        let target = request.actor.branch();
+        let Some(approver) = request.approver else {
+            if request.protection.requires_distinct_approver() {
+                return Err(Error::ApproverRequired { branch: target });
+            }
+            return Ok(None);
+        };
+        if approver == request.actor.principal() {
+            return Err(Error::ApproverNotDistinct {
+                principal: approver,
+            });
+        }
+        let audience = Audience::new(approver, target, request.actor.at());
+        let access = self.authorization.active_access(facts, audience)?;
+        require_on_branch(&access, Ability::Approve, target)?;
+        Ok(Some(approver))
+    }
+}
+
+fn require_on_branch(access: &Access<'_>, ability: Ability, branch: BranchId) -> Result<(), Error> {
+    if access.check_branch(ability, branch).is_allowed() {
+        return Ok(());
+    }
+    Err(Error::MissingRight {
+        principal: access.audience().principal(),
+        ability,
+        target: GrantTarget::Branch(branch),
+    })
+}
+
+/// A merge the gate admitted. It records the decision; it carries no
+/// authority to move a branch.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct MergeAdmission {
+    actor: EntityId,
+    approver: Option<EntityId>,
+    source: BranchId,
+    target: BranchId,
+    touched: usize,
+}
+
+impl MergeAdmission {
+    pub fn actor(&self) -> EntityId {
+        self.actor
+    }
+
+    pub fn approver(&self) -> Option<EntityId> {
+        self.approver
+    }
+
+    pub fn source(&self) -> BranchId {
+        self.source
+    }
+
+    pub fn target(&self) -> BranchId {
+        self.target
+    }
+
+    pub fn touched(&self) -> usize {
+        self.touched
+    }
+}
