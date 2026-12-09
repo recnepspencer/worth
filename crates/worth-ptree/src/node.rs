@@ -1,32 +1,42 @@
-//! Tree nodes and the store every node is allocated through.
+//! Tree nodes: what a store persists and loads, read through [`NodeBody`]
+//! and rebuilt through [`Node::leaf`] and [`Node::branch`].
 
-use std::sync::Arc;
-
+use crate::child::{Child, Link};
+use crate::error::Error;
+use crate::kernel::node_width_admitted;
 use crate::summary::Summary;
 
-/// One node: a leaf of entries or a branch of children, with the entry
-/// count and summary of everything below it.
+/// One node: a leaf of entries or a branch of children, with the entry count
+/// and summary of everything below it.
+///
+/// A node a [`NodeStore`](crate::NodeStore) persists or loads links only
+/// [`Cold`](crate::Link::Cold) children, so its whole content is its
+/// [`body`](Node::body): leaf entries, or each child's first key, length,
+/// summary and handle. The node's own length and summary are derived from
+/// that body, never stored beside it.
 #[derive(Clone, Debug)]
-pub struct Node<K, V, S> {
+pub struct Node<K, V, S, H> {
     len: usize,
     summary: S,
-    pub(crate) body: Body<K, V, S>,
+    pub(crate) body: Body<K, V, S, H>,
 }
 
 #[derive(Clone, Debug)]
-pub(crate) enum Body<K, V, S> {
+pub(crate) enum Body<K, V, S, H> {
     Leaf(Vec<(K, V)>),
-    Branch(Vec<Child<K, V, S>>),
+    Branch(Vec<Child<K, V, S, H>>),
 }
 
-/// A child and the least key below it.
-#[derive(Clone, Debug)]
-pub(crate) struct Child<K, V, S> {
-    pub(crate) first: K,
-    pub(crate) node: Arc<Node<K, V, S>>,
+/// What a node holds, for a store to encode.
+#[derive(Debug)]
+pub enum NodeBody<'a, K, V, S, H> {
+    /// Entries in strictly ascending key order.
+    Leaf(&'a [(K, V)]),
+    /// Children in strictly ascending first-key order.
+    Branch(&'a [Child<K, V, S, H>]),
 }
 
-impl<K, V, S> Node<K, V, S> {
+impl<K, V, S, H> Node<K, V, S, H> {
     /// How many entries lie below this node.
     pub fn len(&self) -> usize {
         self.len
@@ -41,24 +51,68 @@ impl<K, V, S> Node<K, V, S> {
         &self.summary
     }
 
+    pub fn body(&self) -> NodeBody<'_, K, V, S, H> {
+        match &self.body {
+            Body::Leaf(entries) => NodeBody::Leaf(entries),
+            Body::Branch(children) => NodeBody::Branch(children),
+        }
+    }
+
     /// Entries of a leaf, children of a branch.
     pub(crate) fn width(&self) -> usize {
+        self.body.len()
+    }
+
+    /// The link to child `at` of a branch.
+    pub(crate) fn child_link(&self, at: usize) -> &Link<K, V, S, H> {
         match &self.body {
-            Body::Leaf(entries) => entries.len(),
-            Body::Branch(children) => children.len(),
+            Body::Branch(children) => &children[at].link,
+            Body::Leaf(_) => unreachable!("only a branch has children"),
         }
     }
 
     pub(crate) fn first_key(&self) -> Option<&K> {
         match &self.body {
             Body::Leaf(entries) => entries.first().map(|(key, _)| key),
-            Body::Branch(children) => children.first().map(|child| &child.first),
+            Body::Branch(children) => children.first().map(Child::first),
         }
     }
 }
 
-impl<K, V, S: Summary<K, V>> Node<K, V, S> {
-    pub(crate) fn new(body: Body<K, V, S>) -> Self {
+impl<K: Ord, V, S: Summary<K, V>, H> Node<K, V, S, H> {
+    /// A leaf decoded from a page: refused unless it holds 1 to 32 entries
+    /// in strictly ascending key order.
+    pub fn leaf(entries: Vec<(K, V)>) -> Result<Self, Error> {
+        let ascending = entries.windows(2).all(|pair| pair[0].0 < pair[1].0);
+        if !node_width_admitted(entries.len()) || !ascending {
+            return Err(Error::MalformedNode);
+        }
+        Ok(Self::new(Body::Leaf(entries)))
+    }
+
+    /// A branch decoded from a page: refused unless it links 1 to 32
+    /// non-empty children in strictly ascending first-key order whose
+    /// lengths sum without overflow. Child summaries are trusted as stored;
+    /// the store's page integrity vouches for them.
+    pub fn branch(children: Vec<Child<K, V, S, H>>) -> Result<Self, Error> {
+        let ascending = children
+            .windows(2)
+            .all(|pair| pair[0].first() < pair[1].first());
+        let total = children
+            .iter()
+            .try_fold(0usize, |total, child| match child.len() {
+                0 => None,
+                len => total.checked_add(len),
+            });
+        if !node_width_admitted(children.len()) || !ascending || total.is_none() {
+            return Err(Error::MalformedNode);
+        }
+        Ok(Self::new(Body::Branch(children)))
+    }
+}
+
+impl<K, V, S: Summary<K, V>, H> Node<K, V, S, H> {
+    pub(crate) fn new(body: Body<K, V, S, H>) -> Self {
         let mut node = Self {
             len: 0,
             summary: S::empty(),
@@ -68,7 +122,8 @@ impl<K, V, S: Summary<K, V>> Node<K, V, S> {
         node
     }
 
-    /// Recomputes the count and summary from the body.
+    /// Recomputes the count and summary from the body; a branch reads only
+    /// its children's cached lengths and summaries.
     pub(crate) fn refresh(&mut self) {
         let (len, summary) = match &self.body {
             Body::Leaf(entries) => entries
@@ -76,20 +131,18 @@ impl<K, V, S: Summary<K, V>> Node<K, V, S> {
                 .fold((0, S::empty()), |(len, summary), (key, value)| {
                     (len + 1, summary.combine(&S::entry(key, value)))
                 }),
-            Body::Branch(children) => {
-                children
-                    .iter()
-                    .fold((0, S::empty()), |(len, summary), child| {
-                        (len + child.node.len, summary.combine(&child.node.summary))
-                    })
-            }
+            Body::Branch(children) => children
+                .iter()
+                .fold((0, S::empty()), |(len, summary), child| {
+                    (len + child.len(), summary.combine(child.summary()))
+                }),
         };
         self.len = len;
         self.summary = summary;
     }
 }
 
-impl<K, V, S> Body<K, V, S> {
+impl<K, V, S, H> Body<K, V, S, H> {
     pub(crate) fn len(&self) -> usize {
         match self {
             Self::Leaf(entries) => entries.len(),
@@ -111,28 +164,5 @@ impl<K, V, S> Body<K, V, S> {
             }
             _ => unreachable!("nodes on one level are all leaves or all branches"),
         }
-    }
-}
-
-/// The allocation authority for tree nodes: every node a tree builds or
-/// copies is handed to its store, which returns the shared handle the tree
-/// links to. A store must return a handle nothing else holds yet.
-pub trait NodeStore<K, V, S> {
-    fn store(&self, node: Node<K, V, S>) -> Arc<Node<K, V, S>>;
-}
-
-/// Nodes on the heap.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct HeapNodeStore;
-
-impl HeapNodeStore {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
-impl<K, V, S> NodeStore<K, V, S> for HeapNodeStore {
-    fn store(&self, node: Node<K, V, S>) -> Arc<Node<K, V, S>> {
-        Arc::new(node)
     }
 }

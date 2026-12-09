@@ -260,7 +260,7 @@ where
         let stamp = self.revision;
         let mut edits = Vec::new();
         for (key, fate) in fates {
-            let existing = self.sources[source].rows.get(&key);
+            let Ok(existing) = self.sources[source].rows.get(&key);
             let (written, presence_changed) = match (existing, fate.value) {
                 (None, None) => continue,
                 (Some(_), None) => {
@@ -286,7 +286,8 @@ where
             };
             self.seed_readers(source, &key, written, presence_changed, seeds);
         }
-        self.sources[source].rows.edit_batch(edits);
+        let Ok(rows) = self.sources[source].rows.edit_batch(edits);
+        self.sources[source].rows = rows;
     }
 
     /// The nodes whose reads of `key` a write may invalidate: readers that
@@ -304,7 +305,7 @@ where
         if let Some(readers) = source.readers.get(key) {
             readers.visit(written, presence_changed, |node| seeds.push(node));
         }
-        source.ranges.stab(key, |(node, _), _, _| seeds.push(*node));
+        let Ok(_entered) = source.ranges.stab(key, |(node, _), _, _| seeds.push(*node));
     }
 
     /// Takes every wake due by the clock.

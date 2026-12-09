@@ -71,7 +71,8 @@ impl ClosureIndex {
 
     /// Whether a path of one or more edges leads from `from` to `to`.
     pub fn reaches(&self, from: EntityId, to: EntityId) -> bool {
-        self.forward.get(&(from, to)).is_some()
+        let Ok(found) = self.forward.get(&(from, to));
+        found.is_some()
     }
 
     /// Every entity `from` reaches, ascending.
@@ -86,7 +87,8 @@ impl ClosureIndex {
 
     /// How many times the edge `from -> to` is present.
     pub fn edge_multiplicity(&self, from: EntityId, to: EntityId) -> u32 {
-        self.edges.get(&(from, to)).copied().unwrap_or(0)
+        let Ok(count) = self.edges.get(&(from, to));
+        count.map_or(0, |count| *count)
     }
 
     /// Distinct edges present.
@@ -105,7 +107,7 @@ impl ClosureIndex {
 
     /// Every reachable pair, in ascending `(from, to)` order.
     pub fn pairs(&self) -> impl Iterator<Item = (EntityId, EntityId)> + '_ {
-        self.forward.iter().map(|(pair, ())| *pair)
+        self.forward.iter().map(|Ok((pair, ()))| pair)
     }
 
     /// Replaces the edge set with `edges` and the closure with theirs.
@@ -115,18 +117,17 @@ impl ClosureIndex {
             let count = counts.entry(edge).or_default();
             *count = count.saturating_add(1);
         }
-        self.edges = PTree::new(HeapNodeStore::new());
-        self.edges.edit_batch(
-            counts
-                .into_iter()
-                .map(|(edge, count)| Edit::Put(edge, count)),
-        );
+        let fresh = counts
+            .into_iter()
+            .map(|(edge, count)| Edit::Put(edge, count));
+        let Ok(edges) = PTree::new(HeapNodeStore::new()).edit_batch(fresh);
+        self.edges = edges;
         self.rebuild();
     }
 
     /// Recomputes the whole closure from the edges.
     pub(crate) fn rebuild(&mut self) {
-        let mut sources: Vec<EntityId> = self.edges.iter().map(|((from, _), _)| *from).collect();
+        let mut sources: Vec<EntityId> = self.edges.iter().map(|Ok(((from, _), _))| from).collect();
         sources.dedup();
         let mut forward = Vec::new();
         let mut backward = Vec::new();
@@ -136,10 +137,9 @@ impl ClosureIndex {
                 backward.push(Edit::Put((target, source), ()));
             }
         }
-        self.forward = PTree::new(HeapNodeStore::new());
-        self.backward = PTree::new(HeapNodeStore::new());
-        self.forward.edit_batch(forward);
-        self.backward.edit_batch(backward);
+        let Ok(forward) = PTree::new(HeapNodeStore::new()).edit_batch(forward);
+        let Ok(backward) = PTree::new(HeapNodeStore::new()).edit_batch(backward);
+        (self.forward, self.backward) = (forward, backward);
         self.debug_assert_structure();
     }
 
@@ -170,13 +170,11 @@ impl ClosureIndex {
             self.backward.len(),
             "closure mirrors differ in size"
         );
-        for (&(from, to), ()) in self.forward.iter() {
-            assert!(
-                self.backward.get(&(to, from)).is_some(),
-                "pair {from:?} -> {to:?} has no mirror"
-            );
+        for Ok(((from, to), ())) in self.forward.iter() {
+            let Ok(mirror) = self.backward.get(&(to, from));
+            assert!(mirror.is_some(), "pair {from:?} -> {to:?} has no mirror");
         }
-        for (&(from, to), &count) in self.edges.iter() {
+        for Ok(((from, to), count)) in self.edges.iter() {
             assert!(
                 count > 0,
                 "edge {from:?} -> {to:?} is kept with no occurrence"
@@ -201,7 +199,7 @@ pub(crate) fn successors<V: Clone, S: Summary<Pair, V>>(
     from: EntityId,
 ) -> Vec<EntityId> {
     let mut found = Vec::new();
-    tree.visit(
+    let Ok(_entered) = tree.visit(
         (from, FIRST)..=(from, LAST),
         |_| true,
         |(_, to), _| found.push(*to),

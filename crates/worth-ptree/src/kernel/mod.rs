@@ -13,6 +13,10 @@
     clippy::manual_is_multiple_of,
     reason = "the verifier reasons about the remainder"
 )]
+#![allow(
+    clippy::manual_range_contains,
+    reason = "the verifier reasons about the two comparisons"
+)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -292,6 +296,17 @@ verus_loop_fn! {
             }
         }
         ceiling
+    }
+}
+
+verus_fn! {
+    /// Whether a node decoded from a page has a width some node of a tree
+    /// can have: at least one item and at most [`MAX_WIDTH`]. Every node
+    /// a flush persists has one, the root included.
+    pub fn node_width_admitted(width: usize) -> (admitted: bool);
+    ensures { admitted == (1 <= width && width <= MAX_WIDTH), }
+    body {
+        1 <= width && width <= MAX_WIDTH
     }
 }
 

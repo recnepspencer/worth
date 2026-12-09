@@ -145,7 +145,7 @@ fn row_reader_wakes_only_for_written_aspects_and_presence_changes() {
     assert_eq!(graph.aspect(SchemaAspectId::new(1)).expect("aspect"), name);
     let reader = graph
         .add(FreshNode::new(move |reads| {
-            Ok(reads.row(rows, &5, name)?.copied().unwrap_or(-1))
+            Ok(reads.row(rows, &5, name)?.unwrap_or(-1))
         }))
         .expect("reader");
     let mut batch = Batch::new();
@@ -209,7 +209,7 @@ fn aspect_write_visits_only_that_aspects_readers_among_a_thousand() {
     let mut pricers = Vec::new();
     for reader in 0..1000 {
         let aspect = if reader % 20 == 0 { price } else { label };
-        let node = FreshNode::new(move |reads| Ok(*reads.row(rows, &7, aspect)?.unwrap_or(&0)));
+        let node = FreshNode::new(move |reads| Ok(reads.row(rows, &7, aspect)?.unwrap_or(0)));
         let node = graph.add(node).expect("reader");
         if aspect == price {
             pricers.push(node);

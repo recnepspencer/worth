@@ -99,9 +99,9 @@ impl<'g, K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Reads
         source: SourceId,
         key: &K,
         aspects: AspectMask,
-    ) -> Result<Option<&'g V>, Pending> {
+    ) -> Result<Option<V>, Pending> {
         let rows = &self.source(source)?.rows;
-        let row = rows.get(key);
+        let Ok(row) = rows.get(key);
         self.deps.push(Dep::Row {
             source: source.index(),
             key: key.clone(),
@@ -109,7 +109,7 @@ impl<'g, K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Reads
             read_at: self.graph.revision,
             present: row.is_some(),
         });
-        Ok(row.map(|row| &row.value))
+        Ok(row.map(|row| row.value.clone()))
     }
 
     /// Calls `each` for every row in `range`, in key order, recording one
@@ -122,8 +122,8 @@ impl<'g, K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Reads
     ) -> Result<u64, Pending> {
         let rows = &self.source(source)?.rows;
         let (low, high) = range.into_inner();
-        let seen = rows.range_summary(low..=high);
-        rows.visit(low..=high, |_| true, |key, row| each(key, &row.value));
+        let Ok(seen) = rows.range_summary(low..=high);
+        let Ok(_entered) = rows.visit(low..=high, |_| true, |key, row| each(key, &row.value));
         self.deps.push(Dep::Range {
             source: source.index(),
             low: low.clone(),

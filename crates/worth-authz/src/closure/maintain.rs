@@ -25,9 +25,11 @@ impl ClosureIndex {
             rederived_sources: 0,
             rebuilt: false,
         };
-        self.edges.edit_batch(plan.retained_edits());
+        let Ok(edges) = self.edges.edit_batch(plan.retained_edits());
+        self.edges = edges;
         if affected.len() > self.rederive_budget {
-            self.edges.edit_batch(plan.fresh_edits());
+            let Ok(edges) = self.edges.edit_batch(plan.fresh_edits());
+            self.edges = edges;
             self.rebuild();
             update.rebuilt = true;
             return Ok(update);
@@ -37,7 +39,8 @@ impl ClosureIndex {
         }
         update.rederived_sources = affected.len();
         for &((from, to), count) in &plan.fresh {
-            self.edges.insert((from, to), count);
+            let Ok(edges) = self.edges.insert((from, to), count);
+            self.edges = edges;
             self.close_over_edge(from, to);
         }
         self.debug_assert_structure();
@@ -64,16 +67,15 @@ impl ClosureIndex {
         let lost = before.difference(&now).map(|&target| (target, false));
         let gained = now.difference(&before).map(|&target| (target, true));
         let changes: Vec<(EntityId, bool)> = lost.chain(gained).collect();
-        self.forward.edit_batch(
-            changes
-                .iter()
-                .map(|&(target, present)| edit((source, target), present)),
-        );
-        self.backward.edit_batch(
-            changes
-                .iter()
-                .map(|&(target, present)| edit((target, source), present)),
-        );
+        let forward = changes
+            .iter()
+            .map(|&(target, present)| edit((source, target), present));
+        let backward = changes
+            .iter()
+            .map(|&(target, present)| edit((target, source), present));
+        let Ok(forward) = self.forward.edit_batch(forward);
+        let Ok(backward) = self.backward.edit_batch(backward);
+        (self.forward, self.backward) = (forward, backward);
     }
 
     /// Closes the index over a new edge `from -> to`: everything reaching
@@ -94,10 +96,13 @@ impl ClosureIndex {
                 .iter()
                 .flat_map(|&source| targets.iter().map(move |&target| (source, target)))
         };
-        self.forward
+        let Ok(forward) = self
+            .forward
             .edit_batch(pairs().map(|pair| Edit::Put(pair, ())));
-        self.backward
+        let Ok(backward) = self
+            .backward
             .edit_batch(pairs().map(|(source, target)| Edit::Put((target, source), ())));
+        (self.forward, self.backward) = (forward, backward);
     }
 }
 

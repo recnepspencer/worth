@@ -163,10 +163,10 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Observed<
                 source: *source,
                 key: key.clone(),
                 aspects: *aspects,
-                value: graph.sources[*source]
-                    .rows
-                    .get(key)
-                    .map(|row| row.value.clone()),
+                value: {
+                    let Ok(row) = graph.sources[*source].rows.get(key);
+                    row.map(|row| row.value.clone())
+                },
             },
             Dep::Range { .. } => return None,
         })
@@ -184,10 +184,10 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Observed<
             }
             Self::Row {
                 source, key, value, ..
-            } => graph
-                .sources
-                .get(*source)
-                .is_some_and(|rows| rows.rows.get(key).map(|row| &row.value) == value.as_ref()),
+            } => graph.sources.get(*source).is_some_and(|rows| {
+                let Ok(row) = rows.rows.get(key);
+                row.as_deref().map(|row| &row.value) == value.as_ref()
+            }),
         }
     }
 

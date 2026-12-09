@@ -15,11 +15,13 @@ fn document_frequency_and_documents_match_an_inverted_map() {
         for term in &terms {
             oracle.entry(*term).or_default().insert(document);
         }
-        postings.add(document, terms);
+        let Ok(added) = postings.add(document, terms);
+        postings = added;
     }
     for document in (0..1_500).step_by(7) {
         let terms: Vec<u64> = (0..60).collect();
-        postings.remove(document, terms);
+        let Ok(removed) = postings.remove(document, terms);
+        postings = removed;
         oracle.values_mut().for_each(|documents| {
             documents.remove(&document);
         });
@@ -28,12 +30,10 @@ fn document_frequency_and_documents_match_an_inverted_map() {
         let expected = oracle.get(&term).cloned().unwrap_or_default();
         assert_eq!(
             postings.document_frequency(&term),
-            expected.len() as u64,
+            Ok(expected.len() as u64),
             "term {term}"
         );
-        assert!(
-            postings.documents(&term).iter().eq(expected.iter()),
-            "term {term}"
-        );
+        let Ok(documents) = postings.documents(&term);
+        assert!(documents.iter().eq(expected.iter()), "term {term}");
     }
 }

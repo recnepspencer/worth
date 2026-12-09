@@ -17,17 +17,22 @@ fn oracle_summary<'a>(rows: impl Iterator<Item = (&'a u32, &'a Stamp)>) -> (u64,
 
 fn assert_matches(tree: &Rows, oracle: &BTreeMap<u32, Stamp>) {
     assert_eq!(tree.len(), oracle.len());
-    assert!(tree.iter().eq(oracle.iter()), "entries in key order");
+    assert!(
+        tree.iter()
+            .map(|Ok((key, value))| (key, value))
+            .eq(oracle.iter().map(|(key, value)| (*key, *value))),
+        "entries in key order"
+    );
     let whole = tree.summary();
     assert_eq!(
         (whole.count(), whole.max_stamp()),
         oracle_summary(oracle.iter())
     );
     let bits = usize::BITS - tree.len().leading_zeros();
+    let Ok(height) = tree.height();
     assert!(
-        tree.height() <= bits as usize,
-        "height {} for {} rows",
-        tree.height(),
+        height <= bits as usize,
+        "height {height} for {} rows",
         tree.len()
     );
 }
@@ -36,19 +41,23 @@ fn assert_ranges(tree: &Rows, oracle: &BTreeMap<u32, Stamp>, seed: &mut Seed, sp
     for _ in 0..200 {
         let (a, b) = (seed.below(span) as u32, seed.below(span) as u32);
         let (low, high) = (a.min(b), a.max(b));
-        let summary = tree.range_summary(&low..=&high);
+        let Ok(summary) = tree.range_summary(&low..=&high);
         assert_eq!(
             (summary.count(), summary.max_stamp()),
             oracle_summary(oracle.range(low..=high)),
             "{low}..={high}"
         );
         let mut visited = Vec::new();
-        tree.visit(low..=high, |_| true, |key, _| visited.push(*key));
+        let Ok(_entered) = tree.visit(low..=high, |_| true, |key, _| visited.push(*key));
         assert!(visited
             .iter()
             .eq(oracle.range(low..=high).map(|(key, _)| key)));
     }
-    assert_eq!(tree.range_summary(&9..=&3).count(), 0, "an empty range");
+    assert_eq!(
+        tree.range_summary(&9..=&3).map(|summary| summary.count()),
+        Ok(0),
+        "an empty range"
+    );
 }
 
 fn sized(rows: u64) {
@@ -71,12 +80,20 @@ fn sized(rows: u64) {
                 Edit::Remove(key) => oracle.remove(key),
             };
         }
-        tree.edit_batch(edits);
+        let Ok(edited) = tree.edit_batch(edits);
+        tree = edited;
         assert_matches(&tree, &oracle);
         for (key, value) in oracle.iter().take(50) {
-            assert_eq!(tree.get(key), Some(value));
+            assert_eq!(
+                tree.get(key).map(|found| found.map(|value| *value)),
+                Ok(Some(*value))
+            );
         }
-        assert_eq!(tree.get(&(rows as u32 * 2 + 1)), None);
+        assert_eq!(
+            tree.get(&(rows as u32 * 2 + 1))
+                .map(|found| found.is_none()),
+            Ok(true)
+        );
     }
     assert_ranges(&tree, &oracle, &mut seed, rows * 2);
 }
@@ -93,11 +110,11 @@ fn five_thousand_rows_match_a_full_scan() {
 
 #[test]
 fn removing_every_entry_leaves_an_empty_tree() {
-    let mut tree = Rows::new(HeapNodeStore::new());
-    tree.edit_batch((0..3_000).map(|key| Edit::Put(key, stamp(1))));
-    tree.edit_batch((0..3_000).rev().map(Edit::Remove));
+    let Ok(tree) =
+        Rows::new(HeapNodeStore::new()).edit_batch((0..3_000).map(|key| Edit::Put(key, stamp(1))));
+    let Ok(tree) = tree.edit_batch((0..3_000).rev().map(Edit::Remove));
     assert!(tree.is_empty());
-    assert_eq!((tree.height(), tree.summary().count()), (0, 0));
+    assert_eq!((tree.height(), tree.summary().count()), (Ok(0), 0));
 }
 
 proptest! {
@@ -125,7 +142,8 @@ proptest! {
                     Edit::Remove(key) => oracle.remove(key),
                 };
             }
-            tree.edit_batch(edits);
+            let Ok(edited) = tree.edit_batch(edits);
+            tree = edited;
             assert_matches(&tree, &oracle);
             assert_matches(&before, &frozen);
         }

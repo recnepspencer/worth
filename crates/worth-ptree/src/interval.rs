@@ -1,9 +1,33 @@
 //! Inverse predicates: stored intervals, found by the points they contain.
 
 use crate::error::Error;
-use crate::node::{HeapNodeStore, NodeStore};
+use crate::store::{HeapNodeStore, NodeStore};
 use crate::summary::Summary;
 use crate::tree::PTree;
+
+/// A closed interval `lower..=upper` with `lower <= upper`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Interval<B> {
+    lower: B,
+    upper: B,
+}
+
+impl<B: Ord> Interval<B> {
+    pub fn new(lower: B, upper: B) -> Result<Self, Error> {
+        if lower > upper {
+            return Err(Error::InvertedInterval);
+        }
+        Ok(Self { lower, upper })
+    }
+
+    pub fn lower(&self) -> &B {
+        &self.lower
+    }
+
+    pub fn upper(&self) -> &B {
+        &self.upper
+    }
+}
 
 /// The interval count, least lower bound and greatest upper bound below a
 /// node, so a stabbing query skips every subtree that cannot contain a point.
@@ -15,6 +39,16 @@ pub struct IntervalSummary<B> {
 }
 
 impl<B: Clone> IntervalSummary<B> {
+    /// A summary decoded from a page: `count` intervals between `lowest`
+    /// and `highest`.
+    pub fn new(count: u64, lowest: Option<B>, highest: Option<B>) -> Self {
+        Self {
+            count,
+            lowest,
+            highest,
+        }
+    }
+
     pub fn count(&self) -> u64 {
         self.count
     }
@@ -72,10 +106,13 @@ impl<B: Ord + Clone, Id> Summary<(B, Id), B> for IntervalSummary<B> {
     }
 }
 
-/// Closed intervals `lower..=upper` by identity, for the predicates a
-/// changed value satisfies.
+/// Closed intervals by identity, for the predicates a changed value
+/// satisfies. Each is keyed by its lower bound and identity.
 #[derive(Clone, Debug)]
-pub struct IntervalIndex<B, Id, N = HeapNodeStore> {
+pub struct IntervalIndex<B, Id, N = HeapNodeStore>
+where
+    N: NodeStore<(B, Id), B, IntervalSummary<B>>,
+{
     tree: PTree<(B, Id), B, IntervalSummary<B>, N>,
 }
 
@@ -83,12 +120,21 @@ impl<B, Id, N> IntervalIndex<B, Id, N>
 where
     B: Ord + Clone,
     Id: Ord + Clone,
-    N: NodeStore<(B, Id), B, IntervalSummary<B>>,
+    N: NodeStore<(B, Id), B, IntervalSummary<B>> + Clone,
 {
     pub fn new(store: N) -> Self {
-        Self {
-            tree: PTree::new(store),
-        }
+        Self::from_tree(PTree::new(store))
+    }
+
+    /// The index whose intervals `tree` holds, such as one reopened with
+    /// [`PTree::from_cold_root`].
+    pub fn from_tree(tree: PTree<(B, Id), B, IntervalSummary<B>, N>) -> Self {
+        Self { tree }
+    }
+
+    /// The tree underneath, for its summary and root handle.
+    pub fn tree(&self) -> &PTree<(B, Id), B, IntervalSummary<B>, N> {
+        &self.tree
     }
 
     pub fn len(&self) -> usize {
@@ -99,22 +145,24 @@ where
         self.tree.is_empty()
     }
 
-    pub fn insert(&mut self, id: Id, lower: B, upper: B) -> Result<(), Error> {
-        if lower > upper {
-            return Err(Error::InvertedInterval);
-        }
-        self.tree.insert((lower, id), upper);
-        Ok(())
+    pub fn insert(&self, id: Id, interval: Interval<B>) -> Result<Self, N::Error> {
+        let Interval { lower, upper } = interval;
+        self.tree.insert((lower, id), upper).map(Self::from_tree)
     }
 
-    /// Removes the interval `id` registered with `lower`.
-    pub fn remove(&mut self, id: Id, lower: B) {
-        self.tree.remove(&(lower, id));
+    /// The index without the interval `id` registered with `lower`.
+    pub fn remove(&self, id: Id, lower: B) -> Result<Self, N::Error> {
+        self.tree.remove(&(lower, id)).map(Self::from_tree)
+    }
+
+    /// The index with its unpersisted nodes persisted; see [`PTree::flush`].
+    pub fn flush(&self) -> Result<Self, N::Error> {
+        self.tree.flush().map(Self::from_tree)
     }
 
     /// Calls `each` for every interval containing `point`. Returns the nodes
     /// entered.
-    pub fn stab(&self, point: &B, mut each: impl FnMut(&Id, &B, &B)) -> usize {
+    pub fn stab(&self, point: &B, mut each: impl FnMut(&Id, &B, &B)) -> Result<usize, N::Error> {
         self.tree.visit(
             ..,
             |summary| summary.may_contain(point),

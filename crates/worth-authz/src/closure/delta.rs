@@ -97,7 +97,8 @@ impl EdgePlan {
             fresh: Vec::new(),
         };
         for ((from, to), change) in net {
-            let before = i64::from(edges.get(&(from, to)).copied().unwrap_or(0));
+            let Ok(present) = edges.get(&(from, to));
+            let before = i64::from(present.map_or(0, |count| *count));
             let after = before + change;
             if after < 0 {
                 return Err(Error::UnknownEdge { from, to });

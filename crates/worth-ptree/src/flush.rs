@@ -1,0 +1,74 @@
+//! The checkpoint pass: persist every node built since the last flush,
+//! children before parents, and never visit what is already persisted.
+
+use crate::child::{Child, Link};
+use crate::node::{Body, Node};
+use crate::store::NodeStore;
+use crate::summary::Summary;
+use crate::tree::{PTree, Root};
+
+impl<K, V, S, N> PTree<K, V, S, N>
+where
+    K: Ord + Clone,
+    V: Clone,
+    S: Summary<K, V>,
+    N: NodeStore<K, V, S> + Clone,
+{
+    /// The same tree with every resident node persisted, bottom-up, so its
+    /// root and every link below it are store handles. Subtrees already
+    /// persisted are neither loaded nor visited, so a flush costs one
+    /// `persist` per node built since the last flush. A persist failure
+    /// leaves `self` as it was; nodes persisted before it are unreachable
+    /// from any tree.
+    pub fn flush(&self) -> Result<Self, N::Error> {
+        let root = match &self.root {
+            Some(root) => Some(Root {
+                len: root.len,
+                summary: root.summary.clone(),
+                link: Link::Cold(persisted(&root.link, &self.store)?),
+            }),
+            None => None,
+        };
+        Ok(Self {
+            root,
+            store: self.store.clone(),
+        })
+    }
+}
+
+/// The handle `link` is persisted behind, persisting it and its resident
+/// descendants first if it is resident.
+fn persisted<K, V, S, N>(link: &Link<K, V, S, N::Handle>, store: &N) -> Result<N::Handle, N::Error>
+where
+    K: Clone,
+    V: Clone,
+    S: Summary<K, V>,
+    N: NodeStore<K, V, S>,
+{
+    let node = match link {
+        Link::Cold(handle) => return Ok(handle.clone()),
+        Link::Resident(node) => node,
+    };
+    match &node.body {
+        Body::Branch(children)
+            if children
+                .iter()
+                .any(|child| matches!(child.link, Link::Resident(_))) =>
+        {
+            let children = children
+                .iter()
+                .map(|child| {
+                    let handle = persisted(&child.link, store)?;
+                    Ok(Child::cold(
+                        child.first().clone(),
+                        child.len(),
+                        child.summary().clone(),
+                        handle,
+                    ))
+                })
+                .collect::<Result<Vec<_>, N::Error>>()?;
+            store.persist(&Node::new(Body::Branch(children)))
+        }
+        _ => store.persist(node),
+    }
+}

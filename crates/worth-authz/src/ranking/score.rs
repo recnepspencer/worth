@@ -66,7 +66,7 @@ impl ScopedCorpus {
             total_length: 0,
             candidates: BTreeMap::new(),
         };
-        for (&scope, _) in self.scopes.iter() {
+        for Ok((scope, _)) in self.scopes.iter() {
             match disclosure.partition_access(scope, self.needs) {
                 PartitionAccess::Whole => self.fold_whole_partition(scope, &mut visible),
                 PartitionAccess::PerRow => {
@@ -81,7 +81,7 @@ impl ScopedCorpus {
     /// A wholly visible partition: its maintained summaries are exactly its
     /// visible statistics.
     fn fold_whole_partition(&self, scope: ScopeKey, visible: &mut VisibleCorpus<'_>) {
-        let stats = self
+        let Ok(stats) = self
             .documents
             .range_summary(&(scope, FIRST)..=&(scope, LAST));
         visible.documents += stats.documents;
@@ -91,17 +91,16 @@ impl ScopedCorpus {
                 (scope, term.to_owned(), FIRST),
                 (scope, term.to_owned(), LAST),
             );
-            visible.document_frequency[at] += self.postings.range_summary(&low..=&high).get();
+            let Ok(frequency) = self.postings.range_summary(&low..=&high);
+            visible.document_frequency[at] += frequency.get();
             let candidates = &mut visible.candidates;
             let term_count = visible.document_frequency.len();
-            self.postings.visit(
+            let Ok(_entered) = self.postings.visit(
                 low..=high,
                 |_| true,
                 |(_, _, entity), &frequency| {
-                    let length = self
-                        .documents
-                        .get(&(scope, *entity))
-                        .map_or(0, |entry| entry.length);
+                    let Ok(entry) = self.documents.get(&(scope, *entity));
+                    let length = entry.map_or(0, |entry| entry.length);
                     let row = RowRef::new(*entity, scope);
                     let candidate = candidates
                         .entry(row)
@@ -121,7 +120,7 @@ impl ScopedCorpus {
         visible: &mut VisibleCorpus<'_>,
     ) -> Result<(), Error> {
         let mut members: Vec<EntityId> = Vec::new();
-        self.documents.visit(
+        let Ok(_entered) = self.documents.visit(
             (scope, FIRST)..=(scope, LAST),
             |_| true,
             |(_, entity), _| members.push(*entity),
@@ -131,7 +130,7 @@ impl ScopedCorpus {
             if !disclosure.rights(row)?.covers(self.needs) {
                 continue;
             }
-            let Some(entry) = self.documents.get(&(scope, entity)) else {
+            let Ok(Some(entry)) = self.documents.get(&(scope, entity)) else {
                 continue;
             };
             visible.documents += 1;

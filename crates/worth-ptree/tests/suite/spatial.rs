@@ -12,13 +12,15 @@ fn a_giant_face_beside_tiny_fillets_answers_like_a_scan() {
     let mut index = SpatialIndex::new(HeapNodeStore::new());
     let mut boxes = Vec::new();
     let face = aabb([-500_000, -500_000, 0], [500_000, 500_000, 10]);
-    index.insert(0u32, face);
+    let Ok(placed) = index.insert(0u32, face);
+    index = placed;
     boxes.push((0u32, face));
     let mut seed = Seed(0xf111e7);
     for id in 1..=2_000u32 {
         let corner = [0, 1, 2].map(|_| 100_000 + seed.below(20_000) as i64);
         let fillet = aabb(corner, corner.map(|at| at + 1 + seed.below(40) as i64));
-        index.insert(id, fillet);
+        let Ok(placed) = index.insert(id, fillet);
+        index = placed;
         boxes.push((id, fillet));
     }
     let queries = [
@@ -30,7 +32,8 @@ fn a_giant_face_beside_tiny_fillets_answers_like_a_scan() {
     let mut visits = Vec::new();
     for query in &queries {
         let mut found = Vec::new();
-        visits.push(index.query(query, |id, _| found.push(*id)));
+        let Ok(entered) = index.query(query, |id, _| found.push(*id));
+        visits.push(entered);
         found.sort_unstable();
         let expected: Vec<u32> = boxes
             .iter()
@@ -39,7 +42,7 @@ fn a_giant_face_beside_tiny_fillets_answers_like_a_scan() {
             .collect();
         assert_eq!(found, expected, "{query:?}");
     }
-    let height = index.tree().height();
+    let Ok(height) = index.tree().height();
     assert!(
         visits[0] <= 2 * height,
         "a query on the face alone visits {}",
@@ -51,13 +54,12 @@ fn a_giant_face_beside_tiny_fillets_answers_like_a_scan() {
 
 #[test]
 fn removing_a_box_needs_its_identity_and_box() {
-    let mut index = SpatialIndex::new(HeapNodeStore::new());
     let small = aabb([0, 0, 0], [3, 3, 3]);
-    index.insert("a", small);
-    index.insert("b", aabb([0, 0, 0], [3_000, 3_000, 3_000]));
-    index.remove("a", &small);
+    let Ok(index) = SpatialIndex::new(HeapNodeStore::new()).insert("a", small);
+    let Ok(index) = index.insert("b", aabb([0, 0, 0], [3_000, 3_000, 3_000]));
+    let Ok(index) = index.remove("a", &small);
     let mut found = Vec::new();
-    index.query(&small, |id, _| found.push(*id));
+    let Ok(_entered) = index.query(&small, |id, _| found.push(*id));
     assert_eq!((found, index.len()), (vec!["b"], 1));
 }
 
