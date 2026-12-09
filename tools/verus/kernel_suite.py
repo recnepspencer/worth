@@ -32,6 +32,7 @@ KERNELS: dict[str, tuple[str, int]] = {
     "value_codec": ("crates/worth-value/src/codec/kernel/mod.rs", 15),
     "merge": ("crates/worth-merge/src/lib.rs", 217),
     "ptree_plan": ("crates/worth-ptree/src/kernel/mod.rs", 32),
+    "store": ("crates/worth-store/src/kernel/mod.rs", 55),
 }
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
@@ -87,6 +88,28 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "    body {\n        match (left, right) {\n            (Some(a), Some(b)) => Some(if a >= b { b } else { a }),"),
     ("ptree: entry counts wrap instead of saturating", "ptree_plan", "mod.rs",
      "left.saturating_add(right)", "left.wrapping_add(right)"),
+    ("store: CLOCK second lap evicts a pinned frame", "store", "clock_probe.rs",
+     "        if !entries[at].pinned {\n            return ClockProbe", "        if true {\n            return ClockProbe"),
+    ("store: CLOCK first lap evicts a pinned frame", "store", "clock_probe.rs",
+     "        if !entry.pinned {\n            if entry.referenced {", "        if true {\n            if entry.referenced {"),
+    ("store: slot reused while its writeback is in flight", "store", "generation_guard.rs",
+     "        if ranges_overlap(range, writes[i]) {", "        if false {"),
+    ("store: slot reused at a generation already seen", "store", "generation_guard.rs",
+     "entry.generation >= next {", "entry.generation > next {"),
+    ("store: slot reused before retirement completed", "store", "generation_guard.rs",
+     "let admits = matches!(barrier, ReuseBarrier::CompletedRetirement);", "let admits = true;"),
+    ("store: WAL segment holding a record past the cutoff retired", "store", "journal_chunks.rs",
+     "(firsts[count + 1] as u128) <= (cutoff as u128) + 1)", "(firsts[count + 1] as u128) <= (cutoff as u128) + 2)"),
+    ("store: WAL frame span runs past the bytes", "store", "wal_scan.rs",
+     "            && (payload as usize) <= total - at - FRAME_HEADER_BYTES\n", ""),
+    ("store: reclamation ignores a staging obligation", "store", "reclamation.rs",
+     "} else if !candidate_disjoint(candidate, obligations) {", "} else if false {"),
+    ("store: reclamation pass overruns its byte budget", "store", "reclamation.rs",
+     "            && next_bytes <= budget.max_bytes - selected_bytes\n", ""),
+    ("store: pin expires with a reader loan in flight", "store", "pin_transitions.rs",
+     "if entry.active_reader_loans == 0 && entry.live_child_pins == 0 {", "if entry.live_child_pins == 0 {"),
+    ("store: protecting pin forgotten", "store", "pin_table.rs",
+     "if !matches!(self.entries[idx].state, PinLifecycleState::Expired) {", "if false {"),
 ]
 
 

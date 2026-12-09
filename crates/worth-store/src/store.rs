@@ -1,0 +1,163 @@
+//! The open store: one home's WAL, pages and blobs on one media.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use worth_id::{CommitSeq, HomeId, RecoveryEpoch, Stamp};
+
+use crate::durability::mint;
+use crate::manifest::Manifest;
+use crate::recovery::{recover, Recovered};
+use crate::wal::{Need, WalLog, WalSettings, MAX_RECORD_BYTES};
+use crate::{
+    BlobStore, Commit, Durability, DurablyCommitted, Error, Lsn, Media, MediaCounterSnapshot,
+    PagedNodeStore, PendingCommit, Recovery, StoreConfig,
+};
+
+/// Numbers every open in this process, so a [`PendingCommit`] names the one
+/// open that issued it: two stores may share a home and an epoch (two copies
+/// of one home on different media), but never an open.
+static NEXT_OPEN: AtomicU64 = AtomicU64::new(1);
+
+/// One home's physical storage.
+///
+/// Opening a store recovers it (see [`Recovery`]); while it is open it holds
+/// the media's exclusive writer lock. Records are committed to the WAL at a
+/// chosen [`Durability`], tree pages live in the [`PagedNodeStore`] and
+/// large values in the [`BlobStore`]; [`Store::checkpoint`] persists the
+/// pages and lets the WAL before a cutoff go.
+pub struct Store {
+    pub(crate) media: Arc<dyn Media>,
+    pub(crate) home: HomeId,
+    pub(crate) epoch: RecoveryEpoch,
+    /// This open's number from `NEXT_OPEN`.
+    open: u64,
+    pub(crate) wal: WalLog,
+    pub(crate) pages: PagedNodeStore,
+    pub(crate) blobs: BlobStore,
+    pub(crate) manifest: Mutex<Manifest>,
+}
+
+impl Store {
+    /// Locks `media`, recovers it and opens the store.
+    pub fn open(
+        media: impl Media + 'static,
+        config: StoreConfig,
+    ) -> Result<(Self, Recovery), Error> {
+        Self::open_shared(Arc::new(media), config)
+    }
+
+    /// [`Store::open`] for media the caller keeps a handle to.
+    pub fn open_shared(
+        media: Arc<dyn Media>,
+        config: StoreConfig,
+    ) -> Result<(Self, Recovery), Error> {
+        config.validate()?;
+        let Recovered {
+            manifest,
+            tip,
+            table,
+            recovery,
+        } = recover(media.as_ref(), config.home)?;
+        let settings = WalSettings {
+            home: config.home,
+            epoch: manifest.epoch,
+            policy: config.group_commit,
+            segment_bytes: config.segment_bytes,
+            envelope: config.envelope,
+        };
+        let wal = WalLog::open(media.clone(), settings, tip);
+        let pages = PagedNodeStore::open(media.clone(), config.home, config.cache_pool(), table);
+        let blobs = BlobStore::open(media.clone(), manifest.epoch, config.lease_ttl_epochs)?;
+        let store = Self {
+            media,
+            home: config.home,
+            epoch: RecoveryEpoch::new(manifest.epoch),
+            open: NEXT_OPEN.fetch_add(1, Ordering::Relaxed),
+            wal,
+            pages,
+            blobs,
+            manifest: Mutex::new(manifest),
+        };
+        Ok((store, recovery))
+    }
+
+    /// Appends `record` to the WAL and returns once it is as durable as
+    /// `durability` promises: a [`DurablyCommitted`] proof when it already
+    /// survives power loss, otherwise a [`PendingCommit`].
+    pub fn commit<T>(
+        &self,
+        record: &[u8],
+        durability: Durability,
+        value: T,
+    ) -> Result<Commit<T>, Error> {
+        let (lsn, durable) = self.append(record, durability)?;
+        let stamp = Stamp::new(self.epoch, CommitSeq::new(lsn.get()));
+        Ok(if durable {
+            Commit::Durable(mint(value, lsn, stamp))
+        } else {
+            Commit::Pending(PendingCommit::new(value, lsn, stamp, self.open))
+        })
+    }
+
+    fn append(&self, record: &[u8], durability: Durability) -> Result<(Lsn, bool), Error> {
+        if record.len() > MAX_RECORD_BYTES {
+            return Err(Error::TooLarge {
+                bytes: record.len() as u64,
+                limit: MAX_RECORD_BYTES as u64,
+            });
+        }
+        let need = match durability {
+            Durability::StrictFullSync => Some(Need::Durable),
+            Durability::BarrierSync => Some(Need::Ordered),
+            Durability::CheckpointSync => Some(Need::Written),
+            Durability::MemoryOnly => None,
+        };
+        let lsn = self.wal.append(record, need)?;
+        Ok((Lsn::new(lsn), self.wal.reached(lsn, Need::Durable)))
+    }
+
+    /// Waits for a full sync covering `pending` and returns the proof.
+    /// Refuses a commit any other open issued, even one of the same home at
+    /// the same epoch.
+    pub fn make_durable<T>(&self, pending: PendingCommit<T>) -> Result<DurablyCommitted<T>, Error> {
+        if !pending.issued_by(self.open) {
+            return Err(Error::ForeignCommit);
+        }
+        self.wal.drive(pending.lsn().get(), Need::Durable)?;
+        Ok(pending.settle())
+    }
+
+    /// The LSN of the last record committed.
+    pub fn last_lsn(&self) -> Lsn {
+        Lsn::new(self.wal.last_lsn())
+    }
+
+    pub fn home(&self) -> HomeId {
+        self.home
+    }
+
+    /// The recovery epoch this open reserved.
+    pub fn epoch(&self) -> RecoveryEpoch {
+        self.epoch
+    }
+
+    pub fn pages(&self) -> &PagedNodeStore {
+        &self.pages
+    }
+
+    pub fn blobs(&self) -> &BlobStore {
+        &self.blobs
+    }
+
+    /// What the media has done so far.
+    pub fn media_counters(&self) -> MediaCounterSnapshot {
+        self.media.observer().snapshot()
+    }
+
+    pub(crate) fn manifest(&self) -> MutexGuard<'_, Manifest> {
+        self.manifest
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}

@@ -1,0 +1,184 @@
+//! `SharedCachePool`: the physical frame cache, shareable across homes.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use worth_id::HomeId;
+
+use crate::cache::shard::{FrameKey, Shard};
+use crate::{Error, StorageBudgetEnvelope, StorageRequest, StorageUsage};
+
+/// How many independently locked shards the cache has.
+pub const CACHE_SHARDS: usize = 16;
+
+/// The physical frame cache: 16 independently locked two-tier CLOCK shards
+/// holding page frames keyed by `(HomeId, page slot)`.
+///
+/// Every store gets a private pool by default. Pass one pool to many stores
+/// (`StoreConfig::with_cache_pool`) and a thousand tenant homes in one process
+/// share one memory budget instead of a thousand: frames of different homes
+/// never collide, and the envelope bounds them all.
+#[derive(Clone)]
+pub struct SharedCachePool {
+    inner: Arc<PoolInner>,
+}
+
+struct PoolInner {
+    envelope: StorageBudgetEnvelope,
+    shards: Vec<Mutex<Shard>>,
+    pinned: Mutex<u64>,
+}
+
+/// A snapshot of the cache's occupancy and behaviour.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CacheStats {
+    pub frames: usize,
+    pub resident_bytes: u64,
+    pub pinned_bytes: u64,
+    pub dirty_bytes: u64,
+    pub hits: u64,
+    pub misses: u64,
+    pub evictions: u64,
+    /// Admissions refused because a shard held no evictable frame.
+    pub saturations: u64,
+    /// The most probes any single admission spent.
+    pub max_probes: usize,
+    /// The most frames any shard held at the time of the snapshot.
+    pub max_shard_frames: usize,
+}
+
+impl SharedCachePool {
+    pub fn new(envelope: StorageBudgetEnvelope) -> Self {
+        let shards = (0..CACHE_SHARDS)
+            .map(|id| Mutex::new(Shard::new(id)))
+            .collect();
+        Self {
+            inner: Arc::new(PoolInner {
+                envelope,
+                shards,
+                pinned: Mutex::new(0),
+            }),
+        }
+    }
+
+    pub fn envelope(&self) -> StorageBudgetEnvelope {
+        self.inner.envelope
+    }
+
+    /// The shard a home's page slot lives in: a fixed FNV-1a mix of the
+    /// home and slot, so the placement never depends on process or thread
+    /// state.
+    pub fn shard_of(&self, home: HomeId, slot: u64) -> usize {
+        shard_index(home, slot)
+    }
+
+    pub fn stats(&self) -> CacheStats {
+        let mut stats = CacheStats {
+            pinned_bytes: *self.pinned(),
+            ..CacheStats::default()
+        };
+        for shard in &self.inner.shards {
+            let shard = lock(shard);
+            stats.frames += shard.len();
+            stats.resident_bytes += shard.resident;
+            stats.dirty_bytes += shard.dirty;
+            stats.hits += shard.counters.hits;
+            stats.misses += shard.counters.misses;
+            stats.evictions += shard.counters.evictions;
+            stats.saturations += shard.counters.saturations;
+            stats.max_probes = stats.max_probes.max(shard.counters.max_probes);
+            stats.max_shard_frames = stats.max_shard_frames.max(shard.len());
+        }
+        stats
+    }
+
+    fn pinned(&self) -> MutexGuard<'_, u64> {
+        lock(&self.inner.pinned)
+    }
+
+    fn shard(&self, key: FrameKey) -> MutexGuard<'_, Shard> {
+        lock(&self.inner.shards[shard_index(key.home, key.slot)])
+    }
+
+    pub(crate) fn lookup(&self, key: FrameKey, generation: u64) -> Option<Arc<[u8]>> {
+        self.shard(key).lookup(key, generation)
+    }
+
+    pub(crate) fn insert(
+        &self,
+        key: FrameKey,
+        generation: u64,
+        bytes: Arc<[u8]>,
+        dirty: bool,
+    ) -> Result<(), Error> {
+        let envelope = self.inner.envelope.for_shard();
+        self.shard(key)
+            .insert(&envelope, key, generation, bytes, dirty)
+    }
+
+    pub(crate) fn mark_clean(&self, key: FrameKey, generation: u64) {
+        self.shard(key).mark_clean(key, generation);
+    }
+
+    pub(crate) fn remove(&self, key: FrameKey) {
+        let released = self.shard(key).remove(key);
+        if released > 0 {
+            *self.pinned() -= released;
+        }
+    }
+
+    pub(crate) fn dirty_frames(&self, home: HomeId) -> Vec<(u64, u64, Arc<[u8]>)> {
+        let mut frames: Vec<_> = self
+            .inner
+            .shards
+            .iter()
+            .flat_map(|shard| lock(shard).dirty_frames(home))
+            .collect();
+        frames.sort_by_key(|(slot, _, _)| *slot);
+        frames
+    }
+
+    /// Pins a resident frame; only its first pin is charged against the
+    /// pool's pinned budget. `Ok(false)`: the frame is not resident.
+    pub(crate) fn pin(&self, key: FrameKey, generation: u64, size: u64) -> Result<bool, Error> {
+        let mut pinned = self.pinned();
+        let mut shard = self.shard(key);
+        let Some(pins) = shard.pins_of(key, generation) else {
+            return Ok(false);
+        };
+        if pins == 0 {
+            let usage = StorageUsage {
+                pinned: *pinned,
+                ..StorageUsage::default()
+            };
+            self.inner
+                .envelope
+                .admit(&usage, StorageRequest::Pin(size))?;
+        }
+        if shard.pin(key, generation) == Some(true) {
+            *pinned += size;
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn unpin(&self, key: FrameKey, generation: u64) {
+        let released = self.shard(key).unpin(key, generation);
+        if released > 0 {
+            *self.pinned() -= released;
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn shard_index(home: HomeId, slot: u64) -> usize {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in home.to_bytes().into_iter().chain(slot.to_le_bytes()) {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    (hash % CACHE_SHARDS as u64) as usize
+}

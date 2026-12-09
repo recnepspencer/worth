@@ -1,0 +1,12 @@
+name = "store"
+version = "0.1.0"
+defaultTargets = ["StoreBudgetEnvelope", "SealedWalReceipt", "ReclamationSafety"]
+
+[[lean_lib]]
+name = "StoreBudgetEnvelope"
+
+[[lean_lib]]
+name = "SealedWalReceipt"
+
+[[lean_lib]]
+name = "ReclamationSafety"

@@ -1,0 +1,72 @@
+//! Physical storage for one WORTH home.
+//!
+//! A [`Store`] owns one [`Media`]: a framed, checksummed write-ahead log
+//! with leader/follower group commit and four [`Durability`] tiers, a
+//! recovery that reserves a fresh recovery epoch before it cuts a torn
+//! tail, one unified [`Store::checkpoint`], paged tree nodes behind a
+//! sharded CLOCK frame cache bounded by a [`StorageBudgetEnvelope`], and a
+//! content-addressed, deduplicating [`BlobStore`].
+//!
+//! Only this crate can mint [`DurablyCommitted`]: holding one proves the
+//! record's sync completed.
+//!
+//! ```
+//! use worth_id::HomeId;
+//! use worth_store::{Durability, RamDisk, RamMedia, Store, StoreConfig};
+//!
+//! let disk = RamDisk::new();
+//! let config = StoreConfig::new(HomeId::from_bytes([7; 16]));
+//! let (store, recovery) = Store::open(RamMedia::new(&disk), config.clone())?;
+//! assert!(recovery.records().is_empty());
+//!
+//! let durable = store.commit(b"hello", Durability::StrictFullSync, ())?.durable().expect("fully synced");
+//! let _draft = store.commit(b"draft", Durability::MemoryOnly, ())?;
+//! disk.crash();
+//! drop(store);
+//!
+//! let (reopened, recovery) = Store::open(RamMedia::new(&disk), config)?;
+//! assert_eq!(recovery.records().len(), 1);
+//! assert_eq!(recovery.records()[0].payload(), b"hello");
+//! assert_eq!(recovery.records()[0].stamp(), durable.stamp());
+//! assert!(reopened.epoch() > durable.stamp().epoch());
+//! # Ok::<(), worth_store::Error>(())
+//! ```
+
+#![forbid(unsafe_code)]
+
+mod blob;
+mod cache;
+mod checkpoint;
+mod config;
+mod crc32c;
+mod durability;
+mod error;
+mod kernel;
+mod little_endian;
+mod manifest;
+mod media;
+mod os_synchronization;
+mod pages;
+mod recovery;
+mod store;
+mod wal;
+
+pub use blob::{
+    BlobId, BlobReader, BlobStore, BlobWriter, LeaseId, ReclaimLimits, ReclaimReport, ScrubReport,
+};
+pub use cache::{
+    CacheStats, SharedCachePool, StorageBudgetEnvelope, StorageRequest, StorageUsage, CACHE_SHARDS,
+};
+pub use checkpoint::CheckpointReceipt;
+pub use config::StoreConfig;
+pub use crc32c::crc32c;
+pub use durability::{Commit, Durability, DurablyCommitted, Lsn, PendingCommit};
+pub use error::{BudgetResource, Error, MediaOp};
+pub use media::{
+    AchievedDurability, FaultEffect, FaultPlan, FsMedia, Media, MediaCounterObserver,
+    MediaCounterSnapshot, RamDisk, RamMedia, SyncStrength,
+};
+pub use pages::{PageRef, PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES};
+pub use recovery::{RecoveredRecord, Recovery, RecoveryReport};
+pub use store::Store;
+pub use wal::WalGroupCommitPolicy;

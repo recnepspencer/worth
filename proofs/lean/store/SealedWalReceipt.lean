@@ -1,0 +1,280 @@
+/-
+Why a `worth_store::DurablyCommitted` receipt survives every crash, and why
+no `(recovery epoch, LSN)` stamp is ever issued for two records.
+
+The model is the WAL as recovery sees it: the frames written so far, how
+many of them a completed power-loss sync covers, and the recovery epoch the
+manifest durably reserved. A crash keeps some prefix that is at least the
+synced one (a power loss keeps exactly the synced frames; a process crash
+may keep more, still unsynced). Recovery first makes the prefix it found
+durable, then durably reserves the next epoch together with the recovery
+cut, and only then truncates the torn tail and serves commits in the new
+epoch. Every stamp handed out is recorded, durable or not, because a reader
+may have observed it before the crash.
+
+Conformance: `traceVector` is the exact output `worth_store::Store` produces
+for `traceOps` (0: a `MemoryOnly` commit, 1: a `StrictFullSync` commit,
+2: power loss and reopen). The worth-store suite
+(`tests/suite/formal_vectors.rs`) replays the ops and compares, and
+`trace_vector_conforms` proves this model produces the same numbers through
+steps of the relation the theorems are about (`run_is_reachable`).
+-/
+
+namespace SealedWalReceipt
+
+structure Stamp where
+  epoch : Nat
+  lsn : Nat
+  deriving DecidableEq, Repr
+
+inductive Phase where
+  | down
+  | reserved
+  | serving (epoch : Nat)
+  deriving DecidableEq
+
+structure State where
+  /-- The epoch the manifest durably reserved. -/
+  manifest : Nat
+  /-- The recovery cut the manifest durably recorded. -/
+  cut : Nat
+  phase : Phase
+  /-- Frames in the log, oldest first, by stamp. -/
+  log : List Stamp
+  /-- How many leading frames a completed power-loss sync covers. -/
+  synced : Nat
+  /-- Every stamp ever handed to a caller. -/
+  issued : List Stamp
+  /-- Every `DurablyCommitted` minted. -/
+  receipts : List Stamp
+
+def initial : State := ⟨0, 0, .down, [], 0, [], []⟩
+
+inductive Step : State → State → Prop where
+  /-- A commit appends a frame stamped with the serving epoch and next LSN. -/
+  | append {s : State} {e : Nat} (serving : s.phase = .serving e) :
+      Step s { s with log := s.log ++ [⟨e, s.log.length + 1⟩],
+                      issued := s.issued ++ [⟨e, s.log.length + 1⟩] }
+  /-- A full sync covers every frame written so far. -/
+  | sync {s : State} {e : Nat} (serving : s.phase = .serving e) :
+      Step s { s with synced := s.log.length }
+  /-- A receipt is minted only for a frame a completed sync covers. -/
+  | mint {s : State} {e i : Nat} (serving : s.phase = .serving e) (covered : i < s.synced)
+      (present : i < s.log.length) :
+      Step s { s with receipts := s.receipts ++ [s.log[i]] }
+  /-- A crash keeps a prefix at least as long as the synced one. -/
+  | crash {s : State} {k : Nat} (keeps : s.synced ≤ k) (within : k ≤ s.log.length) :
+      Step s { s with phase := .down, log := s.log.take k }
+  /-- Recovery syncs the prefix it found. -/
+  | settle {s : State} (down : s.phase = .down) : Step s { s with synced := s.log.length }
+  /-- Recovery reserves the next epoch and records the cut, durably, before
+  it touches the tail. -/
+  | reserve {s : State} (down : s.phase = .down) (settled : s.synced = s.log.length) :
+      Step s { s with manifest := s.manifest + 1, cut := s.log.length, phase := .reserved }
+  /-- The torn tail is truncated and commits are served in the reserved epoch. -/
+  | serve {s : State} (reserved : s.phase = .reserved) :
+      Step s { s with phase := .serving s.manifest }
+
+inductive Reachable : State → Prop where
+  | initial : Reachable initial
+  | step {s t : State} : Reachable s → Step s t → Reachable t
+
+/-- The receipt the invariant keeps: a minted frame sits in the synced prefix. -/
+def DurableReceipts (s : State) : Prop :=
+  ∀ r ∈ s.receipts, ∃ i, ∃ h : i < s.log.length, i < s.synced ∧ s.log[i] = r
+
+def FreshEpochs (s : State) : Prop :=
+  (∀ x ∈ s.issued, x.epoch ≤ s.manifest) ∧
+    match s.phase with
+    | .down => True
+    | .reserved => ∀ x ∈ s.issued, x.epoch < s.manifest
+    | .serving e => e = s.manifest ∧ ∀ x ∈ s.issued, x.epoch = e → x.lsn ≤ s.log.length
+
+structure Inv (s : State) : Prop where
+  synced_le : s.synced ≤ s.log.length
+  cut_le : s.cut ≤ s.synced
+  receipts : DurableReceipts s
+  fresh : FreshEpochs s
+  unique : s.issued.Nodup
+
+theorem inv_initial : Inv initial :=
+  ⟨Nat.le_refl 0, Nat.le_refl 0, by simp [DurableReceipts, initial],
+    by simp [FreshEpochs, initial], List.nodup_nil⟩
+
+theorem inv_step {s t : State} (inv : Inv s) (step : Step s t) : Inv t := by
+  obtain ⟨hs, hc, hr, ⟨hle, hph⟩, hu⟩ := inv
+  cases step with
+  | append serving =>
+    rename_i e
+    simp only [serving] at hph
+    obtain ⟨rfl, hlsn⟩ := hph
+    refine ⟨by simp; omega, hc, ?_, ⟨?_, ?_⟩, ?_⟩
+    · intro r mem
+      obtain ⟨i, h, hi, eq⟩ := hr r mem
+      exact ⟨i, by simp; omega, hi, by rw [List.getElem_append_left h]; exact eq⟩
+    · intro x mem
+      simp only [List.mem_append, List.mem_singleton] at mem
+      rcases mem with mem | rfl
+      · exact hle x mem
+      · exact Nat.le_refl _
+    · simp only [serving, true_and]
+      intro x mem same
+      simp only [List.mem_append, List.mem_singleton] at mem
+      rcases mem with mem | rfl
+      · have := hlsn x mem same; simp; omega
+      · simp
+    · rw [List.nodup_append]
+      refine ⟨hu, List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩, ?_⟩
+      intro x mem y ymem same
+      simp only [List.mem_singleton] at ymem
+      subst ymem
+      have := hlsn x mem (by rw [same])
+      rw [same] at this
+      simp at this
+      omega
+  | sync serving =>
+    refine ⟨Nat.le_refl _, by simp; omega, ?_, ⟨hle, hph⟩, hu⟩
+    intro r mem
+    obtain ⟨i, h, _, eq⟩ := hr r mem
+    exact ⟨i, h, h, eq⟩
+  | mint serving covered present =>
+    refine ⟨hs, hc, ?_, ⟨hle, hph⟩, hu⟩
+    intro r mem
+    simp only [List.mem_append, List.mem_singleton] at mem
+    rcases mem with mem | rfl
+    · exact hr r mem
+    · exact ⟨_, present, covered, rfl⟩
+  | crash keeps within =>
+    rename_i k
+    refine ⟨by simp; omega, hc, ?_, ⟨hle, by simp⟩, hu⟩
+    intro r mem
+    obtain ⟨i, h, hi, eq⟩ := hr r mem
+    exact ⟨i, by simp; omega, hi, by rw [List.getElem_take]; exact eq⟩
+  | settle down =>
+    refine ⟨Nat.le_refl _, by simp; omega, ?_, ⟨hle, by simp [down]⟩, hu⟩
+    intro r mem
+    obtain ⟨i, h, _, eq⟩ := hr r mem
+    exact ⟨i, h, h, eq⟩
+  | reserve down settled =>
+    refine ⟨hs, by simp; omega, hr, ⟨fun x mem => Nat.le_succ_of_le (hle x mem), ?_⟩, hu⟩
+    simp only
+    exact fun x mem => Nat.lt_succ_of_le (hle x mem)
+  | serve reserved =>
+    simp only [reserved] at hph
+    refine ⟨hs, hc, hr, ⟨hle, ?_⟩, hu⟩
+    simp only [true_and]
+    exact fun x mem same => absurd (hph x mem) (by omega)
+
+theorem reachable_inv {s : State} (reach : Reachable s) : Inv s := by
+  induction reach with
+  | initial => exact inv_initial
+  | step _ step ih => exact inv_step ih step
+
+/-- Every minted `DurablyCommitted` names a frame inside the synced prefix,
+so no crash, however many and wherever they fall, can lose it. -/
+theorem receipts_survive_every_crash {s : State} (reach : Reachable s) :
+    ∀ r ∈ s.receipts, r ∈ s.log.take s.synced := by
+  intro r mem
+  have inv := reachable_inv reach
+  obtain ⟨i, h, hi, eq⟩ := inv.receipts r mem
+  rw [List.mem_iff_getElem]
+  exact ⟨i, by simp only [List.length_take]; omega, by rw [List.getElem_take]; exact eq⟩
+
+/-- No stamp is handed out twice, even for a record lost in a crash. -/
+theorem stamps_are_never_reissued {s : State} (reach : Reachable s) : s.issued.Nodup :=
+  (reachable_inv reach).unique
+
+/-- The recovery cut recorded with a reserved epoch is durable: a later
+recovery never finds fewer frames than an earlier one reported. -/
+theorem recovery_cut_is_durable {s : State} (reach : Reachable s) : s.cut ≤ s.synced :=
+  (reachable_inv reach).cut_le
+
+/-! Executable traces of the store's public operations. -/
+
+/-- Open (or reopen after a power loss): settle, reserve, serve. -/
+def reopen (s : State) : State :=
+  let lost := { s with phase := .down, log := s.log.take s.synced }
+  let settled := { lost with synced := lost.log.length }
+  let reserved := { settled with manifest := settled.manifest + 1, cut := settled.log.length,
+                                 phase := .reserved }
+  { reserved with phase := .serving reserved.manifest }
+
+def servingEpoch (s : State) : Nat :=
+  match s.phase with
+  | .serving e => e
+  | _ => 0
+
+def append (s : State) : State :=
+  { s with log := s.log ++ [⟨servingEpoch s, s.log.length + 1⟩],
+           issued := s.issued ++ [⟨servingEpoch s, s.log.length + 1⟩] }
+
+def strict (s : State) : State :=
+  let synced := { append s with synced := (append s).log.length }
+  { synced with receipts := synced.receipts ++ [⟨servingEpoch s, s.log.length + 1⟩] }
+
+/-- One op and what the store reports for it: a commit's `(epoch, lsn)`,
+or a reopen's `(epoch, recovered records)`. -/
+def exec (s : State) : Nat → State × List Nat
+  | 0 => (append s, [servingEpoch s, s.log.length + 1])
+  | 1 => (strict s, [servingEpoch s, s.log.length + 1])
+  | _ => let t := reopen s; (t, [t.manifest, t.log.length])
+
+def run (s : State) : List Nat → State × List Nat
+  | [] => (s, [])
+  | op :: ops =>
+    let (t, out) := exec s op
+    let (u, rest) := run t ops
+    (u, out ++ rest)
+
+theorem reopen_is_reachable {s : State} (reach : Reachable s) : Reachable (reopen s) := by
+  have inv := reachable_inv reach
+  have crashed := Reachable.step reach (Step.crash (k := s.synced) (by omega) inv.synced_le)
+  have settled := Reachable.step crashed (Step.settle (by simp))
+  have reserved := Reachable.step settled (Step.reserve (by simp) (by simp))
+  exact Reachable.step reserved (Step.serve (by simp))
+
+theorem exec_is_reachable {s : State} {e : Nat} (reach : Reachable s) (serving : s.phase = .serving e)
+    (op : Nat) : Reachable (exec s op).1 ∧ ∃ e', (exec s op).1.phase = .serving e' := by
+  have epoch : servingEpoch s = e := by simp [servingEpoch, serving]
+  match op with
+  | 0 =>
+    refine ⟨?_, e, by simp [exec, append, serving]⟩
+    have := Reachable.step reach (Step.append serving)
+    simpa [exec, append, epoch] using this
+  | 1 =>
+    refine ⟨?_, e, by simp [exec, strict, append, serving]⟩
+    have appended := Reachable.step reach (Step.append serving)
+    have synced := Reachable.step appended (Step.sync (e := e) (by simp [serving]))
+    have inv := reachable_inv appended
+    have minted := Reachable.step synced
+      (Step.mint (e := e) (i := s.log.length) (by simp [serving]) (by simp) (by simp))
+    simpa [exec, strict, append, epoch] using minted
+  | _ + 2 => exact ⟨reopen_is_reachable reach, _, rfl⟩
+
+/-- Every state a trace of store operations reaches is a model state, so the
+theorems above hold along every conformance trace. -/
+theorem run_is_reachable {s : State} {e : Nat} (reach : Reachable s) (serving : s.phase = .serving e)
+    (ops : List Nat) : Reachable (run s ops).1 := by
+  induction ops generalizing s e with
+  | nil => exact reach
+  | cons op ops ih =>
+    obtain ⟨next, e', serving'⟩ := exec_is_reachable reach serving op
+    exact ih next serving'
+
+/-- The first open of an empty store. -/
+def opened : State := reopen initial
+
+theorem opened_is_reachable : Reachable opened := reopen_is_reachable Reachable.initial
+
+def traceOps : List Nat := [1, 0, 0, 1, 0, 2, 0, 2, 1, 1, 0, 2, 2, 0, 1]
+
+/-- Per op: a commit's `(epoch, lsn)`, a reopen's `(epoch, recovered)`. -/
+def traceVector : Array Nat :=
+  #[1, 1, 1, 2, 1, 3, 1, 4, 1, 5, 2, 4, 2, 5, 3, 4, 3, 5, 3, 6, 3, 7, 4, 6, 5, 6, 5, 7, 5, 8]
+
+theorem trace_vector_conforms : (run opened traceOps).2 = traceVector.toList := by decide
+
+theorem trace_is_reachable : Reachable (run opened traceOps).1 :=
+  run_is_reachable opened_is_reachable rfl traceOps
+
+end SealedWalReceipt
