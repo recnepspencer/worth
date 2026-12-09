@@ -74,6 +74,25 @@ fn fs_media_appends_writes_truncates_and_removes_durably() {
 }
 
 #[test]
+fn fs_namespace_sync_flushes_real_directories_and_refuses_files() {
+    let media = FsMedia::open(scratch_dir("namespace-sync")).unwrap();
+    media.lock().unwrap();
+    media.write_at("a/b/log", 0, b"x").unwrap();
+    let before = media.observer().snapshot();
+    media.sync_namespace("").unwrap();
+    media.sync_namespace("a/b").unwrap();
+    assert_eq!(
+        media.observer().snapshot().since(&before).namespace_syncs,
+        2,
+        "the root and a nested directory are each flushed"
+    );
+    assert!(
+        matches!(media.sync_namespace("a/b/log"), Err(Error::Media { .. })),
+        "a file is not flushed as a directory"
+    );
+}
+
+#[test]
 fn fs_atomic_replace_publishes_without_leaving_temporaries() {
     let media = FsMedia::open(scratch_dir("replace")).unwrap();
     media.append("dir/name", b"stale").unwrap();

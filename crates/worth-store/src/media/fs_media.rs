@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use cap_std::fs::{Dir, OpenOptions};
+use cap_std::fs::{Dir, OpenOptions, OpenOptionsExt};
 
 use crate::media::append_handles::{AppendHandle, ArtifactAppendHandleCache};
 use crate::media::counters::MediaCounters;
@@ -106,9 +106,17 @@ impl FsMedia {
         Ok(())
     }
 
+    /// Syncs directory `dir` through a readable descriptor. `Dir::open_dir`
+    /// is not used: on Linux it opens with `O_PATH`, and `fsync` on an
+    /// `O_PATH` descriptor fails with `EBADF`. `O_DIRECTORY` still refuses a
+    /// name that is not a directory.
     fn flush_dir(&self, dir: &str) -> io::Result<()> {
-        let handle = self.root.open_dir(if dir.is_empty() { "." } else { dir })?;
-        flush_directory(handle.into_std_file())?;
+        let mut options = OpenOptions::new();
+        options
+            .read(true)
+            .custom_flags(rustix::fs::OFlags::DIRECTORY.bits() as i32);
+        let handle = self.open_file(if dir.is_empty() { "." } else { dir }, &options)?;
+        flush_directory(&handle)?;
         self.counters.namespace_sync();
         Ok(())
     }
