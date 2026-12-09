@@ -109,7 +109,10 @@ fn a_charge_whose_exact_sum_passes_u64_max_passes_a_u64_max_ceiling() {
         Err(Error::ByteCeilingReached { ceiling: u64::MAX })
     );
     assert_eq!(work.ledger().work_units(), u64::MAX - 1);
-    assert_eq!(work.ledger().charged_bytes(), ChargedBytes::new(u64::MAX - 1));
+    assert_eq!(
+        work.ledger().charged_bytes(),
+        ChargedBytes::new(u64::MAX - 1)
+    );
     work.charge(1, ChargedBytes::new(1)).unwrap();
     assert_eq!(work.ledger().work_units(), u64::MAX);
 }
