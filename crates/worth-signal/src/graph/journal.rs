@@ -1,8 +1,9 @@
-//! Undoing a settlement a row read refused. While a settlement runs, each
-//! node is journaled as it stood just before the settlement first changes
-//! it; a failed read then puts every journaled node back, newest first, so
-//! the graph is exactly as it was before the call: no node keeps an output,
-//! read or mark derived from a snapshot that could not be read in full.
+//! Undoing a refused settlement. While a settlement runs, each node is
+//! journaled as it stood just before the settlement first changes it; a
+//! refusal then puts every journaled node back, newest first, so the graph
+//! is exactly as it was before the call: no node keeps an output, read or
+//! mark derived from a snapshot that could not be read in full. Only work
+//! running out keeps what was settled, every settled node consistent.
 //!
 //! Journaling copies nothing that settling would not drop anyway: a node's
 //! flags are copied when it is first touched, and its output, anchor and
@@ -111,8 +112,8 @@ where
         self.branch.scratch.undo.push(undo);
     }
 
-    /// Ends the settlement journaled since `savepoint`: a refused row read
-    /// undoes all of it; any other outcome keeps what it settled.
+    /// Ends the settlement journaled since `savepoint`: a refusal undoes all
+    /// of it; success, or work cancelled or exhausted, keeps what it settled.
     pub(crate) fn conclude<T>(
         &mut self,
         savepoint: Savepoint<K, V, R>,
@@ -120,7 +121,7 @@ where
     ) -> Result<T, Error<N::Error>> {
         self.branch.scratch.journaling = false;
         let mut undo = std::mem::take(&mut self.branch.scratch.undo);
-        if matches!(result, Err(Error::SourceRead(_))) {
+        if matches!(&result, Err(error) if !matches!(error, Error::Work(_))) {
             while let Some(entry) = undo.pop() {
                 self.restore(entry);
             }

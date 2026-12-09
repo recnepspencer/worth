@@ -93,9 +93,16 @@ where
                 .map(|(node, _)| *node),
         );
         while !ready.is_empty() {
+            // A failed evaluation fails the wave before anything of it
+            // applies: no pull for an earlier node may retry the read and
+            // hide the failure. `None` is a node blocked on a new read.
             let outcomes = work.map_ordered(ready, |piece, node| {
                 piece.charge(1, ChargedBytes::ZERO)?;
-                Ok::<_, Error<N::Error>>(self.evaluate(*node))
+                match self.evaluate(*node) {
+                    Ok(outcome) => Ok(Some(outcome)),
+                    Err(Interrupt::Blocked(_)) => Ok(None),
+                    Err(Interrupt::Failed(error)) => Err(error),
+                }
             })?;
             settled.clear();
             for (node, outcome) in ready.iter().zip(outcomes) {
@@ -104,12 +111,11 @@ where
                     continue;
                 }
                 match outcome {
-                    Ok(outcome) => {
+                    Some(outcome) => {
                         self.apply(*node, outcome, report);
                         settled.push(*node);
                     }
-                    Err(Interrupt::Blocked(_)) => self.pull(*node, work, report, settled)?,
-                    Err(Interrupt::Failed(error)) => return Err(error),
+                    None => self.pull(*node, work, report, settled)?,
                 }
             }
             ready.clear();

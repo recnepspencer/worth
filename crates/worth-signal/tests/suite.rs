@@ -18,6 +18,7 @@ mod suite {
     mod storage_faults;
     mod temporal_gates;
     mod tolerance;
+    mod wave_faults;
 }
 
 use std::num::NonZeroUsize;

@@ -45,7 +45,7 @@ pub struct Faulty {
 }
 
 impl Faulty {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let store = Self::default();
         store.heal();
         store
@@ -100,8 +100,8 @@ impl NodeStore<u64, Cell, CountAndMaxStamp> for Faulty {
 }
 
 pub type Rows = PTree<u64, Cell, CountAndMaxStamp, Faulty>;
-type FaultyGraph = Graph<u64, i64, Cell, Faulty>;
-type FaultyReads<'g> = Reads<'g, u64, i64, Cell, Faulty>;
+pub type FaultyGraph = Graph<u64, i64, Cell, Faulty>;
+pub type FaultyReads<'g> = Reads<'g, u64, i64, Cell, Faulty>;
 
 const ROWS: u64 = 2_000;
 const BAND: u64 = 250;
@@ -120,13 +120,13 @@ pub fn cold(rows: &Rows) -> Rows {
     }
 }
 
-fn fresh(
+pub fn fresh(
     compute: impl Fn(&mut FaultyReads<'_>) -> Result<i64, Pending> + Send + Sync + 'static,
 ) -> FreshNode<u64, i64, Cell, Faulty> {
     FreshNode::new(compute)
 }
 
-fn value(reads: &mut FaultyReads<'_>, source: SourceId, key: u64) -> Result<i64, Pending> {
+pub fn value(reads: &mut FaultyReads<'_>, source: SourceId, key: u64) -> Result<i64, Pending> {
     Ok(reads
         .row(source, &key, AspectMask::ALL)?
         .map_or(-1, |row| row.value))
