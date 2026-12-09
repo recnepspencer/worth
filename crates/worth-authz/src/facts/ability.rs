@@ -2,6 +2,9 @@
 
 use std::fmt;
 
+pub use crate::kernel::Rights;
+use crate::kernel::{rights_none, rights_union};
+
 /// One consumer-defined domain ability, such as "publish" or "archive": a
 /// slot below [`AbilityId::CAPACITY`] that an application names once and
 /// grants like any built-in ability.
@@ -93,15 +96,6 @@ impl fmt::Display for Ability {
     }
 }
 
-/// A set of [`Ability`] values: one mask for the built-in abilities and one
-/// for the domain abilities. It is `Copy` and never allocates, and every set
-/// operation is two mask operations.
-#[derive(Clone, Copy, Default, Eq, Hash, PartialEq)]
-pub struct Rights {
-    builtin: u8,
-    custom: u64,
-}
-
 impl Rights {
     pub const NONE: Self = Self {
         builtin: 0,
@@ -132,15 +126,12 @@ impl Rights {
     }
 
     pub const fn is_empty(self) -> bool {
-        self.builtin == 0 && self.custom == 0
+        rights_none(self)
     }
 
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
-        Self {
-            builtin: self.builtin | other.builtin,
-            custom: self.custom | other.custom,
-        }
+        rights_union(self, other)
     }
 
     #[must_use]

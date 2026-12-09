@@ -10,6 +10,7 @@ use worth_id::EntityId;
 use super::tally::Tally;
 use super::Access;
 use crate::facts::GrantTarget;
+use crate::kernel::{charge, charge_root};
 use crate::Error;
 
 /// For each ancestor an access has resolved: the tally of every live grant its
@@ -41,8 +42,11 @@ impl Access<'_> {
     /// when `1 + Σ parent cost` fits the budget the composed tally is exactly
     /// the fresh one; when it does not (the hierarchy is too large, or shared
     /// diamonds and cycles were counted twice) the entity is traversed fresh
-    /// under the budget. With a maintained inheritance closure the ancestors
-    /// are read from it instead, and no budget applies.
+    /// under the budget. Every charge is the verified exact-integer `charge`,
+    /// whose outcome does not depend on the parents' order; each parent's
+    /// closure costs at least one, so charging the parent count first refuses
+    /// no composition that would fit. With a maintained inheritance closure
+    /// the ancestors are read from it instead, and no budget applies.
     pub(super) fn inherited_tally(&self, entity: EntityId) -> Result<Tally, Error> {
         if self.authorizer.inheritance_closure().is_some() {
             return Ok(self.fresh_closure(entity)?.0);
@@ -52,25 +56,24 @@ impl Access<'_> {
             return Ok(self.target_tally(GrantTarget::Entity(entity), &mut grants));
         }
         let budget = self.authorizer.policy().traversal_budget();
-        if budget == 0 {
+        let Some(root) = charge_root(budget) else {
             return Err(Error::TraversalBudgetExceeded { budget });
-        }
+        };
         let mut parents = Vec::new();
         self.authorizer.parents_of(entity, &mut parents);
         parents.sort_unstable();
         parents.dedup();
-        let mut expanded = 1 + parents.len();
-        if expanded > budget {
+        if charge(budget, root, parents.len()).is_none() {
             return Ok(self.fresh_closure(entity)?.0);
         }
-        expanded = 1;
+        let mut charged = root;
         let mut tally = Tally::default();
         for parent in parents {
             let (inherited, cost) = self.closure_tally(parent)?;
-            expanded = expanded.saturating_add(cost);
-            if expanded > budget {
+            let Some(next) = charge(budget, charged, cost) else {
                 return Ok(self.fresh_closure(entity)?.0);
-            }
+            };
+            charged = next;
             tally = tally.union(inherited);
         }
         Ok(tally.union(self.target_tally(GrantTarget::Entity(entity), &mut grants)))

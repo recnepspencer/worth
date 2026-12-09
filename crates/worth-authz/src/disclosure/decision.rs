@@ -1,7 +1,8 @@
 //! Whether a row is visible, and which of its fields it discloses.
 
-use super::{FieldMask, FieldPolicy, RowShape};
+use super::{FieldMask, RowShape};
 use crate::facts::{Ability, Rights};
+use crate::kernel::{field_bits, FieldBits};
 
 /// The disclosure of one row to one audience: its visibility, the fields that
 /// may influence the audience's observations, the secret fields released
@@ -23,13 +24,17 @@ impl RowDisclosure {
         let mut sealed = FieldMask::clear(shape.len());
         let visible = rights.contains(Ability::Read);
         if visible {
-            for (field, policy) in shape.policies().iter().enumerate() {
-                if policy.discloses(rights) {
+            let read_sensitive = rights.contains(Ability::ReadSensitive);
+            let reveal = rights.contains(Ability::Reveal);
+            for (field, &policy) in shape.policies().iter().enumerate() {
+                let bits = field_bits(policy, read_sensitive, reveal);
+                if bits.disclosed {
                     disclosed.set(field);
                 }
-                if policy.reveals(rights) {
+                if bits.revealable {
                     revealable.set(field);
-                } else if *policy == FieldPolicy::Secret {
+                }
+                if bits.sealed {
                     sealed.set(field);
                 }
             }
@@ -56,9 +61,12 @@ impl RowDisclosure {
         &self.revealable
     }
 
-    /// Secret fields the audience sees only as their summary: disclosed, but
-    /// not released for revealing.
-    pub(crate) fn sealed_mask(&self) -> &FieldMask {
-        &self.sealed
+    /// The disclosure bits of `field`; all clear outside the row.
+    pub(crate) fn bits(&self, field: usize) -> FieldBits {
+        FieldBits {
+            disclosed: self.disclosed.influence_bit(field),
+            revealable: self.revealable.influence_bit(field),
+            sealed: self.sealed.influence_bit(field),
+        }
     }
 }

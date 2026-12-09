@@ -1,0 +1,35 @@
+//! The verified decisions of authorization: how rights and tallies fold,
+//! what composing an inherited tally from memoized parent closures is
+//! charged against the traversal budget, and what a visible row discloses
+//! of each field.
+//!
+//! `python3 tools/verus/run_verus.py check crates/worth-authz/src/kernel/mod.rs
+//! --crate-type lib` proves these exact bodies; `cargo` compiles them with the
+//! proofs erased. `python3 tools/verus/kernel_suite.py mutants authz` checks
+//! that breaking a body makes the proof fail. The callers are checked by the
+//! crate's suite.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[macro_use]
+mod verus_macros;
+
+mod budget;
+mod field;
+mod rights;
+mod tally;
+
+pub(crate) use budget::{charge, charge_root};
+pub use field::FieldPolicy;
+pub(crate) use field::{field_bits, field_view, observes_presence, FieldBits, FieldView};
+pub use rights::Rights;
+pub(crate) use rights::{rights_none, rights_union};
+pub(crate) use tally::{tally_union, Tally};
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    global size_of usize == 8;
+}

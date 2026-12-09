@@ -53,6 +53,7 @@ mod disclosure;
 mod error;
 mod facts;
 mod governance;
+mod kernel;
 mod ranking;
 mod reauth;
 mod rebac;

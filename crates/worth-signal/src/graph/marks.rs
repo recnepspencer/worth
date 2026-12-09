@@ -11,28 +11,22 @@
 //! marks and settles one cone again and again allocates nothing once warm.
 //! A fork copies one pointer per vector, and a branch copies a page, its
 //! table and the directory the first time it writes there after a fork.
-//! The verified cone walk reads and raises marks through [`NodeFlags`].
+//! The verified cone walk reads and raises marks through [`NodeFlags`]; the
+//! counts, the log entries and the log's bound move only by the verified
+//! mark transitions.
 
 use std::ops::Index;
 
 use crate::graph::paged::Paged;
-use crate::kernel::{NodeFlags, PAGE};
-
-/// One node's mark, beside its declared settlement so a mark needs one
-/// page, not two.
-#[derive(Clone, Copy, Default)]
-struct Mark {
-    marked: bool,
-    /// Declared eager, so its marks go unlogged.
-    eager: bool,
-}
+use crate::kernel::{
+    any_marked, declare_mark, lazy_listed, log_bound, mark_step, LogBound, Mark, MarkCounts,
+    NodeFlags, PAGE,
+};
 
 #[derive(Clone, Default)]
 pub(crate) struct Marks {
     nodes: Paged<Mark>,
-    /// How many marks are raised, and how many of them on lazy nodes.
-    marked: usize,
-    lazy_marked: usize,
+    counts: MarkCounts,
     /// Every marked lazy node in the first `logged` entries, in marking
     /// order; those entries may repeat a node or name one cleared since.
     /// The entries after them are spare, kept for the next marks.
@@ -56,8 +50,11 @@ impl Marks {
 
     /// Declares the unmarked `node` anew, as `eager` or not.
     pub(crate) fn declare(&mut self, node: usize, eager: bool) {
-        if self.nodes[node].eager != eager {
-            self.nodes.get_mut(node).eager = eager;
+        let mark = self.nodes[node];
+        debug_assert!(!mark.marked, "declared node {node} is marked");
+        let next = declare_mark(mark, eager);
+        if next != mark {
+            *self.nodes.get_mut(node) = next;
         }
     }
 
@@ -68,7 +65,7 @@ impl Marks {
 
     /// Whether any node is marked.
     pub(crate) fn any(&self) -> bool {
-        self.marked > 0
+        any_marked(self.counts)
     }
 
     /// The marked lazy nodes, in node order: the logged nodes still marked
@@ -79,10 +76,7 @@ impl Marks {
     pub(crate) fn lazy_sorted(&self) -> Vec<usize> {
         let mut marked: Vec<usize> = (0..self.logged)
             .map(|at| self.log[at] as usize)
-            .filter(|node| {
-                let mark = self.nodes[*node];
-                mark.marked && !mark.eager
-            })
+            .filter(|node| lazy_listed(self.nodes[*node]))
             .collect();
         marked.sort_unstable();
         marked.dedup();
@@ -91,28 +85,19 @@ impl Marks {
 
     /// Marks or clears `node`, writing nothing if it already is `marked`.
     pub(crate) fn set(&mut self, node: usize, marked: bool) {
-        let Mark { marked: was, eager } = self.nodes[node];
-        let lazy = !eager;
-        match (was, marked) {
-            (false, true) => {
-                self.nodes.get_mut(node).marked = true;
-                self.marked += 1;
-                if lazy {
-                    self.lazy_marked += 1;
-                    self.write(self.logged, node);
-                    self.logged += 1;
-                    self.bound();
-                }
-            }
-            (true, false) => {
-                self.nodes.get_mut(node).marked = false;
-                self.marked -= 1;
-                if lazy {
-                    self.lazy_marked -= 1;
-                    self.bound();
-                }
-            }
-            _ => {}
+        let mark = self.nodes[node];
+        let step = mark_step(mark, marked, self.counts);
+        if step.mark == mark {
+            return;
+        }
+        self.nodes.get_mut(node).marked = step.mark.marked;
+        self.counts = step.counts;
+        if step.logs {
+            self.write(self.logged, node);
+            self.logged += 1;
+        }
+        if step.rebound {
+            self.bound();
         }
     }
 
@@ -121,10 +106,10 @@ impl Marks {
     /// halves the log, and the marks and clears since the last one pay for
     /// it.
     fn bound(&mut self) {
-        if self.lazy_marked == 0 {
-            self.logged = 0;
-        } else if self.logged > 2 * self.lazy_marked + PAGE {
-            self.compact();
+        match log_bound(self.logged, self.counts.lazy) {
+            LogBound::Empty => self.logged = 0,
+            LogBound::Compact => self.compact(),
+            LogBound::Keep => {}
         }
     }
 
@@ -154,10 +139,11 @@ impl Marks {
             .iter()
             .filter(|mark| mark.marked && !mark.eager)
             .count();
-        let bounded = self.logged <= 2 * self.lazy_marked + PAGE;
-        raised == self.marked
-            && lazy_raised == self.lazy_marked
-            && self.lazy_sorted().len() == self.lazy_marked
+        let lazy = self.counts.lazy;
+        let bounded = self.logged <= 2 * lazy + PAGE;
+        raised == self.counts.marked
+            && lazy_raised == lazy
+            && self.lazy_sorted().len() == lazy
             && bounded
     }
 }
