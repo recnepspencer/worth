@@ -95,9 +95,9 @@ impl TextIndex {
         };
         let corpus = self.corpus.get().map(|built| {
             let mut corpus = built.clone();
-            corpus.remove(entity);
+            let Ok(_) = corpus.remove(entity);
             if let Some(entry) = entry {
-                corpus.upsert(document(entity, &entry));
+                let Ok(()) = corpus.upsert(document(entity, &entry));
             }
             corpus
         });
@@ -112,7 +112,7 @@ impl TextIndex {
         let mut corpus = ScopedCorpus::new(self.policy)?;
         for entry in self.documents.iter() {
             let (entity, entry) = entry?;
-            corpus.upsert(document(entity, &entry));
+            let Ok(()) = corpus.upsert(document(entity, &entry));
         }
         Ok(self.corpus.get_or_init(|| corpus))
     }

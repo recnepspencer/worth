@@ -24,7 +24,7 @@ pub(crate) use graph::{
 };
 pub(crate) use references::check_unreferenced;
 pub(crate) use rules::check_shape;
-pub(crate) use unique::reclaim;
+pub(crate) use unique::{reclaim, reclaim_merged};
 
 use crate::rows::{Draft, RowChange, Scope, RESERVED_CLUSTERS};
 use crate::schema::Schema;

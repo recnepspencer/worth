@@ -184,6 +184,7 @@ fn signal(error: worth_signal::Error<Error>) -> Error {
         Signal::NotAsync { node } => Signal::NotAsync { node },
         Signal::DuplicateObligation { node } => Signal::DuplicateObligation { node },
         Signal::InvalidRecord { node } => Signal::InvalidRecord { node },
+        Signal::InvalidSettled { node } => Signal::InvalidSettled { node },
         Signal::UnknownSubscriber { subscriber } => Signal::UnknownSubscriber { subscriber },
         Signal::SnapshotMismatch { source } => Signal::SnapshotMismatch { source },
     })

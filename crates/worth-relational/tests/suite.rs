@@ -16,6 +16,7 @@ mod suite {
     mod live_and_naming;
     mod merge_admission;
     mod merged_uniqueness;
+    mod moved_uniqueness;
     mod partition_moves;
     mod quint_traces;
     mod reopen_recovery;

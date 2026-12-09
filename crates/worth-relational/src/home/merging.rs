@@ -12,13 +12,11 @@ use worth_merge::MergePlanDigest;
 use super::publish::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
-use crate::constraints::{directory_key, locate, reclaim, Facts, Placement};
+use crate::constraints::{directory_key, reclaim_merged, Facts, Placement};
 use crate::git::{
     merge_rows, BranchRef, CommitKind, MergeConflict, MergeSides, Resolutions, Sharing,
 };
-use crate::rows::{
-    Cell, RowKey, RowRead, RowSpace, Scope, SystemCluster, PRESENCE, RESERVED_CLUSTERS,
-};
+use crate::rows::{RowKey, RowRead, RowSpace, Scope, SystemCluster, RESERVED_CLUSTERS};
 use crate::Error;
 
 /// How to merge: conflict choices, the plan the caller previewed, and who
@@ -44,58 +42,6 @@ pub struct MergePreview {
 
 fn is_claim(key: &RowKey) -> bool {
     key.scope() == Scope::Branch && key.cluster() == SystemCluster::Unique.id()
-}
-
-/// Moves the unique claims of every merged aspect row from its value on
-/// the target head to its merged value: first every claim it gives up,
-/// then every claim it takes, refusing one another entity holds.
-fn reclaim_merged(
-    tx: &mut Tx,
-    head: &RowSpace,
-    writes: &[(RowKey, Option<Cell>)],
-) -> Result<(), Error> {
-    let mut moved = Vec::new();
-    for (key, after) in writes {
-        if key.scope() != Scope::Branch
-            || key.cluster() >= RESERVED_CLUSTERS
-            || key.aspect() == PRESENCE
-        {
-            continue;
-        }
-        let entity = key.entity();
-        let placement = match locate(&mut tx.rows, entity)? {
-            Some(placement) => placement,
-            None => match head.get(&directory_key(entity))? {
-                Some(row) => Placement::decode(row.cell())?,
-                None => continue,
-            },
-        };
-        let before = head.get(key)?.map(|row| row.cell().clone());
-        moved.push((entity, placement, key.aspect(), before, after.clone()));
-    }
-    for (entity, placement, aspect, before, _) in &moved {
-        let fields = (before.as_ref(), None);
-        reclaim(
-            &tx.schema,
-            &mut tx.rows,
-            *entity,
-            *placement,
-            *aspect,
-            fields,
-        )?;
-    }
-    for (entity, placement, aspect, _, after) in &moved {
-        let fields = (None, after.as_ref());
-        reclaim(
-            &tx.schema,
-            &mut tx.rows,
-            *entity,
-            *placement,
-            *aspect,
-            fields,
-        )?;
-    }
-    Ok(())
 }
 
 /// What a merge of `from` into `into` reads: the rows of every base, the
@@ -151,7 +97,8 @@ impl Home {
     /// Every key it inspects is a read the fence re-checks, so a replay
     /// rebased onto a moved head never rests on a stale decision. Derived
     /// outputs and unique claims are not merged: the seal recomputes the
-    /// outputs, and each merged row moves its own claims here.
+    /// outputs, and each merged entity moves its own claims here,
+    /// from its placement on the head to its merged placement.
     pub(super) fn three_way(
         &self,
         target: BranchId,
@@ -187,7 +134,7 @@ impl Home {
         // Claims are decided for a complete merge only; until every conflict
         // is resolved there is none to commit, only conflicts to report.
         if outcome.conflicts.is_empty() {
-            reclaim_merged(&mut tx, &head, &outcome.writes)?;
+            reclaim_merged(&tx.schema, &mut tx.rows, &outcome.writes)?;
         }
         Ok((tx, outcome.conflicts))
     }
