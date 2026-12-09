@@ -3,6 +3,7 @@
 mod suite {
     mod court_home;
     mod derived_settlement;
+    mod excel_derived;
     mod hundred_thousand_cell_gate;
     mod indexed_disclosure;
     mod multi_branch_concurrency;
@@ -12,4 +13,5 @@ mod suite {
     mod relational_signal_vectors;
     mod soundness_traps_on_commits;
     mod soundness_traps_on_effects_and_time;
+    mod warm_reads;
 }

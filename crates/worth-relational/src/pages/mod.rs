@@ -10,6 +10,7 @@
 //! copies to another store by remapping its links without decoding it.
 
 mod body;
+mod cache;
 mod codec;
 mod node;
 mod spill;
@@ -23,6 +24,7 @@ use worth_ptree::{Node, NodeStore};
 use worth_store::{PageRef, PagedNodeStore};
 
 use crate::Error;
+use cache::{Ledger, NodeCache};
 
 pub(crate) use body::{read_body, transplant, write_body};
 pub(crate) use codec::{put_tree, take_tree, TreeWire};
@@ -41,7 +43,11 @@ struct PagesShared {
     loads: AtomicU64,
     persists: AtomicU64,
     memo: Mutex<Option<Memo>>,
+    decoded: Arc<Ledger>,
 }
+
+/// The share of the store's resident budget decoded nodes may hold.
+const DECODED_SHARE: u64 = 4;
 
 /// What one checkpoint already persisted. Leaves and spilled values are
 /// remembered by address: the root being checkpointed keeps every one of
@@ -63,8 +69,10 @@ pub(crate) enum MemoKey {
 
 impl Pages {
     pub(crate) fn new(store: PagedNodeStore) -> Self {
+        let budget = store.cache_pool().envelope().cache_bytes() / DECODED_SHARE;
         Self {
             shared: Arc::new(PagesShared {
+                decoded: Arc::new(Ledger::new(budget)),
                 store,
                 loads: AtomicU64::new(0),
                 persists: AtomicU64::new(0),
@@ -77,9 +85,15 @@ impl Pages {
         &self.shared.store
     }
 
-    /// Node loads through every tree of this home so far.
+    /// Node loads through every tree of this home so far, whether decoded
+    /// afresh or served by a decoded-node cache.
     pub(crate) fn loads(&self) -> u64 {
         self.shared.loads.load(Ordering::Relaxed)
+    }
+
+    /// Bytes of decoded nodes every tree of this home keeps.
+    pub(crate) fn decoded_bytes(&self) -> u64 {
+        self.shared.decoded.held()
     }
 
     /// Nodes persisted (memo hits excluded) so far.
@@ -140,13 +154,16 @@ impl Pages {
 /// `worth_ptree::NodeStore` over `worth_store::PagedNodeStore`: nodes are
 /// encoded with their keys', values' and summaries' [`PageCodec`]s.
 ///
-/// A loaded node is decoded from the store's cached page bytes and kept by
-/// nobody, so `worth-store`'s frame cache alone decides what stays in
-/// memory. A page that fails its checksum, names a reused slot or does not
+/// A loaded node is decoded from the store's cached page bytes once and
+/// kept, by page, in this store's decoded-node cache, which every clone
+/// shares; all the caches of a home stay within a quarter of the store's
+/// resident budget, the rest of which is `worth-store`'s frame cache. A
+/// page that fails its checksum, names a reused slot or does not
 /// decode refuses the read with [`Error::Store`] or [`Error::Corrupt`];
 /// it never reads as an absent row.
 pub struct PagedTreeStore<K, V, S> {
     pages: Pages,
+    decoded: Arc<NodeCache<K, V, S>>,
     types: PhantomData<fn() -> (K, V, S)>,
 }
 
@@ -154,12 +171,18 @@ impl<K, V, S> Clone for PagedTreeStore<K, V, S> {
     fn clone(&self) -> Self {
         Self {
             pages: self.pages.clone(),
+            decoded: self.decoded.clone(),
             types: PhantomData,
         }
     }
 }
 
-impl<K, V, S> PagedTreeStore<K, V, S> {
+impl<K, V, S> PagedTreeStore<K, V, S>
+where
+    K: Send + Sync + 'static,
+    V: Send + Sync + 'static,
+    S: Send + Sync + 'static,
+{
     /// Trees over `store`'s pages.
     pub fn new(store: PagedNodeStore) -> Self {
         Self::over(&Pages::new(store))
@@ -168,10 +191,13 @@ impl<K, V, S> PagedTreeStore<K, V, S> {
     pub(crate) fn over(pages: &Pages) -> Self {
         Self {
             pages: pages.clone(),
+            decoded: NodeCache::new(&pages.shared.decoded),
             types: PhantomData,
         }
     }
+}
 
+impl<K, V, S> PagedTreeStore<K, V, S> {
     /// Nodes loaded through this store and every store sharing its pages.
     pub fn loads(&self) -> u64 {
         self.pages.loads()
@@ -180,6 +206,12 @@ impl<K, V, S> PagedTreeStore<K, V, S> {
     /// Nodes written through this store and every store sharing its pages.
     pub fn persists(&self) -> u64 {
         self.pages.persists()
+    }
+
+    /// Bytes of decoded nodes this store and every store sharing its
+    /// pages keep.
+    pub fn decoded_bytes(&self) -> u64 {
+        self.pages.decoded_bytes()
     }
 }
 
@@ -194,7 +226,11 @@ where
 
     fn load(&self, handle: &PageRef) -> Result<Arc<Node<K, V, S, PageRef>>, Error> {
         self.pages.loaded();
-        node::load(&self.pages, *handle).map(Arc::new)
+        if let Some(node) = self.decoded.get(*handle) {
+            return Ok(node);
+        }
+        let (node, body) = node::load(&self.pages, *handle)?;
+        Ok(self.decoded.keep(*handle, node, body))
     }
 
     fn persist(&self, node: &Node<K, V, S, PageRef>) -> Result<PageRef, Error>

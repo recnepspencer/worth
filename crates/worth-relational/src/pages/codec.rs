@@ -254,7 +254,9 @@ pub(crate) fn take_tree<K, V, S>(
 where
     K: PageCodec + Ord + Clone,
     V: PageCodec + Clone,
-    S: PageCodec + Summary<K, V>,
+    S: PageCodec + Summary<K, V> + Send + Sync + 'static,
+    K: Send + Sync + 'static,
+    V: Send + Sync + 'static,
 {
     let store = PagedTreeStore::over(incoming.pages());
     let Some((len, summary)) = wire else {

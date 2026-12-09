@@ -112,8 +112,11 @@ where
     Ok(page)
 }
 
-/// The node `page` holds, decoded and validated.
-pub(super) fn load<K, V, S>(pages: &Pages, page: PageRef) -> Result<Node<K, V, S, PageRef>, Error>
+/// The node `page` holds, decoded and validated, and its body's length.
+pub(super) fn load<K, V, S>(
+    pages: &Pages,
+    page: PageRef,
+) -> Result<(Node<K, V, S, PageRef>, usize), Error>
 where
     K: PageCodec + Ord,
     V: PageCodec,
@@ -148,7 +151,7 @@ where
         )?,
     };
     incoming.finish()?;
-    Ok(node)
+    Ok((node, body.len()))
 }
 
 pub(super) fn digest(body: &[u8], links: &[PageRef]) -> [u8; 32] {
