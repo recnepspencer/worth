@@ -80,6 +80,7 @@ where
                 );
             }
         }
+        assert!(branch.dependents.places_agree(), "dependent places drifted");
         for (upstream, dependents) in branch.dependents.iter().enumerate() {
             for dependent in dependents.iter() {
                 assert!(upstream_nodes(&branch.slots[*dependent].deps).contains(&upstream));

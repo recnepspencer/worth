@@ -53,7 +53,7 @@ where
         let upstream = upstream_nodes(deps);
         if !upstream.is_empty() {
             for upstream in upstream {
-                self.branch.dependents.get_mut(upstream).push(node);
+                self.branch.dependents.link(upstream, node);
             }
         }
         let revision = self.branch.revision;
@@ -92,7 +92,7 @@ where
         let upstream = upstream_nodes(deps);
         if !upstream.is_empty() {
             for upstream in upstream {
-                self.branch.dependents.get_mut(upstream).remove_one(&node);
+                self.branch.dependents.unlink(upstream, node);
             }
         }
         let mut stage = ReaderStage::new();

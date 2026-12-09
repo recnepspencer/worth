@@ -1,11 +1,14 @@
 //! Performance gates on worth-signal, each counted from outside the core:
 //! branch forks and hot settlement on a 1,000-node graph; forks with a
 //! first write as the readers grow tenfold; many readers of one hot row and
-//! node; and declaring and removing nodes on a fork.
+//! node joining and leaving it; declaring and removing nodes on a fork; and
+//! the first memo write on a fork as the recipes grow tenfold.
 mod suite {
     mod drag_forks;
     mod fan_in;
     mod hot_settle;
+    mod hot_unlink;
+    mod memo_forks;
     mod node_churn;
     mod reader_forks;
 }

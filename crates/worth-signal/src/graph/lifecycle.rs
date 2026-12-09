@@ -10,7 +10,6 @@ use std::sync::Arc;
 use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::node::NodeId;
-use crate::graph::paged::Paged;
 use crate::graph::schema::Kind;
 use crate::graph::slot::Slot;
 use crate::graph::Graph;
@@ -59,7 +58,7 @@ where
                 }
                 Arc::make_mut(&mut self.schema).kinds.push(kind);
                 self.branch.slots.push(slot);
-                self.branch.dependents.push(Paged::default());
+                self.branch.dependents.push_node();
                 self.branch.subscribed.push(false);
                 self.branch.marks.push(false);
                 self.branch.slots.len() - 1
@@ -87,7 +86,7 @@ where
     /// forgets its own reads and waits, its obligation ends, and its slot
     /// is vacated under the next generation.
     pub(crate) fn remove(&mut self, node: usize, seeds: &mut Vec<usize>) {
-        let readers = std::mem::take(self.branch.dependents.get_mut(node));
+        let readers = self.branch.dependents.take(node);
         for reader in readers.iter() {
             self.forget_reads(*reader);
             seeds.push(*reader);

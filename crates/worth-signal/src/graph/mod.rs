@@ -38,6 +38,7 @@ mod batch;
 mod branch;
 mod commit;
 mod dependency;
+mod dependents;
 mod edges;
 mod evaluate;
 mod explain;

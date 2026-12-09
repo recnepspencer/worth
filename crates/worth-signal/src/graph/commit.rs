@@ -80,7 +80,7 @@ where
         let branch = &mut self.branch;
         let marking = Marking {
             slots: &branch.slots,
-            dependents: &branch.dependents,
+            dependents: branch.dependents.lists(),
             subscribed: &branch.subscribed,
             marks: &mut branch.marks,
             eager_marked: &mut branch.eager_marked,

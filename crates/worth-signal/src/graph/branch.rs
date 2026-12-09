@@ -12,6 +12,7 @@ use std::sync::Arc;
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, NodeStore};
 
+use crate::graph::dependents::Dependents;
 use crate::graph::flags::Flags;
 use crate::graph::journal::Undo;
 use crate::graph::memo::TierTwoCache;
@@ -29,7 +30,7 @@ where
 {
     pub(crate) slots: Paged<Slot<K, V>>,
     /// For each node, the nodes whose last evaluation read it, once each.
-    pub(crate) dependents: Paged<Paged<usize>>,
+    pub(crate) dependents: Dependents,
     pub(crate) subscribed: Flags,
     /// The dirty cone: nodes that may have changed since they settled.
     pub(crate) marks: Flags,
@@ -77,7 +78,7 @@ impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
     pub(crate) fn new(cache: Option<TierTwoCache<K, V, R>>) -> Self {
         Self {
             slots: Paged::default(),
-            dependents: Paged::default(),
+            dependents: Dependents::default(),
             subscribed: Flags::default(),
             marks: Flags::default(),
             eager_marked: BTreeSet::new(),

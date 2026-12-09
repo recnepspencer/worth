@@ -109,15 +109,6 @@ impl<T: Clone + PartialEq> Paged<T> {
     pub(crate) fn contains(&self, entry: &T) -> bool {
         self.iter().any(|candidate| candidate == entry)
     }
-
-    /// Removes one entry equal to `entry`, if any, moving the last entry
-    /// into its place.
-    pub(crate) fn remove_one(&mut self, entry: &T) {
-        let found = self.iter().position(|candidate| candidate == entry);
-        if let Some(at) = found {
-            self.swap_remove(at);
-        }
-    }
 }
 
 impl<T> Index<usize> for Paged<T> {
