@@ -50,7 +50,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tier-1 suites
-        run: cargo nextest run --workspace
+        # The DST court runs once, optimized, in its own step below.
+        run: cargo nextest run --workspace --exclude dst-court
       - name: Doc-tests
         run: cargo test --workspace --doc
       - name: Signal performance court (release allocation and byte gates)
