@@ -49,15 +49,16 @@ where
 
     /// The earliest tick at which a gated node asked to be evaluated again.
     pub fn next_wake(&self) -> Option<Tick> {
-        self.branch.wakes.first().map(|(tick, _)| *tick)
+        self.branch.wakes.first().map(|(tick, _)| tick)
     }
 
+    /// The nodes declared and not removed.
     pub fn len(&self) -> usize {
-        self.branch.slots.len()
+        self.branch.live
     }
 
     pub fn is_empty(&self) -> bool {
-        self.branch.slots.len() == 0
+        self.branch.live == 0
     }
 
     /// Whether `node` is up to date at the current revision.

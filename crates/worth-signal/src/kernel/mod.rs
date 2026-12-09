@@ -17,10 +17,12 @@ mod verus_macros;
 
 mod check;
 mod cone;
+mod paged;
 mod window;
 
 pub(crate) use check::{settle_stamps, still_holds, Check, Stamps};
 pub(crate) use cone::{extend_cone, ConeFuel, MAX_NODES};
+pub(crate) use paged::{Paged, PAGE};
 pub(crate) use window::{ring_catchup, ring_new, ring_push, ring_slot, Ring};
 
 #[cfg(verus_keep_ghost)]

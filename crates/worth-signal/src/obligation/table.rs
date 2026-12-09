@@ -1,8 +1,13 @@
 //! The obligations of one graph's async nodes, keyed by node: each record,
 //! the request and result beside it, who waits on it, and the commands the
-//! host has not been told yet.
+//! host has not been told yet. Obligations and waits live in persistent
+//! trees, so a fork, or a settlement's savepoint, shares them whole and
+//! a change copies only the path to the obligation it touches.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 
 use crate::graph::NodeId;
 use crate::obligation::policy::{AsyncPolicy, AttemptId};
@@ -77,6 +82,7 @@ pub(crate) enum View {
 
 #[derive(Clone)]
 pub(crate) struct Obligation<V> {
+    pub(crate) id: NodeId,
     pub(crate) record: Record,
     pub(crate) request: Option<V>,
     pub(crate) result: Option<V>,
@@ -100,33 +106,67 @@ impl<V> Obligation<V> {
 /// Every async node's obligation in one graph.
 #[derive(Clone)]
 pub(crate) struct ObligationTable<V> {
-    entries: BTreeMap<usize, Obligation<V>>,
+    pub(super) entries: PTree<usize, Arc<Obligation<V>>, Count>,
     /// For each waiter, the async nodes it waits on.
-    awaiting: BTreeMap<usize, BTreeSet<usize>>,
+    pub(super) awaiting: PTree<usize, Arc<BTreeSet<usize>>, Count>,
     /// Commands not reported yet, in the order they arose.
-    outbox: Vec<Command<V>>,
+    pub(super) outbox: Vec<Command<V>>,
     /// Restored waiters whose waits have not settled since.
-    unconfirmed: BTreeSet<usize>,
+    pub(super) unconfirmed: BTreeSet<usize>,
 }
 
 impl<V: Clone> ObligationTable<V> {
     pub(crate) fn new() -> Self {
         Self {
-            entries: BTreeMap::new(),
-            awaiting: BTreeMap::new(),
+            entries: PTree::new(HeapNodeStore::new()),
+            awaiting: PTree::new(HeapNodeStore::new()),
             outbox: Vec::new(),
             unconfirmed: BTreeSet::new(),
         }
     }
 
-    pub(crate) fn register(&mut self, node: usize, policy: AsyncPolicy) {
+    pub(crate) fn register(&mut self, id: NodeId, policy: AsyncPolicy) {
         let obligation = Obligation {
+            id,
             record: Record::new(policy),
             request: None,
             result: None,
             view: View::Loading,
         };
-        self.entries.insert(node, obligation);
+        self.put(id.index(), obligation);
+    }
+
+    /// Drops the obligation of `node`, a node leaving the graph: nothing
+    /// waits on it any more, its unreported commands are dropped, and an
+    /// attempt the host was told to start is cancelled.
+    pub(crate) fn unregister(&mut self, node: usize) {
+        let Some(obligation) = self.get(node) else {
+            return;
+        };
+        for waiter in &obligation.record.waiters {
+            self.forget(*waiter, node);
+        }
+        let id = obligation.id;
+        let unsent = |attempt: AttemptId| {
+            move |command: &Command<V>| {
+                matches!(command, Command::Start { node, attempt: started, .. }
+                    if *node == id && *started == attempt)
+            }
+        };
+        let cancel = match obligation.record.phase {
+            Phase::Running { attempt, .. } if !self.outbox.iter().any(unsent(attempt)) => {
+                Some(attempt)
+            }
+            _ => None,
+        };
+        self.outbox.retain(|command| match command {
+            Command::Start { node, .. } | Command::Cancel { node, .. } => *node != id,
+        });
+        if let Some(attempt) = cancel {
+            self.outbox.push(Command::Cancel { node: id, attempt });
+        }
+        let Ok(removed) = self.entries.edit_batch([Edit::Remove(node)]);
+        self.entries = removed;
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -138,12 +178,28 @@ impl<V: Clone> ObligationTable<V> {
         !self.outbox.is_empty()
     }
 
-    pub(crate) fn get(&self, node: usize) -> Option<&Obligation<V>> {
-        self.entries.get(&node)
+    /// The obligation of `node`, shared with the table.
+    pub(crate) fn get(&self, node: usize) -> Option<Arc<Obligation<V>>> {
+        let Ok(found) = self.entries.get(&node);
+        found.map(|obligation| Arc::clone(&obligation))
     }
 
-    pub(crate) fn get_mut(&mut self, node: usize) -> Option<&mut Obligation<V>> {
-        self.entries.get_mut(&node)
+    /// Changes the obligation of `node` through `change`, if it has one.
+    pub(crate) fn update<T>(
+        &mut self,
+        node: usize,
+        change: impl FnOnce(&mut Obligation<V>) -> T,
+    ) -> Option<T> {
+        let shared = self.get(node)?;
+        let mut obligation = Obligation::clone(&shared);
+        let changed = change(&mut obligation);
+        self.put(node, obligation);
+        Some(changed)
+    }
+
+    fn put(&mut self, node: usize, obligation: Obligation<V>) {
+        let Ok(put) = self.entries.insert(node, Arc::new(obligation));
+        self.entries = put;
     }
 
     /// Records that `waiter`'s waits are settled.
@@ -158,19 +214,20 @@ impl<V: Clone> ObligationTable<V> {
 
     /// The async nodes `waiter` waits on.
     pub(crate) fn awaited_by(&self, waiter: usize) -> BTreeSet<usize> {
-        self.awaiting.get(&waiter).cloned().unwrap_or_default()
+        let Ok(found) = self.awaiting.get(&waiter);
+        found
+            .map(|nodes| BTreeSet::clone(&nodes))
+            .unwrap_or_default()
     }
 
     /// Applies `event` to the obligation of `node` at `now`.
     pub(crate) fn step(&mut self, node: usize, event: Event, now: Tick) {
-        let Some(obligation) = self.entries.get(&node) else {
+        let Some(obligation) = self.get(node) else {
             return;
         };
         let (record, effects) = obligation.record.step(event, now);
         match event {
-            Event::Await { waiter } => {
-                self.awaiting.entry(waiter).or_default().insert(node);
-            }
+            Event::Await { waiter } => self.await_on(waiter, node),
             Event::Release { waiter } => self.forget(waiter, node),
             Event::Invalidate | Event::Elapse => {}
         }
@@ -181,38 +238,45 @@ impl<V: Clone> ObligationTable<V> {
     /// nothing.
     pub(crate) fn complete<E>(
         &mut self,
-        node: usize,
+        node: NodeId,
         attempt: AttemptId,
         completion: Completion<V>,
         now: Tick,
     ) -> Result<(), Error<E>> {
-        let obligation = self.entries.get(&node).ok_or(Error::NotAsync {
-            node: NodeId::new(node),
-        })?;
+        let obligation = self.get(node.index()).ok_or(Error::NotAsync { node })?;
         let succeeded = matches!(completion, Completion::Succeeded(_));
         let (record, effects) = obligation.record.complete(attempt, succeeded, now)?;
         // An attempt that ended needs no start, reported or not.
-        let id = NodeId::new(node);
+        let id = obligation.id;
         self.outbox.retain(|command| {
             !matches!(command, Command::Start { node, attempt: started, .. }
                 if *node == id && *started == attempt)
         });
-        if let (Completion::Succeeded(result), Some(obligation)) =
-            (completion, self.entries.get_mut(&node))
-        {
-            obligation.result = Some(result);
+        if let Completion::Succeeded(result) = completion {
+            self.update(node.index(), |obligation| obligation.result = Some(result));
         }
-        self.install(node, record, effects);
+        self.install(node.index(), record, effects);
         Ok(())
     }
 
-    fn forget(&mut self, waiter: usize, node: usize) {
-        if let Some(nodes) = self.awaiting.get_mut(&waiter) {
-            nodes.remove(&node);
-            if nodes.is_empty() {
-                self.awaiting.remove(&waiter);
-            }
+    pub(super) fn await_on(&mut self, waiter: usize, node: usize) {
+        let mut nodes = self.awaited_by(waiter);
+        nodes.insert(node);
+        let Ok(put) = self.awaiting.insert(waiter, Arc::new(nodes));
+        self.awaiting = put;
+    }
+
+    pub(super) fn forget(&mut self, waiter: usize, node: usize) {
+        let mut nodes = self.awaited_by(waiter);
+        if !nodes.remove(&node) {
+            return;
         }
+        let edit = match nodes.is_empty() {
+            true => Edit::Remove(waiter),
+            false => Edit::Put(waiter, Arc::new(nodes)),
+        };
+        let Ok(edited) = self.awaiting.edit_batch([edit]);
+        self.awaiting = edited;
     }
 
     fn install(&mut self, node: usize, record: Record, effects: Vec<Effect>) {
@@ -220,16 +284,17 @@ impl<V: Clone> ObligationTable<V> {
             record.is_consistent(),
             "a transition left an inconsistent record"
         );
-        let Some(obligation) = self.entries.get_mut(&node) else {
+        let Some((id, request)) = self.update(node, |obligation| {
+            obligation.record = record;
+            (obligation.id, obligation.request.clone())
+        }) else {
             return;
         };
-        obligation.record = record;
-        let id = NodeId::new(node);
         for effect in effects {
             match effect {
                 // Every start has waiters, and waiters only while a request exists.
                 Effect::Start(attempt) => {
-                    if let Some(request) = obligation.request.clone() {
+                    if let Some(request) = request.clone() {
                         self.outbox.push(Command::Start {
                             node: id,
                             attempt,
@@ -258,105 +323,25 @@ impl<V: Clone> ObligationTable<V> {
     /// with a request, and that the index of who waits on what agrees.
     pub(crate) fn assert_waiters(&self, derived: impl Fn(usize) -> bool) {
         let mut pairs = 0;
-        for (node, obligation) in &self.entries {
+        for entry in self.entries.iter() {
+            let Ok((node, obligation)) = entry;
             let waiters = &obligation.record.waiters;
             assert!(obligation.request.is_some() || waiters.is_empty());
             for waiter in waiters {
                 assert!(derived(*waiter), "node {waiter} waits but is not derived");
-                assert!(self
-                    .awaiting
-                    .get(waiter)
-                    .is_some_and(|nodes| nodes.contains(node)));
+                assert!(self.awaited_by(*waiter).contains(&node));
                 pairs += 1;
             }
         }
-        assert_eq!(
-            pairs,
-            self.awaiting.values().map(BTreeSet::len).sum::<usize>()
-        );
+        let indexed: usize = self
+            .awaiting
+            .iter()
+            .map(|entry| entry.map_or(0, |(_, nodes)| nodes.len()))
+            .sum();
+        assert_eq!(pairs, indexed);
     }
 
     pub(crate) fn take_commands(&mut self) -> Vec<Command<V>> {
         std::mem::take(&mut self.outbox)
-    }
-
-    pub(crate) fn export(&self) -> Vec<ObligationParts<V>> {
-        self.entries
-            .iter()
-            .map(|(node, obligation)| {
-                let record = &obligation.record;
-                ObligationParts {
-                    node: NodeId::new(*node),
-                    phase: record.phase,
-                    next_attempt: record.next_attempt,
-                    waiters: record.waiters.iter().map(|w| NodeId::new(*w)).collect(),
-                    request: obligation.request.clone(),
-                    result: obligation.result.clone(),
-                    stale_since: record.stale_since,
-                    rerun: record.rerun,
-                }
-            })
-            .collect()
-    }
-
-    /// The most attempts a hydrated record may have issued. Far below
-    /// `u64::MAX`, so a restored obligation can never run out of attempt
-    /// ids however many attempts it starts after.
-    pub(crate) const HYDRATION_ATTEMPT_CEILING: u64 = u64::MAX / 2;
-
-    /// The record `part` describes under its node's policy, refused if no
-    /// sequence of transitions could have produced it or it has issued
-    /// more than [`Self::HYDRATION_ATTEMPT_CEILING`] attempts.
-    pub(crate) fn restored<E>(&self, part: &ObligationParts<V>) -> Result<Record, Error<E>> {
-        let node = part.node;
-        let obligation = self
-            .entries
-            .get(&node.index())
-            .ok_or(Error::NotAsync { node })?;
-        let waiters: BTreeSet<usize> = part.waiters.iter().map(|w| w.index()).collect();
-        let record = Record {
-            policy: obligation.record.policy,
-            phase: part.phase,
-            next_attempt: part.next_attempt,
-            published: part.result.is_some(),
-            stale_since: part.stale_since,
-            rerun: part.rerun,
-            waiters,
-        };
-        let starts_need_request = part.request.is_some() || record.waiters.is_empty();
-        if part.next_attempt > Self::HYDRATION_ATTEMPT_CEILING
-            || record.waiters.len() != part.waiters.len()
-            || record.waiters.contains(&node.index())
-            || !starts_need_request
-            || !record.is_consistent()
-        {
-            return Err(Error::InvalidRecord { node });
-        }
-        Ok(record)
-    }
-
-    /// Replaces the obligation of `part`'s node with `record` and the
-    /// request and result `part` carries.
-    pub(crate) fn restore(&mut self, part: ObligationParts<V>, record: Record) {
-        let node = part.node.index();
-        let Some(obligation) = self.entries.get_mut(&node) else {
-            return;
-        };
-        let old = std::mem::replace(&mut obligation.record, record);
-        // Commands not yet reported were for attempts the record forgot.
-        let id = part.node;
-        self.outbox.retain(|command| match command {
-            Command::Start { node, .. } | Command::Cancel { node, .. } => *node != id,
-        });
-        obligation.request = part.request;
-        obligation.result = part.result;
-        let new = obligation.record.waiters.clone();
-        for waiter in old.waiters {
-            self.forget(waiter, node);
-        }
-        for waiter in new {
-            self.awaiting.entry(waiter).or_default().insert(node);
-            self.unconfirmed.insert(waiter);
-        }
     }
 }

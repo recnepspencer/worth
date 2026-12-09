@@ -1,19 +1,13 @@
 //! Per-node branch state in fixed pages that forks share: forking copies
 //! one pointer per page, and a branch copies a page only the first time it
-//! writes to it after a fork.
+//! writes to it after a fork. The type lives in the kernel, which proves the
+//! cone walk's reads through it; growing and writing it live here.
 
 use std::ops::Index;
 use std::sync::Arc;
 
-/// Entries per page: a fork of a 1,000-node graph shares 32 pages, and a
-/// write after a fork copies 32 entries.
-const PAGE: usize = 32;
-
-/// A vector whose pages are shared between forks until written.
-pub(crate) struct Paged<T> {
-    pages: Vec<Arc<Vec<T>>>,
-    len: usize,
-}
+pub(crate) use crate::kernel::Paged;
+use crate::kernel::PAGE;
 
 impl<T> Clone for Paged<T> {
     fn clone(&self) -> Self {
@@ -38,6 +32,7 @@ impl<T: Clone> Paged<T> {
         self.len
     }
 
+    /// Appends `entry`, keeping every page but the last full.
     pub(crate) fn push(&mut self, entry: T) {
         if self.len.is_multiple_of(PAGE) {
             self.pages.push(Arc::new(Vec::with_capacity(PAGE)));

@@ -243,6 +243,7 @@ where
         Ok(match self {
             Self::Node { node, value, .. } => {
                 *node < graph.branch.slots.len()
+                    && !graph.schema.is_removed(*node)
                     && !graph.branch.marks[*node]
                     && graph.branch.obligations.get(*node).is_none()
                     && graph.branch.slots[*node].value == *value

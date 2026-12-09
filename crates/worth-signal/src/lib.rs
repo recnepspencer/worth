@@ -40,7 +40,8 @@ pub use error::Error;
 pub use graph::{
     AspectMask, AsyncNode, Batch, Cause, Condition, EvaluationMode, Explanation, FreshNode, Graph,
     HistoryNode, Invalidation, InvalidationCost, NodeId, NodeSpec, Pending, Reading, Reads,
-    RecipeId, RowChange, SettleReport, Settlement, SourceId, TierTwoCache,
+    RecipeId, RowChange, SettleReport, SettledNode, SettledParts, SettledRead, Settlement,
+    SourceId, TierTwoCache,
 };
 pub use obligation::{
     AsyncPolicy, AttemptId, Backoff, Command, Completion, ObligationParts, Phase, RetryPolicy,

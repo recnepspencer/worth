@@ -77,6 +77,7 @@ where
             holds,
         }) = derived.condition
         {
+            self.check(predicate)?;
             let index = predicate.index();
             if self.branch.marks[index] {
                 return Err(Interrupt::Blocked(index));

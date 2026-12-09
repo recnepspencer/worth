@@ -18,10 +18,17 @@
 //!
 //! The declared nodes are an immutable schema every fork shares; a branch
 //! holds only per-node state, in pages a fork shares until it writes them,
-//! so [`Graph::clone`] costs the same whatever the row count. A source's
-//! rows are the caller's own tree, never a copy. A row the store fails to
-//! load refuses the call with [`Error::SourceRead`] and leaves the graph as
-//! it was.
+//! and its reverse indexes, obligations and wakes in persistent trees, so
+//! [`Graph::clone`] costs the same whatever the row count, and the first
+//! write after a fork copies a page or a tree path, never a whole index. A
+//! source's rows are the caller's own tree, never a copy. A row the store
+//! fails to load refuses the call with [`Error::SourceRead`] and leaves the
+//! graph as it was.
+//!
+//! Nodes come and go: [`Batch::remove`] takes one out in a commit,
+//! invalidating whatever read it, and a later node may reuse its slot under
+//! a new [`NodeId`]. [`Graph::export_settled`] and
+//! [`Graph::hydrate_settled`] carry settled nodes across a cold reopen.
 
 mod accessors;
 mod apply;
@@ -34,15 +41,20 @@ mod dependency;
 mod edges;
 mod evaluate;
 mod explain;
+mod hydrate;
 mod invariants;
 mod journal;
+mod key_readers;
+mod lifecycle;
 mod memo;
 mod node;
+mod ordered_set;
 mod paged;
 mod reads;
 mod report;
 mod schema;
 mod settle;
+mod settled;
 mod slot;
 mod source;
 mod staging;
@@ -61,6 +73,7 @@ pub use node::{
 };
 pub use reads::{Pending, Reads};
 pub use report::{Invalidation, InvalidationCost, SettleReport};
+pub use settled::{SettledNode, SettledParts, SettledRead};
 pub use source::SourceId;
 
 use crate::graph::branch::Branch;
@@ -68,7 +81,6 @@ use crate::graph::node::Derived;
 use crate::graph::schema::{GraphSchema, Kind};
 use crate::graph::slot::Slot;
 use crate::graph::source::SourceState;
-use crate::kernel::MAX_NODES;
 use crate::Error;
 
 /// A graph of inputs, keyed row sources and derived nodes over values `V`,
@@ -160,29 +172,13 @@ where
         let slot = Slot::new(None, false, self.branch.revision);
         let node = self.push(Kind::Derived(derived), slot)?;
         if let Some(policy) = policy {
-            Arc::make_mut(&mut self.branch.obligations).register(node.index(), policy);
+            Arc::make_mut(&mut self.branch.obligations).register(node, policy);
         }
         self.branch.marks[node.index()] = true;
         if eager {
             self.branch.eager_marked.insert(node.index());
         }
         Ok(node)
-    }
-
-    fn push(
-        &mut self,
-        kind: Kind<K, V, R, N>,
-        slot: Slot<K, V>,
-    ) -> Result<NodeId, Error<N::Error>> {
-        if self.branch.slots.len() >= MAX_NODES {
-            return Err(Error::NodeLimit { limit: MAX_NODES });
-        }
-        Arc::make_mut(&mut self.schema).kinds.push(kind);
-        self.branch.slots.push(slot);
-        Arc::make_mut(&mut self.branch.dependents).push(Vec::new());
-        self.branch.subscribed.push(false);
-        self.branch.marks.push(false);
-        Ok(NodeId::new(self.branch.slots.len() - 1))
     }
 
     /// Adds a keyed source whose rows are `rows` as they stand: the
@@ -237,14 +233,5 @@ where
         result?;
         self.assert_structure();
         Ok(self.branch.slots[node.index()].value.as_ref())
-    }
-
-    /// Refuses a node this graph does not have.
-    pub(crate) fn check(&self, node: NodeId) -> Result<(), Error<N::Error>> {
-        if node.index() < self.branch.slots.len() {
-            Ok(())
-        } else {
-            Err(Error::UnknownNode { node })
-        }
     }
 }

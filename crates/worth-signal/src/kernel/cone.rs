@@ -11,6 +11,10 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
+use super::paged::paged;
+use super::paged::{paged_get, Paged};
+
 verus_items! {
     /// The most nodes a graph holds, and the most dependents one node has.
     pub(crate) const MAX_NODES: usize = 0xFFFF_FFFF;
@@ -150,12 +154,13 @@ verus_loop_fn! {
     /// already be closed: a marked node's dependents are marked, so the walk
     /// stops at the old cone's edge.
     pub(crate) fn extend_cone(
-        dependents: &[Vec<usize>],
+        dependents: &Paged<Vec<usize>>,
         subscribed: &[bool],
         seeds: &[usize],
         marks: &mut Vec<bool>,
     ) -> (cone: Cone);
     requires {
+        paged(dependents),
         well_formed(dependents@),
         old(marks)@.len() == dependents@.len(),
         subscribed@.len() == dependents@.len(),
@@ -186,6 +191,7 @@ verus_loop_fn! {
     }
     while (next < seeds.len() || head < entered.len())
     invariant {
+        paged(dependents),
         well_formed(dependents@),
         marks@.len() == dependents@.len(),
         subscribed@.len() == dependents@.len(),
@@ -243,8 +249,9 @@ verus_loop_fn! {
                     requires sum <= done.len() * MAX_NODES, done.len() == head, head < MAX_NODES,
                         edge <= MAX_NODES;
             }
-            if edge < dependents[node].len() {
-                let target = dependents[node][edge];
+            let out = paged_get(dependents, node);
+            if edge < out.len() {
+                let target = out[edge];
                 if !marks[target] {
                     verified! {
                         lemma_enter_exact(entered@, old(marks)@, marks@, target);

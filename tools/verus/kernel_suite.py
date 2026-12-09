@@ -32,7 +32,7 @@ KERNELS: dict[str, tuple[str, int]] = {
     "value_codec": ("crates/worth-value/src/codec/kernel/mod.rs", 15),
     "merge": ("crates/worth-merge/src/lib.rs", 217),
     "ptree_plan": ("crates/worth-ptree/src/kernel/mod.rs", 33),
-    "signal": ("crates/worth-signal/src/kernel/mod.rs", 24),
+    "signal": ("crates/worth-signal/src/kernel/mod.rs", 26),
     "store": ("crates/worth-store/src/kernel/mod.rs", 55),
 }
 
@@ -99,6 +99,10 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "edges += 1;", "edges += 0;"),
     ("signal: subscribed node owed no callback", "signal", "cone.rs",
      "if subscribed[node] {", "if false {"),
+    ("signal: paged read takes the wrong page", "signal", "paged.rs",
+     "let page = &entries.pages[at / PAGE];", "let page = &entries.pages[at % PAGE];"),
+    ("signal: cone walk skips an edge out of a node", "signal", "cone.rs",
+     "let target = out[edge];", "let target = out[0];"),
     ("signal: row write to a consumed aspect holds", "signal", "check.rs",
      "!*presence_changed && *consumed & *written == 0", "!*presence_changed"),
     ("signal: tolerance hides an exact change", "signal", "check.rs",

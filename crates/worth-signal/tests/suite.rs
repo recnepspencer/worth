@@ -10,10 +10,12 @@ mod suite {
     mod explain_causes;
     mod lean_vectors;
     mod memo_tiers;
+    mod node_lifecycle;
     mod parallel_waves;
     mod quint_traces;
     mod range_scan;
     mod row_sharing;
+    mod settled_hydration;
     mod snapshot_mismatch;
     mod storage_faults;
     mod temporal_gates;

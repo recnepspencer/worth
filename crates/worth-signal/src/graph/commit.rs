@@ -4,7 +4,6 @@
 //! applying cannot fail.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
@@ -12,28 +11,35 @@ use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 use crate::graph::asynchronous::AsyncWrites;
 use crate::graph::batch::Batch;
 use crate::graph::node::NodeId;
+use crate::graph::paged::Paged;
 use crate::graph::report::{Invalidation, InvalidationCost};
-use crate::graph::slot::ChangeStamps;
+use crate::graph::slot::{ChangeStamps, Slot};
+use crate::graph::source::ReaderStage;
 use crate::graph::staging::Staged;
 use crate::graph::Graph;
 use crate::kernel::extend_cone;
 use crate::Error;
 
 /// The parts of a graph the dirty-cone walk updates.
-struct Marking<'g> {
-    dependents: &'g [Vec<usize>],
+struct Marking<'g, K, V> {
+    slots: &'g Paged<Slot<K, V>>,
+    dependents: &'g Paged<Vec<usize>>,
     subscribed: &'g [bool],
     marks: &'g mut Vec<bool>,
     eager_marked: &'g mut BTreeSet<usize>,
 }
 
-impl Marking<'_> {
+impl<K, V> Marking<'_, K, V> {
     /// Extends the dirty cone from `seeds` and reports it.
     fn mark(self, stamp: Stamp, seeds: &[usize], is_eager: impl Fn(usize) -> bool) -> Invalidation {
         let cone = extend_cone(self.dependents, self.subscribed, seeds, self.marks);
         self.eager_marked
             .extend(cone.entered.iter().copied().filter(|node| is_eager(*node)));
-        let entered: Vec<NodeId> = cone.entered.iter().map(|node| NodeId::new(*node)).collect();
+        let entered: Vec<NodeId> = cone
+            .entered
+            .iter()
+            .map(|node| NodeId::new(*node, self.slots[*node].generation))
+            .collect();
         let woken = entered
             .iter()
             .copied()
@@ -72,6 +78,7 @@ where
         let schema = &self.schema;
         let branch = &mut self.branch;
         let marking = Marking {
+            slots: &branch.slots,
             dependents: &branch.dependents,
             subscribed: &branch.subscribed,
             marks: &mut branch.marks,
@@ -109,6 +116,7 @@ where
             }
         }
         self.admit_async(batch)?;
+        self.admit_removals(&batch.removals)?;
         self.stage_rows(stamp, &batch.rows)
     }
 
@@ -121,9 +129,11 @@ where
         for snapshot in batch.rows {
             self.branch.sources[snapshot.source.index()].rows = snapshot.rows;
         }
+        let mut stage = ReaderStage::new();
         for change in staged {
-            self.write_row(change, seeds);
+            self.write_row(change, &mut stage, seeds);
         }
+        stage.apply(&mut self.branch.sources);
         if let Some(to) = batch.clock {
             self.branch.clock = to;
         }
@@ -132,7 +142,15 @@ where
             restores: batch.restores,
         };
         self.write_async(writes, seeds);
+        let removed = !batch.removals.is_empty();
+        for node in batch.removals {
+            self.remove(node.index(), seeds);
+        }
         self.wake_due(seeds);
+        if removed {
+            let schema = &self.schema;
+            seeds.retain(|node| !schema.is_removed(*node));
+        }
     }
 
     fn write_input(&mut self, input: usize, value: V, seeds: &mut Vec<usize>) {
@@ -153,7 +171,7 @@ where
     /// written aspect (all of them if the row appeared or vanished), and
     /// every scanned range containing the key. The key's readers record
     /// the write, so a later check of their reads knows what it touched.
-    fn write_row(&mut self, change: Staged<K>, seeds: &mut Vec<usize>) {
+    fn write_row(&mut self, change: Staged<K>, stage: &mut ReaderStage<K>, seeds: &mut Vec<usize>) {
         let Staged {
             source,
             key,
@@ -161,23 +179,22 @@ where
             presence_changed,
         } = change;
         let revision = self.branch.revision;
-        let state = &mut self.branch.sources[source];
-        if let Some(readers) = state.readers.get(&key) {
+        let sources = &self.branch.sources;
+        if let Some(readers) = stage.existing(sources, source, &key) {
             readers.visit(written, presence_changed, |node| seeds.push(node));
-            if let Some(readers) = Arc::make_mut(&mut state.readers).get_mut(&key) {
-                readers.record(written, presence_changed, revision);
-            }
+            readers.record(written, presence_changed, revision);
         }
-        let Ok(_entered) = state.ranges.stab(&key, |(node, _), _, _| seeds.push(*node));
+        let ranges = &sources[source].ranges;
+        let Ok(_entered) = ranges.stab(&key, |(node, _), _, _| seeds.push(*node));
     }
 
     /// Takes every wake due by the clock.
     fn wake_due(&mut self, seeds: &mut Vec<usize>) {
-        while let Some(&(tick, node)) = self.branch.wakes.first() {
+        while let Some((tick, node)) = self.branch.wakes.first() {
             if tick > self.branch.clock {
                 break;
             }
-            self.branch.wakes.pop_first();
+            self.branch.wakes.remove((tick, node));
             self.branch.slots.get_mut(node).wake = None;
             seeds.push(node);
         }

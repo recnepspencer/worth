@@ -74,8 +74,8 @@ where
         let indexed_rows: usize = branch
             .sources
             .iter()
-            .flat_map(|source| source.readers.values())
-            .map(|readers| readers.len())
+            .flat_map(|source| source.readers.iter())
+            .map(|entry| entry.map_or(0, |(_, readers)| readers.len()))
             .sum();
         let indexed_ranges: usize = branch
             .sources
@@ -90,10 +90,33 @@ where
         assert!(branch
             .wakes
             .iter()
-            .all(|(tick, node)| branch.slots[*node].wake == Some(*tick)));
+            .all(|(tick, node)| branch.slots[node].wake == Some(tick)));
         assert!(branch.scratch.undo.is_empty() && !branch.scratch.journaling);
+        self.assert_vacated();
         branch
             .obligations
-            .assert_waiters(|waiter| waiter < count && !self.schema.is_input(waiter));
+            .assert_waiters(|waiter| waiter < count && self.schema.derived(waiter).is_some());
+    }
+
+    /// A removed node's slot reads nothing, is read by nothing, is neither
+    /// dirty, subscribed nor due, and is free unless out of generations.
+    fn assert_vacated(&self) {
+        let branch = &self.branch;
+        let mut removed = 0;
+        for node in 0..branch.slots.len() {
+            if !self.schema.is_removed(node) {
+                assert!(!branch.slots[node].vacated, "live node {node} is vacated");
+                assert!(!branch.free.contains(&node), "live node {node} is free");
+                continue;
+            }
+            removed += 1;
+            let slot = &branch.slots[node];
+            assert!(slot.vacated);
+            assert!(slot.deps.is_empty() && branch.dependents[node].is_empty());
+            assert!(!branch.marks[node] && !branch.subscribed[node] && slot.wake.is_none());
+            assert!(slot.value.is_none() && branch.obligations.get(node).is_none());
+            assert!(branch.free.contains(&node) || slot.generation == u32::MAX);
+        }
+        assert_eq!(branch.live + removed, branch.slots.len());
     }
 }

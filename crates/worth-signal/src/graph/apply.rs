@@ -102,7 +102,7 @@ where
         let slot = self.branch.slots.get_mut(node);
         let old = std::mem::replace(&mut slot.wake, wake);
         if let Some(old) = old {
-            self.branch.wakes.remove(&(old, node));
+            self.branch.wakes.remove((old, node));
         }
         if let Some(wake) = wake {
             self.branch.wakes.insert((wake, node));
@@ -158,6 +158,6 @@ impl<V: Clone + PartialEq> Change<V> {
         if journal.journaling {
             journal.keep_value(self.node, old);
         }
-        report.changed.push(NodeId::new(self.node));
+        report.changed.push(NodeId::new(self.node, slot.generation));
     }
 }

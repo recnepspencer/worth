@@ -1,8 +1,10 @@
-//! Seam B performance gates on worth-signal, each counted from outside the
-//! core: branch forks and hot settlement on a 1,000-node graph.
+//! Performance gates on worth-signal, each counted from outside the core:
+//! branch forks and hot settlement on a 1,000-node graph, and forks with a
+//! first write as the readers grow tenfold.
 mod suite {
     mod drag_forks;
     mod hot_settle;
+    mod reader_forks;
 }
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -30,7 +32,7 @@ impl Stamped for Row {
 
 type Rows = PTree<u64, Row, CountAndMaxStamp>;
 pub type RowGraph = Graph<u64, i64, Row>;
-type RowReads<'g> = Reads<'g, u64, i64, Row>;
+pub type RowReads<'g> = Reads<'g, u64, i64, Row>;
 
 pub const NODES: usize = 1_000;
 pub const INPUTS: usize = 20;
@@ -144,6 +146,15 @@ pub mod before {
     pub const HOT_SETTLE_ALLOCATIONS: u64 = 125;
     pub const HOT_SETTLE_BYTES: u64 = 25_776;
     pub const HOT_SETTLE_TIME: Duration = Duration::from_nanos(7_030);
+}
+
+/// The reader-fork court run against `62b29a133d`, in release, at 10,000
+/// readers: the first row write after a fork copied the source's whole
+/// reverse index, and the first watcher relink copied every node's
+/// dependent list.
+pub mod before_persistent_indexes {
+    pub const READER_WRITE_ALLOCATIONS: u64 = 21_705;
+    pub const READER_WRITE_BYTES: u64 = 2_943_882;
 }
 
 /// Whether the comparisons with [`before`] apply: only in release, since a

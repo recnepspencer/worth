@@ -197,7 +197,7 @@ where
         if stamp <= read_at {
             return Ok(Some(AspectMask::EMPTY));
         }
-        let written = match state.readers.get(key) {
+        let written = match state.readers_of(key) {
             Some(readers) => readers.written_since(read_at, stamp),
             None => AspectMask::ALL,
         };

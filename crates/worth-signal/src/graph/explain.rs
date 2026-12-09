@@ -131,7 +131,7 @@ where
         chain: &mut Vec<Cause<K>>,
     ) -> Result<Option<usize>, Error<N::Error>> {
         let slot = &self.branch.slots[node];
-        let (id, at) = (NodeId::new(node), slot.stamps.exact);
+        let (id, at) = (self.id(node), slot.stamps.exact);
         if self.schema.is_input(node) {
             chain.push(Cause::Input { node: id, at });
             return Ok(None);
@@ -208,7 +208,7 @@ where
                 tolerant,
                 seen,
             } => Reading::Node {
-                node: NodeId::new(*node),
+                node: self.id(*node),
                 tolerant: *tolerant,
                 seen: *seen,
                 now: self.changed_at(dep)?,

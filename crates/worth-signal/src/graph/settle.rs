@@ -21,7 +21,6 @@ use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::dependency::Dep;
 use crate::graph::evaluate::Interrupt;
-use crate::graph::node::NodeId;
 use crate::graph::report::SettleReport;
 use crate::graph::Graph;
 use crate::Error;
@@ -55,6 +54,8 @@ where
     /// settlement; a stopped settlement keeps them for the next.
     pub fn settle_eager(&mut self, work: &Work) -> Result<SettleReport<V>, Error<N::Error>> {
         let mut report = SettleReport::default();
+        // Every dirty eager node may change: one allocation, sized once.
+        report.changed.reserve(self.branch.eager_marked.len());
         let mut ready = std::mem::take(&mut self.branch.scratch.ready);
         let mut settled = std::mem::take(&mut self.branch.scratch.settled);
         let savepoint = self.savepoint();
@@ -203,7 +204,7 @@ where
                 Err(Interrupt::Blocked(upstream)) => {
                     if !on_stack.insert(upstream) {
                         return Err(Error::Cycle {
-                            node: NodeId::new(upstream),
+                            node: self.id(upstream),
                         });
                     }
                     stack.push(upstream);

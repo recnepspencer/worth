@@ -97,11 +97,10 @@ where
     fn node(&mut self, node: NodeId, tolerant: bool) -> Result<&'g V, Pending> {
         let index = node.index();
         let graph = self.graph;
-        let slot = graph
-            .branch
-            .slots
-            .get(index)
-            .ok_or(Pending(Wait::UnknownNode(node)))?;
+        if graph.check(node).is_err() {
+            return Err(Pending(Wait::UnknownNode(node)));
+        }
+        let slot = &graph.branch.slots[index];
         if graph.branch.marks[index] {
             return Err(Pending(Wait::Blocked(index)));
         }
