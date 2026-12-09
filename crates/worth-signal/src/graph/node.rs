@@ -20,22 +20,39 @@ use crate::obligation::AsyncPolicy;
 use crate::time::Temporal;
 
 /// A node of a [`Graph`](crate::Graph): an input or a derived value.
+///
+/// An id names one node for as long as it lives. A removed node's slot may
+/// be reused by a later node, under a new generation, so an id kept from
+/// before the removal is refused rather than taken for the newcomer.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct NodeId(u32);
+pub struct NodeId {
+    index: u32,
+    generation: u32,
+}
 
 impl NodeId {
-    pub(crate) fn new(index: usize) -> Self {
-        Self(index as u32)
+    pub(crate) fn new(index: usize, generation: u32) -> Self {
+        Self {
+            index: index as u32,
+            generation,
+        }
     }
 
     pub(crate) fn index(self) -> usize {
-        self.0 as usize
+        self.index as usize
+    }
+
+    pub(crate) fn generation(self) -> u32 {
+        self.generation
     }
 }
 
 impl fmt::Display for NodeId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "node {}", self.0)
+        match self.generation {
+            0 => write!(formatter, "node {}", self.index),
+            generation => write!(formatter, "node {} (reuse {generation})", self.index),
+        }
     }
 }
 

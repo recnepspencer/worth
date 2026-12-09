@@ -1,15 +1,19 @@
 //! Pure relationship-based authorization and S8 disclosure over a borrowed
 //! [`FactReader`].
 //!
-//! An [`Authorizer`] decides what a principal may do from group membership,
-//! relation inheritance and expiring allow/deny grants (a live deny always
-//! dominates). A maintained [`ClosureIndex`] answers the same reachability
-//! without traversal. [`Disclosure`] turns rights into a visible
+//! An [`Authorizer`] decides what a principal may do, built-in or
+//! [domain](AbilityId) abilities alike, from group membership, relation
+//! inheritance and expiring allow/deny grants (a live deny always
+//! dominates). A maintained [`ClosureIndex`] answers membership, inheritance
+//! or both without traversal; an [`Access`] walks the rest on demand,
+//! remembering shared ancestors and stopping at the first covering one when
+//! no deny can reach. [`Disclosure`] turns rights into a visible
 //! [`DisclosedRow`] with per-field influence bits, fenced by the rights the
 //! principal still holds at the current head; filters, ordering, keyset
-//! pages, aggregates, BM25 ranking and the [`ReleaseFence`] read only
-//! disclosed rows. [`BranchAuthorization`] governs writes and merges. This
-//! crate decides; it never mints a read view.
+//! pages, aggregates, BM25 ranking over a heap or paged [`ScopedCorpus`] and
+//! the [`ReleaseFence`] read only disclosed rows. [`BranchAuthorization`]
+//! governs writes, merges, forks and deletes under [`BranchProtection`].
+//! This crate decides; it never mints a read view.
 //!
 //! ```
 //! use worth_authz::{Ability, Audience, Authorizer, Disclosure, FactReader, FieldPolicy, Grant, GrantTarget, PrincipalStatus, RebacPolicy, RelationKind, Rights, RowRef, RowShape};
@@ -56,14 +60,17 @@ pub use disclosure::{
 };
 pub use error::Error;
 pub use facts::{
-    effective_rights, Ability, FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus,
-    RelationKind, Rights, RowRef,
+    effective_rights, Ability, AbilityId, FactReader, Grant, GrantEffect, GrantTarget,
+    PrincipalStatus, RelationKind, Rights, RowRef,
 };
 pub use governance::{
-    BranchAuthorization, BranchProtection, MergeAdmission, MergeRequest, RebacMergeGate,
-    WriteAdmission, WriteRequest,
+    BranchAdmission, BranchAuthorization, BranchOperation, BranchProtection, MergeAdmission,
+    MergeRequest, RebacMergeGate, WriteAdmission, WriteRequest,
 };
-pub use ranking::{RankedRow, ScopedCorpus, TextDocument};
+pub use ranking::{
+    CorpusEntry, CorpusRoots, CorpusStats, CorpusStore, DocumentKey, PostingKey, RankedRow,
+    ScopedCorpus, TextDocument,
+};
 pub use rebac::{
     Access, Audience, Authorizer, Decision, DenialReason, PartitionAccess, RebacPolicy,
     DEFAULT_TRAVERSAL_BUDGET,

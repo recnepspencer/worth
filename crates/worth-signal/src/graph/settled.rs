@@ -1,0 +1,205 @@
+//! A graph's settled nodes as plain data, so a graph reopened cold starts
+//! them clean: their outputs, when those last changed, and exactly what each
+//! last read. [`Graph::hydrate_settled`] takes them back.
+
+use worth_id::Stamp;
+use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
+
+use crate::graph::aspect::AspectMask;
+use crate::graph::dependency::Dep;
+use crate::graph::memo::RecipeId;
+use crate::graph::node::{Condition, EvaluationMode, NodeId};
+use crate::graph::source::SourceId;
+use crate::graph::Graph;
+
+// v2-guard: plain-data
+/// The settled nodes of a graph at `revision`, as plain data, for
+/// persistence. Every input is included, and every derived node that was
+/// up to date and reads only nodes included.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SettledParts<K, V> {
+    /// The revision the nodes are settled at.
+    pub revision: Stamp,
+    /// In node order as exported.
+    pub nodes: Vec<SettledNode<K, V>>,
+}
+
+// v2-guard: plain-data
+/// One settled node.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SettledNode<K, V> {
+    pub node: NodeId,
+    /// What the node was declared as; hydration refuses a node declared
+    /// otherwise.
+    pub shape: SettledShape,
+    pub value: Option<V>,
+    /// When the output last changed.
+    pub changed: Stamp,
+    /// When it last changed beyond the node's tolerance.
+    pub changed_beyond_tolerance: Stamp,
+    /// The output tolerant readers last saw change.
+    pub anchor: Option<V>,
+    /// What its last evaluation read, in read order; none for an input.
+    pub reads: Vec<SettledRead<K>>,
+}
+
+// v2-guard: plain-data
+/// What a settled node was declared as.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SettledShape {
+    Input,
+    Derived {
+        mode: EvaluationMode,
+        recipe: Option<RecipeId>,
+    },
+}
+
+/// One read a settled node's last evaluation made. A row or range read is
+/// as of the parts' revision.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SettledRead<K> {
+    /// The output of `node`, which last changed at `seen` as the reader
+    /// sees it, exactly or within tolerance.
+    Node {
+        node: NodeId,
+        seen: Stamp,
+        tolerant: bool,
+    },
+    /// The `aspects` of the row at `key`, which was `present` or absent.
+    Row {
+        source: SourceId,
+        key: K,
+        aspects: AspectMask,
+        present: bool,
+    },
+    /// The rows from `low` to `high`: `count` of them, the newest written
+    /// at `newest`.
+    Range {
+        source: SourceId,
+        low: K,
+        high: K,
+        count: u64,
+        newest: Option<Stamp>,
+    },
+}
+
+impl<K, V, R, N> Graph<K, V, R, N>
+where
+    K: Ord + Clone + Send + Sync,
+    V: Clone + PartialEq + Send + Sync,
+    R: Stamped + Clone + PartialEq + Send + Sync,
+    N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
+{
+    /// Every input and every up-to-date derived node whose output is a
+    /// function of its reads and its history, as plain data. Left out, and
+    /// so recomputed after a reopen: async nodes (their obligations export
+    /// through [`Graph::export_obligations`]), temporally gated nodes, nodes
+    /// a `When` gate is holding, nodes not up to date, and every node that
+    /// reads a node left out.
+    pub fn export_settled(&self) -> SettledParts<K, V> {
+        let included = self.exportable();
+        let nodes = included.iter().map(|node| self.settled(*node)).collect();
+        SettledParts {
+            revision: self.branch.revision,
+            nodes,
+        }
+    }
+
+    /// The nodes to export, in node order: those that can export alone,
+    /// less everything downstream of one that cannot, found by one walk
+    /// over dependents from the nodes left out, each node and edge once.
+    fn exportable(&self) -> Vec<usize> {
+        let count = self.branch.slots.len();
+        let mut included: Vec<bool> = (0..count).map(|node| self.exports_alone(node)).collect();
+        let mut left_out: Vec<usize> = (0..count).filter(|node| !included[*node]).collect();
+        while let Some(node) = left_out.pop() {
+            for reader in self.branch.dependents[node].iter() {
+                if included[*reader] {
+                    included[*reader] = false;
+                    left_out.push(*reader);
+                }
+            }
+        }
+        (0..count).filter(|node| included[*node]).collect()
+    }
+
+    /// What `node` is declared as.
+    pub(crate) fn shape(&self, node: usize) -> SettledShape {
+        match self.schema.derived(node) {
+            None => SettledShape::Input,
+            Some(derived) => SettledShape::Derived {
+                mode: derived.mode(),
+                recipe: derived.recipe,
+            },
+        }
+    }
+
+    /// Whether `node`'s own state can be exported, whatever it reads.
+    fn exports_alone(&self, node: usize) -> bool {
+        if self.schema.is_removed(node) {
+            return false;
+        }
+        let Some(derived) = self.schema.derived(node) else {
+            return true;
+        };
+        let slot = &self.branch.slots[node];
+        !self.branch.marks[node]
+            && slot.evaluated
+            && !slot.held
+            && slot.wake.is_none()
+            && derived.mode() != EvaluationMode::Async
+            && !matches!(derived.condition, Some(Condition::Temporal(_)))
+    }
+
+    fn settled(&self, node: usize) -> SettledNode<K, V> {
+        let slot = &self.branch.slots[node];
+        let reads = slot.deps.iter().map(|dep| self.settled_read(dep)).collect();
+        SettledNode {
+            node: self.id(node),
+            shape: self.shape(node),
+            value: slot.value.clone(),
+            changed: slot.stamps.exact,
+            changed_beyond_tolerance: slot.stamps.tolerant,
+            anchor: slot.anchor.clone(),
+            reads,
+        }
+    }
+
+    fn settled_read(&self, dep: &Dep<K>) -> SettledRead<K> {
+        match dep {
+            Dep::Node {
+                node,
+                seen,
+                tolerant,
+            } => SettledRead::Node {
+                node: self.id(*node),
+                seen: *seen,
+                tolerant: *tolerant,
+            },
+            Dep::Row {
+                source,
+                key,
+                aspects,
+                present,
+                ..
+            } => SettledRead::Row {
+                source: SourceId::new(*source),
+                key: key.clone(),
+                aspects: *aspects,
+                present: *present,
+            },
+            Dep::Range {
+                source,
+                low,
+                high,
+                seen,
+            } => SettledRead::Range {
+                source: SourceId::new(*source),
+                low: low.clone(),
+                high: high.clone(),
+                count: seen.count(),
+                newest: seen.max_stamp(),
+            },
+        }
+    }
+}

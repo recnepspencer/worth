@@ -11,6 +11,8 @@ use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_value::Timestamp;
 
 pub const MAIN: BranchId = BranchId::new(0);
+const LOWEST: EntityId = EntityId::new(TableId::new(0), 0, 0);
+const HIGHEST: EntityId = EntityId::new(TableId::new(u32::MAX), u64::MAX, u32::MAX);
 pub const PARENT: RelationKind = RelationKind::new(1);
 
 /// A principal or group: table 100.
@@ -102,21 +104,15 @@ impl FactReader for FactWorld {
     }
 
     fn groups_of(&self, member: EntityId, groups: &mut Vec<EntityId>) {
-        groups.extend(
-            self.memberships
-                .iter()
-                .filter(|(from, _)| *from == member)
-                .map(|(_, group)| *group),
-        );
+        let edges = self.memberships.range((member, LOWEST)..=(member, HIGHEST));
+        groups.extend(edges.map(|(_, group)| *group));
     }
 
     fn related(&self, entity: EntityId, relation: RelationKind, targets: &mut Vec<EntityId>) {
-        targets.extend(
-            self.relations
-                .iter()
-                .filter(|(from, kind, _)| *from == entity && *kind == relation)
-                .map(|(_, _, to)| *to),
-        );
+        let edges = self
+            .relations
+            .range((entity, relation, LOWEST)..=(entity, relation, HIGHEST));
+        targets.extend(edges.map(|(_, _, to)| *to));
     }
 
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>) {

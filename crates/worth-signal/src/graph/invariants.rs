@@ -1,6 +1,8 @@
 //! The structural invariants every public operation leaves the graph in,
 //! checked in debug builds after each one.
 
+use std::collections::BTreeSet;
+
 use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::aspect::AspectMask;
@@ -28,7 +30,10 @@ where
                 && self.schema.kinds.len() == count
                 && self.schema.sources == branch.sources.len()
         );
-        let (mut row_reads, mut range_reads) = (0, 0);
+        // Each reader sits once in each bucket it reads a key through: the
+        // whole row, its presence, or one bucket per aspect.
+        let mut row_reads = BTreeSet::new();
+        let mut range_reads = 0;
         for (node, slot) in branch.slots.iter().enumerate() {
             for upstream in upstream_nodes(&slot.deps) {
                 assert!(
@@ -46,10 +51,19 @@ where
                     Dep::Node { .. } => {}
                     // One bucket entry per aspect read, or one for the whole row
                     // or its mere presence.
-                    Dep::Row { aspects, .. } => {
-                        row_reads += match *aspects {
-                            AspectMask::ALL | AspectMask::EMPTY => 1,
-                            some => some.positions().count(),
+                    Dep::Row {
+                        source,
+                        key,
+                        aspects,
+                        ..
+                    } => {
+                        let buckets: Vec<u16> = match *aspects {
+                            AspectMask::ALL => vec![u16::MAX],
+                            AspectMask::EMPTY => vec![u16::MAX - 1],
+                            some => some.positions().map(u16::from).collect(),
+                        };
+                        for bucket in buckets {
+                            row_reads.insert((*source, key.clone(), bucket, node));
                         }
                     }
                     Dep::Range { low, high, .. } => range_reads += usize::from(low <= high),
@@ -66,16 +80,17 @@ where
                 );
             }
         }
+        assert!(branch.dependents.places_agree(), "dependent places drifted");
         for (upstream, dependents) in branch.dependents.iter().enumerate() {
-            for dependent in dependents {
+            for dependent in dependents.iter() {
                 assert!(upstream_nodes(&branch.slots[*dependent].deps).contains(&upstream));
             }
         }
         let indexed_rows: usize = branch
             .sources
             .iter()
-            .flat_map(|source| source.readers.values())
-            .map(|readers| readers.len())
+            .flat_map(|source| source.readers.iter())
+            .map(|entry| entry.map_or(0, |(_, readers)| readers.len()))
             .sum();
         let indexed_ranges: usize = branch
             .sources
@@ -84,16 +99,39 @@ where
             .sum();
         assert_eq!(
             (indexed_rows, indexed_ranges),
-            (row_reads, range_reads),
+            (row_reads.len(), range_reads),
             "reverse indexes drifted"
         );
         assert!(branch
             .wakes
             .iter()
-            .all(|(tick, node)| branch.slots[*node].wake == Some(*tick)));
+            .all(|(tick, node)| branch.slots[node].wake == Some(tick)));
         assert!(branch.scratch.undo.is_empty() && !branch.scratch.journaling);
+        self.assert_vacated();
         branch
             .obligations
-            .assert_waiters(|waiter| waiter < count && !self.schema.is_input(waiter));
+            .assert_waiters(|waiter| waiter < count && self.schema.derived(waiter).is_some());
+    }
+
+    /// A removed node's slot reads nothing, is read by nothing, is neither
+    /// dirty, subscribed nor due, and is free unless out of generations.
+    fn assert_vacated(&self) {
+        let branch = &self.branch;
+        let mut removed = 0;
+        for node in 0..branch.slots.len() {
+            if !self.schema.is_removed(node) {
+                assert!(!branch.slots[node].vacated, "live node {node} is vacated");
+                assert!(!branch.free.contains(&node), "live node {node} is free");
+                continue;
+            }
+            removed += 1;
+            let slot = &branch.slots[node];
+            assert!(slot.vacated);
+            assert!(slot.deps.is_empty() && branch.dependents[node].is_empty());
+            assert!(!branch.marks[node] && !branch.subscribed[node] && slot.wake.is_none());
+            assert!(slot.value.is_none() && branch.obligations.get(node).is_none());
+            assert!(branch.free.contains(&node) || slot.generation == u32::MAX);
+        }
+        assert_eq!(branch.live + removed, branch.slots.len());
     }
 }

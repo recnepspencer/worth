@@ -22,6 +22,16 @@ pub enum DenialReason {
     ExplicitDeny,
     /// No live allow grant reaches the request.
     NotGranted,
+    /// The branch forbids direct writes; changes land only by merge.
+    DirectWriteForbidden,
+    /// The branch ref cannot be deleted.
+    DeleteForbidden,
+    /// The branch never merges into another branch.
+    MergeAsSourceForbidden,
+    /// No branch merges into this one.
+    MergeIntoForbidden,
+    /// No branch can be forked from this one.
+    BranchFromForbidden,
 }
 
 /// How a whole disclosure partition looks to one audience.

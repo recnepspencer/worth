@@ -22,15 +22,16 @@
 //!
 //! [`FreshNode`]: crate::FreshNode
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
+use worth_ptree::{Count, CountAndMaxStamp, HeapNodeStore, NodeStore, PTree, Stamped};
 
 use crate::graph::aspect::AspectMask;
 use crate::graph::dependency::Dep;
+use crate::graph::node::NodeId;
 use crate::graph::Graph;
 use crate::Error;
 
@@ -53,20 +54,25 @@ impl RecipeId {
 /// A content-addressed memo of pure outputs. It is a persistent value:
 /// cloning it is O(1) and the clone shares every entry, so a graph forked
 /// from another, or built with a copy of another's cache, reuses its
-/// evaluations without any lock between them.
+/// evaluations without any lock between them. Recipes live in a persistent
+/// tree, so recording an entry after a fork copies one path and one
+/// recipe's entries, never the other recipes.
 ///
 /// Each recipe keeps its `per_recipe` most recent entries; older ones are
 /// evicted first.
 pub struct TierTwoCache<K, V, R = Stamp> {
     per_recipe: usize,
-    entries: Arc<BTreeMap<RecipeId, Arc<VecDeque<Arc<Entry<K, V, R>>>>>>,
+    entries: PTree<RecipeId, Recent<K, V, R>, Count>,
 }
+
+/// One recipe's entries, newest first.
+type Recent<K, V, R> = Arc<VecDeque<Arc<Entry<K, V, R>>>>;
 
 impl<K, V, R> Clone for TierTwoCache<K, V, R> {
     fn clone(&self) -> Self {
         Self {
             per_recipe: self.per_recipe,
-            entries: Arc::clone(&self.entries),
+            entries: self.entries.clone(),
         }
     }
 }
@@ -78,8 +84,10 @@ pub(crate) struct Entry<K, V, R> {
 
 /// One read and the content it saw.
 enum Observed<K, V, R> {
+    /// The node by id, so a node declared into a removed node's slot is
+    /// never taken for the node read.
     Node {
-        node: usize,
+        node: NodeId,
         tolerant: bool,
         value: Option<V>,
     },
@@ -95,13 +103,19 @@ impl<K, V, R> TierTwoCache<K, V, R> {
     pub fn new(per_recipe: NonZeroUsize) -> Self {
         Self {
             per_recipe: per_recipe.get(),
-            entries: Arc::new(BTreeMap::new()),
+            entries: PTree::new(HeapNodeStore::new()),
         }
     }
 
     /// How many entries the memo holds across recipes.
     pub fn len(&self) -> usize {
-        self.entries.values().map(|entries| entries.len()).sum()
+        self.entries
+            .iter()
+            .map(|recipe| {
+                let Ok((_, entries)) = recipe;
+                entries.len()
+            })
+            .sum()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -128,7 +142,8 @@ where
             + Send
             + Sync,
     {
-        let Some(entries) = self.entries.get(&recipe) else {
+        let Ok(found) = self.entries.get(&recipe);
+        let Some(entries) = found else {
             return Ok(None);
         };
         for entry in entries.iter() {
@@ -146,10 +161,13 @@ where
 
     /// Records an entry for `recipe`.
     pub(crate) fn insert(&mut self, entry: Entry<K, V, R>, recipe: RecipeId) {
-        let entries = Arc::make_mut(&mut self.entries).entry(recipe).or_default();
-        let entries = Arc::make_mut(entries);
-        entries.push_front(Arc::new(entry));
-        entries.truncate(self.per_recipe);
+        let Ok(found) = self.entries.get(&recipe);
+        let mut recent: VecDeque<_> = found.map_or_else(VecDeque::new, |entries| {
+            entries.iter().take(self.per_recipe - 1).cloned().collect()
+        });
+        recent.push_front(Arc::new(entry));
+        let Ok(entries) = self.entries.insert(recipe, Arc::new(recent));
+        self.entries = entries;
     }
 
     /// The entry recording that `deps`, as `graph` holds them now, produced
@@ -212,7 +230,7 @@ where
                 return Ok(None)
             }
             Dep::Node { node, tolerant, .. } => Self::Node {
-                node: *node,
+                node: graph.id(*node),
                 tolerant: *tolerant,
                 value: graph.branch.slots[*node].value.clone(),
             },
@@ -242,10 +260,11 @@ where
     {
         Ok(match self {
             Self::Node { node, value, .. } => {
-                *node < graph.branch.slots.len()
-                    && !graph.branch.marks[*node]
-                    && graph.branch.obligations.get(*node).is_none()
-                    && graph.branch.slots[*node].value == *value
+                let index = node.index();
+                graph.check(*node).is_ok()
+                    && !graph.branch.marks[index]
+                    && graph.branch.obligations.get(index).is_none()
+                    && graph.branch.slots[index].value == *value
             }
             Self::Row {
                 source, key, row, ..
@@ -263,7 +282,7 @@ where
     fn as_dep(&self) -> Dep<K> {
         match self {
             Self::Node { node, tolerant, .. } => Dep::Node {
-                node: *node,
+                node: node.index(),
                 seen: Stamp::ZERO,
                 tolerant: *tolerant,
             },

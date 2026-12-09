@@ -1,7 +1,7 @@
 //! Hot settlement on an unforked graph: one input moves per commit and the
 //! eager cone settles. The fork split must not slow it down.
 
-use crate::{alone, before, optimized, per_run, Drag};
+use crate::{alone, before, optimized, per_run, timed, Drag};
 
 const ROUNDS: u32 = 2_000;
 
@@ -25,6 +25,8 @@ fn hot_settle_throughput_holds_on_an_unforked_graph() {
     if optimized() {
         assert!(settle.allocations <= before::HOT_SETTLE_ALLOCATIONS);
         assert!(settle.bytes <= before::HOT_SETTLE_BYTES);
+    }
+    if timed() {
         assert!(settle.time * 2 <= before::HOT_SETTLE_TIME * 3);
     }
 }

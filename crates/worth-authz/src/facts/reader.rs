@@ -1,6 +1,9 @@
 //! The borrowed seam authorization reads facts through.
 
+use std::collections::BTreeSet;
+
 use worth_id::{EntityId, ScopeKey};
+use worth_value::Timestamp;
 
 use super::{Grant, GrantTarget, RelationKind};
 
@@ -39,6 +42,17 @@ pub trait FactReader {
     /// decisions.
     fn scope_has_row_denies(&self, scope: ScopeKey) -> bool {
         let _ = scope;
+        true
+    }
+
+    /// Whether any of `subjects` (a principal and its groups) may hold a
+    /// deny grant live at `at`, on any target. When this is `false`, no deny
+    /// can reach any request by these subjects, so a decision may stop at
+    /// the first targets whose allows cover what it needs instead of
+    /// visiting every inherited entity. Answering `true` is always safe: it
+    /// only forces the complete traversal that deny dominance needs.
+    fn subjects_have_any_deny(&self, subjects: &BTreeSet<EntityId>, at: Timestamp) -> bool {
+        let _ = (subjects, at);
         true
     }
 }

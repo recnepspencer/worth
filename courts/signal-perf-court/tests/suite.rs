@@ -1,8 +1,16 @@
-//! Seam B performance gates on worth-signal, each counted from outside the
-//! core: branch forks and hot settlement on a 1,000-node graph.
+//! Performance gates on worth-signal, each counted from outside the core:
+//! branch forks and hot settlement on a 1,000-node graph; forks with a
+//! first write as the readers grow tenfold; many readers of one hot row and
+//! node joining and leaving it; declaring and removing nodes on a fork; and
+//! the first memo write on a fork as the recipes grow tenfold.
 mod suite {
     mod drag_forks;
+    mod fan_in;
     mod hot_settle;
+    mod hot_unlink;
+    mod memo_forks;
+    mod node_churn;
+    mod reader_forks;
 }
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -30,7 +38,7 @@ impl Stamped for Row {
 
 type Rows = PTree<u64, Row, CountAndMaxStamp>;
 pub type RowGraph = Graph<u64, i64, Row>;
-type RowReads<'g> = Reads<'g, u64, i64, Row>;
+pub type RowReads<'g> = Reads<'g, u64, i64, Row>;
 
 pub const NODES: usize = 1_000;
 pub const INPUTS: usize = 20;
@@ -146,10 +154,27 @@ pub mod before {
     pub const HOT_SETTLE_TIME: Duration = Duration::from_nanos(7_030);
 }
 
+/// The reader-fork court run against `62b29a133d`, in release, at 10,000
+/// readers: the first row write after a fork copied the source's whole
+/// reverse index, and the first watcher relink copied every node's
+/// dependent list.
+pub mod before_persistent_indexes {
+    pub const READER_WRITE_ALLOCATIONS: u64 = 21_705;
+    pub const READER_WRITE_BYTES: u64 = 2_943_882;
+}
+
 /// Whether the comparisons with [`before`] apply: only in release, since a
 /// debug graph runs structural self-checks that allocate and take time.
 pub fn optimized() -> bool {
     !cfg!(debug_assertions)
+}
+
+/// Whether the absolute time gates apply: in release, and off CI. The
+/// times in [`before`] were measured on a developer machine, so a shared
+/// runner's speed says nothing against them; allocation and byte gates,
+/// and time ratios measured within one run, hold anywhere.
+pub fn timed() -> bool {
+    optimized() && std::env::var_os("CI").is_none()
 }
 
 /// Runs one court at a time, so no court's timing shares the machine with

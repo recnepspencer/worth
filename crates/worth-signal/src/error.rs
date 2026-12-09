@@ -62,6 +62,11 @@ pub enum Error<E = Infallible> {
     InvalidRecord {
         node: NodeId,
     },
+    /// Hydrated settled parts for `node` contradict themselves, the graph
+    /// or its rows.
+    InvalidSettled {
+        node: NodeId,
+    },
     UnknownSubscriber {
         subscriber: u64,
     },
@@ -123,6 +128,10 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
             Self::InvalidRecord { node } => write!(
                 formatter,
                 "the obligation record of {node} contradicts itself or the graph; hydrate only exported records",
+            ),
+            Self::InvalidSettled { node } => write!(
+                formatter,
+                "the settled parts of {node} contradict themselves, the graph or its rows; hydrate only parts exported for the same declarations and rows",
             ),
             Self::UnknownSubscriber { subscriber } => {
                 write!(formatter, "subscriber {subscriber} is not subscribed to this window")

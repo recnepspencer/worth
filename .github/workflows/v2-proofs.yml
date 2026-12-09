@@ -1,0 +1,177 @@
+name: WORTH v2 proofs
+
+on:
+  push:
+    branches: [ v2 ]
+  pull_request:
+    branches: [ v2 ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lean:
+    name: Lean 4 builds, kernel audits and mutants
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ELAN_VERSION: v4.4.0
+      ELAN_SHA256: 0e8250aa2be86c7af929ade68db617af9edc8b9ccf6eaf5ece228250d0d032e2
+      LEAN_TOOLCHAIN: leanprover/lean4:v4.36.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Every project pins the expected toolchain
+        run: |
+          status=0
+          while IFS= read -r file; do
+            if [ "$(tr -d '[:space:]' < "$file")" != "$LEAN_TOOLCHAIN" ]; then
+              echo "::error file=$file::expected $LEAN_TOOLCHAIN, found $(cat "$file")"
+              status=1
+            fi
+          done < <(find proofs/lean -name lean-toolchain -not -path '*/.lake/*' | sort)
+          exit "$status"
+      - name: Cache elan and the Lean toolchain
+        id: elan-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: ${{ runner.os }}-elan-${{ env.ELAN_VERSION }}-${{ hashFiles('proofs/lean/**/lean-toolchain') }}
+      - name: Install elan
+        if: steps.elan-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/elan.tar.gz" \
+            "https://github.com/leanprover/elan/releases/download/${ELAN_VERSION}/elan-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ELAN_SHA256}  $RUNNER_TEMP/elan.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain "$LEAN_TOOLCHAIN"
+      - name: Select the Lean toolchain
+        run: |
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/elan" toolchain install "$LEAN_TOOLCHAIN"
+          "$HOME/.elan/bin/elan" default "$LEAN_TOOLCHAIN"
+      - name: Cache Lake build outputs
+        uses: actions/cache@v4
+        with:
+          path: proofs/lean/**/.lake
+          key: ${{ runner.os }}-lake-${{ hashFiles('proofs/lean/**/lean-toolchain', 'proofs/lean/**/lake-manifest.json') }}
+      - name: Lean and Lake versions
+        run: python3 tools/lean/run_lean.py version
+      - name: Build and audit every Lean project
+        run: |
+          found=0
+          while IFS= read -r project; do
+            found=1
+            args=(build "$project")
+            if [ -f "$project/theorems.json" ]; then
+              args+=(--manifest "$project/theorems.json")
+            fi
+            echo "::group::$project"
+            python3 tools/lean/run_lean.py "${args[@]}"
+            echo "::endgroup::"
+          done < <(find proofs/lean -name lakefile.toml -not -path '*/.lake/*' -exec dirname {} \; | sort)
+          [ "$found" = 1 ] || { echo "::error::no Lean project found under proofs/lean"; exit 1; }
+      - name: Kill every Lean model mutant
+        run: |
+          found=0
+          while IFS= read -r script; do
+            found=1
+            echo "::group::$script"
+            python3 "$script"
+            echo "::endgroup::"
+          done < <(find proofs/lean -name mutants.py -not -path '*/.lake/*' | sort)
+          [ "$found" = 1 ] || { echo "::error::no Lean mutant script found under proofs/lean"; exit 1; }
+
+  verus:
+    name: Verus kernels and mutants
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      VERUS_VERSION: 0.2026.11.22.1ce6a59
+      VERUS_SHA256: c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db
+      VERUS_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cache the Verus release
+        id: verus-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/tools/verus
+          key: ${{ runner.os }}-verus-${{ env.VERUS_VERSION }}-x86-linux
+      - name: Download Verus
+        if: steps.verus-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/verus.zip" \
+            "https://github.com/verus-lang/verus/releases/download/release/${VERUS_VERSION}/verus-${VERUS_VERSION}-x86-linux.zip"
+          echo "${VERUS_SHA256}  $RUNNER_TEMP/verus.zip" | sha256sum -c -
+          mkdir -p "$HOME/.local/tools/verus"
+          unzip -q "$RUNNER_TEMP/verus.zip" -d "$HOME/.local/tools/verus"
+      - name: Install the Rust toolchain Verus is built against
+        run: |
+          rustup toolchain install "$VERUS_TOOLCHAIN" --profile minimal
+          echo "VERUS_BIN=$HOME/.local/tools/verus/verus-x86-linux/verus" >> "$GITHUB_ENV"
+      - name: Verus version
+        run: python3 tools/verus/run_verus.py version
+      - name: Verify every kernel with its exact count
+        run: python3 tools/verus/kernel_suite.py check
+      - name: Kill every kernel body mutant
+        run: python3 tools/verus/kernel_suite.py mutants
+
+  quint:
+    name: Quint models, Apalache and trace replays
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      QUINT_VERSION: 0.35.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Quint
+        run: |
+          npm install --global "@informalsystems/quint@${QUINT_VERSION}"
+          quint --version
+      - name: Cache Apalache and the Quint evaluator
+        uses: actions/cache@v4
+        with:
+          path: ~/.quint
+          key: ${{ runner.os }}-quint-${{ env.QUINT_VERSION }}
+      - name: Async obligation and debounce lifecycle
+        run: |
+          spec=proofs/quint/AsyncAndTemporalLifecycle.qnt
+          python3 tools/quint/run_quint.py check "$spec" Production safety --samples 20000 --steps 24 --verify 12
+          python3 tools/quint/run_quint.py refute "$spec" StaleAttemptAccepted safety --verify 8
+          python3 tools/quint/run_quint.py refute "$spec" DebounceWithoutReset safety --verify 8
+      - name: Replay the signal ITF conformance traces
+        run: |
+          spec=proofs/quint/AsyncAndTemporalLifecycle.qnt
+          python3 tools/quint/run_quint.py trace "$spec" proofs/quint/conformance/obligation_lifecycle.itf.json --module ObligationTrace
+          python3 tools/quint/run_quint.py trace "$spec" proofs/quint/conformance/debounce_burst.itf.json --module DebounceTrace
+      - name: ReBAC closure maintenance
+        run: |
+          spec=proofs/quint/Rebac.qnt
+          python3 tools/quint/run_quint.py check "$spec" Rebac safety --verify 4
+          python3 tools/quint/run_quint.py refute "$spec" RebacStaleRevocation safety --verify 4
+      - name: Store models, mutants and recovery trace
+        run: python3 proofs/quint/store/check_models.py

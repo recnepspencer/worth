@@ -7,6 +7,7 @@ use std::fmt;
 use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
+use super::access::Standing;
 use super::traversal::reach;
 use super::{Access, RebacPolicy};
 use crate::closure::ClosureIndex;
@@ -53,20 +54,19 @@ impl Audience {
 /// Pure relationship-based authorization over one snapshot's facts.
 ///
 /// Without closures every decision traverses the reader within the policy's
-/// budget. [`with_closures`](Self::with_closures) answers membership and
-/// inheritance from maintained [`ClosureIndex`]es instead; both answer
-/// identically when the indexes hold the reader's edges.
+/// budget. A maintained [`ClosureIndex`] can answer membership
+/// ([`with_membership_closure`](Self::with_membership_closure)), inheritance
+/// ([`with_inheritance_closure`](Self::with_inheritance_closure)) or both
+/// ([`with_closures`](Self::with_closures)); each relation without one is
+/// traversed on demand. Both answer identically when an index holds the
+/// reader's edges, so a small group hierarchy can be indexed while a large
+/// resource hierarchy is walked only as far as each decision needs.
 #[derive(Clone, Copy)]
 pub struct Authorizer<'a> {
     facts: &'a dyn FactReader,
     policy: &'a RebacPolicy,
-    closures: Option<Closures<'a>>,
-}
-
-#[derive(Clone, Copy)]
-struct Closures<'a> {
-    membership: &'a ClosureIndex,
-    inheritance: &'a ClosureIndex,
+    membership: Option<&'a ClosureIndex>,
+    inheritance: Option<&'a ClosureIndex>,
 }
 
 impl<'a> Authorizer<'a> {
@@ -74,7 +74,8 @@ impl<'a> Authorizer<'a> {
         Self {
             facts,
             policy,
-            closures: None,
+            membership: None,
+            inheritance: None,
         }
     }
 
@@ -83,14 +84,28 @@ impl<'a> Authorizer<'a> {
     /// from, over the policy's inheriting relations).
     #[must_use]
     pub fn with_closures(
-        mut self,
+        self,
         membership: &'a ClosureIndex,
         inheritance: &'a ClosureIndex,
     ) -> Self {
-        self.closures = Some(Closures {
-            membership,
-            inheritance,
-        });
+        self.with_membership_closure(membership)
+            .with_inheritance_closure(inheritance)
+    }
+
+    /// Answers group membership from `membership` (edges member → group);
+    /// inheritance is still traversed unless an inheritance closure is given.
+    #[must_use]
+    pub fn with_membership_closure(mut self, membership: &'a ClosureIndex) -> Self {
+        self.membership = Some(membership);
+        self
+    }
+
+    /// Answers inheritance from `inheritance` (edges entity → the entity it
+    /// inherits from, over the policy's inheriting relations); membership is
+    /// still traversed unless a membership closure is given.
+    #[must_use]
+    pub fn with_inheritance_closure(mut self, inheritance: &'a ClosureIndex) -> Self {
+        self.inheritance = Some(inheritance);
         self
     }
 
@@ -109,7 +124,9 @@ impl<'a> Authorizer<'a> {
             BTreeSet::new()
         };
         subjects.insert(principal);
-        Ok(Access::new(*self, audience, subjects, active))
+        let deny_free = active && !self.facts.subjects_have_any_deny(&subjects, audience.at());
+        let standing = Standing { active, deny_free };
+        Ok(Access::new(*self, audience, subjects, standing))
     }
 
     pub(crate) fn facts(&self) -> &'a dyn FactReader {
@@ -118,8 +135,8 @@ impl<'a> Authorizer<'a> {
 
     /// Every group `member` belongs to, transitively.
     fn groups_of(&self, member: EntityId) -> Result<BTreeSet<EntityId>, Error> {
-        if let Some(closures) = self.closures {
-            return Ok(closures.membership.reachable_from(member).collect());
+        if let Some(membership) = self.membership {
+            return Ok(membership.reachable_from(member).collect());
         }
         reach(member, self.policy.traversal_budget(), |entity, out| {
             self.facts.groups_of(entity, out)
@@ -128,18 +145,27 @@ impl<'a> Authorizer<'a> {
 
     /// Every entity `entity` inherits grants from, transitively.
     pub(crate) fn ancestors_of(&self, entity: EntityId) -> Result<BTreeSet<EntityId>, Error> {
-        if let Some(closures) = self.closures {
-            return Ok(closures.inheritance.reachable_from(entity).collect());
+        if let Some(inheritance) = self.inheritance {
+            return Ok(inheritance.reachable_from(entity).collect());
         }
-        let relations = self.policy.inheriting();
-        if relations.is_empty() {
+        if self.policy.inheriting().is_empty() {
             return Ok(BTreeSet::new());
         }
         reach(entity, self.policy.traversal_budget(), |from, out| {
-            for &relation in relations {
-                self.facts.related(from, relation, out);
-            }
+            self.parents_of(from, out)
         })
+    }
+
+    /// The entities `entity` inherits from directly, appended to `out`.
+    pub(crate) fn parents_of(&self, entity: EntityId, out: &mut Vec<EntityId>) {
+        for &relation in self.policy.inheriting() {
+            self.facts.related(entity, relation, out);
+        }
+    }
+
+    /// The maintained inheritance closure, when one answers inheritance.
+    pub(crate) fn inheritance_closure(&self) -> Option<&'a ClosureIndex> {
+        self.inheritance
     }
 }
 
@@ -147,7 +173,8 @@ impl fmt::Debug for Authorizer<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Authorizer")
             .field("policy", self.policy)
-            .field("closures", &self.closures.is_some())
+            .field("membership_closure", &self.membership.is_some())
+            .field("inheritance_closure", &self.inheritance.is_some())
             .finish_non_exhaustive()
     }
 }

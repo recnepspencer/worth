@@ -1,0 +1,127 @@
+//! Every way authorization and disclosure refuse.
+
+use std::convert::Infallible;
+
+use worth_id::{BranchId, EntityId};
+use worth_value::ValueKind;
+
+use crate::facts::{Ability, GrantTarget};
+
+mod display;
+mod widen;
+
+/// Why an authorization, disclosure or governance call refused. Each variant
+/// names what failed and how to proceed.
+///
+/// `E` is the error of the node store a [`ScopedCorpus`](crate::ScopedCorpus)
+/// keeps its trees in: everything else, and a corpus on the heap, never
+/// fails in a store, so those errors are plain `Error`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Error<E = Infallible> {
+    /// A membership or inheritance traversal would expand more entities than
+    /// the policy allows; the decision fails closed.
+    TraversalBudgetExceeded {
+        budget: usize,
+    },
+    /// A closure delta removes an edge more often than it is present.
+    UnknownEdge {
+        from: EntityId,
+        to: EntityId,
+    },
+    /// A closure delta would hold an edge more than `u32::MAX` times.
+    EdgeOverflow {
+        from: EntityId,
+        to: EntityId,
+    },
+    /// A head fence was built from a different principal's access.
+    AudienceMismatch {
+        selected: EntityId,
+        head: EntityId,
+    },
+    /// A row's values do not match its shape's width.
+    FieldCountMismatch {
+        expected: usize,
+        found: usize,
+    },
+    /// A field declared secret holds an unsealed value.
+    UnsealedSecretField {
+        field: usize,
+    },
+    /// A sealed secret sits in a field not declared secret.
+    SecretOutsideSecretField {
+        field: usize,
+    },
+    /// A secret field cannot be text-indexed.
+    SecretFieldNotIndexable,
+    /// A filter expression does not produce a boolean.
+    FilterNotBoolean,
+    /// A filter operand is bound to no field.
+    FilterOperandUnbound {
+        operand: String,
+    },
+    /// A filter operand reads a value kind the expression language lacks.
+    FilterOperandKind {
+        operand: String,
+        kind: ValueKind,
+    },
+    /// Binding or evaluating a filter expression failed.
+    Expression(Box<worth_expr::Error>),
+    /// A sum reads a field holding a non-integer value.
+    NotSummable {
+        field: usize,
+        kind: ValueKind,
+    },
+    AggregateOverflow {
+        field: usize,
+    },
+    /// A page cursor was issued for a different order.
+    CursorOrderMismatch,
+    /// A page or ranking asked for no rows.
+    ZeroLimit,
+    PrincipalInactive {
+        principal: EntityId,
+    },
+    MissingRight {
+        principal: EntityId,
+        ability: Ability,
+        target: GrantTarget,
+    },
+    /// Some rows an operation touches lack `ability` for the actor.
+    RowsOutOfReach {
+        ability: Ability,
+        branch: BranchId,
+        unreachable: usize,
+    },
+    DirectWriteForbidden {
+        branch: BranchId,
+    },
+    ApproverRequired {
+        branch: BranchId,
+    },
+    ApproverNotDistinct {
+        principal: EntityId,
+    },
+    DeleteForbidden {
+        branch: BranchId,
+    },
+    /// The source branch of a merge never merges into another branch.
+    MergeAsSourceForbidden {
+        branch: BranchId,
+    },
+    /// The target branch of a merge admits no merge into it.
+    MergeIntoForbidden {
+        branch: BranchId,
+    },
+    BranchFromForbidden {
+        branch: BranchId,
+    },
+    /// Reading or writing a corpus tree failed in its node store. The
+    /// corpus is as it was before the call.
+    CorpusStore(E),
+}
+
+impl Error {
+    pub(crate) fn expression(error: worth_expr::Error) -> Self {
+        Self::Expression(Box::new(error))
+    }
+}

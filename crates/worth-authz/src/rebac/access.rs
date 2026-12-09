@@ -1,35 +1,42 @@
 //! One audience's resolved subjects, and the decisions made from them.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt;
 
 use worth_id::{BranchId, EntityId, ScopeKey};
 
+use super::inherited::InheritedTallies;
+use super::tally::Tally;
 use super::{Audience, Authorizer, Decision, DenialReason, PartitionAccess};
-use crate::facts::{Ability, GrantEffect, GrantTarget, Rights, RowRef};
+use crate::facts::{Ability, Grant, GrantTarget, Rights, RowRef};
 use crate::Error;
 
 /// An audience bound to its subjects: the principal and every group it
 /// belongs to. Built by [`Authorizer::access`].
+///
+/// An access remembers, for each entity it has decided, the grants reaching
+/// that entity through inheritance, so many rows under one deep hierarchy
+/// expand the shared ancestors once. The memo is exact (the facts, audience
+/// and subjects are fixed for the access's life) and is dropped with it.
+/// It lives in a `RefCell`, so an access is used from one thread at a time;
+/// build one access per thread from a shared [`Authorizer`].
 #[derive(Clone)]
 pub struct Access<'a> {
-    authorizer: Authorizer<'a>,
-    audience: Audience,
-    subjects: BTreeSet<EntityId>,
-    active: bool,
+    pub(super) authorizer: Authorizer<'a>,
+    pub(super) audience: Audience,
+    pub(super) subjects: BTreeSet<EntityId>,
+    pub(super) standing: Standing,
+    pub(super) inherited: RefCell<InheritedTallies>,
 }
 
-/// The rights live grants allow and deny over a set of targets.
-#[derive(Clone, Copy, Default)]
-struct Tally {
-    allow: Rights,
-    deny: Rights,
-}
-
-impl Tally {
-    fn effective(self) -> Rights {
-        self.allow.without(self.deny)
-    }
+/// What the facts said about the audience before any decision.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Standing {
+    /// The principal is active; an inactive one holds no rights.
+    pub(crate) active: bool,
+    /// The reader vouched that no subject holds a live deny anywhere.
+    pub(crate) deny_free: bool,
 }
 
 impl<'a> Access<'a> {
@@ -37,13 +44,14 @@ impl<'a> Access<'a> {
         authorizer: Authorizer<'a>,
         audience: Audience,
         subjects: BTreeSet<EntityId>,
-        active: bool,
+        standing: Standing,
     ) -> Self {
         Self {
             authorizer,
             audience,
             subjects,
-            active,
+            standing,
+            inherited: RefCell::default(),
         }
     }
 
@@ -53,7 +61,7 @@ impl<'a> Access<'a> {
 
     /// Whether the principal is active; an inactive one holds no rights.
     pub fn is_active(&self) -> bool {
-        self.active
+        self.standing.active
     }
 
     /// The principal and every group it belongs to, ascending.
@@ -64,40 +72,66 @@ impl<'a> Access<'a> {
     /// Every right the audience holds on `row`: allowed by a live grant on
     /// the row's entity, an entity it inherits from, its scope or the
     /// audience's branch, less every right a live deny on any of them takes.
+    /// This visits every inherited entity; [`decide`](Self::decide) can stop
+    /// sooner when only some rights matter.
     pub fn rights_on_row(&self, row: RowRef) -> Result<Rights, Error> {
-        if !self.active {
+        if !self.standing.active {
             return Ok(Rights::NONE);
         }
-        Ok(self.tally(&self.row_targets(row)?).effective())
+        Ok(self.row_tally(row)?.effective())
     }
 
     /// The rights grants on `branch` itself give the audience.
     pub fn rights_on_branch(&self, branch: BranchId) -> Rights {
-        if !self.active {
+        if !self.standing.active {
             return Rights::NONE;
         }
         self.tally(&[GrantTarget::Branch(branch)]).effective()
     }
 
-    /// Whether `ability` is allowed on `row`, and why not if it is not.
-    pub fn check(&self, ability: Ability, row: RowRef) -> Result<Decision, Error> {
-        if !self.active {
+    /// Whether the audience holds every right in `needed` on `row`, and why
+    /// not if it does not. A live deny of any needed right dominates.
+    ///
+    /// When the reader vouches that no subject holds a live deny
+    /// ([`FactReader::subjects_have_any_deny`](crate::FactReader::subjects_have_any_deny)
+    /// answered `false`), the row's ancestors are visited breadth-first and
+    /// the walk stops at the first one whose allows complete `needed`, so a
+    /// grant near the row decides without expanding the rest of the
+    /// hierarchy. Otherwise every inherited entity is visited.
+    pub fn decide(&self, row: RowRef, needed: Rights) -> Result<Decision, Error> {
+        if !self.standing.active {
             return Ok(Decision::Denied(DenialReason::PrincipalInactive));
         }
-        Ok(decide(self.tally(&self.row_targets(row)?), ability))
+        if self.standing.deny_free
+            && let Some(decision) = self.decide_deny_free(row, needed)?
+        {
+            return Ok(decision);
+        }
+        Ok(self.row_tally(row)?.decide(needed))
+    }
+
+    /// Whether the audience holds every right in `needed` on `row`.
+    pub fn allows(&self, row: RowRef, needed: Rights) -> Result<bool, Error> {
+        Ok(self.decide(row, needed)?.is_allowed())
+    }
+
+    /// Whether `ability` is allowed on `row`, and why not if it is not.
+    pub fn check(&self, ability: Ability, row: RowRef) -> Result<Decision, Error> {
+        self.decide(row, Rights::NONE.with(ability))
     }
 
     /// Whether `ability` is allowed on `branch` itself.
     pub fn check_branch(&self, ability: Ability, branch: BranchId) -> Decision {
-        if !self.active {
+        if !self.standing.active {
             return Decision::Denied(DenialReason::PrincipalInactive);
         }
-        decide(self.tally(&[GrantTarget::Branch(branch)]), ability)
+        self.tally(&[GrantTarget::Branch(branch)])
+            .decide(Rights::NONE.with(ability))
     }
 
     /// How the rows of `scope` look to the audience when each needs `needs`.
     pub fn partition_access(&self, scope: ScopeKey, needs: Rights) -> PartitionAccess {
-        if !self.active {
+        if !self.standing.active {
             return PartitionAccess::Hidden;
         }
         let tally = self.tally(&[
@@ -115,50 +149,38 @@ impl<'a> Access<'a> {
         }
     }
 
-    /// The targets whose grants reach `row`.
-    fn row_targets(&self, row: RowRef) -> Result<Vec<GrantTarget>, Error> {
-        let ancestors = self.authorizer.ancestors_of(row.entity())?;
-        let mut targets = Vec::with_capacity(ancestors.len() + 3);
-        targets.push(GrantTarget::Entity(row.entity()));
-        targets.extend(ancestors.into_iter().map(GrantTarget::Entity));
-        targets.push(GrantTarget::Scope(row.scope()));
-        targets.push(GrantTarget::Branch(self.audience.branch()));
-        Ok(targets)
+    /// Every live grant reaching `row`: its entity and everything the entity
+    /// inherits from, its scope, and the audience's branch.
+    fn row_tally(&self, row: RowRef) -> Result<Tally, Error> {
+        let partition = self.tally(&[
+            GrantTarget::Scope(row.scope()),
+            GrantTarget::Branch(self.audience.branch()),
+        ]);
+        Ok(self.inherited_tally(row.entity())?.union(partition))
     }
 
     /// Folds every live grant on `targets` held by one of the subjects.
-    fn tally(&self, targets: &[GrantTarget]) -> Tally {
-        let facts = self.authorizer.facts();
-        let at = self.audience.at();
+    pub(super) fn tally(&self, targets: &[GrantTarget]) -> Tally {
         let mut grants = Vec::new();
-        let mut tally = Tally::default();
-        for &target in targets {
-            grants.clear();
-            facts.grants_on(target, &mut grants);
-            let applicable = grants.iter().filter(|grant| {
+        targets.iter().fold(Tally::default(), |tally, &target| {
+            tally.union(self.target_tally(target, &mut grants))
+        })
+    }
+
+    /// The live grants on exactly `target` held by one of the subjects, read
+    /// through the caller's reusable `grants` buffer.
+    pub(super) fn target_tally(&self, target: GrantTarget, grants: &mut Vec<Grant>) -> Tally {
+        grants.clear();
+        self.authorizer.facts().grants_on(target, grants);
+        let at = self.audience.at();
+        grants
+            .iter()
+            .filter(|grant| {
                 grant.target() == target
                     && grant.is_live_at(at)
                     && self.subjects.contains(&grant.subject())
-            });
-            for grant in applicable {
-                match grant.effect() {
-                    GrantEffect::Allow => tally.allow = tally.allow.union(grant.rights()),
-                    GrantEffect::Deny => tally.deny = tally.deny.union(grant.rights()),
-                }
-            }
-        }
-        tally
-    }
-}
-
-/// Deny dominates allow; no grant at all is a denial too.
-fn decide(tally: Tally, ability: Ability) -> Decision {
-    if tally.deny.contains(ability) {
-        Decision::Denied(DenialReason::ExplicitDeny)
-    } else if tally.allow.contains(ability) {
-        Decision::Allowed
-    } else {
-        Decision::Denied(DenialReason::NotGranted)
+            })
+            .fold(Tally::default(), |tally, grant| tally.with_grant(grant))
     }
 }
 
@@ -167,7 +189,8 @@ impl fmt::Debug for Access<'_> {
         f.debug_struct("Access")
             .field("audience", &self.audience)
             .field("subjects", &self.subjects)
-            .field("active", &self.active)
-            .finish()
+            .field("active", &self.standing.active)
+            .field("deny_free", &self.standing.deny_free)
+            .finish_non_exhaustive()
     }
 }
