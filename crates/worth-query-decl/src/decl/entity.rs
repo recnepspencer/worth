@@ -5,6 +5,7 @@ use worth_authz::RowShape;
 use worth_id::TableId;
 use worth_value::SchemaDescriptor;
 
+use super::index::IndexDecl;
 use crate::names::table_of;
 use crate::row::{lower, row_shape, FieldDecl, WorthRow};
 use crate::Error;
@@ -108,6 +109,7 @@ pub struct EntityDecl {
     unique: &'static [UniqueDecl],
     one_of: &'static [OneOfDecl],
     owner: Option<OwnerDecl>,
+    indexes: &'static [IndexDecl],
 }
 
 impl EntityDecl {
@@ -120,6 +122,7 @@ impl EntityDecl {
             unique: &[],
             one_of: &[],
             owner: None,
+            indexes: &[],
         }
     }
 
@@ -133,6 +136,11 @@ impl EntityDecl {
 
     pub const fn one_of(self, one_of: &'static [OneOfDecl]) -> Self {
         Self { one_of, ..self }
+    }
+
+    /// Indexes declared on the entity's own fields.
+    pub const fn indexes(self, indexes: &'static [IndexDecl]) -> Self {
+        Self { indexes, ..self }
     }
 
     /// Owned by rows of `parent`, keyed by the field at `key` if any.
@@ -169,6 +177,10 @@ impl EntityDecl {
 
     pub const fn one_of_decls(&self) -> &'static [OneOfDecl] {
         self.one_of
+    }
+
+    pub const fn index_decls(&self) -> &'static [IndexDecl] {
+        self.indexes
     }
 
     pub const fn owner(&self) -> Option<OwnerDecl> {

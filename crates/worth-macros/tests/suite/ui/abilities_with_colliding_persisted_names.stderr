@@ -1,0 +1,5 @@
+error: `read_symbol` persists as `read_symbol`, like an earlier variant; every ability has its own name
+ --> tests/suite/ui/abilities_with_colliding_persisted_names.rs:7:5
+  |
+7 |     read_symbol = 1,
+  |     ^^^^^^^^^^^

@@ -1,0 +1,5 @@
+error: a query declares who may run it: add `ability = Read` (a built-in ability or a WorthAbilities variant such as `AcmeAbility::Audit`) or `public`; no read is authorized by omission
+ --> tests/suite/ui/query_without_authority.rs:3:12
+  |
+3 | pub struct OrdersOf {
+  |            ^^^^^^^^

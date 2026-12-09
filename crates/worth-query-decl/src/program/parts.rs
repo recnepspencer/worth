@@ -1,7 +1,8 @@
 //! The static declarations a program lists.
 
 use crate::{
-    ActionDecl, EntityDecl, IndexDecl, ProducerDecl, QueryDecl, RecordDecl, RelationDecl, RuleDecl,
+    AbilitySetDecl, ActionDecl, BranchRuleDecl, EntityDecl, IndexDecl, NamingSchemeDecl,
+    ProducerDecl, QueryDecl, RecordDecl, RelationDecl, RuleDecl,
 };
 
 /// Everything a program declares, as `worth_program!` lists it.
@@ -15,6 +16,9 @@ pub struct ProgramParts {
     pub(crate) producers: &'static [ProducerDecl],
     pub(crate) indexes: &'static [IndexDecl],
     pub(crate) rules: &'static [RuleDecl],
+    pub(crate) abilities: &'static [AbilitySetDecl],
+    pub(crate) branches: &'static [BranchRuleDecl],
+    pub(crate) naming: &'static [NamingSchemeDecl],
 }
 
 impl ProgramParts {
@@ -28,6 +32,9 @@ impl ProgramParts {
             producers: &[],
             indexes: &[],
             rules: &[],
+            abilities: &[],
+            branches: &[],
+            naming: &[],
         }
     }
 
@@ -61,6 +68,20 @@ impl ProgramParts {
 
     pub const fn rules(self, rules: &'static [RuleDecl]) -> Self {
         Self { rules, ..self }
+    }
+
+    /// The domain ability sets queries, grants and conflict rules may use.
+    pub const fn abilities(self, abilities: &'static [AbilitySetDecl]) -> Self {
+        Self { abilities, ..self }
+    }
+
+    /// The protection branches are created with, by name or prefix.
+    pub const fn branches(self, branches: &'static [BranchRuleDecl]) -> Self {
+        Self { branches, ..self }
+    }
+
+    pub const fn naming(self, naming: &'static [NamingSchemeDecl]) -> Self {
+        Self { naming, ..self }
     }
 }
 

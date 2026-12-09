@@ -8,8 +8,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str =
-    "producer, version, evaluation, output, reads(..), memo(..), required, coupled(..)";
+const KEYS: &str = "producer, version, evaluation, output, reads(..), memo(..), required, coupled(..), reproducibility, require_fresh_occurrence";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -40,6 +39,16 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                     entry.span(),
                     "only `evaluation = fresh` producers memoize: a history_dependent or merge_only output depends on more than its current inputs, so a memo keyed by its footprint would return stale results. Remove `memo(..)` or make the producer fresh",
                 ));
+            }
+            if entry.word()? != "fresh" {
+                for key in ["reproducibility", "require_fresh_occurrence"] {
+                    if let Some(cached) = attrs.take(key)? {
+                        return Err(Error::new(
+                            cached.span(),
+                            format!("`{key}` describes tier-two caching, which only `evaluation = fresh` producers reach; remove it or make the producer fresh"),
+                        ));
+                    }
+                }
             }
             if entry.word()? == "merge_only" && attrs.has("required") {
                 return Err(Error::new(
@@ -75,6 +84,23 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     if let Some(entry) = attrs.take("memo")? {
         let fields = entry.names()?;
         decl.extend(quote!(.memo(::worth_query_decl::MemoFootprint::new(&[#(#fields.id()),*]))));
+    }
+    if let Some(entry) = attrs.take("reproducibility")? {
+        let posture = match entry.word()?.as_str() {
+            "exact" => quote!(Exact),
+            "seeded" => quote!(Seeded),
+            "observational" => quote!(Observational),
+            _ => {
+                return Err(Error::new(
+                    entry.span(),
+                    "reproducibility is `exact`, `seeded` or `observational`",
+                ))
+            }
+        };
+        decl.extend(quote!(.reproducibility(::worth_query_decl::Reproducibility::#posture)));
+    }
+    if attrs.flag("require_fresh_occurrence")? {
+        decl.extend(quote!(.require_fresh_occurrence()));
     }
     if attrs.flag("required")? {
         decl.extend(quote!(.required()));

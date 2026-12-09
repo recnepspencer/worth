@@ -5,6 +5,7 @@ use worth_authz::RowShape;
 use worth_value::SchemaDescriptor;
 
 use super::entity::{RowScope, WorthEntity};
+use super::index::IndexDecl;
 use crate::row::{lower, row_shape, FieldDecl, WorthRow};
 use crate::Error;
 
@@ -28,6 +29,7 @@ pub struct RecordDecl {
     version: u16,
     placement: RecordPlacement,
     fields: &'static [FieldDecl],
+    indexes: &'static [IndexDecl],
 }
 
 impl RecordDecl {
@@ -37,6 +39,7 @@ impl RecordDecl {
             version,
             placement: RecordPlacement::Aspect { of },
             fields: &[],
+            indexes: &[],
         }
     }
 
@@ -51,11 +54,21 @@ impl RecordDecl {
             version,
             placement: RecordPlacement::Keyed { scope, key },
             fields: &[],
+            indexes: &[],
         }
     }
 
     pub const fn fields(self, fields: &'static [FieldDecl]) -> Self {
         Self { fields, ..self }
+    }
+
+    /// Indexes declared on the record's own fields.
+    pub const fn indexes(self, indexes: &'static [IndexDecl]) -> Self {
+        Self { indexes, ..self }
+    }
+
+    pub const fn index_decls(&self) -> &'static [IndexDecl] {
+        self.indexes
     }
 
     pub const fn name(&self) -> &'static str {

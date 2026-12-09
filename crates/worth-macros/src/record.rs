@@ -5,6 +5,7 @@ use quote::quote;
 use syn::{DeriveInput, Error, Result};
 
 use crate::attr::Attrs;
+use crate::field_index;
 use crate::fields::{emit_row, named_fields, position};
 use crate::schema::row_scope;
 
@@ -16,6 +17,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let name = attrs.name("record", "acme.account.frozen")?;
     let version = attrs.version()?;
     let ident = &input.ident;
+    let indexes = field_index::take(&name, &mut fields, false)?.builder();
     let row = emit_row(ident, &name, version, &mut fields)?;
     let (placement, aspect) = match attrs.take("aspect_of")? {
         Some(entry) => {
@@ -58,6 +60,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 const VERSION: u16 = <#ident as ::worth_query_decl::WorthRow>::VERSION;
                 ::worth_query_decl::RecordDecl::#placement
                     .fields(<#ident as ::worth_query_decl::WorthRow>::FIELDS)
+                    #indexes
             };
         }
         #aspect

@@ -7,7 +7,7 @@ use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{bracketed, Error, Ident, LitInt, LitStr, Result, Token, Type, Visibility};
 
-const LISTS: [&str; 8] = [
+const LISTS: [&str; 11] = [
     "entities",
     "records",
     "relations",
@@ -16,6 +16,9 @@ const LISTS: [&str; 8] = [
     "producers",
     "indexes",
     "rules",
+    "abilities",
+    "branches",
+    "naming",
 ];
 
 pub(crate) struct Program {
@@ -125,6 +128,9 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
     let producers = list("producers");
     let indexes = list("indexes");
     let rules = list("rules");
+    let abilities = list("abilities");
+    let branches = list("branches");
+    let naming = list("naming");
     Ok(quote! {
         #vis struct #ident;
         impl ::worth_query_decl::WorthProgram for #ident {
@@ -138,7 +144,10 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
                 .queries(&[#(<#queries as ::worth_query_decl::WorthQuery>::QUERY),*])
                 .producers(&[#(<#producers as ::worth_query_decl::WorthProducer>::PRODUCER),*])
                 .indexes(&[#(<#indexes as ::worth_query_decl::WorthIndex>::INDEX),*])
-                .rules(&[#(::worth_query_decl::RuleDecl::of::<#rules>()),*]);
+                .rules(&[#(::worth_query_decl::RuleDecl::of::<#rules>()),*])
+                .abilities(&[#(<#abilities as ::worth_query_decl::WorthAbilities>::ABILITIES),*])
+                .branches(&[#(<#branches as ::worth_query_decl::WorthBranch>::RULE),*])
+                .naming(&[#(<#naming as ::worth_query_decl::WorthNamingScheme>::SCHEME),*]);
             fn authorization() -> ::worth_query_decl::BranchAuthorization {
                 #authorization
             }

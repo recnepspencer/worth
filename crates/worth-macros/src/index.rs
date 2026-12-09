@@ -1,6 +1,6 @@
 //! `#[derive(WorthManagedIndex)]` (one key per row: ordered, interval) and
 //! `#[derive(WorthMultikeyIndex)]` (many keys per row: spatial grid, BM25,
-//! set elements).
+//! set elements, computed postings).
 
 use proc_macro2::TokenStream;
 use quote::quote;
@@ -10,7 +10,8 @@ use crate::attr::{Attrs, Entry};
 use crate::fields::{constant, named_fields};
 
 const MANAGED: &str = "index, on, ordered(..), interval(start, end)";
-const MULTIKEY: &str = "index, on, spatial(field), levels, bm25(..), each(field)";
+const MULTIKEY: &str =
+    "index, on, spatial(field), levels, bm25(..), each(field), postings(field), extract";
 
 pub(crate) fn managed(input: DeriveInput) -> Result<TokenStream> {
     derive(input, false)
@@ -49,9 +50,19 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
         |entry: &Entry| -> Result<Vec<TokenStream>> { entry.names()?.iter().map(field).collect() };
     let mut kinds = Vec::new();
     let (accepted, keys): (_, &[&str]) = if multikey {
-        (MULTIKEY, &["spatial", "bm25", "each"])
+        (MULTIKEY, &["spatial", "bm25", "each", "postings"])
     } else {
         (MANAGED, &["ordered", "interval"])
+    };
+    let extract = match attrs.take("extract")? {
+        Some(entry) => {
+            let extractor = entry.path()?;
+            Some((
+                quote!(::worth_query_decl::ExtractorDecl::of::<#extractor>()),
+                entry.span(),
+            ))
+        }
+        None => None,
     };
     for &key in keys {
         let Some(entry) = attrs.take(key)? else {
@@ -60,7 +71,19 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
         let keys = fields(&entry)?;
         let kind = match (key, keys.as_slice()) {
             ("ordered", _) => quote!(Ordered { fields: &[#(#keys),*] }),
-            ("bm25", _) => quote!(Bm25 { fields: &[#(#keys),*] }),
+            ("bm25", _) => {
+                let extractor = match &extract {
+                    Some((extractor, _)) => quote!(::core::option::Option::Some(#extractor)),
+                    None => quote!(::core::option::Option::None),
+                };
+                quote!(Bm25 { fields: &[#(#keys),*], extractor: #extractor, rank: ::worth_query_decl::RankOrder::Relevance })
+            }
+            ("postings", [field]) => {
+                let Some((extractor, _)) = &extract else {
+                    return Err(Error::new(entry.span(), "computed postings name their extractor: add `extract = Extractor` (a WorthExtractor)"));
+                };
+                quote!(Postings { field: #field, extractor: #extractor })
+            }
             ("interval", [start, end]) => quote!(Interval { start: #start, end: #end }),
             ("each", [field]) => quote!(Each { field: #field }),
             ("spatial", [field]) => {
@@ -81,17 +104,27 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
                 ))
             }
         };
-        kinds.push((kind, entry.span()));
+        kinds.push((kind, entry.span(), key));
+    }
+    if let Some((_, span)) = &extract
+        && !reads_extractor(&kinds)
+    {
+        return Err(Error::new(
+            *span,
+            "`extract` feeds a `bm25(..)` or `postings(field)` index",
+        ));
     }
     let kind = match kinds.as_slice() {
-        [(kind, _)] => kind,
+        [(kind, _, _)] => kind,
         _ => {
             let other = if multikey {
-                "`spatial(field)`, `bm25(field, ...)` or `each(field)`"
+                "`spatial(field)`, `bm25(field, ...)`, `each(field)` or `postings(field)`"
             } else {
                 "`ordered(field, ...)` or `interval(start, end)`"
             };
-            let span = kinds.get(1).map_or_else(|| attrs.span(), |(_, span)| *span);
+            let span = kinds
+                .get(1)
+                .map_or_else(|| attrs.span(), |(_, span, _)| *span);
             return Err(Error::new(
                 span,
                 format!("declare exactly one key form: {other}"),
@@ -110,4 +143,11 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
             );
         }
     })
+}
+
+/// Whether the one declared key form reads an extractor.
+fn reads_extractor(kinds: &[(TokenStream, proc_macro2::Span, &str)]) -> bool {
+    kinds
+        .iter()
+        .any(|(_, _, key)| matches!(*key, "bm25" | "postings"))
 }

@@ -10,7 +10,9 @@ use super::parts::ProgramParts;
 use crate::field::MergeLaw;
 use crate::names::check_name;
 use crate::row::FieldDecl;
-use crate::{EntityDecl, Error, GraphLaw, RecordDecl, RecordPlacement, RelationDecl, RowScope};
+use crate::{
+    EntityDecl, Error, GraphLaw, IndexDecl, RecordDecl, RecordPlacement, RelationDecl, RowScope,
+};
 
 /// Every declaration of a program, indexed by its unique name.
 pub(super) struct Catalog<'a> {
@@ -39,7 +41,9 @@ impl<'a> Catalog<'a> {
             .chain(parts.queries.iter().map(|d| d.name()))
             .chain(parts.producers.iter().map(|d| d.name()))
             .chain(parts.indexes.iter().map(|d| d.name()))
-            .chain(parts.rules.iter().map(|d| d.name()));
+            .chain(declared_indexes(parts).map(|d| d.name()))
+            .chain(parts.rules.iter().map(|d| d.name()))
+            .chain(parts.naming.iter().map(|d| d.name()));
         rows.iter()
             .copied()
             .chain(others)
@@ -55,6 +59,15 @@ impl<'a> Catalog<'a> {
                 });
             }
             entities.insert(entity.name(), entity);
+        }
+        let mut kinds = BTreeMap::new();
+        for relation in parts.relations {
+            if let Some(first) = kinds.insert(relation.kind(), relation.name()) {
+                return Err(Error::TableCollision {
+                    first: first.to_owned(),
+                    second: relation.name().to_owned(),
+                });
+            }
         }
         Ok(Self {
             parts,
@@ -110,6 +123,15 @@ impl<'a> Catalog<'a> {
     }
 }
 
+/// The indexes declared on entity and record fields.
+pub(super) fn declared_indexes(parts: &ProgramParts) -> impl Iterator<Item = &'static IndexDecl> {
+    let entities = parts
+        .entities
+        .iter()
+        .flat_map(|entity| entity.index_decls());
+    entities.chain(parts.records.iter().flat_map(|record| record.index_decls()))
+}
+
 /// Whether a row in scope `from` may durably point at a row in scope `to`.
 fn may_reference(from: RowScope, to: RowScope) -> bool {
     matches!(
@@ -125,14 +147,7 @@ pub(super) fn check_rows(catalog: &Catalog<'_>) -> Result<(), Error> {
     let mut grouped = BTreeSet::new();
     for entity in parts.entities {
         check_fields(catalog, entity.name(), entity.scope(), entity.field_decls())?;
-        for unique in entity.unique_decls() {
-            check_key(
-                entity.name(),
-                entity.field_decls(),
-                unique.fields(),
-                "a unique constraint",
-            )?;
-        }
+        check_unique(entity)?;
         let mut groups = BTreeSet::new();
         for group in entity.one_of_decls() {
             check_name(group.group())?;
@@ -240,6 +255,38 @@ fn check_key(
                 row,
                 format!("field `{}` cannot be in {what}: keys are orderable, not merged totals and not secret", field.name()),
             ));
+        }
+    }
+    Ok(())
+}
+
+/// Each unique key is a valid key declared once, either scoped or global:
+/// a field set both scoped and global would make the global constraint's
+/// existence signal look optional.
+fn check_unique(entity: &EntityDecl) -> Result<(), Error> {
+    let mut keys: BTreeMap<Vec<usize>, bool> = BTreeMap::new();
+    for unique in entity.unique_decls() {
+        check_key(
+            entity.name(),
+            entity.field_decls(),
+            unique.fields(),
+            "a unique constraint",
+        )?;
+        let mut key: Vec<usize> = unique.fields().collect();
+        key.sort_unstable();
+        if key.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(Error::invalid(
+                entity.name(),
+                "a unique constraint names one field twice",
+            ));
+        }
+        if let Some(global) = keys.insert(key, unique.is_global()) {
+            let reason = if global == unique.is_global() {
+                "a unique constraint is declared twice"
+            } else {
+                "one key is declared both `unique` (within each disclosure scope) and `unique_global` (across scopes); keep exactly one: global uniqueness is an explicit opt-in that reveals existence across scopes"
+            };
+            return Err(Error::invalid(entity.name(), reason));
         }
     }
     Ok(())

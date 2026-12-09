@@ -1,0 +1,5 @@
+error: `deny_on()` lists nothing; write `deny_on(Approve, ...)` or remove it
+ --> tests/suite/ui/relation_empty_deny_on.rs:2:64
+  |
+2 | #[worth(relation = "acme.authored", from = Paper, to = Person, deny_on())]
+  |                                                                ^^^^^^^

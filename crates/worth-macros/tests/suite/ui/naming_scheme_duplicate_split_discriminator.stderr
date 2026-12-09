@@ -1,0 +1,5 @@
+error: duplicate split discriminator for role `Side`; siblings of one role are told apart one way
+ --> tests/suite/ui/naming_scheme_duplicate_split_discriminator.rs:2:86
+  |
+2 | #[worth(scheme = "acme.faces", entity = Face, role = FaceRole, split(Side = Ordinal, Side = Position))]
+  |                                                                                      ^^^^

@@ -1,8 +1,10 @@
 //! Relations: typed edges between entities and the graph laws they obey.
 
+use worth_authz::{RebacPolicy, RelationKind, Rights};
 use worth_value::SchemaDescriptor;
 
 use super::entity::WorthEntity;
+use crate::names::table_of;
 use crate::row::{lower, FieldDecl, WorthRow};
 use crate::Error;
 
@@ -75,6 +77,9 @@ pub struct RelationDecl {
     to: &'static str,
     laws: &'static [GraphLaw],
     fields: &'static [FieldDecl],
+    deny: Rights,
+    valid_from: Option<u16>,
+    expires_at: Option<u16>,
 }
 
 impl RelationDecl {
@@ -91,6 +96,29 @@ impl RelationDecl {
             to,
             laws: &[],
             fields: &[],
+            deny: Rights::NONE,
+            valid_from: None,
+            expires_at: None,
+        }
+    }
+
+    /// A conflict-of-interest rule: `rights` are withheld on a `from` row
+    /// whose edge points at the reading principal (or one of its groups),
+    /// dominating every grant, such as an author reviewing their own paper.
+    pub const fn deny_on_relation(self, rights: Rights) -> Self {
+        Self {
+            deny: rights,
+            ..self
+        }
+    }
+
+    /// Edges hold only from the `Timestamp` payload field at `valid_from`
+    /// and before the one at `expires_at`; either may be absent.
+    pub const fn validity(self, valid_from: Option<u16>, expires_at: Option<u16>) -> Self {
+        Self {
+            valid_from,
+            expires_at,
+            ..self
         }
     }
 
@@ -157,6 +185,31 @@ impl RelationDecl {
 
     pub const fn field_decls(&self) -> &'static [FieldDecl] {
         self.fields
+    }
+
+    /// The relationship kind authorization records edges of this relation
+    /// under, derived from the persisted name.
+    pub const fn kind(&self) -> RelationKind {
+        RelationKind::new(table_of(self.name).get())
+    }
+
+    /// The abilities a conflict-of-interest rule withholds; empty when none.
+    pub const fn denied_rights(&self) -> Rights {
+        self.deny
+    }
+
+    /// The payload positions of the validity window `(valid_from,
+    /// expires_at)`.
+    pub const fn validity_fields(&self) -> (Option<u16>, Option<u16>) {
+        (self.valid_from, self.expires_at)
+    }
+
+    /// `policy` with this relation's conflict-of-interest rule, if any.
+    pub fn govern(&self, policy: RebacPolicy) -> RebacPolicy {
+        if self.deny.is_empty() {
+            return policy;
+        }
+        policy.deny_on_relation(self.kind(), self.deny)
     }
 
     /// Whether exactly `law`, payload included, is declared.

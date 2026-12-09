@@ -5,10 +5,11 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, Error, Path, Result};
 
+use crate::abilities::ability;
 use crate::attr::{Attrs, Entry, Value};
 use crate::fields::{constant, named_fields, persisted, Field};
 
-const KEYS: &str = "query, from, filter, order_by(..), limit";
+const KEYS: &str = "query, from, ability, public, filter, order_by(..), limit";
 const FIELD_KEYS: &str = "on, cmp";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
@@ -24,7 +25,26 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             ))
         }
     };
-    let mut decl = quote!(::worth_query_decl::QueryDecl::new(#name, <#from as ::worth_query_decl::WorthRow>::NAME));
+    let authority = match (attrs.take("ability")?, attrs.flag("public")?) {
+        (Some(entry), false) => {
+            let ability = ability(entry.path()?)?;
+            quote!(.requires(#ability))
+        }
+        (None, true) => quote!(.public()),
+        (Some(entry), true) => {
+            return Err(Error::new(
+                entry.span(),
+                "a query is either `public` or requires an `ability`, not both",
+            ))
+        }
+        (None, false) => {
+            return Err(Error::new(
+                attrs.span(),
+                "a query declares who may run it: add `ability = Read` (a built-in ability or a WorthAbilities variant such as `AcmeAbility::Audit`) or `public`; no read is authorized by omission",
+            ))
+        }
+    };
+    let mut decl = quote!(::worth_query_decl::QueryDecl::new(#name, <#from as ::worth_query_decl::WorthRow>::NAME) #authority);
     let idents: Vec<_> = fields.iter().map(|field| field.ident.clone()).collect();
     let params = fields
         .into_iter()
@@ -94,13 +114,9 @@ fn param(mut field: Field, from: &Path) -> Result<TokenStream> {
 
 /// The sort keys of `order_by(field, other = desc)`.
 fn order(entry: &Entry, from: &Path) -> Result<Vec<TokenStream>> {
-    let Value::List(keys) = &entry.value else {
-        return Err(Error::new(
-            entry.span(),
-            "write `order_by(field, other = desc)`",
-        ));
-    };
-    keys.iter()
+    entry
+        .list("order_by(field, other = desc)")?
+        .iter()
         .map(|key| {
             let direction = match &key.value {
                 Value::Flag => quote!(Ascending),

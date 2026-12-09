@@ -1,0 +1,17 @@
+error[E0271]: type mismatch resolving `<EdgeOrdinal as WorthNameDiscriminator>::Role == FaceRole`
+  --> tests/suite/ui/split_discriminator_of_another_role.rs:30:77
+   |
+30 | #[worth(scheme = "acme.faces", entity = Face, role = FaceRole, split(Side = EdgeOrdinal))]
+   |                                                                             ^^^^^^^^^^^ type mismatch resolving `<EdgeOrdinal as WorthNameDiscriminator>::Role == FaceRole`
+   |
+note: expected this to be `FaceRole`
+  --> tests/suite/ui/split_discriminator_of_another_role.rs:18:49
+   |
+18 | #[worth(namespace = "acme.edge_ordinal", role = EdgeRole)]
+   |                                                 ^^^^^^^^
+note: required by a bound in `splits`
+  --> tests/suite/ui/split_discriminator_of_another_role.rs:29:10
+   |
+29 | #[derive(WorthNamingScheme)]
+   |          ^^^^^^^^^^^^^^^^^ required by this bound in `splits`
+   = note: this error originates in the derive macro `WorthNamingScheme` (in Nightly builds, run with -Z macro-backtrace for more info)

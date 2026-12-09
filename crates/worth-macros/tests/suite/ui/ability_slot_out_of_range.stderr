@@ -1,0 +1,5 @@
+error: ability slot 64 is out of range; slots are 0 to 63
+ --> tests/suite/ui/ability_slot_out_of_range.rs:6:5
+  |
+6 |     Archive = 64,
+  |     ^^^^^^^

@@ -52,7 +52,7 @@ pub struct NodeGrid;
 pub struct Spans;
 
 #[derive(WorthQuery)]
-#[worth(query = "graph.wide_spans", from = Span, filter = "end - start > 10", order_by(start = desc, end))]
+#[worth(query = "graph.wide_spans", from = Span, public, filter = "end - start > 10", order_by(start = desc, end))]
 pub struct WideSpans {
     #[worth(on = start, cmp = ">")]
     pub after: i64,

@@ -1,0 +1,5 @@
+error: `` is not a persisted name; use a lowercase dotted namespace such as `acme.abilities`
+ --> tests/suite/ui/abilities_with_invalid_namespace.rs:4:10
+  |
+4 | pub enum Acme {
+  |          ^^^^

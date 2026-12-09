@@ -1,0 +1,5 @@
+error: `iban` is declared both `unique` (within each disclosure scope) and `unique_global` (across every scope); keep one: cross-scope uniqueness reveals that a hidden row holds the value, so it is the explicit `unique_global` opt-in
+ --> tests/suite/ui/field_unique_and_unique_global.rs:5:9
+  |
+5 |     pub iban: u64,
+  |         ^^^^

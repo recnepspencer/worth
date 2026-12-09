@@ -21,7 +21,8 @@ pub enum Error {
         missing: String,
         list: &'static str,
     },
-    /// Two entity names hash to one table identity.
+    /// Two entity names hash to one table identity, or two relation names
+    /// to one relationship kind.
     TableCollision { first: String, second: String },
     /// A declaration breaks one of the declaration laws.
     InvalidDeclaration { item: String, reason: String },
@@ -97,7 +98,7 @@ impl fmt::Display for Error {
             ),
             Self::TableCollision { first, second } => write!(
                 f,
-                "entities `{first}` and `{second}` hash to the same table identity; rename one of them"
+                "`{first}` and `{second}` hash to the same identity (an entity's table or a relation's relationship kind); rename one of them"
             ),
             Self::InvalidDeclaration { item, reason } => write!(f, "`{item}`: {reason}"),
             Self::FieldKind {
