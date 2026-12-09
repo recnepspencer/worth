@@ -85,18 +85,31 @@ pub(crate) fn settle_derived(
     let mut touched = state.unsettled();
     let mut settled_targets = BTreeSet::new();
     loop {
-        settled_targets.extend(touched.iter().filter_map(|node| state.target_of(*node)));
         report.phases += 1;
         let settled = state.graph.settle_eager(work).map_err(signal)?;
-        state.settled_all();
         report.evaluated += settled.evaluated();
         report.cut_off += settled.cut_off();
         report.verified += settled.verified();
         report.range_checks += settled.range_checks();
         fence_reads(tx, &state, &touched)?;
+        // Every node this round settled is reconciled with its row, not
+        // only those whose output changed: a head a rebased or replayed
+        // commit moved holds rows settled on another head, so an output
+        // that recomputes equal to the graph's last one can still differ
+        // from the row it must show.
+        let mut reconciled = touched;
+        reconciled.extend_from_slice(settled.changed());
+        reconciled.sort_unstable();
+        reconciled.dedup();
+        let targets: Vec<Target> = reconciled
+            .iter()
+            .filter_map(|node| state.target_of(*node))
+            .collect();
+        settled_targets.extend(targets.iter().copied());
+        targets.into_iter().for_each(|target| state.touch(target));
         let next = phase + 1;
         tx.rows.enter_phase(next);
-        let wrote = materialize(tx, &state, settled.changed(), blobs)?;
+        let wrote = materialize(tx, &state, &reconciled, blobs)?;
         tx.rows.enter_phase(AUTHORED);
         if !wrote {
             break;
@@ -154,16 +167,16 @@ fn fence_reads(tx: &mut Tx, state: &DerivedState, touched: &[NodeId]) -> Result<
     Ok(())
 }
 
-/// Writes each changed output that differs from its row; answers whether
+/// Writes each settled output that differs from its row; answers whether
 /// any was written. A producer refusal refuses the commit.
 fn materialize(
     tx: &mut Tx,
     state: &DerivedState,
-    changed: &[NodeId],
+    settled: &[NodeId],
     blobs: &BlobStore,
 ) -> Result<bool, Error> {
     let mut wrote = false;
-    for node in changed {
+    for node in settled {
         let Some((decl, entity)) = state.target_of(*node) else {
             continue;
         };

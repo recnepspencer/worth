@@ -1,0 +1,86 @@
+//! Driving effects to their providers through one admission point: only
+//! an [`AdmittedDriver`] calls an [`EffectDriver`], and it asks the close
+//! fence before every claim and every reconciliation, so a closing home
+//! sends nothing new and asks no provider anything. A claim granted is
+//! dispatched and settled at once, so it drains.
+
+use super::Home;
+use crate::effects::{DriverOutcome, EffectDriver, EffectIntent, EffectState};
+use crate::Error;
+
+/// What one drive pass did.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct DriveReport {
+    pub dispatched: usize,
+    pub reconciled: usize,
+    pub uncertain: usize,
+}
+
+/// A driver this home admitted to call; its calls are the only ones.
+struct AdmittedDriver<'a> {
+    home: &'a Home,
+    driver: &'a dyn EffectDriver,
+}
+
+impl AdmittedDriver<'_> {
+    /// Claims effect `id` and sends it under the claim, refused once the
+    /// home began closing.
+    fn dispatch(&self, id: u64, intent: &EffectIntent) -> Result<DriverOutcome, Error> {
+        self.home.admit()?;
+        let granted = self.home.claim_effect(id)?;
+        let outcome = self.driver.dispatch(&intent.key(), intent);
+        self.home.settle_effect(granted, outcome)?;
+        Ok(outcome)
+    }
+
+    /// Asks the provider what became of effect `id`, refused once the
+    /// home began closing, before the provider is asked.
+    fn reconcile(&self, id: u64, intent: &EffectIntent) -> Result<(), Error> {
+        self.home.admit()?;
+        let outcome = self.driver.reconcile(&intent.key());
+        self.home.reconcile_effect(id, outcome).map(drop)
+    }
+}
+
+impl Home {
+    /// Dispatches every pending effect through `driver` and reconciles
+    /// every uncertain one, and every claim a dead incarnation left in
+    /// flight, at most `limit` of each. A home that began closing refuses
+    /// before the next claim or provider question.
+    pub fn drive_effects(
+        &self,
+        driver: &dyn EffectDriver,
+        limit: usize,
+    ) -> Result<DriveReport, Error> {
+        self.admit()?;
+        let admitted = AdmittedDriver { home: self, driver };
+        let mut report = DriveReport::default();
+        let ledger = self.effects()?;
+        for pending in ledger
+            .iter()
+            .filter(|record| record.dispatchable && record.state == EffectState::Pending)
+            .take(limit)
+        {
+            let outcome = admitted.dispatch(pending.id, &pending.intent)?;
+            report.dispatched += 1;
+            report.uncertain += usize::from(outcome == DriverOutcome::Uncertain);
+        }
+        // A claim held by a dead incarnation may or may not have been sent:
+        // it is reconciled by key, never dispatched again.
+        let live = self.root()?.incarnation;
+        let orphaned = |state: EffectState| matches!(state, EffectState::InFlight { incarnation, .. } if incarnation != live);
+        for uncertain in ledger
+            .iter()
+            .filter(|record| {
+                record.state == EffectState::Uncertain
+                    || (record.dispatchable && orphaned(record.state))
+            })
+            .take(limit)
+        {
+            admitted.reconcile(uncertain.id, &uncertain.intent)?;
+            report.reconciled += 1;
+        }
+        Ok(report)
+    }
+}

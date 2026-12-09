@@ -9,15 +9,16 @@ use worth_authz::{Audience, BranchAuthorization, BranchOperation, MergeRequest, 
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
+use super::deleted::Deletions;
 use super::publish::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
 use crate::constraints::{directory_key, reclaim_merged, Facts, Placement};
 use crate::git::{
-    is_holder_row, merge_rows, reconcile_holders, BranchRef, CommitKind, MergeConflict, MergeSides,
-    Resolutions, Sharing,
+    merge_rows, reconcile_holders, BranchRef, CommitKind, MergeConflict, MergeSides, Resolutions,
+    Sharing,
 };
-use crate::rows::{RowKey, RowRead, RowSpace, Scope, SystemCluster, RESERVED_CLUSTERS};
+use crate::rows::{ClusterPolicy, MergeLaw, RowKey, RowRead, RowSpace, RESERVED_CLUSTERS};
 use crate::Error;
 
 /// How to merge: conflict choices, the plan the caller previewed, and who
@@ -39,10 +40,6 @@ pub struct MergePreview {
     pub conflicts: Vec<MergeConflict>,
     pub fast_forward: bool,
     pub up_to_date: bool,
-}
-
-fn is_claim(key: &RowKey) -> bool {
-    key.scope() == Scope::Branch && key.cluster() == SystemCluster::Unique.id()
 }
 
 /// What a merge of `from` into `into` reads: the rows of every base, the
@@ -110,12 +107,16 @@ impl Home {
         let mut tx = self.begin(target)?;
         let schema = &self.shared.schema;
         let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output).collect();
-        let keys: BTreeSet<RowKey> = keys
-            .iter()
-            .filter(|key| !derived.contains(&key.aspect()) || key.cluster() >= RESERVED_CLUSTERS)
-            .filter(|key| !is_claim(key) && !is_holder_row(key))
-            .copied()
-            .collect();
+        let mut merged = BTreeSet::new();
+        for key in keys {
+            // Claims and holder indexes are rebuilt from the merged rows;
+            // derived outputs are recomputed by the seal.
+            let output = key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect());
+            if ClusterPolicy::of(key)?.merge == MergeLaw::Raw && !output {
+                merged.insert(*key);
+            }
+        }
+        let keys = merged;
         for key in &keys {
             tx.rows.note_read(key)?;
         }
@@ -133,18 +134,30 @@ impl Home {
             }
         }
         let clock = tx.reference.clock + 1;
-        let mut conflicts = outcome.conflicts;
+        let (mut writes, mut conflicts) = (outcome.writes, outcome.conflicts);
         conflicts.extend(reconcile_holders(
             &mut tx.rows,
             (&head, rows.1),
-            &outcome.writes,
+            &writes,
             resolutions,
             clock,
         )?);
+        // An entity the merge deleted takes its outputs, edges and names
+        // with it, or conflicts with the side that still gives it them.
+        let conflicted = conflicts.iter().map(|conflict| conflict.key).collect();
+        let deletions = Deletions {
+            sides: &sides,
+            derived: &derived,
+            resolutions,
+            clock,
+        };
+        let (removed, dead) = deletions.settle(&mut tx.rows, &keys, &conflicted)?;
+        conflicts.extend(dead);
+        writes.extend(removed.into_iter().map(|key| (key, None)));
         // Claims are decided for a complete merge only; until every conflict
         // is resolved there is none to commit, only conflicts to report.
         if conflicts.is_empty() {
-            reclaim_merged(&tx.schema, &mut tx.rows, &outcome.writes)?;
+            reclaim_merged(&tx.schema, &mut tx.rows, &writes)?;
         }
         Ok((tx, conflicts))
     }

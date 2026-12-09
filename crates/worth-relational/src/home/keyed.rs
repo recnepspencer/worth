@@ -149,12 +149,11 @@ fn run_key(branch: BranchId, key: [u8; 32]) -> RowKey {
         .finalize()
         .into();
     let (entity, item) = key_entities(digest);
-    RowKey::system(Scope::Home, SystemCluster::KeyedRuns, entity, PRESENCE).with_item(item)
+    RowKey::system(SystemCluster::KeyedRuns, entity, PRESENCE).with_item(item)
 }
 
 fn watermark_key() -> RowKey {
     RowKey::system(
-        Scope::Home,
         SystemCluster::KeyedRuns,
         EntityId::new(TableId::new(0), 0, 0),
         WATERMARK,

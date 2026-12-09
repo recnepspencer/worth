@@ -5,13 +5,14 @@
 //! staging leases and in-flight effects are counted where they already
 //! live, so the census never keeps a second ledger of them.
 
+use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 
 use worth_store::BlobWriter;
 
 use super::effects::effects_in;
-use super::Home;
+use super::{Home, Writer};
 use crate::commit::DbRoot;
 use crate::effects::EffectState;
 use crate::Error;
@@ -54,7 +55,7 @@ pub(crate) enum Role {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Fence {
     /// Everything that changes the home: refused once it begins closing.
-    Open,
+    Normal,
     /// A report settling an effect already in flight: admitted while the
     /// home drains, refused once it is sealed.
     Drain,
@@ -133,15 +134,18 @@ impl Home {
         }
     }
 
-    /// Refuses a publication the fence no longer admits; called under the
-    /// writer lock.
-    pub(crate) fn fenced(&self, fence: Fence) -> Result<(), Error> {
+    /// The one door to publication: the writer, entered only while
+    /// `fence` still admits a publication. Decided under the writer lock,
+    /// as the close's census is, so nothing publishes after a close
+    /// sealed the home, and nothing but a drain once it began closing.
+    pub(crate) fn enter_writer(&self, fence: Fence) -> Result<WriterGuard<'_>, Error> {
+        let writer = self.writer()?;
         let admission = &self.shared.admission;
         let refused = admission.sealed.load(Ordering::SeqCst)
-            || (fence == Fence::Open && admission.closing.load(Ordering::SeqCst));
+            || (fence == Fence::Normal && admission.closing.load(Ordering::SeqCst));
         match refused {
             true => Err(Error::HomeClosed),
-            false => Ok(()),
+            false => Ok(WriterGuard { writer }),
         }
     }
 
@@ -227,5 +231,25 @@ impl Home {
             return Err(closed);
         }
         Ok(writer)
+    }
+}
+
+/// The writer, admitted to publish: minted only by
+/// [`Home::enter_writer`], so every publication passed the close fence.
+pub(crate) struct WriterGuard<'h> {
+    writer: MutexGuard<'h, Writer>,
+}
+
+impl Deref for WriterGuard<'_> {
+    type Target = Writer;
+
+    fn deref(&self) -> &Writer {
+        &self.writer
+    }
+}
+
+impl DerefMut for WriterGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Writer {
+        &mut self.writer
     }
 }

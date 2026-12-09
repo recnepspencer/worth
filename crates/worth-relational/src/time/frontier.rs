@@ -9,7 +9,7 @@ use worth_signal::{Gate, MissedTicks, Temporal, TemporalState, Tick};
 use worth_value::Value;
 
 use super::schedule::Definition;
-use crate::rows::{cell, Cell, RowKey, Scope, SystemCluster};
+use crate::rows::{cell, Cell, RowKey, SystemCluster};
 use crate::Error;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,13 +61,8 @@ impl Occurrence {
 }
 
 pub(crate) fn frontier_key(schedule: EntityId, branch: BranchId) -> RowKey {
-    RowKey::system(
-        Scope::Home,
-        SystemCluster::Frontiers,
-        schedule,
-        SchemaAspectId::new(0),
-    )
-    .with_item(EntityId::new(TableId::new(0), branch.get(), 0))
+    RowKey::system(SystemCluster::Frontiers, schedule, SchemaAspectId::new(0))
+        .with_item(EntityId::new(TableId::new(0), branch.get(), 0))
 }
 
 impl Frontier {

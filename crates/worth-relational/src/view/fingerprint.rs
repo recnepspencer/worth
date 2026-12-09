@@ -1,0 +1,79 @@
+//! A view's disclosure as one opaque digest: everything that decides what
+//! its audience may see (S8) — the home, the branch, the commit it selects
+//! and the head whose rights fence it, the principal, the content of every
+//! authorization row the view reads, and which grants have started and
+//! which have lapsed at the view's instant. Equal fingerprints mean equal
+//! disclosure, so an output produced under one may be served under the
+//! other.
+//!
+//! The authorization rows are home rows, which are never rewound, so their
+//! range count and newest stamp name their content within this home's
+//! history: an insertion or rewrite raises the newest stamp for good, and
+//! a deletion that is not covered by one lowers the count. Over fixed rows
+//! the grants started (and lapsed) by an instant only grow with it, so
+//! their counts name those sets.
+
+use sha2::{Digest, Sha256};
+use worth_value::Value;
+
+use super::ReadView;
+use crate::rows::{RowKey, Scope, SystemCluster};
+use crate::Error;
+
+/// The 32-byte digest of what a view discloses.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct DisclosureFingerprint([u8; 32]);
+
+impl DisclosureFingerprint {
+    pub(crate) fn bytes(self) -> [u8; 32] {
+        self.0
+    }
+}
+
+/// Every home row an authorization decision reads: principals,
+/// memberships, grants, then branch protections.
+fn authority_ranges() -> [std::ops::RangeInclusive<RowKey>; 2] {
+    let first = RowKey::cluster_range(Scope::Home, SystemCluster::Principals.id());
+    let last = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
+    [
+        *first.start()..=*last.end(),
+        RowKey::cluster_range(Scope::Home, SystemCluster::BranchProtections.id()),
+    ]
+}
+
+impl ReadView {
+    /// The digest of everything that decides what this view's audience
+    /// may see.
+    pub fn disclosure_fingerprint(&self) -> Result<DisclosureFingerprint, Error> {
+        let rows = &self.root.home_rows;
+        let principal = self.audience.principal();
+        let mut hash = Sha256::new()
+            .chain_update(b"worth.relational.disclosure\0")
+            .chain_update(self.root.home.to_bytes())
+            .chain_update(self.branch.get().to_le_bytes())
+            .chain_update(self.head.id.to_bytes())
+            .chain_update(self.selected.id.to_bytes())
+            .chain_update(principal.table().get().to_le_bytes())
+            .chain_update(principal.slot().to_le_bytes())
+            .chain_update(principal.generation().to_le_bytes());
+        for range in authority_ranges() {
+            let stamp = rows.range_stamp(&range)?;
+            let newest = stamp.newest.unwrap_or(worth_id::Stamp::ZERO);
+            hash.update(stamp.count.to_le_bytes());
+            hash.update(newest.epoch().get().to_le_bytes());
+            hash.update(newest.seq().get().to_le_bytes());
+        }
+        let at = self.audience.at();
+        let grants = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
+        // A grant's window is `start <= at < expiry`: fields 6 and 4.
+        let (mut started, mut lapsed) = (0u64, 0u64);
+        rows.scan(&grants, |_, row| {
+            let reached = |field| matches!(row.cell().get(field), Some(Value::Timestamp(instant)) if at >= *instant);
+            started += u64::from(reached(6));
+            lapsed += u64::from(reached(4));
+        })?;
+        hash.update(started.to_le_bytes());
+        hash.update(lapsed.to_le_bytes());
+        Ok(DisclosureFingerprint(hash.finalize().into()))
+    }
+}

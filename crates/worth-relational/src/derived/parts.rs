@@ -57,20 +57,25 @@ impl ColdParts {
 
 impl DerivedState {
     /// This head's parts as a tree on `pages`: the tree it was last
-    /// persisted as or hydrated from with every dirty target rewritten, or
-    /// a tree of every target when it has none.
+    /// persisted as or hydrated from with every dirty target rewritten —
+    /// exporting just those, so `k` changed targets cost `k` — or a tree
+    /// of every target when it has none.
     pub(crate) fn persisted(&self, pages: &Pages) -> Result<ColdParts, Error> {
-        let (mut tree, written) = match &self.base {
-            Some(base) => (base.clone(), self.dirty_targets()),
+        let (mut tree, written, settled) = match &self.base {
+            Some(base) => {
+                let dirty = self.dirty_targets();
+                let nodes = dirty.iter().filter_map(|t| self.node_of(*t)).collect();
+                (base.clone(), dirty, self.settled_of(nodes))
+            }
             None => {
                 let mut every: Vec<Target> =
                     self.all_targets().into_iter().map(|(t, _)| t).collect();
                 every.extend(self.deferred.keys().copied());
-                (PTree::new(PagedTreeStore::over(pages)), every)
+                let tree = PTree::new(PagedTreeStore::over(pages));
+                (tree, every, self.settled_by_node())
             }
         };
         if !written.is_empty() {
-            let settled = self.settled_by_node();
             for target in written {
                 let part = match self.node_of(target) {
                     Some(node) => Some(settled.get(&node).cloned()),

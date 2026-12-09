@@ -25,11 +25,11 @@ const SCOPE_TARGETS: TableId = TableId::new(u32::MAX - 1);
 const BRANCH_TARGETS: TableId = TableId::new(u32::MAX - 2);
 
 pub(crate) fn principal_key(principal: EntityId) -> RowKey {
-    RowKey::system(Scope::Home, SystemCluster::Principals, principal, PRESENCE)
+    RowKey::system(SystemCluster::Principals, principal, PRESENCE)
 }
 
 pub(crate) fn membership_key(member: EntityId, group: EntityId) -> RowKey {
-    RowKey::system(Scope::Home, SystemCluster::Memberships, member, PRESENCE).with_item(group)
+    RowKey::system(SystemCluster::Memberships, member, PRESENCE).with_item(group)
 }
 
 /// What an unreadable protection row stands for: every operation guarded.
@@ -54,13 +54,7 @@ fn target_slot(target: GrantTarget) -> (EntityId, u32) {
 
 pub(crate) fn grant_key(target: GrantTarget, grant: EntityId) -> RowKey {
     let (entity, tag) = target_slot(target);
-    RowKey::system(
-        Scope::Home,
-        SystemCluster::HomeGrants,
-        entity,
-        SchemaAspectId::new(tag),
-    )
-    .with_item(grant)
+    RowKey::system(SystemCluster::HomeGrants, entity, SchemaAspectId::new(tag)).with_item(grant)
 }
 
 fn grants_range(target: GrantTarget) -> std::ops::RangeInclusive<RowKey> {

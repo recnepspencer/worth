@@ -76,5 +76,5 @@ pub use schema::{
     Schema, SchemaBuilder, UniqueDecl,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
-pub use view::{ReadView, RevealRequest, RowDiff, Select, StepUp};
+pub use view::{DisclosureFingerprint, ReadView, RevealRequest, RowDiff, Select, StepUp};
 pub use walks::WalkDirection;

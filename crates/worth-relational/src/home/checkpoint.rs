@@ -42,12 +42,12 @@ struct Manifest {
 }
 
 fn put_reference(out: &mut ColumnWriter, reference: &BranchRef) -> Result<(), ValueError> {
-    let (sharing, forbid, approver) = sharing_fields(reference.sharing);
+    let (sharing, bits) = sharing_fields(reference.sharing);
     out.write(&reference.id.get())?;
     out.write(&reference.incarnation.get())?;
     out.write(&reference.movement_generation)?;
     out.write(&reference.head.to_bytes())?;
-    out.write(&(sharing, (forbid, approver)))?;
+    out.write(&(sharing, bits))?;
     out.write(&(reference.durability == DurabilityPolicy::PowerLossDurable))?;
     out.write(&reference.redo_tip.map(|tip| tip.to_bytes()))?;
     out.write(&(reference.undo_group, (reference.clock, reference.rewinds)))?;
@@ -65,7 +65,7 @@ fn get_reference(
     let _written_under: u64 = input.read()?;
     let movement_generation = input.read()?;
     let head = CommitId::from_bytes(input.read()?);
-    let (sharing, (forbid, approver)): (u8, (bool, bool)) = input.read()?;
+    let (sharing, bits): (u8, u8) = input.read()?;
     let durable: bool = input.read()?;
     let redo_tip: Option<[u8; 32]> = input.read()?;
     let (undo_group, (clock, rewinds)): (u64, (u64, u64)) = input.read()?;
@@ -75,7 +75,7 @@ fn get_reference(
         incarnation,
         movement_generation,
         head,
-        sharing: sharing_of(sharing, forbid, approver)?,
+        sharing: sharing_of(sharing, bits)?,
         durability: if durable {
             DurabilityPolicy::PowerLossDurable
         } else {
@@ -95,7 +95,7 @@ fn corrupt(what: &'static str) -> ValueError {
 }
 
 impl WorthBinaryValue for Manifest {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 2)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 3)
         .field("incarnation", u64::FINGERPRINT)
         .field("next_branch", u64::FINGERPRINT)
         .field("home_rows", TreeWire::<(u64, Option<Stamp>)>::FINGERPRINT)

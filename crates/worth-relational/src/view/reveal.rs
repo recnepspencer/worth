@@ -2,12 +2,12 @@
 //! row, fenced like every other read, and bound to exactly the home,
 //! entity, aspect, field and KMS scope it was sealed under.
 
-use worth_authz::{Ability, DisclosedField, GrantTarget, RowRef};
+use worth_authz::{Ability, DisclosedField, GrantTarget};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::{reveal_secret, KeyProvider, KmsScope, RevealedSecret, SecretBinding};
 
+use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::constraints::aspect_key;
 use crate::Error;
 
 /// Which secret field to reveal, and the binding it was sealed under.
@@ -29,17 +29,16 @@ impl ReadView {
         request: &RevealRequest<'_>,
         provider: &dyn KeyProvider,
     ) -> Result<RevealedSecret<String>, Error> {
-        let placement = self
-            .placement(request.entity)?
-            .ok_or(Error::UnknownEntity(request.entity))?;
-        let row = self
-            .rows()
-            .get(&aspect_key(placement, request.entity, request.aspect))?
-            .ok_or(Error::UnknownEntity(request.entity))?;
         let shape = self.shape(request.aspect)?;
-        let reference = RowRef::new(request.entity, placement.scope);
-        let disclosed =
-            self.disclose(|disclosure| Ok(disclosure.project(reference, &shape, row.cell())?))?;
+        // Absent, withheld and unrevealable refuse alike, so a refusal
+        // never tells whether the entity or its row exists.
+        let disclosed = self.disclose(|disclosure| {
+            let entity = (request.entity, request.aspect);
+            Ok(match self.projected(entity, &shape, disclosure)? {
+                DisclosedLookup::Visible(row) => Some(row),
+                DisclosedLookup::Hidden => None,
+            })
+        })?;
         let Some(DisclosedField::Revealable(envelope)) = disclosed
             .as_ref()
             .and_then(|row| row.field(request.field))

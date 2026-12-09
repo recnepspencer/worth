@@ -8,21 +8,20 @@
 use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
-use worth_authz::{BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
 use worth_id::{BranchId, CommitId};
 use worth_store::BlobStore;
 use worth_value::BlobRef;
 
+use super::authorized::authorize;
 use super::probes::SpatialProbe;
 use super::record::{Advance, CommitRecord, RootDelta};
 use super::stages::{check_effect_posture, discover_affected_scopes, CommitStage};
 use super::tx::Tx;
-use crate::constraints::{directory_key, Placement};
 use crate::derived::{settle_derived, DerivedReport, Target};
 use crate::git::{BranchRef, Snapshot};
 use crate::naming::settle_postures;
-use crate::rows::{LoggedWrite, ReadSet};
+use crate::rows::ReadSet;
 use crate::schema::Schema;
 use crate::Error;
 
@@ -71,25 +70,20 @@ pub(crate) fn seal(
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
     stages.push(CommitStage::UpdateIndirectIndexKeysAndDerivedViews);
-    let mut settled = settle_derived(&mut tx, &work, blobs)?;
+    let settled = settle_derived(&mut tx, &work, blobs)?;
     stages.push(CommitStage::DiscoverUnopenedAffectedScopes);
     let affected = discover_affected_scopes(&mut tx)?;
     stages.push(CommitStage::RunConstraintsAndInvariants);
     let edited = tx.rows.changes()?;
     tx.check()?;
     settle_postures(&tx.postures, &mut tx.rows)?;
-    authorize(&mut tx)?;
+    let authorized = authorize(&mut tx)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
-    if tx.rows.changes()? != edited {
-        settled = settle_derived(&mut tx, &work, blobs)?.or(settled);
-        tx.check()?;
-    }
+    let (settled, (writes, home)) = authorized.settle_remaining(&edited, settled, &work, blobs)?;
     let (state, report, settled) = match settled {
         Some((state, report, targets)) => (Some(state), report, targets),
         None => (None, DerivedReport::default(), BTreeSet::new()),
     };
-    let writes = logged(&tx.rows.changes()?);
-    let home = logged(&tx.home.changes()?);
     let effects = std::mem::take(&mut tx.effects);
     let commits = !writes.is_empty()
         || tx.advancing.merge_source.is_some()
@@ -134,47 +128,6 @@ pub(crate) fn seal(
         probes: (tx.probes.take(), tx.schema.clone()),
         settled,
     })
-}
-
-/// Admits the actor's direct write to every entity row it changed. The
-/// facts are read through the tracked drafts, so a concurrent revocation
-/// of what admitted the write refuses it at the fence.
-fn authorize(tx: &mut Tx) -> Result<(), Error> {
-    let Some(actor) = tx.actor else { return Ok(()) };
-    // Every attempted write is judged, not only the effective changes: a
-    // write of a row's own value must refuse exactly as any other write
-    // would, or its silent success would confirm a guessed value.
-    let mut touched = BTreeSet::new();
-    for key in tx.rows.written() {
-        let entity = key.entity();
-        let key = directory_key(entity);
-        // An entity moved across partitions needs the write right in the
-        // one it leaves and the one it enters.
-        let committed = tx.rows.base().get(&key)?.map(|row| row.cell().clone());
-        for found in [committed, tx.rows.peek(&key)?].into_iter().flatten() {
-            touched.insert(RowRef::new(entity, Placement::decode(&found)?.scope));
-        }
-    }
-    let rows: Vec<RowRef> = touched.into_iter().collect();
-    let (policy, branch, sharing) = (tx.schema.policy().clone(), tx.branch, tx.reference.sharing);
-    tx.with_facts(|facts| {
-        let protection = facts.protection(branch, sharing);
-        BranchAuthorization::all_from(policy)
-            .authorize_write(facts, &WriteRequest::new(actor, protection, &rows))
-            .map(|_| ())
-    })?
-    .map_err(Error::from)
-}
-
-fn logged(changes: &[crate::rows::RowChange]) -> Vec<LoggedWrite> {
-    changes
-        .iter()
-        .map(|change| LoggedWrite {
-            key: change.key,
-            after: change.after.clone(),
-            phase: change.phase,
-        })
-        .collect()
 }
 
 /// Stores `bytes` and answers the reference a row holds for them.

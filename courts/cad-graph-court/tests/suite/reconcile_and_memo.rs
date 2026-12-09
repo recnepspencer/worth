@@ -142,11 +142,11 @@ fn a_report_pinned_to_another_home_or_incarnation_is_refused() {
     );
 }
 
-const RECIPE: u64 = 77;
-const LIMITED: EntityId = EntityId::new(TableId::new(99), 30, 0);
+pub(super) const RECIPE: u64 = 77;
+pub(super) const LIMITED: EntityId = EntityId::new(TableId::new(99), 30, 0);
 const LAPSING: EntityId = EntityId::new(TableId::new(98), 30, 0);
 
-fn tags(view: &worth_relational::ReadView, face: EntityId) -> Result<Vec<Value>, Error> {
+pub(super) fn tags(view: &worth_relational::ReadView, face: EntityId) -> Result<Vec<Value>, Error> {
     Ok(view
         .get(face, TAG)?
         .map(|_| vec![Value::Bool(true)])

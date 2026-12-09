@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use worth_id::{BranchId, EntityId, HomeIncarnation, SchemaAspectId, TableId};
 use worth_value::{BlobRef, InlineBytes, Value};
 
-use crate::rows::{cell, Cell, RowKey, Scope, SystemCluster};
+use crate::rows::{cell, Cell, RowKey, SystemCluster};
 use crate::Error;
 
 /// Where an effect's state machine stands.
@@ -213,7 +213,6 @@ impl EffectRecord {
 
 pub(crate) fn effect_key(id: u64) -> RowKey {
     RowKey::system(
-        Scope::Home,
         SystemCluster::Effects,
         EntityId::new(TableId::new(0), id, 0),
         SchemaAspectId::new(0),

@@ -23,12 +23,7 @@ fn claim_key(rule: usize, decl: &UniqueDecl, scope: u64, value: &Value) -> Resul
     let mut bucket = [0u8; 8];
     bucket.copy_from_slice(&digest[..8]);
     let holder = EntityId::new(TableId::new(rule as u32), u64::from_le_bytes(bucket), 0);
-    Ok(RowKey::system(
-        Scope::Branch,
-        SystemCluster::Unique,
-        holder,
-        decl.aspect,
-    ))
+    Ok(RowKey::system(SystemCluster::Unique, holder, decl.aspect))
 }
 
 fn claim_scope(decl: &UniqueDecl, placement: Placement) -> u64 {

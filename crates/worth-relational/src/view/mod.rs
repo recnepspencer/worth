@@ -4,8 +4,10 @@
 //! revocation reaches history too. Secret fields stay sealed unless
 //! explicitly revealed with the `Reveal` ability.
 
+mod fingerprint;
 mod fresh_auth;
 mod history;
+mod lookup;
 mod naming;
 mod optional;
 mod probe;
@@ -19,16 +21,18 @@ use worth_authz::{Audience, Authorizer, Disclosure, RowRef, RowShape};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, ScopeKey};
 
 use crate::commit::DbRoot;
-use crate::constraints::{aspect_key, directory_key, Facts, Placement};
+use crate::constraints::Facts;
 use crate::git::CommitNode;
 use crate::home::Holder;
 use crate::rows::RowSpace;
 use crate::schema::Schema;
 use crate::Error;
 
+pub use fingerprint::DisclosureFingerprint;
 pub(crate) use fresh_auth::nonce_key;
 pub use fresh_auth::StepUp;
 pub use history::RowDiff;
+pub(crate) use lookup::DisclosedLookup;
 
 type ViewFacts<'a> = Facts<'a, RowSpace, RowSpace>;
 pub use query::Select;
@@ -139,23 +143,13 @@ impl ReadView {
         read(&disclosure)
     }
 
-    pub(crate) fn placement(&self, entity: EntityId) -> Result<Option<Placement>, Error> {
-        self.rows()
-            .get(&directory_key(entity))?
-            .map(|row| Placement::decode(row.cell()))
-            .transpose()
-    }
-
     pub(crate) fn shape(&self, aspect: SchemaAspectId) -> Result<RowShape, Error> {
         Ok(self.schema.aspect(aspect)?.shape())
     }
 
     /// Whether `entity` exists and the audience may see it.
     pub fn exists(&self, entity: EntityId) -> Result<bool, Error> {
-        match self.placement(entity)? {
-            Some(placement) => self.may_see(entity, placement.scope),
-            None => Ok(false),
-        }
+        Ok(matches!(self.locate(entity)?, DisclosedLookup::Visible(_)))
     }
 
     /// Whether the audience may see `entity` placed in `scope`, whether or
@@ -173,18 +167,10 @@ impl ReadView {
     /// [`Tx::expect_stamp`](crate::Tx::expect_stamp); `None` when absent or
     /// hidden.
     pub fn stamp(&self, entity: EntityId) -> Result<Option<worth_id::Stamp>, Error> {
-        if !self.exists(entity)? {
-            return Ok(None);
-        }
-        let Some(placement) = self.placement(entity)? else {
+        let DisclosedLookup::Visible(at) = self.locate(entity)? else {
             return Ok(None);
         };
-        let range = crate::rows::RowKey::entity_range(
-            crate::rows::Scope::Branch,
-            placement.cluster,
-            entity,
-        );
-        Ok(self.rows().range_stamp(&range)?.newest)
+        Ok(self.rows().range_stamp(&at.range())?.newest)
     }
 
     /// `aspect` of `entity` as the audience sees it; `None` when absent or
@@ -194,15 +180,14 @@ impl ReadView {
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Result<Option<worth_authz::DisclosedRow>, Error> {
-        let Some(placement) = self.placement(entity)? else {
-            return Ok(None);
-        };
-        let Some(row) = self.rows().get(&aspect_key(placement, entity, aspect))? else {
-            return Ok(None);
-        };
         let shape = self.shape(aspect)?;
         self.disclose(|disclosure| {
-            Ok(disclosure.project(RowRef::new(entity, placement.scope), &shape, row.cell())?)
+            Ok(
+                match self.projected((entity, aspect), &shape, disclosure)? {
+                    DisclosedLookup::Visible(row) => Some(row),
+                    DisclosedLookup::Hidden => None,
+                },
+            )
         })
     }
 }
