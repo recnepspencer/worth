@@ -49,10 +49,6 @@ impl AspectMask {
             (bit < u128::BITS).then_some(bit as u8)
         })
     }
-
-    pub(crate) const fn has_bit(self, bit: u8) -> bool {
-        self.0 & (1u128 << bit) != 0
-    }
 }
 
 /// The bit each aspect is interned at.
