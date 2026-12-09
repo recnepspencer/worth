@@ -30,6 +30,7 @@ pub struct RelationDecl {
     pub(crate) same_partition: bool,
     pub(crate) owned: bool,
     pub(crate) reach_from: Option<TableId>,
+    pub(crate) min_in: Option<u64>,
 }
 
 impl RelationDecl {
@@ -51,6 +52,7 @@ impl RelationDecl {
             same_partition: false,
             owned: false,
             reach_from: None,
+            min_in: None,
         }
     }
 
@@ -112,6 +114,13 @@ impl RelationDecl {
     /// entity of `root`.
     pub fn reachable_from(mut self, root: TableId) -> Self {
         self.reach_from = Some(root);
+        self
+    }
+
+    /// Every live target keeps at least `minimum` incoming edges of this
+    /// relation, from the batch that creates it on.
+    pub fn min_in_degree(mut self, minimum: u64) -> Self {
+        self.min_in = Some(minimum);
         self
     }
 

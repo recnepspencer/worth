@@ -957,6 +957,24 @@ dependencies = [
  "worth-id",
  "worth-macros",
  "worth-value",
+ "zeroize",
+]
+
+[[package]]
+name = "worth-query-host"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "worth-authz",
+ "worth-exec",
+ "worth-id",
+ "worth-merge",
+ "worth-query-decl",
+ "worth-relational",
+ "worth-signal",
+ "worth-store",
+ "worth-value",
+ "zeroize",
 ]
 
 [[package]]
@@ -973,6 +991,15 @@ dependencies = [
  "worth-signal",
  "worth-store",
  "worth-value",
+ "zeroize",
+]
+
+[[package]]
+name = "worth-review-pkg"
+version = "0.1.0"
+dependencies = [
+ "worth-query-decl",
+ "worth-query-host",
 ]
 
 [[package]]

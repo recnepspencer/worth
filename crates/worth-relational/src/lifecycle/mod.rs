@@ -25,9 +25,10 @@ pub use state::{HolderCensus, HomeLifecycle};
 pub(crate) use pass::{
     admit, ActAsPrincipalOp, ActOp, AdoptGestureOp, BeginGestureOp, CancelGestureOp, CheckpointOp,
     CherryPickOp, ClaimEffectOp, CloseOp, CommitExpectedOp, CompleteEffectOp, DeleteBranchOp,
-    DriveEffectsOp, EnvironmentForkOp, FireScheduleOp, ForkOp, GatePass, GatedOp, KeyedRunOp,
-    MemoPutOp, MemoizeOp, MergeBranchOp, OpenOp, PinSnapshotOp, PreviewMergeOp,
-    ProgramTransitionOp, ReapplyMergeOp, ReconcileEffectOp, RedoOp, RetireKeyedRunsOp,
-    RevertCommitOp, SetSharingOp, SettleEffectOp, StageBlobOp, SubscribeOp, TagFrontierOp, UndoOp,
+    DriveEffectsOp, EnvironmentForkOp, FireScheduleOp, ForkHistoryLineOp, ForkOp, GatePass,
+    GatedOp, KeyedRunOp, MemoPutOp, MemoizeOp, MergeBranchOp, OpenOp, PinSnapshotOp,
+    PreviewMergeOp, ProgramTransitionOp, ReapplyMergeOp, ReconcileEffectOp, RedoOp,
+    RetireKeyedRunsOp, RevertCommitOp, SetSharingOp, SettleEffectOp, StageBlobOp, SubscribeOp,
+    TagFrontierOp, UndoOp, WriteRecordsOp,
 };
 pub(crate) use state::{Admission, Holder, Role};

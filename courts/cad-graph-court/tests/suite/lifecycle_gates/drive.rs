@@ -5,11 +5,12 @@
 use std::sync::Arc;
 
 use cad_graph_court::READER;
-use worth_id::{EntityId, HomeId, TableId};
+use worth_id::{BranchId, EntityId, HomeId, TableId};
 use worth_relational::{
-    CommitKind, CommitLifecycle, DriverOutcome, EffectDriver, EffectIntent, Error, Home,
-    HomeConfig, HomeLifecycle, HomeOperation, IdempotencyKey, KeyedOutcome, KeyedRun, MemoRequest,
-    MergeOptions, ReadView, ReconcileOutcome, Reproducibility, Resolutions, Sharing, Tx, MAIN,
+    CommitKind, CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent,
+    Error, ForkGrantCeiling, ForkPlan, ForkProtection, Home, HomeConfig, HomeLifecycle,
+    HomeOperation, IdempotencyKey, KeyedOutcome, KeyedRun, MemoRequest, MergeOptions, ReadView,
+    ReconcileOutcome, RecordWrites, Reproducibility, Resolutions, Sharing, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Timestamp, Value};
@@ -154,6 +155,23 @@ fn environment(world: &World) -> Result<(), Error> {
     world.home.environment_fork(media, config).map(drop)
 }
 
+/// Forks a history line of `MAIN`.
+fn history_line(home: &Home) -> Result<BranchId, Error> {
+    let plan = ForkPlan {
+        durability: DurabilityPolicy::MemoryOnly,
+        ceiling: ForkGrantCeiling::inherit_all(),
+        protection: ForkProtection::HistoryLine,
+    };
+    home.fork_noted(MAIN, plan, |_, _| RecordWrites::default())
+}
+
+/// One global record write of `record`.
+fn record(record: EntityId) -> RecordWrites {
+    let mut writes = RecordWrites::default();
+    writes.put(record, Some(vec![Value::Int(1)]));
+    writes
+}
+
 /// Drives the home-scoped `op` in `world`.
 pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
     let home = world.home.clone();
@@ -166,9 +184,8 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
             home.stage_blob()
                 .and_then(|lease| lease.abort().map_err(Error::from)),
         ),
-        HomeOperation::Fork => {
-            done(home.fork(MAIN, worth_relational::DurabilityPolicy::MemoryOnly))
-        }
+        HomeOperation::Fork => done(home.fork(MAIN, DurabilityPolicy::MemoryOnly)),
+        HomeOperation::ForkHistoryLine => done(history_line(&home)),
         HomeOperation::DeleteBranch => done(home.delete_branch(world.spare)),
         HomeOperation::SetSharing => done(home.set_sharing(MAIN, Sharing::Private)),
         HomeOperation::BeginGesture => done(home.begin_gesture(world.feature)),
@@ -177,6 +194,7 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
             done(home.tag_frontier_expected(tag, None, world.main_commit))
         }
         HomeOperation::MemoPut => done(home.memo_put(tag, VALUE, Some(vec![Value::Int(1)]))),
+        HomeOperation::WriteRecords => done(home.write_records(record(tag))),
         HomeOperation::Memoize => pinned(world),
         HomeOperation::ClaimEffect => done(home.claim_effect(world.pending)),
         HomeOperation::SettleEffect => {

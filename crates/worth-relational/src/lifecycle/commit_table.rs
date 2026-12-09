@@ -15,13 +15,13 @@ pub enum CommitLifecycle {
     ActAsPrincipal,
     /// `Home::commit_expected`.
     CommitExpected,
-    /// `Home::merge_branch`.
+    /// `Home::merge_branch` and `Home::merge_branch_noted`.
     MergeBranch,
     /// `Home::preview_merge`.
     PreviewMerge,
-    /// `Home::cherry_pick`.
+    /// `Home::cherry_pick` and `Home::cherry_pick_noted`.
     CherryPick,
-    /// `Home::revert_commit`.
+    /// `Home::revert_commit` and `Home::revert_commit_noted`.
     RevertCommit,
     /// `Home::reapply_undone_merge`.
     ReapplyMerge,
@@ -29,7 +29,7 @@ pub enum CommitLifecycle {
     Undo,
     /// `Home::redo`.
     Redo,
-    /// `Home::adopt_gesture`.
+    /// `Home::adopt_gesture` and `Home::adopt_gesture_noted`.
     AdoptGesture,
     /// `Home::with_program_transition`.
     ProgramTransition,

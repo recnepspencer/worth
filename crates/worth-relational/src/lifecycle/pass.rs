@@ -57,12 +57,14 @@ gated_ops! {
     SubscribeOp => Gated::Home(HomeOperation::Subscribe);
     StageBlobOp => Gated::Home(HomeOperation::StageBlob);
     ForkOp => Gated::Home(HomeOperation::Fork);
+    ForkHistoryLineOp => Gated::Home(HomeOperation::ForkHistoryLine);
     DeleteBranchOp => Gated::Home(HomeOperation::DeleteBranch);
     SetSharingOp => Gated::Home(HomeOperation::SetSharing);
     BeginGestureOp => Gated::Home(HomeOperation::BeginGesture);
     CancelGestureOp => Gated::Home(HomeOperation::CancelGesture);
     TagFrontierOp => Gated::Home(HomeOperation::TagFrontier);
     MemoPutOp => Gated::Home(HomeOperation::MemoPut);
+    WriteRecordsOp => Gated::Home(HomeOperation::WriteRecords);
     MemoizeOp => Gated::Home(HomeOperation::Memoize);
     ClaimEffectOp => Gated::Home(HomeOperation::ClaimEffect);
     SettleEffectOp => Gated::Home(HomeOperation::SettleEffect);

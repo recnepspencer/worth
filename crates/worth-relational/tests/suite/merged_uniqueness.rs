@@ -18,12 +18,13 @@ fn rename(home: &Home, branch: BranchId, node: EntityId, name: &str, rank: i64) 
 }
 
 /// `E = ["alpha", 1]` on the base, `["alpha", 2]` on `MAIN` and
-/// `["beta", 1]` on the fork; answers the fork and `E`.
+/// `["beta", 3]` on the fork, so the rank conflicts field by field;
+/// answers the fork and `E`.
 fn renamed_apart(home: &Home) -> (BranchId, EntityId) {
     let node = labelled(home, "alpha", 1);
     let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
     rename(home, MAIN, node, "alpha", 2);
-    rename(home, fork, node, "beta", 1);
+    rename(home, fork, node, "beta", 3);
     (fork, node)
 }
 

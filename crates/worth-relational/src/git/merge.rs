@@ -1,5 +1,7 @@
 //! The structural three-way merge of branch rows. Keys are aspect-granular,
-//! so edits of different aspects of one entity never meet; counters merge
+//! so edits of different aspects of one entity never meet, and a fields
+//! aspect both sides changed merges field by field, so edits of different
+//! fields of one row never meet either; counters merge
 //! both sides' deltas through worth-merge's verified counter rule; lineage
 //! records follow structural naming precedence; everything else that both
 //! sides changed differently is a conflict unless a plan resolves it.
@@ -162,7 +164,13 @@ pub(crate) fn merge_rows(
             .iter()
             .map(|decision| field_outcome(decision, &source))
             .collect();
-        let resolved = if check_all_bases_agree(&outcomes) {
+        // A field-wise merge may differ by base under one normalized
+        // outcome, so the bases must then agree on the written row itself.
+        let same = decided.iter().all(Result::is_err)
+            || decided
+                .windows(2)
+                .all(|pair| matches!(pair, [first, second] if first == second));
+        let resolved = if check_all_bases_agree(&outcomes) && same {
             decided.swap_remove(0)
         } else {
             match resolutions.choice(key) {
@@ -238,18 +246,45 @@ fn auto_resolve(
             },
         );
     }
+    if target.is_none() || source.is_none() {
+        return Ok(Err(ConflictKind::ModifyDelete));
+    }
     if key.scope() == Scope::Branch
         && key.cluster() < RESERVED_CLUSTERS
         && let Ok(decl) = schema.aspect(key.aspect())
-        && let AspectMerge::Counter { minimum, maximum } = decl.merge()
     {
-        return Ok(merge_counter((base, target, source), minimum, maximum));
+        return Ok(match decl.merge() {
+            AspectMerge::Counter { minimum, maximum } => {
+                merge_counter((base, target, source), minimum, maximum)
+            }
+            AspectMerge::Fields => merge_fields((base, target, source)),
+        });
     }
-    Ok(Err(if target.is_none() || source.is_none() {
-        ConflictKind::ModifyDelete
-    } else {
-        ConflictKind::BothModified
-    }))
+    Ok(Err(ConflictKind::BothModified))
+}
+
+/// Field by field against the base: equal edits agree, a one-sided edit
+/// wins, and only a field both sides changed differently conflicts.
+fn merge_fields(sides: (&Option<Cell>, &Option<Cell>, &Option<Cell>)) -> Resolution {
+    let (Some(base), Some(target), Some(source)) = sides else {
+        return Err(ConflictKind::BothModified);
+    };
+    if base.len() != target.len() || base.len() != source.len() {
+        return Err(ConflictKind::BothModified);
+    }
+    let mut merged = Vec::with_capacity(base.len());
+    for ((base, target), source) in base.iter().zip(target.iter()).zip(source.iter()) {
+        merged.push(match () {
+            () if base == source || target == source => target.clone(),
+            () if base == target => source.clone(),
+            () => return Err(ConflictKind::BothModified),
+        });
+    }
+    let merged = cell(merged);
+    Ok(match merged == *target {
+        true => None,
+        false => Some(Some(merged)),
+    })
 }
 
 fn count(cell: &Option<Cell>) -> Option<i64> {

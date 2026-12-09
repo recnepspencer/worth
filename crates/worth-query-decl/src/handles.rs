@@ -13,7 +13,7 @@ use worth_value::{
     ValueKind, WorthBinaryValue,
 };
 
-use crate::field::{kind_mismatch, FieldShape, FieldType};
+use crate::field::{kind_mismatch, ElementKeys, FieldShape, FieldType, MultikeyField};
 use crate::{Error, FieldDecl, WorthEntity, WorthIndex, WorthRelation, WorthRow};
 
 /// A reference to one row of entity `E`. It is exactly an [`EntityId`] at
@@ -191,6 +191,14 @@ impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
             row: R::NAME,
             index: self.index,
         }
+    }
+}
+
+impl<R, T: MultikeyField> FieldRef<R, T> {
+    /// How an `each` index over this collection field reads its element
+    /// keys.
+    pub const fn element_keys(self) -> ElementKeys {
+        ElementKeys::of::<T>()
     }
 }
 

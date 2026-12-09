@@ -7,13 +7,13 @@ use worth_value::Value;
 
 use super::publish::{CommitOutcome, Receipt};
 use super::Home;
-use crate::commit::{DbRoot, Move, RootDelta, Tx, MAIN};
+use crate::commit::{DbRoot, Move, RootDelta, Tx};
 use crate::constraints::{fork_plane, protection_key, ForkGrantCeiling};
 use crate::effects::{cancel, effect_key, reinstate, EffectRecord, EffectState};
 use crate::git::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
 use crate::lifecycle::{
-    admit, BeginGestureOp, CancelGestureOp, CommitExpectedOp, DeleteBranchOp, ForkOp, GatePass,
-    GatedOp, MemoPutOp, RedoOp, SetSharingOp, TagFrontierOp, UndoOp,
+    admit, BeginGestureOp, CancelGestureOp, CommitExpectedOp, GatePass, GatedOp, MemoPutOp, RedoOp,
+    SetSharingOp, TagFrontierOp, UndoOp,
 };
 use crate::rows::{cell, BranchSharingRow, LoggedWrite, RowKey, SystemCluster, TagRow, PRESENCE};
 use crate::Error;
@@ -35,7 +35,7 @@ fn tagged(root: &DbRoot, tag: EntityId) -> Result<Option<CommitId>, Error> {
 
 /// The commits an undo of `branch` rewinds: its head's undo group, newest
 /// first, and the commit it rewinds to.
-fn undo_span(
+pub(super) fn undo_span(
     root: &DbRoot,
     branch: BranchId,
 ) -> Result<(Vec<std::sync::Arc<CommitNode>>, CommitId), Error> {
@@ -102,21 +102,12 @@ impl Home {
         durability: DurabilityPolicy,
         ceiling: ForkGrantCeiling,
     ) -> Result<BranchId, Error> {
-        let pass = admit::<ForkOp>(&self.shared.admission)?;
-        let mut forked = None;
-        self.moved(&pass, |root| {
-            pass.clear(from, root.protection(from)?)?;
-            let branch = BranchId::new(root.next_branch);
-            forked = Some(branch);
-            Ok(RootDelta::Fork {
-                branch,
-                from,
-                durability,
-                gesture_of: None,
-                home: fork_plane(&root.home_rows, from, branch, ceiling)?,
-            })
-        })?;
-        forked.ok_or(Error::Poisoned)
+        let plan = super::ForkPlan {
+            durability,
+            ceiling,
+            protection: super::ForkProtection::Inherit,
+        };
+        self.fork_noted(from, plan, |_, _| super::RecordWrites::default())
     }
 
     /// Opens a memory-only gesture branch over `branch`; one at a time.
@@ -148,23 +139,19 @@ impl Home {
             root.reference(gesture)?
                 .gesture_of
                 .ok_or(Error::NotAGesture(gesture))?;
-            Ok(Some((RootDelta::Delete { branch: gesture }, None)))
+            Ok(Some((
+                RootDelta::Delete {
+                    branch: gesture,
+                    home: Vec::new(),
+                },
+                None,
+            )))
         })
         .into_result()
     }
 
     pub fn delete_branch(&self, branch: BranchId) -> Result<Receipt, Error> {
-        let pass = admit::<DeleteBranchOp>(&self.shared.admission)?;
-        self.moved(&pass, |root| {
-            if branch == MAIN {
-                return Err(Error::MainBranch);
-            }
-            if let Some(open) = root.reference(branch)?.gesture {
-                return Err(Error::GestureActive(open));
-            }
-            pass.clear(branch, root.protection(branch)?)?;
-            Ok(RootDelta::Delete { branch })
-        })
+        self.delete_branch_noted(branch, super::RecordWrites::default())
     }
 
     /// `branch`'s protection, every flag of it, as its home row holds it.

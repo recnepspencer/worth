@@ -18,9 +18,13 @@ pub enum HomeOperation {
     Subscribe,
     /// `Home::stage_blob`.
     StageBlob,
-    /// `Home::fork` and `Home::fork_under`.
+    /// `Home::fork`, `Home::fork_under`, and `Home::fork_noted` with an
+    /// inherited or a set protection.
     Fork,
-    /// `Home::delete_branch`.
+    /// `Home::fork_noted` of a history line: a line of the source's own
+    /// history, which no protection flag of the source refuses.
+    ForkHistoryLine,
+    /// `Home::delete_branch` and `Home::delete_branch_noted`.
     DeleteBranch,
     /// `Home::set_sharing`.
     SetSharing,
@@ -32,6 +36,8 @@ pub enum HomeOperation {
     TagFrontier,
     /// `Home::memo_put`.
     MemoPut,
+    /// `Home::write_records`.
+    WriteRecords,
     /// The entry `Home::memoized` records when it runs its producer.
     Memoize,
     /// `Home::claim_effect`.
@@ -61,12 +67,14 @@ impl HomeOperation {
         Self::Subscribe,
         Self::StageBlob,
         Self::Fork,
+        Self::ForkHistoryLine,
         Self::DeleteBranch,
         Self::SetSharing,
         Self::BeginGesture,
         Self::CancelGesture,
         Self::TagFrontier,
         Self::MemoPut,
+        Self::WriteRecords,
         Self::Memoize,
         Self::ClaimEffect,
         Self::SettleEffect,
@@ -115,6 +123,14 @@ impl HomeOperation {
                 publishes: U::Fork,
                 conflict: C::NewestRoot,
             },
+            Self::ForkHistoryLine => HomeStageSpec {
+                fence: F::Publication,
+                principal: P::Trusted,
+                protection: X::None,
+                branch: B::Exists,
+                publishes: U::Fork,
+                conflict: C::NewestRoot,
+            },
             Self::DeleteBranch => HomeStageSpec {
                 fence: F::Publication,
                 principal: P::Trusted,
@@ -147,14 +163,16 @@ impl HomeOperation {
                 publishes: U::BranchDelete,
                 conflict: C::NewestRoot,
             },
-            Self::TagFrontier | Self::ClaimEffect | Self::RetireKeyedRuns => HomeStageSpec {
-                fence: F::Publication,
-                principal: P::Trusted,
-                protection: X::None,
-                branch: B::None,
-                publishes: U::HomeRows,
-                conflict: C::NewestRoot,
-            },
+            Self::TagFrontier | Self::WriteRecords | Self::ClaimEffect | Self::RetireKeyedRuns => {
+                HomeStageSpec {
+                    fence: F::Publication,
+                    principal: P::Trusted,
+                    protection: X::None,
+                    branch: B::None,
+                    publishes: U::HomeRows,
+                    conflict: C::NewestRoot,
+                }
+            }
             Self::MemoPut | Self::Memoize => HomeStageSpec {
                 fence: F::Publication,
                 principal: P::Trusted,

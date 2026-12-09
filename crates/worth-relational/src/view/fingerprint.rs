@@ -27,7 +27,7 @@ use crate::Error;
 pub struct DisclosureFingerprint([u8; 32]);
 
 impl DisclosureFingerprint {
-    pub(crate) fn bytes(self) -> [u8; 32] {
+    pub fn bytes(self) -> [u8; 32] {
         self.0
     }
 }

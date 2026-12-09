@@ -1,0 +1,197 @@
+//! End to end: a CAD drag lands on a review branch as one gesture (sixty
+//! drag commits, no sync; one sync to adopt), concurrent edits on main
+//! meet it field by field — a different field of one row merges, the same
+//! field conflicts — the reviewer resolves the conflicts, seals the plan,
+//! approves it from their own session and it lands compare-and-swap.
+
+use std::sync::Arc;
+
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthSchema,
+};
+use worth_query_host::{
+    Ability, BranchProtection, ConflictKind, EntityId, Grant, GrantTarget, Home, HomeConfig,
+    HomeId, ManualClock, RamDisk, RamMedia, ReadAccess, Rights, ScopeKey, Side, Timestamp, MAIN,
+};
+use worth_review_pkg::{Error, ReviewCandidate};
+
+#[derive(WorthSchema)]
+#[worth(entity = "cad.part")]
+pub struct Part {
+    pub name: BoundedString<64>,
+    pub x: i64,
+    pub y: i64,
+}
+
+worth_program! {
+    pub struct Cad;
+    name: "cad.review",
+    entities: [Part],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn grant(home: &Home<Cad>, name: &str, abilities: &[Ability], target: GrantTarget) -> EntityId {
+    let governance = home.governance();
+    let who = governance.register_principal(name.as_bytes()).unwrap();
+    let id = governance.grant_id(format!("{name}/{target:?}").as_bytes());
+    governance
+        .grant(&Grant::allow(id, who, Rights::of(abilities), target))
+        .unwrap();
+    who
+}
+
+fn part(name: &str, x: i64, y: i64) -> Part {
+    Part {
+        name: BoundedString::new(name).unwrap(),
+        x,
+        y,
+    }
+}
+
+#[test]
+fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
+    let (home, _) = Home::<Cad>::open(
+        RamMedia::new(&RamDisk::new()),
+        HomeConfig::new(HomeId::from_bytes([3; 16]), clock),
+    )
+    .unwrap();
+    let rows = GrantTarget::Scope(ScopeKey::new(0));
+    let designer = grant(
+        &home,
+        "designer",
+        &[Ability::Read, Ability::Write, Ability::Merge],
+        rows,
+    );
+    grant(
+        &home,
+        "designer",
+        &[Ability::Read, Ability::Write, Ability::Merge],
+        GrantTarget::Branch(MAIN),
+    );
+    let reviewer = grant(&home, "reviewer", &[Ability::Read], rows);
+    grant(
+        &home,
+        "reviewer",
+        &[Ability::Read, Ability::Approve],
+        GrantTarget::Branch(MAIN),
+    );
+    home.governance()
+        .protect(MAIN, BranchProtection::open().require_distinct_approver())
+        .unwrap();
+
+    let main = home.session(designer).unwrap();
+    let (a, b, c) = main
+        .batch()
+        .unwrap()
+        .run(|w| {
+            Ok((
+                w.insert(part("a", 0, 0))?,
+                w.insert(part("b", 0, 0))?,
+                w.insert(part("c", 0, 0))?,
+            ))
+        })
+        .unwrap()
+        .0;
+    let drag = home.session(designer).unwrap();
+    let review = drag.branches().create("review/drag-a").unwrap();
+    drag.branches().switch(review).unwrap();
+
+    let gesture = drag.begin_gesture().unwrap();
+    let before = home.media_counters();
+    for x in 1..=60 {
+        gesture.batch().run(|w| w.set(a, Part::X, x)).unwrap();
+    }
+    assert_eq!(
+        home.media_counters().since(&before).syncs(),
+        0,
+        "sixty drag commits sync nothing"
+    );
+    let before = home.media_counters();
+    gesture.adopt().unwrap();
+    assert_eq!(
+        home.media_counters().since(&before).syncs(),
+        1,
+        "adopting the gesture syncs once"
+    );
+    drag.batch()
+        .unwrap()
+        .run(|w| {
+            w.set(b, Part::Y, 2)?;
+            w.set(c, Part::Y, 3)
+        })
+        .unwrap();
+    main.batch()
+        .unwrap()
+        .run(|w| {
+            w.set(a, Part::Y, -1)?;
+            w.set(b, Part::Y, -2)?;
+            w.set(c, Part::Y, -3)
+        })
+        .unwrap();
+
+    let mut candidate = ReviewCandidate::open(&main, &drag).unwrap();
+    assert_eq!(candidate.author(), designer, "the author is the proposer");
+    let conflicts = candidate.conflicts();
+    assert_eq!(conflicts.len(), 2, "{conflicts:?}");
+    assert!(conflicts
+        .iter()
+        .all(|row| row.kind == ConflictKind::BothModified && row.row == Some("cad.part")));
+    assert!(matches!(
+        candidate.seal(&main),
+        Err(Error::Unresolved { remaining: 2 })
+    ));
+    candidate.resolve(b.id(), Side::Target).unwrap();
+    candidate.resolve(c.id(), Side::Source).unwrap();
+    let digest = candidate.seal(&main).unwrap();
+    assert_eq!(candidate.sealed(), Some(digest));
+    assert!(matches!(candidate.approve(&main), Err(Error::SelfApproval)));
+    assert!(matches!(candidate.merge(&main), Err(Error::NotApproved)));
+    candidate.approve(&home.session(reviewer).unwrap()).unwrap();
+    candidate.merge(&main).unwrap();
+
+    let landed = |id| main.get(id).unwrap();
+    assert_eq!(
+        (landed(a).x, landed(a).y),
+        (60, -1),
+        "a keeps the reviewed drag and main's edit of another field"
+    );
+    assert_eq!(landed(b).y, -2, "b keeps main's edit");
+    assert_eq!(landed(c).y, 3, "c keeps the review's edit");
+}
+
+#[test]
+fn a_plan_that_moved_after_its_seal_does_not_land() {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
+    let (home, _) = Home::<Cad>::open(
+        RamMedia::new(&RamDisk::new()),
+        HomeConfig::new(HomeId::from_bytes([4; 16]), clock),
+    )
+    .unwrap();
+    let designing = [Ability::Read, Ability::Write, Ability::Merge];
+    let designer = grant(&home, "designer", &designing, GrantTarget::Branch(MAIN));
+    let reviewing = [Ability::Read, Ability::Approve];
+    let reviewer = grant(&home, "reviewer", &reviewing, GrantTarget::Branch(MAIN));
+    let main = home.session(designer).unwrap();
+    let (a, _) = main
+        .batch()
+        .unwrap()
+        .run(|w| w.insert(part("a", 0, 0)))
+        .unwrap();
+    let side = home.session(designer).unwrap();
+    let review = side.branches().create("review/a").unwrap();
+    side.branches().switch(review).unwrap();
+    side.batch().unwrap().run(|w| w.set(a, Part::X, 1)).unwrap();
+    main.batch().unwrap().run(|w| w.set(a, Part::X, 2)).unwrap();
+    let mut candidate = ReviewCandidate::open(&main, &side).unwrap();
+    assert_eq!(candidate.source(), review);
+    candidate.resolve(a.id(), Side::Source).unwrap();
+    candidate.seal(&main).unwrap();
+    candidate.approve(&home.session(reviewer).unwrap()).unwrap();
+    side.batch().unwrap().run(|w| w.set(a, Part::Y, 9)).unwrap();
+    assert!(
+        matches!(candidate.merge(&main), Err(Error::Host(_))),
+        "the source moved after the seal"
+    );
+    assert_eq!(main.get(a).unwrap().x, 2);
+}

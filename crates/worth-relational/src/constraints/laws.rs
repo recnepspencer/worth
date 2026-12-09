@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use worth_id::EntityId;
 
 use crate::indexes::component_of;
-use crate::rows::{in_range, out_range, require, sources, targets, Draft, Edge};
+use crate::rows::{in_range, locate, out_range, require, sources, targets, Draft, Edge};
 use crate::schema::{RelationDecl, Schema};
 use crate::{Error, GraphLaw};
 
@@ -108,13 +108,21 @@ fn reaches(draft: &mut Draft, kind: u32, from: EntityId, to: EntityId) -> Result
 }
 
 /// Min reachability: a live `entity` of a relation's target table must be
-/// reachable, backwards along the relation, from an entity of its root table.
+/// reachable, backwards along the relation, from an entity of its root
+/// table, and keep the relation's minimum number of incoming edges.
 pub(crate) fn check_reachability(
     schema: &Schema,
     draft: &mut Draft,
     entity: EntityId,
 ) -> Result<(), Error> {
     for decl in schema.relations() {
+        if let Some(minimum) = decl.min_in
+            && decl.to == entity.table()
+            && locate(draft, entity)?.is_some()
+            && worth_id::usize_to_u64(sources(draft, entity, decl.kind)?.len()) < minimum
+        {
+            return Err(refuse(GraphLaw::MinReachability, entity));
+        }
         let Some(root) = decl.reach_from else {
             continue;
         };

@@ -43,6 +43,13 @@ impl<const N: usize> BoundedString<N> {
     }
 }
 
+/// A revealed secret text wipes its bytes when it is dropped.
+impl<const N: usize> zeroize::Zeroize for BoundedString<N> {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
+    }
+}
+
 impl<const N: usize> fmt::Display for BoundedString<N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)

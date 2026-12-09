@@ -16,6 +16,7 @@ mod memo;
 mod merge_gate;
 mod merge_preview;
 mod merging;
+mod noted;
 mod open;
 mod publish;
 mod replay;
@@ -48,8 +49,10 @@ pub use keyed::{KeyedOutcome, KeyedRun};
 pub use live::{LiveChange, Subscription};
 pub use memo::{MemoRequest, MemoTag, Reproducibility};
 pub use merging::{MergeOptions, MergePreview};
+pub use noted::{ForkPlan, ForkProtection, RecordWrites};
 pub use open::OpenReport;
 pub use publish::{CommitOutcome, Receipt};
+pub use replay::CommitNote;
 pub use schedules::Fired;
 
 /// An action a schedule runs when it fires.

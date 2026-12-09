@@ -38,9 +38,12 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
     let mut declared = FieldIndexes::default();
     let declared_entries: Vec<_> = fields
         .iter_mut()
-        .map(|field| (field.ident.clone(), field.attrs.take_all("index")))
+        .map(|field| {
+            let entries = field.attrs.take_all("index");
+            (field.ident.clone(), field.ty.clone(), entries)
+        })
         .collect();
-    for (index, (ident, entries)) in declared_entries.into_iter().enumerate() {
+    for (index, (ident, ty, entries)) in declared_entries.into_iter().enumerate() {
         let field = persisted(&ident);
         let at = declared_index(index, ident.span())?;
         let mut forms = Vec::new();
@@ -101,7 +104,9 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
                     let levels: u8 = modifier("levels").map_or(Ok(16), Entry::int)?;
                     quote!(Spatial { field: #at, levels: #levels })
                 }
-                ("multikey", Value::Flag) => quote!(Each { field: #at }),
+                ("multikey", Value::Flag) => {
+                    quote!(Each { field: #at, keys: ::worth_query_decl::ElementKeys::of::<#ty>() })
+                }
                 ("multikey", Value::Path(extractor)) => quote! {
                     Postings { field: #at, extractor: ::worth_query_decl::ExtractorDecl::of::<#extractor>() }
                 },

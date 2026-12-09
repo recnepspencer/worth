@@ -6,10 +6,10 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::{
-    worth_program, BlobField, BoundedString, BranchAuthorization, EntityDecl, Error, ExtractorDecl,
-    IndexDecl, IndexKind, InlineBytes, ProgramDecl, ProgramParts, RankOrder, RebacPolicy, RowScope,
-    SpatialBox, UniqueDecl, Value, WorthBinaryValue, WorthEntity, WorthExtractor, WorthProgram,
-    WorthRecord, WorthRow, WorthSchema,
+    worth_program, BlobField, BoundedString, BranchAuthorization, ElementKeys, EntityDecl, Error,
+    ExtractorDecl, IndexDecl, IndexKind, InlineBytes, ProgramDecl, ProgramParts, RankOrder,
+    RebacPolicy, RowScope, SpatialBox, UniqueDecl, Value, WorthBinaryValue, WorthEntity,
+    WorthExtractor, WorthProgram, WorthRecord, WorthRow, WorthSchema,
 };
 
 /// Every distinct three-byte window, for `grep`.
@@ -130,7 +130,10 @@ fn field_indexes_lower_to_named_index_declarations_of_their_row() {
             (
                 "grep.file.tags.multikey",
                 "grep.file",
-                IndexKind::Each { field: 4 }
+                IndexKind::Each {
+                    field: 4,
+                    keys: ElementKeys::of::<BTreeSet<BoundedString<16>>>()
+                }
             ),
             (
                 "grep.file.first_line.interval",

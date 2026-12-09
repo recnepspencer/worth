@@ -74,13 +74,17 @@ CORE: dict[str, tuple[frozenset[str], int]] = {
     "worth-query-decl": (frozenset({
         "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}), 8_000),
     "worth-query-host": (frozenset({
-        "worth-query-decl", "worth-relational", "worth-signal", "worth-store",
-        "worth-exec", "worth-authz", "worth-merge"}), 24_000),
+        "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-signal",
+        "worth-store", "worth-exec", "worth-authz", "worth-merge"}), 24_000),
     "worth-http": (frozenset({"worth-query-decl", "worth-query-host"}), 8_000),
     "worth-net": (frozenset({"worth-http", "worth-query-host"}), 4_000),
     "worth-devtools": (frozenset({"worth-query-host", "worth-store"}), 7_000),
 }
 DETERMINISTIC = frozenset(list(CORE)[:13])
+# Userland packages in packages/ sit above the facade, outside the core and
+# its ceiling, and may import only the consumer facades: the firewall that
+# proves an application builds on worth-query-decl + worth-query-host alone.
+USERLAND_FACADE = frozenset({"worth-query-decl", "worth-query-host", "worth-macros"})
 PROC_MACRO = "worth-macros"
 SEAMS = frozenset({
     "Media", "NodeStore", "Index", "Producer", "FactReader", "ReadView",
@@ -334,6 +338,17 @@ class Guard:
             self.error(where, "only worth-macros is a proc-macro crate, and it must be one")
         check_package_lints(self, where, manifest)
 
+    def check_userland(self, member: str) -> None:
+        """A userland package imports only the consumer facades, never the core beneath them."""
+        where = f"{member}/Cargo.toml"
+        manifest = tomllib.loads((ROOT / member / "Cargo.toml").read_text())
+        every = self.dependencies(manifest, ("dependencies", "build-dependencies", "dev-dependencies"))
+        for dep in every:
+            if "serde_json" in dep:
+                self.error(where, "serde_json is banned behind the consumer facade")
+            elif dep.startswith("worth-") and dep not in USERLAND_FACADE:
+                self.error(where, f"userland package depends on {dep}; import only {sorted(USERLAND_FACADE)}")
+
     def closure(self, name: str) -> set[str]:
         seen: set[str] = set()
         todo = list(CORE[name][0])
@@ -558,8 +573,11 @@ class Guard:
             name = pathlib.Path(member).name
             if member.startswith("courts/"):
                 continue
+            if member == f"packages/{name}":
+                self.check_userland(member)
+                continue
             if member != f"crates/{name}" or name not in CORE:
-                self.error(member, "workspace member is neither a core package in crates/ nor a court in courts/")
+                self.error(member, "workspace member is neither a core package in crates/, a userland package in packages/ nor a court in courts/")
         for crate in sorted((ROOT / "crates").iterdir()):
             if not (crate / "Cargo.toml").exists():
                 continue
