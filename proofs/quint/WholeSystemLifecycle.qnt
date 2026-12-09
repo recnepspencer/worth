@@ -22,8 +22,9 @@
 //                         row that subscriber may observe (S8);
 //   singleUseNonce        a step-up proof is spent, and its secret revealed,
 //                         at most once, across concurrent callers and crashes;
-//   noUnauthorizedLanding a merge lands on a shared branch only with the
-//                         actor's read and write rights on every touched row;
+//   noUnauthorizedLanding a merge lands on a shared or protected branch only
+//                         with the actor's read and write rights on every
+//                         touched row;
 //   protectionHonored     a merge lands on a protected branch, or a fork of
 //                         one, only with an approver, and neither is deleted;
 //   answersFaithful       every answer, memoized or produced, equals a fresh
@@ -56,26 +57,40 @@
 //      proof conflict: `Tx::spend_fresh_auth` (crates/worth-relational/src/
 //      commit/tx_home.rs) and `ReadView::step_up` (view/fresh_auth.rs).
 //      Mutant `NonceDoubleSpend` publishes the spend without the re-check.
-//   A5 The spend commits durably before the secret is revealed: the
-//      spent-nonce row is a home row published with the spending commit
-//      (worth-store `Store::append` with a syncing `Durability`,
-//      crates/worth-store/src/store.rs), and the reveal
-//      (`ReadView::reveal_field`, view/reveal.rs) follows the commit. Mutant
-//      `SpendNotDurable` spends in a memory-only commit, which a crash loses.
+//   A5 The spending commit is power-loss durable before it is shown: every
+//      publication appends with `Durability::MemoryOnly` (`Home::publish_under`
+//      calling `Store::commit`, home/publish.rs), and `needs_sync`
+//      (home/publish.rs) marks a commit that writes home rows, as the
+//      spent-nonce row is, for `Store::make_durable` (crates/worth-store/src/
+//      store.rs) before publication returns, whatever the branch's
+//      durability. Mutant `SpendNotDurable` drops that home-rows clause, so
+//      the spend stays in the WAL tail and a crash loses it.
+//      Caller assumption, not enforced in worth-relational: the secret is
+//      revealed (`ReadView::reveal_field`, view/reveal.rs) only after the
+//      spending commit returned. `reveal_field` itself does not check the
+//      nonce; the caller sequencing step-up, spend and reveal (the
+//      worth-query-host layer) owns that order. The model reveals in the
+//      same step as the durable spend.
 //   A6 A fork receives its source's protection in the fork's own delta:
-//      `Home::fork_under` and `fork_plane` (home/git.rs). A protected branch
-//      here carries the profile `BranchProtection::require_distinct_approver`
-//      plus `forbid_delete` (crates/worth-authz/src/governance/
-//      protection.rs), enforced by `MergeGate::approval` and
+//      `Home::fork_under` (home/git.rs) calling `fork_plane`
+//      (crates/worth-relational/src/constraints/branch_plane.rs). A protected
+//      branch here carries the profile
+//      `BranchProtection::require_distinct_approver` plus `forbid_delete`
+//      (crates/worth-authz/src/governance/protection.rs), enforced by
+//      `RebacMergeGate::approval` (governance/merge.rs) and
 //      `Home::delete_branch`. Mutant `ForkProtectionLags` forks unprotected
 //      and copies the protection in a second publication, so the fork can be
 //      deleted (or merged into unapproved) in between.
 //   A7 The merge gate is skipped only for an open, private target:
-//      `Home::admit_merge` (home/merging.rs) and `MergeGate::admit`
-//      (crates/worth-authz/src/governance/branch.rs: read on the source and
-//      write at the target on every touched row, approval on a protected
-//      target). Mutant `MergeGateSkipsUnprotected` skips it for any
-//      unprotected target, shared or not.
+//      `Home::admit_merge` (home/merging.rs) and `RebacMergeGate::admit`
+//      (crates/worth-authz/src/governance/merge.rs: read on the source and
+//      write at the target on every touched row). Mutant
+//      `MergeGateSkipsUnprotected` skips it for any unprotected target,
+//      shared or not.
+//   A7b A protected target admits a merge only with an approver:
+//      `RebacMergeGate::approval` (governance/merge.rs), reached from
+//      `RebacMergeGate::admit`. Mutant `MergeSkipsApproval` admits it
+//      without one.
 //   A8 A tier-two memo entry is keyed by the view's disclosure fingerprint as
 //      well as its inputs: `Home::memoized` / `memo_entry` (home/memo.rs).
 //      Mutant `MemoIgnoresDisclosure` keys by inputs alone.
@@ -87,10 +102,17 @@
 //      src/wal/tail.rs) reaches media only when a later syncing frame flushes
 //      the tail in LSN order, so a sync here persists the whole in-memory
 //      root, and a gesture dragged after the last sync is lost by a crash.
-//      Every publication of the root outside a gesture syncs. Effect claims
-//      are kept out of the replayed root: the census counts only claims of
-//      the current incarnation, so a reopen zeroes them either way. Row
-//      values cycle modulo 3.
+//      Effect claims are kept out of the replayed root: the census counts
+//      only claims of the current incarnation, so a reopen zeroes them
+//      either way. Row values cycle modulo 3.
+//   Scope restrictions (model choices, not production facts): main and the
+//      fork are `DurabilityPolicy::PowerLossDurable`, so every publication on
+//      them syncs; production also forks memory-only branches
+//      (`Home::fork` takes any `DurabilityPolicy`), which this model does not
+//      explore beyond the gesture. Main starts shared, as a
+//      `Home::set_sharing` (home/git.rs) before the run would leave it; the
+//      fork starts private. Grant and protection changes are publications
+//      on main and sync.
 //   Reachability (`run_quint.py witness`, unmutated `Production`):
 //     witnessCloseRefusedThenClosed  a close refused with a holder live,
 //                                    then closed after its release;
@@ -102,11 +124,16 @@
 //     witnessReplayRefusedAtFence    two callers decided on one proof, one
 //                                    revealed, the other refused at the fence;
 //     witnessMemoWipeKeepsAnswer     an answer served before, produced again
-//                                    after the memo lost it, unchanged.
+//                                    after the memo lost it, unchanged;
+//     witnessGatedMergeLanded        the reader's merge onto shared main
+//                                    admitted by the gate on its rights;
+//     witnessApprovedProtectedMerge  an approved merge landed on a protected
+//                                    branch.
 //   Ghost state: `lateAdmission`, `closeRefused`, `closedAfterRefusal`,
 //   `reveals`, `fenceRefusals`, `wakes`, `hiddenWakes`, `last`, `answer`,
-//   `served`, `gesture`, the landing and deletion flags and `lastOp` only
-//   record history for the invariants and witnesses; no guard reads them.
+//   `served`, `gesture`, `merged`, the landing and deletion flags and
+//   `lastOp` only record history for the invariants and witnesses; no guard
+//   reads them.
 //
 // Modeled Rust paths:
 //   crates/worth-relational/src/home/close.rs: Holder::admit, Home::admit,
@@ -114,13 +141,15 @@
 //   crates/worth-relational/src/home/mod.rs: Home::begin, Home::begin_as,
 //     Home::view, Home::commit / commit_checked
 //   crates/worth-relational/src/home/publish.rs: Home::publish,
-//     Home::publish_drain
+//     Home::publish_drain, Home::publish_under, needs_sync
 //   crates/worth-relational/src/home/git.rs: Home::fork, Home::fork_under,
 //     Home::begin_gesture, Home::cancel_gesture, Home::delete_branch
+//   crates/worth-relational/src/constraints/branch_plane.rs: fork_plane
 //   crates/worth-relational/src/home/replay.rs: Home::adopt_gesture
 //   crates/worth-relational/src/home/merging.rs: Home::merge_branch,
 //     Home::admit_merge
-//   crates/worth-authz/src/governance/branch.rs: MergeGate::admit
+//   crates/worth-authz/src/governance/merge.rs: RebacMergeGate::admit,
+//     RebacMergeGate::approval
 //   crates/worth-relational/src/home/live.rs: Home::subscribe,
 //     Home::notify_live, Home::disclosed_change, Home::observed_rows
 //   crates/worth-relational/src/view/fresh_auth.rs: ReadView::step_up
@@ -129,7 +158,8 @@
 //   crates/worth-relational/src/home/effects.rs: Home::claim_effect,
 //     Home::settle_effect
 //   crates/worth-relational/src/home/open.rs: Home::open_shared
-//   crates/worth-store/src/store.rs: Store::append (durability to need)
+//   crates/worth-store/src/store.rs: Store::commit, Store::append,
+//     Store::make_durable
 //   crates/worth-store/src/wal/tail.rs: UnflushedWalTail (LSN-order flush)
 //
 // Unmodeled Rust paths (outside this model's boundary):
@@ -152,12 +182,14 @@
 //     memo.rs), obligations and debounce (AsyncAndTemporalLifecycle.qnt);
 //   step-up freshness windows, intent binding and proof principal checks
 //     (`AuthChallengePolicy::decide` in worth-authz): every proof here is
-//     fresh, bound and the owner's.
+//     fresh, bound and the owner's; the reveal's ordering after the spend
+//     (caller assumption, A5).
 //
-// Conformance: none yet. No Rust suite records an ITF trace of this
-// composed model; each sub-protocol's own model above carries the trace
-// replay for its crate. A composed trace test belongs in
-// crates/worth-relational/tests/suite/quint_traces.rs.
+// Conformance: deferred. No Rust suite records an ITF trace of this
+// composed model yet; each sub-protocol's own model above carries the trace
+// replay for its crate. The composed Rust-to-ITF trace test is deferred until
+// the worth-query-host facade (PR #1128) lands, since the reveal ordering of
+// A5 and the composed session flow are driven from that layer.
 module WholeSystemLifecycle {
   const COUNT_BEFORE_FENCE: bool
   const WAKE_ONLY_DISCLOSED: bool
@@ -167,6 +199,7 @@ module WholeSystemLifecycle {
   const GATE_SHARED_TARGETS: bool
   const MEMO_BOUND_TO_DISCLOSURE: bool
   const NORMAL_FENCE_CHECKS_CLOSING: bool
+  const APPROVAL_REQUIRED: bool
 
   pure val MAIN = 0
   pure val FORK = 1
@@ -194,6 +227,7 @@ module WholeSystemLifecycle {
   type Root = { br: int -> Br, spent: bool, readerSeesV: bool }
   type Answer = { aud: int, got: (int, int), want: (int, int), tag: str, hadPrior: bool, prior: (int, int) }
   type Publish = { branch: int, changedV: bool, changedH: bool, woke: bool }
+  type Merged = { tgt: int, actor: int, approved: bool, prot: bool }
   type Gesture = { drags: int, syncsAtBegin: int, adoptDrags: int, adoptSyncs: int, droppedDrags: int }
 
   type St = {
@@ -215,6 +249,7 @@ module WholeSystemLifecycle {
     reveals: int, fenceRefusals: int,
     wakes: int, hiddenWakes: int, last: Publish,
     unauthorizedLanding: bool, unapprovedLanding: bool, protectedDeleted: bool,
+    merged: Merged,
     answer: Answer, served: (int, int, int, int) -> (int, int),
     gesture: Gesture,
     lastOp: str,
@@ -307,6 +342,7 @@ module WholeSystemLifecycle {
     reveals: 0, fenceRefusals: 0,
     wakes: 0, hiddenWakes: 0, last: noPublish,
     unauthorizedLanding: false, unapprovedLanding: false, protectedDeleted: false,
+    merged: { tgt: -1, actor: 0, approved: false, prot: false },
     answer: noAnswer, served: Map(),
     gesture: noGesture,
     lastOp: "open",
@@ -541,7 +577,7 @@ module WholeSystemLifecycle {
   /// `Home::merge_branch` of `src` into `tgt` (main and the fork, either
   /// way) by `actor`, approved or not: refused on a row both sides changed
   /// since the base, a no-op when the source changed nothing, and admitted
-  /// through `admit_merge` / `MergeGate::admit` otherwise.
+  /// through `admit_merge` / `RebacMergeGate::admit` otherwise.
   action merge(src: int, tgt: int, actor: int, approved: bool): bool = {
     val f = s.mem.br.get(FORK)
     val from = s.mem.br.get(src)
@@ -553,7 +589,7 @@ module WholeSystemLifecycle {
     val conflict = (tv and into.v != f.baseV) or (th and into.h != f.baseH)
     val rights = actor == OWNER or (not(th) and (not(tv) or s.mem.readerSeesV))
     val gated = into.prot or (GATE_SHARED_TARGETS and into.shared)
-    val admitted = (not(into.prot) or approved) and (not(gated) or rights)
+    val admitted = (not(into.prot) or approved or not(APPROVAL_REQUIRED)) and (not(gated) or rights)
     val landed = { ...into, v: if (tv) from.v else into.v, h: if (th) from.h else into.h }
     val newBase = { ...f, baseV: if (tv) from.v else f.baseV, baseH: if (th) from.h else f.baseH }
     val forkAfter = if (tgt == FORK) { ...landed, baseV: newBase.baseV, baseH: newBase.baseH } else newBase
@@ -561,8 +597,9 @@ module WholeSystemLifecycle {
     val r = withBranch(r0, FORK, if (tgt == FORK) forkAfter else { ...r0.br.get(FORK), baseV: newBase.baseV, baseH: newBase.baseH })
     val published = {
       ...synced(s, r, "merge"),
-      unauthorizedLanding: s.unauthorizedLanding or (into.shared and not(rights)),
+      unauthorizedLanding: s.unauthorizedLanding or ((into.shared or into.prot or into.owesProt) and not(rights)),
       unapprovedLanding: s.unapprovedLanding or ((into.prot or into.owesProt) and not(approved)),
+      merged: { tgt: tgt, actor: actor, approved: approved, prot: into.prot },
     }
     all {
       writable(s), f.live,
@@ -694,6 +731,11 @@ module WholeSystemLifecycle {
   val witnessReplayRefusedAtFence = s.reveals == 1 and s.fenceRefusals >= 1
   /// An answer served before was produced again after the memo lost its
   /// entry, and it is unchanged.
+  /// The reader's merge landed on shared main: the gate ran and admitted it
+  /// on the reader's own rights.
+  val witnessGatedMergeLanded = s.lastOp == "merge" and s.merged.tgt == MAIN and s.merged.actor == READER
+  /// An approved merge landed on a protected branch.
+  val witnessApprovedProtectedMerge = s.lastOp == "merge" and s.merged.prot and s.merged.approved
   val witnessMemoWipeKeepsAnswer = and {
     s.lastOp == "query", s.answer.tag == "Produced", s.answer.hadPrior, s.answer.prior == s.answer.got,
   }
@@ -703,7 +745,7 @@ module Production {
   import WholeSystemLifecycle(
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
-    NORMAL_FENCE_CHECKS_CLOSING = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
   ).*
 }
 
@@ -712,7 +754,7 @@ module CloseFenceBypass {
   import WholeSystemLifecycle(
     COUNT_BEFORE_FENCE = false, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
-    NORMAL_FENCE_CHECKS_CLOSING = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
   ).*
 }
 
@@ -721,7 +763,7 @@ module HiddenCommitWakes {
   import WholeSystemLifecycle(
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = false, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
-    NORMAL_FENCE_CHECKS_CLOSING = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
   ).*
 }
 
@@ -730,16 +772,16 @@ module NonceDoubleSpend {
   import WholeSystemLifecycle(
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = false, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
-    NORMAL_FENCE_CHECKS_CLOSING = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
   ).*
 }
 
-/// A5 negated: the spend rides a memory-only commit, then reveals.
+/// A5 negated: `needs_sync` ignores home-row writes, so the spend is not synced.
 module SpendNotDurable {
   import WholeSystemLifecycle(
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = false,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
-    NORMAL_FENCE_CHECKS_CLOSING = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
   ).*
 }
 
@@ -748,7 +790,7 @@ module ForkProtectionLags {
   import WholeSystemLifecycle(
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = false, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
-    NORMAL_FENCE_CHECKS_CLOSING = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
   ).*
 }
 
@@ -757,7 +799,7 @@ module MergeGateSkipsUnprotected {
   import WholeSystemLifecycle(
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = false, MEMO_BOUND_TO_DISCLOSURE = true,
-    NORMAL_FENCE_CHECKS_CLOSING = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
   ).*
 }
 
@@ -766,7 +808,7 @@ module MemoIgnoresDisclosure {
   import WholeSystemLifecycle(
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = false,
-    NORMAL_FENCE_CHECKS_CLOSING = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = true,
   ).*
 }
 
@@ -775,6 +817,15 @@ module ClosingAdmitsPublications {
   import WholeSystemLifecycle(
     COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
     FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
-    NORMAL_FENCE_CHECKS_CLOSING = false,
+    NORMAL_FENCE_CHECKS_CLOSING = false, APPROVAL_REQUIRED = true,
+  ).*
+}
+
+/// A7b negated: a protected target admits a merge without an approver.
+module MergeSkipsApproval {
+  import WholeSystemLifecycle(
+    COUNT_BEFORE_FENCE = true, WAKE_ONLY_DISCLOSED = true, SPEND_FENCED = true, SPEND_DURABLE = true,
+    FORK_ATOMIC = true, GATE_SHARED_TARGETS = true, MEMO_BOUND_TO_DISCLOSURE = true,
+    NORMAL_FENCE_CHECKS_CLOSING = true, APPROVAL_REQUIRED = false,
   ).*
 }
