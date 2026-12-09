@@ -1,0 +1,168 @@
+//! The RamDisk power-loss model and its crash points.
+
+use worth_store::{
+    AchievedDurability, Error, FaultEffect, FaultPlan, Media, MediaOp, RamDisk, RamMedia, Store,
+    SyncStrength,
+};
+
+use crate::config;
+
+#[test]
+fn unsynced_bytes_vanish_on_power_loss_and_synced_bytes_survive() {
+    let disk = RamDisk::new();
+    let media = RamMedia::new(&disk);
+    media.append("d/file", b"kept").unwrap();
+    media.sync("d/file", SyncStrength::Full).unwrap();
+    media.sync_namespace("d").unwrap();
+    media.append("d/file", b"-lost").unwrap();
+    assert_eq!(disk.contents("d/file").unwrap(), b"kept-lost");
+    disk.crash();
+    assert_eq!(disk.contents("d/file").unwrap(), b"kept");
+    assert_eq!(disk.crashes(), 1);
+}
+
+#[test]
+fn a_new_name_needs_its_directory_synced_to_survive_power_loss() {
+    let disk = RamDisk::new();
+    let media = RamMedia::new(&disk);
+    for name in ["d/unpublished", "e/published"] {
+        media.append(name, b"bytes").unwrap();
+        media.sync(name, SyncStrength::Full).unwrap();
+    }
+    media.sync_namespace("e").unwrap();
+    disk.crash();
+    assert_eq!(disk.contents("d/unpublished"), None);
+    assert_eq!(disk.contents("e/published").unwrap(), b"bytes");
+}
+
+#[test]
+fn atomic_replace_crashes_leave_the_old_or_the_new_bytes_never_a_mix() {
+    for (effect, expected) in [
+        (FaultEffect::CrashBefore, b"old!".as_slice()),
+        (FaultEffect::CrashAfter, b"new"),
+    ] {
+        let disk = RamDisk::new();
+        RamMedia::new(&disk)
+            .atomic_replace("manifest", b"old!")
+            .unwrap();
+        let media = RamMedia::with_faults(
+            &disk,
+            FaultPlan::crash_at(MediaOp::AtomicReplace, 1, effect),
+        );
+        assert!(matches!(
+            media.atomic_replace("manifest", b"new"),
+            Err(Error::Crashed)
+        ));
+        assert_eq!(disk.contents("manifest").unwrap(), expected);
+    }
+}
+
+#[test]
+fn a_torn_append_lands_only_its_prefix() {
+    let disk = RamDisk::new();
+    let setup = RamMedia::new(&disk);
+    setup.append("log", b"head").unwrap();
+    setup.sync("log", SyncStrength::Full).unwrap();
+    setup.sync_namespace("").unwrap();
+    drop(setup);
+    let media = RamMedia::with_faults(
+        &disk,
+        FaultPlan::crash_at(MediaOp::Append, 1, FaultEffect::TornWrite { keep: 3 }),
+    );
+    assert!(matches!(media.append("log", b"tail"), Err(Error::Crashed)));
+    assert_eq!(disk.contents("log").unwrap(), b"headtai");
+    assert!(media.crashed());
+    assert!(
+        matches!(media.read_range("log", 0, 4), Err(Error::Crashed)),
+        "a crashed handle refuses everything"
+    );
+}
+
+#[test]
+fn crash_before_a_sync_loses_the_unsynced_append() {
+    let disk = RamDisk::new();
+    let media = RamMedia::with_faults(
+        &disk,
+        FaultPlan::crash_at(MediaOp::Sync, 1, FaultEffect::CrashBefore),
+    );
+    media.append("log", b"pending").unwrap();
+    assert!(matches!(
+        media.sync("log", SyncStrength::Full),
+        Err(Error::Crashed)
+    ));
+    assert_eq!(disk.contents("log"), None);
+}
+
+#[test]
+fn only_one_writer_holds_the_media_lock_at_a_time() {
+    let disk = RamDisk::new();
+    let (first, second) = (RamMedia::new(&disk), RamMedia::new(&disk));
+    first.lock().unwrap();
+    assert!(matches!(second.lock(), Err(Error::WriterLocked)));
+    drop(first);
+    second.lock().unwrap();
+    drop(second);
+    let (store, _) = Store::open(RamMedia::new(&disk), config(1)).unwrap();
+    assert!(matches!(
+        Store::open(RamMedia::new(&disk), config(1)),
+        Err(Error::WriterLocked)
+    ));
+    drop(store);
+}
+
+#[test]
+fn names_that_escape_or_are_malformed_are_refused() {
+    let media = RamMedia::new(&RamDisk::new());
+    for name in ["", "/abs", "../up", "a/../b", "a//b", "a/./b", "trailing/"] {
+        assert!(
+            matches!(media.append(name, b"x"), Err(Error::InvalidName { .. })),
+            "{name:?}"
+        );
+    }
+}
+
+#[test]
+fn bit_rot_is_durable_and_reaches_readers() {
+    let disk = RamDisk::new();
+    let media = RamMedia::new(&disk);
+    media.atomic_replace("blob", b"abcdef").unwrap();
+    assert!(disk.corrupt("blob", 2, b"Z"));
+    disk.crash();
+    assert_eq!(media.read_range("blob", 0, 6).unwrap(), b"abZdef");
+    assert!(
+        !disk.corrupt("blob", 6, b"!"),
+        "corruption past the end is refused"
+    );
+}
+
+#[test]
+fn counters_observe_each_operation_kind() {
+    let media = RamMedia::new(&RamDisk::new());
+    let observer = media.observer();
+    media.append("f", b"12345").unwrap();
+    media.write_at("f", 1, b"x").unwrap();
+    assert_eq!(
+        media.sync("f", SyncStrength::Barrier).unwrap(),
+        AchievedDurability::PowerLoss
+    );
+    media.sync("f", SyncStrength::Full).unwrap();
+    media.sync_namespace("").unwrap();
+    media.read_range("f", 0, 5).unwrap();
+    media.atomic_replace("g", b"1").unwrap();
+    media.truncate("f", 2).unwrap();
+    media.remove("g").unwrap();
+    let seen = observer.snapshot();
+    assert_eq!(
+        (seen.writes, seen.write_bytes, seen.reads, seen.read_bytes),
+        (2, 7, 1, 5),
+        "replaced bytes count as written"
+    );
+    assert_eq!(
+        (seen.barrier_syncs, seen.full_syncs, seen.namespace_syncs),
+        (1, 1, 1)
+    );
+    assert_eq!(
+        (seen.atomic_replaces, seen.truncations, seen.removals),
+        (1, 1, 1)
+    );
+}

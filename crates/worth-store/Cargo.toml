@@ -1,0 +1,23 @@
+[package]
+name = "worth-store"
+description = "Physical storage: media, framed WAL with group commit, recovery epochs, one checkpoint, a sharded frame cache and a content-addressed blob store."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-id.workspace = true
+sha2.workspace = true
+cap-std = "4.0.2"
+rustix = { version = "1.1", features = ["fs"] }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

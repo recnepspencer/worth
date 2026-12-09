@@ -1,0 +1,257 @@
+//! Seeded crash testing: crashes mid-WAL, mid-checkpoint and mid-recovery.
+//!
+//! Each seed runs three rounds against one medium. A round opens the store
+//! (recovery is checked against the oracle), runs a seeded workload of
+//! commits at every tier, `make_durable` calls and checkpoints, and is cut
+//! short by a crash at a seeded media operation. Some rounds crash during
+//! the open itself, including right between the recovery epoch reservation
+//! and the tail truncation, so most seeds crash twice or three times before
+//! the final clean open is checked.
+
+use worth_store::{
+    Error, FaultEffect, FaultPlan, FsMedia, MediaOp, RamDisk, RamMedia, Recovery, Store,
+};
+
+use crate::suite::recovery_oracle::{crash_config, Oracle};
+use crate::{open_ram, scratch_dir, ScriptedMedia, Seed};
+
+const SEEDS: u64 = 256;
+const ROUNDS: usize = 3;
+
+fn effect(seed: &mut Seed) -> FaultEffect {
+    match seed.below(3) {
+        0 => FaultEffect::CrashBefore,
+        1 => FaultEffect::CrashAfter,
+        _ => FaultEffect::TornWrite {
+            keep: seed.below(64) as usize,
+        },
+    }
+}
+
+/// One seeded round on a RamDisk: the crash point falls in the open a
+/// quarter of the time, otherwise anywhere in the workload.
+fn ram_round(disk: &RamDisk, seed: &mut Seed, oracle: &mut Oracle) {
+    let plan = match seed.below(8) {
+        0 => FaultPlan::crash_at(MediaOp::Truncate, 1, FaultEffect::CrashBefore),
+        1 => FaultPlan::crash_at_step(1 + seed.below(16), effect(seed)),
+        _ => FaultPlan::crash_at_step(1 + seed.below(160), effect(seed)),
+    };
+    match Store::open(RamMedia::with_faults(disk, plan), crash_config()) {
+        Ok((store, recovery)) => {
+            if oracle.verify(&store, &recovery).is_ok() {
+                let _ = oracle.workload(&store, seed, 40);
+            }
+        }
+        Err(Error::Crashed) => {}
+        Err(error) => panic!("recovery refused: {error}"),
+    }
+    disk.crash();
+}
+
+fn ram_seed(seed_value: u64) -> Oracle {
+    let disk = RamDisk::new();
+    let mut seed = Seed::new(seed_value);
+    let mut oracle = Oracle::default();
+    for _ in 0..ROUNDS {
+        ram_round(&disk, &mut seed, &mut oracle);
+    }
+    let (store, recovery) = open_ram(&disk, crash_config());
+    oracle
+        .verify(&store, &recovery)
+        .expect("a clean open reads its checkpoint");
+    oracle
+}
+
+#[test]
+fn seeded_double_crashes_on_ram_media_keep_every_durable_commit() {
+    let (mut recoveries, mut durable) = (0, 0);
+    for seed in 0..SEEDS {
+        let oracle = ram_seed(seed);
+        recoveries += oracle.recoveries;
+        durable += oracle.durable_commits();
+    }
+    assert!(
+        recoveries > SEEDS as usize * 2,
+        "too few recoveries were exercised: {recoveries}"
+    );
+    assert!(
+        durable > SEEDS as usize * 10,
+        "too few durable commits were exercised: {durable}"
+    );
+}
+
+fn open_interrupted(
+    dir: &std::path::Path,
+    stop_at: u64,
+    torn: Option<usize>,
+) -> Result<(Store, Recovery), Error> {
+    let media = ScriptedMedia::new(FsMedia::open(dir)?).stopping_at(stop_at, torn);
+    Store::open(media, crash_config())
+}
+
+fn fs_seed(seed_value: u64) -> Oracle {
+    let dir = scratch_dir(&format!("crash-{seed_value}"));
+    let mut seed = Seed::new(seed_value);
+    let mut oracle = Oracle::default();
+    for _ in 0..ROUNDS {
+        let torn = (seed.below(2) == 0).then(|| seed.below(64) as usize);
+        let window = if seed.below(4) == 0 { 16 } else { 80 };
+        let stop_at = 1 + seed.below(window);
+        match open_interrupted(&dir, stop_at, torn) {
+            Ok((store, recovery)) => {
+                if oracle.verify(&store, &recovery).is_ok() {
+                    let _ = oracle.workload(&store, &mut seed, 8);
+                }
+            }
+            Err(Error::Crashed) => {}
+            Err(error) => panic!("recovery refused: {error}"),
+        }
+    }
+    let (store, recovery) =
+        Store::open(FsMedia::open(&dir).expect("reopens"), crash_config()).expect("recovers");
+    oracle
+        .verify(&store, &recovery)
+        .expect("a clean open reads its checkpoint");
+    drop(store);
+    std::fs::remove_dir_all(&dir).expect("scratch cleanup");
+    oracle
+}
+
+/// The FS seeds pay real `F_FULLFSYNC`s, so they run as four parallel tests.
+fn fs_quarter(quarter: u64) {
+    let mut recoveries = 0;
+    for seed in quarter * SEEDS / 4..(quarter + 1) * SEEDS / 4 {
+        recoveries += fs_seed(seed).recoveries;
+    }
+    assert!(
+        recoveries > SEEDS as usize / 2,
+        "too few recoveries were exercised: {recoveries}"
+    );
+}
+
+#[test]
+fn interrupted_fs_media_keeps_every_durable_commit_first_quarter() {
+    fs_quarter(0);
+}
+
+#[test]
+fn interrupted_fs_media_keeps_every_durable_commit_second_quarter() {
+    fs_quarter(1);
+}
+
+#[test]
+fn interrupted_fs_media_keeps_every_durable_commit_third_quarter() {
+    fs_quarter(2);
+}
+
+#[test]
+fn interrupted_fs_media_keeps_every_durable_commit_fourth_quarter() {
+    fs_quarter(3);
+}
+
+/// A crash between the epoch reservation and the truncation leaves the torn
+/// tail in place but the new epoch durable; the next open reserves another.
+#[test]
+fn second_crash_between_epoch_reservation_and_truncation_still_reserves_fresh_epochs() {
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, crash_config());
+    let kept = store
+        .commit(b"kept", worth_store::Durability::StrictFullSync, ())
+        .unwrap()
+        .durable()
+        .unwrap();
+    drop(store);
+    let torn = FaultPlan::crash_at(MediaOp::Append, 1, FaultEffect::TornWrite { keep: 30 });
+    let (store, _) = Store::open(RamMedia::with_faults(&disk, torn), crash_config()).unwrap();
+    assert!(matches!(
+        store.commit(&[5; 100], worth_store::Durability::StrictFullSync, ()),
+        Err(Error::Crashed)
+    ));
+    drop(store);
+    let segment = "wal/0000000000000001.wal";
+    let torn_len = disk.contents(segment).unwrap().len();
+
+    let before_truncate = FaultPlan::crash_at(MediaOp::Truncate, 1, FaultEffect::CrashBefore);
+    let refused = Store::open(
+        RamMedia::with_faults(&disk, before_truncate),
+        crash_config(),
+    );
+    assert!(matches!(refused, Err(Error::Crashed)));
+    assert_eq!(
+        disk.contents(segment).unwrap().len(),
+        torn_len,
+        "the torn tail must outlive the crash"
+    );
+
+    let (store, recovery) = open_ram(&disk, crash_config());
+    let report = recovery.report();
+    assert_eq!(
+        report.epoch.get(),
+        4,
+        "opens 1 and 2 and the interrupted recovery each reserved an epoch"
+    );
+    assert_eq!(report.truncated_bytes, 30);
+    assert_eq!(recovery.records().len(), 1);
+    assert_eq!(recovery.records()[0].stamp(), kept.stamp());
+    let next = store
+        .commit(b"next", worth_store::Durability::StrictFullSync, ())
+        .unwrap()
+        .durable()
+        .unwrap();
+    assert_eq!((next.stamp().epoch().get(), next.lsn().get()), (4, 2));
+}
+
+/// The same double crash on a real file system: the open interrupted just
+/// before it truncates keeps the torn tail on disk, but its epoch
+/// reservation is already durable, so the next open reserves a newer
+/// epoch, truncates the tail and keeps the durable record.
+#[test]
+fn a_second_crash_before_truncation_on_fs_media_still_reserves_fresh_epochs() {
+    let dir = scratch_dir("double-crash");
+    let segment = dir.join("wal/0000000000000001.wal");
+    let open = |media: ScriptedMedia<FsMedia>| Store::open(media, crash_config());
+    let fs = || ScriptedMedia::new(FsMedia::open(&dir).unwrap());
+    let (store, _) = open(fs()).unwrap();
+    let kept = store
+        .commit(b"kept", worth_store::Durability::StrictFullSync, ())
+        .unwrap()
+        .durable()
+        .unwrap();
+    drop(store);
+    let durable_len = std::fs::metadata(&segment).unwrap().len();
+
+    let (store, _) = open(fs().stopping_at_op(MediaOp::Append, 1, Some(30))).unwrap();
+    assert!(matches!(
+        store.commit(&[5; 100], worth_store::Durability::StrictFullSync, ()),
+        Err(Error::Crashed)
+    ));
+    drop(store);
+    let torn_len = std::fs::metadata(&segment).unwrap().len();
+    assert_eq!(torn_len, durable_len + 30, "30 bytes of the frame landed");
+
+    let refused = open(fs().stopping_at_op(MediaOp::Truncate, 1, None));
+    assert!(matches!(refused, Err(Error::Crashed)));
+    assert_eq!(
+        std::fs::metadata(&segment).unwrap().len(),
+        torn_len,
+        "the torn tail must outlive the interrupted open"
+    );
+
+    let (store, recovery) = open(fs()).unwrap();
+    let report = recovery.report();
+    assert_eq!(
+        report.epoch.get(),
+        4,
+        "opens 1 and 2 and the interrupted recovery each reserved an epoch on disk"
+    );
+    assert_eq!(report.truncated_bytes, 30);
+    assert_eq!(std::fs::metadata(&segment).unwrap().len(), durable_len);
+    assert_eq!(recovery.records().len(), 1);
+    assert_eq!(recovery.records()[0].stamp(), kept.stamp());
+    let next = store
+        .commit(b"next", worth_store::Durability::StrictFullSync, ())
+        .unwrap()
+        .durable()
+        .unwrap();
+    assert_eq!((next.stamp().epoch().get(), next.lsn().get()), (4, 2));
+}
