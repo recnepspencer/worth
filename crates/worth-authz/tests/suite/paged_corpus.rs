@@ -50,12 +50,12 @@ fn world() -> FactWorld {
 fn heap_corpus() -> ScopedCorpus {
     let (documents, removed) = documents();
     let mut corpus = ScopedCorpus::new(FieldPolicy::Open).expect("open field");
-    documents
-        .into_iter()
-        .for_each(|document| corpus.upsert(document));
-    removed
-        .iter()
-        .for_each(|&slot| assert!(corpus.remove(row(1 + slot % 4, slot).entity())));
+    for document in documents {
+        let Ok(()) = corpus.upsert(document);
+    }
+    for slot in removed {
+        assert_eq!(corpus.remove(row(1 + slot % 4, slot).entity()), Ok(true));
+    }
     corpus
 }
 
@@ -63,13 +63,10 @@ fn paged_corpus(store: &PageStore) -> ScopedCorpus<PageStore> {
     let (documents, removed) = documents();
     let mut corpus = ScopedCorpus::in_store(FieldPolicy::Open, store.clone()).expect("open field");
     for document in documents {
-        corpus.try_upsert(document).expect("upsert");
+        corpus.upsert(document).expect("upsert");
     }
     for slot in removed {
-        assert_eq!(
-            corpus.try_remove(row(1 + slot % 4, slot).entity()),
-            Ok(true)
-        );
+        assert_eq!(corpus.remove(row(1 + slot % 4, slot).entity()), Ok(true));
     }
     corpus
 }
@@ -143,10 +140,8 @@ fn a_flushed_corpus_reopens_cold_and_ranks_as_the_heap_corpus_does() {
     let mut edited = reopened;
     let mut heap = heap_corpus();
     let late = TextDocument::new(row(1, 900), ["alpha", "alpha", "omega"]);
-    edited
-        .try_upsert(late.clone())
-        .expect("upsert after reopen");
-    heap.upsert(late);
+    edited.upsert(late.clone()).expect("upsert after reopen");
+    let Ok(()) = heap.upsert(late);
     assert_eq!(
         rankings(|q, d, l| edited.rank(q, d, l)),
         rankings(|q, d, l| heap.rank(q, d, l))
@@ -178,13 +173,11 @@ fn a_store_failure_refuses_the_call_and_leaves_the_corpus_unchanged() {
     store.fail_loads_after(3);
     let stray = TextDocument::new(row(1, 901), ["alpha"]);
     assert_eq!(
-        corpus.try_upsert(stray),
-        Err(Error::CorpusStore(Fault::Injected))
+        corpus.upsert(stray),
+        Err(Fault::Injected),
+        "the store's own error, not a wrapped refusal"
     );
-    assert_eq!(
-        corpus.try_remove(row(2, 1).entity()),
-        Err(Error::CorpusStore(Fault::Injected))
-    );
+    assert_eq!(corpus.remove(row(2, 1).entity()), Err(Fault::Injected));
     let world = world();
     let policy = RebacPolicy::new();
     let access = Authorizer::new(&world, &policy)

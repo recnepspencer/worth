@@ -104,17 +104,14 @@ where
     /// The same corpus with every node built since the last flush persisted,
     /// so each tree's root is a store handle. Already persisted subtrees are
     /// not visited. A persist failure leaves `self` as it was.
-    pub fn flush(&self) -> Result<Self, Error<E>> {
-        let flushed = || -> Result<Self, E> {
-            Ok(Self {
-                needs: self.needs,
-                documents: self.documents.flush()?,
-                postings: self.postings.flush()?,
-                located: self.located.flush()?,
-                scopes: self.scopes.flush()?,
-            })
-        };
-        flushed().map_err(Error::CorpusStore)
+    pub fn flush(&self) -> Result<Self, E> {
+        Ok(Self {
+            needs: self.needs,
+            documents: self.documents.flush()?,
+            postings: self.postings.flush()?,
+            located: self.located.flush()?,
+            scopes: self.scopes.flush()?,
+        })
     }
 
     /// The root handles a manifest records, or `None` while a tree holds

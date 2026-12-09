@@ -1,9 +1,12 @@
-//! One access remembers each entity's inherited grants: rows under a shared
-//! folder chain expand it once, answers match a fresh access per row, and a
-//! traversal over budget fails however many decisions came first.
+//! One access remembers each ancestor's inherited grants: rows under a shared
+//! folder chain expand it once, the rows themselves are not remembered,
+//! answers match a fresh access per row, and a traversal over budget fails
+//! however many decisions came first, on the complete and early-exit paths
+//! alike.
 
 use worth_authz::{
     Ability, Audience, Authorizer, Decision, DenialReason, Error, GrantTarget, RebacPolicy, Rights,
+    RowRef,
 };
 use worth_id::EntityId;
 
@@ -64,9 +67,12 @@ fn sibling_rows_expand_their_shared_folder_chain_once() {
             "grants of folder {level}"
         );
     }
+    let (distinct, total) = facts.expansions();
+    assert_eq!(distinct, (DEPTH + FILES) as usize);
     assert_eq!(
-        facts.expansions(),
-        ((DEPTH + FILES) as usize, (DEPTH + FILES) as usize)
+        total,
+        (DEPTH + 2 * FILES) as usize,
+        "each file is decided twice and, being a leaf, re-read each time"
     );
 }
 
@@ -168,4 +174,154 @@ fn a_row_over_budget_fails_closed_whatever_was_decided_before() {
         cold.rights_on_row(shallow),
         Ok(Rights::of(&[Ability::Read]))
     );
+}
+
+/// Read on `target` for principal 1, decided by a fresh access on each path:
+/// the complete traversal (no voucher) and the early-exit search an honest
+/// no-deny voucher enables.
+fn read_on_both_paths(world: &FactWorld, budget: usize, target: RowRef) -> Vec<Decided> {
+    let policy = RebacPolicy::new()
+        .inherit_through(PARENT)
+        .with_traversal_budget(budget);
+    [Voucher::Unknown, Voucher::Honest]
+        .into_iter()
+        .map(|voucher| {
+            let facts = CountingFacts::new(world, voucher);
+            Authorizer::new(&facts, &policy)
+                .access(Audience::new(principal(1), MAIN, at(0)))
+                .expect("access")
+                .decide(target, Rights::of(&[Ability::Read]))
+        })
+        .collect()
+}
+
+type Decided = Result<Decision, Error>;
+
+fn over(budget: usize) -> Vec<Decided> {
+    vec![Err(Error::TraversalBudgetExceeded { budget }); 2]
+}
+
+#[test]
+fn deciding_an_ancestor_first_never_lifts_a_row_over_budget() {
+    let mut world = FactWorld::new();
+    for level in 1..=10 {
+        world.relate(folder(level), folder(level - 1));
+    }
+    let leaf = row(1, 100);
+    world.relate(leaf.entity(), folder(10));
+    world.allow(
+        principal(1),
+        &[Ability::Read],
+        GrantTarget::Entity(folder(0)),
+    );
+    let read = Rights::of(&[Ability::Read]);
+    let over = Err(Error::TraversalBudgetExceeded { budget: 10 });
+    assert_eq!(read_on_both_paths(&world, 10, leaf), vec![over.clone(); 2]);
+
+    let policy = RebacPolicy::new()
+        .inherit_through(PARENT)
+        .with_traversal_budget(10);
+    for voucher in [Voucher::Unknown, Voucher::Honest] {
+        let facts = CountingFacts::new(&world, voucher);
+        let warmed = Authorizer::new(&facts, &policy)
+            .access(Audience::new(principal(1), MAIN, at(0)))
+            .expect("access");
+        let (top_ten, eleven) = (row(1, 9), row(1, 10));
+        assert_eq!(warmed.decide(top_ten, read), Ok(Decision::Allowed));
+        assert_eq!(warmed.decide(eleven, read), over, "{voucher:?}");
+        assert_eq!(warmed.decide(leaf, read), over, "{voucher:?}");
+        assert_eq!(
+            warmed.rights_on_row(leaf),
+            Err(Error::TraversalBudgetExceeded { budget: 10 })
+        );
+    }
+}
+
+#[test]
+fn a_wide_fan_out_shares_one_budget() {
+    let mut world = FactWorld::new();
+    let (leaf, top) = (row(1, 1_000), row(1, 2_000).entity());
+    for parent in 0..100 {
+        world
+            .relate(leaf.entity(), folder(parent))
+            .relate(folder(parent), top);
+    }
+    world.allow(principal(1), &[Ability::Read], GrantTarget::Entity(top));
+    assert_eq!(read_on_both_paths(&world, 5, leaf), over(5));
+    assert_eq!(
+        read_on_both_paths(&world, 102, leaf),
+        vec![Ok(Decision::Allowed); 2],
+        "the leaf, its hundred parents and the top fit exactly"
+    );
+}
+
+#[test]
+fn both_paths_refuse_at_the_same_budget_boundary() {
+    let mut chain = FactWorld::new();
+    let (leaf, p1, p2) = (row(1, 1), folder(11), folder(12));
+    chain.relate(leaf.entity(), p1).relate(p1, p2);
+    chain.allow(principal(1), &[Ability::Read], GrantTarget::Entity(p2));
+    assert_eq!(read_on_both_paths(&chain, 2, leaf), over(2));
+    assert_eq!(
+        read_on_both_paths(&chain, 3, leaf),
+        vec![Ok(Decision::Allowed); 2]
+    );
+
+    let mut dag = FactWorld::new();
+    let (a1, a2) = (folder(21), folder(22));
+    dag.relate(leaf.entity(), p1)
+        .relate(leaf.entity(), p2)
+        .relate(p1, a1)
+        .relate(p2, a2);
+    for ancestor in [a1, a2] {
+        dag.allow(
+            principal(1),
+            &[Ability::Read],
+            GrantTarget::Entity(ancestor),
+        );
+    }
+    assert_eq!(read_on_both_paths(&dag, 3, leaf), over(3));
+    assert_eq!(
+        read_on_both_paths(&dag, 4, leaf),
+        vec![
+            Err(Error::TraversalBudgetExceeded { budget: 4 }),
+            Ok(Decision::Allowed)
+        ],
+        "the complete path must expand all five; early exit settles on a1, \
+         the fourth entity it discovers, and never needs a2"
+    );
+    assert_eq!(
+        read_on_both_paths(&dag, 5, leaf),
+        vec![Ok(Decision::Allowed); 2]
+    );
+}
+
+#[test]
+fn leaf_rows_are_re_read_while_their_shared_parent_is_remembered() {
+    let mut world = FactWorld::new();
+    let (parent, top) = (folder(1), folder(0));
+    world.relate(parent, top);
+    world.allow(principal(1), &[Ability::Read], GrantTarget::Entity(top));
+    let leaves: Vec<RowRef> = (0..200).map(|slot| row(1, 1_000 + slot)).collect();
+    for leaf in &leaves {
+        world.relate(leaf.entity(), parent);
+    }
+    let facts = CountingFacts::new(&world, Voucher::Unknown);
+    let policy = RebacPolicy::new().inherit_through(PARENT);
+    let access = Authorizer::new(&facts, &policy)
+        .access(Audience::new(principal(1), MAIN, at(0)))
+        .expect("access");
+    for _ in 0..3 {
+        for &leaf in &leaves {
+            assert_eq!(access.rights_on_row(leaf), Ok(Rights::of(&[Ability::Read])));
+        }
+    }
+    for ancestor in [parent, top] {
+        assert_eq!(facts.expansions_of(ancestor), 1);
+        assert_eq!(facts.grant_reads_of(GrantTarget::Entity(ancestor)), 1);
+    }
+    for leaf in leaves {
+        assert_eq!(facts.expansions_of(leaf.entity()), 3, "not memoized");
+        assert_eq!(facts.grant_reads_of(GrantTarget::Entity(leaf.entity())), 3);
+    }
 }

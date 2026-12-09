@@ -1,5 +1,7 @@
-//! The complete inherited tally of an entity, memoized per access so rows
-//! sharing ancestors expand them once.
+//! The complete inherited tally of an entity. Each access memoizes the closure
+//! tally of every ancestor it resolves, with that traversal's cost, so rows
+//! sharing a parent walk the parent's ancestors once and still fail exactly
+//! when a fresh traversal from the row would.
 
 use std::collections::BTreeMap;
 
@@ -10,72 +12,94 @@ use super::Access;
 use crate::facts::GrantTarget;
 use crate::Error;
 
-/// For each entity an access has resolved: the tally of every live grant its
-/// subjects hold on the entity and on every entity it inherits from.
+/// For each ancestor an access has resolved: the tally of every live grant its
+/// subjects hold on the ancestor and on everything it inherits from, with the
+/// number of entities the bounded traversal from it expanded.
 ///
 /// Equivalence contract: the identity basis is the entity alone, because the
-/// fact snapshot, audience, instant and subjects are fixed for the access's
-/// whole life; the comparator is entity equality; nothing invalidates an
-/// entry before the access is dropped. Only complete results are stored (a
-/// traversal over budget stores nothing and fails again when retried), so a
-/// decision never depends on which decisions came before it.
+/// fact snapshot, audience, instant, subjects and budget are fixed for the
+/// access's whole life; the comparator is entity equality; nothing
+/// invalidates an entry before the access is dropped. Only the direct parents
+/// of decided entities are stored, never the decided entities themselves, so
+/// the memo grows with the hierarchy's interior rather than with the rows
+/// decided. Only complete traversals are stored, and a row's tally is composed
+/// from its parents' entries only when their summed costs prove a fresh
+/// traversal from the row stays within budget; otherwise the row is traversed
+/// fresh. A decision therefore equals a fresh access's and never depends on
+/// which decisions came before it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct InheritedTallies {
-    by_entity: BTreeMap<EntityId, Tally>,
+    by_ancestor: BTreeMap<EntityId, (Tally, usize)>,
 }
 
 impl Access<'_> {
     /// The tally over `entity` and everything it inherits from.
     ///
     /// Traversing on demand, the entity's own grants are folded with the
-    /// memoized tally of each direct parent, so siblings under one parent
-    /// share a single walk of the parent's ancestors. With a maintained
-    /// inheritance closure the ancestors are read from it instead.
+    /// memoized closure tally of each direct parent. A fresh traversal from
+    /// the entity expands it once and at most each parent's whole closure, so
+    /// when `1 + Σ parent cost` fits the budget the composed tally is exactly
+    /// the fresh one; when it does not (the hierarchy is too large, or shared
+    /// diamonds and cycles were counted twice) the entity is traversed fresh
+    /// under the budget. With a maintained inheritance closure the ancestors
+    /// are read from it instead, and no budget applies.
     pub(super) fn inherited_tally(&self, entity: EntityId) -> Result<Tally, Error> {
-        if self.authorizer.inheritance_closure().is_some()
-            || self.authorizer.policy().inheriting().is_empty()
-        {
-            return self.closure_tally(entity);
-        }
-        if let Some(tally) = self.memoized(entity) {
-            return Ok(tally);
+        if self.authorizer.inheritance_closure().is_some() {
+            return Ok(self.fresh_closure(entity)?.0);
         }
         let mut grants = Vec::new();
+        if self.authorizer.policy().inheriting().is_empty() {
+            return Ok(self.target_tally(GrantTarget::Entity(entity), &mut grants));
+        }
+        let budget = self.authorizer.policy().traversal_budget();
+        if budget == 0 {
+            return Err(Error::TraversalBudgetExceeded { budget });
+        }
         let mut parents = Vec::new();
         self.authorizer.parents_of(entity, &mut parents);
         parents.sort_unstable();
         parents.dedup();
-        let mut tally = self.target_tally(GrantTarget::Entity(entity), &mut grants);
+        let mut expanded = 1 + parents.len();
+        if expanded > budget {
+            return Ok(self.fresh_closure(entity)?.0);
+        }
+        expanded = 1;
+        let mut tally = Tally::default();
         for parent in parents {
-            tally = tally.union(self.closure_tally(parent)?);
+            let (inherited, cost) = self.closure_tally(parent)?;
+            expanded = expanded.saturating_add(cost);
+            if expanded > budget {
+                return Ok(self.fresh_closure(entity)?.0);
+            }
+            tally = tally.union(inherited);
         }
-        self.remember(entity, tally);
-        Ok(tally)
+        Ok(tally.union(self.target_tally(GrantTarget::Entity(entity), &mut grants)))
     }
 
-    /// The tally over `entity` and its whole ancestor set, found by one
-    /// bounded traversal (or one closure read) and memoized.
-    fn closure_tally(&self, entity: EntityId) -> Result<Tally, Error> {
-        if let Some(tally) = self.memoized(entity) {
-            return Ok(tally);
+    /// The memoized closure tally of the ancestor `entity`, with its cost.
+    fn closure_tally(&self, entity: EntityId) -> Result<(Tally, usize), Error> {
+        if let Some(&memoized) = self.inherited.borrow().by_ancestor.get(&entity) {
+            return Ok(memoized);
         }
-        let ancestors = self.authorizer.ancestors_of(entity)?;
+        let closure = self.fresh_closure(entity)?;
+        self.inherited
+            .borrow_mut()
+            .by_ancestor
+            .insert(entity, closure);
+        Ok(closure)
+    }
+
+    /// The tally over `entity` and every entity it inherits from, by one
+    /// traversal, with the number of entities that traversal expanded: the
+    /// entity itself and each entity reached from it once.
+    fn fresh_closure(&self, entity: EntityId) -> Result<(Tally, usize), Error> {
+        let mut covered = self.authorizer.ancestors_of(entity)?;
+        let expanded = 1 + covered.len();
+        covered.insert(entity);
         let mut grants = Vec::new();
-        let tally =
-            std::iter::once(entity)
-                .chain(ancestors)
-                .fold(Tally::default(), |tally, ancestor| {
-                    tally.union(self.target_tally(GrantTarget::Entity(ancestor), &mut grants))
-                });
-        self.remember(entity, tally);
-        Ok(tally)
-    }
-
-    fn memoized(&self, entity: EntityId) -> Option<Tally> {
-        self.inherited.borrow().by_entity.get(&entity).copied()
-    }
-
-    fn remember(&self, entity: EntityId, tally: Tally) {
-        self.inherited.borrow_mut().by_entity.insert(entity, tally);
+        let tally = covered.into_iter().fold(Tally::default(), |tally, target| {
+            tally.union(self.target_tally(GrantTarget::Entity(target), &mut grants))
+        });
+        Ok((tally, expanded))
     }
 }

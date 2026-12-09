@@ -47,7 +47,7 @@ fn corpus(rows: &Rows) -> ScopedCorpus {
         let Value::Text(text) = &values[TITLE] else {
             unreachable!("titles are text")
         };
-        corpus.upsert(TextDocument::new(at, text.split(' ')));
+        let Ok(()) = corpus.upsert(TextDocument::new(at, text.split(' ')));
     }
     corpus
 }

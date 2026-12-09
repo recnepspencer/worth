@@ -82,8 +82,13 @@ impl Access<'_> {
     }
 
     /// Visits `entity`'s ancestors nearest first until the search settles.
-    /// Without a maintained closure, each entity is expanded at most once
-    /// and expanding more than the policy's budget fails closed.
+    /// Without a maintained closure, each entity is expanded at most once,
+    /// and discovering more entities than the policy's budget (counting
+    /// `entity`) fails closed before the excess one is visited. A complete
+    /// traversal expands every discovered entity, so this search fails only
+    /// where the complete traversal of [`inherited_tally`] would fail too.
+    ///
+    /// [`inherited_tally`]: Access::inherited_tally
     fn search_ancestors(
         &self,
         entity: EntityId,
@@ -98,21 +103,25 @@ impl Access<'_> {
             }
             return Ok(Progress::Open);
         }
+        if self.authorizer.policy().inheriting().is_empty() {
+            return Ok(Progress::Open);
+        }
         let budget = self.authorizer.policy().traversal_budget();
+        if budget == 0 {
+            return Err(Error::TraversalBudgetExceeded { budget });
+        }
         let mut seen = BTreeSet::from([entity]);
         let mut frontier = VecDeque::from([entity]);
         let mut parents = Vec::new();
-        let mut expanded = 0usize;
         while let Some(node) = frontier.pop_front() {
-            expanded += 1;
-            if expanded > budget {
-                return Err(Error::TraversalBudgetExceeded { budget });
-            }
             parents.clear();
             self.authorizer.parents_of(node, &mut parents);
             for &parent in &parents {
                 if !seen.insert(parent) {
                     continue;
+                }
+                if seen.len() > budget {
+                    return Err(Error::TraversalBudgetExceeded { budget });
                 }
                 let progress = search.visit(GrantTarget::Entity(parent));
                 if !matches!(progress, Progress::Open) {

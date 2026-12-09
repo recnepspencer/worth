@@ -48,19 +48,6 @@ impl ScopedCorpus {
     pub fn new(text_field: FieldPolicy) -> Result<Self, Error> {
         Self::in_store(text_field, HeapNodeStore::new())
     }
-
-    /// Indexes `document`, replacing whatever its entity held before, in
-    /// whichever partition.
-    pub fn upsert(&mut self, document: TextDocument) {
-        let Ok(next) = self.upserted(document);
-        *self = next;
-    }
-
-    /// Drops `entity`'s document; `false` when none was indexed.
-    pub fn remove(&mut self, entity: EntityId) -> bool {
-        let Ok(removed) = self.without(entity);
-        removed.map(|next| *self = next).is_some()
-    }
 }
 
 impl<N, E> ScopedCorpus<N>
@@ -89,22 +76,19 @@ where
     }
 
     /// Indexes `document`, replacing whatever its entity held before, in
-    /// whichever partition. A store failure leaves the corpus as it was.
-    pub fn try_upsert(&mut self, document: TextDocument) -> Result<(), Error<E>> {
-        *self = self.upserted(document).map_err(Error::CorpusStore)?;
+    /// whichever partition. Only the store can fail (never on the heap), and
+    /// a failure leaves the corpus as it was.
+    pub fn upsert(&mut self, document: TextDocument) -> Result<(), E> {
+        *self = self.upserted(document)?;
         Ok(())
     }
 
-    /// Drops `entity`'s document; `false` when none was indexed. A store
-    /// failure leaves the corpus as it was.
-    pub fn try_remove(&mut self, entity: EntityId) -> Result<bool, Error<E>> {
-        match self.without(entity).map_err(Error::CorpusStore)? {
-            Some(next) => {
-                *self = next;
-                Ok(true)
-            }
-            None => Ok(false),
-        }
+    /// Drops `entity`'s document; `false` when none was indexed. Only the
+    /// store can fail (never on the heap), and a failure leaves the corpus as
+    /// it was.
+    pub fn remove(&mut self, entity: EntityId) -> Result<bool, E> {
+        let removed = self.without(entity)?;
+        Ok(removed.map(|next| *self = next).is_some())
     }
 
     /// The corpus with `document` replacing its entity's document.

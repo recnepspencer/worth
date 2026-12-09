@@ -83,7 +83,7 @@ fn one_global_ranking_beats_merged_per_partition_rankings() {
     world.allow(principal(1), &[Ability::Read], GrantTarget::Branch(MAIN));
     let mut corpus = ScopedCorpus::new(FieldPolicy::Open).expect("indexes");
     for (&at, words) in &docs {
-        corpus.upsert(TextDocument::new(at, words));
+        let Ok(()) = corpus.upsert(TextDocument::new(at, words));
     }
     let ranked = rank(&world, &corpus, &["alpha"], 3).expect("ranks");
     assert_eq!(ranked[0].row(), row(1, 0));
@@ -122,7 +122,7 @@ fn ranking_matches_the_independent_scorer_over_the_visible_rows() {
     }
     let mut corpus = ScopedCorpus::new(FieldPolicy::Open).expect("indexes");
     for (&at, text) in &all {
-        corpus.upsert(TextDocument::new(at, text));
+        let Ok(()) = corpus.upsert(TextDocument::new(at, text));
     }
     let visible: BTreeMap<RowRef, Vec<&str>> = all
         .iter()
@@ -154,7 +154,7 @@ fn a_partition_denied_whole_adds_nothing_to_ranking_statistics() {
     }
     let mut corpus = ScopedCorpus::new(FieldPolicy::Open).expect("indexes");
     for (&at, words) in &all {
-        corpus.upsert(TextDocument::new(at, words));
+        let Ok(()) = corpus.upsert(TextDocument::new(at, words));
     }
     let policy = RebacPolicy::new();
     let access = Authorizer::new(&world, &policy)
@@ -179,7 +179,7 @@ fn a_sensitive_text_field_counts_only_for_readers_of_sensitive_fields() {
     let mut world = FactWorld::new();
     world.allow(principal(1), &[Ability::Read], GrantTarget::Branch(MAIN));
     let mut corpus = ScopedCorpus::new(FieldPolicy::Sensitive).expect("indexes");
-    corpus.upsert(TextDocument::new(row(1, 1), ["alpha"]));
+    let Ok(()) = corpus.upsert(TextDocument::new(row(1, 1), ["alpha"]));
     assert_eq!(rank(&world, &corpus, &["alpha"], 5), Ok(vec![]));
     world.allow(
         principal(1),
@@ -201,18 +201,18 @@ fn replacing_and_removing_documents_keeps_the_index_exact() {
     let mut world = FactWorld::new();
     world.allow(principal(1), &[Ability::Read], GrantTarget::Branch(MAIN));
     let mut corpus = ScopedCorpus::new(FieldPolicy::Open).expect("indexes");
-    corpus.upsert(TextDocument::new(row(1, 1), ["alpha", "beta"]));
-    corpus.upsert(TextDocument::new(row(1, 2), ["beta"]));
+    let Ok(()) = corpus.upsert(TextDocument::new(row(1, 1), ["alpha", "beta"]));
+    let Ok(()) = corpus.upsert(TextDocument::new(row(1, 2), ["beta"]));
     let moved = RowRef::new(row(1, 1).entity(), ScopeKey::new(2));
-    corpus.upsert(TextDocument::new(moved, ["gamma"]));
+    let Ok(()) = corpus.upsert(TextDocument::new(moved, ["gamma"]));
     assert_eq!(corpus.len(), 2, "re-scoping replaces the entity's document");
     assert_eq!(rank(&world, &corpus, &["alpha"], 5), Ok(vec![]));
     assert_eq!(
         rank(&world, &corpus, &["gamma"], 5).expect("ranks")[0].row(),
         moved
     );
-    assert!(corpus.remove(moved.entity()));
-    assert!(!corpus.remove(moved.entity()));
+    assert_eq!(corpus.remove(moved.entity()), Ok(true));
+    assert_eq!(corpus.remove(moved.entity()), Ok(false));
     assert_eq!(rank(&world, &corpus, &["beta"], 0), Err(Error::ZeroLimit));
     assert_eq!(rank(&world, &corpus, &["beta"], 5).expect("ranks").len(), 1);
 }
