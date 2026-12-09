@@ -1,0 +1,23 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "open", "group": { "#bigint": "0" }, "effect": false, "outcome": "none", "depth": { "#bigint": "0" }, "pending": { "#bigint": "0" }, "sent": { "#bigint": "0" }, "cancelled": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "commit", "group": { "#bigint": "1" }, "effect": true, "outcome": "ok", "depth": { "#bigint": "1" }, "pending": { "#bigint": "1" }, "sent": { "#bigint": "0" }, "cancelled": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "commit", "group": { "#bigint": "1" }, "effect": false, "outcome": "ok", "depth": { "#bigint": "2" }, "pending": { "#bigint": "1" }, "sent": { "#bigint": "0" }, "cancelled": { "#bigint": "0" } },
+    { "#meta": { "index": 3 }, "op": "commit", "group": { "#bigint": "2" }, "effect": true, "outcome": "ok", "depth": { "#bigint": "3" }, "pending": { "#bigint": "2" }, "sent": { "#bigint": "0" }, "cancelled": { "#bigint": "0" } },
+    { "#meta": { "index": 4 }, "op": "undo", "group": { "#bigint": "0" }, "effect": false, "outcome": "ok", "depth": { "#bigint": "2" }, "pending": { "#bigint": "1" }, "sent": { "#bigint": "0" }, "cancelled": { "#bigint": "1" } },
+    { "#meta": { "index": 5 }, "op": "redo", "group": { "#bigint": "0" }, "effect": false, "outcome": "ok", "depth": { "#bigint": "3" }, "pending": { "#bigint": "2" }, "sent": { "#bigint": "0" }, "cancelled": { "#bigint": "0" } },
+    { "#meta": { "index": 6 }, "op": "undo", "group": { "#bigint": "0" }, "effect": false, "outcome": "ok", "depth": { "#bigint": "2" }, "pending": { "#bigint": "1" }, "sent": { "#bigint": "0" }, "cancelled": { "#bigint": "1" } },
+    { "#meta": { "index": 7 }, "op": "undo", "group": { "#bigint": "0" }, "effect": false, "outcome": "ok", "depth": { "#bigint": "0" }, "pending": { "#bigint": "0" }, "sent": { "#bigint": "0" }, "cancelled": { "#bigint": "2" } },
+    { "#meta": { "index": 8 }, "op": "drive", "group": { "#bigint": "0" }, "effect": false, "outcome": "ok", "depth": { "#bigint": "0" }, "pending": { "#bigint": "0" }, "sent": { "#bigint": "0" }, "cancelled": { "#bigint": "2" } },
+    { "#meta": { "index": 9 }, "op": "redo", "group": { "#bigint": "0" }, "effect": false, "outcome": "ok", "depth": { "#bigint": "2" }, "pending": { "#bigint": "1" }, "sent": { "#bigint": "0" }, "cancelled": { "#bigint": "1" } },
+    { "#meta": { "index": 10 }, "op": "redo", "group": { "#bigint": "0" }, "effect": false, "outcome": "ok", "depth": { "#bigint": "3" }, "pending": { "#bigint": "2" }, "sent": { "#bigint": "0" }, "cancelled": { "#bigint": "0" } },
+    { "#meta": { "index": 11 }, "op": "drive", "group": { "#bigint": "0" }, "effect": false, "outcome": "ok", "depth": { "#bigint": "3" }, "pending": { "#bigint": "0" }, "sent": { "#bigint": "2" }, "cancelled": { "#bigint": "0" } },
+    { "#meta": { "index": 12 }, "op": "undo", "group": { "#bigint": "0" }, "effect": false, "outcome": "sent", "depth": { "#bigint": "3" }, "pending": { "#bigint": "0" }, "sent": { "#bigint": "2" }, "cancelled": { "#bigint": "0" } },
+    { "#meta": { "index": 13 }, "op": "commit", "group": { "#bigint": "1" }, "effect": true, "outcome": "ok", "depth": { "#bigint": "4" }, "pending": { "#bigint": "1" }, "sent": { "#bigint": "2" }, "cancelled": { "#bigint": "0" } },
+    { "#meta": { "index": 14 }, "op": "undo", "group": { "#bigint": "0" }, "effect": false, "outcome": "ok", "depth": { "#bigint": "3" }, "pending": { "#bigint": "0" }, "sent": { "#bigint": "2" }, "cancelled": { "#bigint": "1" } },
+    { "#meta": { "index": 15 }, "op": "redo", "group": { "#bigint": "0" }, "effect": false, "outcome": "ok", "depth": { "#bigint": "4" }, "pending": { "#bigint": "1" }, "sent": { "#bigint": "2" }, "cancelled": { "#bigint": "0" } },
+    { "#meta": { "index": 16 }, "op": "redo", "group": { "#bigint": "0" }, "effect": false, "outcome": "none", "depth": { "#bigint": "4" }, "pending": { "#bigint": "1" }, "sent": { "#bigint": "2" }, "cancelled": { "#bigint": "0" } }
+  ]
+}

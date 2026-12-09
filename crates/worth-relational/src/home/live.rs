@@ -1,0 +1,302 @@
+//! Live subscriptions. Each subscription is one audience on one branch with
+//! its own delivery window; a commit wakes it only when the release fence
+//! says the audience can observe at least one of its changes, so a commit
+//! that touches only hidden rows costs the subscriber nothing. Wakes are
+//! delivered after every lock is released.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use worth_authz::{
+    Audience, Authorizer, Disclosure, ReleaseFence, RowChange as Change, RowRef, RowShape,
+};
+use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
+use worth_signal::{Delivery, DeliveryWindow, SubscriberId, Wakes};
+use worth_value::Value;
+
+use super::Home;
+use crate::commit::DbRoot;
+use crate::constraints::{directory_key, Facts, Placement};
+use crate::indexes::InversePredicates;
+use crate::rows::{RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS};
+use crate::Error;
+
+/// The rows of one commit an audience can observe.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LiveChange {
+    pub commit: Option<CommitId>,
+    pub rows: Vec<RowRef>,
+}
+
+struct Watch {
+    branch: BranchId,
+    principal: EntityId,
+    /// Only changes whose `Int` field of this aspect lies in the range.
+    range: Option<FieldRange>,
+    window: DeliveryWindow<LiveChange>,
+    subscriber: SubscriberId,
+}
+
+/// An `Int` field range a subscription narrows to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct FieldRange {
+    aspect: SchemaAspectId,
+    field: usize,
+    low: i64,
+}
+
+#[derive(Default)]
+pub(crate) struct Live {
+    watches: BTreeMap<u64, Watch>,
+    next: u64,
+    /// Per watched field, the inverse predicate tree of subscription ranges.
+    ranges: BTreeMap<(SchemaAspectId, usize), InversePredicates>,
+}
+
+fn int_at(fields: Option<&[Value]>, field: usize) -> Option<i64> {
+    match fields?.get(field)? {
+        Value::Int(value) => Some(*value),
+        _ => None,
+    }
+}
+
+impl Live {
+    /// Per range watch, the changes whose watched field (before or after)
+    /// falls in its range, found by stabbing the inverse predicate trees.
+    fn matched(&self, changes: &[RowChange]) -> BTreeMap<u64, Vec<usize>> {
+        let mut matched: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
+        for (at, change) in changes.iter().enumerate() {
+            for ((_, field), tree) in self
+                .ranges
+                .range((change.key.aspect(), 0)..=(change.key.aspect(), usize::MAX))
+            {
+                let values = [
+                    int_at(change.before.as_ref().map(|row| &row.cell()[..]), *field),
+                    int_at(change.after.as_deref(), *field),
+                ];
+                let mut hit: Vec<u64> = values
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|value| tree.stab(value))
+                    .collect();
+                hit.dedup();
+                for watch in hit {
+                    matched.entry(watch).or_default().push(at);
+                }
+            }
+        }
+        matched
+    }
+}
+
+/// A live query of one branch for one principal.
+pub struct Subscription {
+    home: Home,
+    id: u64,
+}
+
+impl Home {
+    /// Every change `principal` can observe on `branch`.
+    pub fn subscribe(&self, branch: BranchId, principal: EntityId) -> Result<Subscription, Error> {
+        self.watch(branch, principal, None)
+    }
+
+    /// Only changes to rows whose `Int` `field` of `aspect` is, before or
+    /// after, within `low..=high`.
+    pub fn subscribe_range(
+        &self,
+        branch: BranchId,
+        principal: EntityId,
+        aspect: SchemaAspectId,
+        field: usize,
+        range: (i64, i64),
+    ) -> Result<Subscription, Error> {
+        self.watch(
+            branch,
+            principal,
+            Some((
+                FieldRange {
+                    aspect,
+                    field,
+                    low: range.0,
+                },
+                range.1,
+            )),
+        )
+    }
+
+    fn watch(
+        &self,
+        branch: BranchId,
+        principal: EntityId,
+        range: Option<(FieldRange, i64)>,
+    ) -> Result<Subscription, Error> {
+        let mut live = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
+        let mut window = DeliveryWindow::new(self.shared.config.live_capacity);
+        let subscriber = window.subscribe();
+        let id = live.next;
+        if let Some((narrow, high)) = range {
+            live.ranges
+                .entry((narrow.aspect, narrow.field))
+                .or_default()
+                .register(id, narrow.low, high)?;
+        }
+        live.next += 1;
+        live.watches.insert(
+            id,
+            Watch {
+                branch,
+                principal,
+                range: range.map(|(narrow, _)| narrow),
+                window,
+                subscriber,
+            },
+        );
+        Ok(Subscription {
+            home: self.clone(),
+            id,
+        })
+    }
+
+    /// Delivers `changes` (from `before` to `after` on `branch`) to every
+    /// subscription that can observe one of them.
+    pub(crate) fn notify_live(
+        &self,
+        branch: BranchId,
+        before: &DbRoot,
+        after: &DbRoot,
+        changes: &[RowChange],
+    ) {
+        let mut wakes: Vec<Wakes> = Vec::new();
+        if let Ok(mut live) = self.shared.live.lock() {
+            let at = self
+                .now()
+                .unwrap_or(worth_value::Timestamp::from_unix_micros(0));
+            let matched = live.matched(changes);
+            for (id, watch) in live
+                .watches
+                .iter_mut()
+                .filter(|(_, watch)| watch.branch == branch)
+            {
+                let audience = Audience::new(watch.principal, branch, at);
+                let narrowed: Vec<RowChange>;
+                let relevant = match watch.range {
+                    None => changes,
+                    Some(_) => {
+                        narrowed = matched.get(id).map_or_else(Vec::new, |hits| {
+                            hits.iter().map(|at| changes[*at].clone()).collect()
+                        });
+                        &narrowed
+                    }
+                };
+                if let Ok(Some(change)) = self.disclosed_change(audience, (before, after), relevant)
+                {
+                    wakes.push(watch.window.publish(change));
+                }
+            }
+        }
+        for wake in wakes {
+            wake.notify();
+        }
+    }
+
+    fn disclosed_change(
+        &self,
+        audience: Audience,
+        roots: (&DbRoot, &DbRoot),
+        changes: &[RowChange],
+    ) -> Result<Option<LiveChange>, Error> {
+        let (Ok(old), Ok(new)) = (
+            roots.0.head(audience.branch()),
+            roots.1.head(audience.branch()),
+        ) else {
+            return Ok(None);
+        };
+        let policy = self.shared.schema.policy();
+        let old_facts = Facts {
+            home: &roots.0.home_rows,
+            branch: &old.snapshot.rows,
+        };
+        let new_facts = Facts {
+            home: &roots.1.home_rows,
+            branch: &new.snapshot.rows,
+        };
+        let before = Disclosure::at_head(Authorizer::new(&old_facts, policy).access(audience)?);
+        let after = Disclosure::at_head(Authorizer::new(&new_facts, policy).access(audience)?);
+        let fence = ReleaseFence::new(&before, &after);
+        let mut rows = Vec::new();
+        for change in changes.iter().filter(|change| {
+            change.key.cluster() < RESERVED_CLUSTERS && change.key.aspect() != PRESENCE
+        }) {
+            let entity = change.key.entity();
+            let Some(scope) =
+                scope_of(&new.snapshot.rows, entity)?.or(scope_of(&old.snapshot.rows, entity)?)
+            else {
+                continue;
+            };
+            let shape: RowShape = self.shared.schema.aspect(change.key.aspect())?.shape();
+            let reference = RowRef::new(entity, scope);
+            let observed = match (&change.before, &change.after) {
+                (None, Some(after)) => Change::inserted(reference, &shape, after),
+                (Some(before), Some(after)) => {
+                    Change::updated(reference, &shape, before.cell(), after)
+                }
+                (Some(before), None) => Change::deleted(reference, &shape, before.cell()),
+                (None, None) => continue,
+            };
+            if fence.discloses(&observed)? {
+                rows.push(reference);
+            }
+        }
+        Ok((!rows.is_empty()).then(|| LiveChange {
+            commit: Some(new.id),
+            rows,
+        }))
+    }
+}
+
+fn scope_of(rows: &RowSpace, entity: EntityId) -> Result<Option<worth_id::ScopeKey>, Error> {
+    rows.get(&directory_key(entity))
+        .map(|row| Placement::decode(row.cell()).map(|found| found.scope))
+        .transpose()
+}
+
+impl Subscription {
+    fn with<R>(&self, f: impl FnOnce(&mut Watch) -> Result<R, Error>) -> Result<R, Error> {
+        let mut live = self.home.shared.live.lock().map_err(|_| Error::Poisoned)?;
+        let watch = live.watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
+        f(watch)
+    }
+
+    /// Calls `callback` when a change this audience can observe arrives
+    /// after it caught up.
+    pub fn on_dirty(&self, callback: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
+        self.with(|watch| Ok(watch.window.on_dirty(watch.subscriber, callback)?))
+    }
+
+    /// The observable changes since the last poll, and how many were
+    /// evicted before this subscriber read them.
+    pub fn poll(&self) -> Result<(Vec<Arc<LiveChange>>, u64), Error> {
+        self.with(|watch| {
+            Ok(match watch.window.poll(watch.subscriber)? {
+                Delivery::Items(items) => (items, 0),
+                Delivery::Lagged { missed } => (Vec::new(), missed),
+            })
+        })
+    }
+}
+
+impl Drop for Subscription {
+    fn drop(&mut self) {
+        if let Ok(mut live) = self.home.shared.live.lock()
+            && let Some(Watch {
+                range: Some(narrow),
+                ..
+            }) = live.watches.remove(&self.id)
+            && let Some(tree) = live.ranges.get_mut(&(narrow.aspect, narrow.field))
+        {
+            tree.unregister(self.id, narrow.low);
+        }
+    }
+}

@@ -1,0 +1,67 @@
+//! The relational MVCC spine of a WORTH home: rows under branches, laws,
+//! indexes, persistent naming, schedules, outbound effects, git-like
+//! history and disclosed read views, published through one zero-retry
+//! writer fence over `worth-store`.
+//!
+//! ```
+//! use std::sync::Arc;
+//! use worth_authz::FieldPolicy;
+//! use worth_id::{HomeId, SchemaAspectId, ScopeKey, TableId};
+//! use worth_relational::{AspectDecl, Home, HomeConfig, Schema, MAIN};
+//! use worth_store::{RamDisk, RamMedia};
+//! use worth_value::{ManualClock, Timestamp, Value};
+//!
+//! let (item, weight) = (TableId::new(1), SchemaAspectId::new(1));
+//! let schema = Schema::builder().table(item).aspect(AspectDecl::fields(weight, item, &[FieldPolicy::Open])).build()?;
+//! let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(0)));
+//! let config = HomeConfig::new(HomeId::from_bytes([1; 16]), clock);
+//! let (home, _) = Home::open(RamMedia::new(&RamDisk::new()), schema, config)?;
+//! let (parcel, receipt) = home.act(MAIN, |tx| {
+//!     let parcel = tx.create(item, 0, ScopeKey::new(1))?;
+//!     tx.put(parcel, weight, vec![Value::Int(7)])?;
+//!     Ok(parcel)
+//! })?;
+//! assert!(receipt.changed());
+//! assert_eq!(home.begin(MAIN)?.get(parcel, weight)?, Some(vec![Value::Int(7)]));
+//! # Ok::<(), worth_relational::Error>(())
+//! ```
+
+#![forbid(unsafe_code)]
+
+mod commit;
+mod constraints;
+mod effects;
+mod error;
+mod git;
+mod home;
+mod indexes;
+mod kernel;
+mod naming;
+mod rows;
+mod schema;
+mod time;
+mod view;
+
+pub use commit::{Tx, MAIN};
+pub use effects::{
+    DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectRecord,
+    EffectState, IdempotencyKey,
+};
+pub use error::{ConflictReason, Error, GraphLaw};
+pub use git::{
+    transition, BranchRef, CommitKind, ConflictKind, DurabilityPolicy, ExpectedHeadToken,
+    MergeConflict, Movement, Resolutions, Sharing, Side,
+};
+pub use home::{
+    CommitOutcome, DriveReport, Fired, Home, HomeConfig, LiveChange, MergeOptions, MergePreview,
+    OpenReport, Receipt, Subscription,
+};
+pub use indexes::Arena;
+pub use naming::{Lineage, LineageOp, NameInput, NamingBatch};
+pub use rows::RESERVED_CLUSTERS;
+pub use schema::{
+    AspectDecl, AspectMerge, DeleteRule, DerivedDecl, DerivedOutput, IndexDecl, InvariantDecl,
+    Producer, RelationDecl, RowPredicate, Schema, SchemaBuilder, UniqueDecl,
+};
+pub use time::{tick_of, Occurrence, ScheduleSpec};
+pub use view::{ReadView, RevealRequest, RowDiff, Select};

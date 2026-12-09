@@ -1,0 +1,154 @@
+//! The Lean models' conformance vectors, replayed against production.
+//!
+//! Each Lean file proves its theorems about a model and proves the model
+//! produces a recorded vector; these tests parse the same vector out of the
+//! Lean source and require the production home to produce it too.
+
+use std::collections::BTreeMap;
+
+use worth_id::EntityId;
+use worth_relational::{
+    CommitOutcome, ConflictReason, DurabilityPolicy, Error, Home, NameInput, NamingBatch, MAIN,
+};
+use worth_value::PersistentNameId;
+
+use super::fixture::{home, text, NODE, NOTE, SCOPE};
+
+const FENCE: &str = include_str!("../../../../proofs/lean/relational/CommitExactness.lean");
+const NAMING: &str = include_str!("../../../../proofs/lean/relational/PersistentNaming.lean");
+
+/// The numbers of the array the Lean file defines as `name`.
+fn lean_vector(lean: &str, name: &str) -> Vec<u64> {
+    let start = lean
+        .find(&format!("def {name} "))
+        .expect("the Lean file defines the vector");
+    let open = start + lean[start..].find('[').expect("a list") + 1;
+    let close = open + lean[open..].find(']').expect("a closed list");
+    lean[open..close]
+        .split(',')
+        .map(|n| n.trim().parse().expect("a decimal number"))
+        .collect()
+}
+
+/// Puts `key` (`cluster * 100 + slot`) at a new version: changes its row,
+/// or inserts it. (A write of the value already there is no write at all.)
+fn put(home: &Home, keys: &mut BTreeMap<u64, EntityId>, key: u64) {
+    let known = keys.get(&key).copied();
+    let version = format!("{key}@{}", home.branch(MAIN).unwrap().head());
+    let entity = home
+        .act(MAIN, |tx| {
+            let entity = match known {
+                Some(entity) => entity,
+                None => tx.create(NODE, key / 100, SCOPE)?,
+            };
+            tx.put(entity, NOTE, vec![text(&version)])?;
+            Ok(entity)
+        })
+        .unwrap()
+        .0;
+    keys.insert(key, entity);
+}
+
+/// From the model's initial state, a transaction reads one cluster's range
+/// summary, one commit intervenes, and the fence decides.
+fn fence(cluster: u64, kind: u64, key: u64) -> bool {
+    let home = home();
+    let mut keys = BTreeMap::new();
+    for key in [0, 1, 2, 100, 101] {
+        put(&home, &mut keys, key);
+    }
+    let probe = home.act(MAIN, |tx| tx.create(NODE, 9, SCOPE)).unwrap().0;
+    let mut tx = home.begin(MAIN).unwrap();
+    tx.cluster_rows(cluster).unwrap();
+    tx.put(probe, NOTE, vec![text("probe")]).unwrap();
+    if kind == 0 {
+        put(&home, &mut keys, key);
+    } else {
+        let doomed = keys[&key];
+        home.act(MAIN, |tx| tx.delete(doomed)).unwrap();
+    }
+    match home.commit(tx) {
+        CommitOutcome::Committed(_) => true,
+        CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged)) => false,
+        other => panic!("the fence decided neither way: {other:?}"),
+    }
+}
+
+#[test]
+fn the_writer_fence_matches_the_lean_commit_exactness_vector() {
+    let vector = lean_vector(FENCE, "fenceVector");
+    assert_eq!(vector.len() % 4, 0);
+    for row in vector.chunks(4) {
+        assert_eq!(fence(row[0], row[1], row[2]), row[3] == 1, "row {row:?}");
+    }
+}
+
+/// The Lean `sample` batch, written with its operations at `layout`
+/// (`layout[i]` is the sample operation written at position `i`).
+fn sample(layout: &[usize]) -> NamingBatch {
+    let at = |sample_op: usize| layout.iter().position(|op| *op == sample_op).unwrap();
+    let minted = |op, part| NameInput::Minted { op: at(op), part };
+    let holder = |slot| EntityId::new(NODE, slot, 0);
+    let mut batch = NamingBatch::new();
+    for op in layout {
+        match op {
+            0 => batch.create(holder(1), 1),
+            1 => batch.split(minted(0, 0), 3),
+            2 => batch.merge(&[minted(1, 2), minted(1, 0)], holder(2)),
+            3 => batch.preserve(minted(1, 1), holder(3)),
+            4 => batch.create(holder(1), 2),
+            _ => batch.merge(&[minted(4, 0), minted(2, 0)], holder(4)),
+        };
+    }
+    batch
+}
+
+/// Runs the sample batch written at `layout` on `branch`; returns each
+/// sample operation's names and every name's lineage parents.
+fn minted(
+    home: &Home,
+    branch: worth_id::BranchId,
+    layout: &[usize],
+) -> (
+    Vec<Vec<PersistentNameId>>,
+    BTreeMap<PersistentNameId, Vec<PersistentNameId>>,
+) {
+    home.act(branch, |tx| {
+        let outputs = tx.name(&sample(layout))?;
+        let mut by_sample = vec![Vec::new(); layout.len()];
+        for (written, op) in layout.iter().enumerate() {
+            by_sample[*op] = outputs[written].clone();
+        }
+        let mut parents = BTreeMap::new();
+        for name in by_sample.iter().flatten() {
+            parents.insert(*name, tx.lineage(*name)?.parents().to_vec());
+        }
+        Ok((by_sample, parents))
+    })
+    .unwrap()
+    .0
+}
+
+#[test]
+fn naming_lineage_matches_the_lean_persistent_naming_vector() {
+    let home = home();
+    let forward = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let permuted = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let (names, parents) = minted(&home, forward, &[0, 1, 2, 3, 4, 5]);
+    let flat: Vec<PersistentNameId> = names.iter().flatten().copied().collect();
+    let index = |name: &PersistentNameId| {
+        flat.iter()
+            .position(|known| known == name)
+            .map_or(999, |at| at as u64)
+    };
+    let mut observed = Vec::new();
+    for name in &flat {
+        let mut from: Vec<u64> = parents[name].iter().map(index).collect();
+        from.sort_unstable();
+        observed.extend([index(name), from.len() as u64]);
+        observed.extend(from);
+    }
+    assert_eq!(observed, lean_vector(NAMING, "lineageVector"));
+    let (shuffled, _) = minted(&home, permuted, &[4, 0, 1, 2, 5, 3]);
+    assert_eq!(shuffled, names);
+}

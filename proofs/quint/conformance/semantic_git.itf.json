@@ -1,0 +1,29 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "open", "key": { "#bigint": "0" }, "tx": { "#bigint": "0" }, "outcome": "none", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" }, "f1": { "#bigint": "0" }, "f2": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "op": "prepare", "key": { "#bigint": "1" }, "tx": { "#bigint": "1" }, "outcome": "ok", "v1": { "#bigint": "0" }, "v2": { "#bigint": "0" }, "f1": { "#bigint": "0" }, "f2": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "act", "key": { "#bigint": "1" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "1" }, "v2": { "#bigint": "0" }, "f1": { "#bigint": "0" }, "f2": { "#bigint": "0" } },
+    { "#meta": { "index": 3 }, "op": "commit", "key": { "#bigint": "0" }, "tx": { "#bigint": "1" }, "outcome": "stale", "v1": { "#bigint": "1" }, "v2": { "#bigint": "0" }, "f1": { "#bigint": "0" }, "f2": { "#bigint": "0" } },
+    { "#meta": { "index": 4 }, "op": "prepare", "key": { "#bigint": "2" }, "tx": { "#bigint": "1" }, "outcome": "ok", "v1": { "#bigint": "1" }, "v2": { "#bigint": "0" }, "f1": { "#bigint": "0" }, "f2": { "#bigint": "0" } },
+    { "#meta": { "index": 5 }, "op": "act", "key": { "#bigint": "1" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "2" }, "v2": { "#bigint": "0" }, "f1": { "#bigint": "0" }, "f2": { "#bigint": "0" } },
+    { "#meta": { "index": 6 }, "op": "commit", "key": { "#bigint": "0" }, "tx": { "#bigint": "1" }, "outcome": "ok", "v1": { "#bigint": "2" }, "v2": { "#bigint": "1" }, "f1": { "#bigint": "0" }, "f2": { "#bigint": "0" } },
+    { "#meta": { "index": 7 }, "op": "prepare", "key": { "#bigint": "2" }, "tx": { "#bigint": "2" }, "outcome": "ok", "v1": { "#bigint": "2" }, "v2": { "#bigint": "1" }, "f1": { "#bigint": "0" }, "f2": { "#bigint": "0" } },
+    { "#meta": { "index": 8 }, "op": "act", "key": { "#bigint": "1" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "3" }, "v2": { "#bigint": "1" }, "f1": { "#bigint": "0" }, "f2": { "#bigint": "0" } },
+    { "#meta": { "index": 9 }, "op": "undo", "key": { "#bigint": "0" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "2" }, "v2": { "#bigint": "1" }, "f1": { "#bigint": "0" }, "f2": { "#bigint": "0" } },
+    { "#meta": { "index": 10 }, "op": "commit", "key": { "#bigint": "0" }, "tx": { "#bigint": "2" }, "outcome": "rewound", "v1": { "#bigint": "2" }, "v2": { "#bigint": "1" }, "f1": { "#bigint": "0" }, "f2": { "#bigint": "0" } },
+    { "#meta": { "index": 11 }, "op": "redo", "key": { "#bigint": "0" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "3" }, "v2": { "#bigint": "1" }, "f1": { "#bigint": "0" }, "f2": { "#bigint": "0" } },
+    { "#meta": { "index": 12 }, "op": "fork", "key": { "#bigint": "0" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "3" }, "v2": { "#bigint": "1" }, "f1": { "#bigint": "3" }, "f2": { "#bigint": "1" } },
+    { "#meta": { "index": 13 }, "op": "fact", "key": { "#bigint": "2" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "3" }, "v2": { "#bigint": "1" }, "f1": { "#bigint": "3" }, "f2": { "#bigint": "2" } },
+    { "#meta": { "index": 14 }, "op": "act", "key": { "#bigint": "1" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "4" }, "v2": { "#bigint": "1" }, "f1": { "#bigint": "3" }, "f2": { "#bigint": "2" } },
+    { "#meta": { "index": 15 }, "op": "merge", "key": { "#bigint": "0" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "4" }, "v2": { "#bigint": "2" }, "f1": { "#bigint": "3" }, "f2": { "#bigint": "2" } },
+    { "#meta": { "index": 16 }, "op": "fork", "key": { "#bigint": "0" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "4" }, "v2": { "#bigint": "2" }, "f1": { "#bigint": "4" }, "f2": { "#bigint": "2" } },
+    { "#meta": { "index": 17 }, "op": "fact", "key": { "#bigint": "1" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "4" }, "v2": { "#bigint": "2" }, "f1": { "#bigint": "5" }, "f2": { "#bigint": "2" } },
+    { "#meta": { "index": 18 }, "op": "fact", "key": { "#bigint": "1" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "4" }, "v2": { "#bigint": "2" }, "f1": { "#bigint": "6" }, "f2": { "#bigint": "2" } },
+    { "#meta": { "index": 19 }, "op": "act", "key": { "#bigint": "1" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "5" }, "v2": { "#bigint": "2" }, "f1": { "#bigint": "6" }, "f2": { "#bigint": "2" } },
+    { "#meta": { "index": 20 }, "op": "merge", "key": { "#bigint": "0" }, "tx": { "#bigint": "0" }, "outcome": "conflict", "v1": { "#bigint": "5" }, "v2": { "#bigint": "2" }, "f1": { "#bigint": "6" }, "f2": { "#bigint": "2" } },
+    { "#meta": { "index": 21 }, "op": "undo", "key": { "#bigint": "0" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "4" }, "v2": { "#bigint": "2" }, "f1": { "#bigint": "6" }, "f2": { "#bigint": "2" } },
+    { "#meta": { "index": 22 }, "op": "merge", "key": { "#bigint": "0" }, "tx": { "#bigint": "0" }, "outcome": "ok", "v1": { "#bigint": "6" }, "v2": { "#bigint": "2" }, "f1": { "#bigint": "6" }, "f2": { "#bigint": "2" } }
+  ]
+}

@@ -1,0 +1,321 @@
+//! The typed root delta: the one record the WAL holds per root change.
+//! Live commits and recovery replay apply the same records through the same
+//! code, so a reopened home is the home that was written.
+
+use worth_authz::BranchProtection;
+use worth_id::{BranchId, CommitId};
+use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
+
+use crate::effects::{EffectIntent, EffectPayload};
+use crate::git::{CommitKind, DurabilityPolicy, Sharing};
+use crate::rows::LoggedWrite;
+
+/// How a commit moves its branch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Advance {
+    UserCommit,
+    Merge,
+    GestureAdopt,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CommitRecord {
+    pub(crate) branch: BranchId,
+    pub(crate) kind: CommitKind,
+    pub(crate) advance: Advance,
+    pub(crate) merge_source: Option<CommitId>,
+    pub(crate) undo_group: u64,
+    pub(crate) writes: Vec<LoggedWrite>,
+    pub(crate) home: Vec<LoggedWrite>,
+    pub(crate) effects: Vec<EffectIntent>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Move {
+    Undo { to: CommitId },
+    Redo { to: CommitId },
+    FastForward { to: CommitId },
+    Share(Sharing),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum RootDelta {
+    Commit(CommitRecord),
+    Move {
+        branch: BranchId,
+        movement: Move,
+        home: Vec<LoggedWrite>,
+        effects: Vec<EffectIntent>,
+    },
+    Fork {
+        branch: BranchId,
+        from: BranchId,
+        durability: DurabilityPolicy,
+        gesture_of: Option<BranchId>,
+    },
+    Delete {
+        branch: BranchId,
+    },
+    Home {
+        writes: Vec<LoggedWrite>,
+        effects: Vec<EffectIntent>,
+    },
+    Incarnation(u64),
+}
+
+fn put_commit(out: &mut ColumnWriter, id: CommitId) -> Result<(), Error> {
+    out.write(&id.to_bytes())
+}
+
+fn get_commit(input: &mut ColumnReader<'_>) -> Result<CommitId, Error> {
+    Ok(CommitId::from_bytes(input.read()?))
+}
+
+fn put_branch(out: &mut ColumnWriter, branch: BranchId) -> Result<(), Error> {
+    out.write(&branch.get())
+}
+
+fn get_branch(input: &mut ColumnReader<'_>) -> Result<BranchId, Error> {
+    Ok(BranchId::new(input.read()?))
+}
+
+fn bad(what: &'static str) -> Error {
+    Error::OutOfRange { what }
+}
+
+pub(crate) fn kind_tag(kind: CommitKind) -> u8 {
+    match kind {
+        CommitKind::Root => 0,
+        CommitKind::User => 1,
+        CommitKind::Merge => 2,
+        CommitKind::GestureAdopt => 3,
+        CommitKind::Revert => 4,
+        CommitKind::CherryPick => 5,
+        CommitKind::ProgramTransition => 6,
+    }
+}
+
+pub(crate) fn kind_of(tag: u8) -> Result<CommitKind, Error> {
+    Ok(match tag {
+        0 => CommitKind::Root,
+        1 => CommitKind::User,
+        2 => CommitKind::Merge,
+        3 => CommitKind::GestureAdopt,
+        4 => CommitKind::Revert,
+        5 => CommitKind::CherryPick,
+        6 => CommitKind::ProgramTransition,
+        _ => return Err(bad("commit kind")),
+    })
+}
+
+pub(crate) fn sharing_fields(sharing: Sharing) -> (u8, bool, bool) {
+    match sharing {
+        Sharing::Private => (0, false, false),
+        Sharing::Shared(protection) => (
+            1,
+            protection.forbids_direct_writes(),
+            protection.requires_distinct_approver(),
+        ),
+    }
+}
+
+pub(crate) fn sharing_of(tag: u8, forbid: bool, approver: bool) -> Result<Sharing, Error> {
+    Ok(match tag {
+        0 => Sharing::Private,
+        1 => {
+            let mut protection = BranchProtection::open();
+            if forbid {
+                protection = protection.forbid_direct_writes();
+            }
+            if approver {
+                protection = protection.require_distinct_approver();
+            }
+            Sharing::Shared(protection)
+        }
+        _ => return Err(bad("branch sharing")),
+    })
+}
+
+fn put_effects(out: &mut ColumnWriter, effects: &[EffectIntent]) -> Result<(), Error> {
+    out.write(&(effects.len() as u32))?;
+    for effect in effects {
+        out.write(&effect.destination)?;
+        out.write(&effect.operation)?;
+        out.write(&match &effect.payload {
+            EffectPayload::Inline(bytes) => Value::Bytes(bytes.clone()),
+            EffectPayload::Blob(blob) => Value::Blob(*blob),
+        })?;
+    }
+    Ok(())
+}
+
+fn get_effects(input: &mut ColumnReader<'_>) -> Result<Vec<EffectIntent>, Error> {
+    let count: u32 = input.read()?;
+    let mut effects = Vec::with_capacity((count as usize).min(64));
+    for _ in 0..count {
+        let destination = input.read()?;
+        let operation = input.read()?;
+        let payload = match input.read::<Value>()? {
+            Value::Bytes(bytes) => EffectPayload::Inline(bytes),
+            Value::Blob(blob) => EffectPayload::Blob(blob),
+            _ => return Err(bad("effect payload")),
+        };
+        effects.push(EffectIntent {
+            destination,
+            operation,
+            payload,
+        });
+    }
+    Ok(effects)
+}
+
+impl WorthBinaryValue for CommitRecord {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_record", 1);
+    const MIN_WIRE_BYTES: usize = 1;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        put_branch(out, self.branch)?;
+        out.write(&kind_tag(self.kind))?;
+        out.write(&(self.advance as u8))?;
+        out.write(&self.merge_source.map(CommitId::to_bytes))?;
+        out.write(&self.undo_group)?;
+        out.write(&self.writes)?;
+        out.write(&self.home)?;
+        put_effects(out, &self.effects)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        let branch = get_branch(input)?;
+        let kind = kind_of(input.read()?)?;
+        let advance = match input.read::<u8>()? {
+            0 => Advance::UserCommit,
+            1 => Advance::Merge,
+            2 => Advance::GestureAdopt,
+            _ => return Err(bad("commit advance")),
+        };
+        Ok(Self {
+            branch,
+            kind,
+            advance,
+            merge_source: input.read::<Option<[u8; 32]>>()?.map(CommitId::from_bytes),
+            undo_group: input.read()?,
+            writes: input.read()?,
+            home: input.read()?,
+            effects: get_effects(input)?,
+        })
+    }
+}
+
+impl WorthBinaryValue for RootDelta {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 1);
+    const MIN_WIRE_BYTES: usize = 1;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        match self {
+            Self::Commit(commit) => {
+                out.write_tag_u8(0);
+                out.write(commit)
+            }
+            Self::Move {
+                branch,
+                movement,
+                home,
+                effects,
+            } => {
+                out.write_tag_u8(1);
+                put_branch(out, *branch)?;
+                match movement {
+                    Move::Undo { to } | Move::Redo { to } | Move::FastForward { to } => {
+                        out.write(&match movement {
+                            Move::Undo { .. } => 0u8,
+                            Move::Redo { .. } => 1,
+                            _ => 2,
+                        })?;
+                        put_commit(out, *to)?;
+                    }
+                    Move::Share(sharing) => {
+                        out.write(&3u8)?;
+                        let (tag, forbid, approver) = sharing_fields(*sharing);
+                        out.write(&tag)?;
+                        out.write(&forbid)?;
+                        out.write(&approver)?;
+                    }
+                }
+                out.write(home)?;
+                put_effects(out, effects)
+            }
+            Self::Fork {
+                branch,
+                from,
+                durability,
+                gesture_of,
+            } => {
+                out.write_tag_u8(2);
+                put_branch(out, *branch)?;
+                put_branch(out, *from)?;
+                out.write(&(*durability == DurabilityPolicy::PowerLossDurable))?;
+                out.write(&gesture_of.map(|parent| parent.get()))
+            }
+            Self::Delete { branch } => {
+                out.write_tag_u8(3);
+                put_branch(out, *branch)
+            }
+            Self::Home { writes, effects } => {
+                out.write_tag_u8(4);
+                out.write(writes)?;
+                put_effects(out, effects)
+            }
+            Self::Incarnation(incarnation) => {
+                out.write_tag_u8(5);
+                out.write(incarnation)
+            }
+        }
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        Ok(match input.read_tag_u8()? {
+            0 => Self::Commit(input.read()?),
+            1 => {
+                let branch = get_branch(input)?;
+                let movement = match input.read::<u8>()? {
+                    0 => Move::Undo {
+                        to: get_commit(input)?,
+                    },
+                    1 => Move::Redo {
+                        to: get_commit(input)?,
+                    },
+                    2 => Move::FastForward {
+                        to: get_commit(input)?,
+                    },
+                    3 => Move::Share(sharing_of(input.read()?, input.read()?, input.read()?)?),
+                    _ => return Err(bad("branch movement")),
+                };
+                Self::Move {
+                    branch,
+                    movement,
+                    home: input.read()?,
+                    effects: get_effects(input)?,
+                }
+            }
+            2 => Self::Fork {
+                branch: get_branch(input)?,
+                from: get_branch(input)?,
+                durability: if input.read()? {
+                    DurabilityPolicy::PowerLossDurable
+                } else {
+                    DurabilityPolicy::MemoryOnly
+                },
+                gesture_of: input.read::<Option<u64>>()?.map(BranchId::new),
+            },
+            3 => Self::Delete {
+                branch: get_branch(input)?,
+            },
+            4 => Self::Home {
+                writes: input.read()?,
+                effects: get_effects(input)?,
+            },
+            5 => Self::Incarnation(input.read()?),
+            _ => return Err(bad("root delta")),
+        })
+    }
+}

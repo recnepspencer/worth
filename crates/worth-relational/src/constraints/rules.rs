@@ -1,0 +1,75 @@
+//! Row rules: declared shapes, exclusive aspect groups and single-row
+//! business invariants.
+
+use worth_id::{EntityId, SchemaAspectId};
+use worth_value::Value;
+
+use super::graph::{aspect_key, Placement};
+use crate::rows::Draft;
+use crate::schema::Schema;
+use crate::Error;
+
+/// The fields written to `aspect` of `entity` fit its declaration.
+pub(crate) fn check_shape(
+    schema: &Schema,
+    entity: EntityId,
+    aspect: SchemaAspectId,
+    fields: &[Value],
+) -> Result<(), Error> {
+    let decl = schema.aspect(aspect)?;
+    if decl.table() != entity.table() {
+        return Err(Error::WrongTable {
+            expected: decl.table(),
+            found: entity.table(),
+        });
+    }
+    if fields.len() != decl.width() {
+        return Err(Error::Shape {
+            aspect,
+            expected: decl.width(),
+            found: fields.len(),
+        });
+    }
+    if let crate::schema::AspectMerge::Counter { minimum, maximum } = decl.merge() {
+        match fields[0] {
+            Value::Int(count) if (minimum..=maximum).contains(&count) => {}
+            _ => {
+                return Err(Error::Invariant {
+                    name: "counter within its declared range",
+                    entity,
+                })
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The entity holds at most one aspect of each exclusive group, and every
+/// aspect it holds satisfies its invariants.
+pub(crate) fn check_entity(
+    schema: &Schema,
+    draft: &mut Draft,
+    entity: EntityId,
+    placement: Placement,
+) -> Result<(), Error> {
+    for group in schema.one_of() {
+        let present = group
+            .iter()
+            .filter(|aspect| draft.contains(&aspect_key(placement, entity, **aspect)))
+            .count();
+        if present > 1 {
+            return Err(Error::OneOf { entity });
+        }
+    }
+    for invariant in schema.invariants() {
+        if let Some(fields) = draft.get(&aspect_key(placement, entity, invariant.aspect))
+            && !(invariant.holds)(&fields)
+        {
+            return Err(Error::Invariant {
+                name: invariant.name,
+                entity,
+            });
+        }
+    }
+    Ok(())
+}
