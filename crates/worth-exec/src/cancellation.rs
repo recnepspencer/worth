@@ -1,12 +1,21 @@
-//! Cancellation: one owner may cancel, everything under it may only observe.
+//! Cancellation: one owner may stop a request, everything under it may only
+//! observe. The first stop wins and is never replaced.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
-/// The one handle that can cancel a request.
+use crate::Error;
+
+const RUNNING: u8 = 0;
+const CANCELLED: u8 = 1;
+const TIMED_OUT: u8 = 2;
+
+/// The one handle that can stop a request: by cancelling it, or by timing
+/// it out when the requester's deadline passes. Reading a clock is the
+/// owner's business; this crate never does.
 #[derive(Clone, Debug, Default)]
 pub struct CancellationSource {
-    cancelled: Arc<AtomicBool>,
+    state: Arc<AtomicU8>,
 }
 
 impl CancellationSource {
@@ -17,16 +26,30 @@ impl CancellationSource {
     /// An observe-only view of this source.
     pub fn token(&self) -> CancellationToken {
         CancellationToken {
-            cancelled: Some(Arc::clone(&self.cancelled)),
+            state: Some(Arc::clone(&self.state)),
         }
     }
 
+    /// Stops the request as cancelled, unless it already stopped.
     pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Release);
+        self.stop_with(CANCELLED);
     }
 
+    /// Stops the request as timed out, unless it already stopped.
+    pub fn time_out(&self) {
+        self.stop_with(TIMED_OUT);
+    }
+
+    /// Whether the request was stopped, by either cause.
     pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::Acquire)
+        self.state.load(Ordering::Acquire) != RUNNING
+    }
+
+    fn stop_with(&self, cause: u8) {
+        // A lost race means another stop already won; it stays.
+        let _ = self
+            .state
+            .compare_exchange(RUNNING, cause, Ordering::AcqRel, Ordering::Acquire);
     }
 }
 
@@ -38,18 +61,26 @@ impl CancellationSource {
 /// ```
 #[derive(Clone, Debug, Default)]
 pub struct CancellationToken {
-    cancelled: Option<Arc<AtomicBool>>,
+    state: Option<Arc<AtomicU8>>,
 }
 
 impl CancellationToken {
     /// A token that is never cancelled.
     pub const fn never() -> Self {
-        Self { cancelled: None }
+        Self { state: None }
     }
 
+    /// Whether the request was stopped, cancelled or timed out.
     pub fn is_cancelled(&self) -> bool {
-        self.cancelled
-            .as_ref()
-            .is_some_and(|cancelled| cancelled.load(Ordering::Acquire))
+        self.stopped().is_some()
+    }
+
+    /// The stop the request's source chose, if it stopped.
+    pub fn stopped(&self) -> Option<Error> {
+        match self.state.as_ref()?.load(Ordering::Acquire) {
+            CANCELLED => Some(Error::Cancelled),
+            TIMED_OUT => Some(Error::TimedOut),
+            _ => None,
+        }
     }
 }

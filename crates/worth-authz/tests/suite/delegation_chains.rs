@@ -1,0 +1,165 @@
+//! A delegated grant never reaches past its parent chain: rights intersect,
+//! every ancestor must be a live, delegable allow on the same target, and a
+//! broken, cyclic or overlong chain grants nothing.
+
+use worth_authz::{
+    Ability, Audience, Authorizer, DelegationFault, Error, Grant, GrantTarget, RebacPolicy, Rights,
+    MAX_DELEGATION_DEPTH,
+};
+use worth_value::Timestamp;
+
+use super::world::{at, grant_id, principal, rights, row, FactWorld, MAIN};
+
+fn scope() -> GrantTarget {
+    GrantTarget::Scope(row(1, 1).scope())
+}
+
+/// What `who` holds on the fixture row at `micros`.
+fn held(world: &FactWorld, who: u64, micros: i64) -> Rights {
+    let policy = RebacPolicy::new();
+    Authorizer::new(world, &policy)
+        .access(Audience::new(principal(who), MAIN, at(micros)))
+        .expect("access")
+        .rights_on_row(row(1, 1))
+        .expect("rights")
+}
+
+fn fault(world: &FactWorld, grant: &Grant, instant: Timestamp) -> Option<DelegationFault> {
+    let policy = RebacPolicy::new();
+    match Authorizer::new(world, &policy).delegated_rights(grant, instant) {
+        Err(Error::DelegationBroken { fault, .. }) => Some(fault),
+        _ => None,
+    }
+}
+
+/// `slot` allows `who` the `abilities` on the scope, delegated from `parent`.
+fn delegated(slot: u64, who: u64, abilities: &[Ability], parent: u64) -> Grant {
+    Grant::allow(grant_id(slot), principal(who), rights(abilities), scope())
+        .delegated_from(grant_id(parent))
+}
+
+#[test]
+fn a_delegated_grant_holds_only_what_every_ancestor_holds() {
+    let mut world = FactWorld::new();
+    let rw = [Ability::Read, Ability::Write];
+    world.push(Grant::allow(grant_id(1), principal(1), rights(&rw), scope()).delegable());
+    world.push(delegated(2, 2, &[Ability::Read, Ability::Write, Ability::Approve], 1).delegable());
+    world.push(delegated(3, 3, &[Ability::Read, Ability::Approve], 2));
+    assert_eq!(
+        held(&world, 2, 0),
+        rights(&rw),
+        "approve was never the parent's to give"
+    );
+    assert_eq!(held(&world, 3, 0), rights(&[Ability::Read]));
+}
+
+#[test]
+fn revoking_or_expiring_an_ancestor_withdraws_every_descendant() {
+    let mut world = FactWorld::new();
+    let root = world.push(
+        Grant::allow(grant_id(1), principal(1), rights(&[Ability::Read]), scope())
+            .delegable()
+            .expiring_at(at(100)),
+    );
+    world.push(delegated(2, 2, &[Ability::Read], 1).delegable());
+    world.push(delegated(3, 3, &[Ability::Read], 2));
+    assert_eq!(held(&world, 3, 99), rights(&[Ability::Read]));
+    assert_eq!(held(&world, 3, 100), Rights::NONE, "the root expired");
+    let leaf = world.grants[2];
+    assert_eq!(
+        fault(&world, &leaf, at(100)),
+        Some(DelegationFault::ParentNotLive)
+    );
+    world.revoke(root);
+    assert_eq!(held(&world, 3, 0), Rights::NONE, "the root was revoked");
+    assert_eq!(
+        fault(&world, &leaf, at(0)),
+        Some(DelegationFault::ParentMissing)
+    );
+}
+
+#[test]
+fn a_parent_that_is_not_delegable_or_targets_elsewhere_stands_behind_nothing() {
+    let mut world = FactWorld::new();
+    world.push(Grant::allow(
+        grant_id(1),
+        principal(1),
+        rights(&[Ability::Read]),
+        scope(),
+    ));
+    let undelegable = world.push(delegated(2, 2, &[Ability::Read], 1));
+    let other_scope = GrantTarget::Scope(row(2, 1).scope());
+    world.push(
+        Grant::allow(
+            grant_id(3),
+            principal(1),
+            rights(&[Ability::Read]),
+            other_scope,
+        )
+        .delegable(),
+    );
+    let widened = world.push(delegated(4, 4, &[Ability::Read], 3));
+    world.push(
+        Grant::deny(grant_id(5), principal(1), rights(&[Ability::Read]), scope()).delegable(),
+    );
+    let under_deny = world.push(delegated(6, 6, &[Ability::Read], 5));
+    assert_eq!(held(&world, 2, 0), Rights::NONE);
+    assert_eq!(
+        fault(&world, &undelegable, at(0)),
+        Some(DelegationFault::ParentNotDelegable)
+    );
+    assert_eq!(
+        fault(&world, &widened, at(0)),
+        Some(DelegationFault::TargetMismatch)
+    );
+    assert_eq!(
+        fault(&world, &under_deny, at(0)),
+        Some(DelegationFault::ParentIsDeny)
+    );
+}
+
+#[test]
+fn cycles_and_chains_deeper_than_the_limit_grant_nothing() {
+    let mut world = FactWorld::new();
+    world.push(delegated(1, 1, &[Ability::Read], 2).delegable());
+    let cyclic = world.push(delegated(2, 2, &[Ability::Read], 1).delegable());
+    assert_eq!(fault(&world, &cyclic, at(0)), Some(DelegationFault::Cycle));
+    assert_eq!(held(&world, 2, 0), Rights::NONE);
+
+    let mut world = FactWorld::new();
+    let depth = MAX_DELEGATION_DEPTH as u64;
+    world.push(
+        Grant::allow(
+            grant_id(100),
+            principal(100),
+            rights(&[Ability::Read]),
+            scope(),
+        )
+        .delegable(),
+    );
+    for slot in 101..=100 + depth + 1 {
+        world.push(delegated(slot, slot, &[Ability::Read], slot - 1).delegable());
+    }
+    assert_eq!(
+        held(&world, 100 + depth, 0),
+        rights(&[Ability::Read]),
+        "a chain of the limit holds"
+    );
+    let overlong = world.grants[(depth + 1) as usize];
+    assert_eq!(
+        fault(&world, &overlong, at(0)),
+        Some(DelegationFault::TooDeep)
+    );
+    assert_eq!(held(&world, 100 + depth + 1, 0), Rights::NONE);
+}
+
+#[test]
+fn a_deny_with_a_parent_still_denies_in_full() {
+    let mut world = FactWorld::new();
+    world.allow(principal(1), &[Ability::Read], scope());
+    world.push(
+        Grant::deny(grant_id(9), principal(1), rights(&[Ability::Read]), scope())
+            .delegated_from(grant_id(404)),
+    );
+    assert_eq!(held(&world, 1, 0), Rights::NONE);
+}

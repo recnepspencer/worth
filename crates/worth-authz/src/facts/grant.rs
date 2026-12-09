@@ -1,5 +1,5 @@
-//! Grants: one subject's allowed or denied rights over one target, until an
-//! optional expiry.
+//! Grants: one subject's allowed or denied rights over one target, within an
+//! optional validity window, optionally delegated from a parent grant.
 
 use std::fmt;
 
@@ -39,7 +39,18 @@ pub enum GrantEffect {
 }
 
 /// One grant row: `subject` (a principal or a group) is allowed or denied
-/// `rights` on `target`.
+/// `rights` on `target`, from `valid_from` until `expires_at` when either is
+/// set.
+///
+/// An allow may be delegated from a parent grant
+/// ([`delegated_from`](Self::delegated_from)). It then never reaches beyond
+/// its parent chain: its rights are intersected with every ancestor's, each
+/// ancestor must be a [delegable](Self::delegable) allow on the same target
+/// and live at the instant decided, and a chain that is missing a link,
+/// cycles or runs deeper than
+/// [`MAX_DELEGATION_DEPTH`](crate::MAX_DELEGATION_DEPTH) grants nothing.
+/// Revoking or expiring any ancestor therefore withdraws every grant
+/// delegated below it at once. A deny is never narrowed by delegation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Grant {
     id: EntityId,
@@ -47,7 +58,10 @@ pub struct Grant {
     rights: Rights,
     target: GrantTarget,
     effect: GrantEffect,
+    valid_from: Option<Timestamp>,
     expires_at: Option<Timestamp>,
+    parent_grant: Option<EntityId>,
+    delegable: bool,
 }
 
 impl Grant {
@@ -74,14 +88,39 @@ impl Grant {
             rights,
             target,
             effect,
+            valid_from: None,
             expires_at: None,
+            parent_grant: None,
+            delegable: false,
         }
+    }
+
+    /// The grant starts applying at `instant`: it is live from it on.
+    #[must_use]
+    pub fn starting_at(mut self, instant: Timestamp) -> Self {
+        self.valid_from = Some(instant);
+        self
     }
 
     /// The grant stops applying at `instant`: it is live strictly before it.
     #[must_use]
     pub fn expiring_at(mut self, instant: Timestamp) -> Self {
         self.expires_at = Some(instant);
+        self
+    }
+
+    /// The grant is delegated from the grant row `parent`, and holds no
+    /// more than that parent's chain does.
+    #[must_use]
+    pub fn delegated_from(mut self, parent: EntityId) -> Self {
+        self.parent_grant = Some(parent);
+        self
+    }
+
+    /// Grants may be delegated from this one.
+    #[must_use]
+    pub fn delegable(mut self) -> Self {
+        self.delegable = true;
         self
     }
 
@@ -105,13 +144,29 @@ impl Grant {
         self.effect
     }
 
+    pub fn valid_from(&self) -> Option<Timestamp> {
+        self.valid_from
+    }
+
     pub fn expires_at(&self) -> Option<Timestamp> {
         self.expires_at
     }
 
-    /// Whether the grant applies at `instant`. Time is an explicit input:
-    /// nothing here reads a clock.
+    /// The grant row this one is delegated from, if any.
+    pub fn parent_grant(&self) -> Option<EntityId> {
+        self.parent_grant
+    }
+
+    pub fn is_delegable(&self) -> bool {
+        self.delegable
+    }
+
+    /// Whether the grant's own window holds `instant`: `valid_from <=
+    /// instant < expires_at`. Time is an explicit input: nothing here reads
+    /// a clock. A delegated grant also needs its parent chain live; the
+    /// [`Authorizer`](crate::Authorizer) checks that.
     pub fn is_live_at(&self, instant: Timestamp) -> bool {
-        self.expires_at.is_none_or(|expiry| instant < expiry)
+        self.valid_from.is_none_or(|start| start <= instant)
+            && self.expires_at.is_none_or(|expiry| instant < expiry)
     }
 }

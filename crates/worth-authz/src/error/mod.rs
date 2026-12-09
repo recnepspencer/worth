@@ -6,6 +6,8 @@ use worth_id::{BranchId, EntityId};
 use worth_value::ValueKind;
 
 use crate::facts::{Ability, GrantTarget};
+use crate::reauth::FreshAuthRefusal;
+use crate::rebac::DelegationFault;
 
 mod display;
 mod widen;
@@ -98,8 +100,26 @@ pub enum Error<E = Infallible> {
     ApproverRequired {
         branch: BranchId,
     },
-    ApproverNotDistinct {
+    /// Separation of duty: the acting principal is the actor recorded on
+    /// what it acts on, such as an approver approving its own merge.
+    ActorNotDistinct {
         principal: EntityId,
+    },
+    /// Separation of duty needs a recorded actor to compare with, and none
+    /// was recorded; a missing actor never passes.
+    RecordedActorMissing {
+        acting: EntityId,
+    },
+    /// A delegated grant's parent chain is broken at `parent`; the grant
+    /// holds no rights.
+    DelegationBroken {
+        grant: EntityId,
+        parent: EntityId,
+        fault: DelegationFault,
+    },
+    /// A fresh-authentication proof does not satisfy the challenge.
+    FreshAuthRefused {
+        refusal: FreshAuthRefusal,
     },
     DeleteForbidden {
         branch: BranchId,

@@ -75,6 +75,9 @@ impl Access<'_> {
             progress = self.search_ancestors(row.entity(), &mut search)?;
         }
         Ok(match progress {
+            Progress::Covered if !self.conflicts_on(row.entity()).intersect(needed).is_empty() => {
+                Some(Decision::Denied(DenialReason::ConflictOfInterest))
+            }
             Progress::Covered => Some(Decision::Allowed),
             Progress::Open => Some(Decision::Denied(DenialReason::NotGranted)),
             Progress::DenySeen => None,

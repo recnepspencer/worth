@@ -1,6 +1,8 @@
-//! What a request may run on and spend, and what it spent.
+//! What a request may run on and spend.
 
 use std::num::NonZeroUsize;
+
+use crate::ledger::WorkLedger;
 
 /// How a request may use threads. The answer never depends on it: every
 /// [`Work`](crate::Work) operation is bit-identical under both.
@@ -75,55 +77,44 @@ impl ExecutionBudget {
         }
     }
 
+    /// The tighter of this budget and `ceilings`, ceiling by ceiling: what a
+    /// nested scope bounded by `ceilings` may spend of a request bounded by
+    /// this budget. A ceiling missing from one side is the other's.
+    #[must_use]
+    pub const fn narrow(self, ceilings: Self) -> Self {
+        Self {
+            work_units: tighter(self.work_units, ceilings.work_units),
+            charged_bytes: tighter(self.charged_bytes, ceilings.charged_bytes),
+        }
+    }
+
     /// What is left of this budget after `spent`.
     pub(crate) fn after(self, spent: WorkLedger) -> Self {
         Self {
             work_units: self
                 .work_units
-                .map(|ceiling| ceiling.saturating_sub(spent.work_units)),
+                .map(|ceiling| ceiling.saturating_sub(spent.work_units())),
             charged_bytes: self
                 .charged_bytes
-                .map(|ceiling| ceiling.saturating_sub(spent.charged_bytes)),
+                .map(|ceiling| ceiling.saturating_sub(spent.charged_bytes().get())),
         }
     }
 
     /// Whether `spent` fits within this budget.
     pub(crate) fn admits(self, spent: WorkLedger) -> bool {
         self.work_units
-            .is_none_or(|ceiling| spent.work_units <= ceiling)
+            .is_none_or(|ceiling| spent.work_units() <= ceiling)
             && self
                 .charged_bytes
-                .is_none_or(|ceiling| spent.charged_bytes <= ceiling)
+                .is_none_or(|ceiling| spent.charged_bytes().get() <= ceiling)
     }
 }
 
-/// What work spent: the units and bytes of every accepted charge.
-///
-/// Under any [`ExecutionRequestPolicy`] the ledger of an operation is the
-/// ledger a serial run of it would keep.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct WorkLedger {
-    work_units: u64,
-    charged_bytes: u64,
-}
-
-impl WorkLedger {
-    pub const fn work_units(self) -> u64 {
-        self.work_units
-    }
-
-    pub const fn charged_bytes(self) -> ChargedBytes {
-        ChargedBytes(self.charged_bytes)
-    }
-
-    pub(crate) fn plus(self, units: u64, bytes: ChargedBytes) -> Self {
-        Self {
-            work_units: self.work_units.saturating_add(units),
-            charged_bytes: self.charged_bytes.saturating_add(bytes.get()),
-        }
-    }
-
-    pub(crate) fn combined(self, other: Self) -> Self {
-        self.plus(other.work_units, ChargedBytes(other.charged_bytes))
+/// The lower of two optional ceilings; a missing one bounds nothing.
+const fn tighter(left: Option<u64>, right: Option<u64>) -> Option<u64> {
+    match (left, right) {
+        (Some(left), Some(right)) if right < left => Some(right),
+        (Some(ceiling), _) | (None, Some(ceiling)) => Some(ceiling),
+        (None, None) => None,
     }
 }

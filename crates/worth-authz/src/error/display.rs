@@ -106,9 +106,29 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
                 "branch {} requires a distinct approver; name one with MergeRequest::approved_by",
                 branch.get()
             ),
-            Self::ApproverNotDistinct { principal } => write!(
+            Self::ActorNotDistinct { principal } => write!(
                 f,
-                "principal {principal:?} cannot approve its own merge; another principal must"
+                "principal {principal:?} is the recorded actor of what it acts on; \
+                 separation of duty needs another principal"
+            ),
+            Self::RecordedActorMissing { acting } => write!(
+                f,
+                "no actor is recorded to compare {acting:?} with; \
+                 record who proposed it before anyone approves it"
+            ),
+            Self::DelegationBroken {
+                grant,
+                parent,
+                fault,
+            } => write!(
+                f,
+                "grant {grant:?} is delegated through {parent:?}, which cannot stand behind it \
+                 ({fault:?}); re-delegate from a live, delegable allow on the same target"
+            ),
+            Self::FreshAuthRefused { refusal } => write!(
+                f,
+                "the fresh authentication does not satisfy the challenge ({refusal:?}); \
+                 authenticate again for this purpose and subject"
             ),
             Self::DeleteForbidden { branch } => write!(
                 f,

@@ -3,8 +3,9 @@
 //!
 //! An [`Authorizer`] decides what a principal may do, built-in or
 //! [domain](AbilityId) abilities alike, from group membership, relation
-//! inheritance and expiring allow/deny grants (a live deny always
-//! dominates). A maintained [`ClosureIndex`] answers membership, inheritance
+//! inheritance and time-bounded allow/deny grants (a live deny always
+//! dominates), narrowed along delegation chains, and withheld by
+//! relation-implied conflict-of-interest rules. A maintained [`ClosureIndex`] answers membership, inheritance
 //! or both without traversal; an [`Access`] walks the rest on demand,
 //! remembering shared ancestors and stopping at the first covering one when
 //! no deny can reach. [`Disclosure`] turns rights into a visible
@@ -12,7 +13,12 @@
 //! principal still holds at the current head; filters, ordering, keyset
 //! pages, aggregates, BM25 ranking over a heap or paged [`ScopedCorpus`] and
 //! the [`ReleaseFence`] read only disclosed rows. [`BranchAuthorization`]
-//! governs writes, merges, forks and deletes under [`BranchProtection`].
+//! governs writes, merges, forks and deletes under [`BranchProtection`],
+//! separation of duty compares positively recorded actors, and an
+//! [`AuthChallengePolicy`] admits purpose-bound [`FreshAuthProof`]s. Denials
+//! are existence-blind: an audience without baseline rights hears only
+//! [`DenialReason::NotGranted`], and a withheld optional field is a
+//! [`DisclosedOptional::Withheld`] whether set or not.
 //! This crate decides; it never mints a read view.
 //!
 //! ```
@@ -48,6 +54,7 @@ mod error;
 mod facts;
 mod governance;
 mod ranking;
+mod reauth;
 mod rebac;
 
 pub use closure::{ClosureDelta, ClosureIndex, ClosureUpdate, DEFAULT_REDERIVE_BUDGET};
@@ -56,7 +63,8 @@ pub use disclosed::{
     SortDirection,
 };
 pub use disclosure::{
-    DisclosedField, DisclosedRow, Disclosure, FieldMask, FieldPolicy, RowDisclosure, RowShape,
+    DisclosedField, DisclosedOptional, DisclosedRow, Disclosure, FieldMask, FieldPolicy,
+    RowDisclosure, RowShape,
 };
 pub use error::Error;
 pub use facts::{
@@ -64,14 +72,18 @@ pub use facts::{
     PrincipalStatus, RelationKind, Rights, RowRef,
 };
 pub use governance::{
-    BranchAdmission, BranchAuthorization, BranchOperation, BranchProtection, MergeAdmission,
-    MergeRequest, RebacMergeGate, WriteAdmission, WriteRequest,
+    require_distinct_recorded_actor, BranchAdmission, BranchAuthorization, BranchOperation,
+    BranchProtection, MergeAdmission, MergeRequest, RebacMergeGate, WriteAdmission, WriteRequest,
 };
 pub use ranking::{
     CorpusEntry, CorpusRoots, CorpusStats, CorpusStore, DocumentKey, PostingKey, RankedRow,
     ScopedCorpus, TextDocument,
 };
+pub use reauth::{
+    AuthChallenge, AuthChallengePolicy, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof,
+    FreshAuthRefusal, IntentDigest,
+};
 pub use rebac::{
-    Access, Audience, Authorizer, Decision, DenialReason, PartitionAccess, RebacPolicy,
-    DEFAULT_TRAVERSAL_BUDGET,
+    Access, Audience, Authorizer, Decision, DelegationFault, DenialReason, PartitionAccess,
+    RebacPolicy, DEFAULT_TRAVERSAL_BUDGET, MAX_DELEGATION_DEPTH,
 };

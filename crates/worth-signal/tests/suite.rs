@@ -4,6 +4,7 @@ mod suite {
     mod async_hydration;
     mod async_lifecycle;
     mod composition_vectors;
+    mod delivery_byte_bound;
     mod delivery_window;
     mod dirty_cone;
     mod early_cutoff;
