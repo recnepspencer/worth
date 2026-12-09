@@ -30,9 +30,19 @@ fn unreachable_records_are_refused_before_anything_changes() {
     let part = f.obligation();
     let mut target = Fetch::new(patient(), 1);
     let before = target.graph.export_obligations();
-    let corrupt: [&dyn Fn(&mut ObligationParts<i64>); 9] = [
+    let corrupt: [&dyn Fn(&mut ObligationParts<i64>); 10] = [
         // The running attempt is always the last one issued.
         &|p| p.next_attempt = 2,
+        &|p| {
+            (p.phase, p.next_attempt) = (
+                Phase::Running {
+                    attempt: AttemptId::new(u64::MAX),
+                    try_number: 1,
+                    deadline: None,
+                },
+                0,
+            )
+        },
         // A waiter on a record owed a start would wait forever.
         &|p| (p.phase, p.next_attempt) = (Phase::Idle, 0),
         &|p| p.phase = Phase::Cancelled,

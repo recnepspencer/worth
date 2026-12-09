@@ -303,8 +303,8 @@ impl Record {
                 deadline,
             } => {
                 // The running attempt is always the last one issued.
-                attempt.get() + 1 == next
-                    && attempt.get() + 1 >= u64::from(try_number)
+                attempt.get().checked_add(1) == Some(next)
+                    && issued(try_number)
                     && (1..=max).contains(&try_number)
                     && deadline.is_some() == self.policy.timeout.is_some()
                     && !self.waiters.is_empty()
