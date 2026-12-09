@@ -7,6 +7,7 @@ members = [
     "crates/worth-ptree",
     "crates/worth-exec",
     "crates/worth-merge",
+    "crates/worth-signal",
     "crates/worth-store",
     "crates/worth-authz",
     "courts/store-perf-court",
@@ -25,6 +26,7 @@ worth-expr = { path = "crates/worth-expr" }
 worth-ptree = { path = "crates/worth-ptree" }
 worth-exec = { path = "crates/worth-exec" }
 worth-merge = { path = "crates/worth-merge" }
+worth-signal = { path = "crates/worth-signal" }
 worth-store = { path = "crates/worth-store" }
 worth-authz = { path = "crates/worth-authz" }
 chacha20poly1305 = { version = "0.10", default-features = false }

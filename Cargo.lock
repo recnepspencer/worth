@@ -747,6 +747,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-signal"
+version = "0.1.0"
+dependencies = [
+ "worth-exec",
+ "worth-id",
+ "worth-ptree",
+]
+
+[[package]]
 name = "worth-store"
 version = "0.1.0"
 dependencies = [

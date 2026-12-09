@@ -1,0 +1,14 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "now": { "#bigint": "-1" }, "changed": false, "pending": { "#bigint": "-1" }, "due": { "#bigint": "-1" }, "fired": false, "lastChange": { "#bigint": "-1" }, "early": false },
+    { "#meta": { "index": 1 }, "now": { "#bigint": "0" }, "changed": false, "pending": { "#bigint": "0" }, "due": { "#bigint": "3" }, "fired": false, "lastChange": { "#bigint": "0" }, "early": false },
+    { "#meta": { "index": 2 }, "now": { "#bigint": "1" }, "changed": true, "pending": { "#bigint": "0" }, "due": { "#bigint": "4" }, "fired": false, "lastChange": { "#bigint": "1" }, "early": false },
+    { "#meta": { "index": 3 }, "now": { "#bigint": "2" }, "changed": true, "pending": { "#bigint": "0" }, "due": { "#bigint": "5" }, "fired": false, "lastChange": { "#bigint": "2" }, "early": false },
+    { "#meta": { "index": 4 }, "now": { "#bigint": "5" }, "changed": false, "pending": { "#bigint": "-1" }, "due": { "#bigint": "-1" }, "fired": true, "lastChange": { "#bigint": "2" }, "early": false },
+    { "#meta": { "index": 5 }, "now": { "#bigint": "6" }, "changed": false, "pending": { "#bigint": "-1" }, "due": { "#bigint": "-1" }, "fired": false, "lastChange": { "#bigint": "2" }, "early": false },
+    { "#meta": { "index": 6 }, "now": { "#bigint": "7" }, "changed": true, "pending": { "#bigint": "7" }, "due": { "#bigint": "10" }, "fired": false, "lastChange": { "#bigint": "7" }, "early": false },
+    { "#meta": { "index": 7 }, "now": { "#bigint": "10" }, "changed": false, "pending": { "#bigint": "-1" }, "due": { "#bigint": "-1" }, "fired": true, "lastChange": { "#bigint": "7" }, "early": false }
+  ]
+}

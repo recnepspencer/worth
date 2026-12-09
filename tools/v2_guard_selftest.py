@@ -23,6 +23,7 @@ base = run(); assert ' 0 errors' in base, base
 P = lambda r: S/r
 cases = [
  ("dag", 'crates/worth-ptree/Cargo.toml', '[dependencies]\n', '[dependencies]\nworth-value.workspace = true\n', 'not an allowed dependency'),
+ ("exec value", 'crates/worth-exec/Cargo.toml', '[dev-dependencies]\n', '[dependencies]\nworth-value.workspace = true\n\n[dev-dependencies]\n', 'not an allowed dependency'),
  ("serde cargo", 'crates/worth-exec/Cargo.toml', '[dev-dependencies]', '[dependencies]\nserde = "1"\n[dev-dependencies]', 'serde (serde) is banned'),
  ("serde derive", 'crates/worth-exec/src/error.rs', '#[derive(', '#[derive(Deserialize, ', 'serde is banned'),
  ("serde_json", 'crates/worth-id/src/stamp.rs', '\nuse ', '\nuse serde_json::Value;\nuse ', 'serde_json'),
@@ -80,4 +81,26 @@ for label, rel, old, new, expect in cases:
     fails += not hit
     print(('KILLED ' if hit else 'SURVIVED ') + label + ('' if hit else '\n' + out[-600:]))
 assert ' 0 errors' in run()
+
+# Blast radius follows declared dependencies: once worth-exec also declares
+# worth-id, every package depends on worth-id and its blast is the whole core.
+exec_manifest = P('crates/worth-exec/Cargo.toml'); text = exec_manifest.read_text()
+exec_manifest.write_text(text.replace('[dev-dependencies]\n', '[dependencies]\nworth-id.workspace = true\n\n[dev-dependencies]\n', 1))
+radius = subprocess.run([sys.executable, str(S/'tools/v2_guard.py'), '--blast-radius'], capture_output=True, text=True).stdout
+exec_manifest.write_text(text)
+total = int(radius.split(' core packages, ')[1].split(' prod LOC')[0])
+row = next(line for line in radius.splitlines() if line.startswith('| worth-id |'))
+blast_hit = int(row.split('|')[4].strip().replace(',', '')) == total and 'critical path (LOC):' in radius
+fails += not blast_hit
+print(('KILLED ' if blast_hit else 'SURVIVED ') + 'blast radius' + ('' if blast_hit else '\n' + radius[-600:]))
+# A cyclic manifest is reported, not a recursion crash.
+id_manifest = P('crates/worth-id/Cargo.toml'); id_text = id_manifest.read_text()
+exec_manifest.write_text(text.replace('[dev-dependencies]\n', '[dependencies]\nworth-id.workspace = true\n\n[dev-dependencies]\n', 1))
+id_manifest.write_text(id_text.replace('[lints]', '[dependencies]\nworth-exec.workspace = true\n\n[lints]', 1) if '[dependencies]' not in id_text
+                       else id_text.replace('[dependencies]\n', '[dependencies]\nworth-exec.workspace = true\n', 1))
+cyclic = subprocess.run([sys.executable, str(S/'tools/v2_guard.py'), '--blast-radius'], capture_output=True, text=True)
+exec_manifest.write_text(text); id_manifest.write_text(id_text)
+cycle_hit = 'dependency cycle through' in cyclic.stdout and 'Traceback' not in cyclic.stderr and cyclic.returncode == 1
+fails += not cycle_hit
+print(('KILLED ' if cycle_hit else 'SURVIVED ') + 'blast radius cycle' + ('' if cycle_hit else '\n' + (cyclic.stdout + cyclic.stderr)[-600:]))
 print('survivors:', fails); sys.exit(1 if fails else 0)
