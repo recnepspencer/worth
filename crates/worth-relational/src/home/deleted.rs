@@ -12,12 +12,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId};
 
-use crate::constraints::{all_edges, directory_key, locate, out_key, Edge, Placement};
+use crate::constraints::{all_edges, directory_key, locate, stands, Edge};
 use crate::git::{
     held_by, settle_dead_name, ConflictKind, MergeConflict, MergeSides, Resolutions, Side,
 };
 use crate::naming::{is_lineage_row, NameHolder, Record, RelationEdge};
-use crate::rows::{Draft, RowKey, Scope, SystemCluster, PRESENCE, RESERVED_CLUSTERS};
+use crate::rows::{DirectoryRow, Draft, RowKey, Scope, SystemCluster, PRESENCE, RESERVED_CLUSTERS};
 use crate::Error;
 use worth_value::PersistentNameId;
 
@@ -81,7 +81,7 @@ impl Deletions<'_> {
                 .chain([self.sides.target, self.sides.source])
             {
                 if let Some(row) = side.get(&directory_key(entity))? {
-                    clusters.insert(Placement::decode(row.cell())?.cluster);
+                    clusters.insert(DirectoryRow::decode(row.cell())?.cluster);
                 }
             }
             let mut left = Vec::new();
@@ -93,7 +93,7 @@ impl Deletions<'_> {
                 rows.scan(&range, |key, _| left.push(*key))?;
             }
             for key in left {
-                let edge = Edge::from_out_row(&key).or_else(|| Edge::from_in_row(&key));
+                let edge = Edge::from_row(&key);
                 if let Some(edge) = edge {
                     if !edges.insert(edge) {
                         continue;
@@ -124,7 +124,7 @@ impl Deletions<'_> {
                 continue;
             };
             let record = Record::decode(&cell)?;
-            if record.live && !holds(rows, record.holder)? {
+            if record.live && !stands(rows, record.holder)? {
                 self.name(rows, record.name, &mut found)?;
             }
         }
@@ -132,11 +132,11 @@ impl Deletions<'_> {
         // holds, found through its holder index: a replayed removal carries
         // no lineage row of the name the branch gave the edge since.
         for key in keys {
-            let Some(edge) = Edge::from_out_row(key).or_else(|| Edge::from_in_row(key)) else {
+            let Some(edge) = Edge::from_row(key) else {
                 continue;
             };
             let holder = NameHolder::Relation(RelationEdge::new(edge.kind, edge.from, edge.to));
-            if !holds(rows, holder)? {
+            if !stands(rows, holder)? {
                 self.holder(rows, holder, &mut found)?;
             }
         }
@@ -184,21 +184,6 @@ impl Deletions<'_> {
         }
         Ok(())
     }
-}
-
-/// Whether `holder` still stands on the merged rows: a placed entity, or
-/// an edge whose row and both endpoints remain.
-fn holds(rows: &mut Draft, holder: NameHolder) -> Result<bool, Error> {
-    Ok(match holder {
-        NameHolder::Entity(entity) => locate(rows, entity)?.is_some(),
-        NameHolder::Relation(edge) => {
-            rows.get(&out_key(edge.from(), edge.relation(), edge.to()))?
-                .is_some()
-                && locate(rows, edge.from())?.is_some()
-                && locate(rows, edge.to())?.is_some()
-        }
-        NameHolder::Group => true,
-    })
 }
 
 /// The entities a row belongs to: an application or directory row's

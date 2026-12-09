@@ -9,8 +9,8 @@ use worth_id::{EntityId, SchemaAspectId, Stamp};
 use worth_value::{encode_column, Value};
 
 use super::tx::Tx;
-use crate::constraints::{aspect_key, directory_key, Placement};
-use crate::rows::{RowKey, Scope};
+use crate::constraints::{aspect_key, directory_key};
+use crate::rows::{DirectoryRow, RowKey, Scope};
 use crate::Error;
 
 /// One stated precondition.
@@ -83,10 +83,10 @@ impl Tx {
         Ok(())
     }
 
-    fn committed_placement(&mut self, entity: EntityId) -> Result<Option<Placement>, Error> {
+    fn committed_placement(&mut self, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
         self.rows
             .get_committed(&directory_key(entity))?
-            .map(|cell| Placement::decode(&cell))
+            .map(|cell| DirectoryRow::decode(&cell))
             .transpose()
     }
 

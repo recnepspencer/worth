@@ -262,18 +262,6 @@ pub(crate) fn holder_key(holder: NameHolder) -> Option<RowKey> {
     }
 }
 
-/// The name a holder-index row points at.
-pub(crate) fn held_name(cell: &Cell) -> Result<PersistentNameId, Error> {
-    match &**cell {
-        [Value::Name(name)] => Ok(*name),
-        _ => Err(Error::Corrupt("holder index row")),
-    }
-}
-
-pub(crate) fn holder_cell(name: PersistentNameId) -> Cell {
-    cell(vec![Value::Name(name)])
-}
-
 /// Whether `key` holds a lineage record.
 pub(crate) fn is_lineage_row(key: &RowKey) -> bool {
     key.scope() == Scope::Branch && key.cluster() == SystemCluster::Names.id()

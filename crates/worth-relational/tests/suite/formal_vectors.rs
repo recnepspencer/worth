@@ -87,7 +87,7 @@ fn the_writer_fence_matches_the_lean_commit_exactness_vector() {
 /// The Lean `sample` batch, written with its operations at `layout`
 /// (`layout[i]` is the sample operation written at position `i`). The
 /// model's creates differ by discriminator, as the grammar's births do;
-/// every output is held by its own entity.
+/// every output is held by its own entity, placed on MAIN by `holders`.
 fn sample(layout: &[usize]) -> NamingBatch<OfEntity> {
     let at = |sample_op: usize| layout.iter().position(|op| *op == sample_op).unwrap();
     let minted = |op, part| NameInput::Minted { op: at(op), part };
@@ -114,6 +114,18 @@ fn sample(layout: &[usize]) -> NamingBatch<OfEntity> {
         };
     }
     batch
+}
+
+/// Places every entity `sample` names as a holder: a live name may only
+/// sit on a holder that stands.
+fn holders(home: &Home) {
+    home.act(MAIN, |tx| {
+        for slot in [1, 2, 3, 4, 5, 10, 11, 12] {
+            tx.insert(EntityId::new(NODE, slot, 0), 0, SCOPE)?;
+        }
+        Ok(())
+    })
+    .unwrap();
 }
 
 /// Runs the sample batch written at `layout` on `branch`; returns each
@@ -155,6 +167,7 @@ fn minted(
 #[test]
 fn naming_lineage_matches_the_lean_persistent_naming_vector() {
     let home = home();
+    holders(&home);
     let forward = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
     let permuted = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
     let (names, parents) = minted(&home, forward, &[0, 1, 2, 3, 4, 5]);

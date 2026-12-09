@@ -7,61 +7,38 @@
 
 use std::ops::RangeInclusive;
 
-use worth_id::{EntityId, SchemaAspectId, ScopeKey};
-use worth_value::Value;
+use worth_id::{EntityId, SchemaAspectId};
 
-use crate::rows::{cell, Cell, Draft, RowKey, Scope, SystemCluster, PRESENCE};
+use crate::rows::{cell, DirectoryRow, Draft, RowKey, Scope, SystemCluster, PRESENCE};
 use crate::Error;
 
 /// The relation kind that records a branch row's reference to a global record.
 pub(crate) const RECORD_REFERENCE: u32 = u32::MAX;
 
-/// Where an entity lives.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Placement {
-    pub(crate) cluster: u64,
-    pub(crate) scope: ScopeKey,
-}
-
-impl Placement {
-    pub(crate) fn cell(self) -> Cell {
-        cell(vec![
-            Value::UInt(self.cluster),
-            Value::UInt(self.scope.get()),
-        ])
-    }
-
-    pub(crate) fn decode(cell: &Cell) -> Result<Self, Error> {
-        match **cell {
-            [Value::UInt(cluster), Value::UInt(scope)] => Ok(Self {
-                cluster,
-                scope: ScopeKey::new(scope),
-            }),
-            _ => Err(Error::Corrupt("entity directory row")),
-        }
-    }
-}
-
 pub(crate) fn directory_key(entity: EntityId) -> RowKey {
     RowKey::system(SystemCluster::Directory, entity, PRESENCE)
 }
 
-pub(crate) fn presence_key(placement: Placement, entity: EntityId) -> RowKey {
+pub(crate) fn presence_key(placement: DirectoryRow, entity: EntityId) -> RowKey {
     RowKey::new(Scope::Branch, placement.cluster, entity, PRESENCE)
 }
 
-pub(crate) fn aspect_key(placement: Placement, entity: EntityId, aspect: SchemaAspectId) -> RowKey {
+pub(crate) fn aspect_key(
+    placement: DirectoryRow,
+    entity: EntityId,
+    aspect: SchemaAspectId,
+) -> RowKey {
     RowKey::new(Scope::Branch, placement.cluster, entity, aspect)
 }
 
-pub(crate) fn locate(draft: &mut Draft, entity: EntityId) -> Result<Option<Placement>, Error> {
+pub(crate) fn locate(draft: &mut Draft, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
     draft
         .get(&directory_key(entity))?
-        .map(|cell| Placement::decode(&cell))
+        .map(|cell| DirectoryRow::decode(&cell))
         .transpose()
 }
 
-pub(crate) fn require(draft: &mut Draft, entity: EntityId) -> Result<Placement, Error> {
+pub(crate) fn require(draft: &mut Draft, entity: EntityId) -> Result<DirectoryRow, Error> {
     locate(draft, entity)?.ok_or(Error::UnknownEntity(entity))
 }
 
@@ -131,8 +108,13 @@ impl Edge {
         )
     }
 
+    /// The edge an edge row of either direction stores, if `key` is one.
+    pub(crate) fn from_row(key: &RowKey) -> Option<Self> {
+        Self::from_out_row(key).or_else(|| Self::from_in_row(key))
+    }
+
     /// The edge a reverse edge row stores, if `key` is one.
-    pub(crate) fn from_in_row(key: &RowKey) -> Option<Self> {
+    fn from_in_row(key: &RowKey) -> Option<Self> {
         (key.scope() == Scope::Branch && key.cluster() == SystemCluster::RelationIn.id()).then(
             || Self {
                 kind: key.aspect().get(),

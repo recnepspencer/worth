@@ -5,7 +5,7 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::{MissedTicks, Temporal, Tick, TickSpan};
 use worth_value::Value;
 
-use crate::rows::{cell, Cell, RowKey, Scope, SystemCluster};
+use crate::rows::{Cell, RowKey, ScheduleRow, Scope, SystemCluster};
 use crate::Error;
 
 /// A schedule: when the temporal combinator lets it, run action `action`.
@@ -103,36 +103,35 @@ fn temporal_from(fields: [u64; 3]) -> Result<Temporal, Error> {
 
 impl Definition {
     pub(crate) fn cell(&self) -> Cell {
-        let [tag, a, b] = temporal_fields(self.spec.temporal);
-        let mut fields = vec![
-            Value::UInt(self.spec.action),
-            Value::UInt(self.generation),
-            Value::UInt(tag),
-            Value::UInt(a),
-            Value::UInt(b),
-        ];
-        fields.extend(self.actor.map(Value::Entity));
-        cell(fields)
+        let Self {
+            spec,
+            generation,
+            actor,
+        } = *self;
+        ScheduleRow {
+            action: spec.action,
+            generation,
+            temporal: temporal_fields(spec.temporal),
+            actor,
+        }
+        .cell()
     }
 
-    pub(crate) fn decode(id: EntityId, cell: &Cell) -> Result<Self, Error> {
-        let (fields, actor) = match **cell {
-            [ref fields @ .., Value::Entity(actor)] => (fields, Some(actor)),
-            ref fields => (fields, None),
-        };
-        match *fields {
-            [Value::UInt(action), Value::UInt(generation), Value::UInt(tag), Value::UInt(a), Value::UInt(b)] => {
-                Ok(Self {
-                    spec: ScheduleSpec {
-                        id,
-                        temporal: temporal_from([tag, a, b])?,
-                        action,
-                    },
-                    generation,
-                    actor,
-                })
-            }
-            _ => Err(Error::Corrupt("schedule definition")),
-        }
+    pub(crate) fn decode(id: EntityId, fields: &[Value]) -> Result<Self, Error> {
+        let ScheduleRow {
+            action,
+            generation,
+            temporal,
+            actor,
+        } = ScheduleRow::decode(fields)?;
+        Ok(Self {
+            spec: ScheduleSpec {
+                id,
+                temporal: temporal_from(temporal)?,
+                action,
+            },
+            generation,
+            actor,
+        })
     }
 }

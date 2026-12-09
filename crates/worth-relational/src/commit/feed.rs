@@ -2,9 +2,9 @@
 
 use worth_id::ScopeKey;
 
-use crate::constraints::{directory_key, Placement};
+use crate::constraints::directory_key;
 use crate::indexes::{IndexSet, IndexedChange};
-use crate::rows::{RowChange, RowSpace};
+use crate::rows::{DirectoryRow, RowChange, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -17,7 +17,7 @@ fn scope_of(rows: (&RowSpace, &RowSpace), change: &RowChange) -> Result<ScopeKey
         None => rows.0.get(&key)?,
     };
     match found {
-        Some(row) => Ok(Placement::decode(row.cell())?.scope),
+        Some(row) => Ok(DirectoryRow::decode(row.cell())?.scope),
         None => Ok(ScopeKey::new(0)),
     }
 }
@@ -36,7 +36,7 @@ pub(crate) fn feed_indexes(
         }
         watched.push(IndexedChange {
             key: &change.key,
-            before: change.before.as_ref().map(|row| &row.cell()[..]),
+            before: change.before.as_ref().map(|row| row.cell().as_ref()),
             after: change.after.as_deref(),
             scope: scope_of(rows, change)?,
         });

@@ -157,6 +157,13 @@ pub enum Error {
     /// The name was never born on this branch (or is of another kind, or
     /// names nothing the reader may see).
     UnknownName(PersistentNameId),
+    /// A commit would leave `what` referring to something the branch no
+    /// longer has, at `entity`: a row of an unplaced entity, a half edge,
+    /// or a live name on a holder that is gone.
+    DanglingReference {
+        entity: EntityId,
+        what: &'static str,
+    },
     /// A durable image failed to decode.
     Corrupt(&'static str),
     /// A derived output producer refused.
@@ -226,6 +233,7 @@ impl fmt::Display for Error {
             Self::LineagePostureMismatch { identity } => write!(f, "the posture declared for name {identity:?} does not match what the commit did to its holders"),
             Self::InvalidMergeKeeper { keeper } => write!(f, "merge keeper {keeper:?} is not one of the merged names"),
             Self::UnknownName(name) => write!(f, "name {name:?} was never born on this branch"),
+            Self::DanglingReference { entity, what } => write!(f, "referential integrity refused the commit: it would leave {what} at {entity}"),
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
             Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
             Self::ExpectationFailed { entity } => write!(f, "a precondition on {entity:?} no longer holds; re-read and retry"),

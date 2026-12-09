@@ -1,6 +1,7 @@
 //! Tier-2 courts of worth-relational.
 
 mod suite {
+    mod checkpointed_derived_parts;
     mod close_under_publication;
     mod commit_pipeline;
     mod concurrent_branches;
@@ -33,6 +34,7 @@ mod suite {
     mod process_kill_and_reopen;
     mod reconcile_and_memo;
     mod recovered_sharing;
+    mod referential_integrity;
     mod relational_signal_vectors;
     mod security_plane;
     mod soundness_traps_on_commits;

@@ -10,11 +10,13 @@ use std::sync::Mutex;
 
 use sha2::{Digest, Sha256};
 use worth_id::{BranchId, EntityId, SchemaAspectId, Stamp, TableId};
-use worth_value::{InlineBytes, Timestamp, Value};
+use worth_value::{Timestamp, Value};
 
 use super::{key_entities, CommitOutcome, Home, Receipt};
 use crate::commit::{expectation_digest, Expectation, RootDelta, Tx};
-use crate::rows::{cell, LoggedWrite, RowKey, Scope, SystemCluster, PRESENCE};
+use crate::rows::{
+    KeyedReceiptRow, LoggedWrite, RetentionRow, RowKey, Scope, SystemCluster, PRESENCE,
+};
 use crate::{ConflictReason, Error};
 
 /// How many times a run whose read set moved is re-run before the fence
@@ -160,10 +162,6 @@ fn watermark_key() -> RowKey {
     )
 }
 
-fn bytes(value: &[u8; 32]) -> Value {
-    Value::Bytes(InlineBytes::from_array(value))
-}
-
 /// The digest a receipt binds: the principal, the caller's request digest
 /// and every precondition the run states.
 fn bound(run: &KeyedRun) -> Result<[u8; 32], Error> {
@@ -177,10 +175,23 @@ fn bound(run: &KeyedRun) -> Result<[u8; 32], Error> {
         .into())
 }
 
+/// The retention watermark a watermark row holds; an unreadable one is
+/// no watermark.
 fn watermark_of(fields: Option<&[Value]>) -> Option<Timestamp> {
-    match fields {
-        Some([Value::Timestamp(at)]) => Some(*at),
-        _ => None,
+    let RetentionRow { watermark } = RetentionRow::decode(fields?).ok()?;
+    Some(watermark)
+}
+
+/// Whether a receipt row was issued before `mark`; an unreadable receipt
+/// is never retired, so it keeps answering its key as a conflict.
+fn issued_before(fields: &[Value], mark: Timestamp) -> bool {
+    match KeyedReceiptRow::decode(fields) {
+        Ok(KeyedReceiptRow {
+            principal: _,
+            bound: _,
+            issued,
+        }) => issued < mark,
+        Err(_) => false,
     }
 }
 
@@ -218,14 +229,16 @@ impl Home {
             let digest = bound(&run)?;
             if let Some(fields) = tx.home.get(&key)? {
                 let stamp = tx.home.base().get(&key)?.map(|row| row.stamp());
-                return Ok(match (&fields[..], stamp) {
-                    ([Value::Entity(by), found, Value::Timestamp(issued)], Some(stamp))
-                        if *by == run.principal && *found == bytes(&digest) =>
-                    {
-                        KeyedOutcome::Replayed {
-                            stamp,
-                            issued: *issued,
-                        }
+                return Ok(match (KeyedReceiptRow::decode(&fields), stamp) {
+                    (
+                        Ok(KeyedReceiptRow {
+                            principal,
+                            bound,
+                            issued,
+                        }),
+                        Some(stamp),
+                    ) if principal == run.principal && bound == digest => {
+                        KeyedOutcome::Replayed { stamp, issued }
                     }
                     _ => KeyedOutcome::Conflict,
                 });
@@ -236,12 +249,12 @@ impl Home {
             }
             tx.expectations.extend(run.expectations.iter().cloned());
             action(&mut tx)?;
-            let fields = vec![
-                Value::Entity(run.principal),
-                bytes(&digest),
-                Value::Timestamp(run.issued),
-            ];
-            tx.home.put(key, cell(fields))?;
+            let receipt = KeyedReceiptRow {
+                principal: run.principal,
+                bound: digest,
+                issued: run.issued,
+            };
+            tx.home.put(key, receipt.cell())?;
             match self.commit(tx) {
                 CommitOutcome::Committed(receipt) => {
                     return Ok(KeyedOutcome::Executed((), receipt))
@@ -261,7 +274,7 @@ impl Home {
     pub fn idempotency_retention_watermark(&self) -> Result<Option<Timestamp>, Error> {
         let root = self.root()?;
         let row = root.home_rows.get(&watermark_key())?;
-        Ok(watermark_of(row.as_ref().map(|row| &row.cell()[..])))
+        Ok(watermark_of(row.as_ref().map(|row| row.cell().as_ref())))
     }
 
     /// Retires every keyed receipt issued before `before` and raises the
@@ -274,18 +287,16 @@ impl Home {
                 root.home_rows
                     .get(&watermark_key())?
                     .as_ref()
-                    .map(|row| &row.cell()[..]),
+                    .map(|row| row.cell().as_ref()),
             );
             let mark = mark.map_or(before, |mark| mark.max(before));
             let mut writes = vec![LoggedWrite::authored(
                 watermark_key(),
-                Some(cell(vec![Value::Timestamp(mark)])),
+                Some(RetentionRow { watermark: mark }.cell()),
             )];
             let range = RowKey::cluster_range(Scope::Home, SystemCluster::KeyedRuns.id());
             root.home_rows.scan(&range, |key, row| {
-                if key.aspect() == PRESENCE
-                    && matches!(row.cell().get(2), Some(Value::Timestamp(at)) if at < &mark)
-                {
+                if key.aspect() == PRESENCE && issued_before(row.cell(), mark) {
                     writes.push(LoggedWrite::authored(*key, None));
                 }
             })?;

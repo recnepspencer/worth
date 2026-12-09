@@ -2,13 +2,12 @@
 //! Live commits and recovery replay apply the same records through the same
 //! code, so a reopened home is the home that was written.
 
-use crate::constraints::{protection_flags, protection_of_flags};
 use worth_id::{BranchId, CommitId};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
 use crate::effects::{EffectIntent, EffectPayload};
 use crate::git::{CommitKind, DurabilityPolicy, Sharing};
-use crate::rows::LoggedWrite;
+use crate::rows::{BranchSharingRow, LoggedWrite};
 
 /// How a commit moves its branch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -115,25 +114,15 @@ pub(crate) fn kind_of(tag: u8) -> Result<CommitKind, Error> {
 pub(crate) fn sharing_fields(sharing: Sharing) -> (u8, u8) {
     match sharing {
         Sharing::Private => (0, 0),
-        Sharing::Shared(protection) => {
-            let flags = protection_flags(protection);
-            let bits = (0..flags.len()).fold(0u8, |bits, at| bits | u8::from(flags[at]) << at);
-            (1, bits)
-        }
+        Sharing::Shared(protection) => (1, BranchSharingRow::of(protection).bits()),
     }
 }
 
 pub(crate) fn sharing_of(tag: u8, bits: u8) -> Result<Sharing, Error> {
-    let mut flags = [false; 7];
-    if bits >> flags.len() != 0 {
-        return Err(bad("branch protection flags"));
-    }
-    for (at, flag) in flags.iter_mut().enumerate() {
-        *flag = bits >> at & 1 == 1;
-    }
+    let row = BranchSharingRow::from_bits(bits).ok_or_else(|| bad("branch protection flags"))?;
     Ok(match (tag, bits) {
         (0, 0) => Sharing::Private,
-        (1, _) => Sharing::Shared(protection_of_flags(flags)),
+        (1, _) => Sharing::Shared(row.protection()),
         _ => return Err(bad("branch sharing")),
     })
 }

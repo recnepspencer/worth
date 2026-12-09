@@ -104,9 +104,8 @@ impl Tx {
         }
         let mut edges = Vec::new();
         for range in all_edges(entity) {
-            self.rows.scan(&range, |key, _| {
-                edges.extend(Edge::from_out_row(key).or_else(|| Edge::from_in_row(key)))
-            })?;
+            self.rows
+                .scan(&range, |key, _| edges.extend(Edge::from_row(key)))?;
         }
         for edge in edges {
             self.orphan_edge(edge.kind, edge.from, edge.to)?;
