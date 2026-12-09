@@ -1,0 +1,26 @@
+[package]
+name = "worth-relational"
+description = "The centralized MVCC spine: one immutable DbRoot of branch, home and volatile rows, native graph laws, unified indexes, persistent naming, schedules, the home effect ledger, semantic git and privately minted read views."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-id.workspace = true
+worth-value.workspace = true
+worth-expr.workspace = true
+worth-ptree.workspace = true
+worth-exec.workspace = true
+worth-merge.workspace = true
+worth-signal.workspace = true
+worth-store.workspace = true
+worth-authz.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

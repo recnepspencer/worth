@@ -1,0 +1,143 @@
+//! History through a view: which commits changed a row, and what changed
+//! between two commits — both only as far as the audience may see.
+
+use std::collections::BTreeSet;
+
+use worth_authz::{DisclosedRow, RowRef};
+use worth_id::{CommitId, EntityId, SchemaAspectId};
+
+use super::ReadView;
+use crate::constraints::{aspect_key, directory_key, Placement};
+use crate::rows::{RowSpace, PRESENCE, RESERVED_CLUSTERS};
+use crate::Error;
+
+/// One visible aspect row that differs between two commits.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RowDiff {
+    pub entity: EntityId,
+    pub aspect: SchemaAspectId,
+    pub before: Option<DisclosedRow>,
+    pub after: Option<DisclosedRow>,
+}
+
+impl ReadView {
+    /// The commits on this view's first-parent history whose write changed
+    /// `aspect` of `entity` as the audience sees it, newest first, at most
+    /// `limit`. A write that changes only withheld fields is not listed.
+    pub fn why_changed(
+        &self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+        limit: usize,
+    ) -> Result<Vec<CommitId>, Error> {
+        if !self.exists(entity)? {
+            return Ok(Vec::new());
+        }
+        let Some(placement) = self.placement(entity)? else {
+            return Ok(Vec::new());
+        };
+        let key = aspect_key(placement, entity, aspect);
+        let (shape, reference) = (self.shape(aspect)?, RowRef::new(entity, placement.scope));
+        let mut found = Vec::new();
+        self.disclose(|disclosure| {
+            let projected = |rows: &RowSpace| -> Result<Option<DisclosedRow>, Error> {
+                Ok(rows
+                    .get(&key)?
+                    .map(|row| disclosure.project(reference, &shape, row.cell()))
+                    .transpose()?
+                    .flatten())
+            };
+            let mut node = Some(self.selected.clone());
+            while let Some(commit) = node.filter(|_| found.len() < limit) {
+                let parent = commit
+                    .parents
+                    .first()
+                    .map(|parent| self.root.commit(*parent))
+                    .transpose()?;
+                let wrote = commit
+                    .writes
+                    .load()?
+                    .binary_search_by(|write| write.key.cmp(&key))
+                    .is_ok();
+                if wrote {
+                    let before = match &parent {
+                        Some(parent) => projected(&parent.snapshot.rows)?,
+                        None => None,
+                    };
+                    if projected(&commit.snapshot.rows)? != before {
+                        found.push(commit.id);
+                    }
+                }
+                node = parent;
+            }
+            Ok(())
+        })?;
+        Ok(found)
+    }
+
+    /// The aspect rows whose disclosed projection differs from commit `from`
+    /// to this view's commit; a change to withheld fields only is not one.
+    /// `from` must be in this view's branch history, or it is refused as
+    /// an unknown commit.
+    pub fn diff_from(&self, from: CommitId) -> Result<Vec<RowDiff>, Error> {
+        let from_node = self.root.branch_commit(self.branch, from)?;
+        let old = &from_node.snapshot.rows;
+        let new = self.rows();
+        let mut keys = BTreeSet::new();
+        for (head, below) in [(self.selected.id, from), (from, self.selected.id)] {
+            for node in self.root.graph.exclusive(head, below)? {
+                keys.extend(
+                    node.writes
+                        .load()?
+                        .iter()
+                        .map(|write| write.key)
+                        .filter(|key| {
+                            key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE
+                        }),
+                );
+            }
+        }
+        let placement = |rows: &RowSpace, entity| {
+            rows.get(&directory_key(entity))?
+                .map(|row| Placement::decode(row.cell()))
+                .transpose()
+        };
+        let mut diffs = Vec::new();
+        self.disclose(|disclosure| {
+            for key in keys {
+                let (before, after) = (old.get(&key)?, new.get(&key)?);
+                if before.as_ref().map(|row| row.cell()) == after.as_ref().map(|row| row.cell()) {
+                    continue;
+                }
+                let entity = key.entity();
+                let Some(scope) = placement(new, entity)?
+                    .or(placement(old, entity)?)
+                    .map(|found| found.scope)
+                else {
+                    continue;
+                };
+                let shape = self.shape(key.aspect())?;
+                let reference = RowRef::new(entity, scope);
+                let before = before
+                    .map(|row| disclosure.project(reference, &shape, row.cell()))
+                    .transpose()?
+                    .flatten();
+                let after = after
+                    .map(|row| disclosure.project(reference, &shape, row.cell()))
+                    .transpose()?
+                    .flatten();
+                if before != after {
+                    diffs.push(RowDiff {
+                        entity,
+                        aspect: key.aspect(),
+                        before,
+                        after,
+                    });
+                }
+            }
+            Ok(())
+        })?;
+        Ok(diffs)
+    }
+}

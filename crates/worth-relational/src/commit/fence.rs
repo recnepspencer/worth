@@ -1,0 +1,171 @@
+//! The writer fence. It never re-runs an action: a prepared commit whose
+//! branch has not moved publishes its sealed head as is, and one whose
+//! branch moved is admitted only if the verified kernel proves every read it
+//! made still holds, in which case the same delta is rebased onto the new
+//! head. Anything else is refused with a typed conflict and no effect.
+
+use sha2::{Digest, Sha256};
+use worth_id::{BranchId, CommitId, Stamp};
+use worth_value::encode_column;
+
+use super::record::{Advance, RootDelta};
+use super::root::DbRoot;
+use super::seal::Prepared;
+use crate::git::{BranchRef, Snapshot};
+use crate::kernel::{admit_commit, disjoint_deltas, Dependency, Verdict};
+use crate::rows::{RangeStamp, ReadCheck, ReadSet, RowKey, RowSpace};
+use crate::{ConflictReason, Error};
+
+fn word(stamp: Option<Stamp>) -> u128 {
+    stamp.map_or(0, |stamp| {
+        (u128::from(stamp.epoch().get()) << 64 | u128::from(stamp.seq().get())) + 1
+    })
+}
+
+fn dependency(check: ReadCheck) -> Dependency {
+    let range = |stamp: RangeStamp| (stamp.count, word(stamp.newest));
+    let (seen, now) = match check {
+        ReadCheck::Point { seen, now } => (
+            (u64::from(seen.is_some()), word(seen)),
+            (u64::from(now.is_some()), word(now)),
+        ),
+        ReadCheck::Range { seen, now } => (range(seen), range(now)),
+    };
+    Dependency {
+        seen_count: seen.0,
+        seen_newest: seen.1,
+        now_count: now.0,
+        now_newest: now.1,
+    }
+}
+
+fn validate(reads: &ReadSet, current: &RowSpace, rewound: bool) -> Result<(), Error> {
+    let dependencies = reads
+        .checks(current)
+        .map(|check| check.map(dependency))
+        .collect::<Result<Vec<Dependency>, Error>>()?;
+    match admit_commit(&dependencies, rewound) {
+        Verdict::Admit => Ok(()),
+        Verdict::Rewound => Err(Error::Conflict(ConflictReason::Rewound)),
+        Verdict::Changed { .. } => Err(Error::Conflict(ConflictReason::ReadSetChanged)),
+    }
+}
+
+/// The strictly ascending ranks of `keys`.
+fn ranks<'a>(keys: impl Iterator<Item = &'a RowKey>) -> Result<Vec<u64>, Error> {
+    let mut ranks = Vec::new();
+    for key in keys {
+        let digest = Sha256::digest(encode_column(key)?.as_bytes());
+        ranks.push(u64::from_le_bytes(
+            digest[..8]
+                .try_into()
+                .map_err(|_| Error::Corrupt("digest"))?,
+        ));
+    }
+    ranks.sort_unstable();
+    ranks.dedup();
+    Ok(ranks)
+}
+
+/// Whether the commits that moved the branch since `seen` wrote a key this
+/// delta writes: the conflict is then write-write, not a stale read.
+fn overlaps(
+    now: &DbRoot,
+    delta: &RootDelta,
+    seen: CommitId,
+    head: CommitId,
+) -> Result<bool, Error> {
+    let RootDelta::Commit(record) = delta else {
+        return Ok(false);
+    };
+    let ours = ranks(record.writes.iter().map(|write| &write.key))?;
+    let mut moved = Vec::new();
+    for node in now.graph.exclusive(head, seen)? {
+        moved.push(node.writes.load()?);
+    }
+    let theirs = ranks(
+        moved
+            .iter()
+            .flat_map(|writes| writes.iter().map(|write| &write.key)),
+    )?;
+    Ok(!disjoint_deltas(&ours, &theirs))
+}
+
+/// Whether the branch reads of a home-only delta still hold on `now`.
+fn branch_reads_hold(
+    now: &DbRoot,
+    branch: BranchId,
+    seen: &BranchRef,
+    reads: &ReadSet,
+) -> Result<(), Error> {
+    let current = now
+        .branches
+        .get(&branch)
+        .ok_or(Error::Conflict(ConflictReason::BranchGone))?;
+    if current.movement_generation == seen.movement_generation {
+        return Ok(());
+    }
+    validate(
+        reads,
+        &now.graph.get(current.head)?.snapshot.rows,
+        current.rewinds != seen.rewinds,
+    )
+}
+
+/// The delta to publish on `now`, with the sealed head when it is still
+/// valid (`None`: the apply rebuilds the head from the delta).
+pub(crate) fn admit(
+    now: &DbRoot,
+    prepared: Prepared,
+) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error> {
+    let Some(delta) = prepared.delta else {
+        return Ok(None);
+    };
+    validate(&prepared.home_reads, &now.home_rows, false)?;
+    // A home-only delta (records, effects) still rests on every branch row
+    // its action read: an effect enqueued for a row since rewritten, undone
+    // or deleted must not publish.
+    if let Some((gesture, adopted)) = prepared.adopts {
+        let open = now
+            .branches
+            .get(&prepared.branch)
+            .and_then(|parent| parent.gesture);
+        let head = now.branches.get(&gesture).map(|reference| reference.head);
+        if open != Some(gesture) || head != Some(adopted) {
+            return Err(Error::HeadMoved { branch: gesture });
+        }
+    }
+    let RootDelta::Commit(record) = &delta else {
+        if !prepared.reads.is_empty() {
+            branch_reads_hold(now, prepared.branch, &prepared.seen, &prepared.reads)?;
+        }
+        return Ok(Some((delta, None)));
+    };
+    let current = now
+        .branches
+        .get(&prepared.branch)
+        .ok_or(Error::Conflict(ConflictReason::BranchGone))?;
+    if current.movement_generation == prepared.seen.movement_generation {
+        return Ok(Some((delta, prepared.snapshot)));
+    }
+    // A merge was planned against one target head; it never rebases.
+    if record.advance == Advance::Merge {
+        return Err(Error::HeadMoved {
+            branch: prepared.branch,
+        });
+    }
+    let head = now.graph.get(current.head)?;
+    match validate(
+        &prepared.reads,
+        &head.snapshot.rows,
+        current.rewinds != prepared.seen.rewinds,
+    ) {
+        Err(Error::Conflict(ConflictReason::ReadSetChanged))
+            if overlaps(now, &delta, prepared.seen.head, current.head)? =>
+        {
+            Err(Error::Conflict(ConflictReason::WriteWrite))
+        }
+        Err(refused) => Err(refused),
+        Ok(()) => Ok(Some((delta, None))),
+    }
+}

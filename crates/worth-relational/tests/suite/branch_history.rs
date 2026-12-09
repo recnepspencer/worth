@@ -1,0 +1,246 @@
+//! Undo and redo by group, merges (automatic, conflicting, resolved,
+//! fast-forward), cherry-picks, reverts, re-applied merges, gestures, tags
+//! and compare-and-set program transitions.
+
+use worth_id::EntityId;
+use worth_relational::{
+    CommitKind, ConflictKind, DurabilityPolicy, Error, MergeOptions, Resolutions, Side, MAIN,
+};
+use worth_value::Value;
+
+use super::fixture::{home, label, labelled, text, LABEL, SCORE};
+
+fn rank(
+    home: &worth_relational::Home,
+    branch: worth_id::BranchId,
+    node: EntityId,
+) -> Option<Value> {
+    home.begin(branch)
+        .unwrap()
+        .get(node, LABEL)
+        .unwrap()
+        .map(|fields| fields[1].clone())
+}
+
+fn set_rank(home: &worth_relational::Home, branch: worth_id::BranchId, node: EntityId, rank: i64) {
+    home.act(branch, |tx| {
+        tx.put(node, LABEL, vec![text("n"), Value::Int(rank)])
+    })
+    .unwrap();
+}
+
+#[test]
+fn undo_rewinds_a_whole_group_and_redo_replays_it() {
+    let home = home();
+    let node = labelled(&home, "n", 1);
+    for rank in [2, 3] {
+        let mut tx = home.begin(MAIN).unwrap();
+        tx.set_undo_group(7);
+        tx.put(node, LABEL, vec![text("n"), Value::Int(rank)])
+            .unwrap();
+        home.commit(tx).into_result().unwrap();
+    }
+    home.undo(MAIN).unwrap();
+    assert_eq!(rank(&home, MAIN, node), Some(Value::Int(1)));
+    home.redo(MAIN).unwrap();
+    assert_eq!(rank(&home, MAIN, node), Some(Value::Int(3)));
+    assert!(matches!(home.redo(MAIN), Err(Error::NothingToRedo)));
+}
+
+#[test]
+fn a_new_commit_after_undo_discards_the_redo_tip() {
+    let home = home();
+    let node = labelled(&home, "n", 1);
+    set_rank(&home, MAIN, node, 2);
+    home.undo(MAIN).unwrap();
+    set_rank(&home, MAIN, node, 9);
+    assert_eq!(home.branch(MAIN).unwrap().redo_tip(), None);
+}
+
+#[test]
+fn disjoint_changes_on_two_branches_merge_automatically() {
+    let home = home();
+    let (a, b) = (labelled(&home, "a", 1), labelled(&home, "b", 1));
+    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    home.act(MAIN, |tx| tx.put(a, LABEL, vec![text("a"), Value::Int(5)]))
+        .unwrap();
+    home.act(fork, |tx| tx.put(b, LABEL, vec![text("b"), Value::Int(6)]))
+        .unwrap();
+    let receipt = home
+        .merge_branch(MAIN, fork, &MergeOptions::default())
+        .unwrap();
+    assert!(receipt.changed());
+    assert_eq!(rank(&home, MAIN, a), Some(Value::Int(5)));
+    assert_eq!(rank(&home, MAIN, b), Some(Value::Int(6)));
+}
+
+#[test]
+fn concurrent_edits_of_one_row_surface_a_conflict_until_resolved() {
+    let home = home();
+    let node = labelled(&home, "n", 1);
+    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    set_rank(&home, MAIN, node, 2);
+    set_rank(&home, fork, node, 3);
+    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    assert_eq!(preview.conflicts.len(), 1);
+    assert_eq!(preview.conflicts[0].kind(), ConflictKind::BothModified);
+    assert!(matches!(
+        home.merge_branch(MAIN, fork, &MergeOptions::default()),
+        Err(Error::MergeConflicts { conflicts: 1 })
+    ));
+    let mut resolutions = Resolutions::new();
+    resolutions.choose(&preview.conflicts[0], Side::Source);
+    let resolved = home.preview_merge(MAIN, fork, &resolutions).unwrap();
+    let options = MergeOptions {
+        resolutions,
+        expected: Some(resolved.digest),
+        ..MergeOptions::default()
+    };
+    home.merge_branch(MAIN, fork, &options).unwrap();
+    assert_eq!(rank(&home, MAIN, node), Some(Value::Int(3)));
+}
+
+#[test]
+fn a_merge_whose_plan_changed_since_preview_is_refused() {
+    let home = home();
+    let node = labelled(&home, "n", 1);
+    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    set_rank(&home, fork, node, 3);
+    set_rank(&home, MAIN, node, 4);
+    let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
+    set_rank(&home, fork, node, 5);
+    let options = MergeOptions {
+        expected: Some(preview.digest),
+        ..MergeOptions::default()
+    };
+    assert!(matches!(
+        home.merge_branch(MAIN, fork, &options),
+        Err(Error::MergePlanChanged)
+    ));
+}
+
+#[test]
+fn counter_aspects_merge_by_adding_both_sides() {
+    let home = home();
+    let node = home
+        .act(MAIN, |tx| {
+            let node = label(tx, "c", 1);
+            tx.put(node, SCORE, vec![Value::Int(10)])?;
+            Ok(node)
+        })
+        .unwrap()
+        .0;
+    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    home.act(MAIN, |tx| tx.put(node, SCORE, vec![Value::Int(13)]))
+        .unwrap();
+    home.act(fork, |tx| tx.put(node, SCORE, vec![Value::Int(15)]))
+        .unwrap();
+    home.merge_branch(MAIN, fork, &MergeOptions::default())
+        .unwrap();
+    assert_eq!(
+        home.begin(MAIN).unwrap().get(node, SCORE).unwrap(),
+        Some(vec![Value::Int(18)])
+    );
+}
+
+#[test]
+fn a_branch_behind_its_source_fast_forwards() {
+    let home = home();
+    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    labelled_on(&home, fork, "ahead");
+    let receipt = home
+        .merge_branch(MAIN, fork, &MergeOptions::default())
+        .unwrap();
+    assert_eq!(
+        home.branch(MAIN).unwrap().head(),
+        home.branch(fork).unwrap().head()
+    );
+    assert_eq!(receipt.commit(), Some(home.branch(fork).unwrap().head()));
+}
+
+fn labelled_on(home: &worth_relational::Home, branch: worth_id::BranchId, name: &str) -> EntityId {
+    home.act(branch, |tx| Ok(label(tx, name, 1))).unwrap().0
+}
+
+#[test]
+fn cherry_pick_and_revert_replay_one_commit_forward_and_back() {
+    let home = home();
+    let node = labelled(&home, "n", 1);
+    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    set_rank(&home, fork, node, 8);
+    let picked = home.branch(fork).unwrap().head();
+    home.cherry_pick(MAIN, picked).unwrap();
+    assert_eq!(rank(&home, MAIN, node), Some(Value::Int(8)));
+    let applied = home.branch(MAIN).unwrap().head();
+    home.revert_commit(MAIN, applied).unwrap();
+    assert_eq!(rank(&home, MAIN, node), Some(Value::Int(1)));
+}
+
+#[test]
+fn an_undone_merge_can_be_reapplied_as_a_merge() {
+    let home = home();
+    let node = labelled(&home, "n", 1);
+    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    set_rank(&home, fork, node, 4);
+    labelled_on(&home, MAIN, "diverge");
+    home.merge_branch(MAIN, fork, &MergeOptions::default())
+        .unwrap();
+    let merge = home.branch(MAIN).unwrap().head();
+    home.undo(MAIN).unwrap();
+    assert_eq!(rank(&home, MAIN, node), Some(Value::Int(1)));
+    home.reapply_undone_merge(MAIN, merge).unwrap();
+    assert_eq!(rank(&home, MAIN, node), Some(Value::Int(4)));
+}
+
+#[test]
+fn an_adopted_gesture_lands_as_one_commit_and_closes() {
+    let home = home();
+    let node = labelled(&home, "n", 1);
+    let gesture = home.begin_gesture(MAIN).unwrap();
+    assert!(matches!(
+        home.begin_gesture(MAIN),
+        Err(Error::GestureActive(_))
+    ));
+    for rank in [2, 3, 4] {
+        set_rank(&home, gesture, node, rank);
+    }
+    let before = home.branch(MAIN).unwrap().head();
+    home.adopt_gesture(gesture).unwrap();
+    assert_eq!(rank(&home, MAIN, node), Some(Value::Int(4)));
+    assert!(home.branch(gesture).is_err());
+    home.undo(MAIN).unwrap();
+    assert_eq!(home.branch(MAIN).unwrap().head(), before);
+}
+
+#[test]
+fn a_tag_moves_only_from_the_expected_commit() {
+    let home = home();
+    let tag = EntityId::new(worth_id::TableId::new(50), 1, 0);
+    let first = home.branch(MAIN).unwrap().head();
+    home.tag_frontier_expected(tag, None, first).unwrap();
+    labelled(&home, "next", 1);
+    let second = home.branch(MAIN).unwrap().head();
+    assert!(matches!(
+        home.tag_frontier_expected(tag, None, second),
+        Err(Error::TagMoved)
+    ));
+    home.tag_frontier_expected(tag, Some(first), second)
+        .unwrap();
+    assert_eq!(home.tag(tag).unwrap(), Some(second));
+}
+
+#[test]
+fn a_program_transition_refuses_when_the_head_moved() {
+    let home = home();
+    let mut tx = home.begin(MAIN).unwrap();
+    let expected = home.expected_head(MAIN).unwrap();
+    label(&mut tx, "program", 1);
+    labelled(&home, "meanwhile", 1);
+    let outcome = home.commit_expected(tx, expected, CommitKind::ProgramTransition);
+    assert!(matches!(
+        outcome.into_result(),
+        Err(Error::HeadMoved { .. })
+    ));
+    home.with_program_transition(MAIN, |tx| Ok(label(tx, "now", 1)))
+        .unwrap();
+}

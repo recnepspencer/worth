@@ -1,0 +1,18 @@
+//! The row space all three scopes share, the transient candidate a batch
+//! writes into, and their canonical encodings.
+
+mod candidate;
+mod cell;
+mod codec;
+mod draft;
+mod key;
+mod read;
+mod space;
+
+pub(crate) use cell::{branch_stamp, cell, Cell, RowVersion};
+pub(crate) use codec::LoggedWrite;
+pub(crate) use draft::{Draft, ReadCheck, ReadSet};
+pub use key::RESERVED_CLUSTERS;
+pub(crate) use key::{RowKey, Scope, SystemCluster, NO_ITEM, PRESENCE};
+pub(crate) use read::{Committed, RowRead};
+pub(crate) use space::{RangeStamp, RowChange, RowSpace};

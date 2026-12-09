@@ -1,0 +1,146 @@
+//! Sealing a transaction off the writer lock: required derived outputs are
+//! settled through a signal graph over the branch's row tree (in parallel,
+//! in a deterministic order), the laws are checked once more, and the
+//! delta, its candidate head and its read sets are frozen into a
+//! [`Prepared`] commit the fence admits without re-running the action.
+
+use std::collections::BTreeSet;
+
+use sha2::{Digest, Sha256};
+use worth_authz::{BranchAuthorization, RowRef, WriteRequest};
+use worth_exec::{CancellationToken, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_id::{BranchId, CommitId};
+use worth_store::BlobStore;
+use worth_value::BlobRef;
+
+use super::derive::settle_derived;
+use super::record::{Advance, CommitRecord, RootDelta};
+use super::tx::Tx;
+use crate::constraints::{directory_key, Placement};
+use crate::git::{BranchRef, Snapshot};
+use crate::rows::{LoggedWrite, ReadSet};
+use crate::Error;
+
+/// A sealed commit waiting for the fence.
+pub(crate) struct Prepared {
+    pub(crate) branch: BranchId,
+    pub(crate) seen: BranchRef,
+    /// `None` when the action changed nothing.
+    pub(crate) delta: Option<RootDelta>,
+    /// The candidate head, valid while the branch has not moved.
+    pub(crate) snapshot: Option<Snapshot>,
+    pub(crate) reads: ReadSet,
+    pub(crate) home_reads: ReadSet,
+    /// For a gesture adoption: the gesture and the head it adopted.
+    pub(crate) adopts: Option<(BranchId, CommitId)>,
+}
+
+/// How a merge or adoption advances the branch, set by the operation that
+/// built the transaction.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Advancing {
+    pub(crate) advance: Advance,
+    pub(crate) merge_source: Option<CommitId>,
+    /// For a gesture adoption: the gesture and the head it adopts, which
+    /// the fence requires to be still open and unmoved.
+    pub(crate) adopts: Option<(BranchId, CommitId)>,
+}
+
+pub(crate) fn seal(
+    mut tx: Tx,
+    policy: ExecutionRequestPolicy,
+    blobs: &BlobStore,
+) -> Result<Prepared, Error> {
+    tx.check()?;
+    let work = Work::new(
+        policy,
+        ExecutionBudget::new(None, None),
+        CancellationToken::never(),
+    );
+    if settle_derived(&mut tx, &work, blobs)? {
+        tx.check()?;
+    }
+    authorize(&mut tx)?;
+    let writes = logged(&tx.rows.changes()?);
+    let home = logged(&tx.home.changes()?);
+    let effects = std::mem::take(&mut tx.effects);
+    let commits = !writes.is_empty()
+        || tx.advancing.merge_source.is_some()
+        || tx.advancing.advance == Advance::GestureAdopt;
+    let snapshot = if commits {
+        Some(tx.candidate(tx.reference.clock + 1)?)
+    } else {
+        None
+    };
+    let delta = if commits {
+        Some(RootDelta::Commit(CommitRecord {
+            branch: tx.branch,
+            kind: tx.kind,
+            advance: tx.advancing.advance,
+            merge_source: tx.advancing.merge_source,
+            undo_group: tx.undo_group,
+            writes,
+            home,
+            effects,
+        }))
+    } else if !home.is_empty() || !effects.is_empty() {
+        Some(RootDelta::Home {
+            writes: home,
+            effects,
+        })
+    } else {
+        None
+    };
+    Ok(Prepared {
+        branch: tx.branch,
+        seen: tx.reference,
+        delta,
+        snapshot,
+        reads: tx.rows.reads().clone(),
+        home_reads: tx.home.reads().clone(),
+        adopts: tx.advancing.adopts,
+    })
+}
+
+/// Admits the actor's direct write to every entity row it changed. The
+/// facts are read through the tracked drafts, so a concurrent revocation
+/// of what admitted the write refuses it at the fence.
+fn authorize(tx: &mut Tx) -> Result<(), Error> {
+    let Some(actor) = tx.actor else { return Ok(()) };
+    let mut touched = BTreeSet::new();
+    for change in tx.rows.changes()? {
+        let entity = change.key.entity();
+        let key = directory_key(entity);
+        // An entity moved across partitions needs the write right in the
+        // one it leaves and the one it enters.
+        let committed = tx.rows.base().get(&key)?.map(|row| row.cell().clone());
+        for found in [committed, tx.rows.peek(&key)?].into_iter().flatten() {
+            touched.insert(RowRef::new(entity, Placement::decode(&found)?.scope));
+        }
+    }
+    let rows: Vec<RowRef> = touched.into_iter().collect();
+    let (policy, protection) = (tx.schema.policy().clone(), tx.reference.protection());
+    tx.with_facts(|facts| {
+        BranchAuthorization::all_from(policy)
+            .authorize_write(facts, &WriteRequest::new(actor, protection, &rows))
+            .map(|_| ())
+    })?
+    .map_err(Error::from)
+}
+
+fn logged(changes: &[crate::rows::RowChange]) -> Vec<LoggedWrite> {
+    changes
+        .iter()
+        .map(|change| LoggedWrite {
+            key: change.key,
+            after: change.after.clone(),
+        })
+        .collect()
+}
+
+/// Stores `bytes` and answers the reference a row holds for them.
+pub(crate) fn store_blob(blobs: &BlobStore, bytes: &[u8]) -> Result<BlobRef, Error> {
+    let id = blobs.put(bytes)?;
+    let content: [u8; 32] = Sha256::digest(bytes).into();
+    Ok(BlobRef::new(content, id.to_bytes(), bytes.len() as u64))
+}

@@ -1,0 +1,6 @@
+name = "indexed_disclosure"
+version = "0.1.0"
+defaultTargets = ["IndexedDisclosureEquivalence"]
+
+[[lean_lib]]
+name = "IndexedDisclosureEquivalence"

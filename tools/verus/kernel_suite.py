@@ -34,6 +34,7 @@ KERNELS: dict[str, tuple[str, int]] = {
     "ptree_plan": ("crates/worth-ptree/src/kernel/mod.rs", 33),
     "signal": ("crates/worth-signal/src/kernel/mod.rs", 29),
     "store": ("crates/worth-store/src/kernel/mod.rs", 55),
+    "relational": ("crates/worth-relational/src/kernel/mod.rs", 34),
 }
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
@@ -140,6 +141,22 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "if entry.active_reader_loans == 0 && entry.live_child_pins == 0 {", "if entry.live_child_pins == 0 {"),
     ("store: protecting pin forgotten", "store", "pin_table.rs",
      "if !matches!(self.entries[idx].state, PinLifecycleState::Expired) {", "if false {"),
+    ("relational: a changed newest stamp under an equal count admitted", "relational", "admission.rs",
+     "if d.seen_count != d.now_count || d.seen_newest != d.now_newest {", "if d.seen_count != d.now_count {"),
+    ("relational: a rewound branch admitted", "relational", "admission.rs",
+     "        if rewound {\n            return Verdict::Rewound;", "        if false {\n            return Verdict::Rewound;"),
+    ("relational: deltas sharing a key called disjoint", "relational", "admission.rs",
+     "        if left[l] == right[r] {\n            return false;", "        if left[l] == right[r] {\n            l += 1;"),
+    ("relational: owned child left behind by its deleted parent", "relational", "cascade.rs",
+     "EdgeRule::Owned => !deleted[edge.from] || deleted[edge.to],", "EdgeRule::Owned => true,"),
+    ("relational: blocked target deleted without its source", "relational", "cascade.rs",
+     "EdgeRule::Block => !deleted[edge.to] || deleted[edge.from],", "EdgeRule::Block => !deleted[edge.to],"),
+    ("relational: mint order lists a node twice", "relational", "mint_order.rs",
+     "if v >= n || position[v] != n {", "if v >= n {"),
+    ("relational: mint order places a target beside its source", "relational", "mint_order.rs",
+     "if position[v] >= position[targets[e]] {", "if position[v] > position[targets[e]] {"),
+    ("relational: mint order work exceeds V + E", "relational", "mint_order.rs",
+     "fuel += 1 + followed as u64;", "fuel += 2 + followed as u64;"),
 ]
 
 

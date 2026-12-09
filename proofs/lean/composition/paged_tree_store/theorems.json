@@ -1,0 +1,28 @@
+{
+  "imports": ["PagedTreeStoreRefinement"],
+  "theorems": [
+    {"name": "PagedTreeStoreRefinement.flush_prefix",
+     "type": "∀ (s : PagedTreeStoreRefinement.Store) (t : PagedTreeStoreRefinement.Tree), s <+: (PagedTreeStoreRefinement.flush s t).1"},
+    {"name": "PagedTreeStoreRefinement.flush_reaches",
+     "type": "∀ (s : PagedTreeStoreRefinement.Store) (t : PagedTreeStoreRefinement.Tree), ∀ c ∈ PagedTreeStoreRefinement.handles t, PagedTreeStoreRefinement.Reach (PagedTreeStoreRefinement.flush s t).1 (PagedTreeStoreRefinement.flush s t).2 c"},
+    {"name": "PagedTreeStoreRefinement.flush_closed",
+     "type": "∀ (s : PagedTreeStoreRefinement.Store) (t : PagedTreeStoreRefinement.Tree), PagedTreeStoreRefinement.WF s → PagedTreeStoreRefinement.Valid s t → PagedTreeStoreRefinement.WF (PagedTreeStoreRefinement.flush s t).1 ∧ (PagedTreeStoreRefinement.flush s t).2 < (PagedTreeStoreRefinement.flush s t).1.length"},
+    {"name": "PagedTreeStoreRefinement.reach_in_store",
+     "type": "∀ {s : PagedTreeStoreRefinement.Store}, PagedTreeStoreRefinement.WF s → ∀ {a b : Nat}, PagedTreeStoreRefinement.Reach s a b → a < s.length → b < s.length"},
+    {"name": "PagedTreeStoreRefinement.flush_persists_dirty",
+     "type": "∀ (s : PagedTreeStoreRefinement.Store) (t : PagedTreeStoreRefinement.Tree), (PagedTreeStoreRefinement.flush s t).1.length = s.length + PagedTreeStoreRefinement.resident t"},
+    {"name": "PagedTreeStoreRefinement.read_keeps_residency",
+     "type": "∀ (s : PagedTreeStoreRefinement.Store) (fuel : Nat) (t : PagedTreeStoreRefinement.Tree) (k : Nat) {v : Option Nat} {n : Nat} {t' : PagedTreeStoreRefinement.Tree}, PagedTreeStoreRefinement.getTree s fuel t k = some (v, n, t') → PagedTreeStoreRefinement.resident t' = PagedTreeStoreRefinement.resident t"},
+    {"name": "PagedTreeStoreRefinement.checkpoint_reads_stay_cold",
+     "type": "∀ (s : PagedTreeStoreRefinement.Store) (t : PagedTreeStoreRefinement.Tree) (fuel k : Nat) {v : Option Nat} {n : Nat} {t' : PagedTreeStoreRefinement.Tree}, PagedTreeStoreRefinement.getTree (PagedTreeStoreRefinement.checkpoint s t).1 fuel (PagedTreeStoreRefinement.checkpoint s t).2 k = some (v, n, t') → PagedTreeStoreRefinement.resident t' = 0"},
+    {"name": "PagedTreeStoreRefinement.flush_read_equivalence",
+     "type": "∀ (s : PagedTreeStoreRefinement.Store) (t : PagedTreeStoreRefinement.Tree) (k : Nat), PagedTreeStoreRefinement.handles t = [] → ∃ n, PagedTreeStoreRefinement.getCold (PagedTreeStoreRefinement.flush s t).1 (PagedTreeStoreRefinement.height t) (PagedTreeStoreRefinement.flush s t).2 k = some (PagedTreeStoreRefinement.find t k, n) ∧ n ≤ PagedTreeStoreRefinement.height t"},
+    {"name": "PagedTreeStoreRefinement.cold_read_equivalence",
+     "type": "∀ (s : PagedTreeStoreRefinement.Store) (t : PagedTreeStoreRefinement.Tree) (k : Nat), PagedTreeStoreRefinement.handles t = [] → ∃ n, PagedTreeStoreRefinement.getTree (PagedTreeStoreRefinement.checkpoint s t).1 (PagedTreeStoreRefinement.height t) (PagedTreeStoreRefinement.checkpoint s t).2 k = some (PagedTreeStoreRefinement.find t k, n, (PagedTreeStoreRefinement.checkpoint s t).2) ∧ n ≤ PagedTreeStoreRefinement.height t"},
+    {"name": "PagedTreeStoreRefinement.checkpoint_size",
+     "type": "∀ (s : PagedTreeStoreRefinement.Store) (t : PagedTreeStoreRefinement.Tree), PagedTreeStoreRefinement.size (PagedTreeStoreRefinement.checkpoint s t).2 = PagedTreeStoreRefinement.size t"},
+    {"name": "PagedTreeStoreRefinement.refinement_vector_conforms",
+     "type": "PagedTreeStoreRefinement.measure PagedTreeStoreRefinement.sample = PagedTreeStoreRefinement.refinementVector.toList"}
+  ],
+  "allowed_axioms": []
+}

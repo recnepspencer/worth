@@ -1,0 +1,26 @@
+{
+  "imports": ["CommitExactness", "PersistentNaming"],
+  "theorems": [
+    {"name": "CommitExactness.summary_exact",
+     "type": "∀ {s : CommitExactness.State}, CommitExactness.WF s → ∀ (ops : List CommitExactness.Op) (lo hi : Nat), CommitExactness.summary (CommitExactness.run s ops) lo hi = CommitExactness.summary s lo hi → ∀ (r : CommitExactness.Row), r ∈ CommitExactness.slice (CommitExactness.run s ops) lo hi ↔ r ∈ CommitExactness.slice s lo hi"},
+    {"name": "CommitExactness.survivor",
+     "type": "∀ (s : CommitExactness.State) (ops : List CommitExactness.Op), ∀ r ∈ (CommitExactness.run s ops).rows, r ∈ s.rows ∨ s.clock < r.stamp"},
+    {"name": "CommitExactness.admitted_read_is_current",
+     "type": "∀ {s : CommitExactness.State}, CommitExactness.WF s → ∀ (op : CommitExactness.Op) (lo hi : Nat), CommitExactness.admits s op lo hi = true → ∀ (r : CommitExactness.Row), r ∈ CommitExactness.slice (CommitExactness.apply s op) lo hi ↔ r ∈ CommitExactness.slice s lo hi"},
+    {"name": "CommitExactness.initial_is_well_formed",
+     "type": "CommitExactness.WF CommitExactness.initial"},
+    {"name": "CommitExactness.fence_vector_conforms",
+     "type": "(CommitExactness.rows 4 CommitExactness.fenceVector.toList).all CommitExactness.fenceRow = true"},
+    {"name": "PersistentNaming.mint_congr",
+     "type": "∀ {out out' : PersistentNaming.Outputs} (step : PersistentNaming.Step), (∀ j ∈ step.sources, out j = out' j) → PersistentNaming.mint out step = PersistentNaming.mint out' step"},
+    {"name": "PersistentNaming.order_independent",
+     "type": "∀ {batch : List PersistentNaming.Step} {order order' : List Nat}, PersistentNaming.Valid batch order → PersistentNaming.Valid batch order' → order.Perm order' → PersistentNaming.eval batch order PersistentNaming.none' = PersistentNaming.eval batch order' PersistentNaming.none'"},
+    {"name": "PersistentNaming.valid_of_check",
+     "type": "∀ {batch : List PersistentNaming.Step} {order : List Nat}, order.Nodup → PersistentNaming.sourcedFrom batch [] order = true → PersistentNaming.Valid batch order"},
+    {"name": "PersistentNaming.lineage_vector_conforms",
+     "type": "PersistentNaming.lineage PersistentNaming.written = PersistentNaming.lineageVector.toList"},
+    {"name": "PersistentNaming.shuffled_order_mints_the_same_names",
+     "type": "PersistentNaming.eval PersistentNaming.sample PersistentNaming.shuffled PersistentNaming.none' = PersistentNaming.eval PersistentNaming.sample PersistentNaming.written PersistentNaming.none'"}
+  ],
+  "allowed_axioms": []
+}

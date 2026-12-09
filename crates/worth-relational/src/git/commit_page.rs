@@ -1,0 +1,112 @@
+//! A retained commit as the graph's leaf page records it: its header,
+//! effects and the roots of its snapshot, with its write log, row tree and
+//! index trees reached through the page's links.
+
+use std::sync::Arc;
+
+use worth_id::{BranchId, CommitId, Stamp};
+use worth_value::{
+    ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
+};
+
+use super::history::{CommitNode, Snapshot};
+use crate::commit::{kind_of, kind_tag};
+use crate::indexes::{IndexSet, SlotWire};
+use crate::pages::{put_tree, take_tree, Incoming, Outgoing, PageCodec, Spilled, TreeWire};
+use crate::rows::RowSpace;
+use crate::Error;
+
+type RowsWire = TreeWire<(u64, Option<Stamp>)>;
+
+pub(crate) struct CommitWire {
+    id: [u8; 32],
+    /// `(ordinal, (generation, (branch, (clock, undo_group))))`.
+    header: (u64, (u64, (u64, (u64, u64)))),
+    parents: Vec<[u8; 32]>,
+    kind: u8,
+    effects: Vec<u64>,
+    writes: u8,
+    rows: RowsWire,
+    indexes: Vec<SlotWire>,
+}
+
+impl WorthBinaryValue for CommitWire {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_page", 1)
+        .field("id", <[u8; 32]>::FINGERPRINT)
+        .field("parents", Vec::<[u8; 32]>::FINGERPRINT)
+        .field("effects", Vec::<u64>::FINGERPRINT)
+        .field("rows", RowsWire::FINGERPRINT)
+        .field("indexes", Vec::<SlotWire>::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 32 + 40 + 4 + 1 + 4 + 1 + 1 + 4;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
+        out.write(&self.id)?;
+        out.write(&self.header)?;
+        out.write(&self.parents)?;
+        out.write(&self.kind)?;
+        out.write(&self.effects)?;
+        out.write(&self.writes)?;
+        out.write(&self.rows)?;
+        out.write(&self.indexes)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
+        Ok(Self {
+            id: input.read()?,
+            header: input.read()?,
+            parents: input.read()?,
+            kind: input.read()?,
+            effects: input.read()?,
+            writes: input.read()?,
+            rows: input.read()?,
+            indexes: input.read()?,
+        })
+    }
+}
+
+impl PageCodec for Arc<CommitNode> {
+    type Wire = CommitWire;
+
+    fn wire(&self, out: &mut Outgoing<'_>) -> Result<CommitWire, Error> {
+        Ok(CommitWire {
+            id: self.id.to_bytes(),
+            header: (
+                self.ordinal,
+                (
+                    self.generation,
+                    (self.branch.get(), (self.clock, self.undo_group)),
+                ),
+            ),
+            parents: self
+                .parents
+                .iter()
+                .map(|parent| parent.to_bytes())
+                .collect(),
+            kind: kind_tag(self.kind),
+            effects: self.effects.clone(),
+            writes: self.writes.wire(out)?,
+            rows: put_tree(self.snapshot.rows.tree(), out)?,
+            indexes: self.snapshot.indexes.wire(out)?,
+        })
+    }
+
+    fn unwire(wire: CommitWire, incoming: &mut Incoming<'_>) -> Result<Self, Error> {
+        let (ordinal, (generation, (branch, (clock, undo_group)))) = wire.header;
+        let writes = Spilled::unwire(wire.writes, incoming)?;
+        let rows = RowSpace::from_tree(take_tree(wire.rows, incoming)?);
+        let indexes = IndexSet::unwire(wire.indexes, incoming)?;
+        Ok(Arc::new(CommitNode {
+            id: CommitId::from_bytes(wire.id),
+            ordinal,
+            parents: wire.parents.into_iter().map(CommitId::from_bytes).collect(),
+            generation,
+            branch: BranchId::new(branch),
+            clock,
+            kind: kind_of(wire.kind)?,
+            undo_group,
+            writes,
+            effects: wire.effects,
+            snapshot: Snapshot { rows, indexes },
+        }))
+    }
+}

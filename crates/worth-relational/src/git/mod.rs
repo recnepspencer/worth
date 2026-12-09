@@ -1,0 +1,15 @@
+//! Semantic git: branch references and their transition table, the
+//! content-addressed commit graph, and the structural three-way merge.
+
+mod branch_ref;
+mod commit_page;
+mod history;
+mod merge;
+mod transition;
+
+pub use branch_ref::{BranchRef, DurabilityPolicy, ExpectedHeadToken, Sharing};
+pub use history::CommitKind;
+pub(crate) use history::{commit_id, CommitGraph, CommitNode, Snapshot};
+pub(crate) use merge::{merge_rows, MergeSides};
+pub use merge::{ConflictKind, MergeConflict, Resolutions, Side};
+pub use transition::{transition, Movement};

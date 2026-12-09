@@ -1,0 +1,244 @@
+//! A small domain-neutral schema and in-memory homes for the suite.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+
+use worth_authz::{
+    Ability, BranchProtection, FieldPolicy, Grant, GrantTarget, RebacPolicy, RelationKind, Rights,
+};
+use worth_id::{BranchId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
+use worth_relational::{
+    AspectDecl, DeleteRule, DerivedDecl, DerivedOutput, DurabilityPolicy, Home, HomeConfig,
+    IndexDecl, InvariantDecl, MergeOptions, RelationDecl, Schema, Sharing, Tx, UniqueDecl, MAIN,
+};
+use worth_store::{RamDisk, RamMedia};
+use worth_value::{ManualClock, Timestamp, Value};
+
+pub(crate) const NODE: TableId = TableId::new(1);
+pub(crate) const OTHER: TableId = TableId::new(2);
+/// `[name: Text, rank: Int]`; names are unique per scope, ranks non-negative.
+pub(crate) const LABEL: SchemaAspectId = SchemaAspectId::new(1);
+pub(crate) const SCORE: SchemaAspectId = SchemaAspectId::new(2);
+/// Six `Int` box corners, spatially indexed.
+pub(crate) const BOUNDS: SchemaAspectId = SchemaAspectId::new(3);
+/// `[text: Text]`, BM25-indexed.
+pub(crate) const NOTE: SchemaAspectId = SchemaAspectId::new(4);
+/// `[open: Int, sensitive: Int, secret: Secret]`.
+pub(crate) const PRIVATE: SchemaAspectId = SchemaAspectId::new(5);
+/// Derived from `LABEL`: `[name length: Int]`.
+pub(crate) const LENGTH: SchemaAspectId = SchemaAspectId::new(6);
+pub(crate) const ROUND: SchemaAspectId = SchemaAspectId::new(7);
+pub(crate) const SQUARE: SchemaAspectId = SchemaAspectId::new(8);
+/// Two `Int` readings packed in the dense arena.
+pub(crate) const READINGS: SchemaAspectId = SchemaAspectId::new(9);
+/// `[sensitive: Int, open: Int]`.
+pub(crate) const GUARDED: SchemaAspectId = SchemaAspectId::new(10);
+/// Node -> node; acyclic; each node has at most one owner; owned. A grant
+/// on an owner covers what it owns.
+pub(crate) const OWNS: u32 = 1;
+/// Node <-> node; symmetric.
+pub(crate) const LINK: u32 = 2;
+/// Node -> other; blocks deleting its target.
+pub(crate) const GUARDS: u32 = 3;
+pub(crate) const SCOPE: ScopeKey = ScopeKey::new(1);
+
+pub(crate) fn schema() -> Schema {
+    schema_with(|_, _| {})
+}
+
+/// The suite schema, with `producer_seen` called on every derived-output
+/// computation.
+pub(crate) fn schema_with(
+    producer_seen: impl Fn(EntityId, usize) + Send + Sync + 'static,
+) -> Schema {
+    let open = FieldPolicy::Open;
+    Schema::builder()
+        .table(NODE)
+        .table(OTHER)
+        .aspect(AspectDecl::fields(LABEL, NODE, &[open, open]))
+        .aspect(AspectDecl::counter(SCORE, NODE, 0, 100))
+        .aspect(AspectDecl::fields(BOUNDS, NODE, &[open; 6]))
+        .aspect(AspectDecl::fields(NOTE, NODE, &[open]))
+        .aspect(AspectDecl::fields(
+            PRIVATE,
+            NODE,
+            &[open, FieldPolicy::Sensitive, FieldPolicy::Secret],
+        ))
+        .aspect(AspectDecl::fields(LENGTH, NODE, &[open]))
+        .aspect(AspectDecl::fields(ROUND, NODE, &[open]))
+        .aspect(AspectDecl::fields(SQUARE, NODE, &[open]))
+        .aspect(AspectDecl::fields(READINGS, NODE, &[open, open]))
+        .aspect(AspectDecl::fields(
+            GUARDED,
+            NODE,
+            &[FieldPolicy::Sensitive, open],
+        ))
+        .relation(
+            RelationDecl::new(OWNS, NODE, NODE)
+                .acyclic()
+                .cardinality(None, Some(1))
+                .owned(),
+        )
+        .relation(
+            RelationDecl::new(LINK, NODE, NODE)
+                .symmetric()
+                .on_delete(DeleteRule::Detach),
+        )
+        .relation(RelationDecl::new(GUARDS, NODE, OTHER).on_delete(DeleteRule::Block))
+        .unique(UniqueDecl::new(LABEL, 0))
+        .one_of(&[ROUND, SQUARE])
+        .invariant(InvariantDecl::new(
+            "rank is non-negative",
+            LABEL,
+            |fields| !matches!(fields.get(1), Some(Value::Int(rank)) if *rank < 0),
+        ))
+        .derived(DerivedDecl::new(LENGTH, &[LABEL], move |entity, inputs| {
+            producer_seen(entity, inputs.len());
+            let length = match inputs[0].and_then(|fields| fields.first()) {
+                Some(Value::Text(name)) => name.len() as i64,
+                _ => 0,
+            };
+            Ok(DerivedOutput::Inline(vec![Value::Int(length)]))
+        }))
+        .index(IndexDecl::Spatial { aspect: BOUNDS })
+        .index(IndexDecl::Text {
+            aspect: NOTE,
+            field: 0,
+        })
+        .index(IndexDecl::Ordered {
+            aspect: LABEL,
+            field: 1,
+        })
+        .index(IndexDecl::Arena { aspect: READINGS })
+        .policy(RebacPolicy::new().inherit_through(RelationKind::new(OWNS)))
+        .build()
+        .expect("the suite schema is valid")
+}
+
+pub(crate) fn clock() -> Arc<ManualClock> {
+    Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)))
+}
+
+pub(crate) fn config(clock: &Arc<ManualClock>) -> HomeConfig {
+    HomeConfig::new(HomeId::from_bytes([9; 16]), clock.clone())
+}
+
+pub(crate) fn open(disk: &RamDisk, schema: Schema, clock: &Arc<ManualClock>) -> Home {
+    Home::open(RamMedia::new(disk), schema, config(clock))
+        .expect("the home opens")
+        .0
+}
+
+/// A fresh in-memory home with the suite schema.
+pub(crate) fn home() -> Home {
+    open(&RamDisk::new(), schema(), &clock())
+}
+
+pub(crate) fn label(tx: &mut Tx, name: &str, rank: i64) -> EntityId {
+    let node = tx.create(NODE, 0, SCOPE).expect("creates");
+    tx.put(
+        node,
+        LABEL,
+        vec![Value::Text(name.into()), Value::Int(rank)],
+    )
+    .expect("labels");
+    node
+}
+
+/// Creates a labelled node on `main` and returns it.
+pub(crate) fn labelled(home: &Home, name: &str, rank: i64) -> EntityId {
+    home.act(MAIN, |tx| Ok(label(tx, name, rank)))
+        .expect("commits")
+        .0
+}
+
+pub(crate) fn principal(slot: u64) -> EntityId {
+    EntityId::new(TableId::new(90), slot, 0)
+}
+
+/// Activates `who` and grants it `abilities` on `scope`.
+pub(crate) fn admit(
+    home: &Home,
+    who: EntityId,
+    scope: ScopeKey,
+    abilities: &[Ability],
+) -> EntityId {
+    let grant = EntityId::new(TableId::new(91), who.slot() * 16 + scope.get(), 0);
+    home.act(MAIN, |tx| {
+        tx.set_principal(who, true)?;
+        tx.grant(&Grant::allow(
+            grant,
+            who,
+            Rights::of(abilities),
+            GrantTarget::Scope(scope),
+        ))?;
+        Ok(())
+    })
+    .expect("grants");
+    grant
+}
+
+pub(crate) fn text(value: &str) -> Value {
+    Value::Text(value.into())
+}
+
+/// Labels a new node `name` on `branch`.
+pub(crate) fn on(home: &Home, branch: BranchId, name: &str) -> EntityId {
+    home.act(branch, |tx| Ok(label(tx, name, 1))).unwrap().0
+}
+
+pub(crate) const ACTOR: u64 = 40;
+/// The actor's read and write grant on `SCOPE`.
+pub(crate) const ROWS_GRANT: EntityId = EntityId::new(TableId::new(92), 1, 0);
+
+/// Shares `MAIN` and lets the actor merge `fork` into it, reading and
+/// writing the rows of `SCOPE` only.
+pub(crate) fn shared_main_with_fork(home: &Home) -> BranchId {
+    let actor = principal(ACTOR);
+    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    home.act(MAIN, |tx| {
+        tx.set_principal(actor, true)?;
+        let grants = [
+            (2, &[Ability::Merge][..], GrantTarget::Branch(MAIN)),
+            (3, &[Ability::Read][..], GrantTarget::Branch(fork)),
+        ];
+        for (slot, abilities, target) in grants {
+            let id = EntityId::new(TableId::new(92), slot, 0);
+            tx.grant(&Grant::allow(id, actor, Rights::of(abilities), target))?;
+        }
+        tx.grant(&Grant::allow(
+            ROWS_GRANT,
+            actor,
+            Rights::of(&[Ability::Read, Ability::Write]),
+            GrantTarget::Scope(SCOPE),
+        ))
+    })
+    .unwrap();
+    home.set_sharing(MAIN, Sharing::Shared(BranchProtection::open()))
+        .unwrap();
+    fork
+}
+
+pub(crate) fn as_actor() -> MergeOptions {
+    MergeOptions {
+        actor: Some(principal(ACTOR)),
+        ..MergeOptions::default()
+    }
+}
+
+/// A home whose derived producer runs `race` once, while the next armed
+/// commit that recomputes a derived output seals: after its admission was
+/// decided, before it publishes.
+pub(crate) fn racing_home(race: impl Fn(&Home) + Send + Sync + 'static) -> (Home, Arc<AtomicBool>) {
+    let armed = Arc::new(AtomicBool::new(false));
+    let handle: Arc<OnceLock<Home>> = Arc::new(OnceLock::new());
+    let (trigger, raced) = (armed.clone(), handle.clone());
+    let schema = schema_with(move |_, _| {
+        if trigger.swap(false, Ordering::SeqCst) {
+            race(raced.get().expect("the home is open"));
+        }
+    });
+    let home = open(&RamDisk::new(), schema, &clock());
+    assert!(handle.set(home.clone()).is_ok());
+    (home, armed)
+}

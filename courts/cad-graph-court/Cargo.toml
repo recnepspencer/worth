@@ -1,0 +1,27 @@
+[package]
+name = "cad-graph-court"
+description = "Tier-2 courts for worth-relational: a 100k-cell synthetic geometric graph gate, real FsMedia crash and reopen, the council soundness traps and multi-branch concurrency with structural merge."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+worth-id.workspace = true
+worth-value.workspace = true
+worth-ptree.workspace = true
+worth-exec.workspace = true
+worth-store.workspace = true
+worth-authz.workspace = true
+worth-signal.workspace = true
+worth-relational.workspace = true
+
+# The court installs a counting global allocator, which needs `unsafe impl
+# GlobalAlloc`; worth-relational itself stays `#![forbid(unsafe_code)]`.
+[lints.rust]
+unsafe_code = "deny"

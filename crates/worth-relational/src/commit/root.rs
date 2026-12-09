@@ -1,0 +1,135 @@
+//! The one immutable root of a home: home rows, every branch reference and
+//! the retained commit graph. Readers clone an `Arc` of it; the writer
+//! fence replaces it whole.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation};
+use worth_store::RootPin;
+
+use crate::git::{
+    commit_id, BranchRef, CommitGraph, CommitKind, CommitNode, DurabilityPolicy, Sharing, Snapshot,
+};
+use crate::indexes::IndexSet;
+use crate::pages::{Pages, Spilled};
+use crate::rows::RowSpace;
+use crate::schema::Schema;
+use crate::Error;
+
+/// `main`: the branch every home starts with.
+pub const MAIN: BranchId = BranchId::new(0);
+
+#[derive(Clone)]
+pub(crate) struct DbRoot {
+    pub(crate) home: HomeId,
+    pub(crate) home_rows: RowSpace,
+    pub(crate) branches: BTreeMap<BranchId, BranchRef>,
+    pub(crate) graph: CommitGraph,
+    pub(crate) incarnation: HomeIncarnation,
+    pub(crate) next_branch: u64,
+    /// Where every tree of this root keeps its nodes.
+    pub(crate) pages: Pages,
+    /// Keeps the checkpoint this root's cold pages came from alive while
+    /// any root derived from it is held, so a later checkpoint never
+    /// reclaims a page a reader can still reach.
+    pub(crate) pin: Option<Arc<RootPin>>,
+}
+
+impl DbRoot {
+    /// A home with `main` at its empty root commit.
+    pub(crate) fn genesis(schema: &Schema, home: HomeId, pages: &Pages) -> Result<Self, Error> {
+        let root = commit_id(&[], 0, &[]);
+        let mut graph = CommitGraph::new(pages);
+        graph.insert(CommitNode {
+            id: root,
+            ordinal: 0,
+            parents: Vec::new(),
+            generation: 0,
+            branch: MAIN,
+            clock: 0,
+            kind: CommitKind::Root,
+            undo_group: 0,
+            writes: Spilled::new(Vec::new()),
+            effects: Vec::new(),
+            snapshot: Snapshot {
+                rows: RowSpace::new(pages),
+                indexes: IndexSet::new(schema, pages)?,
+            },
+        })?;
+        let main = BranchRef {
+            id: MAIN,
+            incarnation: HomeIncarnation::new(0),
+            movement_generation: 0,
+            head: root,
+            sharing: Sharing::Private,
+            durability: DurabilityPolicy::PowerLossDurable,
+            redo_tip: None,
+            undo_group: 0,
+            clock: 0,
+            rewinds: 0,
+            gesture: None,
+            gesture_of: None,
+        };
+        Ok(Self {
+            home,
+            home_rows: RowSpace::new(pages),
+            branches: BTreeMap::from([(MAIN, main)]),
+            graph,
+            incarnation: HomeIncarnation::new(0),
+            next_branch: 1,
+            pages: pages.clone(),
+            pin: None,
+        })
+    }
+
+    /// A placeholder sharing `root`'s incarnation, replaced before use.
+    pub(crate) fn empty_like(root: &DbRoot) -> Self {
+        Self {
+            home: root.home,
+            home_rows: RowSpace::new(&root.pages),
+            branches: BTreeMap::new(),
+            graph: CommitGraph::new(&root.pages),
+            incarnation: root.incarnation,
+            next_branch: root.next_branch,
+            pages: root.pages.clone(),
+            pin: root.pin.clone(),
+        }
+    }
+
+    pub(crate) fn reference(&self, branch: BranchId) -> Result<&BranchRef, Error> {
+        self.branches
+            .get(&branch)
+            .ok_or(Error::UnknownBranch(branch))
+    }
+
+    pub(crate) fn head(&self, branch: BranchId) -> Result<Arc<CommitNode>, Error> {
+        self.graph.get(self.reference(branch)?.head)
+    }
+
+    pub(crate) fn commit(&self, id: CommitId) -> Result<Arc<CommitNode>, Error> {
+        self.graph.get(id)
+    }
+
+    /// Commit `id` as part of `branch`'s history: reachable from its head,
+    /// or from its redo tip. Any other commit, even one another branch
+    /// holds, is refused exactly as an unknown one, so a reader of one
+    /// branch learns nothing of another's.
+    pub(crate) fn branch_commit(
+        &self,
+        branch: BranchId,
+        id: CommitId,
+    ) -> Result<Arc<CommitNode>, Error> {
+        let reference = self.reference(branch)?;
+        let node = self.commit(id)?;
+        for tip in [Some(reference.head), reference.redo_tip]
+            .into_iter()
+            .flatten()
+        {
+            if tip == id || self.graph.merge_bases(tip, id)? == [id] {
+                return Ok(node);
+            }
+        }
+        Err(Error::UnknownCommit(id))
+    }
+}

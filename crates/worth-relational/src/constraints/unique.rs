@@ -1,0 +1,163 @@
+//! Unique keys as claim rows. A claim is keyed by the hash of its scope and
+//! value, so checking a value is one range scan; the scan is a read, which
+//! makes two concurrent claims of one value a read-set conflict at the
+//! writer fence (the MVCC phantom guard).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use sha2::{Digest, Sha256};
+use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_value::{encode_column, Value};
+
+use super::graph::{directory_key, locate, Placement};
+use crate::rows::{cell, Cell, Draft, RowKey, Scope, SystemCluster, PRESENCE, RESERVED_CLUSTERS};
+use crate::schema::{Schema, UniqueDecl};
+use crate::{Error, GraphLaw};
+
+fn claim_key(rule: usize, decl: &UniqueDecl, scope: u64, value: &Value) -> Result<RowKey, Error> {
+    let mut hash = Sha256::new();
+    hash.update(b"worth.relational.unique\0");
+    hash.update(scope.to_le_bytes());
+    hash.update(encode_column(value)?.as_bytes());
+    let digest: [u8; 32] = hash.finalize().into();
+    let mut bucket = [0u8; 8];
+    bucket.copy_from_slice(&digest[..8]);
+    let holder = EntityId::new(TableId::new(rule as u32), u64::from_le_bytes(bucket), 0);
+    Ok(RowKey::system(
+        Scope::Branch,
+        SystemCluster::Unique,
+        holder,
+        decl.aspect,
+    ))
+}
+
+fn claim_scope(decl: &UniqueDecl, placement: Placement) -> u64 {
+    if decl.global {
+        u64::MAX
+    } else {
+        placement.scope.get()
+    }
+}
+
+/// Moves `entity`'s claims on `aspect` from the `before` fields to the
+/// `after` fields, refusing a value another entity already claims.
+pub(crate) fn reclaim(
+    schema: &Schema,
+    draft: &mut Draft,
+    entity: EntityId,
+    placement: Placement,
+    aspect: SchemaAspectId,
+    fields: (Option<&Cell>, Option<&Cell>),
+) -> Result<(), Error> {
+    let (before, after) = fields;
+    for (rule, decl) in schema
+        .unique()
+        .iter()
+        .enumerate()
+        .filter(|(_, decl)| decl.aspect == aspect)
+    {
+        let scope = claim_scope(decl, placement);
+        let old = before.and_then(|fields| fields.get(decl.field));
+        let new = after.and_then(|fields| fields.get(decl.field));
+        if old == new {
+            continue;
+        }
+        if let Some(value) = old {
+            draft.delete(claim_key(rule, decl, scope, value)?.with_item(entity))?;
+        }
+        if let Some(value) = new {
+            let key = claim_key(rule, decl, scope, value)?;
+            let mut taken = false;
+            draft.scan(&key.items_range(), |claim, held| {
+                taken |= claim.item() != entity
+                    && held.get(1) == Some(value)
+                    && held.first() == Some(&Value::UInt(scope));
+            })?;
+            if taken {
+                return Err(Error::Law {
+                    law: GraphLaw::Uniqueness,
+                    entity,
+                });
+            }
+            draft.put(
+                key.with_item(entity),
+                cell(vec![Value::UInt(scope), value.clone()]),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// One entity's fields on one aspect, at one placement: a claim to release
+/// or to take.
+type Held = (EntityId, Placement, SchemaAspectId, Option<Cell>);
+
+/// Moves the unique claims of every entity a merge wrote from the rows as
+/// committed (the target head) to the merged rows in `draft`.
+///
+/// An entity whose placement the merge changed (moved, created or deleted)
+/// releases the claims of all its rows on the head under its old placement
+/// and takes one for each of its merged rows under its new placement.
+/// Otherwise only the aspects the merge wrote move.
+///
+/// Every release comes before every claim, so values swapped between
+/// entities, within or across partitions, never collide. Every row read is
+/// recorded, so the writer fence re-proves it.
+pub(crate) fn reclaim_merged(
+    schema: &Schema,
+    draft: &mut Draft,
+    writes: &[(RowKey, Option<Cell>)],
+) -> Result<(), Error> {
+    let mut written: BTreeMap<EntityId, BTreeSet<RowKey>> = BTreeMap::new();
+    for (key, _) in writes {
+        if key.scope() != Scope::Branch {
+            continue;
+        }
+        if key.cluster() == SystemCluster::Directory.id() {
+            written.entry(key.entity()).or_default();
+        } else if key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE {
+            written.entry(key.entity()).or_default().insert(*key);
+        }
+    }
+    let (mut released, mut taken): (Vec<Held>, Vec<Held>) = (Vec::new(), Vec::new());
+    for (entity, keys) in written {
+        let old = draft
+            .get_committed(&directory_key(entity))?
+            .map(|found| Placement::decode(&found))
+            .transpose()?;
+        let new = locate(draft, entity)?;
+        if old == new {
+            let Some(placement) = old else { continue };
+            for key in keys {
+                released.push((entity, placement, key.aspect(), draft.get_committed(&key)?));
+                taken.push((entity, placement, key.aspect(), draft.get(&key)?));
+            }
+            continue;
+        }
+        if let Some(placement) = old {
+            let rows = RowKey::entity_range(Scope::Branch, placement.cluster, entity);
+            draft.scan_committed(&rows, |key, fields| {
+                if key.aspect() != PRESENCE {
+                    released.push((entity, placement, key.aspect(), Some(fields.clone())));
+                }
+            })?;
+        }
+        if let Some(placement) = new {
+            let rows = RowKey::entity_range(Scope::Branch, placement.cluster, entity);
+            draft.scan(&rows, |key, fields| {
+                if key.aspect() != PRESENCE {
+                    taken.push((entity, placement, key.aspect(), Some(fields.clone())));
+                }
+            })?;
+        }
+    }
+    for (entity, placement, aspect, before) in &released {
+        let fields = (before.as_ref(), None);
+        reclaim(schema, draft, *entity, *placement, *aspect, fields)?;
+    }
+    for (entity, placement, aspect, after) in &taken {
+        let fields = (None, after.as_ref());
+        reclaim(schema, draft, *entity, *placement, *aspect, fields)?;
+    }
+    Ok(())
+}

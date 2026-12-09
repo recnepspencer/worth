@@ -1,0 +1,6 @@
+name = "paged_tree_store"
+version = "0.1.0"
+defaultTargets = ["PagedTreeStoreRefinement"]
+
+[[lean_lib]]
+name = "PagedTreeStoreRefinement"

@@ -1,0 +1,161 @@
+//! The effect state machine. Every transition is pure: it takes a ledger
+//! record and returns the next one or refuses, and the home commits the
+//! result. A claim is fenced by incarnation and claim generation, so a
+//! worker of a dead process, or one whose claim was superseded, can never
+//! settle an effect.
+
+use worth_id::HomeIncarnation;
+
+use super::record::{EffectRecord, EffectState};
+use crate::Error;
+
+/// A worker's right to send one effect: the generation it claimed and the
+/// incarnation it claimed under.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EffectClaim {
+    pub(crate) effect: u64,
+    pub(crate) incarnation: HomeIncarnation,
+    pub(crate) claim: u64,
+}
+
+impl EffectClaim {
+    pub fn effect(&self) -> u64 {
+        self.effect
+    }
+
+    pub fn incarnation(&self) -> HomeIncarnation {
+        self.incarnation
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.claim
+    }
+}
+
+/// What a provider reported.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DriverOutcome {
+    Accepted,
+    Completed,
+    Uncertain,
+    Failed,
+}
+
+impl DriverOutcome {
+    fn state(self) -> EffectState {
+        match self {
+            Self::Accepted => EffectState::Accepted,
+            Self::Completed => EffectState::Completed,
+            Self::Uncertain => EffectState::Uncertain,
+            Self::Failed => EffectState::Failed,
+        }
+    }
+}
+
+/// Claims `record` for a worker of `incarnation` until `lease_until`. A
+/// pending effect, or one in flight under an expired lease or a dead
+/// incarnation, may be claimed; the claim generation always moves forward.
+pub(crate) fn claim(
+    mut record: EffectRecord,
+    incarnation: HomeIncarnation,
+    now: u64,
+    lease_until: u64,
+) -> Result<(EffectRecord, EffectClaim), Error> {
+    let claimable = record.dispatchable
+        && match record.state {
+            EffectState::Pending => true,
+            EffectState::InFlight {
+                incarnation: holder,
+                lease_until: until,
+                ..
+            } => holder != incarnation || until <= now,
+            _ => false,
+        };
+    if !claimable {
+        return Err(Error::EffectState { effect: record.id });
+    }
+    record.claims += 1;
+    record.state = EffectState::InFlight {
+        incarnation,
+        claim: record.claims,
+        lease_until,
+    };
+    let claim = EffectClaim {
+        effect: record.id,
+        incarnation,
+        claim: record.claims,
+    };
+    Ok((record, claim))
+}
+
+/// Settles a claimed effect with the provider's outcome. Refuses a claim
+/// that is not the current one, or that names an incarnation other than
+/// the live one: a late completion from a dead pod changes nothing.
+pub(crate) fn settle(
+    mut record: EffectRecord,
+    claim: EffectClaim,
+    live: HomeIncarnation,
+    outcome: DriverOutcome,
+) -> Result<EffectRecord, Error> {
+    let current = match record.state {
+        EffectState::InFlight {
+            incarnation,
+            claim: generation,
+            ..
+        } => incarnation == claim.incarnation && generation == claim.claim,
+        EffectState::Accepted => record.claims == claim.claim,
+        _ => false,
+    };
+    if !current || claim.incarnation != live {
+        return Err(Error::StaleClaim { effect: record.id });
+    }
+    record.state = outcome.state();
+    Ok(record)
+}
+
+/// Records what reconciling an uncertain effect with its provider found.
+/// Allowed after branch deletion or a change of authorization: the ledger
+/// is a home row and answers to the home alone.
+pub(crate) fn reconcile(
+    mut record: EffectRecord,
+    outcome: DriverOutcome,
+) -> Result<EffectRecord, Error> {
+    match record.state {
+        EffectState::Uncertain | EffectState::Accepted | EffectState::InFlight { .. } => {
+            record.state = outcome.state();
+            Ok(record)
+        }
+        _ => Err(Error::EffectState { effect: record.id }),
+    }
+}
+
+/// Cancels a pending effect; refuses one that may already have been sent.
+pub(crate) fn cancel(mut record: EffectRecord) -> Result<EffectRecord, Error> {
+    match record.state {
+        EffectState::Pending => {
+            record.state = EffectState::Cancelled;
+            Ok(record)
+        }
+        EffectState::Cancelled => Ok(record),
+        _ => Err(Error::EffectAlreadySent { effect: record.id }),
+    }
+}
+
+/// Reinstates an effect an undo cancelled, when a redo re-applies its
+/// commit: the same record, under the same id the commit names, so a later
+/// undo cancels it again. Nothing was sent, so nothing can be sent twice.
+pub(crate) fn reinstate(mut record: EffectRecord) -> EffectRecord {
+    if record.state == EffectState::Cancelled {
+        record.state = EffectState::Pending;
+    }
+    record
+}
+
+/// An effect an environment fork inherits: kept for inspection, never
+/// dispatched by the fork.
+pub(crate) fn inherit(mut record: EffectRecord) -> EffectRecord {
+    if !record.state.is_terminal() {
+        record.dispatchable = false;
+    }
+    record
+}

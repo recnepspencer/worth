@@ -1,0 +1,22 @@
+{
+  "imports": ["IndexedDisclosureEquivalence"],
+  "theorems": [
+    {"name": "IndexedDisclosureEquivalence.probe_answers_full_scan",
+     "type": "∀ (p : IndexedDisclosureEquivalence.Policy) (rows : List IndexedDisclosureEquivalence.Row) (lo hi : Nat), (IndexedDisclosureEquivalence.probe p rows lo hi).1 = IndexedDisclosureEquivalence.fullScan p rows lo hi"},
+    {"name": "IndexedDisclosureEquivalence.narrowed_projects_candidates",
+     "type": "∀ (p : IndexedDisclosureEquivalence.Policy) (rows : List IndexedDisclosureEquivalence.Row) (lo hi : Nat), IndexedDisclosureEquivalence.narrows p = true → (IndexedDisclosureEquivalence.probe p rows lo hi).2 = (IndexedDisclosureEquivalence.candidates rows lo hi).length"},
+    {"name": "IndexedDisclosureEquivalence.fallback_projects_every_row",
+     "type": "∀ (p : IndexedDisclosureEquivalence.Policy) (rows : List IndexedDisclosureEquivalence.Row) (lo hi : Nat), IndexedDisclosureEquivalence.narrows p = false → (IndexedDisclosureEquivalence.probe p rows lo hi).2 = rows.length"},
+    {"name": "IndexedDisclosureEquivalence.narrowing_reads_no_withheld_field",
+     "type": "∀ (p : IndexedDisclosureEquivalence.Policy) (r : IndexedDisclosureEquivalence.Row), IndexedDisclosureEquivalence.narrows p = true → IndexedDisclosureEquivalence.visibleRow r = true → IndexedDisclosureEquivalence.disclosed p r = some r.value"},
+    {"name": "IndexedDisclosureEquivalence.hidden_value_unobserved_in_answer",
+     "type": "∀ (p : IndexedDisclosureEquivalence.Policy) (lo hi : Nat) (rows rows' : List IndexedDisclosureEquivalence.Row), IndexedDisclosureEquivalence.Alike p rows rows' → (IndexedDisclosureEquivalence.probe p rows lo hi).1 = (IndexedDisclosureEquivalence.probe p rows' lo hi).1"},
+    {"name": "IndexedDisclosureEquivalence.withheld_value_unobserved",
+     "type": "∀ (p : IndexedDisclosureEquivalence.Policy) (lo hi : Nat) (rows rows' : List IndexedDisclosureEquivalence.Row), IndexedDisclosureEquivalence.Withheld p rows rows' → IndexedDisclosureEquivalence.probe p rows lo hi = IndexedDisclosureEquivalence.probe p rows' lo hi"},
+    {"name": "IndexedDisclosureEquivalence.query_vector_conforms",
+     "type": "(IndexedDisclosureEquivalence.queries.flatMap fun q => [q.1, q.2.1, q.2.2]) = IndexedDisclosureEquivalence.queryVector.toList"},
+    {"name": "IndexedDisclosureEquivalence.answer_vector_conforms",
+     "type": "(IndexedDisclosureEquivalence.queries.flatMap fun q => [(IndexedDisclosureEquivalence.probe (IndexedDisclosureEquivalence.policyOf q.1) IndexedDisclosureEquivalence.sample q.2.1 q.2.2).1.length, (IndexedDisclosureEquivalence.probe (IndexedDisclosureEquivalence.policyOf q.1) IndexedDisclosureEquivalence.sample q.2.1 q.2.2).2]) = IndexedDisclosureEquivalence.answerVector.toList"}
+  ],
+  "allowed_axioms": []
+}

@@ -89,6 +89,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "cad-graph-court"
+version = "0.1.0"
+dependencies = [
+ "worth-authz",
+ "worth-exec",
+ "worth-id",
+ "worth-ptree",
+ "worth-relational",
+ "worth-signal",
+ "worth-store",
+ "worth-value",
+]
+
+[[package]]
 name = "cap-primitives"
 version = "4.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -871,6 +885,22 @@ dependencies = [
  "worth-expr",
  "worth-id",
  "worth-macros",
+ "worth-value",
+]
+
+[[package]]
+name = "worth-relational"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+ "worth-authz",
+ "worth-exec",
+ "worth-expr",
+ "worth-id",
+ "worth-merge",
+ "worth-ptree",
+ "worth-signal",
+ "worth-store",
  "worth-value",
 ]
 
