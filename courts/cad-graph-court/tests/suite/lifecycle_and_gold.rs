@@ -39,6 +39,19 @@ impl EffectDriver for Unsure {
     }
 }
 
+/// A provider that must never be asked anything.
+struct Untouched;
+
+impl EffectDriver for Untouched {
+    fn dispatch(&self, _: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
+        panic!("a closing home sent an effect")
+    }
+
+    fn reconcile(&self, _: &IdempotencyKey) -> DriverOutcome {
+        panic!("a closing home asked a provider to reconcile")
+    }
+}
+
 fn intent() -> EffectIntent {
     EffectIntent {
         destination: 3,
@@ -307,6 +320,31 @@ fn a_closing_home_drains_a_provider_report_for_an_effect_in_flight_then_seals() 
     );
     parts.home.close().unwrap();
     refused(parts.home.complete_effect(pin, ReconcileOutcome::Confirmed));
+}
+
+#[test]
+fn a_closing_or_closed_home_asks_no_provider_anything() {
+    let parts = Parts::new(blank());
+    let (uncertain, held) = (enqueue(&parts), enqueue(&parts));
+    let claim = parts.home.claim_effect(uncertain).unwrap();
+    parts
+        .home
+        .settle_effect(claim, DriverOutcome::Uncertain)
+        .unwrap();
+    parts.home.claim_effect(held).unwrap();
+    assert!(matches!(parts.home.close(), Err(Error::HoldersRemain(_))));
+    refused(parts.home.drive_effects(&Untouched, 4));
+    let pin = parts.home.effect_pin(held).unwrap();
+    parts
+        .home
+        .complete_effect(pin, ReconcileOutcome::Confirmed)
+        .unwrap();
+    parts.home.close().unwrap();
+    refused(parts.home.drive_effects(&Untouched, 4));
+    assert_eq!(
+        parts.home.effect(uncertain).unwrap().state(),
+        EffectState::Uncertain
+    );
 }
 
 #[test]

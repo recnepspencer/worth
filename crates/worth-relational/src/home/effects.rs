@@ -46,18 +46,22 @@ fn rewrite(record: &EffectRecord) -> RootDelta {
     }
 }
 
+/// Every effect record in `root`'s ledger.
+pub(super) fn effects_in(root: &DbRoot) -> Result<Vec<EffectRecord>, Error> {
+    let mut records = Vec::new();
+    let mut failed = None;
+    root.home_rows.scan(&ledger_range(), |_, row| {
+        match EffectRecord::decode(row.cell()) {
+            Ok(record) => records.push(record),
+            Err(error) => failed = Some(error),
+        }
+    })?;
+    failed.map_or(Ok(records), Err)
+}
+
 impl Home {
     pub fn effects(&self) -> Result<Vec<EffectRecord>, Error> {
-        let root = self.root()?;
-        let mut records = Vec::new();
-        let mut failed = None;
-        root.home_rows.scan(&ledger_range(), |_, row| {
-            match EffectRecord::decode(row.cell()) {
-                Ok(record) => records.push(record),
-                Err(error) => failed = Some(error),
-            }
-        })?;
-        failed.map_or(Ok(records), Err)
+        effects_in(&*self.root()?)
     }
 
     pub fn effect(&self, id: u64) -> Result<EffectRecord, Error> {
@@ -161,6 +165,9 @@ impl Home {
         driver: &dyn EffectDriver,
         limit: usize,
     ) -> Result<DriveReport, Error> {
+        // A closing home sends nothing and asks no provider anything; a
+        // claim already in flight drains through its own report.
+        self.admit()?;
         let mut report = DriveReport::default();
         let ledger = self.effects()?;
         for pending in ledger

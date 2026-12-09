@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use worth_store::BlobWriter;
 
+use super::effects::effects_in;
 use super::Home;
+use crate::commit::DbRoot;
 use crate::effects::EffectState;
 use crate::Error;
 
@@ -149,16 +151,21 @@ impl Home {
 
     /// The live holders of this home now, by role.
     pub fn census(&self) -> Result<HolderCensus, Error> {
+        self.census_of(&*self.root()?)
+    }
+
+    /// The census against `root`: under the writer lock, the root the
+    /// last publication installed, which a reader's published root may
+    /// still trail while that publication syncs.
+    fn census_of(&self, root: &DbRoot) -> Result<HolderCensus, Error> {
         let admission = &self.shared.admission;
-        let root = self.root()?;
         let gestures = root
             .branches
             .values()
             .filter(|reference| reference.gesture_of.is_some())
             .count();
         let subscriptions = self.shared.live.lock().map_err(|_| Error::Poisoned)?.len();
-        let in_flight = self
-            .effects()?
+        let in_flight = effects_in(root)?
             .iter()
             .filter(|record| {
                 matches!(record.state, EffectState::InFlight { incarnation, .. } if incarnation == root.incarnation)
@@ -185,18 +192,21 @@ impl Home {
     pub fn close(&self) -> Result<(), Error> {
         let admission = &self.shared.admission;
         admission.closing.store(true, Ordering::SeqCst);
+        // One writer lock from the census through the checkpoint to the
+        // close: nothing publishes in between, and a second close waits
+        // and then finds the home closed.
+        let mut writer = self.writer()?;
         if admission.closed.load(Ordering::SeqCst) {
             return Ok(());
         }
         if !admission.sealed.load(Ordering::SeqCst) {
-            let _writer = self.writer()?;
-            let census = self.census()?;
+            let census = self.census_of(&writer.root)?;
             if census.total() > 0 {
                 return Err(Error::HoldersRemain(census));
             }
             admission.sealed.store(true, Ordering::SeqCst);
         }
-        self.checkpoint()?;
+        self.checkpoint_locked(&mut writer)?;
         admission.closed.store(true, Ordering::SeqCst);
         Ok(())
     }

@@ -1,6 +1,7 @@
 //! Tier-2 courts of worth-relational.
 
 mod suite {
+    mod close_under_publication;
     mod commit_pipeline;
     mod court_home;
     mod derived_settlement;
