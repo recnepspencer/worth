@@ -38,10 +38,10 @@ fn record(root: &DbRoot, id: u64) -> Result<EffectRecord, Error> {
 
 fn rewrite(record: &EffectRecord) -> RootDelta {
     RootDelta::Home {
-        writes: vec![LoggedWrite {
-            key: effect_key(record.id),
-            after: Some(record.cell()),
-        }],
+        writes: vec![LoggedWrite::authored(
+            effect_key(record.id),
+            Some(record.cell()),
+        )],
         effects: Vec::new(),
     }
 }
@@ -168,6 +168,7 @@ impl Home {
                     key: *key,
                     before: Some(row.clone()),
                     after: Some(inherit(record).cell()),
+                    phase: crate::rows::AUTHORED,
                 }),
                 Err(error) => undecodable = Err(error),
             }

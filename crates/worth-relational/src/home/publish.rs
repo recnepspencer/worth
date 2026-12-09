@@ -14,6 +14,7 @@ use worth_value::encode_column;
 
 use super::Home;
 use crate::commit::{apply, DbRoot, LogPosition, RootDelta};
+use crate::derived::DerivedReport;
 use crate::git::{DurabilityPolicy, Snapshot};
 use crate::Error;
 
@@ -24,6 +25,7 @@ pub struct Receipt {
     pub(crate) branch: Option<BranchId>,
     pub(crate) lsn: u64,
     pub(crate) effects: Vec<u64>,
+    pub(crate) derived: DerivedReport,
 }
 
 impl Receipt {
@@ -49,6 +51,11 @@ impl Receipt {
     /// Whether anything was published.
     pub fn changed(&self) -> bool {
         self.lsn != 0
+    }
+
+    /// What settling the commit's derived outputs did.
+    pub fn derived(&self) -> DerivedReport {
+        self.derived
     }
 }
 
@@ -118,6 +125,7 @@ impl Home {
                     branch: None,
                     lsn: 0,
                     effects: Vec::new(),
+                    derived: DerivedReport::default(),
                 })
             }
             Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
@@ -183,6 +191,7 @@ impl Home {
             branch: applied.branch,
             lsn,
             effects: applied.effects,
+            derived: DerivedReport::default(),
         })
     }
 }

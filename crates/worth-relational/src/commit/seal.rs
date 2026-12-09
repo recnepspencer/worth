@@ -1,8 +1,9 @@
 //! Sealing a transaction off the writer lock: required derived outputs are
-//! settled through a signal graph over the branch's row tree (in parallel,
-//! in a deterministic order), the laws are checked once more, and the
-//! delta, its candidate head and its read sets are frozen into a
-//! [`Prepared`] commit the fence admits without re-running the action.
+//! settled on the branch head's long-lived signal graph (in parallel, in a
+//! deterministic order), the laws are checked once more, and the delta,
+//! its candidate head (with the settled graph) and its read sets are
+//! frozen into a [`Prepared`] commit the fence admits without re-running
+//! the action.
 
 use std::collections::BTreeSet;
 
@@ -13,10 +14,10 @@ use worth_id::{BranchId, CommitId};
 use worth_store::BlobStore;
 use worth_value::BlobRef;
 
-use super::derive::settle_derived;
 use super::record::{Advance, CommitRecord, RootDelta};
 use super::tx::Tx;
 use crate::constraints::{directory_key, Placement};
+use crate::derived::{settle_derived, DerivedReport};
 use crate::git::{BranchRef, Snapshot};
 use crate::rows::{LoggedWrite, ReadSet};
 use crate::Error;
@@ -33,6 +34,8 @@ pub(crate) struct Prepared {
     pub(crate) home_reads: ReadSet,
     /// For a gesture adoption: the gesture and the head it adopted.
     pub(crate) adopts: Option<(BranchId, CommitId)>,
+    /// What settling derived outputs did.
+    pub(crate) derived: DerivedReport,
 }
 
 /// How a merge or adoption advances the branch, set by the operation that
@@ -57,9 +60,13 @@ pub(crate) fn seal(
         ExecutionBudget::new(None, None),
         CancellationToken::never(),
     );
-    if settle_derived(&mut tx, &work, blobs)? {
+    let settled = settle_derived(&mut tx, &work, blobs)?;
+    if settled.is_some() {
         tx.check()?;
     }
+    let (state, report) = settled.map_or((None, DerivedReport::default()), |(state, report)| {
+        (Some(state), report)
+    });
     authorize(&mut tx)?;
     let writes = logged(&tx.rows.changes()?);
     let home = logged(&tx.home.changes()?);
@@ -68,7 +75,9 @@ pub(crate) fn seal(
         || tx.advancing.merge_source.is_some()
         || tx.advancing.advance == Advance::GestureAdopt;
     let snapshot = if commits {
-        Some(tx.candidate(tx.reference.clock + 1)?)
+        let mut snapshot = tx.candidate(tx.reference.clock + 1)?;
+        snapshot.derived = state;
+        Some(snapshot)
     } else {
         None
     };
@@ -99,6 +108,7 @@ pub(crate) fn seal(
         reads: tx.rows.reads().clone(),
         home_reads: tx.home.reads().clone(),
         adopts: tx.advancing.adopts,
+        derived: report,
     })
 }
 
@@ -134,6 +144,7 @@ fn logged(changes: &[crate::rows::RowChange]) -> Vec<LoggedWrite> {
         .map(|change| LoggedWrite {
             key: change.key,
             after: change.after.clone(),
+            phase: change.phase,
         })
         .collect()
 }

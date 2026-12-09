@@ -19,6 +19,7 @@ use worth_value::{
 
 use super::Home;
 use crate::commit::{sharing_fields, sharing_of, DbRoot};
+use crate::derived::{put_heads, repointed, take_heads, DerivedHeads, HeadWire};
 use crate::git::{BranchRef, CommitGraph, DurabilityPolicy};
 use crate::pages::{
     put_tree, read_body, take_tree, transplant, write_body, Incoming, Outgoing, Pages, TreeWire,
@@ -35,6 +36,8 @@ struct Manifest {
     home_rows: TreeWire<(u64, Option<Stamp>)>,
     commit_ids: TreeWire<u64>,
     commits: TreeWire<u64>,
+    /// Each branch head's settled derived parts, on pages after the trees'.
+    derived: Vec<HeadWire>,
 }
 
 fn put_reference(out: &mut ColumnWriter, reference: &BranchRef) -> Result<(), ValueError> {
@@ -91,13 +94,14 @@ fn corrupt(what: &'static str) -> ValueError {
 }
 
 impl WorthBinaryValue for Manifest {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 1)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 2)
         .field("incarnation", u64::FINGERPRINT)
         .field("next_branch", u64::FINGERPRINT)
         .field("home_rows", TreeWire::<(u64, Option<Stamp>)>::FINGERPRINT)
         .field("commit_ids", TreeWire::<u64>::FINGERPRINT)
-        .field("commits", TreeWire::<u64>::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = 8 + 8 + 8 + 3;
+        .field("commits", TreeWire::<u64>::FINGERPRINT)
+        .field("derived", Vec::<HeadWire>::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 8 + 8 + 8 + 3 + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
         out.write(&(self.incarnation, self.next_branch))?;
@@ -107,7 +111,8 @@ impl WorthBinaryValue for Manifest {
         }
         out.write(&self.home_rows)?;
         out.write(&self.commit_ids)?;
-        out.write(&self.commits)
+        out.write(&self.commits)?;
+        out.write(&self.derived)
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
@@ -126,6 +131,7 @@ impl WorthBinaryValue for Manifest {
             home_rows: input.read()?,
             commit_ids: input.read()?,
             commits: input.read()?,
+            derived: input.read()?,
         })
     }
 }
@@ -143,6 +149,7 @@ fn flush(root: &DbRoot) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
             home_rows: put_tree(root.home_rows.tree(), &mut out)?,
             commit_ids: put_tree(&root.graph.by_id, &mut out)?,
             commits: put_tree(&root.graph.by_ordinal, &mut out)?,
+            derived: put_heads(&root.derived, &mut out)?,
         };
         Ok((encode_column(&manifest)?.into_vec(), out.into_links()))
     })
@@ -154,6 +161,7 @@ struct Opened {
     manifest: Manifest,
     home_rows: RowSpace,
     graph: CommitGraph,
+    derived: DerivedHeads,
     pin: Arc<worth_store::RootPin>,
 }
 
@@ -166,11 +174,13 @@ fn open_manifest(store: &Store, pages: &Pages, top: PageRef) -> Result<Opened, E
         by_id: take_tree(manifest.commit_ids.take(), &mut incoming)?,
         by_ordinal: take_tree(manifest.commits.take(), &mut incoming)?,
     };
+    let derived = take_heads(std::mem::take(&mut manifest.derived), &mut incoming)?;
     incoming.finish()?;
     Ok(Opened {
         manifest,
         home_rows,
         graph,
+        derived,
         pin: Arc::new(store.pages().pin_root(top)?),
     })
 }
@@ -198,6 +208,7 @@ pub(crate) fn load(
         graph: opened.graph,
         incarnation: HomeIncarnation::new(opened.manifest.incarnation),
         next_branch: opened.manifest.next_branch,
+        derived: opened.derived,
         pages: pages.clone(),
         pin: Some(opened.pin),
     }))
@@ -244,9 +255,11 @@ impl Home {
         let top = write_body(store.pages(), &body, &links)?;
         store.checkpoint(&[top], lsn)?;
         let opened = open_manifest(store, &writer.root.pages, top)?;
+        let derived = repointed(&writer.root.derived, &opened.graph)?;
         let cold = Arc::new(DbRoot {
             home_rows: opened.home_rows,
             graph: opened.graph,
+            derived,
             pin: Some(opened.pin),
             ..(*writer.root).clone()
         });

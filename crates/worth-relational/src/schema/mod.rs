@@ -83,6 +83,11 @@ impl Schema {
         &self.0.derived
     }
 
+    /// The table every entity of which `derived` gives an output.
+    pub(crate) fn derived_table(&self, derived: &DerivedDecl) -> Result<TableId, Error> {
+        Ok(self.aspect(derived.output)?.table())
+    }
+
     pub(crate) fn indexes(&self) -> &[IndexDecl] {
         &self.0.indexes
     }
@@ -184,20 +189,11 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
             ));
         }
     }
-    let outputs: BTreeSet<_> = catalog
-        .derived
-        .iter()
-        .map(|derived| derived.output)
-        .collect();
+    let mut outputs = BTreeSet::new();
     for derived in &catalog.derived {
         aspect(&derived.output)?;
-        for input in &derived.inputs {
-            aspect(input)?;
-            if outputs.contains(input) {
-                return Err(Error::Schema(
-                    "a derived output cannot feed another derived output",
-                ));
-            }
+        if !outputs.insert(derived.output) {
+            return Err(Error::Schema("two derived outputs write one aspect"));
         }
     }
     for index in &catalog.indexes {

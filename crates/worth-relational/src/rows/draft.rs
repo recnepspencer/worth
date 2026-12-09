@@ -9,7 +9,7 @@ use std::ops::RangeInclusive;
 use worth_id::Stamp;
 
 use super::candidate::RowCandidate;
-use super::cell::Cell;
+use super::cell::{Cell, Phase};
 use super::key::RowKey;
 use super::space::{RangeStamp, RowChange, RowSpace};
 use crate::Error;
@@ -122,6 +122,11 @@ impl Draft {
         self.candidate.changes()
     }
 
+    /// Makes every later write take `phase` of the commit.
+    pub(crate) fn enter_phase(&mut self, phase: Phase) {
+        self.candidate.enter_phase(phase);
+    }
+
     pub(crate) fn reads(&self) -> &ReadSet {
         &self.reads
     }
@@ -157,6 +162,12 @@ impl Draft {
     /// reader of the same rows, so the fence re-checks it.
     pub(crate) fn note_read(&mut self, key: &RowKey) -> Result<(), Error> {
         self.note_point(key)
+    }
+
+    /// Records a range read made on the draft's behalf, so the fence
+    /// re-checks the range's count and newest stamp, empty or not.
+    pub(crate) fn note_range_read(&mut self, range: &RangeInclusive<RowKey>) -> Result<(), Error> {
+        self.note_range(range)
     }
 
     fn note_point(&mut self, key: &RowKey) -> Result<(), Error> {

@@ -30,6 +30,7 @@
 
 mod commit;
 mod constraints;
+mod derived;
 mod effects;
 mod error;
 mod git;
@@ -44,6 +45,7 @@ mod time;
 mod view;
 
 pub use commit::{Tx, MAIN};
+pub use derived::{DerivedReads, DerivedReport, ProduceError};
 pub use effects::{
     DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectRecord,
     EffectState, IdempotencyKey,

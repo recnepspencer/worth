@@ -6,7 +6,7 @@ use std::ops::RangeInclusive;
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, Edit, PTree};
 
-use super::cell::{Cell, RowVersion};
+use super::cell::{phase_stamp, Cell, Phase, RowVersion};
 use super::key::RowKey;
 use crate::pages::{PagedTreeStore, Pages};
 use crate::Error;
@@ -35,12 +35,14 @@ impl From<CountAndMaxStamp> for RangeStamp {
     }
 }
 
-/// One row change: the version it replaced and the fields it wrote.
+/// One row change: the version it replaced, the fields it wrote and the
+/// phase of its commit that wrote it (home rows are always phase 0).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct RowChange {
     pub(crate) key: RowKey,
     pub(crate) before: Option<RowVersion>,
     pub(crate) after: Option<Cell>,
+    pub(crate) phase: Phase,
 }
 
 #[derive(Clone)]
@@ -84,6 +86,21 @@ impl RowSpace {
             .0
             .edit_batch(changes.iter().map(|change| match &change.after {
                 Some(cell) => Edit::Put(change.key, RowVersion::new(stamp, cell.clone())),
+                None => Edit::Remove(change.key),
+            }))?;
+        Ok(())
+    }
+
+    /// Writes one commit's branch `changes` at branch clock `clock`, each
+    /// row stamped with its own phase: one descent for the whole commit.
+    pub(crate) fn apply_phased(&mut self, changes: &[RowChange], clock: u64) -> Result<(), Error> {
+        self.0 = self
+            .0
+            .edit_batch(changes.iter().map(|change| match &change.after {
+                Some(cell) => Edit::Put(
+                    change.key,
+                    RowVersion::new(phase_stamp(clock, change.phase), cell.clone()),
+                ),
                 None => Edit::Remove(change.key),
             }))?;
         Ok(())

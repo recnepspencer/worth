@@ -174,7 +174,16 @@ impl Home {
     /// Seals `tx` off the writer lock, then admits it through the fence.
     pub fn commit(&self, tx: Tx) -> CommitOutcome {
         match seal(tx, self.shared.config.workers, self.shared.store.blobs()) {
-            Ok(prepared) => self.publish(|root| crate::commit::admit(root, prepared)),
+            Ok(prepared) => {
+                let derived = prepared.derived;
+                match self.publish(|root| crate::commit::admit(root, prepared)) {
+                    CommitOutcome::Committed(mut receipt) => {
+                        receipt.derived = derived;
+                        CommitOutcome::Committed(receipt)
+                    }
+                    other => other,
+                }
+            }
             Err(refused) => CommitOutcome::ProvenNoEffect(refused),
         }
     }

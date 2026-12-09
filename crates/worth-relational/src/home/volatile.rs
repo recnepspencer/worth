@@ -31,6 +31,7 @@ impl Home {
             key,
             before: volatile.0.get(&key)?,
             after: fields.map(cell),
+            phase: crate::rows::AUTHORED,
         };
         volatile.0.apply(
             &[change],

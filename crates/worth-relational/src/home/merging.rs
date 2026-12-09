@@ -260,6 +260,7 @@ impl Home {
                 branch: Some(target),
                 lsn: 0,
                 effects: Vec::new(),
+                derived: crate::DerivedReport::default(),
             });
         }
         if bases.contains(&into) {

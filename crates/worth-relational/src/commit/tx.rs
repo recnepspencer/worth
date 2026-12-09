@@ -24,7 +24,7 @@ use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, Snapshot};
 use crate::indexes::IndexSet;
 use crate::rows::{
-    branch_stamp, cell, Committed, Draft, RowKey, Scope, PRESENCE, RESERVED_CLUSTERS,
+    cell, Committed, Draft, RowKey, Scope, PRESENCE, RESERVED_CLUSTERS,
 };
 use crate::schema::Schema;
 use crate::Error;
@@ -284,14 +284,18 @@ impl Tx {
     pub(crate) fn candidate(&self, clock: u64) -> Result<Snapshot, Error> {
         let changes = self.rows.changes()?;
         let mut rows = self.rows.base().clone();
-        rows.apply(&changes, branch_stamp(clock))?;
+        rows.apply_phased(&changes, clock)?;
         let indexes = feed_indexes(
             &self.schema,
             self.indexes.clone(),
             (self.rows.base(), &rows),
             &changes,
         )?;
-        Ok(Snapshot { rows, indexes })
+        Ok(Snapshot {
+            rows,
+            indexes,
+            derived: None,
+        })
     }
 
     /// Runs one stage of an ordered batch: `stage` writes, then every law

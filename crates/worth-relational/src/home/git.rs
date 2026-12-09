@@ -70,10 +70,10 @@ fn cancel_effects(
             continue;
         };
         let cancelled = cancel(EffectRecord::decode(row.cell())?)?;
-        writes.push(LoggedWrite {
-            key: effect_key(*effect),
-            after: Some(cancelled.cell()),
-        });
+        writes.push(LoggedWrite::authored(
+            effect_key(*effect),
+            Some(cancelled.cell()),
+        ));
     }
     writes.sort_by_key(|write| write.key);
     Ok(writes)
@@ -205,10 +205,10 @@ impl Home {
                 if let Some(row) = root.home_rows.get(&effect_key(*effect))? {
                     let record = EffectRecord::decode(row.cell())?;
                     if record.state == EffectState::Cancelled {
-                        home.push(LoggedWrite {
-                            key: effect_key(*effect),
-                            after: Some(reinstate(record).cell()),
-                        });
+                        home.push(LoggedWrite::authored(
+                            effect_key(*effect),
+                            Some(reinstate(record).cell()),
+                        ));
                     }
                 }
             }
@@ -281,10 +281,7 @@ impl Home {
                 &commit.to_bytes(),
             ))]);
             Ok(RootDelta::Home {
-                writes: vec![LoggedWrite {
-                    key: tag_key(tag),
-                    after: Some(after),
-                }],
+                writes: vec![LoggedWrite::authored(tag_key(tag), Some(after))],
                 effects: Vec::new(),
             })
         })
@@ -304,10 +301,10 @@ impl Home {
     ) -> Result<Receipt, Error> {
         self.moved(|_| {
             Ok(RootDelta::Home {
-                writes: vec![LoggedWrite {
-                    key: memo_key(key, aspect),
-                    after: fields.map(cell),
-                }],
+                writes: vec![LoggedWrite::authored(
+                    memo_key(key, aspect),
+                    fields.map(cell),
+                )],
                 effects: Vec::new(),
             })
         })

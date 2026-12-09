@@ -1,0 +1,211 @@
+//! One branch head's derived state: a long-lived `worth-signal` graph whose
+//! one row source is the head's own paged row tree, with one node per
+//! derived output target — a declaration and an entity of its table — and
+//! the maps between nodes and targets. Cloning forks it in O(1): the graph,
+//! its source tree and both maps are persistent and share every page until
+//! one side writes.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use worth_id::{EntityId, Stamp};
+use worth_ptree::{Count, CountAndMaxStamp, HeapNodeStore, PTree};
+use worth_signal::{Batch, FreshNode, Graph, NodeId, Reads, SourceId};
+
+use super::fault::signal;
+use super::persist::{Read, Settled};
+use super::reads::DerivedReads;
+use crate::constraints::Placement;
+use crate::pages::PagedTreeStore;
+use crate::rows::{RowChange, RowKey, RowSpace, RowVersion, Scope, SystemCluster};
+use crate::schema::{DerivedOutput, Schema};
+use crate::Error;
+
+pub(crate) type RowStore = PagedTreeStore<RowKey, RowVersion, CountAndMaxStamp>;
+/// A producer's answer: its output, or why it refused its inputs.
+pub(crate) type Produced = Result<DerivedOutput, String>;
+pub(crate) type DerivedGraph = Graph<RowKey, Produced, RowVersion, RowStore>;
+type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
+
+/// One output: the index of its declaration and the entity it belongs to.
+pub(crate) type Target = (u32, EntityId);
+
+type NodesByTarget = PTree<Target, NodeId, Count, HeapNodeStore>;
+type TargetsByNode = PTree<NodeId, Target, Count, HeapNodeStore>;
+
+#[derive(Clone)]
+pub(crate) struct DerivedState {
+    pub(crate) graph: DerivedGraph,
+    pub(crate) source: SourceId,
+    nodes: NodesByTarget,
+    targets: TargetsByNode,
+    /// Settled targets a reopen could not check against unreadable pages:
+    /// declared only once a commit touches what they read.
+    pub(super) deferred: Arc<BTreeMap<Target, Settled>>,
+}
+
+impl DerivedState {
+    /// A graph over `rows` with no node yet, at the rows' newest stamp.
+    pub(crate) fn fresh(rows: &RowSpace) -> Result<Self, Error> {
+        let mut graph = DerivedGraph::new();
+        if let Some(newest) = rows.tree().summary().max_stamp() {
+            graph.commit(newest, Batch::new()).map_err(signal)?;
+        }
+        let source = graph.add_source(rows.tree().clone()).map_err(signal)?;
+        Ok(Self {
+            graph,
+            source,
+            nodes: PTree::new(HeapNodeStore::new()),
+            targets: PTree::new(HeapNodeStore::new()),
+            deferred: Arc::default(),
+        })
+    }
+
+    /// A graph over `rows` with an unsettled node for every target the
+    /// rows hold: nothing evaluates until the next settlement, which then
+    /// evaluates them all. The reconstructive lane, taken when no settled
+    /// state of the head survives.
+    pub(crate) fn rebuilt(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
+        let mut state = Self::fresh(rows)?;
+        for target in targets_of(schema, rows)? {
+            state.declare(schema, target)?;
+        }
+        Ok(state)
+    }
+
+    /// The graph's revision.
+    pub(crate) fn revision(&self) -> Stamp {
+        self.graph.revision()
+    }
+
+    pub(crate) fn node_of(&self, target: Target) -> Option<NodeId> {
+        let Ok(found) = self.nodes.get(&target);
+        found.map(|node| *node)
+    }
+
+    pub(crate) fn target_of(&self, node: NodeId) -> Option<Target> {
+        let Ok(found) = self.targets.get(&node);
+        found.map(|target| *target)
+    }
+
+    /// Every target, in target order, with its node.
+    pub(crate) fn all_targets(&self) -> Vec<(Target, NodeId)> {
+        let mut all = Vec::with_capacity(self.nodes.len());
+        let Ok(_) = self.nodes.visit(.., |_| true, |target, node| {
+            all.push((*target, *node));
+        });
+        all
+    }
+
+    /// Declares the unsettled node computing `target`.
+    pub(crate) fn declare(&mut self, schema: &Schema, target: Target) -> Result<NodeId, Error> {
+        let (decl, entity) = target;
+        let producer = schema
+            .derived()
+            .get(decl as usize)
+            .ok_or(Error::Schema("a derived target names no declaration"))?
+            .producer
+            .clone();
+        let source = self.source;
+        let node = self
+            .graph
+            .add(FreshNode::new(move |reads: &mut GraphReads<'_>| {
+                let mut tracked = DerivedReads::new(reads, source);
+                match producer(&mut tracked, entity) {
+                    Ok(output) => Ok(Ok(output)),
+                    Err(error) => error.into_output(),
+                }
+            }))
+            .map_err(signal)?;
+        let Ok(nodes) = self.nodes.insert(target, node);
+        let Ok(targets) = self.targets.insert(node, target);
+        (self.nodes, self.targets) = (nodes, targets);
+        Ok(node)
+    }
+
+    /// Keeps `target` settled as `settled` without declaring it.
+    pub(super) fn defer(&mut self, target: Target, settled: Settled) {
+        Arc::make_mut(&mut self.deferred).insert(target, settled);
+    }
+
+    /// Takes every deferred target `changes` touch: those whose entity
+    /// they delete are dropped, the rest answered to declare.
+    pub(super) fn wake(&mut self, changes: &[&RowChange]) -> Vec<Target> {
+        if self.deferred.is_empty() {
+            return Vec::new();
+        }
+        let touched = |settled: &Settled| {
+            settled.reads.iter().any(|read| {
+                changes.iter().any(|change| match read {
+                    Read::Row { key, .. } => *key == change.key,
+                    Read::Range { low, high, .. } => (*low..=*high).contains(&change.key),
+                })
+            })
+        };
+        let deleted = |entity: EntityId| {
+            changes.iter().any(|change| {
+                change.after.is_none()
+                    && change.key.entity() == entity
+                    && change.key.scope() == Scope::Branch
+                    && change.key.cluster() == SystemCluster::Directory.id()
+            })
+        };
+        let woken: Vec<Target> = self
+            .deferred
+            .iter()
+            .filter(|(_, settled)| touched(settled))
+            .map(|(target, _)| *target)
+            .collect();
+        let deferred = Arc::make_mut(&mut self.deferred);
+        let mut declare = Vec::with_capacity(woken.len());
+        for target in woken {
+            deferred.remove(&target);
+            if !deleted(target.1) {
+                declare.push(target);
+            }
+        }
+        declare
+    }
+
+    /// Forgets `node` once a commit removed it from the graph; a node
+    /// declared to replace it keeps its target.
+    pub(crate) fn forget(&mut self, node: NodeId) {
+        let Some(target) = self.target_of(node) else {
+            return;
+        };
+        let Ok(targets) = self.targets.remove(&node);
+        self.targets = targets;
+        if self.node_of(target) == Some(node) {
+            let Ok(nodes) = self.nodes.remove(&target);
+            self.nodes = nodes;
+        }
+    }
+}
+
+/// Every target `rows` hold: each declaration with each entity of its
+/// table, from the entity directory.
+pub(crate) fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>, Error> {
+    let decls = schema.derived();
+    let tables = decls
+        .iter()
+        .map(|decl| schema.derived_table(decl))
+        .collect::<Result<Vec<_>, Error>>()?;
+    let mut targets = Vec::new();
+    let directory = RowKey::cluster_range(Scope::Branch, SystemCluster::Directory.id());
+    let mut corrupt = None;
+    rows.scan(&directory, |key, row| {
+        if let Err(error) = Placement::decode(row.cell()) {
+            corrupt.get_or_insert(error);
+        }
+        for (decl, table) in tables.iter().enumerate() {
+            if key.entity().table() == *table {
+                targets.push((decl as u32, key.entity()));
+            }
+        }
+    })?;
+    if let Some(error) = corrupt {
+        return Err(error);
+    }
+    targets.sort_unstable();
+    Ok(targets)
+}

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation};
 use worth_store::RootPin;
 
+use crate::derived::DerivedHeads;
 use crate::git::{
     commit_id, BranchRef, CommitGraph, CommitKind, CommitNode, DurabilityPolicy, Sharing, Snapshot,
 };
@@ -28,6 +29,8 @@ pub(crate) struct DbRoot {
     pub(crate) graph: CommitGraph,
     pub(crate) incarnation: HomeIncarnation,
     pub(crate) next_branch: u64,
+    /// Each branch head's long-lived derived graph.
+    pub(crate) derived: DerivedHeads,
     /// Where every tree of this root keeps its nodes.
     pub(crate) pages: Pages,
     /// Keeps the checkpoint this root's cold pages came from alive while
@@ -55,6 +58,7 @@ impl DbRoot {
             snapshot: Snapshot {
                 rows: RowSpace::new(pages),
                 indexes: IndexSet::new(schema, pages)?,
+                derived: None,
             },
         })?;
         let main = BranchRef {
@@ -78,6 +82,7 @@ impl DbRoot {
             graph,
             incarnation: HomeIncarnation::new(0),
             next_branch: 1,
+            derived: DerivedHeads::default(),
             pages: pages.clone(),
             pin: None,
         })
@@ -92,6 +97,7 @@ impl DbRoot {
             graph: CommitGraph::new(&root.pages),
             incarnation: root.incarnation,
             next_branch: root.next_branch,
+            derived: DerivedHeads::default(),
             pages: root.pages.clone(),
             pin: root.pin.clone(),
         }

@@ -4,7 +4,7 @@
 use worth_id::{EntityId, SchemaAspectId, Stamp};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
-use super::cell::{cell, Cell, RowVersion};
+use super::cell::{cell, Cell, Phase, RowVersion};
 use super::key::{RowKey, Scope};
 use crate::pages::{Incoming, Outgoing, PageCodec};
 
@@ -44,21 +44,37 @@ impl WorthBinaryValue for RowKey {
     }
 }
 
-/// One row write as it is logged: the key and the fields, or a delete.
+/// One row write as it is logged: the key, the fields (or a delete) and the
+/// phase of its commit that wrote it, so replay stamps it exactly as the
+/// writer did.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct LoggedWrite {
     pub(crate) key: RowKey,
     pub(crate) after: Option<Cell>,
+    pub(crate) phase: Phase,
+}
+
+impl LoggedWrite {
+    /// An authored (phase 0) write, as every home row write is.
+    pub(crate) fn authored(key: RowKey, after: Option<Cell>) -> Self {
+        Self {
+            key,
+            after,
+            phase: 0,
+        }
+    }
 }
 
 impl WorthBinaryValue for LoggedWrite {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.logged_write", 1)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.logged_write", 2)
         .field("key", RowKey::FINGERPRINT)
+        .field("phase", u16::FINGERPRINT)
         .field("after", Option::<Vec<Value>>::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = RowKey::MIN_WIRE_BYTES + 1;
+    const MIN_WIRE_BYTES: usize = RowKey::MIN_WIRE_BYTES + 2 + 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.key)?;
+        out.write(&self.phase)?;
         out.write(&self.after.is_some())?;
         if let Some(fields) = &self.after {
             out.write(&u32::try_from(fields.len()).map_err(|_| Error::OutOfRange {
@@ -73,6 +89,7 @@ impl WorthBinaryValue for LoggedWrite {
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         let key = input.read()?;
+        let phase = input.read()?;
         let after = if input.read::<bool>()? {
             let count: u32 = input.read()?;
             let mut fields = Vec::with_capacity((count as usize).min(64));
@@ -83,7 +100,7 @@ impl WorthBinaryValue for LoggedWrite {
         } else {
             None
         };
-        Ok(Self { key, after })
+        Ok(Self { key, after, phase })
     }
 }
 

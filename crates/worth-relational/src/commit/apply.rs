@@ -10,7 +10,7 @@ use super::root::{DbRoot, MAIN};
 use crate::effects::{effect_key, EffectIntent, EffectRecord, EffectState};
 use crate::git::{commit_id, transition, BranchRef, CommitNode, Movement, Snapshot};
 use crate::pages::Spilled;
-use crate::rows::{branch_stamp, LoggedWrite, RowChange, RowSpace};
+use crate::rows::{LoggedWrite, RowChange, RowSpace, AUTHORED};
 use crate::schema::Schema;
 use crate::Error;
 use worth_value::encode_column;
@@ -41,6 +41,7 @@ pub(crate) fn changes_of(rows: &RowSpace, writes: &[LoggedWrite]) -> Result<Vec<
                 key: write.key,
                 before: rows.get(&write.key)?,
                 after: write.after.clone(),
+                phase: write.phase,
             })
         })
         .collect()
@@ -93,6 +94,10 @@ pub(crate) fn apply(
             applied.effects = apply_home(&mut next, home, effects, (*branch, moved.clock), at)?;
             next.branches.insert(*branch, moved);
             let after = next.head(*branch)?;
+            if moved.head != reference.head {
+                next.derived
+                    .moved(*branch, moved.head, after.snapshot.derived.as_ref());
+            }
             applied.changes = diff_rows(
                 &before,
                 &after.snapshot.rows,
@@ -134,12 +139,14 @@ pub(crate) fn apply(
                     .gesture = Some(*branch);
             }
             next.next_branch = next.next_branch.max(branch.get() + 1);
+            next.derived.fork(*from, *branch);
         }
         RootDelta::Delete { branch } => {
             let gone = next
                 .branches
                 .remove(branch)
                 .ok_or(Error::UnknownBranch(*branch))?;
+            next.derived.forget(*branch);
             if let Some(parent) = gone
                 .gesture_of
                 .and_then(|parent| next.branches.get_mut(&parent))
@@ -172,20 +179,38 @@ fn apply_commit(
     parents.extend(commit.merge_source);
     let id = commit_id(&parents, clock, encode_column(commit)?.as_bytes());
     let changes = changes_of(&head.snapshot.rows, &commit.writes)?;
-    let snapshot = match sealed {
+    let mut snapshot = match sealed {
         Some(snapshot) => snapshot,
         None => {
             let mut rows = head.snapshot.rows.clone();
-            rows.apply(&changes, branch_stamp(clock))?;
+            rows.apply_phased(&changes, clock)?;
             let indexes = feed_indexes(
                 schema,
                 head.snapshot.indexes.clone(),
                 (&head.snapshot.rows, &rows),
                 &changes,
             )?;
-            Snapshot { rows, indexes }
+            Snapshot {
+                rows,
+                indexes,
+                derived: None,
+            }
         }
     };
+    if !schema.derived().is_empty() {
+        match &snapshot.derived {
+            Some(settled) => root.derived.set(commit.branch, id, settled.clone()),
+            None => {
+                snapshot.derived = root.derived.advanced(
+                    schema,
+                    commit.branch,
+                    (reference.head, id),
+                    &head.snapshot.rows,
+                    (&changes, clock),
+                )?
+            }
+        }
+    }
     let effects = apply_home(
         root,
         &commit.home,
@@ -219,6 +244,7 @@ fn apply_commit(
         && let Some(gesture) = moved.gesture.take()
     {
         root.branches.remove(&gesture);
+        root.derived.forget(gesture);
     }
     root.branches.insert(commit.branch, moved);
     Ok((id, changes, effects))
@@ -250,6 +276,7 @@ fn apply_home(
             key: effect_key(*id),
             before: None,
             after: Some(record.cell()),
+            phase: AUTHORED,
         });
     }
     changes.sort_by_key(|change| change.key);
@@ -280,6 +307,7 @@ fn diff_rows(
                 key,
                 before: old,
                 after: new.map(|row| row.cell().clone()),
+                phase: AUTHORED,
             });
         }
     }
