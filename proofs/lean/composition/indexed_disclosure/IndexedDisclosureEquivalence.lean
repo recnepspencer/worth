@@ -37,6 +37,32 @@ both out of this file, builds the same rows in a real home and requires
 `ReadView::ordered` to answer and project exactly as listed.
 -/
 
+/- Assumptions & Code-Path Map
+System guarantee: an indexed read answers exactly the full disclosed scan and
+its narrowing observes no withheld or hidden value in the answer
+(`probe_answers_full_scan`, `withheld_value_unobserved`,
+`hidden_value_unobserved_in_answer`).
+
+Assumptions:
+  A1 The read narrows only when the field is open, decided from the schema:
+     `ReadView::narrows` (crates/worth-relational/src/view/query.rs).
+  A2 Candidates are projected through disclosure and kept only when their
+     disclosed fields match: `ReadView::probe` (view/probe.rs, view/query.rs)
+     over `Disclosure::project` (crates/worth-authz/src/disclosure/engine.rs).
+  A3 Environment: the index returns every row whose stored value lies in the
+     range (index correctness is worth-ptree's).
+  Reachability: `queryVector`/`answerVector` cover both the narrowed and the
+  fallback path, replayed by courts/cad-graph-court/tests/suite/
+  indexed_disclosure.rs.
+
+Modeled Rust paths: crates/worth-relational/src/view/{query,probe}.rs
+  (ReadView::ordered, spatial, probe, narrows), worth-authz disclosure.
+
+Unmodeled Rust paths: the index structures themselves (crates/worth-ptree
+  spatial.rs, interval.rs), multi-field predicates, the count of projected
+  rows on the open narrowed path (stated as observable), and ordering.
+-/
+
 namespace IndexedDisclosureEquivalence
 
 inductive Policy where

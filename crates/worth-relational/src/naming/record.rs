@@ -238,13 +238,7 @@ pub(crate) fn lineage_key(name: PersistentNameId) -> RowKey {
     let half = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
     let high = EntityId::new(TableId::new(half(0)), word(4), half(12));
     let low = EntityId::new(TableId::new(half(16)), word(20), half(28));
-    RowKey::system(
-        Scope::Branch,
-        SystemCluster::Names,
-        high,
-        SchemaAspectId::new(0),
-    )
-    .with_item(low)
+    RowKey::system(SystemCluster::Names, high, SchemaAspectId::new(0)).with_item(low)
 }
 
 /// The holder-index row of `holder`, naming the live name it holds; a
@@ -252,14 +246,12 @@ pub(crate) fn lineage_key(name: PersistentNameId) -> RowKey {
 pub(crate) fn holder_key(holder: NameHolder) -> Option<RowKey> {
     match holder {
         NameHolder::Entity(entity) => Some(RowKey::system(
-            Scope::Branch,
             SystemCluster::NameHolders,
             entity,
             SchemaAspectId::new(0),
         )),
         NameHolder::Relation(edge) => Some(
             RowKey::system(
-                Scope::Branch,
                 SystemCluster::EdgeNames,
                 edge.from(),
                 SchemaAspectId::new(edge.relation()),

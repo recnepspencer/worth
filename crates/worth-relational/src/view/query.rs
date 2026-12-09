@@ -16,14 +16,15 @@ use std::sync::Arc;
 
 use worth_authz::{
     Aggregate, AggregateValue, DisclosedField, DisclosedRow, Disclosure, FieldPolicy, Page,
-    PageCursor, RankedRow, RowFilter, RowOrder, RowRef, RowShape,
+    PageCursor, RankedRow, RowFilter, RowOrder, RowShape,
 };
 use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::Aabb;
 use worth_value::Value;
 
+use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::constraints::{aspect_key, in_range, out_range};
+use crate::constraints::{in_range, out_range};
 use crate::indexes::{aabb_of, component_of, corpus_error, ordered_bytes, Arena};
 use crate::rows::{Cell, RowKey, Scope, NO_ITEM, RESERVED_CLUSTERS};
 use crate::Error;
@@ -110,14 +111,9 @@ impl ReadView {
     ) -> Result<Vec<DisclosedRow>, Error> {
         let mut disclosed = Vec::with_capacity(rows.len());
         for (entity, cell) in rows {
-            let Some(placement) = self.placement(*entity)? else {
-                continue;
-            };
-            disclosed.extend(disclosure.project(
-                RowRef::new(*entity, placement.scope),
-                shape,
-                cell,
-            )?);
+            if let DisclosedLookup::Visible(at) = self.locate_in(*entity, disclosure)? {
+                disclosed.extend(disclosure.project(at.row(), shape, cell)?);
+            }
         }
         self.note_projected(rows.len());
         Ok(disclosed)
@@ -196,18 +192,20 @@ impl ReadView {
             false => None,
         };
         let rows = match candidates {
-            Some(candidates) => {
+            Some(candidates) => self.disclose(|disclosure| {
                 let mut rows = Vec::with_capacity(candidates.len());
                 for entity in candidates {
-                    let Some(placement) = self.placement(entity)? else {
+                    let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
+                        // Judged hidden through disclosure: projected all the same.
+                        self.note_projected(1);
                         continue;
                     };
-                    if let Some(row) = self.rows().get(&aspect_key(placement, entity, aspect))? {
-                        rows.push((entity, row.cell().clone()));
+                    if let Some(row) = self.stored(&at, aspect)? {
+                        rows.push((entity, row));
                     }
                 }
-                rows
-            }
+                Ok(rows)
+            })?,
             _ => self.aspect_rows(aspect, None)?,
         };
         self.disclose(|disclosure| {
@@ -227,17 +225,10 @@ impl ReadView {
     }
 
     fn visible(&self, entities: Vec<EntityId>) -> Result<Vec<EntityId>, Error> {
-        let shape = RowShape::new([]);
         self.disclose(|disclosure| {
             let mut kept = Vec::with_capacity(entities.len());
             for entity in entities {
-                let Some(placement) = self.placement(entity)? else {
-                    continue;
-                };
-                if disclosure
-                    .row(RowRef::new(entity, placement.scope), &shape)?
-                    .is_visible()
-                {
+                if let DisclosedLookup::Visible(_) = self.locate_in(entity, disclosure)? {
                     kept.push(entity);
                 }
             }
@@ -321,10 +312,10 @@ impl ReadView {
         let kept: BTreeSet<EntityId> = self.disclose(|disclosure| {
             let mut kept = BTreeSet::new();
             for &entity in part.entities() {
-                let Some(placement) = self.placement(entity)? else {
+                let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
                     continue;
                 };
-                let row = disclosure.row(RowRef::new(entity, placement.scope), &shape)?;
+                let row = disclosure.row(at.row(), &shape)?;
                 let discloses = row.is_visible()
                     && fields.clone().all(|field| {
                         shape.policy(field) != Some(FieldPolicy::Secret)

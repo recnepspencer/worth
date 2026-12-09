@@ -14,19 +14,10 @@ use super::{Home, HomeConfig};
 use crate::commit::{DbRoot, RootDelta};
 use crate::effects::{
     check_pin, claim, effect_key, inherit, ledger_range, reconcile, report, settle, DriverOutcome,
-    EffectClaim, EffectDriver, EffectPin, EffectRecord, EffectState, Inbound, ReconcileOutcome,
+    EffectClaim, EffectPin, EffectRecord, Inbound, ReconcileOutcome,
 };
 use crate::rows::LoggedWrite;
 use crate::Error;
-
-/// What one drive pass did.
-// v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct DriveReport {
-    pub dispatched: usize,
-    pub reconciled: usize,
-    pub uncertain: usize,
-}
 
 fn record(root: &DbRoot, id: u64) -> Result<EffectRecord, Error> {
     let row = root
@@ -155,48 +146,6 @@ impl Home {
             }
             Some(Inbound::Recorded(_)) | None => Inbound::Recorded(receipt),
         })
-    }
-
-    /// Dispatches every pending effect through `driver` and reconciles
-    /// every uncertain one, and every claim a dead incarnation left in
-    /// flight, at most `limit` of each.
-    pub fn drive_effects(
-        &self,
-        driver: &dyn EffectDriver,
-        limit: usize,
-    ) -> Result<DriveReport, Error> {
-        // A closing home sends nothing and asks no provider anything; a
-        // claim already in flight drains through its own report.
-        self.admit()?;
-        let mut report = DriveReport::default();
-        let ledger = self.effects()?;
-        for pending in ledger
-            .iter()
-            .filter(|record| record.dispatchable && record.state == EffectState::Pending)
-            .take(limit)
-        {
-            let granted = self.claim_effect(pending.id)?;
-            let outcome = driver.dispatch(&pending.intent.key(), &pending.intent);
-            self.settle_effect(granted, outcome)?;
-            report.dispatched += 1;
-            report.uncertain += usize::from(outcome == DriverOutcome::Uncertain);
-        }
-        // A claim held by a dead incarnation may or may not have been sent:
-        // it is reconciled by key, never dispatched again.
-        let live = self.root()?.incarnation;
-        let orphaned = |state: EffectState| matches!(state, EffectState::InFlight { incarnation, .. } if incarnation != live);
-        for uncertain in ledger
-            .iter()
-            .filter(|record| {
-                record.state == EffectState::Uncertain
-                    || (record.dispatchable && orphaned(record.state))
-            })
-            .take(limit)
-        {
-            self.reconcile_effect(uncertain.id, driver.reconcile(&uncertain.intent.key()))?;
-            report.reconciled += 1;
-        }
-        Ok(report)
     }
 
     /// A new environment seeded with this home's current root, in which

@@ -34,7 +34,6 @@ pub(crate) type Target = (u32, EntityId);
 
 type NodesByTarget = PTree<Target, NodeId, Count, HeapNodeStore>;
 type TargetsByNode = PTree<NodeId, Target, Count, HeapNodeStore>;
-type Unsettled = PTree<NodeId, (), Count, HeapNodeStore>;
 
 #[derive(Clone)]
 pub(crate) struct DerivedState {
@@ -49,9 +48,6 @@ pub(crate) struct DerivedState {
     pub(super) base: Option<PartsTree>,
     /// Targets whose settled state may differ from `base`.
     dirty: Dirty,
-    /// Nodes declared or marked since the graph last settled: the next
-    /// settlement evaluates them, so it fences their reads too.
-    unsettled: Unsettled,
 }
 
 impl DerivedState {
@@ -70,7 +66,6 @@ impl DerivedState {
             deferred: Arc::default(),
             base: None,
             dirty: PTree::new(HeapNodeStore::new()),
-            unsettled: PTree::new(HeapNodeStore::new()),
         })
     }
 
@@ -138,44 +133,19 @@ impl DerivedState {
         let Ok(targets) = self.targets.insert(node, target);
         (self.nodes, self.targets) = (nodes, targets);
         self.touch(target);
-        self.unsettle(node);
         Ok(node)
     }
 
-    /// Notes that `node` waits for the next settlement.
-    pub(super) fn unsettle(&mut self, node: NodeId) {
-        let Ok(unsettled) = self.unsettled.insert(node, ());
-        self.unsettled = unsettled;
-    }
-
-    /// Notes that `node` holds a settled state the graph admitted.
-    pub(super) fn admitted(&mut self, node: NodeId) {
-        let Ok(unsettled) = self.unsettled.remove(&node);
-        self.unsettled = unsettled;
-    }
-
-    /// Every node waiting for the next settlement, in node order.
+    /// Every node waiting for the next settlement — declared, marked by a
+    /// commit, or hydrated unsettled — in node order, as the graph's own
+    /// marked set holds them: O(m log m) for m marked, whatever the size.
     pub(super) fn unsettled(&self) -> Vec<NodeId> {
-        let mut nodes = Vec::with_capacity(self.unsettled.len());
-        let Ok(_) = self
-            .unsettled
-            .visit(.., |_| true, |node, ()| nodes.push(*node));
-        nodes
+        self.graph.marked()
     }
 
+    /// Whether any node waits for the next settlement: one comparison.
     pub(super) fn has_unsettled(&self) -> bool {
-        !self.unsettled.is_empty()
-    }
-
-    /// The graph settled every node that waited: each one's target may now
-    /// differ from the parts tree this head stands on.
-    pub(super) fn settled_all(&mut self) {
-        for node in self.unsettled() {
-            if let Some(target) = self.target_of(node) {
-                self.touch(target);
-            }
-        }
-        self.unsettled = PTree::new(HeapNodeStore::new());
+        self.graph.has_marked()
     }
 
     /// Notes that `target`'s settled state may have changed since `base`.
@@ -279,7 +249,6 @@ impl DerivedState {
         let Ok(targets) = self.targets.remove(&node);
         self.targets = targets;
         self.touch(target);
-        self.admitted(node);
         if self.node_of(target) == Some(node) {
             let Ok(nodes) = self.nodes.remove(&target);
             self.nodes = nodes;

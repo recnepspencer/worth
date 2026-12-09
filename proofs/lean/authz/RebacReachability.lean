@@ -25,6 +25,36 @@ post-delta edges, and `apply_delta_exact` proves the maintained result equals
 that fresh closure.
 -/
 
+/- Assumptions & Code-Path Map
+System guarantee: after any delta the maintained closure equals the fresh
+transitive closure of the edges (`apply_delta_exact`), any two exact closures
+decide alike (`exact_closures_decide_alike`), and a deny reached through
+membership dominates (`transitive_deny_dominates`).
+
+Assumptions:
+  A1 Dropped edges rederive exactly the affected sources:
+     `ClosureIndex::sources_through` and `rederive`
+     (crates/worth-authz/src/closure/maintain.rs).
+  A2 A fresh edge closes over reaching sources with production's pruning:
+     `ClosureIndex::close_over_edge` (closure/maintain.rs).
+  A3 Deny, else allow, else not granted: `Tally::decide`
+     (crates/worth-authz/src/rebac/tally.rs).
+  Reachability: `closure_vector`, `diamond_survives_one_revocation` and
+  `diamond_falls_with_both_revocations` are concrete deltas; the Quint model
+  proofs/quint/Rebac.qnt witnesses a diamond revocation decided by a deny.
+
+Modeled Rust paths: crates/worth-authz/src/closure/maintain.rs
+  (ClosureIndex::apply rederive branch), closure/index.rs (reachable_from,
+  reaching), rebac/tally.rs (Tally::decide), rebac/authorizer.rs
+  (groups_of with a closure).
+
+Unmodeled Rust paths: the rebuild branch over the rederive budget
+  (ClosureIndex::rebuild), edge multiplicity and refused deltas
+  (closure/delta.rs, tests/suite/closure_maintenance.rs), traversal without a
+  closure (rebac/traversal.rs), inheritance closures over resource
+  hierarchies.
+-/
+
 namespace RebacReachability
 
 abbrev Edge := Nat × Nat

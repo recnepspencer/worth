@@ -20,6 +20,31 @@ for `traceOps` (0: a `MemoryOnly` commit, 1: a `StrictFullSync` commit,
 steps of the relation the theorems are about (`run_is_reachable`).
 -/
 
+/- Assumptions & Code-Path Map
+System guarantee: every `DurablyCommitted` receipt survives every crash
+(`receipts_survive_every_crash`), no stamp is issued twice
+(`stamps_are_never_reissued`) and the recovery cut is durable
+(`recovery_cut_is_durable`).
+
+Assumptions:
+  A1 A durable receipt follows a completed full sync: group commit's durable
+     rounds (crates/worth-store/src/wal/group_commit.rs), the receipt type
+     (crates/worth-store/src/durability.rs).
+  A2 Recovery syncs the prefix, reserves the epoch and cut durably, then
+     repairs the tail: `recover`, `repair_tail`
+     (crates/worth-store/src/recovery/mod.rs).
+  A3 Environment: a crash keeps at least the synced prefix.
+  Reachability: `trace_is_reachable` proves the conformance run is a run of
+  the relation the theorems quantify over.
+
+Modeled Rust paths: crates/worth-store/src/store.rs (Store::open, commit),
+  wal/group_commit.rs, recovery/mod.rs, durability.rs.
+
+Unmodeled Rust paths: torn frames and checksums (recovery/scan.rs,
+  wal/frame.rs), segment rolls and checkpoints (Quint UnifiedCheckpoint.qnt),
+  barrier and checkpoint-sync tiers, concurrency of group commit.
+-/
+
 namespace SealedWalReceipt
 
 structure Stamp where

@@ -9,6 +9,32 @@ file and compares it with the production bytes, and the theorem
 `associated_data_wire_vector` proves the model produces the same list.
 -/
 
+/- Assumptions & Code-Path Map
+System guarantee: a field sealed at one binding never authenticates at any
+other (`refuses_foreign_binding`), because the associated data is injective
+over bindings that fit their length prefixes (`associatedData_injective`).
+
+Assumptions:
+  A1 The associated data is the domain separator, a zero byte, fixed-width
+     little-endian home, table, slot and generation, length-framed aspect,
+     field and scope names, and the key version:
+     `SecretBinding::associated_data`
+     (crates/worth-value/src/secrets/custody.rs). Every framing defect is a
+     mutant in `mutants.py`.
+  A2 The AEAD authenticates only under the associated data it sealed with
+     (environment: the cipher's integrity).
+  A3 Names fit their 64-bit length prefixes (any in-memory name does).
+  Reachability: `associated_data_wire_vector` is the exact production byte
+  list (crates/worth-value/tests/suite/secrets.rs) and the refusal
+  witnesses are concrete foreign bindings.
+
+Modeled Rust paths: crates/worth-value/src/secrets/custody.rs.
+
+Unmodeled Rust paths: key derivation, rotation and storage of keys, the
+  cipher itself, redaction of secrets in logs and errors, and disclosure of
+  secrets to audiences (authz/FieldDisclosureNonInterference.lean).
+-/
+
 namespace SecretEnvelopeRedaction
 
 /-- A field's coordinates after fixed-width decoding and length-prefix

@@ -11,7 +11,7 @@ mod transition;
 pub use branch_ref::{BranchRef, DurabilityPolicy, ExpectedHeadToken, Sharing};
 pub use history::CommitKind;
 pub(crate) use history::{commit_id, CommitGraph, CommitNode, Snapshot};
-pub(crate) use holders::{is_holder_row, reconcile_holders};
+pub(crate) use holders::{held_by, reconcile_holders, settle_dead_name};
 pub(crate) use merge::{merge_rows, MergeSides};
 pub use merge::{ConflictKind, MergeConflict, Resolutions, Side};
 pub use transition::{transition, Movement};

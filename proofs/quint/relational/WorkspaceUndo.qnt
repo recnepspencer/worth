@@ -13,6 +13,44 @@
 // a commit on main is pending or sent (`liveEffectsAlive`), and a group is
 // never split between main and the redo stack (`groupsStayWhole`).
 //
+// Assumptions & Code-Path Map
+//
+// System guarantee: `Safe` — sent effects are never undone, effects of
+// live commits are never cancelled, undo groups move whole.
+//
+// Assumptions:
+//   A1 An undo takes the head's whole undo group: `Home::undo`
+//      (crates/worth-relational/src/home/git.rs) over `BranchRef::undo_group`
+//      (git/branch_ref.rs); mutant `UndoesPartOfAGroup`.
+//   A2 An undo refuses when an effect of the group may have been sent, and
+//      cancels its pending effects in the same delta: `Home::undo` through
+//      `undo_span` and `cancel_effects` (home/git.rs); mutants
+//      `UndoesSentEffects`, `KeepsUndoneEffectsPending`.
+//   A3 A redo re-enqueues what the undo cancelled: `Home::redo`
+//      (home/git.rs); mutant `RedoLeavesEffectsCancelled`.
+//   A4 Environment: driving sends every pending effect at once
+//      (`Home::drive_effects`, home/effects.rs, with an always-accepting
+//      sink); two groups; at most one effect per commit.
+//   Reachability: `witnessRedoReenqueues` (an undo cancels a pending effect
+//   and the redo re-enqueues it) and `witnessSentEffectFencesUndo` (an undo
+//   refused because its group's effect was sent) are witnessed by
+//   `run_quint.py witness`. The stale-commit fences of undo/redo live in
+//   SemanticGitVerify.qnt (`witnessRewoundCommitFenced`).
+//
+// Modeled Rust paths:
+//   crates/worth-relational/src/home/git.rs: Home::undo (undo_span,
+//     cancel_effects), Home::redo
+//   crates/worth-relational/src/home/effects.rs: Home::drive_effects
+//   crates/worth-relational/src/home/mod.rs: Home::commit (undo groups,
+//     enqueued effects)
+//   (driven by crates/worth-relational/tests/suite/quint_traces.rs, whose
+//   trace `WorkspaceUndoTrace` replays from `conformance/workspace_undo.itf.json`)
+//
+// Unmodeled Rust paths (outside this model's boundary):
+//   effect delivery failures, retries and partial sends; effects of forks
+//   and merges; undo across a reopen; `Home::cherry_pick` (home/replay.rs);
+//   redo-stack truncation by concurrent writers (SemanticGitVerify.qnt).
+//
 // Conformance: `tests/suite/quint_traces.rs` in worth-relational drives a
 // real home through a fixed script and requires its ITF trace to equal
 // `conformance/workspace_undo.itf.json`; `run_quint.py trace` replays that
@@ -30,9 +68,11 @@ module WorkspaceUndo {
     redo: List[List[Commit]],
     effects: int -> str,
     outcome: str,
+    // Ghost: the operation that produced this state.
+    last: str,
   }
 
-  pure val initial: St = { main: List(), redo: List(), effects: Map(), outcome: "none" }
+  pure val initial: St = { main: List(), redo: List(), effects: Map(), outcome: "none", last: "open" }
 
   // The trailing commits of `main` in the last commit's group.
   pure def span(main: List[Commit]): int =
@@ -80,6 +120,9 @@ module WorkspaceUndo {
       effects: st.effects.keys().mapBy(id => if (st.effects.get(id) == "pending") "sent" else st.effects.get(id)) }
 
   pure def apply(st: St, op: str, group: int, withEffect: bool): St =
+    { ...applied(st, op, group, withEffect), last: op }
+
+  pure def applied(st: St, op: str, group: int, withEffect: bool): St =
     if (op == "commit") commit(st, group, withEffect)
     else if (op == "undo") undo(st)
     else if (op == "redo") redo(st)
@@ -104,6 +147,15 @@ module WorkspaceUndo {
     st.redo[st.redo.length() - 1][0].group != st.main[st.main.length() - 1].group
   pure def safe(st: St): bool = sentNeverUndone(st) and liveEffectsAlive(st) and groupsStayWhole(st)
   val Safe = safe(s)
+
+  // Witnesses: a redo has just re-applied a group whose last commit's
+  // effect is pending again (the undo had cancelled it), and an undo has
+  // just been refused because an effect of its group was sent.
+  val witnessRedoReenqueues = and {
+    s.last == "redo", s.outcome == "ok", s.main.length() > 0,
+    effectOf(s, s.main[s.main.length() - 1]) == "pending",
+  }
+  val witnessSentEffectFencesUndo = s.last == "undo" and s.outcome == "sent"
 }
 
 module Undoes {

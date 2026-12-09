@@ -13,6 +13,47 @@
 // only by a commit prepared after it (`undoNotSilentlyDiscarded`), and a merge
 // never overwrites a concurrent edit (`mergeKeepsConcurrentEdits`).
 //
+// Assumptions & Code-Path Map
+//
+// System guarantee: `Safe` — no lost update under the writer fence, no
+// silently discarded undo, no merge overwriting a concurrent edit.
+//
+// Assumptions:
+//   A1 The writer fence re-validates every read stamp at commit:
+//      `Home::commit` (crates/worth-relational/src/home/mod.rs) through the
+//      commit fence (commit/fence.rs); mutant `AdmitsStaleReads`.
+//   A2 Undo, redo and fast-forward move the branch's rewind counter
+//      (`BranchRef::rewinds`, git/branch_ref.rs) and a transaction prepared
+//      before a rewind is refused by the commit fence (commit/fence.rs,
+//      commit/tx.rs): `Home::undo`, `Home::redo` (home/git.rs); mutant
+//      `IgnoresRewinds`.
+//   A3 A merge is three-way against the recorded merge base and surfaces a
+//      conflict when both sides changed a key differently:
+//      `Home::merge_branch` (home/merging.rs); mutant `MergesOverConflicts`.
+//   A4 Environment: two keys, two transactions, one fork; values are
+//      counters, so "changed" is value inequality against the base.
+//   Reachability: `witnessThreeWayMerge`, `witnessMergeConflict`,
+//   `witnessStaleCommitFenced` and `witnessRewoundCommitFenced` are
+//   witnessed by `run_quint.py witness`.
+//
+// Modeled Rust paths:
+//   crates/worth-relational/src/home/mod.rs: Home::commit
+//   crates/worth-relational/src/commit/fence.rs: the read-stamp and rewind
+//     fence
+//   crates/worth-relational/src/home/git.rs: Home::fork, undo, redo
+//   crates/worth-relational/src/home/merging.rs: Home::merge_branch
+//   (driven by crates/worth-relational/tests/suite/quint_traces.rs, whose
+//   trace `SemanticGitTrace` replays from `conformance/semantic_git.itf.json`)
+//
+// Unmodeled Rust paths (outside this model's boundary):
+//   rebase: worth-relational exposes no rebase; the closest path,
+//   `Home::cherry_pick` (home/replay.rs), is unmodeled, as are
+//   `Home::commit_expected` (home/git.rs), `Home::fork_under`, structural
+//   (schema, index, derived) merges beyond two counter keys, branch
+//   protection and merge governance (crates/worth-authz/src/governance/**),
+//   durability policies and persistence across reopen, and authorization of
+//   the writer.
+//
 // Conformance: `tests/suite/quint_traces.rs` in worth-relational drives a
 // real home through a fixed script and requires its ITF trace to equal
 // `conformance/semantic_git.itf.json`; `run_quint.py trace` replays that
@@ -31,6 +72,8 @@ module SemanticGitVerify {
     main: Branch, fork: Branch, forked: bool, base: Snap,
     t1: Tx, t2: Tx, clock: int, serial: int, outcome: str,
     redoLost: bool, mergeBad: bool,
+    // Ghost: the operation that produced this state.
+    last: str,
   }
 
   pure val noTx: Tx = { live: false, key: 0, seenValue: 0, seenStamp: 0, rewinds: 0 }
@@ -38,7 +81,7 @@ module SemanticGitVerify {
   pure val fresh: Branch = { tip: start, undo: List(), redo: List(), rewinds: 0 }
   pure val initial: St = {
     main: fresh, fork: fresh, forked: false, base: start, t1: noTx, t2: noTx,
-    clock: 2, serial: 1, outcome: "none", redoLost: false, mergeBad: false,
+    clock: 2, serial: 1, outcome: "none", redoLost: false, mergeBad: false, last: "open",
   }
 
   pure def value(s: Snap, k: int): int = if (k == 1) s.v1 else s.v2
@@ -132,7 +175,9 @@ module SemanticGitVerify {
       { ...st, outcome: "ok", base: theirs, main: commitOn(st.main, tip), clock: st.clock + 1,
         serial: st.serial + 1, mergeBad: st.mergeBad or bad }
 
-  pure def apply(st: St, op: str, key: int, t: int): St =
+  pure def apply(st: St, op: str, key: int, t: int): St = { ...applied(st, op, key, t), last: op }
+
+  pure def applied(st: St, op: str, key: int, t: int): St =
     if (op == "act") act(st, key)
     else if (op == "prepare") prepare(st, t, key)
     else if (op == "commit") commit(st, t)
@@ -157,6 +202,14 @@ module SemanticGitVerify {
   pure def mergeKeepsConcurrentEdits(st: St): bool = not(st.mergeBad)
   pure def safe(st: St): bool = noLostUpdate(st) and undoNotSilentlyDiscarded(st) and mergeKeepsConcurrentEdits(st)
   val Safe = safe(s)
+
+  // Witnesses: a true three-way merge (not a fast-forward), a merge refused
+  // over a conflict, and a prepared commit fenced for a stale read and for
+  // a rewind (undo, redo or fast-forward) since it was prepared.
+  val witnessThreeWayMerge = s.last == "merge" and s.outcome == "ok" and s.main.tip != s.fork.tip
+  val witnessMergeConflict = s.last == "merge" and s.outcome == "conflict"
+  val witnessStaleCommitFenced = s.last == "commit" and s.outcome == "stale"
+  val witnessRewoundCommitFenced = s.last == "commit" and s.outcome == "rewound"
 }
 
 module SemanticGit {

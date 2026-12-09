@@ -5,19 +5,19 @@
 
 use worth_authz::{
     AuthChallengePolicy, Authorizer, DenialReason, FreshAuthDecision, FreshAuthProof, IntentDigest,
-    Rights, RowRef,
+    Rights,
 };
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
+use super::lookup::DisclosedLookup;
 use super::ReadView;
 use crate::constraints::Facts;
-use crate::rows::{RowKey, Scope, SystemCluster};
+use crate::rows::{RowKey, SystemCluster};
 use crate::Error;
 
 /// The home row recording that `principal` spent fresh-auth `nonce`.
 pub(crate) fn nonce_key(principal: EntityId, nonce: u64) -> RowKey {
     RowKey::system(
-        Scope::Home,
         SystemCluster::SpentNonces,
         principal,
         SchemaAspectId::new(0),
@@ -50,7 +50,7 @@ impl ReadView {
     ) -> Result<FreshAuthDecision, Error> {
         // Absent and withheld deny alike, so the answer says nothing of
         // whether the entity exists.
-        let Some(placement) = self.placement(entity)? else {
+        let DisclosedLookup::Visible(at) = self.locate(entity)? else {
             return Ok(FreshAuthDecision::Denied(DenialReason::NotGranted));
         };
         let facts = Facts::new(&self.root.home_rows, &self.head.snapshot.rows);
@@ -65,14 +65,8 @@ impl ReadView {
         let decided = Authorizer::new(&facts, self.schema.policy())
             .access(self.audience)
             .and_then(|access| {
-                step.policy.decide(
-                    &access,
-                    RowRef::new(entity, placement.scope),
-                    step.needed,
-                    step.intent,
-                    proof,
-                    spent,
-                )
+                step.policy
+                    .decide(&access, at.row(), step.needed, step.intent, proof, spent)
             });
         facts.settle()?;
         Ok(decided?)

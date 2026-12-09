@@ -23,6 +23,34 @@ replays every row through `Home::begin`/`Tx::cluster_rows`/`Home::commit`
 and requires the production fence to admit or refuse exactly as listed.
 -/
 
+/- Assumptions & Code-Path Map
+System guarantee: an unchanged (count, newest stamp) summary of every range a
+transaction read implies the range holds exactly the rows and versions it
+held when read (`summary_exact`), so the writer fence admits only commits a
+re-run would also produce.
+
+Assumptions:
+  A1 Every write stamps its row newer than every stamp present: commit
+     stamping in crates/worth-relational/src/commit/apply.rs and
+     commit/root.rs (killed as "reusing a stamp" by `mutants.py`).
+  A2 The fence compares count and newest stamp per read range: the verified
+     kernel `admit_commit` (crates/worth-relational/src/kernel/admission.rs)
+     called through commit/fence.rs.
+  A3 Environment: the clock never runs backwards within a home (stamps come
+     from the commit sequence).
+  Reachability: `fenceVector` has both admitted and refused rows, replayed
+  through `Home::begin`/`Tx::cluster_rows`/`Home::commit` by
+  crates/worth-relational/tests/suite/formal_vectors.rs.
+
+Modeled Rust paths: crates/worth-relational/src/kernel/admission.rs
+  (admit_commit), commit/fence.rs, commit/tx.rs (read ranges),
+  home/mod.rs (Home::commit).
+
+Unmodeled Rust paths: rewind fencing after undo/redo (Quint
+  relational/SemanticGitVerify.qnt), derived and index maintenance on commit,
+  merges, persistence and recovery of the stamp clock.
+-/
+
 namespace CommitExactness
 
 structure Row where

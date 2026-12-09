@@ -32,6 +32,32 @@ produce for the branch-switch scenario; the Rust suite
 scenario through `worth_signal::Graph`.
 -/
 
+/- Assumptions & Code-Path Map
+System guarantee: settling a commit whose write set covers every changed
+input gives exactly the from-scratch evaluation (`settle_equals_scratch`).
+
+Assumptions:
+  A1 Only nodes whose recorded reads touch a written key are revisited: the
+     reverse indexes seeding the dirty cone (crates/worth-signal/src/graph/
+     apply.rs).
+  A2 A revisited node keeps its memo only if every recorded read still holds,
+     and otherwise always takes the new reads: the verified `still_holds`
+     (crates/worth-signal/src/kernel/check.rs) and relinking in `Graph::apply`
+     (graph/apply.rs, graph/slot.rs `Slot` deps).
+  A3 Environment: every commit reports every input it changed;
+     `unreported_write_is_missed` shows this hypothesis is load-bearing.
+  Reachability: `branch_switch_vector` is a concrete branch-switch run
+  replayed by crates/worth-signal/tests/suite/lean_vectors.rs.
+
+Modeled Rust paths: crates/worth-signal/src/graph/{apply,slot}.rs,
+  kernel/check.rs.
+
+Unmodeled Rust paths: async obligations and temporal gates (Quint
+  AsyncAndTemporalLifecycle.qnt), effect delivery (crates/worth-signal/src/
+  delivery/**), range dependencies over the shared tree
+  (composition/relational_signal), concurrency of settlement.
+-/
+
 namespace SignalEquiv
 
 inductive Key where

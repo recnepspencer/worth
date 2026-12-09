@@ -13,16 +13,8 @@ use super::merge::{ConflictKind, MergeConflict, Resolutions, Side};
 use crate::naming::{
     held_name, holder_cell, holder_key, is_lineage_row, lineage_key, LineageOp, NameHolder, Record,
 };
-use crate::rows::{Cell, Draft, RowKey, RowSpace, Scope, SystemCluster};
+use crate::rows::{Cell, Draft, RowKey, RowSpace};
 use crate::Error;
-
-/// Whether `key` is a holder-index row, which a merge derives rather than
-/// merges.
-pub(crate) fn is_holder_row(key: &RowKey) -> bool {
-    key.scope() == Scope::Branch
-        && (key.cluster() == SystemCluster::NameHolders.id()
-            || key.cluster() == SystemCluster::EdgeNames.id())
-}
 
 /// Brings `rows`' holder index in line with the lineage records in
 /// `written`, which the merge of `source` into `target` wrote; a name
@@ -113,4 +105,66 @@ fn retire(rows: &mut Draft, name: PersistentNameId, clock: u64) -> Result<(), Er
     };
     (record.op, record.live, record.retired) = (LineageOp::Retire, false, clock);
     rows.put(lineage_key(name), record.cell())
+}
+
+/// The live name `holder` holds, by its index row.
+pub(crate) fn held_by(
+    rows: &mut Draft,
+    holder: NameHolder,
+) -> Result<Option<PersistentNameId>, Error> {
+    let Some(index) = holder_key(holder) else {
+        return Ok(None);
+    };
+    let Some(cell) = rows.get(&index)? else {
+        return Ok(None);
+    };
+    let name = held_name(&cell)?;
+    Ok(live_on(rows, name, holder)?.then_some(name))
+}
+
+/// Settles live `name`, whose holder the merge left dead: the side that
+/// removed the holder never gave it this name, so keeping it is a
+/// [`ConflictKind::ModifyDelete`] on its lineage row, resolved only by the
+/// side whose lineage row has no such name, which retires it at `clock`
+/// and drops its index row. A lineage row in `reported` is already a
+/// conflict and is not reported again.
+pub(crate) fn settle_dead_name(
+    rows: &mut Draft,
+    sides: (&RowSpace, &RowSpace),
+    name: PersistentNameId,
+    resolutions: &Resolutions,
+    (clock, reported): (u64, &BTreeSet<RowKey>),
+) -> Result<Option<MergeConflict>, Error> {
+    let key = lineage_key(name);
+    let Some(live) = record(rows, name)?.filter(|record| record.live) else {
+        return Ok(None);
+    };
+    if reported.contains(&key) {
+        return Ok(None);
+    }
+    let named = |side: &RowSpace| -> Result<bool, Error> {
+        Ok(match side.get(&key)? {
+            Some(row) => {
+                let record = Record::decode(row.cell())?;
+                record.live && record.holder == live.holder
+            }
+            None => false,
+        })
+    };
+    let kept = match resolutions.choice(&key) {
+        Some(Side::Target) => named(sides.0)?,
+        Some(Side::Source) => named(sides.1)?,
+        None => true,
+    };
+    if kept {
+        return Ok(Some(MergeConflict {
+            key,
+            kind: ConflictKind::ModifyDelete,
+        }));
+    }
+    retire(rows, name, clock)?;
+    match holder_key(live.holder) {
+        Some(index) => release(rows, index, name).map(|()| None),
+        None => Ok(None),
+    }
 }

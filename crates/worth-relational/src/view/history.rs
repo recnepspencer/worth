@@ -6,8 +6,9 @@ use std::collections::BTreeSet;
 use worth_authz::{DisclosedRow, RowRef};
 use worth_id::{CommitId, EntityId, SchemaAspectId};
 
+use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::constraints::{aspect_key, directory_key, Placement};
+use crate::constraints::{directory_key, Placement};
 use crate::rows::{RowSpace, PRESENCE, RESERVED_CLUSTERS};
 use crate::Error;
 
@@ -31,14 +32,11 @@ impl ReadView {
         aspect: SchemaAspectId,
         limit: usize,
     ) -> Result<Vec<CommitId>, Error> {
-        if !self.exists(entity)? {
-            return Ok(Vec::new());
-        }
-        let Some(placement) = self.placement(entity)? else {
+        let DisclosedLookup::Visible(at) = self.locate(entity)? else {
             return Ok(Vec::new());
         };
-        let key = aspect_key(placement, entity, aspect);
-        let (shape, reference) = (self.shape(aspect)?, RowRef::new(entity, placement.scope));
+        let key = at.key(aspect);
+        let (shape, reference) = (self.shape(aspect)?, at.row());
         let mut found = Vec::new();
         self.disclose(|disclosure| {
             let projected = |rows: &RowSpace| -> Result<Option<DisclosedRow>, Error> {

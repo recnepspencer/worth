@@ -14,6 +14,34 @@ fact world and requires production to decide `earlyExitVector` without denies
 and `denyVector` with the deep deny. Mutants: `mutants.py`.
 -/
 
+/- Assumptions & Code-Path Map
+System guarantee: under the reader's no-deny voucher, the early-exit walk
+decides exactly what the complete walk with deny dominance decides
+(`early_exit_equivalence`), and the voucher is necessary
+(`early_exit_needs_the_guard`).
+
+Assumptions:
+  A1 The early exit runs only when the reader vouched that no subject holds
+     a live deny: `Access::decide` checks `Standing::deny_free`, set from
+     `FactReader::subjects_have_any_deny` (crates/worth-authz/src/rebac/
+     access.rs, authorizer.rs, facts/reader.rs; the default answer is `true`,
+     i.e. no voucher).
+  A2 Ancestors are folded nearest first and the walk stops at the first
+     covering target: `Access::decide_deny_free` (rebac/early_exit.rs).
+  A3 Environment: the reader's voucher is truthful (a `FactReader`
+     obligation; the relational snapshot implements it).
+  Reachability: `early_exit_vector` and `deny_vector` are concrete runs of
+  both paths, replayed by tests/suite/lean_conformance.rs.
+
+Modeled Rust paths: crates/worth-authz/src/rebac/early_exit.rs
+  (decide_deny_free, search_ancestors), rebac/access.rs (Access::decide),
+  rebac/tally.rs (Tally::decide).
+
+Unmodeled Rust paths: grant expiry windows, conflict-of-interest rules,
+  partition and branch targets (rebac/access.rs tally paths), the inherited
+  memo (rebac/inherited.rs), and traversal budgets (rebac/traversal.rs).
+-/
+
 namespace RebacEarlyExit
 
 /-- One grant of a set of abilities to one subject on one target. -/

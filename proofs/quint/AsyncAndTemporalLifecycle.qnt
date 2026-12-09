@@ -7,6 +7,43 @@
 // running now (`CHECK_ATTEMPT`). Debounce: a gate fires only once its
 // inputs were quiet for QUIET ticks (`RESET_ON_CHANGE`).
 //
+// Assumptions & Code-Path Map
+//
+// System guarantee: no settlement of a superseded, aborted or timed-out
+// attempt is ever accepted; attempts run only while someone waits; tries
+// stay within the retry policy; nobody waits on a record owed a start; a
+// result reads as current only while ready; and a debounced gate never
+// fires before its inputs were quiet for QUIET ticks (`safety`).
+//
+// Assumptions:
+//   A1 A settlement is matched against the running attempt id before it is
+//      applied: `Record::step` (crates/worth-signal/src/obligation/
+//      record.rs), mutant `StaleAttemptAccepted`.
+//   A2 A change while pending pushes the debounce deadline:
+//      `Temporal::decide` for `Temporal::Debounce` (crates/worth-signal/src/
+//      time/temporal.rs), mutant `DebounceWithoutReset`.
+//   A3 Environment: settlements arrive for any attempt ever started, in any
+//      order, any number of times; the clock only moves forward; at most two
+//      waiters, three tries and seven attempts are explored.
+//   Reachability: `witnessRetryRejectsStale` (a stale settlement ignored
+//   while a retry runs) and `witnessDebounceResetThenFire` (a change resets
+//   a pending gate, which still fires later) are witnessed by
+//   `run_quint.py witness`.
+//
+// Modeled Rust paths:
+//   crates/worth-signal/src/obligation/record.rs: Record::step
+//   crates/worth-signal/src/obligation/table.rs: the table's `step`, as
+//     driven through graph commits by crates/worth-signal/tests/suite/
+//     quint_traces.rs (traces replayed by `ObligationTrace`)
+//   crates/worth-signal/src/time/temporal.rs: Temporal::decide (Debounce),
+//     replayed by `DebounceTrace`
+//
+// Unmodeled Rust paths: scheduling and executor wake-ups of async nodes,
+//   result payloads and their equality cut-off, backoff durations
+//   (`Backoff::*` is one fixed tick here), throttle and other `Temporal`
+//   variants, cancellation propagation beyond one node, and persistence of
+//   obligation state across a store reopen.
+//
 // Conformance: `tests/suite/quint_traces.rs` drives production through
 // fixed scenarios and requires its ITF traces to equal the files under
 // `conformance/`; `run_quint.py trace` replays those files through
@@ -119,12 +156,22 @@ module AsyncAndTemporalLifecycle {
 
   // ---------------------------------------------------------------- system
 
+  // Ghost history of the gate: whether a change reset the pending window,
+  // and whether the last firing closed a window that was reset.
+  type Gate = { resetPending: bool, firedAfterReset: bool }
+
+  pure def gateAfter(g: Gate, d: Db, after: Db, changed: bool): Gate =
+    val reset = d.pending >= 0 and changed
+    if (after.fired) { resetPending: false, firedAfterReset: g.resetPending or reset }
+    else { resetPending: g.resetPending or reset, firedAfterReset: false }
+
   var ob: Ob
   var db: Db
+  var gate: Gate
 
   action init = {
     nondet restart = Set(true, false).oneOf()
-    all { ob' = fresh(restart), db' = quietStart }
+    all { ob' = fresh(restart), db' = quietStart, gate' = { resetPending: false, firedAfterReset: false } }
   }
 
   action obligationStep = {
@@ -133,13 +180,14 @@ module AsyncAndTemporalLifecycle {
     nondet attempt = 0.to(6).oneOf()
     nondet ok = Set(true, false).oneOf()
     val arg = if (event == "settle") attempt else waiter
-    all { ob.next <= 6, ob' = apply(ob, event, arg, ok), db' = db }
+    all { ob.next <= 6, ob' = apply(ob, event, arg, ok), db' = db, gate' = gate }
   }
 
   action debounceStep = {
     nondet gap = 0.to(QUIET + 1).oneOf()
     nondet changed = Set(true, false).oneOf()
-    all { db.now <= 12, db' = ask(db, if (db.now < 0) 0 else db.now + gap, changed), ob' = ob }
+    val asked = ask(db, if (db.now < 0) 0 else db.now + gap, changed)
+    all { db.now <= 12, db' = asked, gate' = gateAfter(gate, db, asked, changed), ob' = ob }
   }
 
   action step = any { obligationStep, debounceStep }
@@ -160,6 +208,16 @@ module AsyncAndTemporalLifecycle {
   val debounceNeverEarly = not(db.early)
   val safety = noStaleAcceptance and aliveOnlyWithWaiters and triesBounded and staleOnlyAfterStart
     and noStrandedWaiters and currentOnlyWhenReady and debounceNeverEarly
+
+  /// Witness: a retry (try two or later) is running and a settlement of an
+  /// older, already started attempt has just been ignored.
+  val witnessRetryRejectsStale = and {
+    ob.event == "settle", ob.phase == "Running", ob.tries >= 2,
+    ob.arg != ob.running, ob.arg < ob.next,
+  }
+  /// Witness: the gate has just fired, closing a window in which a change
+  /// arrived while it was pending and pushed its deadline.
+  val witnessDebounceResetThenFire = db.fired and gate.firedAfterReset
 }
 
 module Production {

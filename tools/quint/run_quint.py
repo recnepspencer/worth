@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Check a Quint model, or replay ITF traces of real Rust through one.
+"""Check a Quint model, witness its scenarios, or replay ITF traces of real Rust.
 
 Usage:
   python tools/quint/run_quint.py check <Model.qnt> <module> <invariant>
       [--samples N] [--steps N] [--verify N]
   python tools/quint/run_quint.py refute <Model.qnt> <module> <invariant> --verify N
+  python tools/quint/run_quint.py witness <Model.qnt> <module> <scenario>
+      [--samples N] [--steps N] [--verify N]
   python tools/quint/run_quint.py trace <Trace.qnt> <trace.itf.json> ...
 
 `check` typechecks the file and simulates `module` against `invariant`. With
@@ -12,6 +14,15 @@ Usage:
 
 `refute` is `check` for a mutant: Apalache must find `invariant` violated within N
 steps. Anything else, a clean verify or an error, fails.
+
+`witness` proves a scenario is reachable on the unmutated model, so an invariant
+that holds is not holding vacuously. `scenario` is a state predicate of `module`
+(a definition name, idiomatically `val witness<Name>`, or an expression), passed to
+Quint's native `--observation`: the run stops at the first state satisfying it and
+fails when none is reached. Simulation (`quint run`, N samples of M steps) must
+observe it; with `--verify N` Apalache must also find a run of at most N steps that
+reaches it (`--samples 0 --verify N` leaves a scenario too deep for random simulation
+to Apalache alone). Never reaching the scenario exits non-zero with `NOT WITNESSED`.
 
 `trace` needs a module named as its file is, with an action `start`, a `State` record
 type, an action `replay(s: State)` and a predicate `matches(s: State)`. Each state of an ITF
@@ -66,6 +77,15 @@ def literal(value: object) -> str:
     return "{ " + ", ".join(f"{k}: {literal(v)}" for k, v in value.items()) + " }"
 
 
+def checkers(options: argparse.Namespace, simulated: bool = True) -> str:
+    """Which checkers ran, with their sample counts and step bounds."""
+    simulated = simulated and options.samples > 0
+    parts = [f"quint run {options.samples} samples x {options.steps} steps"] if simulated else []
+    if options.verify is not None:
+        parts.append(f"Apalache {options.verify} steps")
+    return ", ".join(parts)
+
+
 def check(options: argparse.Namespace) -> int:
     spec = str(options.spec)
     if quint("typecheck", spec):
@@ -73,12 +93,43 @@ def check(options: argparse.Namespace) -> int:
     run = ["run", spec, f"--main={options.module}", f"--invariant={options.invariant}"]
     if quint(*run, f"--max-samples={options.samples}", f"--max-steps={options.steps}"):
         return 1
-    if options.verify is None:
-        return 0
-    return quint(
+    if options.verify is not None and quint(
         "verify", spec, f"--main={options.module}", f"--invariant={options.invariant}",
         f"--max-steps={options.verify}",
-    )
+    ):
+        return 1
+    print(f"CHECKED: {options.module} satisfies {options.invariant} ({checkers(options)})", flush=True)
+    return 0
+
+
+def observed(args: list[str]) -> bool:
+    """Runs one observation search; true only when Quint reports `[observed]`."""
+    print("Running: quint", " ".join(args), flush=True)
+    run = subprocess.run([binary(), *args], capture_output=True, text=True)
+    output = run.stdout + run.stderr
+    print(output, end="", flush=True)
+    return run.returncode == 0 and "[observed]" in output
+
+
+def witness(options: argparse.Namespace) -> int:
+    spec = str(options.spec)
+    if quint("typecheck", spec):
+        return 1
+    search = [spec, f"--main={options.module}", f"--observation={options.scenario}", "--no-invariant"]
+    if options.samples == 0 and options.verify is None:
+        print("ERROR: witness with --samples 0 needs --verify N", flush=True)
+        return 2
+    reached = options.samples == 0 or observed(
+        ["run", *search, f"--max-samples={options.samples}", f"--max-steps={options.steps}"])
+    if reached and options.verify is not None:
+        reached = observed(["verify", *search, f"--max-steps={options.verify}"])
+    if not reached:
+        print(f"ERROR: NOT WITNESSED: no run of {options.module} reached {options.scenario} "
+              f"({checkers(options)}); the scenario is unreachable or the bounds are too small",
+              flush=True)
+        return 1
+    print(f"WITNESSED: {options.module} reaches {options.scenario} ({checkers(options)})", flush=True)
+    return 0
 
 
 def refute(options: argparse.Namespace) -> int:
@@ -92,7 +143,8 @@ def refute(options: argparse.Namespace) -> int:
     output = run.stdout + run.stderr
     print(output, end="", flush=True)
     if run.returncode != 0 and "[violation]" in output:
-        print(f"REFUTED: {options.module} violates {options.invariant}", flush=True)
+        print(f"REFUTED: {options.module} violates {options.invariant} "
+              f"({checkers(options, simulated=False)})", flush=True)
         return 0
     print(f"ERROR: {options.module} was expected to violate {options.invariant}", flush=True)
     return 1
@@ -122,7 +174,12 @@ def replay(spec: pathlib.Path, traces: list[pathlib.Path], trace_module: str) ->
         )
         # The Rust evaluator stops on a run of a few dozen chained steps; a replay
         # is one deterministic sample, which the TypeScript evaluator takes whole.
-        return quint("test", str(module), "--main=Replay", "--max-samples=1", "--backend=typescript")
+        if quint("test", str(module), "--main=Replay", "--max-samples=1", "--backend=typescript"):
+            return 1
+    steps = sum(run.count(".then(replay(") for run in runs)
+    print(f"REPLAYED: {len(traces)} trace(s), {steps} step(s) through {trace_module} "
+          "(quint test, TypeScript evaluator, 1 sample)", flush=True)
+    return 0
 
 
 def main(argv: list[str]) -> int:
@@ -140,6 +197,13 @@ def main(argv: list[str]) -> int:
     refuting.add_argument("module")
     refuting.add_argument("invariant")
     refuting.add_argument("--verify", type=int, required=True)
+    witnessing = modes.add_parser("witness")
+    witnessing.add_argument("spec", type=pathlib.Path)
+    witnessing.add_argument("module")
+    witnessing.add_argument("scenario")
+    witnessing.add_argument("--samples", type=int, default=10_000)
+    witnessing.add_argument("--steps", type=int, default=16)
+    witnessing.add_argument("--verify", type=int)
     tracing = modes.add_parser("trace")
     tracing.add_argument("spec", type=pathlib.Path)
     tracing.add_argument("traces", type=pathlib.Path, nargs="+")
@@ -149,6 +213,8 @@ def main(argv: list[str]) -> int:
         return check(options)
     if options.mode == "refute":
         return refute(options)
+    if options.mode == "witness":
+        return witness(options)
     return replay(options.spec.resolve(), options.traces, options.module or options.spec.stem)
 
 

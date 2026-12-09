@@ -67,20 +67,31 @@ jobs:
           key: ${{ runner.os }}-lake-${{ hashFiles('proofs/lean/**/lean-toolchain', 'proofs/lean/**/lake-manifest.json') }}
       - name: Lean and Lake versions
         run: python3 tools/lean/run_lean.py version
-      - name: Build and audit every Lean project
+      - name: Every Lean project pins its theorems and kills its mutants
         run: |
+          status=0
           found=0
           while IFS= read -r project; do
             found=1
-            args=(build "$project")
-            if [ -f "$project/theorems.json" ]; then
-              args+=(--manifest "$project/theorems.json")
-            fi
-            echo "::group::$project"
-            python3 tools/lean/run_lean.py "${args[@]}"
-            echo "::endgroup::"
+            for required in theorems.json mutants.py; do
+              if [ ! -f "$project/$required" ]; then
+                echo "::error file=$project/lakefile.toml::$project lacks $required"
+                status=1
+              fi
+            done
           done < <(find proofs/lean -name lakefile.toml -not -path '*/.lake/*' -exec dirname {} \; | sort)
           [ "$found" = 1 ] || { echo "::error::no Lean project found under proofs/lean"; exit 1; }
+          exit "$status"
+      - name: Build and audit every Lean project
+        # `run_lean.py build` always sweeps every declaration of the project's
+        # modules with `Lean.collectAxioms`; the manifest adds the 1-to-1
+        # `isDefEq` type check of each pinned theorem.
+        run: |
+          while IFS= read -r project; do
+            echo "::group::$project"
+            python3 tools/lean/run_lean.py build "$project" --manifest "$project/theorems.json"
+            echo "::endgroup::"
+          done < <(find proofs/lean -name lakefile.toml -not -path '*/.lake/*' -exec dirname {} \; | sort)
       - name: Kill every Lean model mutant
         run: |
           found=0
@@ -161,6 +172,8 @@ jobs:
         run: |
           spec=proofs/quint/AsyncAndTemporalLifecycle.qnt
           python3 tools/quint/run_quint.py check "$spec" Production safety --samples 20000 --steps 24 --verify 12
+          python3 tools/quint/run_quint.py witness "$spec" Production witnessRetryRejectsStale --samples 20000 --steps 24 --verify 8
+          python3 tools/quint/run_quint.py witness "$spec" Production witnessDebounceResetThenFire --samples 20000 --steps 24 --verify 8
           python3 tools/quint/run_quint.py refute "$spec" StaleAttemptAccepted safety --verify 8
           python3 tools/quint/run_quint.py refute "$spec" DebounceWithoutReset safety --verify 8
       - name: Replay the signal ITF conformance traces
@@ -169,11 +182,18 @@ jobs:
           python3 tools/quint/run_quint.py trace "$spec" proofs/quint/conformance/obligation_lifecycle.itf.json --module ObligationTrace
           python3 tools/quint/run_quint.py trace "$spec" proofs/quint/conformance/debounce_burst.itf.json --module DebounceTrace
       - name: ReBAC closure maintenance
+        # Apalache stays at 4 steps: 5 steps took over ten minutes. The
+        # diamond-revocation witness needs at least 7 steps (four edges, an
+        # allow, a deny, a revocation), so simulation reaches it.
         run: |
           spec=proofs/quint/Rebac.qnt
-          python3 tools/quint/run_quint.py check "$spec" Rebac safety --verify 4
+          python3 tools/quint/run_quint.py check "$spec" Rebac safety --samples 10000 --steps 16 --verify 4
+          python3 tools/quint/run_quint.py witness "$spec" Rebac witnessDiamondRevocationDenied --samples 20000 --steps 12
           python3 tools/quint/run_quint.py refute "$spec" RebacStaleRevocation safety --verify 4
-      - name: Store models, mutants and recovery trace
+      - name: Replay the authz ITF conformance trace
+        run: |
+          python3 tools/quint/run_quint.py trace proofs/quint/Rebac.qnt proofs/quint/conformance/rebac_closure.itf.json --module RebacTrace
+      - name: Store models, witnesses, mutants and trace replays
         run: python3 proofs/quint/store/check_models.py
-      - name: Relational models, mutants and trace replays
+      - name: Relational models, witnesses, mutants and trace replays
         run: python3 proofs/quint/relational/check_models.py

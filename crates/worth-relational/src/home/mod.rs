@@ -6,6 +6,8 @@
 mod checkpoint;
 mod close;
 mod config;
+mod deleted;
+mod driving;
 mod effects;
 mod git;
 mod keyed;
@@ -31,7 +33,7 @@ use worth_value::Timestamp;
 use crate::commit::CommitStage;
 use crate::commit::{seal, DbRoot, Tx};
 use crate::git::{BranchRef, ExpectedHeadToken};
-use crate::rows::{RowKey, RowSpace, Scope, SystemCluster, PRESENCE};
+use crate::rows::{RowKey, RowSpace, SystemCluster, PRESENCE};
 use crate::schema::Schema;
 use crate::time::Occurrence;
 use crate::view::ReadView;
@@ -41,7 +43,7 @@ pub(crate) use close::Holder;
 pub use close::HolderCensus;
 use close::{Admission, Role};
 pub use config::HomeConfig;
-pub use effects::DriveReport;
+pub use driving::DriveReport;
 pub use keyed::{KeyedOutcome, KeyedRun};
 pub use live::{LiveChange, Subscription};
 pub use memo::{MemoRequest, MemoTag, Reproducibility};
@@ -101,7 +103,7 @@ fn key_entities(key: [u8; 32]) -> (EntityId, EntityId) {
 /// The branch row recording that the action keyed `key` was applied.
 fn receipt_key(key: [u8; 32]) -> RowKey {
     let (entity, item) = key_entities(key);
-    RowKey::system(Scope::Branch, SystemCluster::Receipts, entity, PRESENCE).with_item(item)
+    RowKey::system(SystemCluster::Receipts, entity, PRESENCE).with_item(item)
 }
 
 /// One open home. Cheap to clone; every clone shares the same store and
@@ -114,6 +116,9 @@ pub struct Home {
 impl Home {
     /// The single writer, refused once a lost WAL append poisoned it: no
     /// publish, checkpoint or fork may build on a root the WAL may not hold.
+    /// Maintenance under the lock (checkpoint, close, environment fork)
+    /// takes it here; a publication enters through
+    /// [`enter_writer`](Self::enter_writer), past the close fence.
     pub(crate) fn writer(&self) -> Result<MutexGuard<'_, Writer>, Error> {
         let writer = self.shared.writer.lock().map_err(|_| Error::Poisoned)?;
         if writer.poisoned {

@@ -1,5 +1,25 @@
 // The store models as built, and one mutant per rule they depend on. Each
 // mutant must violate `Safe` or `Recoverable` within a few steps.
+//
+// Assumptions & Code-Path Map
+//
+// System guarantee: the conjunction of DoubleCrashRecovery.qnt (`Safe`),
+// UnifiedCheckpoint.qnt (`Recoverable`) and BlobStagingGc.qnt (`Safe`) for the
+// production parameters (`Recovers`, `Checkpoints`, `Collects`).
+// Assumptions: each mutant below negates one assumption the models list in
+// their own headers, each tied there to the Rust symbol enforcing it:
+//   ReusesTheEpoch, ReservesInMemory   -> recovery/mod.rs `recover` (A2)
+//   RecordsAnUnsyncedCut               -> recovery/mod.rs `recover` (A1)
+//   MintsBeforeSync                    -> wal/group_commit.rs durable rounds
+//   DeletesBeforePublishing, PublishesBeforeTheIndex, PublishesUnsealed
+//                                      -> checkpoint.rs `Store::checkpoint`
+//   RetiresPastTheCutoff               -> wal/segments.rs `retirable`
+//   AbortDeletesChunks                 -> blob/store.rs `abort_staged`
+//   IgnoresLeases, CollectsYoungBlobs  -> blob/gc.rs `reclaim_within_budget`
+// Reachability: check_models.py witnesses `witnessDoubleCrashReplay`,
+// `witnessPublishedAndRetired` and `witnessLeaseSurvivesSweep` on the
+// production modules.
+// Modeled and unmodeled Rust paths: as listed in each model's header.
 module Recovers {
   import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, MINT_AFTER_SYNC = true).*
     from "./DoubleCrashRecovery"

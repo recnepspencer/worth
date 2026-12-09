@@ -22,6 +22,31 @@ runs the same batch through `Tx::name`, written forwards and permuted,
 reads each name's `Lineage`, and requires the same numbers.
 -/
 
+/- Assumptions & Code-Path Map
+System guarantee: every order the kernel accepts for a naming batch mints the
+same persistent names (`order_independent`).
+
+Assumptions:
+  A1 The batch runs each operation once, every minted input's source before
+     its consumer: the verified kernel `kahn` and `check_order`
+     (crates/worth-relational/src/kernel/mint_order.rs).
+  A2 A name is a function of its operation and the names it consumes, never
+     rewritten later: `NamingBatch` (crates/worth-relational/src/naming/
+     batch.rs) and name derivation (naming/name.rs, naming/lineage.rs).
+  A3 Environment: the production 256-bit digest is collision-free for
+     distinct derivations; the model keeps names symbolic.
+  Reachability: `lineageVector` is a concrete batch run forwards and
+  permuted by crates/worth-relational/tests/suite/formal_vectors.rs.
+
+Modeled Rust paths: crates/worth-relational/src/naming/{batch,name,lineage,
+  ops}.rs, kernel/mint_order.rs, `Tx::name`.
+
+Unmodeled Rust paths: name resolution and precedence (naming/resolve.rs,
+  naming/precedence.rs), naming groups and posture (naming/groups.rs,
+  naming/posture.rs), persistence of naming records (naming/record.rs), the
+  digest function itself.
+-/
+
 namespace PersistentNaming
 
 inductive Name where

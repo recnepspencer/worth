@@ -1,22 +1,15 @@
 //! The tier-two memo for recipes run over a read view. An entry is bound
-//! to everything that decides what its producer could see (S8): the home,
-//! the branch, the commit the view selects and the head whose rights fence
-//! it, the audience's principal, the content of every authorization row
-//! the view itself reads, and which expiring grants have lapsed at the
-//! view's instant. An audience that may see less, or a revocation, never
-//! reuses an output produced from more.
-//!
-//! The authorization rows are home rows, which are never rewound, so their
-//! range count and newest stamp name their content within this home's
-//! history: an insertion or rewrite raises the newest stamp for good, and
-//! a deletion that is not covered by one lowers the count.
+//! to the view's [`DisclosureFingerprint`](crate::DisclosureFingerprint) —
+//! everything that decides what its producer could see (S8) — so an
+//! audience that may see less, or a revocation, never reuses an output
+//! produced from more.
 
 use sha2::{Digest, Sha256};
 use worth_value::Value;
 
 use super::{key_entities, Home};
 use crate::commit::RootDelta;
-use crate::rows::{cell, LoggedWrite, RowKey, RowSpace, Scope, SystemCluster};
+use crate::rows::{cell, LoggedWrite, RowKey, SystemCluster};
 use crate::view::ReadView;
 use crate::Error;
 
@@ -68,43 +61,9 @@ impl MemoRequest {
     }
 }
 
-/// Every home row an authorization decision reads: principals,
-/// memberships, grants, then branch protections.
-fn authority_ranges() -> [std::ops::RangeInclusive<RowKey>; 2] {
-    let first = RowKey::cluster_range(Scope::Home, SystemCluster::Principals.id());
-    let last = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
-    [
-        *first.start()..=*last.end(),
-        RowKey::cluster_range(Scope::Home, SystemCluster::BranchProtections.id()),
-    ]
-}
-
-/// The digest of what the view's audience may see, beyond its commit.
-fn disclosure_binding(rows: &RowSpace, view: &ReadView) -> Result<[u8; 32], Error> {
-    let mut hash = Sha256::new();
-    for range in authority_ranges() {
-        let stamp = rows.range_stamp(&range)?;
-        hash.update(stamp.count.to_le_bytes());
-        let newest = stamp.newest.unwrap_or(worth_id::Stamp::ZERO);
-        hash.update(newest.epoch().get().to_le_bytes());
-        hash.update(newest.seq().get().to_le_bytes());
-    }
-    let at = view.audience().at();
-    let grants = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
-    let mut lapsed = 0u64;
-    rows.scan(&grants, |_, row| {
-        if matches!(row.cell().get(4), Some(Value::Timestamp(expiry)) if at >= *expiry) {
-            lapsed += 1;
-        }
-    })?;
-    hash.update(lapsed.to_le_bytes());
-    Ok(hash.finalize().into())
-}
-
 fn entry_key(digest: [u8; 32]) -> RowKey {
     let (entity, item) = key_entities(digest);
     RowKey::system(
-        Scope::Home,
         SystemCluster::Memo,
         entity,
         worth_id::SchemaAspectId::new(u32::MAX),
@@ -144,20 +103,13 @@ impl Home {
             Reproducibility::Seeded(seed) => [1, seed],
             Reproducibility::Observational => [2, 0],
         };
-        let principal = view.audience().principal();
         let digest: [u8; 32] = Sha256::new()
             .chain_update(root.home.to_bytes())
             .chain_update(request.recipe.to_le_bytes())
             .chain_update(request.inputs)
             .chain_update(seed[0].to_le_bytes())
             .chain_update(seed[1].to_le_bytes())
-            .chain_update(view.branch().get().to_le_bytes())
-            .chain_update(view.commit().to_bytes())
-            .chain_update(view.head.id.to_bytes())
-            .chain_update(principal.table().get().to_le_bytes())
-            .chain_update(principal.slot().to_le_bytes())
-            .chain_update(principal.generation().to_le_bytes())
-            .chain_update(disclosure_binding(&view.root.home_rows, view)?)
+            .chain_update(view.disclosure_fingerprint()?.bytes())
             .finalize()
             .into();
         let key = entry_key(digest);

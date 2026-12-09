@@ -11,6 +11,7 @@ mod suite {
     mod frame_cache;
     mod fs_media;
     mod group_commit;
+    mod quint_traces;
     mod ram_media;
     mod recovery_oracle;
 }
