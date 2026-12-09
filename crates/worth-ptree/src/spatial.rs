@@ -3,7 +3,7 @@
 //! its own level and never widens the bounds of the small boxes beside it.
 
 use crate::error::Error;
-use crate::node::{HeapNodeStore, NodeStore};
+use crate::store::{HeapNodeStore, NodeStore};
 use crate::summary::Summary;
 use crate::tree::PTree;
 
@@ -88,6 +88,21 @@ pub struct GridKey<Id> {
 }
 
 impl<Id> GridKey<Id> {
+    /// A key decoded from a page.
+    pub const fn from_parts(level: u8, cell: u64, id: Id) -> Self {
+        Self { level, cell, id }
+    }
+
+    /// The grid level of the box: cells there are `2^(10 + level)` wide.
+    pub const fn level(&self) -> u8 {
+        self.level
+    }
+
+    /// The Morton code of the cell holding the box's minimum corner.
+    pub const fn cell(&self) -> u64 {
+        self.cell
+    }
+
     pub fn id(&self) -> &Id {
         &self.id
     }
@@ -101,6 +116,11 @@ pub struct BoxSummary {
 }
 
 impl BoxSummary {
+    /// A summary decoded from a page: `count` boxes inside `bounds`.
+    pub const fn new(count: u64, bounds: Option<Aabb>) -> Self {
+        Self { count, bounds }
+    }
+
     pub const fn count(&self) -> u64 {
         self.count
     }
@@ -136,19 +156,31 @@ impl<Id> Summary<GridKey<Id>, Aabb> for BoxSummary {
 
 /// Boxes by identity, found by overlap.
 #[derive(Clone, Debug)]
-pub struct SpatialIndex<Id, N = HeapNodeStore> {
+pub struct SpatialIndex<Id, N = HeapNodeStore>
+where
+    N: NodeStore<GridKey<Id>, Aabb, BoxSummary>,
+{
     tree: PTree<GridKey<Id>, Aabb, BoxSummary, N>,
 }
 
 impl<Id, N> SpatialIndex<Id, N>
 where
     Id: Ord + Clone,
-    N: NodeStore<GridKey<Id>, Aabb, BoxSummary>,
+    N: NodeStore<GridKey<Id>, Aabb, BoxSummary> + Clone,
 {
     pub fn new(store: N) -> Self {
-        Self {
-            tree: PTree::new(store),
-        }
+        Self::from_tree(PTree::new(store))
+    }
+
+    /// The index whose boxes `tree` holds, such as one reopened with
+    /// [`PTree::from_cold_root`].
+    pub fn from_tree(tree: PTree<GridKey<Id>, Aabb, BoxSummary, N>) -> Self {
+        Self { tree }
+    }
+
+    /// The tree underneath, for its summary, height and root handle.
+    pub fn tree(&self) -> &PTree<GridKey<Id>, Aabb, BoxSummary, N> {
+        &self.tree
     }
 
     pub fn len(&self) -> usize {
@@ -168,18 +200,26 @@ where
         }
     }
 
-    /// Places `id` at `aabb`. A box is removed by the same identity and box.
-    pub fn insert(&mut self, id: Id, aabb: Aabb) {
-        self.tree.insert(Self::key(id, &aabb), aabb);
+    /// The index with `id` placed at `aabb`. A box is removed by the same
+    /// identity and box.
+    pub fn insert(&self, id: Id, aabb: Aabb) -> Result<Self, N::Error> {
+        self.tree
+            .insert(Self::key(id, &aabb), aabb)
+            .map(Self::from_tree)
     }
 
-    pub fn remove(&mut self, id: Id, aabb: &Aabb) {
-        self.tree.remove(&Self::key(id, aabb));
+    pub fn remove(&self, id: Id, aabb: &Aabb) -> Result<Self, N::Error> {
+        self.tree.remove(&Self::key(id, aabb)).map(Self::from_tree)
+    }
+
+    /// The index with its unpersisted nodes persisted; see [`PTree::flush`].
+    pub fn flush(&self) -> Result<Self, N::Error> {
+        self.tree.flush().map(Self::from_tree)
     }
 
     /// Calls `each` for every box overlapping `query`, entering only
     /// subtrees whose bounds overlap it. Returns the nodes entered.
-    pub fn query(&self, query: &Aabb, mut each: impl FnMut(&Id, &Aabb)) -> usize {
+    pub fn query(&self, query: &Aabb, mut each: impl FnMut(&Id, &Aabb)) -> Result<usize, N::Error> {
         self.tree.visit(
             ..,
             |summary| {
@@ -193,10 +233,5 @@ where
                 }
             },
         )
-    }
-
-    /// The tree underneath, for its summary and height.
-    pub fn tree(&self) -> &PTree<GridKey<Id>, Aabb, BoxSummary, N> {
-        &self.tree
     }
 }

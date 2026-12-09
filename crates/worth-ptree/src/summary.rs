@@ -22,6 +22,10 @@ pub trait Summary<K, V>: Clone {
 pub struct Count(u64);
 
 impl Count {
+    pub const fn new(count: u64) -> Self {
+        Self(count)
+    }
+
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -62,6 +66,15 @@ pub struct CountAndMaxStamp {
 }
 
 impl CountAndMaxStamp {
+    /// A summary decoded from a page: `count` entries, the newest written
+    /// at `max_stamp`.
+    pub fn new(count: u64, max_stamp: Option<Stamp>) -> Self {
+        Self {
+            count,
+            max_stamp: max_stamp.map(packed),
+        }
+    }
+
     pub const fn count(self) -> u64 {
         self.count
     }

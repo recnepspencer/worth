@@ -173,17 +173,16 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 key,
                 read_at,
                 ..
-            } => self.sources[*source]
-                .rows
-                .get(key)
-                .map_or(*read_at, Stamped::stamp),
+            } => {
+                let Ok(row) = self.sources[*source].rows.get(key);
+                row.map_or(*read_at, |row| row.stamp())
+            }
             Dep::Range {
                 source, low, high, ..
-            } => self.sources[*source]
-                .rows
-                .range_summary(low..=high)
-                .max_stamp()
-                .unwrap_or(Stamp::ZERO),
+            } => {
+                let Ok(rows) = self.sources[*source].rows.range_summary(low..=high);
+                rows.max_stamp().unwrap_or(Stamp::ZERO)
+            }
         }
     }
 
@@ -210,10 +209,10 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 key: key.clone(),
                 aspects: *aspects,
                 read_at: *read_at,
-                written_since: self.sources[*source]
-                    .rows
-                    .get(key)
-                    .map_or(AspectMask::ALL, |row| row.written_since(*read_at)),
+                written_since: {
+                    let Ok(row) = self.sources[*source].rows.get(key);
+                    row.map_or(AspectMask::ALL, |row| row.written_since(*read_at))
+                },
             },
             Dep::Range {
                 source,
@@ -221,7 +220,7 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 high,
                 seen,
             } => {
-                let now = self.sources[*source].rows.range_summary(low..=high);
+                let Ok(now) = self.sources[*source].rows.range_summary(low..=high);
                 Reading::Range {
                     source: SourceId::new(*source),
                     low: low.clone(),

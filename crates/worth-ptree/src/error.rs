@@ -2,7 +2,8 @@
 
 use std::fmt;
 
-/// Why a key could not be placed in an index built on the tree.
+/// Why a key could not be placed in an index built on the tree, or a node
+/// decoded from a page was refused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     /// A box corner lies outside the coordinates the spatial grid covers.
@@ -11,6 +12,9 @@ pub enum Error {
     InvertedBox,
     /// An interval's lower bound exceeds its upper bound.
     InvertedInterval,
+    /// A decoded node is empty, wider than a node can be, out of key order,
+    /// or links an empty child or more entries than a count can hold.
+    MalformedNode,
 }
 
 impl fmt::Display for Error {
@@ -24,6 +28,9 @@ impl fmt::Display for Error {
                 .write_str("a box's minimum corner exceeds its maximum; pass the corners in order"),
             Self::InvertedInterval => formatter
                 .write_str("an interval's lower bound exceeds its upper bound; pass the bounds in order"),
+            Self::MalformedNode => formatter.write_str(
+                "a decoded node is empty, wider than 32, out of key order or links an empty child; the page does not hold a tree node",
+            ),
         }
     }
 }

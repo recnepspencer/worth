@@ -237,13 +237,14 @@ where
     }
 
     /// The current row at `key` of `source`.
-    pub fn row(&self, source: SourceId, key: &K) -> Result<Option<&V>, Error> {
+    pub fn row(&self, source: SourceId, key: &K) -> Result<Option<V>, Error> {
         let rows = &self
             .sources
             .get(source.index())
             .ok_or(Error::UnknownSource { source })?
             .rows;
-        Ok(rows.get(key).map(|row| &row.value))
+        let Ok(row) = rows.get(key);
+        Ok(row.map(|row| row.value.clone()))
     }
 
     /// The current output of `node`, settling it and whatever it reads

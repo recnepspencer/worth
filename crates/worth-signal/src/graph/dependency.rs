@@ -139,10 +139,12 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 read_at,
                 present,
             } => {
-                let row = self.sources[*source].rows.get(key);
+                let Ok(row) = self.sources[*source].rows.get(key);
                 Check::Row {
                     consumed: aspects.bits(),
-                    written: row.map_or(0, |row| row.written_since(*read_at).bits()),
+                    written: row
+                        .as_ref()
+                        .map_or(0, |row| row.written_since(*read_at).bits()),
                     presence_changed: row.is_some() != *present,
                 }
             }
@@ -152,7 +154,7 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 high,
                 seen,
             } => {
-                let now = self.sources[*source].rows.range_summary(low..=high);
+                let Ok(now) = self.sources[*source].rows.range_summary(low..=high);
                 Check::Range {
                     seen_count: seen.count(),
                     seen_newest: pack_newest(seen.max_stamp()),
@@ -194,7 +196,7 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 key: key.clone(),
                 aspects: *aspects,
                 read_at: self.revision,
-                present: self.sources[*source].rows.get(key).is_some(),
+                present: matches!(self.sources[*source].rows.get(key), Ok(Some(_))),
             },
             Dep::Range {
                 source, low, high, ..
@@ -202,7 +204,10 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 source: *source,
                 low: low.clone(),
                 high: high.clone(),
-                seen: self.sources[*source].rows.range_summary(low..=high),
+                seen: {
+                    let Ok(seen) = self.sources[*source].rows.range_summary(low..=high);
+                    seen
+                },
             },
         }
     }

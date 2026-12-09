@@ -155,47 +155,56 @@ impl ScopedCorpus {
         let row = document.row();
         self.remove(row.entity());
         let (scope, entity) = (row.scope(), row.entity());
-        self.postings.edit_batch(
-            document
-                .terms
-                .iter()
-                .map(|(term, frequency)| Edit::Put((scope, term.clone(), entity), *frequency)),
-        );
+        let postings = document
+            .terms
+            .iter()
+            .map(|(term, frequency)| Edit::Put((scope, term.clone(), entity), *frequency));
+        let Ok(postings) = self.postings.edit_batch(postings);
+        self.postings = postings;
         let entry = Entry {
             length: document.length,
             terms: document.terms.into(),
         };
-        self.documents.insert((scope, entity), entry);
-        self.located.insert(entity, scope);
+        let Ok(documents) = self.documents.insert((scope, entity), entry);
+        let Ok(located) = self.located.insert(entity, scope);
+        (self.documents, self.located) = (documents, located);
         self.adjust_scope(scope, 1);
     }
 
     /// Drops `entity`'s document; `false` when none was indexed.
     pub fn remove(&mut self, entity: EntityId) -> bool {
-        let Some(&scope) = self.located.get(&entity) else {
+        let Ok(Some(scope)) = self
+            .located
+            .get(&entity)
+            .map(|found| found.as_deref().copied())
+        else {
             return false;
         };
-        if let Some(entry) = self.documents.get(&(scope, entity)).cloned() {
-            self.postings.edit_batch(
-                entry
-                    .terms
-                    .iter()
-                    .map(|(term, _)| Edit::Remove((scope, term.clone(), entity))),
-            );
+        let Ok(entry) = self.documents.get(&(scope, entity));
+        if let Some(entry) = entry {
+            let postings = entry
+                .terms
+                .iter()
+                .map(|(term, _)| Edit::Remove((scope, term.clone(), entity)));
+            let Ok(postings) = self.postings.edit_batch(postings);
+            self.postings = postings;
         }
-        self.documents.remove(&(scope, entity));
-        self.located.remove(&entity);
+        let Ok(documents) = self.documents.remove(&(scope, entity));
+        let Ok(located) = self.located.remove(&entity);
+        (self.documents, self.located) = (documents, located);
         self.adjust_scope(scope, -1);
         true
     }
 
     fn adjust_scope(&mut self, scope: ScopeKey, change: i64) {
-        let before = self.scopes.get(&scope).copied().unwrap_or(0);
-        let after = before.saturating_add_signed(change);
-        if after == 0 {
-            self.scopes.remove(&scope);
-        } else {
-            self.scopes.insert(scope, after);
-        }
+        let Ok(before) = self.scopes.get(&scope);
+        let after = before
+            .map_or(0, |count| *count)
+            .saturating_add_signed(change);
+        let Ok(scopes) = match after {
+            0 => self.scopes.remove(&scope),
+            _ => self.scopes.insert(scope, after),
+        };
+        self.scopes = scopes;
     }
 }

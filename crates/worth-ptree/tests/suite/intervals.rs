@@ -1,5 +1,5 @@
 //! Stabbing an interval index finds exactly the intervals holding a point.
-use worth_ptree::{Error, HeapNodeStore, IntervalIndex};
+use worth_ptree::{Error, HeapNodeStore, Interval, IntervalIndex};
 
 use crate::Seed;
 
@@ -11,17 +11,19 @@ fn stabbing_matches_a_scan_and_skips_disjoint_subtrees() {
     for id in 0..3_000u32 {
         let lower = seed.below(100_000) as i64;
         let upper = lower + seed.below(if id % 100 == 0 { 50_000 } else { 200 }) as i64;
-        index.insert(id, lower, upper).unwrap();
+        let Ok(inserted) = index.insert(id, Interval::new(lower, upper).unwrap());
+        index = inserted;
         intervals.push((id, lower, upper));
     }
     for (id, lower, _) in intervals.iter().filter(|(id, _, _)| id % 3 == 0) {
-        index.remove(*id, *lower);
+        let Ok(removed) = index.remove(*id, *lower);
+        index = removed;
     }
     intervals.retain(|(id, _, _)| id % 3 != 0);
     for _ in 0..200 {
         let point = seed.below(160_000) as i64;
         let mut found = Vec::new();
-        index.stab(&point, |id, _, _| found.push(*id));
+        let Ok(_entered) = index.stab(&point, |id, _, _| found.push(*id));
         found.sort_unstable();
         let mut expected: Vec<u32> = intervals
             .iter()
@@ -31,17 +33,18 @@ fn stabbing_matches_a_scan_and_skips_disjoint_subtrees() {
         expected.sort_unstable();
         assert_eq!(found, expected, "point {point}");
     }
-    let mut none = 0;
     assert_eq!(
-        index.stab(&1_000_000, |_, _, _| none += 1),
-        0,
+        index.stab(&1_000_000, |_, _, _| {}),
+        Ok(0),
         "past every interval"
     );
 }
 
 #[test]
 fn an_inverted_interval_is_refused() {
-    let mut index = IntervalIndex::new(HeapNodeStore::new());
-    assert_eq!(index.insert(1, 5, 4), Err(Error::InvertedInterval));
-    assert!(index.is_empty());
+    assert_eq!(Interval::new(5, 4), Err(Error::InvertedInterval));
+    assert_eq!(
+        Interval::new(4, 4).map(|interval| (*interval.lower(), *interval.upper())),
+        Ok((4, 4))
+    );
 }

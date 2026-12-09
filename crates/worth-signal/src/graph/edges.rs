@@ -6,6 +6,8 @@
 
 use std::collections::BTreeSet;
 
+use worth_ptree::Interval;
+
 use crate::graph::dependency::Dep;
 use crate::graph::Graph;
 
@@ -44,13 +46,10 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                 Dep::Range {
                     source, low, high, ..
                 } => {
-                    if low <= high {
-                        // An ordered, unique (node, ordinal) entry cannot be refused.
-                        let _ = self.sources[*source].ranges.insert(
-                            (node, ordinal as u32),
-                            low.clone(),
-                            high.clone(),
-                        );
+                    if let Ok(range) = Interval::new(low.clone(), high.clone()) {
+                        let ranges = &mut self.sources[*source].ranges;
+                        let Ok(inserted) = ranges.insert((node, ordinal as u32), range);
+                        *ranges = inserted;
                     }
                 }
             }
@@ -85,9 +84,9 @@ impl<K: Ord + Clone + Send + Sync, V: Clone + PartialEq + Send + Sync> Graph<K, 
                     source, low, high, ..
                 } => {
                     if low <= high {
-                        self.sources[*source]
-                            .ranges
-                            .remove((node, ordinal as u32), low.clone());
+                        let ranges = &mut self.sources[*source].ranges;
+                        let Ok(removed) = ranges.remove((node, ordinal as u32), low.clone());
+                        *ranges = removed;
                     }
                 }
             }

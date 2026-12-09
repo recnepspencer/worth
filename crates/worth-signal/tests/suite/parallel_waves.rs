@@ -250,10 +250,7 @@ fn every_kind_of_read_settles_bit_identically_under_every_policy() {
         for column in 0..24u64 {
             let node = FreshNode::new(move |reads| {
                 let tolerant = *reads.get_within_tolerance(level)?;
-                let row = reads
-                    .row(rows, &column, AspectMask::ALL)?
-                    .copied()
-                    .unwrap_or(0);
+                let row = reads.row(rows, &column, AspectMask::ALL)?.unwrap_or(0);
                 let mut scanned = 0;
                 reads.scan(rows, &column..=&(column + 8), |_, value| scanned += value)?;
                 let revision = reads.revision().seq().get() as i64;

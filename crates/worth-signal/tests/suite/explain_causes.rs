@@ -46,7 +46,7 @@ fn why_changed_ends_at_the_row_or_range_that_moved() {
     let rows = graph.add_source();
     let single = graph
         .add(FreshNode::new(move |reads| {
-            Ok(reads.row(rows, &3, AspectMask::ALL)?.copied().unwrap_or(0))
+            Ok(reads.row(rows, &3, AspectMask::ALL)?.unwrap_or(0))
         }))
         .expect("single");
     let total = graph

@@ -31,7 +31,7 @@ RESULT_RE = re.compile(r"verification results::\s*(\d+)\s+verified,\s*(\d+)\s+er
 KERNELS: dict[str, tuple[str, int]] = {
     "value_codec": ("crates/worth-value/src/codec/kernel/mod.rs", 15),
     "merge": ("crates/worth-merge/src/lib.rs", 217),
-    "ptree_plan": ("crates/worth-ptree/src/kernel/mod.rs", 32),
+    "ptree_plan": ("crates/worth-ptree/src/kernel/mod.rs", 33),
     "signal": ("crates/worth-signal/src/kernel/mod.rs", 24),
     "store": ("crates/worth-store/src/kernel/mod.rs", 55),
 }
@@ -89,6 +89,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "    body {\n        match (left, right) {\n            (Some(a), Some(b)) => Some(if a >= b { b } else { a }),"),
     ("ptree: entry counts wrap instead of saturating", "ptree_plan", "mod.rs",
      "left.saturating_add(right)", "left.wrapping_add(right)"),
+    ("ptree: decoded node wider than a node admitted", "ptree_plan", "mod.rs",
+     "        1 <= width && width <= MAX_WIDTH\n", "        1 <= width\n"),
     ("signal: marked dependent entered twice", "signal", "cone.rs",
      "if !marks[target] {", "if true {"),
     ("signal: repeated seed entered twice", "signal", "cone.rs",
