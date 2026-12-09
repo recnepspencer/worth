@@ -59,6 +59,8 @@ cases = [
  ("tt muncher", 'crates/worth-exec/src/budget.rs', '\nuse ', '\nmacro_rules! m { () => {}; ($x:tt $($r:tt)*) => { m!($($r)*) }; }\nuse ', 'recursive TT-muncher'),
  ("userland firewall", 'packages/worth-review-pkg/Cargo.toml', '[dependencies]\n', '[dependencies]\nworth-store.workspace = true\n', 'userland package depends on worth-store'),
  ("userland json", 'packages/worth-review-pkg/Cargo.toml', '[dependencies]\n', '[dependencies]\nserde_json = "1"\n', 'serde_json is banned behind the consumer facade'),
+ ("userland renamed core", 'packages/worth-review-pkg/Cargo.toml', '[dependencies]\n', '[dependencies]\nstore = { package = "worth-store", path = "../../crates/worth-store" }\n', 'userland package depends on worth-store'),
+ ("userland renamed json", 'packages/worth-review-pkg/Cargo.toml', '[dependencies]\n', '[dependencies]\njson = { package = "serde_json", version = "1" }\n', 'serde_json is banned behind the consumer facade'),
  ("inline warn", 'crates/worth-exec/src/budget.rs', '\nuse ', '\n#[inline]\npub fn big() {\n' + '    let _ = 1;\n'*26 + '}\nuse ', 'warning: crates/worth-exec/src/budget.rs:'),
 ]
 fails = 0

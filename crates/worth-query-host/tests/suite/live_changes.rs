@@ -101,3 +101,33 @@ fn disclosure_fingerprint_is_stable_for_one_view_and_moves_with_its_grants() {
         "a pinned snapshot never moves"
     );
 }
+
+#[test]
+fn a_stream_whose_changes_overflow_its_byte_window_reports_lag() {
+    let home = super::fixture::open_on(
+        worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
+        super::fixture::config().change_window_bytes(1),
+    );
+    let editor = home
+        .session(principal(&home, "editor", super::fixture::EDITOR))
+        .unwrap();
+    let mut stream = editor.subscribe_changes().unwrap();
+    editor
+        .batch()
+        .unwrap()
+        .run(|w| w.insert(part("bolt", 1, 1)))
+        .unwrap();
+    assert!(
+        matches!(stream.poll().unwrap(), ChangeDelivery::Lagged { missed: 1 }),
+        "one row already overflows a one-byte window"
+    );
+    editor
+        .batch()
+        .unwrap()
+        .run(|w| w.insert(part("nut", 2, 2)))
+        .unwrap();
+    assert!(matches!(
+        stream.poll().unwrap(),
+        ChangeDelivery::Lagged { .. }
+    ));
+}

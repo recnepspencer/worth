@@ -91,12 +91,12 @@ fn secret_fields_stay_redacted_unless_revealed_with_the_reveal_ability() {
     assert!(home
         .view(MAIN, plain)
         .unwrap()
-        .reveal_field(&request, &provider)
+        .reveal_field::<String>(&request, &provider)
         .is_err());
     let revealed = home
         .view(MAIN, revealer)
         .unwrap()
-        .reveal_field(&request, &provider)
+        .reveal_field::<String>(&request, &provider)
         .unwrap();
     assert_eq!(revealed.expose(), "hunter2");
 }

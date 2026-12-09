@@ -1,20 +1,24 @@
 //! One flat batch: `session.batch().run(|w| ...)`. Each attempt reads the
-//! branch head, runs the writes in one transaction, checks invariants,
-//! writes the commit record and commits only if the head has not moved
-//! (compare-and-swap). A lost race reruns the writes on the new head; the
-//! session never holds a lock across the caller's closure.
+//! branch head, checks the batch's preconditions, runs the writes in one
+//! transaction, checks invariants and commits only if the head has not
+//! moved (compare-and-swap); the journal then records the commit. A lost
+//! race reruns the writes on the new head; the session never holds a lock
+//! across the caller's closure.
 
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, Stamp};
-use worth_query_decl::{EntityRef, FieldRef, FieldType, WorthEntity};
+use worth_authz::FreshAuthProof;
+use worth_id::{BranchId, CommitId, EntityId, Stamp};
+use worth_query_decl::{EntityRef, FieldRef, FieldType, WorthAction, WorthEntity};
 use worth_relational::{CommitKind, CommitOutcome, ConflictReason, Receipt};
 use worth_value::Value;
 
+use super::action::ActionRun;
 use super::Write;
-use crate::diagnostics::{TransactionEvent, TransactionKind};
+use crate::diagnostics::TransactionKind;
 use crate::home::Core;
+use crate::journal;
 use crate::Error;
 
 /// How many times a batch reruns after losing its branch head.
@@ -57,8 +61,9 @@ pub struct Batch<'s, P> {
     principal: EntityId,
     summary: Option<String>,
     stamps: Vec<(EntityId, Option<Stamp>)>,
-    fields: Vec<(EntityId, SchemaAspectId, usize, Option<Value>)>,
+    fields: Vec<(EntityId, &'static str, usize, Option<Value>)>,
     undo_group: Option<u64>,
+    action: Option<ActionRun>,
     program: PhantomData<fn() -> P>,
 }
 
@@ -72,38 +77,56 @@ impl<'s, P> Batch<'s, P> {
             stamps: Vec::new(),
             fields: Vec::new(),
             undo_group: None,
+            action: None,
             program: PhantomData,
         }
     }
 
-    /// The summary the commit record carries.
+    /// The summary the commit journal carries.
     #[must_use]
     pub fn summary(mut self, summary: impl Into<String>) -> Self {
         self.summary = Some(summary.into());
         self
     }
 
-    /// Commits only if row `id`'s newest stamp is `stamp` (`None`: absent).
+    /// Commits only if row `id`'s newest stamp is `stamp`. Checked like
+    /// [`Write::expect_stamp`]: an invisible row refuses as absent.
     #[must_use]
     pub fn expect_stamp<E: WorthEntity>(mut self, id: EntityRef<E>, stamp: Option<Stamp>) -> Self {
         self.stamps.push((id.id(), stamp));
         self
     }
 
-    /// Commits only if `field` of row `id` holds `expected`.
+    /// Commits only if `field` of row `id` holds `expected`. Checked like
+    /// [`Write::expect_field`]: a withheld field refuses as withheld.
     pub fn expect_field<E: WorthEntity, T: FieldType>(
         mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T>,
         expected: Option<T>,
     ) -> Result<Self, Error> {
-        let (aspect, position) = self.core.lowered.field_cell(E::NAME, field.index())?;
         self.fields.push((
             id.id(),
-            aspect,
-            position,
+            E::NAME,
+            field.index(),
             expected.map(T::to_value).transpose()?,
         ));
+        Ok(self)
+    }
+
+    /// Runs the batch as declared action `A` on `subject`: refused on a
+    /// speculative branch when the action sends an external effect, and
+    /// with the fresh `proof` the action demands (issued for
+    /// [`action_intent`](crate::action_intent)) spent in the batch's own
+    /// commit. The batch may write only the rows the action declares.
+    pub fn action<A: WorthAction>(
+        mut self,
+        subject: EntityId,
+        proof: Option<&FreshAuthProof>,
+    ) -> Result<Self, Error> {
+        let declared = (A::ACTION, subject, super::action_intent::<A>(subject));
+        let run = ActionRun::admit(self.core, (self.branch, self.principal), declared, proof)?;
+        self.action = Some(run);
         Ok(self)
     }
 
@@ -140,16 +163,26 @@ impl<'s, P> Batch<'s, P> {
         if let Some(group) = self.undo_group {
             tx.set_undo_group(group);
         }
-        for (entity, stamp) in &self.stamps {
-            tx.expect_stamp(*entity, *stamp);
-        }
-        for (entity, aspect, field, expected) in &self.fields {
-            tx.expect_field(*entity, *aspect, *field, expected.clone());
-        }
         let target = (self.branch, self.principal, token.head());
-        let answer = super::write_in(self.core, &mut tx, target, self.summary.as_deref(), |w| {
-            write(w)
+        let (answer, summary) = super::write_in(self.core, &mut tx, target, |w| {
+            for (entity, stamp) in &self.stamps {
+                w.expect_stamp_of(*entity, *stamp)?;
+            }
+            for (entity, name, field, expected) in &self.fields {
+                w.expect_cell(*entity, (name, *field), expected.clone())?;
+            }
+            let answer = write(w)?;
+            if let Some(action) = &self.action {
+                action.confine(w)?;
+            }
+            Ok(answer)
         })?;
+        if let Some(action) = &self.action {
+            action.spend(&mut tx, self.principal)?;
+        }
+        let summary = summary.or_else(|| self.summary.clone());
+        let actor = (TransactionKind::Batch, self.principal);
+        journal::note(self.core, &mut tx, actor, summary.as_deref())?;
         match rel.commit_expected(tx, token, CommitKind::User) {
             CommitOutcome::Committed(receipt) => Ok(Some((answer, receipt))),
             CommitOutcome::ProvenNoEffect(error) if lost_race(&error) => Ok(None),
@@ -160,14 +193,8 @@ impl<'s, P> Batch<'s, P> {
     }
 
     fn committed(&self, receipt: &Receipt, attempts: u8) -> Result<Committed, Error> {
-        let event = TransactionEvent {
-            kind: TransactionKind::Batch,
-            branch: self.branch,
-            commit: receipt.commit(),
-            actor: Some(self.principal),
-            lsn: receipt.lsn(),
-        };
-        self.core.transactions.lock()?.publish(event);
+        let actor = (TransactionKind::Batch, self.principal);
+        journal::announce(self.core, actor, self.branch, receipt)?;
         Ok(Committed {
             commit: receipt.commit(),
             branch: self.branch,

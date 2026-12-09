@@ -34,7 +34,7 @@ pub(crate) fn name_id(space: &str, name: &str) -> u32 {
 /// What a row aspect stores in the slot of an absent optional field (or a
 /// field kept in its own aspect): a value of another kind than the field
 /// declares, so no stored value of the field can be mistaken for it.
-pub(super) fn empty_slot(kind: ValueKind) -> Value {
+pub(crate) fn empty_slot(kind: ValueKind) -> Value {
     match kind {
         ValueKind::Bool => Value::UInt(0),
         _ => Value::Bool(false),

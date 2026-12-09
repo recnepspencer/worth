@@ -1,10 +1,11 @@
 //! BM25 search and index probes through declared indexes.
 
+use worth_authz::DisclosedField;
 use worth_value::{CanonicalF64, Value};
 
 use super::entities;
-use crate::read::{disclose_row, DisclosedEntity, Pinned};
-use crate::schema::IndexPlan;
+use crate::disclose::{disclose_row, DisclosedEntity, Pinned};
+use crate::schema::{bounds, grid, overlaps, IndexPlan};
 use crate::Error;
 
 /// A probe of a declared postings or interval index.
@@ -20,6 +21,18 @@ pub enum Probe {
     Range(Value, Value),
     /// Rows of an interval index whose interval holds the point.
     Stab(Value),
+    /// Rows of a spatial index whose box shares a point with this encoded
+    /// `SpatialBox` ([`Probe::overlapping`]).
+    Overlaps(Value),
+}
+
+impl Probe {
+    /// Rows of a spatial index whose box meets `area`.
+    pub fn overlapping<const D: usize>(
+        area: worth_query_decl::SpatialBox<D>,
+    ) -> Result<Self, Error> {
+        Ok(Self::Overlaps(worth_query_decl::FieldType::to_value(area)?))
+    }
 }
 
 /// One search hit: the row as disclosed and its BM25 score.
@@ -84,8 +97,8 @@ pub(crate) fn search<E>(
     Ok(hits)
 }
 
-/// The rows a declared postings or interval index answers for `probe`, in
-/// entity order. A spatial or set index answers by a disclosed scan.
+/// The rows a declared postings, interval or spatial index answers for
+/// `probe`, in entity order.
 pub(crate) fn probe<E>(
     pinned: &Pinned,
     index: &'static str,
@@ -102,6 +115,14 @@ pub(crate) fn probe<E>(
             view.probe_range(aspect, low, high)?
         }
         (IndexPlan::Interval, Probe::Stab(point)) => view.stab(layout.row, point)?,
+        (
+            IndexPlan::Spatial {
+                aspect,
+                field,
+                axes,
+            },
+            Probe::Overlaps(area),
+        ) => return overlapping(pinned, layout, (aspect, field, axes), area),
         _ => {
             return Err(Error::unsupported(
                 index,
@@ -110,4 +131,29 @@ pub(crate) fn probe<E>(
         }
     };
     entities(pinned, layout, ids)
+}
+
+/// The grid candidates of a spatial index narrowed by the exact test on the
+/// box each reader observes; a withheld box never matches.
+fn overlapping<E>(
+    pinned: &Pinned,
+    layout: &crate::schema::EntityLayout,
+    (aspect, field, axes): (worth_id::SchemaAspectId, usize, u8),
+    area: &Value,
+) -> Result<Vec<DisclosedEntity<E>>, Error> {
+    let refused = Error::unsupported("probe", "the area is not a box of the index's axes");
+    let area = bounds(area, axes).ok_or(refused)?;
+    let Some(cells) = grid(area) else {
+        return Ok(Vec::new());
+    };
+    let rows = entities(pinned, layout, pinned.view.spatial(aspect, &cells)?)?;
+    Ok(rows
+        .into_iter()
+        .filter(|row| match row.slots().get(field) {
+            Some(Some(DisclosedField::Value(value))) => {
+                bounds(value, axes).is_some_and(|found| overlaps(&found, &area))
+            }
+            _ => false,
+        })
+        .collect())
 }

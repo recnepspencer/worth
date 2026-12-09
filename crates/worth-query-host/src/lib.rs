@@ -31,10 +31,12 @@
 mod compute;
 mod config;
 mod diagnostics;
+mod disclose;
 mod error;
 mod gesture;
 mod history;
 mod home;
+mod journal;
 mod live;
 mod query;
 mod read;
@@ -45,18 +47,20 @@ mod write;
 pub use compute::{JobContext, ManagedComputeJob};
 pub use config::HomeConfig;
 pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
+pub use disclose::DisclosedEntity;
 pub use error::{CursorRefusal, Error};
 pub use gesture::WorkspaceGesture;
-pub use history::{HistoryLine, HistoryStep};
+pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{Governance, Home, HomeStorage, PrincipalId};
+pub use journal::CommitRecord;
 pub use live::{ChangeDelivery, ChangeStream};
 pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
-pub use read::{DisclosedEntity, PinnedSnapshot, ReadAccess};
+pub use read::{PinnedSnapshot, ReadAccess};
 pub use session::{
-    reveal_intent, BlobUpload, ChangeKind, RowChange, Session, SessionBlobs, SessionBranches,
-    SessionSecrets, SessionUndo,
+    reveal_intent, BlobSlot, BlobUpload, ChangeKind, MergeApproval, MergeReview, RowChange,
+    SecretSlot, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
 };
-pub use write::{Batch, CommitRecord, Committed, Write};
+pub use write::{action_intent, Batch, Committed, Write};
 
 pub use worth_authz::{
     Ability, AuthChallengePolicy, AuthenticatedEvent, BranchProtection, DisclosedField,
@@ -71,13 +75,13 @@ pub use worth_id::{BranchId, CommitId, EntityId, HomeId, ScopeKey, Stamp, TableI
 pub use worth_merge::MergePlanDigest;
 pub use worth_relational::{
     Birth, ConflictKind, DisclosureFingerprint, DurabilityPolicy, EntityName, ForkGrantCeiling,
-    HolderCensus, KeyedOutcome, MergeConflict, MergeOptions, MergePosture, MergePreview, NameInput,
-    NameSelection, NamingBatch, OfEntity, OpenReport, Receipt, Resolutions, ResolvedName, Side,
-    SplitPosture, WalkDirection, MAIN,
+    HolderCensus, KeyedOutcome, MemoTag, MergeConflict, MergePosture, NameInput, NameSelection,
+    NamingBatch, OfEntity, OpenReport, Receipt, Resolutions, ResolvedName, Side, SplitPosture,
+    WalkDirection, MAIN,
 };
 pub use worth_store::{
-    BlobReader, CacheStats, FaultEffect, FaultPlan, FsMedia, LeaseId, Media, MediaCounterSnapshot,
-    MediaOp, RamDisk, RamMedia, ReclaimLimits, ReclaimReport, ScrubReport, StorageBudgetEnvelope,
+    BlobReader, CacheStats, FsMedia, LeaseId, Media, MediaCounterSnapshot, RamDisk, RamMedia,
+    ReclaimLimits, ReclaimReport, ScrubReport, SharedCachePool, StorageBudgetEnvelope,
 };
 pub use worth_value::{
     BlobRef, Clock, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,

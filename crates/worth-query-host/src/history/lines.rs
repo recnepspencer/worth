@@ -1,15 +1,18 @@
-//! The history-tree registry: every line (a branch an edit after undo
-//! forked) with the line it forked from, the commit it forked at, its
-//! creation ordinal and whether it was truncated; and the named
-//! bookmarks. All are home records, so they survive reopen and never
-//! rewind with the branches they describe.
+//! The history-tree registry: every line (a branch the tree forked to keep
+//! an undone future, or to return to a bookmark) with the line it forked
+//! from, the commit both share last, its creation ordinal and whether it
+//! was truncated; and the named bookmarks, each pinned by a branch of its
+//! own. All are host home records: authoritative, never rewound with the
+//! branches they describe and never evicted.
 
-use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
-use worth_value::{InlineBytes, Value};
+use worth_id::{BranchId, CommitId};
+use worth_value::Value;
 
-use crate::home::Core;
-use crate::schema::name_id;
+use crate::home::{bytes, Core};
 use crate::Error;
+
+const LINES: &str = "worth.host.history-line";
+const BOOKMARKS: &str = "worth.host.bookmark";
 
 /// One history line.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -43,19 +46,29 @@ impl HistoryLine {
     }
 }
 
-fn key(space: &str, slot: u64) -> (EntityId, SchemaAspectId) {
-    let table = TableId::new(name_id("table", space));
-    (
-        EntityId::new(table, slot & (u64::MAX >> 1), 0),
-        SchemaAspectId::new(name_id("aspect", space)),
-    )
+/// One named bookmark: the commit it names, the line it was taken on, and
+/// the branch that pins the commit so returning to it never walks.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Bookmark {
+    pub(crate) name: String,
+    pub(crate) commit: CommitId,
+    pub(crate) origin: BranchId,
+    pub(crate) pin: BranchId,
 }
 
-const LINES: &str = "worth.host.history-line";
-const BOOKMARKS: &str = "worth.host.bookmark";
+impl Bookmark {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
 
-fn commit_bytes(commit: CommitId) -> Value {
-    Value::Bytes(InlineBytes::from_array(&commit.to_bytes()))
+    pub fn commit(&self) -> CommitId {
+        self.commit
+    }
+
+    /// The line the bookmark was taken on.
+    pub fn origin(&self) -> BranchId {
+        self.origin
+    }
 }
 
 fn commit_of(value: &Value) -> Option<CommitId> {
@@ -65,13 +78,16 @@ fn commit_of(value: &Value) -> Option<CommitId> {
     }
 }
 
+fn corrupt(what: &'static str) -> Error {
+    worth_relational::Error::Corrupt(what).into()
+}
+
 /// Every registered line, oldest first.
 pub(crate) fn lines(core: &Core) -> Result<Vec<HistoryLine>, Error> {
-    let (index, aspect) = key(LINES, 0);
     let mut lines = Vec::new();
-    for value in core.rel.memo(index, aspect)?.unwrap_or_default() {
-        let Value::UInt(line) = value else { continue };
-        if let Some(found) = line_of(core, BranchId::new(line))? {
+    for key in core.record_keys(LINES)? {
+        let id = u64::from_le_bytes(key.try_into().map_err(|_| corrupt("history line key"))?);
+        if let Some(found) = line_of(core, BranchId::new(id))? {
             lines.push(found);
         }
     }
@@ -79,84 +95,66 @@ pub(crate) fn lines(core: &Core) -> Result<Vec<HistoryLine>, Error> {
 }
 
 pub(crate) fn line_of(core: &Core, line: BranchId) -> Result<Option<HistoryLine>, Error> {
-    let (row, aspect) = key(LINES, line.get() + 1);
-    let Some(fields) = core.rel.memo(row, aspect)? else {
+    let Some(fields) = core.record(LINES, &line.get().to_le_bytes())? else {
         return Ok(None);
     };
-    let (
-        Some(Value::UInt(parent)),
-        Some(forked_at),
-        Some(Value::UInt(ordinal)),
-        Some(Value::Bool(truncated)),
-    ) = (
-        fields.first(),
-        fields.get(1).and_then(commit_of),
-        fields.get(2),
-        fields.get(3),
-    )
+    let [Value::UInt(parent), forked_at, Value::UInt(ordinal), Value::Bool(truncated)] =
+        fields.as_slice()
     else {
-        return Err(Error::Relational(Box::new(
-            worth_relational::Error::Corrupt("history line record"),
-        )));
+        return Err(corrupt("history line record"));
     };
     Ok(Some(HistoryLine {
         line,
         parent: BranchId::new(*parent),
-        forked_at,
+        forked_at: commit_of(forked_at).ok_or(corrupt("history line record"))?,
         ordinal: *ordinal,
         truncated: *truncated,
     }))
 }
 
-pub(super) fn put_line(core: &Core, line: &HistoryLine, register: bool) -> Result<(), Error> {
-    let (row, aspect) = key(LINES, line.line.get() + 1);
+pub(crate) fn put_line(core: &Core, line: &HistoryLine) -> Result<(), Error> {
     let fields = vec![
         Value::UInt(line.parent.get()),
-        commit_bytes(line.forked_at),
+        bytes(&line.forked_at.to_bytes()),
         Value::UInt(line.ordinal),
         Value::Bool(line.truncated),
     ];
-    core.rel.memo_put(row, aspect, Some(fields))?;
-    if register {
-        let (index, aspect) = key(LINES, 0);
-        let mut all = core.rel.memo(index, aspect)?.unwrap_or_default();
-        all.push(Value::UInt(line.line.get()));
-        core.rel.memo_put(index, aspect, Some(all))?;
+    let key = line.line.get().to_le_bytes();
+    core.put_records(LINES, &[(&key, Some(fields))], true)
+}
+
+/// Every bookmark, oldest first.
+pub(crate) fn bookmarks(core: &Core) -> Result<Vec<Bookmark>, Error> {
+    let mut all = Vec::new();
+    for key in core.record_keys(BOOKMARKS)? {
+        let name = String::from_utf8(key).map_err(|_| corrupt("bookmark key"))?;
+        all.push(bookmark(core, &name)?);
     }
-    Ok(())
+    Ok(all)
 }
 
-fn bookmark_slot(name: &str) -> u64 {
-    let digest = blake3::Hasher::new_derive_key("worth.host.bookmark.v1")
-        .update(name.as_bytes())
-        .finalize();
-    u64::from_le_bytes(digest.as_bytes()[..8].try_into().expect("eight bytes"))
+pub(crate) fn bookmark(core: &Core, name: &str) -> Result<Bookmark, Error> {
+    let Some(fields) = core.record(BOOKMARKS, name.as_bytes())? else {
+        return Err(Error::UnknownBookmark);
+    };
+    match fields.as_slice() {
+        [commit, Value::UInt(origin), Value::UInt(pin)] => Ok(Bookmark {
+            name: name.to_owned(),
+            commit: commit_of(commit).ok_or(corrupt("bookmark record"))?,
+            origin: BranchId::new(*origin),
+            pin: BranchId::new(*pin),
+        }),
+        _ => Err(corrupt("bookmark record")),
+    }
 }
 
-pub(crate) fn put_bookmark(
-    core: &Core,
-    name: &str,
-    at: Option<(BranchId, CommitId)>,
-) -> Result<(), Error> {
-    let (row, aspect) = key(BOOKMARKS, bookmark_slot(name));
-    let fields = at.map(|(line, commit)| {
+pub(crate) fn put_bookmark(core: &Core, name: &str, mark: Option<&Bookmark>) -> Result<(), Error> {
+    let fields = mark.map(|mark| {
         vec![
-            Value::Text(name.to_owned()),
-            Value::UInt(line.get()),
-            commit_bytes(commit),
+            bytes(&mark.commit.to_bytes()),
+            Value::UInt(mark.origin.get()),
+            Value::UInt(mark.pin.get()),
         ]
     });
-    core.rel.memo_put(row, aspect, fields)?;
-    Ok(())
-}
-
-pub(crate) fn bookmark(core: &Core, name: &str) -> Result<(BranchId, CommitId), Error> {
-    let (row, aspect) = key(BOOKMARKS, bookmark_slot(name));
-    match core.rel.memo(row, aspect)?.as_deref() {
-        Some([Value::Text(held), Value::UInt(line), commit]) if held == name => Ok((
-            BranchId::new(*line),
-            commit_of(commit).ok_or(Error::UnknownBookmark)?,
-        )),
-        _ => Err(Error::UnknownBookmark),
-    }
+    core.put_records(BOOKMARKS, &[(name.as_bytes(), fields)], true)
 }

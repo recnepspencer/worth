@@ -2,7 +2,7 @@
 //! it commits: each rule loads every scope its changed keys name exactly
 //! once and refuses the batch on a violation.
 
-use worth_id::{EntityId, ScopeKey};
+use worth_id::EntityId;
 use worth_query_decl::{KeyChange, ScopeSelect, StoredRow};
 use worth_relational::Tx;
 
@@ -52,18 +52,28 @@ fn load(tx: &mut Tx, layout: &EntityLayout, scope: ScopeSelect) -> Result<Vec<St
     let entities: Vec<EntityId> = match scope {
         ScopeSelect::Row(entity) => vec![entity],
         ScopeSelect::ChildrenOf(parent) => {
-            let owner = layout.owner.ok_or(Error::unsupported(layout.name, "the rule reads children of an unowned entity"))?;
+            let owner = layout.owner.ok_or(Error::unsupported(
+                layout.name,
+                "the rule reads children of an unowned entity",
+            ))?;
             match tx.exists(parent)? {
                 true => tx.targets(owner.relation, parent)?,
                 false => Vec::new(),
             }
         }
-        ScopeSelect::Partition(_) | ScopeSelect::Table => {
-            return Err(Error::unsupported(layout.name, "partition- and table-wide invariants are not checked yet; scope the rule to a row or an owner"))
-        }
+        ScopeSelect::Partition(partition) => (tx.table_entities(layout.table)?.into_iter())
+            .filter(|(_, scope)| *scope == partition)
+            .map(|(entity, _)| entity)
+            .collect(),
+        ScopeSelect::Table => (tx.table_entities(layout.table)?.into_iter())
+            .map(|(entity, _)| entity)
+            .collect(),
     };
     let mut rows = Vec::with_capacity(entities.len());
     for entity in entities {
+        let Some(scope) = tx.scope_of(entity)? else {
+            continue;
+        };
         if !tx.exists(entity)? {
             continue;
         }
@@ -71,7 +81,7 @@ fn load(tx: &mut Tx, layout: &EntityLayout, scope: ScopeSelect) -> Result<Vec<St
         let slots = layout.slots(&row, |aspect| {
             Ok(tx.get(entity, aspect)?.and_then(|mut total| total.pop()))
         })?;
-        rows.push(StoredRow::new(entity, ScopeKey::new(0), slots));
+        rows.push(StoredRow::new(entity, scope, slots));
     }
     Ok(rows)
 }

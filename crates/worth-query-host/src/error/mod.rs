@@ -75,6 +75,16 @@ pub enum Error {
     },
     /// The branch is a workspace gesture; adopt or cancel it first.
     GestureOpen(BranchId),
+    /// An action with an external effect may not run on a speculative
+    /// branch (memory-only, or a gesture before it is adopted).
+    SpeculativeEffect {
+        action: &'static str,
+    },
+    /// The action wrote rows of `wrote`, which it does not declare.
+    UndeclaredWrite {
+        action: &'static str,
+        wrote: &'static str,
+    },
     /// An internal lock was poisoned by a panic; reopen the home.
     Poisoned,
 }
@@ -102,6 +112,8 @@ impl fmt::Display for Error {
             Self::StepUpRequired(entity) => write!(f, "{entity} needs a fresh step-up proof from the home's trusted issuer"),
             Self::Withheld { field } => write!(f, "field `{field}` is not disclosed to this reader; read the row with ReadAccess::read"),
             Self::GestureOpen(branch) => write!(f, "branch {} is an open gesture; adopt or cancel it first", branch.get()),
+            Self::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
+            Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` wrote `{wrote}`, which its `writes` does not declare"),
             Self::Poisoned => f.write_str("a home lock was poisoned by a panic; reopen the home"),
         }
     }
@@ -131,6 +143,9 @@ impl From<worth_relational::Error> for Error {
             worth_relational::Error::HoldersRemain(census) => Self::HoldersRemain(Box::new(census)),
             worth_relational::Error::UnknownEntity(entity) => Self::NotFound(entity),
             worth_relational::Error::Poisoned => Self::Poisoned,
+            // One refusal shape for every authority decision, whichever
+            // layer made it.
+            worth_relational::Error::Authz(refusal) => Self::Authz(Box::new(refusal)),
             other => Self::Relational(Box::new(other)),
         }
     }

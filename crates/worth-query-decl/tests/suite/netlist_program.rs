@@ -192,7 +192,7 @@ fn netlist_indexes_cover_spatial_set_and_ordered_keys() {
     assert_eq!(PlacementGrid::INDEX.on(), "netlist.cell.placement");
     assert!(matches!(
         WaveformTags::INDEX.kind(),
-        IndexKind::Each { field: 2 }
+        IndexKind::Each { field: 2, .. }
     ));
     assert!(matches!(
         WaveformsByCell::INDEX.kind(),

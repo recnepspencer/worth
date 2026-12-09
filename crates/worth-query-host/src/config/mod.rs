@@ -1,16 +1,19 @@
-//! How a home opens: its identity, clock, worker policy, page-cache budget,
-//! live delivery bounds, history retention, cursor key and step-up policy.
+//! How a home opens: its identity, clock, worker policy, page cache, live
+//! delivery bounds, history retention, cursor key and step-up policy.
 //! One configuration for every [`Media`](worth_store::Media): a RAM home
 //! and a directory home differ only in the media they open on.
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use worth_authz::{Ability, AuthChallengePolicy};
+use worth_authz::{Ability, AuthChallengePolicy, FreshAuthIssuer};
 use worth_exec::ExecutionRequestPolicy;
-use worth_id::{HomeId, ScopeKey};
+use worth_id::HomeId;
+use worth_query_decl::WorthAction;
 use worth_store::{SharedCachePool, StorageBudgetEnvelope};
-use worth_value::{Clock, SystemClock};
+use worth_value::{Clock, KeyProvider, SystemClock};
+
+use crate::Error;
 
 /// The configuration a [`Home`](crate::Home) opens with.
 #[derive(Clone)]
@@ -19,35 +22,36 @@ pub struct HomeConfig {
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) workers: ExecutionRequestPolicy,
     pub(crate) budget: StorageBudgetEnvelope,
+    pub(crate) cache_pool: Option<SharedCachePool>,
     pub(crate) live_capacity: NonZeroUsize,
     pub(crate) change_bytes: u64,
     pub(crate) recent_steps: usize,
     pub(crate) fresh_auth: Option<AuthChallengePolicy>,
-    pub(crate) cursor_key: [u8; 32],
-    pub(crate) history_scope: ScopeKey,
+    pub(crate) actions: Vec<(&'static str, AuthChallengePolicy)>,
+    pub(crate) cursor_key: Option<[u8; 32]>,
     pub(crate) transitions: Option<Ability>,
 }
 
 const MIB: u64 = 1 << 20;
 
 impl HomeConfig {
-    /// A home reading time only from `clock`: serial work, the default
-    /// page-cache envelope, and a cursor key derived from the home id.
+    /// A home reading time only from `clock`: serial work and the default
+    /// page-cache envelope. It issues no pagination cursor until it is
+    /// given a secret key: [`HomeConfig::cursor_key`], or one drawn from a
+    /// key provider with [`HomeConfig::random_cursor_key`].
     pub fn new(home: HomeId, clock: Arc<dyn Clock>) -> Self {
         Self {
             home,
             clock,
             workers: ExecutionRequestPolicy::Serial,
             budget: StorageBudgetEnvelope::default(),
+            cache_pool: None,
             live_capacity: NonZeroUsize::new(256).expect("non-zero"),
             change_bytes: MIB,
             recent_steps: 256,
             fresh_auth: None,
-            cursor_key: *blake3::Hasher::new_derive_key("worth.host.cursor.v1")
-                .update(&home.to_bytes())
-                .finalize()
-                .as_bytes(),
-            history_scope: ScopeKey::new(0),
+            actions: Vec::new(),
+            cursor_key: None,
             transitions: None,
         }
     }
@@ -75,6 +79,14 @@ impl HomeConfig {
             .cursor_key(cursor_secret)
     }
 
+    /// The cursor secret, refused when the home was given none.
+    pub(crate) fn cursor_secret(&self) -> Result<&[u8; 32], Error> {
+        self.cursor_key.as_ref().ok_or(Error::Unsupported {
+            item: "cursor",
+            why: "the home has no cursor key; configure HomeConfig::cursor_key",
+        })
+    }
+
     #[must_use]
     pub fn workers(mut self, policy: ExecutionRequestPolicy) -> Self {
         self.workers = policy;
@@ -85,6 +97,14 @@ impl HomeConfig {
     #[must_use]
     pub fn storage_budget(mut self, budget: StorageBudgetEnvelope) -> Self {
         self.budget = budget;
+        self
+    }
+
+    /// Caches pages in `pool`, shared with every other home given it, so
+    /// many homes of one process stay within one budget.
+    #[must_use]
+    pub fn cache_pool(mut self, pool: SharedCachePool) -> Self {
+        self.cache_pool = Some(pool);
         self
     }
 
@@ -119,19 +139,39 @@ impl HomeConfig {
         self
     }
 
-    /// The secret that authenticates pagination cursors.
+    /// Binds the step-up action `W` declares to `issuer`: the declaration
+    /// bounds a proof's age and reuse, the installation names whose proofs
+    /// count. A protected action left unbound refuses every proof.
     #[must_use]
-    pub fn cursor_key(mut self, key: [u8; 32]) -> Self {
-        self.cursor_key = key;
+    pub fn action_issuer<W: WorthAction, A>(mut self, issuer: &FreshAuthIssuer<A>) -> Self {
+        if let Some(declared) = W::ACTION.fresh_auth_policy() {
+            let name = W::ACTION.name();
+            self.actions.retain(|(bound, _)| *bound != name);
+            self.actions.push((name, declared.trusting(issuer)));
+        }
         self
     }
 
-    /// The disclosure scope commit records are written in: who may read a
-    /// commit's actor and summary.
+    /// The step-up policy `action` demands, bound to the home's issuer.
+    pub(crate) fn action_policy(&self, action: &str) -> Option<&AuthChallengePolicy> {
+        (self.actions.iter()).find_map(|(name, policy)| (*name == action).then_some(policy))
+    }
+
+    /// The secret that authenticates pagination cursors; keep it to have
+    /// cursors survive a reopen.
     #[must_use]
-    pub fn history_scope(mut self, scope: ScopeKey) -> Self {
-        self.history_scope = scope;
+    pub fn cursor_key(mut self, key: [u8; 32]) -> Self {
+        self.cursor_key = Some(key);
         self
+    }
+
+    /// A cursor secret drawn from `keys`' randomness: cursors die with this
+    /// configuration.
+    pub fn random_cursor_key(mut self, keys: &dyn KeyProvider) -> Result<Self, Error> {
+        let mut key = [0; 32];
+        keys.fill_random(&mut key)?;
+        self.cursor_key = Some(key);
+        Ok(self)
     }
 
     /// Declares the capability a program transition demands on its branch.
@@ -149,7 +189,11 @@ impl HomeConfig {
     pub(crate) fn relational(&self) -> worth_relational::HomeConfig {
         worth_relational::HomeConfig::new(self.home, self.clock.clone())
             .workers(self.workers)
-            .cache_pool(SharedCachePool::new(self.budget))
+            .cache_pool(
+                self.cache_pool
+                    .clone()
+                    .unwrap_or_else(|| SharedCachePool::new(self.budget)),
+            )
             .live_capacity(self.live_capacity)
     }
 }

@@ -42,6 +42,8 @@ pub(crate) enum Derived {
     Joined(Vec<usize>),
     /// One field's value as stored, for an extractor to read.
     Field(usize),
+    /// A `SpatialBox` field of `axes` axes as six integer grid corners.
+    Corners { field: usize, axes: u8 },
 }
 
 #[derive(Clone, Debug)]
@@ -283,6 +285,10 @@ fn derived_value(source: &Derived, slots: &[Option<Value>]) -> Option<Vec<Value>
             .cloned()
             .flatten()
             .map(|value| vec![value]),
+        Derived::Corners { field, axes } => slots
+            .get(*field)
+            .and_then(Option::as_ref)
+            .and_then(|value| super::spatial::corners(value, *axes)),
         Derived::Joined(fields) => {
             let texts: Vec<&str> = fields
                 .iter()

@@ -79,21 +79,39 @@ impl ReadView {
     /// `from` must be in this view's branch history, or it is refused as
     /// an unknown commit.
     pub fn diff_from(&self, from: CommitId) -> Result<Vec<RowDiff>, Error> {
+        let mut diffs = Vec::new();
+        self.diff_from_within(from, usize::MAX, &mut |diff| {
+            diffs.push(diff);
+            Ok(())
+        })?;
+        Ok(diffs)
+    }
+
+    /// Hands each row [`Self::diff_from`] answers to `visit` without
+    /// buffering them, unless more than `limit` aspect rows were written
+    /// between the two commits: then it visits nothing and answers
+    /// `false` once the bound is crossed, before projecting any row.
+    pub fn diff_from_within(
+        &self,
+        from: CommitId,
+        limit: usize,
+        visit: &mut dyn FnMut(RowDiff) -> Result<(), Error>,
+    ) -> Result<bool, Error> {
         let from_node = self.root.branch_commit(self.branch, from)?;
         let old = &from_node.snapshot.rows;
         let new = self.rows();
         let mut keys = BTreeSet::new();
         for (head, below) in [(self.selected.id, from), (from, self.selected.id)] {
             for node in self.root.graph.exclusive(head, below)? {
-                keys.extend(
-                    node.writes
-                        .load()?
-                        .iter()
-                        .map(|write| write.key)
-                        .filter(|key| {
-                            key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE
-                        }),
-                );
+                for write in node.writes.load()?.iter() {
+                    let key = write.key;
+                    if key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE {
+                        keys.insert(key);
+                        if keys.len() > limit {
+                            return Ok(false);
+                        }
+                    }
+                }
             }
         }
         let placement = |rows: &RowSpace, entity| {
@@ -101,7 +119,6 @@ impl ReadView {
                 .map(|row| Placement::decode(row.cell()))
                 .transpose()
         };
-        let mut diffs = Vec::new();
         self.disclose(|disclosure| {
             for key in keys {
                 let (before, after) = (old.get(&key)?, new.get(&key)?);
@@ -126,16 +143,16 @@ impl ReadView {
                     .transpose()?
                     .flatten();
                 if before != after {
-                    diffs.push(RowDiff {
+                    visit(RowDiff {
                         entity,
                         aspect: key.aspect(),
                         before,
                         after,
-                    });
+                    })?;
                 }
             }
             Ok(())
         })?;
-        Ok(diffs)
+        Ok(true)
     }
 }

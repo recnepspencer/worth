@@ -4,7 +4,7 @@
 //! may not see and a row that does not exist answer the same way.
 
 mod access;
-mod entity;
+mod memo;
 
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -13,19 +13,10 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{DisclosureFingerprint, ReadView};
 
 pub use access::ReadAccess;
-pub use entity::DisclosedEntity;
-pub(crate) use entity::{disclose_row, slots_of, Slots};
 
+use crate::disclose::Pinned;
 use crate::home::Core;
 use crate::Error;
-
-/// What a pinned snapshot holds: the home, the immutable view and the
-/// principal it discloses to.
-pub(crate) struct Pinned {
-    pub(crate) core: Arc<Core>,
-    pub(crate) view: ReadView,
-    pub(crate) principal: EntityId,
-}
 
 /// One branch commit as one principal observes it. It never moves: commits
 /// after it are invisible to it, and it keeps the commit's pages alive

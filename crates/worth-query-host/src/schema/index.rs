@@ -1,15 +1,14 @@
 //! Declared indexes lowered to relational indexes. Ordered and interval
-//! indexes key the row aspect's declared fields; BM25 and postings indexes
-//! read a derived aspect the host keeps beside the row, through the
-//! declared extractor when there is one. A declared index the spine cannot
-//! maintain yet (spatial, set elements) is answered by a disclosed scan:
-//! the same rows, never a different answer.
+//! indexes key the row aspect's declared fields; BM25, postings, `each`
+//! and spatial indexes read a derived aspect the host keeps beside the
+//! row: through the declared extractor, the collection's own element keys,
+//! or a box's integer grid corners.
 
 use std::collections::BTreeMap;
 
 use worth_authz::FieldPolicy;
 use worth_id::SchemaAspectId;
-use worth_query_decl::{ExtractorDecl, IndexDecl as Declared, IndexKind, RankOrder};
+use worth_query_decl::{ElementKeys, ExtractorDecl, IndexDecl as Declared, IndexKind, RankOrder};
 use worth_relational::{AspectDecl, Extractor, IndexDecl, SchemaBuilder};
 use worth_value::Value;
 
@@ -34,8 +33,13 @@ pub(crate) enum IndexPlan {
     Postings {
         aspect: SchemaAspectId,
     },
-    /// Declared, answered by a disclosed scan.
-    Scan,
+    /// Grid candidates of the derived corner aspect, narrowed by the exact
+    /// box test on `field`.
+    Spatial {
+        aspect: SchemaAspectId,
+        field: usize,
+        axes: u8,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -120,7 +124,39 @@ pub(super) fn lower_indexes(
                 });
                 IndexPlan::Postings { aspect }
             }
-            IndexKind::Spatial { .. } | IndexKind::Each { .. } => IndexPlan::Scan,
+            IndexKind::Spatial { field, .. } => {
+                let field = usize::from(field);
+                let axes = (layout.fields.get(field))
+                    .and_then(|decl| decl.shape().spatial_dimensions())
+                    .ok_or(Error::unsupported(
+                        index.name(),
+                        "a spatial index keys a SpatialBox",
+                    ))?;
+                let aspect = aspect_id(layout.name, "spatial", position);
+                let policy = derived_policy(index, layout, &[field])?;
+                builder = builder
+                    .aspect(AspectDecl::fields(aspect, table, &[policy; 6]))
+                    .index(IndexDecl::Spatial { aspect });
+                let source = Derived::Corners { field, axes };
+                layout.derived.push(DerivedAspect { aspect, source });
+                IndexPlan::Spatial {
+                    aspect,
+                    field,
+                    axes,
+                }
+            }
+            IndexKind::Each { field, keys } => {
+                let field = usize::from(field);
+                let aspect = aspect_id(layout.name, "each", position);
+                let policy = derived_policy(index, layout, &[field])?;
+                builder = builder
+                    .aspect(AspectDecl::fields(aspect, table, &[policy]))
+                    .index(IndexDecl::Multikey { aspect })
+                    .extract(aspect, elements(keys));
+                let source = Derived::Field(field);
+                layout.derived.push(DerivedAspect { aspect, source });
+                IndexPlan::Postings { aspect }
+            }
         };
         plans.insert(
             index.name(),
@@ -153,6 +189,16 @@ fn derived_policy(
         )),
         policy => Ok(policy),
     }
+}
+
+/// The relational extractor posting each element of a stored collection.
+fn elements(keys: ElementKeys) -> Extractor {
+    Extractor::new(move |input| match input.fields().first() {
+        Some(value) => keys
+            .keys(value)
+            .map_err(|refused| worth_relational::Error::Producer(refused.to_string())),
+        None => Ok(Vec::new()),
+    })
 }
 
 /// The relational extractor running a declared one over the stored text,

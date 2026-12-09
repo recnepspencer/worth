@@ -3,7 +3,7 @@
 
 use worth_query_host::{NameSelection, ReadAccess, ResolvedName, WalkDirection};
 
-use super::fixture::{editor_home, part, Attached};
+use super::fixture::{editor_home, part, text, Attached, Holds, Mount};
 
 #[test]
 fn walks_and_reachability_follow_declared_relations() {
@@ -50,5 +50,39 @@ fn unnamed_rows_resolve_no_name() {
     let _ = (
         NameSelection::Exact,
         std::marker::PhantomData::<ResolvedName<u8>>,
+    );
+}
+
+#[test]
+fn a_mount_needs_a_holder_from_its_creation_to_its_last_edge() {
+    let (_home, editor) = editor_home();
+    let mount = || Mount { label: text("m") };
+    let unheld = editor.batch().unwrap().run(|w| w.insert(mount()));
+    assert!(
+        format!("{unheld:?}").contains("MinReachability"),
+        "{unheld:?}"
+    );
+    let ((holder, spare, held), _) = editor
+        .batch()
+        .unwrap()
+        .run(|w| {
+            let (holder, spare) = (w.insert(part("a", 1, 1))?, w.insert(part("b", 2, 2))?);
+            let held = w.insert(mount())?;
+            w.relate::<Holds>(holder, held)?;
+            Ok((holder, spare, held))
+        })
+        .unwrap();
+    let handed_over = editor.batch().unwrap().run(|w| {
+        w.relate::<Holds>(spare, held)?;
+        w.unrelate::<Holds>(holder, held)
+    });
+    handed_over.unwrap();
+    let dropped = editor
+        .batch()
+        .unwrap()
+        .run(|w| w.unrelate::<Holds>(spare, held));
+    assert!(
+        format!("{dropped:?}").contains("MinReachability"),
+        "{dropped:?}"
     );
 }

@@ -3,10 +3,13 @@
 //! one principal.
 
 use worth_id::{EntityId, Stamp};
-use worth_query_decl::{EntityRef, WorthEntity, WorthIndex, WorthQuery, WorthRelation};
+use worth_query_decl::{
+    EntityRef, WorthAspect, WorthEntity, WorthIndex, WorthQuery, WorthRelation,
+};
 use worth_relational::{EntityName, NameSelection, ResolvedName, WalkDirection};
 
-use super::{DisclosedEntity, PinnedSnapshot};
+use super::PinnedSnapshot;
+use crate::disclose::{disclose_row, record_slots, DisclosedEntity};
 use crate::query::{self, Cursor, Probe, QueryCall, QueryPage, Ranked};
 use crate::Error;
 
@@ -30,7 +33,7 @@ pub trait ReadAccess<P> {
         let snapshot = self.pin()?;
         let pinned = snapshot.pinned();
         let layout = pinned.core.lowered.layout(E::NAME)?;
-        match super::disclose_row(&pinned.view, layout, id.id())? {
+        match disclose_row(&pinned.view, layout, id.id())? {
             Some((_, slots)) => Ok(DisclosedEntity::new(id.id(), slots)),
             None => Err(Error::NotFound(id.id())),
         }
@@ -45,6 +48,25 @@ pub trait ReadAccess<P> {
     /// when it is absent or invisible.
     fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error> {
         Ok(self.pin()?.pinned().view.stamp(id.id())?)
+    }
+
+    /// Aspect record `R` of row `entity` as the reader observes it; `None`
+    /// when the row holds no such aspect, [`Error::NotFound`] when the row
+    /// does not exist or is invisible to the reader.
+    fn aspect<R: WorthAspect>(
+        &self,
+        entity: EntityRef<R::Of>,
+    ) -> Result<Option<DisclosedEntity<R>>, Error> {
+        let snapshot = self.pin()?;
+        let pinned = snapshot.pinned();
+        if !pinned.view.exists(entity.id())? {
+            return Err(Error::NotFound(entity.id()));
+        }
+        let aspect = pinned.core.lowered.aspect(R::NAME)?;
+        Ok(pinned
+            .view
+            .get(entity.id(), aspect.aspect)?
+            .map(|row| DisclosedEntity::new(entity.id(), record_slots(aspect.fields, &row))))
     }
 
     /// The first page of declared query `Q`.

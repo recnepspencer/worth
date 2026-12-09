@@ -1,9 +1,11 @@
 //! Writes: typed rows written through one relational transaction, checked
-//! by the program's invariants, recorded with the host's commit record and
-//! committed compare-and-swap on the branch head.
+//! by the program's invariants and committed compare-and-swap on the
+//! branch head; the commit journal records each landed commit.
 
+mod action;
 mod batch;
 mod keyed;
+mod preconditions;
 mod record;
 mod rules;
 mod transition;
@@ -11,16 +13,15 @@ mod transition;
 use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
-use worth_id::{BranchId, CommitId, EntityId, ScopeKey, Stamp};
+use worth_id::{BranchId, CommitId, EntityId, ScopeKey};
 use worth_query_decl::{
     Counter, EntityRef, FieldRef, FieldType, KeyChange, WorthEntity, WorthOwned, WorthRelation,
 };
-use worth_relational::{Birth, EntityName, NameSpec, NamingBatch, OfEntity, ReadView, Tx};
+use worth_relational::{ReadView, Tx};
 
+pub use action::action_intent;
 pub use batch::{Batch, Committed};
 pub(crate) use keyed::run_with_key as run_keyed;
-pub(crate) use record::read_record;
-pub use record::CommitRecord;
 
 use crate::home::Core;
 use crate::schema::EntityLayout;
@@ -31,27 +32,28 @@ use crate::Error;
 pub(crate) struct WriteLog {
     changes: Vec<(&'static str, KeyChange)>,
     created: BTreeSet<EntityId>,
+    /// How many home entities the attempt inserted.
+    homes: usize,
     summary: Option<String>,
 }
 
-/// Runs `write` in `tx` as `actor` on `branch`, then the program's
-/// invariants, then the commit record onto `parent`: every front-door
-/// commit's body.
+/// Runs `write` in `tx` as `actor` on `branch` at `parent` (the head `tx`
+/// began on), then the program's invariants: every front-door commit's
+/// body. Answers the summary the writes gave their commit.
 pub(crate) fn write_in<P, R>(
     core: &Core,
     tx: &mut Tx,
     (branch, actor, parent): (BranchId, EntityId, CommitId),
-    summary: Option<&str>,
     write: impl FnOnce(&mut Write<'_, P>) -> Result<R, Error>,
-) -> Result<R, Error> {
+) -> Result<(R, Option<String>), Error> {
     let mut log = WriteLog::default();
     let answer = {
-        let view = core.rel.view(branch, actor)?;
+        // Visibility is judged at the head the transaction writes onto.
+        let view = core.rel.view_at(branch, actor, parent)?;
         write(&mut Write::new(tx, core, &view, &mut log))?
     };
     rules::check(core, tx, &log)?;
-    record::write_record(core, tx, actor, parent, log.summary.as_deref().or(summary))?;
-    Ok(answer)
+    Ok((answer, log.summary))
 }
 
 /// The outcome of a relational call whose action ran host writes: the
@@ -101,7 +103,7 @@ impl<'a, P> Write<'a, P> {
         self
     }
 
-    /// The summary the commit record carries.
+    /// The summary the commit journal carries.
     pub fn summary(&mut self, summary: impl Into<String>) -> &mut Self {
         self.log.summary = Some(summary.into());
         self
@@ -121,6 +123,9 @@ impl<'a, P> Write<'a, P> {
         slots: &[Option<worth_value::Value>],
         parent: Option<EntityId>,
     ) -> Result<(), Error> {
+        let before = self.tx.get(entity, layout.row)?.unwrap_or_default();
+        let after: Vec<_> = slots.iter().flatten().cloned().collect();
+        self.reference_homes(entity, &before, &after)?;
         for (aspect, fields) in layout.writes(slots, parent)? {
             match fields {
                 Some(fields) => self.tx.put(entity, aspect, fields)?,
@@ -128,12 +133,18 @@ impl<'a, P> Write<'a, P> {
                 None => {}
             }
         }
-        let mut change = KeyChange::new(entity, self.scope);
+        let scope = self.scope_of(entity)?;
+        let mut change = KeyChange::new(entity, scope);
         if let Some(parent) = parent {
             change = change.with_parent(parent);
         }
         self.log.changes.push((layout.name, change));
         Ok(())
+    }
+
+    /// The disclosure scope `entity` is placed in.
+    fn scope_of(&mut self, entity: EntityId) -> Result<ScopeKey, Error> {
+        self.tx.scope_of(entity)?.ok_or(Error::NotFound(entity))
     }
 
     fn create(
@@ -287,9 +298,10 @@ impl<'a, P> Write<'a, P> {
         ))?;
         self.tx
             .put(id.id(), aspect, vec![worth_value::Value::Int(total)])?;
+        let scope = self.scope_of(id.id())?;
         self.log
             .changes
-            .push((E::NAME, KeyChange::new(id.id(), self.scope)));
+            .push((E::NAME, KeyChange::new(id.id(), scope)));
         Ok(())
     }
 
@@ -297,7 +309,7 @@ impl<'a, P> Write<'a, P> {
     pub fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error> {
         self.visible(id.id())?;
         let layout = self.core.lowered.layout(E::NAME)?;
-        let mut change = KeyChange::new(id.id(), self.scope);
+        let mut change = KeyChange::new(id.id(), self.scope_of(id.id())?);
         if let Some(parent) = self.parent_of(layout, id.id())? {
             change = change.with_parent(parent);
         }
@@ -323,49 +335,8 @@ impl<'a, P> Write<'a, P> {
         to: EntityRef<R::To>,
     ) -> Result<(), Error> {
         self.visible(from.id())?;
+        self.visible(to.id())?;
         let relation = self.core.lowered.relation(R::RELATION.name())?;
         Ok(self.tx.unrelate(relation, from.id(), to.id())?)
-    }
-
-    /// Commits only if row `id`'s newest stamp is still `stamp`.
-    pub fn expect_stamp<E: WorthEntity>(
-        &mut self,
-        id: EntityRef<E>,
-        stamp: Option<Stamp>,
-    ) -> &mut Self {
-        self.tx.expect_stamp(id.id(), stamp);
-        self
-    }
-
-    /// Commits only if `field` of row `id` still holds `expected`.
-    pub fn expect_field<E: WorthEntity, T: FieldType>(
-        &mut self,
-        id: EntityRef<E>,
-        field: FieldRef<E, T>,
-        expected: Option<T>,
-    ) -> Result<&mut Self, Error> {
-        let (aspect, position) = self.core.lowered.field_cell(E::NAME, field.index())?;
-        let expected = expected.map(T::to_value).transpose()?;
-        self.tx.expect_field(id.id(), aspect, position, expected);
-        Ok(self)
-    }
-
-    /// Gives row `id` a persistent name of declared scheme `scheme`, born
-    /// from `occurrence` (the stable bytes that identify how it arose).
-    pub fn name_entity<E: WorthEntity>(
-        &mut self,
-        id: EntityRef<E>,
-        scheme: &'static str,
-        occurrence: &[u8],
-    ) -> Result<(EntityName, Birth), Error> {
-        self.visible(id.id())?;
-        let spec = NameSpec::new(self.core.lowered.scheme(scheme)?, occurrence);
-        Ok(self.tx.name_entity(id.id(), &spec)?)
-    }
-
-    /// Applies a naming batch (splits, merges, preserves and retirements),
-    /// answering each operation's output names.
-    pub fn rename(&mut self, batch: &NamingBatch<OfEntity>) -> Result<Vec<Vec<EntityName>>, Error> {
-        Ok(self.tx.name(batch)?)
     }
 }

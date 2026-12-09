@@ -21,6 +21,7 @@ worth-store.workspace = true
 worth-authz.workspace = true
 sha2.workspace = true
 blake3.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

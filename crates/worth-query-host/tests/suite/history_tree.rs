@@ -1,141 +1,214 @@
-//! The history tree: an edit after undo keeps the undone future on its
-//! own line, redo asks for a choice when futures branch, lines switch in
-//! O(1), bookmarks return to a (line, commit), and lines past
-//! `RecentSteps(n)` answer a truncated boundary.
+//! The history tree: an edit after undo stays on its branch while the
+//! undone future survives on its own line; redo asks for a choice when
+//! futures branch; lines and bookmarks switch in O(1) without moving any
+//! head; lines past `RecentSteps(n)` answer a truncated boundary; one
+//! user's undo never freezes a shared branch for another; and moving
+//! history needs the same rights as writing.
 
-use worth_query_host::{HistoryStep, ReadAccess};
+use worth_query_decl::EntityRef;
+use worth_query_host::{
+    BranchProtection, Error, HistoryStep, RamDisk, RamMedia, ReadAccess, Session, MAIN,
+};
 
-use super::fixture::{config, editor_home, open_on, part, principal, Part, EDITOR};
+use super::fixture::{config, editor_home, open_on, part, principal, Cad, Part, EDITOR, VIEWER};
 
-fn head_y<P>(session: &worth_query_host::Session<P>, part: worth_query_decl::EntityRef<Part>) -> i64
-where
-    worth_query_host::Session<P>: ReadAccess<P>,
-{
+fn head_y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
     session.read(part).unwrap().value(Part::Y).unwrap().unwrap()
 }
 
-#[test]
-fn edit_after_undo_keeps_the_undone_future_and_redo_asks_to_choose() {
-    let (_home, session) = editor_home();
+fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) {
+    session
+        .batch()
+        .unwrap()
+        .run(|w| w.set(part, Part::Y, y))
+        .unwrap();
+}
+
+fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
     let (bolt, _) = session
         .batch()
         .unwrap()
         .run(|w| w.insert(part("bolt", 0, 0)))
         .unwrap();
-    for y in [1, 2] {
-        session
-            .batch()
-            .unwrap()
-            .run(|w| w.set(bolt, Part::Y, y))
-            .unwrap();
-    }
-    let original = session.branch().unwrap();
+    bolt
+}
+
+#[test]
+fn an_edit_after_undo_stays_on_the_branch_and_the_undone_future_keeps_a_line() {
+    let (_home, session) = editor_home();
+    let bolt = bolt(&session);
+    set_y(&session, bolt, 1);
+    set_y(&session, bolt, 2);
     session.history().undo().unwrap();
     session.history().undo().unwrap();
     assert_eq!(head_y(&session, bolt), 0);
-    session
-        .batch()
-        .unwrap()
-        .run(|w| w.set(bolt, Part::Y, 7))
-        .unwrap();
-    let diverged = session.branch().unwrap();
-    assert_ne!(diverged, original, "the edit continued on a new line");
+    set_y(&session, bolt, 7);
+    assert_eq!(session.branch().unwrap(), MAIN, "the edit stays on main");
     assert_eq!(head_y(&session, bolt), 7);
-    session.history().undo().unwrap();
-    let HistoryStep::ChoiceRequired(choices) = session.history().redo().unwrap() else {
-        panic!("two futures")
-    };
-    assert_eq!(choices.len(), 2);
-    assert!(choices.contains(&original) && choices.contains(&diverged));
-    session.history().redo_to(original).unwrap();
-    assert_eq!(head_y(&session, bolt), 1);
-    session.history().redo().unwrap();
-    assert_eq!(head_y(&session, bolt), 2);
-    session.history().checkout_history(diverged).unwrap();
-    assert_eq!(
-        head_y(&session, bolt),
-        0,
-        "the diverged line is still undone"
-    );
-    session.history().redo().unwrap();
+    let kept = (session.history().lines().unwrap().into_iter())
+        .find(|line| line.parent() == MAIN)
+        .expect("the undone future keeps a line")
+        .line();
+    session.history().checkout_history(kept).unwrap();
+    assert_eq!(head_y(&session, bolt), 2, "the undone future survives");
+    session.history().checkout_history(MAIN).unwrap();
     assert_eq!(head_y(&session, bolt), 7);
 }
 
 #[test]
-fn bookmark_returns_to_its_line_and_commit() {
+fn redo_asks_to_choose_when_two_lines_wait_at_one_head() {
     let (_home, session) = editor_home();
-    let (bolt, _) = session
-        .batch()
+    let bolt = bolt(&session);
+    set_y(&session, bolt, 1);
+    session.history().undo().unwrap();
+    set_y(&session, bolt, 7);
+    let kept = (session.history().lines().unwrap().into_iter())
+        .find(|line| line.parent() == MAIN)
         .unwrap()
-        .run(|w| w.insert(part("bolt", 0, 0)))
-        .unwrap();
-    session
-        .batch()
-        .unwrap()
-        .run(|w| w.set(bolt, Part::Y, 1))
-        .unwrap();
+        .line();
+    session.history().undo().unwrap();
+    session.history().checkout_history(kept).unwrap();
+    session.history().undo().unwrap();
+    assert_eq!(head_y(&session, bolt), 0);
+    let HistoryStep::ChoiceRequired(choices) = session.history().redo().unwrap() else {
+        panic!("two futures wait at the head")
+    };
+    assert_eq!(choices.len(), 2, "each future once: {choices:?}");
+    assert!(
+        choices.contains(&kept) && choices.contains(&MAIN),
+        "{choices:?}"
+    );
+    session.history().redo_to(MAIN).unwrap();
+    assert_eq!(session.branch().unwrap(), MAIN);
+    assert_eq!(head_y(&session, bolt), 7);
+    session.history().checkout_history(kept).unwrap();
+    session.history().redo_to(kept).unwrap();
+    assert_eq!(head_y(&session, bolt), 1);
+}
+
+#[test]
+fn one_users_undo_never_freezes_the_shared_branch_for_another() {
+    let (home, first) = editor_home();
+    let second = home.session(principal(&home, "second", EDITOR)).unwrap();
+    let bolt = bolt(&first);
+    set_y(&first, bolt, 1);
+    first.history().undo().unwrap();
+    set_y(&second, bolt, 5);
+    assert_eq!(second.branch().unwrap(), MAIN);
+    assert_eq!(first.branch().unwrap(), MAIN);
+    assert_eq!(head_y(&first, bolt), 5, "both edit one shared main");
+}
+
+#[test]
+fn bookmarks_are_listed_and_return_to_their_commit_without_being_consumed() {
+    let (_home, session) = editor_home();
+    let bolt = bolt(&session);
+    set_y(&session, bolt, 1);
     session.history().bookmark("drilled").unwrap();
-    session
-        .batch()
-        .unwrap()
-        .run(|w| w.set(bolt, Part::Y, 2))
-        .unwrap();
-    session
-        .batch()
-        .unwrap()
-        .run(|w| w.set(bolt, Part::Y, 3))
-        .unwrap();
+    assert!(matches!(
+        session.history().bookmark("drilled"),
+        Err(Error::BranchName { exists: true })
+    ));
+    set_y(&session, bolt, 2);
+    set_y(&session, bolt, 3);
+    let marks = session.history().bookmarks().unwrap();
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0].name(), "drilled");
     let HistoryStep::At { head, .. } = session.history().goto_bookmark("drilled").unwrap() else {
         panic!("reachable")
     };
+    assert_eq!(head, marks[0].commit());
     assert_eq!(head, session.pin().unwrap().commit());
     assert_eq!(head_y(&session, bolt), 1);
+    set_y(&session, bolt, 9);
+    session.history().goto_bookmark("drilled").unwrap();
+    assert_eq!(
+        head_y(&session, bolt),
+        1,
+        "an edit after goto leaves the mark"
+    );
+    session.history().checkout_history(MAIN).unwrap();
+    assert_eq!(head_y(&session, bolt), 3, "going to a mark moves no head");
+    session.history().remove_bookmark("drilled").unwrap();
+    assert!(session.history().bookmarks().unwrap().is_empty());
     assert!(matches!(
-        session.history().goto_bookmark("missing"),
-        Err(worth_query_host::Error::UnknownBookmark)
+        session.history().goto_bookmark("drilled"),
+        Err(Error::UnknownBookmark)
     ));
 }
 
 #[test]
 fn lines_past_recent_steps_answer_a_truncated_boundary() {
-    let home = open_on(
-        worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
-        config().recent_steps(1),
-    );
+    let home = open_on(RamMedia::new(&RamDisk::new()), config().recent_steps(1));
     let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let (bolt, _) = session
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("bolt", 0, 0)))
-        .unwrap();
-    session
-        .batch()
-        .unwrap()
-        .run(|w| w.set(bolt, Part::Y, 1))
-        .unwrap();
-    let mut lines = Vec::new();
+    let bolt = bolt(&session);
+    set_y(&session, bolt, 1);
     for y in [10, 20, 30] {
         session.history().undo().unwrap();
-        session
-            .batch()
-            .unwrap()
-            .run(|w| w.set(bolt, Part::Y, y))
-            .unwrap();
-        lines.push(session.branch().unwrap());
+        set_y(&session, bolt, y);
     }
     let recorded = session.history().lines().unwrap();
-    assert!(
-        recorded.iter().any(|line| line.truncated()),
-        "older lines were truncated: {recorded:?}"
-    );
-    let truncated = recorded
-        .iter()
-        .find(|line| line.truncated())
-        .unwrap()
+    let truncated = (recorded.iter().find(|line| line.truncated()))
+        .unwrap_or_else(|| panic!("older lines were truncated: {recorded:?}"))
         .line();
     assert_eq!(
         session.history().checkout_history(truncated).unwrap(),
         HistoryStep::TruncatedBoundary
     );
     assert_eq!(head_y(&session, bolt), 30);
+}
+
+#[test]
+fn a_reader_without_write_cannot_move_history_or_bookmark() {
+    let (home, editor) = editor_home();
+    let bolt = bolt(&editor);
+    set_y(&editor, bolt, 1);
+    let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
+    for refused in [
+        viewer.history().undo().map(|_| ()),
+        viewer.history().bookmark("mine"),
+        viewer.begin_gesture().map(|_| ()),
+    ] {
+        assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+    }
+    assert_eq!(head_y(&editor, bolt), 1);
+}
+
+#[test]
+fn a_branch_forbidding_direct_writes_refuses_undo_and_gestures() {
+    let (home, editor) = editor_home();
+    let bolt = bolt(&editor);
+    set_y(&editor, bolt, 1);
+    home.governance()
+        .protect(MAIN, BranchProtection::open().forbid_direct_writes())
+        .unwrap();
+    for refused in [
+        editor.history().undo().map(|_| ()),
+        editor.begin_gesture().map(|_| ()),
+    ] {
+        assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+    }
+    assert_eq!(head_y(&editor, bolt), 1);
+}
+
+#[test]
+fn a_principal_without_read_on_a_line_neither_checks_it_out_nor_follows_its_bookmark() {
+    let (home, editor) = editor_home();
+    let bolt = bolt(&editor);
+    set_y(&editor, bolt, 1);
+    editor.history().bookmark("before").unwrap();
+    let stranger = home
+        .session(home.governance().register_principal(b"stranger").unwrap())
+        .unwrap();
+    for refused in [
+        stranger.history().checkout_history(MAIN).map(|_| ()),
+        stranger.history().goto_bookmark("before").map(|_| ()),
+    ] {
+        assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+    }
+    assert_eq!(
+        stranger.branch().unwrap(),
+        MAIN,
+        "a refusal moves no session"
+    );
 }

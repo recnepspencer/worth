@@ -1,7 +1,8 @@
 //! Committed batches survive a crash on directory and RAM media; gesture
 //! work that was never adopted does not.
 
-use worth_query_host::{FaultEffect, FaultPlan, FsMedia, MediaOp, RamDisk, RamMedia, ReadAccess};
+use worth_query_host::{FsMedia, RamDisk, RamMedia, ReadAccess};
+use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::fixture::{config, open_on, part, principal, Part, EDITOR};
 

@@ -3,7 +3,7 @@
 
 use worth_query_host::{DisclosedField, Error, ReadAccess, Value};
 
-use super::fixture::{editor_home, part, Hole, Part};
+use super::fixture::{editor_home, part, text, Hole, Part, Vault, SCOPE};
 
 #[test]
 fn batch_inserts_updates_and_reads_back_typed_rows() {
@@ -85,7 +85,7 @@ fn commit_info_reports_parent_timestamp_actor_and_summary() {
         .commit_info(committed.commit().unwrap())
         .unwrap()
         .expect("the batch recorded its commit");
-    assert_eq!(info.parent(), parent);
+    assert_eq!(info.parents(), &[parent]);
     assert_eq!(info.timestamp(), home.clock().unwrap());
     assert_eq!(
         info.actor(),
@@ -94,5 +94,46 @@ fn commit_info_reports_parent_timestamp_actor_and_summary() {
     assert_eq!(
         info.summary(),
         &DisclosedField::Value(Value::Text("add bracket".into()))
+    );
+}
+
+#[test]
+fn partition_and_table_invariants_read_every_row_of_their_real_scope() {
+    let (_home, editor) = editor_home();
+    let other = worth_query_host::ScopeKey::new(1);
+    let vault = |scope, label: &str| {
+        let row = || Vault {
+            label: text(label),
+            pin: None,
+            drawing: None,
+        };
+        (editor.batch().unwrap())
+            .run(|w| w.in_scope(scope).insert(row()))
+            .map(|_| ())
+    };
+    vault(SCOPE, "a").unwrap();
+    vault(SCOPE, "b").unwrap();
+    let crowded = vault(SCOPE, "c");
+    assert!(
+        matches!(
+            &crowded,
+            Err(Error::Invariant {
+                rule: "cad.two_vaults_per_scope",
+                ..
+            })
+        ),
+        "{crowded:?}"
+    );
+    vault(other, "c").unwrap();
+    let over = vault(worth_query_host::ScopeKey::new(2), "d");
+    assert!(
+        matches!(
+            &over,
+            Err(Error::Invariant {
+                rule: "cad.vault_ceiling",
+                ..
+            })
+        ),
+        "{over:?}"
     );
 }

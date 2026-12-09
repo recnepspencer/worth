@@ -99,7 +99,10 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
                     let levels: u8 = modifier("levels").map_or(Ok(16), Entry::int)?;
                     quote!(Spatial { field: #at, levels: #levels })
                 }
-                ("multikey", Value::Flag) => quote!(Each { field: #at }),
+                ("multikey", Value::Flag) => {
+                    let ty = &fields[index].ty;
+                    quote!(Each { field: #at, keys: ::worth_query_decl::ElementKeys::of::<#ty>() })
+                }
                 ("multikey", Value::Path(extractor)) => quote! {
                     Postings { field: #at, extractor: ::worth_query_decl::ExtractorDecl::of::<#extractor>() }
                 },

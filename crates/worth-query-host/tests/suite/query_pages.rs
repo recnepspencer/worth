@@ -4,7 +4,7 @@
 
 use worth_query_host::{Cursor, CursorRefusal, Error, GrantTarget, QueryPlan, ReadAccess};
 
-use super::fixture::{editor_home, part, principal, Costly, PartsAtX, PartsByName, SCOPE, VIEWER};
+use super::fixture::{editor_home, grant, part, Costly, PartsAtX, PartsByName, SCOPE, VIEWER};
 
 fn names<E>(page: &worth_query_host::QueryPage<E>) -> Vec<i64>
 where
@@ -110,15 +110,14 @@ fn revocation_between_pages_applies_to_the_next_page() {
             Ok(())
         })
         .unwrap();
-    let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
+    // Rows only: the public query needs no right on the branch itself.
+    let who = home.governance().register_principal(b"viewer").unwrap();
+    grant(&home, ("viewer", who), VIEWER, GrantTarget::Scope(SCOPE));
+    let viewer = home.session(who).unwrap();
     let first = viewer.query(PartsByName).unwrap();
     assert_eq!(first.rows().len(), 2);
-    home.governance()
-        .revoke(
-            GrantTarget::Scope(SCOPE),
-            home.governance().grant_id(b"viewer"),
-        )
-        .unwrap();
+    let governance = home.governance();
+    (governance.revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"viewer"))).unwrap();
     let second = viewer
         .query_after(PartsByName, first.next().unwrap())
         .unwrap();

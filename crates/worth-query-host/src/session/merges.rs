@@ -1,0 +1,242 @@
+//! Merging into the session's branch: a disclosed preview, an approval
+//! minted only by the approving principal's own session, and the merge
+//! itself; plus cherry-pick and revert. Previewing or landing a merge
+//! needs `Merge` on the target branch itself and `Read` on the source;
+//! approving needs `Approve` on the target. A preview names only the
+//! conflicts the principal may see on either side.
+
+use worth_authz::{Ability, BranchOperation};
+use worth_id::{BranchId, CommitId, EntityId};
+use worth_merge::MergePlanDigest;
+use worth_relational::{MergeConflict, MergeOptions, Receipt, Resolutions};
+
+use super::branches::SessionBranches;
+use crate::diagnostics::TransactionKind;
+use crate::home::Core;
+use crate::journal;
+use crate::Error;
+
+/// What merging a source into the session's branch would do now, as the
+/// principal may observe it.
+#[derive(Clone, Debug)]
+pub struct MergeReview {
+    digest: MergePlanDigest,
+    conflicts: Vec<MergeConflict>,
+    withheld: usize,
+    fast_forward: bool,
+    up_to_date: bool,
+}
+
+impl MergeReview {
+    /// The digest sealing the plan: the heads, the bases and every
+    /// resolution.
+    pub fn digest(&self) -> MergePlanDigest {
+        self.digest
+    }
+
+    /// The conflicts on rows the principal may see on either side.
+    pub fn conflicts(&self) -> &[MergeConflict] {
+        &self.conflicts
+    }
+
+    /// How many conflicts lie on rows the principal may not see; the
+    /// merge lands only once someone who may see them resolves them.
+    pub fn withheld(&self) -> usize {
+        self.withheld
+    }
+
+    pub fn fast_forward(&self) -> bool {
+        self.fast_forward
+    }
+
+    pub fn up_to_date(&self) -> bool {
+        self.up_to_date
+    }
+}
+
+/// One principal's approval of one merge plan, minted by its own session:
+/// a merge presents it, and cannot claim an approver otherwise.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MergeApproval {
+    target: BranchId,
+    source: BranchId,
+    digest: MergePlanDigest,
+    approver: EntityId,
+}
+
+impl MergeApproval {
+    pub fn approver(&self) -> EntityId {
+        self.approver
+    }
+
+    pub fn digest(&self) -> MergePlanDigest {
+        self.digest
+    }
+}
+
+impl<P> SessionBranches<'_, P> {
+    /// What merging `source` into the session's branch would do under
+    /// `resolutions`.
+    pub fn preview_merge(
+        &self,
+        source: BranchId,
+        resolutions: &Resolutions,
+    ) -> Result<MergeReview, Error> {
+        let target = self.session.branch()?;
+        self.require(target, Ability::Merge)?;
+        self.require(source, Ability::Read)?;
+        review(
+            self.core(),
+            self.session.principal(),
+            (target, source),
+            resolutions,
+        )
+    }
+
+    /// Approves merging `source` into `target` under the plan `digest`,
+    /// as the session's principal.
+    pub fn approve(
+        &self,
+        target: BranchId,
+        source: BranchId,
+        digest: MergePlanDigest,
+    ) -> Result<MergeApproval, Error> {
+        self.require(target, Ability::Approve)?;
+        self.require(source, Ability::Read)?;
+        Ok(MergeApproval {
+            target,
+            source,
+            digest,
+            approver: self.session.principal(),
+        })
+    }
+
+    /// Merges `source` into the session's branch three-way, every conflict
+    /// settled by `resolutions`, refused unless the plan still has digest
+    /// `expected` when one is given. The session principal is the actor;
+    /// an approval counts only for exactly this target, source and plan.
+    pub fn merge_branch(
+        &self,
+        source: BranchId,
+        resolutions: &Resolutions,
+        expected: Option<MergePlanDigest>,
+        approval: Option<&MergeApproval>,
+    ) -> Result<Receipt, Error> {
+        let target = self.session.branch()?;
+        self.require(target, Ability::Merge)?;
+        self.require(source, Ability::Read)?;
+        let actor = self.session.principal();
+        land(
+            self.core(),
+            actor,
+            (target, source),
+            (resolutions, expected, approval),
+        )
+    }
+
+    /// Replays `commit`'s changes onto the session's branch.
+    pub fn cherry_pick(&self, commit: CommitId) -> Result<Receipt, Error> {
+        self.replay(TransactionKind::CherryPick, commit)
+    }
+
+    /// Commits the inverse of `commit` on the session's branch.
+    pub fn revert_commit(&self, commit: CommitId) -> Result<Receipt, Error> {
+        self.replay(TransactionKind::Revert, commit)
+    }
+
+    fn replay(&self, kind: TransactionKind, commit: CommitId) -> Result<Receipt, Error> {
+        let target = self.session.branch()?;
+        self.require(target, Ability::Write)?;
+        let core = self.core();
+        core.permits(target, BranchOperation::DirectWrite)?;
+        let actor = (kind, self.session.principal());
+        let mut note = |tx: &mut worth_relational::Tx| noted(core, tx, actor);
+        let receipt = match kind {
+            TransactionKind::Revert => core.rel.revert_commit_noted(target, commit, &mut note)?,
+            _ => core.rel.cherry_pick_noted(target, commit, &mut note)?,
+        };
+        journal::announce(core, actor, target, &receipt)?;
+        Ok(receipt)
+    }
+}
+
+/// Journals the commit a spine operation makes, inside it.
+fn noted(
+    core: &Core,
+    tx: &mut worth_relational::Tx,
+    actor: (TransactionKind, EntityId),
+) -> Result<(), worth_relational::Error> {
+    journal::note(core, tx, actor, None)
+        .map_err(|_| worth_relational::Error::Schema("the commit journal refused"))
+}
+
+/// The disclosed review of merging `source` into `target`.
+fn review(
+    core: &Core,
+    principal: EntityId,
+    (target, source): (BranchId, BranchId),
+    resolutions: &Resolutions,
+) -> Result<MergeReview, Error> {
+    let preview = core.rel.preview_merge(target, source, resolutions)?;
+    let (into, from) = (
+        core.rel.view(target, principal)?,
+        core.rel.view(source, principal)?,
+    );
+    let mut conflicts = Vec::new();
+    let mut withheld = 0;
+    for conflict in preview.conflicts {
+        let entity = conflict.entity();
+        match into.exists(entity)? || from.exists(entity)? {
+            true => conflicts.push(conflict),
+            false => withheld += 1,
+        }
+    }
+    Ok(MergeReview {
+        digest: preview.digest,
+        conflicts,
+        withheld,
+        fast_forward: preview.fast_forward,
+        up_to_date: preview.up_to_date,
+    })
+}
+
+/// Lands `source` on `target` as `actor`; an approval counts only for
+/// exactly this target, source and plan.
+fn land(
+    core: &Core,
+    actor: EntityId,
+    (target, source): (BranchId, BranchId),
+    (resolutions, expected, approval): Plan<'_>,
+) -> Result<Receipt, Error> {
+    let approver = match approval {
+        None => None,
+        Some(approval)
+            if approval.target == target
+                && approval.source == source
+                && expected == Some(approval.digest) =>
+        {
+            Some(approval.approver)
+        }
+        Some(_) => return Err(worth_relational::Error::MergePlanChanged.into()),
+    };
+    let options = MergeOptions {
+        resolutions: resolutions.clone(),
+        expected,
+        actor: Some(actor),
+        approver,
+    };
+    let actor = (TransactionKind::Merge, actor);
+    let receipt = core
+        .rel
+        .merge_branch_noted(target, source, &options, &mut |tx| noted(core, tx, actor))?;
+    journal::announce(core, actor, target, &receipt)?;
+    Ok(receipt)
+}
+
+/// What a merge lands: its resolutions, the plan digest it expects and
+/// the approval it presents.
+type Plan<'a> = (
+    &'a Resolutions,
+    Option<MergePlanDigest>,
+    Option<&'a MergeApproval>,
+);

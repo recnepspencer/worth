@@ -270,6 +270,19 @@ impl Home {
         source: BranchId,
         options: &MergeOptions,
     ) -> Result<Receipt, Error> {
+        self.merge_branch_noted(target, source, options, &mut |_| Ok(()))
+    }
+
+    /// [`Home::merge_branch`], with `note` written into the merge commit
+    /// (not run for a fast-forward or an up-to-date merge, which make
+    /// none).
+    pub fn merge_branch_noted(
+        &self,
+        target: BranchId,
+        source: BranchId,
+        options: &MergeOptions,
+        note: super::CommitNote<'_>,
+    ) -> Result<Receipt, Error> {
         let root = self.root()?;
         let (into, from, bases, digest) = self.plan(&root, target, source, &options.resolutions)?;
         if options.expected.is_some_and(|expected| expected != digest) {
@@ -363,6 +376,7 @@ impl Home {
             merge_source: Some(from),
             adopts: None,
         };
+        note(&mut tx)?;
         self.commit(tx).into_result()
     }
 }

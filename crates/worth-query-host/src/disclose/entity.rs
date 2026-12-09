@@ -3,12 +3,13 @@
 
 use std::marker::PhantomData;
 
-use worth_authz::{DisclosedField, DisclosedRow};
-use worth_id::EntityId;
-use worth_query_decl::{EntityRef, FieldRef, FieldType, WorthEntity, WorthRow};
+use worth_authz::{DisclosedField, DisclosedOptional, DisclosedRow};
+use worth_id::{EntityId, SchemaAspectId};
+use worth_query_decl::{EntityRef, FieldDecl, FieldRef, FieldType, WorthEntity, WorthRow};
 use worth_relational::ReadView;
 use worth_value::Value;
 
+use crate::home::Core;
 use crate::schema::{holds, EntityLayout};
 use crate::Error;
 
@@ -30,8 +31,8 @@ pub(crate) fn disclose_row(
     Ok(Some((row, slots)))
 }
 
-/// The declared fields of a disclosed row aspect, with every counter read
-/// from its own aspect.
+/// The declared fields of a disclosed row aspect, with every counter and
+/// secret read from its own aspect.
 pub(crate) fn slots_of(
     view: &ReadView,
     layout: &EntityLayout,
@@ -41,9 +42,7 @@ pub(crate) fn slots_of(
     let mut slots = Vec::with_capacity(layout.fields.len());
     for (index, field) in layout.fields.iter().enumerate() {
         let slot = match (layout.side_of(index), row.field(index)) {
-            (Some(aspect), _) => view
-                .get(entity, aspect)?
-                .and_then(|total| total.field(0).cloned()),
+            (Some(aspect), _) => side_slot(view, entity, aspect)?,
             (None, Some(DisclosedField::Value(value))) if !holds(field.shape().kind(), value) => {
                 None
             }
@@ -52,6 +51,53 @@ pub(crate) fn slots_of(
         slots.push(slot);
     }
     Ok(slots)
+}
+
+/// The declared fields of a disclosed aspect record, which keeps every
+/// field in its own row.
+pub(crate) fn record_slots(fields: &[FieldDecl], row: &DisclosedRow) -> Slots {
+    (fields.iter().enumerate())
+        .map(|(index, field)| match row.field(index) {
+            Some(DisclosedField::Value(value)) if !holds(field.shape().kind(), value) => None,
+            other => other.cloned(),
+        })
+        .collect()
+}
+
+/// A field kept in its own aspect, as the reader observes it: a field it
+/// may not observe is withheld whether it is set or not, so an optional
+/// secret never tells a reader without the right whether it holds one.
+fn side_slot(
+    view: &ReadView,
+    entity: EntityId,
+    aspect: SchemaAspectId,
+) -> Result<Option<DisclosedField>, Error> {
+    Ok(match view.optional(entity, aspect, 0)? {
+        DisclosedOptional::Present(Value::Secret(envelope)) => {
+            Some(DisclosedField::Revealable(envelope))
+        }
+        DisclosedOptional::Present(value) => Some(DisclosedField::Value(value)),
+        DisclosedOptional::Absent => None,
+        DisclosedOptional::Withheld => Some(DisclosedField::Withheld),
+    })
+}
+
+/// The stored cell of field `field` of `entity` (a row of entity `name`),
+/// once the reader is known to observe it in full; a precondition may
+/// compare it without confirming a guess at a withheld value.
+pub(crate) fn disclosed_cell(
+    core: &Core,
+    view: &ReadView,
+    (entity, name): (EntityId, &'static str),
+    field: usize,
+) -> Result<(SchemaAspectId, usize), Error> {
+    let (aspect, position) = core.lowered.field_cell(name, field)?;
+    match view.optional(entity, aspect, position)? {
+        DisclosedOptional::Withheld => Err(Error::Withheld {
+            field: core.lowered.layout(name)?.fields[field].name(),
+        }),
+        DisclosedOptional::Present(_) | DisclosedOptional::Absent => Ok((aspect, position)),
+    }
 }
 
 /// One row of `E` as its reader observes it: fields the reader may not

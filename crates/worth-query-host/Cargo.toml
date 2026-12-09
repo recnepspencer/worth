@@ -21,7 +21,7 @@ worth-exec.workspace = true
 worth-authz.workspace = true
 worth-merge.workspace = true
 blake3.workspace = true
-sha2.workspace = true
+zeroize.workspace = true
 
 [lints]
 workspace = true

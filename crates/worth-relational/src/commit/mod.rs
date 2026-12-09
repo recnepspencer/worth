@@ -17,6 +17,7 @@ mod tx;
 mod tx_graph;
 mod tx_home;
 mod tx_naming;
+mod tx_scope;
 
 pub(crate) use apply::{apply, LogPosition};
 pub(crate) use expect::{expectation_digest, Expectation};

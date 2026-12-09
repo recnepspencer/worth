@@ -5,52 +5,36 @@
 mod entity;
 mod ids;
 mod index;
+mod record;
+mod spatial;
 
 use std::collections::BTreeMap;
 
-use worth_authz::{Ability, FieldPolicy, RebacPolicy};
-use worth_id::{SchemaAspectId, TableId};
+use worth_authz::{Ability, RebacPolicy};
+use worth_id::TableId;
 use worth_query_decl::{
     ContinuityRule as DeclContinuity, DeleteRule as DeclDelete, GraphLaw, ProgramDecl,
     RelationDecl as DeclRelation, RowScope,
 };
-use worth_relational::{
-    AspectDecl, ContinuityRule, DeleteRule, NamingScheme, RelationDecl, Schema,
-};
+use worth_relational::{ContinuityRule, DeleteRule, NamingScheme, RelationDecl, Schema};
 
 pub(crate) use entity::EntityLayout;
-pub(crate) use ids::{holds, name_id};
+pub(crate) use ids::{empty_slot, holds, name_id};
 pub(crate) use index::{IndexPlan, LoweredIndex};
+pub(crate) use record::{AspectLayout, HomeLayout};
+pub(crate) use spatial::{bounds, grid, overlaps};
 
 use crate::Error;
-
-/// The reserved table of per-branch commit records.
-pub(crate) const HISTORY_TABLE: &str = "worth.host.commit";
-
-/// The host's commit record: who committed, when, what, onto which head,
-/// and the branch's record sequence.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct HistoryLayout {
-    pub(crate) table: TableId,
-    pub(crate) aspect: SchemaAspectId,
-}
-
-impl HistoryLayout {
-    pub(crate) const ACTOR: usize = 0;
-    pub(crate) const AT: usize = 1;
-    pub(crate) const SUMMARY: usize = 2;
-    pub(crate) const PARENT: usize = 3;
-    pub(crate) const SEQ: usize = 4;
-}
 
 /// A program lowered onto the relational spine.
 pub(crate) struct Lowered {
     pub(crate) schema: Schema,
     layouts: BTreeMap<&'static str, EntityLayout>,
+    aspects: BTreeMap<&'static str, AspectLayout>,
+    homes: BTreeMap<&'static str, HomeLayout>,
     relations: BTreeMap<&'static str, u32>,
     indexes: BTreeMap<&'static str, LoweredIndex>,
     schemes: BTreeMap<&'static str, u32>,
-    pub(crate) history: HistoryLayout,
 }
 
 impl Lowered {
@@ -65,20 +49,13 @@ impl Lowered {
         if let Some(ability) = transitions {
             builder = builder.program_transitions(ability);
         }
-        if let Some(record) = program.records().first() {
-            return Err(Error::unsupported(
-                record.name(),
-                "records (keyed home rows and exclusive entity states) are not lowered yet",
-            ));
-        }
         let mut layouts = BTreeMap::new();
+        let mut homes = BTreeMap::new();
         let mut tables: BTreeMap<TableId, &'static str> = BTreeMap::new();
         for decl in program.entities() {
             if decl.scope() != RowScope::Branch {
-                return Err(Error::unsupported(
-                    decl.name(),
-                    "only branch-scoped entities are lowered yet",
-                ));
+                homes.insert(decl.name(), HomeLayout::entity(decl)?);
+                continue;
             }
             let (layout, aspects) = EntityLayout::lower(decl)?;
             builder = aspects
@@ -94,13 +71,19 @@ impl Lowered {
             }
             layouts.insert(decl.name(), layout);
         }
-        for decl in program.entities() {
+        for decl in program
+            .entities()
+            .iter()
+            .filter(|d| d.scope() == RowScope::Branch)
+        {
             let parent = decl
                 .owner()
                 .and_then(|owner| program.entity(owner.parent()))
                 .map(|p| p.table());
             builder = layouts[decl.name()].constrain(decl, builder, parent);
         }
+        let (mut builder, records) = record::lower_records(program, &layouts, builder)?;
+        homes.extend(records.homes);
         let mut relations = BTreeMap::new();
         for decl in program.relations() {
             let lowered = lower_relation(program, decl)?;
@@ -120,35 +103,14 @@ impl Lowered {
             builder = builder.naming(NamingScheme::new(id).continuity(continuity));
             schemes.insert(scheme.name(), id);
         }
-        let history = HistoryLayout {
-            table: TableId::new(name_id("table", HISTORY_TABLE)),
-            aspect: ids::aspect_id(HISTORY_TABLE, "record", 0),
-        };
-        if tables.contains_key(&history.table) {
-            return Err(Error::unsupported(
-                HISTORY_TABLE,
-                "a program table collides with the reserved history table",
-            ));
-        }
-        let record = [
-            FieldPolicy::Sensitive,
-            FieldPolicy::Open,
-            FieldPolicy::Open,
-            FieldPolicy::Open,
-            FieldPolicy::Open,
-        ];
-        let builder = builder.table(history.table).aspect(AspectDecl::fields(
-            history.aspect,
-            history.table,
-            &record,
-        ));
         Ok(Self {
             schema: builder.build()?,
             layouts,
+            aspects: records.aspects,
+            homes,
             relations,
             indexes,
             schemes,
-            history,
         })
     }
 
@@ -156,6 +118,22 @@ impl Lowered {
         self.layouts
             .get(entity)
             .ok_or(Error::Undeclared { name: entity })
+    }
+
+    pub(crate) fn aspect(&self, record: &'static str) -> Result<&AspectLayout, Error> {
+        (self.aspects.get(record)).ok_or(Error::Undeclared { name: record })
+    }
+
+    /// The layout of a keyed record or a home or volatile entity.
+    pub(crate) fn home(&self, row: &'static str) -> Result<&HomeLayout, Error> {
+        (self.homes.get(row)).ok_or(Error::Undeclared { name: row })
+    }
+
+    /// Whether `table` holds a home entity's rows, which a branch row's
+    /// reference keeps alive.
+    pub(crate) fn is_home_entity(&self, table: worth_id::TableId) -> bool {
+        (self.homes.values())
+            .any(|home| home.key.is_none() && home.scope == RowScope::Home && home.table == table)
     }
 
     pub(crate) fn layouts(&self) -> impl Iterator<Item = &EntityLayout> {
@@ -203,11 +181,13 @@ fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<Relation
             "relation payload rows are not lowered yet; model them as an entity",
         ));
     }
-    let table = |name: &'static str| {
-        program
-            .entity(name)
-            .map(|e| e.table())
-            .ok_or(Error::Undeclared { name })
+    let table = |name: &'static str| match program.entity(name) {
+        Some(entity) if entity.scope() == RowScope::Branch => Ok(entity.table()),
+        Some(_) => Err(Error::unsupported(
+            decl.name(),
+            "a relation joins branch entities; reference a home row by an entity field",
+        )),
+        None => Err(Error::Undeclared { name }),
     };
     let mut lowered = RelationDecl::new(decl.kind().get(), table(decl.from())?, table(decl.to())?);
     if !decl.has(GraphLaw::NoSelfEdge) {
@@ -227,12 +207,7 @@ fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<Relation
             GraphLaw::Symmetric => lowered.symmetric(),
             GraphLaw::SamePartition => lowered.same_partition(),
             GraphLaw::Orbit => lowered.orbit_limit(u64::MAX),
-            GraphLaw::MinReachability(_) => {
-                return Err(Error::unsupported(
-                    decl.name(),
-                    "minimum reachability needs a root table the declaration does not name",
-                ))
-            }
+            GraphLaw::MinReachability(minimum) => lowered.min_in_degree(u64::from(minimum)),
             GraphLaw::NoSelfEdge | GraphLaw::UniqueEdge | GraphLaw::OnDelete(_) => lowered,
         };
     }

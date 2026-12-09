@@ -1,136 +1,148 @@
-//! The host's commit record. Every batch the front door commits writes its
-//! branch's record row in the same transaction: who committed, when, with
-//! what summary, onto which head, and the branch's record sequence. The
-//! record is an ordinary branch row, so it is versioned, undone, merged
-//! and disclosed (S8) exactly like the rows it describes; its actor field
-//! is sensitive.
+//! Records and home entities written in a batch. An aspect record is
+//! attached to or detached from a visible row, exclusive with its `one_of`
+//! group. A home entity is written in the batch's own commit, so it lands
+//! exactly when the batch does, but it never forks or rewinds: a batch on a
+//! speculative branch never writes one, and writing one needs `Write` on
+//! the branch itself. A branch row whose field names a home entity keeps it
+//! alive: deleting a home entity a branch head references refuses.
 
-use worth_authz::DisclosedField;
-use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{ReadView, Select, Tx};
-use worth_value::{InlineBytes, Timestamp, Value};
+use std::collections::BTreeSet;
 
-use crate::home::Core;
-use crate::schema::HistoryLayout as H;
+use worth_authz::Ability;
+use worth_id::EntityId;
+use worth_query_decl::{EntityRef, KeyChange, RowScope, WorthAspect, WorthEntity};
+use worth_value::Value;
+
+use super::Write;
+use crate::schema::HomeLayout;
 use crate::Error;
 
-/// The record row of `branch`.
-fn history_entity(core: &Core, branch: BranchId) -> EntityId {
-    EntityId::new(
-        core.lowered.history.table,
-        branch.get() & (u64::MAX >> 1),
-        0,
-    )
-}
+impl<P> Write<'_, P> {
+    /// Attaches `record` to row `entity`, replacing the aspect it holds.
+    pub fn attach<R: WorthAspect>(
+        &mut self,
+        entity: EntityRef<R::Of>,
+        record: R,
+    ) -> Result<(), Error> {
+        let aspect = self.core.lowered.aspect(R::NAME)?;
+        let fields = (aspect.fields.iter().zip(record.into_slots()?))
+            .map(|(field, slot)| {
+                slot.unwrap_or_else(|| crate::schema::empty_slot(field.shape().kind()))
+            })
+            .collect();
+        self.visible(entity.id())?;
+        self.tx.put(entity.id(), aspect.aspect, fields)?;
+        self.note::<R::Of>(entity.id())
+    }
 
-/// Writes `branch`'s record for the commit `tx` will make on `parent`.
-pub(crate) fn write_record(
-    core: &Core,
-    tx: &mut Tx,
-    actor: EntityId,
-    parent: CommitId,
-    summary: Option<&str>,
-) -> Result<(), Error> {
-    let history = core.lowered.history;
-    let entity = history_entity(core, tx.branch());
-    let seq = match tx.exists(entity)? {
-        true => match tx
-            .get(entity, history.aspect)?
-            .as_deref()
-            .and_then(|row| row.get(H::SEQ).cloned())
-        {
-            Some(Value::UInt(seq)) => seq + 1,
-            _ => 1,
-        },
-        false => {
-            tx.insert(entity, 0, core.config.history_scope)?;
-            1
+    /// Detaches aspect record `R` from row `entity`; detaching an absent
+    /// aspect writes nothing.
+    pub fn detach<R: WorthAspect>(&mut self, entity: EntityRef<R::Of>) -> Result<(), Error> {
+        let aspect = self.core.lowered.aspect(R::NAME)?.aspect;
+        self.visible(entity.id())?;
+        if self.tx.get(entity.id(), aspect)?.is_some() {
+            self.tx.remove(entity.id(), aspect)?;
+            self.note::<R::Of>(entity.id())?;
         }
-    };
-    let fields = vec![
-        Value::Entity(actor),
-        Value::Timestamp(core.now()?),
-        Value::Text(summary.unwrap_or_default().to_owned()),
-        Value::Bytes(InlineBytes::from_array(&parent.to_bytes())),
-        Value::UInt(seq),
-    ];
-    tx.put(entity, history.aspect, fields)?;
-    Ok(())
-}
-
-/// One commit as its reader may observe its record.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CommitRecord {
-    pub(crate) commit: CommitId,
-    pub(crate) parent: CommitId,
-    pub(crate) at: Timestamp,
-    pub(crate) actor: DisclosedField,
-    pub(crate) summary: DisclosedField,
-}
-
-impl CommitRecord {
-    pub fn commit(&self) -> CommitId {
-        self.commit
+        Ok(())
     }
 
-    /// The branch head the commit was made on.
-    pub fn parent(&self) -> CommitId {
-        self.parent
+    fn note<E: WorthEntity>(&mut self, entity: EntityId) -> Result<(), Error> {
+        let scope = self.scope_of(entity)?;
+        self.log
+            .changes
+            .push((E::NAME, KeyChange::new(entity, scope)));
+        Ok(())
     }
 
-    pub fn timestamp(&self) -> Timestamp {
-        self.at
-    }
-
-    /// The committing principal, withheld from readers without the
-    /// right to see sensitive fields of the record scope.
-    pub fn actor(&self) -> &DisclosedField {
-        &self.actor
-    }
-
-    pub fn summary(&self) -> &DisclosedField {
-        &self.summary
-    }
-}
-
-/// The record of `commit` in `view` (pinned at `commit`): the record row
-/// whose newest change is `commit`. `None` when no front-door batch made
-/// it (a merge, undo or adoption) or the reader may not see its record.
-pub(crate) fn read_record(
-    core: &Core,
-    view: &ReadView,
-    commit: CommitId,
-) -> Result<Option<CommitRecord>, Error> {
-    let aspect = core.lowered.history.aspect;
-    let page = view.select(&Select::new(aspect).page(usize::MAX - 1, None))?;
-    for row in page.rows() {
-        let entity = row.row().entity();
-        if view.why_changed(entity, aspect, 1)? != [commit] {
-            continue;
+    /// Inserts `row` as a new home entity.
+    pub fn insert_home<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error> {
+        let home = self.home::<E>()?;
+        let digest = (blake3::Hasher::new_derive_key("worth.host.home-entity.v1"))
+            .update(&self.tx.base_head().to_bytes())
+            .update(&self.view.audience().principal().to_le_bytes())
+            .update(&self.core.now()?.unix_micros().to_le_bytes())
+            .update(&(self.log.homes as u64).to_le_bytes())
+            .finalize();
+        self.log.homes += 1;
+        let slot = u64::from_le_bytes(digest.as_bytes()[..8].try_into().expect("eight bytes"));
+        let id = EntityId::new(home.table, slot >> 1, 0);
+        if self.tx.record(id)?.is_some() {
+            return Err(Error::unsupported(
+                E::NAME,
+                "a minted home entity id is taken; retry the batch",
+            ));
         }
-        let field = |index| {
-            row.field(index)
-                .cloned()
-                .unwrap_or(DisclosedField::Withheld)
-        };
-        let (
-            Some(DisclosedField::Value(Value::Timestamp(at))),
-            Some(DisclosedField::Value(Value::Bytes(parent))),
-        ) = (row.field(H::AT), row.field(H::PARENT))
-        else {
-            return Ok(None);
-        };
-        let parent: [u8; 32] = parent
-            .as_bytes()
-            .try_into()
-            .map_err(|_| Error::UnknownCommit(commit))?;
-        return Ok(Some(CommitRecord {
-            commit,
-            parent: CommitId::from_bytes(parent),
-            at: *at,
-            actor: field(H::ACTOR),
-            summary: field(H::SUMMARY),
-        }));
+        self.tx.put_record(id, home.encode(row.into_slots()?)?)?;
+        Ok(EntityRef::new(id)?)
     }
-    Ok(None)
+
+    /// Replaces every field of home entity `id` with `row`'s.
+    pub fn put_home<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error> {
+        let home = self.home::<E>()?;
+        self.tx.record(id.id())?.ok_or(Error::NotFound(id.id()))?;
+        Ok(self
+            .tx
+            .put_record(id.id(), home.encode(row.into_slots()?)?)?)
+    }
+
+    /// Deletes home entity `id`; refused while any branch head references
+    /// it.
+    pub fn delete_home<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error> {
+        self.home::<E>()?;
+        self.tx.record(id.id())?.ok_or(Error::NotFound(id.id()))?;
+        Ok(self.tx.delete_record(id.id())?)
+    }
+
+    /// The layout of home entity `E`, once this batch may write it.
+    fn home<E: WorthEntity>(&mut self) -> Result<HomeLayout, Error> {
+        let home = self.core.lowered.home(E::NAME)?.clone();
+        if home.scope != RowScope::Home {
+            return Err(Error::unsupported(
+                E::NAME,
+                "a volatile entity is observed, not written in a batch",
+            ));
+        }
+        if self.core.speculative(self.view.branch())? {
+            return Err(Error::SpeculativeEffect { action: E::NAME });
+        }
+        if !self.view.allows_on_branch(Ability::Write)? {
+            return Err(worth_authz::Error::MissingRight {
+                principal: self.view.audience().principal(),
+                ability: Ability::Write,
+                target: worth_authz::GrantTarget::Branch(self.view.branch()),
+            }
+            .into());
+        }
+        Ok(home)
+    }
+
+    /// Moves the references branch row `entity` holds to home entities
+    /// from those in `before` to those in `after`.
+    pub(super) fn reference_homes(
+        &mut self,
+        entity: EntityId,
+        before: &[Value],
+        after: &[Value],
+    ) -> Result<(), Error> {
+        let lowered = &self.core.lowered;
+        let homes = |row: &[Value]| -> BTreeSet<EntityId> {
+            (row.iter())
+                .filter_map(|value| match value {
+                    Value::Entity(target) if lowered.is_home_entity(target.table()) => {
+                        Some(*target)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let (before, after) = (homes(before), homes(after));
+        for target in after.difference(&before) {
+            self.tx.reference_record(entity, *target)?;
+        }
+        for target in before.difference(&after) {
+            self.tx.unreference_record(entity, *target)?;
+        }
+        Ok(())
+    }
 }

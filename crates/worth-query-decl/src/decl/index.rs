@@ -4,7 +4,7 @@ use worth_authz::FieldPolicy;
 use worth_value::ValueKind;
 
 use super::extract::{ExtractorDecl, RankOrder};
-use crate::field::MergeLaw;
+use crate::field::{ElementKeys, MergeLaw};
 use crate::names::check_name;
 use crate::row::{FieldDecl, WorthRow};
 use crate::Error;
@@ -29,8 +29,9 @@ pub enum IndexKind {
         extractor: Option<ExtractorDecl>,
         rank: RankOrder,
     },
-    /// Many keys per row: each element of a set field, or each key of a map.
-    Each { field: u16 },
+    /// Many keys per row: each element of a set field, or each key of a map,
+    /// read as the field's declared element type.
+    Each { field: u16, keys: ElementKeys },
     /// Many keys per row: the keys an extractor computes from one text,
     /// bytes or blob field, such as trigrams for `grep`.
     Postings {
@@ -160,11 +161,18 @@ impl IndexDecl {
                 check_name(extractor.name())?;
                 self.extractable(field(key)?)
             }
-            IndexKind::Each { field: key } => {
-                if !field(key)?.shape().is_multikey() {
+            IndexKind::Each { field: key, keys } => {
+                let collection = field(key)?;
+                if !collection.shape().is_multikey() {
                     return Err(Error::invalid(
                         self.name,
                         "an `each` index keys a BTreeSet or BTreeMap field",
+                    ));
+                }
+                if keys.identity() != collection.identity() {
+                    return Err(Error::invalid(
+                        self.name,
+                        "an `each` index reads its field as the field's own type",
                     ));
                 }
                 Ok(())

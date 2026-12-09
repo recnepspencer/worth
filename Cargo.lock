@@ -942,6 +942,7 @@ dependencies = [
  "worth-id",
  "worth-macros",
  "worth-value",
+ "zeroize",
 ]
 
 [[package]]
@@ -949,7 +950,6 @@ name = "worth-query-host"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "sha2",
  "worth-authz",
  "worth-exec",
  "worth-id",
@@ -959,6 +959,7 @@ dependencies = [
  "worth-signal",
  "worth-store",
  "worth-value",
+ "zeroize",
 ]
 
 [[package]]
@@ -975,6 +976,7 @@ dependencies = [
  "worth-signal",
  "worth-store",
  "worth-value",
+ "zeroize",
 ]
 
 [[package]]

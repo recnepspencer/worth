@@ -11,9 +11,9 @@ mod search;
 
 use std::cmp::Ordering;
 
-use worth_authz::{DisclosedRow, SortDirection};
+use worth_authz::{DisclosedRow, GrantTarget, SortDirection};
 use worth_id::EntityId;
-use worth_query_decl::{CompareOp, QueryDecl};
+use worth_query_decl::{CompareOp, QueryAuthority, QueryDecl};
 use worth_relational::Select;
 use worth_value::{encode_column, Value};
 
@@ -23,7 +23,7 @@ pub use search::{Probe, Ranked};
 
 use self::cursor::Binding;
 use self::order::{compare_positions, satisfies, KeySlot, Position};
-use crate::read::{disclose_row, slots_of, DisclosedEntity, Pinned, Slots};
+use crate::disclose::{disclose_row, slots_of, DisclosedEntity, Pinned, Slots};
 use crate::schema::{EntityLayout, IndexPlan};
 use crate::Error;
 
@@ -81,6 +81,7 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
         .ok_or(Error::Undeclared {
             name: call.decl.name(),
         })?;
+    authorize(pinned, decl.authority())?;
     let layout = core.lowered.layout(decl.from())?;
     let conditions: Vec<Condition> = (decl.param_decls().iter().zip(&call.params))
         .filter_map(|(param, value)| {
@@ -96,7 +97,7 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
         .collect();
     let binding = binding(pinned, decl, &call.params, &order)?;
     let after = (call.after)
-        .map(|presented| cursor::verify(&core.config.cursor_key, &binding, presented))
+        .map(|presented| cursor::verify(core.config.cursor_secret()?, &binding, presented))
         .transpose()?;
     let (rows, plan) = candidates(pinned, layout, &conditions)?;
     let filter = core.program.query_filter(decl.name());
@@ -136,7 +137,7 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
         .max(1);
     let next = match found.len() > limit {
         true => Some(cursor::issue(
-            &core.config.cursor_key,
+            core.config.cursor_secret()?,
             &binding,
             &found[limit - 1].0,
         )?),
@@ -148,6 +149,24 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
         .map(|((_, entity), slots)| DisclosedEntity::new(entity, slots))
         .collect();
     Ok(QueryPage { rows, next, plan })
+}
+
+/// Refuses a call the declared authority does not admit: a query that
+/// requires an ability runs only for a caller holding it on the branch it
+/// reads, before any row is scanned or projected (DX-040).
+fn authorize(pinned: &Pinned, authority: Option<QueryAuthority>) -> Result<(), Error> {
+    let Some(QueryAuthority::Requires(ability)) = authority else {
+        return Ok(());
+    };
+    match pinned.view.allows_on_branch(ability)? {
+        true => Ok(()),
+        false => Err(worth_authz::Error::MissingRight {
+            principal: pinned.principal,
+            ability,
+            target: GrantTarget::Branch(pinned.view.branch()),
+        }
+        .into()),
+    }
 }
 
 /// The rows a query reads before its conditions: an ordered index's

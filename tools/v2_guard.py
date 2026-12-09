@@ -257,12 +257,24 @@ class Guard:
 
     # -- manifests -----------------------------------------------------------
     def dependencies(self, manifest: dict, kinds: tuple[str, ...]) -> dict[str, object]:
-        deps: dict[str, object] = {}
-        for kind in kinds:
-            deps.update(manifest.get(kind, {}))
+        """Dependencies keyed by the package they resolve to, so a rename
+        (`store = { package = "worth-store" }`, directly or through a
+        workspace dependency) cannot hide one."""
+        tables: list[dict] = [manifest.get(kind, {}) for kind in kinds]
         for target in manifest.get("target", {}).values():
-            for kind in kinds:
-                deps.update(target.get(kind, {}))
+            tables.extend(target.get(kind, {}) for kind in kinds)
+        workspace = tomllib.loads((ROOT / "Cargo.toml").read_text()).get("workspace", {})
+        shared = workspace.get("dependencies", {})
+        deps: dict[str, object] = {}
+        for table in tables:
+            for dep, spec in table.items():
+                package = dep
+                if isinstance(spec, dict):
+                    inherited = shared.get(dep, {}) if spec.get("workspace") else {}
+                    if isinstance(inherited, dict):
+                        package = inherited.get("package", package)
+                    package = spec.get("package", package)
+                deps[package] = spec
         return deps
 
     def check_manifest(self, name: str, crate: pathlib.Path, courts: set[str]) -> None:

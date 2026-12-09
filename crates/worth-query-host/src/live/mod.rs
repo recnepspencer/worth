@@ -2,8 +2,9 @@
 //! it: `on_dirty` wakes the caller when a commit lands, and `poll`
 //! classifies every program row that changed since the last poll as
 //! inserted, updated (with an aspect mask) or removed, disclosed to the
-//! principal (S8). Undelivered deltas are bounded in bytes; a stream that
-//! falls further behind (or whose branch was rewound under it) reports
+//! principal (S8). Undelivered deltas are bounded in bytes before any is
+//! buffered (each written row counts as one change); a stream that falls
+//! further behind (or whose branch was rewound under it) reports
 //! itself lagged and resumes from the head.
 
 use std::sync::Arc;
@@ -75,8 +76,11 @@ impl ChangeStream {
             }
             Err(other) => return Err(other.into()),
         };
-        let changes = match changes_between(&self.core, &view, self.seen) {
-            Ok(changes) => changes,
+        let limit = usize::try_from(self.core.config.change_bytes).unwrap_or(usize::MAX)
+            / std::mem::size_of::<RowChange>();
+        let changes = match changes_between(&self.core, &view, self.seen, limit) {
+            Ok(Some(changes)) => changes,
+            Ok(None) => return self.resync(head, commits.len()),
             Err(Error::Relational(error))
                 if matches!(*error, worth_relational::Error::UnknownCommit(_)) =>
             {
@@ -84,10 +88,6 @@ impl ChangeStream {
             }
             Err(other) => return Err(other),
         };
-        let bytes = (changes.len() * std::mem::size_of::<RowChange>()) as u64;
-        if bytes > self.core.config.change_bytes {
-            return self.resync(head, commits.len());
-        }
         self.seen = head;
         Ok(ChangeDelivery::Changes(changes))
     }

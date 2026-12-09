@@ -42,38 +42,44 @@ pub(crate) fn aspect_bit(layout: &EntityLayout, aspect: SchemaAspectId) -> Optio
     (layout.sides.iter().position(|(_, side)| *side == aspect)).map(|index| 1 + index as u32)
 }
 
-/// The program rows `view` shows changed since `from`, in entity order.
+/// The program rows `view` shows changed since `from`, in entity order;
+/// `None`, before anything is buffered, when more than `limit` rows were
+/// written in between.
 pub(crate) fn changes_between(
     core: &Core,
     view: &ReadView,
     from: CommitId,
-) -> Result<Vec<RowChange>, Error> {
+    limit: usize,
+) -> Result<Option<Vec<RowChange>>, Error> {
     let mut rows: BTreeMap<EntityId, (&'static str, Option<ChangeKind>)> = BTreeMap::new();
-    for diff in view.diff_from(from)? {
+    let within = view.diff_from_within(from, limit, &mut |diff| {
         let Some(layout) = core
             .lowered
             .layouts()
             .find(|layout| layout.table == diff.entity.table())
         else {
-            continue;
+            return Ok(());
         };
         let Some(bit) = aspect_bit(layout, diff.aspect) else {
-            continue;
+            return Ok(());
         };
         let kind = match (bit, diff.before.is_some(), diff.after.is_some()) {
             (0, false, true) => ChangeKind::Inserted,
             (0, true, false) => ChangeKind::Removed,
-            (_, false, false) => continue,
+            (_, false, false) => return Ok(()),
             _ => ChangeKind::Updated {
                 aspect_mask: 1 << bit,
             },
         };
         let entry = rows.entry(diff.entity).or_insert((layout.name, None));
         entry.1 = Some(merge(entry.1, kind));
-    }
-    Ok((rows.into_iter())
-        .filter_map(|(entity, (row, kind))| kind.map(|kind| RowChange { entity, row, kind }))
-        .collect())
+        Ok(())
+    })?;
+    Ok(within.then(|| {
+        (rows.into_iter())
+            .filter_map(|(entity, (row, kind))| kind.map(|kind| RowChange { entity, row, kind }))
+            .collect()
+    }))
 }
 
 fn merge(held: Option<ChangeKind>, next: ChangeKind) -> ChangeKind {

@@ -1,6 +1,8 @@
-//! Secret fields: sealed on write under the caller's key custody, revealed
-//! only with a fresh step-up proof from the home's trusted issuer (spent
-//! once when the policy is single-use), and rotated to a new key version
+//! Secret fields: sealed on write under the caller's key custody as the
+//! plaintext type the field declares, revealed as that same type only with
+//! a fresh step-up proof from the home's trusted issuer — the proof is
+//! spent, durably, before anything is decrypted, so a raced or replayed
+//! proof never opens a plaintext — and rotated to a new key version
 //! without exposing the plaintext to the host.
 
 use worth_authz::{Ability, FieldPolicy, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights};
@@ -9,12 +11,27 @@ use worth_query_decl::{EntityRef, FieldRef, FieldType, WorthEntity};
 use worth_relational::{RevealRequest, StepUp, MAIN};
 use worth_value::{
     rotate_secret, seal_secret, KeyProvider, KeyVersion, KmsScope, RevealedSecret, SecretBinding,
-    SecretInput, Value, WorthBinaryValue,
+    SecretField, SecretInput, Value, WorthBinaryValue,
 };
+use zeroize::Zeroize;
 
 use super::Session;
 use crate::read::ReadAccess;
 use crate::Error;
+
+/// A declared secret field type and the plaintext it seals.
+// v2-guard: law-trait
+pub trait SecretSlot: FieldType {
+    type Plain: WorthBinaryValue + Zeroize;
+}
+
+impl<T: FieldType + WorthBinaryValue + Zeroize> SecretSlot for SecretField<T> {
+    type Plain = T;
+}
+
+impl<T: FieldType + WorthBinaryValue + Zeroize> SecretSlot for Option<SecretField<T>> {
+    type Plain = T;
+}
 
 /// The session's secret plane.
 pub struct SessionSecrets<'s, P> {
@@ -31,6 +48,15 @@ pub fn reveal_intent<E: WorthEntity, F: FieldType>(
     hash.update(&id.id().to_le_bytes());
     hash.update(&(field.index() as u64).to_le_bytes());
     IntentDigest::new(*hash.finalize().as_bytes())
+}
+
+/// The secret cell a reveal targets, resolved from its typed handles.
+struct Cell {
+    entity: EntityId,
+    aspect_name: &'static str,
+    field: usize,
+    field_name: &'static str,
+    intent: IntentDigest,
 }
 
 impl<'s, P> SessionSecrets<'s, P> {
@@ -54,32 +80,24 @@ impl<'s, P> SessionSecrets<'s, P> {
             home: self.session.core.config.home,
             entity: id.id(),
             aspect: E::NAME,
-            field: field_name::<E>(field),
+            field: E::FIELDS[field].name(),
             scope: kms,
         })
     }
 
     /// Seals `value` into secret `field` of `id` under the caller's key
     /// custody and commits it.
-    pub fn seal<E, F, V>(
+    pub fn seal<E: WorthEntity, S: SecretSlot>(
         &self,
         id: EntityRef<E>,
-        field: FieldRef<E, F>,
-        value: &V,
+        field: FieldRef<E, S>,
+        value: &S::Plain,
         keys: &dyn KeyProvider,
         kms: &KmsScope,
-    ) -> Result<(), Error>
-    where
-        E: WorthEntity,
-        F: FieldType,
-        V: WorthBinaryValue,
-    {
+    ) -> Result<(), Error> {
         let index = field.index();
-        let envelope = seal_secret(
-            keys,
-            self.binding(id, index, kms)?,
-            &SecretInput::new(value)?,
-        )?;
+        let input = SecretInput::new(value)?;
+        let envelope = seal_secret(keys, self.binding(id, index, kms)?, &input)?;
         let sealed = Value::Secret(envelope);
         self.session
             .batch()?
@@ -87,71 +105,91 @@ impl<'s, P> SessionSecrets<'s, P> {
         Ok(())
     }
 
-    /// Reveals secret `field` of `id` as text, with a fresh `proof` issued
-    /// for [`reveal_intent`]. A row the principal may not see, a field it
-    /// may not reveal and a missing or spent proof refuse alike.
-    pub fn reveal<E: WorthEntity, F: FieldType>(
+    /// Reveals secret `field` of `id` as its declared plaintext type, with
+    /// a fresh `proof` issued for [`reveal_intent`]. A row the principal
+    /// may not see, a field it may not reveal and a missing or spent proof
+    /// refuse alike.
+    pub fn reveal<E: WorthEntity, S: SecretSlot>(
         &self,
         id: EntityRef<E>,
-        field: FieldRef<E, F>,
+        field: FieldRef<E, S>,
         proof: &FreshAuthProof,
         keys: &dyn KeyProvider,
         kms: &KmsScope,
-    ) -> Result<RevealedSecret<String>, Error> {
+    ) -> Result<RevealedSecret<S::Plain>, Error> {
         self.binding(id, field.index(), kms)?;
         let cell = Cell {
             entity: id.id(),
             aspect_name: E::NAME,
             field: field.index(),
-            field_name: field_name::<E>(field.index()),
+            field_name: E::FIELDS[field.index()].name(),
             intent: reveal_intent(id, field),
         };
-        self.reveal_cell(&cell, proof, keys, kms)
+        let request = self.spend_for(&cell, proof, kms)?;
+        Ok(self
+            .session
+            .pin()?
+            .pinned()
+            .view
+            .reveal_field(&request, keys)?)
     }
 
-    fn reveal_cell(
+    /// Admits the step-up for `cell` and spends its proof in a durable
+    /// commit, answering what to reveal once it is spent.
+    fn spend_for<'k>(
         &self,
         cell: &Cell,
         proof: &FreshAuthProof,
-        keys: &dyn KeyProvider,
-        kms: &KmsScope,
-    ) -> Result<RevealedSecret<String>, Error> {
+        kms: &'k KmsScope,
+    ) -> Result<RevealRequest<'k>, Error> {
         let core = &self.session.core;
+        core.admit()?;
         let refused = Error::StepUpRequired(cell.entity);
         let policy = core.config.fresh_auth.as_ref().ok_or(refused)?;
         let snapshot = self.session.pin()?;
-        let view = &snapshot.pinned().view;
         let step = StepUp {
             policy,
             intent: cell.intent,
             needed: Rights::of(&[Ability::Reveal]),
         };
-        let FreshAuthDecision::Allowed(admission) = view.step_up(cell.entity, step, Some(proof))?
-        else {
+        let decided = snapshot
+            .pinned()
+            .view
+            .step_up(cell.entity, step, Some(proof))?;
+        let FreshAuthDecision::Allowed(admission) = decided else {
             return Err(Error::StepUpRequired(cell.entity));
         };
+        let mut tx = core.rel.begin(MAIN)?;
+        let spent = tx
+            .spend_fresh_auth(self.session.principal(), admission)
+            .and_then(|()| core.rel.commit(tx).into_result());
+        match spent {
+            Ok(_) => {}
+            // A spent proof, or a race to spend it, refuses like a missing
+            // one: it opens nothing.
+            Err(
+                worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused { .. })
+                | worth_relational::Error::Conflict(_),
+            ) => return Err(Error::StepUpRequired(cell.entity)),
+            Err(other) => return Err(other.into()),
+        }
         let (aspect, position) = core.lowered.field_cell(cell.aspect_name, cell.field)?;
-        let request = RevealRequest {
+        Ok(RevealRequest {
             entity: cell.entity,
             aspect,
             field: position,
             aspect_name: cell.aspect_name,
             field_name: cell.field_name,
             kms,
-        };
-        let revealed = view.reveal_field(&request, keys)?;
-        let mut tx = core.rel.begin(MAIN)?;
-        tx.spend_fresh_auth(self.session.principal(), admission)?;
-        core.rel.commit(tx).into_result()?;
-        Ok(revealed)
+        })
     }
 
     /// Re-wraps secret `field` of `id` under key `version`; `false` when
     /// it already was.
-    pub fn rotate<E: WorthEntity, F: FieldType>(
+    pub fn rotate<E: WorthEntity, S: SecretSlot>(
         &self,
         id: EntityRef<E>,
-        field: FieldRef<E, F>,
+        field: FieldRef<E, S>,
         keys: &dyn KeyProvider,
         kms: &KmsScope,
         version: KeyVersion,
@@ -171,17 +209,4 @@ impl<'s, P> SessionSecrets<'s, P> {
         })?;
         Ok(rotated)
     }
-}
-
-/// The secret cell a reveal targets, resolved from its typed handles.
-struct Cell {
-    entity: EntityId,
-    aspect_name: &'static str,
-    field: usize,
-    field_name: &'static str,
-    intent: IntentDigest,
-}
-
-fn field_name<E: WorthEntity>(index: usize) -> &'static str {
-    E::FIELDS[index].name()
 }

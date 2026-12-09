@@ -6,8 +6,9 @@ use worth_id::{BranchId, EntityId};
 use worth_relational::Receipt;
 
 use super::Write;
-use crate::diagnostics::{TransactionEvent, TransactionKind};
-use crate::home::{Core, Home};
+use crate::diagnostics::TransactionKind;
+use crate::home::Home;
+use crate::journal;
 use crate::Error;
 
 impl<P> Home<P> {
@@ -23,33 +24,21 @@ impl<P> Home<P> {
     ) -> Result<(R, Receipt), Error> {
         let core = &self.core;
         core.admit()?;
-        let parent = core.rel.branch(branch)?.head();
+        let actor = (TransactionKind::ProgramTransition, principal);
         let mut refused = None;
         let outcome = core.rel.with_program_transition(principal, branch, |tx| {
-            super::write_in(core, tx, (branch, principal, parent), None, migrate).map_err(|error| {
+            let at = (branch, principal, tx.base_head());
+            let written = super::write_in(core, tx, at, migrate).and_then(|(answer, summary)| {
+                journal::note(core, tx, actor, summary.as_deref())?;
+                Ok(answer)
+            });
+            written.map_err(|error| {
                 refused = Some(error);
                 worth_relational::Error::Schema("the program transition refused")
             })
         });
         let (answer, receipt) = super::settle(outcome, refused)?;
-        published(core, branch, principal, &receipt)?;
+        journal::announce(core, actor, branch, &receipt)?;
         Ok((answer, receipt))
     }
-}
-
-fn published(
-    core: &Core,
-    branch: BranchId,
-    principal: EntityId,
-    receipt: &Receipt,
-) -> Result<(), Error> {
-    let event = TransactionEvent {
-        kind: TransactionKind::ProgramTransition,
-        branch,
-        commit: receipt.commit(),
-        actor: Some(principal),
-        lsn: receipt.lsn(),
-    };
-    core.transactions.lock()?.publish(event);
-    Ok(())
 }

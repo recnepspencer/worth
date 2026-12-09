@@ -1,18 +1,19 @@
 //! Managed compute: a long job over one pinned snapshot, metered and
 //! cancellable through `worth_exec::Work`, that checkpoints its progress
-//! as a blob the home remembers under the job's key, so a restarted job
-//! resumes from its last checkpoint instead of from scratch.
+//! as a blob the home records under the job's key, so a restarted job
+//! resumes from its last checkpoint instead of from scratch. The key binds
+//! the principal, the branch and what the principal's view discloses, so
+//! a checkpoint is never resumed by a reader who could not have computed
+//! it.
 
 use std::sync::Arc;
 
 use worth_exec::{CancellationSource, ChargedBytes, ExecutionBudget, Work, WorkLedger};
-use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_store::BlobId;
 use worth_value::{BlobRef, Value};
 
 use crate::home::Core;
 use crate::read::PinnedSnapshot;
-use crate::schema::name_id;
 use crate::session::Session;
 use crate::Error;
 
@@ -20,7 +21,7 @@ use crate::Error;
 pub struct ManagedComputeJob<P> {
     core: Arc<Core>,
     snapshot: PinnedSnapshot<P>,
-    key: (EntityId, SchemaAspectId),
+    key: [u8; 32],
     budget: ExecutionBudget,
     cancel: CancellationSource,
 }
@@ -33,16 +34,18 @@ pub struct JobContext<'j, P> {
     resumed: Option<Vec<u8>>,
 }
 
-fn job_key(name: &str) -> (EntityId, SchemaAspectId) {
-    let digest = blake3::Hasher::new_derive_key("worth.host.compute-job.v1")
-        .update(name.as_bytes())
-        .finalize();
-    let slot = u64::from_le_bytes(digest.as_bytes()[..8].try_into().expect("eight bytes")) >> 1;
-    let table = TableId::new(name_id("table", "worth.host.compute-job"));
-    (
-        EntityId::new(table, slot, 0),
-        SchemaAspectId::new(name_id("aspect", "worth.host.compute-job")),
-    )
+/// The record space of job checkpoints.
+const CHECKPOINTS: &str = "worth.host.compute-checkpoint";
+
+/// The checkpoint key of job `name` over `snapshot`: its principal, its
+/// branch, what its view discloses and the name.
+fn job_key<P>(snapshot: &PinnedSnapshot<P>, name: &str) -> Result<[u8; 32], Error> {
+    let mut hash = blake3::Hasher::new_derive_key("worth.host.compute-job.v2");
+    hash.update(&snapshot.principal().to_le_bytes());
+    hash.update(&snapshot.branch().get().to_le_bytes());
+    hash.update(&snapshot.disclosure_fingerprint()?.bytes());
+    hash.update(name.as_bytes());
+    Ok(*hash.finalize().as_bytes())
 }
 
 impl<P> Session<P> {
@@ -52,11 +55,13 @@ impl<P> Session<P> {
         name: &str,
         budget: ExecutionBudget,
     ) -> Result<ManagedComputeJob<P>, Error> {
+        self.core.admit()?;
         let snapshot = crate::read::ReadAccess::pin(self)?;
+        let key = job_key(&snapshot, name)?;
         Ok(ManagedComputeJob {
             core: self.core.clone(),
             snapshot,
-            key: job_key(name),
+            key,
             budget,
             cancel: CancellationSource::new(),
         })
@@ -99,18 +104,17 @@ impl<P> ManagedComputeJob<P> {
 
     /// The job's last checkpoint, if it made one.
     pub fn checkpointed(&self) -> Result<Option<BlobRef>, Error> {
-        Ok(
-            match self.core.rel.memo(self.key.0, self.key.1)?.as_deref() {
-                Some([Value::Blob(blob)]) => Some(*blob),
-                _ => None,
-            },
-        )
+        self.core.admit()?;
+        Ok(match self.core.record(CHECKPOINTS, &self.key)?.as_deref() {
+            Some([Value::Blob(blob)]) => Some(*blob),
+            _ => None,
+        })
     }
 
     /// Forgets the job's checkpoint once its result is kept.
     pub fn finish(&self) -> Result<(), Error> {
-        self.core.rel.memo_put(self.key.0, self.key.1, None)?;
-        Ok(())
+        self.core
+            .put_records(CHECKPOINTS, &[(&self.key, None)], false)
     }
 }
 
@@ -139,15 +143,11 @@ impl<P> JobContext<'_, P> {
     pub fn checkpoint(&mut self, state: &[u8]) -> Result<BlobRef, Error> {
         self.work.checkpoint()?;
         let core = &self.job.core;
+        core.admit()?;
         let id = core.rel.store().blobs().put(state)?;
-        let content: [u8; 32] =
-            sha2::Digest::finalize(<sha2::Sha256 as sha2::Digest>::new_with_prefix(state)).into();
-        let blob = BlobRef::new(content, id.to_bytes(), state.len() as u64);
-        core.rel.memo_put(
-            self.job.key.0,
-            self.job.key.1,
-            Some(vec![Value::Blob(blob)]),
-        )?;
+        let blob = BlobRef::new(id.to_bytes(), id.to_bytes(), state.len() as u64);
+        let record = vec![Value::Blob(blob)];
+        core.put_records(CHECKPOINTS, &[(&self.job.key, Some(record))], false)?;
         Ok(blob)
     }
 }

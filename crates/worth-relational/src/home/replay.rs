@@ -7,9 +7,19 @@ use worth_id::{BranchId, CommitId};
 use super::merging::merge_inputs;
 use super::publish::Receipt;
 use super::Home;
-use crate::commit::{Advance, Advancing};
+use crate::commit::{Advance, Advancing, Tx};
 use crate::git::{CommitKind, Resolutions};
 use crate::Error;
+
+/// Writes an operation adds to the commit it makes, in the same delta: run
+/// on the commit's transaction just before it lands, never when the
+/// operation makes no commit. Home records written here land, and sync,
+/// with the commit.
+pub type CommitNote<'a> = &'a mut dyn FnMut(&mut Tx) -> Result<(), Error>;
+
+fn silent(_: &mut Tx) -> Result<(), Error> {
+    Ok(())
+}
 
 impl Home {
     /// Applies what `commit` changed relative to its first parent onto
@@ -19,8 +29,8 @@ impl Home {
         branch: BranchId,
         commit: CommitId,
         reverse: bool,
-        advancing: Advancing,
-        kind: CommitKind,
+        (advancing, kind): (Advancing, CommitKind),
+        note: CommitNote<'_>,
     ) -> Result<Receipt, Error> {
         let root = self.root()?;
         let node = root.commit(commit)?;
@@ -43,35 +53,52 @@ impl Home {
             });
         }
         (tx.kind, tx.advancing) = (kind, advancing);
+        note(&mut tx)?;
         self.commit(tx).into_result()
     }
 
     pub fn cherry_pick(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
+        self.cherry_pick_noted(branch, commit, &mut silent)
+    }
+
+    /// [`Home::cherry_pick`], with `note` written into its commit.
+    pub fn cherry_pick_noted(
+        &self,
+        branch: BranchId,
+        commit: CommitId,
+        note: CommitNote<'_>,
+    ) -> Result<Receipt, Error> {
+        let advancing = Advancing {
+            advance: Advance::UserCommit,
+            merge_source: None,
+            adopts: None,
+        };
         self.replay(
             branch,
             commit,
             false,
-            Advancing {
-                advance: Advance::UserCommit,
-                merge_source: None,
-                adopts: None,
-            },
-            CommitKind::CherryPick,
+            (advancing, CommitKind::CherryPick),
+            note,
         )
     }
 
     pub fn revert_commit(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
-        self.replay(
-            branch,
-            commit,
-            true,
-            Advancing {
-                advance: Advance::UserCommit,
-                merge_source: None,
-                adopts: None,
-            },
-            CommitKind::Revert,
-        )
+        self.revert_commit_noted(branch, commit, &mut silent)
+    }
+
+    /// [`Home::revert_commit`], with `note` written into its commit.
+    pub fn revert_commit_noted(
+        &self,
+        branch: BranchId,
+        commit: CommitId,
+        note: CommitNote<'_>,
+    ) -> Result<Receipt, Error> {
+        let advancing = Advancing {
+            advance: Advance::UserCommit,
+            merge_source: None,
+            adopts: None,
+        };
+        self.replay(branch, commit, true, (advancing, CommitKind::Revert), note)
     }
 
     /// Re-applies a merge that was undone or reverted, as a merge of the
@@ -87,16 +114,17 @@ impl Home {
             .parents
             .get(1)
             .ok_or(Error::Schema("not a merge commit"))?;
+        let advancing = Advancing {
+            advance: Advance::Merge,
+            merge_source: Some(source),
+            adopts: None,
+        };
         self.replay(
             branch,
             merge,
             false,
-            Advancing {
-                advance: Advance::Merge,
-                merge_source: Some(source),
-                adopts: None,
-            },
-            CommitKind::Merge,
+            (advancing, CommitKind::Merge),
+            &mut silent,
         )
     }
 
@@ -106,6 +134,16 @@ impl Home {
     /// replaced after its head was read, so no gesture commit is lost and
     /// no other gesture closes.
     pub fn adopt_gesture(&self, gesture: BranchId) -> Result<Receipt, Error> {
+        self.adopt_gesture_noted(gesture, &mut silent)
+    }
+
+    /// [`Home::adopt_gesture`], with `note` written into the adopting
+    /// commit.
+    pub fn adopt_gesture_noted(
+        &self,
+        gesture: BranchId,
+        note: CommitNote<'_>,
+    ) -> Result<Receipt, Error> {
         let root = self.root()?;
         let parent = root
             .reference(gesture)?
@@ -132,6 +170,7 @@ impl Home {
                 adopts: Some((gesture, from)),
             },
         );
+        note(&mut tx)?;
         self.commit(tx).into_result()
     }
 }

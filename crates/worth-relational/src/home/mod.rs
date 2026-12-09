@@ -50,6 +50,7 @@ pub use memo::{MemoRequest, MemoTag, Reproducibility};
 pub use merging::{MergeOptions, MergePreview};
 pub use open::OpenReport;
 pub use publish::{CommitOutcome, Receipt};
+pub use replay::CommitNote;
 pub use schedules::Fired;
 
 /// An action a schedule runs when it fires.
