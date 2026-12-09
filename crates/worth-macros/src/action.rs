@@ -59,12 +59,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 /// `fresh_auth(max_age_secs = 300, single_use)`: the step-up policy every
 /// run must satisfy.
 fn fresh_auth(entry: &crate::attr::Entry) -> Result<TokenStream> {
-    let Value::List(entries) = &entry.value else {
-        return Err(Error::new(
-            entry.span(),
-            "write `fresh_auth(max_age_secs = 300)`, optionally with `single_use`",
-        ));
-    };
+    let entries = entry.list("fresh_auth(max_age_secs = 300, single_use)")?;
     let mut max_age = None;
     let mut single_use = TokenStream::new();
     let mut seen = Vec::new();

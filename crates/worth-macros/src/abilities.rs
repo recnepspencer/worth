@@ -34,7 +34,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             format!("`{namespace}` is not a persisted name; use a lowercase dotted namespace such as `acme.abilities`"),
         ));
     }
-    if input.ident == "Ability" {
+    if persisted(&input.ident) == "Ability" {
         return Err(Error::new(
             input.ident.span(),
             "rename this enum: `Ability::Read` always names the built-in ability, so a domain enum called `Ability` would be silently read as built-in rights",

@@ -75,15 +75,26 @@ impl Entry {
             .ok_or_else(|| Error::new(self.span(), format!("`{}` takes a single word", self.key())))
     }
 
+    /// The entries of `key(a, b = c)`, written as `shape` in diagnostics.
+    /// Every list key declares something, so `key()` is refused rather
+    /// than compiled as a silent no-op.
+    pub(crate) fn list(&self, shape: &str) -> Result<&[Entry]> {
+        match &self.value {
+            Value::List(entries) if entries.is_empty() => Err(Error::new(
+                self.span(),
+                format!(
+                    "`{}()` lists nothing; write `{shape}` or remove it",
+                    self.key()
+                ),
+            )),
+            Value::List(entries) => Ok(entries),
+            _ => Err(Error::new(self.span(), format!("write `{shape}`"))),
+        }
+    }
+
     /// The names of `key(a, b)`: each entry must be a bare flag.
     pub(crate) fn names(&self) -> Result<Vec<Path>> {
-        let Value::List(entries) = &self.value else {
-            return Err(Error::new(
-                self.span(),
-                format!("write `{}(name, ...)`", self.key()),
-            ));
-        };
-        entries
+        self.list(&format!("{}(name, ...)", self.key()))?
             .iter()
             .map(|entry| match entry.value {
                 Value::Flag => Ok(entry.path.clone()),

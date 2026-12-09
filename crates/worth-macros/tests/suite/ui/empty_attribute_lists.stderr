@@ -1,0 +1,41 @@
+error: `order_by()` lists nothing; write `order_by(field, other = desc)` or remove it
+ --> tests/suite/ui/empty_attribute_lists.rs:5:57
+  |
+5 | #[worth(query = "acme.orders_of", from = Order, public, order_by())]
+  |                                                         ^^^^^^^^
+
+error: `coupled()` lists nothing; write `coupled(name, ...)` or remove it
+  --> tests/suite/ui/empty_attribute_lists.rs:12:33
+   |
+12 |         reads(Order), required, coupled())]
+   |                                 ^^^^^^^
+
+error: `reads()` lists nothing; write `reads(name, ...)` or remove it
+  --> tests/suite/ui/empty_attribute_lists.rs:16:74
+   |
+16 | #[worth(producer = "acme.order_count", evaluation = fresh, output = u64, reads())]
+   |                                                                          ^^^^^
+
+error: `one_of()` lists nothing; write `one_of(group = [AspectA, AspectB])` or remove it
+  --> tests/suite/ui/empty_attribute_lists.rs:20:31
+   |
+20 | #[worth(entity = "acme.door", one_of())]
+   |                               ^^^^^^
+
+error: `unique()` lists nothing; write `unique(name, ...)` or remove it
+  --> tests/suite/ui/empty_attribute_lists.rs:26:32
+   |
+26 | #[worth(entity = "acme.badge", unique())]
+   |                                ^^^^^^
+
+error: `writes()` lists nothing; write `writes(name, ...)` or remove it
+  --> tests/suite/ui/empty_attribute_lists.rs:32:30
+   |
+32 | #[worth(action = "acme.pay", writes())]
+   |                              ^^^^^^
+
+error: `ordered()` lists nothing; write `ordered(name, ...)` or remove it
+  --> tests/suite/ui/empty_attribute_lists.rs:38:47
+   |
+38 | #[worth(index = "acme.by_weight", on = Crate, ordered())]
+   |                                               ^^^^^^^

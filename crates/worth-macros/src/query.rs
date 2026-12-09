@@ -114,13 +114,9 @@ fn param(mut field: Field, from: &Path) -> Result<TokenStream> {
 
 /// The sort keys of `order_by(field, other = desc)`.
 fn order(entry: &Entry, from: &Path) -> Result<Vec<TokenStream>> {
-    let Value::List(keys) = &entry.value else {
-        return Err(Error::new(
-            entry.span(),
-            "write `order_by(field, other = desc)`",
-        ));
-    };
-    keys.iter()
+    entry
+        .list("order_by(field, other = desc)")?
+        .iter()
         .map(|key| {
             let direction = match &key.value {
                 Value::Flag => quote!(Ascending),

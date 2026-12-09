@@ -8,7 +8,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, Error, Path, Result};
 
-use crate::attr::{Attrs, Value};
+use crate::attr::Attrs;
 use crate::fields::{named_fields, persisted};
 
 const KEYS: &str =
@@ -38,18 +38,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     };
     let mut checks = Vec::new();
     if let Some(entry) = attrs.take("split")? {
-        let Value::List(rules) = &entry.value else {
-            return Err(Error::new(
-                entry.span(),
-                "write `split(Role = Discriminator, ...)`",
-            ));
-        };
-        if rules.is_empty() {
-            return Err(Error::new(
-                entry.span(),
-                "`split()` names no rule; write `split(Role = Discriminator, ...)` or remove it",
-            ));
-        }
+        let rules = entry.list("split(Role = Discriminator, ...)")?;
         let mut seen = BTreeSet::new();
         let mut splits = Vec::new();
         for rule in rules {
@@ -80,14 +69,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         (Some(entry), true) => {
             let mut seen = BTreeSet::new();
             let mut rules = Vec::new();
-            let listed = entry.names()?;
-            if listed.is_empty() {
-                return Err(Error::new(
-                    entry.span(),
-                    "`continuity()` names no rule; list at least one of `anchor`, `boundary`, `producer_role`",
-                ));
-            }
-            for rule in listed {
+            entry.list("continuity(anchor, boundary, producer_role)")?;
+            for rule in entry.names()? {
                 let word = rule.get_ident().map(ToString::to_string).unwrap_or_default();
                 let rule_ident = match word.as_str() {
                     "anchor" => quote!(Anchor),

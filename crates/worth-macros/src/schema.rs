@@ -87,13 +87,7 @@ fn entity(
     let mut groups = Vec::new();
     let mut members = Vec::new();
     for entry in attrs.take_all("one_of") {
-        let Value::List(inner) = &entry.value else {
-            return Err(Error::new(
-                entry.span(),
-                "write `one_of(group = [AspectA, AspectB])`",
-            ));
-        };
-        for group in inner {
+        for group in entry.list("one_of(group = [AspectA, AspectB])")? {
             let Value::Paths(aspects) = &group.value else {
                 return Err(Error::new(
                     group.span(),
@@ -215,14 +209,8 @@ fn relation(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenS
     }
     let mut governance = TokenStream::new();
     if let Some(entry) = attrs.take("deny_on")? {
-        let withheld = entry.names()?;
-        if withheld.is_empty() {
-            return Err(Error::new(
-                entry.span(),
-                "`deny_on()` withholds nothing; name the abilities a conflict of interest withholds, such as `deny_on(Approve)`",
-            ));
-        }
-        let denied = rights(&withheld)?;
+        entry.list("deny_on(Approve, ...)")?;
+        let denied = rights(&entry.names()?)?;
         governance.extend(quote!(.deny_on_relation(#denied)));
     }
     let bound = |attrs: &mut Attrs, key: &str| -> Result<TokenStream> {

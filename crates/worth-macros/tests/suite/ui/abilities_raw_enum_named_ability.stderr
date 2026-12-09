@@ -1,0 +1,5 @@
+error: rename this enum: `Ability::Read` always names the built-in ability, so a domain enum called `Ability` would be silently read as built-in rights
+ --> tests/suite/ui/abilities_raw_enum_named_ability.rs:4:10
+  |
+4 | pub enum r#Ability {
+  |          ^^^^^^^^^
