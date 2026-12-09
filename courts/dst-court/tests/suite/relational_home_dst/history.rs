@@ -155,8 +155,9 @@ pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
             }
         }
         Err(Error::Authz(_) | Error::Schema(_)) if refused => {}
-        // An aspect added to an entity the other side deleted conflicts.
-        Err(Error::MergeConflicts { .. }) if !refused && merged.orphans > 0 => {}
+        // An aspect added to an entity the other side deleted conflicts;
+        // like any conflict, it is reported before a protection refusal.
+        Err(Error::MergeConflicts { .. }) if merged.orphans > 0 => {}
         Err(error) => panic!(
             "merge (refused={refused}, conflicts={:?}) refused: {error:?}",
             merged.conflicts
