@@ -25,6 +25,39 @@ yielding an optional secret without `reveal` breaks
 and compares with `pageOrderVector`, `aggregateVector` and `optionalVector`.
 -/
 
+/- Assumptions & Code-Path Map
+System guarantee: an audience's disclosed view, and every operation computed
+from it (filter, order, keyset page, aggregates, ranking statistics, release
+fence, optional fields), is identical across worlds that differ only in rows
+or fields the audience cannot see; a commit touching only hidden inputs wakes
+no one (`view_noninterference`, `operations_noninterference`,
+`hidden_commit_does_not_wake`, `optional_noninterference`).
+
+Assumptions:
+  A1 A row is disclosed only with `read`, a sensitive field only with
+     `readSensitive`, a secret only with `reveal`: `FieldPolicy`
+     (crates/worth-authz/src/disclosure/shape.rs), `RowDisclosure`
+     (disclosure/decision.rs), `DisclosedRow::project` (disclosure/row.rs,
+     disclosure/engine.rs). Killed by `mutants.py`.
+  A2 Post-disclosure operations read only the disclosed view: the
+     operations of crates/worth-authz/src/disclosed/ (filter.rs, order.rs,
+     page.rs, aggregate.rs, fence.rs) and ranking/ take a `DisclosedRow`.
+  A3 Rights per row are an input here; how they were decided is
+     RebacReachability.lean / RebacEarlyExit.lean and Rebac.qnt.
+  Reachability: the fixtures `optional_vector`, `page_order_vector` and
+  `aggregate_vector` (pinned in theorems.json) exercise each path concretely,
+  and `observed_change_wakes` shows a visible change does wake.
+
+Modeled Rust paths: crates/worth-authz/src/disclosure/{shape,decision,row,
+  engine,mask,optional}.rs; crates/worth-authz/src/disclosed/{filter,order,
+  page,aggregate,fence}.rs; crates/worth-authz/src/ranking/score.rs.
+
+Unmodeled Rust paths: deciding the rights themselves (rebac/**), expression
+  evaluation inside filters (worth-expr), the relational read paths that call
+  disclosure (crates/worth-relational/src/view/**, covered for indexed reads
+  by composition/indexed_disclosure), timing and allocation side channels.
+-/
+
 namespace FieldDisclosureNonInterference
 
 inductive Policy where

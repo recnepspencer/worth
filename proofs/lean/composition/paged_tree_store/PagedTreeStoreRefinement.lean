@@ -42,6 +42,33 @@ pages a full scan of the reopened tree loads and the pages the flush
 persisted.
 -/
 
+/- Assumptions & Code-Path Map
+System guarantee: a checkpoint's root handle reaches every page the tree can
+read, a checkpointed tree stays cold however much it is read, and reading
+the checkpoint answers what the in-memory tree answered
+(`flush_reaches`, `checkpoint_reads_stay_cold`, `cold_read_equivalence`).
+
+Assumptions:
+  A1 A flush persists dirty nodes bottom-up and never descends into a handle:
+     `PTree::flush` (crates/worth-ptree/src/flush.rs).
+  A2 The checkpoint replaces the tree by its root handle:
+     `PTree::from_cold_root` (crates/worth-ptree/src/tree.rs) called by the
+     relational checkpoint over `PagedTreeStore`
+     (crates/worth-relational/src/pages/mod.rs).
+  A3 Environment: the page store returns what was written under a handle
+     (`worth_store::PagedNodeStore`, crash safety in
+     proofs/quint/store/UnifiedCheckpoint.qnt).
+  Reachability: `refinementVector` is measured on real trees by
+  courts/cad-graph-court/tests/suite/paged_checkpoints.rs.
+
+Modeled Rust paths: crates/worth-ptree/src/{flush,tree}.rs,
+  crates/worth-relational/src/pages/mod.rs.
+
+Unmodeled Rust paths: balancing and node splitting, frame cache eviction
+  (crates/worth-store/src/cache/**), page slot reuse after retirement,
+  concurrent readers during a checkpoint.
+-/
+
 namespace PagedTreeStoreRefinement
 
 /-- A tree link: a node built in memory, or a stored page's handle with the

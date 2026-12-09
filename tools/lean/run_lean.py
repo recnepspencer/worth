@@ -7,12 +7,18 @@ Usage:
   python tools/lean/run_lean.py version
 
 Instead of fragile regex parsing, certification queries Lean's own kernel directly:
-  - Discovers all theorems declared in the module via `env.constants.map₂` (or checks
-    every explicitly requested/manifested qualified theorem name 1-to-1).
-  - Parses each manifest `type` through `Lean.Parser.runParserCategory env \`term`
-    (exactly one type expression, zero syntax injection) and checks `isDefEq`.
-  - Collects transitive axioms via `Lean.collectAxioms`, unconditionally rejecting
-    `sorryAx` and any axiom outside `{propext, Classical.choice, Quot.sound}` (+ allowlist).
+  - `build` ALWAYS sweeps the project after `lake build`: it imports every Lean module of
+    the project (every `*.lean` outside `.lake/`, `lakefile.lean` excluded) and runs
+    `Lean.collectAxioms` on every declaration those modules contain, theorems and
+    definitions alike, failing on `sorryAx`, on any axiom outside
+    `{propext, Classical.choice, Quot.sound}` (+ the manifest allowlist), on an `axiom`
+    declared in the project, and on a project that declares zero theorems.
+  - With `--manifest`, every manifest theorem is additionally checked 1-to-1: its `type`
+    is parsed through `Lean.Parser.runParserCategory env \`term` (exactly one type
+    expression, zero syntax injection) and must be `isDefEq` to the kernel's type; its
+    axioms are collected as above. The sweep still covers every unmanifested declaration.
+  - `check` inlines one file and audits every theorem it declares (`env.constants.map₂`),
+    or each `--theorem` named 1-to-1.
 """
 
 from __future__ import annotations
@@ -92,24 +98,41 @@ def lean_name_expr(qual_name: str) -> str:
     return expr
 
 
+def lean_name_list(names: list[str]) -> str:
+    return "[" + ", ".join(lean_name_expr(n) for n in sorted(set(names))) + "]"
+
+
 def build_kernel_audit_block(
     requested: list[tuple[str, str | None]],
     allowed_axioms: list[str],
     discover_all_in_module: bool,
+    sweep_modules: list[str] | None = None,
 ) -> str:
-    allowed_lean = "[" + ", ".join(lean_name_expr(a) for a in sorted(set(allowed_axioms))) + "]"
+    """The `#eval` that audits `requested` (or every local theorem) and sweeps modules.
+
+    `requested` theorems are checked 1-to-1 (type `isDefEq`, axioms). With
+    `discover_all_in_module` the targets are instead every theorem declared in the
+    current file. `sweep_modules` (imported module names) are swept: every
+    declaration they contain must depend only on allowed axioms and none may be an
+    `axiom` outside the allowlist. With no requested target and no local discovery,
+    the sweep alone is the audit and must find at least one theorem.
+    """
+    allowed_lean = lean_name_list(allowed_axioms)
     req_items = []
     for name, ty in requested:
         ty_opt = f"some {json.dumps(ty)}" if ty is not None else "none"
         req_items.append(f"({lean_name_expr(name)}, {ty_opt})")
     req_lean = "[" + ", ".join(req_items) + "]"
     discover_flag = "true" if discover_all_in_module else "false"
+    sweep_lean = lean_name_list(sweep_modules or [])
+    need_targets = "true" if (requested or discover_all_in_module) else "false"
     return f"""
 -- automated Lean kernel audit
 #eval show Lean.Elab.Command.CommandElabM Unit from do
   let env ← Lean.getEnv
   let allowed : List Lean.Name := {allowed_lean}
   let requested : List (Lean.Name × Option String) := {req_lean}
+  let sweepMods : List Lean.Name := {sweep_lean}
   let targets : List (Lean.Name × Option String) ←
     if {discover_flag} then
       let mut discovered : List (Lean.Name × Option String) := []
@@ -120,7 +143,7 @@ def build_kernel_audit_block(
       pure discovered
     else
       pure requested
-  if targets.isEmpty then
+  if {need_targets} && targets.isEmpty then
     throwError "WORTH_AUDIT_FAIL: zero theorems to audit"
   for (n, tyOpt) in targets do
     let some info := env.find? n
@@ -143,6 +166,27 @@ def build_kernel_audit_block(
       if ax == `sorryAx || !allowed.contains ax then
         throwError s!"WORTH_AUDIT_FAIL: theorem '{{n}}' depends on disallowed axiom '{{ax}}'"
   IO.println s!"WORTH_AUDIT_OK: {{targets.length}}"
+  if !sweepMods.isEmpty then
+    let modNames := env.header.moduleNames
+    let mut sweptThms := 0
+    let mut sweptDecls := 0
+    for (n, info) in env.constants.map₁.toList do
+      let some idx := env.getModuleIdxFor? n | continue
+      let some m := modNames[idx.toNat]? | continue
+      if !sweepMods.contains m then continue
+      if let Lean.ConstantInfo.axiomInfo _ := info then
+        if !allowed.contains n then
+          throwError s!"WORTH_AUDIT_FAIL: module '{{m}}' declares axiom '{{n}}'"
+      if let Lean.ConstantInfo.thmInfo _ := info then
+        sweptThms := sweptThms + 1
+      sweptDecls := sweptDecls + 1
+      let axs ← Lean.collectAxioms n
+      for ax in axs do
+        if ax == `sorryAx || !allowed.contains ax then
+          throwError s!"WORTH_AUDIT_FAIL: '{{n}}' in module '{{m}}' depends on disallowed axiom '{{ax}}'"
+    if sweptThms == 0 then
+      throwError "WORTH_AUDIT_FAIL: the swept modules declare zero theorems"
+    IO.println s!"WORTH_SWEEP_OK: {{sweptThms}} theorem(s), {{sweptDecls}} declaration(s), {{sweepMods.length}} module(s)"
 """
 
 
@@ -171,8 +215,11 @@ def run_audit_code(
         return proc.returncode or 1
     for line in proc.stdout.splitlines():
         if line.startswith("WORTH_AUDIT_OK:"):
-            print(f"Lean kernel audit PASSED ({line.split(':', 1)[1].strip()} theorem(s)).", flush=True)
-            break
+            count = line.split(":", 1)[1].strip()
+            if count != "0":
+                print(f"Lean kernel audit PASSED ({count} theorem(s) checked 1-to-1).", flush=True)
+        elif line.startswith("WORTH_SWEEP_OK:"):
+            print(f"Lean kernel axiom sweep PASSED ({line.split(':', 1)[1].strip()}).", flush=True)
     return 0
 
 
@@ -191,37 +238,60 @@ def audit_file(lean: str, target: pathlib.Path, explicit_theorems: list[str]) ->
     return run_audit_code([lean], target.parent, code)
 
 
-def audit_manifest(lake: str, project_dir: pathlib.Path, manifest_path: pathlib.Path) -> int:
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    imports: list[str] = manifest.get("imports", [])
-    theorems: list[dict[str, str]] = manifest.get("theorems", [])
-    raw_allowed: list[str] = manifest.get("allowed_axioms", [])
-    if "sorryAx" in raw_allowed:
-        print("ERROR: manifest `allowed_axioms` cannot include `sorryAx`.", file=sys.stderr)
-        return 1
-    if not theorems:
-        print("ERROR: manifest lists zero required theorems.", file=sys.stderr)
-        return 1
+def project_modules(project_dir: pathlib.Path) -> list[str]:
+    """Every Lean module of a Lake project: `A/B.lean` is module `A.B`."""
+    return [
+        ".".join(path.relative_to(project_dir).with_suffix("").parts)
+        for path in collect_lean_files(project_dir)
+    ]
 
+
+def audit_project(
+    lake: str, project_dir: pathlib.Path, manifest_path: pathlib.Path | None
+) -> int:
+    """Kernel audit after `lake build`: always the axiom sweep, plus the manifest."""
+    modules = project_modules(project_dir)
+    if not modules:
+        print(f"ERROR: no Lean module found under {project_dir}.", file=sys.stderr)
+        return 1
     requested: list[tuple[str, str | None]] = []
-    seen: set[str] = set()
-    for idx, entry in enumerate(theorems):
-        name = (entry.get("name") or "").strip()
-        expected_type = (entry.get("type") or "").strip()
-        if not name or not expected_type:
-            print(f"ERROR: manifest entry #{idx} requires non-empty `name` and `type`.", file=sys.stderr)
+    imports: list[str] = []
+    raw_allowed: list[str] = []
+    if manifest_path is not None:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        imports = manifest.get("imports", [])
+        theorems: list[dict[str, str]] = manifest.get("theorems", [])
+        raw_allowed = manifest.get("allowed_axioms", [])
+        if "sorryAx" in raw_allowed:
+            print("ERROR: manifest `allowed_axioms` cannot include `sorryAx`.", file=sys.stderr)
             return 1
-        if name in seen:
-            print(f"ERROR: duplicate theorem '{name}' in manifest.", file=sys.stderr)
+        if not theorems:
+            print("ERROR: manifest lists zero required theorems.", file=sys.stderr)
             return 1
-        seen.add(name)
-        requested.append((name, expected_type))
+        unknown = sorted(set(imports) - set(modules))
+        if unknown:
+            print(f"ERROR: manifest imports modules outside the project: {unknown}", file=sys.stderr)
+            return 1
+        seen: set[str] = set()
+        for idx, entry in enumerate(theorems):
+            name = (entry.get("name") or "").strip()
+            expected_type = (entry.get("type") or "").strip()
+            if not name or not expected_type:
+                print(f"ERROR: manifest entry #{idx} requires non-empty `name` and `type`.", file=sys.stderr)
+                return 1
+            if name in seen:
+                print(f"ERROR: duplicate theorem '{name}' in manifest.", file=sys.stderr)
+                return 1
+            seen.add(name)
+            requested.append((name, expected_type))
 
-    header = "\n".join(["import Lean", *(f"import {m}" for m in imports)])
+    header_modules = list(dict.fromkeys([*imports, *modules]))
+    header = "\n".join(["import Lean", *(f"import {m}" for m in header_modules)])
     block = build_kernel_audit_block(
         requested=requested,
         allowed_axioms=[*STANDARD_AXIOMS, *raw_allowed],
         discover_all_in_module=False,
+        sweep_modules=modules,
     )
     return run_audit_code([lake, "env", "lean"], project_dir, header + "\n" + block)
 
@@ -271,7 +341,7 @@ def main(argv: list[str]) -> int:
         rc = subprocess.run([lake, "build", *extra], cwd=str(target)).returncode
         if rc != 0:
             return rc
-        return audit_manifest(lake, target, manifest_path) if manifest_path else 0
+        return audit_project(lake, target, manifest_path)
 
     if mode == "check":
         lean = find_tool("lean")

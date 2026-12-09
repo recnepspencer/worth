@@ -25,6 +25,29 @@ composed relational stack: a signal graph over a paged tree in a
 media (`courts/cad-graph-court/tests/suite/relational_signal_vectors.rs`).
 -/
 
+/- Assumptions & Code-Path Map
+System guarantee: range stamps over the one shared tree are sound, storage
+errors fail closed, and forks are isolated (the three laws above).
+
+Assumptions:
+  A1 Every commit stamps rows newer than all present (as in
+     relational/CommitExactness.lean; crates/worth-relational/src/commit/).
+  A2 A settlement journals each replaced output and unwinds on a failed read
+     (crates/worth-signal/src/graph/apply.rs).
+  A3 A write copies a page the other branch still names, as `Arc::make_mut`
+     does (worth-ptree copy-on-write nodes).
+  Reachability: each law ends in a conformance vector replayed by
+  crates/worth-signal/tests/suite/composition_vectors.rs and
+  courts/cad-graph-court/tests/suite/relational_signal_vectors.rs.
+
+Modeled Rust paths: crates/worth-signal/src/graph/apply.rs (settlement),
+  crates/worth-relational/src/commit/ (stamping), worth-ptree copy-on-write.
+
+Unmodeled Rust paths: merges of forked branches (Quint
+  relational/SemanticGitVerify.qnt), async obligations, recovery of a
+  settlement across a crash.
+-/
+
 namespace RelationalSignalComposition
 
 /-! ## 1. Single-tree range-stamp soundness -/

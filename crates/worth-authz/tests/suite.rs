@@ -22,6 +22,7 @@ mod suite {
     mod page_store;
     mod paged_corpus;
     mod parallel_decisions;
+    mod quint_traces;
     mod ranking_visibility;
     mod reachability_oracle;
     mod rebac_decisions;
