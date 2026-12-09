@@ -113,7 +113,9 @@ pub(crate) fn apply(
             from,
             durability,
             gesture_of,
+            home,
         } => {
+            apply_home(&mut next, home, &[], (*from, 0), at)?;
             let source = *next.reference(*from)?;
             next.branches.insert(
                 *branch,

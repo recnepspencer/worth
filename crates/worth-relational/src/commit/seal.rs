@@ -129,8 +129,9 @@ fn authorize(tx: &mut Tx) -> Result<(), Error> {
         }
     }
     let rows: Vec<RowRef> = touched.into_iter().collect();
-    let (policy, protection) = (tx.schema.policy().clone(), tx.reference.protection());
+    let (policy, branch, sharing) = (tx.schema.policy().clone(), tx.branch, tx.reference.sharing);
     tx.with_facts(|facts| {
+        let protection = facts.protection(branch, sharing);
         BranchAuthorization::all_from(policy)
             .authorize_write(facts, &WriteRequest::new(actor, protection, &rows))
             .map(|_| ())

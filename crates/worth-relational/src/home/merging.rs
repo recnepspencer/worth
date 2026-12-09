@@ -190,9 +190,10 @@ impl Home {
         options: &MergeOptions,
         facts: &Facts<'_, H, B>,
     ) -> Result<(), Error> {
-        let Sharing::Shared(protection) = target.sharing else {
+        let protection = facts.protection(target.id, target.sharing);
+        if protection == worth_authz::BranchProtection::open() && target.sharing == Sharing::Private {
             return Ok(());
-        };
+        }
         let actor = options
             .actor
             .ok_or(Error::Schema("a shared branch merges only with an actor"))?;

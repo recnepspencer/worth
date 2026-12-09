@@ -12,6 +12,7 @@ mod suite {
     mod policy_equivalence;
     mod process_kill_and_reopen;
     mod relational_signal_vectors;
+    mod security_plane;
     mod soundness_traps_on_commits;
     mod soundness_traps_on_effects_and_time;
     mod warm_reads;

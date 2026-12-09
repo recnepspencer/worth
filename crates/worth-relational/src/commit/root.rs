@@ -8,7 +8,9 @@ use std::sync::Arc;
 use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation};
 use worth_store::RootPin;
 
-use crate::constraints::MembershipClosure;
+use worth_authz::BranchProtection;
+
+use crate::constraints::{protection_key, protection_of, MembershipClosure};
 use crate::derived::DerivedHeads;
 use crate::git::{
     commit_id, BranchRef, CommitGraph, CommitKind, CommitNode, DurabilityPolicy, Sharing, Snapshot,
@@ -106,6 +108,18 @@ impl DbRoot {
             pages: root.pages.clone(),
             pin: root.pin.clone(),
         }
+    }
+
+    /// `branch`'s protection: its home row, else what its sharing says.
+    pub(crate) fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
+        let sharing = self.reference(branch)?.sharing;
+        Ok(match self.home_rows.get(&protection_key(branch))? {
+            Some(row) => protection_of(row.cell())?,
+            None => match sharing {
+                Sharing::Private => BranchProtection::open(),
+                Sharing::Shared(protection) => protection,
+            },
+        })
     }
 
     pub(crate) fn reference(&self, branch: BranchId) -> Result<&BranchRef, Error> {

@@ -8,6 +8,7 @@ use worth_value::{InlineBytes, Value};
 use super::publish::{CommitOutcome, Receipt};
 use super::Home;
 use crate::commit::{admit, seal, DbRoot, Move, RootDelta, Tx, MAIN};
+use crate::constraints::{fork_plane, protection_cell, protection_key, ForkGrantCeiling};
 use crate::effects::{cancel, effect_key, reinstate, EffectRecord, EffectState};
 use crate::git::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
 use crate::rows::{cell, LoggedWrite, RowKey, Scope, SystemCluster, PRESENCE};
@@ -88,11 +89,27 @@ impl Home {
             .into_result()
     }
 
-    /// Forks a new branch at `from`'s head.
+    /// Forks a new branch at `from`'s head, with every branch grant and
+    /// the protection of `from`.
     pub fn fork(&self, from: BranchId, durability: DurabilityPolicy) -> Result<BranchId, Error> {
+        self.fork_under(from, durability, ForkGrantCeiling::inherit_all())
+    }
+
+    /// Forks a new branch at `from`'s head. The fork receives `from`'s
+    /// protection and its branch grants, each allow clamped to `ceiling`,
+    /// in the fork's own delta; later changes to either branch's grants or
+    /// protection, and any undo of either, never reach the other.
+    pub fn fork_under(
+        &self,
+        from: BranchId,
+        durability: DurabilityPolicy,
+        ceiling: ForkGrantCeiling,
+    ) -> Result<BranchId, Error> {
         let mut forked = None;
         self.moved(|root| {
-            root.reference(from)?;
+            if root.protection(from)?.forbids_branch_from() {
+                return Err(worth_authz::Error::BranchFromForbidden { branch: from }.into());
+            }
             let branch = BranchId::new(root.next_branch);
             forked = Some(branch);
             Ok(RootDelta::Fork {
@@ -100,6 +117,7 @@ impl Home {
                 from,
                 durability,
                 gesture_of: None,
+                home: fork_plane(&root.home_rows, from, branch, ceiling)?,
             })
         })?;
         forked.ok_or(Error::Poisoned)
@@ -119,6 +137,7 @@ impl Home {
                 from: branch,
                 durability: DurabilityPolicy::MemoryOnly,
                 gesture_of: Some(branch),
+                home: fork_plane(&root.home_rows, branch, id, ForkGrantCeiling::inherit_all())?,
             })
         })?;
         gesture.ok_or(Error::Poisoned)
@@ -142,17 +161,29 @@ impl Home {
             if let Some(open) = root.reference(branch)?.gesture {
                 return Err(Error::GestureActive(open));
             }
+            if root.protection(branch)?.forbids_delete() {
+                return Err(worth_authz::Error::DeleteForbidden { branch }.into());
+            }
             Ok(RootDelta::Delete { branch })
         })
+    }
+
+    /// `branch`'s protection, every flag of it, as its home row holds it.
+    pub fn protection(&self, branch: BranchId) -> Result<worth_authz::BranchProtection, Error> {
+        self.root()?.protection(branch)
     }
 
     pub fn set_sharing(&self, branch: BranchId, sharing: Sharing) -> Result<Receipt, Error> {
         self.moved(|root| {
             root.reference(branch)?;
+            let protection = match sharing {
+                Sharing::Private => None,
+                Sharing::Shared(protection) => Some(protection_cell(protection)),
+            };
             Ok(RootDelta::Move {
                 branch,
                 movement: Move::Share(sharing),
-                home: Vec::new(),
+                home: vec![LoggedWrite::authored(protection_key(branch), protection)],
                 effects: Vec::new(),
             })
         })
