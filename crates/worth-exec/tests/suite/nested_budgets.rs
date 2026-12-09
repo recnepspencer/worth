@@ -71,9 +71,51 @@ fn an_inner_scope_is_bounded_by_what_its_outer_scope_left() {
         outer.charge(25, ChargedBytes::ZERO)?;
         outer.nested(units(100), |inner| inner.charge(10, ChargedBytes::ZERO))
     });
-    let stop = NestedBudgetStop::WorkCeilingReached { ceiling: 5 };
-    assert_eq!(outer, Err(Error::NestedBudgetExceeded(stop)));
+    let stop = NestedBudgetStop::WorkCeilingReached { ceiling: 30 };
+    assert_eq!(
+        outer,
+        Err(Error::NestedBudgetExceeded(stop)),
+        "the refusal names the scope's static ceiling, not what was left"
+    );
     assert_eq!(work.ledger().work_units(), 25);
+}
+
+#[test]
+fn a_nested_scope_inside_fork_join_reads_the_same_ceilings_under_every_policy() {
+    for policy in policies() {
+        let work = Work::new(
+            policy,
+            ExecutionBudget::UNLIMITED,
+            CancellationSource::new().token(),
+        );
+        let answer = work.nested(units(30), |outer| {
+            outer.fork_join(
+                |left| left.charge(25, ChargedBytes::ZERO).map(|()| 0),
+                |right| right.nested(units(100), |inner| Ok(inner.budget().work_units())),
+            )
+        });
+        assert_eq!(answer, Ok::<_, Error>((0, Some(30))), "{policy:?}");
+        assert_eq!(work.ledger().work_units(), 25, "{policy:?}");
+    }
+}
+
+#[test]
+fn a_nested_scope_inside_map_ordered_reads_the_same_ceilings_under_every_policy() {
+    for policy in policies() {
+        let work = Work::new(
+            policy,
+            ExecutionBudget::UNLIMITED,
+            CancellationSource::new().token(),
+        );
+        let answer = work.nested(units(30), |outer| {
+            outer.map_ordered(&[25, 0, 0], |piece, &cost| {
+                piece.charge(cost, ChargedBytes::ZERO)?;
+                piece.nested(units(100), |inner| Ok(inner.budget().work_units()))
+            })
+        });
+        assert_eq!(answer, Ok::<_, Error>(vec![Some(30); 3]), "{policy:?}");
+        assert_eq!(work.ledger().work_units(), 25, "{policy:?}");
+    }
 }
 
 #[test]

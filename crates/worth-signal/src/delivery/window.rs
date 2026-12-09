@@ -53,7 +53,9 @@ pub struct DeliveryWindow<T> {
     ring: Ring,
     slots: Vec<Option<Retained<T>>>,
     max_bytes: Option<u64>,
-    retained_bytes: u64,
+    /// Exact: the sum of up to `capacity` charges of up to `u64::MAX` each
+    /// fits, so neither the bound check nor eviction drifts.
+    retained_bytes: u128,
     subscribers: BTreeMap<u64, Subscriber>,
     next_subscriber: u64,
     armed: Vec<Arc<DirtySignal>>,
@@ -89,9 +91,10 @@ impl<T> DeliveryWindow<T> {
         self.max_bytes.map(ChargedBytes::new)
     }
 
-    /// The charged bytes of every retained item.
+    /// The charged bytes of every retained item, saturating at
+    /// `u64::MAX` for an unbounded window holding more.
     pub fn retained_bytes(&self) -> ChargedBytes {
-        ChargedBytes::new(self.retained_bytes)
+        ChargedBytes::new(u64::try_from(self.retained_bytes).unwrap_or(u64::MAX))
     }
 
     /// How many items are retained.
@@ -177,7 +180,7 @@ impl<T> DeliveryWindow<T> {
                 item,
                 bytes: bytes.get(),
             });
-            self.retained_bytes = self.retained_bytes.saturating_add(bytes.get());
+            self.retained_bytes += u128::from(bytes.get());
         }
         Wakes(std::mem::take(&mut self.armed))
     }
@@ -190,16 +193,16 @@ impl<T> DeliveryWindow<T> {
         let Some(max_bytes) = self.max_bytes else {
             return 0;
         };
-        let ring = self.ring;
-        let mut held = self.retained_bytes.saturating_add(incoming);
+        let (ring, max_bytes) = (self.ring, u128::from(max_bytes));
+        let mut held = self.retained_bytes + u128::from(incoming);
         let mut seq = ring.oldest;
         if ring.next - ring.oldest == ring.capacity {
-            held = held.saturating_sub(self.bytes_at(seq));
+            held -= u128::from(self.bytes_at(seq));
             seq += 1;
         }
         let mut retired = 0;
         while held > max_bytes && seq < ring.next {
-            held = held.saturating_sub(self.bytes_at(seq));
+            held -= u128::from(self.bytes_at(seq));
             seq += 1;
             retired += 1;
         }
@@ -217,7 +220,7 @@ impl<T> DeliveryWindow<T> {
     fn release(&mut self, before: &Ring, until: u64) {
         for seq in before.oldest..until {
             if let Some(retained) = self.slots[ring_slot(before, seq)].take() {
-                self.retained_bytes = self.retained_bytes.saturating_sub(retained.bytes);
+                self.retained_bytes -= u128::from(retained.bytes);
             }
         }
     }

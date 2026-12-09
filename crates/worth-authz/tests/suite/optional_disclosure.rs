@@ -10,7 +10,8 @@ use worth_authz::{
 
 use super::world::{at, principal, row, FactWorld, MAIN};
 
-/// Field 0 open, field 1 sensitive, as `who` with `abilities` sees them.
+/// Field 0 open, field 1 sensitive, field 2 secret, as principal 1 with
+/// `abilities` sees them.
 fn disclosure(abilities: &[Ability]) -> RowDisclosure {
     let mut world = FactWorld::new();
     if !abilities.is_empty() {
@@ -27,7 +28,11 @@ fn disclosure(abilities: &[Ability]) -> RowDisclosure {
     Disclosure::at_head(access)
         .row(
             row(1, 1),
-            &RowShape::new([FieldPolicy::Open, FieldPolicy::Sensitive]),
+            &RowShape::new([
+                FieldPolicy::Open,
+                FieldPolicy::Sensitive,
+                FieldPolicy::Secret,
+            ]),
         )
         .expect("disclosure")
 }
@@ -74,4 +79,41 @@ fn a_hidden_row_withholds_every_optional_field() {
             DisclosedOptional::Withheld
         );
     }
+}
+
+#[test]
+fn a_secret_optional_field_is_withheld_set_or_unset_without_reveal() {
+    let reads = Cell::new(0);
+    let read = |value: Option<i64>| {
+        reads.set(reads.get() + 1);
+        value
+    };
+    for abilities in [
+        &[Ability::Read][..],
+        &[Ability::Read, Ability::ReadSensitive],
+    ] {
+        let summary_only = disclosure(abilities);
+        assert_eq!(
+            (
+                summary_only.optional(2, || read(Some(7))),
+                summary_only.optional(2, || read(None)),
+            ),
+            (DisclosedOptional::Withheld, DisclosedOptional::Withheld),
+            "{abilities:?}"
+        );
+    }
+    assert_eq!(reads.get(), 0, "a sealed secret's presence is never read");
+}
+
+#[test]
+fn a_secret_optional_field_is_present_or_absent_with_reveal() {
+    let revealing = disclosure(&[Ability::Read, Ability::Reveal]);
+    assert_eq!(
+        revealing.optional(2, || Some(7)),
+        DisclosedOptional::Present(7)
+    );
+    assert_eq!(
+        revealing.optional(2, || None::<i64>),
+        DisclosedOptional::Absent
+    );
 }

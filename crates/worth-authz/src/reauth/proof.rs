@@ -24,10 +24,12 @@ impl IntentDigest {
 
 /// Proof that `principal` authenticated afresh at `issued_at` for one
 /// intent, over the subjects it covers. Sealed at issuance: nothing about
-/// it changes afterwards, and it is not `Clone`, so a single-use admission
-/// consumes the one value. The authenticator that observed the
-/// authentication issues it; this crate only decides whether it satisfies a
-/// challenge.
+/// it changes afterwards, and it is not `Clone`. Admitting it only borrows
+/// it; under a single-use policy it is retired when the caller records the
+/// nonce its admission [`spends`](super::FreshAuthAdmission::spends), after
+/// which the policy refuses it as already spent. The authenticator that
+/// observed the authentication issues it; this crate only decides whether
+/// it satisfies a challenge.
 #[derive(Debug, Eq, PartialEq)]
 pub struct FreshAuthProof {
     principal: EntityId,

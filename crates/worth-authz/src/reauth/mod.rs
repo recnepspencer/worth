@@ -5,5 +5,7 @@
 mod policy;
 mod proof;
 
-pub use policy::{AuthChallenge, AuthChallengePolicy, FreshAuthAdmission, FreshAuthRefusal};
+pub use policy::{
+    AuthChallenge, AuthChallengePolicy, FreshAuthAdmission, FreshAuthDecision, FreshAuthRefusal,
+};
 pub use proof::{FreshAuthProof, IntentDigest};

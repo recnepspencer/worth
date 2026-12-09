@@ -34,13 +34,18 @@ impl<T> DisclosedOptional<T> {
 impl RowDisclosure {
     /// The optional field `field` as the audience observes it. `read` is
     /// called only when the row is visible and the field disclosed, so a
-    /// withheld field's presence is never even read.
+    /// withheld field's presence is never even read. A secret field yields
+    /// its value only to an audience that may reveal it: one that sees just
+    /// its summary gets `Withheld`, so neither the value nor whether it is
+    /// set escapes through this accessor.
     pub fn optional<T>(
         &self,
         field: usize,
         read: impl FnOnce() -> Option<T>,
     ) -> DisclosedOptional<T> {
-        if !self.is_visible() || !self.field_mask().influence_bit(field) {
+        let observed =
+            self.field_mask().influence_bit(field) && !self.sealed_mask().influence_bit(field);
+        if !self.is_visible() || !observed {
             return DisclosedOptional::Withheld;
         }
         read().map_or(DisclosedOptional::Absent, DisclosedOptional::Present)

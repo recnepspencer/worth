@@ -191,13 +191,17 @@ fn production_aggregates_match_the_lean_aggregate_vector() {
 /// `encodeOptional` of production's projection of one `optionalCases` row:
 /// `0` withheld, `1` absent, `2 + v` present `v`.
 fn production_optional(case: &[u64]) -> u64 {
-    let [read, sensitive, policy, set, value] = case else {
-        panic!("a five-number case");
+    let [read, sensitive, reveal, policy, set, value] = case else {
+        panic!("a six-number case");
     };
-    let abilities: Vec<Ability> = [(*read, Ability::Read), (*sensitive, Ability::ReadSensitive)]
-        .into_iter()
-        .filter_map(|(held, ability)| (held == 1).then_some(ability))
-        .collect();
+    let abilities: Vec<Ability> = [
+        (*read, Ability::Read),
+        (*sensitive, Ability::ReadSensitive),
+        (*reveal, Ability::Reveal),
+    ]
+    .into_iter()
+    .filter_map(|(held, ability)| (held == 1).then_some(ability))
+    .collect();
     let mut world = FactWorld::new();
     if !abilities.is_empty() {
         world.allow(
@@ -206,10 +210,10 @@ fn production_optional(case: &[u64]) -> u64 {
             GrantTarget::Entity(row(1, 0).entity()),
         );
     }
-    let policy_of = if *policy == 1 {
-        FieldPolicy::Sensitive
-    } else {
-        FieldPolicy::Open
+    let policy_of = match policy {
+        2 => FieldPolicy::Secret,
+        1 => FieldPolicy::Sensitive,
+        _ => FieldPolicy::Open,
     };
     let rules = RebacPolicy::new();
     let access = Authorizer::new(&world, &rules)
@@ -228,7 +232,7 @@ fn production_optional(case: &[u64]) -> u64 {
 #[test]
 fn production_optional_fields_match_the_lean_optional_vector() {
     let produced: Vec<u64> = numbers(definition(DISCLOSURE, "optionalCases"))
-        .chunks(5)
+        .chunks(6)
         .map(production_optional)
         .collect();
     assert_eq!(produced, numbers(definition(DISCLOSURE, "optionalVector")));

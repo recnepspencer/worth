@@ -47,6 +47,7 @@ pub enum FreshAuthRefusal {
 /// A proof admitted for one challenge. When the policy is single-use the
 /// caller records [`spends`](Self::spends) atomically with the action it
 /// authorizes, so the proof cannot be admitted again.
+#[must_use = "a single-use admission's nonce must be retired with the action it authorizes"]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct FreshAuthAdmission {
     spends: Option<u64>,
@@ -57,6 +58,17 @@ impl FreshAuthAdmission {
     pub fn spends(&self) -> Option<u64> {
         self.spends
     }
+}
+
+/// A step-up decision. `Allowed` carries the admission, so a caller of a
+/// single-use policy cannot lose the nonce it must retire.
+#[must_use = "an allowed step-up carries a nonce to retire under a single-use policy"]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum FreshAuthDecision {
+    /// The baseline rights hold and the proof satisfies the challenge.
+    Allowed(FreshAuthAdmission),
+    /// Denied, for the existence-blind reason given.
+    Denied(DenialReason),
 }
 
 /// How fresh, and how reusable, a re-authentication must be. Time is an
@@ -113,8 +125,10 @@ impl AuthChallengePolicy {
     /// that does not cover the row denies with
     /// [`DenialReason::ScopeMismatch`], and a missing or otherwise
     /// unsatisfying one with [`DenialReason::FreshAuthRequired`]. Under a
-    /// single-use policy the caller retires the proof's nonce atomically
-    /// with the action an `Allowed` authorizes.
+    /// single-use policy the caller retires the nonce the
+    /// [`FreshAuthDecision::Allowed`] admission [`spends`](FreshAuthAdmission::spends)
+    /// atomically with the action it authorizes; until then the proof stays
+    /// admissible.
     pub fn decide(
         &self,
         access: &Access<'_>,
@@ -123,13 +137,13 @@ impl AuthChallengePolicy {
         intent: IntentDigest,
         proof: Option<&FreshAuthProof>,
         spent: impl Fn(u64) -> bool,
-    ) -> Result<Decision, Error> {
+    ) -> Result<FreshAuthDecision, Error> {
         let baseline = access.decide(row, needed)?;
         let (Decision::Allowed, Some(proof)) = (baseline, proof) else {
-            return Ok(match baseline {
-                Decision::Allowed => Decision::Denied(DenialReason::FreshAuthRequired),
-                denied => denied,
-            });
+            return Ok(FreshAuthDecision::Denied(match baseline {
+                Decision::Allowed => DenialReason::FreshAuthRequired,
+                Decision::Denied(reason) => reason,
+            }));
         };
         let audience = access.audience();
         let binding = Binding {
@@ -139,11 +153,11 @@ impl AuthChallengePolicy {
             at: audience.at(),
         };
         Ok(match self.check(proof, binding, spent(proof.nonce())) {
-            Ok(_) => Decision::Allowed,
+            Ok(admission) => FreshAuthDecision::Allowed(admission),
             Err(FreshAuthRefusal::SubjectNotCovered) => {
-                Decision::Denied(DenialReason::ScopeMismatch)
+                FreshAuthDecision::Denied(DenialReason::ScopeMismatch)
             }
-            Err(_) => Decision::Denied(DenialReason::FreshAuthRequired),
+            Err(_) => FreshAuthDecision::Denied(DenialReason::FreshAuthRequired),
         })
     }
 

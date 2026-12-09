@@ -3,9 +3,13 @@
 //! step-up decision never tells an audience without baseline rights why a
 //! proof would have failed.
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+
 use worth_authz::{
     Ability, Access, Audience, AuthChallenge, AuthChallengePolicy, Authorizer, Decision,
-    DenialReason, Error, FreshAuthProof, FreshAuthRefusal, GrantTarget, IntentDigest, RebacPolicy,
+    DenialReason, Error, FreshAuthDecision, FreshAuthProof, FreshAuthRefusal, GrantTarget,
+    IntentDigest, RebacPolicy,
 };
 
 use super::world::{at, principal, rights, row, FactWorld, MAIN};
@@ -93,17 +97,72 @@ fn a_single_use_proof_names_its_nonce_and_is_refused_once_spent() {
     );
 }
 
-fn step_up(access: &Access<'_>, presented: Option<&FreshAuthProof>) -> Decision {
-    AuthChallengePolicy::new(1_000)
+fn decide(
+    policy: AuthChallengePolicy,
+    access: &Access<'_>,
+    presented: Option<&FreshAuthProof>,
+    spent: impl Fn(u64) -> bool,
+) -> FreshAuthDecision {
+    policy
         .decide(
             access,
             row(1, 1),
             rights(&[Ability::Reveal]),
             SIGN,
             presented,
-            |_| false,
+            spent,
         )
         .expect("decision")
+}
+
+/// The decision under a reusable policy, whose admissions retire nothing.
+fn step_up(access: &Access<'_>, presented: Option<&FreshAuthProof>) -> Decision {
+    match decide(AuthChallengePolicy::new(1_000), access, presented, |_| {
+        false
+    }) {
+        FreshAuthDecision::Allowed(admission) => {
+            assert_eq!(admission.spends(), None, "a reusable policy spends nothing");
+            Decision::Allowed
+        }
+        FreshAuthDecision::Denied(reason) => Decision::Denied(reason),
+    }
+}
+
+#[test]
+fn a_single_use_step_up_hands_back_its_nonce_and_refuses_a_replay_once_retired() {
+    let mut world = FactWorld::new();
+    world.allow(
+        principal(1),
+        &[Ability::Reveal],
+        GrantTarget::Scope(row(1, 1).scope()),
+    );
+    let policy = RebacPolicy::new();
+    let access = Authorizer::new(&world, &policy)
+        .access(Audience::new(principal(1), MAIN, at(500)))
+        .expect("access");
+    let single_use = AuthChallengePolicy::new(1_000).single_use();
+    let presented = proof(1, SIGN, subject(), 0);
+    let retired = RefCell::new(BTreeSet::new());
+    let spent = |nonce| retired.borrow().contains(&nonce);
+    let FreshAuthDecision::Allowed(admission) =
+        decide(single_use, &access, Some(&presented), spent)
+    else {
+        panic!("a fresh, covering proof is allowed");
+    };
+    assert_eq!(admission.spends(), Some(presented.nonce()));
+    assert!(
+        matches!(
+            decide(single_use, &access, Some(&presented), spent),
+            FreshAuthDecision::Allowed(_)
+        ),
+        "until its nonce is retired the proof stays admissible"
+    );
+    retired.borrow_mut().extend(admission.spends());
+    assert_eq!(
+        decide(single_use, &access, Some(&presented), spent),
+        FreshAuthDecision::Denied(DenialReason::FreshAuthRequired),
+        "a replay after retirement is refused"
+    );
 }
 
 #[test]

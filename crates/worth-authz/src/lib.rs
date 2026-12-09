@@ -80,8 +80,8 @@ pub use ranking::{
     ScopedCorpus, TextDocument,
 };
 pub use reauth::{
-    AuthChallenge, AuthChallengePolicy, FreshAuthAdmission, FreshAuthProof, FreshAuthRefusal,
-    IntentDigest,
+    AuthChallenge, AuthChallengePolicy, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof,
+    FreshAuthRefusal, IntentDigest,
 };
 pub use rebac::{
     Access, Audience, Authorizer, Decision, DelegationFault, DenialReason, PartitionAccess,

@@ -120,3 +120,45 @@ fn a_window_without_a_byte_bound_ignores_charged_bytes() {
     assert_eq!(window.max_bytes(), None);
     assert_eq!(items(window.poll(reader).expect("poll")), [1, 2, 3]);
 }
+
+#[test]
+fn a_bound_near_u64_max_holds_when_the_charged_sum_overflows_u64() {
+    let max = u64::MAX - 100;
+    let mut window = window(8, max);
+    let reader = window.subscribe();
+    window.publish_charged(1, ChargedBytes::new(100)).notify();
+    window
+        .publish_charged(2, ChargedBytes::new(u64::MAX - 300))
+        .notify();
+    window.publish_charged(3, ChargedBytes::new(250)).notify();
+    assert_eq!(
+        window.retained_bytes(),
+        ChargedBytes::new(250),
+        "keeping item 2 too would hold u64::MAX - 50 bytes"
+    );
+    assert_eq!(
+        window.poll(reader).expect("poll"),
+        Delivery::Lagged { missed: 2 }
+    );
+    assert_eq!(items(window.poll(reader).expect("poll")), [3]);
+}
+
+#[test]
+fn an_unbounded_window_counts_bytes_past_u64_max_without_drifting() {
+    let mut window = DeliveryWindow::new(NonZeroUsize::new(2).expect("nonzero"));
+    window
+        .publish_charged(1, ChargedBytes::new(u64::MAX))
+        .notify();
+    window.publish_charged(2, ChargedBytes::new(10)).notify();
+    assert_eq!(
+        window.retained_bytes(),
+        ChargedBytes::new(u64::MAX),
+        "the report saturates"
+    );
+    window.publish_charged(3, ChargedBytes::new(5)).notify();
+    assert_eq!(
+        window.retained_bytes(),
+        ChargedBytes::new(15),
+        "evicting item 1 leaves exactly items 2 and 3"
+    );
+}
