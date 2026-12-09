@@ -2,9 +2,11 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use worth_store::{
-    Durability, Error, FaultEffect, FaultPlan, Lsn, Media, RamDisk, RamMedia, Store,
+    Commit, Durability, Error, FaultEffect, FaultPlan, Lsn, Media, MediaOp, RamDisk, RamMedia,
+    Store,
 };
 
 use crate::suite::recovery_oracle::{crash_config, Oracle};
@@ -170,7 +172,7 @@ fn a_checkpoint_whose_manifest_write_fails_keeps_every_live_page() {
     let disk = RamDisk::new();
     let refuse = Arc::new(AtomicBool::new(false));
     let armed = refuse.clone();
-    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_replace_hook(move |name, landing| {
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_hook(move |_, name, landing| {
         if name == "manifest" && landing == Landing::Before && armed.load(Ordering::SeqCst) {
             return Err(Error::Crashed);
         }
@@ -205,4 +207,108 @@ fn a_checkpoint_whose_manifest_write_fails_keeps_every_live_page() {
     assert_eq!(recovery.roots(), [root, linked]);
     assert_eq!(&*store.pages().read(child).unwrap(), &[7; 900]);
     assert_eq!(&*store.pages().read(dirty).unwrap(), &[8; 300]);
+}
+
+/// Commits that only write, landing while checkpoints seal the log, are
+/// synced before their segment stops being the one strict commits sync:
+/// once a strict commit settles them, every one survives a crash.
+#[test]
+fn commits_landing_while_a_checkpoint_seals_the_log_are_synced_before_the_roll() {
+    let disk = RamDisk::new();
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_sync_delay(Duration::from_millis(1));
+    let (store, _) = Store::open(media, crash_config()).unwrap();
+    let store = Arc::new(store);
+    let cutoff = store
+        .commit(b"cutoff", Durability::StrictFullSync, ())
+        .unwrap()
+        .lsn();
+    let stop = Arc::new(AtomicBool::new(false));
+    let committers: Vec<_> = (0..4_u8)
+        .map(|thread| {
+            let (store, stop) = (store.clone(), stop.clone());
+            std::thread::spawn(move || {
+                let mut pending = Vec::new();
+                while !stop.load(Ordering::SeqCst) {
+                    match store
+                        .commit(&[thread; 32], Durability::CheckpointSync, ())
+                        .unwrap()
+                    {
+                        Commit::Pending(open) => pending.push(open),
+                        Commit::Durable(_) => {}
+                    }
+                }
+                pending
+            })
+        })
+        .collect();
+    for _ in 0..30 {
+        store.checkpoint(&[], cutoff).unwrap();
+    }
+    stop.store(true, Ordering::SeqCst);
+    let pending: Vec<_> = committers
+        .into_iter()
+        .flat_map(|committer| committer.join().unwrap())
+        .collect();
+    let _ = store
+        .commit(b"strict", Durability::StrictFullSync, ())
+        .unwrap();
+    for open in pending {
+        store.make_durable(open).unwrap();
+    }
+    let last = store.last_lsn().get();
+    drop(store);
+    disk.crash();
+    let (_, recovery) = open_ram(&disk, crash_config());
+    let lsns: Vec<u64> = recovery
+        .records()
+        .iter()
+        .map(|record| record.lsn().get())
+        .collect();
+    assert_eq!(lsns, (2..=last).collect::<Vec<_>>());
+}
+
+/// Removals that fail after the manifest is published (old segments, the
+/// previous page index) are finished by the next open.
+#[test]
+fn removals_that_fail_after_a_published_checkpoint_are_finished_on_reopen() {
+    let disk = RamDisk::new();
+    let failing = Arc::new(AtomicBool::new(false));
+    let armed = failing.clone();
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_hook(move |op, name, landing| {
+        if op == MediaOp::Remove
+            && landing == Landing::Before
+            && (name.starts_with("wal/") || name.starts_with("pages/index-"))
+            && armed.load(Ordering::SeqCst)
+        {
+            return Err(Error::Crashed);
+        }
+        Ok(())
+    });
+    let (store, _) = Store::open(media, crash_config()).unwrap();
+    let first = store.pages().write(b"first root", &[]).unwrap();
+    store.checkpoint(&[first], store.last_lsn()).unwrap();
+    for n in 0..20_u8 {
+        let _ = store
+            .commit(&[n; 400], Durability::StrictFullSync, ())
+            .unwrap();
+    }
+    let second = store.pages().write(b"second root", &[]).unwrap();
+    failing.store(true, Ordering::SeqCst);
+    let unfinished = store.checkpoint(&[second], store.last_lsn());
+    assert!(unfinished.is_err(), "{unfinished:?}");
+    assert_eq!(page_indexes(&disk).len(), 2, "the old index stayed");
+    assert!(RamMedia::new(&disk).list("wal").unwrap().len() > 1);
+    drop(store);
+
+    let (store, recovery) = open_ram(&disk, crash_config());
+    assert_eq!(recovery.roots(), [second]);
+    assert_eq!(recovery.report().checkpoint_lsn.get(), 20);
+    assert_eq!(page_indexes(&disk).len(), 1, "{:?}", page_indexes(&disk));
+    let segments = RamMedia::new(&disk).list("wal").unwrap();
+    assert_eq!(
+        segments.len(),
+        1,
+        "only the open segment stays: {segments:?}"
+    );
+    assert_eq!(&*store.pages().read(second).unwrap(), b"second root");
 }

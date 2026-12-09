@@ -2,14 +2,17 @@
 
 mod frame;
 mod group_commit;
+mod policy;
 mod segments;
 mod tail;
 
-pub use group_commit::WalGroupCommitPolicy;
+pub use policy::WalGroupCommitPolicy;
 
 pub(crate) use frame::{
     decode_frames, decode_segment_header, frame_epoch_beyond, segment_header_torn,
     MAX_RECORD_BYTES, SEGMENT_HEADER_BYTES,
 };
-pub(crate) use group_commit::{create_segment, Need, WalLog, WalSettings, WalTip};
-pub(crate) use segments::{chain_ascends, parse_segment, segment_name, Segment, WAL_DIR};
+pub(crate) use group_commit::{Need, WalLog, WalSettings, WalTip};
+pub(crate) use segments::{
+    chain_ascends, create_segment, parse_segment, segment_name, Segment, WAL_DIR,
+};

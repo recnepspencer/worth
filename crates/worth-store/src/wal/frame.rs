@@ -38,11 +38,13 @@ pub(crate) fn encode_segment_header(home: HomeId, first_lsn: u64) -> Vec<u8> {
     bytes
 }
 
-/// Whether a segment header is torn: short, or failing its checksum. Only
-/// a crash while the segment was being created leaves one, since the header
-/// is synced before any frame lands; any other bad header is corruption.
+/// Whether a segment header is torn: short, or a header-only segment
+/// failing its checksum. Only a crash while the segment was being created
+/// leaves one: the header is synced before any frame lands, so a bad header
+/// in front of frames (or any other bad header) is corruption.
 pub(crate) fn segment_header_torn(bytes: &[u8]) -> bool {
-    bytes.len() < SEGMENT_HEADER_BYTES || LeReader::checked("", &bytes[..36]).is_err()
+    bytes.len() < SEGMENT_HEADER_BYTES
+        || (bytes.len() == SEGMENT_HEADER_BYTES && LeReader::checked("", &bytes[..36]).is_err())
 }
 
 /// The first LSN a segment header names, after checking it belongs to `home`.
@@ -152,7 +154,8 @@ pub(crate) fn frame_epoch_beyond(bytes: &[u8], at: usize, max_epoch: u32) -> boo
         return false;
     };
     let len = u32::from_le_bytes([header[0], header[1], header[2], header[3]]) as usize;
-    let Some(payload) = bytes.get(at + FRAME_HEADER_BYTES..at + FRAME_HEADER_BYTES + len) else {
+    let start = at + FRAME_HEADER_BYTES;
+    let Some(payload) = start.checked_add(len).and_then(|end| bytes.get(start..end)) else {
         return false;
     };
     let recorded = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);

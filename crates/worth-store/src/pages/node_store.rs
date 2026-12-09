@@ -247,7 +247,10 @@ impl PagesInner {
             true,
         );
         if matches!(inserted, Err(Error::CacheSaturated { .. })) && state.dirty_bytes > 0 {
-            self.write_back(&mut state)?;
+            if let Err(error) = self.write_back(&mut state) {
+                state.table.release_unwritten(page);
+                return Err(error);
+            }
             inserted = self
                 .pool
                 .insert(self.key(page.slot()), page.generation(), frame, true);

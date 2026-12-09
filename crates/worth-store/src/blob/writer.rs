@@ -106,18 +106,17 @@ impl BlobWriter {
         if inner.media.stat(&name)? != Some(chunk.len() as u64) {
             inner.media.atomic_replace(&name, &chunk)?;
         }
-        self.hasher.update(&chunk);
-        self.chunks.push(id);
-        self.durable_len += chunk.len() as u64;
+        let mut chunks = self.chunks.clone();
+        chunks.push(id);
         let record = LeaseRecord {
             lease: self.lease,
             created_epoch: inner.epoch,
-            chunks: self.chunks.clone(),
-            len: self.durable_len,
+            chunks,
+            len: self.durable_len + chunk.len() as u64,
         };
-        inner
-            .media
-            .atomic_replace(&lease_name(self.lease), &record.encode())?;
+        // The lease record is rewritten only while the lease is still open
+        // (under the lock an abort takes), so an aborted lease never
+        // reappears on the media.
         let mut state = inner.state();
         let open = state
             .leases
@@ -125,7 +124,13 @@ impl BlobWriter {
             .ok_or(Error::LeaseMissing {
                 lease: self.lease.get(),
             })?;
+        inner
+            .media
+            .atomic_replace(&lease_name(self.lease), &record.encode())?;
         open.pending.retain(|pending| *pending != id);
+        self.hasher.update(&chunk);
+        self.chunks.clone_from(&record.chunks);
+        self.durable_len = record.len;
         open.record = record;
         self.buffer = Vec::with_capacity(CHUNK_BYTES);
         Ok(())
@@ -133,24 +138,21 @@ impl BlobWriter {
 
     /// Stores the last chunk and the object record, then closes the lease.
     ///
-    /// Refuses a lease aborted meanwhile. The blob joins the young set
-    /// before its object record exists, so a collection pass running
-    /// concurrently either sees no record or sees a young one, never an
-    /// unprotected record it may delete.
+    /// Refuses a lease aborted meanwhile. The blob state stays locked from
+    /// that check until the lease is gone, so no abort, collection pass or
+    /// checkpoint interleaves: collection sees either the open lease (whose
+    /// chunks it must keep) or the young blob that now holds them.
     pub fn commit(mut self) -> Result<BlobId, Error> {
         if !self.buffer.is_empty() {
             self.store_chunk()?;
         }
         let blob = BlobId::from_bytes(self.hasher.clone().finalize().into());
         let inner = &self.store.inner;
-        {
-            let mut state = inner.state();
-            if !state.leases.contains_key(&self.lease) {
-                return Err(Error::LeaseMissing {
-                    lease: self.lease.get(),
-                });
-            }
-            state.young.insert(blob);
+        let mut state = inner.state();
+        if !state.leases.contains_key(&self.lease) {
+            return Err(Error::LeaseMissing {
+                lease: self.lease.get(),
+            });
         }
         let name = fanout_name(OBJECTS_DIR, &blob.to_bytes());
         if inner.media.stat(&name)?.is_none() {
@@ -160,7 +162,8 @@ impl BlobWriter {
             };
             inner.media.atomic_replace(&name, &record.encode())?;
         }
-        inner.state().leases.remove(&self.lease);
+        state.young.insert(blob);
+        state.leases.remove(&self.lease);
         inner.media.remove(&lease_name(self.lease))?;
         self.closed = true;
         Ok(blob)

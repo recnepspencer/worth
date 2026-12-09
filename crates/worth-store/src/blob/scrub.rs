@@ -18,8 +18,12 @@ pub struct ScrubReport {
 
 impl BlobStore {
     /// Re-hashes up to `max_chunks` chunks after where the last step
-    /// stopped, quarantining any that bit rot has changed.
+    /// stopped, quarantining any that bit rot has changed. A step of no
+    /// chunks keeps its place.
     pub fn scrub_step(&self, max_chunks: usize) -> Result<ScrubReport, Error> {
+        if max_chunks == 0 {
+            return Ok(ScrubReport::default());
+        }
         let media = self.inner.media.as_ref();
         let cursor = self.inner.state().scrub_cursor.clone();
         let ids = chunk_ids(media)?;
@@ -27,6 +31,7 @@ impl BlobStore {
         let mut report = ScrubReport::default();
         let mut last = None;
         for id in ids.iter().skip(start).take(max_chunks) {
+            last = Some(hex(id));
             let bytes = match read_all(media, &fanout_name(CHUNKS_DIR, id)) {
                 Ok(bytes) => bytes,
                 Err(Error::NotFound { .. }) => continue,
@@ -37,9 +42,8 @@ impl BlobStore {
                 self.quarantine(id, &bytes)?;
                 report.corrupt_chunks.push(hex(id));
             }
-            last = Some(hex(id));
         }
-        report.completed_pass = start + max_chunks >= ids.len();
+        report.completed_pass = start.saturating_add(max_chunks) >= ids.len();
         self.inner.state().scrub_cursor = if report.completed_pass { None } else { last };
         Ok(report)
     }

@@ -69,6 +69,26 @@ fn blob_readers_seek_and_read_across_chunk_boundaries() {
     );
 }
 
+/// A step of no chunks keeps the pass where it was instead of restarting it.
+#[test]
+fn an_empty_scrub_step_keeps_the_pass_in_place() {
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, config(1));
+    put(store.blobs(), &Seed::new(18).bytes(150_000));
+    let first = store.blobs().scrub_step(1).unwrap();
+    let idle = store.blobs().scrub_step(0).unwrap();
+    let rest = store.blobs().scrub_step(8).unwrap();
+    assert_eq!(
+        (
+            first.chunks_checked,
+            idle.chunks_checked,
+            rest.chunks_checked
+        ),
+        (1, 0, 2)
+    );
+    assert!(!idle.completed_pass && rest.completed_pass);
+}
+
 #[test]
 fn scrub_steps_find_bit_rot_and_quarantine_the_chunk() {
     let disk = RamDisk::new();

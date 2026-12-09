@@ -1,6 +1,11 @@
 //! Segment names and the retained segment chain.
 
+use worth_id::HomeId;
+
 use crate::kernel::{retirable_segments, segments_ascend};
+use crate::media::sync_full;
+use crate::wal::frame::encode_segment_header;
+use crate::{Error, Media};
 
 pub(crate) const WAL_DIR: &str = "wal";
 
@@ -61,4 +66,16 @@ pub(crate) fn chain_ascends(chain: &[Segment]) -> bool {
 pub(crate) fn retirable(chain: &[Segment], cutoff: u64) -> usize {
     let firsts: Vec<u64> = chain.iter().map(|segment| segment.first_lsn).collect();
     retirable_segments(&firsts, cutoff)
+}
+
+/// Writes a segment header, syncs it, and publishes the name.
+pub(crate) fn create_segment(
+    media: &dyn Media,
+    home: HomeId,
+    segment: Segment,
+) -> Result<(), Error> {
+    let name = segment.name();
+    media.append(&name, &encode_segment_header(home, segment.first_lsn))?;
+    sync_full(media, &name)?;
+    media.sync_namespace(WAL_DIR)
 }

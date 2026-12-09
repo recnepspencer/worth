@@ -121,3 +121,29 @@ fn a_checksummed_segment_header_naming_lsn_zero_is_refused_as_corrupt() {
         refused.err()
     );
 }
+
+/// A damaged header in front of durable frames is corruption, not a
+/// segment torn while it was created: opening refuses instead of dropping
+/// the records behind it.
+#[test]
+fn a_damaged_segment_header_in_front_of_frames_is_refused_as_corrupt() {
+    for byte in [0, 8, 24, 32, 35] {
+        let disk = RamDisk::new();
+        let (store, _) = open_ram(&disk, config(1));
+        for payload in [b"one", b"two"] {
+            let _ = store
+                .commit(payload, Durability::StrictFullSync, ())
+                .unwrap();
+        }
+        drop(store);
+        let segment = "wal/0000000000000001.wal";
+        let flipped = disk.contents(segment).unwrap()[byte] ^ 0x10;
+        assert!(disk.corrupt(segment, byte, &[flipped]));
+        let refused = worth_store::Store::open(worth_store::RamMedia::new(&disk), config(1));
+        assert!(
+            matches!(refused, Err(Error::Corrupt { .. })),
+            "byte {byte}: {:?}",
+            refused.err()
+        );
+    }
+}

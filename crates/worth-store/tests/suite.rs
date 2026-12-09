@@ -68,15 +68,15 @@ pub fn scratch_dir(name: &str) -> PathBuf {
     dir
 }
 
-/// When a [`ScriptedMedia`] replace hook runs: before the bytes land (an
-/// error then fails the replace with nothing landed) or after.
+/// When a [`ScriptedMedia`] hook runs: before a mutation lands (an error
+/// then fails it with nothing landed) or after.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Landing {
     Before,
     After,
 }
 
-type ReplaceHook = Box<dyn Fn(&str, Landing) -> Result<(), Error> + Send + Sync>;
+type MutationHook = Box<dyn Fn(MediaOp, &str, Landing) -> Result<(), Error> + Send + Sync>;
 
 /// Where a [`ScriptedMedia`] stops: at its `n`-th operation of any kind, or
 /// at its `n`-th operation of one kind.
@@ -90,14 +90,15 @@ enum Stop {
 /// as a crash would (nothing after it happens, earlier writes stay wherever
 /// the media put them), optionally landing only a prefix of that
 /// operation's bytes; it slows syncs down; it reports syncs as only ordered
-/// while a flag is set; and it runs a hook around every atomic replace.
+/// while a flag is set; and it runs a hook around every mutation (write,
+/// append, atomic replace, remove).
 pub struct ScriptedMedia<M> {
     inner: M,
     stop: Option<Stop>,
     torn_keep: Option<usize>,
     sync_delay: Duration,
     weak_syncs: Arc<AtomicBool>,
-    replace_hook: Option<ReplaceHook>,
+    hook: Option<MutationHook>,
     steps: AtomicU64,
     matching: AtomicU64,
     stopped: Mutex<bool>,
@@ -111,7 +112,7 @@ impl<M: Media> ScriptedMedia<M> {
             torn_keep: None,
             sync_delay: Duration::ZERO,
             weak_syncs: Arc::default(),
-            replace_hook: None,
+            hook: None,
             steps: AtomicU64::new(0),
             matching: AtomicU64::new(0),
             stopped: Mutex::new(false),
@@ -144,12 +145,29 @@ impl<M: Media> ScriptedMedia<M> {
         self
     }
 
-    pub fn with_replace_hook(
+    pub fn with_hook(
         mut self,
-        hook: impl Fn(&str, Landing) -> Result<(), Error> + Send + Sync + 'static,
+        hook: impl Fn(MediaOp, &str, Landing) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self {
-        self.replace_hook = Some(Box::new(hook));
+        self.hook = Some(Box::new(hook));
         self
+    }
+
+    /// Runs `mutate` between the hook's `Before` and `After` calls.
+    fn hooked<T>(
+        &self,
+        op: MediaOp,
+        name: &str,
+        mutate: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if let Some(hook) = &self.hook {
+            hook(op, name, Landing::Before)?;
+        }
+        let done = mutate()?;
+        if let Some(hook) = &self.hook {
+            hook(op, name, Landing::After)?;
+        }
+        Ok(done)
     }
 
     pub fn stopped(&self) -> bool {
@@ -216,16 +234,20 @@ impl<M: Media> Media for ScriptedMedia<M> {
 
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
         let torn = self.step(MediaOp::Write)?;
-        self.landed(torn, bytes, |bytes| {
-            self.inner.write_at(name, offset, bytes)
+        self.hooked(MediaOp::Write, name, || {
+            self.landed(torn, bytes, |bytes| {
+                self.inner.write_at(name, offset, bytes)
+            })
         })
     }
 
     fn append(&self, name: &str, bytes: &[u8]) -> Result<u64, Error> {
         let torn = self.step(MediaOp::Append)?;
         let mut at = 0;
-        self.landed(torn, bytes, |bytes| {
-            self.inner.append(name, bytes).map(|offset| at = offset)
+        self.hooked(MediaOp::Append, name, || {
+            self.landed(torn, bytes, |bytes| {
+                self.inner.append(name, bytes).map(|offset| at = offset)
+            })
         })?;
         Ok(at)
     }
@@ -248,14 +270,9 @@ impl<M: Media> Media for ScriptedMedia<M> {
 
     fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
         self.plain(MediaOp::AtomicReplace)?;
-        if let Some(hook) = &self.replace_hook {
-            hook(name, Landing::Before)?;
-        }
-        self.inner.atomic_replace(name, bytes)?;
-        match &self.replace_hook {
-            Some(hook) => hook(name, Landing::After),
-            None => Ok(()),
-        }
+        self.hooked(MediaOp::AtomicReplace, name, || {
+            self.inner.atomic_replace(name, bytes)
+        })
     }
 
     fn truncate(&self, name: &str, len: u64) -> Result<(), Error> {
@@ -265,7 +282,7 @@ impl<M: Media> Media for ScriptedMedia<M> {
 
     fn remove(&self, name: &str) -> Result<(), Error> {
         self.plain(MediaOp::Remove)?;
-        self.inner.remove(name)
+        self.hooked(MediaOp::Remove, name, || self.inner.remove(name))
     }
 
     fn list(&self, dir: &str) -> Result<Vec<String>, Error> {

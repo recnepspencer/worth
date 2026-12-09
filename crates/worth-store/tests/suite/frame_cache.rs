@@ -1,10 +1,14 @@
 //! The sharded CLOCK frame cache: bounded probes, generations, sharing.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use worth_store::{
-    Durability, Error, PageRef, RamDisk, SharedCachePool, StorageBudgetEnvelope, CACHE_SHARDS,
+    Durability, Error, MediaOp, PageRef, RamDisk, RamMedia, SharedCachePool, StorageBudgetEnvelope,
+    Store, CACHE_SHARDS,
 };
 
-use crate::{config, home, open_ram};
+use crate::{config, home, open_ram, Landing, ScriptedMedia};
 
 /// 64 KiB of frames: 4 KiB per shard.
 fn tight() -> StorageBudgetEnvelope {
@@ -199,4 +203,41 @@ fn a_second_pin_of_a_frame_fits_an_exactly_full_pinned_budget() {
     assert_eq!(store.pages().cache_pool().stats().pinned_bytes, 1000);
     drop(second);
     assert_eq!(store.pages().cache_pool().stats().pinned_bytes, 0);
+}
+
+/// A write that fills a shard with dirty frames, then fails to write them
+/// back, leaves no slot behind: the next checkpoint and writes go on.
+#[test]
+fn a_write_whose_saturated_write_back_fails_leaves_no_slot_behind() {
+    let disk = RamDisk::new();
+    let failing = Arc::new(AtomicBool::new(false));
+    let armed = failing.clone();
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_hook(move |op, name, landing| {
+        if op == MediaOp::Write
+            && name == "pages/slots.dat"
+            && landing == Landing::Before
+            && armed.load(Ordering::SeqCst)
+        {
+            return Err(Error::Crashed);
+        }
+        Ok(())
+    });
+    let roomy_dirty = StorageBudgetEnvelope::new(64 << 10, 4 << 10, 60 << 10, 64 << 10).unwrap();
+    let (store, _) = Store::open(media, config(1).with_envelope(roomy_dirty)).unwrap();
+    let pages = store.pages();
+    failing.store(true, Ordering::SeqCst);
+    let mut written = Vec::new();
+    let refused = loop {
+        match pages.write(&[written.len() as u8; 3000], &[]) {
+            Ok(page) => written.push(page),
+            Err(error) => break error,
+        }
+        assert!(written.len() <= CACHE_SHARDS, "two frames share a shard");
+    };
+    assert!(matches!(refused, Error::Crashed), "{refused:?}");
+    failing.store(false, Ordering::SeqCst);
+    store.checkpoint(&written, store.last_lsn()).unwrap();
+    let later = pages.write(&[0xee; 3000], &[]).unwrap();
+    store.checkpoint(&[later], store.last_lsn()).unwrap();
+    assert_eq!(&*pages.read(later).unwrap(), &[0xee; 3000]);
 }

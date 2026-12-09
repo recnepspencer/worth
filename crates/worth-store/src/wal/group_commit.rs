@@ -13,52 +13,14 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use worth_id::HomeId;
 
 use crate::media::sync_full;
-use crate::wal::frame::{encode_frame, encode_segment_header, frame_len, SEGMENT_HEADER_BYTES};
-use crate::wal::segments::{retirable, Segment, WAL_DIR};
+use crate::wal::frame::{encode_frame, frame_len, SEGMENT_HEADER_BYTES};
+use crate::wal::policy::WalGroupCommitPolicy;
+use crate::wal::segments::{create_segment, retirable, Segment};
 use crate::wal::tail::{TailBatch, UnflushedWalTail};
 use crate::{
     AchievedDurability, Error, Media, StorageBudgetEnvelope, StorageRequest, StorageUsage,
     SyncStrength,
 };
-
-/// How large a cohort one leader writes before it syncs.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct WalGroupCommitPolicy {
-    max_cohort_records: usize,
-    max_cohort_bytes: usize,
-}
-
-impl Default for WalGroupCommitPolicy {
-    fn default() -> Self {
-        Self {
-            max_cohort_records: 512,
-            max_cohort_bytes: 8 << 20,
-        }
-    }
-}
-
-impl WalGroupCommitPolicy {
-    /// A policy; both limits must be at least one.
-    pub fn new(max_cohort_records: usize, max_cohort_bytes: usize) -> Result<Self, Error> {
-        if max_cohort_records == 0 || max_cohort_bytes == 0 {
-            return Err(Error::InvalidConfig {
-                reason: "cohort limits must be at least one",
-            });
-        }
-        Ok(Self {
-            max_cohort_records,
-            max_cohort_bytes,
-        })
-    }
-
-    pub fn max_cohort_records(&self) -> usize {
-        self.max_cohort_records
-    }
-
-    pub fn max_cohort_bytes(&self) -> usize {
-        self.max_cohort_bytes
-    }
-}
 
 /// How far a waiter needs its frame to have gone.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -215,9 +177,10 @@ impl WalLog {
             }
             state.leader = true;
             let round_need = need.max(std::mem::replace(&mut state.demand, Need::Written));
-            let batch = state
-                .tail
-                .take(self.policy.max_cohort_records, self.policy.max_cohort_bytes);
+            let batch = state.tail.take(
+                self.policy.max_cohort_records(),
+                self.policy.max_cohort_bytes(),
+            );
             let active = *state
                 .chain
                 .last()
@@ -328,14 +291,39 @@ impl WalLog {
         let last = self.last_lsn();
         self.drive(last, Need::Durable)?;
         let mut state = self.lock();
-        while state.leader {
-            state = self
-                .turn
-                .wait(state)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-        }
-        if state.poisoned {
-            return Err(Error::Poisoned);
+        // Commits that landed after the drive above (a round that only wrote
+        // or barrier-synced) must be durable before their segment stops being
+        // the one strict commits sync.
+        loop {
+            while state.leader {
+                state = self
+                    .turn
+                    .wait(state)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            }
+            if state.poisoned {
+                return Err(Error::Poisoned);
+            }
+            if state.durable >= state.written {
+                break;
+            }
+            state.leader = true;
+            let active = *state
+                .chain
+                .last()
+                .expect("an open log has an active segment");
+            let written = state.written;
+            drop(state);
+            let synced = sync_full(self.media.as_ref(), &active.name());
+            state = self.lock();
+            state.leader = false;
+            self.turn.notify_all();
+            if let Err(error) = synced {
+                state.poisoned = true;
+                return Err(error);
+            }
+            state.ordered = state.ordered.max(written);
+            state.durable = state.durable.max(written);
         }
         let active = *state
             .chain
@@ -377,16 +365,4 @@ impl WalLog {
         let mut state = self.lock();
         state.chain.retain(|segment| !retired.contains(segment));
     }
-}
-
-/// Writes a segment header, syncs it, and publishes the name.
-pub(crate) fn create_segment(
-    media: &dyn Media,
-    home: HomeId,
-    segment: Segment,
-) -> Result<(), Error> {
-    let name = segment.name();
-    media.append(&name, &encode_segment_header(home, segment.first_lsn))?;
-    sync_full(media, &name)?;
-    media.sync_namespace(WAL_DIR)
 }

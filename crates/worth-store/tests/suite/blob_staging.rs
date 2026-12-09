@@ -2,8 +2,10 @@
 
 use std::io::Write;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
-use worth_store::{BlobStore, Error, Media, RamDisk, RamMedia, ReclaimLimits, Store};
+use worth_store::{BlobStore, Error, LeaseId, Media, RamDisk, RamMedia, ReclaimLimits, Store};
 
 use crate::{config, open_ram, Landing, ScriptedMedia, Seed};
 
@@ -152,33 +154,124 @@ fn a_writer_whose_lease_was_aborted_cannot_commit() {
     );
 }
 
-/// A collection pass that runs the moment a commit's object record lands
-/// (before the commit returns) must treat the blob as young, not garbage.
-#[test]
-fn a_collection_pass_during_a_commit_keeps_the_committed_blob() {
+/// Runs `pass` on another thread the moment a commit is about to write its
+/// object record (or has written it), giving that thread time to run before
+/// the commit goes on; the handle is collected once the commit returns.
+fn racing_the_object_record(
+    landing: Landing,
+    pass: impl Fn() + Send + Sync + 'static,
+) -> (
+    ScriptedMedia<RamMedia>,
+    RamDisk,
+    Arc<Mutex<Option<JoinHandle<()>>>>,
+) {
     let disk = RamDisk::new();
-    let blobs: Arc<OnceLock<BlobStore>> = Arc::default();
-    let collector = blobs.clone();
-    let swept = Arc::new(Mutex::new(Vec::new()));
-    let sweeps = swept.clone();
-    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_replace_hook(move |name, landing| {
-        if landing == Landing::After
-            && name.starts_with("blobs/objects/")
-            && let Some(blobs) = collector.get()
-        {
-            let report = blobs.reclaim_within_budget(&[], ReclaimLimits::UNBOUNDED)?;
-            sweeps.lock().unwrap().push(report);
+    let racer: Arc<Mutex<Option<JoinHandle<()>>>> = Arc::default();
+    let spawned = racer.clone();
+    let pass = Arc::new(pass);
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_hook(move |_, name, at| {
+        if at == landing && name.starts_with("blobs/objects/") {
+            let pass = pass.clone();
+            *spawned.lock().unwrap() = Some(std::thread::spawn(move || pass()));
+            std::thread::sleep(Duration::from_millis(100));
         }
         Ok(())
+    });
+    (media, disk, racer)
+}
+
+/// A collection pass on another thread, started the moment a commit's
+/// object record lands (before the commit returns), treats the blob as
+/// young, not garbage.
+#[test]
+fn a_collection_pass_during_a_commit_keeps_the_committed_blob() {
+    let blobs: Arc<OnceLock<BlobStore>> = Arc::default();
+    let swept = Arc::new(Mutex::new(Vec::new()));
+    let (collector, sweeps) = (blobs.clone(), swept.clone());
+    let (media, _disk, racer) = racing_the_object_record(Landing::After, move || {
+        let report = collector
+            .get()
+            .unwrap()
+            .reclaim_within_budget(&[], ReclaimLimits::UNBOUNDED)
+            .unwrap();
+        sweeps.lock().unwrap().push(report);
     });
     let (store, _) = Store::open(media, config(1)).unwrap();
     blobs.set(store.blobs().clone()).ok().unwrap();
     let bytes = Seed::new(13).bytes(100_000);
     let blob = store.blobs().put(&bytes).unwrap();
+    racer.lock().unwrap().take().unwrap().join().unwrap();
     let swept = swept.lock().unwrap();
-    assert_eq!(swept.len(), 1, "the pass ran inside the commit");
+    assert_eq!(swept.len(), 1, "the pass ran during the commit");
     assert_eq!(swept[0].objects_removed, 0, "{:?}", swept[0]);
+    assert_eq!(swept[0].chunks_removed, 0, "{:?}", swept[0]);
     assert_eq!(store.blobs().read_all(blob).unwrap(), bytes);
+    assert!(store.blobs().verify(blob).unwrap());
+}
+
+/// An abort of the committing writer's lease, then a collection pass, on
+/// another thread just before the commit writes its object record: the
+/// commit has already claimed the lease, so the chunks stay with the blob
+/// and the abort finds no lease.
+#[test]
+fn an_abort_and_collection_pass_during_a_commit_keep_its_chunks() {
+    let blobs: Arc<OnceLock<BlobStore>> = Arc::default();
+    let lease: Arc<OnceLock<LeaseId>> = Arc::default();
+    let aborted = Arc::new(Mutex::new(None));
+    let (collector, target, outcome) = (blobs.clone(), lease.clone(), aborted.clone());
+    let (media, _disk, racer) = racing_the_object_record(Landing::Before, move || {
+        let blobs = collector.get().unwrap();
+        *outcome.lock().unwrap() = Some(blobs.abort_staged(*target.get().unwrap()));
+        blobs
+            .reclaim_within_budget(&[], ReclaimLimits::UNBOUNDED)
+            .unwrap();
+    });
+    let (store, _) = Store::open(media, config(1)).unwrap();
+    blobs.set(store.blobs().clone()).ok().unwrap();
+    let bytes = Seed::new(16).bytes(100_000);
+    let mut writer = store.blobs().writer().unwrap();
+    lease.set(writer.lease()).unwrap();
+    writer.write_all(&bytes).unwrap();
+    let blob = writer.commit().unwrap();
+    racer.lock().unwrap().take().unwrap().join().unwrap();
+    let aborted = aborted.lock().unwrap().take().unwrap();
+    assert!(
+        matches!(aborted, Err(Error::LeaseMissing { .. })),
+        "{aborted:?}"
+    );
+    assert_eq!(store.blobs().read_all(blob).unwrap(), bytes);
+    assert!(store.blobs().verify(blob).unwrap());
+}
+
+/// A lease aborted while its writer stores a chunk stays aborted: the
+/// writer refuses the chunk instead of writing the lease record back.
+#[test]
+fn a_lease_aborted_while_a_chunk_is_stored_is_not_written_back() {
+    let disk = RamDisk::new();
+    let blobs: Arc<OnceLock<BlobStore>> = Arc::default();
+    let lease: Arc<OnceLock<LeaseId>> = Arc::default();
+    let (aborter, target) = (blobs.clone(), lease.clone());
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_hook(move |_, name, landing| {
+        if landing == Landing::After
+            && name.starts_with("blobs/chunks/")
+            && let Some(lease) = target.get()
+        {
+            aborter.get().unwrap().abort_staged(*lease)?;
+        }
+        Ok(())
+    });
+    let (store, _) = Store::open(media, config(1)).unwrap();
+    blobs.set(store.blobs().clone()).ok().unwrap();
+    let mut writer = store.blobs().writer().unwrap();
+    lease.set(writer.lease()).unwrap();
+    let refused = writer.push(&Seed::new(17).bytes(64 << 10));
+    assert!(
+        matches!(refused, Err(Error::LeaseMissing { .. })),
+        "{refused:?}"
+    );
+    assert!(store.blobs().staged_leases().is_empty());
+    let listed = RamMedia::new(&disk).list("blobs/leases").unwrap();
+    assert!(listed.is_empty(), "no lease record came back: {listed:?}");
 }
 
 /// A resume that fails to read a staged chunk leaves the lease resumable

@@ -76,7 +76,10 @@ impl FsMedia {
     }
 
     /// Creates the missing parent directories of `name`, syncing each new
-    /// directory's own parent so the new directory survives a crash.
+    /// directory's own parent so the new directory survives a crash. A
+    /// directory another thread (or an earlier process) created is synced
+    /// too before it is remembered, so no artifact is published under a
+    /// directory whose own entry may not be durable yet.
     fn ensure_parent(&self, name: &str) -> io::Result<()> {
         let parent = parent_of(name);
         if Self::guard(&self.known_dirs).contains(parent) {
@@ -93,10 +96,11 @@ impl FsMedia {
                 continue;
             }
             match self.root.create_dir(&prefix) {
-                Ok(()) => self.flush_dir(&above)?,
+                Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }
+            self.flush_dir(&above)?;
             Self::guard(&self.known_dirs).insert(prefix.clone());
         }
         Ok(())
