@@ -17,6 +17,11 @@ pub const CACHE_SHARDS: usize = 16;
 /// (`StoreConfig::with_cache_pool`) and a thousand tenant homes in one process
 /// share one memory budget instead of a thousand: frames of different homes
 /// never collide, and the envelope bounds them all.
+///
+/// Each open store sharing a pool must have its own `HomeId`. Frames are
+/// keyed by home, and opening a store first drops every frame of its home
+/// (an earlier, crashed open's leftovers), so a second live handle on the
+/// same home and pool would lose its unwritten frames.
 #[derive(Clone)]
 pub struct SharedCachePool {
     inner: Arc<PoolInner>,

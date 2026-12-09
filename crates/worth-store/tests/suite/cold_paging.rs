@@ -120,7 +120,7 @@ fn checkpointed_roots_survive_reopen_and_read_back_from_the_media() {
     assert!(store.media_counters().reads >= 2);
 }
 
-/// Regression for `WORTH_DST_SEED=143 cargo test --release -p dst-court
+/// Regression for `WORTH_DST_SEED=199 cargo test --release -p dst-court
 /// relational_home_dst`: a cold page read into a shard whose slice of the
 /// cache is held by a dirty frame was refused with `CacheSaturated`, while
 /// the store sat far under its dirty budget. Residency is an optimization;
