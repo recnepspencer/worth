@@ -7,8 +7,9 @@ use std::ops::{Bound, RangeInclusive};
 use super::cell::Cell;
 use super::key::RowKey;
 use super::space::{RowChange, RowSpace};
+use crate::Error;
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct RowCandidate {
     base: RowSpace,
     writes: BTreeMap<RowKey, Option<Cell>>,
@@ -26,17 +27,17 @@ impl RowCandidate {
         &self.base
     }
 
-    pub(crate) fn get(&self, key: &RowKey) -> Option<Cell> {
+    pub(crate) fn get(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
         match self.writes.get(key) {
-            Some(written) => written.clone(),
-            None => self.base.get(key).map(|row| row.cell().clone()),
+            Some(written) => Ok(written.clone()),
+            None => Ok(self.base.get(key)?.map(|row| row.cell().clone())),
         }
     }
 
-    pub(crate) fn contains(&self, key: &RowKey) -> bool {
+    pub(crate) fn contains(&self, key: &RowKey) -> Result<bool, Error> {
         match self.writes.get(key) {
-            Some(written) => written.is_some(),
-            None => self.base.get(key).is_some(),
+            Some(written) => Ok(written.is_some()),
+            None => Ok(self.base.get(key)?.is_some()),
         }
     }
 
@@ -53,7 +54,7 @@ impl RowCandidate {
         &self,
         range: &RangeInclusive<RowKey>,
         mut each: impl FnMut(&RowKey, &Cell),
-    ) {
+    ) -> Result<(), Error> {
         let mut written = self.overlay(range).peekable();
         self.base.scan(range, |key, row| {
             while let Some((pending, cell)) = written.next_if(|(pending, _)| *pending < key) {
@@ -66,47 +67,49 @@ impl RowCandidate {
                 Some((_, None)) => {}
                 None => each(key, row.cell()),
             }
-        });
+        })?;
         for (pending, cell) in written {
             if let Some(cell) = cell {
                 each(pending, cell);
             }
         }
+        Ok(())
     }
 
     /// How many rows `range` holds: the base's O(log N) count corrected by
     /// the pending writes inside the range.
-    pub(crate) fn count(&self, range: &RangeInclusive<RowKey>) -> u64 {
-        let mut count = self.base.range_stamp(range).count;
+    pub(crate) fn count(&self, range: &RangeInclusive<RowKey>) -> Result<u64, Error> {
+        let mut count = self.base.range_stamp(range)?.count;
         for (key, cell) in self.overlay(range) {
-            match (self.base.get(key).is_some(), cell.is_some()) {
+            match (self.base.get(key)?.is_some(), cell.is_some()) {
                 (false, true) => count += 1,
                 (true, false) => count -= 1,
                 _ => {}
             }
         }
-        count
+        Ok(count)
     }
 
     /// The effective changes against the base, skipping writes that leave a
     /// row as it was.
-    pub(crate) fn changes(&self) -> Vec<RowChange> {
-        self.writes
-            .iter()
-            .filter_map(|(key, after)| {
-                let before = self.base.get(key).cloned();
-                let same = match (&before, after) {
-                    (Some(row), Some(cell)) => row.cell() == cell,
-                    (None, None) => true,
-                    _ => false,
-                };
-                (!same).then(|| RowChange {
+    pub(crate) fn changes(&self) -> Result<Vec<RowChange>, Error> {
+        let mut changes = Vec::with_capacity(self.writes.len());
+        for (key, after) in &self.writes {
+            let before = self.base.get(key)?;
+            let same = match (&before, after) {
+                (Some(row), Some(cell)) => row.cell() == cell,
+                (None, None) => true,
+                _ => false,
+            };
+            if !same {
+                changes.push(RowChange {
                     key: *key,
                     before,
                     after: after.clone(),
-                })
-            })
-            .collect()
+                });
+            }
+        }
+        Ok(changes)
     }
 
     fn overlay<'a>(

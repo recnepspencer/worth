@@ -40,7 +40,10 @@ fn dependency(check: ReadCheck) -> Dependency {
 }
 
 fn validate(reads: &ReadSet, current: &RowSpace, rewound: bool) -> Result<(), Error> {
-    let dependencies: Vec<Dependency> = reads.checks(current).map(dependency).collect();
+    let dependencies = reads
+        .checks(current)
+        .map(|check| check.map(dependency))
+        .collect::<Result<Vec<Dependency>, Error>>()?;
     match admit_commit(&dependencies, rewound) {
         Verdict::Admit => Ok(()),
         Verdict::Rewound => Err(Error::Conflict(ConflictReason::Rewound)),
@@ -76,11 +79,14 @@ fn overlaps(
         return Ok(false);
     };
     let ours = ranks(record.writes.iter().map(|write| &write.key))?;
-    let moved = now.graph.exclusive(head, seen)?;
+    let mut moved = Vec::new();
+    for node in now.graph.exclusive(head, seen)? {
+        moved.push(node.writes.load()?);
+    }
     let theirs = ranks(
         moved
             .iter()
-            .flat_map(|node| node.writes.iter().map(|write| &write.key)),
+            .flat_map(|writes| writes.iter().map(|write| &write.key)),
     )?;
     Ok(!disjoint_deltas(&ours, &theirs))
 }
@@ -105,10 +111,10 @@ pub(crate) fn admit(
     if current.movement_generation == prepared.seen.movement_generation {
         return Ok(Some((delta, prepared.snapshot)));
     }
-    let rows = &now.graph.get(current.head)?.snapshot.rows;
+    let head = now.graph.get(current.head)?;
     match validate(
         &prepared.reads,
-        rows,
+        &head.snapshot.rows,
         current.rewinds != prepared.seen.rewinds,
     ) {
         Err(Error::Conflict(ConflictReason::ReadSetChanged))

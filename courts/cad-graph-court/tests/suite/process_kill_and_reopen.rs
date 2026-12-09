@@ -133,7 +133,7 @@ fn a_spawned_child_dies_where_its_scenario_says() {
     println!("epoch={}\nincarnation={}", report.epoch, report.incarnation);
     match scenario.as_str() {
         "before-sync" => {
-            home.act(MAIN, |tx| Ok(reader(tx))).unwrap();
+            home.act(MAIN, reader).unwrap();
             tag(&home, 1);
             let gesture = home.begin_gesture(MAIN).unwrap();
             home.act(gesture, |tx| tagged(tx, 3, face_box(0, 3)))
@@ -142,7 +142,7 @@ fn a_spawned_child_dies_where_its_scenario_says() {
                 .unwrap();
         }
         "after-sync" => {
-            home.act(MAIN, |tx| Ok(reader(tx))).unwrap();
+            home.act(MAIN, reader).unwrap();
             tag(&home, 1);
             let subscription = home.subscribe(MAIN, READER).unwrap();
             subscription.on_dirty(|| std::process::abort()).unwrap();
@@ -152,7 +152,7 @@ fn a_spawned_child_dies_where_its_scenario_says() {
             let effect = home
                 .act(MAIN, |tx| {
                     tx.enqueue_effect(intent());
-                    Ok(reader(tx))
+                    reader(tx)
                 })
                 .unwrap()
                 .1
@@ -160,7 +160,7 @@ fn a_spawned_child_dies_where_its_scenario_says() {
             home.claim_effect(effect).unwrap();
         }
         "five" => {
-            home.act(MAIN, |tx| Ok(reader(tx))).unwrap();
+            home.act(MAIN, reader).unwrap();
             (1..=5).for_each(|at| tag(&home, at));
         }
         _ => {}

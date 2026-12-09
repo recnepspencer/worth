@@ -2,6 +2,7 @@
 //! content-addressed commit graph, and the structural three-way merge.
 
 mod branch_ref;
+mod commit_page;
 mod history;
 mod merge;
 mod transition;

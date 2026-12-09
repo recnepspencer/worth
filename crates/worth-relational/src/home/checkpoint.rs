@@ -1,85 +1,40 @@
-//! The checkpoint image. Tree nodes are not paged one by one: the image is
-//! the root's home rows, branch references and commit graph (each commit's
-//! logged writes, not its rows), chunked into store pages under one index
-//! page. Loading it rebuilds every head by re-applying the logged writes in
-//! commit order — the same feed the live path uses, and no producer runs.
+//! Checkpoints. `PTree::flush` persists every tree node built since the
+//! last checkpoint, bottom-up, and one manifest page records what the root
+//! holds besides trees — its incarnation and branch references — with the
+//! cold roots of its home rows and commit graph in its links. Each retained
+//! commit's page links its write log and its snapshot's row and index
+//! roots, so the store's reclamation sees exactly what a checkpoint
+//! reaches. Opening reads the manifest page and nothing else; commits the
+//! checkpoint covers are never replayed.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitId, CommitSeq, HomeId, HomeIncarnation, RecoveryEpoch, Stamp};
-use worth_store::{Lsn, PageRef, Store, MAX_PAGE_BYTES};
+use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation, Stamp};
+use worth_store::{PageRef, Store};
 use worth_value::{
     decode_column, encode_column, ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint,
-    Value, WorthBinaryValue,
+    WorthBinaryValue,
 };
 
 use super::Home;
-use crate::commit::{
-    changes_of, feed_indexes, kind_of, kind_tag, sharing_fields, sharing_of, DbRoot,
+use crate::commit::{sharing_fields, sharing_of, DbRoot};
+use crate::git::{BranchRef, CommitGraph, DurabilityPolicy};
+use crate::pages::{
+    put_tree, read_body, take_tree, transplant, write_body, Incoming, Outgoing, Pages, TreeWire,
 };
-use crate::git::{BranchRef, CommitGraph, CommitNode, DurabilityPolicy, Snapshot};
-use crate::indexes::IndexSet;
-use crate::rows::{branch_stamp, cell, LoggedWrite, RowKey, RowSpace, RowVersion};
-use crate::schema::Schema;
+use crate::rows::RowSpace;
 use crate::Error;
 
-const FAN_OUT: usize = 256;
-
-/// One commit as the image stores it: its logged writes, not its rows.
-struct ImageCommit {
-    id: CommitId,
-    header: ((u64, u64), (u64, (u64, u64))),
-    parents: Vec<CommitId>,
-    kind: u8,
-    writes: Vec<LoggedWrite>,
-    effects: Vec<u64>,
-}
-
-struct Image {
+/// What a checkpoint's manifest page holds; the tree roots' pages are its
+/// links, in field order.
+struct Manifest {
     incarnation: u64,
     next_branch: u64,
-    home: Vec<(RowKey, ((u32, u64), Vec<Value>))>,
     branches: Vec<BranchRef>,
-    commits: Vec<ImageCommit>,
-}
-
-impl Image {
-    fn of(root: &DbRoot) -> Self {
-        let mut nodes: Vec<&Arc<CommitNode>> = root.graph.nodes().collect();
-        nodes.sort_by_key(|node| node.ordinal);
-        Self {
-            incarnation: root.incarnation.get(),
-            next_branch: root.next_branch,
-            home: root
-                .home_rows
-                .iter()
-                .map(|(key, row)| {
-                    (
-                        *key,
-                        (
-                            (row.stamp().epoch().get(), row.stamp().seq().get()),
-                            row.cell().to_vec(),
-                        ),
-                    )
-                })
-                .collect(),
-            branches: root.branches.values().copied().collect(),
-            commits: nodes
-                .into_iter()
-                .map(|node| ImageCommit {
-                    id: node.id,
-                    header: (
-                        (node.ordinal, node.generation),
-                        (node.branch.get(), (node.clock, node.undo_group)),
-                    ),
-                    parents: node.parents.clone(),
-                    kind: kind_tag(node.kind),
-                    writes: node.writes.to_vec(),
-                    effects: node.effects.clone(),
-                })
-                .collect(),
-        }
-    }
+    home_rows: TreeWire<(u64, Option<Stamp>)>,
+    commit_ids: TreeWire<u64>,
+    commits: TreeWire<u64>,
 }
 
 fn put_reference(out: &mut ColumnWriter, reference: &BranchRef) -> Result<(), ValueError> {
@@ -135,38 +90,28 @@ fn corrupt(what: &'static str) -> ValueError {
     ValueError::OutOfRange { what }
 }
 
-impl WorthBinaryValue for Image {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.image", 1);
-    const MIN_WIRE_BYTES: usize = 1;
+impl WorthBinaryValue for Manifest {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 1)
+        .field("incarnation", u64::FINGERPRINT)
+        .field("next_branch", u64::FINGERPRINT)
+        .field("home_rows", TreeWire::<(u64, Option<Stamp>)>::FINGERPRINT)
+        .field("commit_ids", TreeWire::<u64>::FINGERPRINT)
+        .field("commits", TreeWire::<u64>::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 8 + 8 + 8 + 3;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
         out.write(&(self.incarnation, self.next_branch))?;
-        out.write(&self.home)?;
         out.write(&(self.branches.len() as u64))?;
         for reference in &self.branches {
             put_reference(out, reference)?;
         }
-        out.write(&(self.commits.len() as u64))?;
-        for commit in &self.commits {
-            out.write(&commit.id.to_bytes())?;
-            out.write(&commit.header)?;
-            out.write(
-                &commit
-                    .parents
-                    .iter()
-                    .map(|parent| parent.to_bytes())
-                    .collect::<Vec<_>>(),
-            )?;
-            out.write(&commit.kind)?;
-            out.write(&commit.writes)?;
-            out.write(&commit.effects)?;
-        }
-        Ok(())
+        out.write(&self.home_rows)?;
+        out.write(&self.commit_ids)?;
+        out.write(&self.commits)
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
         let (incarnation, next_branch) = input.read()?;
-        let home = input.read()?;
         let mut branches = Vec::new();
         for _ in 0..input.read::<u64>()? {
             branches.push(
@@ -174,151 +119,96 @@ impl WorthBinaryValue for Image {
                     .map_err(|_| corrupt("branch reference"))?,
             );
         }
-        let mut commits = Vec::new();
-        for _ in 0..input.read::<u64>()? {
-            commits.push(ImageCommit {
-                id: CommitId::from_bytes(input.read()?),
-                header: input.read()?,
-                parents: input
-                    .read::<Vec<[u8; 32]>>()?
-                    .into_iter()
-                    .map(CommitId::from_bytes)
-                    .collect(),
-                kind: input.read()?,
-                writes: input.read()?,
-                effects: input.read()?,
-            });
-        }
         Ok(Self {
             incarnation,
             next_branch,
-            home,
             branches,
-            commits,
+            home_rows: input.read()?,
+            commit_ids: input.read()?,
+            commits: input.read()?,
         })
     }
 }
 
-fn load_root(schema: &Schema, home: HomeId, image: Image) -> Result<DbRoot, Error> {
-    let mut home_rows = RowSpace::default();
-    home_rows.restore(image.home.into_iter().map(|(key, ((epoch, seq), fields))| {
-        (
-            key,
-            RowVersion::new(
-                Stamp::new(RecoveryEpoch::new(epoch), CommitSeq::new(seq)),
-                cell(fields),
-            ),
-        )
-    }));
-    let branches = image
-        .branches
-        .into_iter()
-        .map(|reference| (reference.id, reference))
-        .collect();
-    let mut graph = CommitGraph::default();
-    for commit in image.commits {
-        let ((ordinal, generation), (branch, (clock, undo_group))) = commit.header;
-        let snapshot = match commit.parents.first() {
-            None => Snapshot {
-                rows: RowSpace::default(),
-                indexes: IndexSet::new(schema)?,
-            },
-            Some(parent) => {
-                let base = graph.get(*parent)?.snapshot.clone();
-                let changes = changes_of(&base.rows, &commit.writes);
-                let mut rows = base.rows.clone();
-                rows.apply(&changes, branch_stamp(clock));
-                let indexes = feed_indexes(schema, base.indexes, (&base.rows, &rows), &changes)?;
-                Snapshot { rows, indexes }
-            }
+/// Persists every resident node `root` reaches and answers its manifest
+/// body and links. Every flushed tree belongs to `root`, which the caller
+/// holds for the whole pass.
+fn flush(root: &DbRoot) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
+    root.pages.flushing(|| {
+        let mut out = Outgoing::new(&root.pages);
+        let manifest = Manifest {
+            incarnation: root.incarnation.get(),
+            next_branch: root.next_branch,
+            branches: root.branches.values().copied().collect(),
+            home_rows: put_tree(root.home_rows.tree(), &mut out)?,
+            commit_ids: put_tree(&root.graph.by_id, &mut out)?,
+            commits: put_tree(&root.graph.by_ordinal, &mut out)?,
         };
-        graph.insert(CommitNode {
-            id: commit.id,
-            ordinal,
-            parents: commit.parents,
-            generation,
-            branch: BranchId::new(branch),
-            clock,
-            kind: kind_of(commit.kind)?,
-            undo_group,
-            writes: Arc::from(commit.writes),
-            effects: commit.effects,
-            snapshot,
-        });
-    }
-    let incarnation = HomeIncarnation::new(image.incarnation);
-    Ok(DbRoot {
-        home,
-        home_rows,
-        branches,
-        graph,
-        incarnation,
-        next_branch: image.next_branch,
+        Ok((encode_column(&manifest)?.into_vec(), out.into_links()))
     })
 }
 
-/// Writes `bytes` as leaf pages under index pages; answers the top page.
-fn write_pages(store: &Store, bytes: &[u8]) -> Result<PageRef, Error> {
-    let pages = store.pages();
-    let mut level: Vec<PageRef> = Vec::new();
-    for chunk in bytes.chunks(MAX_PAGE_BYTES) {
-        level.push(pages.write(chunk, &[])?);
-    }
-    let length = (bytes.len() as u64).to_le_bytes();
-    loop {
-        let parents: Result<Vec<PageRef>, Error> = level
-            .chunks(FAN_OUT)
-            .map(|group| Ok(pages.write(&length, group)?))
-            .collect();
-        level = parents?;
-        if level.len() <= 1 {
-            return level
-                .pop()
-                .map_or_else(|| Ok(pages.write(&length, &[])?), Ok);
-        }
-    }
+/// The trees a manifest page records, opened on their cold roots, with a
+/// pin that keeps the page and all it reaches alive while they are held.
+struct Opened {
+    manifest: Manifest,
+    home_rows: RowSpace,
+    graph: CommitGraph,
+    pin: Arc<worth_store::RootPin>,
 }
 
-fn read_pages(store: &Store, top: PageRef) -> Result<Vec<u8>, Error> {
-    let pages = store.pages();
-    let mut level = vec![top];
-    let mut bytes = Vec::new();
-    while let Some(page) = level.pop() {
-        let children = pages.children(page)?;
-        if children.is_empty() {
-            bytes.extend_from_slice(&pages.read(page)?);
-        } else {
-            level.extend(children.into_iter().rev());
-        }
-    }
-    Ok(bytes)
+fn open_manifest(store: &Store, pages: &Pages, top: PageRef) -> Result<Opened, Error> {
+    let (body, links) = read_body(store.pages(), top)?;
+    let mut manifest: Manifest = decode_column(&body)?;
+    let mut incoming = Incoming::new(pages, links);
+    let home_rows = RowSpace::from_tree(take_tree(manifest.home_rows.take(), &mut incoming)?);
+    let graph = CommitGraph {
+        by_id: take_tree(manifest.commit_ids.take(), &mut incoming)?,
+        by_ordinal: take_tree(manifest.commits.take(), &mut incoming)?,
+    };
+    incoming.finish()?;
+    Ok(Opened {
+        manifest,
+        home_rows,
+        graph,
+        pin: Arc::new(store.pages().pin_root(top)?),
+    })
 }
 
 /// The root a store's checkpoint holds, or `None` when it has none.
 pub(crate) fn load(
     store: &Store,
-    schema: &Schema,
+    pages: &Pages,
+    home: HomeId,
     roots: &[PageRef],
 ) -> Result<Option<DbRoot>, Error> {
     let Some(top) = roots.first() else {
         return Ok(None);
     };
-    let pages = store.pages();
-    let length = u64::from_le_bytes(
-        pages.read(*top)?[..8]
-            .try_into()
-            .map_err(|_| Error::Corrupt("image index page"))?,
-    );
-    let bytes = read_pages(store, *top)?;
-    if bytes.len() as u64 != length {
-        return Err(Error::Corrupt("image length"));
-    }
-    load_root(schema, store.home(), decode_column::<Image>(&bytes)?).map(Some)
+    let opened = open_manifest(store, pages, *top)?;
+    Ok(Some(DbRoot {
+        home,
+        home_rows: opened.home_rows,
+        branches: opened
+            .manifest
+            .branches
+            .into_iter()
+            .map(|reference| (reference.id, reference))
+            .collect(),
+        graph: opened.graph,
+        incarnation: HomeIncarnation::new(opened.manifest.incarnation),
+        next_branch: opened.manifest.next_branch,
+        pages: pages.clone(),
+        pin: Some(opened.pin),
+    }))
 }
 
-/// Seeds a fresh store on `media` with `root` as its checkpoint.
+/// Seeds a fresh store on `media` with `root` as its checkpoint: `root` is
+/// flushed into its own store and every page it reaches is copied across.
+/// The caller holds the writer lock of `root`'s home, so no checkpoint
+/// reclaims a page while it is copied.
 pub(crate) fn seed(
-    media: std::sync::Arc<dyn worth_store::Media>,
+    media: Arc<dyn worth_store::Media>,
     config: &super::HomeConfig,
     root: &DbRoot,
 ) -> Result<(), Error> {
@@ -326,22 +216,53 @@ pub(crate) fn seed(
     if !recovery.records().is_empty() || !recovery.roots().is_empty() {
         return Err(Error::Schema("an environment fork needs empty media"));
     }
-    let top = write_pages(&store, &encode_column(&Image::of(root))?.into_vec())?;
+    let (body, links) = flush(root)?;
+    let mut copied = BTreeMap::new();
+    let links = links
+        .into_iter()
+        .map(|link| transplant(root.pages.store(), store.pages(), link, &mut copied))
+        .collect::<Result<Vec<_>, Error>>()?;
+    let top = write_body(store.pages(), &body, &links)?;
     store.checkpoint(&[top], store.last_lsn())?;
     Ok(())
 }
 
 impl Home {
-    /// Writes the current root as the store's checkpoint and retires the
-    /// WAL it covers. Holds the writer lock so the image is exactly the
-    /// records through its LSN.
+    /// Persists the current root and publishes it as the store's checkpoint,
+    /// retiring the WAL it covers; answers the LSN it covers.
+    ///
+    /// Holds the writer lock, so the checkpoint is exactly the records
+    /// through its LSN. The root that replaces the current one holds only
+    /// store handles: what was built in memory is persisted and released,
+    /// and from then on the store's frame cache alone decides what stays
+    /// resident.
     pub fn checkpoint(&self) -> Result<u64, Error> {
-        let writer = self.writer()?;
-        let lsn = self.shared.store.last_lsn();
-        let bytes = encode_column(&Image::of(&writer.root))?.into_vec();
-        let top = write_pages(&self.shared.store, &bytes)?;
-        self.shared.store.checkpoint(&[top], Lsn::new(lsn.get()))?;
-        drop(writer);
+        let mut writer = self.writer()?;
+        let store = &self.shared.store;
+        let lsn = store.last_lsn();
+        let (body, links) = flush(&writer.root)?;
+        let top = write_body(store.pages(), &body, &links)?;
+        store.checkpoint(&[top], lsn)?;
+        let opened = open_manifest(store, &writer.root.pages, top)?;
+        let cold = Arc::new(DbRoot {
+            home_rows: opened.home_rows,
+            graph: opened.graph,
+            pin: Some(opened.pin),
+            ..(*writer.root).clone()
+        });
+        writer.root = cold.clone();
+        if let Ok(mut published) = self.shared.published.write()
+            && published.1 <= lsn.get()
+        {
+            *published = (cold, lsn.get());
+        }
         Ok(lsn.get())
+    }
+
+    /// Tree nodes this home has loaded from its store's pages since it
+    /// opened. A root a checkpoint left cold loads each node a read
+    /// reaches; a resident root loads none.
+    pub fn tree_loads(&self) -> Result<u64, Error> {
+        Ok(self.root()?.pages.loads())
     }
 }

@@ -42,6 +42,7 @@ impl ReadView {
         while let Some(commit) = node.filter(|_| found.len() < limit) {
             if commit
                 .writes
+                .load()?
                 .binary_search_by(|write| write.key.cmp(&key))
                 .is_ok()
             {
@@ -50,7 +51,7 @@ impl ReadView {
             node = commit
                 .parents
                 .first()
-                .map(|parent| self.root.commit(*parent).cloned())
+                .map(|parent| self.root.commit(*parent))
                 .transpose()?;
         }
         Ok(found)
@@ -59,28 +60,33 @@ impl ReadView {
     /// The visible aspect rows that differ from commit `from` to this view's
     /// commit.
     pub fn diff_from(&self, from: CommitId) -> Result<Vec<RowDiff>, Error> {
-        let old = &self.root.commit(from)?.snapshot.rows;
+        let from_node = self.root.commit(from)?;
+        let old = &from_node.snapshot.rows;
         let new = self.rows();
         let mut keys = BTreeSet::new();
         for (head, below) in [(self.selected.id, from), (from, self.selected.id)] {
             for node in self.root.graph.exclusive(head, below)? {
                 keys.extend(
-                    node.writes.iter().map(|write| write.key).filter(|key| {
-                        key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE
-                    }),
+                    node.writes
+                        .load()?
+                        .iter()
+                        .map(|write| write.key)
+                        .filter(|key| {
+                            key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE
+                        }),
                 );
             }
         }
         let placement = |rows: &RowSpace, entity| {
-            rows.get(&directory_key(entity))
+            rows.get(&directory_key(entity))?
                 .map(|row| Placement::decode(row.cell()))
                 .transpose()
         };
         let mut diffs = Vec::new();
         self.disclose(|disclosure| {
             for key in keys {
-                let (before, after) = (old.get(&key), new.get(&key));
-                if before.map(|row| row.cell()) == after.map(|row| row.cell()) {
+                let (before, after) = (old.get(&key)?, new.get(&key)?);
+                if before.as_ref().map(|row| row.cell()) == after.as_ref().map(|row| row.cell()) {
                     continue;
                 }
                 let entity = key.entity();

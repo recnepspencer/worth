@@ -31,7 +31,7 @@ pub struct DriveReport {
 fn record(root: &DbRoot, id: u64) -> Result<EffectRecord, Error> {
     let row = root
         .home_rows
-        .get(&effect_key(id))
+        .get(&effect_key(id))?
         .ok_or(Error::UnknownEffect(id))?;
     EffectRecord::decode(row.cell())
 }
@@ -56,7 +56,7 @@ impl Home {
                 Ok(record) => records.push(record),
                 Err(error) => failed = Some(error),
             }
-        });
+        })?;
         failed.map_or(Ok(records), Err)
     }
 
@@ -156,26 +156,33 @@ impl Home {
         media: Arc<dyn Media>,
         config: HomeConfig,
     ) -> Result<(Home, OpenReport), Error> {
-        let mut root = (*self.root()?).clone();
+        // The writer lock keeps a checkpoint from reclaiming pages while
+        // the fork copies them.
+        let writer = self.writer()?;
+        let mut root = (*writer.root).clone();
         let mut changes = Vec::new();
+        let mut undecodable = Ok(());
         root.home_rows.scan(&ledger_range(), |key, row| {
-            if let Ok(record) = EffectRecord::decode(row.cell()) {
-                changes.push(crate::rows::RowChange {
+            match EffectRecord::decode(row.cell()) {
+                Ok(record) => changes.push(crate::rows::RowChange {
                     key: *key,
                     before: Some(row.clone()),
                     after: Some(inherit(record).cell()),
-                });
+                }),
+                Err(error) => undecodable = Err(error),
             }
-        });
+        })?;
+        undecodable?;
         let stamp = root
             .home_rows
-            .iter()
-            .map(|(_, row)| row.stamp())
-            .max()
+            .tree()
+            .summary()
+            .max_stamp()
             .unwrap_or(worth_id::Stamp::ZERO);
-        root.home_rows.apply(&changes, stamp);
+        root.home_rows.apply(&changes, stamp)?;
         root.home = config.home;
         seed(media.clone(), &config, &root)?;
+        drop(writer);
         Home::open_shared(media, self.shared.schema.clone(), config)
     }
 }

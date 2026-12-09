@@ -37,6 +37,7 @@ mod home;
 mod indexes;
 mod kernel;
 mod naming;
+mod pages;
 mod rows;
 mod schema;
 mod time;
@@ -58,6 +59,7 @@ pub use home::{
 };
 pub use indexes::Arena;
 pub use naming::{Lineage, LineageOp, NameInput, NamingBatch};
+pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::RESERVED_CLUSTERS;
 pub use schema::{
     AspectDecl, AspectMerge, DeleteRule, DerivedDecl, DerivedOutput, IndexDecl, InvariantDecl,

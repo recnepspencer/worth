@@ -8,6 +8,7 @@ mod history;
 mod query;
 mod reveal;
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef, RowShape};
@@ -21,6 +22,8 @@ use crate::schema::Schema;
 use crate::Error;
 
 pub use history::RowDiff;
+
+type ViewFacts<'a> = Facts<'a, RowSpace, RowSpace>;
 pub use query::Select;
 pub use reveal::RevealRequest;
 
@@ -33,6 +36,8 @@ pub struct ReadView {
     pub(crate) selected: Arc<CommitNode>,
     pub(crate) head: Arc<CommitNode>,
     pub(crate) audience: Audience,
+    /// Rows this view and its clones have projected through disclosure.
+    projected: Arc<AtomicU64>,
 }
 
 impl ReadView {
@@ -55,7 +60,19 @@ impl ReadView {
             selected,
             head,
             audience,
+            projected: Arc::default(),
         })
+    }
+
+    /// How many rows queries on this view (and its clones) have projected
+    /// through disclosure. An indexed probe that narrows projects only its
+    /// candidates; one that falls back projects every row of the aspect.
+    pub fn rows_projected(&self) -> u64 {
+        self.projected.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn note_projected(&self, rows: usize) {
+        self.projected.fetch_add(rows as u64, Ordering::Relaxed);
     }
 
     pub fn branch(&self) -> BranchId {
@@ -81,22 +98,28 @@ impl ReadView {
         &self,
         read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
+        let selected = Facts::new(&self.root.home_rows, &self.selected.snapshot.rows);
+        let head = Facts::new(&self.root.home_rows, &self.head.snapshot.rows);
+        let read = self.disclosed_by(&selected, &head, read);
+        selected.settle()?;
+        head.settle()?;
+        read
+    }
+
+    fn disclosed_by<R>(
+        &self,
+        selected: &ViewFacts<'_>,
+        head: &ViewFacts<'_>,
+        read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         let policy = self.schema.policy();
-        let selected = Facts {
-            home: &self.root.home_rows,
-            branch: &self.selected.snapshot.rows,
-        };
-        let head = Facts {
-            home: &self.root.home_rows,
-            branch: &self.head.snapshot.rows,
-        };
-        let selected_access = Authorizer::new(&selected, policy).access(self.audience)?;
+        let selected_access = Authorizer::new(selected, policy).access(self.audience)?;
         let disclosure = if self.selected.id == self.head.id {
             Disclosure::at_head(selected_access)
         } else {
             Disclosure::fenced(
                 selected_access,
-                Authorizer::new(&head, policy).access(self.audience)?,
+                Authorizer::new(head, policy).access(self.audience)?,
             )?
         };
         read(&disclosure)
@@ -104,7 +127,7 @@ impl ReadView {
 
     pub(crate) fn placement(&self, entity: EntityId) -> Result<Option<Placement>, Error> {
         self.rows()
-            .get(&directory_key(entity))
+            .get(&directory_key(entity))?
             .map(|row| Placement::decode(row.cell()))
             .transpose()
     }
@@ -136,7 +159,7 @@ impl ReadView {
         let Some(placement) = self.placement(entity)? else {
             return Ok(None);
         };
-        let Some(row) = self.rows().get(&aspect_key(placement, entity, aspect)) else {
+        let Some(row) = self.rows().get(&aspect_key(placement, entity, aspect))? else {
             return Ok(None);
         };
         let shape = self.shape(aspect)?;

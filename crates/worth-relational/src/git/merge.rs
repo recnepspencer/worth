@@ -132,8 +132,10 @@ pub(crate) fn merge_rows(
 ) -> Result<MergeOutcome, Error> {
     let mut outcome = MergeOutcome::default();
     for key in keys {
-        let read = |rows: &RowSpace| rows.get(key).map(|row| row.cell().clone());
-        let (base, target, source) = (read(sides.base), read(sides.target), read(sides.source));
+        let read = |rows: &RowSpace| -> Result<_, Error> {
+            Ok(rows.get(key)?.map(|row| row.cell().clone()))
+        };
+        let (base, target, source) = (read(sides.base)?, read(sides.target)?, read(sides.source)?);
         if target == source || base == source {
             continue;
         }

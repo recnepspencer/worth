@@ -153,13 +153,13 @@ pub(crate) fn admit(
 ) -> EntityId {
     let grant = EntityId::new(TableId::new(91), who.slot() * 16 + scope.get(), 0);
     home.act(MAIN, |tx| {
-        tx.set_principal(who, true);
+        tx.set_principal(who, true)?;
         tx.grant(&Grant::allow(
             grant,
             who,
             Rights::of(abilities),
             GrantTarget::Scope(scope),
-        ));
+        ))?;
         Ok(())
     })
     .expect("grants");

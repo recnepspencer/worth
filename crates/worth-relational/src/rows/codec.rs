@@ -1,11 +1,12 @@
-//! Canonical column encodings of keys and row writes, for the WAL and the
-//! checkpoint image.
+//! Canonical column encodings of keys, row versions and row writes, for the
+//! WAL and for tree pages.
 
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::{EntityId, SchemaAspectId, Stamp};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
-use super::cell::{cell, Cell};
+use super::cell::{cell, Cell, RowVersion};
 use super::key::{RowKey, Scope};
+use crate::pages::{Incoming, Outgoing, PageCodec};
 
 impl WorthBinaryValue for RowKey {
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.row_key", 1)
@@ -83,5 +84,41 @@ impl WorthBinaryValue for LoggedWrite {
             None
         };
         Ok(Self { key, after })
+    }
+}
+
+impl PageCodec for RowKey {
+    type Wire = RowKey;
+
+    fn wire(&self, _: &mut Outgoing<'_>) -> Result<RowKey, crate::Error> {
+        Ok(*self)
+    }
+
+    fn unwire(wire: RowKey, _: &mut Incoming<'_>) -> Result<Self, crate::Error> {
+        Ok(wire)
+    }
+}
+
+impl PageCodec for RowVersion {
+    type Wire = (Stamp, Vec<Value>);
+
+    fn wire(&self, _: &mut Outgoing<'_>) -> Result<Self::Wire, crate::Error> {
+        Ok((self.stamp(), self.cell().to_vec()))
+    }
+
+    fn unwire((stamp, fields): Self::Wire, _: &mut Incoming<'_>) -> Result<Self, crate::Error> {
+        Ok(Self::new(stamp, cell(fields)))
+    }
+}
+
+impl PageCodec for Vec<LoggedWrite> {
+    type Wire = Vec<LoggedWrite>;
+
+    fn wire(&self, _: &mut Outgoing<'_>) -> Result<Self::Wire, crate::Error> {
+        Ok(self.clone())
+    }
+
+    fn unwire(wire: Self::Wire, _: &mut Incoming<'_>) -> Result<Self, crate::Error> {
+        Ok(wire)
     }
 }

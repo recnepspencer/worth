@@ -61,7 +61,7 @@ pub(crate) fn reclaim(
             continue;
         }
         if let Some(value) = old {
-            draft.delete(claim_key(rule, decl, scope, value)?.with_item(entity));
+            draft.delete(claim_key(rule, decl, scope, value)?.with_item(entity))?;
         }
         if let Some(value) = new {
             let key = claim_key(rule, decl, scope, value)?;
@@ -70,7 +70,7 @@ pub(crate) fn reclaim(
                 taken |= claim.item() != entity
                     && held.get(1) == Some(value)
                     && held.first() == Some(&Value::UInt(scope));
-            });
+            })?;
             if taken {
                 return Err(Error::Law {
                     law: GraphLaw::Uniqueness,
@@ -80,7 +80,7 @@ pub(crate) fn reclaim(
             draft.put(
                 key.with_item(entity),
                 cell(vec![Value::UInt(scope), value.clone()]),
-            );
+            )?;
         }
     }
     Ok(())

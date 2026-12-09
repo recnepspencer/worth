@@ -12,6 +12,7 @@ use super::candidate::RowCandidate;
 use super::cell::Cell;
 use super::key::RowKey;
 use super::space::{RangeStamp, RowChange, RowSpace};
+use crate::Error;
 
 /// What a draft depended on.
 #[derive(Clone, Debug, Default)]
@@ -38,23 +39,24 @@ impl ReadSet {
     pub(crate) fn checks<'a>(
         &'a self,
         current: &'a RowSpace,
-    ) -> impl Iterator<Item = ReadCheck> + 'a {
-        let points = self.points.iter().map(|(key, seen)| ReadCheck::Point {
-            seen: *seen,
-            now: current.get(key).map(|row| row.stamp()),
-        });
-        let ranges = self
-            .ranges
-            .iter()
-            .map(|((low, high), seen)| ReadCheck::Range {
+    ) -> impl Iterator<Item = Result<ReadCheck, Error>> + 'a {
+        let points = self.points.iter().map(|(key, seen)| {
+            Ok(ReadCheck::Point {
                 seen: *seen,
-                now: current.range_stamp(&(*low..=*high)),
-            });
+                now: current.get(key)?.map(|row| row.stamp()),
+            })
+        });
+        let ranges = self.ranges.iter().map(|((low, high), seen)| {
+            Ok(ReadCheck::Range {
+                seen: *seen,
+                now: current.range_stamp(&(*low..=*high))?,
+            })
+        });
         points.chain(ranges)
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct Draft {
     candidate: RowCandidate,
     reads: ReadSet,
@@ -68,13 +70,13 @@ impl Draft {
         }
     }
 
-    pub(crate) fn get(&mut self, key: &RowKey) -> Option<Cell> {
-        self.note_point(key);
+    pub(crate) fn get(&mut self, key: &RowKey) -> Result<Option<Cell>, Error> {
+        self.note_point(key)?;
         self.candidate.get(key)
     }
 
-    pub(crate) fn contains(&mut self, key: &RowKey) -> bool {
-        self.note_point(key);
+    pub(crate) fn contains(&mut self, key: &RowKey) -> Result<bool, Error> {
+        self.note_point(key)?;
         self.candidate.contains(key)
     }
 
@@ -82,35 +84,37 @@ impl Draft {
         &mut self,
         range: &RangeInclusive<RowKey>,
         each: impl FnMut(&RowKey, &Cell),
-    ) {
-        self.note_range(range);
-        self.candidate.scan(range, each);
+    ) -> Result<(), Error> {
+        self.note_range(range)?;
+        self.candidate.scan(range, each)
     }
 
-    pub(crate) fn count(&mut self, range: &RangeInclusive<RowKey>) -> u64 {
-        self.note_range(range);
+    pub(crate) fn count(&mut self, range: &RangeInclusive<RowKey>) -> Result<u64, Error> {
+        self.note_range(range)?;
         self.candidate.count(range)
     }
 
     /// Writes `cell` at `key`. A write depends on the version it replaces,
     /// so two commits writing one row never both land on a stale base.
-    pub(crate) fn put(&mut self, key: RowKey, cell: Cell) {
-        self.note_point(&key);
+    pub(crate) fn put(&mut self, key: RowKey, cell: Cell) -> Result<(), Error> {
+        self.note_point(&key)?;
         self.candidate.put(key, cell);
+        Ok(())
     }
 
-    pub(crate) fn delete(&mut self, key: RowKey) {
-        self.note_point(&key);
+    pub(crate) fn delete(&mut self, key: RowKey) -> Result<(), Error> {
+        self.note_point(&key)?;
         self.candidate.delete(key);
+        Ok(())
     }
 
     /// The fields at `key` without recording a dependency: for maintenance
     /// whose outcome the fence re-derives (index feeding).
-    pub(crate) fn peek(&self, key: &RowKey) -> Option<Cell> {
+    pub(crate) fn peek(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
         self.candidate.get(key)
     }
 
-    pub(crate) fn changes(&self) -> Vec<RowChange> {
+    pub(crate) fn changes(&self) -> Result<Vec<RowChange>, Error> {
         self.candidate.changes()
     }
 
@@ -122,19 +126,20 @@ impl Draft {
         self.candidate.base()
     }
 
-    fn note_point(&mut self, key: &RowKey) {
-        let base = &self.candidate;
-        self.reads
-            .points
-            .entry(*key)
-            .or_insert_with(|| base.base().get(key).map(|row| row.stamp()));
+    fn note_point(&mut self, key: &RowKey) -> Result<(), Error> {
+        if !self.reads.points.contains_key(key) {
+            let seen = self.candidate.base().get(key)?.map(|row| row.stamp());
+            self.reads.points.insert(*key, seen);
+        }
+        Ok(())
     }
 
-    fn note_range(&mut self, range: &RangeInclusive<RowKey>) {
-        let base = &self.candidate;
-        self.reads
-            .ranges
-            .entry((*range.start(), *range.end()))
-            .or_insert_with(|| base.base().range_stamp(range));
+    fn note_range(&mut self, range: &RangeInclusive<RowKey>) -> Result<(), Error> {
+        let bounds = (*range.start(), *range.end());
+        if !self.reads.ranges.contains_key(&bounds) {
+            let seen = self.candidate.base().range_stamp(range)?;
+            self.reads.ranges.insert(bounds, seen);
+        }
+        Ok(())
     }
 }

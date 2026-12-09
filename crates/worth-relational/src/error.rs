@@ -42,8 +42,9 @@ pub enum Error {
     Merge(worth_merge::Error),
     Signal(worth_signal::Error),
     Authz(worth_authz::Error),
-    /// The storage engine refused; the text is the store's diagnosis.
-    Store(String),
+    /// The storage engine refused, including a page that failed its
+    /// integrity check while a tree loaded it.
+    Store(worth_store::Error),
     UnknownBranch(BranchId),
     UnknownCommit(CommitId),
     UnknownTable(TableId),
@@ -203,10 +204,5 @@ from_dependency!(
     worth_merge::Error => Merge,
     worth_signal::Error => Signal,
     worth_authz::Error => Authz,
+    worth_store::Error => Store,
 );
-
-impl From<worth_store::Error> for Error {
-    fn from(error: worth_store::Error) -> Self {
-        Self::Store(error.to_string())
-    }
-}

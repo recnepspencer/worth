@@ -213,10 +213,10 @@ impl Home {
     ) -> Result<Option<(R, Receipt)>, Error> {
         let mut tx = self.begin(branch)?;
         let receipt = receipt_key(key);
-        if tx.rows.get(&receipt).is_some() {
+        if tx.rows.get(&receipt)?.is_some() {
             return Ok(None);
         }
-        tx.rows.put(receipt, crate::rows::cell(Vec::new()));
+        tx.rows.put(receipt, crate::rows::cell(Vec::new()))?;
         let answer = action(&mut tx)?;
         Ok(Some((answer, self.commit(tx).into_result()?)))
     }

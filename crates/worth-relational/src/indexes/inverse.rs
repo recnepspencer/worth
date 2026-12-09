@@ -1,7 +1,8 @@
 //! The inverse predicate tree: registered value ranges, stabbed by a
-//! written value to find exactly the predicates it can affect.
+//! written value to find exactly the predicates it can affect. It lives
+//! with the process's live queries, on the heap.
 
-use worth_ptree::{HeapNodeStore, IntervalIndex};
+use worth_ptree::{HeapNodeStore, Interval, IntervalIndex};
 
 use crate::Error;
 
@@ -16,17 +17,20 @@ impl Default for InversePredicates {
 
 impl InversePredicates {
     pub(crate) fn register(&mut self, predicate: u64, low: i64, high: i64) -> Result<(), Error> {
-        Ok(self.0.insert(predicate, low, high)?)
+        let Ok(index) = self.0.insert(predicate, Interval::new(low, high)?);
+        self.0 = index;
+        Ok(())
     }
 
     pub(crate) fn unregister(&mut self, predicate: u64, low: i64) {
-        self.0.remove(predicate, low);
+        let Ok(index) = self.0.remove(predicate, low);
+        self.0 = index;
     }
 
     /// The predicates whose range holds `value`, ascending.
     pub(crate) fn stab(&self, value: i64) -> Vec<u64> {
         let mut hit = Vec::new();
-        self.0.stab(&value, |predicate, _, _| hit.push(*predicate));
+        let Ok(_) = self.0.stab(&value, |predicate, _, _| hit.push(*predicate));
         hit.sort_unstable();
         hit
     }

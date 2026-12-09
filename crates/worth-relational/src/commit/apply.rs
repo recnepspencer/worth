@@ -2,8 +2,6 @@
 //! both come through here, so what is published live is exactly what a
 //! reopen rebuilds.
 
-use std::sync::Arc;
-
 use worth_id::{BranchId, CommitId, HomeIncarnation, Stamp};
 
 use super::feed::feed_indexes;
@@ -11,6 +9,7 @@ use super::record::{Advance, CommitRecord, Move, RootDelta};
 use super::root::{DbRoot, MAIN};
 use crate::effects::{effect_key, EffectIntent, EffectRecord, EffectState};
 use crate::git::{commit_id, transition, BranchRef, CommitNode, Movement, Snapshot};
+use crate::pages::Spilled;
 use crate::rows::{branch_stamp, LoggedWrite, RowChange, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
@@ -34,13 +33,15 @@ pub(crate) struct Applied {
 }
 
 /// The changes `writes` make to `rows`, each with the version it replaces.
-pub(crate) fn changes_of(rows: &RowSpace, writes: &[LoggedWrite]) -> Vec<RowChange> {
+pub(crate) fn changes_of(rows: &RowSpace, writes: &[LoggedWrite]) -> Result<Vec<RowChange>, Error> {
     writes
         .iter()
-        .map(|write| RowChange {
-            key: write.key,
-            before: rows.get(&write.key).cloned(),
-            after: write.after.clone(),
+        .map(|write| {
+            Ok(RowChange {
+                key: write.key,
+                before: rows.get(&write.key)?,
+                after: write.after.clone(),
+            })
         })
         .collect()
 }
@@ -89,10 +90,16 @@ pub(crate) fn apply(
                 }
                 Move::Share(sharing) => transition(&reference, Movement::SetSharing(sharing))?,
             };
-            applied.effects = apply_home(&mut next, home, effects, (*branch, moved.clock), at);
+            applied.effects = apply_home(&mut next, home, effects, (*branch, moved.clock), at)?;
             next.branches.insert(*branch, moved);
-            let after = &next.head(*branch)?.snapshot.rows;
-            applied.changes = diff_rows(&before, after, &next, reference.head, moved.head)?;
+            let after = next.head(*branch)?;
+            applied.changes = diff_rows(
+                &before,
+                &after.snapshot.rows,
+                &next,
+                reference.head,
+                moved.head,
+            )?;
             applied.branch = Some(*branch);
             applied.commit = Some(moved.head);
         }
@@ -141,7 +148,7 @@ pub(crate) fn apply(
             }
         }
         RootDelta::Home { writes, effects } => {
-            applied.effects = apply_home(&mut next, writes, effects, (MAIN, 0), at);
+            applied.effects = apply_home(&mut next, writes, effects, (MAIN, 0), at)?;
         }
         RootDelta::Incarnation(incarnation) => {
             next.incarnation = HomeIncarnation::new(*incarnation)
@@ -160,16 +167,16 @@ fn apply_commit(
 ) -> Result<(CommitId, Vec<RowChange>, Vec<u64>), Error> {
     let reference = *root.reference(commit.branch)?;
     let clock = reference.clock + 1;
-    let head = root.graph.get(reference.head)?.clone();
+    let head = root.graph.get(reference.head)?;
     let mut parents = vec![reference.head];
     parents.extend(commit.merge_source);
     let id = commit_id(&parents, clock, encode_column(commit)?.as_bytes());
-    let changes = changes_of(&head.snapshot.rows, &commit.writes);
+    let changes = changes_of(&head.snapshot.rows, &commit.writes)?;
     let snapshot = match sealed {
         Some(snapshot) => snapshot,
         None => {
             let mut rows = head.snapshot.rows.clone();
-            rows.apply(&changes, branch_stamp(clock));
+            rows.apply(&changes, branch_stamp(clock))?;
             let indexes = feed_indexes(
                 schema,
                 head.snapshot.indexes.clone(),
@@ -185,7 +192,7 @@ fn apply_commit(
         &commit.effects,
         (commit.branch, clock),
         at,
-    );
+    )?;
     let generation = root.graph.generation_after(&parents)?;
     let ordinal = root.graph.next_ordinal();
     root.graph.insert(CommitNode {
@@ -197,10 +204,10 @@ fn apply_commit(
         clock,
         kind: commit.kind,
         undo_group: commit.undo_group,
-        writes: Arc::from(commit.writes.clone()),
+        writes: Spilled::new(commit.writes.clone()),
         effects: effects.clone(),
         snapshot,
-    });
+    })?;
     let movement = match commit.advance {
         Advance::UserCommit => Movement::UserCommit { head: id, clock },
         Advance::Merge => Movement::Merge { head: id, clock },
@@ -224,8 +231,8 @@ fn apply_home(
     effects: &[EffectIntent],
     origin: (BranchId, u64),
     at: LogPosition,
-) -> Vec<u64> {
-    let mut changes = changes_of(&root.home_rows, writes);
+) -> Result<Vec<u64>, Error> {
+    let mut changes = changes_of(&root.home_rows, writes)?;
     let ids: Vec<u64> = (0..effects.len() as u64)
         .map(|ordinal| (at.lsn << 16) | ordinal)
         .collect();
@@ -246,8 +253,8 @@ fn apply_home(
         });
     }
     changes.sort_by_key(|change| change.key);
-    root.home_rows.apply(&changes, at.stamp);
-    ids
+    root.home_rows.apply(&changes, at.stamp)?;
+    Ok(ids)
 }
 
 /// The branch rows that differ between two heads, found from the writes of
@@ -262,18 +269,19 @@ fn diff_rows(
     let mut keys = std::collections::BTreeSet::new();
     for (head, below) in [(from, to), (to, from)] {
         for node in root.graph.exclusive(head, below)? {
-            keys.extend(node.writes.iter().map(|write| write.key));
+            keys.extend(node.writes.load()?.iter().map(|write| write.key));
         }
     }
-    Ok(keys
-        .into_iter()
-        .filter_map(|key| {
-            let (old, new) = (before.get(&key), after.get(&key));
-            (old.map(|row| row.cell()) != new.map(|row| row.cell())).then(|| RowChange {
+    let mut changes = Vec::new();
+    for key in keys {
+        let (old, new) = (before.get(&key)?, after.get(&key)?);
+        if old.as_ref().map(|row| row.cell()) != new.as_ref().map(|row| row.cell()) {
+            changes.push(RowChange {
                 key,
-                before: old.cloned(),
+                before: old,
                 after: new.map(|row| row.cell().clone()),
-            })
-        })
-        .collect())
+            });
+        }
+    }
+    Ok(changes)
 }

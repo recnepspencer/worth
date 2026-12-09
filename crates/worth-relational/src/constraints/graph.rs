@@ -56,7 +56,7 @@ pub(crate) fn aspect_key(placement: Placement, entity: EntityId, aspect: SchemaA
 
 pub(crate) fn locate(draft: &mut Draft, entity: EntityId) -> Result<Option<Placement>, Error> {
     draft
-        .get(&directory_key(entity))
+        .get(&directory_key(entity))?
         .map(|cell| Placement::decode(&cell))
         .transpose()
 }
@@ -118,17 +118,21 @@ pub(crate) fn all_edges(entity: EntityId) -> [RangeInclusive<RowKey>; 2] {
 }
 
 /// The targets of `from`'s `kind` edges.
-pub(crate) fn targets(draft: &mut Draft, from: EntityId, kind: u32) -> Vec<EntityId> {
+pub(crate) fn targets(
+    draft: &mut Draft,
+    from: EntityId,
+    kind: u32,
+) -> Result<Vec<EntityId>, Error> {
     let mut found = Vec::new();
-    draft.scan(&out_range(from, kind), |key, _| found.push(key.item()));
-    found
+    draft.scan(&out_range(from, kind), |key, _| found.push(key.item()))?;
+    Ok(found)
 }
 
 /// The sources of `kind` edges arriving at `to`.
-pub(crate) fn sources(draft: &mut Draft, to: EntityId, kind: u32) -> Vec<EntityId> {
+pub(crate) fn sources(draft: &mut Draft, to: EntityId, kind: u32) -> Result<Vec<EntityId>, Error> {
     let mut found = Vec::new();
-    draft.scan(&in_range(to, kind), |key, _| found.push(key.item()));
-    found
+    draft.scan(&in_range(to, kind), |key, _| found.push(key.item()))?;
+    Ok(found)
 }
 
 /// One decoded edge row.
@@ -162,13 +166,13 @@ impl Edge {
         )
     }
 
-    pub(crate) fn put(self, draft: &mut Draft) {
-        draft.put(out_key(self.from, self.kind, self.to), cell(Vec::new()));
-        draft.put(in_key(self.from, self.kind, self.to), cell(Vec::new()));
+    pub(crate) fn put(self, draft: &mut Draft) -> Result<(), Error> {
+        draft.put(out_key(self.from, self.kind, self.to), cell(Vec::new()))?;
+        draft.put(in_key(self.from, self.kind, self.to), cell(Vec::new()))
     }
 
-    pub(crate) fn delete(self, draft: &mut Draft) {
-        draft.delete(out_key(self.from, self.kind, self.to));
-        draft.delete(in_key(self.from, self.kind, self.to));
+    pub(crate) fn delete(self, draft: &mut Draft) -> Result<(), Error> {
+        draft.delete(out_key(self.from, self.kind, self.to))?;
+        draft.delete(in_key(self.from, self.kind, self.to))
     }
 }

@@ -134,10 +134,9 @@ impl Tx {
             return Err(Error::Schema("the entity already exists on this branch"));
         }
         let placement = Placement { cluster, scope };
-        self.rows.put(directory_key(entity), placement.cell());
+        self.rows.put(directory_key(entity), placement.cell())?;
         self.rows
-            .put(presence_key(placement, entity), cell(Vec::new()));
-        Ok(())
+            .put(presence_key(placement, entity), cell(Vec::new()))
     }
 
     /// How many rows `cluster` holds as this action sees it, answered from
@@ -147,9 +146,8 @@ impl Tx {
         if cluster >= RESERVED_CLUSTERS {
             return Err(Error::ReservedCluster(cluster));
         }
-        Ok(self
-            .rows
-            .count(&RowKey::cluster_range(Scope::Branch, cluster)))
+        self.rows
+            .count(&RowKey::cluster_range(Scope::Branch, cluster))
     }
 
     /// Whether `entity` exists on the branch as this action sees it.
@@ -167,7 +165,7 @@ impl Tx {
         check_shape(&self.schema, entity, aspect, &fields)?;
         let placement = require(&mut self.rows, entity)?;
         let key = aspect_key(placement, entity, aspect);
-        let before = self.rows.get(&key);
+        let before = self.rows.get(&key)?;
         let after = cell(fields);
         reclaim(
             &self.schema,
@@ -177,8 +175,7 @@ impl Tx {
             aspect,
             (before.as_ref(), Some(&after)),
         )?;
-        self.rows.put(key, after);
-        Ok(())
+        self.rows.put(key, after)
     }
 
     /// Reads `aspect` of `entity` as this action sees it.
@@ -190,7 +187,7 @@ impl Tx {
         let placement = require(&mut self.rows, entity)?;
         Ok(self
             .rows
-            .get(&aspect_key(placement, entity, aspect))
+            .get(&aspect_key(placement, entity, aspect))?
             .map(|fields| fields.to_vec()))
     }
 
@@ -198,7 +195,7 @@ impl Tx {
     pub fn remove(&mut self, entity: EntityId, aspect: SchemaAspectId) -> Result<(), Error> {
         let placement = require(&mut self.rows, entity)?;
         let key = aspect_key(placement, entity, aspect);
-        let before = self.rows.get(&key);
+        let before = self.rows.get(&key)?;
         reclaim(
             &self.schema,
             &mut self.rows,
@@ -207,8 +204,7 @@ impl Tx {
             aspect,
             (before.as_ref(), None),
         )?;
-        self.rows.delete(key);
-        Ok(())
+        self.rows.delete(key)
     }
 
     /// Adds the edge `from -[relation]-> to` (and its reverse, for a
@@ -221,14 +217,14 @@ impl Tx {
             from,
             to,
         }
-        .put(&mut self.rows);
+        .put(&mut self.rows)?;
         if symmetric {
             Edge {
                 kind: relation,
                 from: to,
                 to: from,
             }
-            .put(&mut self.rows);
+            .put(&mut self.rows)?;
         }
         Ok(())
     }
@@ -240,20 +236,20 @@ impl Tx {
             from,
             to,
         }
-        .delete(&mut self.rows);
+        .delete(&mut self.rows)?;
         if symmetric {
             Edge {
                 kind: relation,
                 from: to,
                 to: from,
             }
-            .delete(&mut self.rows);
+            .delete(&mut self.rows)?;
         }
         Ok(())
     }
 
     /// The targets of `from`'s `relation` edges.
-    pub fn targets(&mut self, relation: u32, from: EntityId) -> Vec<EntityId> {
+    pub fn targets(&mut self, relation: u32, from: EntityId) -> Result<Vec<EntityId>, Error> {
         crate::constraints::targets(&mut self.rows, from, relation)
     }
 
@@ -273,16 +269,17 @@ impl Tx {
         Ok(self
             .candidate(self.reference.clock + 1)?
             .indexes
-            .spatial(&self.schema, aspect, query))
+            .spatial(&self.schema, aspect, query)?
+            .unwrap_or_default())
     }
 
     /// The head this action would publish at branch clock `clock`: its row
     /// changes applied to the base rows and fed to the base indexes, exactly
     /// as recovery replay rebuilds them.
     pub(crate) fn candidate(&self, clock: u64) -> Result<Snapshot, Error> {
-        let changes = self.rows.changes();
+        let changes = self.rows.changes()?;
         let mut rows = self.rows.base().clone();
-        rows.apply(&changes, branch_stamp(clock));
+        rows.apply(&changes, branch_stamp(clock))?;
         let indexes = feed_indexes(
             &self.schema,
             self.indexes.clone(),
@@ -310,7 +307,7 @@ impl Tx {
 
     /// Checks every law the writes so far can affect.
     pub(crate) fn check(&mut self) -> Result<(), Error> {
-        let changes = self.rows.changes();
+        let changes = self.rows.changes()?;
         check_stage(&self.schema, &mut self.rows, &changes)
     }
 
@@ -324,7 +321,7 @@ impl Tx {
             |key, fields| {
                 aspects.push((*key, fields.clone()));
             },
-        );
+        )?;
         for (key, before) in aspects {
             if key.aspect() != PRESENCE {
                 reclaim(
@@ -336,18 +333,17 @@ impl Tx {
                     (Some(&before), None),
                 )?;
             }
-            self.rows.delete(key);
+            self.rows.delete(key)?;
         }
         let mut edges = Vec::new();
         for range in all_edges(entity) {
             self.rows.scan(&range, |key, _| {
                 edges.extend(Edge::from_out_row(key).or_else(|| Edge::from_in_row(key)))
-            });
+            })?;
         }
         for edge in edges {
-            edge.delete(&mut self.rows);
+            edge.delete(&mut self.rows)?;
         }
-        self.rows.delete(directory_key(entity));
-        Ok(())
+        self.rows.delete(directory_key(entity))
     }
 }

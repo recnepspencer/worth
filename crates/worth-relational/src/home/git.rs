@@ -24,7 +24,7 @@ fn memo_key(key: EntityId, aspect: SchemaAspectId) -> RowKey {
 fn tagged(root: &DbRoot, tag: EntityId) -> Result<Option<CommitId>, Error> {
     match root
         .home_rows
-        .get(&tag_key(tag))
+        .get(&tag_key(tag))?
         .map(|row| row.cell().to_vec())
         .as_deref()
     {
@@ -66,7 +66,7 @@ fn cancel_effects(
 ) -> Result<Vec<LoggedWrite>, Error> {
     let mut writes = Vec::new();
     for effect in commits.iter().flat_map(|commit| commit.effects.iter()) {
-        let Some(row) = root.home_rows.get(&effect_key(*effect)) else {
+        let Some(row) = root.home_rows.get(&effect_key(*effect))? else {
             continue;
         };
         let cancelled = cancel(EffectRecord::decode(row.cell())?)?;
@@ -202,7 +202,7 @@ impl Home {
                 .iter()
                 .flat_map(|commit| commit.effects.iter())
             {
-                if let Some(row) = root.home_rows.get(&effect_key(*effect)) {
+                if let Some(row) = root.home_rows.get(&effect_key(*effect))? {
                     let record = EffectRecord::decode(row.cell())?;
                     if record.state == EffectState::Cancelled {
                         home.push(LoggedWrite {
@@ -317,7 +317,7 @@ impl Home {
         Ok(self
             .root()?
             .home_rows
-            .get(&memo_key(key, aspect))
+            .get(&memo_key(key, aspect))?
             .map(|row| row.cell().to_vec()))
     }
 }

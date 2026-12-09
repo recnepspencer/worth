@@ -57,7 +57,7 @@ pub(super) fn run(policy: ExecutionRequestPolicy) -> Run {
     .0;
     let shared = home
         .act(MAIN, |tx| {
-            reader(tx);
+            reader(tx)?;
             body(tx, 0, 2 * (FORKS + 1) * 2)
         })
         .unwrap()

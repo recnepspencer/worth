@@ -12,8 +12,7 @@ mod seal;
 mod tx;
 mod tx_home;
 
-pub(crate) use apply::{apply, changes_of, LogPosition};
-pub(crate) use feed::feed_indexes;
+pub(crate) use apply::{apply, LogPosition};
 pub(crate) use fence::admit;
 pub(crate) use record::{kind_of, kind_tag, sharing_fields, sharing_of, Advance, Move, RootDelta};
 pub(crate) use root::DbRoot;

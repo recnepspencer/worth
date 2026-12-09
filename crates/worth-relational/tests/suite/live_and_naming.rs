@@ -138,7 +138,7 @@ fn a_global_record_cannot_be_deleted_while_a_branch_references_it() {
     let home = home();
     let record = EntityId::new(TableId::new(70), 1, 0);
     home.act(MAIN, |tx| {
-        tx.put_record(record, vec![text("shared")]);
+        tx.put_record(record, vec![text("shared")])?;
         Ok(())
     })
     .unwrap();
@@ -153,7 +153,7 @@ fn a_global_record_cannot_be_deleted_while_a_branch_references_it() {
         Err(Error::StillReferencedByBranches { branches: 1, .. })
     ));
     home.act(fork, |tx| {
-        tx.unreference_record(holder, record);
+        tx.unreference_record(holder, record)?;
         Ok(())
     })
     .unwrap();

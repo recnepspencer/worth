@@ -63,7 +63,7 @@ fn a_hundred_thousand_cell_graph_meets_its_gates() {
     .0;
     let (bodies, build) = timed(|| populate(&home));
     let cells: usize = bodies.iter().map(Body::cells).sum();
-    let reader = home.act(MAIN, |tx| Ok(reader(tx))).unwrap().0;
+    let reader = home.act(MAIN, reader).unwrap().0;
 
     // Range summary: count and newest stamp of a whole cluster, and the
     // fence re-validating that range after an unrelated commit landed.

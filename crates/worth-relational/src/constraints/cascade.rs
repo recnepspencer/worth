@@ -27,10 +27,10 @@ pub(crate) fn deletion_set(
         for decl in schema.relations() {
             let mut joining = Vec::new();
             if decl.owned && decl.from == entity.table() {
-                joining.extend(targets(draft, entity, decl.kind));
+                joining.extend(targets(draft, entity, decl.kind)?);
             }
             if decl.on_delete == DeleteRule::Cascade && !decl.owned && decl.to == entity.table() {
-                joining.extend(sources(draft, entity, decl.kind));
+                joining.extend(sources(draft, entity, decl.kind)?);
             }
             for next in joining {
                 if let std::collections::btree_map::Entry::Vacant(e) = index.entry(next) {
@@ -58,7 +58,7 @@ pub(crate) fn deletion_set(
                 } else {
                     EdgeRule::Detach
                 };
-                for target in targets(draft, member, decl.kind) {
+                for target in targets(draft, member, decl.kind)? {
                     let (from, to) = (node(member, &mut nodes), node(target, &mut nodes));
                     edges.push(CascadeEdge { from, to, rule });
                 }
@@ -70,7 +70,7 @@ pub(crate) fn deletion_set(
                     DeleteRule::Cascade => EdgeRule::Cascade,
                     DeleteRule::Detach => EdgeRule::Detach,
                 };
-                for source in sources(draft, member, decl.kind) {
+                for source in sources(draft, member, decl.kind)? {
                     let (from, to) = (node(source, &mut nodes), node(member, &mut nodes));
                     edges.push(CascadeEdge { from, to, rule });
                 }

@@ -3,10 +3,13 @@
 //! of the small boxes beside it.
 
 use worth_id::EntityId;
-use worth_ptree::{Aabb, SpatialIndex};
+use worth_ptree::{Aabb, BoxSummary, GridKey, SpatialIndex};
 use worth_value::Value;
 
+use crate::pages::{PagedTreeStore, Pages};
 use crate::Error;
+
+pub(super) type GridStore = PagedTreeStore<GridKey<EntityId>, Aabb, BoxSummary>;
 
 /// The box an aspect's first six `Int` fields describe.
 pub(crate) fn aabb_of(fields: &[Value]) -> Result<Aabb, Error> {
@@ -28,15 +31,13 @@ pub(crate) fn aabb_of(fields: &[Value]) -> Result<Aabb, Error> {
 }
 
 #[derive(Clone)]
-pub(super) struct GridIndex(SpatialIndex<EntityId>);
-
-impl Default for GridIndex {
-    fn default() -> Self {
-        Self(SpatialIndex::new(worth_ptree::HeapNodeStore::new()))
-    }
-}
+pub(super) struct GridIndex(pub(super) SpatialIndex<EntityId, GridStore>);
 
 impl GridIndex {
+    pub(super) fn new(pages: &Pages) -> Self {
+        Self(SpatialIndex::new(PagedTreeStore::over(pages)))
+    }
+
     pub(super) fn update(
         &mut self,
         entity: EntityId,
@@ -44,18 +45,18 @@ impl GridIndex {
         after: Option<&[Value]>,
     ) -> Result<(), Error> {
         if let Some(fields) = before {
-            self.0.remove(entity, &aabb_of(fields)?);
+            self.0 = self.0.remove(entity, &aabb_of(fields)?)?;
         }
         if let Some(fields) = after {
-            self.0.insert(entity, aabb_of(fields)?);
+            self.0 = self.0.insert(entity, aabb_of(fields)?)?;
         }
         Ok(())
     }
 
-    pub(super) fn query(&self, query: &Aabb) -> Vec<EntityId> {
+    pub(super) fn query(&self, query: &Aabb) -> Result<Vec<EntityId>, Error> {
         let mut found = Vec::new();
-        self.0.query(query, |entity, _| found.push(*entity));
+        self.0.query(query, |entity, _| found.push(*entity))?;
         found.sort_unstable();
-        found
+        Ok(found)
     }
 }

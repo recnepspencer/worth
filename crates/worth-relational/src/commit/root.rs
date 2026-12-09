@@ -6,11 +6,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation};
+use worth_store::RootPin;
 
 use crate::git::{
     commit_id, BranchRef, CommitGraph, CommitKind, CommitNode, DurabilityPolicy, Sharing, Snapshot,
 };
 use crate::indexes::IndexSet;
+use crate::pages::{Pages, Spilled};
 use crate::rows::RowSpace;
 use crate::schema::Schema;
 use crate::Error;
@@ -26,13 +28,19 @@ pub(crate) struct DbRoot {
     pub(crate) graph: CommitGraph,
     pub(crate) incarnation: HomeIncarnation,
     pub(crate) next_branch: u64,
+    /// Where every tree of this root keeps its nodes.
+    pub(crate) pages: Pages,
+    /// Keeps the checkpoint this root's cold pages came from alive while
+    /// any root derived from it is held, so a later checkpoint never
+    /// reclaims a page a reader can still reach.
+    pub(crate) pin: Option<Arc<RootPin>>,
 }
 
 impl DbRoot {
     /// A home with `main` at its empty root commit.
-    pub(crate) fn genesis(schema: &Schema, home: HomeId) -> Result<Self, Error> {
+    pub(crate) fn genesis(schema: &Schema, home: HomeId, pages: &Pages) -> Result<Self, Error> {
         let root = commit_id(&[], 0, &[]);
-        let mut graph = CommitGraph::default();
+        let mut graph = CommitGraph::new(pages);
         graph.insert(CommitNode {
             id: root,
             ordinal: 0,
@@ -42,13 +50,13 @@ impl DbRoot {
             clock: 0,
             kind: CommitKind::Root,
             undo_group: 0,
-            writes: Arc::from(Vec::new()),
+            writes: Spilled::new(Vec::new()),
             effects: Vec::new(),
             snapshot: Snapshot {
-                rows: RowSpace::default(),
-                indexes: IndexSet::new(schema)?,
+                rows: RowSpace::new(pages),
+                indexes: IndexSet::new(schema, pages)?,
             },
-        });
+        })?;
         let main = BranchRef {
             id: MAIN,
             incarnation: HomeIncarnation::new(0),
@@ -65,11 +73,13 @@ impl DbRoot {
         };
         Ok(Self {
             home,
-            home_rows: RowSpace::default(),
+            home_rows: RowSpace::new(pages),
             branches: BTreeMap::from([(MAIN, main)]),
             graph,
             incarnation: HomeIncarnation::new(0),
             next_branch: 1,
+            pages: pages.clone(),
+            pin: None,
         })
     }
 
@@ -77,11 +87,13 @@ impl DbRoot {
     pub(crate) fn empty_like(root: &DbRoot) -> Self {
         Self {
             home: root.home,
-            home_rows: RowSpace::default(),
+            home_rows: RowSpace::new(&root.pages),
             branches: BTreeMap::new(),
-            graph: CommitGraph::default(),
+            graph: CommitGraph::new(&root.pages),
             incarnation: root.incarnation,
             next_branch: root.next_branch,
+            pages: root.pages.clone(),
+            pin: root.pin.clone(),
         }
     }
 
@@ -91,11 +103,11 @@ impl DbRoot {
             .ok_or(Error::UnknownBranch(branch))
     }
 
-    pub(crate) fn head(&self, branch: BranchId) -> Result<&Arc<CommitNode>, Error> {
+    pub(crate) fn head(&self, branch: BranchId) -> Result<Arc<CommitNode>, Error> {
         self.graph.get(self.reference(branch)?.head)
     }
 
-    pub(crate) fn commit(&self, id: CommitId) -> Result<&Arc<CommitNode>, Error> {
+    pub(crate) fn commit(&self, id: CommitId) -> Result<Arc<CommitNode>, Error> {
         self.graph.get(id)
     }
 }

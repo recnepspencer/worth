@@ -170,7 +170,7 @@ impl NamingBatch {
                 discriminator,
             } => {
                 let name = mint_name(LineageOp::Create, &[], *holder, *discriminator);
-                if draft.contains(&lineage_key(name)) {
+                if draft.contains(&lineage_key(name))? {
                     return Err(Error::Naming("the name already exists"));
                 }
                 write(
@@ -182,14 +182,14 @@ impl NamingBatch {
                         holder: *holder,
                         parents: Vec::new(),
                     },
-                );
+                )?;
                 Ok(vec![name])
             }
             Step::Preserve { name, holder } => {
                 let mut lineage = live(draft, resolve(name)?)?;
                 lineage.op = LineageOp::Preserve;
                 lineage.holder = *holder;
-                write(draft, lineage.clone());
+                write(draft, lineage.clone())?;
                 Ok(vec![lineage.name])
             }
             Step::Split { name, parts } => {
@@ -207,11 +207,11 @@ impl NamingBatch {
                             holder: parent.holder,
                             parents: vec![parent.name],
                         },
-                    );
+                    )?;
                 }
                 parent.op = LineageOp::Split;
                 parent.live = false;
-                write(draft, parent);
+                write(draft, parent)?;
                 Ok(minted)
             }
             Step::Merge { names, holder } => {
@@ -223,7 +223,7 @@ impl NamingBatch {
                     let mut lineage = live(draft, *parent)?;
                     lineage.op = LineageOp::Merge;
                     lineage.live = false;
-                    write(draft, lineage);
+                    write(draft, lineage)?;
                 }
                 write(
                     draft,
@@ -234,14 +234,14 @@ impl NamingBatch {
                         holder: *holder,
                         parents,
                     },
-                );
+                )?;
                 Ok(vec![merged])
             }
             Step::Retire { name } => {
                 let mut lineage = live(draft, resolve(name)?)?;
                 lineage.op = LineageOp::Retire;
                 lineage.live = false;
-                write(draft, lineage.clone());
+                write(draft, lineage.clone())?;
                 Ok(vec![lineage.name])
             }
             Step::Restore { name } => {
@@ -251,7 +251,7 @@ impl NamingBatch {
                 }
                 lineage.op = LineageOp::Restore;
                 lineage.live = true;
-                write(draft, lineage.clone());
+                write(draft, lineage.clone())?;
                 Ok(vec![lineage.name])
             }
         }
@@ -260,7 +260,7 @@ impl NamingBatch {
 
 pub(crate) fn read(draft: &mut Draft, name: PersistentNameId) -> Result<Lineage, Error> {
     let cell = draft
-        .get(&lineage_key(name))
+        .get(&lineage_key(name))?
         .ok_or(Error::Naming("the name has no lineage on this branch"))?;
     Lineage::decode(&cell)
 }
@@ -273,6 +273,6 @@ fn live(draft: &mut Draft, name: PersistentNameId) -> Result<Lineage, Error> {
     Ok(lineage)
 }
 
-fn write(draft: &mut Draft, lineage: Lineage) {
-    draft.put(lineage_key(lineage.name), lineage.cell());
+fn write(draft: &mut Draft, lineage: Lineage) -> Result<(), Error> {
+    draft.put(lineage_key(lineage.name), lineage.cell())
 }

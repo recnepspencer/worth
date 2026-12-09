@@ -3,12 +3,18 @@
 use std::ops::Bound;
 
 use worth_id::EntityId;
-use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
+use worth_ptree::{Count, Edit, PTree};
 use worth_value::{encode_key, Value};
+
+use crate::pages::{PagedTreeStore, Pages};
+use crate::Error;
+
+pub(super) type OrderedKey = (Vec<u8>, EntityId);
+pub(super) type OrderedTree = PTree<OrderedKey, (), Count, PagedTreeStore<OrderedKey, (), Count>>;
 
 /// A field value in the ordered key grammar, prefixed by its kind so values
 /// of different kinds never interleave.
-pub(super) fn ordered_bytes(value: &Value) -> Option<Vec<u8>> {
+pub(crate) fn ordered_bytes(value: &Value) -> Option<Vec<u8>> {
     let (kind, bytes) = match value {
         Value::Bool(v) => (0u8, encode_key(v).as_bytes().to_vec()),
         Value::Int(v) => (1, encode_key(v).as_bytes().to_vec()),
@@ -28,35 +34,35 @@ pub(super) fn ordered_bytes(value: &Value) -> Option<Vec<u8>> {
 }
 
 #[derive(Clone)]
-pub(super) struct OrderedIndex(PTree<(Vec<u8>, EntityId), (), Count>);
-
-impl Default for OrderedIndex {
-    fn default() -> Self {
-        Self(PTree::new(HeapNodeStore::new()))
-    }
-}
+pub(super) struct OrderedIndex(pub(super) OrderedTree);
 
 impl OrderedIndex {
-    pub(super) fn update(
+    pub(super) fn new(pages: &Pages) -> Self {
+        Self(PTree::new(PagedTreeStore::over(pages)))
+    }
+
+    /// Moves each entity from its old value to its new one, in one batch.
+    pub(super) fn update<'a>(
         &mut self,
-        entity: EntityId,
-        before: Option<&Value>,
-        after: Option<&Value>,
-    ) {
-        let mut edits = Vec::with_capacity(2);
-        if let Some(key) = before.and_then(ordered_bytes) {
-            edits.push(Edit::Remove((key, entity)));
+        changes: impl IntoIterator<Item = (EntityId, Option<&'a Value>, Option<&'a Value>)>,
+    ) -> Result<(), Error> {
+        let mut edits = Vec::new();
+        for (entity, before, after) in changes {
+            if let Some(key) = before.and_then(ordered_bytes) {
+                edits.push(Edit::Remove((key, entity)));
+            }
+            if let Some(key) = after.and_then(ordered_bytes) {
+                edits.push(Edit::Put((key, entity), ()));
+            }
         }
-        if let Some(key) = after.and_then(ordered_bytes) {
-            edits.push(Edit::Put((key, entity), ()));
-        }
-        self.0.edit_batch(edits);
+        self.0 = self.0.edit_batch(edits)?;
+        Ok(())
     }
 
     /// Entities whose value lies in `low..=high`, in value order.
-    pub(super) fn range(&self, low: &Value, high: &Value) -> Vec<EntityId> {
+    pub(super) fn range(&self, low: &Value, high: &Value) -> Result<Vec<EntityId>, Error> {
         let (Some(low), Some(high)) = (ordered_bytes(low), ordered_bytes(high)) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
         let mut found = Vec::new();
         let first = (low, EntityId::new(worth_id::TableId::new(0), 0, 0));
@@ -67,8 +73,8 @@ impl OrderedIndex {
         self.0.visit(
             (Bound::Included(first), Bound::Included(last)),
             |_| true,
-            |(_, entity), _| found.push(*entity),
-        );
-        found
+            |(_, entity), ()| found.push(*entity),
+        )?;
+        Ok(found)
     }
 }

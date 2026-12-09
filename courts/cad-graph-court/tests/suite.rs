@@ -3,7 +3,9 @@
 mod suite {
     mod court_home;
     mod hundred_thousand_cell_gate;
+    mod indexed_disclosure;
     mod multi_branch_concurrency;
+    mod paged_checkpoints;
     mod policy_equivalence;
     mod process_kill_and_reopen;
     mod soundness_traps_on_commits;

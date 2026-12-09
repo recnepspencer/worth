@@ -18,7 +18,7 @@ use super::record::{Advance, CommitRecord, RootDelta};
 use super::tx::Tx;
 use crate::constraints::{aspect_key, directory_key, locate, Facts, Placement};
 use crate::git::{BranchRef, Snapshot};
-use crate::rows::{Cell, LoggedWrite, ReadSet, Scope, RESERVED_CLUSTERS};
+use crate::rows::{Cell, Draft, LoggedWrite, ReadSet, Scope, RESERVED_CLUSTERS};
 use crate::schema::{DerivedDecl, DerivedOutput};
 use crate::Error;
 
@@ -52,8 +52,8 @@ pub(crate) fn seal(
         tx.check()?;
     }
     authorize(&mut tx)?;
-    let writes = logged(&tx.rows.changes());
-    let home = logged(&tx.home.changes());
+    let writes = logged(&tx.rows.changes()?);
+    let home = logged(&tx.home.changes()?);
     let effects = std::mem::take(&mut tx.effects);
     let commits = !writes.is_empty()
         || tx.advancing.merge_source.is_some()
@@ -98,31 +98,34 @@ pub(crate) fn seal(
 fn authorize(tx: &mut Tx) -> Result<(), Error> {
     let Some(actor) = tx.actor else { return Ok(()) };
     let mut touched = BTreeSet::new();
-    for change in tx.rows.changes() {
+    for change in tx.rows.changes()? {
         let entity = change.key.entity();
-        let directory = tx.rows.peek(&directory_key(entity)).or_else(|| {
-            tx.rows
+        let directory = match tx.rows.peek(&directory_key(entity))? {
+            Some(found) => Some(found),
+            None => tx
+                .rows
                 .base()
-                .get(&directory_key(entity))
-                .map(|row| row.cell().clone())
-        });
+                .get(&directory_key(entity))?
+                .map(|row| row.cell().clone()),
+        };
         if let Some(found) = directory {
             touched.insert(RowRef::new(entity, Placement::decode(&found)?.scope));
         }
     }
     let rows: Vec<RowRef> = touched.into_iter().collect();
+    let base = tx.rows.base().clone();
     let (home, branch) = (
-        RefCell::new(std::mem::take(&mut tx.home)),
-        RefCell::new(std::mem::take(&mut tx.rows)),
+        RefCell::new(std::mem::replace(&mut tx.home, Draft::new(base.clone()))),
+        RefCell::new(std::mem::replace(&mut tx.rows, Draft::new(base))),
     );
+    let facts = Facts::new(&home, &branch);
     let admitted = BranchAuthorization::all_from(tx.schema.policy().clone()).authorize_write(
-        &Facts {
-            home: &home,
-            branch: &branch,
-        },
+        &facts,
         &WriteRequest::new(actor, tx.reference.protection(), &rows),
     );
+    let loaded = facts.settle();
     (tx.home, tx.rows) = (home.into_inner(), branch.into_inner());
+    loaded?;
     admitted.map(|_| ()).map_err(Error::from)
 }
 
@@ -152,7 +155,7 @@ fn settle_derived(
     let mut wrote = false;
     for decl in &decls {
         let mut entities = BTreeSet::new();
-        for change in tx.rows.changes() {
+        for change in tx.rows.changes()? {
             let key = change.key;
             if key.scope() == Scope::Branch
                 && key.cluster() < RESERVED_CLUSTERS
@@ -170,7 +173,7 @@ fn settle_derived(
                 .inputs
                 .iter()
                 .map(|aspect| tx.rows.get(&aspect_key(placement, entity, *aspect)))
-                .collect();
+                .collect::<Result<_, Error>>()?;
             items.push((entity, inputs));
         }
         let outputs = work.map_ordered(&items, |_, (entity, inputs)| {

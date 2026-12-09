@@ -1,7 +1,8 @@
-//! Opening a home: open the store, load its checkpoint image, replay every
-//! later WAL record through the same apply the writer used, then move to a
-//! new incarnation so claims of the previous process are fenced off.
-//! Replay runs no producer and no action: derived outputs are rows.
+//! Opening a home: open the store, open its checkpoint's manifest page on
+//! cold tree roots, replay only the WAL records after it through the same
+//! apply the writer used, then move to a new incarnation so claims of the
+//! previous process are fenced off. Replay runs no producer and no action:
+//! derived outputs are rows.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
@@ -13,6 +14,8 @@ use worth_value::decode_column;
 use super::checkpoint::load;
 use super::{Home, HomeConfig, Shared, Writer};
 use crate::commit::{apply, DbRoot, LogPosition, RootDelta};
+use crate::pages::Pages;
+use crate::rows::RowSpace;
 use crate::schema::Schema;
 use crate::Error;
 
@@ -20,8 +23,11 @@ use crate::Error;
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OpenReport {
-    /// Whether a checkpoint image was loaded.
+    /// Whether a checkpoint was opened.
     pub from_checkpoint: bool,
+    /// Tree nodes loaded to open the checkpoint: zero, since only its
+    /// manifest page is read.
+    pub checkpoint_loads: u64,
     /// WAL records replayed after it.
     pub replayed: usize,
     /// The incarnation this open runs as.
@@ -45,11 +51,13 @@ impl Home {
         config: HomeConfig,
     ) -> Result<(Self, OpenReport), Error> {
         let (store, recovery) = Store::open_shared(media, config.store())?;
-        let checkpointed = load(&store, &schema, recovery.roots())?;
+        let pages = Pages::new(store.pages().clone());
+        let checkpointed = load(&store, &pages, config.home, recovery.roots())?;
+        let checkpoint_loads = pages.loads();
         let from_checkpoint = checkpointed.is_some();
         let mut root = match checkpointed {
             Some(root) => root,
-            None => DbRoot::genesis(&schema, config.home)?,
+            None => DbRoot::genesis(&schema, config.home, &pages)?,
         };
         let records = recovery.into_records();
         for record in &records {
@@ -75,7 +83,7 @@ impl Home {
             begun: AtomicU64::new(0),
             actions: RwLock::new(BTreeMap::new()),
             live: Mutex::new(super::live::Live::default()),
-            volatile: RwLock::new((Default::default(), 0)),
+            volatile: RwLock::new((RowSpace::new(&pages), 0)),
             store,
         };
         let home = Self {
@@ -85,6 +93,7 @@ impl Home {
             .into_result()?;
         let report = OpenReport {
             from_checkpoint,
+            checkpoint_loads,
             replayed: records.len(),
             incarnation,
             epoch: home.shared.store.epoch().get(),

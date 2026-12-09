@@ -1,6 +1,7 @@
 //! Volatile rows: observed channels — presence, progress, live readings —
 //! shared with every reader at once but never logged, so a reopen starts
-//! them empty and they can never conflict with a commit.
+//! them empty and they can never conflict with a commit. Their tree is
+//! never flushed, so its nodes stay in memory and never reach a page.
 
 use worth_id::{CommitSeq, EntityId, RecoveryEpoch, SchemaAspectId, Stamp};
 use worth_value::Value;
@@ -28,13 +29,13 @@ impl Home {
         let key = channel_key(channel, aspect);
         let change = RowChange {
             key,
-            before: volatile.0.get(&key).cloned(),
+            before: volatile.0.get(&key)?,
             after: fields.map(cell),
         };
         volatile.0.apply(
             &[change],
             Stamp::new(RecoveryEpoch::FIRST, CommitSeq::new(sequence)),
-        );
+        )?;
         Ok(sequence)
     }
 
@@ -47,7 +48,7 @@ impl Home {
         let volatile = self.shared.volatile.read().map_err(|_| Error::Poisoned)?;
         Ok(volatile
             .0
-            .get(&channel_key(channel, aspect))
+            .get(&channel_key(channel, aspect))?
             .map(|row| row.cell().to_vec()))
     }
 }

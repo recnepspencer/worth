@@ -100,7 +100,7 @@ fn a_revocation_committed_meanwhile_refuses_the_write_it_admitted() {
     let mut tx = home.begin_as(MAIN, writer).unwrap();
     label(&mut tx, "by writer", 1);
     home.act(MAIN, |tx| {
-        tx.revoke(GrantTarget::Scope(SCOPE), grant);
+        tx.revoke(GrantTarget::Scope(SCOPE), grant)?;
         Ok(())
     })
     .unwrap();
@@ -127,7 +127,7 @@ fn a_memo_write_never_restores_a_concurrently_revoked_grant() {
     let grant = admit(&home, reader, SCOPE, &[Ability::Read]);
     let node = labelled(&home, "visible", 1);
     home.act(MAIN, |tx| {
-        tx.revoke(GrantTarget::Scope(SCOPE), grant);
+        tx.revoke(GrantTarget::Scope(SCOPE), grant)?;
         Ok(())
     })
     .unwrap();

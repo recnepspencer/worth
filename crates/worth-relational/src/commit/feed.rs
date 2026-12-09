@@ -12,7 +12,11 @@ use crate::Error;
 /// side still has its directory row.
 fn scope_of(rows: (&RowSpace, &RowSpace), change: &RowChange) -> Result<ScopeKey, Error> {
     let key = directory_key(change.key.entity());
-    match rows.1.get(&key).or_else(|| rows.0.get(&key)) {
+    let found = match rows.1.get(&key)? {
+        Some(row) => Some(row),
+        None => rows.0.get(&key)?,
+    };
+    match found {
         Some(row) => Ok(Placement::decode(row.cell())?.scope),
         None => Ok(ScopeKey::new(0)),
     }
@@ -25,19 +29,18 @@ pub(crate) fn feed_indexes(
     rows: (&RowSpace, &RowSpace),
     changes: &[RowChange],
 ) -> Result<IndexSet, Error> {
+    let mut watched = Vec::new();
     for change in changes {
         if !IndexSet::watches(schema, &change.key) {
             continue;
         }
-        indexes.apply(
-            schema,
-            &IndexedChange {
-                key: &change.key,
-                before: change.before.as_ref().map(|row| &row.cell()[..]),
-                after: change.after.as_deref(),
-                scope: scope_of(rows, change)?,
-            },
-        )?;
+        watched.push(IndexedChange {
+            key: &change.key,
+            before: change.before.as_ref().map(|row| &row.cell()[..]),
+            after: change.after.as_deref(),
+            scope: scope_of(rows, change)?,
+        });
     }
+    indexes.apply(schema, &watched)?;
     Ok(indexes)
 }

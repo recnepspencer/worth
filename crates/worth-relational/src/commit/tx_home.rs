@@ -34,107 +34,105 @@ fn reference_marker(record: EntityId, branch: BranchId) -> RowKey {
 
 impl Tx {
     /// Registers `principal`, active or suspended.
-    pub fn set_principal(&mut self, principal: EntityId, active: bool) {
+    pub fn set_principal(&mut self, principal: EntityId, active: bool) -> Result<(), Error> {
         self.home
-            .put(principal_key(principal), principal_cell(active));
+            .put(principal_key(principal), principal_cell(active))
     }
 
-    pub fn add_member(&mut self, member: EntityId, group: EntityId) {
+    pub fn add_member(&mut self, member: EntityId, group: EntityId) -> Result<(), Error> {
         self.home
-            .put(membership_key(member, group), cell(Vec::new()));
+            .put(membership_key(member, group), cell(Vec::new()))
     }
 
-    pub fn remove_member(&mut self, member: EntityId, group: EntityId) {
-        self.home.delete(membership_key(member, group));
+    pub fn remove_member(&mut self, member: EntityId, group: EntityId) -> Result<(), Error> {
+        self.home.delete(membership_key(member, group))
     }
 
-    pub fn grant(&mut self, grant: &Grant) {
+    pub fn grant(&mut self, grant: &Grant) -> Result<(), Error> {
         self.home
-            .put(grant_key(grant.target(), grant.id()), grant_cell(grant));
+            .put(grant_key(grant.target(), grant.id()), grant_cell(grant))
     }
 
-    pub fn revoke(&mut self, target: GrantTarget, grant: EntityId) {
-        self.home.delete(grant_key(target, grant));
+    pub fn revoke(&mut self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
+        self.home.delete(grant_key(target, grant))
     }
 
     /// Writes a home-global record every branch may reference.
-    pub fn put_record(&mut self, record: EntityId, fields: Vec<Value>) {
-        self.home.put(record_key(record), cell(fields));
+    pub fn put_record(&mut self, record: EntityId, fields: Vec<Value>) -> Result<(), Error> {
+        self.home.put(record_key(record), cell(fields))
     }
 
-    pub fn record(&mut self, record: EntityId) -> Option<Vec<Value>> {
-        self.home
-            .get(&record_key(record))
-            .map(|fields| fields.to_vec())
+    pub fn record(&mut self, record: EntityId) -> Result<Option<Vec<Value>>, Error> {
+        Ok(self
+            .home
+            .get(&record_key(record))?
+            .map(|fields| fields.to_vec()))
     }
 
     /// Deletes a global record; refused while any branch head references it.
     pub fn delete_record(&mut self, record: EntityId) -> Result<(), Error> {
         let markers = reference_marker(record, BranchId::new(0)).with_item(NO_ITEM)
             ..=reference_marker(record, BranchId::new(u64::MAX));
-        self.home.scan(&markers, |_, _| {});
-        let others: Result<Vec<_>, Error> = self
+        self.home.scan(&markers, |_, _| {})?;
+        let others = self
             .base
             .branches
             .keys()
             .filter(|branch| **branch != self.branch)
-            .map(|branch| self.base.head(*branch).map(|head| &head.snapshot.rows))
-            .collect();
-        check_unreferenced(others?, record)?;
-        if self.targets_record(record) {
+            .map(|branch| self.base.head(*branch))
+            .collect::<Result<Vec<_>, Error>>()?;
+        check_unreferenced(others.iter().map(|head| &head.snapshot.rows), record)?;
+        if self.targets_record(record)? {
             return Err(Error::StillReferencedByBranches {
                 record,
                 branches: 1,
             });
         }
-        self.home.delete(record_key(record));
-        Ok(())
+        self.home.delete(record_key(record))
     }
 
-    fn targets_record(&mut self, record: EntityId) -> bool {
+    fn targets_record(&mut self, record: EntityId) -> Result<bool, Error> {
         let range = crate::constraints::in_range(record, RECORD_REFERENCE);
-        self.rows.count(&range) > 0
+        Ok(self.rows.count(&range)? > 0)
     }
 
     /// Makes branch entity `from` reference global record `record`.
     pub fn reference_record(&mut self, from: EntityId, record: EntityId) -> Result<(), Error> {
-        if self.home.get(&record_key(record)).is_none() {
+        if self.home.get(&record_key(record))?.is_none() {
             return Err(Error::UnknownEntity(record));
         }
         self.home
-            .put(reference_marker(record, self.branch), cell(Vec::new()));
+            .put(reference_marker(record, self.branch), cell(Vec::new()))?;
         Edge {
             kind: RECORD_REFERENCE,
             from,
             to: record,
         }
-        .put(&mut self.rows);
-        Ok(())
+        .put(&mut self.rows)
     }
 
-    pub fn unreference_record(&mut self, from: EntityId, record: EntityId) {
+    pub fn unreference_record(&mut self, from: EntityId, record: EntityId) -> Result<(), Error> {
         Edge {
             kind: RECORD_REFERENCE,
             from,
             to: record,
         }
-        .delete(&mut self.rows);
+        .delete(&mut self.rows)
     }
 
     /// Defines or redefines a schedule on this branch. Redefinition moves
     /// its generation, so its frontier restarts from the next activation.
     pub fn define_schedule(&mut self, spec: ScheduleSpec) -> Result<(), Error> {
         let key = schedule_key(spec.id());
-        let generation = match self.rows.get(&key) {
+        let generation = match self.rows.get(&key)? {
             Some(old) => Definition::decode(spec.id(), &old)?.generation + 1,
             None => 1,
         };
-        self.rows.put(key, Definition { spec, generation }.cell());
-        Ok(())
+        self.rows.put(key, Definition { spec, generation }.cell())
     }
 
-    pub fn remove_schedule(&mut self, schedule: EntityId) {
-        self.rows.delete(schedule_key(schedule));
+    pub fn remove_schedule(&mut self, schedule: EntityId) -> Result<(), Error> {
+        self.rows.delete(schedule_key(schedule))
     }
 
     /// Applies a naming batch in its verified mint order; answers each

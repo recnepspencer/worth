@@ -37,7 +37,7 @@ impl Home {
                     Ok(definition) => definitions.push(definition),
                     Err(error) => failed = Some(error),
                 }
-            });
+            })?;
         failed.map_or(Ok(definitions), Err)
     }
 
@@ -50,7 +50,7 @@ impl Home {
         let stored = self
             .root()?
             .home_rows
-            .get(&frontier_key(definition.spec.id, branch))
+            .get(&frontier_key(definition.spec.id, branch))?
             .map(|row| Frontier::decode(row.cell()))
             .transpose()?;
         Ok(match stored {
@@ -68,7 +68,7 @@ impl Home {
                 let (frontier, activated) = self.frontier(&definition, branch, now)?;
                 let key = frontier_key(definition.spec.id, branch);
                 let mut tx = self.begin(branch)?;
-                tx.home.get(&key);
+                tx.home.get(&key)?;
                 match due(&definition, &frontier, now)? {
                     Due::Fire {
                         occurrence,
@@ -83,7 +83,7 @@ impl Home {
                             .get(&definition.spec.action)
                             .cloned();
                         let action = action.ok_or(Error::UnknownAction(definition.spec.action))?;
-                        tx.home.put(key, next.cell());
+                        tx.home.put(key, next.cell())?;
                         action(&mut tx, &occurrence)?;
                         fired.push(Fired {
                             occurrence,
@@ -92,7 +92,7 @@ impl Home {
                     }
                     Due::Wait(_) => {
                         if activated {
-                            tx.home.put(key, frontier.cell());
+                            tx.home.put(key, frontier.cell())?;
                             self.commit(tx).into_result()?;
                         }
                         break;

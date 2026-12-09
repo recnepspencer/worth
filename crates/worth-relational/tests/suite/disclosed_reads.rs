@@ -115,7 +115,7 @@ fn a_historical_view_is_fenced_by_a_revocation_at_the_head() {
         .unwrap()
         .is_some());
     home.act(MAIN, |tx| {
-        tx.revoke(GrantTarget::Scope(SCOPE), grant);
+        tx.revoke(GrantTarget::Scope(SCOPE), grant)?;
         Ok(())
     })
     .unwrap();

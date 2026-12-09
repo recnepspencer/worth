@@ -4,10 +4,12 @@
 //! own edges. A transaction reads them through its tracked drafts, so a
 //! concurrent revocation conflicts the write that relied on the old grant.
 
+use std::cell::{OnceCell, RefCell};
+
 use worth_authz::{
     Ability, FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind, Rights,
 };
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_value::Value;
 
 use super::graph::out_range;
@@ -26,9 +28,12 @@ pub(crate) fn membership_key(member: EntityId, group: EntityId) -> RowKey {
     RowKey::system(Scope::Home, SystemCluster::Memberships, member, PRESENCE).with_item(group)
 }
 
+/// The aspect tag of grants that target one entity.
+const ENTITY_TARGET: SchemaAspectId = SchemaAspectId::new(0);
+
 fn target_slot(target: GrantTarget) -> (EntityId, u32) {
     match target {
-        GrantTarget::Entity(entity) => (entity, 0),
+        GrantTarget::Entity(entity) => (entity, ENTITY_TARGET.get()),
         GrantTarget::Scope(scope) => (EntityId::new(SCOPE_TARGETS, scope.get(), 0), 1),
         GrantTarget::Branch(branch) => (EntityId::new(BRANCH_TARGETS, branch.get(), 0), 2),
     }
@@ -101,14 +106,49 @@ fn decode_grant(target: GrantTarget, fields: &[Value]) -> Result<Grant, Error> {
 }
 
 /// The facts of one branch: home rows `H` and branch rows `B`.
+///
+/// [`FactReader`] cannot refuse, so a fact that fails to load (or a grant
+/// row that fails to decode) answers as if absent and is kept here; every
+/// user calls [`Facts::settle`] after its decision and discards the
+/// decision when a fact was missing. No answer built on a missing fact
+/// leaves this crate.
 pub(crate) struct Facts<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> {
-    pub(crate) home: &'a H,
-    pub(crate) branch: &'a B,
+    home: &'a H,
+    branch: &'a B,
+    failure: RefCell<Option<Error>>,
+    /// Whether any grant on a single entity may deny, read once.
+    entity_denies: OnceCell<bool>,
+}
+
+impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
+    pub(crate) fn new(home: &'a H, branch: &'a B) -> Self {
+        Self {
+            home,
+            branch,
+            failure: RefCell::new(None),
+            entity_denies: OnceCell::new(),
+        }
+    }
+
+    /// The first fact that failed to load since the last settle.
+    pub(crate) fn settle(&self) -> Result<(), Error> {
+        self.failure.take().map_or(Ok(()), Err)
+    }
+
+    fn noted<T: Default>(&self, read: Result<T, Error>) -> T {
+        read.unwrap_or_else(|error| {
+            self.failure.borrow_mut().get_or_insert(error);
+            T::default()
+        })
+    }
 }
 
 impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
     fn principal_status(&self, principal: EntityId) -> PrincipalStatus {
-        match self.home.row(&principal_key(principal)).as_deref() {
+        match self
+            .noted(self.home.row(&principal_key(principal)))
+            .as_deref()
+        {
             Some([Value::Bool(true)]) => PrincipalStatus::Active,
             Some(_) => PrincipalStatus::Suspended,
             None => PrincipalStatus::Unknown,
@@ -117,21 +157,56 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
 
     fn groups_of(&self, member: EntityId, groups: &mut Vec<EntityId>) {
         let range = membership_key(member, NO_ITEM).items_range();
-        self.home
-            .rows(&range, &mut |key, _| groups.push(key.item()));
+        self.noted(
+            self.home
+                .rows(&range, &mut |key, _| groups.push(key.item())),
+        );
     }
 
     fn related(&self, entity: EntityId, relation: RelationKind, targets: &mut Vec<EntityId>) {
-        self.branch
-            .rows(&out_range(entity, relation.get()), &mut |key, _| {
-                targets.push(key.item())
-            });
+        self.noted(
+            self.branch
+                .rows(&out_range(entity, relation.get()), &mut |key, _| {
+                    targets.push(key.item())
+                }),
+        );
     }
 
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>) {
-        self.home.rows(&grants_range(target), &mut |_, fields| {
-            grants.extend(decode_grant(target, fields).ok())
-        });
+        let mut undecodable = Ok(());
+        self.noted(
+            self.home
+                .rows(
+                    &grants_range(target),
+                    &mut |_, fields| match decode_grant(target, fields) {
+                        Ok(grant) => grants.push(grant),
+                        Err(error) => undecodable = Err(error),
+                    },
+                ),
+        );
+        self.noted(undecodable);
+    }
+
+    /// Whether any grant that targets one entity denies, or may: an
+    /// undecodable grant row counts as a deny, and so does every grant when
+    /// they cannot be read. Without one, no row is denied apart from its
+    /// partition, so a partition-wide decision holds for each of its rows.
+    fn scope_has_row_denies(&self, _scope: ScopeKey) -> bool {
+        *self.entity_denies.get_or_init(|| {
+            let range = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
+            let mut denies = false;
+            let read = self.home.rows(&range, &mut |key, fields| {
+                denies |=
+                    key.aspect() == ENTITY_TARGET && fields.get(3) != Some(&Value::Bool(true));
+            });
+            read.map_or_else(
+                |error| {
+                    self.failure.borrow_mut().get_or_insert(error);
+                    true
+                },
+                |()| denies,
+            )
+        })
     }
 }
 

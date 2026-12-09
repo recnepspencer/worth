@@ -2,14 +2,16 @@
 //! and the canonical digest of its branch delta, never by when it arrived,
 //! so equal histories name equal commits on every thread and every replay.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 use worth_id::{BranchId, CommitId};
 use worth_merge::{exclusive_commits, maximal_common_ancestors, RetainedCommit, RetainedHistory};
-use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
+use worth_ptree::{Count, Edit, PTree};
 
 use crate::indexes::IndexSet;
+use crate::pages::{PagedTreeStore, Pages, Spilled};
 use crate::rows::{LoggedWrite, RowSpace};
 use crate::Error;
 
@@ -44,7 +46,8 @@ pub(crate) struct CommitNode {
     pub(crate) clock: u64,
     pub(crate) kind: CommitKind,
     pub(crate) undo_group: u64,
-    pub(crate) writes: Arc<[LoggedWrite]>,
+    /// The commit's row writes, on their own pages once checkpointed.
+    pub(crate) writes: Spilled<Vec<LoggedWrite>>,
     pub(crate) effects: Vec<u64>,
     pub(crate) snapshot: Snapshot,
 }
@@ -61,25 +64,33 @@ pub(crate) fn commit_id(parents: &[CommitId], clock: u64, record: &[u8]) -> Comm
     CommitId::derive(parents, hash.finalize().into())
 }
 
+pub(crate) type CommitIds = PTree<CommitId, u64, Count, PagedTreeStore<CommitId, u64, Count>>;
+pub(crate) type CommitNodes =
+    PTree<u64, Arc<CommitNode>, Count, PagedTreeStore<u64, Arc<CommitNode>, Count>>;
+
+/// Every retained commit, by id and by arrival ordinal. A commit's node is
+/// loaded from its page on each lookup once checkpointed, never kept.
 #[derive(Clone)]
 pub(crate) struct CommitGraph {
-    by_id: PTree<CommitId, u64, Count>,
-    by_ordinal: PTree<u64, Arc<CommitNode>, Count>,
-}
-
-impl Default for CommitGraph {
-    fn default() -> Self {
-        Self {
-            by_id: PTree::new(HeapNodeStore::new()),
-            by_ordinal: PTree::new(HeapNodeStore::new()),
-        }
-    }
+    pub(crate) by_id: CommitIds,
+    pub(crate) by_ordinal: CommitNodes,
 }
 
 impl CommitGraph {
-    pub(crate) fn get(&self, id: CommitId) -> Result<&Arc<CommitNode>, Error> {
-        let ordinal = self.by_id.get(&id).ok_or(Error::UnknownCommit(id))?;
-        self.by_ordinal.get(ordinal).ok_or(Error::UnknownCommit(id))
+    pub(crate) fn new(pages: &Pages) -> Self {
+        Self {
+            by_id: PTree::new(PagedTreeStore::over(pages)),
+            by_ordinal: PTree::new(PagedTreeStore::over(pages)),
+        }
+    }
+
+    pub(crate) fn get(&self, id: CommitId) -> Result<Arc<CommitNode>, Error> {
+        let ordinal = self.ordinal(id)?;
+        self.node(ordinal)?.ok_or(Error::UnknownCommit(id))
+    }
+
+    fn node(&self, ordinal: u64) -> Result<Option<Arc<CommitNode>>, Error> {
+        Ok(self.by_ordinal.get(&ordinal)?.map(|node| Arc::clone(&node)))
     }
 
     pub(crate) fn next_ordinal(&self) -> u64 {
@@ -96,30 +107,31 @@ impl CommitGraph {
     }
 
     /// Retains `node`; a commit already retained keeps its first node.
-    pub(crate) fn insert(&mut self, node: CommitNode) -> Arc<CommitNode> {
-        if let Ok(existing) = self.get(node.id) {
-            return existing.clone();
+    pub(crate) fn insert(&mut self, node: CommitNode) -> Result<Arc<CommitNode>, Error> {
+        if let Some(ordinal) = self.by_id.get(&node.id)?.map(|found| *found) {
+            return self.node(ordinal)?.ok_or(Error::UnknownCommit(node.id));
         }
         let node = Arc::new(node);
-        self.by_id.edit_batch([Edit::Put(node.id, node.ordinal)]);
-        self.by_ordinal
-            .edit_batch([Edit::Put(node.ordinal, node.clone())]);
-        node
-    }
-
-    pub(crate) fn nodes(&self) -> impl Iterator<Item = &Arc<CommitNode>> {
-        self.by_ordinal.iter().map(|(_, node)| node)
+        self.by_id = self.by_id.edit_batch([Edit::Put(node.id, node.ordinal)])?;
+        self.by_ordinal = self
+            .by_ordinal
+            .edit_batch([Edit::Put(node.ordinal, node.clone())])?;
+        Ok(node)
     }
 
     fn ordinal(&self, id: CommitId) -> Result<u64, Error> {
-        self.by_id.get(&id).copied().ok_or(Error::UnknownCommit(id))
+        self.by_id
+            .get(&id)?
+            .map(|ordinal| *ordinal)
+            .ok_or(Error::UnknownCommit(id))
     }
 
-    fn id_of(&self, ordinal: u64) -> CommitId {
-        self.by_ordinal
-            .get(&ordinal)
+    fn id_of(&self, ordinal: u64) -> Result<CommitId, Error> {
+        self.node(ordinal)?
             .map(|node| node.id)
-            .expect("walks return retained ordinals")
+            .ok_or(Error::Corrupt(
+                "a walk returned an ordinal the graph does not retain",
+            ))
     }
 
     /// The maximal common ancestors of two commits, by worth-merge's
@@ -129,17 +141,15 @@ impl CommitGraph {
         left: CommitId,
         right: CommitId,
     ) -> Result<Vec<CommitId>, Error> {
-        let bases = maximal_common_ancestors(
-            &self.history(),
-            self.ordinal(left)?,
-            self.ordinal(right)?,
-            WALK_BUDGET,
-        )?;
-        let mut bases: Vec<_> = bases
+        let (left, right) = (self.ordinal(left)?, self.ordinal(right)?);
+        let history = self.history();
+        let bases = maximal_common_ancestors(&history, left, right, WALK_BUDGET);
+        history.settle()?;
+        let mut bases = bases?
             .commits
             .iter()
             .map(|ordinal| self.id_of(*ordinal))
-            .collect();
+            .collect::<Result<Vec<_>, Error>>()?;
         bases.sort_unstable();
         Ok(bases)
     }
@@ -150,45 +160,70 @@ impl CommitGraph {
         head: CommitId,
         below: CommitId,
     ) -> Result<Vec<Arc<CommitNode>>, Error> {
-        let walked = exclusive_commits(
-            &self.history(),
-            self.ordinal(head)?,
-            self.ordinal(below)?,
-            WALK_BUDGET,
-        )?;
-        let mut nodes: Vec<_> = walked
+        let (head, below) = (self.ordinal(head)?, self.ordinal(below)?);
+        let history = self.history();
+        let walked = exclusive_commits(&history, head, below, WALK_BUDGET);
+        history.settle()?;
+        let mut nodes = walked?
             .commits
             .iter()
             .map(|ordinal| {
-                self.by_ordinal
-                    .get(ordinal)
-                    .cloned()
-                    .expect("walks return retained ordinals")
+                self.node(*ordinal)?.ok_or(Error::Corrupt(
+                    "a walk returned an ordinal the graph does not retain",
+                ))
             })
-            .collect();
+            .collect::<Result<Vec<_>, Error>>()?;
         nodes.sort_by_key(|node| (node.generation, node.ordinal));
         Ok(nodes)
     }
 
     fn history(&self) -> GraphHistory<'_> {
-        GraphHistory(self)
+        GraphHistory {
+            graph: self,
+            failure: RefCell::new(None),
+        }
     }
 }
 
-struct GraphHistory<'a>(&'a CommitGraph);
+/// The graph as worth-merge walks it. A page that fails to load ends the
+/// walk as an unknown commit and is reported by [`GraphHistory::settle`],
+/// so a storage error never reads as a missing ancestor.
+struct GraphHistory<'a> {
+    graph: &'a CommitGraph,
+    failure: RefCell<Option<Error>>,
+}
+
+impl GraphHistory<'_> {
+    fn settle(&self) -> Result<(), Error> {
+        self.failure.take().map_or(Ok(()), Err)
+    }
+
+    fn retained(&self, commit: u64) -> Result<Option<RetainedCommit>, Error> {
+        let Some(node) = self.graph.node(commit)? else {
+            return Ok(None);
+        };
+        let parent = |at: usize| -> Result<Option<u64>, Error> {
+            match node.parents.get(at) {
+                Some(id) => Ok(Some(self.graph.ordinal(*id)?)),
+                None => Ok(None),
+            }
+        };
+        Ok(Some(RetainedCommit {
+            generation: node.generation,
+            mainline: parent(0)?,
+            source: parent(1)?,
+        }))
+    }
+}
 
 impl RetainedHistory for GraphHistory<'_> {
     fn read(&self, commit: u64) -> Option<RetainedCommit> {
-        let node = self.0.by_ordinal.get(&commit)?;
-        let parent = |at: usize| {
-            node.parents
-                .get(at)
-                .and_then(|id| self.0.by_id.get(id).copied())
-        };
-        Some(RetainedCommit {
-            generation: node.generation,
-            mainline: parent(0),
-            source: parent(1),
-        })
+        match self.retained(commit) {
+            Ok(found) => found,
+            Err(error) => {
+                self.failure.borrow_mut().get_or_insert(error);
+                None
+            }
+        }
     }
 }

@@ -53,16 +53,18 @@ pub(crate) fn check_entity(
     placement: Placement,
 ) -> Result<(), Error> {
     for group in schema.one_of() {
-        let present = group
-            .iter()
-            .filter(|aspect| draft.contains(&aspect_key(placement, entity, **aspect)))
-            .count();
+        let mut present = 0;
+        for aspect in group {
+            if draft.contains(&aspect_key(placement, entity, *aspect))? {
+                present += 1;
+            }
+        }
         if present > 1 {
             return Err(Error::OneOf { entity });
         }
     }
     for invariant in schema.invariants() {
-        if let Some(fields) = draft.get(&aspect_key(placement, entity, invariant.aspect))
+        if let Some(fields) = draft.get(&aspect_key(placement, entity, invariant.aspect))?
             && !(invariant.holds)(&fields)
         {
             return Err(Error::Invariant {

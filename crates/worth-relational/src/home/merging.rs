@@ -43,7 +43,7 @@ pub struct MergePreview {
 fn written(root: &DbRoot, head: CommitId, below: CommitId) -> Result<BTreeSet<RowKey>, Error> {
     let mut keys = BTreeSet::new();
     for node in root.graph.exclusive(head, below)? {
-        keys.extend(node.writes.iter().map(|write| write.key));
+        keys.extend(node.writes.load()?.iter().map(|write| write.key));
     }
     Ok(keys)
 }
@@ -79,8 +79,8 @@ impl Home {
         let outcome = merge_rows(&self.shared.schema, &sides, &keys, resolutions)?;
         for (key, after) in outcome.writes {
             match after {
-                Some(fields) => tx.rows.put(key, fields),
-                None => tx.rows.delete(key),
+                Some(fields) => tx.rows.put(key, fields)?,
+                None => tx.rows.delete(key)?,
             }
         }
         Ok((tx, outcome.conflicts))
@@ -151,10 +151,11 @@ impl Home {
         let actor = options
             .actor
             .ok_or(Error::Schema("a shared branch merges only with an actor"))?;
-        let head = &root.head(target)?.snapshot.rows;
+        let head_node = root.head(target)?;
+        let head = &head_node.snapshot.rows;
         let mut touched = BTreeSet::new();
         for key in keys {
-            if let Some(row) = head.get(&directory_key(key.entity())) {
+            if let Some(row) = head.get(&directory_key(key.entity()))? {
                 touched.insert(RowRef::new(
                     key.entity(),
                     Placement::decode(row.cell())?.scope,
@@ -168,13 +169,12 @@ impl Home {
         if let Some(approver) = options.approver {
             request = request.approved_by(approver);
         }
-        let facts = Facts {
-            home: &root.home_rows,
-            branch: head,
-        };
-        BranchAuthorization::all_from(self.shared.schema.policy().clone())
+        let facts = Facts::new(&root.home_rows, head);
+        let admitted = BranchAuthorization::all_from(self.shared.schema.policy().clone())
             .merge_gate()
-            .admit(&facts, &request)?;
+            .admit(&facts, &request);
+        facts.settle()?;
+        admitted?;
         Ok(())
     }
 
@@ -255,13 +255,14 @@ impl Home {
         kind: CommitKind,
     ) -> Result<Receipt, Error> {
         let root = self.root()?;
-        let node = root.commit(commit)?.clone();
+        let node = root.commit(commit)?;
         let parent = *node
             .parents
             .first()
             .ok_or(Error::Schema("the root commit changes nothing"))?;
-        let (before, after) = (&root.commit(parent)?.snapshot.rows, &node.snapshot.rows);
-        let keys = node.writes.iter().map(|write| write.key).collect();
+        let parent = root.commit(parent)?;
+        let (before, after) = (&parent.snapshot.rows, &node.snapshot.rows);
+        let keys = node.writes.load()?.iter().map(|write| write.key).collect();
         let rows = if reverse {
             (after, before)
         } else {

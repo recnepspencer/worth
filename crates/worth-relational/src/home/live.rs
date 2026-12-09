@@ -17,6 +17,7 @@ use worth_value::Value;
 use super::Home;
 use crate::commit::DbRoot;
 use crate::constraints::{directory_key, Facts, Placement};
+use crate::git::CommitNode;
 use crate::indexes::InversePredicates;
 use crate::rows::{RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS};
 use crate::Error;
@@ -207,23 +208,42 @@ impl Home {
         roots: (&DbRoot, &DbRoot),
         changes: &[RowChange],
     ) -> Result<Option<LiveChange>, Error> {
-        let (Ok(old), Ok(new)) = (
+        let (old, new) = match (
             roots.0.head(audience.branch()),
             roots.1.head(audience.branch()),
-        ) else {
-            return Ok(None);
+        ) {
+            (Ok(old), Ok(new)) => (old, new),
+            (Err(Error::UnknownBranch(_)), _) | (_, Err(Error::UnknownBranch(_))) => {
+                return Ok(None)
+            }
+            (Err(refused), _) | (_, Err(refused)) => return Err(refused),
         };
+        let old_facts = Facts::new(&roots.0.home_rows, &old.snapshot.rows);
+        let new_facts = Facts::new(&roots.1.home_rows, &new.snapshot.rows);
+        let observed =
+            self.observed_rows(audience, (&old_facts, &new_facts), (&old, &new), changes);
+        old_facts.settle()?;
+        new_facts.settle()?;
+        let rows = observed?;
+        Ok((!rows.is_empty()).then(|| LiveChange {
+            commit: Some(new.id),
+            rows,
+        }))
+    }
+
+    /// The changed rows `audience` may observe across the two heads.
+    fn observed_rows(
+        &self,
+        audience: Audience,
+        facts: (&LiveFacts<'_>, &LiveFacts<'_>),
+        heads: (&CommitNode, &CommitNode),
+        changes: &[RowChange],
+    ) -> Result<Vec<RowRef>, Error> {
+        let (old, new) = heads;
         let policy = self.shared.schema.policy();
-        let old_facts = Facts {
-            home: &roots.0.home_rows,
-            branch: &old.snapshot.rows,
-        };
-        let new_facts = Facts {
-            home: &roots.1.home_rows,
-            branch: &new.snapshot.rows,
-        };
-        let before = Disclosure::at_head(Authorizer::new(&old_facts, policy).access(audience)?);
-        let after = Disclosure::at_head(Authorizer::new(&new_facts, policy).access(audience)?);
+        let (old_facts, new_facts) = facts;
+        let before = Disclosure::at_head(Authorizer::new(old_facts, policy).access(audience)?);
+        let after = Disclosure::at_head(Authorizer::new(new_facts, policy).access(audience)?);
         let fence = ReleaseFence::new(&before, &after);
         let mut rows = Vec::new();
         for change in changes.iter().filter(|change| {
@@ -249,15 +269,14 @@ impl Home {
                 rows.push(reference);
             }
         }
-        Ok((!rows.is_empty()).then(|| LiveChange {
-            commit: Some(new.id),
-            rows,
-        }))
+        Ok(rows)
     }
 }
 
+type LiveFacts<'a> = Facts<'a, RowSpace, RowSpace>;
+
 fn scope_of(rows: &RowSpace, entity: EntityId) -> Result<Option<worth_id::ScopeKey>, Error> {
-    rows.get(&directory_key(entity))
+    rows.get(&directory_key(entity))?
         .map(|row| Placement::decode(row.cell()).map(|found| found.scope))
         .transpose()
 }

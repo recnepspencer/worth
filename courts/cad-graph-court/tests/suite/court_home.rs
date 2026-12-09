@@ -22,7 +22,7 @@ impl Court {
     pub(crate) fn new() -> Self {
         let (disk, clock, calls) = (RamDisk::new(), clock(), Arc::new(AtomicUsize::new(0)));
         let home = Self::open_on(&disk, &clock, &calls);
-        home.act(MAIN, |tx| Ok(reader(tx))).unwrap();
+        home.act(MAIN, reader).unwrap();
         Self {
             disk,
             clock,
@@ -84,13 +84,13 @@ impl Court {
         let grant = EntityId::new(TableId::new(97), who.slot(), 0);
         self.home
             .act(MAIN, |tx| {
-                tx.set_principal(who, true);
+                tx.set_principal(who, true)?;
                 tx.grant(&Grant::allow(
                     grant,
                     who,
                     Rights::of(abilities),
                     GrantTarget::Scope(SCOPE),
-                ));
+                ))?;
                 Ok(())
             })
             .unwrap();
@@ -100,7 +100,7 @@ impl Court {
     pub(crate) fn revoke(&self, grant: EntityId) {
         self.home
             .act(MAIN, |tx| {
-                tx.revoke(GrantTarget::Scope(SCOPE), grant);
+                tx.revoke(GrantTarget::Scope(SCOPE), grant)?;
                 Ok(())
             })
             .unwrap();

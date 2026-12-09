@@ -44,18 +44,19 @@ pub(crate) fn check_added_edge(
         return Err(refuse(GraphLaw::SamePartition, edge.from));
     }
     check_cardinality(decl, draft, edge)?;
-    if decl.symmetric && !draft.contains(&super::graph::out_key(edge.to, edge.kind, edge.from)) {
+    if decl.symmetric && !draft.contains(&super::graph::out_key(edge.to, edge.kind, edge.from))? {
         return Err(refuse(GraphLaw::Symmetry, edge.to));
     }
-    if decl.acyclic && edge.from != edge.to && reaches(draft, edge.kind, edge.to, edge.from) {
+    if decl.acyclic && edge.from != edge.to && reaches(draft, edge.kind, edge.to, edge.from)? {
         return Err(refuse(GraphLaw::Acyclicity, edge.from));
     }
     if let Some(limit) = decl.orbit_limit {
         let kind = edge.kind;
         let orbit = component_of(edge.from, limit, |entity, next| {
-            next.extend(targets(draft, entity, kind));
-            next.extend(sources(draft, entity, kind));
-        });
+            next.extend(targets(draft, entity, kind)?);
+            next.extend(sources(draft, entity, kind)?);
+            Ok(())
+        })?;
         if orbit.is_none() {
             return Err(refuse(GraphLaw::Orbit, edge.from));
         }
@@ -65,12 +66,12 @@ pub(crate) fn check_added_edge(
 
 fn check_cardinality(decl: &RelationDecl, draft: &mut Draft, edge: Edge) -> Result<(), Error> {
     if let Some(limit) = decl.max_out
-        && draft.count(&out_range(edge.from, edge.kind)) > limit
+        && draft.count(&out_range(edge.from, edge.kind))? > limit
     {
         return Err(refuse(GraphLaw::Cardinality, edge.from));
     }
     if let Some(limit) = decl.max_in
-        && draft.count(&in_range(edge.to, edge.kind)) > limit
+        && draft.count(&in_range(edge.to, edge.kind))? > limit
     {
         return Err(refuse(GraphLaw::Cardinality, edge.to));
     }
@@ -84,27 +85,27 @@ pub(crate) fn check_removed_edge(
     edge: Edge,
 ) -> Result<(), Error> {
     let decl = schema.relation(edge.kind)?;
-    if decl.symmetric && draft.contains(&super::graph::out_key(edge.to, edge.kind, edge.from)) {
+    if decl.symmetric && draft.contains(&super::graph::out_key(edge.to, edge.kind, edge.from))? {
         return Err(refuse(GraphLaw::Symmetry, edge.to));
     }
     Ok(())
 }
 
 /// Whether `to` can be reached from `from` along `kind` edges.
-fn reaches(draft: &mut Draft, kind: u32, from: EntityId, to: EntityId) -> bool {
+fn reaches(draft: &mut Draft, kind: u32, from: EntityId, to: EntityId) -> Result<bool, Error> {
     let mut seen = BTreeSet::from([from]);
     let mut todo = vec![from];
     while let Some(entity) = todo.pop() {
-        for next in targets(draft, entity, kind) {
+        for next in targets(draft, entity, kind)? {
             if next == to {
-                return true;
+                return Ok(true);
             }
             if seen.insert(next) {
                 todo.push(next);
             }
         }
     }
-    false
+    Ok(false)
 }
 
 /// Min reachability: a live `entity` of a relation's target table must be
@@ -128,7 +129,7 @@ pub(crate) fn check_reachability(
         let mut todo = vec![entity];
         let mut rooted = false;
         while let Some(at) = todo.pop() {
-            for source in sources(draft, at, decl.kind) {
+            for source in sources(draft, at, decl.kind)? {
                 if source.table() == root && super::graph::locate(draft, source)?.is_some() {
                     rooted = true;
                     break;

@@ -34,7 +34,7 @@ impl ReadView {
             .ok_or(Error::UnknownEntity(request.entity))?;
         let row = self
             .rows()
-            .get(&aspect_key(placement, request.entity, request.aspect))
+            .get(&aspect_key(placement, request.entity, request.aspect))?
             .ok_or(Error::UnknownEntity(request.entity))?;
         let shape = self.shape(request.aspect)?;
         let reference = RowRef::new(request.entity, placement.scope);

@@ -78,7 +78,7 @@ fn a_symmetric_relation_is_walkable_from_both_ends() {
     let mut tx = home.begin(MAIN).unwrap();
     let (a, b) = (label(&mut tx, "a", 1), label(&mut tx, "b", 1));
     tx.stage(|tx| tx.relate(LINK, a, b)).unwrap();
-    assert_eq!(tx.targets(LINK, b), vec![a]);
+    assert_eq!(tx.targets(LINK, b).unwrap(), vec![a]);
 }
 
 #[test]

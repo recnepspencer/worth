@@ -1,11 +1,17 @@
 //! The delta-fed dense arena: per cluster, an aspect's `Int` fields packed
-//! contiguously by entity. A commit copies only the clusters it touched.
+//! contiguously by entity. A commit copies only the clusters it touched,
+//! once per cluster however many of its rows changed.
 
+use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::EntityId;
+use worth_ptree::{Count, PTree};
 use worth_value::Value;
+
+use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages, Spilled};
+use crate::Error;
 
 /// One cluster's packed `Int` fields of one aspect: entity `i`'s fields
 /// are `values()[i * width()..(i + 1) * width()]`.
@@ -87,21 +93,82 @@ impl Arena {
     }
 }
 
-#[derive(Clone, Default)]
-pub(super) struct DenseArena {
-    parts: BTreeMap<u64, Arc<Arena>>,
-}
+impl PageCodec for Arena {
+    type Wire = (u64, (Vec<EntityId>, Vec<i64>));
 
-impl DenseArena {
-    pub(super) fn update(&mut self, cluster: u64, entity: EntityId, after: Option<&[Value]>) {
-        let part = Arc::make_mut(self.parts.entry(cluster).or_default());
-        match after {
-            Some(fields) => part.upsert(entity, fields),
-            None => part.remove(entity),
-        }
+    fn wire(&self, _: &mut Outgoing<'_>) -> Result<Self::Wire, Error> {
+        Ok((
+            self.width as u64,
+            (self.entities.clone(), self.values.clone()),
+        ))
     }
 
-    pub(super) fn part(&self, cluster: u64) -> Option<Arc<Arena>> {
-        self.parts.get(&cluster).cloned()
+    fn unwire(
+        (width, (entities, values)): Self::Wire,
+        _: &mut Incoming<'_>,
+    ) -> Result<Self, Error> {
+        let width = usize::try_from(width).map_err(|_| Error::Corrupt("arena width"))?;
+        if entities.len().checked_mul(width) != Some(values.len()) {
+            return Err(Error::Corrupt("arena shape"));
+        }
+        let positions: BTreeMap<EntityId, usize> = entities
+            .iter()
+            .enumerate()
+            .map(|(at, entity)| (*entity, at))
+            .collect();
+        if positions.len() != entities.len() {
+            return Err(Error::Corrupt("arena entities repeat"));
+        }
+        Ok(Self {
+            width,
+            positions,
+            entities,
+            values,
+        })
+    }
+}
+
+pub(super) type ArenaTree =
+    PTree<u64, Spilled<Arena>, Count, PagedTreeStore<u64, Spilled<Arena>, Count>>;
+
+#[derive(Clone)]
+pub(super) struct DenseArena(pub(super) ArenaTree);
+
+impl DenseArena {
+    pub(super) fn new(pages: &Pages) -> Self {
+        Self(PTree::new(PagedTreeStore::over(pages)))
+    }
+
+    /// Applies one batch of `(cluster, entity, fields)` changes, copying
+    /// each touched cluster's arena once.
+    pub(super) fn update<'a>(
+        &mut self,
+        changes: impl IntoIterator<Item = (u64, EntityId, Option<&'a [Value]>)>,
+    ) -> Result<(), Error> {
+        let mut touched: BTreeMap<u64, Arena> = BTreeMap::new();
+        for (cluster, entity, after) in changes {
+            let part = match touched.entry(cluster) {
+                Entry::Occupied(part) => part.into_mut(),
+                Entry::Vacant(slot) => {
+                    let part = self.part(cluster)?;
+                    slot.insert(part.map(|part| (*part).clone()).unwrap_or_default())
+                }
+            };
+            match after {
+                Some(fields) => part.upsert(entity, fields),
+                None => part.remove(entity),
+            }
+        }
+        for (cluster, part) in touched {
+            self.0 = self.0.insert(cluster, Spilled::new(part))?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn part(&self, cluster: u64) -> Result<Option<Arc<Arena>>, Error> {
+        let Some(part) = self.0.get(&cluster)? else {
+            return Ok(None);
+        };
+        Ok(Some(part.load()?))
     }
 }

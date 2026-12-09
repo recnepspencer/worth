@@ -87,15 +87,15 @@ pub const READER: EntityId = EntityId::new(TableId::new(99), 1, 0);
 pub const READER_GRANT: EntityId = EntityId::new(TableId::new(98), 1, 0);
 
 /// Admits [`READER`] to read everything in `SCOPE`.
-pub fn reader(tx: &mut Tx) -> EntityId {
-    tx.set_principal(READER, true);
+pub fn reader(tx: &mut Tx) -> Result<EntityId, Error> {
+    tx.set_principal(READER, true)?;
     tx.grant(&Grant::allow(
         READER_GRANT,
         READER,
         Rights::of(&[Ability::Read]),
         GrantTarget::Scope(SCOPE),
-    ));
-    READER
+    ))?;
+    Ok(READER)
 }
 
 pub fn clock() -> Arc<ManualClock> {
