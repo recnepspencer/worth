@@ -74,8 +74,10 @@ impl ActionRun {
     /// Refuses a write the action does not declare.
     pub(crate) fn confine<P>(&self, write: &Write<'_, P>) -> Result<(), Error> {
         let declared = self.decl.written();
-        match (write.log.changes.iter()).find(|(entity, _)| !declared.contains(entity)) {
-            Some((wrote, _)) => Err(Error::UndeclaredWrite {
+        let mut wrote = (write.log.changes.iter().map(|(entity, _)| *entity))
+            .chain(write.log.homes.iter().copied());
+        match wrote.find(|entity| !declared.contains(entity)) {
+            Some(wrote) => Err(Error::UndeclaredWrite {
                 action: self.decl.name(),
                 wrote,
             }),

@@ -58,9 +58,9 @@ pub use git::{
     MergeConflict, Movement, Resolutions, Sharing, Side,
 };
 pub use home::{
-    CommitNote, CommitOutcome, DriveReport, Fired, HolderCensus, Home, HomeConfig, KeyedOutcome,
-    KeyedRun, LiveChange, MemoRequest, MemoTag, MergeOptions, MergePreview, OpenReport, Receipt,
-    Reproducibility, Subscription,
+    CommitNote, CommitOutcome, DriveReport, Fired, ForkPlan, ForkProtection, HolderCensus, Home,
+    HomeConfig, KeyedOutcome, KeyedRun, LiveChange, MemoRequest, MemoTag, MergeOptions,
+    MergePreview, OpenReport, Receipt, RecordWrites, Reproducibility, Subscription,
 };
 pub use indexes::Arena;
 pub use naming::{

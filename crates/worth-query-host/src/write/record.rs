@@ -62,9 +62,8 @@ impl<P> Write<'_, P> {
             .update(&self.tx.base_head().to_bytes())
             .update(&self.view.audience().principal().to_le_bytes())
             .update(&self.core.now()?.unix_micros().to_le_bytes())
-            .update(&(self.log.homes as u64).to_le_bytes())
+            .update(&(self.log.homes.len() as u64).to_le_bytes())
             .finalize();
-        self.log.homes += 1;
         let slot = u64::from_le_bytes(digest.as_bytes()[..8].try_into().expect("eight bytes"));
         let id = EntityId::new(home.table, slot >> 1, 0);
         if self.tx.record(id)?.is_some() {
@@ -94,7 +93,8 @@ impl<P> Write<'_, P> {
         Ok(self.tx.delete_record(id.id())?)
     }
 
-    /// The layout of home entity `E`, once this batch may write it.
+    /// The layout of home entity `E`, once this batch may write it; the
+    /// write is logged so a declared action confines it.
     fn home<E: WorthEntity>(&mut self) -> Result<HomeLayout, Error> {
         let home = self.core.lowered.home(E::NAME)?.clone();
         if home.scope != RowScope::Home {
@@ -114,6 +114,7 @@ impl<P> Write<'_, P> {
             }
             .into());
         }
+        self.log.homes.push(E::NAME);
         Ok(home)
     }
 

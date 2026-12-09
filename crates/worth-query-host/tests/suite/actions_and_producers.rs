@@ -8,8 +8,8 @@ use worth_query_decl::EntityRef;
 use worth_query_host::{action_intent, Error, GrantTarget, MemoTag, ReadAccess, Session};
 
 use super::fixture::{
-    editor_home, guarded_home, issuer, part, principal, Cad, Invoice, Part, PartCount, Retag,
-    EDITOR, VIEWER,
+    editor_home, guarded_home, issuer, part, principal, text, Cad, Invoice, Part, PartCount, Retag,
+    Supplier, EDITOR, VIEWER,
 };
 
 fn bolt(session: &Session<Cad>) -> EntityRef<Part> {
@@ -110,6 +110,21 @@ fn an_action_writes_only_the_rows_it_declares() {
         "{strayed:?}"
     );
     assert_eq!(editor.read(bolt).unwrap().value(Part::X).unwrap(), Some(1));
+    let supplier = (editor.batch().unwrap())
+        .action::<Retag>(bolt.id(), None)
+        .unwrap()
+        .run(|w| w.insert_home(Supplier { name: text("acme") }))
+        .map(|_| ());
+    assert!(
+        matches!(
+            supplier,
+            Err(Error::UndeclaredWrite {
+                action: "cad.retag",
+                wrote: "cad.supplier"
+            })
+        ),
+        "an action confines home rows too: {supplier:?}"
+    );
 }
 
 #[test]

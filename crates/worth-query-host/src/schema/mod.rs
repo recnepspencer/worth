@@ -13,10 +13,10 @@ use std::collections::BTreeMap;
 use worth_authz::{Ability, RebacPolicy};
 use worth_id::TableId;
 use worth_query_decl::{
-    ContinuityRule as DeclContinuity, DeleteRule as DeclDelete, GraphLaw, ProgramDecl,
+    DeleteRule as DeclDelete, GraphLaw, LineagePosture, NamedKind, NamingSchemeDecl, ProgramDecl,
     RelationDecl as DeclRelation, RowScope,
 };
-use worth_relational::{ContinuityRule, DeleteRule, NamingScheme, RelationDecl, Schema};
+use worth_relational::{DeleteRule, NamingScheme, RelationDecl, Schema};
 
 pub(crate) use entity::EntityLayout;
 pub(crate) use ids::{empty_slot, holds, name_id};
@@ -95,12 +95,7 @@ impl Lowered {
         let mut schemes = BTreeMap::new();
         for scheme in program.naming_schemes() {
             let id = name_id("scheme", scheme.name());
-            let continuity = match scheme.continuity_rules().first() {
-                Some(DeclContinuity::Boundary) => ContinuityRule::Boundary,
-                Some(DeclContinuity::ProducerRole) => ContinuityRule::ProducerRole,
-                _ => ContinuityRule::Anchor,
-            };
-            builder = builder.naming(NamingScheme::new(id).continuity(continuity));
+            builder = builder.naming(lower_scheme(scheme, id)?);
             schemes.insert(scheme.name(), id);
         }
         Ok(Self {
@@ -174,6 +169,29 @@ impl Lowered {
     }
 }
 
+/// A naming scheme the spine enforces as declared: one entity's rows (whose
+/// names continue with the row, so assembly refuses continuity rules on
+/// them) and the default lineage postures. Relation and group schemes,
+/// split discriminators and other postures are refused rather than
+/// silently weakened.
+fn lower_scheme(scheme: &NamingSchemeDecl, id: u32) -> Result<NamingScheme, Error> {
+    let refuse = |why| Err(Error::unsupported(scheme.name(), why));
+    if !matches!(scheme.kind(), NamedKind::Entity(_)) {
+        return refuse(
+            "only entity naming schemes are lowered yet; relation and group names are not",
+        );
+    }
+    if !scheme.split_rules().is_empty() {
+        return refuse("split discriminators are not lowered yet; drop `split(..)`");
+    }
+    if scheme.split_posture() != LineagePosture::default()
+        || scheme.merge_posture() != LineagePosture::default()
+    {
+        return refuse("lineage postures other than mint_new are not lowered yet");
+    }
+    Ok(NamingScheme::new(id))
+}
+
 fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<RelationDecl, Error> {
     if !decl.field_decls().is_empty() {
         return Err(Error::unsupported(
@@ -198,18 +216,22 @@ fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<Relation
         DeclDelete::Cascade => DeleteRule::Cascade,
     });
     for law in decl.graph_laws() {
-        lowered = match *law {
-            GraphLaw::Cardinality { max_out, max_in } => {
-                lowered.cardinality(max_out.map(u64::from), max_in.map(u64::from))
-            }
-            GraphLaw::Acyclic => lowered.acyclic(),
-            GraphLaw::CrossContext => lowered.allow_cross_context(),
-            GraphLaw::Symmetric => lowered.symmetric(),
-            GraphLaw::SamePartition => lowered.same_partition(),
-            GraphLaw::Orbit => lowered.orbit_limit(u64::MAX),
-            GraphLaw::MinReachability(minimum) => lowered.min_in_degree(u64::from(minimum)),
-            GraphLaw::NoSelfEdge | GraphLaw::UniqueEdge | GraphLaw::OnDelete(_) => lowered,
-        };
+        lowered =
+            match *law {
+                GraphLaw::Cardinality { max_out, max_in } => {
+                    lowered.cardinality(max_out.map(u64::from), max_in.map(u64::from))
+                }
+                GraphLaw::Acyclic => lowered.acyclic(),
+                GraphLaw::CrossContext => lowered.allow_cross_context(),
+                GraphLaw::Symmetric => lowered.symmetric(),
+                GraphLaw::SamePartition => lowered.same_partition(),
+                GraphLaw::Orbit => return Err(Error::unsupported(
+                    decl.name(),
+                    "orbit laws are not enforced yet; drop `orbit` or model the group as an entity",
+                )),
+                GraphLaw::MinReachability(minimum) => lowered.min_in_degree(u64::from(minimum)),
+                GraphLaw::NoSelfEdge | GraphLaw::UniqueEdge | GraphLaw::OnDelete(_) => lowered,
+            };
     }
     Ok(lowered)
 }

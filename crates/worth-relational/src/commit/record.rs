@@ -57,6 +57,8 @@ pub(crate) enum RootDelta {
     },
     Delete {
         branch: BranchId,
+        /// Global records written with the deletion.
+        home: Vec<LoggedWrite>,
     },
     Home {
         writes: Vec<LoggedWrite>,
@@ -248,9 +250,10 @@ impl WorthBinaryValue for RootDelta {
                 out.write(&gesture_of.map(|parent| parent.get()))?;
                 out.write(home)
             }
-            Self::Delete { branch } => {
+            Self::Delete { branch, home } => {
                 out.write_tag_u8(3);
-                put_branch(out, *branch)
+                put_branch(out, *branch)?;
+                out.write(home)
             }
             Self::Home { writes, effects } => {
                 out.write_tag_u8(4);
@@ -302,6 +305,7 @@ impl WorthBinaryValue for RootDelta {
             },
             3 => Self::Delete {
                 branch: get_branch(input)?,
+                home: input.read()?,
             },
             4 => Self::Home {
                 writes: input.read()?,

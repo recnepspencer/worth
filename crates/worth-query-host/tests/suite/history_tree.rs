@@ -1,7 +1,8 @@
 //! The history tree: an edit after undo stays on its branch while the
 //! undone future survives on its own line; redo asks for a choice when
 //! futures branch; lines and bookmarks switch in O(1) without moving any
-//! head; lines past `RecentSteps(n)` answer a truncated boundary; one
+//! head; lines past `RecentSteps(n)` are deleted and answer a truncated
+//! boundary; listings show only readable lines; one
 //! user's undo never freezes a shared branch for another; and moving
 //! history needs the same rights as writing.
 
@@ -138,24 +139,58 @@ fn bookmarks_are_listed_and_return_to_their_commit_without_being_consumed() {
 }
 
 #[test]
-fn lines_past_recent_steps_answer_a_truncated_boundary() {
+fn lines_past_recent_steps_are_deleted_with_their_records_and_answer_a_truncated_boundary() {
     let home = open_on(RamMedia::new(&RamDisk::new()), config().recent_steps(1));
     let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let bolt = bolt(&session);
     set_y(&session, bolt, 1);
-    for y in [10, 20, 30] {
+    let mut first = None;
+    for y in 10..20 {
         session.history().undo().unwrap();
+        first = first.or_else(|| session.history().lines().unwrap().first().map(|l| l.line()));
         set_y(&session, bolt, y);
+        let live = session.history().lines().unwrap();
+        assert!(live.len() <= 1, "retention keeps one line: {live:?}");
     }
-    let recorded = session.history().lines().unwrap();
-    let truncated = (recorded.iter().find(|line| line.truncated()))
-        .unwrap_or_else(|| panic!("older lines were truncated: {recorded:?}"))
-        .line();
+    let first = first.expect("the first undo kept a line");
+    assert!(session
+        .history()
+        .lines()
+        .unwrap()
+        .iter()
+        .all(|line| line.line() != first));
+    assert!(
+        session.branches().switch(first).is_err(),
+        "its branch is deleted"
+    );
     assert_eq!(
-        session.history().checkout_history(truncated).unwrap(),
+        session.history().checkout_history(first).unwrap(),
         HistoryStep::TruncatedBoundary
     );
-    assert_eq!(head_y(&session, bolt), 30);
+    let stranger = home
+        .session(home.governance().register_principal(b"stranger").unwrap())
+        .unwrap();
+    let probed = stranger.history().checkout_history(first);
+    assert!(matches!(probed, Err(Error::Authz(_))), "{probed:?}");
+    assert_eq!(head_y(&session, bolt), 19);
+}
+
+#[test]
+fn lines_bookmarks_and_redo_choices_list_only_what_the_principal_may_read() {
+    let (home, editor) = editor_home();
+    let bolt = bolt(&editor);
+    set_y(&editor, bolt, 1);
+    editor.history().bookmark("drilled").unwrap();
+    set_y(&editor, bolt, 2);
+    editor.history().undo().unwrap();
+    assert!(!editor.history().lines().unwrap().is_empty());
+    assert!(!editor.history().redo_choices().unwrap().is_empty());
+    let stranger = home
+        .session(home.governance().register_principal(b"stranger").unwrap())
+        .unwrap();
+    assert!(stranger.history().lines().unwrap().is_empty());
+    assert!(stranger.history().bookmarks().unwrap().is_empty());
+    assert!(stranger.history().redo_choices().unwrap().is_empty());
 }
 
 #[test]

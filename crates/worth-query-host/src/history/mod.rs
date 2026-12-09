@@ -6,16 +6,21 @@
 //! branch's in-place redo. No principal is ever moved off a branch it
 //! shares. Every move is O(1): redo steps one group in place, and a
 //! checkout, a choice or a bookmark switches lines without walking.
-//! `RecentSteps(n)` keeps the `n` newest lines and truncates older ones,
-//! but never a line a session stands on or a gesture is open over;
-//! bookmarks are pinned by branches of their own and never truncated.
+//! A line is forked as a line of its source's own history, so a branch
+//! that forbids branching still keeps its history, and its record lands in
+//! the fork's own delta. `RecentSteps(n)` keeps the `n` newest lines and
+//! deletes older ones with their records, but never a line a session
+//! stands on or a gesture is open over; bookmarks are pinned by branches
+//! of their own and never truncated.
 
 mod lines;
 
 use worth_id::{BranchId, CommitId};
-use worth_relational::{DurabilityPolicy, ForkGrantCeiling, Receipt};
+use worth_relational::{
+    DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Receipt, RecordWrites,
+};
 
-pub(crate) use lines::{bookmark, bookmarks, line_of, lines, put_bookmark};
+pub(crate) use lines::{bookmark, bookmark_keys, bookmarks, lines, note_bookmark, truncated};
 pub use lines::{Bookmark, HistoryLine};
 
 use crate::home::Core;
@@ -33,6 +38,15 @@ pub enum HistoryStep {
     TruncatedBoundary,
 }
 
+/// A fork that keeps `source`'s own history at `durability`.
+pub(crate) fn history_plan(durability: DurabilityPolicy) -> ForkPlan {
+    ForkPlan {
+        durability,
+        ceiling: ForkGrantCeiling::inherit_all(),
+        protection: ForkProtection::HistoryLine,
+    }
+}
+
 /// Undoes `branch`'s newest undo group, first forking a line that keeps
 /// its head when no line keeps it yet.
 pub(crate) fn undo(core: &Core, branch: BranchId) -> Result<Receipt, Error> {
@@ -42,20 +56,36 @@ pub(crate) fn undo(core: &Core, branch: BranchId) -> Result<Receipt, Error> {
     let kept = reference.redo_tip().is_some() || keeps(core, branch, head)?;
     let keeper = match kept {
         true => None,
-        false => Some(core.rel.fork(branch, reference.durability())?),
+        false => {
+            let to = core.rel.undo_target(branch)?;
+            let line = record_line(core, branch, (branch, Some(to)), reference.durability())?;
+            Some((line, to))
+        }
     };
     let receipt = match core.rel.undo(branch) {
         Ok(receipt) => receipt,
         Err(refused) => {
-            if let Some(keeper) = keeper {
-                core.rel.delete_branch(keeper)?;
+            if let Some((line, _)) = keeper {
+                forget(core, line, false)?;
             }
             return Err(refused.into());
         }
     };
-    if let Some(keeper) = keeper {
-        let forked_at = core.rel.branch(branch)?.head();
-        record_line(core, keeper, branch, forked_at)?;
+    if let Some((line, to)) = keeper {
+        let at = core.rel.branch(branch)?.head();
+        if at != to {
+            // A commit raced in between: the line shares the head the
+            // undo actually reached.
+            let mut note = RecordWrites::default();
+            let moved = HistoryLine {
+                line,
+                parent: branch,
+                forked_at: at,
+            };
+            lines::note_line(&mut note, &moved, &lines::line_keys(core)?);
+            core.rel.write_records(note)?;
+        }
+        retain(core, &[line, branch])?;
     }
     Ok(receipt)
 }
@@ -63,15 +93,15 @@ pub(crate) fn undo(core: &Core, branch: BranchId) -> Result<Receipt, Error> {
 /// Whether a live line forked from `branch` already holds `head`.
 fn keeps(core: &Core, branch: BranchId, head: CommitId) -> Result<bool, Error> {
     for line in lines::lines(core)? {
-        if line.parent == branch && !line.truncated && core.rel.branch(line.line)?.head() == head {
+        if line.parent == branch && core.rel.branch(line.line)?.head() == head {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
-/// Forks a line from `source` (whose head is `forked_at`) under `parent`,
-/// for a session to continue on.
+/// Forks a line from `source` under `parent` for a session to continue
+/// on, recording it in the fork's own delta.
 pub(crate) fn fork_line(
     core: &Core,
     source: BranchId,
@@ -79,100 +109,122 @@ pub(crate) fn fork_line(
     durability: DurabilityPolicy,
 ) -> Result<BranchId, Error> {
     let _records = core.records.lock()?;
-    let forked_at = core.rel.branch(source)?.head();
-    let line = core
-        .rel
-        .fork_under(source, durability, ForkGrantCeiling::inherit_all())?;
-    record_line(core, line, parent, forked_at)?;
+    let line = record_line(core, source, (parent, None), durability)?;
+    retain(core, &[line, parent])?;
     Ok(line)
 }
 
+/// Forks a line of `source`'s history registered under `parent`, sharing
+/// `forked_at` with it (the fork's head when `None`).
 fn record_line(
     core: &Core,
-    line: BranchId,
-    parent: BranchId,
-    forked_at: CommitId,
-) -> Result<(), Error> {
-    let ordinal = lines::lines(core)?.len() as u64 + 1;
-    let record = HistoryLine {
-        line,
-        parent,
-        forked_at,
-        ordinal,
-        truncated: false,
-    };
-    lines::put_line(core, &record)?;
-    retain(core, &[line, parent])
+    source: BranchId,
+    (parent, forked_at): (BranchId, Option<CommitId>),
+    durability: DurabilityPolicy,
+) -> Result<BranchId, Error> {
+    let keys = lines::line_keys(core)?;
+    Ok(core
+        .rel
+        .fork_noted(source, history_plan(durability), |line, head| {
+            let mut note = RecordWrites::default();
+            let forked_at = forked_at.unwrap_or(head);
+            lines::note_line(
+                &mut note,
+                &HistoryLine {
+                    line,
+                    parent,
+                    forked_at,
+                },
+                &keys,
+            );
+            note
+        })?)
+}
+
+/// Deletes `line` with its record; `truncating` raises the truncation
+/// boundary to it. Answers whether it is gone: a line some branch still
+/// references, or whose protection forbids deleting it, stays.
+fn forget(core: &Core, line: BranchId, truncating: bool) -> Result<bool, Error> {
+    let mut note = RecordWrites::default();
+    let keys = lines::line_keys(core)?;
+    match truncating {
+        true => lines::note_truncation(core, &mut note, line, &keys)?,
+        false => lines::note_forget(&mut note, line, &keys),
+    }
+    match core.rel.delete_branch_noted(line, note.clone()) {
+        Ok(_) => Ok(true),
+        Err(worth_relational::Error::UnknownBranch(_)) => {
+            core.rel.write_records(note)?;
+            Ok(true)
+        }
+        Err(
+            worth_relational::Error::StillReferencedByBranches { .. }
+            | worth_relational::Error::Authz(_),
+        ) => Ok(false),
+        Err(other) => Err(other.into()),
+    }
 }
 
 /// Truncates the oldest lines past `RecentSteps(n)`: never one in `keep`,
 /// one a live session stands on, or one a gesture is open over.
 fn retain(core: &Core, keep: &[BranchId]) -> Result<(), Error> {
-    let live: Vec<HistoryLine> = lines::lines(core)?
-        .into_iter()
-        .filter(|line| !line.truncated)
-        .collect();
+    let live = lines::lines(core)?;
     let mut excess = live.len().saturating_sub(core.config.recent_steps);
-    for mut line in live {
+    for line in live {
         if excess == 0 {
             break;
         }
         if keep.contains(&line.line) || core.is_occupied(line.line)? {
             continue;
         }
-        match core.rel.branch(line.line) {
-            Ok(reference) if reference.gesture().is_some() => continue,
-            Ok(_) => match core.rel.delete_branch(line.line) {
-                Ok(_) => {}
-                Err(worth_relational::Error::StillReferencedByBranches { .. }) => continue,
-                Err(other) => return Err(other.into()),
-            },
-            Err(worth_relational::Error::UnknownBranch(_)) => {}
-            Err(other) => return Err(other.into()),
+        if let Ok(reference) = core.rel.branch(line.line)
+            && reference.gesture().is_some()
+        {
+            continue;
         }
-        line.truncated = true;
-        lines::put_line(core, &line)?;
-        excess -= 1;
+        if forget(core, line.line, true)? {
+            excess -= 1;
+        }
     }
     Ok(())
 }
 
-/// Every line whose next step continues from `current`'s head: `current`
-/// itself when it can redo in place, every line at that head that can
-/// redo, and every line that forked at that head and moved on — but not a
-/// line holding exactly the future `current` redoes to.
-pub(crate) fn redo_choices(core: &Core, current: BranchId) -> Result<Vec<BranchId>, Error> {
+/// Every line whose next step continues from `current`'s head and that
+/// `visible` admits: `current` itself when it can redo in place, every
+/// line at that head that can redo, and every line that forked at that
+/// head and moved on — but not a line holding exactly the future
+/// `current` redoes to.
+pub(crate) fn redo_choices(
+    core: &Core,
+    current: BranchId,
+    visible: &dyn Fn(BranchId) -> Result<bool, Error>,
+) -> Result<Vec<BranchId>, Error> {
     let reference = core.rel.branch(current)?;
     let (head, tip) = (reference.head(), reference.redo_tip());
     let mut choices = Vec::new();
-    // Each future is offered once, by the oldest line that leads to it.
+    // Each future is offered once, by the oldest visible line leading to it.
     let mut futures: Vec<CommitId> = Vec::new();
-    if let Some(tip) = tip {
+    if let Some(tip) = tip
+        && visible(current)?
+    {
         choices.push(current);
         futures.push(tip);
     }
     let recorded = lines::lines(core)?;
-    let truncated = |branch: BranchId| {
-        recorded
-            .iter()
-            .any(|line| line.line == branch && line.truncated)
-    };
     let own = recorded.iter().find(|line| line.line == current);
-    let mut candidates: Vec<BranchId> = recorded
-        .iter()
+    let mut candidates: Vec<BranchId> = (recorded.iter())
         .flat_map(|line| [line.line, line.parent])
         .collect();
     candidates.sort_unstable();
     candidates.dedup();
     for branch in candidates {
-        if branch == current || truncated(branch) {
+        if branch == current {
             continue;
         }
         let Ok(other) = core.rel.branch(branch) else {
             continue;
         };
-        let forked_here = recorded
-            .iter()
+        let forked_here = (recorded.iter())
             .any(|line| line.line == branch && line.forked_at == head)
             || own.is_some_and(|own| own.parent == branch && own.forked_at == head);
         let at_head = other.head() == head && other.redo_tip().is_some();
@@ -181,7 +233,9 @@ pub(crate) fn redo_choices(core: &Core, current: BranchId) -> Result<Vec<BranchI
             true => other.redo_tip(),
             false => moved_on.then(|| other.head()),
         };
-        if let Some(future) = future.filter(|future| !futures.contains(future)) {
+        if let Some(future) = future.filter(|future| !futures.contains(future))
+            && visible(branch)?
+        {
             futures.push(future);
             choices.push(branch);
         }

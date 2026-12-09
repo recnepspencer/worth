@@ -1,11 +1,14 @@
 //! The session's view of the history tree: undo, redo with choices, line
 //! checkout and bookmarks — each O(1), none discarding a future. Moving a
 //! head needs `Write` on the line itself and a branch that admits direct
-//! writes; switching to a line needs `Read` on it.
+//! writes; switching to a line needs `Read` on it. Lines, bookmarks and
+//! redo choices list only branches the principal may read, and whether a
+//! line was truncated is told only to a principal who may read the line
+//! it stands on.
 
 use worth_authz::{Ability, BranchOperation};
 use worth_id::BranchId;
-use worth_relational::{ForkGrantCeiling, Receipt};
+use worth_relational::{Receipt, RecordWrites};
 
 use super::Session;
 use crate::diagnostics::TransactionKind;
@@ -51,8 +54,23 @@ impl<'s, P> SessionUndo<'s, P> {
         journal::announce(&self.session.core, actor, line, receipt)
     }
 
-    fn truncated(&self, line: BranchId) -> Result<bool, Error> {
-        Ok(history::line_of(&self.session.core, line)?.is_some_and(|held| held.truncated()))
+    /// Refuses unless the session may switch to `line`. A line that is
+    /// gone answers [`HistoryStep::TruncatedBoundary`] when it was truncated
+    /// and the session may read the line it stands on.
+    fn reachable(&self, line: BranchId) -> Result<Option<HistoryStep>, Error> {
+        let core = &self.session.core;
+        core.admit()?;
+        match core.rel.branch(line) {
+            Ok(_) => self.may_read(line).map(|()| None),
+            Err(worth_relational::Error::UnknownBranch(_)) => {
+                self.may_read(self.session.branch()?)?;
+                match history::truncated(core, line)? {
+                    true => Ok(Some(HistoryStep::TruncatedBoundary)),
+                    false => Err(worth_relational::Error::UnknownBranch(line).into()),
+                }
+            }
+            Err(other) => Err(other.into()),
+        }
     }
 
     /// Undoes the newest undo group on the session's line. Its future is
@@ -67,7 +85,9 @@ impl<'s, P> SessionUndo<'s, P> {
 
     /// Every line whose next step continues from the session's head.
     pub fn redo_choices(&self) -> Result<Vec<BranchId>, Error> {
-        history::redo_choices(&self.session.core, self.session.branch()?)
+        self.session.core.admit()?;
+        let visible = |branch| self.session.readable(branch);
+        history::redo_choices(&self.session.core, self.session.branch()?, &visible)
     }
 
     /// Redoes the one future of the head, or asks for a choice.
@@ -83,8 +103,8 @@ impl<'s, P> SessionUndo<'s, P> {
     /// session's line; otherwise switches to it, and redoes its next group
     /// when it waits at the same head. O(1) either way.
     pub fn redo_to(&self, line: BranchId) -> Result<HistoryStep, Error> {
-        if self.truncated(line)? {
-            return Ok(HistoryStep::TruncatedBoundary);
+        if let Some(boundary) = self.reachable(line)? {
+            return Ok(boundary);
         }
         let core = &self.session.core;
         let head = core.rel.branch(self.session.branch()?)?.head();
@@ -104,22 +124,35 @@ impl<'s, P> SessionUndo<'s, P> {
     /// Moves the session onto `line` at its head: O(1), whatever the
     /// distance between the lines, and no head moves.
     pub fn checkout_history(&self, line: BranchId) -> Result<HistoryStep, Error> {
-        if self.truncated(line)? {
-            return Ok(HistoryStep::TruncatedBoundary);
+        if let Some(boundary) = self.reachable(line)? {
+            return Ok(boundary);
         }
-        self.may_read(line)?;
         self.session.move_to(line)?;
         self.at()
     }
 
-    /// Every line of the tree, oldest first.
+    /// Every live line of the tree the principal may read, oldest first.
     pub fn lines(&self) -> Result<Vec<HistoryLine>, Error> {
-        history::lines(&self.session.core)
+        self.session.core.admit()?;
+        let mut visible = Vec::new();
+        for line in history::lines(&self.session.core)? {
+            if self.session.readable(line.line())? {
+                visible.push(line);
+            }
+        }
+        Ok(visible)
     }
 
-    /// Every bookmark, oldest first.
+    /// Every bookmark whose pin the principal may read, oldest first.
     pub fn bookmarks(&self) -> Result<Vec<Bookmark>, Error> {
-        history::bookmarks(&self.session.core)
+        self.session.core.admit()?;
+        let mut visible = Vec::new();
+        for mark in history::bookmarks(&self.session.core)? {
+            if self.session.readable(mark.pin)? {
+                visible.push(mark);
+            }
+        }
+        Ok(visible)
     }
 
     /// Names the session's head `name`, pinning it with a branch of its
@@ -132,31 +165,39 @@ impl<'s, P> SessionUndo<'s, P> {
         if history::bookmark(core, name).is_ok() {
             return Err(Error::BranchName { exists: true });
         }
-        let reference = core.rel.branch(line)?;
-        let pin = core.rel.fork_under(
-            line,
-            reference.durability(),
-            ForkGrantCeiling::inherit_all(),
-        )?;
-        let mark = Bookmark {
-            name: name.to_owned(),
-            commit: core.rel.branch(pin)?.head(),
-            origin: line,
-            pin,
-        };
-        history::put_bookmark(core, name, Some(&mark))
+        let durability = core.rel.branch(line)?.durability();
+        let keys = history::bookmark_keys(core)?;
+        core.rel
+            .fork_noted(line, history::history_plan(durability), |pin, commit| {
+                let mut note = RecordWrites::default();
+                let mark = Bookmark {
+                    name: name.to_owned(),
+                    commit,
+                    origin: line,
+                    pin,
+                };
+                history::note_bookmark(&mut note, name, Some(&mark), &keys);
+                note
+            })?;
+        Ok(())
     }
 
+    /// Removes bookmark `name` and the branch pinning it, in one delta.
     pub fn remove_bookmark(&self, name: &str) -> Result<(), Error> {
         let core = &self.session.core;
         let _records = core.records.lock()?;
         let mark = history::bookmark(core, name)?;
         self.may_move(mark.origin)?;
-        match core.rel.delete_branch(mark.pin) {
-            Ok(_) | Err(worth_relational::Error::UnknownBranch(_)) => {}
-            Err(other) => return Err(other.into()),
+        let mut note = RecordWrites::default();
+        history::note_bookmark(&mut note, name, None, &history::bookmark_keys(core)?);
+        match core.rel.delete_branch_noted(mark.pin, note.clone()) {
+            Ok(_) => Ok(()),
+            Err(worth_relational::Error::UnknownBranch(_)) => {
+                core.rel.write_records(note)?;
+                Ok(())
+            }
+            Err(other) => Err(other.into()),
         }
-        history::put_bookmark(core, name, None)
     }
 
     /// Returns to bookmark `name` in O(1): a new line forks from the

@@ -49,8 +49,9 @@ fn forking_needs_read_on_the_source_and_its_leave_to_branch() {
 #[test]
 fn deleting_cherry_picking_and_reverting_need_write() {
     let (home, editor) = editor_home();
-    feature(&editor);
+    // Registered before the fork, so the fork carries the viewer's read.
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
+    feature(&editor);
     refused(viewer.branches().delete("feature"));
     editor
         .batch()
@@ -184,4 +185,66 @@ fn a_home_that_began_closing_admits_no_further_mutation() {
     closed(editor.blobs().writer().map(|_| ()));
     closed(editor.branches().create("late").map(|_| ()));
     closed(editor.begin_gesture().map(|_| ()));
+}
+
+/// A branch `b` with one commit main lacks, made before `writer` holds
+/// anything, so `writer` may write main but never read `b`.
+fn unreadable_commit(
+    home: &worth_query_host::Home<Cad>,
+    editor: &Session<Cad>,
+) -> (
+    Session<Cad>,
+    worth_query_host::BranchId,
+    worth_query_host::CommitId,
+) {
+    let b = editor.branches().create("b").unwrap();
+    editor.branches().switch(b).unwrap();
+    editor
+        .batch()
+        .unwrap()
+        .run(|w| w.insert(part("b part", 5, 5)))
+        .unwrap();
+    let commit = editor.pin().unwrap().commit();
+    editor.branches().switch(MAIN).unwrap();
+    let writer = home.session(principal(home, "writer", EDITOR)).unwrap();
+    (writer, b, commit)
+}
+
+#[test]
+fn cherry_pick_and_revert_need_read_on_a_branch_holding_the_commit() {
+    let (home, editor) = editor_home();
+    let (writer, b, commit) = unreadable_commit(&home, &editor);
+    let unknown = |result: Result<worth_query_host::Receipt, Error>| {
+        assert!(
+            matches!(result, Err(Error::UnknownCommit(c)) if c == commit),
+            "{result:?}"
+        );
+    };
+    unknown(writer.branches().cherry_pick(commit));
+    unknown(writer.branches().revert_commit(commit));
+    unknown(editor.branches().revert_commit(commit));
+    home.governance()
+        .protect(b, BranchProtection::open().forbid_merge_as_source())
+        .unwrap();
+    refused(editor.branches().cherry_pick(commit));
+    home.governance()
+        .protect(b, BranchProtection::open())
+        .unwrap();
+    editor.branches().cherry_pick(commit).unwrap();
+}
+
+#[test]
+fn a_branch_the_principal_may_not_read_is_neither_found_nor_listed() {
+    let (home, editor) = editor_home();
+    let (writer, _, _) = unreadable_commit(&home, &editor);
+    let listed = editor.branches().list("").unwrap();
+    assert!(listed.iter().any(|(name, _)| name == "b"), "{listed:?}");
+    assert!(writer.branches().list("").unwrap().is_empty());
+    let hidden = writer.branches().lookup("b");
+    let missing = writer.branches().lookup("nowhere");
+    assert!(
+        matches!(hidden, Err(Error::BranchName { exists: false })),
+        "{hidden:?}"
+    );
+    assert_eq!(format!("{hidden:?}"), format!("{missing:?}"));
 }

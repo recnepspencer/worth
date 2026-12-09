@@ -149,6 +149,10 @@ impl<P> SessionBranches<'_, P> {
         self.require(target, Ability::Write)?;
         let core = self.core();
         core.permits(target, BranchOperation::DirectWrite)?;
+        match kind {
+            TransactionKind::Revert => self.holder(target, commit)?,
+            _ => self.source_of(target, commit)?,
+        };
         let actor = (kind, self.session.principal());
         let mut note = |tx: &mut worth_relational::Tx| noted(core, tx, actor);
         let receipt = match kind {
@@ -157,6 +161,42 @@ impl<P> SessionBranches<'_, P> {
         };
         journal::announce(core, actor, target, &receipt)?;
         Ok(receipt)
+    }
+
+    /// `branch`, when its history holds `commit` and the principal may
+    /// read it; otherwise [`Error::UnknownCommit`], whether the commit is
+    /// absent, elsewhere or unreadable.
+    fn holder(&self, branch: BranchId, commit: CommitId) -> Result<BranchId, Error> {
+        let principal = self.session.principal();
+        let held = match self.core().rel.view_at(branch, principal, commit) {
+            Ok(view) => view.allows_on_branch(Ability::Read)?,
+            Err(worth_relational::Error::UnknownCommit(_)) => false,
+            Err(other) => return Err(other.into()),
+        };
+        match held {
+            true => Ok(branch),
+            false => Err(Error::UnknownCommit(commit)),
+        }
+    }
+
+    /// The branch a cherry-pick of `commit` onto `target` takes it from:
+    /// `target` itself when its history holds it, else a branch the
+    /// principal may read that holds it and may be merged from.
+    fn source_of(&self, target: BranchId, commit: CommitId) -> Result<BranchId, Error> {
+        if let Ok(own) = self.holder(target, commit) {
+            return Ok(own);
+        }
+        let mut forbidden = None;
+        for branch in self.core().rel.branches()? {
+            let Ok(source) = self.holder(branch.id(), commit) else {
+                continue;
+            };
+            match self.core().permits(source, BranchOperation::MergeAsSource) {
+                Ok(()) => return Ok(source),
+                Err(refused) => forbidden = Some(refused),
+            }
+        }
+        Err(forbidden.unwrap_or(Error::UnknownCommit(commit)))
     }
 }
 

@@ -81,6 +81,16 @@ impl<P> Session<P> {
         Ok(*self.branch.lock()?)
     }
 
+    /// Whether the principal holds `Read` on `branch` itself; a branch
+    /// that does not exist is as unreadable as one it may not read.
+    pub(crate) fn readable(&self, branch: BranchId) -> Result<bool, Error> {
+        match self.core.rel.view(branch, self.principal) {
+            Ok(view) => Ok(view.allows_on_branch(worth_authz::Ability::Read)?),
+            Err(worth_relational::Error::UnknownBranch(_)) => Ok(false),
+            Err(other) => Err(other.into()),
+        }
+    }
+
     pub(crate) fn move_to(&self, branch: BranchId) -> Result<(), Error> {
         let mut held = self.branch.lock()?;
         self.core.occupy(Some(*held), Some(branch))?;

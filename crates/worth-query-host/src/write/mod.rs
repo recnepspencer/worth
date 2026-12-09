@@ -32,8 +32,8 @@ use crate::Error;
 pub(crate) struct WriteLog {
     changes: Vec<(&'static str, KeyChange)>,
     created: BTreeSet<EntityId>,
-    /// How many home entities the attempt inserted.
-    homes: usize,
+    /// The home entity each home write of the attempt wrote, in order.
+    homes: Vec<&'static str>,
     summary: Option<String>,
 }
 

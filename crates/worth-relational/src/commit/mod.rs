@@ -28,3 +28,4 @@ pub use root::MAIN;
 pub(crate) use seal::{seal, store_blob, Advancing};
 pub use stages::CommitStage;
 pub use tx::Tx;
+pub(crate) use tx_home::record_key;

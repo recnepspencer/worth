@@ -4,6 +4,7 @@ mod suite {
     mod fixture;
 
     mod actions_and_producers;
+    mod atomic_branch_records;
     mod blob_custody;
     mod branch_authority;
     mod commit_journal;
@@ -16,6 +17,7 @@ mod suite {
     mod history_tree;
     mod lifecycle;
     mod live_changes;
+    mod lowering_refusals;
     mod query_pages;
     mod records_and_home_rows;
     mod secret_reveal;

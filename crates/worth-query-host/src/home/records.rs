@@ -8,7 +8,7 @@
 //! once, never logged.
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_relational::{Tx, MAIN};
+use worth_relational::{RecordWrites, Tx, MAIN};
 use worth_value::{InlineBytes, Value};
 
 use super::Core;
@@ -36,11 +36,6 @@ impl RecordKey {
         Self {
             id: EntityId::new(table, slot, generation),
         }
-    }
-
-    /// The index record listing every key of `space`.
-    fn index(space: &str) -> Self {
-        Self::of(space, b"\0index")
     }
 }
 
@@ -133,9 +128,37 @@ impl Core {
             .collect())
     }
 
+    /// Adds to `note` the writes that set (or with `None` delete) each
+    /// record of `space`, keeping the space's index when `indexed`.
+    /// Callers that read before writing hold [`Core::records`].
+    pub(crate) fn note_records(
+        &self,
+        note: &mut RecordWrites,
+        space: &str,
+        writes: &[(&[u8], Option<Vec<Value>>)],
+        indexed: bool,
+    ) -> Result<(), Error> {
+        let mut keys = match indexed {
+            true => self.record_keys(space)?,
+            false => Vec::new(),
+        };
+        for (key, fields) in writes {
+            note_record(note, space, key, fields.clone());
+            let held = keys.iter().position(|held| held == key);
+            match (fields, held) {
+                (Some(_), None) => keys.push(key.to_vec()),
+                (None, Some(at)) => drop(keys.remove(at)),
+                _ => {}
+            }
+        }
+        if indexed {
+            note_index(note, space, &keys);
+        }
+        Ok(())
+    }
+
     /// Writes (or with `None` deletes) each record of `space` in one
-    /// durable home-only transaction, keeping the space's index when
-    /// `indexed`. Callers that read before writing hold [`Core::records`].
+    /// durable home delta, keeping the space's index when `indexed`.
     pub(crate) fn put_records(
         &self,
         space: &str,
@@ -143,36 +166,28 @@ impl Core {
         indexed: bool,
     ) -> Result<(), Error> {
         self.admit()?;
-        let mut keys = match indexed {
-            true => self.record_keys(space)?,
-            false => Vec::new(),
-        };
-        let mut tx = self.rel.begin(MAIN)?;
-        for (key, fields) in writes {
-            let id = RecordKey::of(space, key).id;
-            let held = keys.iter().position(|held| held == key);
-            match (fields, held) {
-                (Some(fields), _) => {
-                    tx.put_record(id, stored(key, fields.clone()))?;
-                    if held.is_none() {
-                        keys.push(key.to_vec());
-                    }
-                }
-                (None, held) => {
-                    if tx.record(id)?.is_some() {
-                        tx.delete_record(id)?;
-                    }
-                    if let Some(at) = held {
-                        keys.remove(at);
-                    }
-                }
-            }
-        }
-        if indexed {
-            let index = keys.iter().map(|key| bytes(key)).collect();
-            tx.put_record(RecordKey::index(space).id, stored(b"\0index", index))?;
-        }
-        self.rel.commit(tx).into_result()?;
+        let mut note = RecordWrites::default();
+        self.note_records(&mut note, space, writes, indexed)?;
+        self.rel.write_records(note)?;
         Ok(())
     }
+}
+
+/// Adds to `note` the index of `space` listing exactly `keys`.
+pub(crate) fn note_index(note: &mut RecordWrites, space: &str, keys: &[Vec<u8>]) {
+    let index = keys.iter().map(|key| bytes(key)).collect();
+    note_record(note, space, b"\0index", Some(index));
+}
+
+/// Adds to `note` the write of record `key` of `space` alone.
+pub(crate) fn note_record(
+    note: &mut RecordWrites,
+    space: &str,
+    key: &[u8],
+    fields: Option<Vec<Value>>,
+) {
+    note.put(
+        RecordKey::of(space, key).id,
+        fields.map(|fields| stored(key, fields)),
+    );
 }
