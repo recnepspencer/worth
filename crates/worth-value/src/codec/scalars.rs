@@ -1,5 +1,7 @@
 //! Column encodings of fixed-width and text scalars.
 
+use std::sync::Arc;
+
 use worth_id::{EntityId, Stamp};
 
 use super::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
@@ -234,16 +236,37 @@ impl WorthBinaryValue for String {
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
-        out.put_count(self.len())?;
-        out.put(self.as_bytes());
-        Ok(())
+        put_text(out, self)
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        let length = input.take_count(1)?;
-        let text = std::str::from_utf8(input.take(length)?).map_err(|_| Error::InvalidUtf8)?;
-        Ok(text.to_owned())
+        take_text(input).map(str::to_owned)
     }
+}
+
+/// Shared text has the same wire form and fingerprint as owned text.
+impl WorthBinaryValue for Arc<str> {
+    const FINGERPRINT: TypeFingerprint = String::FINGERPRINT;
+    const MIN_WIRE_BYTES: usize = String::MIN_WIRE_BYTES;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        put_text(out, self)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        take_text(input).map(Arc::from)
+    }
+}
+
+fn put_text(out: &mut ColumnWriter, text: &str) -> Result<(), Error> {
+    out.put_count(text.len())?;
+    out.put(text.as_bytes());
+    Ok(())
+}
+
+fn take_text<'a>(input: &mut ColumnReader<'a>) -> Result<&'a str, Error> {
+    let length = input.take_count(1)?;
+    std::str::from_utf8(input.take(length)?).map_err(|_| Error::InvalidUtf8)
 }
 
 impl WorthBinaryValue for InlineBytes {
@@ -258,6 +281,6 @@ impl WorthBinaryValue for InlineBytes {
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         let length = input.take_count(1)?;
-        InlineBytes::try_new(input.take(length)?.to_vec())
+        InlineBytes::try_new(input.take(length)?)
     }
 }

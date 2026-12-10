@@ -155,7 +155,7 @@ const SCOPE: ScopeKey = ScopeKey::new(1);
 
 fn task(slot: u64, done: bool) -> StoredRow {
     let id = EntityId::new(Task::ENTITY.table(), slot, 0);
-    let title = Some(Value::Text(format!("task {slot}")));
+    let title = Some(Value::text(format!("task {slot}")));
     StoredRow::new(id, SCOPE, vec![title, Some(Value::Bool(done))])
 }
 

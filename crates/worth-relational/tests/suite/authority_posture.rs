@@ -56,7 +56,7 @@ fn a_posture_moves_with_what_decides_its_disclosure_and_nothing_else() {
             "a row edit",
             false,
             Box::new(move |home| {
-                let fields = vec![Value::Text("renamed".into()), Value::Int(3)];
+                let fields = vec![Value::text("renamed"), Value::Int(3)];
                 home.act(MAIN, |tx| tx.put(child, LABEL, fields)).unwrap();
             }),
         ),
@@ -237,7 +237,7 @@ fn editing_a_field_a_path_rule_compares_moves_the_posture() {
     };
     assert!(visible(&home));
     let before = home.posture(MAIN, reader).unwrap();
-    let fields = vec![Value::Text("incident".into()), Value::Int(9)];
+    let fields = vec![Value::text("incident"), Value::Int(9)];
     home.act(MAIN, |tx| tx.put(incident, LABEL, fields))
         .unwrap();
     assert!(

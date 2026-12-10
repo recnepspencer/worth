@@ -73,7 +73,7 @@ fn seen(abilities: &[Ability], amount: i64, note: i64, salary: i64) -> Disclosed
     let values = [
         Value::Int(amount),
         Value::Int(note),
-        Value::Secret(sealed(salary)),
+        Value::secret(sealed(salary)),
     ];
     Disclosure::at_head(access)
         .project(RowRef::new(id(2), SCOPE), &shape, &values)

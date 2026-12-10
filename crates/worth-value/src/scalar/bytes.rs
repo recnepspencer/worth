@@ -1,19 +1,23 @@
 //! Bounded byte strings and fixed-width binary identities.
 
+use std::sync::Arc;
+
 use crate::Error;
 
-/// An opaque byte payload whose length fits a `u32`-framed value.
+/// An immutable, shared byte payload whose length fits a `u32`-framed value.
+/// Cloning shares the bytes; it never copies them.
 ///
 /// Equality and ordering are bytewise; they carry no domain meaning.
 #[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct InlineBytes(Vec<u8>);
+pub struct InlineBytes(Arc<[u8]>);
 
 impl InlineBytes {
     /// One tag byte and four length bytes share the `u32` frame.
     pub const MAXIMUM_LENGTH: usize = 0xFFFF_FFFF - 5;
 
-    /// Moves the caller's allocation after checking its length.
-    pub fn try_new(bytes: Vec<u8>) -> Result<Self, Error> {
+    /// Freezes the caller's bytes after checking their length.
+    pub fn try_new(bytes: impl Into<Arc<[u8]>>) -> Result<Self, Error> {
+        let bytes = bytes.into();
         Self::admit_length(bytes.len())?;
         Ok(Self(bytes))
     }
@@ -40,7 +44,7 @@ impl InlineBytes {
                 "InlineBytes holds at most MAXIMUM_LENGTH bytes"
             )
         };
-        Self(bytes.to_vec())
+        Self(Arc::from(bytes.as_slice()))
     }
 
     /// Checks a wire length before a decoder allocates.
@@ -67,8 +71,9 @@ impl InlineBytes {
         self.0.is_empty()
     }
 
-    pub fn into_vec(self) -> Vec<u8> {
-        self.0
+    /// An owned, mutable copy of the bytes.
+    pub fn to_vec(&self) -> Vec<u8> {
+        self.0.to_vec()
     }
 }
 

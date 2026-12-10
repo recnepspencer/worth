@@ -136,7 +136,7 @@ fn put_effects(out: &mut ColumnWriter, effects: &[EffectIntent]) -> Result<(), E
         out.write(&effect.operation)?;
         out.write(&match &effect.payload {
             EffectPayload::Inline(bytes) => Value::Bytes(bytes.clone()),
-            EffectPayload::Blob(blob) => Value::Blob(*blob),
+            EffectPayload::Blob(blob) => Value::blob(*blob),
         })?;
     }
     Ok(())
@@ -150,7 +150,7 @@ fn get_effects(input: &mut ColumnReader<'_>) -> Result<Vec<EffectIntent>, Error>
         let operation = input.read()?;
         let payload = match input.read::<Value>()? {
             Value::Bytes(bytes) => EffectPayload::Inline(bytes),
-            Value::Blob(blob) => EffectPayload::Blob(blob),
+            Value::Blob(blob) => EffectPayload::Blob(*blob),
             Value::Bool(_)
             | Value::Int(_)
             | Value::UInt(_)

@@ -136,7 +136,7 @@ pub(super) fn text(sim: &mut Sim) -> Vec<Value> {
     let words: Vec<&str> = (0..sim.rng.range(1, 4))
         .map(|_| *sim.rng.pick(&WORDS).expect("a pick from a non-empty pool"))
         .collect();
-    vec![Value::Text(words.join(" "))]
+    vec![Value::text(words.join(" "))]
 }
 
 /// A pointer to a live entity of `table`, or (sometimes) to one that never

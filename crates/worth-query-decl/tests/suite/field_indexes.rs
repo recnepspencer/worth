@@ -22,7 +22,7 @@ impl WorthExtractor for Trigrams {
         let windows: BTreeSet<&[u8]> = content.windows(3).collect();
         Ok(windows
             .into_iter()
-            .map(|window| Value::Text(String::from_utf8_lossy(window).into_owned()))
+            .map(|window| Value::text(String::from_utf8_lossy(window).into_owned()))
             .collect())
     }
 }
@@ -38,7 +38,7 @@ impl WorthExtractor for Words {
         let text = String::from_utf8_lossy(content).to_lowercase();
         Ok(text
             .split_whitespace()
-            .map(|word| Value::Text(word.to_owned()))
+            .map(|word| Value::text(word.to_owned()))
             .collect())
     }
 }
@@ -180,7 +180,7 @@ fn field_uniqueness_is_scoped_unless_declared_unique_global() {
 fn field_extractors_are_pure_functions_of_the_field_content() {
     let trigrams = ExtractorDecl::of::<Trigrams>();
     let keys = trigrams.extract(b"abcabc").expect("trigrams extract");
-    let text = |s: &str| Value::Text(s.to_owned());
+    let text = |s: &str| Value::text(s.to_owned());
     assert_eq!(keys, [text("abc"), text("bca"), text("cab")]);
     assert_eq!(keys, trigrams.extract(b"abcabc").expect("again"));
     let words = ExtractorDecl::of::<Words>()

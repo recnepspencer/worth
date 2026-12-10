@@ -1,5 +1,7 @@
 //! A row as one audience observes it.
 
+use std::sync::Arc;
+
 use worth_value::{SecretEnvelope, SecretSummary, Value};
 
 use super::{FieldPolicy, RowDisclosure, RowShape};
@@ -18,7 +20,7 @@ pub enum DisclosedField {
     Redacted(SecretSummary),
     /// A secret field the audience may reveal: both read and reveal hold.
     /// Opening it still goes through the key provider.
-    Revealable(SecretEnvelope),
+    Revealable(Arc<SecretEnvelope>),
 }
 
 impl DisclosedField {

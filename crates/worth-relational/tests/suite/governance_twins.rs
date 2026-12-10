@@ -128,7 +128,7 @@ fn world_on(schema: Schema, secret: Secret, (main, renamed): (Main, bool)) -> (H
 }
 
 fn rename(tx: &mut Tx, node: EntityId, name: &str) -> Result<(), Error> {
-    tx.put(node, NAME, vec![Value::Text(name.into())])
+    tx.put(node, NAME, vec![Value::text(name)])
 }
 
 /// What reviewing the merge tells Alice, but the plan digest: it seals

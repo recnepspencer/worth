@@ -5,6 +5,7 @@
 
 use std::fmt;
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use worth_authz::{DisclosedField, DisclosedOptional};
 use worth_value::{SecretEnvelope, SecretField, SecretSummary, ValueKind, WorthBinaryValue};
@@ -30,7 +31,7 @@ pub struct Sealed<T> {
 pub enum Seal {
     /// The reader may reveal it: its envelope, opened only through key
     /// custody.
-    Revealable(SecretEnvelope),
+    Revealable(Arc<SecretEnvelope>),
     /// The reader sees its summary only.
     Redacted(SecretSummary),
     /// An optional secret the reader may reveal, holding nothing.
@@ -47,7 +48,7 @@ impl<T> Sealed<T> {
     /// The envelope, when the reader may reveal it.
     pub fn envelope(&self) -> Option<&SecretEnvelope> {
         match &self.seal {
-            Seal::Revealable(envelope) => Some(envelope),
+            Seal::Revealable(envelope) => Some(envelope.as_ref()),
             Seal::Redacted(_) | Seal::Absent | Seal::Withheld => None,
         }
     }

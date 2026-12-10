@@ -39,10 +39,8 @@ fn world(conflicting: bool) -> Home {
 }
 
 fn rename(home: &Home, branch: BranchId, label: EntityId, name: &str) {
-    home.act(branch, |tx| {
-        tx.put(label, NAME, vec![Value::Text(name.into())])
-    })
-    .unwrap();
+    home.act(branch, |tx| tx.put(label, NAME, vec![Value::text(name)]))
+        .unwrap();
 }
 
 fn protect(home: &Home, branch: BranchId, protection: BranchProtection) {

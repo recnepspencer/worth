@@ -35,7 +35,7 @@ fn split_blob(input: &ExtractInput<'_>) -> Result<Vec<Value>, Error> {
     let bytes = input.blob(blob)?;
     Ok(String::from_utf8_lossy(&bytes)
         .split(',')
-        .map(|key| Value::Text(key.to_owned()))
+        .map(|key| Value::text(key.to_owned()))
         .collect())
 }
 
@@ -76,7 +76,7 @@ fn open(disk: &RamDisk) -> Home {
 }
 
 fn text(value: &str) -> Value {
-    Value::Text(value.to_owned())
+    Value::text(value.to_owned())
 }
 
 fn doc(
@@ -253,7 +253,7 @@ fn an_interval_index_answers_stabbing_points_across_a_cold_reopen() {
 
 fn blob(home: &Home, bytes: &[u8]) -> Value {
     let id = home.store().blobs().put(bytes).unwrap();
-    Value::Blob(BlobRef::new(
+    Value::blob(BlobRef::new(
         Sha256::digest(bytes).into(),
         id.to_bytes(),
         bytes.len() as u64,

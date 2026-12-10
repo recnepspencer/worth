@@ -1,4 +1,7 @@
 //! Lossless correspondence between stored values and expression operands.
+
+use std::sync::Arc;
+
 use worth_value::{Value, ValueKind};
 
 use crate::error::{Detail, Error};
@@ -44,8 +47,8 @@ impl ExpressionValue {
             Value::Int(value) => Self::integer(i128::from(*value)),
             Value::UInt(value) => Self::integer(i128::from(*value)),
             Value::Float(value) => return Self::float64(*value),
-            Value::Decimal(value) => Self::decimal(*value),
-            Value::Text(value) => Self::string(value.as_str()),
+            Value::Decimal(value) => Self::decimal(**value),
+            Value::Text(value) => Self::string(Arc::clone(value)),
             Value::Bytes(value) => Self::bytes(value.as_bytes()),
             Value::Date(value) => Self::date(*value),
             Value::BigInt(_)

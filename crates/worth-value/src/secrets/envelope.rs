@@ -67,9 +67,9 @@ pub struct SecretEnvelope {
 /// An envelope's sealed parts, framing not yet checked.
 pub(crate) struct Sealed {
     pub(crate) suite: CipherSuite,
-    pub(crate) wrapped_key: Vec<u8>,
-    pub(crate) nonce: Vec<u8>,
-    pub(crate) ciphertext: Vec<u8>,
+    pub(crate) wrapped_key: InlineBytes,
+    pub(crate) nonce: InlineBytes,
+    pub(crate) ciphertext: InlineBytes,
 }
 
 impl SecretEnvelope {
@@ -85,9 +85,9 @@ impl SecretEnvelope {
         Ok(Self {
             summary,
             suite: sealed.suite,
-            wrapped_key: InlineBytes::try_new(sealed.wrapped_key)?,
-            nonce: InlineBytes::try_new(sealed.nonce)?,
-            ciphertext: InlineBytes::try_new(sealed.ciphertext)?,
+            wrapped_key: sealed.wrapped_key,
+            nonce: sealed.nonce,
+            ciphertext: sealed.ciphertext,
         })
     }
 
@@ -160,14 +160,11 @@ impl WorthBinaryValue for SecretEnvelope {
         let version = KeyVersion::new(input.read()?);
         let scope = KmsScope::new(input.read::<String>()?)?;
         let suite = CipherSuite::from_tag(input.read()?)?;
-        let wrapped_key: InlineBytes = input.read()?;
-        let nonce: InlineBytes = input.read()?;
-        let ciphertext: InlineBytes = input.read()?;
         let sealed = Sealed {
             suite,
-            wrapped_key: wrapped_key.into_vec(),
-            nonce: nonce.into_vec(),
-            ciphertext: ciphertext.into_vec(),
+            wrapped_key: input.read()?,
+            nonce: input.read()?,
+            ciphertext: input.read()?,
         };
         Self::new(Self::summary_parts(digest, version, scope), sealed)
     }

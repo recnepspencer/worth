@@ -2,6 +2,8 @@
 //! row, fenced like every other read, and bound to exactly the home,
 //! entity, aspect, field and KMS scope it was sealed under.
 
+use std::sync::Arc;
+
 use worth_authz::{Ability, DisclosedField, GrantTarget};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::{
@@ -43,7 +45,7 @@ impl ReadView {
     fn revealable<'r>(
         &self,
         request: &RevealRequest<'r>,
-    ) -> Result<(SecretBinding<'r>, SecretEnvelope), Error> {
+    ) -> Result<(SecretBinding<'r>, Arc<SecretEnvelope>), Error> {
         let shape = self.shape(request.aspect)?;
         // Absent, withheld and unrevealable refuse alike, so a refusal
         // never tells whether the entity or its row exists.

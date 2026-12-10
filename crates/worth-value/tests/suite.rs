@@ -18,4 +18,5 @@ mod suite {
     mod schema;
     mod schema_laws;
     mod secrets;
+    mod shared_values;
 }
