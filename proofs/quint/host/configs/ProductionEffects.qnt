@@ -1,0 +1,10 @@
+// The host as built, narrowed to the effect ledger.
+// One configuration per file: Quint hands Apalache every module of a file.
+module ProductionEffects {
+  import HostSessionLifecycle(
+    GLOBAL_EPOCH = false, TRACK_WINDOWS = true, BIND_HEAD = true, ADVANCE_ON_UNKNOWN = true,
+    PREFETCH = false, POSTURE_IMMEDIATE = true, VIEW_FIRST = false, CHECK_WATERMARK = true,
+    RETIRE_UNBOUNDED = false, PRUNE_EFFECTS = true, STILL_RESETS = false, OWNER_BY_NAME = false,
+    JAM_ON_REFUSAL = false, FOCUS = 5
+  ).* from "../HostSessionLifecycle"
+}

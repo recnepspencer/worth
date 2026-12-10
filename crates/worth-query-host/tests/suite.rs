@@ -29,6 +29,7 @@ mod suite {
     mod gestures_and_media;
     mod graph_and_names;
     mod history_tree;
+    mod host_quint_trace;
     mod keyed_idempotency;
     mod lifecycle;
     mod live_changes;

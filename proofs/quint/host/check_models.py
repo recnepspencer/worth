@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Check the host session Quint model, witness its scenarios, refute every
+mutant and replay every recorded trace.
+
+Usage: python3 proofs/quint/host/check_models.py [--jobs N]
+
+`HostSessionLifecycle.qnt` is one model of the worth-query-host session
+lifecycle. Each module under `configs/` instantiates it once, either as built
+(`Production*`) or with one planted defect, and narrows the environment with
+`FOCUS` to the operation family that defect lives in. Every module sits in its
+own file because Quint serialises the whole compile unit for each Apalache
+call. Narrowing keeps each Apalache call small. `Production` (every operation
+offered) is simulated against `safety`, the conjunction of the four
+invariants. Each `Production<Family>` config is simulated and then verified
+by Apalache to every run of `VERIFY[family]` steps. Each mutant must be
+refuted (Apalache finds its target invariant violated) within
+`REFUTE[family]` steps of the family it is planted in, which covers its
+shortest counterexample. The aggregate family is verified to 4 steps (5 take
+Apalache about half an hour) although its mutant needs 5 (open, begin,
+revoke, end and refresh); its 24-step simulation covers the longer runs. Each
+witness scenario must be reached on an unmutated config by simulation, so no
+invariant holds vacuously. Then the ITF traces the worth-query-host suite
+records from a real home (`tests/suite/host_quint_trace.rs`) are replayed
+through `HostSessionTrace.qnt`. Rows run concurrently through
+`tools/quint/run_batch.py` (`--jobs N`, default min(4, CPU count)). Each
+`run_quint.py` call runs in its own scratch directory with its own Apalache
+server, and rows print in the fixed order below. Needs quint on PATH (or
+QUINT) and a JRE.
+"""
+
+from __future__ import annotations
+
+import argparse
+import pathlib
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[2] / "tools/quint"))
+import run_batch  # noqa: E402  (the shared Quint scheduler, beside run_quint.py)
+
+CONFIGS = HERE / "configs"
+TRACE = HERE / "HostSessionTrace.qnt"
+SAMPLES, STEPS = "20000", "24"
+NO_STALE = "NoStaleRevocationAcrossAllHostSurfaces"
+TWINS = "PairedTwinWorldS8"
+HONEST = "HonestWatermarkedIdempotency"
+SCHEDULES = "ScheduleNonJammingAndDefinerIsolation"
+
+# Apalache step bounds per operation family (the FOCUS of its configs): every
+# run of VERIFY steps on the as-built config, and REFUTE steps for its mutants.
+VERIFY = {"Memo": "5", "Watch": "4", "Aggregate": "4", "Keyed": "5", "Effects": "5", "Schedules": "5"}
+REFUTE = {"Memo": "5", "Watch": "4", "Aggregate": "5", "Keyed": "5", "Effects": "5", "Schedules": "5"}
+
+# (as-built config, family), each simulated and then verified against `safety`.
+PRODUCTION: list[tuple[str, str | None]] = [
+    ("Production", None),
+    ("ProductionMemo", "Memo"),
+    ("ProductionWatch", "Watch"),
+    ("ProductionAggregate", "Aggregate"),
+    ("ProductionKeyed", "Keyed"),
+    ("ProductionEffects", "Effects"),
+    ("ProductionSchedules", "Schedules"),
+]
+
+# (mutant config, invariant it must break, family)
+MUTANTS: list[tuple[str, str, str]] = [
+    ("GlobalPostureEpochLeak", TWINS, "Memo"),
+    ("WindowExpiryUntracked", NO_STALE, "Memo"),
+    ("IndeterminateSkipsPostureAdvance", NO_STALE, "Memo"),
+    ("RelationMoveSkipsWatchOrPin", NO_STALE, "Aggregate"),
+    ("WatchPreRevocationReadyCache", NO_STALE, "Watch"),
+    ("WatchHoldsPostureMove", NO_STALE, "Watch"),
+    ("AggregateViewBeforePosture", NO_STALE, "Aggregate"),
+    ("RetiredWindowedKeyReexecutes", HONEST, "Keyed"),
+    ("UnboundedKeyRetired", HONEST, "Keyed"),
+    ("KeyedEffectsUnprunedResurrection", HONEST, "Keyed"),
+    ("StillUncertainRedispatches", HONEST, "Effects"),
+    ("ScheduleOwnerGlobalOverwrite", SCHEDULES, "Schedules"),
+    ("ScheduleHandlerFailureJamsBranch", SCHEDULES, "Schedules"),
+]
+
+# (unmutated config, witness scenario)
+WITNESSES: list[tuple[str, str]] = [
+    ("Production", "witnessNormalCommit"),
+    ("Production", "witnessRevocationReDecidesMemo"),
+    ("Production", "witnessRefileHidesPinned"),
+    ("Production", "witnessIndeterminateRecovery"),
+    ("ProductionKeyed", "witnessRetiredKeyUnknown"),
+    ("Production", "witnessUnboundedSurvives"),
+    ("Production", "witnessDebounceDelivery"),
+    ("Production", "witnessLeadingThrottleDelivery"),
+    ("Production", "witnessTrailingThrottleDelivery"),
+    ("Production", "witnessThrottleHolds"),
+    ("Production", "witnessRefusedFiringSpares"),
+    ("Production", "witnessStillUncertainKept"),
+    ("Production", "witnessBobDiverges"),
+]
+
+TRACES = [HERE / "drive_session.itf.json", HERE / "ops_session.itf.json"]
+
+# (mode, module, property, run_quint.py arguments, verdict when passed, checker)
+Row = tuple[str, str, str, list[str], str, str]
+
+
+def report(row: Row, outcome: run_batch.Outcome) -> bool:
+    mode, module, prop, _, verdict, checker = row
+    print(f"| {mode} | {module} | `{prop}` | {verdict if outcome.passed else 'FAILED'} | {checker} |", flush=True)
+    if not outcome.passed:
+        print(outcome.output[-4000:], file=sys.stderr)
+    return outcome.passed
+
+
+def rows() -> list[Row]:
+    simulated = f"quint run {SAMPLES} samples x {STEPS} steps"
+    table: list[Row] = []
+    for module, family in PRODUCTION:
+        args = ["check", str(CONFIGS / f"{module}.qnt"), module, "safety", "--samples", SAMPLES, "--steps", STEPS]
+        checker = simulated
+        if family:
+            args += ["--verify", VERIFY[family]]
+            checker += f"; Apalache {VERIFY[family]} steps"
+        table.append(("check", module, "safety", args, "holds", checker))
+    for module, invariant, family in MUTANTS:
+        args = ["refute", str(CONFIGS / f"{module}.qnt"), module, invariant, "--verify", REFUTE[family]]
+        table.append(("refute", module, invariant, args, "refuted", f"Apalache {REFUTE[family]} steps"))
+    for module, scenario in WITNESSES:
+        args = ["witness", str(CONFIGS / f"{module}.qnt"), module, scenario, "--samples", SAMPLES, "--steps", STEPS]
+        table.append(("witness", module, scenario, args, "reached", simulated))
+    for trace in TRACES:
+        args = ["trace", str(TRACE), str(trace)]
+        table.append(("trace", "HostSessionTrace", f"matches on {trace.name}", args, "replayed",
+                      "quint test (TypeScript), 1 sample"))
+    return table
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("--jobs", type=int, default=run_batch.default_jobs())
+    jobs = parser.parse_args(argv[1:]).jobs
+    table = rows()
+    print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
+    outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
+    passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
+    return 0 if all(passed) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

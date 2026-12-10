@@ -69,6 +69,7 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
         "proofs/quint/conformance/semantic_git.itf.json",
         "proofs/quint/conformance/workspace_undo.itf.json",
     ),
+    "host": ("proofs/quint/host/",),
 }
 
 
