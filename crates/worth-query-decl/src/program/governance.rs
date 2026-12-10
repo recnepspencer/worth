@@ -1,5 +1,6 @@
 //! Program assembly, part three: authority and lineage. Every query states
-//! who may run it, every domain ability a declaration names is declared,
+//! who may run it, every domain ability a declaration (or a capability
+//! field) names is declared,
 //! conflict-of-interest and validity rules name real payload fields, and
 //! naming schemes name declared rows with unambiguous split rules.
 
@@ -11,7 +12,7 @@ use worth_value::ValueKind;
 use super::assemble::Catalog;
 use crate::decl::{check_ability_sets, check_branch_rules};
 use crate::names::check_name;
-use crate::{Error, NamedKind, NamingSchemeDecl, QueryAuthority, RelationDecl};
+use crate::{Error, FieldDecl, NamedKind, NamingSchemeDecl, QueryAuthority, RelationDecl};
 
 /// Checks authority and naming, returning the declared domain abilities.
 pub(super) fn check_governance(catalog: &Catalog<'_>) -> Result<Rights, Error> {
@@ -32,6 +33,13 @@ pub(super) fn check_governance(catalog: &Catalog<'_>) -> Result<Rights, Error> {
             Some(QueryAuthority::Public) => {}
         }
     }
+    let rows = (parts.entities.iter().map(|e| (e.name(), e.field_decls())))
+        .chain(parts.records.iter().map(|r| (r.name(), r.field_decls())))
+        .chain(parts.relations.iter().map(|r| (r.name(), r.field_decls())))
+        .chain(parts.actions.iter().map(|a| (a.name(), a.field_decls())));
+    for (name, fields) in rows {
+        require_declared(name, declared, capabilities(fields))?;
+    }
     for relation in parts.relations {
         require_declared(relation.name(), declared, relation.denied_rights())?;
         check_validity(relation)?;
@@ -40,6 +48,17 @@ pub(super) fn check_governance(catalog: &Catalog<'_>) -> Result<Rights, Error> {
         check_scheme(catalog, scheme)?;
     }
     Ok(declared)
+}
+
+/// The domain abilities that gate capability fields among `fields`.
+fn capabilities(fields: &[FieldDecl]) -> Rights {
+    fields
+        .iter()
+        .filter_map(|field| match field.shape().policy() {
+            FieldPolicy::Capability(gate) => Some(Ability::Custom(gate)),
+            FieldPolicy::Open | FieldPolicy::Sensitive | FieldPolicy::Secret => None,
+        })
+        .fold(Rights::NONE, Rights::with)
 }
 
 /// Refuses a domain ability in `used` that no declared ability set holds.

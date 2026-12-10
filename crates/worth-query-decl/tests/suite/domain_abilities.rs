@@ -5,8 +5,9 @@
 
 use worth_query_decl::{
     custom_slot, worth_program, Ability, AbilityId, AbilitySetDecl, BoundedString,
-    BranchAuthorization, EntityDecl, Error, ProgramDecl, ProgramParts, QueryAuthority, QueryDecl,
-    RebacPolicy, WorthAbilities, WorthEntity, WorthProgram, WorthQuery, WorthSchema,
+    BranchAuthorization, EntityDecl, Error, FieldPolicy, ProgramDecl, ProgramParts, QueryAuthority,
+    QueryDecl, RebacPolicy, WorthAbilities, WorthEntity, WorthProgram, WorthQuery, WorthRow,
+    WorthSchema,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -32,6 +33,16 @@ pub struct Symbol {
     pub name: BoundedString<128>,
 }
 
+#[derive(WorthSchema)]
+#[worth(entity = "sace.release_note")]
+pub struct ReleaseNote {
+    pub title: BoundedString<128>,
+    #[worth(sensitive)]
+    pub author: BoundedString<128>,
+    #[worth(capability = CadAbility::ApproveRelease)]
+    pub embargo: u64,
+}
+
 #[derive(WorthQuery)]
 #[worth(query = "sace.symbols_named", from = Symbol, ability = SaceAbility::ReadSymbol)]
 pub struct SymbolsNamed {
@@ -49,7 +60,7 @@ pub struct AuditSymbols;
 worth_program! {
     pub struct Sace;
     name: "sace.index",
-    entities: [Symbol],
+    entities: [Symbol, ReleaseNote],
     queries: [SymbolsNamed, AllSymbols, AuditSymbols],
     abilities: [SaceAbility, CadAbility],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -114,6 +125,22 @@ fn domain_abilities_and_query_authority_assemble_into_the_program() {
     );
 }
 
+#[test]
+fn a_capability_field_is_gated_by_its_domain_ability_slot_not_by_sensitivity() {
+    let policies: Vec<_> = ReleaseNote::FIELDS
+        .iter()
+        .map(|field| (field.name(), field.shape().policy()))
+        .collect();
+    assert_eq!(
+        policies,
+        [
+            ("title", FieldPolicy::Open),
+            ("author", FieldPolicy::Sensitive),
+            ("embargo", FieldPolicy::Capability(slot(63))),
+        ]
+    );
+}
+
 fn refusal(parts: &ProgramParts) -> String {
     ProgramDecl::assemble("sace.refused", 1, parts)
         .expect_err("assembly refuses")
@@ -121,6 +148,21 @@ fn refusal(parts: &ProgramParts) -> String {
 }
 
 const SYMBOLS: &[EntityDecl] = &[Symbol::ENTITY];
+
+#[test]
+fn a_capability_field_gated_by_an_undeclared_ability_is_refused_at_install() {
+    const UNDECLARED: ProgramParts = ProgramParts::new()
+        .entities(&[ReleaseNote::ENTITY])
+        .abilities(&[SaceAbility::ABILITIES]);
+    assert_eq!(
+        ProgramDecl::assemble("sace.refused", 1, &UNDECLARED).unwrap_err(),
+        Error::Undeclared {
+            by: "sace.release_note".into(),
+            missing: "custom-63".into(),
+            list: "abilities",
+        }
+    );
+}
 
 #[test]
 fn query_authority_is_refused_at_install_when_undeclared_or_unknown() {

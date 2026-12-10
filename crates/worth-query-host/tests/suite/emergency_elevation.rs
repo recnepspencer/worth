@@ -1,0 +1,171 @@
+//! Break glass through the front door: a responder holding break-glass on
+//! `MAIN` elevates itself for a bounded time with a reason. Every handle it
+//! holds (a pinned snapshot, a memoized reading, a live aggregate, a query
+//! watch, the posture watch) moves with the elevation and again when it lapses on the home
+//! clock with no commit; setting the clock back never restores it, and no
+//! revert takes back the commit that audits it.
+
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use worth_query_host::{
+    Ability, BreakGlassReason, BreakGlassRequest, Clock, Error, GrantTarget, HomeConfig,
+    PinnedSnapshot, QueryWatch, RamDisk, RamMedia, ReadAccess, Reading, Rights, ScopeKey,
+    Timestamp, WatchDelivery, WatchPolicy, MAIN,
+};
+use worth_value::MonotonicInstant;
+
+use super::fixture::{
+    grant, open_on, part, principal, Cad, Part, PartCount, PartsByName, EDITOR, HOME, VIEWER,
+};
+
+/// The partition only the editor is granted.
+const SEALED: ScopeKey = ScopeKey::new(1);
+
+/// A wall clock a test sets anywhere, backwards included.
+struct SetClock(AtomicI64);
+
+impl SetClock {
+    fn shift(&self, by: Duration, forward: bool) {
+        let micros = i64::try_from(by.as_micros()).unwrap();
+        self.0
+            .fetch_add(if forward { micros } else { -micros }, Ordering::SeqCst);
+    }
+}
+
+impl Clock for SetClock {
+    fn monotonic(&self) -> MonotonicInstant {
+        MonotonicInstant::from_nanos(0)
+    }
+
+    fn wall(&self) -> Result<Timestamp, worth_value::Error> {
+        Ok(Timestamp::from_unix_micros(self.0.load(Ordering::SeqCst)))
+    }
+}
+
+fn rows(watch: &mut QueryWatch<Cad, PartsByName>) -> Option<usize> {
+    match watch.poll().unwrap() {
+        WatchDelivery::Changed(page) => Some(page.rows().len()),
+        WatchDelivery::Pending { .. } | WatchDelivery::Quiet => None,
+    }
+}
+
+/// A memoized count of the parts the snapshot's reader may see.
+fn counted(snapshot: &PinnedSnapshot<Cad>) -> u64 {
+    snapshot
+        .memoized::<PartCount>(Reading::of(b"all"), |reads| {
+            Ok(reads.query(PartsByName)?.rows().len() as u64)
+        })
+        .unwrap()
+        .0
+}
+
+#[test]
+fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
+    let clock = Arc::new(SetClock(AtomicI64::new(1_000_000)));
+    let config = HomeConfig::new(HOME, clock.clone()).cursor_key([7; 32]);
+    let home = open_on(RamMedia::new(&RamDisk::new()), config);
+    let editor = principal(&home, "editor", EDITOR);
+    grant(
+        &home,
+        ("editor sealed", editor),
+        EDITOR,
+        GrantTarget::Scope(SEALED),
+    );
+    let editor = home.session(editor).unwrap();
+    let responder = principal(&home, "responder", VIEWER);
+    grant(
+        &home,
+        ("responder breaks glass", responder),
+        &[Ability::BreakGlass],
+        GrantTarget::Branch(MAIN),
+    );
+    (editor.batch().unwrap())
+        .run(|w| w.insert(part("public", 1, 1)))
+        .unwrap();
+    let (sealed, _) = (editor.batch().unwrap())
+        .run(|w| w.in_scope(SEALED).insert(part("incident", 2, 2)))
+        .unwrap();
+
+    let session = home.session(responder).unwrap();
+    let pinned = session.pin().unwrap();
+    let mut aggregate = session.aggregate(Part::X).unwrap();
+    let mut watch = session
+        .watch_query(PartsByName, WatchPolicy::immediate())
+        .unwrap();
+    let postures = home.governance().watch_postures().unwrap();
+    assert_eq!(rows(&mut watch), Some(1));
+    assert!(!pinned.exists(sealed).unwrap());
+    assert_eq!(counted(&pinned), 1);
+
+    let request = BreakGlassRequest {
+        principal: responder,
+        branch: MAIN,
+        target: GrantTarget::Scope(SEALED),
+        rights: Rights::of(&[Ability::Read]),
+        purpose: None,
+        ttl: Duration::from_secs(60),
+        reason: BreakGlassReason::new("incident 7: on-call needs the sealed part").unwrap(),
+    };
+    let elevation = home.governance().activate_break_glass(&request).unwrap();
+    assert!(
+        !postures.poll().unwrap().0.is_empty(),
+        "the posture watch is told"
+    );
+    assert!(
+        pinned.exists(sealed).unwrap(),
+        "the pinned snapshot is refenced"
+    );
+    assert_eq!(counted(&pinned), 2, "the memo is re-decided");
+    assert_eq!(aggregate.refresh().unwrap().count, 2);
+    assert_eq!(rows(&mut watch), Some(2));
+    let audits = home.governance().break_glass_audits().unwrap();
+    assert_eq!(audits.len(), 1);
+    assert_eq!(audits[0].principal, responder);
+    assert_eq!(
+        audits[0].reason,
+        "incident 7: on-call needs the sealed part"
+    );
+
+    clock.shift(Duration::from_secs(61), true);
+    let head = editor.pin().unwrap().commit();
+    assert!(!pinned.exists(sealed).unwrap(), "lapsed with no commit");
+    assert_eq!(counted(&pinned), 1);
+    assert!(!session.pin().unwrap().exists(sealed).unwrap());
+    assert_eq!(aggregate.refresh().unwrap().count, 1);
+    assert_eq!(rows(&mut watch), Some(1));
+
+    clock.shift(Duration::from_secs(30), false);
+    assert!(
+        !session.pin().unwrap().exists(sealed).unwrap(),
+        "never restored"
+    );
+    assert_eq!(aggregate.refresh().unwrap().count, 1);
+
+    let audit_commit = elevation.receipt.commit().unwrap();
+    let reverted = editor.branches().revert_commit(audit_commit);
+    assert!(
+        matches!(reverted, Err(Error::Relational(_))),
+        "{reverted:?}"
+    );
+    assert_eq!(editor.pin().unwrap().commit(), head);
+}
+
+#[test]
+fn breaking_glass_needs_the_ability_on_the_branch() {
+    let home = super::fixture::ram_home();
+    let viewer = principal(&home, "viewer", VIEWER);
+    let request = BreakGlassRequest {
+        principal: viewer,
+        branch: MAIN,
+        target: GrantTarget::Scope(SEALED),
+        rights: Rights::of(&[Ability::Read]),
+        purpose: None,
+        ttl: Duration::from_secs(60),
+        reason: BreakGlassReason::new("curiosity").unwrap(),
+    };
+    let refused = home.governance().activate_break_glass(&request);
+    assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+    assert!(home.governance().break_glass_audits().unwrap().is_empty());
+}

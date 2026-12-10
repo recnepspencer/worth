@@ -177,7 +177,11 @@ fn the_commit_log_pages_newest_first_and_hides_an_unreadable_history() {
         steps[0].contains("step 4") && steps[4].contains("step 0"),
         "{steps:?}"
     );
-    let stranger = home.session(principal(&home, "stranger", &[])).unwrap();
-    let page = stranger.commit_log(None, 10).unwrap();
+    let stranger = home.governance().register_principal(b"stranger").unwrap();
+    let page = home
+        .session(stranger)
+        .unwrap()
+        .commit_log(None, 10)
+        .unwrap();
     assert!(page.records().is_empty() && page.next().is_none());
 }

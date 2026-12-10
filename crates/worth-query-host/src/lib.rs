@@ -12,7 +12,7 @@
 //! use std::sync::Arc;
 //! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthSchema};
 //! use worth_query_host::{Ability, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
-//! use worth_query_host::{RamDisk, RamMedia, ReadAccess, Rights, ScopeKey, Timestamp};
+//! use worth_query_host::{RamDisk, RamMedia, ReadAccess, Rights, ScopeKey, Timestamp, MAIN};
 //! #[derive(WorthSchema)]
 //! #[worth(entity = "notes.note")]
 //! pub struct Note { pub title: BoundedString<64> }
@@ -22,6 +22,7 @@
 //! let ada = home.governance().register_principal(b"ada")?;
 //! let rights = Rights::of(&[Ability::Read, Ability::Write]);
 //! home.governance().grant(&Grant::allow(home.governance().grant_id(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::new(0))))?;
+//! home.governance().grant(&Grant::allow(home.governance().grant_id(b"ada@main"), ada, Rights::of(&[Ability::Enter, Ability::Commit]), GrantTarget::Branch(MAIN)))?;
 //! let session = home.session(ada)?;
 //! let (note, _) = session.batch()?.run(|w| w.insert(Note { title: BoundedString::new("hello")? }))?;
 //! assert_eq!(session.get(note)?.title.as_str(), "hello");
@@ -83,7 +84,7 @@ pub use write::{action_intent, Batch, Committed, KeyedRunOutcome, RunKey, Write}
 pub use worth_authz::{
     Ability, AuthChallengePolicy, AuthenticatedEvent, BranchProtection, DisclosedField,
     FieldAccess, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest, FreshAuthenticator, Grant,
-    GrantTarget, IntentDigest, Rights,
+    GrantTarget, IntentDigest, PurposeId, Rights,
 };
 pub use worth_exec::{
     CancellationSource, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy, ExecutionStop, Work,
@@ -93,10 +94,11 @@ pub use worth_id::{BranchId, CommitId, EntityId, HomeId, ScopeKey, Stamp, TableI
 pub use worth_merge::MergePlanDigest;
 pub use worth_query_decl::ProgramDecl;
 pub use worth_relational::{
-    Birth, ConflictKind, DurabilityPolicy, EntityName, Fence, ForkGrantCeiling, HolderCensus,
-    MergeConflict, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, OpenReport,
-    PrincipalPolicy, Receipt, Resolutions, ResolvedName, Side, SplitPosture, Unproduced,
-    WalkDirection, MAIN,
+    Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, DurabilityPolicy,
+    Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, MergeConflict, MergePosture,
+    NameInput, NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy, Receipt,
+    Resolutions, ResolvedName, Side, SplitPosture, Unproduced, WalkDirection, AUDIT_DESTINATION,
+    MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_relational::{
     DriverOutcome, EffectClaim, EffectIntent, EffectPayload, EffectPin, EffectPosture,

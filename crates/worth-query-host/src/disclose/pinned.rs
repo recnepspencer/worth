@@ -10,17 +10,17 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::ReadView;
+use worth_id::{BranchId, CommitId};
+use worth_relational::{ReadView, Reader};
 
 use crate::home::{Core, DisclosureFingerprint, Fenced};
 use crate::Error;
 
-/// A pinned snapshot's state: the home, the principal, the commit it
+/// A pinned snapshot's state: the home, the reader, the commit it
 /// shows and the view current for the posture it was disclosed under.
 pub(crate) struct Pinned {
     pub(crate) core: Arc<Core>,
-    pub(crate) principal: EntityId,
+    pub(crate) reader: Reader,
     branch: BranchId,
     commit: CommitId,
     current: Mutex<Disclosed>,
@@ -36,11 +36,11 @@ struct Disclosed {
 
 impl Pinned {
     /// Pins the view `fenced` holds, disclosed under its posture.
-    pub(crate) fn new(core: Arc<Core>, fenced: Fenced, principal: EntityId) -> Self {
+    pub(crate) fn new(core: Arc<Core>, fenced: Fenced, reader: Reader) -> Self {
         let Fenced { posture, view } = fenced;
         Self {
             core,
-            principal,
+            reader,
             branch: view.branch(),
             commit: view.commit(),
             current: Mutex::new(Disclosed {
@@ -64,7 +64,7 @@ impl Pinned {
     /// when the policy reads relation edges, since the head's edges fence
     /// the pinned commit. A deleted branch leaves nothing to fence it by.
     pub(crate) fn posture(&self) -> Result<DisclosureFingerprint, Error> {
-        match self.core.posture(self.principal, self.branch) {
+        match self.core.posture(self.reader, self.branch) {
             Err(Error::Relational(refused))
                 if matches!(*refused, worth_relational::Error::UnknownBranch(_)) =>
             {
@@ -98,12 +98,13 @@ impl Pinned {
         Ok((current.posture, current.view.clone()))
     }
 
-    /// The pinned commit disclosed afresh, fenced by the head's rights now.
+    /// The pinned commit disclosed afresh, fenced by the head's rights now:
+    /// refused once the reader may no longer enter the branch.
     fn refenced(&self) -> Result<Fenced, Error> {
         use worth_relational::Error as Rel;
         match self
             .core
-            .fenced_read(self.branch, self.principal, Some(self.commit))
+            .entered_read(self.branch, self.reader, Some(self.commit))
         {
             Ok(fenced) => Ok(fenced),
             Err(Error::Relational(refused))

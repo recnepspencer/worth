@@ -27,7 +27,8 @@ pub(super) const VALUE: SchemaAspectId = SchemaAspectId::new(80);
 pub(super) const GRANTED: EntityId = EntityId::new(TableId::new(81), 1, 0);
 /// Active, and holds no right at all.
 pub(super) const STRANGER: EntityId = EntityId::new(TableId::new(81), 2, 0);
-/// Holds write and merge on `SCOPE` and on `MAIN`, and read nowhere.
+/// Holds write and merge on `SCOPE` and on `MAIN`, may commit to `MAIN`
+/// (and so to its forks), and may read or enter nowhere.
 pub(super) const UNREAD: EntityId = EntityId::new(TableId::new(81), 3, 0);
 /// The ability a program transition needs.
 pub(super) const TRANSITION: Ability = match AbilityId::new(1) {
@@ -169,10 +170,13 @@ impl World {
                 tx.set_principal(STRANGER, true)?;
                 tx.set_principal(UNREAD, true)?;
                 grant(tx, 1, GRANTED, &rights, GrantTarget::Scope(SCOPE));
-                grant(tx, 2, GRANTED, &rights, GrantTarget::Branch(MAIN));
+                let lifecycle = [Ability::Enter, Ability::Commit, Ability::Fork];
+                let on_main = [&rights[..], &lifecycle].concat();
+                grant(tx, 2, GRANTED, &on_main, GrantTarget::Branch(MAIN));
                 let unread = [Ability::Write, Ability::Merge];
                 grant(tx, 3, UNREAD, &unread, GrantTarget::Scope(SCOPE));
-                grant(tx, 4, UNREAD, &unread, GrantTarget::Branch(MAIN));
+                let unread_on_main = [&unread[..], &[Ability::Commit]].concat();
+                grant(tx, 4, UNREAD, &unread_on_main, GrantTarget::Branch(MAIN));
                 let (item, other) = (tx.create(ITEM, 1, SCOPE)?, tx.create(ITEM, 1, SCOPE)?);
                 write(tx, item, 0)?;
                 write(tx, other, 0)?;
@@ -229,7 +233,9 @@ impl World {
     }
 
     /// Defines the due schedule as `definer`, whose rights its firings run
-    /// under, and lets one period pass so it is due.
+    /// under, and lets one period pass so it is due. The definer may commit
+    /// only while defining and activating it: that grant is revoked before
+    /// the first occurrence fires.
     fn schedule_as(&self, definer: EntityId) {
         let item = self.item;
         self.home
@@ -240,6 +246,14 @@ impl World {
             period,
             missed: MissedTicks::CollapseToOne,
         };
+        let defining = EntityId::new(TableId::new(82), 5, 0);
+        let on_main = GrantTarget::Branch(MAIN);
+        (self.home)
+            .act(MAIN, |tx| {
+                grant(tx, 5, definer, &[Ability::Commit], on_main);
+                Ok(())
+            })
+            .expect("the definer may commit");
         let mut tx = self.home.begin(MAIN, Some(definer)).expect("begins");
         tx.define_schedule(ScheduleSpec::new(SCHEDULE, every, ACTION))
             .expect("defines");
@@ -248,6 +262,9 @@ impl World {
             .into_result()
             .expect("the definition commits");
         self.home.fire_due(MAIN).expect("the schedule activates");
+        (self.home)
+            .act(MAIN, |tx| tx.revoke(on_main, defining))
+            .expect("the definer's commit grant is revoked");
         self.clock
             .advance(Duration::from_secs(1))
             .expect("advances");

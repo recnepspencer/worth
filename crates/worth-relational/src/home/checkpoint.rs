@@ -1,6 +1,7 @@
 //! Checkpoints. `PTree::flush` persists every tree node built since the
 //! last checkpoint, bottom-up, and one manifest page records what the root
-//! holds besides trees — its incarnation and branch references — with the
+//! holds besides trees — its incarnation, branch references and the
+//! authority clock's high-water mark — with the
 //! cold roots of its home rows and commit graph in its links. Each retained
 //! commit's page links its write log and its snapshot's row and index
 //! roots, so the store's reclamation sees exactly what a checkpoint
@@ -34,6 +35,9 @@ use crate::Error;
 /// links, in field order.
 struct Manifest {
     incarnation: u64,
+    /// The latest authority-clock reading handed out before the checkpoint,
+    /// in unix micros: a reopened home's clock never reads earlier.
+    authority_clock: i64,
     next_branch: u64,
     branches: Vec<BranchRef>,
     home_rows: TreeWire<(u64, Option<Stamp>)>,
@@ -100,17 +104,19 @@ fn corrupt(what: &'static str) -> ValueError {
 }
 
 impl WorthBinaryValue for Manifest {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 4)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 5)
         .field("incarnation", u64::FINGERPRINT)
+        .field("authority_clock", i64::FINGERPRINT)
         .field("next_branch", u64::FINGERPRINT)
         .field("home_rows", TreeWire::<(u64, Option<Stamp>)>::FINGERPRINT)
         .field("commit_ids", TreeWire::<u64>::FINGERPRINT)
         .field("commits", TreeWire::<u64>::FINGERPRINT)
         .field("derived", Vec::<HeadWire>::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = 8 + 8 + 8 + 3 + 4;
+    const MIN_WIRE_BYTES: usize = 8 + 8 + 8 + 8 + 3 + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
         out.write(&(self.incarnation, self.next_branch))?;
+        out.write(&self.authority_clock)?;
         out.write(&usize_to_u64(self.branches.len()))?;
         for reference in &self.branches {
             put_reference(out, reference)?;
@@ -123,6 +129,7 @@ impl WorthBinaryValue for Manifest {
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
         let (incarnation, next_branch) = input.read()?;
+        let authority_clock = input.read()?;
         let mut branches = Vec::new();
         for _ in 0..input.read::<u64>()? {
             branches.push(
@@ -132,6 +139,7 @@ impl WorthBinaryValue for Manifest {
         }
         Ok(Self {
             incarnation,
+            authority_clock,
             next_branch,
             branches,
             home_rows: input.read()?,
@@ -143,14 +151,16 @@ impl WorthBinaryValue for Manifest {
 }
 
 /// Persists every resident node `root` reaches and answers its manifest
-/// body and links. Some flushed trees are built for the pass and dropped
+/// body, recording `clock` as the authority clock's high-water mark, and
+/// links. Some flushed trees are built for the pass and dropped
 /// in it (each branch's derived parts); the content-keyed memo is what
 /// keeps their reused addresses from aliasing.
-fn flush(root: &DbRoot) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
+fn flush(root: &DbRoot, clock: i64) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
     root.pages.flushing(|| {
         let mut out = Outgoing::new(&root.pages);
         let manifest = Manifest {
             incarnation: root.incarnation.get(),
+            authority_clock: clock,
             next_branch: root.next_branch,
             branches: root.branches.values().copied().collect(),
             home_rows: put_tree(root.home_rows.tree(), &mut out)?,
@@ -192,18 +202,20 @@ fn open_manifest(store: &Store, pages: &Pages, top: PageRef) -> Result<Opened, E
     })
 }
 
-/// The root a store's checkpoint holds, or `None` when it has none.
+/// The root a store's checkpoint holds with its authority clock's
+/// high-water mark, or `None` when it has none.
 pub(crate) fn load(
     store: &Store,
     pages: &Pages,
     home: HomeId,
     roots: &[PageRef],
-) -> Result<Option<DbRoot>, Error> {
+) -> Result<Option<(DbRoot, i64)>, Error> {
     let Some(top) = roots.first() else {
         return Ok(None);
     };
     let opened = open_manifest(store, pages, *top)?;
-    Ok(Some(DbRoot {
+    let clock = opened.manifest.authority_clock;
+    let root = DbRoot {
         home,
         home_rows: opened.home_rows,
         membership: MembershipClosure::default(),
@@ -220,23 +232,25 @@ pub(crate) fn load(
         derived: opened.derived,
         pages: pages.clone(),
         _pin: Some(opened.pin),
-    }))
+    };
+    Ok(Some((root, clock)))
 }
 
-/// Seeds a fresh store on `media` with `root` as its checkpoint: `root` is
-/// flushed into its own store and every page it reaches is copied across.
+/// Seeds a fresh store on `media` with `root` as its checkpoint, its
+/// authority clock at `clock`: `root` is flushed into its own store and
+/// every page it reaches is copied across.
 /// The caller keeps `root`'s home from checkpointing (see
 /// [`Home::with_pages_kept`]), so no page is reclaimed while it is copied.
 pub(crate) fn seed(
     media: Arc<dyn worth_store::Media>,
     config: &super::HomeConfig,
-    root: &DbRoot,
+    (root, clock): (&DbRoot, i64),
 ) -> Result<(), Error> {
     let (store, recovery) = Store::open_shared(media, config.store())?;
     if !recovery.records().is_empty() || !recovery.roots().is_empty() {
         return Err(Error::Schema("an environment fork needs empty media"));
     }
-    let (body, links) = flush(root)?;
+    let (body, links) = flush(root, clock)?;
     let mut copied = BTreeMap::new();
     let links = links
         .into_iter()
@@ -295,7 +309,9 @@ impl Home {
     /// and answers it reopened on its cold pages.
     fn cold_root(&self, base: &DbRoot, lsn: worth_store::Lsn) -> Result<DbRoot, Error> {
         let store = &self.shared.store;
-        let (body, links) = flush(base)?;
+        // The clock read now: no later reading is ever earlier, so the
+        // mark recorded never runs ahead of what readers were shown.
+        let (body, links) = flush(base, self.now()?.unix_micros())?;
         let top = write_body(store.pages(), &body, &links)?;
         store.checkpoint(&[top], lsn)?;
         let opened = open_manifest(store, &base.pages, top)?;

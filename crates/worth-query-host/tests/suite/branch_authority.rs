@@ -1,6 +1,7 @@
-//! Branch operations answer to the branch: forking needs `Read` on the
-//! source and its leave to branch; deleting, cherry-picking and reverting
-//! need `Write`; merging needs `Merge` on the target and an approval only
+//! Branch operations answer to the branch: forking needs `Fork` on the
+//! source and its leave to branch; deleting needs `Merge`; cherry-picking
+//! and reverting need `Commit`; merging needs `Merge` on the target and an
+//! approval only
 //! the approver's own session mints; a declared query needs its ability on
 //! the branch; compute checkpoints belong to one principal's view; and a
 //! home that began closing admits no further mutation.
@@ -11,7 +12,8 @@ use worth_query_host::{
 };
 
 use super::fixture::{
-    editor_home, grant, part, principal, Cad, Costly, Part, PartsAtX, EDITOR, SCOPE, VIEWER,
+    editor_home, entrant, grant, part, principal, Cad, Costly, Part, PartsAtX, EDITOR, SCOPE,
+    VIEWER,
 };
 
 fn refused<T: std::fmt::Debug>(result: Result<T, Error>) {
@@ -35,9 +37,7 @@ fn feature(session: &Session<Cad>) -> worth_query_host::BranchId {
 #[test]
 fn forking_needs_read_on_the_source_and_its_leave_to_branch() {
     let (home, editor) = editor_home();
-    let stranger = home
-        .session(home.governance().register_principal(b"stranger").unwrap())
-        .unwrap();
+    let stranger = home.session(entrant(&home, "stranger")).unwrap();
     refused(stranger.branches().create("mine"));
     home.governance()
         .protect(MAIN, BranchProtection::open().forbid_branch_from())
@@ -47,11 +47,11 @@ fn forking_needs_read_on_the_source_and_its_leave_to_branch() {
 }
 
 #[test]
-fn deleting_cherry_picking_and_reverting_need_write() {
+fn deleting_needs_merge_and_cherry_picking_and_reverting_need_commit() {
     let (home, editor) = editor_home();
     // Registered before the fork, so the fork carries the viewer's read.
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    feature(&editor);
+    let branch = feature(&editor);
     refused(viewer.branches().delete("feature"));
     editor
         .batch()
@@ -61,6 +61,14 @@ fn deleting_cherry_picking_and_reverting_need_write() {
     let commit = editor.pin().unwrap().commit();
     refused(viewer.branches().revert_commit(commit));
     refused(viewer.branches().cherry_pick(commit));
+    refused(editor.branches().delete("feature"));
+    let deletes = ("editor deletes", editor.principal());
+    grant(
+        &home,
+        deletes,
+        &[Ability::Merge],
+        GrantTarget::Branch(branch),
+    );
     editor.branches().delete("feature").unwrap();
 }
 

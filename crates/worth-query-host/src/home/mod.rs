@@ -13,9 +13,9 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use worth_authz::{Ability, BranchOperation, GrantTarget};
-use worth_id::{BranchId, EntityId};
+use worth_id::BranchId;
 use worth_query_decl::{ProgramDecl, WorthProgram};
-use worth_relational::{HolderCensus, OpenReport, Sharing, MAIN};
+use worth_relational::{HolderCensus, OpenReport, Reader, Sharing, MAIN};
 use worth_store::{Media, MediaCounterSnapshot};
 use worth_value::Timestamp;
 
@@ -66,16 +66,18 @@ impl Core {
         }
     }
 
-    /// Refuses unless `principal` holds `ability` on `branch` itself,
-    /// through a grant on the branch rather than on one of its rows.
+    /// Refuses unless `reader` holds `ability` on `branch` itself, through
+    /// a grant on the branch rather than on one of its rows.
     pub(crate) fn require(
         &self,
         branch: BranchId,
-        principal: EntityId,
+        reader: impl Into<Reader>,
         ability: Ability,
     ) -> Result<(), Error> {
+        let reader = reader.into();
+        let principal = reader.principal();
         match self
-            .fenced_read(branch, principal, None)?
+            .fenced_read(branch, reader, None)?
             .view
             .allows_on_branch(ability)?
         {

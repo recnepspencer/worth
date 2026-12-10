@@ -3,12 +3,14 @@
 
 use std::collections::BTreeSet;
 
+use std::collections::BTreeMap;
+
 use worth_authz::{
-    Ability, FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind, Rights,
-    RowRef,
+    Ability, FactReader, FieldRef, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind,
+    Rights, RowRef,
 };
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
-use worth_value::Timestamp;
+use worth_value::{Timestamp, Value};
 
 pub const MAIN: BranchId = BranchId::new(0);
 const LOWEST: EntityId = EntityId::new(TableId::new(0), 0, 0);
@@ -51,6 +53,8 @@ pub struct FactWorld {
     /// is inheriting.
     pub relations: BTreeSet<(EntityId, RelationKind, EntityId)>,
     pub grants: Vec<Grant>,
+    /// Stored field values path-rule predicates read.
+    pub fields: BTreeMap<(EntityId, FieldRef), Value>,
     next_grant: u64,
 }
 
@@ -78,9 +82,22 @@ impl FactWorld {
         self
     }
 
+    pub fn set_field(&mut self, entity: EntityId, field: FieldRef, value: Value) -> &mut Self {
+        self.fields.insert((entity, field), value);
+        self
+    }
+
     pub fn allow(&mut self, subject: EntityId, granted: &[Ability], target: GrantTarget) -> Grant {
         let id = self.fresh_id();
         self.push(Grant::allow(id, subject, rights(granted), target))
+    }
+
+    /// Allows `subject` the `granted` data rights on every row of each of
+    /// `scopes`.
+    pub fn allow_scopes(&mut self, subject: EntityId, granted: &[Ability], scopes: &[u64]) {
+        for &scope in scopes {
+            self.allow(subject, granted, GrantTarget::Scope(ScopeKey::new(scope)));
+        }
     }
 
     pub fn deny(&mut self, subject: EntityId, denied: &[Ability], target: GrantTarget) -> Grant {
@@ -122,6 +139,19 @@ impl FactReader for FactWorld {
             .relations
             .range((entity, relation, LOWEST)..=(entity, relation, HIGHEST));
         targets.extend(edges.map(|(_, _, to)| *to));
+    }
+
+    fn relating(&self, entity: EntityId, relation: RelationKind, sources: &mut Vec<EntityId>) {
+        let edges = self.relations.iter();
+        sources.extend(
+            edges
+                .filter(|(_, kind, to)| *kind == relation && *to == entity)
+                .map(|(from, _, _)| *from),
+        );
+    }
+
+    fn field(&self, entity: EntityId, field: FieldRef) -> Option<Value> {
+        self.fields.get(&(entity, field)).cloned()
     }
 
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>) {

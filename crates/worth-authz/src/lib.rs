@@ -33,9 +33,8 @@
 //! impl FactReader for Facts {
 //!     fn principal_status(&self, _: EntityId) -> PrincipalStatus { PrincipalStatus::Active }
 //!     fn groups_of(&self, _: EntityId, _: &mut Vec<EntityId>) {} fn related(&self, _: EntityId, _: RelationKind, _: &mut Vec<EntityId>) {}
-//!     fn grants_on(&self, on: GrantTarget, out: &mut Vec<Grant>) {
-//!         out.extend(self.0.iter().filter(|grant| grant.target() == on));
-//!     }
+//!     fn relating(&self, _: EntityId, _: RelationKind, _: &mut Vec<EntityId>) {} fn field(&self, _: EntityId, _: worth_authz::FieldRef) -> Option<Value> { None }
+//!     fn grants_on(&self, on: GrantTarget, out: &mut Vec<Grant>) { out.extend(self.0.iter().filter(|grant| grant.target() == on)); }
 //! }
 //! let id = |slot| EntityId::new(TableId::new(1), slot, 0);
 //! let (alice, row) = (id(1), RowRef::new(id(2), ScopeKey::new(7)));
@@ -73,8 +72,8 @@ pub use disclosure::{
 };
 pub use error::Error;
 pub use facts::{
-    effective_rights, Ability, AbilityId, FactReader, Grant, GrantEffect, GrantTarget,
-    PrincipalStatus, RelationKind, Rights, RowRef,
+    effective_rights, Ability, AbilityId, FactReader, FieldRef, Grant, GrantEffect, GrantTarget,
+    PrincipalStatus, PurposeId, RelationKind, Rights, RowRef,
 };
 pub use governance::{
     require_distinct_recorded_actor, BranchAdmission, BranchAuthorization, BranchOperation,
@@ -90,6 +89,7 @@ pub use reauth::{
     IntentDigest,
 };
 pub use rebac::{
-    Access, Audience, Authorizer, Decision, DelegationFault, DenialReason, PartitionAccess,
-    RebacPolicy, DEFAULT_TRAVERSAL_BUDGET, MAX_DELEGATION_DEPTH,
+    Access, Audience, Authorizer, Comparison, Decision, DelegationFault, DenialReason, Hop,
+    HopDirection, HopPredicate, PartitionAccess, PathEffect, PathRule, RebacPolicy,
+    DEFAULT_TRAVERSAL_BUDGET, MAX_DELEGATION_DEPTH,
 };

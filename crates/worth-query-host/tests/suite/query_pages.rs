@@ -4,7 +4,9 @@
 
 use worth_query_host::{Cursor, CursorRefusal, Error, GrantTarget, QueryPlan, ReadAccess};
 
-use super::fixture::{editor_home, grant, part, Costly, PartsAtX, PartsByName, SCOPE, VIEWER};
+use super::fixture::{
+    editor_home, entrant, grant, part, Costly, PartsAtX, PartsByName, SCOPE, VIEWER,
+};
 
 fn names<E>(page: &worth_query_host::QueryPage<E>) -> Vec<i64>
 where
@@ -110,8 +112,9 @@ fn revocation_between_pages_applies_to_the_next_page() {
             Ok(())
         })
         .unwrap();
-    // Rows only: the public query needs no right on the branch itself.
-    let who = home.governance().register_principal(b"viewer").unwrap();
+    // Rows, and entry to the branch: the public query needs no other
+    // right on the branch itself.
+    let who = entrant(&home, "viewer");
     grant(&home, ("viewer", who), VIEWER, GrantTarget::Scope(SCOPE));
     let viewer = home.session(who).unwrap();
     let first = viewer.query(PartsByName).unwrap();
@@ -159,9 +162,7 @@ fn bm25_search_ranks_only_rows_the_reader_may_see() {
         .search::<super::fixture::PartNotes>(&["steel"], 10)
         .unwrap();
     assert_eq!(steel.len(), 1, "the gear's notes no longer mention steel");
-    let stranger = home
-        .session(home.governance().register_principal(b"stranger").unwrap())
-        .unwrap();
+    let stranger = home.session(entrant(&home, "stranger")).unwrap();
     assert!(stranger
         .search::<super::fixture::PartNotes>(&["gear"], 10)
         .unwrap()

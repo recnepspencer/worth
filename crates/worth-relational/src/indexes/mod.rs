@@ -205,7 +205,9 @@ impl IndexSet {
 
 /// How the text an index tokenizes is disclosed: its field's policy, or,
 /// for text an extractor draws from the whole row, the strictest policy of
-/// any field. A sealed secret field cannot feed a text index at all.
+/// any field. Neither a sealed secret field nor a capability field can feed
+/// a text index: a persisted text index records only whether it is
+/// sensitive, so it could not carry the capability its postings need.
 fn text_policy(
     schema: &Schema,
     aspect: worth_id::SchemaAspectId,
@@ -222,6 +224,11 @@ fn text_policy(
         match shape.policy(field).ok_or(Error::Schema("text field"))? {
             FieldPolicy::Open => {}
             FieldPolicy::Sensitive => policy = FieldPolicy::Sensitive,
+            FieldPolicy::Capability(_) => {
+                return Err(Error::Schema(
+                    "a capability field cannot feed a text index; index an open or sensitive field",
+                ))
+            }
             FieldPolicy::Secret => return Err(worth_authz::Error::SecretFieldNotIndexable.into()),
         }
     }

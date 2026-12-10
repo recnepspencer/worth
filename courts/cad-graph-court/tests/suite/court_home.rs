@@ -79,7 +79,8 @@ impl Court {
         }
     }
 
-    /// Activates `who` with `abilities` on `SCOPE`; returns the grant.
+    /// Activates `who` with `abilities` on `SCOPE`, able to enter and
+    /// commit to `MAIN`; returns the `SCOPE` grant.
     pub(crate) fn admit(&self, who: EntityId, abilities: &[Ability]) -> EntityId {
         let grant = EntityId::new(TableId::new(97), who.slot(), 0);
         self.home
@@ -90,6 +91,12 @@ impl Court {
                     who,
                     Rights::of(abilities),
                     GrantTarget::Scope(SCOPE),
+                ))?;
+                tx.grant(&Grant::allow(
+                    EntityId::new(TableId::new(76), who.slot(), 0),
+                    who,
+                    Rights::of(&[Ability::Enter, Ability::Commit]),
+                    GrantTarget::Branch(MAIN),
                 ))?;
                 Ok(())
             })

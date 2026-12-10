@@ -16,7 +16,7 @@ use worth_query_host::{
 use super::effects_and_schedules::{
     builder, enroll, intent, ticket, tickets, File, Notify, Ops, Ticket,
 };
-use super::fixture::{clock, EDITOR, HOME, SCOPE};
+use super::fixture::{clock, rights_on, EDITOR, HOME, SCOPE};
 
 fn every_second() -> Temporal {
     Temporal::Interval {
@@ -41,7 +41,7 @@ fn allow(home: &Home<Ops>, who: EntityId, label: &str, abilities: &[Ability], ta
     let governance = home.governance();
     let id = governance.grant_id(label.as_bytes());
     governance
-        .grant(&Grant::allow(id, who, Rights::of(abilities), target))
+        .grant(&Grant::allow(id, who, rights_on(target, abilities), target))
         .unwrap();
 }
 
@@ -49,8 +49,8 @@ fn allow(home: &Home<Ops>, who: EntityId, label: &str, abilities: &[Ability], ta
 fn one_schedule_name_on_two_branches_fires_as_each_branch_definer() {
     let clock = clock();
     let (home, _) = builder(&clock).open().unwrap();
-    // Bob may read `MAIN` to fork it, and write only on his fork; Alice,
-    // enrolled after the fork, may write only on `MAIN`.
+    // Bob may read `MAIN` to fork it, and write on and delete only his
+    // fork; Alice, enrolled after the fork, may write only on `MAIN`.
     let bob = home.governance().register_principal(b"bob").unwrap();
     allow(&home, bob, "bob", EDITOR, GrantTarget::Scope(SCOPE));
     allow(
@@ -66,7 +66,7 @@ fn one_schedule_name_on_two_branches_fires_as_each_branch_definer() {
         &home,
         bob,
         "bob@feature",
-        EDITOR,
+        &[Ability::Read, Ability::Write, Ability::Merge],
         GrantTarget::Branch(feature),
     );
     on_feature.branches().switch(feature).unwrap();

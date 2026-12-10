@@ -28,7 +28,7 @@ use super::lanes::LaneSet;
 use super::receipt::{CommitOutcome, Receipt};
 use super::shown::Showing;
 use super::Home;
-use crate::commit::{splice, stage, DbRoot, LogPosition, RootDelta, Staged};
+use crate::commit::{splice, stage, DbRoot, LogPosition, LoggedDelta, RootDelta, Staged};
 use crate::git::{DurabilityPolicy, Snapshot};
 use crate::lifecycle::{GatePass, GatedOp};
 use crate::Error;
@@ -110,11 +110,21 @@ impl Home {
                 "a delta moves a branch whose lane its operation does not hold",
             ));
         }
-        match encode_column(&delta) {
+        // The record carries the authority clock read now, at least every
+        // reading handed out before it, so a reopen replaying it never
+        // reads the clock earlier, whether or not this write decided
+        // anything by time. A failing wall clock falls back to the latch
+        // rather than refusing a commit.
+        let clock = match self.now() {
+            Ok(now) => now.unix_micros(),
+            Err(_) => self.shared.latest.load(Ordering::SeqCst),
+        };
+        let logged = LoggedDelta { clock, delta };
+        match encode_column(&logged) {
             Ok(bytes) => Decided::Ready(Prepared {
                 bytes: bytes.into_vec(),
                 staged,
-                sync: needs_sync(base, &delta),
+                sync: needs_sync(base, &logged.delta),
             }),
             Err(refused) => Decided::NoEffect(refused.into()),
         }

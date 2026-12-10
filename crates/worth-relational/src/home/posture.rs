@@ -6,14 +6,13 @@
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use worth_authz::Audience;
-use worth_id::{BranchId, EntityId};
+use worth_id::BranchId;
 use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
 
 use super::Home;
 use crate::commit::{DbRoot, Staged, Step};
 use crate::rows::{ClusterSpec, DisclosureInput};
-use crate::view::{posture_of, relation_bound, AuthorityPosture};
+use crate::view::{posture_of, relation_bound, AuthorityPosture, Reader};
 use crate::Error;
 
 /// What one shown delta may have moved.
@@ -92,17 +91,17 @@ impl Drop for PostureWatch {
 }
 
 impl Home {
-    /// `principal`'s authority posture on `branch`, from the root readers
-    /// see now and the home's clock: equal to the posture of a view taken
-    /// from that same root at that same instant.
+    /// `reader`'s authority posture on `branch`, from the root readers see
+    /// now and the home's clock: equal to the posture of a view taken from
+    /// that same root at that same instant for the same purpose.
     pub fn posture(
         &self,
         branch: BranchId,
-        principal: EntityId,
+        reader: impl Into<Reader>,
     ) -> Result<AuthorityPosture, Error> {
         let root = self.root()?;
         let head = root.head(branch)?;
-        let audience = Audience::new(principal, branch, self.now()?);
+        let audience = reader.into().on(branch, self.now()?);
         posture_of(&root, self.shared.schema.policy(), audience, &head)
     }
 

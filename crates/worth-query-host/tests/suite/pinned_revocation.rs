@@ -4,6 +4,7 @@
 //! fingerprint byte-identical, and a grant, a revocation or a lapsing
 //! window moves it.
 
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -86,14 +87,9 @@ fn a_snapshot_pinned_before_a_revocation_answers_a_revoked_row_exactly_as_an_abs
     (editor.batch().unwrap()).run(|w| w.delete(ghost)).unwrap();
     let pinned = analyst.pin().unwrap();
     assert!(pinned.exists(ids[0]).unwrap());
-    // Both of the analyst's row grants go: its scope grant and its
-    // branch grant, which discloses the branch's rows too.
+    // The analyst's row grant goes; its branch grant, which discloses no
+    // row, still lets it enter, so the snapshot keeps answering.
     revoke(&home, "analyst");
-    revoke_on(
-        &home,
-        "analyst@main",
-        GrantTarget::Branch(worth_query_host::MAIN),
-    );
     let revoked = pinned.get(ids[0]).map(|_| ());
     let absent = pinned.get(ghost).map(|_| ());
     assert!(matches!(revoked, Err(Error::NotFound(_))), "{revoked:?}");
@@ -180,6 +176,12 @@ fn a_lapsing_grant_window_moves_the_fingerprint_and_reaches_a_pinned_snapshot() 
     let rights = Rights::of(&[Ability::Read]);
     let window = Grant::allow(id, temp, rights, GrantTarget::Scope(SCOPE)).expiring_at(lapse);
     home.governance().grant(&window).unwrap();
+    grant(
+        &home,
+        ("temp@main", temp),
+        &[],
+        GrantTarget::Branch(worth_query_host::MAIN),
+    );
     let temp = home.session(temp).unwrap();
     let pinned = temp.pin().unwrap();
     let before = pinned.disclosure_fingerprint().unwrap();
@@ -196,4 +198,68 @@ fn a_lapsing_grant_window_moves_the_fingerprint_and_reaches_a_pinned_snapshot() 
         !pinned.exists(bolt).unwrap(),
         "a lapsed window still disclosed a pinned row"
     );
+}
+
+#[test]
+fn revoking_enter_closes_snapshots_and_change_streams_already_open() {
+    let (home, editor, analyst, ids) = analyst_world(1);
+    let pinned = analyst.pin().unwrap();
+    let mut stream = analyst.subscribe_changes().unwrap();
+    assert!(pinned.exists(ids[0]).unwrap());
+    // Its row grant stays; only entering main goes.
+    revoke_on(
+        &home,
+        "analyst@main",
+        GrantTarget::Branch(worth_query_host::MAIN),
+    );
+    (editor.batch().unwrap())
+        .run(|w| w.insert(part("late", 1, 1)))
+        .unwrap();
+    assert!(barred(pinned.get(ids[0]).map(drop)));
+    assert!(barred(stream.poll().map(drop)));
+}
+
+fn barred(refused: Result<(), Error>) -> bool {
+    matches!(&refused, Err(Error::Authz(denied))
+        if matches!(**denied, worth_authz::Error::MissingRight { ability: Ability::Enter, .. }))
+}
+
+#[test]
+fn revoking_enter_refuses_a_poll_with_nothing_new_to_deliver() {
+    let (home, _editor, analyst, _ids) = analyst_world(1);
+    let mut stream = analyst.subscribe_changes().unwrap();
+    // The revocation is the only commit, and it discloses nothing to the
+    // analyst: the stream has no commit to deliver.
+    revoke_on(
+        &home,
+        "analyst@main",
+        GrantTarget::Branch(worth_query_host::MAIN),
+    );
+    let polled = stream.poll();
+    let shown = format!("{polled:?}");
+    assert!(barred(polled.map(drop)), "{shown}");
+}
+
+#[test]
+fn revoking_enter_refuses_a_poll_of_a_stream_that_lagged() {
+    let home = open_on(
+        worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
+        super::fixture::config().live_capacity(NonZeroUsize::MIN),
+    );
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let analyst = home.session(principal(&home, "analyst", VIEWER)).unwrap();
+    let mut stream = analyst.subscribe_changes().unwrap();
+    for name in ["bolt", "nut"] {
+        (editor.batch().unwrap())
+            .run(|w| w.insert(part(name, 1, 1)))
+            .unwrap();
+    }
+    revoke_on(
+        &home,
+        "analyst@main",
+        GrantTarget::Branch(worth_query_host::MAIN),
+    );
+    let polled = stream.poll();
+    let shown = format!("{polled:?}");
+    assert!(barred(polled.map(drop)), "{shown}");
 }

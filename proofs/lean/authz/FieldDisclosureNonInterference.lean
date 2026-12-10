@@ -19,10 +19,14 @@ without `readSensitive`, or `disclose` keep a row without `read`, breaks
 `reveal` breaks `revealable_requires_read_and_reveal`; letting a withheld
 optional field tell set from unset breaks `optional_withheld_hides_presence`;
 yielding an optional secret without `reveal` breaks
-`optional_secret_requires_reveal` and `optional_vector`.
+`optional_secret_requires_reveal` and `optional_vector`; disclosing a
+capability field with `readSensitive` instead of its domain ability breaks
+`field_noninterference`, `capability_requires_its_ability` and
+`capability_vector`.
 
 `tests/suite/lean_conformance.rs` runs the fixtures below through production
-and compares with `pageOrderVector`, `aggregateVector` and `optionalVector`.
+and compares with `pageOrderVector`, `aggregateVector`, `optionalVector` and
+`capabilityVector`.
 -/
 
 /- Assumptions & Code-Path Map
@@ -35,7 +39,8 @@ no one (`view_noninterference`, `operations_noninterference`,
 
 Assumptions:
   A1 A row is disclosed only with `read`, a sensitive field only with
-     `readSensitive`, a secret only with `reveal`: `FieldPolicy`
+     `readSensitive`, a capability field only with its domain ability
+     (`Ability::Custom`), a secret only with `reveal`: `FieldPolicy`
      (crates/worth-authz/src/disclosure/shape.rs), `RowDisclosure`
      (disclosure/decision.rs), `DisclosedRow::project` (disclosure/row.rs,
      disclosure/engine.rs). Killed by `mutants.py`.
@@ -63,6 +68,9 @@ namespace FieldDisclosureNonInterference
 inductive Policy where
   | open
   | sensitive
+  /-- Gated by the domain ability in `slot`: disclosed only to an audience
+  holding it, never to read-sensitive alone. -/
+  | capability (slot : Nat)
   | secret
   deriving DecidableEq, Repr
 
@@ -71,6 +79,8 @@ structure Rights where
   read : Bool
   readSensitive : Bool
   reveal : Bool
+  /-- The domain-ability slots held. -/
+  caps : List Nat
   deriving DecidableEq, Repr
 
 /-- A stored row: identity, the audience's rights over it, field values. A
@@ -96,11 +106,13 @@ variable (summary : Nat → Nat)
 def influences (r : Rights) : Policy → Bool
   | .open => true
   | .sensitive => r.readSensitive
+  | .capability c => r.caps.contains c
   | .secret => true
 
 def discloseField (r : Rights) : Policy → Nat → Field
   | .open, v => .value v
   | .sensitive, v => if r.readSensitive then .value v else .withheld
+  | .capability c, v => if r.caps.contains c then .value v else .withheld
   | .secret, v => if r.reveal then .revealable v else .redacted (summary v)
 
 structure Disclosed where
@@ -145,6 +157,10 @@ theorem field_noninterference {r : Rights} {p : Policy} {v₁ v₂ : Nat}
     by_cases h : r.readSensitive = true
     · simp [discloseField, agree (by simp [influences, h])]
     · simp [discloseField, h]
+  | capability c =>
+    by_cases h : c ∈ r.caps
+    · simp [discloseField, agree (by simpa [influences] using h)]
+    · simp [discloseField, h]
   | secret => simp [discloseField, agree rfl]
 
 theorem row_noninterference {schema : List Policy} {r₁ r₂ : Row}
@@ -179,8 +195,19 @@ theorem view_noninterference {schema : List Policy} {rows₁ rows₂ : List Row}
 
 theorem revealable_field {r : Rights} {p : Policy} {v e : Nat}
     (hit : discloseField summary r p v = .revealable e) : r.reveal = true := by
-  cases p <;> cases hr : r.reveal <;> cases hs : r.readSensitive <;>
-    simp_all [discloseField]
+  cases p with
+  | capability c => by_cases h : c ∈ r.caps <;> simp_all [discloseField]
+  | _ => cases hr : r.reveal <;> cases hs : r.readSensitive <;> simp_all [discloseField]
+
+/-- A capability field is disclosed only to an audience holding its domain
+ability; read-sensitive alone never discloses it. -/
+theorem capability_requires_its_ability {r : Rights} {c v : Nat} {f : Field}
+    (shown : discloseField summary r (.capability c) v = f) (notWithheld : f ≠ .withheld) :
+    c ∈ r.caps := by
+  by_cases h : c ∈ r.caps
+  · exact h
+  · simp only [discloseField, List.contains_iff_mem, h, ite_false] at shown
+    exact absurd shown.symm notWithheld
 
 /-- Dual ability: a secret field is released for revealing only on a row the
 audience may read *and* only when it holds `reveal`. -/
@@ -360,7 +387,7 @@ def optionalCases : List (Nat × Nat × Nat × Nat × Nat × Nat) :=
 
 def decideOptionalCase (c : Nat × Nat × Nat × Nat × Nat × Nat) : Nat :=
   let (read, sensitive, reveal, policy, set, value) := c
-  let rights : Rights := ⟨read == 1, sensitive == 1, reveal == 1⟩
+  let rights : Rights := ⟨read == 1, sensitive == 1, reveal == 1, []⟩
   let p : Policy := if policy == 2 then .secret else if policy == 1 then .sensitive else .open
   encodeOptional (discloseOptional rights p (if set == 1 then some value else none))
 
@@ -369,10 +396,28 @@ def optionalVector : Array Nat := #[6, 1, 0, 0, 11, 1, 0, 0, 0, 0, 0, 6, 1, 0]
 theorem optional_vector : optionalCases.map decideOptionalCase = optionalVector.toList := by
   decide
 
+/-- One case per row of a field gated by domain ability `0`: read,
+readSensitive, whether the ability is held, whether the field is set, and
+its value. -/
+def capabilityCases : List (Nat × Nat × Nat × Nat × Nat) :=
+  [(1, 1, 0, 1, 4), (1, 0, 1, 1, 4), (1, 0, 1, 0, 4), (0, 0, 1, 1, 4), (1, 1, 1, 1, 9),
+   (1, 0, 0, 0, 4)]
+
+def decideCapabilityCase (c : Nat × Nat × Nat × Nat × Nat) : Nat :=
+  let (read, sensitive, held, set, value) := c
+  let rights : Rights := ⟨read == 1, sensitive == 1, false, if held == 1 then [0] else []⟩
+  encodeOptional (discloseOptional rights (.capability 0) (if set == 1 then some value else none))
+
+def capabilityVector : Array Nat := #[0, 6, 1, 0, 11, 0]
+
+theorem capability_vector :
+    capabilityCases.map decideCapabilityCase = capabilityVector.toList := by
+  decide
+
 /-- Non-vacuity: a disclosed optional field does tell set from unset. -/
 theorem disclosed_optional_tells_presence :
-    discloseOptional ⟨true, true, false⟩ .sensitive (some 1) ≠
-      discloseOptional ⟨true, true, false⟩ .sensitive none := by
+    discloseOptional ⟨true, true, false, []⟩ .sensitive (some 1) ≠
+      discloseOptional ⟨true, true, false, []⟩ .sensitive none := by
   decide
 
 /-! ## Concrete fixture -/
@@ -380,9 +425,9 @@ theorem disclosed_optional_tells_presence :
 /-- Field 0 kind (open), field 1 amount (open), field 2 salary (sensitive). -/
 def fixtureSchema : List Policy := [.open, .open, .sensitive]
 
-def readOnly : Rights := ⟨true, false, false⟩
-def readAll : Rights := ⟨true, true, false⟩
-def hidden : Rights := ⟨false, false, false⟩
+def readOnly : Rights := ⟨true, false, false, []⟩
+def readAll : Rights := ⟨true, true, false, []⟩
+def hidden : Rights := ⟨false, false, false, []⟩
 
 def fixtureRows : List Row :=
   [⟨0, readOnly, [1, 5, 100]⟩, ⟨1, readOnly, [2, 30, 7]⟩, ⟨2, hidden, [3, 50, 9]⟩,

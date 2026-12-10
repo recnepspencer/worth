@@ -1,6 +1,9 @@
 name = "authz"
 version = "0.1.0"
-defaultTargets = ["FieldDisclosureNonInterference", "RebacEarlyExit", "RebacReachability"]
+defaultTargets = ["BranchDataSeparation", "FieldDisclosureNonInterference", "RebacEarlyExit", "RebacReachability"]
+
+[[lean_lib]]
+name = "BranchDataSeparation"
 
 [[lean_lib]]
 name = "FieldDisclosureNonInterference"

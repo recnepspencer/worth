@@ -17,11 +17,13 @@ mod suite {
     mod atomic_branch_records;
     mod blob_custody;
     mod bookmark_races;
+    mod branch_and_data_rights;
     mod branch_authority;
     mod commit_journal;
     mod crash_recovery;
     mod disclosure_twins;
     mod effects_and_schedules;
+    mod emergency_elevation;
     mod error_and_firewall;
     mod field_merge;
     mod footprint_memo;

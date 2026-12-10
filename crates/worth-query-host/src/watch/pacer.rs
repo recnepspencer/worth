@@ -8,8 +8,8 @@
 use std::sync::Arc;
 
 use worth_exec::{CancellationSource, ExecutionBudget, Work};
-use worth_id::{BranchId, CommitSeq, EntityId, RecoveryEpoch, Stamp};
-use worth_relational::{tick_of, Subscription};
+use worth_id::{BranchId, CommitSeq, RecoveryEpoch, Stamp};
+use worth_relational::{tick_of, Reader, Subscription};
 use worth_signal::{AsyncNode, AsyncPolicy, Batch, Command, Completion, Condition, FreshNode};
 use worth_signal::{Graph, NodeId, Serving, Temporal, Tick};
 
@@ -20,7 +20,7 @@ use crate::Error;
 /// When and why one watch re-evaluates.
 pub(super) struct Pacer {
     core: Arc<Core>,
-    principal: EntityId,
+    reader: Reader,
     branch: BranchId,
     subscription: Option<Subscription>,
     graph: Graph<u64, u64>,
@@ -33,12 +33,13 @@ pub(super) struct Pacer {
 }
 
 impl Pacer {
-    /// The pacing of `principal`'s watch on `branch` under `temporal`.
+    /// The pacing of `reader`'s watch on `branch` under `temporal`.
     pub(super) fn open(
         core: &Arc<Core>,
-        (branch, principal): (BranchId, EntityId),
+        (branch, reader): (BranchId, Reader),
         temporal: Option<Temporal>,
     ) -> Result<Self, Error> {
+        core.entered_read(branch, reader, None)?;
         let mut graph: Graph<u64, u64> = Graph::new();
         let changes = graph.add_input(0).map_err(signal)?;
         let gate = FreshNode::new(move |reads| Ok(*reads.get(changes)?));
@@ -55,10 +56,10 @@ impl Pacer {
         });
         graph.add(served).map_err(signal)?;
         Ok(Self {
-            subscription: Some(core.rel.subscribe(branch, principal)?),
-            posture: core.posture(principal, branch)?,
+            subscription: Some(core.rel.subscribe(branch, reader)?),
+            posture: core.posture(reader, branch)?,
             core: core.clone(),
-            principal,
+            reader,
             branch,
             graph,
             changes,
@@ -69,9 +70,9 @@ impl Pacer {
         })
     }
 
-    /// The home, branch and principal the watch evaluates for.
-    pub(super) fn audience(&self) -> (Arc<Core>, BranchId, EntityId) {
-        (self.core.clone(), self.branch, self.principal)
+    /// The home, branch and reader the watch evaluates for.
+    pub(super) fn audience(&self) -> (Arc<Core>, BranchId, Reader) {
+        (self.core.clone(), self.branch, self.reader)
     }
 
     /// Whether what the principal observes changed since the last call (a
@@ -83,7 +84,7 @@ impl Pacer {
         };
         self.core.admit(FrontDoorOp::WatchQuery)?;
         let (commits, lagged) = subscription.poll()?;
-        let posture = self.core.posture(self.principal, self.branch)?;
+        let posture = self.core.posture(self.reader, self.branch)?;
         let posture_moved = posture != self.posture;
         self.posture = posture;
         Ok((

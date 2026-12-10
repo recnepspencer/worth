@@ -9,7 +9,7 @@ use worth_authz::{Ability, BranchOperation, GrantTarget};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 use worth_query_decl::WorthEntity;
-use worth_relational::{MergeConflict, MergeOptions, Receipt, ReplayAs, Resolutions};
+use worth_relational::{MergeConflict, MergeOptions, Reader, Receipt, ReplayAs, Resolutions};
 
 use super::branches::SessionBranches;
 use super::changes::{RowChange, RowChanges};
@@ -105,12 +105,13 @@ impl<P> SessionBranches<'_, P> {
         resolutions: &Resolutions,
     ) -> Result<MergeReview, Error> {
         let target = self.session.branch()?;
+        self.require(target, Ability::Enter)?;
         self.require(target, Ability::Merge)?;
-        self.require(source, Ability::Read)?;
+        self.require(source, Ability::Enter)?;
         self.core().admit(FrontDoorOp::PreviewMerge)?;
         review(
             self.core(),
-            self.session.principal(),
+            self.session.reader(),
             (target, source),
             resolutions,
         )
@@ -125,7 +126,7 @@ impl<P> SessionBranches<'_, P> {
         digest: MergePlanDigest,
     ) -> Result<MergeApproval, Error> {
         self.require(target, Ability::Approve)?;
-        self.require(source, Ability::Read)?;
+        self.require(source, Ability::Enter)?;
         Ok(MergeApproval {
             target,
             source,
@@ -147,7 +148,7 @@ impl<P> SessionBranches<'_, P> {
     ) -> Result<Receipt, Error> {
         let target = self.session.branch()?;
         self.require(target, Ability::Merge)?;
-        self.require(source, Ability::Read)?;
+        self.require(source, Ability::Enter)?;
         let actor = self.session.principal();
         land(
             self.core(),
@@ -175,7 +176,7 @@ impl<P> SessionBranches<'_, P> {
     /// lands, all at the commit fence.
     fn replay(&self, kind: TransactionKind, commit: CommitId) -> Result<Receipt, Error> {
         let target = self.session.branch()?;
-        self.require(target, Ability::Write)?;
+        self.require(target, Ability::Commit)?;
         let reverting = kind == TransactionKind::Revert;
         let source = match reverting {
             true => target,
@@ -204,7 +205,7 @@ impl<P> SessionBranches<'_, P> {
     fn holder(&self, branch: BranchId, commit: CommitId) -> Result<BranchId, Error> {
         let principal = self.session.principal();
         let held = match self.core().fenced_read(branch, principal, Some(commit)) {
-            Ok(fenced) => fenced.view.allows_on_branch(Ability::Read)?,
+            Ok(fenced) => fenced.view.allows_on_branch(Ability::Enter)?,
             Err(Error::Relational(refused))
                 if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
             {
@@ -254,7 +255,7 @@ fn unknown_or(
     let unreadable = |refused: &Rel| {
         matches!(refused, Rel::Authz(worth_authz::Error::MissingRight {
             principal: who,
-            ability: Ability::Read,
+            ability: Ability::Enter,
             target: GrantTarget::Branch(branch),
         }) if *who == principal && *branch == source)
     };
@@ -282,17 +283,17 @@ fn noted(
 /// can leave the review out of date but never over-disclose it.
 fn review(
     core: &Core,
-    principal: EntityId,
+    reader: Reader,
     (target, source): (BranchId, BranchId),
     resolutions: &Resolutions,
 ) -> Result<MergeReview, Error> {
     let landing = core
         .rel
-        .preview_landing(target, source, resolutions, principal)?;
+        .preview_landing(target, source, resolutions, reader)?;
     let preview = landing.preview;
     let (into, from) = (
-        core.fenced_read(target, principal, None)?.view,
-        core.fenced_read(source, principal, None)?.view,
+        core.fenced_read(target, reader, None)?.view,
+        core.fenced_read(source, reader, None)?.view,
     );
     let mut conflicts = Vec::new();
     let mut withheld = 0;

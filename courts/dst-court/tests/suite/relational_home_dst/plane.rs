@@ -145,7 +145,7 @@ pub(super) fn disclosed(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result
     let rows = sim.model.rows(branch).clone();
     let mut expected = 0;
     for (entity, scope) in entities(&rows).filter(|(entity, _)| entity.table() == CELL) {
-        let bits = rights(sim, branch, principal, scope);
+        let bits = rights(sim, principal, scope);
         let aspect = if recipe == 1 { VALUE } else { NOTE };
         let disclosed = bits & READ != 0
             && (recipe == 1 || bits & SENSITIVE != 0)

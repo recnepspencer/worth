@@ -15,7 +15,7 @@ use worth_query_host::{
 };
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
-use super::super::fixture::{clock, text, EDITOR as EDIT, HOME, SCOPE};
+use super::super::fixture::{clock, rights_on, text, EDITOR as EDIT, HOME, SCOPE};
 use super::super::posture_isolation::{Doc, Docs, Drive, FiledIn, Folder, SeenSize};
 use super::{flag, same_as_committed, Answer, Op, Trace, ALICE, BOB, TICK_MICROS};
 
@@ -60,12 +60,13 @@ fn allow(home: &Home<Drive>, (who, label): (EntityId, &str), rights: &[Ability],
     let governance = home.governance();
     let id = governance.grant_id(label.as_bytes());
     governance
-        .grant(&Grant::allow(id, who, Rights::of(rights), on))
+        .grant(&Grant::allow(id, who, rights_on(on, rights), on))
         .unwrap();
 }
 
 /// An editor's drive with two folders and a doc of size 7 filed in the
-/// first; Alice granted the first folder, Bob registered with nothing.
+/// first; Alice granted the first folder (and entering `MAIN`, which
+/// discloses no row), Bob registered with nothing.
 fn start() -> Script {
     let (clock, disk) = (clock(), RamDisk::new());
     let home = Home::<Drive>::open(RamMedia::new(&disk), config(&clock))
@@ -107,6 +108,7 @@ fn start() -> Script {
         &[Ability::Read],
         GrantTarget::Entity(first.id()),
     );
+    allow(&home, (alice, "alice@main"), &[], GrantTarget::Branch(MAIN));
     let cast = Cast {
         first,
         second,

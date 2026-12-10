@@ -36,13 +36,14 @@ fn head(world: &World) -> worth_id::CommitId {
     world.home.branch(MAIN).expect("MAIN exists").head()
 }
 
-/// Whether `reached` is `who` refused read on `source` itself.
+/// Whether `reached` is `who` refused entry to `source` itself: an actor who
+/// may not enter a branch reads nothing of it.
 fn refused_read(reached: &Reached, source: BranchId) -> bool {
     matches!(
         reached,
         Some(Err(Error::Authz(Denied::MissingRight {
             principal,
-            ability: Ability::Read,
+            ability: Ability::Enter,
             target: GrantTarget::Branch(at),
         }))) if *principal == UNREAD && *at == source
     )

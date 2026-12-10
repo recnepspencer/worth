@@ -76,7 +76,9 @@ impl EntityLayout {
         let policies: Vec<FieldPolicy> = (fields.iter())
             .map(|f| match f.shape().policy() {
                 FieldPolicy::Secret => FieldPolicy::Open,
-                policy @ (FieldPolicy::Open | FieldPolicy::Sensitive) => policy,
+                policy @ (FieldPolicy::Open
+                | FieldPolicy::Sensitive
+                | FieldPolicy::Capability(_)) => policy,
             })
             .collect();
         let mut aspects = vec![AspectDecl::fields(row, table, &policies)];
@@ -106,7 +108,7 @@ impl EntityLayout {
         for (index, unique) in decl.unique_decls().iter().enumerate() {
             let keys: Vec<usize> = unique.fields().collect();
             let aspect = aspect_id(name, "unique", index);
-            let policy = key_policy(fields, &keys);
+            let policy = key_policy(name, fields, &keys)?;
             aspects.push(AspectDecl::fields(aspect, table, &[policy]));
             uniques.push((
                 UniqueKey {
@@ -127,7 +129,7 @@ impl EntityLayout {
                     aspects.push(AspectDecl::fields(
                         unique,
                         table,
-                        &[key_policy(fields, &[key])],
+                        &[key_policy(name, fields, &[key])?],
                     ));
                     let key = UniqueKey {
                         fields: vec![key],
@@ -254,13 +256,25 @@ impl EntityLayout {
     }
 }
 
-/// A key aspect over sensitive fields is itself sensitive.
-fn key_policy(fields: &[FieldDecl], keys: &[usize]) -> FieldPolicy {
+/// A key aspect over sensitive fields is itself sensitive, and one over a
+/// capability field is gated by that capability; a key over fields gated
+/// differently is refused, since no one policy would disclose it.
+fn key_policy(
+    name: &'static str,
+    fields: &[FieldDecl],
+    keys: &[usize],
+) -> Result<FieldPolicy, Error> {
     strictest(
         (keys.iter())
             .filter_map(|key| fields.get(*key))
             .map(|field| field.shape().policy()),
     )
+    .ok_or_else(|| {
+        Error::unsupported(
+            name,
+            "a key over fields gated differently (sensitive and a capability, or two capabilities) has no one disclosure",
+        )
+    })
 }
 
 fn unique_digest(

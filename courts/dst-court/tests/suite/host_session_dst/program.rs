@@ -109,6 +109,8 @@ pub const EDITOR: &[Ability] = &[
     Ability::Write,
     Ability::Merge,
 ];
+/// What an editor may do on the branch it edits besides its rows' rights.
+pub const LIFECYCLE: &[Ability] = &[Ability::Enter, Ability::Commit, Ability::Fork];
 
 /// The weight a doc of `size` and `cost` settles to.
 pub fn weight(size: i64, cost: i64) -> i64 {

@@ -118,7 +118,8 @@ fn grant(
         .expect("grants");
 }
 
-/// The owner: every right on both scopes and on the main branch.
+/// The owner: every data right on both scopes, and on the main branch the
+/// right to enter it, read its history, commit to it and fork it.
 pub fn owner(home: &Home<Desk>) -> Session<Desk> {
     let who = home
         .governance()
@@ -142,11 +143,22 @@ pub fn owner(home: &Home<Desk>) -> Session<Desk> {
         &all,
         GrantTarget::Scope(HIDDEN),
     );
-    grant(home, ("owner@main", who), &all, GrantTarget::Branch(MAIN));
+    grant(
+        home,
+        ("owner@main", who),
+        &[
+            Ability::Enter,
+            Ability::Commit,
+            Ability::Fork,
+            Ability::Read,
+        ],
+        GrantTarget::Branch(MAIN),
+    );
     home.session(who).expect("a session")
 }
 
-/// The contractor: `Read` on the public scope's rows, nothing else.
+/// The contractor: `Read` on the public scope's rows and the right to enter
+/// the main branch, nothing else.
 pub fn contractor(home: &Home<Desk>) -> Session<Desk> {
     let who = home
         .governance()
@@ -157,6 +169,12 @@ pub fn contractor(home: &Home<Desk>) -> Session<Desk> {
         ("contractor@public", who),
         &[Ability::Read],
         GrantTarget::Scope(PUBLIC),
+    );
+    grant(
+        home,
+        ("contractor@main", who),
+        &[Ability::Enter],
+        GrantTarget::Branch(MAIN),
     );
     home.session(who).expect("a session")
 }

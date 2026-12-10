@@ -8,7 +8,7 @@ use std::io::{Read, Seek, SeekFrom};
 use worth_query_decl::{BlobField, EntityRef};
 use worth_query_host::{BlobRef, Error, Session};
 
-use super::fixture::{editor_home, principal, text, Cad, Vault, EDITOR, VIEWER};
+use super::fixture::{editor_home, entrant, principal, text, Cad, Vault, EDITOR, VIEWER};
 
 fn vault_with(session: &Session<Cad>, drawing: BlobRef) -> EntityRef<Vault> {
     let (vault, _) = session
@@ -101,9 +101,7 @@ fn a_blob_opens_only_through_a_field_its_reader_observes() {
         matches!(withheld, Err(Error::Withheld { field: "drawing" })),
         "{withheld:?}"
     );
-    let stranger = home
-        .session(home.governance().register_principal(b"stranger").unwrap())
-        .unwrap();
+    let stranger = home.session(entrant(&home, "stranger")).unwrap();
     let hidden = stranger.blobs().open(vault, Vault::DRAWING).map(|_| ());
     assert!(matches!(hidden, Err(Error::NotFound(_))), "{hidden:?}");
     assert_eq!(read_all(&editor, vault), "confidential drawing");

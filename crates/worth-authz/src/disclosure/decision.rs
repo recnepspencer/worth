@@ -25,10 +25,8 @@ impl RowDisclosure {
         let mut sealed = FieldMask::clear(shape.len());
         let visible = rights.contains(Ability::Read);
         if visible {
-            let read_sensitive = rights.contains(Ability::ReadSensitive);
-            let reveal = rights.contains(Ability::Reveal);
             for (field, &policy) in shape.policies().iter().enumerate() {
-                let bits = field_bits(policy, read_sensitive, reveal);
+                let bits = field_bits(policy, rights);
                 if bits.disclosed {
                     disclosed.set(field);
                 }

@@ -284,11 +284,15 @@ impl Home {
         }
         let (reference, head) = (tx.reference, tx.rows.base().clone());
         let source_ref = *tx.base.reference(source)?;
+        // Everything the merge writes on the target is judged, not only the
+        // source's diff: deletions it settles and holders it reconciles too.
+        let mut written = keys.clone();
+        written.extend(tx.rows.written());
         tx.with_facts(|facts| {
             self.admit_merge(
                 (&reference, &source_ref),
                 (&head, source_rows),
-                keys,
+                &written,
                 options,
                 facts,
             )

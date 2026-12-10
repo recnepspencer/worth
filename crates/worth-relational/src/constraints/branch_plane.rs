@@ -8,7 +8,7 @@
 use worth_authz::{BranchProtection, Grant, GrantEffect, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 
-use super::authority::{decode_grant, grant_cell, grant_key};
+use super::grant_rows::{decode_grant, grant_cell, grant_key};
 use crate::rows::{
     BranchSharingRow, LoggedWrite, RowKey, RowRead, RowSpace, SystemCluster, NO_ITEM,
 };
@@ -48,8 +48,13 @@ impl ForkGrantCeiling {
         Self(Ceiling::Clamped(rights))
     }
 
-    /// `grant` as a fork whose source held it receives it, if at all.
+    /// `grant` as a fork whose source held it receives it, if at all: with
+    /// its window, purpose, ceiling and delegation intact. An emergency
+    /// elevation stays on the branch the glass was broken on.
     fn clamp(self, grant: &Grant, fork: BranchId) -> Option<Grant> {
+        if grant.emergency_branch().is_some() {
+            return None;
+        }
         let target = GrantTarget::Branch(fork);
         let rights = match grant.effect() {
             GrantEffect::Deny => grant.rights(),
@@ -73,6 +78,12 @@ impl ForkGrantCeiling {
         }
         if let Some(parent) = grant.parent_grant() {
             copied = copied.delegated_from(parent);
+        }
+        if let Some(purpose) = grant.purpose() {
+            copied = copied.for_purpose(purpose);
+        }
+        if let Some(ceiling) = grant.ceiling() {
+            copied = copied.with_ceiling(ceiling);
         }
         Some(if grant.is_delegable() {
             copied.delegable()

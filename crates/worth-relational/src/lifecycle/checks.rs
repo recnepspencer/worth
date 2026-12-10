@@ -91,11 +91,12 @@ impl ProtectionCheck {
 
 impl SourceRead {
     /// Refuses unless `reader` — a bound principal on the source branch it
-    /// replays from — may read that branch, when this requirement applies.
-    /// It is the branch-read decision the merge gate makes for a merging
-    /// actor: an inactive principal holds nothing, and read must be granted
-    /// on the source branch itself. `facts` are read where the operation is
-    /// decided, so a revocation racing it refuses it at the fence.
+    /// replays from — may enter that branch, when this requirement applies.
+    /// It is the source decision the merge gate makes for a merging actor:
+    /// an inactive principal holds nothing, and enter must be granted on
+    /// the source branch itself; each replayed row is then decided on its
+    /// own. `facts` are read where the operation is decided, so a
+    /// revocation racing it refuses it at the fence.
     pub(crate) fn clear(
         self,
         facts: &dyn FactReader,
@@ -107,7 +108,7 @@ impl SourceRead {
             Self::WhenPrincipalBound => {
                 let (principal, source) = (reader.principal(), reader.branch());
                 let access = Authorizer::new(facts, policy).access(reader)?;
-                let refused = match access.check_branch(Ability::Read, source) {
+                let refused = match access.check_branch(Ability::Enter, source) {
                     Decision::Allowed => return Ok(()),
                     Decision::Denied(DenialReason::PrincipalInactive) => {
                         worth_authz::Error::PrincipalInactive { principal }
@@ -125,7 +126,7 @@ impl SourceRead {
                         | DenialReason::BranchFromForbidden,
                     ) => worth_authz::Error::MissingRight {
                         principal,
-                        ability: Ability::Read,
+                        ability: Ability::Enter,
                         target: GrantTarget::Branch(source),
                     },
                 };

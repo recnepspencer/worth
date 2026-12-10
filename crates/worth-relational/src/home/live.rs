@@ -10,8 +10,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_authz::{
-    Audience, Authorizer, DisclosedRow, Disclosure, ReleaseFence, RowChange as Change, RowRef,
-    RowShape,
+    Audience, Authorizer, Disclosure, ReleaseFence, RowChange as Change, RowRef, RowShape,
 };
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_signal::{Delivery, DeliveryWindow, SubscriberId, Wakes};
@@ -24,7 +23,12 @@ use crate::git::CommitNode;
 use crate::indexes::InversePredicates;
 use crate::lifecycle::{admit, SubscribeOp};
 use crate::rows::{directory_key, DirectoryRow, RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS};
+use crate::view::Reader;
 use crate::Error;
+
+mod range;
+
+use range::FieldRange;
 
 /// The rows of one commit an audience can observe.
 // v2-guard: plain-data
@@ -36,7 +40,8 @@ pub struct LiveChange {
 
 struct Watch {
     branch: BranchId,
-    principal: EntityId,
+    /// Who observes, for the purpose it reads for.
+    reader: Reader,
     /// Only changes whose disclosed `Int` field of this aspect lies in the
     /// range.
     range: Option<FieldRange>,
@@ -46,27 +51,6 @@ struct Watch {
     lagged: u64,
     /// Its dirty callback, also called when a commit leaves it lagged.
     dirty: Option<Arc<dyn Fn() + Send + Sync>>,
-}
-
-/// An `Int` field range a subscription narrows to.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct FieldRange {
-    aspect: SchemaAspectId,
-    field: usize,
-    low: i64,
-    high: i64,
-}
-
-impl FieldRange {
-    /// Whether the audience observes the watched field of `row`, and its
-    /// value lies in the range. A withheld field never matches, so a range
-    /// decides nothing from values the audience may not see.
-    fn holds(&self, row: Option<&DisclosedRow>) -> bool {
-        match row.and_then(|row| row.field(self.field)?.value()) {
-            Some(Value::Int(value)) => (self.low..=self.high).contains(value),
-            _ => false,
-        }
-    }
 }
 
 #[derive(Default)]
@@ -84,72 +68,36 @@ impl Live {
     }
 }
 
-fn int_at(fields: Option<&[Value]>, field: usize) -> Option<i64> {
-    let Value::Int(value) = fields?.get(field)? else {
-        return None;
-    };
-    Some(*value)
-}
-
-impl Live {
-    /// Per range watch, the changes whose watched field (before or after)
-    /// falls in its range, found by stabbing the inverse predicate trees.
-    fn matched(&self, changes: &[RowChange]) -> BTreeMap<u64, Vec<usize>> {
-        let mut matched: BTreeMap<u64, Vec<usize>> = BTreeMap::new();
-        for (at, change) in changes.iter().enumerate() {
-            for ((_, field), tree) in self
-                .ranges
-                .range((change.key.aspect(), 0)..=(change.key.aspect(), usize::MAX))
-            {
-                let values = [
-                    int_at(
-                        change.before.as_ref().map(|row| row.cell().as_ref()),
-                        *field,
-                    ),
-                    int_at(change.after.as_deref(), *field),
-                ];
-                let mut hit: Vec<u64> = values
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|value| tree.stab(value))
-                    .collect();
-                hit.sort_unstable();
-                hit.dedup();
-                for watch in hit {
-                    matched.entry(watch).or_default().push(at);
-                }
-            }
-        }
-        matched
-    }
-}
-
-/// A live query of one branch for one principal.
+/// A live query of one branch for one reader.
 pub struct Subscription {
     home: Home,
     id: u64,
 }
 
 impl Home {
-    /// Every change `principal` can observe on `branch`.
-    pub fn subscribe(&self, branch: BranchId, principal: EntityId) -> Result<Subscription, Error> {
-        self.watch(branch, principal, None)
+    /// Every change `reader` can observe on `branch`.
+    pub fn subscribe(
+        &self,
+        branch: BranchId,
+        reader: impl Into<Reader>,
+    ) -> Result<Subscription, Error> {
+        self.watch(branch, reader.into(), None)
     }
 
     /// Only changes to rows whose `Int` `field` of `aspect` is, before or
-    /// after, within `low..=high` as `principal` observes it: a field the
-    /// principal may not read never matches.
+    /// after, within `low..=high` as `reader` observes it: a field the
+    /// reader may not read never matches.
     pub fn subscribe_range(
         &self,
         branch: BranchId,
-        principal: EntityId,
+        reader: impl Into<Reader>,
         aspect: SchemaAspectId,
         field: usize,
         range: (i64, i64),
     ) -> Result<Subscription, Error> {
         self.watch(
             branch,
-            principal,
+            reader.into(),
             Some(FieldRange {
                 aspect,
                 field,
@@ -162,7 +110,7 @@ impl Home {
     fn watch(
         &self,
         branch: BranchId,
-        principal: EntityId,
+        reader: Reader,
         range: Option<FieldRange>,
     ) -> Result<Subscription, Error> {
         // Checked under the lock the close's census reads, so a watch is
@@ -183,7 +131,7 @@ impl Home {
             id,
             Watch {
                 branch,
-                principal,
+                reader,
                 range,
                 window,
                 subscriber,
@@ -228,7 +176,7 @@ impl Home {
                     }
                 };
                 let observed = at.clone().and_then(|at| {
-                    let audience = Audience::new(watch.principal, branch, at);
+                    let audience = watch.reader.on(branch, at);
                     self.disclosed_change(audience, watch.range, (before, after), relevant)
                 });
                 match observed {

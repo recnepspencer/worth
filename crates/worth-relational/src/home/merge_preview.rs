@@ -10,8 +10,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::Audience;
-use worth_id::{BranchId, EntityId};
+use worth_id::BranchId;
 
 use super::merging::{merge_inputs, written, MergeInputs, MergePreview};
 use super::Home;
@@ -19,7 +18,7 @@ use crate::commit::Tx;
 use crate::git::{ConflictKind, MergeConflict, Resolutions};
 use crate::lifecycle::{admit, PreviewMergeOp};
 use crate::rows::{directory_key, RowKey, RowSpace};
-use crate::view::{ReadView, RowDiff};
+use crate::view::{ReadView, Reader, RowDiff};
 use crate::Error;
 
 /// What merging would do now and, when it would land, the rows it would
@@ -49,16 +48,16 @@ impl Home {
     }
 
     /// [`Home::preview_merge`], with the rows the merge would land as
-    /// `principal` would see them on `target` once landed. Like the
-    /// preview it writes nothing and reads one root.
+    /// `reader` would see them on `target` once landed. Like the preview it
+    /// writes nothing and reads one root.
     pub fn preview_landing(
         &self,
         target: BranchId,
         source: BranchId,
         resolutions: &Resolutions,
-        principal: EntityId,
+        reader: impl Into<Reader>,
     ) -> Result<MergeLanding, Error> {
-        self.previewed(target, source, resolutions, Some(principal))
+        self.previewed(target, source, resolutions, Some(reader.into()))
     }
 
     fn previewed(
@@ -66,7 +65,7 @@ impl Home {
         target: BranchId,
         source: BranchId,
         resolutions: &Resolutions,
-        principal: Option<EntityId>,
+        reader: Option<Reader>,
     ) -> Result<MergeLanding, Error> {
         // One fence per operation: a preview, up to date or fast-forward
         // too, is refused once the home began closing.
@@ -75,11 +74,11 @@ impl Home {
         let (into, from, bases, digest) = self.plan(&root, target, source, resolutions)?;
         let up_to_date = bases.contains(&from);
         let fast_forward = !up_to_date && bases.contains(&into);
-        let view = match principal {
-            Some(principal) => Some(ReadView::at(
+        let view = match reader {
+            Some(reader) => Some(ReadView::at(
                 self.shared.schema.clone(),
                 root.clone(),
-                Audience::new(principal, target, self.now()?),
+                reader.on(target, self.now()?),
                 None,
             )?),
             None => None,

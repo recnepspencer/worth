@@ -80,7 +80,7 @@ fn one_global_ranking_beats_merged_per_partition_rankings() {
         docs.insert(row(2, slot), vec!["beta", "delta"]);
     }
     let mut world = FactWorld::new();
-    world.allow(principal(1), &[Ability::Read], GrantTarget::Branch(MAIN));
+    world.allow_scopes(principal(1), &[Ability::Read], &[1, 2]);
     let mut corpus = ScopedCorpus::new(FieldPolicy::Open).expect("indexes");
     for (&at, words) in &docs {
         let Ok(()) = corpus.upsert(TextDocument::new(at, words));
@@ -139,7 +139,7 @@ fn a_partition_denied_whole_adds_nothing_to_ranking_statistics() {
     // its rows. Its documents are term-dense and numerous: counting them
     // would shift idf and average length, and surface its rows.
     let mut world = FactWorld::new();
-    world.allow(principal(1), &[Ability::Read], GrantTarget::Branch(MAIN));
+    world.allow_scopes(principal(1), &[Ability::Read], &[1, 2]);
     world.deny(
         principal(1),
         &[Ability::Read],
@@ -177,7 +177,7 @@ fn a_partition_denied_whole_adds_nothing_to_ranking_statistics() {
 #[test]
 fn a_sensitive_text_field_counts_only_for_readers_of_sensitive_fields() {
     let mut world = FactWorld::new();
-    world.allow(principal(1), &[Ability::Read], GrantTarget::Branch(MAIN));
+    world.allow_scopes(principal(1), &[Ability::Read], &[1, 2]);
     let mut corpus = ScopedCorpus::new(FieldPolicy::Sensitive).expect("indexes");
     let Ok(()) = corpus.upsert(TextDocument::new(row(1, 1), ["alpha"]));
     assert_eq!(rank(&world, &corpus, &["alpha"], 5), Ok(vec![]));
@@ -199,7 +199,7 @@ fn a_sensitive_text_field_counts_only_for_readers_of_sensitive_fields() {
 #[test]
 fn replacing_and_removing_documents_keeps_the_index_exact() {
     let mut world = FactWorld::new();
-    world.allow(principal(1), &[Ability::Read], GrantTarget::Branch(MAIN));
+    world.allow_scopes(principal(1), &[Ability::Read], &[1, 2]);
     let mut corpus = ScopedCorpus::new(FieldPolicy::Open).expect("indexes");
     let Ok(()) = corpus.upsert(TextDocument::new(row(1, 1), ["alpha", "beta"]));
     let Ok(()) = corpus.upsert(TextDocument::new(row(1, 2), ["beta"]));

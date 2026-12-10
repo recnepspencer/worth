@@ -59,6 +59,11 @@ impl AspectDecl {
         self.merge
     }
 
+    /// The disclosure policy of field `index`, if the aspect has one.
+    pub(crate) fn field_policy(&self, index: u32) -> Option<FieldPolicy> {
+        self.fields.get(usize::try_from(index).ok()?).copied()
+    }
+
     pub(crate) fn shape(&self) -> RowShape {
         RowShape::new(self.fields.iter().copied())
     }

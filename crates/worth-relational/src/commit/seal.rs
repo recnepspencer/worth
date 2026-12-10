@@ -90,6 +90,7 @@ pub(crate) fn seal(
     let effects = std::mem::take(&mut tx.effects);
     let commits = !writes.is_empty()
         || tx.reconciles
+        || tx.audits
         || tx.advancing.merge_source.is_some()
         || tx.advancing.advance == Advance::GestureAdopt;
     // Sealing checked every edited row against the program's rules; a

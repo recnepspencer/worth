@@ -83,13 +83,13 @@ fn a_replay_is_refused_on_a_row_the_principal_may_not_write() {
 fn a_replay_of_an_unreadable_commit_refuses_as_an_unknown_one() {
     let (home, editor) = editor_home();
     let (_, made, moved) = part_moved_on_a_fork(&editor);
+    // `blind` may commit to main but not enter it, so read none of it.
     let blind = register(&home, "blind writer");
-    grant(
-        &home,
-        ("blind on main", blind),
-        &[Ability::Write],
-        GrantTarget::Branch(MAIN),
-    );
+    let governance = home.governance();
+    let commit_only = Rights::of(&[Ability::Commit]);
+    let id = governance.grant_id(b"blind on main");
+    let grant_blind = Grant::allow(id, blind, commit_only, GrantTarget::Branch(MAIN));
+    governance.grant(&grant_blind).unwrap();
     let reader = register(&home, "reading writer");
     let reading = [Ability::Read, Ability::Write];
     grant(

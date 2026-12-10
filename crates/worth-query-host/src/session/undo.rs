@@ -40,7 +40,7 @@ impl<'s, P> SessionUndo<'s, P> {
     fn may_move(&self, line: BranchId) -> Result<(), Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::History)?;
-        core.require(line, self.session.principal(), Ability::Write)?;
+        core.require(line, self.session.principal(), Ability::Commit)?;
         core.permits(line, BranchOperation::DirectWrite)
     }
 
@@ -48,7 +48,7 @@ impl<'s, P> SessionUndo<'s, P> {
     fn may_read(&self, line: BranchId) -> Result<(), Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::History)?;
-        core.require(line, self.session.principal(), Ability::Read)
+        core.require(line, self.session.reader(), Ability::Enter)
     }
 
     /// Bookmark `name` if the principal may read its pin; a bookmark

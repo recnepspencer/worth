@@ -1,10 +1,11 @@
-//! A delegated grant never reaches past its parent chain: rights intersect,
-//! every ancestor must be a live, delegable allow on the same target, and a
-//! broken, cyclic or overlong chain grants nothing.
+//! A delegated grant never reaches past its parent chain: it must attenuate
+//! every ancestor (rights, window, purpose and ceiling), every ancestor must
+//! be a live, delegable allow on the same target, and a widening, broken,
+//! cyclic or overlong chain grants nothing.
 
 use worth_authz::{
-    Ability, Audience, Authorizer, DelegationFault, Error, Grant, GrantTarget, RebacPolicy, Rights,
-    MAX_DELEGATION_DEPTH,
+    Ability, Audience, Authorizer, DelegationFault, Error, Grant, GrantTarget, PurposeId,
+    RebacPolicy, Rights, MAX_DELEGATION_DEPTH,
 };
 use worth_value::Timestamp;
 
@@ -39,18 +40,83 @@ fn delegated(slot: u64, who: u64, abilities: &[Ability], parent: u64) -> Grant {
 }
 
 #[test]
-fn a_delegated_grant_holds_only_what_every_ancestor_holds() {
+fn a_delegation_widening_its_parents_rights_grants_nothing() {
     let mut world = FactWorld::new();
     let rw = [Ability::Read, Ability::Write];
     world.push(Grant::allow(grant_id(1), principal(1), rights(&rw), scope()).delegable());
-    world.push(delegated(2, 2, &[Ability::Read, Ability::Write, Ability::Approve], 1).delegable());
-    world.push(delegated(3, 3, &[Ability::Read, Ability::Approve], 2));
+    let narrowed = world.push(delegated(2, 2, &[Ability::Read], 1).delegable());
+    world.push(delegated(3, 3, &[Ability::Read], 2));
+    assert_eq!(held(&world, 2, 0), rights(&[Ability::Read]));
+    assert_eq!(held(&world, 3, 0), rights(&[Ability::Read]));
+    world.revoke(narrowed);
+    let widened = world.push(delegated(2, 2, &[Ability::Read, Ability::Approve], 1).delegable());
     assert_eq!(
         held(&world, 2, 0),
-        rights(&rw),
+        Rights::NONE,
         "approve was never the parent's to give"
     );
-    assert_eq!(held(&world, 3, 0), rights(&[Ability::Read]));
+    assert_eq!(
+        held(&world, 3, 0),
+        Rights::NONE,
+        "nor does the widening link stand behind a child"
+    );
+    assert_eq!(
+        fault(&world, &widened, at(0)),
+        Some(DelegationFault::WidensRights)
+    );
+}
+
+#[test]
+fn a_delegation_stays_inside_its_parents_window_purpose_and_ceiling() {
+    let billing = PurposeId::new(7);
+    let parent = Grant::allow(grant_id(1), principal(1), rights(&[Ability::Read]), scope())
+        .delegable()
+        .starting_at(at(10))
+        .expiring_at(at(100))
+        .for_purpose(billing)
+        .with_ceiling(500);
+    let inside = delegated(2, 2, &[Ability::Read], 1)
+        .starting_at(at(20))
+        .expiring_at(at(90))
+        .for_purpose(billing)
+        .with_ceiling(300);
+    let mut world = FactWorld::new();
+    world.push(parent);
+    world.push(inside);
+    let policy = RebacPolicy::new();
+    let acting = |purpose| {
+        Authorizer::new(&world, &policy)
+            .access(Audience::new(principal(2), MAIN, at(50)).with_purpose(purpose))
+            .expect("access")
+            .rights_on_row(row(1, 1))
+            .expect("rights")
+    };
+    assert_eq!(acting(Some(billing)), rights(&[Ability::Read]));
+    assert_eq!(
+        acting(None),
+        Rights::NONE,
+        "a bound grant opens nothing to another purpose"
+    );
+    let widenings = [
+        (inside.starting_at(at(5)), DelegationFault::WidensWindow),
+        (
+            delegated(2, 2, &[Ability::Read], 1)
+                .starting_at(at(20))
+                .for_purpose(billing),
+            DelegationFault::WidensWindow,
+        ),
+        (
+            delegated(2, 2, &[Ability::Read], 1)
+                .starting_at(at(20))
+                .expiring_at(at(90)),
+            DelegationFault::WidensPurpose,
+        ),
+        (inside.with_ceiling(501), DelegationFault::RaisesCeiling),
+    ];
+    for (child, expected) in widenings {
+        assert_eq!(fault(&world, &child, at(50)), Some(expected), "{child:?}");
+    }
+    assert_eq!(fault(&world, &inside, at(50)), None);
 }
 
 #[test]
@@ -61,8 +127,12 @@ fn revoking_or_expiring_an_ancestor_withdraws_every_descendant() {
             .delegable()
             .expiring_at(at(100)),
     );
-    world.push(delegated(2, 2, &[Ability::Read], 1).delegable());
-    world.push(delegated(3, 3, &[Ability::Read], 2));
+    world.push(
+        delegated(2, 2, &[Ability::Read], 1)
+            .delegable()
+            .expiring_at(at(100)),
+    );
+    world.push(delegated(3, 3, &[Ability::Read], 2).expiring_at(at(100)));
     assert_eq!(held(&world, 3, 99), rights(&[Ability::Read]));
     assert_eq!(held(&world, 3, 100), Rights::NONE, "the root expired");
     let leaf = world.grants[2];
@@ -162,4 +232,25 @@ fn a_deny_with_a_parent_still_denies_in_full() {
             .delegated_from(grant_id(404)),
     );
     assert_eq!(held(&world, 1, 0), Rights::NONE);
+}
+
+#[test]
+fn a_delegation_from_an_emergency_elevation_stays_on_its_branch() {
+    let elevated = Grant::allow(grant_id(1), principal(1), rights(&[Ability::Read]), scope())
+        .delegable()
+        .emergency(MAIN);
+    let mut world = FactWorld::new();
+    world.push(elevated);
+    let escaped = delegated(2, 2, &[Ability::Read], 1);
+    let confined = delegated(3, 3, &[Ability::Read], 1).emergency(MAIN);
+    world.push(escaped);
+    world.push(confined);
+    assert_eq!(
+        fault(&world, &escaped, at(0)),
+        Some(DelegationFault::LeavesElevation),
+        "a child holding everywhere would outlive the branch the glass broke on"
+    );
+    assert_eq!(held(&world, 2, 0), Rights::NONE);
+    assert_eq!(fault(&world, &confined, at(0)), None);
+    assert_eq!(held(&world, 3, 0), rights(&[Ability::Read]));
 }

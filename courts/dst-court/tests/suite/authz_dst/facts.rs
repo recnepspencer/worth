@@ -6,10 +6,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::{
-    FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind, RowRef,
+    FactReader, FieldRef, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind, RowRef,
 };
 use worth_id::{EntityId, ScopeKey, TableId};
-use worth_value::Timestamp;
+use worth_value::{Timestamp, Value};
 
 pub const PRINCIPALS: u64 = 5;
 pub const GROUPS: u64 = 4;
@@ -81,6 +81,17 @@ impl FactReader for World {
     fn related(&self, entity: EntityId, relation: RelationKind, targets: &mut Vec<EntityId>) {
         targets.extend(self.targets(entity, relation));
     }
+    fn relating(&self, entity: EntityId, relation: RelationKind, sources: &mut Vec<EntityId>) {
+        sources.extend(
+            self.related
+                .iter()
+                .filter(|(_, r, t)| *t == entity && *r == relation)
+                .map(|(e, _, _)| *e),
+        );
+    }
+    fn field(&self, _: EntityId, _: FieldRef) -> Option<Value> {
+        None
+    }
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>) {
         grants.extend(self.grants_on_target(target).copied());
     }
@@ -106,6 +117,12 @@ impl FactReader for Honest<'_> {
     }
     fn related(&self, entity: EntityId, relation: RelationKind, targets: &mut Vec<EntityId>) {
         self.0.related(entity, relation, targets)
+    }
+    fn relating(&self, entity: EntityId, relation: RelationKind, sources: &mut Vec<EntityId>) {
+        self.0.relating(entity, relation, sources)
+    }
+    fn field(&self, entity: EntityId, field: FieldRef) -> Option<Value> {
+        self.0.field(entity, field)
     }
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>) {
         self.0.grants_on(target, grants)

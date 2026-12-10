@@ -2,14 +2,8 @@
 
 use std::fmt;
 
-pub use crate::kernel::Rights;
-use crate::kernel::{rights_none, rights_union};
-
-/// One consumer-defined domain ability, such as "publish" or "archive": a
-/// slot below [`AbilityId::CAPACITY`] that an application names once and
-/// grants like any built-in ability.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct AbilityId(u32);
+use crate::kernel::{rights_none, rights_union, READ_BIT, READ_SENSITIVE_BIT, REVEAL_BIT};
+pub use crate::kernel::{AbilityId, Rights};
 
 impl AbilityId {
     /// Distinct domain abilities one application may define. Each is one bit
@@ -43,6 +37,18 @@ impl AbilityId {
 }
 
 /// One thing a principal may do to a row or a branch.
+///
+/// Two families never mix. The *data* abilities ([`Read`](Self::Read),
+/// [`ReadSensitive`](Self::ReadSensitive), [`Reveal`](Self::Reveal),
+/// [`Write`](Self::Write) and every [`Custom`](Self::Custom) one) act on rows
+/// and come only from grants on a row's scope, its entity, what the entity
+/// inherits from, or a matching path rule. The *branch lifecycle* abilities
+/// ([`Enter`](Self::Enter), [`Commit`](Self::Commit), [`Merge`](Self::Merge),
+/// [`Approve`](Self::Approve), [`Fork`](Self::Fork),
+/// [`Protect`](Self::Protect) and [`BreakGlass`](Self::BreakGlass)) act on a
+/// branch itself. An allow on a branch never reaches its rows: holding
+/// `Read` there discloses nothing, while a deny on a branch still withholds
+/// its rights from every row of the branch.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Ability {
     /// See the row and its open fields.
@@ -52,37 +58,66 @@ pub enum Ability {
     /// Open a sealed secret field. Revealing also needs [`Ability::Read`]:
     /// a reveal grant alone discloses nothing.
     Reveal,
+    /// Create, change or delete the row.
     Write,
     /// Land a merge into a branch.
     Merge,
     /// Approve another principal's merge.
     Approve,
+    /// Open, pin, watch and read a branch. It discloses no row by itself:
+    /// which rows a reader sees is decided by its data grants.
+    Enter,
+    /// Commit batches onto a branch; each row written also needs
+    /// [`Ability::Write`] on it.
+    Commit,
+    /// Fork a new branch from a branch.
+    Fork,
+    /// Change a branch's protection.
+    Protect,
+    /// Activate an audited, time-bounded emergency elevation on a branch.
+    BreakGlass,
     /// A domain ability the application defines. It is granted, denied,
-    /// inherited and fenced exactly like a built-in one.
+    /// inherited and fenced exactly like a built-in data ability.
     Custom(AbilityId),
 }
 
 impl Ability {
-    /// Every built-in ability, in bit order.
-    pub const ALL: [Self; 6] = [
+    /// Every built-in ability, in bit order. The order is persisted in every
+    /// grant row, so an ability is only ever appended.
+    pub const ALL: [Self; 11] = [
         Self::Read,
         Self::ReadSensitive,
         Self::Reveal,
         Self::Write,
         Self::Merge,
         Self::Approve,
+        Self::Enter,
+        Self::Commit,
+        Self::Fork,
+        Self::Protect,
+        Self::BreakGlass,
     ];
+
+    /// Whether the ability acts on a branch itself rather than on its rows.
+    pub const fn is_branch_lifecycle(self) -> bool {
+        Rights::BRANCH_LIFECYCLE.contains(self)
+    }
 
     /// The built-in mask bit and the domain mask bit of this ability; one of
     /// them is zero.
-    const fn bits(self) -> (u8, u64) {
+    const fn bits(self) -> (u16, u64) {
         match self {
-            Self::Read => (1, 0),
-            Self::ReadSensitive => (1 << 1, 0),
-            Self::Reveal => (1 << 2, 0),
+            Self::Read => (1 << READ_BIT, 0),
+            Self::ReadSensitive => (1 << READ_SENSITIVE_BIT, 0),
+            Self::Reveal => (1 << REVEAL_BIT, 0),
             Self::Write => (1 << 3, 0),
             Self::Merge => (1 << 4, 0),
             Self::Approve => (1 << 5, 0),
+            Self::Enter => (1 << 6, 0),
+            Self::Commit => (1 << 7, 0),
+            Self::Fork => (1 << 8, 0),
+            Self::Protect => (1 << 9, 0),
+            Self::BreakGlass => (1 << 10, 0),
             Self::Custom(id) => (0, id.bit()),
         }
     }
@@ -97,6 +132,11 @@ impl fmt::Display for Ability {
             Self::Write => "write",
             Self::Merge => "merge",
             Self::Approve => "approve",
+            Self::Enter => "enter",
+            Self::Commit => "commit",
+            Self::Fork => "fork",
+            Self::Protect => "protect",
+            Self::BreakGlass => "break-glass",
             Self::Custom(id) => return write!(f, "custom-{}", id.get()),
         };
         f.write_str(name)
@@ -108,6 +148,17 @@ impl Rights {
         builtin: 0,
         custom: 0,
     };
+
+    /// Every branch lifecycle ability: the only rights an allow on a branch
+    /// opens, and none of them a right on a row.
+    pub const BRANCH_LIFECYCLE: Self = Self::NONE
+        .with(Ability::Enter)
+        .with(Ability::Commit)
+        .with(Ability::Merge)
+        .with(Ability::Approve)
+        .with(Ability::Fork)
+        .with(Ability::Protect)
+        .with(Ability::BreakGlass);
 
     /// The set holding exactly `abilities`.
     pub fn of(abilities: &[Ability]) -> Self {

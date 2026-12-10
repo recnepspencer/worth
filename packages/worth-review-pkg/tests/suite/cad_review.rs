@@ -30,6 +30,17 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
+/// What a designer may do on the branch it designs on: enter it, commit to
+/// it and merge into it. Its rows' rights come from their scope.
+const DESIGNING: &[Ability] = &[
+    Ability::Enter,
+    Ability::Commit,
+    Ability::Fork,
+    Ability::Merge,
+];
+/// What a reviewer may do on the branch: enter it and approve a merge.
+const REVIEWING: &[Ability] = &[Ability::Enter, Ability::Approve];
+
 fn grant(home: &Home<Cad>, name: &str, abilities: &[Ability], target: GrantTarget) -> EntityId {
     let governance = home.governance();
     let who = governance.register_principal(name.as_bytes()).unwrap();
@@ -63,19 +74,9 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
         &[Ability::Read, Ability::Write, Ability::Merge],
         rows,
     );
-    grant(
-        &home,
-        "designer",
-        &[Ability::Read, Ability::Write, Ability::Merge],
-        GrantTarget::Branch(MAIN),
-    );
+    grant(&home, "designer", DESIGNING, GrantTarget::Branch(MAIN));
     let reviewer = grant(&home, "reviewer", &[Ability::Read], rows);
-    grant(
-        &home,
-        "reviewer",
-        &[Ability::Read, Ability::Approve],
-        GrantTarget::Branch(MAIN),
-    );
+    grant(&home, "reviewer", REVIEWING, GrantTarget::Branch(MAIN));
     home.governance()
         .protect(MAIN, BranchProtection::open().require_distinct_approver())
         .unwrap();
@@ -168,10 +169,11 @@ fn a_plan_that_moved_after_its_seal_does_not_land() {
         HomeConfig::new(HomeId::from_bytes([4; 16]), clock),
     )
     .unwrap();
-    let designing = [Ability::Read, Ability::Write, Ability::Merge];
-    let designer = grant(&home, "designer", &designing, GrantTarget::Branch(MAIN));
-    let reviewing = [Ability::Read, Ability::Approve];
-    let reviewer = grant(&home, "reviewer", &reviewing, GrantTarget::Branch(MAIN));
+    let rows = GrantTarget::Scope(ScopeKey::new(0));
+    let designer = grant(&home, "designer", &[Ability::Read, Ability::Write], rows);
+    grant(&home, "designer", DESIGNING, GrantTarget::Branch(MAIN));
+    let reviewer = grant(&home, "reviewer", &[Ability::Read], rows);
+    grant(&home, "reviewer", REVIEWING, GrantTarget::Branch(MAIN));
     let main = home.session(designer).unwrap();
     let (a, _) = main
         .batch()

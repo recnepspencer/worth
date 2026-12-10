@@ -60,6 +60,10 @@ pub struct Tx {
     /// Every row rule of the program was checked over the whole branch:
     /// the commit stamps the program's rule set even with no writes.
     pub(crate) reconciles: bool,
+    /// It records an audit: it commits on its branch even with no row
+    /// writes, so the audit is in the branch's history and no rewind passes
+    /// it.
+    pub(crate) audits: bool,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
@@ -103,6 +107,7 @@ impl Tx {
             postures: Vec::new(),
             held: None,
             reconciles: false,
+            audits: false,
             nonce,
             created: 0,
             base,
@@ -126,6 +131,12 @@ impl Tx {
         self.effects.push(intent);
     }
 
+    /// Records `audit` in the effect ledger, delivered as it lands.
+    pub(crate) fn audit(&mut self, audit: EffectIntent) {
+        self.audits = true;
+        self.effects.push(audit);
+    }
+
     /// Bounds what settling this action's derived outputs may spend. A
     /// settlement that passes it refuses the commit with an execution stop
     /// ([`Error::stop`]), never a producer refusal.
@@ -143,6 +154,15 @@ impl Tx {
     /// Its slot derives from the branch, its clock, the home's count of
     /// transactions begun and this action's creation count, so the same
     /// sequence of actions mints the same ids.
+    /// What distinguishes this transaction from others prepared on the
+    /// same head: its branch's head and clock, and its nonce.
+    pub(crate) fn distinction(&self) -> Vec<u8> {
+        let mut bytes = self.reference.head.to_bytes().to_vec();
+        bytes.extend(self.reference.clock.to_le_bytes());
+        bytes.extend(self.nonce.to_le_bytes());
+        bytes
+    }
+
     pub fn create(
         &mut self,
         table: TableId,

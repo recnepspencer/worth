@@ -66,12 +66,19 @@ fn on_seen(id: u64, who: EntityId, abilities: &[Ability]) -> Grant {
     )
 }
 
-/// Activates the grants' subjects and commits the grants.
+/// Activates the grants' subjects, commits the grants, and lets each
+/// subject enter and commit to `MAIN`.
 fn admit(parts: &Parts, grants: &[Grant]) {
     parts.act(|tx| {
         for grant in grants {
             tx.set_principal(grant.subject(), true)?;
             tx.grant(grant)?;
+            tx.grant(&Grant::allow(
+                grant_id(1 << 40 | grant.id().slot()),
+                grant.subject(),
+                Rights::of(&[Ability::Enter, Ability::Commit]),
+                GrantTarget::Branch(MAIN),
+            ))?;
         }
         Ok(())
     });

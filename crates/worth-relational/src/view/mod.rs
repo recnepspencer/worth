@@ -14,6 +14,7 @@ mod optional;
 mod posture;
 mod probe;
 mod query;
+mod reader;
 mod reveal;
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -39,6 +40,7 @@ pub(crate) use posture::{posture_of, relation_bound};
 
 type ViewFacts<'a> = Facts<'a, RowSpace, RowSpace>;
 pub use query::Select;
+pub use reader::Reader;
 pub use reveal::RevealRequest;
 
 /// A consistent, audience-scoped read of one commit of one branch.

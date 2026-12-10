@@ -1,6 +1,10 @@
-//! Which relations carry rights, which relations withhold them, and how
-//! much traversal one decision may do.
+//! Which relations carry rights, which relations withhold them, which
+//! multi-hop paths grant or deny them, and how much traversal one decision
+//! may do.
 
+use worth_id::SchemaAspectId;
+
+use super::path::{Hop, PathEffect, PathRule};
 use crate::facts::{RelationKind, Rights};
 
 /// The default bound on entities one traversal may expand.
@@ -18,10 +22,15 @@ pub const DEFAULT_TRAVERSAL_BUDGET: usize = 65_536;
 /// a relation, such as a paper's author reviewing it. It is decided while
 /// rows are decided and projected, and dominates every allow, however valid
 /// each grant and relationship is on its own.
+///
+/// A [`PathRule`] ([`path`](Self::path)) generalizes both to a bounded chain
+/// of hops, each optionally conditioned on a field of the entity it reaches;
+/// a matching deny dominates every allow too.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RebacPolicy {
     inheriting: Vec<RelationKind>,
     conflicts: Vec<(RelationKind, Rights)>,
+    paths: Vec<PathRule>,
     traversal_budget: usize,
 }
 
@@ -37,6 +46,7 @@ impl RebacPolicy {
         Self {
             inheriting: Vec::new(),
             conflicts: Vec::new(),
+            paths: Vec::new(),
             traversal_budget: DEFAULT_TRAVERSAL_BUDGET,
         }
     }
@@ -70,6 +80,14 @@ impl RebacPolicy {
         self
     }
 
+    /// Decides rows by `rule` too: its effect applies to a row whose entity
+    /// its hops lead from to the audience.
+    #[must_use]
+    pub fn path(mut self, rule: PathRule) -> Self {
+        self.paths.push(rule);
+        self
+    }
+
     /// A traversal that would expand more than `entities` fails closed with
     /// [`Error::TraversalBudgetExceeded`](crate::Error::TraversalBudgetExceeded)
     /// instead of answering.
@@ -87,6 +105,49 @@ impl RebacPolicy {
     /// The conflict-of-interest rules, ascending by relation.
     pub fn conflict_rules(&self) -> &[(RelationKind, Rights)] {
         &self.conflicts
+    }
+
+    /// The path rules, in declaration order.
+    pub fn path_rules(&self) -> &[PathRule] {
+        &self.paths
+    }
+
+    /// Every relation a decision under this policy may read: inheriting,
+    /// conflict-of-interest and path-rule relations, ascending.
+    pub fn deciding_relations(&self) -> Vec<RelationKind> {
+        let mut relations: Vec<RelationKind> = (self.inheriting.iter().copied())
+            .chain(self.conflicts.iter().map(|&(relation, _)| relation))
+            .chain(
+                self.paths
+                    .iter()
+                    .flat_map(|rule| rule.hops().iter().map(|hop| hop.relation())),
+            )
+            .collect();
+        relations.sort_unstable();
+        relations.dedup();
+        relations
+    }
+
+    /// Every aspect a path rule's hop predicate reads: a change to one of
+    /// these fields can change which path rules reach a row.
+    pub fn deciding_aspects(&self) -> Vec<SchemaAspectId> {
+        let mut aspects: Vec<SchemaAspectId> = (self.paths.iter())
+            .flat_map(|rule| rule.hops().iter().filter_map(Hop::predicate))
+            .map(|predicate| predicate.field().aspect())
+            .collect();
+        aspects.sort_unstable();
+        aspects.dedup();
+        aspects
+    }
+
+    /// Every ability some path rule can deny.
+    pub(crate) fn path_deniable(&self) -> Rights {
+        self.paths
+            .iter()
+            .fold(Rights::NONE, |rights, rule| match rule.effect() {
+                PathEffect::Deny(denied) => rights.union(denied),
+                PathEffect::Allow(_) => rights,
+            })
     }
 
     /// Every ability some conflict-of-interest rule can withhold.

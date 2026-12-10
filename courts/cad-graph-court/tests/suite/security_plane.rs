@@ -17,6 +17,7 @@ const ITEM: TableId = TableId::new(70);
 const VALUE: SchemaAspectId = SchemaAspectId::new(70);
 const BOB: EntityId = EntityId::new(TableId::new(99), 42, 0);
 const BOB_GRANT: EntityId = EntityId::new(TableId::new(98), 42, 0);
+const BOB_ROWS: EntityId = EntityId::new(TableId::new(98), 43, 0);
 
 fn plane_schema() -> Schema {
     Schema::builder()
@@ -32,6 +33,17 @@ fn open(disk: &RamDisk) -> Home {
         .0
 }
 
+/// Bob's rights on the rows: reading and writing every row of `SCOPE`.
+fn rows_grant() -> Grant {
+    Grant::allow(
+        BOB_ROWS,
+        BOB,
+        Rights::of(&[Ability::Read, Ability::Write]),
+        GrantTarget::Scope(SCOPE),
+    )
+}
+
+/// Bob's grant on `MAIN` itself: what he may do on the branch.
 fn branch_grant(rights: &[Ability]) -> Grant {
     Grant::allow(
         BOB_GRANT,
@@ -59,7 +71,8 @@ fn a_branch_grant_revoked_by_a_commit_stays_revoked_after_that_commit_is_undone(
     let (item, _) = home
         .act(MAIN, |tx| {
             tx.set_principal(BOB, true)?;
-            tx.grant(&branch_grant(&[Ability::Read, Ability::Write]))?;
+            tx.grant(&rows_grant())?;
+            tx.grant(&branch_grant(&[Ability::Enter, Ability::Commit]))?;
             let item = tx.create(ITEM, 1, SCOPE)?;
             tx.put(item, VALUE, vec![Value::Int(0)])?;
             Ok(item)
@@ -88,7 +101,8 @@ fn a_fork_receives_its_sources_branch_grants_clamped_to_the_ceiling() {
     let (item, _) = home
         .act(MAIN, |tx| {
             tx.set_principal(BOB, true)?;
-            tx.grant(&branch_grant(&[Ability::Read, Ability::Write]))?;
+            tx.grant(&rows_grant())?;
+            tx.grant(&branch_grant(&[Ability::Enter, Ability::Commit]))?;
             let item = tx.create(ITEM, 1, SCOPE)?;
             tx.put(item, VALUE, vec![Value::Int(0)])?;
             Ok(item)
@@ -102,7 +116,7 @@ fn a_fork_receives_its_sources_branch_grants_clamped_to_the_ceiling() {
             MAIN,
             worth_relational::ForkPlan {
                 durability: DurabilityPolicy::PowerLossDurable,
-                ceiling: ForkGrantCeiling::at_most(Rights::of(&[Ability::Read])),
+                ceiling: ForkGrantCeiling::at_most(Rights::of(&[Ability::Enter])),
                 protection: worth_relational::ForkProtection::Inherit,
             },
             no_note,
@@ -111,7 +125,7 @@ fn a_fork_receives_its_sources_branch_grants_clamped_to_the_ceiling() {
     bob_writes(&home, full, item, 1).expect("an inheriting fork admits Bob's write");
     assert!(
         bob_writes(&home, read_only, item, 1).is_err(),
-        "a read-only ceiling still let Bob write"
+        "an enter-only ceiling still let Bob commit"
     );
     assert!(home
         .view(read_only, BOB, None)

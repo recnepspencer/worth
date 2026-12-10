@@ -1,6 +1,8 @@
-//! The typed root delta: the one record the WAL holds per root change.
-//! Live commits and recovery replay apply the same records through the same
-//! code, so a reopened home is the home that was written.
+//! The typed root delta: the one record the WAL holds per root change, with
+//! the authority clock's reading when it was written. Live commits and
+//! recovery replay apply the same records through the same code, so a
+//! reopened home is the home that was written, and its clock never reads
+//! earlier than any record it replays.
 
 use worth_id::{u32_to_usize, BranchId, CommitId};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
@@ -206,6 +208,32 @@ impl WorthBinaryValue for CommitRecord {
             home: input.read()?,
             effects: get_effects(input)?,
             reconciled: InvariantSetDigest::from_bytes(input.read()?),
+        })
+    }
+}
+
+/// One WAL record: a root delta and the authority clock's reading, in unix
+/// micros, when it was written.
+pub(crate) struct LoggedDelta {
+    pub(crate) clock: i64,
+    pub(crate) delta: RootDelta,
+}
+
+impl WorthBinaryValue for LoggedDelta {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.logged_delta", 1)
+        .field("clock", i64::FINGERPRINT)
+        .field("delta", RootDelta::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 8 + RootDelta::MIN_WIRE_BYTES;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.write(&self.clock)?;
+        out.write(&self.delta)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        Ok(Self {
+            clock: input.read()?,
+            delta: input.read()?,
         })
     }
 }

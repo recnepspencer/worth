@@ -90,7 +90,12 @@ pub trait WorthAbilities: Copy + Eq + 'static {
             | Ability::Reveal
             | Ability::Write
             | Ability::Merge
-            | Ability::Approve => None,
+            | Ability::Approve
+            | Ability::Enter
+            | Ability::Commit
+            | Ability::Fork
+            | Ability::Protect
+            | Ability::BreakGlass => None,
         }
     }
 

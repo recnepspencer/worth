@@ -1,8 +1,8 @@
 //! A view's authority posture is everything that decides what its audience
 //! may see: it holds for the same audience under the same rights and moves
 //! with anything that changes what it may see — another principal, a grant
-//! or revocation, a grant window opening or lapsing, a fork clamped to
-//! nothing — so an output keyed by it is never reused across such a change,
+//! or revocation, a grant window opening or lapsing, a fork clamping its
+//! branch grants to nothing — so an output keyed by it is never reused across such a change,
 //! while a data commit leaves it, so outputs stay reusable across one.
 
 use cad_graph_court::{READER, SCOPE, TAG};
@@ -135,13 +135,13 @@ fn a_posture_moves_once_a_deny_or_an_allow_grant_has_started() {
 }
 
 #[test]
-fn a_posture_on_main_differs_on_a_fork_clamped_to_nothing() {
+fn a_fork_clamped_to_nothing_moves_the_posture_but_never_the_rows() {
     let court = Court::new();
     let face = court.face(3);
+    court.admit(LIMITED, &[Ability::Read]);
     court
         .home
         .act(MAIN, |tx| {
-            tx.set_principal(LIMITED, true)?;
             tx.grant(&Grant::allow(
                 BRANCH_READ,
                 LIMITED,
@@ -159,8 +159,11 @@ fn a_posture_on_main_differs_on_a_fork_clamped_to_nothing() {
     let on_main = seen(&court, (MAIN, LIMITED, None), face);
     let on_fork = seen(&court, (clamped, LIMITED, None), face);
     assert_eq!(on_main.0, vec![Value::Bool(true)]);
-    assert_eq!(on_fork.0, Vec::<Value>::new(), "the fork sees nothing");
-    assert_ne!(on_main.1, on_fork.1);
+    assert_eq!(
+        on_fork.0, on_main.0,
+        "the rows' rights come from their scope, which no fork clamps"
+    );
+    assert_ne!(on_main.1, on_fork.1, "the clamped branch grants move it");
 }
 
 #[test]

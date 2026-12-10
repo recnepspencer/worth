@@ -92,7 +92,7 @@ impl<P> WorkspaceGesture<P> {
 /// Refuses unless `principal` may land a gesture's changes on `parent`.
 fn may_land(core: &Core, parent: BranchId, principal: EntityId) -> Result<(), Error> {
     core.admit(FrontDoorOp::Gesture)?;
-    core.require(parent, principal, Ability::Write)?;
+    core.require(parent, principal, Ability::Commit)?;
     core.permits(parent, BranchOperation::DirectWrite)
 }
 

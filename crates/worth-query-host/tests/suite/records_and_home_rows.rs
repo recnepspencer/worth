@@ -4,11 +4,13 @@
 //! is observed at once; and a branch row keeps the home entity it names
 //! alive.
 
-use worth_query_host::{DisclosedField, Error, ReadAccess, Value};
+use worth_query_host::{
+    Ability, DisclosedField, Error, Grant, GrantTarget, PurposeId, ReadAccess, Rights, Value, MAIN,
+};
 
 use super::fixture::{
-    editor_home, part, principal, text, Cursor, Drafted, Order, Part, Presence, Released, Supplier,
-    Unit, VIEWER,
+    editor_home, entrant, part, principal, text, Cursor, Drafted, Order, Part, Presence, Released,
+    Supplier, Unit, VIEWER,
 };
 
 #[test]
@@ -41,9 +43,7 @@ fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
         released.field(Released::LOT),
         Some(&DisclosedField::Withheld)
     );
-    let stranger = home
-        .session(home.governance().register_principal(b"stranger").unwrap())
-        .unwrap();
+    let stranger = home.session(entrant(&home, "stranger")).unwrap();
     let hidden = stranger.aspect::<Released>(bolt).map(|_| ());
     assert!(matches!(hidden, Err(Error::NotFound(_))), "{hidden:?}");
 }
@@ -143,4 +143,65 @@ fn a_volatile_entity_is_observed_and_cleared_without_a_commit() {
         "observing commits nothing"
     );
     let _ = Part::X;
+}
+
+#[test]
+fn a_home_record_is_read_only_by_a_principal_that_may_enter_the_branch() {
+    let (home, editor) = editor_home();
+    editor
+        .put_record(Unit {
+            code: text("mm"),
+            per_metre: 1000,
+            supplier: None,
+        })
+        .unwrap();
+    // Read on main without entering it reads no record.
+    let governance = home.governance();
+    let outsider = governance.register_principal(b"outsider").unwrap();
+    let id = governance.grant_id(b"outsider@main");
+    let read = Rights::of(&[Ability::Read]);
+    governance
+        .grant(&Grant::allow(id, outsider, read, GrantTarget::Branch(MAIN)))
+        .unwrap();
+    let key = [Value::Text("mm".into())];
+    let refused = home
+        .session(outsider)
+        .unwrap()
+        .record::<Unit>(&key)
+        .map(drop);
+    assert!(
+        matches!(&refused, Err(Error::Authz(denied))
+            if matches!(**denied, worth_authz::Error::MissingRight { ability: Ability::Enter, .. })),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_write_allowed_only_for_a_purpose_puts_no_home_record() {
+    let (home, editor) = editor_home();
+    let audit = PurposeId::new(4);
+    let clerk = entrant(&home, "clerk");
+    let governance = home.governance();
+    let id = governance.grant_id(b"clerk writes for audit");
+    let write = Rights::of(&[Ability::Write]);
+    let bound = Grant::allow(id, clerk, write, GrantTarget::Branch(MAIN)).for_purpose(audit);
+    governance.grant(&bound).unwrap();
+    let auditing = home.session(clerk).unwrap().with_purpose(Some(audit));
+    let refused = auditing
+        .put_record(Unit {
+            code: text("mm"),
+            per_metre: 1000,
+            supplier: None,
+        })
+        .map(drop);
+    assert!(
+        matches!(&refused, Err(Error::Authz(denied))
+            if matches!(**denied, worth_authz::Error::MissingRight { ability: Ability::Write, .. })),
+        "a purpose narrows reading only: {refused:?}"
+    );
+    let key = [Value::Text("mm".into())];
+    assert!(
+        editor.record::<Unit>(&key).unwrap().is_none(),
+        "nothing was put"
+    );
 }

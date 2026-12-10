@@ -50,8 +50,9 @@ fn open(disk: &RamDisk) -> Home {
 }
 
 /// A home whose `MAIN` was never shared nor protected, with the stranger
-/// and the merger active. The merger may read and merge `MAIN` (each fork
-/// inherits that grant for itself) and read and write the rows of `SCOPE`.
+/// and the merger active. The merger may enter and merge into `MAIN` (each
+/// fork inherits that grant for itself) and read and write the rows of
+/// `SCOPE`.
 fn gate_home(disk: &RamDisk) -> Home {
     let home = open(disk);
     home.act(MAIN, |tx| {
@@ -60,7 +61,7 @@ fn gate_home(disk: &RamDisk) -> Home {
         let grants = [
             (
                 1,
-                &[Ability::Read, Ability::Merge][..],
+                &[Ability::Enter, Ability::Merge][..],
                 GrantTarget::Branch(MAIN),
             ),
             (

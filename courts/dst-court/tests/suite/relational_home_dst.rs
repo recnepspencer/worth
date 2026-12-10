@@ -304,7 +304,13 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
     recovery::reopen_final(&mut sim, trace);
 }
 
-/// Activates both principals and gives the admin every right it uses.
+/// The branch ids a run allocates stay below this; the admin may enter and
+/// commit to each of them from the start.
+const ADMIN_BRANCHES: u64 = 512;
+
+/// Activates both principals and gives the admin every right it uses: the
+/// data rights on both scopes, and entering and committing to every branch
+/// the run can create, whatever ceiling a fork clamps its grants to.
 fn setup(sim: &mut Sim) {
     let (_, receipt) = sim
         .home()
@@ -318,6 +324,14 @@ fn setup(sim: &mut Sim) {
                     ADMIN,
                     rights,
                     GrantTarget::Scope(scope),
+                ))?;
+            }
+            for branch in 0..ADMIN_BRANCHES {
+                tx.grant(&Grant::allow(
+                    EntityId::new(GRANT, 1 << 32 | branch, 0),
+                    ADMIN,
+                    Rights::of(&[Ability::Enter, Ability::Commit]),
+                    GrantTarget::Branch(BranchId::new(branch)),
                 ))?;
             }
             Ok(())

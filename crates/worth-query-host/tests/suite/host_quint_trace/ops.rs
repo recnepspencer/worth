@@ -15,7 +15,7 @@ use worth_query_host::{
 };
 
 use super::super::effects_and_schedules::{enroll, intent, AllTickets, File, Notify, Ops, Ticket};
-use super::super::fixture::{clock, text, EDITOR as EDIT, HOME, SCOPE};
+use super::super::fixture::{clock, rights_on, text, EDITOR as EDIT, HOME, SCOPE};
 use super::{flag, same_as_committed, Answer, Op, Trace, ALICE, TICK_MICROS};
 
 const OPS_SESSION: &str = include_str!("../../../../../proofs/quint/host/ops_session.itf.json");
@@ -75,7 +75,7 @@ fn open() -> Script {
 fn allow(home: &Home<Ops>, who: EntityId, label: &str, rights: &[Ability], on: GrantTarget) {
     let governance = home.governance();
     let id = governance.grant_id(label.as_bytes());
-    let grant = Grant::allow(id, who, Rights::of(rights), on);
+    let grant = Grant::allow(id, who, rights_on(on, rights), on);
     governance.grant(&grant).unwrap();
 }
 

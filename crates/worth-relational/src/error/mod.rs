@@ -188,6 +188,9 @@ pub enum Error {
         commit: CommitId,
         effect: u64,
     },
+    /// An emergency elevation was malformed: no reason, an unbounded or
+    /// empty time, or an audit record forged by an ordinary action.
+    BreakGlass(&'static str),
     /// The home's effect posture holds `effect` back: it may not be
     /// dispatched from this environment.
     EffectDispatchHeld {
@@ -252,6 +255,7 @@ impl fmt::Display for Error {
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
             Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
             Self::ExpectationFailed { entity } => write!(f, "a precondition on {entity} no longer holds; re-read and retry"),
+            Self::BreakGlass(why) => write!(f, "emergency elevation refused: {why}"),
             Self::EffectPosture { branch } => write!(f, "branch {} cannot declare effects: it is memory-only or an open gesture; adopt it first", branch.get()),
             Self::HomeClosed => f.write_str("the home is closing; it admits no new session, snapshot, gesture, subscription, lease or commit"),
             Self::HoldersRemain(census) => write!(f, "the home still has live holders ({}); drop them, then close again", Census(*census)),

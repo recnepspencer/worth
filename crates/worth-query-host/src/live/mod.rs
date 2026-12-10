@@ -9,8 +9,8 @@
 
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::Subscription;
+use worth_id::{BranchId, CommitId};
+use worth_relational::{Reader, Subscription};
 
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
@@ -32,22 +32,23 @@ pub struct ChangeStream {
     core: Arc<Core>,
     subscription: Subscription,
     branch: BranchId,
-    principal: EntityId,
+    reader: Reader,
     seen: CommitId,
 }
 
 impl<P> Session<P> {
     /// A change stream over the session's branch from its head now.
     pub fn subscribe_changes(&self) -> Result<ChangeStream, Error> {
-        let (branch, principal) = (self.branch()?, self.principal());
+        let (branch, reader) = (self.branch()?, self.reader());
         self.core.admit(FrontDoorOp::Subscribe)?;
-        let subscription = self.core.rel.subscribe(branch, principal)?;
+        self.core.entered_read(branch, reader, None)?;
+        let subscription = self.core.rel.subscribe(branch, reader)?;
         let seen = self.core.rel.branch(branch)?.head();
         Ok(ChangeStream {
             core: self.core.clone(),
             subscription,
             branch,
-            principal,
+            reader,
             seen,
         })
     }
@@ -61,6 +62,9 @@ impl ChangeStream {
     }
 
     pub fn poll(&mut self) -> Result<ChangeDelivery, Error> {
+        // Refused once the reader may no longer enter the branch, before
+        // anything is told: not a lag, not even that nothing changed.
+        self.core.entered_read(self.branch, self.reader, None)?;
         let (commits, lagged) = self.subscription.poll()?;
         let head = self.core.rel.branch(self.branch)?.head();
         if lagged > 0 {
@@ -70,10 +74,8 @@ impl ChangeStream {
         if commits.is_empty() || head == self.seen {
             return Ok(ChangeDelivery::Changes(Vec::new()));
         }
-        let view = match self
-            .core
-            .fenced_read(self.branch, self.principal, Some(head))
-        {
+        // Refused once the reader may no longer enter the branch.
+        let view = match self.core.entered_read(self.branch, self.reader, Some(head)) {
             Ok(fenced) => fenced.view,
             Err(Error::Relational(refused))
                 if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>

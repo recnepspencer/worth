@@ -13,7 +13,7 @@ mod rules;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use worth_authz::{Ability, RebacPolicy};
+use worth_authz::{Ability, FieldPolicy, Hop, RebacPolicy};
 use worth_id::{SchemaAspectId, TableId};
 
 pub use aspect::{AspectDecl, AspectMerge};
@@ -277,6 +277,21 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
         if !fits {
             return Err(Error::Schema(
                 "an index names fields its aspect does not have",
+            ));
+        }
+    }
+    // A path rule's outcome is visible to every reader it decides, so it
+    // compares only fields every reader may see.
+    let hops = catalog
+        .policy
+        .path_rules()
+        .iter()
+        .flat_map(|rule| rule.hops());
+    for predicate in hops.filter_map(Hop::predicate) {
+        let field = predicate.field();
+        if aspect(&field.aspect())?.field_policy(field.index()) != Some(FieldPolicy::Open) {
+            return Err(Error::Schema(
+                "a path rule compares a field that is not open to every reader",
             ));
         }
     }

@@ -9,13 +9,18 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, Rights};
+use worth_authz::{
+    Ability, BranchProtection, Comparison, FieldRef, Grant, GrantTarget, Hop, HopPredicate,
+    PathRule, RebacPolicy, RelationKind, Rights,
+};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{AuthorityPosture, Home, Sharing, MAIN};
 use worth_store::RamDisk;
 use worth_value::{Clock, ManualClock, Timestamp, Value};
 
-use super::fixture::{admit, clock, labelled, open, principal, schema, LABEL, OWNS, SCOPE};
+use super::fixture::{
+    admit, clock, labelled, open, principal, schema, schema_under, LABEL, LINK, OWNS, SCOPE,
+};
 
 const VIEWER: u64 = 1;
 
@@ -202,4 +207,77 @@ fn the_posture_watch_is_told_of_authority_and_edge_moves_only() {
         .map(|c| (c.authority, c.branches.clone()))
         .collect();
     assert_eq!(moved, vec![(true, vec![]), (false, vec![MAIN])]);
+}
+
+#[test]
+fn editing_a_field_a_path_rule_compares_moves_the_posture() {
+    // A ticket linked to an escalated incident (ranked 5 or more) that its
+    // reader is linked to is withheld from that reader.
+    let escalated = HopPredicate::new(FieldRef::new(LABEL, 1), Comparison::Ge, Value::Int(5));
+    let rule = PathRule::deny(Rights::of(&[Ability::Read]))
+        .hop(Hop::out(RelationKind::new(LINK)).when(escalated))
+        .hop(Hop::out(RelationKind::new(LINK)));
+    let home = open(
+        &RamDisk::new(),
+        schema_under(RebacPolicy::new().path(rule)),
+        &clock(),
+    );
+    let ticket = labelled(&home, "ticket", 1);
+    let incident = labelled(&home, "incident", 1);
+    let reader = labelled(&home, "reader", 1);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    home.act(MAIN, |tx| {
+        tx.relate(LINK, ticket, incident)?;
+        tx.relate(LINK, incident, reader)
+    })
+    .unwrap();
+    let visible = |home: &Home| {
+        let view = home.view(MAIN, reader, None).unwrap();
+        view.get(ticket, LABEL).unwrap().is_some()
+    };
+    assert!(visible(&home));
+    let before = home.posture(MAIN, reader).unwrap();
+    let fields = vec![Value::Text("incident".into()), Value::Int(9)];
+    home.act(MAIN, |tx| tx.put(incident, LABEL, fields))
+        .unwrap();
+    assert!(
+        !visible(&home),
+        "the escalated incident withholds the ticket"
+    );
+    assert_ne!(
+        home.posture(MAIN, reader).unwrap(),
+        before,
+        "the compared field decides disclosure"
+    );
+}
+
+#[test]
+fn a_path_rule_comparing_a_field_not_open_to_every_reader_is_refused() {
+    use worth_authz::FieldPolicy;
+    use worth_relational::{AspectDecl, Schema};
+    let fields = [
+        FieldPolicy::Open,
+        FieldPolicy::Sensitive,
+        FieldPolicy::Secret,
+    ];
+    let built = |index| {
+        let compared =
+            HopPredicate::new(FieldRef::new(LABEL, index), Comparison::Ge, Value::Int(5));
+        let rule = PathRule::deny(Rights::of(&[Ability::Read]))
+            .hop(Hop::out(RelationKind::new(LINK)).when(compared));
+        Schema::builder()
+            .table(super::fixture::NODE)
+            .aspect(AspectDecl::fields(LABEL, super::fixture::NODE, &fields))
+            .policy(RebacPolicy::new().path(rule))
+            .build()
+    };
+    assert!(built(0).is_ok(), "an open field may decide a path");
+    for index in [1, 2] {
+        // Whether the rule holds would tell every reader it decides what
+        // the field holds.
+        assert!(matches!(
+            built(index),
+            Err(worth_relational::Error::Schema(_))
+        ));
+    }
 }

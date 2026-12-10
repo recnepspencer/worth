@@ -2,10 +2,8 @@
 
 use std::cmp::Ordering;
 
-use worth_value::Value;
-
 use crate::disclosure::{DisclosedField, DisclosedRow};
-use crate::facts::RowRef;
+use crate::facts::{compare_values, RowRef};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum SortDirection {
@@ -96,29 +94,5 @@ fn field_rank(field: &DisclosedField) -> u8 {
         DisclosedField::Value(_) => 0,
         DisclosedField::Redacted(_) | DisclosedField::Revealable(_) => 1,
         DisclosedField::Withheld => 2,
-    }
-}
-
-/// A total order over values: by kind, then within the kind. Floats use the
-/// canonical total order; sealed secrets compare equal, since nothing about
-/// their plaintext is observable.
-pub(crate) fn compare_values(left: &Value, right: &Value) -> Ordering {
-    match (left, right) {
-        (Value::Bool(left), Value::Bool(right)) => left.cmp(right),
-        (Value::Int(left), Value::Int(right)) => left.cmp(right),
-        (Value::UInt(left), Value::UInt(right)) => left.cmp(right),
-        (Value::Float(left), Value::Float(right)) => left.cmp(right),
-        (Value::Decimal(left), Value::Decimal(right)) => left.cmp(right),
-        (Value::BigInt(left), Value::BigInt(right)) => left.cmp(right),
-        (Value::Text(left), Value::Text(right)) => left.cmp(right),
-        (Value::Bytes(left), Value::Bytes(right)) => left.cmp(right),
-        (Value::Date(left), Value::Date(right)) => left.cmp(right),
-        (Value::Timestamp(left), Value::Timestamp(right)) => left.cmp(right),
-        (Value::Entity(left), Value::Entity(right)) => left.cmp(right),
-        (Value::Name(left), Value::Name(right)) => left.cmp(right),
-        (Value::Blob(left), Value::Blob(right)) => left.cmp(right),
-        (Value::Stamp(left), Value::Stamp(right)) => left.cmp(right),
-        (Value::Secret(_), Value::Secret(_)) => Ordering::Equal,
-        _ => left.kind().cmp(&right.kind()),
     }
 }

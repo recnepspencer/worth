@@ -11,10 +11,14 @@ use worth_query_decl::{
     WorthProducer, WorthQuery, WorthRecord, WorthSchema,
 };
 use worth_query_host::{
-    Ability, AuthChallengePolicy, AuthenticatedEvent, EntityId, FreshAuthIssuer, FreshAuthRequest,
-    FreshAuthenticator, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, Media, RamDisk,
-    RamMedia, Rights, ScopeKey, Session, Timestamp, MAIN,
+    AuthChallengePolicy, AuthenticatedEvent, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
+    GrantTarget, Home, HomeConfig, HomeId, ManualClock, Media, RamDisk, RamMedia, ScopeKey,
+    Session, Timestamp,
 };
+
+mod grants;
+
+pub use grants::{entrant, grant, principal, rights_on, EDITED_ELSEWHERE, EDITOR, OWNER, VIEWER};
 
 #[derive(WorthSchema)]
 #[worth(entity = "cad.part", one_of(stage = [Drafted, Released]))]
@@ -293,39 +297,6 @@ pub fn ram_home() -> Home<Cad> {
     open_on(RamMedia::new(&RamDisk::new()), config())
 }
 
-/// Registers principal `name` holding `abilities` on the shared scope's
-/// rows and on the main branch itself.
-pub fn principal(home: &Home<Cad>, name: &str, abilities: &[Ability]) -> EntityId {
-    let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .expect("registers");
-    grant(home, (name, who), abilities, GrantTarget::Scope(SCOPE));
-    grant(
-        home,
-        (&format!("{name}@main"), who),
-        abilities,
-        GrantTarget::Branch(MAIN),
-    );
-    who
-}
-
-/// Grants `who` `abilities` on `target` under the grant id `label`.
-pub fn grant(
-    home: &Home<Cad>,
-    (label, who): (&str, EntityId),
-    abilities: &[Ability],
-    target: GrantTarget,
-) {
-    let governance = home.governance();
-    let id = governance.grant_id(label.as_bytes());
-    let grant = Grant::allow(id, who, Rights::of(abilities), target);
-    governance.grant(&grant).expect("grants");
-}
-
-pub const EDITOR: &[Ability] = &[Ability::Read, Ability::ReadSensitive, Ability::Write];
-pub const VIEWER: &[Ability] = &[Ability::Read];
-
 pub fn text<const N: usize>(value: &str) -> BoundedString<N> {
     BoundedString::new(value).expect("bounded text")
 }
@@ -345,6 +316,10 @@ pub fn part(name: &str, x: i64, y: i64) -> Part {
 pub fn editor_home() -> (Home<Cad>, Session<Cad>) {
     let home = ram_home();
     let editor = principal(&home, "editor", EDITOR);
+    for scope in EDITED_ELSEWHERE {
+        let label = format!("editor@{}", scope.get());
+        grant(&home, (&label, editor), EDITOR, GrantTarget::Scope(scope));
+    }
     let session = home.session(editor).expect("a session opens");
     (home, session)
 }

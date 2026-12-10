@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 use worth_id::{BranchId, EntityId, Stamp};
 use worth_value::Timestamp;
 
-use super::authority::granted_branch;
+use super::grant_rows::granted_branch;
 use crate::rows::{
     Cell, ClusterSpec, DisclosureInput, GrantRow, RowChange, RowKey, RowSpace, Scope, SystemCluster,
 };

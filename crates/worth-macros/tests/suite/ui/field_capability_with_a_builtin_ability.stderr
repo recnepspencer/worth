@@ -1,0 +1,5 @@
+error: a capability field is gated by a domain ability, not a built-in one: name a #[derive(WorthAbilities)] variant such as `AcmeAbility::SeeSalary`
+ --> tests/suite/ui/field_capability_with_a_builtin_ability.rs:4:26
+  |
+4 |     #[worth(capability = Ability::ReadSensitive)]
+  |                          ^^^^^^^^^^^^^^^^^^^^^^

@@ -27,14 +27,16 @@ impl BranchAuthorization {
 
     /// Admits `actor` forking a new branch from its audience's branch, or
     /// refuses it: an active actor, a branch whose `protection` does not
-    /// forbid forking, and read on the branch.
+    /// forbid forking, and fork on the branch. Fork alone suffices: forking
+    /// discloses no row, since what the fork shows each reader is decided
+    /// by that reader's data grants.
     pub fn authorize_branch_from(
         &self,
         facts: &dyn FactReader,
         actor: Audience,
         protection: BranchProtection,
     ) -> Result<BranchAdmission, Error> {
-        let fork = (BranchOperation::BranchFrom, Ability::Read);
+        let fork = (BranchOperation::BranchFrom, Ability::Fork);
         self.authorize_ref_operation(facts, actor, protection, fork)
     }
 

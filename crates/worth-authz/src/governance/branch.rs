@@ -2,6 +2,7 @@
 
 use worth_id::{BranchId, EntityId};
 
+use super::merge::require_on_branch;
 use super::{BranchOperation, BranchProtection, RebacMergeGate};
 use crate::facts::{Ability, FactReader, Rights, RowRef};
 use crate::rebac::{Access, Audience, Authorizer, RebacPolicy};
@@ -25,7 +26,9 @@ impl BranchAuthorization {
         &self.policy
     }
 
-    /// Admits a direct write by `request`'s actor to its rows, or refuses it.
+    /// Admits a direct write by `request`'s actor to its rows, or refuses it:
+    /// commit on the branch itself, and write on every row, which only the
+    /// rows' own grants give.
     pub fn authorize_write(
         &self,
         facts: &dyn FactReader,
@@ -34,12 +37,27 @@ impl BranchAuthorization {
         let actor = self.active_access(facts, request.actor)?;
         let branch = request.actor.branch();
         require_unprotected(request.protection, BranchOperation::DirectWrite, branch)?;
+        require_on_branch(&actor, Ability::Commit, branch)?;
         require_on_rows(&actor, Ability::Write, request.rows)?;
         Ok(WriteAdmission {
             actor: request.actor.principal(),
             branch,
             rows: request.rows.len(),
         })
+    }
+
+    /// Admits `reader` taking `rows` out of its branch into another, as a
+    /// merge or a replay does, or refuses it: enter on the branch and read
+    /// on every row, decided on `facts` as that branch holds them.
+    pub fn authorize_source_read(
+        &self,
+        facts: &dyn FactReader,
+        reader: Audience,
+        rows: &[RowRef],
+    ) -> Result<(), Error> {
+        let access = self.active_access(facts, reader)?;
+        require_on_branch(&access, Ability::Enter, reader.branch())?;
+        require_on_rows(&access, Ability::Read, rows)
     }
 
     /// The gate that admits merges under this policy.

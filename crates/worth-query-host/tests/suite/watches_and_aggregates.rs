@@ -10,7 +10,7 @@ use std::time::Duration;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, Error, Grant, GrantTarget, Home, HomeConfig, ManualClock, QueryWatch, RamDisk,
-    RamMedia, Rights, Session, TickSpan, WatchDelivery, WatchPolicy, MAIN,
+    RamMedia, Rights, Session, TickSpan, WatchDelivery, WatchPolicy,
 };
 
 use super::fixture::{
@@ -95,15 +95,9 @@ fn a_debounced_watch_coalesces_a_burst_of_commits_into_one_evaluation() {
 #[test]
 fn an_immediate_watch_follows_only_what_its_principal_observes() {
     let (_clock, home, editor) = clocked();
-    // The reader may read the branch, but is denied the rows of its scope.
+    // The reader may read the rows of its scope, but is denied them.
     let governance = home.governance();
-    let reader = governance.register_principal(b"reader").unwrap();
-    grant(
-        &home,
-        ("reader@main", reader),
-        VIEWER,
-        GrantTarget::Branch(MAIN),
-    );
+    let reader = principal(&home, "reader", VIEWER);
     let deny = || {
         let id = governance.grant_id(b"reader denied rows");
         Grant::deny(id, reader, Rights::of(VIEWER), GrantTarget::Scope(SCOPE))

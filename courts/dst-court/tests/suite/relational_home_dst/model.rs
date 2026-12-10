@@ -278,19 +278,13 @@ impl Model {
         (bases, three_way(&rows, into, from, &keys))
     }
 
-    /// The guest's rights on a row of `scope` on `branch`.
-    pub(super) fn guest_rights(&self, branch: BranchId, scope: i64) -> u8 {
-        let scoped = self
-            .grants
+    /// The guest's rights on a row of `scope`: its scope grant alone, since
+    /// a grant on a branch opens the branch and never its rows.
+    pub(super) fn guest_rights(&self, scope: i64) -> u8 {
+        self.grants
             .scope
             .filter(|_| scope == super::PUBLIC.get() as i64)
-            .map_or(0, |grant| grant.1);
-        let branched = self
-            .grants
-            .branch
-            .get(&branch)
-            .map_or(0, |grants| grants.values().fold(0, |all, bits| all | bits));
-        scoped | branched
+            .map_or(0, |grant| grant.1)
     }
 }
 

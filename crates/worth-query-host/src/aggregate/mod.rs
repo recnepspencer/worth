@@ -16,7 +16,7 @@ use worth_authz::DisclosedField;
 use worth_exec::{CancellationSource, ExecutionBudget, ReductionTree, Work};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{Declares, FieldRef, WorthEntity};
-use worth_relational::{ReadView, Select};
+use worth_relational::{ReadView, Reader, Select};
 use worth_value::Value;
 
 pub use reduce::Aggregate;
@@ -36,7 +36,7 @@ const REBUILD_PAST: usize = 4096;
 /// observes on its branch.
 pub struct LiveAggregate<P, E> {
     core: Arc<Core>,
-    principal: EntityId,
+    reader: Reader,
     branch: BranchId,
     field: usize,
     tree: ReductionTree<Row, i64, Partial>,
@@ -59,7 +59,7 @@ impl<P> Session<P> {
         self.core.admit(FrontDoorOp::Aggregate)?;
         let mut live = LiveAggregate {
             core: self.core.clone(),
-            principal: self.principal(),
+            reader: self.reader(),
             branch: self.branch()?,
             field: field.index(),
             tree: ReductionTree::new(),
@@ -80,7 +80,7 @@ impl<P, E: WorthEntity> LiveAggregate<P, E> {
     pub fn refresh(&mut self) -> Result<Aggregate, Error> {
         let core = self.core.clone();
         core.admit(FrontDoorOp::Aggregate)?;
-        let Fenced { posture, view } = core.fenced_read(self.branch, self.principal, None)?;
+        let Fenced { posture, view } = core.entered_read(self.branch, self.reader, None)?;
         let layout = core.lowered.layout(E::ENTITY.table())?;
         let work = Work::new(
             core.config.workers,
