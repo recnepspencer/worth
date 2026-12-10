@@ -31,7 +31,19 @@ pub(crate) fn arithmetic(
         }
         BinaryOp::Divide => a.checked_div(b),
         BinaryOp::Remainder => a.checked_rem(b),
-        _ => unreachable!("admission types only arithmetic operators here"),
+        BinaryOp::Less
+        | BinaryOp::LessEqual
+        | BinaryOp::Greater
+        | BinaryOp::GreaterEqual
+        | BinaryOp::Equal
+        | BinaryOp::NotEqual
+        | BinaryOp::And
+        | BinaryOp::Or
+        | BinaryOp::Coalesce => {
+            return Err(Error::invariant(
+                "admission types only arithmetic operators here",
+            ));
+        }
     };
     fit(integer, value)
 }

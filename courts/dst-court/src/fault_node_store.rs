@@ -16,7 +16,7 @@ use crate::rng::Rng;
 
 /// A persisted node's handle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct PageId(u64);
+pub struct PageId(usize);
 
 /// Why the store refused an operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +28,8 @@ pub enum Fault {
     ResidentChild,
     /// A stored node no longer rebuilds through `Node::leaf`/`Node::branch`.
     Malformed,
+    /// `load` was handed a page this store never persisted.
+    UnknownPage,
 }
 
 struct State<K, V, S> {
@@ -112,7 +114,7 @@ impl<K: Ord + Clone, V: Clone, S: Summary<K, V>> FaultNodeStore<K, V, S> {
 
     /// Every page persisted so far, oldest first.
     pub fn pages(&self) -> Vec<PageId> {
-        (0..self.state().durable.len() as u64).map(PageId).collect()
+        (0..self.state().durable.len()).map(PageId).collect()
     }
 
     /// Successful loads and persists so far.
@@ -172,12 +174,15 @@ impl<K: Ord + Clone, V: Clone, S: Summary<K, V>> NodeStore<K, V, S> for FaultNod
         if let Some(node) = state.cache.get(handle) {
             return Ok(Arc::clone(node));
         }
-        let node = Arc::new(rebuild(&state.durable[handle.0 as usize])?);
+        let stored = state.durable.get(handle.0).ok_or(Fault::UnknownPage)?;
+        let node = Arc::new(rebuild(stored)?);
         if state.cache.len() >= state.capacity {
             let len = state.cache.len();
             let victim = state.rng.index(len);
-            let key = *state.cache.keys().nth(victim).expect("victim is in range");
-            state.cache.remove(&key);
+            // `victim` is drawn below the cache's length, so the key exists.
+            if let Some(&key) = state.cache.keys().nth(victim) {
+                state.cache.remove(&key);
+            }
         }
         state.cache.insert(*handle, Arc::clone(&node));
         Ok(node)
@@ -194,6 +199,6 @@ impl<K: Ord + Clone, V: Clone, S: Summary<K, V>> NodeStore<K, V, S> for FaultNod
         let cold = rebuild(node)?;
         state.persists += 1;
         state.durable.push(cold);
-        Ok(PageId(state.durable.len() as u64 - 1))
+        Ok(PageId(state.durable.len() - 1))
     }
 }

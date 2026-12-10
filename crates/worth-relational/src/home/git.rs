@@ -11,6 +11,10 @@ use crate::commit::{DbRoot, Move, RootDelta, Tx};
 use crate::constraints::{fork_plane, protection_key, ForkGrantCeiling};
 use crate::effects::{cancel, effect_key, reinstate, EffectRecord, EffectState};
 use crate::git::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
+use crate::lifecycle::{
+    admit, BeginGestureOp, CancelGestureOp, CommitExpectedOp, GatePass, GatedOp, MemoPutOp, RedoOp,
+    SetSharingOp, TagFrontierOp, UndoOp,
+};
 use crate::rows::{cell, BranchSharingRow, LoggedWrite, RowKey, SystemCluster, TagRow, PRESENCE};
 use crate::Error;
 
@@ -71,11 +75,14 @@ fn cancel_effects(
 }
 
 impl Home {
-    pub(super) fn moved(
+    /// Publishes the delta `delta` decides, for the operation `pass`
+    /// admitted.
+    pub(super) fn moved<Op: GatedOp>(
         &self,
+        pass: &GatePass<Op>,
         delta: impl FnOnce(&DbRoot) -> Result<RootDelta, Error>,
     ) -> Result<Receipt, Error> {
-        self.publish(|root| delta(root).map(|delta| Some((delta, None))))
+        self.publish(pass, |root| delta(root).map(|delta| Some((delta, None))))
             .into_result()
     }
 
@@ -105,9 +112,9 @@ impl Home {
 
     /// Opens a memory-only gesture branch over `branch`; one at a time.
     pub fn begin_gesture(&self, branch: BranchId) -> Result<BranchId, Error> {
-        self.admit()?;
+        let pass = admit::<BeginGestureOp>(&self.shared.admission)?;
         let mut gesture = None;
-        self.moved(|root| {
+        self.moved(&pass, |root| {
             if let Some(open) = root.reference(branch)?.gesture {
                 return Err(Error::GestureActive(open));
             }
@@ -124,10 +131,11 @@ impl Home {
         gesture.ok_or(Error::Poisoned)
     }
 
-    /// Discards a gesture branch; a closing home still admits it, as it
-    /// releases a holder the close waits for.
+    /// Discards a gesture branch; a closing home still admits it until
+    /// sealed, as it releases a holder the close waits for.
     pub fn cancel_gesture(&self, gesture: BranchId) -> Result<Receipt, Error> {
-        self.publish_drain(|root| {
+        let pass = admit::<CancelGestureOp>(&self.shared.admission)?;
+        self.publish(&pass, |root| {
             root.reference(gesture)?
                 .gesture_of
                 .ok_or(Error::NotAGesture(gesture))?;
@@ -152,7 +160,8 @@ impl Home {
     }
 
     pub fn set_sharing(&self, branch: BranchId, sharing: Sharing) -> Result<Receipt, Error> {
-        self.moved(|root| {
+        let pass = admit::<SetSharingOp>(&self.shared.admission)?;
+        self.moved(&pass, |root| {
             root.reference(branch)?;
             let protection = match sharing {
                 Sharing::Private => None,
@@ -171,7 +180,8 @@ impl Home {
     /// undone commits are cancelled in the same delta; an undo is refused
     /// if any of them may already have been sent.
     pub fn undo(&self, branch: BranchId) -> Result<Receipt, Error> {
-        self.moved(|root| {
+        let pass = admit::<UndoOp>(&self.shared.admission)?;
+        self.moved(&pass, |root| {
             let (undone, to) = undo_span(root, branch)?;
             let home = cancel_effects(root, &undone)?;
             Ok(RootDelta::Move {
@@ -186,7 +196,8 @@ impl Home {
     /// Replays the next undone group of `branch`, re-enqueueing the effects
     /// its undo cancelled.
     pub fn redo(&self, branch: BranchId) -> Result<Receipt, Error> {
-        self.moved(|root| {
+        let pass = admit::<RedoOp>(&self.shared.admission)?;
+        self.moved(&pass, |root| {
             let reference = root.reference(branch)?;
             let tip = reference.redo_tip.ok_or(Error::NothingToRedo)?;
             let mut chain = Vec::new();
@@ -206,11 +217,10 @@ impl Home {
                     .take_while(|commit| commit.undo_group == group)
                     .count()
             };
+            let redone = chain.get(..span).ok_or(Error::NothingToRedo)?;
+            let last = redone.last().ok_or(Error::NothingToRedo)?;
             let mut home = Vec::new();
-            for effect in chain[..span]
-                .iter()
-                .flat_map(|commit| commit.effects.iter())
-            {
+            for effect in redone.iter().flat_map(|commit| commit.effects.iter()) {
                 if let Some(row) = root.home_rows.get(&effect_key(*effect))? {
                     let record = EffectRecord::decode(row.cell())?;
                     if record.state == EffectState::Cancelled {
@@ -224,9 +234,7 @@ impl Home {
             home.sort_by_key(|write| write.key);
             Ok(RootDelta::Move {
                 branch,
-                movement: Move::Redo {
-                    to: chain[span - 1].id,
-                },
+                movement: Move::Redo { to: last.id },
                 home,
                 effects: Vec::new(),
             })
@@ -241,9 +249,24 @@ impl Home {
         expected: ExpectedHeadToken,
         kind: CommitKind,
     ) -> CommitOutcome {
+        match admit::<CommitExpectedOp>(&self.shared.admission) {
+            Ok(pass) => self.commit_at(&pass, tx, expected, kind),
+            Err(closed) => CommitOutcome::ProvenNoEffect(closed),
+        }
+    }
+
+    /// [`commit_expected`](Self::commit_expected) for the operation `pass`
+    /// admitted.
+    pub(super) fn commit_at<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
+        tx: Tx,
+        expected: ExpectedHeadToken,
+        kind: CommitKind,
+    ) -> CommitOutcome {
         let mut tx = tx;
         tx.kind = kind;
-        self.commit_checked(tx, |root| {
+        self.commit_checked(pass, tx, |root| {
             match root.reference(expected.branch)?.token(root.home) == expected {
                 true => Ok(()),
                 false => Err(Error::HeadMoved {
@@ -260,7 +283,8 @@ impl Home {
         expected: Option<CommitId>,
         commit: CommitId,
     ) -> Result<Receipt, Error> {
-        self.moved(|root| {
+        let pass = admit::<TagFrontierOp>(&self.shared.admission)?;
+        self.moved(&pass, |root| {
             root.commit(commit)?;
             if tagged(root, tag)? != expected {
                 return Err(Error::TagMoved);
@@ -285,7 +309,8 @@ impl Home {
         aspect: SchemaAspectId,
         fields: Option<Vec<Value>>,
     ) -> Result<Receipt, Error> {
-        self.moved(|_| {
+        let pass = admit::<MemoPutOp>(&self.shared.admission)?;
+        self.moved(&pass, |_| {
             Ok(RootDelta::Home {
                 writes: vec![LoggedWrite::authored(
                     memo_key(key, aspect),

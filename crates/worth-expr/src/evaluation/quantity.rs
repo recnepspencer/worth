@@ -29,7 +29,7 @@ pub(crate) fn to_canonical(value: f64, scale: UnitScale) -> ExpressionResult<f64
     let one = Natural::from_u128(1);
     let mantissa = Natural::from_u128(u128::from(mantissa));
     let (numerator, denominator) = if exponent >= 0 {
-        (mantissa.shl(exponent as u64), one)
+        (mantissa.shl(u64::from(exponent.unsigned_abs())), one)
     } else {
         (mantissa, one.shl(u64::from(exponent.unsigned_abs())))
     };

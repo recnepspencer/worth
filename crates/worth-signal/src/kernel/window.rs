@@ -99,7 +99,9 @@ verus_fn! {
         slot as int == seq % ring.capacity,
     }
     body {
-        (seq % ring.capacity) as usize
+        // `valid` keeps the capacity within `usize`, so the slot fits and
+        // the fallback is never taken.
+        usize::try_from(seq % ring.capacity).ok().unwrap_or(0)
     }
 }
 

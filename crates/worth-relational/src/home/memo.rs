@@ -9,6 +9,7 @@ use worth_value::Value;
 
 use super::{key_entities, Home};
 use crate::commit::RootDelta;
+use crate::lifecycle::{admit, MemoizeOp};
 use crate::rows::{cell, LoggedWrite, RowKey, SystemCluster};
 use crate::view::ReadView;
 use crate::Error;
@@ -120,9 +121,14 @@ impl Home {
         {
             return Ok((row.cell().to_vec(), MemoTag::Reused));
         }
+        // An answer from an entry already recorded publishes nothing, so a
+        // closing home still gives it; the `Memoize` row covers recording
+        // a new entry, and is admitted before the producer runs, so a
+        // closing home refuses a miss without doing its work.
+        let pass = admit::<MemoizeOp>(&self.shared.admission)?;
         let output = produce(view)?;
         let written = cell(output.clone());
-        self.moved(|_| {
+        self.moved(&pass, |_| {
             Ok(RootDelta::Home {
                 writes: vec![LoggedWrite::authored(key, Some(written))],
                 effects: Vec::new(),

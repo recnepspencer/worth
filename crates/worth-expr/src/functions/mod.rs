@@ -1,10 +1,8 @@
-//! The closed builtin vocabulary and installed expression functions.
+//! Installed expression functions and the catalog that looks them up.
 
-mod builtins;
 mod catalog;
+mod installed;
 
-pub(crate) use builtins::{is_reserved_callable, Builtin};
-pub use catalog::{
-    ExpressionFunctionCatalog, ExpressionFunctionCatalogBuilder, ExpressionFunctionDeclaration,
-    InstalledExpressionFunction,
-};
+pub use catalog::ExpressionFunctionCatalog;
+pub use installed::InstalledExpressionFunction;
+pub(crate) use installed::InstalledFunctionParts;

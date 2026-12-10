@@ -44,7 +44,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
             .get_ident()
             .ok_or_else(|| Error::new_spanned(field, "name one field"))?;
         let constant = constant(ident);
-        Ok(quote!(<#on>::#constant.index() as u16))
+        Ok(quote!(<#on>::#constant.position()))
     };
     let fields =
         |entry: &Entry| -> Result<Vec<TokenStream>> { entry.names()?.iter().map(field).collect() };
@@ -87,11 +87,14 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
             ("interval", [start, end]) => quote!(Interval { start: #start, end: #end }),
             ("each", [field]) => {
                 let named = entry.names()?;
-                let ident = named[0]
+                let [name] = named.as_slice() else {
+                    return Err(Error::new(entry.span(), "name one field"));
+                };
+                let ident = name
                     .get_ident()
-                    .ok_or_else(|| Error::new_spanned(&named[0], "name one field"))?;
+                    .ok_or_else(|| Error::new_spanned(name, "name one field"))?;
                 let constant = constant(ident);
-                let keys = quote!(::worth_query_decl::ElementKeys::of_field(<#on>::#constant));
+                let keys = quote!(<#on>::#constant.element_keys());
                 quote!(Each { field: #field, keys: #keys })
             }
             ("spatial", [field]) => {

@@ -177,7 +177,7 @@ pub(crate) fn catalog_unit(name: &str) -> Option<Unit> {
 /// parentheses. Recursion is bounded by the admitted syntax depth.
 pub(crate) fn resolve_unit(tree: &SyntaxTree, node: NodeId) -> ExpressionResult<Unit> {
     let deny = |detail| Error::at(detail, Occurrence::Node(node.0));
-    match tree.node(node) {
+    match tree.node(node)? {
         SyntaxNode::Integer(1) => Ok(Unit {
             dimension: ExpressionDimension::DIMENSIONLESS,
             scale: UnitScale::ONE,
@@ -210,7 +210,21 @@ pub(crate) fn resolve_unit(tree: &SyntaxTree, node: NodeId) -> ExpressionResult<
                 .ok_or_else(|| deny(Detail::Bounds("unit scale out of range")))?;
             Ok(Unit { dimension, scale })
         }
-        _ => Err(deny(Detail::UnsupportedFeature(
+        SyntaxNode::Bool(_)
+        | SyntaxNode::Integer(_)
+        | SyntaxNode::Float(_)
+        | SyntaxNode::String(_)
+        | SyntaxNode::Field { .. }
+        | SyntaxNode::Comprehension { .. }
+        | SyntaxNode::Unary { .. }
+        | SyntaxNode::Binary { .. }
+        | SyntaxNode::Conditional { .. }
+        | SyntaxNode::Let { .. }
+        | SyntaxNode::Call { .. }
+        | SyntaxNode::None(_)
+        | SyntaxNode::List(_)
+        | SyntaxNode::Map(_)
+        | SyntaxNode::Record { .. } => Err(deny(Detail::UnsupportedFeature(
             "unit expressions use catalog names, `1`, `*`, `/`, and parentheses",
         ))),
     }

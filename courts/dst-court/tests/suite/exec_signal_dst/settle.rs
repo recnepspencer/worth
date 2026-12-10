@@ -181,7 +181,7 @@ pub fn faulted(fork: &mut Fork, rng: &mut Rng, step: usize, trace: &mut Trace) {
     let pages = store.pages();
     let page = match fork.rows.root_handle() {
         Some(root) if rng.chance(1, 2) => *root,
-        _ => *rng.pick(&pages),
+        _ => *rng.pick(&pages).expect("a pick from a non-empty pool"),
     };
     trace.op(step, format_args!("settle with row page {page:?} poisoned"));
     let before = snapshot(fork, &fork.graph);

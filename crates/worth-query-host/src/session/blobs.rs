@@ -110,7 +110,7 @@ impl<'s, P> SessionBlobs<'s, P> {
         };
         let crate::DisclosedField::Value(value) = value else {
             return Err(Error::Withheld {
-                field: E::FIELDS[field.index()].name(),
+                field: field.name(),
             });
         };
         let Some(blob) = F::from_value(value)?.blob_ref().copied() else {

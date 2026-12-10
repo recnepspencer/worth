@@ -13,13 +13,13 @@ use std::sync::Arc;
 use std::task::Poll;
 
 use crate::error::{Detail, Error, ExpressionResult};
+use crate::width::usize_to_u64;
 
-use super::apply::parts;
 use super::compare::Comparison;
 use super::cost::words;
+use super::invariant::Established;
 use super::jobs::{ready, Job};
 use super::machine::{Held, Runtime};
-use super::meter::EvaluationMeter;
 use super::paths::{ExpressionReadKind, Origin};
 use super::value::{Composite, ExpressionValue, Repr};
 
@@ -67,12 +67,13 @@ impl MapSort {
         }
     }
 
-    pub(super) fn step(&mut self, meter: &mut EvaluationMeter) -> ExpressionResult<Poll<Held>> {
+    pub(super) fn step(&mut self, runtime: &mut Runtime) -> ExpressionResult<Poll<Held>> {
         let entries = self.keys.len();
         loop {
             if self.width >= entries {
-                return self.finish(meter).map(Poll::Ready);
+                return self.finish(runtime).map(Poll::Ready);
             }
+            let meter = &mut runtime.meter;
             if self.start >= entries {
                 std::mem::swap(&mut self.order, &mut self.merged);
                 self.width *= 2;
@@ -99,10 +100,11 @@ impl MapSort {
             } else if self.right == end {
                 true
             } else {
-                let (left, right) = (self.order[self.left], self.order[self.right]);
-                let comparison = self.comparison.get_or_insert_with(|| {
-                    Comparison::new(self.keys[left].clone(), self.keys[right].clone())
-                });
+                let comparison = match self.comparison.take() {
+                    Some(comparison) => comparison,
+                    None => Comparison::new(self.key(self.left)?, self.key(self.right)?),
+                };
+                let comparison = self.comparison.insert(comparison);
                 let ordering = ready!(comparison.step(meter));
                 self.comparison = None;
                 if ordering == Ordering::Equal {
@@ -115,26 +117,48 @@ impl MapSort {
             } else {
                 &mut self.right
             };
-            self.merged[self.placed] = self.order[*from];
+            let entry = self.order.get(*from).copied();
+            let entry = entry.established("merge positions index the order")?;
+            let slot = self.merged.get_mut(self.placed);
+            *slot.established("placed entries fit the merged order")? = entry;
             *from += 1;
             self.placed += 1;
             self.paid = false;
         }
     }
 
+    /// The key of the entry at sort position `position`.
+    fn key(&self, position: usize) -> ExpressionResult<ExpressionValue> {
+        let entry = self.order.get(position);
+        let key = entry.and_then(|entry| self.keys.get(*entry)).cloned();
+        key.established("sort positions index the entries")
+    }
+
     /// The canonical map; its origin keeps each value's, in entry order.
-    fn finish(&mut self, meter: &mut EvaluationMeter) -> ExpressionResult<Held> {
-        meter.allocate(16 + 16 * self.keys.len() as u64)?;
+    fn finish(&mut self, runtime: &mut Runtime) -> ExpressionResult<Held> {
+        runtime
+            .meter
+            .allocate(16 + 16 * usize_to_u64(self.keys.len()))?;
         let (mut items, mut origins) = (Vec::new(), Vec::new());
         for index in &self.order {
-            let value = &self.values[*index];
-            items.extend([self.keys[*index].clone(), value.value.clone()]);
+            let (Some(key), Some(value)) = (self.keys.get(*index), self.values.get(*index)) else {
+                return Err(Error::invariant("the sort order permutes the entries"));
+            };
+            items.extend([key.clone(), value.value.clone()]);
             origins.extend([Origin::Computed, value.origin.clone()]);
         }
         Ok(Held {
             value: ExpressionValue(Repr::Map(Composite::new(items))),
-            origin: parts(origins),
+            origin: runtime.recorder.parts(origins)?,
         })
+    }
+}
+
+/// Entry `index` of a map's alternating items.
+fn entry(map: &Composite, index: usize) -> Option<(&ExpressionValue, &ExpressionValue)> {
+    match map.items.get(index.checked_mul(2)?..)? {
+        [key, value, ..] => Some((key, value)),
+        _ => None,
     }
 }
 
@@ -162,10 +186,10 @@ fn key_path(
 
 /// The origin of entry `index`'s value: its recorded path under an operand
 /// map, or the part a constructed map kept for it.
-fn value_origin(map: &Held, index: usize, path: Origin) -> Origin {
+fn value_origin(map: &Held, index: usize, path: Origin) -> ExpressionResult<Origin> {
     match &map.origin {
-        Origin::Parts(parts) => parts[2 * index + 1].clone(),
-        _ => path,
+        Origin::Parts(parts) => parts.part(2 * index + 1),
+        Origin::Computed | Origin::Path(_) => Ok(path),
     }
 }
 
@@ -218,7 +242,8 @@ impl Lookup {
                 self.found = Some(None);
             } else {
                 runtime.meter.visit(1)?;
-                let probe = self.items.items[2 * middle].clone();
+                let probe = entry(&self.items, middle).map(|(key, _)| key.clone());
+                let probe = probe.established("binary search stays inside the map")?;
                 self.comparison = Some(Comparison::new(probe, self.key.clone()));
             }
         }
@@ -232,12 +257,11 @@ impl Lookup {
             return Ok(Poll::Ready(Held::computed(ExpressionValue::none())));
         };
         runtime.meter.allocate(16)?;
-        let value = ExpressionValue::some(self.items.items[2 * index + 1].clone());
-        let origin = value_origin(&self.map, index, origin);
-        Ok(Poll::Ready(Held {
-            value,
-            origin: parts(vec![origin]),
-        }))
+        let found = entry(&self.items, index).map(|(_, value)| value.clone());
+        let value = ExpressionValue::some(found.established("a found entry is in the map")?);
+        let origin = value_origin(&self.map, index, origin)?;
+        let origin = runtime.recorder.parts(vec![origin])?;
+        Ok(Poll::Ready(Held { value, origin }))
     }
 }
 
@@ -272,8 +296,8 @@ impl Entries {
     }
 
     pub(super) fn step(&mut self, runtime: &mut Runtime) -> ExpressionResult<Poll<Held>> {
-        while 2 * self.next < self.items.items.len() {
-            let key = &self.items.items[2 * self.next];
+        let items = self.items.clone();
+        while let Some((key, value)) = entry(&items, self.next) {
             if !self.paid {
                 if runtime.meter.work(1)?.is_pending() {
                     return Ok(Poll::Pending);
@@ -285,14 +309,15 @@ impl Entries {
             runtime.meter.visit(1)?;
             runtime.meter.allocate(32)?;
             runtime.meter.scratch(8)?;
-            let value = self.items.items[2 * self.next + 1].clone();
-            self.output.push(ExpressionValue::entry(key.clone(), value));
-            let origin = value_origin(&self.map, self.next, origin);
-            self.origins.push(parts(vec![Origin::Computed, origin]));
+            self.output
+                .push(ExpressionValue::entry(key.clone(), value.clone()));
+            let origin = value_origin(&self.map, self.next, origin)?;
+            let origin = runtime.recorder.parts(vec![Origin::Computed, origin])?;
+            self.origins.push(origin);
             self.next += 1;
         }
         runtime.meter.allocate(16)?;
-        let origin = parts(std::mem::take(&mut self.origins));
+        let origin = runtime.recorder.parts(std::mem::take(&mut self.origins))?;
         let value = ExpressionValue::list(std::mem::take(&mut self.output));
         Ok(Poll::Ready(Held { value, origin }))
     }

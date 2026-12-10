@@ -11,7 +11,7 @@ use crate::tree::PTree;
 const OFFSET: i64 = 1 << 30;
 /// A level-0 cell is `2^10` units wide; level `L` cells are `2^(10 + L)`.
 const CELL_SHIFT: u32 = 10;
-const TOP_LEVEL: u32 = 21;
+const TOP_LEVEL: u8 = 21;
 
 /// An axis-aligned box in integer coordinates, corners inclusive.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -27,7 +27,7 @@ impl Aabb {
                 return Err(Error::CoordinateOutOfRange { coordinate });
             }
         }
-        if (0..3).any(|axis| min[axis] > max[axis]) {
+        if zip_axes(min, max, |low, high| low > high).contains(&true) {
             return Err(Error::InvertedBox);
         }
         Ok(Self { min, max })
@@ -42,41 +42,59 @@ impl Aabb {
     }
 
     pub fn intersects(&self, other: &Self) -> bool {
-        (0..3).all(|axis| self.min[axis] <= other.max[axis] && other.min[axis] <= self.max[axis])
+        let below = zip_axes(self.min, other.max, |low, high| low <= high);
+        let above = zip_axes(other.min, self.max, |low, high| low <= high);
+        below.into_iter().chain(above).all(|overlaps| overlaps)
     }
 
     /// The smallest box holding both.
     pub fn union(&self, other: &Self) -> Self {
         Self {
-            min: [0, 1, 2].map(|axis| self.min[axis].min(other.min[axis])),
-            max: [0, 1, 2].map(|axis| self.max[axis].max(other.max[axis])),
+            min: zip_axes(self.min, other.min, i64::min),
+            max: zip_axes(self.max, other.max, i64::max),
         }
     }
 
     /// The coarsest-fit level: the first whose cells are at least as wide as
     /// the box on every axis.
-    fn level(&self) -> u32 {
-        let extent = (0..3)
-            .map(|axis| self.max[axis].abs_diff(self.min[axis]))
+    fn level(&self) -> u8 {
+        let extent = zip_axes(self.max, self.min, i64::abs_diff)
+            .into_iter()
             .max()
             .unwrap_or(0);
         (0..TOP_LEVEL)
-            .find(|level| extent <= 1u64 << (CELL_SHIFT + level))
+            .find(|&level| extent <= 1u64 << (CELL_SHIFT + u32::from(level)))
             .unwrap_or(TOP_LEVEL)
     }
 
     /// The Morton code of the cell holding the minimum corner at `level`.
-    fn cell(&self, level: u32) -> u64 {
-        let shift = CELL_SHIFT + level;
+    fn cell(&self, level: u8) -> u64 {
+        let shift = CELL_SHIFT + u32::from(level);
+        // `new` admitted `-2^30 <= coordinate < 2^30`, so the offset
+        // coordinate is non-negative and reinterpreting it keeps its value.
         let axes = self
             .min
-            .map(|coordinate| ((coordinate + OFFSET) as u64) >> shift);
-        (0..21).fold(0, |code, bit| {
-            code | (0..3).fold(0, |bits, axis| {
-                bits | ((axes[axis] >> bit) & 1) << (3 * bit + axis)
-            })
+            .map(|coordinate| (coordinate + OFFSET).cast_unsigned() >> shift);
+        (0_usize..21).fold(0, |code, bit| {
+            code | axes
+                .iter()
+                .zip(0_usize..)
+                .fold(0, |bits, (axis_cell, axis)| {
+                    bits | ((axis_cell >> bit) & 1) << (3 * bit + axis)
+                })
         })
     }
+}
+
+/// `combine` applied axis by axis to two corners.
+fn zip_axes<T>(left: [i64; 3], right: [i64; 3], combine: impl Fn(i64, i64) -> T) -> [T; 3] {
+    let [left_x, left_y, left_z] = left;
+    let [right_x, right_y, right_z] = right;
+    [
+        combine(left_x, right_x),
+        combine(left_y, right_y),
+        combine(left_z, right_z),
+    ]
 }
 
 /// Where a box sits in the grid: level, then cell, then identity.
@@ -194,7 +212,7 @@ where
     fn key(id: Id, aabb: &Aabb) -> GridKey<Id> {
         let level = aabb.level();
         GridKey {
-            level: level as u8,
+            level,
             cell: aabb.cell(level),
             id,
         }

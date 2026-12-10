@@ -30,7 +30,10 @@ verus_loop_fn! {
     }
     decreases { firsts@.len() - i, }
     step {
-        if firsts[i - 1] >= firsts[i] {
+        // `1 <= i < len` keeps both reads in bounds; a missing one refuses.
+        let previous = firsts.get(i - 1).copied().unwrap_or(u64::MAX);
+        let current = firsts.get(i).copied().unwrap_or(0);
+        if previous >= current {
             return false;
         }
         i += 1;
@@ -51,7 +54,8 @@ verus_loop_fn! {
     init {
         let mut count: usize = 0;
     }
-    while (count + 1 < firsts.len() && (firsts[count + 1] as u128) <= (cutoff as u128) + 1)
+    while (count + 1 < firsts.len()
+        && u128::from(firsts.get(count + 1).copied().unwrap_or(u64::MAX)) <= u128::from(cutoff) + 1)
     invariant {
         count == 0 || count < firsts@.len(),
         forall|i: int| 0 <= i < count ==> (#[trigger] firsts@[i + 1] as int) <= cutoff as int + 1,

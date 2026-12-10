@@ -37,7 +37,7 @@ where
         for (node, slot) in branch.slots.iter().enumerate() {
             for upstream in upstream_nodes(&slot.deps) {
                 assert!(
-                    branch.dependents[upstream].contains(&node),
+                    branch.dependents.of(upstream).any(|reader| reader == node),
                     "node {node} reads {upstream} unindexed"
                 );
                 // The dirty cone is closed under dependents.
@@ -90,7 +90,10 @@ where
         assert!(branch.marks.log_agrees(), "marked log drifted");
         for (upstream, dependents) in branch.dependents.iter().enumerate() {
             for dependent in dependents.iter() {
-                assert!(upstream_nodes(&branch.slots[*dependent].deps).contains(&upstream));
+                assert!(branch
+                    .slots
+                    .get(*dependent)
+                    .is_some_and(|slot| upstream_nodes(&slot.deps).contains(&upstream)));
             }
         }
         let indexed_rows: usize = branch
@@ -109,10 +112,10 @@ where
             (row_reads.len(), range_reads),
             "reverse indexes drifted"
         );
-        assert!(branch
-            .wakes
-            .iter()
-            .all(|(tick, node)| branch.slots[node].wake == Some(tick)));
+        assert!(branch.wakes.iter().all(|(tick, node)| branch
+            .slots
+            .get(node)
+            .is_some_and(|slot| slot.wake == Some(tick))));
         assert!(branch.scratch.undo.is_empty() && !branch.scratch.journaling);
         self.assert_vacated();
         branch
@@ -125,16 +128,15 @@ where
     fn assert_vacated(&self) {
         let branch = &self.branch;
         let mut removed = 0;
-        for node in 0..branch.slots.len() {
+        for (node, slot) in branch.slots.iter().enumerate() {
             if !self.schema.is_removed(node) {
-                assert!(!branch.slots[node].vacated, "live node {node} is vacated");
+                assert!(!slot.vacated, "live node {node} is vacated");
                 assert!(!branch.free.contains(&node), "live node {node} is free");
                 continue;
             }
             removed += 1;
-            let slot = &branch.slots[node];
             assert!(slot.vacated);
-            assert!(slot.deps.is_empty() && branch.dependents[node].is_empty());
+            assert!(slot.deps.is_empty() && branch.dependents.of(node).next().is_none());
             assert!(!branch.marks[node] && !branch.subscribed[node] && slot.wake.is_none());
             assert!(slot.value.is_none() && branch.obligations.get(node).is_none());
             assert!(branch.free.contains(&node) || slot.generation == u32::MAX);

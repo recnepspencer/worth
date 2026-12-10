@@ -40,6 +40,7 @@ use worth_relational::{
 use worth_store::{Error as StoreError, RamDisk, SharedCachePool, StorageBudgetEnvelope};
 use worth_value::{ManualClock, Timestamp, Value};
 
+use super::matrix_run::run_matrix;
 use model::Model;
 
 pub const MATRIX: Matrix = Matrix::new("relational_home_dst", 24, 120);
@@ -86,7 +87,7 @@ const UNSEEN_BRANCH: BranchId = BranchId::new(u64::MAX);
 
 #[test]
 fn relational_home_dst() {
-    MATRIX.run(simulate);
+    run_matrix(&MATRIX, simulate);
 }
 
 /// The step was cut short by the media crashing under it. Besides the
@@ -248,7 +249,10 @@ impl Sim {
     /// A random live branch.
     fn branch(&mut self) -> BranchId {
         let branches: Vec<BranchId> = self.model.branches.keys().copied().collect();
-        *self.rng.pick(&branches)
+        *self
+            .rng
+            .pick(&branches)
+            .expect("a pick from a non-empty pool")
     }
 }
 

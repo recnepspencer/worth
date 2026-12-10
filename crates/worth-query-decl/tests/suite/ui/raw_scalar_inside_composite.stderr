@@ -18,7 +18,7 @@ error[E0277]: `String` is not a declarable field type
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
 note: required by a bound in `FieldDecl::of`
-  --> src/row.rs
+  --> src/row/mod.rs
    |
    |     pub const fn of<T: FieldType>(name: &'static str) -> Self {
    |                        ^^^^^^^^^ required by this bound in `FieldDecl::of`
@@ -43,7 +43,7 @@ error[E0277]: `Vec<u8>` is not a declarable field type
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
 note: required by a bound in `FieldDecl::of`
-  --> src/row.rs
+  --> src/row/mod.rs
    |
    |     pub const fn of<T: FieldType>(name: &'static str) -> Self {
    |                        ^^^^^^^^^ required by this bound in `FieldDecl::of`
@@ -68,7 +68,7 @@ error[E0277]: `String` is not a declarable field type
            and $N others
    = note: required for `SecretField<String>` to implement `FieldType`
 note: required by a bound in `FieldDecl::of`
-  --> src/row.rs
+  --> src/row/mod.rs
    |
    |     pub const fn of<T: FieldType>(name: &'static str) -> Self {
    |                        ^^^^^^^^^ required by this bound in `FieldDecl::of`
@@ -93,7 +93,7 @@ error[E0277]: `String` is not a declarable field type
            and $N others
    = note: required for `BlobField<String>` to implement `FieldType`
 note: required by a bound in `FieldDecl::of`
-  --> src/row.rs
+  --> src/row/mod.rs
    |
    |     pub const fn of<T: FieldType>(name: &'static str) -> Self {
    |                        ^^^^^^^^^ required by this bound in `FieldDecl::of`
@@ -127,7 +127,7 @@ note: required for `Pair<String>` to implement `FieldType`
    = help: consider manually implementing `FieldType` to avoid undesired bounds caused by "imperfect derives"
    = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
 note: required by a bound in `FieldDecl::of`
-  --> src/row.rs
+  --> src/row/mod.rs
    |
    |     pub const fn of<T: FieldType>(name: &'static str) -> Self {
    |                        ^^^^^^^^^ required by this bound in `FieldDecl::of`
@@ -194,7 +194,7 @@ error[E0277]: `String` is not a declarable field type
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
 note: required by a bound in `RowSlots::<'a>::field`
-  --> src/row.rs
+  --> src/row/mod.rs
    |
    |     pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
    |                     ^^^^^^^^^ required by this bound in `RowSlots::<'a>::field`
@@ -220,7 +220,7 @@ error[E0277]: `Vec<u8>` is not a declarable field type
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
 note: required by a bound in `RowSlots::<'a>::field`
-  --> src/row.rs
+  --> src/row/mod.rs
    |
    |     pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
    |                     ^^^^^^^^^ required by this bound in `RowSlots::<'a>::field`
@@ -246,7 +246,7 @@ error[E0277]: `String` is not a declarable field type
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T>::new`
-  --> src/handles.rs
+  --> src/row/field_ref.rs
    |
    | impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
    |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T>::new`
@@ -275,7 +275,7 @@ error[E0277]: `Vec<u8>` is not a declarable field type
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T>::new`
-  --> src/handles.rs
+  --> src/row/field_ref.rs
    |
    | impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
    |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T>::new`
@@ -304,7 +304,7 @@ error[E0277]: `String` is not a declarable field type
            and $N others
    = note: required for `SecretField<String>` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T>::new`
-  --> src/handles.rs
+  --> src/row/field_ref.rs
    |
    | impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
    |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T>::new`
@@ -333,7 +333,7 @@ error[E0277]: `String` is not a declarable field type
            and $N others
    = note: required for `BlobField<String>` to implement `FieldType`
 note: required by a bound in `FieldRef::<R, T>::new`
-  --> src/handles.rs
+  --> src/row/field_ref.rs
    |
    | impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
    |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T>::new`
@@ -371,7 +371,7 @@ note: required for `Pair<String>` to implement `FieldType`
    = help: consider manually implementing `FieldType` to avoid undesired bounds caused by "imperfect derives"
    = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
 note: required by a bound in `FieldRef::<R, T>::new`
-  --> src/handles.rs
+  --> src/row/field_ref.rs
    |
    | impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
    |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T>::new`

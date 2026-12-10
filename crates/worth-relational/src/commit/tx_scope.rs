@@ -5,8 +5,7 @@
 use worth_id::{EntityId, ScopeKey, TableId};
 
 use super::tx::Tx;
-use crate::constraints::{directory_key, locate};
-use crate::rows::DirectoryRow;
+use crate::rows::{directory_key, locate, DirectoryRow};
 use crate::Error;
 
 impl Tx {

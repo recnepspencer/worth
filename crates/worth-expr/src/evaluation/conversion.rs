@@ -12,6 +12,7 @@ use crate::types::IntegerType;
 
 use super::decimal::{normalized, Decimal};
 use super::integer::fit;
+use super::narrowing::{binary64_parts, f64_to_f32, i128_to_f32, i128_to_f64};
 
 /// A numeric value in transit through a cast.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -63,18 +64,18 @@ pub(crate) fn exact_cast(value: Number, target: Target) -> ExpressionResult<Numb
             Number::Integer(fit(integer, Some(coefficient))?)
         }
         (Number::Integer(value), Target::Float64) => {
-            let float = value as f64;
+            let float = i128_to_f64(value);
             exact_integral(float, value)?;
             Number::Float64(float)
         }
         (Number::Integer(value), Target::Float32) => {
-            let float = value as f32;
+            let float = i128_to_f32(value);
             exact_integral(f64::from(float), value)?;
             Number::Float32(float)
         }
         (Number::Float32(value), Target::Float64) => Number::Float64(f64::from(value)),
         (Number::Float64(value), Target::Float32) => {
-            let narrowed = value as f32;
+            let narrowed = f64_to_f32(value);
             if !narrowed.is_finite() {
                 return Err(overflow("the value is outside the Float32 range"));
             }
@@ -95,20 +96,23 @@ pub(crate) fn exact_cast(value: Number, target: Target) -> ExpressionResult<Numb
             Number::Float64(decimal_to_float(decimal, BinaryFormat::BINARY64)?)
         }
         (Number::Decimal(decimal), Target::Float32) => {
-            Number::Float32(decimal_to_float(decimal, BinaryFormat::BINARY32)? as f32)
+            // Exact in binary32, so the narrowing does not round.
+            let exact = decimal_to_float(decimal, BinaryFormat::BINARY32)?;
+            Number::Float32(f64_to_f32(exact))
         }
         _ => unreachable!("admission allows exact casts only between numeric types"),
     })
 }
 
 pub(crate) fn rounded_cast(value: Number, target: Target) -> ExpressionResult<Number> {
-    // `as` from an integer or binary64 rounds to nearest, ties to even.
+    // Integer and binary64 sources round once to nearest, ties to even.
     let (float32, float64) = match (value, target) {
-        (Number::Integer(value), Target::Float32) => (Some(value as f32), None),
-        (Number::Integer(value), Target::Float64) => (None, Some(value as f64)),
-        (Number::Float64(value), Target::Float32) => (Some(value as f32), None),
+        (Number::Integer(value), Target::Float32) => (Some(i128_to_f32(value)), None),
+        (Number::Integer(value), Target::Float64) => (None, Some(i128_to_f64(value))),
+        (Number::Float64(value), Target::Float32) => (Some(f64_to_f32(value)), None),
+        // Rounded into binary32 already, so the narrowing is exact.
         (Number::Decimal(decimal), Target::Float32) => (
-            Some(round_decimal(decimal, BinaryFormat::BINARY32)? as f32),
+            Some(f64_to_f32(round_decimal(decimal, BinaryFormat::BINARY32)?)),
             None,
         ),
         (Number::Decimal(decimal), Target::Float64) => {
@@ -133,10 +137,24 @@ pub(crate) fn bits_to_integer(plane: &[u64], integer: IntegerType) -> Expression
     fit(integer, value)
 }
 
-/// A finite float's value as an integer when it is integral and below 2^127
-/// in magnitude.
+/// A finite float's value as an integer when it is integral and in
+/// `[-2^127, 2^127)`.
 fn float_integral(value: f64) -> Option<i128> {
-    (value.fract() == 0.0 && (-TWO_127..TWO_127).contains(&value)).then_some(value as i128)
+    if value.fract() != 0.0 || !(-TWO_127..TWO_127).contains(&value) {
+        return None;
+    }
+    if value == 0.0 {
+        return Some(0);
+    }
+    // An integral float has a non-negative exponent, and the range check
+    // keeps `mantissa * 2^exponent` at most `2^127`.
+    let (mantissa, exponent) = odd_decompose(value.abs());
+    let magnitude = u128::from(mantissa).checked_shl(u32::try_from(exponent).ok()?)?;
+    if value < 0.0 {
+        0_i128.checked_sub_unsigned(magnitude)
+    } else {
+        i128::try_from(magnitude).ok()
+    }
 }
 
 fn float_to_integer(value: f64, integer: IntegerType) -> ExpressionResult<i128> {
@@ -165,43 +183,41 @@ fn float_to_decimal(value: f64) -> ExpressionResult<Decimal> {
     }
     let (mantissa, exponent) = odd_decompose(value.abs());
     let magnitude = if exponent >= 0 {
-        let exponent = exponent as u32;
+        let exponent = exponent.unsigned_abs();
         if 64 - mantissa.leading_zeros() + exponent > 127 {
             return Err(overflow("the float exceeds 38 decimal digits"));
         }
         (u128::from(mantissa) << exponent, 0)
     } else {
         let scale = exponent.unsigned_abs();
-        if scale > 18 {
+        let Some(places) = u8::try_from(scale).ok().filter(|places| *places <= 18) else {
             return Err(domain("the float needs more than 18 decimal places"));
-        }
+        };
         // An odd mantissa times a power of five is odd: already normalized.
-        (u128::from(mantissa) * 5_u128.pow(scale), scale as u8)
+        (u128::from(mantissa) * 5_u128.pow(scale), places)
     };
+    let too_wide = || overflow("the float exceeds 38 decimal digits");
     if magnitude.0 >= COEFFICIENT_LIMIT {
-        return Err(overflow("the float exceeds 38 decimal digits"));
+        return Err(too_wide());
     }
-    let coefficient = magnitude.0 as i128;
+    let coefficient = i128::try_from(magnitude.0).map_err(|_| too_wide())?;
     let coefficient = if value < 0.0 {
         -coefficient
     } else {
         coefficient
     };
-    Ok(normalized(coefficient, magnitude.1).expect("coefficient and scale are in range"))
+    // Below the coefficient limit with at most 18 places, `normalized`
+    // accepts the pair.
+    normalized(coefficient, magnitude.1).ok_or_else(too_wide)
 }
 
 /// `value = mantissa * 2^exponent` with an odd mantissa, for a positive finite
 /// float, subnormals included.
 pub(crate) fn odd_decompose(value: f64) -> (u64, i32) {
-    let bits = value.to_bits();
-    let biased = ((bits >> 52) & 0x7ff) as i32;
-    let fraction = bits & ((1 << 52) - 1);
-    let (mantissa, exponent) = match biased {
-        0 => (fraction, -1074),
-        _ => (fraction | (1 << 52), biased - 1075),
-    };
+    let (mantissa, exponent) = binary64_parts(value);
     let zeros = mantissa.trailing_zeros();
-    (mantissa >> zeros, exponent + zeros as i32)
+    // At most 63 zeros on an exponent in `-1074..=971`: never saturates.
+    (mantissa >> zeros, exponent.saturating_add_unsigned(zeros))
 }
 
 /// `coefficient * 10^-scale` exactly in `format`, or a domain denial.
@@ -217,7 +233,7 @@ fn decimal_to_float((coefficient, scale): Decimal, format: BinaryFormat) -> Expr
     let mut left = Natural::from_u128(u128::from(mantissa)).mul(&power);
     let mut right = Natural::from_u128(coefficient.unsigned_abs());
     if exponent >= 0 {
-        left = left.shl(exponent as u64);
+        left = left.shl(u64::from(exponent.unsigned_abs()));
     } else {
         right = right.shl(u64::from(exponent.unsigned_abs()));
     }

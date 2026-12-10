@@ -33,9 +33,14 @@ impl Timestamp {
     /// The UTC civil date containing this instant.
     pub fn utc_date(self) -> CivilDate {
         let days = self.micros_since_unix_epoch.div_euclid(MICROS_PER_DAY);
-        // |i64::MAX / MICROS_PER_DAY| < i32::MAX, so the day always fits.
+        // |i64::MAX / MICROS_PER_DAY| < i32::MAX, so the day always fits and
+        // the saturating fallback is never taken.
         CivilDate {
-            days_from_unix_epoch: days as i32,
+            days_from_unix_epoch: i32::try_from(days).unwrap_or(if days < 0 {
+                i32::MIN
+            } else {
+                i32::MAX
+            }),
         }
     }
 }
@@ -120,7 +125,13 @@ impl CivilDate {
         let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
         let month = (month_from_march + 2) % 12 + 1;
         let year = year_of_era + era * 400 + i64::from(month <= 2);
-        (year as i32, month as u8, day as u8)
+        // An `i32` day count spans |year| < 5.9 million, and the March-based
+        // arithmetic yields months 1..=12 and days 1..=31, so no fallback is taken.
+        (
+            i32::try_from(year).unwrap_or(i32::MAX),
+            u8::try_from(month).unwrap_or(12),
+            u8::try_from(day).unwrap_or(31),
+        )
     }
 }
 

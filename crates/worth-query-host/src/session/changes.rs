@@ -39,7 +39,8 @@ pub(crate) fn aspect_bit(layout: &EntityLayout, aspect: SchemaAspectId) -> Optio
     if aspect == layout.row {
         return Some(0);
     }
-    (layout.sides.iter().position(|(_, side)| *side == aspect)).map(|index| 1 + index as u32)
+    (layout.sides.iter().position(|(_, side)| *side == aspect))
+        .and_then(|index| u32::try_from(index + 1).ok())
 }
 
 /// The program rows `view` shows changed since `from`, in entity order;

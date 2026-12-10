@@ -10,9 +10,10 @@ use worth_id::{EntityId, Stamp};
 use worth_signal::{AspectMask, Batch, NodeId, RowChange as Change};
 
 use super::fault::signal;
-use super::state::{DerivedState, Target};
-use crate::rows::{phase_stamp, RowChange, RowSpace, Scope, SystemCluster, AUTHORED};
-use crate::rows::{RowKey, RESERVED_CLUSTERS};
+use super::state::{decl_numbers, DerivedState, Target};
+use crate::rows::{
+    phase_stamp, RowChange, RowKey, RowSpace, Scope, SystemCluster, AUTHORED, RESERVED_CLUSTERS,
+};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -132,7 +133,7 @@ fn target_changes(
                 (None, Some(_)) => created.push(entity),
                 (Some(_), None) => {
                     found.remove.extend(
-                        (0..decls.len() as u32).filter_map(|decl| state.node_of((decl, entity))),
+                        decl_numbers(decls).filter_map(|(decl, _)| state.node_of((decl, entity))),
                     );
                     deleted.insert(entity);
                 }
@@ -144,8 +145,8 @@ fn target_changes(
         {
             // An output written by anyone but its producer is recomputed:
             // a fresh node replaces the one whose output no longer matches.
-            for (decl, derived) in decls.iter().enumerate() {
-                let target = (decl as u32, key.entity());
+            for (decl, derived) in decl_numbers(decls) {
+                let target = (decl, key.entity());
                 if derived.output == key.aspect()
                     && let Some(node) = state.node_of(target)
                 {
@@ -175,9 +176,9 @@ pub(super) fn declare_for(
     entity: EntityId,
     declare: &mut Vec<Target>,
 ) -> Result<(), Error> {
-    for (decl, derived) in schema.derived().iter().enumerate() {
+    for (decl, derived) in decl_numbers(schema.derived()) {
         if schema.derived_table(derived)? == entity.table() {
-            declare.push((decl as u32, entity));
+            declare.push((decl, entity));
         }
     }
     Ok(())

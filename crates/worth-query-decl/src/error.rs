@@ -59,18 +59,13 @@ impl Error {
 impl Error {
     /// Names the field of a kind mismatch raised before the field was known.
     pub(crate) fn for_field(self, name: &str) -> Self {
-        match self {
-            Self::FieldKind {
-                field,
-                expected,
-                found,
-            } if field.is_empty() => Self::FieldKind {
-                field: name.to_owned(),
-                expected,
-                found,
-            },
-            other => other,
+        let mut named = self;
+        if let Self::FieldKind { field, .. } = &mut named
+            && field.is_empty()
+        {
+            name.clone_into(field);
         }
+        named
     }
 }
 

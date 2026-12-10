@@ -12,8 +12,11 @@ use crate::error::{Detail, Error, ExpressionResult, Occurrence};
 use crate::program::{Op, ProgramNode};
 use crate::syntax::BinaryOp;
 
+use crate::width::u32_to_usize;
+
 use super::compile::{Compiled, Routine};
 use super::comprehension::Iteration;
+use super::invariant::Established;
 use super::jobs::Job;
 use super::meter::EvaluationMeter;
 use super::paths::{ExpressionReadKind, Origin, Recorder};
@@ -93,7 +96,7 @@ impl Frame {
 /// One installed function call in progress.
 #[derive(Debug)]
 pub(super) struct Activation {
-    pub(super) routine: u32,
+    pub(super) routine: usize,
     pub(super) arguments: Box<[Held]>,
     /// The calling node in the caller's routine.
     pub(super) site: u32,
@@ -104,7 +107,7 @@ pub(super) enum Applied {
     Ready(Held),
     Job(Job),
     Call {
-        routine: u32,
+        routine: usize,
         arguments: Box<[Held]>,
     },
 }
@@ -125,9 +128,9 @@ impl Machine {
         compiled: Arc<Compiled>,
         operands: Box<[Option<ExpressionValue>]>,
         meter: EvaluationMeter,
-    ) -> Self {
-        let root = compiled.routines[0].root();
-        Self {
+    ) -> ExpressionResult<Self> {
+        let root = compiled.expression.root()?;
+        Ok(Self {
             compiled,
             operands,
             frames: vec![Frame::Eval(root)],
@@ -138,7 +141,7 @@ impl Machine {
                 meter,
                 recorder: Recorder::default(),
             },
-        }
+        })
     }
 
     /// Runs one slice of at most `quantum` units: the result when evaluation
@@ -151,7 +154,7 @@ impl Machine {
                 Ok(step) if step.is_pending() => return Poll::Pending,
                 Ok(_) => {}
                 Err(denial) => {
-                    let occurrence = node.map(|node| self.occurrence(node));
+                    let occurrence = node.and_then(|node| self.occurrence(node));
                     return Poll::Ready(Err(match occurrence {
                         Some(occurrence) => denial.with_occurrence(occurrence),
                         None => denial,
@@ -163,32 +166,33 @@ impl Machine {
     }
 
     fn finish(&mut self) -> ExpressionResult<ExpressionValue> {
-        let result = self
-            .values
-            .pop()
-            .expect("a complete program leaves its result");
+        let result = self.pop()?;
         self.runtime.consume(&result)?;
         self.runtime.meter.output(result.value.logical_bytes())?;
         Ok(result.value)
     }
 
     /// Where a denial at `node` of the current routine occurred: inside an
-    /// installed function, the outermost call site in the expression.
-    fn occurrence(&self, node: u32) -> Occurrence {
+    /// installed function, the outermost call site in the expression. A
+    /// node outside the plan has no occurrence to report.
+    fn occurrence(&self, node: u32) -> Option<Occurrence> {
         let node = self.activations.first().map_or(node, |call| call.site);
-        let origin = self.compiled.routines[0].program.nodes()[node as usize].origin;
-        origin
-            .span()
-            .map_or(Occurrence::Node(origin.syntax_node()), Occurrence::Source)
+        let origin = self.compiled.expression.node(node).ok()?.origin;
+        Some(
+            origin
+                .span()
+                .map_or(Occurrence::Node(origin.syntax_node()), Occurrence::Source),
+        )
     }
 
-    pub(super) fn routine(&self) -> &Routine {
+    /// The routine the innermost activation runs.
+    pub(super) fn routine(&self) -> ExpressionResult<&Routine> {
         let index = self.activations.last().map_or(0, |call| call.routine);
-        &self.compiled.routines[index as usize]
+        self.compiled.routine(index)
     }
 
-    pub(super) fn node(&self, node: u32) -> &ProgramNode {
-        &self.routine().program.nodes()[node as usize]
+    pub(super) fn node(&self, node: u32) -> ExpressionResult<&ProgramNode> {
+        self.routine()?.node(node)
     }
 
     fn execute(&mut self, frame: Frame) -> ExpressionResult<Poll<()>> {
@@ -197,21 +201,25 @@ impl Machine {
             Frame::Apply(node) => self.apply_node(node),
             Frame::Lazy(node) => self.lazy(node),
             Frame::Choose(node) => {
-                let condition = self.pop();
+                let condition = self.pop()?;
                 self.runtime.consume(&condition)?;
-                let chosen = if condition.value.as_bool() == Some(true) {
-                    1
-                } else {
-                    2
+                let &[_, when_true, when_false] = &*self.node(node)?.children else {
+                    return Err(Error::invariant("conditionals have three children"));
                 };
-                let branch = self.node(node).children[chosen];
+                let branch = if condition.value.as_bool() == Some(true) {
+                    when_true
+                } else {
+                    when_false
+                };
                 self.frames.push(Frame::Eval(branch));
                 Ok(Poll::Ready(()))
             }
             Frame::Bind(node) => {
-                let value = self.pop();
+                let value = self.pop()?;
                 self.locals.push(value);
-                let body = self.node(node).children[1];
+                let &[_, body] = &*self.node(node)?.children else {
+                    return Err(Error::invariant("let has a value and a body"));
+                };
                 self.frames.extend([Frame::Unbind, Frame::Eval(body)]);
                 Ok(Poll::Ready(()))
             }
@@ -237,10 +245,10 @@ impl Machine {
         }
     }
 
-    pub(super) fn pop(&mut self) -> Held {
+    pub(super) fn pop(&mut self) -> ExpressionResult<Held> {
         self.values
             .pop()
-            .expect("evaluated operands precede their use")
+            .established("evaluated operands precede their use")
     }
 
     fn eval(&mut self, node: u32) -> ExpressionResult<Poll<()>> {
@@ -250,13 +258,18 @@ impl Machine {
         }
         let compiled = self.compiled.clone();
         let index = self.activations.last().map_or(0, |call| call.routine);
-        let routine = &compiled.routines[index as usize];
-        let program_node = &routine.program.nodes()[node as usize];
+        let routine = compiled.routine(index)?;
+        let program_node = routine.node(node)?;
         let children = &program_node.children;
+        let first = || {
+            children
+                .first()
+                .copied()
+                .established("this node has a first child")
+        };
         match &program_node.op {
             Op::Literal(_) => {
-                let value = routine.literals[node as usize].clone();
-                let value = value.expect("literal nodes are converted at compile");
+                let value = routine.literal(node)?.clone();
                 self.values.push(Held::computed(value));
             }
             Op::Operand(slot) => {
@@ -265,25 +278,33 @@ impl Machine {
                 self.values.push(held);
             }
             Op::Local(index) => {
-                let held = self.locals[self.locals.len() - 1 - *index as usize].clone();
+                let held = self.locals.iter().rev().nth(u32_to_usize(*index));
+                let held = held.cloned().established("locals bind every index")?;
                 self.runtime.meter.read();
                 self.values.push(held);
             }
             Op::Conditional => self
                 .frames
-                .extend([Frame::Choose(node), Frame::Eval(children[0])]),
+                .extend([Frame::Choose(node), Frame::Eval(first()?)]),
             Op::Binary(BinaryOp::And | BinaryOp::Or | BinaryOp::Coalesce) => {
                 self.frames
-                    .extend([Frame::Lazy(node), Frame::Eval(children[0])]);
+                    .extend([Frame::Lazy(node), Frame::Eval(first()?)]);
             }
             Op::Let => self
                 .frames
-                .extend([Frame::Bind(node), Frame::Eval(children[0])]),
+                .extend([Frame::Bind(node), Frame::Eval(first()?)]),
             Op::Comprehension(_) => {
                 self.frames
-                    .extend([Frame::Loop(node, None), Frame::Eval(children[0])]);
+                    .extend([Frame::Loop(node, None), Frame::Eval(first()?)]);
             }
-            _ => {
+            Op::Field(_)
+            | Op::Unary(_)
+            | Op::Binary(_)
+            | Op::Builtin(_)
+            | Op::Call(_)
+            | Op::List
+            | Op::Map
+            | Op::Record => {
                 self.frames.push(Frame::Apply(node));
                 self.frames
                     .extend(children.iter().rev().map(|child| Frame::Eval(*child)));
@@ -294,12 +315,19 @@ impl Machine {
 
     /// Operand `slot`: a root operand path, or a function argument.
     fn operand(&mut self, slot: u32) -> ExpressionResult<Held> {
+        let position = u32_to_usize(slot);
         if let Some(call) = self.activations.last() {
-            return Ok(call.arguments[slot as usize].clone());
+            let argument = call.arguments.get(position);
+            return argument.cloned().established("calls bind every parameter");
         }
-        let Some(value) = self.operands[slot as usize].clone() else {
-            let name = self.compiled.slots[slot as usize].0.to_string();
-            return Err(Error::new(Detail::MissingOperand(name)));
+        let bound = self.operands.get(position);
+        let Some(value) = bound.established("operand slots index the inputs")?.clone() else {
+            let (name, _) = self
+                .compiled
+                .slots
+                .get(position)
+                .established("operand slots index the plan's slots")?;
+            return Err(Error::new(Detail::MissingOperand(name.to_string())));
         };
         let path = self
             .runtime
@@ -312,19 +340,21 @@ impl Machine {
     }
 
     fn apply_node(&mut self, node: u32) -> ExpressionResult<Poll<()>> {
-        let extra = self.routine().costs[node as usize];
+        let extra = self.routine()?.cost(node)?;
         if extra > 0 && self.runtime.meter.work(extra)?.is_pending() {
             self.frames.push(Frame::Apply(node));
             return Ok(Poll::Pending);
         }
-        let arity = self.node(node).children.len();
-        let arguments = self.values.split_off(self.values.len() - arity);
+        let arity = self.node(node)?.children.len();
+        let start = self.values.len().checked_sub(arity);
+        let start = start.established("a node's children are evaluated before it")?;
+        let arguments = self.values.split_off(start);
         match self.apply(node, arguments)? {
             Applied::Ready(held) => self.values.push(held),
             Applied::Job(job) => self.frames.push(Frame::Job(node, Box::new(job))),
             Applied::Call { routine, arguments } => {
                 self.runtime.meter.call();
-                let root = self.compiled.routines[routine as usize].root();
+                let root = self.compiled.routine(routine)?.root()?;
                 self.activations.push(Activation {
                     routine,
                     arguments,
@@ -332,44 +362,6 @@ impl Machine {
                 });
                 self.frames.extend([Frame::Return, Frame::Eval(root)]);
             }
-        }
-        Ok(Poll::Ready(()))
-    }
-
-    /// `&&` and `||` decide on a consumed left operand; `??` reads only its
-    /// left operand's presence. A deciding right operand is the result.
-    fn lazy(&mut self, node: u32) -> ExpressionResult<Poll<()>> {
-        let left = self.pop();
-        let program_node = self.node(node);
-        let right = program_node.children[1];
-        let Op::Binary(op) = program_node.op else {
-            unreachable!("lazy frames belong to lazy operators");
-        };
-        let optional_result = program_node.ty == self.node(program_node.children[0]).ty;
-        if op == BinaryOp::Coalesce {
-            self.runtime.read(&left, ExpressionReadKind::Presence)?;
-            match left.value.as_option() {
-                Some(Some(inner)) if !optional_result => {
-                    let origin = match &left.origin {
-                        Origin::Parts(parts) => parts[0].clone(),
-                        origin => origin.clone(),
-                    };
-                    self.values.push(Held {
-                        value: inner.clone(),
-                        origin,
-                    });
-                }
-                Some(Some(_)) => self.values.push(left),
-                _ => self.frames.push(Frame::Eval(right)),
-            }
-            return Ok(Poll::Ready(()));
-        }
-        self.runtime.consume(&left)?;
-        let decided = left.value.as_bool() == Some(op == BinaryOp::Or);
-        if decided {
-            self.values.push(Held::computed(left.value));
-        } else {
-            self.frames.push(Frame::Eval(right));
         }
         Ok(Poll::Ready(()))
     }

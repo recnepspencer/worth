@@ -5,8 +5,12 @@ use std::fmt;
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
 use worth_value::PersistentNameId;
 
-use crate::home::HolderCensus;
+use crate::lifecycle::HolderCensus;
 use crate::naming::NameHolder;
+use prose::{conflict_cause, law_name, Census, Holder, Name};
+
+mod prose;
+mod spec;
 
 /// Which native graph law a write broke.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -196,23 +200,23 @@ impl fmt::Display for Error {
             Self::Signal(e) => write!(f, "signal: {e}"),
             Self::Authz(e) => write!(f, "authorization: {e}"),
             Self::Store(e) => write!(f, "store: {e}"),
-            Self::UnknownBranch(b) => write!(f, "branch {} does not exist; list branches with Home::branches", b.get()),
+            Self::UnknownBranch(b) => write!(f, "branch {} does not exist; list the home's branches and name one of them", b.get()),
             Self::UnknownCommit(c) => write!(f, "commit {c} is not retained by this home"),
-            Self::UnknownTable(t) => write!(f, "table {} is not declared; add it with SchemaBuilder::table", t.get()),
-            Self::UnknownAspect(a) => write!(f, "aspect {} is not declared; add it with SchemaBuilder::aspect", a.get()),
-            Self::UnknownRelation(r) => write!(f, "relation {r} is not declared; add it with SchemaBuilder::relation"),
+            Self::UnknownTable(t) => write!(f, "table {} is not declared in the schema; declare it before writing to it", t.get()),
+            Self::UnknownAspect(a) => write!(f, "aspect {} is not declared in the schema; declare it on its table first", a.get()),
+            Self::UnknownRelation(r) => write!(f, "relation {r} is not declared in the schema; declare it between its tables first"),
             Self::UnknownEntity(e) => write!(f, "entity {e} does not exist on this branch head"),
-            Self::UnknownAction(a) => write!(f, "action {a} is not registered; register it with Home::register_action"),
+            Self::UnknownAction(a) => write!(f, "action {a} is not registered with this home; register it before running it"),
             Self::UnknownEffect(e) => write!(f, "effect {e} is not in the home effect ledger"),
             Self::WrongTable { expected, found } => write!(f, "expected an entity of table {} but got table {}", expected.get(), found.get()),
             Self::Shape { aspect, expected, found } => write!(f, "aspect {} has {expected} fields but {found} were written", aspect.get()),
             Self::ReservedCluster(c) => write!(f, "cluster {c} is reserved; application clusters lie below {}", crate::rows::RESERVED_CLUSTERS),
             Self::Schema(what) => write!(f, "schema: {what}"),
-            Self::Law { law, entity } => write!(f, "{law:?} law refused the write at {entity}; read the relation's declared laws"),
+            Self::Law { law, entity } => write!(f, "the {} law refused the write at {entity}; read the relation's declared laws", law_name(*law)),
             Self::OneOf { entity } => write!(f, "{entity} would hold two aspects of one exclusive group; delete the other first"),
             Self::Invariant { name, entity } => write!(f, "invariant `{name}` refused {entity}"),
             Self::StillReferencedByBranches { record, branches } => write!(f, "{record} is still referenced from {branches} branch heads; remove those references first"),
-            Self::Conflict(reason) => write!(f, "commit conflict ({reason:?}); re-run the action against the current head"),
+            Self::Conflict(reason) => write!(f, "commit conflict: {}; re-run the action against the current head", conflict_cause(*reason)),
             Self::HeadMoved { branch } => write!(f, "branch {} moved since the head token was taken; re-read it", branch.get()),
             Self::TagMoved => f.write_str("the tag frontier moved; re-read it and retry the compare-and-set"),
             Self::NothingToUndo => f.write_str("the branch is at its root; there is nothing to undo"),
@@ -229,17 +233,17 @@ impl fmt::Display for Error {
             Self::MergePlanChanged => f.write_str("the merge plan no longer matches the previewed digest; preview again"),
             Self::Stage { stage, cause } => write!(f, "batch stage {stage} refused: {cause}"),
             Self::Naming(why) => write!(f, "naming: {why}"),
-            Self::DuplicateBirth { identity, first, second } => write!(f, "name {identity:?} is still live on {first:?}; {second:?} cannot be born with it, so retire it first or give a distinct discriminator"),
-            Self::LineagePostureMismatch { identity } => write!(f, "the posture declared for name {identity:?} does not match what the commit did to its holders"),
-            Self::InvalidMergeKeeper { keeper } => write!(f, "merge keeper {keeper:?} is not one of the merged names"),
-            Self::UnknownName(name) => write!(f, "name {name:?} was never born on this branch"),
+            Self::DuplicateBirth { identity, first, second } => write!(f, "name {} is still live on {}; {} cannot be born with it, so retire it first or give a distinct discriminator", Name(*identity), Holder(**first), Holder(**second)),
+            Self::LineagePostureMismatch { identity } => write!(f, "the posture declared for name {} does not match what the commit did to its holders", Name(*identity)),
+            Self::InvalidMergeKeeper { keeper } => write!(f, "merge keeper {} is not one of the merged names", Name(*keeper)),
+            Self::UnknownName(name) => write!(f, "name {} was never born on this branch", Name(*name)),
             Self::DanglingReference { entity, what } => write!(f, "referential integrity refused the commit: it would leave {what} at {entity}"),
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
             Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
-            Self::ExpectationFailed { entity } => write!(f, "a precondition on {entity:?} no longer holds; re-read and retry"),
+            Self::ExpectationFailed { entity } => write!(f, "a precondition on {entity} no longer holds; re-read and retry"),
             Self::EffectPosture { branch } => write!(f, "branch {} cannot declare effects: it is memory-only or an open gesture; adopt it first", branch.get()),
             Self::HomeClosed => f.write_str("the home is closing; it admits no new session, snapshot, gesture, subscription, lease or commit"),
-            Self::HoldersRemain(census) => write!(f, "the home still has live holders ({census:?}); drop them, then close again"),
+            Self::HoldersRemain(census) => write!(f, "the home still has live holders ({}); drop them, then close again", Census(*census)),
             Self::Poisoned => f.write_str("the home writer panicked; reopen the home"),
         }
     }
@@ -252,10 +256,10 @@ impl Error {
     /// a cancelled, timed-out or over-budget derived settlement is a stop,
     /// never [`Error::Producer`].
     pub fn stop(&self) -> Option<worth_exec::ExecutionStop> {
-        match self {
-            Self::Exec(error) => Some(error.stop()),
-            _ => None,
-        }
+        let Self::Exec(error) = self else {
+            return None;
+        };
+        Some(error.stop())
     }
 }
 

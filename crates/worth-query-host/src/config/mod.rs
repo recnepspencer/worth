@@ -33,6 +33,10 @@ pub struct HomeConfig {
 }
 
 const MIB: u64 = 1 << 20;
+const LIVE_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(255);
+const DESKTOP_WORKERS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1);
+const SERVER_WORKERS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(7);
+const SERVER_LIVE_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1023);
 
 impl HomeConfig {
     /// A home reading time only from `clock`: serial work and the default
@@ -46,7 +50,7 @@ impl HomeConfig {
             workers: ExecutionRequestPolicy::Serial,
             budget: StorageBudgetEnvelope::default(),
             cache_pool: None,
-            live_capacity: NonZeroUsize::new(256).expect("non-zero"),
+            live_capacity: LIVE_CAPACITY,
             change_bytes: MIB,
             recent_steps: 256,
             fresh_auth: None,
@@ -59,23 +63,22 @@ impl HomeConfig {
     /// One user's desktop document home: the OS clock, two workers and a
     /// 64 MiB page cache that fills lazily up to its ceiling.
     pub fn desktop_default(home: HomeId) -> Self {
-        Self::new(home, Arc::new(SystemClock::new())).workers(ExecutionRequestPolicy::Automatic(
-            NonZeroUsize::new(2).expect("non-zero"),
-        ))
+        Self::new(home, Arc::new(SystemClock::new()))
+            .workers(ExecutionRequestPolicy::Automatic(DESKTOP_WORKERS))
     }
 
     /// A multi-tenant server home: the OS clock, eight workers, a 512 MiB
     /// page cache that fills lazily up to its ceiling, and `cursor_secret`
     /// authenticating every pagination cursor the home issues.
     pub fn server_default(home: HomeId, cursor_secret: [u8; 32]) -> Self {
+        // The envelope is consistent (the cache holds a page per shard, and
+        // pinned plus dirty fit in it), so the default is never taken.
         let budget = StorageBudgetEnvelope::new(512 * MIB, 64 * MIB, 128 * MIB, 32 * MIB)
-            .expect("the server envelope is internally consistent");
+            .unwrap_or_default();
         Self::new(home, Arc::new(SystemClock::new()))
-            .workers(ExecutionRequestPolicy::Automatic(
-                NonZeroUsize::new(8).expect("non-zero"),
-            ))
+            .workers(ExecutionRequestPolicy::Automatic(SERVER_WORKERS))
             .storage_budget(budget)
-            .live_capacity(NonZeroUsize::new(1024).expect("non-zero"))
+            .live_capacity(SERVER_LIVE_CAPACITY)
             .cursor_key(cursor_secret)
     }
 

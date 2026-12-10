@@ -7,110 +7,25 @@
 //! depends on what it inspected. Reads merge per path to the strongest kind.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::error::ExpressionResult;
 use crate::types::ExpressionType;
+use crate::width::u32_to_usize;
 
+use super::invariant::Established;
 use super::meter::EvaluationMeter;
-use super::value::{key_order, ExpressionValue, Repr};
+use super::value::{key_order, ExpressionValue};
+
+mod reads;
+
+pub use reads::{ExpressionConsumption, ExpressionPathStep, ExpressionRead, ExpressionReadKind};
 
 pub(super) type PathId = u32;
 
 /// Bytes retained per recorded path node, before any map key it names.
 const PATH_NODE_BYTES: u64 = 16;
-
-/// What an evaluation learned about one operand path.
-///
-/// Kinds are ordered by strength; a stronger read covers a weaker one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ExpressionReadKind {
-    /// Whether an optional value, or a map key, is present.
-    Presence,
-    /// The membership and order of a list's first `n` elements, which
-    /// exist: a short-circuited scan examined only that prefix.
-    Prefix(u64),
-    /// The complete membership and order of a list or a map's key set.
-    Length,
-    /// The whole value.
-    Value,
-}
-
-/// One step below an operand.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum ExpressionPathStep {
-    /// A record field, by index in schema order.
-    Field(u32),
-    /// A list element, by position.
-    Element(u64),
-    /// A map entry, by key.
-    Key(ExpressionValue),
-}
-
-impl ExpressionPathStep {
-    fn rank(&self) -> u8 {
-        match self {
-            Self::Field(_) => 0,
-            Self::Element(_) => 1,
-            Self::Key(_) => 2,
-        }
-    }
-}
-
-impl Ord for ExpressionPathStep {
-    fn cmp(&self, other: &Self) -> Ordering {
-        match (self, other) {
-            (Self::Field(a), Self::Field(b)) => a.cmp(b),
-            (Self::Element(a), Self::Element(b)) => a.cmp(b),
-            (Self::Key(a), Self::Key(b)) => key_order(a, b),
-            _ => self.rank().cmp(&other.rank()),
-        }
-    }
-}
-
-impl PartialOrd for ExpressionPathStep {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-/// One consumed operand path and the strongest kind of read it received.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ExpressionRead {
-    operand: Box<str>,
-    path: Box<[ExpressionPathStep]>,
-    kind: ExpressionReadKind,
-}
-
-impl ExpressionRead {
-    pub fn operand(&self) -> &str {
-        &self.operand
-    }
-
-    pub fn path(&self) -> &[ExpressionPathStep] {
-        &self.path
-    }
-
-    pub fn kind(&self) -> ExpressionReadKind {
-        self.kind
-    }
-}
-
-/// What one evaluation actually read, sorted by operand then path.
-///
-/// Descriptive evidence of the reads, not an owner receipt: owners decide
-/// what it proves about their snapshots.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ExpressionConsumption {
-    reads: Box<[ExpressionRead]>,
-}
-
-impl ExpressionConsumption {
-    pub fn reads(&self) -> &[ExpressionRead] {
-        &self.reads
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Step {
@@ -156,15 +71,34 @@ pub(super) enum Origin {
     Path(PathId),
     /// A constructor's parts, in the value's item order: list and record
     /// literals, `some`, comprehension results, and map entries.
-    Parts(Arc<[Origin]>),
+    Parts(Arc<Parts>),
 }
 
 impl Origin {
     pub(super) fn path(&self) -> Option<PathId> {
         match self {
             Self::Path(path) => Some(*path),
-            _ => None,
+            Self::Computed | Self::Parts(_) => None,
         }
+    }
+}
+
+/// One constructed value's part origins, named by the id its recorder gave
+/// it at construction. Clones of the value share the id, so consuming any
+/// of them consumes the parts once.
+#[derive(Debug)]
+pub(super) struct Parts {
+    id: u64,
+    origins: Box<[Origin]>,
+}
+
+impl Parts {
+    /// The origin of item `index`; a parts list holds one per item.
+    pub(super) fn part(&self, index: usize) -> ExpressionResult<Origin> {
+        self.origins
+            .get(index)
+            .cloned()
+            .established("a parts list holds one origin per item")
     }
 }
 
@@ -173,9 +107,10 @@ pub(super) struct Recorder {
     nodes: Vec<(Option<PathId>, Step)>,
     index: BTreeMap<(Option<PathId>, Step), PathId>,
     kinds: Vec<Option<ExpressionReadKind>>,
-    /// Consumed parts lists by address, kept alive so no address is reused
-    /// while recorded. Only membership is ever asked, never iteration order.
-    consumed: BTreeMap<usize, Arc<[Origin]>>,
+    /// The id the next constructed parts list receives.
+    next_parts: u64,
+    /// Ids of the parts lists already consumed.
+    consumed: BTreeSet<u64>,
 }
 
 impl std::fmt::Debug for Recorder {
@@ -200,10 +135,14 @@ impl Recorder {
         }
         let named = match &key.1 {
             Step::Key(value) => value.logical_bytes(),
-            _ => 0,
+            Step::Operand(_) | Step::Field(_) | Step::Element(_) => 0,
         };
         meter.retain(PATH_NODE_BYTES.saturating_add(named))?;
-        let path = self.nodes.len() as PathId;
+        // Each node retains 16 charged bytes, so the retained-bytes ceiling
+        // bounds the path count far below `u32::MAX`.
+        let path = PathId::try_from(self.nodes.len())
+            .ok()
+            .established("recorded paths fit a u32 id")?;
         self.nodes.push(key.clone());
         self.kinds.push(None);
         self.index.insert(key, path);
@@ -247,6 +186,27 @@ impl Recorder {
         self.intern(Some(parent), Step::Key(key), meter)
     }
 
+    /// The origin of a constructed value; parts that are all computed need
+    /// no tracking.
+    pub(super) fn parts(&mut self, origins: Vec<Origin>) -> ExpressionResult<Origin> {
+        if origins
+            .iter()
+            .all(|origin| matches!(origin, Origin::Computed))
+        {
+            return Ok(Origin::Computed);
+        }
+        let id = self.next_parts;
+        // Every construction is a charged step, so the work ceiling bounds
+        // the count below `u64::MAX`.
+        self.next_parts = id
+            .checked_add(1)
+            .established("parts ids stay below u64::MAX")?;
+        Ok(Origin::Parts(Arc::new(Parts {
+            id,
+            origins: origins.into_boxed_slice(),
+        })))
+    }
+
     /// Records a read of `kind` at `path`, charging the input it inspected.
     pub(super) fn read(
         &mut self,
@@ -255,13 +215,18 @@ impl Recorder {
         value: &ExpressionValue,
         meter: &mut EvaluationMeter,
     ) -> ExpressionResult<()> {
-        let slot = &mut self.kinds[path as usize];
+        let slot = self
+            .kinds
+            .get_mut(u32_to_usize(path))
+            .established("read paths are interned")?;
         if *slot >= Some(kind) {
             return Ok(());
         }
         let bytes = match kind {
             ExpressionReadKind::Value => value.logical_bytes(),
-            _ => 8,
+            ExpressionReadKind::Presence
+            | ExpressionReadKind::Prefix(_)
+            | ExpressionReadKind::Length => 8,
         };
         meter.input(bytes)?;
         *slot = Some(kind);
@@ -297,16 +262,14 @@ impl Recorder {
                 Origin::Computed => {}
                 Origin::Path(path) => self.read(path, ExpressionReadKind::Value, &value, meter)?,
                 Origin::Parts(parts) => {
-                    let address = Arc::as_ptr(&parts).cast::<()>() as usize;
-                    if self.consumed.insert(address, parts.clone()).is_some() {
+                    if !self.consumed.insert(parts.id) {
                         continue;
                     }
                     meter.retain(8)?;
-                    let items: &[ExpressionValue] = match &value.0 {
-                        Repr::Some(inner) => std::slice::from_ref(&**inner),
-                        _ => value.items().unwrap_or_default(),
-                    };
-                    for (item, part) in items.iter().zip(parts.iter()) {
+                    // A present option's one part, or a composite's items.
+                    let inner = value.as_option().flatten();
+                    let items = inner.into_iter().chain(value.items().unwrap_or_default());
+                    for (item, part) in items.zip(parts.origins.iter()) {
                         pending.push((item.clone(), part.clone()));
                     }
                 }
@@ -316,37 +279,53 @@ impl Recorder {
     }
 
     /// The recorded reads, named by `slots` and sorted.
-    pub(super) fn finish(&self, slots: &[(Box<str>, ExpressionType)]) -> ExpressionConsumption {
-        let mut reads: Vec<ExpressionRead> = self
-            .kinds
-            .iter()
-            .enumerate()
-            .filter_map(|(path, kind)| Some((path, (*kind)?)))
-            .map(|(path, kind)| {
-                let mut steps = Vec::new();
-                let mut at = Some(path as PathId);
-                let mut operand = 0;
-                while let Some(node) = at {
-                    let (parent, step) = &self.nodes[node as usize];
-                    match step {
-                        Step::Operand(slot) => operand = *slot,
-                        Step::Field(index) => steps.push(ExpressionPathStep::Field(*index)),
-                        Step::Element(index) => steps.push(ExpressionPathStep::Element(*index)),
-                        Step::Key(key) => steps.push(ExpressionPathStep::Key(key.clone())),
-                    }
-                    at = *parent;
-                }
-                steps.reverse();
-                ExpressionRead {
-                    operand: slots[operand as usize].0.clone(),
-                    path: steps.into_boxed_slice(),
-                    kind,
-                }
-            })
-            .collect();
-        reads.sort();
-        ExpressionConsumption {
-            reads: reads.into_boxed_slice(),
+    pub(super) fn finish(
+        &self,
+        slots: &[(Box<str>, ExpressionType)],
+    ) -> ExpressionResult<ExpressionConsumption> {
+        let mut reads = Vec::new();
+        for (kind, path) in self.kinds.iter().zip(0..) {
+            if let Some(kind) = *kind {
+                reads.push(self.named_read(path, kind, slots)?);
+            }
         }
+        reads.sort();
+        Ok(ExpressionConsumption {
+            reads: reads.into_boxed_slice(),
+        })
+    }
+
+    /// The read of `kind` at `path`, its steps walked up to the operand.
+    fn named_read(
+        &self,
+        path: PathId,
+        kind: ExpressionReadKind,
+        slots: &[(Box<str>, ExpressionType)],
+    ) -> ExpressionResult<ExpressionRead> {
+        let mut steps = Vec::new();
+        let mut at = Some(path);
+        let mut operand = 0;
+        while let Some(node) = at {
+            let (parent, step) = self
+                .nodes
+                .get(u32_to_usize(node))
+                .established("path parents are interned before their children")?;
+            match step {
+                Step::Operand(slot) => operand = *slot,
+                Step::Field(index) => steps.push(ExpressionPathStep::Field(*index)),
+                Step::Element(index) => steps.push(ExpressionPathStep::Element(*index)),
+                Step::Key(key) => steps.push(ExpressionPathStep::Key(key.clone())),
+            }
+            at = *parent;
+        }
+        steps.reverse();
+        let (name, _) = slots
+            .get(u32_to_usize(operand))
+            .established("operand paths name compiled slots")?;
+        Ok(ExpressionRead {
+            operand: name.clone(),
+            path: steps.into_boxed_slice(),
+            kind,
+        })
     }
 }

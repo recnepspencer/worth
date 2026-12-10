@@ -51,9 +51,10 @@ pub use decl::{
     ContinuityRule, DeleteRule, EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl,
     GraphLaw, IndexDecl, IndexKind, LineagePosture, MemoFootprint, NamedKind, NamingSchemeDecl,
     OneOfDecl, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, RankOrder,
-    RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, UniqueDecl,
-    WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
-    WorthNamingScheme, WorthOwned, WorthProducer, WorthQuery, WorthRecord, WorthRelation,
+    RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SignalRef, SplitRule,
+    UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor,
+    WorthIndex, WorthNamingScheme, WorthOwned, WorthProducer, WorthQuery, WorthRecord,
+    WorthRelation,
 };
 pub use error::Error;
 pub use field::{
@@ -61,14 +62,14 @@ pub use field::{
     FieldShape, FieldType, InlineBytes, MergeLaw, MultikeyField, SpatialBox, Summand,
 };
 pub use filter::ExpressionFilter;
-pub use handles::{EntityRef, FieldId, FieldRef, IndexRef, RelationRef, SignalRef};
+pub use handles::{EntityRef, IndexRef, RelationRef};
 pub use invariant::{
     ChangedKey, KeyChange, Row, RowsAreReadInCheck, RuleDecl, Scope, ScopeRows, ScopeSelect,
     StoredRow, Violation, WorthInvariant,
 };
 pub use naming::{NameKey, WorthNameDiscriminator, WorthNameRole};
 pub use program::{ProgramDecl, ProgramParts, WorthProgram};
-pub use row::{FieldDecl, RowSlots, WorthRow};
+pub use row::{FieldDecl, FieldId, FieldRef, RowSlots, WorthRow};
 
 pub use worth_authz::{
     Ability, AbilityId, AuthChallengePolicy, BranchAuthorization, BranchProtection, FieldPolicy,

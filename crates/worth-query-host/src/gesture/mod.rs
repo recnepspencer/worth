@@ -101,7 +101,9 @@ impl<P> ReadAccess<P> for WorkspaceGesture<P> {
 impl<P> Drop for WorkspaceGesture<P> {
     fn drop(&mut self) {
         if self.open {
-            let _ = self.core.rel.cancel_gesture(self.gesture);
+            // A drop cannot report; a gesture the home refuses to cancel
+            // (it is sealed or closed) is memory-only and goes with it.
+            drop(self.core.rel.cancel_gesture(self.gesture));
         }
     }
 }

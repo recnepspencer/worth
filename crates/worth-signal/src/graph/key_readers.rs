@@ -129,7 +129,11 @@ impl KeyReaders {
         }
         for bit in written.positions() {
             match self.written.binary_search_by_key(&bit, |(at, _)| *at) {
-                Ok(at) => self.written[at].1 = stamp,
+                Ok(at) => {
+                    if let Some(entry) = self.written.get_mut(at) {
+                        entry.1 = stamp;
+                    }
+                }
                 Err(at) => self.written.insert(at, (bit, stamp)),
             }
         }

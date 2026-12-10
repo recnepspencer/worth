@@ -63,7 +63,13 @@ where
     N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
 {
     pub(crate) fn evaluate(&self, node: usize) -> Result<Outcome<K, V, R>, Interrupt<N::Error>> {
-        let slot = &self.branch.slots[node];
+        let slot = self
+            .branch
+            .slots
+            .get(node)
+            .ok_or_else(|| Error::UnknownNode {
+                node: self.id(node),
+            })?;
         let Some(derived) = self.schema.derived(node) else {
             return Ok(Outcome {
                 verdict: Verdict::Clean,
@@ -87,7 +93,14 @@ where
                 seen: self.change_stamp(index, false),
                 tolerant: false,
             };
-            if !self.branch.slots[index].value.as_ref().is_some_and(holds) {
+            // `check` found the predicate's slot; a missing one would read
+            // as a closed gate.
+            let predicate_value = self
+                .branch
+                .slots
+                .get(index)
+                .and_then(|slot| slot.value.as_ref());
+            if !predicate_value.is_some_and(holds) {
                 let verdict = Verdict::Held {
                     deps: Some(vec![dep]),
                     closed: true,
@@ -197,7 +210,14 @@ where
         let result = match &derived.compute {
             Compute::Fresh(compute) => compute(&mut reads),
             Compute::History(compute) => {
-                compute(&mut reads, self.branch.slots[node].value.as_ref())
+                // `evaluate` found the slot; a missing one would mean no
+                // history.
+                let previous = self
+                    .branch
+                    .slots
+                    .get(node)
+                    .and_then(|slot| slot.value.as_ref());
+                compute(&mut reads, previous)
             }
         };
         // A failed row read refuses the evaluation, whatever the

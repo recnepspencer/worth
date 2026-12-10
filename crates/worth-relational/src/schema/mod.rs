@@ -5,6 +5,7 @@ mod aspect;
 mod derived;
 mod index;
 mod naming;
+mod producer_reads;
 mod relation;
 mod rules;
 
@@ -18,6 +19,8 @@ pub use aspect::{AspectDecl, AspectMerge};
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
 pub use index::{ExtractInput, Extractor, IndexDecl};
 pub use naming::{ContinuityRule, NamingScheme};
+pub use producer_reads::{DerivedReads, Unproduced};
+pub(crate) use producer_reads::{Produced, RowStore};
 pub use relation::{DeleteRule, RelationDecl};
 pub use rules::{InvariantDecl, RowPredicate, UniqueDecl};
 

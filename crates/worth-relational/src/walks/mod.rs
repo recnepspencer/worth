@@ -14,8 +14,7 @@ use std::collections::BTreeSet;
 
 use worth_id::EntityId;
 
-use crate::constraints::{in_range, out_range};
-use crate::rows::RowKey;
+use crate::rows::{in_range, out_range, RowKey};
 
 /// Which way a walk follows the relation's edges.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

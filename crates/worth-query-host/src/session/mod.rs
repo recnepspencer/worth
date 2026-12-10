@@ -60,7 +60,9 @@ impl<P> Home<P> {
 impl<P> Drop for Session<P> {
     fn drop(&mut self) {
         if let Ok(branch) = self.branch.lock() {
-            let _ = self.core.occupy(Some(*branch), None);
+            // A drop cannot report; `occupy` refuses only on a poisoned
+            // lock, whose home must be reopened anyway.
+            drop(self.core.occupy(Some(*branch), None));
         }
     }
 }

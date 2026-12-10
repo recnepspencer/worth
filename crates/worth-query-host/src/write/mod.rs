@@ -239,7 +239,13 @@ impl<'a, P> Write<'a, P> {
         self.visible(entity)?;
         let layout = self.core.lowered.layout(E::NAME)?;
         let mut slots = self.stored_slots(layout, entity)?;
-        slots[field] = value;
+        let Some(slot) = slots.get_mut(field) else {
+            return Err(Error::unsupported(
+                E::NAME,
+                "a row has one slot per declared field",
+            ));
+        };
+        *slot = value;
         let parent = self.parent_of(layout, entity)?;
         self.store(layout, entity, &slots, parent)
     }

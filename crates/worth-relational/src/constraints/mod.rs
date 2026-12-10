@@ -7,7 +7,6 @@
 mod authority;
 mod branch_plane;
 mod cascade;
-mod graph;
 mod integrity;
 mod laws;
 mod membership;
@@ -18,22 +17,18 @@ mod unique;
 use std::collections::BTreeSet;
 
 pub(crate) use authority::{
-    grant_cell, grant_key, membership_key, principal_cell, principal_key, Facts,
+    grant_cell, grant_key, membership_key, nonce_key, principal_cell, principal_key, Facts,
 };
 pub use branch_plane::ForkGrantCeiling;
-pub(crate) use branch_plane::{drop_plane, fork_plane, protection_key};
+pub(crate) use branch_plane::{drop_plane, fork_plane, protection_key, stored_protection};
 pub(crate) use cascade::deletion_set;
-pub(crate) use graph::{
-    all_edges, aspect_key, directory_key, in_range, locate, out_key, out_range, presence_key,
-    require, targets, Edge, RECORD_REFERENCE,
-};
 pub(crate) use integrity::{check_referential_integrity, stands};
 pub(crate) use membership::MembershipClosure;
 pub(crate) use references::check_unreferenced;
 pub(crate) use rules::check_shape;
 pub(crate) use unique::{reclaim, reclaim_merged};
 
-use crate::rows::{Draft, RowChange, Scope, RESERVED_CLUSTERS};
+use crate::rows::{locate, Draft, Edge, RowChange, Scope, RECORD_REFERENCE, RESERVED_CLUSTERS};
 use crate::schema::Schema;
 use crate::Error;
 

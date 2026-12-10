@@ -3,7 +3,7 @@
 use std::num::NonZeroUsize;
 
 use crate::kernel;
-use crate::ledger::WorkLedger;
+use crate::ledger::{ChargedBytes, WorkLedger};
 
 /// How a request may use threads. The answer never depends on it: every
 /// [`Work`](crate::Work) operation is bit-identical under both.
@@ -22,22 +22,6 @@ impl ExecutionRequestPolicy {
             Self::Serial => NonZeroUsize::MIN,
             Self::Automatic(workers) => workers,
         }
-    }
-}
-
-/// Memory a piece of work holds on to, as the work itself accounts it.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct ChargedBytes(u64);
-
-impl ChargedBytes {
-    pub const ZERO: Self = Self(0);
-
-    pub const fn new(bytes: u64) -> Self {
-        Self(bytes)
-    }
-
-    pub const fn get(self) -> u64 {
-        self.0
     }
 }
 
@@ -73,7 +57,7 @@ impl ExecutionBudget {
 
     pub const fn charged_bytes(self) -> Option<ChargedBytes> {
         match self.charged_bytes {
-            Some(bytes) => Some(ChargedBytes(bytes)),
+            Some(bytes) => Some(ChargedBytes::new(bytes)),
             None => None,
         }
     }

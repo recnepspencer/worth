@@ -11,6 +11,7 @@ use worth_value::Value;
 
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
+use crate::schema::digest_u64;
 use crate::Error;
 
 impl<P> PinnedSnapshot<P> {
@@ -80,7 +81,7 @@ fn request(decl: ProducerDecl, inputs: &[u8], seed: u64) -> MemoRequest {
     recipe.update(output.namespace().as_bytes());
     recipe.update(&output.version().to_le_bytes());
     recipe.update(&output.schema_digest().to_le_bytes());
-    let recipe = u64::from_le_bytes(recipe.finalize().as_bytes()[..8].try_into().expect("8"));
+    let recipe = digest_u64(&recipe.finalize());
     let reproducibility = match decl.reproducibility_posture() {
         Reproducibility::Exact => worth_relational::Reproducibility::Exact,
         Reproducibility::Seeded => worth_relational::Reproducibility::Seeded(seed),

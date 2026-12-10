@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use worth_id::HomeId;
+use worth_id::{u32_to_usize, usize_to_u64, HomeId};
 
 use crate::cache::FrameKey;
 use crate::crc32c::checksum;
@@ -55,14 +55,32 @@ pub(crate) struct PagesCheckpoint {
     pub(crate) retired: usize,
 }
 
-fn encode_slot(generation: u64, payload: &[u8]) -> Vec<u8> {
+fn encode_slot(generation: u64, payload: &[u8]) -> Result<Vec<u8>, Error> {
+    let len = page_len(payload)?;
     let mut slot = Vec::with_capacity(PAGE_HEADER_BYTES + payload.len());
     slot.extend_from_slice(&generation.to_le_bytes());
-    slot.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    slot.extend_from_slice(&len.to_le_bytes());
     let crc = checksum(&[&slot, payload]);
     slot.extend_from_slice(&crc.to_le_bytes());
     slot.extend_from_slice(payload);
-    slot
+    Ok(slot)
+}
+
+/// The length field of a page payload, refusing one larger than a slot holds.
+fn page_len(payload: &[u8]) -> Result<u32, Error> {
+    let too_large = || Error::TooLarge {
+        bytes: usize_to_u64(payload.len()),
+        limit: usize_to_u64(MAX_PAGE_BYTES),
+    };
+    if payload.len() > MAX_PAGE_BYTES {
+        return Err(too_large());
+    }
+    u32::try_from(payload.len()).map_err(|_| too_large())
+}
+
+/// The byte offset of a page slot in the slots file.
+fn slot_offset(slot: u64) -> u64 {
+    slot * usize_to_u64(PAGE_SLOT_BYTES)
 }
 
 impl PagedNodeStore {
@@ -131,7 +149,7 @@ impl PagedNodeStore {
         if !self
             .inner
             .pool
-            .pin(key, page.generation(), bytes.len() as u64)?
+            .pin(key, page.generation(), usize_to_u64(bytes.len()))?
         {
             return Err(Error::PinRefused {
                 reason: "the frame left the cache before it could be pinned",
@@ -212,18 +230,13 @@ impl PagesInner {
     }
 
     fn write(&self, bytes: &[u8], children: &[PageRef]) -> Result<PageRef, Error> {
-        if bytes.len() > MAX_PAGE_BYTES {
-            return Err(Error::TooLarge {
-                bytes: bytes.len() as u64,
-                limit: MAX_PAGE_BYTES as u64,
-            });
-        }
+        let len = page_len(bytes)?;
         let mut state = self.state();
         for child in children {
             state.linkable(*child)?;
         }
         let envelope = self.pool.envelope();
-        let size = bytes.len() as u64;
+        let size = u64::from(len);
         let usage = StorageUsage {
             dirty: state.dirty_bytes,
             ..StorageUsage::default()
@@ -237,9 +250,7 @@ impl PagesInner {
             envelope.admit(&usage, StorageRequest::Dirty(size))?;
         }
         let crc = checksum(&[bytes]);
-        let page = state
-            .table
-            .allocate(bytes.len() as u32, crc, children.to_vec());
+        let page = state.table.allocate(len, crc, children.to_vec());
         let frame: Arc<[u8]> = Arc::from(bytes);
         let mut inserted = self.pool.insert(
             self.key(page.slot()),
@@ -278,9 +289,9 @@ impl PagesInner {
                     generation: page.generation(),
                 });
             }
-            live.len as usize
+            u32_to_usize(live.len)
         };
-        let offset = page.slot() * PAGE_SLOT_BYTES as u64;
+        let offset = slot_offset(page.slot());
         let raw = self
             .media
             .read_range(SLOTS_NAME, offset, PAGE_HEADER_BYTES + len)?;
@@ -314,14 +325,12 @@ impl PagesInner {
             if live.generation != generation {
                 continue;
             }
-            self.media.write_at(
-                SLOTS_NAME,
-                slot * PAGE_SLOT_BYTES as u64,
-                &encode_slot(generation, &bytes),
-            )?;
+            let encoded = encode_slot(generation, &bytes)?;
+            self.media
+                .write_at(SLOTS_NAME, slot_offset(slot), &encoded)?;
             live.on_media = true;
             self.pool.mark_clean(self.key(slot), generation);
-            state.dirty_bytes -= bytes.len() as u64;
+            state.dirty_bytes -= usize_to_u64(bytes.len());
         }
         Ok(())
     }
@@ -358,7 +367,7 @@ impl PagesInner {
         if state.table.len() > 0 && self.media.stat(SLOTS_NAME)?.is_some() {
             sync_full(self.media.as_ref(), SLOTS_NAME)?;
         }
-        let index = state.table.encode_index(&state.retiring);
+        let index = state.table.encode_index(&state.retiring)?;
         self.media
             .atomic_replace(&index_name(index_generation), &index)
     }
@@ -369,7 +378,7 @@ impl PagesInner {
 fn decode_slot(raw: &[u8], page: PageRef, offset: u64) -> Result<Arc<[u8]>, Error> {
     let mut reader = LeReader::new(SLOTS_NAME, raw);
     let generation = reader.u64()?;
-    let len = reader.u32()? as usize;
+    let len = reader.u32()?;
     let crc = reader.u32()?;
     if generation != page.generation() {
         return Err(Error::StaleGeneration {
@@ -378,9 +387,9 @@ fn decode_slot(raw: &[u8], page: PageRef, offset: u64) -> Result<Arc<[u8]>, Erro
             current: generation,
         });
     }
-    let payload = reader.take(len)?;
+    let payload = reader.take(u32_to_usize(len))?;
     reader.end()?;
-    if checksum(&[&raw[..12], payload]) != crc {
+    if checksum(&[&generation.to_le_bytes(), &len.to_le_bytes(), payload]) != crc {
         return Err(Error::corrupt(SLOTS_NAME, offset, "page checksum mismatch"));
     }
     Ok(Arc::from(payload))

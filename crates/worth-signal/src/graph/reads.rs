@@ -13,9 +13,9 @@ use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, Stamped};
 use crate::graph::aspect::AspectMask;
 use crate::graph::dependency::Dep;
 use crate::graph::node::NodeId;
+use crate::graph::obligation::Serving;
 use crate::graph::source::{SourceId, SourceState};
 use crate::graph::Graph;
-use crate::obligation::Serving;
 
 /// Why a read could not answer now. Return it with `?`: the graph settles
 /// what the read waited for and evaluates the node again, or records that
@@ -97,10 +97,10 @@ where
     fn node(&mut self, node: NodeId, tolerant: bool) -> Result<&'g V, Pending> {
         let index = node.index();
         let graph = self.graph;
-        if graph.check(node).is_err() {
-            return Err(Pending(Wait::UnknownNode(node)));
-        }
-        let slot = &graph.branch.slots[index];
+        let slot = match graph.branch.slots.get(index) {
+            Some(slot) if graph.check(node).is_ok() => slot,
+            _ => return Err(Pending(Wait::UnknownNode(node))),
+        };
         if graph.branch.marks[index] {
             return Err(Pending(Wait::Blocked(index)));
         }

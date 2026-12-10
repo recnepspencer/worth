@@ -6,9 +6,8 @@ use std::collections::BTreeMap;
 
 use worth_id::EntityId;
 
-use super::graph::{sources, targets};
 use crate::kernel::{admit_cascade, CascadeEdge, EdgeRule};
-use crate::rows::Draft;
+use crate::rows::{sources, targets, Draft};
 use crate::schema::{DeleteRule, Schema};
 use crate::{Error, GraphLaw};
 
@@ -22,8 +21,7 @@ pub(crate) fn deletion_set(
     let mut members = vec![root];
     let mut index = BTreeMap::from([(root, 0usize)]);
     let mut at = 0;
-    while at < members.len() {
-        let entity = members[at];
+    while let Some(&entity) = members.get(at) {
         for decl in schema.relations() {
             let mut joining = Vec::new();
             if decl.owned && decl.from == entity.table() {
@@ -79,10 +77,24 @@ pub(crate) fn deletion_set(
     }
     let deleted: Vec<bool> = (0..nodes.len()).map(|at| at < deleted_count).collect();
     match admit_cascade(&deleted, &edges) {
-        None => Ok(nodes[..deleted_count].to_vec()),
-        Some(edge) => Err(Error::Law {
-            law: GraphLaw::BlockedDelete,
-            entity: nodes[edges[edge].to],
-        }),
+        None => {
+            // The deletion set is the members, which lead `nodes`.
+            nodes.truncate(deleted_count);
+            Ok(nodes)
+        }
+        Some(edge) => {
+            // The kernel proves `edge` is one of `edges`, whose endpoints
+            // were minted as positions of `nodes`; the root stands in only
+            // on that unreachable path, still as a refusal.
+            let entity = edges
+                .get(edge)
+                .and_then(|edge| nodes.get(edge.to))
+                .copied()
+                .unwrap_or(root);
+            Err(Error::Law {
+                law: GraphLaw::BlockedDelete,
+                entity,
+            })
+        }
     }
 }

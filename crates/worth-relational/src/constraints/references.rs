@@ -3,8 +3,7 @@
 
 use worth_id::EntityId;
 
-use super::graph::{in_range, RECORD_REFERENCE};
-use crate::rows::RowSpace;
+use crate::rows::{in_range, RowSpace, RECORD_REFERENCE};
 use crate::Error;
 
 /// How many of `heads` hold a reference to `record`.

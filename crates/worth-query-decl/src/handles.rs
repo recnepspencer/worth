@@ -1,6 +1,8 @@
-//! Zero-cost nominal handles: an entity reference, a field, an index, a
-//! derived signal or a relation is typed by what it names, so handles of
-//! different tables, fields or value types never mix.
+//! Zero-cost nominal handles to declarations: an entity reference, an index
+//! or a relation is typed by the declaration it names, so handles of
+//! different tables, indexes or relations never mix. Field handles live with
+//! the row shapes they address ([`crate::FieldRef`]), and a derived node's
+//! output handle with its producer ([`crate::SignalRef`]).
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -14,7 +16,7 @@ use worth_value::{
 };
 
 use crate::field::{kind_mismatch, FieldShape, FieldType};
-use crate::{Error, WorthEntity, WorthIndex, WorthRelation, WorthRow};
+use crate::{Error, WorthEntity, WorthIndex, WorthRelation};
 
 /// A reference to one row of entity `E`. It is exactly an [`EntityId`] at
 /// run time, and it is admitted only for ids of `E`'s table.
@@ -132,85 +134,10 @@ impl<E: WorthEntity> FieldType for EntityRef<E> {
     }
 
     fn from_value(value: &Value) -> Result<Self, Error> {
-        match value {
-            Value::Entity(id) => Self::new(*id),
-            other => Err(kind_mismatch(ValueKind::Entity, other)),
-        }
-    }
-}
-
-/// Field `index` of row type `R`, holding a `T`. Each declared field gets
-/// one as an associated constant (`Account::BALANCE`), so a field of one
-/// table can never address another table's rows.
-pub struct FieldRef<R, T> {
-    index: u16,
-    field: PhantomData<fn() -> (R, T)>,
-}
-
-impl<R: WorthRow, T: FieldType> FieldRef<R, T> {
-    /// Refuses, at compile time when used in a constant, an index past `R`'s
-    /// fields or a `T` other than the declared field's Rust type.
-    pub const fn new(index: u16) -> Self {
-        assert!(
-            (index as usize) < R::FIELDS.len(),
-            "FieldRef index is past the row's declared fields"
-        );
-        assert!(
-            R::FIELDS[index as usize].identity().wire_tag() == T::IDENTITY.wire_tag(),
-            "FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)"
-        );
-        Self {
-            index,
-            field: PhantomData,
-        }
-    }
-
-    pub const fn index(self) -> usize {
-        self.index as usize
-    }
-
-    pub const fn name(self) -> &'static str {
-        R::FIELDS[self.index as usize].name()
-    }
-
-    /// The untyped coordinate a declaration records (a memo footprint, an
-    /// index key); reading still requires the typed handle.
-    pub const fn id(self) -> FieldId {
-        FieldId {
-            row: R::NAME,
-            index: self.index,
-        }
-    }
-}
-
-impl<R, T> Clone for FieldRef<R, T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<R, T> Copy for FieldRef<R, T> {}
-
-impl<R: WorthRow, T: FieldType> fmt::Debug for FieldRef<R, T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "FieldRef({}.{})", R::NAME, self.name())
-    }
-}
-
-/// The declared coordinate of a field: its row's name and position.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct FieldId {
-    row: &'static str,
-    index: u16,
-}
-
-impl FieldId {
-    pub const fn row(self) -> &'static str {
-        self.row
-    }
-
-    pub const fn index(self) -> usize {
-        self.index as usize
+        let Value::Entity(id) = value else {
+            return Err(kind_mismatch(ValueKind::Entity, value));
+        };
+        Self::new(*id)
     }
 }
 
@@ -257,37 +184,4 @@ zero_sized_handle! {
     IndexRef<I: WorthIndex> => INDEX;
     /// The declared relation `R`.
     RelationRef<R: WorthRelation> => RELATION;
-}
-
-/// The settled output of a derived node, typed by its value.
-pub struct SignalRef<T> {
-    name: &'static str,
-    output: PhantomData<fn() -> T>,
-}
-
-impl<T: WorthBinaryValue> SignalRef<T> {
-    pub const fn new(name: &'static str) -> Self {
-        Self {
-            name,
-            output: PhantomData,
-        }
-    }
-
-    pub const fn name(self) -> &'static str {
-        self.name
-    }
-}
-
-impl<T> Clone for SignalRef<T> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<T> Copy for SignalRef<T> {}
-
-impl<T> fmt::Debug for SignalRef<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "SignalRef({})", self.name)
-    }
 }

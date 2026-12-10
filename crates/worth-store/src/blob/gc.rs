@@ -2,6 +2,8 @@
 
 use std::collections::BTreeSet;
 
+use worth_id::usize_to_u64;
+
 use crate::blob::object::ObjectRecord;
 use crate::blob::{
     fanout_name, parse_hex, span_key, BlobId, BlobStore, ChunkId, CHUNKS_DIR, OBJECTS_DIR,
@@ -142,10 +144,11 @@ impl BlobStore {
             };
             let reach = meeting(&live_keys, OBJECT_SPACE, &id);
             let verdict = plan_reclaim_intent(&[span(OBJECT_SPACE, &id)], &reach, &[], coverage);
-            if verdict == ReclaimVerdict::Admit && pass.admits(bytes.len() as u64) {
+            let size = usize_to_u64(bytes.len());
+            if verdict == ReclaimVerdict::Admit && pass.admits(size) {
                 media.remove(&name)?;
                 report.objects_removed += 1;
-                report.bytes_removed += bytes.len() as u64;
+                report.bytes_removed += size;
             } else {
                 kept_chunks.extend(record.chunks.iter().map(span_key));
             }

@@ -9,11 +9,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use cap_std::fs::{Dir, OpenOptions, OpenOptionsExt};
+use worth_id::usize_to_u64;
 
 use crate::media::append_handles::{AppendHandle, ArtifactAppendHandleCache};
 use crate::media::counters::MediaCounters;
+use crate::media::os_synchronization::{flush_directory, flush_file};
 use crate::media::seam::{parent_of, validate_name};
-use crate::os_synchronization::{flush_directory, flush_file};
 use crate::{AchievedDurability, Error, Media, MediaCounterObserver, MediaOp, SyncStrength};
 
 /// The artifact that carries the exclusive mutation lock.
@@ -114,7 +115,7 @@ impl FsMedia {
         let mut options = OpenOptions::new();
         options
             .read(true)
-            .custom_flags(rustix::fs::OFlags::DIRECTORY.bits() as i32);
+            .custom_flags(rustix::fs::OFlags::DIRECTORY.bits().cast_signed());
         let handle = self.open_file(if dir.is_empty() { "." } else { dir }, &options)?;
         flush_directory(&handle)?;
         self.counters.namespace_sync();
@@ -195,7 +196,7 @@ impl Media for FsMedia {
         if let Some(handle) = self.appends.get(name) {
             let mut handle = Self::guard(&handle);
             handle.file.write_all_at(bytes, offset).map_err(fail)?;
-            handle.len = handle.len.max(offset + bytes.len() as u64);
+            handle.len = handle.len.max(offset + usize_to_u64(bytes.len()));
         } else {
             let file = self
                 .open_file(name, &Self::read_write(true))
@@ -221,7 +222,7 @@ impl Media for FsMedia {
         let mut handle = Self::guard(&handle);
         let offset = handle.len;
         handle.file.write_all_at(bytes, offset).map_err(fail)?;
-        handle.len = offset + bytes.len() as u64;
+        handle.len = offset + usize_to_u64(bytes.len());
         self.counters.write(bytes.len());
         Ok(offset)
     }
@@ -263,7 +264,10 @@ impl Media for FsMedia {
             .stage(&staged, bytes)
             .and_then(|()| self.root.rename(&staged, &self.root, name));
         if let Err(error) = published {
-            let _ = self.root.remove_file(&staged);
+            // Best-effort cleanup: the publish error is the refusal reported,
+            // and a staging file left behind is inert (only `stage` opens
+            // `*.tmp` names, and it replaces a leftover).
+            drop(self.root.remove_file(&staged));
             return Err(fail(error));
         }
         self.flush_dir(parent_of(name)).map_err(fail)?;

@@ -17,10 +17,12 @@ use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 use crate::graph::batch::Batch;
 use crate::graph::dependency::Dep;
 use crate::graph::node::NodeId;
+use crate::graph::obligation::{
+    AttemptId, Completion, Event, ObligationParts, Record, Serving, View,
+};
 use crate::graph::report::{Invalidation, SettleReport};
 use crate::graph::slot::ChangeStamps;
 use crate::graph::Graph;
-use crate::obligation::{AttemptId, Completion, Event, ObligationParts, Record, Serving, View};
 use crate::Error;
 
 impl<K, V, R, N> Graph<K, V, R, N>
@@ -38,7 +40,12 @@ where
     }
 
     pub(crate) fn served(&self, node: usize) -> Serving<'_, V> {
-        let value = self.branch.slots[node].value.as_ref();
+        // Every node served has a slot; a missing one would serve no value.
+        let value = self
+            .branch
+            .slots
+            .get(node)
+            .and_then(|slot| slot.value.as_ref());
         let view = self
             .branch
             .obligations
@@ -126,7 +133,9 @@ where
             // The restored request is checked against the reads again; each
             // restored waiter is checked against its reads by the end of the
             // next settlement.
-            self.branch.slots.get_mut(node).evaluated = false;
+            if let Some(slot) = self.branch.slots.get_mut(node) {
+                slot.evaluated = false;
+            }
             seeds.push(node);
             let restored: Result<_, Error> = obligations.restored(&part);
             if let Ok(record) = restored {
@@ -173,7 +182,7 @@ where
             obligations.step(node, Event::Invalidate, now);
         }
         if requested {
-            for &reader in branch.dependents[node].iter() {
+            for reader in branch.dependents.of(node) {
                 let waits = obligations
                     .get(node)
                     .is_some_and(|obligation| obligation.record.waiters.contains(&reader));
@@ -196,9 +205,15 @@ where
         if view_changed {
             obligations.update(node, |obligation| obligation.view = view);
         }
-        if view_changed || branch.slots[node].value != served {
+        let value_changed = branch
+            .slots
+            .get(node)
+            .is_some_and(|slot| slot.value != served);
+        // An async node being settled is live, so its slot is always found.
+        if (view_changed || value_changed)
+            && let Some(slot) = branch.slots.get_mut(node)
+        {
             let revision = branch.revision;
-            let slot = branch.slots.get_mut(node);
             let old = std::mem::replace(&mut slot.value, served);
             slot.stamps = ChangeStamps {
                 exact: revision,
@@ -218,14 +233,17 @@ where
         if self.branch.obligations.is_empty() {
             return;
         }
-        let read: BTreeSet<usize> = self.branch.slots[reader]
-            .deps
-            .iter()
+        let read: BTreeSet<usize> = self
+            .branch
+            .slots
+            .get(reader)
+            .into_iter()
+            .flat_map(|slot| slot.deps.iter())
             .filter_map(|dep| match dep {
                 Dep::Node { node, .. } if self.branch.obligations.get(*node).is_some() => {
                     Some(*node)
                 }
-                _ => None,
+                Dep::Node { .. } | Dep::Row { .. } | Dep::Range { .. } => None,
             })
             .collect();
         let mut touched = self.branch.obligations.awaited_by(reader);

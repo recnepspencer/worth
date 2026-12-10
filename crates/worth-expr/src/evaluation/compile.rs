@@ -7,47 +7,98 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::admitted::AdmittedExpression;
+use crate::error::ExpressionResult;
 use crate::functions::InstalledExpressionFunction;
 use crate::identity::ExpressionProgramIdentity;
 use crate::profile::ExpressionProfile;
-use crate::program::{ExpressionProgram, Literal, Op};
+use crate::program::{ExpressionProgram, Literal, Op, ProgramNode};
 use crate::types::{ExpressionSchema, ExpressionType};
+use crate::width::u32_to_usize;
 
 use super::cost::static_cost;
+use super::invariant::Established;
 use super::value::{ExpressionValue, Repr};
 
 #[derive(Debug)]
 pub(super) struct Routine {
     pub(super) program: ExpressionProgram,
     /// Each literal node's value; `None` for other nodes.
-    pub(super) literals: Box<[Option<ExpressionValue>]>,
+    literals: Box<[Option<ExpressionValue>]>,
     /// Extra work each node charges before it runs.
-    pub(super) costs: Box<[u64]>,
+    costs: Box<[u64]>,
     /// Routine index of each closure entry.
-    pub(super) calls: Box<[u32]>,
+    calls: Box<[usize]>,
 }
 
 impl Routine {
-    pub(super) fn root(&self) -> u32 {
-        self.program.nodes().len() as u32 - 1
+    /// The last node in post-order.
+    pub(super) fn root(&self) -> ExpressionResult<u32> {
+        let last = self.program.nodes().len().checked_sub(1);
+        last.and_then(|last| u32::try_from(last).ok())
+            .established("a routine's root has a u32 node index")
+    }
+
+    pub(super) fn node(&self, node: u32) -> ExpressionResult<&ProgramNode> {
+        let nodes = self.program.nodes();
+        nodes
+            .get(u32_to_usize(node))
+            .established("plan node indices address their routine")
+    }
+
+    /// The value compilation converted for literal `node`.
+    pub(super) fn literal(&self, node: u32) -> ExpressionResult<&ExpressionValue> {
+        self.literals
+            .get(u32_to_usize(node))
+            .and_then(Option::as_ref)
+            .established("literal nodes are converted at compile")
+    }
+
+    pub(super) fn cost(&self, node: u32) -> ExpressionResult<u64> {
+        self.costs
+            .get(u32_to_usize(node))
+            .copied()
+            .established("every node has a static cost")
+    }
+
+    /// The routine index of closure entry `callee`.
+    pub(super) fn call(&self, callee: u32) -> ExpressionResult<usize> {
+        self.calls
+            .get(u32_to_usize(callee))
+            .copied()
+            .established("call sites index their closure")
     }
 }
 
 /// An immutable, discardable plan. Routine 0 is the expression itself.
 #[derive(Debug)]
 pub(super) struct Compiled {
-    pub(super) routines: Box<[Routine]>,
+    pub(super) expression: Routine,
+    /// Routines `1..`, one per distinct installed function reached.
+    functions: Box<[Routine]>,
     pub(super) slots: Box<[(Box<str>, ExpressionType)]>,
     pub(super) declarations: ExpressionSchema,
     pub(super) profile: ExpressionProfile,
     pub(super) identity: ExpressionProgramIdentity,
 }
 
-/// Assigns routine indices to functions in first-reached order.
+impl Compiled {
+    pub(super) fn routine(&self, index: usize) -> ExpressionResult<&Routine> {
+        match index.checked_sub(1) {
+            None => Ok(&self.expression),
+            Some(function) => self
+                .functions
+                .get(function)
+                .established("call targets index the plan's routines"),
+        }
+    }
+}
+
+/// Assigns routine indices to functions in first-reached order, keyed by
+/// identity: equal identity is equal meaning, closure included, so one
+/// routine serves every function that shares it.
 #[derive(Default)]
 struct Functions {
-    index: BTreeMap<usize, u32>,
-    /// Holds every reached function alive, so no address is reused.
+    index: BTreeMap<ExpressionProgramIdentity, usize>,
     order: Vec<Arc<InstalledExpressionFunction>>,
 }
 
@@ -55,12 +106,11 @@ impl Functions {
     fn calls<'a>(
         &mut self,
         closure: impl Iterator<Item = &'a Arc<InstalledExpressionFunction>>,
-    ) -> Box<[u32]> {
+    ) -> Box<[usize]> {
         closure
             .map(|function| {
-                let key = Arc::as_ptr(function) as usize;
-                let next = self.order.len() as u32 + 1;
-                *self.index.entry(key).or_insert_with(|| {
+                let next = self.order.len() + 1;
+                *self.index.entry(*function.identity()).or_insert_with(|| {
                     self.order.push(function.clone());
                     next
                 })
@@ -72,14 +122,15 @@ impl Functions {
 pub(super) fn compile(admitted: &AdmittedExpression) -> Compiled {
     let mut functions = Functions::default();
     let calls = functions.calls(admitted.functions());
-    let mut routines = vec![routine(admitted.program(), calls)];
-    while routines.len() <= functions.order.len() {
-        let function = functions.order[routines.len() - 1].clone();
+    let expression = routine(admitted.program(), calls);
+    let mut lowered = Vec::new();
+    while let Some(function) = functions.order.get(lowered.len()).cloned() {
         let calls = functions.calls(function.functions());
-        routines.push(routine(function.program(), calls));
+        lowered.push(routine(function.program(), calls));
     }
     Compiled {
-        routines: routines.into_boxed_slice(),
+        expression,
+        functions: lowered.into_boxed_slice(),
         slots: admitted
             .slots()
             .map(|(name, ty)| (Box::from(name), ty.clone()))
@@ -90,14 +141,16 @@ pub(super) fn compile(admitted: &AdmittedExpression) -> Compiled {
     }
 }
 
-fn routine(program: &ExpressionProgram, calls: Box<[u32]>) -> Routine {
+fn routine(program: &ExpressionProgram, calls: Box<[usize]>) -> Routine {
     let nodes = program.nodes();
     Routine {
         literals: nodes
             .iter()
-            .map(|node| match &node.op {
-                Op::Literal(value) => Some(literal(value, &node.ty)),
-                _ => None,
+            .map(|node| {
+                let Op::Literal(value) = &node.op else {
+                    return None;
+                };
+                literal(value, &node.ty)
             })
             .collect(),
         costs: nodes
@@ -109,15 +162,18 @@ fn routine(program: &ExpressionProgram, calls: Box<[u32]>) -> Routine {
     }
 }
 
-fn width(ty: &ExpressionType) -> u32 {
-    match ty {
-        ExpressionType::Bits(width) | ExpressionType::Logic4(width) => *width,
-        _ => unreachable!("bus literals have bus types"),
-    }
+/// A bus literal's width; admission gives bus literals bus types.
+fn width(ty: &ExpressionType) -> Option<u32> {
+    let (ExpressionType::Bits(width) | ExpressionType::Logic4(width)) = ty else {
+        return None;
+    };
+    Some(*width)
 }
 
-fn literal(literal: &Literal, ty: &ExpressionType) -> ExpressionValue {
-    ExpressionValue(match literal {
+/// The literal's value; `None` leaves a bus literal without a bus type
+/// unconverted, which evaluation denies if it reaches it.
+fn literal(literal: &Literal, ty: &ExpressionType) -> Option<ExpressionValue> {
+    Some(ExpressionValue(match literal {
         Literal::Bool(value) => Repr::Bool(*value),
         Literal::Integer(value) => Repr::Integer(*value),
         Literal::Float32(bits) => Repr::Float32(*bits),
@@ -131,14 +187,14 @@ fn literal(literal: &Literal, ty: &ExpressionType) -> ExpressionValue {
         Literal::Enum(index) => Repr::Enum(*index),
         Literal::Quantity(bits) => Repr::Quantity(*bits),
         Literal::Bits(limbs) => Repr::Bits {
-            width: width(ty),
+            width: width(ty)?,
             limbs: Arc::from(&**limbs),
         },
         Literal::Logic4 { value, unknown } => Repr::Logic4 {
-            width: width(ty),
+            width: width(ty)?,
             value: Arc::from(&**value),
             unknown: Arc::from(&**unknown),
         },
         Literal::None => Repr::None,
-    })
+    }))
 }

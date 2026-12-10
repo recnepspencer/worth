@@ -1,5 +1,7 @@
 //! The four-inequality storage budget.
 
+use worth_id::usize_to_u64;
+
 use crate::cache::pool::CACHE_SHARDS;
 use crate::cache::PAGE_SLOT_BYTES;
 use crate::{BudgetResource, Error};
@@ -60,7 +62,7 @@ impl StorageBudgetEnvelope {
         dirty_bytes: u64,
         wal_tail_bytes: u64,
     ) -> Result<Self, Error> {
-        let shard_floor = (CACHE_SHARDS * PAGE_SLOT_BYTES) as u64;
+        let shard_floor = usize_to_u64(CACHE_SHARDS * PAGE_SLOT_BYTES);
         if cache_bytes < shard_floor {
             return Err(Error::InvalidConfig {
                 reason: "cache_bytes must hold one page per shard (64 KiB)",
@@ -100,7 +102,7 @@ impl StorageBudgetEnvelope {
 
     /// The resident ceiling of one cache shard.
     pub fn shard_bytes(&self) -> u64 {
-        self.cache_bytes / CACHE_SHARDS as u64
+        self.cache_bytes / usize_to_u64(CACHE_SHARDS)
     }
 
     /// The envelope one shard enforces: its slice of the resident bytes.

@@ -30,16 +30,30 @@ impl std::ops::Deref for SegmentName {
     type Target = str;
 
     fn deref(&self) -> &str {
-        std::str::from_utf8(&self.0).expect("segment names are ASCII")
+        // `segment_name` writes only ASCII, so the empty fallback is never taken.
+        std::str::from_utf8(&self.0).unwrap_or_default()
     }
 }
 
 pub(crate) fn segment_name(index: u64) -> SegmentName {
     let mut name = *b"wal/0000000000000000.wal";
-    for (at, digit) in name[4..20].iter_mut().rev().enumerate() {
-        *digit = b"0123456789abcdef"[(index >> (4 * at)) as usize & 0xf];
+    let nibbles = index
+        .to_be_bytes()
+        .into_iter()
+        .flat_map(|byte| [byte >> 4, byte & 0xf]);
+    for (digit, nibble) in name.iter_mut().skip(4).zip(nibbles) {
+        *digit = lowercase_hex_digit(nibble);
     }
     SegmentName(name)
+}
+
+/// The lowercase hexadecimal digit of a nibble (`0..16`).
+fn lowercase_hex_digit(nibble: u8) -> u8 {
+    if nibble < 10 {
+        b'0' + nibble
+    } else {
+        b'a' + (nibble - 10)
+    }
 }
 
 /// The index a segment file name (within the WAL directory) encodes.
@@ -62,9 +76,13 @@ pub(crate) fn chain_ascends(chain: &[Segment]) -> bool {
 }
 
 /// How many leading sealed segments hold only LSNs at or below `cutoff`;
-/// the open (last) segment is never counted.
-pub(crate) fn retirable(chain: &[Segment], cutoff: u64) -> usize {
-    let firsts: Vec<u64> = chain.iter().map(|segment| segment.first_lsn).collect();
+/// the active segment is never counted.
+pub(crate) fn retirable(sealed: &[Segment], active: Segment, cutoff: u64) -> usize {
+    let firsts: Vec<u64> = sealed
+        .iter()
+        .chain(std::iter::once(&active))
+        .map(|segment| segment.first_lsn)
+        .collect();
     retirable_segments(&firsts, cutoff)
 }
 

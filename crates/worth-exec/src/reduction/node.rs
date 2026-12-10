@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use super::canonical::{canonical, priority_of, CanonicalBytes};
 use super::Reduce;
-use crate::budget::ChargedBytes;
 use crate::kernel::{outranks, subtree_len};
+use crate::ledger::ChargedBytes;
 use crate::{Error, Work};
 
 pub(crate) type Link<K, V, A> = Option<Arc<Node<K, V, A>>>;

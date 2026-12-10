@@ -13,6 +13,7 @@ use worth_relational::{Receipt, RecordWrites};
 use super::Session;
 use crate::diagnostics::TransactionKind;
 use crate::history::{self, Bookmark, HistoryLine, HistoryStep};
+use crate::home::key_bytes;
 use crate::journal;
 use crate::Error;
 
@@ -178,6 +179,7 @@ impl<'s, P> SessionUndo<'s, P> {
         }
         let durability = core.rel.branch(line)?.durability();
         let keys = history::bookmark_keys(core)?;
+        let key = key_bytes(name.as_bytes())?;
         core.rel
             .fork_noted(line, history::history_plan(durability), |pin, commit| {
                 let mut note = RecordWrites::default();
@@ -187,7 +189,7 @@ impl<'s, P> SessionUndo<'s, P> {
                     origin: line,
                     pin,
                 };
-                history::note_bookmark(&mut note, name, Some(&mark), &keys);
+                history::note_bookmark(&mut note, &key, Some(&mark), &keys);
                 note
             })?;
         Ok(())
@@ -200,7 +202,8 @@ impl<'s, P> SessionUndo<'s, P> {
         let mark = self.visible_bookmark(name)?;
         self.may_move(mark.origin)?;
         let mut note = RecordWrites::default();
-        history::note_bookmark(&mut note, name, None, &history::bookmark_keys(core)?);
+        let key = key_bytes(name.as_bytes())?;
+        history::note_bookmark(&mut note, &key, None, &history::bookmark_keys(core)?);
         match core.rel.delete_branch_noted(mark.pin, note.clone()) {
             Ok(_) => Ok(()),
             Err(worth_relational::Error::UnknownBranch(_)) => {

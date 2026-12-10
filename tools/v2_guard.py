@@ -19,10 +19,39 @@ use. Markers are ordinary comments directly above the item they excuse:
   // v2-guard: plain-data   a pub struct whose pub fields are its whole contract
   // v2-guard: law-trait    a pub trait that states a type law (codec, monoid,
                             type-state), not a seam an environment implements
+
+Manifest rules resolve each dependency to its real package name (`package =`
+in the entry or in the inherited workspace entry), so an alias such as
+`store = { package = "worth-store", .. }` is checked as worth-store.
+
+Rules over every crates/*/src/** file, beside the per-package ones:
+  - hash collections (HashMap, HashSet, hash_map, hash_set, hashbrown,
+    RandomState) are banned in every package, not only in packages 1-13;
+  - OS time and sleep (`SystemTime::now`, `Instant::now`, `thread::sleep`,
+    and `.elapsed()` on a time value, by the heuristic at TIME_TOKEN) appear
+    only in the OS clock adapter, inside its SystemClock impl, at the count
+    pinned in OS_CLOCK_ADAPTER;
+  - no global mutable state: a `static` (or `thread_local!` static) holding a
+    lock, cell, once-cell or `AtomicPtr`, `static mut` and `lazy_static!` are
+    banned; Atomic integer id counters and `LazyLock` of plain data are not;
+  - each package's top-level modules form a DAG: `crate::m` and `super::`
+    paths that reach another top-level module are edges, and so is
+    `crate::Name` for a name the crate root binds with a `use` from module m
+    (`pub use m::Name`, grouped, renamed or glob), save the one documented
+    `Error` exception at ERROR_EDGE_EXEMPT; every cycle is reported with one
+    source location per edge;
+  - no `allow`/`expect`/`warn` attribute names a workspace-denied clippy lint
+    (or a group holding one), except the no-op
+    `cfg_attr(verus_keep_ghost, allow(clippy::as_conversions))`;
+  - structs named `*StageSpec`/`*GateSpec` join the sealed structs (no `..` in
+    their literals or patterns) and never implement `Default`.
+The root Cargo.toml must deny every lint in CLIPPY_DENY, and every core
+Cargo.toml must inherit them with `[lints] workspace = true`.
 """
 
 from __future__ import annotations
 
+import functools
 import pathlib
 import re
 import sys
@@ -71,7 +100,7 @@ MAX_PUB_ARGS = 6
 INLINE_ALWAYS_BODY = 15
 INLINE_PUB_BODY = 25
 DOCTEST_LINES = (10, 20)
-UNSAFE_EXEMPT_FILE = ("worth-store", "src/os_synchronization.rs")
+UNSAFE_EXEMPT_FILE = ("worth-store", "src/media/os_synchronization.rs")
 FORBID_FORMS = (
     "#![forbid(unsafe_code)]",
     "#![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]",
@@ -82,8 +111,13 @@ BAD_TEST_NAME = re.compile(
 MIRROR = "proof" + "-mirror:"
 
 
+RAW_STRING = re.compile(r'b?r(#*)"')
+
+
+@functools.cache
 def sanitize(text: str) -> str:
-    """Blank comments and literal contents, keeping every newline and offset."""
+    """Blank comments and literal contents, keeping every newline and offset.
+    Cached: several rules read each file."""
     out, i, n = list(text), 0, len(text)
 
     def blank(a: int, b: int) -> None:
@@ -109,7 +143,7 @@ def sanitize(text: str) -> str:
                     j += 1
             blank(i, j)
             i = j
-        elif (m := re.compile(r'b?r(#*)"').match(text, i)) and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
+        elif (m := RAW_STRING.match(text, i)) and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
             close = '"' + m.group(1)
             j = text.find(close, m.end())
             j = n if j < 0 else j
@@ -248,6 +282,8 @@ class Guard:
         # Core packages each package declares as a prod dependency.
         self.deps: dict[str, set[str]] = {}
         self.cycles: set[str] = set()
+        # [workspace.dependencies], for entries a package inherits.
+        self.workspace_deps: dict[str, object] = {}
 
     def error(self, where: str, msg: str) -> None:
         self.errors.append(f"{where}: {msg}")
@@ -256,26 +292,26 @@ class Guard:
         self.warnings.append(f"{where}: {msg}")
 
     # -- manifests -----------------------------------------------------------
-    def dependencies(self, manifest: dict, kinds: tuple[str, ...]) -> dict[str, object]:
-        """Dependencies keyed by the package they resolve to, so a rename
-        (`store = { package = "worth-store" }`, directly or through a
-        workspace dependency) cannot hide one."""
-        tables: list[dict] = [manifest.get(kind, {}) for kind in kinds]
-        for target in manifest.get("target", {}).values():
-            tables.extend(target.get(kind, {}) for kind in kinds)
-        workspace = tomllib.loads((ROOT / "Cargo.toml").read_text()).get("workspace", {})
-        shared = workspace.get("dependencies", {})
-        deps: dict[str, object] = {}
-        for table in tables:
-            for dep, spec in table.items():
-                package = dep
-                if isinstance(spec, dict):
-                    inherited = shared.get(dep, {}) if spec.get("workspace") else {}
-                    if isinstance(inherited, dict):
-                        package = inherited.get("package", package)
-                    package = spec.get("package", package)
-                deps[package] = spec
+    def dependencies(self, manifest: dict, kinds: tuple[str, ...]) -> dict[str, dict]:
+        """Declared dependencies keyed by real package name, not by their TOML key."""
+        deps: dict[str, dict] = {}
+        for table in [manifest, *manifest.get("target", {}).values()]:
+            for kind in kinds:
+                for key, spec in table.get(kind, {}).items():
+                    package, resolved = self.resolve_dependency(key, spec)
+                    deps[package] = resolved
         return deps
+
+    def resolve_dependency(self, key: str, spec: object) -> tuple[str, dict]:
+        """The package a dependency entry names, and its entry merged with the
+        workspace entry it inherits."""
+        entry = dict(spec) if isinstance(spec, dict) else {"version": spec}
+        if entry.get("workspace") is True:
+            inherited = self.workspace_deps.get(key, {})
+            inherited = dict(inherited) if isinstance(inherited, dict) else {"version": inherited}
+            features = [*inherited.get("features", []), *entry.get("features", [])]
+            entry = {**inherited, **entry, "features": features}
+        return str(entry.get("package", key)), entry
 
     def check_manifest(self, name: str, crate: pathlib.Path, courts: set[str]) -> None:
         where = f"crates/{name}/Cargo.toml"
@@ -289,12 +325,12 @@ class Guard:
                 self.error(where, f"{dep} is not an allowed dependency of {name} (allowed: {sorted(allowed) or 'none'})")
         upstream = self.closure(name)
         for dep, spec in every.items():
-            path = spec.get("path", "") if isinstance(spec, dict) else ""
+            path = str(spec.get("path", ""))
             if dep in courts or "courts/" in path:
                 self.error(where, f"core package depends on Tier-2 court {dep}")
             elif dep.startswith("worth-") and dep not in upstream:
                 self.error(where, f"dev-dependency {dep} is not upstream of {name}")
-            features = spec.get("features", []) if isinstance(spec, dict) else []
+            features = spec.get("features", [])
             if "serde_json" in dep:
                 self.error(where, "serde_json is banned in the core")
             if name in DETERMINISTIC and ("serde" in dep or any("serde" in f for f in features)):
@@ -304,6 +340,7 @@ class Guard:
         is_proc = bool(manifest.get("lib", {}).get("proc-macro"))
         if (name == PROC_MACRO) != is_proc:
             self.error(where, "only worth-macros is a proc-macro crate, and it must be one")
+        check_package_lints(self, where, manifest)
 
     def check_userland(self, member: str) -> None:
         """A userland package imports only the consumer facades, never the core beneath them."""
@@ -348,6 +385,7 @@ class Guard:
             self.error(f"crates/{name}/src", f"{error_enums} public `Error` enums; exactly one is required")
         self.check_lib(name, crate)
         self.check_tests(crate)
+        check_module_dag(self, crate)
 
     def rel(self, path: pathlib.Path) -> str:
         return str(path.relative_to(ROOT))
@@ -365,7 +403,7 @@ class Guard:
         local = str(path.relative_to(crate))
         unsafe_exempt = (name, local) == UNSAFE_EXEMPT_FILE
         if not unsafe_exempt:
-            each(r"\bunsafe\b|allow\s*\(\s*unsafe_code", "unsafe code is forbidden outside worth-store os_synchronization.rs")
+            each(r"\bunsafe\b|allow\s*\(\s*unsafe_code", "unsafe code is forbidden outside worth-store media/os_synchronization.rs")
         each(r"\bdyn\s+(?:::)?(?:\w+\s*::\s*)*Any\b", "`dyn Any` is banned")
         each(r"\b(?:std|core)\s*::\s*any\s*::\s*(?:\{[^}]*\bAny\b[^}]*\}|Any\b)", "`Any` erasure is banned")
         each(r"serde_json", "serde_json is banned in the core")
@@ -377,16 +415,17 @@ class Guard:
             inner = code[m.end():matching(code, m.end() - 1, "(", ")")]
             if re.search(r"(?<![\w:])test\b", inner):
                 self.error(f"{rel}:{line_of(code, m.start())}", "`cfg(test)` is banned in src")
-        clock = self.impl_ranges(code, "SystemClock")
         kms = self.impl_ranges(code, "LocalKmsProvider")
         inside = lambda ranges: (lambda offset: any(a <= offset <= b for a, b in ranges))
-        each(r"\b(?:SystemTime|Instant)\s*::\s*now\b", "OS time is read only inside the SystemClock impl", inside(clock))
+        check_os_time(self, rel, code)
         each(r"\b(?:getrandom|thread_rng|OsRng|from_entropy|from_os_rng)\b|\brand\s*::\s*random\b",
              "OS randomness is read only inside LocalKmsProvider", inside(kms))
+        each(r"\b(?:HashMap|HashSet|hash_map|hash_set|hashbrown|RandomState)\b",
+             "hash collections leak iteration order; use BTreeMap/BTreeSet or a sorted Vec")
         if name in DETERMINISTIC:
-            each(r"\b(?:HashMap|HashSet|hash_map|hash_set|hashbrown|RandomState)\b",
-                 "hash collections leak iteration order; use BTreeMap/BTreeSet or a sorted Vec")
             each(r"\bserde\b|\b(?:Serialize|Deserialize)\b", "serde is banned in packages 1-13")
+        check_global_state(self, rel, code)
+        check_lint_attributes(self, rel, code)
         if name == PROC_MACRO:
             each(r"macro_rules", "worth-macros must not emit or define `macro_rules!`")
         self.check_macros(rel, code)
@@ -529,7 +568,10 @@ class Guard:
                     self.error(self.rel(path), f"`{MIRROR}` pins are banned; prove inline or check executable vectors")
 
     def run(self) -> int:
-        workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["members"]
+        root = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
+        workspace = root["members"]
+        self.workspace_deps = root.get("dependencies", {})
+        check_workspace_lints(self, root)
         courts = {pathlib.Path(m).name for m in workspace if m.startswith("courts/")}
         for member in workspace:
             name = pathlib.Path(member).name
@@ -636,7 +678,8 @@ def main() -> int:
 # Each rule runs on sanitized source, so prose and literals may name what code
 # may not do. Rule A keeps worth-relational's positional row layouts inside
 # its codec module; rule B keeps every security field of the designated
-# structs named at each destructuring; rule C keeps capability proofs minted
+# structs, and every field of each `*StageSpec`/`*GateSpec`, named at each
+# construction and destructuring, and bars those specs from `Default`; rule C keeps capability proofs minted
 # by their issuer, at its own clock; rule D bans pointer-address identity,
 # which a freed and reallocated object silently inherits.
 
@@ -644,6 +687,14 @@ RELATIONAL_SRC = ROOT / "crates/worth-relational/src"
 ROW_CODEC = RELATIONAL_SRC / "rows/codec"
 RAW_CELL = re.compile(r"\.cell\(\)\s*(?:\.get\s*\(|\[)")
 SEALED_STRUCTS = ("GrantRow", "BranchSharingRow", "DirectoryRow", "FreshAuthProof")
+# Lifecycle stage and gate specs are sealed by name: every field is named at
+# every construction and destructuring, and none has a `Default` to hide one.
+SEALED_SPEC = r"\w*(?:StageSpec|GateSpec)"
+SEALED_NAME = re.compile(r"\b(" + "|".join(SEALED_STRUCTS) + "|" + SEALED_SPEC + r")\s*\{")
+SPEC_DERIVE = re.compile(
+    r"((?:#\s*\[[^\]]*\]\s*)*)(?:pub(?:\s*\([^)]*\))?\s+)?struct\s+(" + SEALED_SPEC + r")\b")
+SPEC_DEFAULT_IMPL = re.compile(
+    r"\bimpl\b[^{;]*?\bDefault\s+for\s+(?:\w+\s*::\s*)*(" + SEALED_SPEC + r")\b")
 CAPABILITY = re.compile(r"^(?:(?:Result|Option)\s*<\s*)?(?:\w+\s*::\s*)*(\w+(?:Proof|Receipt|Token))\b")
 BORROWED_TRAIT = re.compile(r"&\s*(?:'\w+\s+)?(?:mut\s+)?(?:impl|dyn)\b")
 CALLER_CLOCK = re.compile(r":.*\b(?:Instant|Timestamp)\b", re.S)
@@ -651,12 +702,10 @@ ADDRESS_IDENTITY = re.compile(
     r"\b(?:Arc|Rc)\s*::\s*as_ptr\b|\bptr\s*::\s*(?:addr_eq|from_ref|from_mut)\b"
     r"|\b(?:Arc|Rc|Box)\s*::\s*into_raw\b|\baddr_of(?:_mut)?\s*!"
     r"|&\s*raw\s+(?:const|mut)\b|\bas\s+\*\s*(?:const|mut)\b")
-# Existing uses, each pinned to its count: the two worth-expr keys hold the
-# keyed `Arc` alive in the same map or list, so no address is reused while
-# keyed; worth-ptree prints an address in `Debug` only.
+# Existing uses, each pinned to its count. worth-ptree prints an address in
+# `Debug` only, and never keys anything by it. Caches key by structure or an
+# owned id, never by address, so no cache file is listed here.
 ADDRESS_ALLOWED = {
-    "crates/worth-expr/src/evaluation/paths.rs": 1,
-    "crates/worth-expr/src/evaluation/compile.rs": 1,
     "crates/worth-ptree/src/store.rs": 1,
 }
 
@@ -691,7 +740,16 @@ def check_raw_cells(guard: Guard) -> None:
 
 
 def check_sealed_structs(guard: Guard, code: str, rel: str) -> None:
-    for m in re.finditer(r"\b(" + "|".join(SEALED_STRUCTS) + r")\s*\{", code):
+    for m in SPEC_DERIVE.finditer(code):
+        if re.search(r"\bderive\s*\([^)]*\bDefault\b", m.group(1)):
+            guard.error(f"{rel}:{line_of(code, m.start(2))}",
+                        f"`{m.group(2)}` must not implement `Default`; a defaulted field is a "
+                        "decision no caller made")
+    for m in SPEC_DEFAULT_IMPL.finditer(code):
+        guard.error(f"{rel}:{line_of(code, m.start())}",
+                    f"`{m.group(1)}` must not implement `Default`; a defaulted field is a "
+                    "decision no caller made")
+    for m in SEALED_NAME.finditer(code):
         before = code[max(0, m.start() - 48):m.start()]
         if re.search(r"(?:\b(?:struct|enum|impl|for|trait)|->)\s*$", before):
             continue
@@ -751,6 +809,460 @@ def check_rows_and_capabilities(guard: Guard) -> None:
             check_sealed_structs(guard, code, guard.rel(path))
             check_capabilities(guard, crate.name, crate, path, code)
             check_address_identity(guard, path, code)
+
+
+# -- OS time, global state, module DAG and lint configuration ----------------
+# Each source rule runs on sanitized source. OS time and sleep live in one
+# adapter at a pinned count; process-global mutable state is banned, since it
+# is shared fate between every caller and test in a process; a package's
+# top-level modules form a DAG, so each is a layer that can be read, moved or
+# split on its own; and the lint configuration checks itself (Iteration Law
+# 19): the workspace denies the lints below, every package inherits them, and
+# no source attribute re-opens one.
+
+OS_TIME = re.compile(r"\b(?:SystemTime|Instant)\s*::\s*(?:now|elapsed)\b")
+# `elapsed()` reads the OS clock too (`Instant::now() - self`, `SystemTime::now()
+# .duration_since(self)`), so a method call `.elapsed()` is OS time when its
+# receiver is a time value. Without types, the heuristic is lexical and
+# deliberately narrow, so an unrelated `fn elapsed(&self)` on any other type
+# is never reported. The receiver is the postfix expression right before
+# `.elapsed(` (identifiers, `::`, `.`, `?` and balanced `(..)`/`[..]`), and it
+# is a time value when either
+#   - its text names `SystemTime`, `Instant` or `UNIX_EPOCH`
+#     (`Instant::now().elapsed()`, `SystemTime::UNIX_EPOCH.elapsed()`,
+#     `(UNIX_EPOCH + d).elapsed()`), or
+#   - it is a plain name or `self.name` that the same file binds to a time
+#     value: annotated `name: Instant`/`SystemTime` (a field, parameter or
+#     `let`, optionally `&`/`std::time::`-qualified) or `let name = ..` whose
+#     initializer names one of the three.
+# Its documented blind spots: a time value that reaches the call through a
+# closure parameter, a function's return value or another file's binding.
+TIME_TOKEN = re.compile(r"\b(?:SystemTime|Instant|UNIX_EPOCH)\b")
+ELAPSED_CALL = re.compile(r"\.\s*(elapsed)\s*\(")
+TIME_TYPE = r"&?\s*(?:mut\s+)?(?:(?:std|core)\s*::\s*time\s*::\s*)?(?:SystemTime|Instant)\b"
+OS_SLEEP = re.compile(r"\bthread\s*::\s*(?:sleep\b|\{[^}]*\bsleep\b)")
+BARE_SLEEP = re.compile(r"(?<![\w:.])sleep\s*\(")
+# The OS clock adapter, each pinned to its count of OS time and sleep calls:
+# `Instant::now` (the monotonic origin), `origin.elapsed()` (each monotonic
+# read) and `SystemTime::now`, all inside `impl .. SystemClock`.
+OS_CLOCK_ADAPTER = {
+    "crates/worth-value/src/clock.rs": 3,
+}
+STATIC_ITEM = re.compile(r"(?<!')\bstatic\s+(mut\s+)?(\w+)\s*:")
+# Interior mutability a `static` may not hold. `OnceLock` and `OnceCell` are
+# here because whoever calls `set`/`get_or_init` first decides the value, so a
+# static one is a registry; a `LazyLock` of plain data is fixed by its code.
+GLOBAL_MUTABLE = re.compile(
+    r"\b(?:Mutex|RwLock|ReentrantMutex|Condvar|RefCell|Cell|UnsafeCell|SyncUnsafeCell"
+    r"|OnceCell|OnceLock|AtomicPtr)\b")
+MODULE_PATH = re.compile(r"(?<![\w:$])(?:\$crate|crate)\s*::\s*|(?<![\w:])(?:self\s*::\s*)?(?:super\s*::\s*)+")
+INLINE_MOD = re.compile(r"(?<![\w])mod\s+(\w+)\s*\{")
+WORD = re.compile(r"\w+")
+CLIPPY_DENY = (
+    "as_conversions", "unwrap_used", "expect_used", "panic", "todo", "unimplemented",
+    "indexing_slicing", "wildcard_enum_match_arm", "let_underscore_must_use",
+    "result_unit_err", "dbg_macro", "print_stdout", "print_stderr")
+# Groups that hold a denied lint: allowing one re-opens it.
+CLIPPY_DENY_GROUPS = ("all", "style", "restriction")
+# Verus erases this cast check only under its own cfg; compiled builds keep it.
+LINT_NOOP = "cfg_attr(verus_keep_ghost,allow(clippy::as_conversions))"
+
+
+def receiver(code: str, dot: int) -> str:
+    """The postfix expression a method call at `dot` (its `.`) applies to,
+    across a method chain split over lines."""
+    k = dot
+    while k > 0:
+        c = code[k - 1]
+        if c in ")]":
+            opener = "(" if c == ")" else "["
+            depth, j = 0, k - 1
+            while j > 0 and not (code[j] == opener and depth == 1):
+                depth += (code[j] == c) - (code[j] == opener)
+                j -= 1
+            k = j
+        elif c.isalnum() or c in "_.?:":
+            k -= 1
+        elif c.isspace():
+            gap = k - 1
+            while gap > 0 and code[gap - 1].isspace():
+                gap -= 1
+            if code[k:k + 1] not in (".", ":") and code[gap - 1:gap] not in (".", ":"):
+                break
+            k = gap
+        else:
+            break
+    return code[k:dot].strip()
+
+
+def time_bindings(code: str) -> set[str]:
+    """Names the file binds to an `Instant`/`SystemTime` value."""
+    names = {m.group(1) for m in re.finditer(r"\b(\w+)\s*:\s*" + TIME_TYPE, code)}
+    for m in re.finditer(r"\blet\s+(?:mut\s+)?(\w+)\s*(?::[^=;]*)?=([^;]*);", code):
+        if TIME_TOKEN.search(m.group(2)):
+            names.add(m.group(1))
+    return names
+
+
+def os_elapsed(code: str) -> list[int]:
+    """Each `.elapsed()` call whose receiver is a time value (see TIME_TOKEN)."""
+    found, bound = [], None
+    for m in ELAPSED_CALL.finditer(code):
+        recv = receiver(code, m.start())
+        name = re.fullmatch(r"(?:self\s*\.\s*)?(\w+)", recv.strip())
+        if TIME_TOKEN.search(recv):
+            found.append(m.start(1))
+        elif name:
+            bound = time_bindings(code) if bound is None else bound
+            if name.group(1) in bound:
+                found.append(m.start(1))
+    return found
+
+
+def check_os_time(guard: Guard, rel: str, code: str) -> None:
+    sleeps = [m.start() for m in OS_SLEEP.finditer(code)]
+    if sleeps:
+        sleeps += [m.start() for m in BARE_SLEEP.finditer(code)]
+    times = [m.start() for m in OS_TIME.finditer(code)] + os_elapsed(code)
+    calls = sorted(set(sleeps + times))
+    pin = OS_CLOCK_ADAPTER.get(rel)
+    clock = guard.impl_ranges(code, "SystemClock")
+    for offset in calls:
+        where = f"{rel}:{line_of(code, offset)}"
+        if pin is not None and len(calls) > pin:
+            guard.error(where, f"{len(calls)} OS time/sleep calls exceed the clock adapter's pin of {pin}; "
+                               "read time through `Clock`")
+        elif offset in sleeps:
+            guard.error(where, "`thread::sleep` waits on OS time; wait on an injected `Clock` or event")
+        elif pin is None or not any(a <= offset <= b for a, b in clock):
+            guard.error(where, "OS time is read only inside the SystemClock impl in the OS clock adapter "
+                               f"({', '.join(OS_CLOCK_ADAPTER)})")
+
+
+def static_type(code: str, k: int) -> str:
+    """The declared type of a `static`, from after its `:` to its `=` or `;`."""
+    depth, start = 0, k
+    while k < len(code):
+        if code.startswith("->", k):
+            k += 2
+            continue
+        c = code[k]
+        if c in "<([{":
+            depth += 1
+        elif c in ">)]}":
+            depth -= 1
+        elif c in "=;" and depth <= 0:
+            break
+        k += 1
+    return code[start:k]
+
+
+def check_global_state(guard: Guard, rel: str, code: str) -> None:
+    advice = "own the state in a value the caller passes (only Atomic integer counters may be static)"
+    for m in STATIC_ITEM.finditer(code):
+        where = f"{rel}:{line_of(code, m.start())}"
+        if m.group(1):
+            guard.error(where, f"`static mut {m.group(2)}` is global mutable state; {advice}")
+            continue
+        held = GLOBAL_MUTABLE.search(static_type(code, m.end()))
+        if held:
+            guard.error(where, f"static `{m.group(2)}` holds `{held.group()}`, global mutable state; {advice}")
+    for m in re.finditer(r"\blazy_static\s*!", code):
+        guard.error(f"{rel}:{line_of(code, m.start())}", f"`lazy_static!` is global mutable state; {advice}")
+
+
+def check_lint_attributes(guard: Guard, rel: str, code: str) -> None:
+    for m in re.finditer(r"#\s*!?\s*\[", code):
+        open_ = m.end() - 1
+        body = code[open_ + 1:matching(code, open_, "[", "]")]
+        if re.sub(r"\s+", "", body) == LINT_NOOP:
+            continue
+        for level in re.finditer(r"\b(allow|expect|warn)\s*\(", body):
+            inner = body[level.end():matching(body, level.end() - 1, "(", ")")]
+            for lint in re.finditer(r"\bclippy\s*::\s*(\w+)", inner):
+                if lint.group(1) in CLIPPY_DENY or lint.group(1) in CLIPPY_DENY_GROUPS:
+                    guard.error(f"{rel}:{line_of(code, open_ + 1 + level.end() + lint.start())}",
+                                f"`{level.group(1)}(clippy::{lint.group(1)})` re-opens a workspace-denied "
+                                "lint; fix the code instead")
+
+
+def check_workspace_lints(guard: Guard, workspace: dict) -> None:
+    clippy = workspace.get("lints", {}).get("clippy", {})
+    for lint in CLIPPY_DENY:
+        value = clippy.get(lint)
+        level = value.get("level") if isinstance(value, dict) else value
+        if level not in ("deny", "forbid"):
+            found = "missing" if level is None else f'"{level}"'
+            guard.error("Cargo.toml", f'[workspace.lints.clippy] {lint} must be "deny" (found {found})')
+
+
+def check_package_lints(guard: Guard, where: str, manifest: dict) -> None:
+    if manifest.get("lints", {}).get("workspace") is not True:
+        guard.error(where, "`[lints] workspace = true` is required; the workspace lint levels apply to every package")
+
+
+def module_path(src: pathlib.Path, path: pathlib.Path) -> list[str]:
+    """The module path a source file declares, relative to the crate root."""
+    parts = list(path.relative_to(src).with_suffix("").parts)
+    if parts in (["lib"], ["main"]):
+        return []
+    return parts[:-1] if parts[-1] == "mod" else parts
+
+
+def path_heads(code: str, k: int) -> list[tuple[str, int]]:
+    """The first segment after a path prefix ending at `k`, or each first
+    segment of a `{..}` group there, with its offset."""
+    if k < len(code) and code[k] == "{":
+        close, heads, depth, fresh = matching(code, k), [], 0, True
+        j = k + 1
+        while j < close:
+            c = code[j]
+            if c in "{(":
+                depth += 1
+            elif c in "})":
+                depth -= 1
+            elif c == "," and depth == 0:
+                fresh = True
+            elif fresh and not c.isspace():
+                fresh = False
+                word = WORD.match(code, j)
+                if word and depth == 0:
+                    heads.append((word.group(), j))
+                    j = word.end()
+                    continue
+            j += 1
+        return heads
+    word = WORD.match(code, k)
+    return [(word.group(), k)] if word else []
+
+
+USE_TOKEN = re.compile(r"\w+|::|[{},*]")
+TOP_ITEM = re.compile(
+    r"\bpub\b(?:\s*\([^)]*\))?\s+(?:(?:const|async|unsafe|extern)\s+)*"
+    r"(?:struct|enum|union|trait|fn|type|const|static|mod)\s+(\w+)")
+# The single exception to re-export resolution: the crate's `Error`, in the
+# packages listed. Every module returns the crate error, and the error enum
+# names its payload types (an id, a census, a refusal detail) owned by the
+# modules that refuse with them, so `crate::Error` from such a module back to
+# `error` would close a cycle that is no layering fault: the enum is the
+# crate's one failure vocabulary, not a layer. It is documented and single,
+# not a pattern: it covers the name `Error` alone, and only when the root
+# re-exports it from `error` (not `crate::error::..`, any other name `error`
+# exports, or an `Error` re-exported from another module), only here, and only where the payloads
+# cannot honestly move into `error`. A package whose `error` module imports no
+# sibling top-level module is a leaf and needs no entry; a listed one that is
+# a leaf is reported as a stale entry.
+ERROR_EDGE_EXEMPT = frozenset({"worth-authz", "worth-id", "worth-relational", "worth-signal"})
+
+
+def use_trees(code: str) -> list[str]:
+    """The tree of each `use` item at the top level of a module's code."""
+    trees, depth = [], 0
+    k = 0
+    for m in re.finditer(r"[{}]|\buse\s+", code):
+        if m.start() < k:
+            continue
+        if m.group() == "{":
+            depth += 1
+        elif m.group() == "}":
+            depth -= 1
+        elif depth == 0:
+            end = code.find(";", m.end())
+            end = len(code) if end < 0 else end
+            trees.append(code[m.end():end])
+            k = end
+    return trees
+
+
+def flatten_use(tree: str) -> list[tuple[list[str], str]]:
+    """Each (path, bound name) a use tree imports; a glob binds `*`."""
+    tokens = USE_TOKEN.findall(tree)
+    out: list[tuple[list[str], str]] = []
+
+    def parse(i: int, prefix: list[str]) -> int:
+        segments = list(prefix)
+        while i < len(tokens):
+            tok = tokens[i]
+            if tok == "{":
+                i += 1
+                while i < len(tokens) and tokens[i] != "}":
+                    if tokens[i] == ",":
+                        i += 1
+                        continue
+                    i = parse(i, segments)
+                return i + 1
+            if tok == "*":
+                out.append((segments, "*"))
+                return i + 1
+            if tok in ("}", ","):
+                return i
+            if tok == "::":
+                i += 1
+                continue
+            if tok == "self" and segments:  # `m::{self, ..}` binds `m` itself
+                out.append((segments, segments[-1]))
+                return i + 1
+            segments.append(tok)
+            i += 1
+            if i < len(tokens) and tokens[i] == "as" and i + 1 < len(tokens):
+                out.append((segments, tokens[i + 1]))
+                return i + 2
+            if i >= len(tokens) or tokens[i] != "::":
+                out.append((segments, tok))
+                return i
+        return i
+
+    parse(0, [])
+    return out
+
+
+def module_file(src: pathlib.Path, segments: list[str]) -> pathlib.Path | None:
+    for candidate in (src.joinpath(*segments).with_suffix(".rs"), src.joinpath(*segments, "mod.rs")):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def public_names(code: str) -> set[str]:
+    """Names a module file exposes to a glob import: its top-level `pub`
+    items and the names its top-level `pub use` items bind."""
+    depth, names = 0, set()
+    level = [0] * (len(code) + 1)
+    for k, c in enumerate(code):
+        level[k] = depth
+        depth += c == "{"
+        depth -= c == "}"
+    for m in TOP_ITEM.finditer(code):
+        if level[m.start()] == 0:
+            names.add(m.group(1))
+    for m in re.finditer(r"\bpub\b(?:\s*\([^)]*\))?\s+use\s+([^;]*);", code):
+        if level[m.start()] == 0:
+            names |= {name for _, name in flatten_use(m.group(1)) if name != "*"}
+    return names
+
+
+def lib_reexports(src: pathlib.Path, tops: set[str], package: str) -> dict[str, str]:
+    """Each name the crate root binds with a `use` (any visibility: a child
+    module reaches a private root import too) to the top-level module that
+    owns it, so `crate::Name` is an edge to that module. A glob binds every
+    name the module path exposes."""
+    root = next((src / f for f in ("lib.rs", "main.rs") if (src / f).is_file()), None)
+    if root is None:
+        return {}
+    owners: dict[str, str] = {}
+    for tree in use_trees(sanitize(root.read_text())):
+        for segments, name in flatten_use(tree):
+            while segments and segments[0] in ("crate", "self"):
+                segments = segments[1:]
+            if not segments or segments[0] not in tops:
+                continue
+            if name == "*":
+                target = module_file(src, segments)
+                files = [target] if target else sorted(src.joinpath(segments[0]).rglob("*.rs"))
+                for path in files:
+                    for exposed in public_names(sanitize(path.read_text())):
+                        owners.setdefault(exposed, segments[0])
+            elif name != "_" and name != segments[0]:
+                owners[name] = segments[0]
+    # The exemption covers the crate's own `error` enum alone: an `Error` the
+    # root re-exports from any other module is an ordinary edge.
+    if package in ERROR_EDGE_EXEMPT and owners.get("Error") == "error":
+        del owners["Error"]
+    return owners
+
+
+def module_edges(src: pathlib.Path, tops: set[str], path: pathlib.Path, code: str,
+                 reexports: dict[str, str] | None = None):
+    """Each (target top-level module, offset) a file under one top-level module
+    names, directly or through a name the crate root re-exports."""
+    reexports = reexports or {}
+    file_path = module_path(src, path)
+    inline = [(m.group(1), m.end() - 1, matching(code, m.end() - 1)) for m in INLINE_MOD.finditer(code)]
+    for m in MODULE_PATH.finditer(code):
+        here = file_path + [name for name, a, b in inline if a < m.start() < b]
+        prefix = m.group()
+        pops = len(here) if "crate" in prefix else len(re.findall(r"\bsuper\b", prefix))
+        heads = path_heads(code, m.end())
+        if pops > len(here):
+            continue
+        rest = here[:len(here) - pops]
+        if rest:
+            yield rest[0], m.start()
+            continue
+        for head, offset in heads:
+            if head in tops:
+                yield head, offset
+            elif head in reexports:
+                yield reexports[head], offset
+
+
+def strongly_connected(nodes: list[str], edges: dict[str, set[str]]) -> list[list[str]]:
+    """Tarjan's strongly connected components."""
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    components: list[list[str]] = []
+
+    def visit(v: str) -> None:
+        index[v] = low[v] = len(index)
+        stack.append(v)
+        on_stack.add(v)
+        for w in sorted(edges.get(v, ())):
+            if w not in index:
+                visit(w)
+                low[v] = min(low[v], low[w])
+            elif w in on_stack:
+                low[v] = min(low[v], index[w])
+        if low[v] == index[v]:
+            component = []
+            while True:
+                w = stack.pop()
+                on_stack.discard(w)
+                component.append(w)
+                if w == v:
+                    break
+            components.append(sorted(component))
+
+    for v in nodes:
+        if v not in index:
+            visit(v)
+    return components
+
+
+def check_module_dag(guard: Guard, crate: pathlib.Path) -> None:
+    src = crate / "src"
+    tops = {p.stem for p in src.glob("*.rs") if p.stem not in ("lib", "main")}
+    tops |= {p.name for p in src.iterdir() if p.is_dir() and any(p.rglob("*.rs"))}
+    reexports = lib_reexports(src, tops, crate.name)
+    # (from, to) -> the first place the edge appears, as `file:line` under src/.
+    seen: dict[tuple[str, str], str] = {}
+    for path in sorted(src.rglob("*.rs")):
+        own = module_path(src, path)
+        if not own:
+            continue
+        code = sanitize(path.read_text())
+        for target, offset in module_edges(src, tops, path, code, reexports):
+            if target != own[0]:
+                seen.setdefault((own[0], target), f"{path.relative_to(src)}:{line_of(code, offset)}")
+    if crate.name in ERROR_EDGE_EXEMPT and not any(a == "error" for a, _ in seen):
+        guard.error(guard.rel(src), "`error` is a leaf module; drop the package from ERROR_EDGE_EXEMPT")
+    edges: dict[str, set[str]] = {}
+    for a, b in seen:
+        edges.setdefault(a, set()).add(b)
+    for component in strongly_connected(sorted(tops), edges):
+        if len(component) < 2:
+            continue
+        inner = sorted((a, b) for a, b in seen if a in component and b in component)
+        if len(inner) == len(component):  # one simple cycle: walk it from its first module
+            order = [component[0]]
+            while len(order) <= len(component):
+                order.append(next(b for a, b in inner if a == order[-1]))
+            places = ", ".join(seen[(a, b)] for a, b in zip(order, order[1:]))
+            guard.error(guard.rel(src), f"module cycle {' -> '.join(order)} ({places})")
+        else:
+            places = ", ".join(f"{a} -> {b} ({seen[(a, b)]})" for a, b in inner)
+            guard.error(guard.rel(src), f"module cycle among {', '.join(component)}: {places}")
 
 
 if __name__ == "__main__":

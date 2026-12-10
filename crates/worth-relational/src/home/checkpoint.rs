@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation, Stamp};
+use worth_id::{usize_to_u64, BranchId, CommitId, HomeId, HomeIncarnation, Stamp};
 use worth_store::{PageRef, Store};
 use worth_value::{
     decode_column, encode_column, ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint,
@@ -22,6 +22,7 @@ use crate::commit::{sharing_fields, sharing_of, DbRoot};
 use crate::constraints::MembershipClosure;
 use crate::derived::{put_heads, repointed, take_heads, DerivedHeads, HeadWire};
 use crate::git::{BranchRef, CommitGraph, DurabilityPolicy};
+use crate::lifecycle::{admit, CheckpointOp};
 use crate::pages::{
     put_tree, read_body, take_tree, transplant, write_body, Incoming, Outgoing, Pages, TreeWire,
 };
@@ -106,7 +107,7 @@ impl WorthBinaryValue for Manifest {
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
         out.write(&(self.incarnation, self.next_branch))?;
-        out.write(&(self.branches.len() as u64))?;
+        out.write(&usize_to_u64(self.branches.len()))?;
         for reference in &self.branches {
             put_reference(out, reference)?;
         }
@@ -251,6 +252,7 @@ impl Home {
     /// and from then on the store's frame cache alone decides what stays
     /// resident.
     pub fn checkpoint(&self) -> Result<u64, Error> {
+        admit::<CheckpointOp>(&self.shared.admission)?;
         self.checkpoint_locked(&mut *self.writer()?)
     }
 
@@ -262,7 +264,8 @@ impl Home {
         let top = write_body(store.pages(), &body, &links)?;
         store.checkpoint(&[top], lsn)?;
         let opened = open_manifest(store, &writer.root.pages, top)?;
-        let derived = repointed(&writer.root.derived, &opened.graph, &opened.derived)?;
+        let rows_of = |head| Ok(opened.graph.get(head)?.snapshot.rows.clone());
+        let derived = repointed(&writer.root.derived, rows_of, &opened.derived)?;
         let cold = Arc::new(DbRoot {
             home_rows: opened.home_rows,
             graph: opened.graph,

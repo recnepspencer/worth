@@ -1,7 +1,10 @@
 //! Tree nodes: what a store persists and loads, read through [`NodeBody`]
 //! and rebuilt through [`Node::leaf`] and [`Node::branch`].
 
-use crate::child::{Child, Link};
+mod child;
+
+pub use child::{Child, Link};
+
 use crate::error::Error;
 use crate::kernel::node_width_admitted;
 use crate::summary::Summary;
@@ -63,14 +66,6 @@ impl<K, V, S, H> Node<K, V, S, H> {
         self.body.len()
     }
 
-    /// The link to child `at` of a branch.
-    pub(crate) fn child_link(&self, at: usize) -> &Link<K, V, S, H> {
-        match &self.body {
-            Body::Branch(children) => &children[at].link,
-            Body::Leaf(_) => unreachable!("only a branch has children"),
-        }
-    }
-
     pub(crate) fn first_key(&self) -> Option<&K> {
         match &self.body {
             Body::Leaf(entries) => entries.first().map(|(key, _)| key),
@@ -83,7 +78,10 @@ impl<K: Ord, V, S: Summary<K, V>, H> Node<K, V, S, H> {
     /// A leaf decoded from a page: refused unless it holds 1 to 32 entries
     /// in strictly ascending key order.
     pub fn leaf(entries: Vec<(K, V)>) -> Result<Self, Error> {
-        let ascending = entries.windows(2).all(|pair| pair[0].0 < pair[1].0);
+        let ascending = entries
+            .iter()
+            .zip(entries.iter().skip(1))
+            .all(|(earlier, later)| earlier.0 < later.0);
         if !node_width_admitted(entries.len()) || !ascending {
             return Err(Error::MalformedNode);
         }
@@ -96,8 +94,9 @@ impl<K: Ord, V, S: Summary<K, V>, H> Node<K, V, S, H> {
     /// the store's page integrity vouches for them.
     pub fn branch(children: Vec<Child<K, V, S, H>>) -> Result<Self, Error> {
         let ascending = children
-            .windows(2)
-            .all(|pair| pair[0].first() < pair[1].first());
+            .iter()
+            .zip(children.iter().skip(1))
+            .all(|(earlier, later)| earlier.first() < later.first());
         let total = children
             .iter()
             .try_fold(0usize, |total, child| match child.len() {
@@ -108,6 +107,21 @@ impl<K: Ord, V, S: Summary<K, V>, H> Node<K, V, S, H> {
             return Err(Error::MalformedNode);
         }
         Ok(Self::new(Body::Branch(children)))
+    }
+}
+
+impl<K: Ord, V, S, H> Node<K, V, S, H> {
+    /// The link to the branch child whose range covers `key`: the last child
+    /// whose first key is at most `key`. `None` for a leaf, or for a key
+    /// below every child.
+    pub(crate) fn covering_link(&self, key: &K) -> Option<&Link<K, V, S, H>> {
+        match &self.body {
+            Body::Branch(children) => {
+                let after = children.partition_point(|child| child.first() <= key);
+                children.get(after.checked_sub(1)?).map(|child| &child.link)
+            }
+            Body::Leaf(_) => None,
+        }
     }
 }
 

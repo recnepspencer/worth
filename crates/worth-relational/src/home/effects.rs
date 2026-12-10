@@ -16,6 +16,9 @@ use crate::effects::{
     check_pin, claim, effect_key, inherit, ledger_range, reconcile, report, settle, DriverOutcome,
     EffectClaim, EffectPin, EffectRecord, Inbound, ReconcileOutcome,
 };
+use crate::lifecycle::{
+    admit, ClaimEffectOp, CompleteEffectOp, EnvironmentForkOp, ReconcileEffectOp, SettleEffectOp,
+};
 use crate::rows::LoggedWrite;
 use crate::Error;
 
@@ -62,10 +65,12 @@ impl Home {
     /// Claims effect `id` for this process. Returns only once the claim is
     /// power-loss durable.
     pub fn claim_effect(&self, id: u64) -> Result<EffectClaim, Error> {
-        let now = self.now()?.unix_micros().max(0) as u64;
+        let pass = admit::<ClaimEffectOp>(&self.shared.admission)?;
+        // A clock reading before the epoch claims at time zero.
+        let now = u64::try_from(self.now()?.unix_micros()).unwrap_or(0);
         let lease = now.saturating_add(self.shared.config.effect_lease_micros);
         let mut claimed = None;
-        self.publish(|root| {
+        self.publish(&pass, |root| {
             let (next, granted) = claim(record(root, id)?, root.incarnation, now, lease)?;
             claimed = Some(granted);
             Ok(Some((rewrite(&next), None)))
@@ -80,7 +85,8 @@ impl Home {
         claim: EffectClaim,
         outcome: DriverOutcome,
     ) -> Result<Receipt, Error> {
-        self.publish_drain(|root| {
+        let pass = admit::<SettleEffectOp>(&self.shared.admission)?;
+        self.publish(&pass, |root| {
             Ok(Some((
                 rewrite(&settle(
                     record(root, claim.effect)?,
@@ -95,7 +101,8 @@ impl Home {
     }
 
     pub fn reconcile_effect(&self, id: u64, outcome: DriverOutcome) -> Result<Receipt, Error> {
-        self.publish_drain(|root| {
+        let pass = admit::<ReconcileEffectOp>(&self.shared.admission)?;
+        self.publish(&pass, |root| {
             Ok(Some((
                 rewrite(&reconcile(record(root, id)?, outcome)?),
                 None,
@@ -124,14 +131,17 @@ impl Home {
         pin: EffectPin,
         outcome: ReconcileOutcome,
     ) -> Result<Inbound<Receipt>, Error> {
+        let pass = admit::<CompleteEffectOp>(&self.shared.admission)?;
         let mut answer = None;
         let receipt = self
-            .publish_drain(|root| {
+            .publish(&pass, |root| {
                 let found = record(root, pin.effect)?;
                 check_pin(&found, root.home, &pin)?;
                 Ok(match report(found, outcome)? {
                     Inbound::Recorded(next) => Some((rewrite(&next), None)),
-                    other => {
+                    other @ (Inbound::AlreadyRecorded
+                    | Inbound::RetryBeforeAcceptance
+                    | Inbound::ConflictingReport { .. }) => {
                         answer = Some(other);
                         None
                     }
@@ -156,6 +166,7 @@ impl Home {
         media: Arc<dyn Media>,
         config: HomeConfig,
     ) -> Result<(Home, OpenReport), Error> {
+        admit::<EnvironmentForkOp>(&self.shared.admission)?;
         // The writer lock keeps a checkpoint from reclaiming pages while
         // the fork copies them.
         let writer = self.writer()?;

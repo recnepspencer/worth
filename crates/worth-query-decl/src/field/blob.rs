@@ -77,9 +77,9 @@ impl<T: FieldType + WorthBinaryValue> FieldType for BlobField<T> {
     }
 
     fn from_value(value: &Value) -> Result<Self, Error> {
-        match value {
-            Value::Blob(blob) => Ok(Self::new(*blob)),
-            other => Err(kind_mismatch(ValueKind::Blob, other)),
-        }
+        let Value::Blob(blob) = value else {
+            return Err(kind_mismatch(ValueKind::Blob, value));
+        };
+        Ok(Self::new(*blob))
     }
 }

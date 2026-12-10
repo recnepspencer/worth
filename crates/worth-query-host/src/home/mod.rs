@@ -19,7 +19,7 @@ use worth_store::{Media, MediaCounterSnapshot};
 use worth_value::Timestamp;
 
 pub use governance::{Governance, PrincipalId};
-pub(crate) use records::{bytes, note_index, note_record, put_record_in};
+pub(crate) use records::{key_bytes, note_index, note_record, put_record_in};
 pub use storage::HomeStorage;
 
 use crate::config::HomeConfig;

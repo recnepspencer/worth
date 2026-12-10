@@ -38,7 +38,7 @@ impl Binding {
     pub(crate) fn new(parts: &[&[u8]]) -> Self {
         let mut hash = blake3::Hasher::new_derive_key("worth.host.cursor.binding.v1");
         for part in parts {
-            hash.update(&(part.len() as u64).to_le_bytes());
+            hash.update(&worth_id::usize_to_u64(part.len()).to_le_bytes());
             hash.update(part);
         }
         Self(*hash.finalize().as_bytes())
@@ -60,7 +60,9 @@ pub(crate) fn issue(
         bytes.push(slot.rank());
         if let KeySlot::Value(value) = slot {
             let encoded = encode_column(value)?;
-            bytes.extend_from_slice(&(encoded.as_bytes().len() as u32).to_le_bytes());
+            let length = u32::try_from(encoded.as_bytes().len())
+                .map_err(|_| Error::unsupported("order", "a cursor key value is under 4 GiB"))?;
+            bytes.extend_from_slice(&length.to_le_bytes());
             bytes.extend_from_slice(encoded.as_bytes());
         }
     }
@@ -77,18 +79,25 @@ pub(crate) fn verify(
 ) -> Result<Position, Error> {
     let refuse = |refusal| Error::Cursor(refusal);
     let bytes = &cursor.0;
-    if bytes.len() < 1 + 32 + 1 + EntityId::WIRE_BYTES + TAG || bytes[0] != VERSION {
+    let framed = (bytes.len() >= 1 + 32 + 1 + EntityId::WIRE_BYTES + TAG)
+        .then(|| bytes.split_last_chunk::<TAG>())
+        .flatten();
+    let Some((payload, tag)) = framed else {
         return Err(refuse(CursorRefusal::Malformed));
-    }
-    let (payload, tag) = bytes.split_at(bytes.len() - TAG);
-    let tag: [u8; TAG] = tag.try_into().expect("tag length");
-    if blake3::keyed_hash(key, payload) != blake3::Hash::from(tag) {
+    };
+    let Some((&VERSION, body)) = payload.split_first() else {
+        return Err(refuse(CursorRefusal::Malformed));
+    };
+    if blake3::keyed_hash(key, payload) != blake3::Hash::from(*tag) {
         return Err(refuse(CursorRefusal::Forged));
     }
-    if payload[1..33] != binding.0 {
+    let Some((bound, rest)) = body.split_first_chunk::<32>() else {
+        return Err(refuse(CursorRefusal::Malformed));
+    };
+    if *bound != binding.0 {
         return Err(refuse(CursorRefusal::Foreign));
     }
-    parse(&payload[33..]).ok_or(refuse(CursorRefusal::Malformed))
+    parse(rest).ok_or(refuse(CursorRefusal::Malformed))
 }
 
 fn parse(mut rest: &[u8]) -> Option<Position> {
@@ -97,12 +106,12 @@ fn parse(mut rest: &[u8]) -> Option<Position> {
         rest = tail;
         Some(head)
     };
-    let count = take(1)?[0];
+    let count = take(1)?.first().copied()?;
     let mut key = Vec::with_capacity(usize::from(count));
     for _ in 0..count {
-        key.push(match take(1)?[0] {
+        key.push(match take(1)?.first().copied()? {
             0 => {
-                let len = u32::from_le_bytes(take(4)?.try_into().ok()?) as usize;
+                let len = usize::try_from(u32::from_le_bytes(take(4)?.try_into().ok()?)).ok()?;
                 KeySlot::Value(decode_column::<Value>(take(len)?).ok()?)
             }
             1 => KeySlot::Redacted,

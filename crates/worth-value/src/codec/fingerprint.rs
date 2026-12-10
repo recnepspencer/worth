@@ -4,28 +4,46 @@ const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0100_0000_01b3;
 
 const fn mix_byte(state: u64, byte: u8) -> u64 {
-    (state ^ byte as u64).wrapping_mul(FNV_PRIME)
+    (state ^ u64::from_le_bytes([byte, 0, 0, 0, 0, 0, 0, 0])).wrapping_mul(FNV_PRIME)
 }
 
-const fn mix_u64(mut state: u64, value: u64) -> u64 {
-    let mut shift = 0;
-    while shift < 64 {
-        state = mix_byte(state, (value >> shift) as u8);
-        shift += 8;
+/// Folds `bytes` in order, one byte at a time.
+const fn mix_bytes(mut state: u64, mut rest: &[u8]) -> u64 {
+    while let [byte, tail @ ..] = rest {
+        state = mix_byte(state, *byte);
+        rest = tail;
     }
     state
 }
 
-const fn mix_str(mut state: u64, text: &str) -> u64 {
-    let bytes = text.as_bytes();
+/// Folds the eight little-endian bytes of `value`, lowest first.
+const fn mix_u64(state: u64, value: u64) -> u64 {
+    mix_bytes(state, &value.to_le_bytes())
+}
+
+/// Folds a `u16` widened to its `u64` value.
+const fn mix_u16(state: u64, value: u16) -> u64 {
+    let [low, high] = value.to_le_bytes();
+    mix_u64(state, u64::from_le_bytes([low, high, 0, 0, 0, 0, 0, 0]))
+}
+
+/// The byte length of `text` as the `u64` value folded into a fingerprint.
+const fn text_length_word(text: &str) -> u64 {
+    let mut word = [0u8; 8];
+    let length = text.len().to_le_bytes();
+    let mut rest: &[u8] = &length;
+    let mut slots: &mut [u8] = &mut word;
+    while let ([byte, bytes_tail @ ..], [slot, slots_tail @ ..]) = (rest, slots) {
+        *slot = *byte;
+        rest = bytes_tail;
+        slots = slots_tail;
+    }
+    u64::from_le_bytes(word)
+}
+
+const fn mix_str(state: u64, text: &str) -> u64 {
     // Length first, so ("ab", "c") and ("a", "bc") never collide by framing.
-    state = mix_u64(state, bytes.len() as u64);
-    let mut index = 0;
-    while index < bytes.len() {
-        state = mix_byte(state, bytes[index]);
-        index += 1;
-    }
-    state
+    mix_bytes(mix_u64(state, text_length_word(text)), text.as_bytes())
 }
 
 /// `(namespace, version, schema_digest)` of a binary value type.
@@ -62,7 +80,7 @@ impl TypeFingerprint {
     /// Folds in one enum variant's tag and name; follow with its fields.
     pub const fn variant(self, tag: u16, name: &'static str) -> Self {
         Self {
-            schema_digest: mix_str(mix_u64(self.schema_digest, tag as u64), name),
+            schema_digest: mix_str(mix_u16(self.schema_digest, tag), name),
             ..self
         }
     }
@@ -82,7 +100,7 @@ impl TypeFingerprint {
     /// The 64-bit tag written ahead of column bytes.
     pub const fn wire_tag(self) -> u64 {
         mix_u64(
-            mix_u64(mix_str(FNV_OFFSET, self.namespace), self.version as u64),
+            mix_u16(mix_str(FNV_OFFSET, self.namespace), self.version),
             self.schema_digest,
         )
     }

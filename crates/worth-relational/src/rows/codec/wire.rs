@@ -1,7 +1,7 @@
 //! Canonical column encodings of keys, row versions and row writes, for the
 //! WAL and for tree pages.
 
-use worth_id::{EntityId, SchemaAspectId, Stamp};
+use worth_id::{u32_to_usize, EntityId, SchemaAspectId, Stamp};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
 use super::super::cell::{cell, Cell, Phase, RowVersion};
@@ -92,7 +92,7 @@ impl WorthBinaryValue for LoggedWrite {
         let phase = input.read()?;
         let after = if input.read::<bool>()? {
             let count: u32 = input.read()?;
-            let mut fields = Vec::with_capacity((count as usize).min(64));
+            let mut fields = Vec::with_capacity(u32_to_usize(count).min(64));
             for _ in 0..count {
                 fields.push(input.read::<Value>()?);
             }

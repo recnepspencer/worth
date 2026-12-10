@@ -31,11 +31,11 @@ pub(crate) fn resolve_lineage(
         return Ok(NameResolution::Conflict);
     };
     let (target, source) = (Record::decode(target)?, Record::decode(source)?);
-    if base.is_none() && target.holder != source.holder {
+    if base.is_none() && target.state.holder() != source.state.holder() {
         return Ok(NameResolution::OccurrenceCollision);
     }
     let same_lineage = target.op == source.op
-        && target.live == source.live
+        && target.state.is_live() == source.state.is_live()
         && target.parents == source.parents
         && target.successors == source.successors;
     let verdict = decide_naming(

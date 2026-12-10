@@ -6,10 +6,11 @@
 
 use crate::error::{Detail, Error, ExpressionResult, Occurrence, Resource, SyntaxDenial};
 use crate::profile::AdmissionMeter;
+use crate::source_map::SourceSpan;
+use crate::width::u32_to_usize;
 
 use super::ast::{BinaryOp, NodeId, SyntaxNode, SyntaxTree, UnaryOp};
 use super::tokens::{Lexer, Punct, Token};
-use super::SourceSpan;
 
 /// Structural ceilings the parser enforces while it builds the tree.
 #[derive(Debug, Clone, Copy)]
@@ -97,13 +98,12 @@ impl Parser<'_, '_> {
     }
 
     pub(super) fn identifier(&mut self, expected: &'static str) -> ExpressionResult<Box<str>> {
-        if !matches!(self.token, Token::Identifier(_)) {
+        let Token::Identifier(name) = &self.token else {
             return Err(self.unexpected(expected));
-        }
-        match self.advance()? {
-            Token::Identifier(name) => Ok(name),
-            _ => unreachable!("the current token was checked to be an identifier"),
-        }
+        };
+        let name = name.clone();
+        self.advance()?;
+        Ok(name)
     }
 
     /// The span from `start` to the end of the last consumed token.
@@ -112,14 +112,14 @@ impl Parser<'_, '_> {
     }
 
     pub(super) fn push(&mut self, node: SyntaxNode, start: SourceSpan) -> ExpressionResult<NodeId> {
-        if self.tree.len() >= self.limits.max_nodes as usize {
+        if self.tree.len() >= u32_to_usize(self.limits.max_nodes) {
             let limit = u64::from(self.limits.max_nodes);
             return Err(Error::resource(Resource::SyntaxNodes, limit)
                 .with_occurrence(Occurrence::Source(start)));
         }
         self.meter.charge(1)?;
         let span = self.span_from(start);
-        let (id, depth) = self.tree.push(node, span);
+        let (id, depth) = self.tree.push(node, span)?;
         if depth > self.limits.max_depth {
             return Err(self.too_deep(span));
         }
@@ -257,11 +257,7 @@ impl Parser<'_, '_> {
     fn equality(&mut self) -> ExpressionResult<NodeId> {
         self.single_step(
             Self::relation,
-            |token| match token {
-                Token::Punct(Punct::EqualEqual) => Some(BinaryOp::Equal),
-                Token::Punct(Punct::NotEqual) => Some(BinaryOp::NotEqual),
-                _ => None,
-            },
+            |token| spelled(token, &EQUALITY),
             SyntaxDenial::ChainedEquality,
         )
     }
@@ -269,43 +265,57 @@ impl Parser<'_, '_> {
     fn relation(&mut self) -> ExpressionResult<NodeId> {
         self.single_step(
             Self::additive,
-            |token| match token {
-                Token::Punct(Punct::Less) => Some(BinaryOp::Less),
-                Token::Punct(Punct::LessEqual) => Some(BinaryOp::LessEqual),
-                Token::Punct(Punct::Greater) => Some(BinaryOp::Greater),
-                Token::Punct(Punct::GreaterEqual) => Some(BinaryOp::GreaterEqual),
-                _ => None,
-            },
+            |token| spelled(token, &RELATION),
             SyntaxDenial::ChainedComparison,
         )
     }
 
     fn additive(&mut self) -> ExpressionResult<NodeId> {
-        self.left_chain(Self::product, |token| match token {
-            Token::Punct(Punct::Plus) => Some(BinaryOp::Add),
-            Token::Punct(Punct::Minus) => Some(BinaryOp::Subtract),
-            _ => None,
-        })
+        self.left_chain(Self::product, |token| spelled(token, &ADDITIVE))
     }
 
     fn product(&mut self) -> ExpressionResult<NodeId> {
-        self.left_chain(Self::unary, |token| match token {
-            Token::Punct(Punct::Star) => Some(BinaryOp::Multiply),
-            Token::Punct(Punct::Slash) => Some(BinaryOp::Divide),
-            Token::Punct(Punct::Percent) => Some(BinaryOp::Remainder),
-            _ => None,
-        })
+        self.left_chain(Self::unary, |token| spelled(token, &PRODUCT))
     }
 
     fn unary(&mut self) -> ExpressionResult<NodeId> {
-        let op = match self.token {
-            Token::Punct(Punct::Bang) => UnaryOp::Not,
-            Token::Punct(Punct::Minus) => UnaryOp::Negate,
-            _ => return self.postfix(),
+        let Some(op) = spelled(&self.token, &PREFIX) else {
+            return self.postfix();
         };
         let start = self.span;
         self.advance()?;
         let operand = self.nested(Self::unary)?;
         self.push(SyntaxNode::Unary { op, operand }, start)
     }
+}
+
+/// Operator spellings per precedence level, tightest last.
+const EQUALITY: [(Punct, BinaryOp); 2] = [
+    (Punct::EqualEqual, BinaryOp::Equal),
+    (Punct::NotEqual, BinaryOp::NotEqual),
+];
+const RELATION: [(Punct, BinaryOp); 4] = [
+    (Punct::Less, BinaryOp::Less),
+    (Punct::LessEqual, BinaryOp::LessEqual),
+    (Punct::Greater, BinaryOp::Greater),
+    (Punct::GreaterEqual, BinaryOp::GreaterEqual),
+];
+const ADDITIVE: [(Punct, BinaryOp); 2] = [
+    (Punct::Plus, BinaryOp::Add),
+    (Punct::Minus, BinaryOp::Subtract),
+];
+const PRODUCT: [(Punct, BinaryOp); 3] = [
+    (Punct::Star, BinaryOp::Multiply),
+    (Punct::Slash, BinaryOp::Divide),
+    (Punct::Percent, BinaryOp::Remainder),
+];
+const PREFIX: [(Punct, UnaryOp); 2] =
+    [(Punct::Bang, UnaryOp::Not), (Punct::Minus, UnaryOp::Negate)];
+
+/// The operator `token` spells among one level's spellings.
+fn spelled<Op: Copy>(token: &Token, spellings: &[(Punct, Op)]) -> Option<Op> {
+    spellings
+        .iter()
+        .find(|(punct, _)| *token == Token::Punct(*punct))
+        .map(|(_, op)| *op)
 }

@@ -13,7 +13,7 @@ merge_loop_fn! {
             return false;
         }
     }
-    while (index < left.len() && left[index] == right[index])
+    while (index < left.len() && left.get(index) == right.get(index))
     invariant {
         left@.len() == right@.len(),
         index <= left@.len(),

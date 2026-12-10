@@ -15,6 +15,9 @@ use super::Home;
 use crate::commit::{record_key, DbRoot, RootDelta};
 use crate::constraints::{fork_plane, protection_key, ForkGrantCeiling};
 use crate::git::DurabilityPolicy;
+use crate::lifecycle::{
+    admit, DeleteBranchOp, ForkHistoryLineOp, ForkOp, GatePass, GatedOp, WriteRecordsOp,
+};
 use crate::rows::{cell, BranchSharingRow, LoggedWrite, RowKey, RowSpace};
 use crate::Error;
 
@@ -119,7 +122,8 @@ fn settled(home: &RowSpace, writes: Vec<LoggedWrite>) -> Result<Vec<LoggedWrite>
 impl Home {
     /// Forks a new branch at `from`'s head under `plan`, writing in the
     /// same delta the records `note` answers for the new branch and the
-    /// head it forked at.
+    /// head it forked at. A history line is its own lifecycle operation:
+    /// no protection flag of its source refuses it.
     pub fn fork_noted(
         &self,
         from: BranchId,
@@ -127,27 +131,33 @@ impl Home {
         note: impl FnOnce(BranchId, CommitId) -> RecordWrites,
     ) -> Result<BranchId, Error> {
         let mut note = Some(note);
-        self.fork_with(from, plan, &mut |branch, head| {
-            note.take().map(|note| note(branch, head))
-        })
+        let mut note = |branch, head| note.take().map(|note| note(branch, head));
+        match plan.protection {
+            ForkProtection::HistoryLine => {
+                let pass = admit::<ForkHistoryLineOp>(&self.shared.admission)?;
+                self.fork_with(&pass, from, plan, &mut note)
+            }
+            ForkProtection::Inherit | ForkProtection::Set(_) => {
+                let pass = admit::<ForkOp>(&self.shared.admission)?;
+                self.fork_with(&pass, from, plan, &mut note)
+            }
+        }
     }
 
-    fn fork_with(
+    fn fork_with<Op: GatedOp>(
         &self,
+        pass: &GatePass<Op>,
         from: BranchId,
         plan: ForkPlan,
         note: &mut dyn FnMut(BranchId, CommitId) -> Option<RecordWrites>,
     ) -> Result<BranchId, Error> {
         let mut forked = None;
-        self.moved(|root| {
-            let history = plan.protection == ForkProtection::HistoryLine;
-            if !history && root.protection(from)?.forbids_branch_from() {
-                return Err(worth_authz::Error::BranchFromForbidden { branch: from }.into());
-            }
+        self.moved(pass, |root| {
+            pass.clear(from, root.protection(from)?)?;
             let branch = BranchId::new(root.next_branch);
-            let ceiling = match history {
-                true => ForkGrantCeiling::inherit_all(),
-                false => plan.ceiling,
+            let ceiling = match plan.protection {
+                ForkProtection::HistoryLine => ForkGrantCeiling::inherit_all(),
+                ForkProtection::Inherit | ForkProtection::Set(_) => plan.ceiling,
             };
             let mut home = fork_plane(&root.home_rows, from, branch, ceiling)?;
             let protection = match plan.protection {
@@ -180,8 +190,10 @@ impl Home {
         branch: BranchId,
         note: RecordWrites,
     ) -> Result<Receipt, Error> {
-        self.moved(|root| {
+        let pass = admit::<DeleteBranchOp>(&self.shared.admission)?;
+        self.moved(&pass, |root| {
             deletable(root, branch)?;
+            pass.clear(branch, root.protection(branch)?)?;
             Ok(RootDelta::Delete {
                 branch,
                 home: settled(&root.home_rows, note.writes.clone())?,
@@ -191,7 +203,8 @@ impl Home {
 
     /// Writes `note` alone, in one durable delta.
     pub fn write_records(&self, note: RecordWrites) -> Result<Receipt, Error> {
-        self.moved(|root| {
+        let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
+        self.moved(&pass, |root| {
             Ok(RootDelta::Home {
                 writes: settled(&root.home_rows, note.writes.clone())?,
                 effects: Vec::new(),
@@ -205,17 +218,14 @@ impl Home {
     }
 }
 
-/// Refuses deleting `branch`: main, a branch with a gesture open over it,
-/// or one whose protection forbids deleting it.
-pub(super) fn deletable(root: &DbRoot, branch: BranchId) -> Result<(), Error> {
+/// Refuses deleting `branch` when it is main or a gesture is open over it;
+/// its protection is the delete pass's own check.
+fn deletable(root: &DbRoot, branch: BranchId) -> Result<(), Error> {
     if branch == crate::commit::MAIN {
         return Err(Error::MainBranch);
     }
     if let Some(open) = root.reference(branch)?.gesture {
         return Err(Error::GestureActive(open));
-    }
-    if root.protection(branch)?.forbids_delete() {
-        return Err(worth_authz::Error::DeleteForbidden { branch }.into());
     }
     Ok(())
 }

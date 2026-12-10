@@ -55,3 +55,18 @@ proptest = { version = "1", default-features = false, features = ["std", "bit-se
 [workspace.lints.rust]
 unsafe_code = "forbid"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_keep_ghost)'] }
+
+[workspace.lints.clippy]
+as_conversions = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+indexing_slicing = "deny"
+wildcard_enum_match_arm = "deny"
+let_underscore_must_use = "deny"
+result_unit_err = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"

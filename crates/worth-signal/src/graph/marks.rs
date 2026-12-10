@@ -13,10 +13,12 @@
 //! table and the directory the first time it writes there after a fork.
 //! The verified cone walk reads and raises marks through [`NodeFlags`]; the
 //! counts, the log entries and the log's bound move only by the verified
-//! mark transitions.
+//! mark transitions. There is one mark per node slot, so a node past the
+//! end is never asked about; it would read as unmarked and lazy.
 
 use std::ops::Index;
 
+use crate::graph::narrow::low_u32;
 use crate::graph::paged::Paged;
 use crate::kernel::{
     any_marked, declare_mark, lazy_listed, log_bound, mark_step, LogBound, Mark, MarkCounts,
@@ -50,17 +52,21 @@ impl Marks {
 
     /// Declares the unmarked `node` anew, as `eager` or not.
     pub(crate) fn declare(&mut self, node: usize, eager: bool) {
-        let mark = self.nodes[node];
+        let Some(&mark) = self.nodes.get(node) else {
+            return;
+        };
         debug_assert!(!mark.marked, "declared node {node} is marked");
         let next = declare_mark(mark, eager);
-        if next != mark {
-            *self.nodes.get_mut(node) = next;
+        if next != mark
+            && let Some(entry) = self.nodes.get_mut(node)
+        {
+            *entry = next;
         }
     }
 
     /// Whether `node` was last declared eager.
     pub(crate) fn declared_eager(&self, node: usize) -> bool {
-        self.nodes[node].eager
+        self.nodes.get(node).is_some_and(|mark| mark.eager)
     }
 
     /// Whether any node is marked.
@@ -74,9 +80,12 @@ impl Marks {
     /// lists instead. Costs O(m log m) for m marked lazy nodes, since the
     /// log holds at most twice them and one page more.
     pub(crate) fn lazy_sorted(&self) -> Vec<usize> {
-        let mut marked: Vec<usize> = (0..self.logged)
-            .map(|at| self.log[at] as usize)
-            .filter(|node| lazy_listed(self.nodes[*node]))
+        let mut marked: Vec<usize> = self
+            .log
+            .iter()
+            .take(self.logged)
+            .map(|&node| worth_id::u32_to_usize(node))
+            .filter(|node| self.nodes.get(*node).is_some_and(|mark| lazy_listed(*mark)))
             .collect();
         marked.sort_unstable();
         marked.dedup();
@@ -85,12 +94,16 @@ impl Marks {
 
     /// Marks or clears `node`, writing nothing if it already is `marked`.
     pub(crate) fn set(&mut self, node: usize, marked: bool) {
-        let mark = self.nodes[node];
+        let Some(&mark) = self.nodes.get(node) else {
+            return;
+        };
         let step = mark_step(mark, marked, self.counts);
         if step.mark == mark {
             return;
         }
-        self.nodes.get_mut(node).marked = step.mark.marked;
+        if let Some(entry) = self.nodes.get_mut(node) {
+            entry.marked = step.mark.marked;
+        }
         self.counts = step.counts;
         if step.logs {
             self.write(self.logged, node);
@@ -123,10 +136,10 @@ impl Marks {
     }
 
     fn write(&mut self, at: usize, node: usize) {
-        let entry = node as u32;
-        match at < self.log.len() {
-            true => *self.log.get_mut(at) = entry,
-            false => self.log.push(entry),
+        let entry = low_u32(node);
+        match self.log.get_mut(at) {
+            Some(spare) => *spare = entry,
+            None => self.log.push(entry),
         }
     }
 
@@ -150,7 +163,7 @@ impl Marks {
 
 impl NodeFlags for Marks {
     fn flag(&self, at: usize) -> bool {
-        self.nodes[at].marked
+        self.nodes.get(at).is_some_and(|mark| mark.marked)
     }
 
     fn raise(&mut self, at: usize) {
@@ -162,6 +175,6 @@ impl Index<usize> for Marks {
     type Output = bool;
 
     fn index(&self, node: usize) -> &bool {
-        &self.nodes[node].marked
+        self.nodes.get(node).map_or(&false, |mark| &mark.marked)
     }
 }

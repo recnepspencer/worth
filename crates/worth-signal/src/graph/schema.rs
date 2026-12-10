@@ -70,23 +70,26 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> GraphSchema<K, V, R, N> {
         }
     }
 
+    // There is one kind per node slot, so a slot past the end is never
+    // asked about; it would read as no node of any kind.
+
     pub(crate) fn derived(&self, node: usize) -> Option<&Derived<K, V, R, N>> {
-        match &self.kinds[node] {
-            Kind::Input | Kind::Removed => None,
-            Kind::Derived(derived) => Some(derived),
+        match self.kinds.get(node) {
+            Some(Kind::Input | Kind::Removed) | None => None,
+            Some(Kind::Derived(derived)) => Some(derived),
         }
     }
 
     pub(crate) fn is_input(&self, node: usize) -> bool {
-        matches!(self.kinds[node], Kind::Input)
+        matches!(self.kinds.get(node), Some(Kind::Input))
     }
 
     pub(crate) fn is_removed(&self, node: usize) -> bool {
-        matches!(self.kinds[node], Kind::Removed)
+        matches!(self.kinds.get(node), Some(Kind::Removed))
     }
 
     pub(crate) fn is_eager(&self, node: usize) -> bool {
-        self.kinds[node].is_eager()
+        self.kinds.get(node).is_some_and(Kind::is_eager)
     }
 
     pub(crate) fn intern<E>(&mut self, aspect: SchemaAspectId) -> Result<AspectMask, Error<E>> {

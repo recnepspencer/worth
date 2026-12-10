@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use worth_id::u32_to_usize;
 use worth_store::{PageRef, PagedNodeStore, MAX_PAGE_BYTES};
 
 use crate::Error;
@@ -48,7 +49,7 @@ pub(crate) fn read_body(
             let count: [u8; 4] = count
                 .try_into()
                 .map_err(|_| Error::Corrupt("page chunk header"))?;
-            let count = u32::from_le_bytes(count) as usize;
+            let count = u32_to_usize(u32::from_le_bytes(count));
             if count == 0 || count > links.len() {
                 return Err(Error::Corrupt("page chunk count"));
             }

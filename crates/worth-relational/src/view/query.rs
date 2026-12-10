@@ -24,9 +24,8 @@ use worth_value::Value;
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::constraints::{in_range, out_range};
 use crate::indexes::{aabb_of, component_of, corpus_error, ordered_bytes, Arena};
-use crate::rows::{Cell, RowKey, Scope, NO_ITEM, RESERVED_CLUSTERS};
+use crate::rows::{in_range, out_range, Cell, RowKey, Scope, NO_ITEM, RESERVED_CLUSTERS};
 use crate::Error;
 
 /// Which rows of one aspect a selection reads, and how it pages them.
@@ -272,7 +271,10 @@ impl ReadView {
                 .ordered_range(&self.schema, aspect, field, low, high)
         };
         self.probe(aspect, field..field + 1, candidates, |value| {
-            Ok(value[0]
+            Ok(value
+                .first()
+                .copied()
+                .flatten()
                 .and_then(ordered_bytes)
                 .filter(|key| (&first..=&last).contains(&key)))
         })

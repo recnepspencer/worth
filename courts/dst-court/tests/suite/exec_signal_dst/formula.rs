@@ -76,7 +76,7 @@ impl Formula {
     }
 
     pub fn random(rng: &mut Rng, live: &[usize]) -> Self {
-        let pick = |rng: &mut Rng| *rng.pick(live);
+        let pick = |rng: &mut Rng| *rng.pick(live).expect("a pick from a non-empty pool");
         match rng.index(6) {
             0 => Formula::Sum((0..rng.range(1, 3)).map(|_| pick(rng)).collect()),
             1 => Formula::Chase {

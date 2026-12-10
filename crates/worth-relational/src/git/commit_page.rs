@@ -9,8 +9,7 @@ use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
 };
 
-use super::history::{CommitNode, Snapshot};
-use crate::commit::{kind_of, kind_tag};
+use super::history::{kind_of, kind_tag, CommitNode, Snapshot};
 use crate::indexes::{IndexSet, SlotWire};
 use crate::pages::{put_tree, take_tree, Incoming, Outgoing, PageCodec, Spilled, TreeWire};
 use crate::rows::RowSpace;

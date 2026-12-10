@@ -62,9 +62,15 @@ pub(super) fn lower_indexes(
         let (row, table) = (layout.row, layout.table);
         let plan = match index.kind() {
             IndexKind::Ordered { fields } => {
+                let Some(&first) = fields.first() else {
+                    return Err(Error::unsupported(
+                        index.name(),
+                        "an ordered index orders by at least one field",
+                    ));
+                };
                 builder = builder.index(IndexDecl::Ordered {
                     aspect: row,
-                    field: usize::from(fields[0]),
+                    field: usize::from(first),
                 });
                 IndexPlan::Ordered { fields }
             }
@@ -187,7 +193,7 @@ fn derived_policy(
             index.name(),
             "a secret field never feeds an index",
         )),
-        policy => Ok(policy),
+        policy @ (FieldPolicy::Open | FieldPolicy::Sensitive) => Ok(policy),
     }
 }
 

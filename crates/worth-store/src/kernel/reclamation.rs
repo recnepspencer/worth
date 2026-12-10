@@ -110,7 +110,12 @@ verus_loop_fn! {
     }
     decreases { reach@.len() - j, }
     step {
-        if spans_overlap(c, reach[j]) {
+        // `j < len`; a missing span reads as overlapping.
+        let overlaps = match reach.get(j) {
+            Some(span) => spans_overlap(c, *span),
+            None => true,
+        };
+        if overlaps {
             return false;
         }
         j += 1;
@@ -134,7 +139,12 @@ verus_loop_fn! {
     }
     decreases { candidate@.len() - i, }
     step {
-        if !span_clear(candidate[i], reach) {
+        // `i < len`; a missing candidate span refuses the plan.
+        let clear = match candidate.get(i) {
+            Some(span) => span_clear(*span, reach),
+            None => false,
+        };
+        if !clear {
             return false;
         }
         i += 1;

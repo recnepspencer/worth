@@ -10,9 +10,9 @@ impl ExpressionValue {
     }
 
     pub fn as_date(&self) -> Option<CivilDate> {
-        match self.0 {
-            Repr::Date(days) => Some(CivilDate::from_days_since_unix_epoch(days)),
-            _ => None,
-        }
+        let Repr::Date(days) = self.0 else {
+            return None;
+        };
+        Some(CivilDate::from_days_since_unix_epoch(days))
     }
 }

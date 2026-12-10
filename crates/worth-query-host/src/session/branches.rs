@@ -17,7 +17,7 @@ use worth_relational::{
 use worth_value::Value;
 
 use super::Session;
-use crate::home::{note_record, Core};
+use crate::home::{key_bytes, note_record, Core};
 use crate::Error;
 
 const NAMES: &str = "worth.host.branch-name";
@@ -57,9 +57,10 @@ fn fork_named(
         ceiling,
         protection: ForkProtection::Set(core.program.protection_for(name)),
     };
+    let key = key_bytes(name.as_bytes())?;
     let branch = core.rel.fork_noted(from, plan, |branch, _| {
         let record = vec![Value::UInt(branch.get())];
-        note_record(&mut named, NAMES, name.as_bytes(), Some(record));
+        note_record(&mut named, NAMES, &key, Some(record));
         named
     })?;
     Ok(branch)
@@ -121,7 +122,7 @@ impl<'s, P> SessionBranches<'s, P> {
         core.admit()?;
         let mut named = Vec::new();
         for key in core.record_keys(NAMES)? {
-            let Ok(name) = String::from_utf8(key) else {
+            let Ok(name) = String::from_utf8(key.into_vec()) else {
                 continue;
             };
             if name.starts_with(prefix)

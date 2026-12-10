@@ -57,7 +57,13 @@ pub(super) fn drive(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
         DriverOutcome::Failed,
     ];
     let script = |sim: &mut Sim| -> Vec<DriverOutcome> {
-        (0..limit).map(|_| *sim.rng.pick(&outcomes)).collect()
+        (0..limit)
+            .map(|_| {
+                *sim.rng
+                    .pick(&outcomes)
+                    .expect("a pick from a non-empty pool")
+            })
+            .collect()
     };
     let (dispatched, reconciled) = (script(sim), script(sim));
     let before = sim.model.effects.clone();
@@ -119,12 +125,15 @@ pub(super) fn complete(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<
     if ids.is_empty() {
         return drive(sim, step, trace);
     }
-    let id = *sim.rng.pick(&ids);
-    let outcome = *sim.rng.pick(&[
-        ReconcileOutcome::Confirmed,
-        ReconcileOutcome::ProvenNotExecuted,
-        ReconcileOutcome::StillUncertain,
-    ]);
+    let id = *sim.rng.pick(&ids).expect("a pick from a non-empty pool");
+    let outcome = *sim
+        .rng
+        .pick(&[
+            ReconcileOutcome::Confirmed,
+            ReconcileOutcome::ProvenNotExecuted,
+            ReconcileOutcome::StillUncertain,
+        ])
+        .expect("a pick from a non-empty pool");
     let state = sim.model.effects[&id];
     use Effect as S;
     use ReconcileOutcome as O;

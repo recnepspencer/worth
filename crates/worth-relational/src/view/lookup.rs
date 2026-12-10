@@ -12,8 +12,7 @@ use worth_authz::{DisclosedRow, Disclosure, RowRef, RowShape};
 use worth_id::{EntityId, SchemaAspectId};
 
 use super::ReadView;
-use crate::constraints::{aspect_key, directory_key};
-use crate::rows::{Cell, DirectoryRow, RowKey, Scope};
+use crate::rows::{aspect_key, directory_key, Cell, DirectoryRow, RowKey, Scope};
 use crate::Error;
 
 /// What a point lookup shows the audience.

@@ -6,9 +6,8 @@ use std::cmp::Ordering;
 use std::mem;
 use std::sync::Arc;
 
-use crate::child::Link;
 use crate::kernel::{height_ceiling, MIN_WIDTH};
-use crate::node::{Body, Node};
+use crate::node::{Body, Link, Node};
 use crate::rebalance::{rebalance, settle_root};
 use crate::store::NodeStore;
 use crate::summary::Summary;
@@ -69,7 +68,8 @@ where
     fn assert_shape(&self, height: usize) {
         let len = self.len();
         debug_assert!(
-            height <= height_ceiling(len as u64) as usize,
+            usize::try_from(height_ceiling(worth_id::usize_to_u64(len)))
+                .is_ok_and(|ceiling| height <= ceiling),
             "a tree of {len} entries is {height} levels high"
         );
         // A root branch holds two full subtrees: 2 * MIN_WIDTH^(height - 1).
@@ -121,16 +121,15 @@ where
         Body::Leaf(entries) => *entries = merged(mem::take(entries), changes),
         Body::Branch(children) => {
             let mut rest = changes;
-            for at in (0..children.len()).rev() {
+            for (at, child) in children.iter_mut().enumerate().rev() {
                 let split = match at {
                     0 => 0,
-                    _ => rest.partition_point(|(key, _)| key < children[at].first()),
+                    _ => rest.partition_point(|(key, _)| key < child.first()),
                 };
                 let part = rest.split_off(split);
                 if part.is_empty() {
                     continue;
                 }
-                let child = &mut children[at];
                 let mut below = child.link.shared(store)?;
                 height = 1 + apply(&mut below, part, store)?;
                 child.link = Link::Resident(below);

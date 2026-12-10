@@ -14,10 +14,8 @@ pub(super) fn aspect_id(name: &str, role: &str, index: usize) -> SchemaAspectId 
     hash.update(name.as_bytes());
     hash.update(b"\0");
     hash.update(role.as_bytes());
-    hash.update(&(index as u64).to_le_bytes());
-    let bytes = hash.finalize();
-    let raw = u32::from_le_bytes(bytes.as_bytes()[..4].try_into().expect("four bytes"));
-    SchemaAspectId::new(raw.max(1))
+    hash.update(&worth_id::usize_to_u64(index).to_le_bytes());
+    SchemaAspectId::new(digest_u32(&hash.finalize()).max(1))
 }
 
 /// A 32-bit identity for a declared name in `space`.
@@ -27,8 +25,25 @@ pub(crate) fn name_id(space: &str, name: &str) -> u32 {
     hash.update(space.as_bytes());
     hash.update(b"\0");
     hash.update(name.as_bytes());
-    let bytes = hash.finalize();
-    u32::from_le_bytes(bytes.as_bytes()[..4].try_into().expect("four bytes")).max(1)
+    digest_u32(&hash.finalize()).max(1)
+}
+
+/// A digest's first four bytes, as a little-endian word.
+pub(crate) fn digest_u32(digest: &blake3::Hash) -> u32 {
+    let [b0, b1, b2, b3, ..] = *digest.as_bytes();
+    u32::from_le_bytes([b0, b1, b2, b3])
+}
+
+/// A digest's first eight bytes, as a little-endian word.
+pub(crate) fn digest_u64(digest: &blake3::Hash) -> u64 {
+    let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = *digest.as_bytes();
+    u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])
+}
+
+/// A digest's bytes eight to twelve, as a little-endian word.
+pub(crate) fn digest_u32_after_u64(digest: &blake3::Hash) -> u32 {
+    let [_, _, _, _, _, _, _, _, b8, b9, b10, b11, ..] = *digest.as_bytes();
+    u32::from_le_bytes([b8, b9, b10, b11])
 }
 
 /// What a row aspect stores in the slot of an absent optional field (or a
@@ -37,7 +52,20 @@ pub(crate) fn name_id(space: &str, name: &str) -> u32 {
 pub(crate) fn empty_slot(kind: ValueKind) -> Value {
     match kind {
         ValueKind::Bool => Value::UInt(0),
-        _ => Value::Bool(false),
+        ValueKind::Int
+        | ValueKind::UInt
+        | ValueKind::Float
+        | ValueKind::Decimal
+        | ValueKind::BigInt
+        | ValueKind::Text
+        | ValueKind::Bytes
+        | ValueKind::Date
+        | ValueKind::Timestamp
+        | ValueKind::Entity
+        | ValueKind::Name
+        | ValueKind::Blob
+        | ValueKind::Secret
+        | ValueKind::Stamp => Value::Bool(false),
     }
 }
 

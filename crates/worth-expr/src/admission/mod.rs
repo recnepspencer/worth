@@ -14,15 +14,17 @@ mod linearize;
 mod names;
 mod operators;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use super::error::{Detail, Error, ExpressionResult, Occurrence, Resource};
-use super::functions::ExpressionFunctionCatalog;
+use super::functions::{ExpressionFunctionCatalog, InstalledExpressionFunction};
 use super::profile::{check_limit, AdmissionMeter, ExpressionProfile};
 use super::program::{ExpressionProgram, Literal, Op, ProgramNode};
-use super::syntax::SourceOrigin;
+use super::source_map::SourceOrigin;
 use super::syntax::{NodeId, SyntaxNode, SyntaxTree};
 use super::types::{resolve_type, ExpressionSchema, ExpressionType};
+use super::width::{u32_to_usize, usize_to_u64};
 
 /// What names resolve against beyond binders.
 #[derive(Clone, Copy)]
@@ -45,8 +47,8 @@ pub(crate) struct CheckedProgram {
     /// Slot order: canonical operand-name order over used operands, or
     /// declared parameter order for a function body.
     pub(crate) slots: Vec<(Box<str>, ExpressionType)>,
-    /// Catalog indices of direct callees, in canonical closure order.
-    pub(crate) functions: Vec<usize>,
+    /// Direct callees in canonical closure order.
+    pub(crate) closure: Box<[Arc<InstalledExpressionFunction>]>,
     pub(crate) work: u64,
     /// Own nodes plus every call site's callee expansion.
     pub(crate) expanded_instructions: u64,
@@ -70,8 +72,8 @@ pub(crate) fn check_tree(
         )));
     };
     let profile = context.profile;
-    check_limit(profile, Resource::SyntaxNodes, tree.len() as u64)?;
-    check_limit(profile, Resource::SyntaxDepth, u64::from(tree.depth(root)))?;
+    check_limit(profile, Resource::SyntaxNodes, usize_to_u64(tree.len()))?;
+    check_limit(profile, Resource::SyntaxDepth, u64::from(tree.depth()))?;
     let mut checker = Checker {
         tree,
         context,
@@ -80,10 +82,19 @@ pub(crate) fn check_tree(
         binders: Vec::new(),
         nodes: Vec::new(),
         operands: BTreeSet::new(),
-        functions: BTreeSet::new(),
+        functions: BTreeMap::new(),
     };
     let root = checker.check(root, expected)?;
     linearize::finish(checker, root)
+}
+
+/// A schema position or binder depth as a 32-bit program index.
+fn program_index(index: usize) -> ExpressionResult<u32> {
+    u32::try_from(index).map_err(|_| {
+        Error::new(Detail::Bounds(
+            "programs address at most 2^32 operands, fields, variants, or binders",
+        ))
+    })
 }
 
 pub(super) struct Checker<'a> {
@@ -97,8 +108,8 @@ pub(super) struct Checker<'a> {
     nodes: Vec<ProgramNode>,
     /// Schema operand indices, or parameter indices, the program reads.
     operands: BTreeSet<usize>,
-    /// Catalog indices the program calls directly.
-    functions: BTreeSet<usize>,
+    /// The functions the program calls directly, by catalog index.
+    functions: BTreeMap<usize, &'a Arc<InstalledExpressionFunction>>,
 }
 
 impl<'a> Checker<'a> {
@@ -117,8 +128,12 @@ impl<'a> Checker<'a> {
         Error::at(detail, self.occurrence(id))
     }
 
-    fn ty(&self, index: u32) -> &ExpressionType {
-        &self.nodes[index as usize].ty
+    /// The type of checked node `index`, which `emit` returned.
+    fn ty(&self, index: u32) -> ExpressionResult<&ExpressionType> {
+        self.nodes
+            .get(u32_to_usize(index))
+            .map(|node| &node.ty)
+            .ok_or_else(|| Error::invariant("a checked node index addresses no node"))
     }
 
     fn emit(
@@ -128,7 +143,10 @@ impl<'a> Checker<'a> {
         ty: ExpressionType,
         children: Vec<u32>,
     ) -> ExpressionResult<u32> {
-        self.meter.charge(1 + children.len() as u64)?;
+        self.meter.charge(1 + usize_to_u64(children.len()))?;
+        // Program nodes address each other with 32-bit indices.
+        let index = u32::try_from(self.nodes.len())
+            .map_err(|_| Error::resource(Resource::ExpandedInstructions, u64::from(u32::MAX)))?;
         let origin = SourceOrigin::new(self.tree.span(id), id.0);
         self.nodes.push(ProgramNode {
             op,
@@ -136,7 +154,7 @@ impl<'a> Checker<'a> {
             children: children.into_boxed_slice(),
             origin,
         });
-        Ok((self.nodes.len() - 1) as u32)
+        Ok(index)
     }
 
     /// Charges a lookup in an indexed table of `entries`: one unit per
@@ -161,32 +179,48 @@ impl<'a> Checker<'a> {
             .check_node(id, expected)
             .map_err(|denial| denial.with_occurrence(self.occurrence(id)))?;
         match expected {
-            Some(expected) if self.ty(index) != expected => Err(self.mismatch(id, expected, index)),
+            Some(expected) if self.ty(index)? != expected => {
+                Err(self.mismatch(id, expected, index))
+            }
             _ => Ok(index),
         }
     }
 
     fn mismatch(&self, id: NodeId, expected: &ExpressionType, found: u32) -> Error {
-        self.deny(
-            id,
-            Detail::TypeMismatch {
-                expected: expected.to_string(),
-                found: self.ty(found).to_string(),
-            },
-        )
+        match self.ty(found) {
+            Ok(found) => self.deny(
+                id,
+                Detail::TypeMismatch {
+                    expected: expected.to_string(),
+                    found: found.to_string(),
+                },
+            ),
+            Err(broken) => broken,
+        }
     }
 
     /// Whether `id` can be typed only from an expected type.
-    fn needs_expected(&self, id: NodeId) -> bool {
-        match self.tree.node(id) {
+    fn needs_expected(&self, id: NodeId) -> ExpressionResult<bool> {
+        Ok(match self.tree.node(id)? {
             SyntaxNode::List(items) => items.is_empty(),
             SyntaxNode::Map(entries) => entries.is_empty(),
             SyntaxNode::Conditional {
                 then, otherwise, ..
-            } => self.needs_expected(*then) && self.needs_expected(*otherwise),
-            SyntaxNode::Let { body, .. } => self.needs_expected(*body),
-            _ => false,
-        }
+            } => self.needs_expected(*then)? && self.needs_expected(*otherwise)?,
+            SyntaxNode::Let { body, .. } => self.needs_expected(*body)?,
+            SyntaxNode::Bool(_)
+            | SyntaxNode::Integer(_)
+            | SyntaxNode::Float(_)
+            | SyntaxNode::String(_)
+            | SyntaxNode::Name(_)
+            | SyntaxNode::Field { .. }
+            | SyntaxNode::Comprehension { .. }
+            | SyntaxNode::Unary { .. }
+            | SyntaxNode::Binary { .. }
+            | SyntaxNode::Call { .. }
+            | SyntaxNode::None(_)
+            | SyntaxNode::Record { .. } => false,
+        })
     }
 
     fn check_node(
@@ -194,7 +228,7 @@ impl<'a> Checker<'a> {
         id: NodeId,
         expected: Option<&ExpressionType>,
     ) -> ExpressionResult<u32> {
-        match self.tree.node(id) {
+        match self.tree.node(id)? {
             SyntaxNode::Bool(value) => {
                 self.literal(id, Literal::Bool(*value), ExpressionType::Bool)
             }
@@ -216,7 +250,7 @@ impl<'a> Checker<'a> {
             }
             SyntaxNode::String(text) => {
                 // Drafts from builders carry no input measure; charge the copy.
-                self.meter.charge(text.len() as u64)?;
+                self.meter.charge(usize_to_u64(text.len()))?;
                 self.literal(id, Literal::String(text.clone()), ExpressionType::String)
             }
             SyntaxNode::Name(name) => self.name(id, name),

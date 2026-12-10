@@ -1,9 +1,9 @@
 //! Nested scopes: a narrower budget whose exhaustion stops only the scope.
 
 use crate::allowance::{Allowance, StaticCeiling};
-use crate::budget::{ChargedBytes, ExecutionBudget, Passed};
+use crate::budget::{ExecutionBudget, Passed};
 use crate::error::NestedBudgetStop;
-use crate::ledger::WorkLedger;
+use crate::ledger::{ChargedBytes, WorkLedger};
 use crate::work::Work;
 use crate::Error;
 

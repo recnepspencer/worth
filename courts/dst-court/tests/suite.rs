@@ -1,9 +1,19 @@
 //! Deterministic simulation testing over the WORTH v2 core. Each module is
 //! one simulator; `WORTH_DST_SEED=<u64> cargo test --release -p dst-court
 //! <simulator>` replays a single seed.
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::as_conversions,
+    clippy::panic,
+    clippy::wildcard_enum_match_arm,
+    clippy::print_stderr,
+    reason = "simulators fail a seed by panicking with the replayable report, index the models they generate, draw sizes through literal casts, and log their coverage"
+)]
 mod suite {
     mod authz_dst;
     mod exec_signal_dst;
+    mod matrix_run;
     mod merge_dst;
     mod ptree_dst;
     mod relational_home_dst;

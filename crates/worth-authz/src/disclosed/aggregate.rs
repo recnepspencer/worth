@@ -2,6 +2,7 @@
 
 use std::cmp::Ordering;
 
+use worth_id::usize_to_u64;
 use worth_value::Value;
 
 use super::order::compare_values;
@@ -35,10 +36,10 @@ pub enum AggregateValue {
 impl Aggregate {
     pub fn over(self, rows: &[DisclosedRow]) -> Result<AggregateValue, Error> {
         match self {
-            Self::Count => Ok(AggregateValue::Count(rows.len() as u64)),
-            Self::CountDisclosed(field) => Ok(AggregateValue::Count(
-                disclosed_values(rows, field).count() as u64,
-            )),
+            Self::Count => Ok(AggregateValue::Count(usize_to_u64(rows.len()))),
+            Self::CountDisclosed(field) => Ok(AggregateValue::Count(usize_to_u64(
+                disclosed_values(rows, field).count(),
+            ))),
             Self::Sum(field) => sum(rows, field),
             Self::Min(field) => Ok(extreme(rows, field, Ordering::Less)),
             Self::Max(field) => Ok(extreme(rows, field, Ordering::Greater)),
@@ -59,7 +60,19 @@ fn sum(rows: &[DisclosedRow], field: usize) -> Result<AggregateValue, Error> {
         let term = match value {
             Value::Int(value) => i128::from(*value),
             Value::UInt(value) => i128::from(*value),
-            other => {
+            other @ (Value::Bool(_)
+            | Value::Float(_)
+            | Value::Decimal(_)
+            | Value::BigInt(_)
+            | Value::Text(_)
+            | Value::Bytes(_)
+            | Value::Date(_)
+            | Value::Timestamp(_)
+            | Value::Entity(_)
+            | Value::Name(_)
+            | Value::Blob(_)
+            | Value::Secret(_)
+            | Value::Stamp(_)) => {
                 return Err(Error::NotSummable {
                     field,
                     kind: other.kind(),

@@ -10,10 +10,10 @@
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-use worth_id::HomeId;
+use worth_id::{usize_to_u64, HomeId};
 
 use crate::media::sync_full;
-use crate::wal::frame::{encode_frame, frame_len, SEGMENT_HEADER_BYTES};
+use crate::wal::frame::{encode_frame, RecordPayload, SEGMENT_HEADER_BYTES};
 use crate::wal::policy::WalGroupCommitPolicy;
 use crate::wal::segments::{create_segment, retirable, Segment};
 use crate::wal::tail::{TailBatch, UnflushedWalTail};
@@ -32,7 +32,10 @@ pub(crate) enum Need {
 
 /// Where the open segment stands.
 pub(crate) struct WalTip {
-    pub(crate) chain: Vec<Segment>,
+    /// The retained segments before the active one, ascending.
+    pub(crate) sealed: Vec<Segment>,
+    /// The segment frames are appended to.
+    pub(crate) active: Segment,
     pub(crate) active_len: u64,
     pub(crate) last_lsn: u64,
 }
@@ -46,7 +49,8 @@ struct WalState {
     leader: bool,
     demand: Need,
     poisoned: bool,
-    chain: Vec<Segment>,
+    sealed: Vec<Segment>,
+    active: Segment,
     active_len: u64,
 }
 
@@ -57,6 +61,12 @@ impl WalState {
             Need::Ordered => self.ordered >= lsn,
             Need::Durable => self.durable >= lsn,
         }
+    }
+
+    /// Seals the active segment and makes `next` the active one.
+    fn roll_to(&mut self, next: Segment) {
+        let sealed = std::mem::replace(&mut self.active, next);
+        self.sealed.push(sealed);
     }
 }
 
@@ -100,7 +110,8 @@ impl WalLog {
             leader: false,
             demand: Need::Written,
             poisoned: false,
-            chain: tip.chain,
+            sealed: tip.sealed,
+            active: tip.active,
             active_len: tip.active_len,
         };
         Self {
@@ -123,7 +134,11 @@ impl WalLog {
 
     /// Assigns the next LSN to `payload` and drives it to `need` (`None`:
     /// leave it in the tail unless the tail is over its byte budget).
-    pub(crate) fn append(&self, payload: &[u8], need: Option<Need>) -> Result<u64, Error> {
+    pub(crate) fn append(
+        &self,
+        payload: RecordPayload<'_>,
+        need: Option<Need>,
+    ) -> Result<u64, Error> {
         let (lsn, spill) = {
             let mut state = self.lock();
             if state.poisoned {
@@ -132,12 +147,12 @@ impl WalLog {
             let lsn = state.next_lsn;
             state.next_lsn = lsn.checked_add(1).ok_or(Error::Exhausted)?;
             let usage = StorageUsage {
-                wal_tail: state.tail.len_bytes() as u64,
+                wal_tail: usize_to_u64(state.tail.len_bytes()),
                 ..StorageUsage::default()
             };
             let spill = !self.envelope.admits(
                 &usage,
-                StorageRequest::WalTail(frame_len(payload.len()) as u64),
+                StorageRequest::WalTail(usize_to_u64(payload.frame_len())),
             );
             let epoch = self.epoch;
             state
@@ -181,10 +196,7 @@ impl WalLog {
                 self.policy.max_cohort_records(),
                 self.policy.max_cohort_bytes(),
             );
-            let active = *state
-                .chain
-                .last()
-                .expect("an open log has an active segment");
+            let active = state.active;
             let active_len = state.active_len;
             drop(state);
             let outcome = self.write_round(&batch, round_need, active, active_len);
@@ -223,7 +235,9 @@ impl WalLog {
             Some(AchievedDurability::Ordered) => state.ordered = state.written,
             None => {}
         }
-        state.chain.extend(round.new_segments);
+        for segment in round.new_segments {
+            state.roll_to(segment);
+        }
         state.active_len = round.active_len;
     }
 
@@ -238,15 +252,16 @@ impl WalLog {
         let (mut run_start, mut run_end) = (0, 0);
         let mut new_segments = Vec::new();
         let mut rolled_through = None;
+        let header_len = usize_to_u64(SEGMENT_HEADER_BYTES);
         for &(lsn, frame) in &batch.frames {
-            let pending = (run_end - run_start) as u64;
+            let pending = usize_to_u64(run_end - run_start);
             // Roll once the open segment holds frames (written, or pending in
             // this round) and the next frame would overflow it.
-            if len + pending > SEGMENT_HEADER_BYTES as u64
-                && len + pending + frame as u64 > self.segment_bytes
+            if len + pending > header_len
+                && len + pending + usize_to_u64(frame) > self.segment_bytes
             {
                 self.media
-                    .append(&active.name(), &batch.bytes[run_start..run_end])?;
+                    .append(&active.name(), batch.run(run_start..run_end)?)?;
                 sync_full(self.media.as_ref(), &active.name())?;
                 rolled_through = Some(lsn - 1);
                 active = Segment {
@@ -255,14 +270,14 @@ impl WalLog {
                 };
                 self.create_segment(active)?;
                 new_segments.push(active);
-                (len, run_start) = (SEGMENT_HEADER_BYTES as u64, run_end);
+                (len, run_start) = (header_len, run_end);
             }
             run_end += frame;
         }
         if run_end > run_start {
             self.media
-                .append(&active.name(), &batch.bytes[run_start..run_end])?;
-            len += (run_end - run_start) as u64;
+                .append(&active.name(), batch.run(run_start..run_end)?)?;
+            len += usize_to_u64(run_end - run_start);
         }
         let synced = match need {
             Need::Written => None,
@@ -308,10 +323,7 @@ impl WalLog {
                 break;
             }
             state.leader = true;
-            let active = *state
-                .chain
-                .last()
-                .expect("an open log has an active segment");
+            let active = state.active;
             let written = state.written;
             drop(state);
             let synced = sync_full(self.media.as_ref(), &active.name());
@@ -325,21 +337,18 @@ impl WalLog {
             state.ordered = state.ordered.max(written);
             state.durable = state.durable.max(written);
         }
-        let active = *state
-            .chain
-            .last()
-            .expect("an open log has an active segment");
-        if state.active_len > SEGMENT_HEADER_BYTES as u64 && state.tail.is_empty() {
+        let header_len = usize_to_u64(SEGMENT_HEADER_BYTES);
+        if state.active_len > header_len && state.tail.is_empty() {
             let next = Segment {
-                index: active.index + 1,
+                index: state.active.index + 1,
                 first_lsn: state.written + 1,
             };
             if let Err(error) = self.create_segment(next) {
                 state.poisoned = true;
                 return Err(error);
             }
-            state.chain.push(next);
-            state.active_len = SEGMENT_HEADER_BYTES as u64;
+            state.roll_to(next);
+            state.active_len = header_len;
         }
         Ok(state.durable)
     }
@@ -356,13 +365,17 @@ impl WalLog {
     /// the first segment it keeps.
     pub(crate) fn retirement(&self, cutoff: u64) -> (Vec<Segment>, u64) {
         let state = self.lock();
-        let count = retirable(&state.chain, cutoff);
-        (state.chain[..count].to_vec(), state.chain[count].index)
+        let count = retirable(&state.sealed, state.active, cutoff);
+        let retired = state.sealed.iter().take(count).copied().collect();
+        // The verified count never includes the active segment, which is
+        // the first kept once every sealed segment retires.
+        let first_kept = state.sealed.get(count).unwrap_or(&state.active).index;
+        (retired, first_kept)
     }
 
     /// Forgets segments a published checkpoint retired.
     pub(crate) fn forget(&self, retired: &[Segment]) {
         let mut state = self.lock();
-        state.chain.retain(|segment| !retired.contains(segment));
+        state.sealed.retain(|segment| !retired.contains(segment));
     }
 }

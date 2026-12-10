@@ -33,7 +33,7 @@ impl SecretBinding<'_> {
         data.extend_from_slice(&self.entity.slot().to_le_bytes());
         data.extend_from_slice(&self.entity.generation().to_le_bytes());
         for name in [self.aspect, self.field, self.scope.as_str()] {
-            data.extend_from_slice(&(name.len() as u64).to_le_bytes());
+            data.extend_from_slice(&worth_id::usize_to_u64(name.len()).to_le_bytes());
             data.extend_from_slice(name.as_bytes());
         }
         data.extend_from_slice(&version.get().to_le_bytes());
@@ -145,7 +145,9 @@ pub fn reveal_secret<T: WorthBinaryValue + Zeroize>(
     envelope: &SecretEnvelope,
 ) -> Result<RevealedSecret<T>, Error> {
     let (_, payload) = open(provider, binding, envelope)?;
-    let value = decode_column::<T>(&payload[32..]).map_err(|_| Error::SecretTampered)?;
+    // `open` admitted at least the 32-byte salt, so the `get` never misses.
+    let plaintext = payload.get(32..).ok_or(Error::SecretTampered)?;
+    let value = decode_column::<T>(plaintext).map_err(|_| Error::SecretTampered)?;
     Ok(RevealedSecret(Zeroizing::new(value)))
 }
 

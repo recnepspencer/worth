@@ -36,6 +36,9 @@ pub struct TransactionEvent {
     pub lsn: u64,
 }
 
+/// How many transaction events the window keeps.
+const WINDOW: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1023);
+
 /// The home's bounded transaction window.
 pub(crate) struct TransactionLog {
     window: DeliveryWindow<TransactionEvent>,
@@ -44,7 +47,7 @@ pub(crate) struct TransactionLog {
 impl TransactionLog {
     pub(crate) fn new() -> Self {
         Self {
-            window: DeliveryWindow::new(NonZeroUsize::new(1024).expect("non-zero")),
+            window: DeliveryWindow::new(WINDOW),
         }
     }
 
@@ -99,7 +102,11 @@ impl TransactionFeed {
 impl Drop for TransactionFeed {
     fn drop(&mut self) {
         if let Ok(mut log) = self.log.lock() {
-            let _ = log.window.unsubscribe(self.subscriber);
+            match log.window.unsubscribe(self.subscriber) {
+                // A drop cannot report; a subscriber the window no longer
+                // knows has nothing left to release.
+                Ok(()) | Err(_) => {}
+            }
         }
     }
 }

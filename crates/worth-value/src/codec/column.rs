@@ -82,7 +82,7 @@ impl ColumnWriter {
     pub(crate) fn put_count(&mut self, count: usize) -> Result<(), Error> {
         let count = u32::try_from(count).map_err(|_| Error::TooLarge {
             length: count,
-            maximum: u32::MAX as usize,
+            maximum: worth_id::u32_to_usize(u32::MAX),
         })?;
         self.put_u32(count);
         Ok(())
@@ -120,12 +120,15 @@ impl<'a> ColumnReader<'a> {
     }
 
     pub(crate) fn take(&mut self, length: usize) -> Result<&'a [u8], Error> {
-        let end =
-            kernel::checked_span(self.at, length, self.bytes.len()).ok_or(Error::Truncated {
+        // `checked_span` proves `at <= end <= len`, so the `get` never misses.
+        let span = kernel::checked_span(self.at, length, self.bytes.len())
+            .and_then(|end| Some((end, self.bytes.get(self.at..end)?)));
+        let Some((end, taken)) = span else {
+            return Err(Error::Truncated {
                 needed: length,
                 available: self.remaining(),
-            })?;
-        let taken = &self.bytes[self.at..end];
+            });
+        };
         self.at = end;
         Ok(taken)
     }

@@ -32,13 +32,14 @@ verus_items! {
 verus_fn! {
     /// The little-endian `u32` at `at`.
     fn read_u32(bytes: &[u8], at: usize) -> (result: u32);
-    requires { at + 4 <= bytes@.len(), }
+    requires { at + 4 <= bytes@.len(), bytes@.len() <= usize::MAX, }
     ensures { true, }
     body {
-        (bytes[at] as u32)
-            | ((bytes[at + 1] as u32) << 8u32)
-            | ((bytes[at + 2] as u32) << 16u32)
-            | ((bytes[at + 3] as u32) << 24u32)
+        // `requires` puts all four bytes in bounds, so no `0` fallback is taken.
+        u32::from(bytes.get(at).copied().unwrap_or(0))
+            | (u32::from(bytes.get(at + 1).copied().unwrap_or(0)) << 8u32)
+            | (u32::from(bytes.get(at + 2).copied().unwrap_or(0)) << 16u32)
+            | (u32::from(bytes.get(at + 3).copied().unwrap_or(0)) << 24u32)
     }
 }
 
@@ -58,12 +59,15 @@ verus_fn! {
         },
     }
     body {
+        // A `u32` always fits the 64-bit `usize`; the saturated fallback
+        // would refuse the frame rather than admit it.
+        let payload_bytes = usize::try_from(payload).unwrap_or(usize::MAX);
         if at <= total
             && FRAME_HEADER_BYTES <= total - at
-            && (payload as usize) <= MAX_FRAME_PAYLOAD
-            && (payload as usize) <= total - at - FRAME_HEADER_BYTES
+            && payload_bytes <= MAX_FRAME_PAYLOAD
+            && payload_bytes <= total - at - FRAME_HEADER_BYTES
         {
-            Some(at + FRAME_HEADER_BYTES + payload as usize)
+            Some(at + FRAME_HEADER_BYTES + payload_bytes)
         } else {
             None
         }

@@ -151,6 +151,41 @@ impl ExpressionType {
     pub(crate) fn is_map_key(&self) -> bool {
         matches!(self, Self::String | Self::Integer(_) | Self::Id(_))
     }
+
+    /// A digital bus's width and whether it is four-valued.
+    pub(crate) fn bus(&self) -> Option<DigitalBus> {
+        if let Self::Bits(width) = self {
+            return Some(DigitalBus {
+                width: *width,
+                four_valued: false,
+            });
+        }
+        if let Self::Logic4(width) = self {
+            return Some(DigitalBus {
+                width: *width,
+                four_valued: true,
+            });
+        }
+        None
+    }
+}
+
+/// The shape of a `Bits` or `Logic4` type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DigitalBus {
+    pub(crate) width: u32,
+    pub(crate) four_valued: bool,
+}
+
+impl DigitalBus {
+    /// The bus type of the same kind at `width`.
+    pub(crate) fn resized(self, width: u32) -> ExpressionType {
+        if self.four_valued {
+            ExpressionType::Logic4(width)
+        } else {
+            ExpressionType::Bits(width)
+        }
+    }
 }
 
 impl fmt::Display for ExpressionType {

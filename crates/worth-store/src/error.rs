@@ -3,7 +3,7 @@
 use std::fmt;
 use std::io;
 
-use worth_id::HomeId;
+use worth_id::{ErrorSpec, HomeId};
 
 /// A primitive operation on a [`crate::Media`], named in refusals and fault plans.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -206,6 +206,63 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// A resubmitted request could succeed once the condition clears.
+const RETRY: bool = true;
+/// The same request keeps failing until the caller or operator acts.
+const FINAL: bool = false;
+
+/// One row of the [`Error::spec`] table. Every storage refusal is
+/// S8-safe: it reports the store's own state, never a row a principal may
+/// not observe.
+const fn row(
+    code: &'static str,
+    retryable: bool,
+    http_status: u16,
+    fix_hint: &'static str,
+) -> ErrorSpec {
+    ErrorSpec {
+        code,
+        retryable,
+        s8_oracle_safe: true,
+        http_status,
+        fix_hint,
+    }
+}
+
+impl Error {
+    /// The stable facts of this refusal: its code, whether a retry can
+    /// succeed, its S8 posture, its HTTP status and a fix hint.
+    #[rustfmt::skip]
+    pub const fn spec(&self) -> ErrorSpec {
+        match self {
+            Self::Media { .. } => row("STORE_MEDIA", FINAL, 500, "Check the device and its permissions, then reopen the store."),
+            Self::NotFound { .. } => row("STORE_NOT_FOUND", FINAL, 404, "Name an artifact that exists on the media."),
+            Self::InvalidName { .. } => row("STORE_INVALID_NAME", FINAL, 422, "Use a relative path of lowercase segments."),
+            Self::WriterLocked => row("STORE_WRITER_LOCKED", RETRY, 423, "Retry once the other writer has closed the store."),
+            Self::Crashed => row("STORE_CRASHED", FINAL, 503, "Reopen the store to run recovery."),
+            Self::Corrupt { .. } => row("STORE_CORRUPT", FINAL, 500, "Restore the artifact from a replica or run scrub."),
+            Self::ForeignHome { .. } => row("STORE_FOREIGN_HOME", FINAL, 409, "Open the media that belongs to this home."),
+            Self::InvalidConfig { .. } => row("STORE_INVALID_CONFIG", FINAL, 422, "Correct the configuration value the message names."),
+            Self::BudgetExceeded { .. } => row("STORE_BUDGET_EXCEEDED", RETRY, 503, "Retry after pins are released or a checkpoint runs, or raise the budget."),
+            Self::CacheSaturated { .. } => row("STORE_CACHE_SATURATED", RETRY, 503, "Retry after pinned pages are released or dirty ones are checkpointed."),
+            Self::StaleGeneration { .. } => row("STORE_STALE_GENERATION", FINAL, 409, "Re-read the current root; the page was reclaimed."),
+            Self::PageMissing { .. } => row("STORE_PAGE_MISSING", FINAL, 404, "Re-read the current root; the page was never written or was reclaimed."),
+            Self::TooLarge { .. } => row("STORE_TOO_LARGE", FINAL, 413, "Split the value or store it as a blob."),
+            Self::ForeignCommit => row("STORE_FOREIGN_COMMIT", FINAL, 409, "Re-read the recovered state and prepare the commit again."),
+            Self::CheckpointAhead { .. } => row("STORE_CHECKPOINT_AHEAD", FINAL, 422, "Checkpoint only records the log has already committed."),
+            Self::CheckpointBehind { .. } => row("STORE_CHECKPOINT_BEHIND", FINAL, 409, "Request a checkpoint past the one already published."),
+            Self::BlobMissing { .. } => row("STORE_BLOB_MISSING", FINAL, 404, "Store the blob before referring to it."),
+            Self::ChunkCorrupt { .. } => row("STORE_CHUNK_CORRUPT", FINAL, 500, "Restore the blob from its source."),
+            Self::LeaseMissing { .. } => row("STORE_LEASE_MISSING", FINAL, 404, "Start a new staged upload."),
+            Self::SeekBeforeStart => row("STORE_SEEK_BEFORE_START", FINAL, 416, "Seek to a position at or after the start of the blob."),
+            Self::PinRefused { .. } => row("STORE_PIN_REFUSED", FINAL, 409, "Re-read the root pins and request a transition they allow."),
+            Self::Poisoned => row("STORE_POISONED", FINAL, 503, "Reopen the store to recover from the failed write."),
+            Self::FullSyncUnavailable { .. } => row("STORE_FULL_SYNC_UNAVAILABLE", FINAL, 500, "Use media whose sync reaches power-loss durability."),
+            Self::Exhausted => row("STORE_EXHAUSTED", FINAL, 503, "Reopen the store to start a new recovery epoch."),
+        }
+    }
+}
+
 impl From<worth_id::Error> for Error {
     fn from(_: worth_id::Error) -> Self {
         Self::Exhausted
@@ -218,7 +275,26 @@ impl From<Error> for io::Error {
             Error::Media { kind, .. } => *kind,
             Error::NotFound { .. } | Error::BlobMissing { .. } => io::ErrorKind::NotFound,
             Error::SeekBeforeStart => io::ErrorKind::InvalidInput,
-            _ => io::ErrorKind::Other,
+            Error::InvalidName { .. }
+            | Error::WriterLocked
+            | Error::Crashed
+            | Error::Corrupt { .. }
+            | Error::ForeignHome { .. }
+            | Error::InvalidConfig { .. }
+            | Error::BudgetExceeded { .. }
+            | Error::CacheSaturated { .. }
+            | Error::StaleGeneration { .. }
+            | Error::PageMissing { .. }
+            | Error::TooLarge { .. }
+            | Error::ForeignCommit
+            | Error::CheckpointAhead { .. }
+            | Error::CheckpointBehind { .. }
+            | Error::ChunkCorrupt { .. }
+            | Error::LeaseMissing { .. }
+            | Error::PinRefused { .. }
+            | Error::Poisoned
+            | Error::FullSyncUnavailable { .. }
+            | Error::Exhausted => io::ErrorKind::Other,
         };
         io::Error::new(kind, error)
     }

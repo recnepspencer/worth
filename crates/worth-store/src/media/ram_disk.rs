@@ -8,6 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use worth_id::usize_to_u64;
+
 use crate::media::seam::parent_of;
 use crate::Error;
 
@@ -52,21 +54,22 @@ impl RamDisk {
 
     /// The bytes a reader sees now; `None` when the name does not exist.
     pub fn contents(&self, name: &str) -> Option<Vec<u8>> {
-        let state = self.state();
-        state.live.get(name).map(|id| state.nodes[id].data.clone())
+        self.state().node(name).ok().map(|node| node.data.clone())
     }
 
     /// Overwrites bytes in place and makes them durable, as bit rot would.
     pub fn corrupt(&self, name: &str, offset: usize, bytes: &[u8]) -> bool {
         let mut state = self.state();
-        let Some(id) = state.live.get(name).copied() else {
+        let Ok(node) = state.node_mut(name) else {
             return false;
         };
-        let node = state.nodes.get_mut(&id).expect("live names point at nodes");
-        if offset + bytes.len() > node.data.len() {
+        let Some(target) = offset
+            .checked_add(bytes.len())
+            .and_then(|end| node.data.get_mut(offset..end))
+        else {
             return false;
-        }
-        node.data[offset..offset + bytes.len()].copy_from_slice(bytes);
+        };
+        target.copy_from_slice(bytes);
         node.synced = node.data.clone();
         true
     }
@@ -100,10 +103,20 @@ impl DiskState {
         }
     }
 
+    /// The node a live name points at; a name without one does not exist.
     fn node(&self, name: &str) -> Result<&Node, Error> {
         self.live
             .get(name)
-            .map(|id| &self.nodes[id])
+            .and_then(|id| self.nodes.get(id))
+            .ok_or_else(|| Error::NotFound {
+                name: name.to_owned(),
+            })
+    }
+
+    fn node_mut(&mut self, name: &str) -> Result<&mut Node, Error> {
+        self.live
+            .get(name)
+            .and_then(|id| self.nodes.get_mut(id))
             .ok_or_else(|| Error::NotFound {
                 name: name.to_owned(),
             })
@@ -120,52 +133,49 @@ impl DiskState {
                 id
             }
         };
-        self.nodes.get_mut(&id).expect("live names point at nodes")
+        self.nodes.entry(id).or_default()
     }
 
     pub(crate) fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
         let data = &self.node(name)?.data;
         let start = usize::try_from(offset).unwrap_or(usize::MAX);
-        let end = start.checked_add(len).filter(|end| *end <= data.len());
-        let end = end.ok_or_else(|| Error::corrupt(name, offset, "read past the end"))?;
-        Ok(data[start..end].to_vec())
+        start
+            .checked_add(len)
+            .and_then(|end| data.get(start..end))
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| Error::corrupt(name, offset, "read past the end"))
     }
 
     /// Writes `bytes` at `offset`; `durable_prefix` of them also reach the
-    /// platter (a torn write).
+    /// platter (a torn write). An offset past the address space is refused.
     pub(crate) fn write_at(
         &mut self,
         name: &str,
         offset: u64,
         bytes: &[u8],
         durable_prefix: usize,
-    ) {
+    ) -> Result<(), Error> {
+        let start = usize::try_from(offset).map_err(|_| Error::TooLarge {
+            bytes: offset,
+            limit: usize_to_u64(usize::MAX),
+        })?;
+        let durable = bytes.get(..durable_prefix).unwrap_or(bytes);
         let node = self.node_mut_or_create(name);
-        let start = offset as usize;
-        if node.data.len() < start + bytes.len() {
-            node.data.resize(start + bytes.len(), 0);
+        overwrite(&mut node.data, start, bytes);
+        if !durable.is_empty() {
+            overwrite(&mut node.synced, start, durable);
         }
-        node.data[start..start + bytes.len()].copy_from_slice(bytes);
-        if durable_prefix > 0 {
-            let kept = durable_prefix.min(bytes.len());
-            if node.synced.len() < start + kept {
-                node.synced.resize(start + kept, 0);
-            }
-            node.synced[start..start + kept].copy_from_slice(&bytes[..kept]);
-        }
+        Ok(())
     }
 
     pub(crate) fn len(&self, name: &str) -> Option<u64> {
-        self.live
-            .get(name)
-            .map(|id| self.nodes[id].data.len() as u64)
+        self.node(name)
+            .ok()
+            .map(|node| usize_to_u64(node.data.len()))
     }
 
     pub(crate) fn sync(&mut self, name: &str) -> Result<(), Error> {
-        let id = *self.live.get(name).ok_or_else(|| Error::NotFound {
-            name: name.to_owned(),
-        })?;
-        let node = self.nodes.get_mut(&id).expect("live names point at nodes");
+        let node = self.node_mut(name)?;
         node.synced = node.data.clone();
         Ok(())
     }
@@ -194,11 +204,12 @@ impl DiskState {
     }
 
     pub(crate) fn truncate(&mut self, name: &str, len: u64) -> Result<(), Error> {
-        let id = *self.live.get(name).ok_or_else(|| Error::NotFound {
-            name: name.to_owned(),
+        let new_len = usize::try_from(len).map_err(|_| Error::TooLarge {
+            bytes: len,
+            limit: usize_to_u64(usize::MAX),
         })?;
-        let node = self.nodes.get_mut(&id).expect("live names point at nodes");
-        node.data.resize(len as usize, 0);
+        let node = self.node_mut(name)?;
+        node.data.resize(new_len, 0);
         node.synced = node.data.clone();
         Ok(())
     }
@@ -233,5 +244,17 @@ impl DiskState {
         }
         self.lock_holder = None;
         self.crashes += 1;
+    }
+}
+
+/// Overwrites `target` from `start` with `bytes`, zero-filling any gap and
+/// growing it as needed.
+fn overwrite(target: &mut Vec<u8>, start: usize, bytes: &[u8]) {
+    let end = start + bytes.len();
+    if target.len() < end {
+        target.resize(end, 0);
+    }
+    if let Some(range) = target.get_mut(start..end) {
+        range.copy_from_slice(bytes);
     }
 }

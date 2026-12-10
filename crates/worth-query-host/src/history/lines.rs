@@ -8,9 +8,9 @@
 
 use worth_id::{BranchId, CommitId};
 use worth_relational::RecordWrites;
-use worth_value::Value;
+use worth_value::{InlineBytes, Value};
 
-use crate::home::{bytes, note_index, note_record, Core};
+use crate::home::{note_index, note_record, Core};
 use crate::Error;
 
 const LINES: &str = "worth.host.history-line";
@@ -70,7 +70,20 @@ impl Bookmark {
 fn commit_of(value: &Value) -> Option<CommitId> {
     match value {
         Value::Bytes(bytes) => Some(CommitId::from_bytes(bytes.as_bytes().try_into().ok()?)),
-        _ => None,
+        Value::Bool(_)
+        | Value::Int(_)
+        | Value::UInt(_)
+        | Value::Float(_)
+        | Value::Decimal(_)
+        | Value::BigInt(_)
+        | Value::Text(_)
+        | Value::Date(_)
+        | Value::Timestamp(_)
+        | Value::Entity(_)
+        | Value::Name(_)
+        | Value::Blob(_)
+        | Value::Secret(_)
+        | Value::Stamp(_) => None,
     }
 }
 
@@ -78,15 +91,23 @@ fn corrupt(what: &'static str) -> Error {
     worth_relational::Error::Corrupt(what).into()
 }
 
-fn line_key(line: BranchId) -> Vec<u8> {
-    line.get().to_le_bytes().to_vec()
+fn line_key(line: BranchId) -> InlineBytes {
+    InlineBytes::from_array(&line.get().to_le_bytes())
+}
+
+fn commit_bytes(commit: CommitId) -> Value {
+    Value::Bytes(InlineBytes::from_array(&commit.to_bytes()))
 }
 
 /// Every live line, oldest first.
 pub(crate) fn lines(core: &Core) -> Result<Vec<HistoryLine>, Error> {
     let mut lines = Vec::new();
     for key in core.record_keys(LINES)? {
-        let id = u64::from_le_bytes(key.try_into().map_err(|_| corrupt("history line key"))?);
+        let id = key
+            .as_bytes()
+            .try_into()
+            .map_err(|_| corrupt("history line key"))?;
+        let id = u64::from_le_bytes(id);
         if let Some(found) = line_of(core, BranchId::new(id))? {
             lines.push(found);
         }
@@ -95,7 +116,7 @@ pub(crate) fn lines(core: &Core) -> Result<Vec<HistoryLine>, Error> {
 }
 
 pub(crate) fn line_of(core: &Core, line: BranchId) -> Result<Option<HistoryLine>, Error> {
-    let Some(fields) = core.record(LINES, &line_key(line))? else {
+    let Some(fields) = core.record(LINES, line_key(line).as_bytes())? else {
         return Ok(None);
     };
     let [Value::UInt(parent), forked_at] = fields.as_slice() else {
@@ -109,11 +130,8 @@ pub(crate) fn line_of(core: &Core, line: BranchId) -> Result<Option<HistoryLine>
 }
 
 /// The writes that register `line` beside the live lines `keys`.
-pub(crate) fn note_line(note: &mut RecordWrites, line: &HistoryLine, keys: &[Vec<u8>]) {
-    let fields = vec![
-        Value::UInt(line.parent.get()),
-        bytes(&line.forked_at.to_bytes()),
-    ];
+pub(crate) fn note_line(note: &mut RecordWrites, line: &HistoryLine, keys: &[InlineBytes]) {
+    let fields = vec![Value::UInt(line.parent.get()), commit_bytes(line.forked_at)];
     note_record(note, LINES, &line_key(line.line), Some(fields));
     let mut keys = keys.to_vec();
     if !keys.contains(&line_key(line.line)) {
@@ -123,14 +141,14 @@ pub(crate) fn note_line(note: &mut RecordWrites, line: &HistoryLine, keys: &[Vec
 }
 
 /// The keys of every live line.
-pub(crate) fn line_keys(core: &Core) -> Result<Vec<Vec<u8>>, Error> {
+pub(crate) fn line_keys(core: &Core) -> Result<Vec<InlineBytes>, Error> {
     core.record_keys(LINES)
 }
 
 /// The writes that forget `line`, leaving the rest of `keys` live.
-pub(crate) fn note_forget(note: &mut RecordWrites, line: BranchId, keys: &[Vec<u8>]) {
+pub(crate) fn note_forget(note: &mut RecordWrites, line: BranchId, keys: &[InlineBytes]) {
     note_record(note, LINES, &line_key(line), None);
-    let live: Vec<Vec<u8>> = (keys.iter())
+    let live: Vec<InlineBytes> = (keys.iter())
         .filter(|key| **key != line_key(line))
         .cloned()
         .collect();
@@ -143,11 +161,12 @@ pub(crate) fn note_truncation(
     core: &Core,
     note: &mut RecordWrites,
     line: BranchId,
-    keys: &[Vec<u8>],
+    keys: &[InlineBytes],
 ) -> Result<(), Error> {
     note_forget(note, line, keys);
     let boundary = boundary(core)?.max(line.get());
-    note_record(note, BOUNDARY, b"", Some(vec![Value::UInt(boundary)]));
+    let key = InlineBytes::from_array(b"");
+    note_record(note, BOUNDARY, &key, Some(vec![Value::UInt(boundary)]));
     Ok(())
 }
 
@@ -168,7 +187,7 @@ pub(crate) fn truncated(core: &Core, line: BranchId) -> Result<bool, Error> {
 pub(crate) fn bookmarks(core: &Core) -> Result<Vec<Bookmark>, Error> {
     let mut all = Vec::new();
     for key in core.record_keys(BOOKMARKS)? {
-        let name = String::from_utf8(key).map_err(|_| corrupt("bookmark key"))?;
+        let name = String::from_utf8(key.into_vec()).map_err(|_| corrupt("bookmark key"))?;
         all.push(bookmark(core, &name)?);
     }
     Ok(all)
@@ -189,31 +208,31 @@ pub(crate) fn bookmark(core: &Core, name: &str) -> Result<Bookmark, Error> {
     }
 }
 
-/// The writes that set bookmark `name` (or with `None` remove it) beside
-/// the bookmarks `keys`.
+/// The writes that set the bookmark named `name` (or with `None` remove
+/// it) beside the bookmarks `keys`.
 pub(crate) fn note_bookmark(
     note: &mut RecordWrites,
-    name: &str,
+    name: &InlineBytes,
     mark: Option<&Bookmark>,
-    keys: &[Vec<u8>],
+    keys: &[InlineBytes],
 ) {
     let fields = mark.map(|mark| {
         vec![
-            bytes(&mark.commit.to_bytes()),
+            commit_bytes(mark.commit),
             Value::UInt(mark.origin.get()),
             Value::UInt(mark.pin.get()),
         ]
     });
     let mut keys = keys.to_vec();
-    keys.retain(|key| key != name.as_bytes());
+    keys.retain(|key| key != name);
     if mark.is_some() {
-        keys.push(name.as_bytes().to_vec());
+        keys.push(name.clone());
     }
-    note_record(note, BOOKMARKS, name.as_bytes(), fields);
+    note_record(note, BOOKMARKS, name, fields);
     note_index(note, BOOKMARKS, &keys);
 }
 
 /// The keys of every bookmark.
-pub(crate) fn bookmark_keys(core: &Core) -> Result<Vec<Vec<u8>>, Error> {
+pub(crate) fn bookmark_keys(core: &Core) -> Result<Vec<InlineBytes>, Error> {
     core.record_keys(BOOKMARKS)
 }

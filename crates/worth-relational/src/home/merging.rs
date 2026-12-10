@@ -5,7 +5,6 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::{Audience, BranchAuthorization, BranchOperation, MergeRequest, RowRef};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
@@ -13,18 +12,17 @@ use super::deleted::Deletions;
 use super::publish::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
-use crate::constraints::{directory_key, reclaim_merged, Facts};
+use crate::constraints::reclaim_merged;
 use crate::git::{
-    merge_rows, reconcile_holders, BranchRef, CommitKind, MergeConflict, MergeSides, Resolutions,
-    Sharing,
+    merge_rows, reconcile_holders, CommitKind, MergeConflict, MergeSides, Resolutions,
 };
-use crate::rows::{
-    ClusterPolicy, DirectoryRow, MergeLaw, RowKey, RowRead, RowSpace, RESERVED_CLUSTERS,
-};
+use crate::lifecycle::{admit, GatePass, GatedOp, MergeBranchOp, PreviewMergeOp};
+use crate::rows::{ClusterSpec, MergePolicy, RowKey, RowSpace, RESERVED_CLUSTERS};
 use crate::Error;
 
-/// How to merge: conflict choices, the plan the caller previewed, and who
-/// merges and approves on a protected branch.
+/// How to merge: conflict choices, the plan the caller previewed, who
+/// merges — judged by the merge gate whenever named, and required on a
+/// shared or protected target — and who approves.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Default)]
 pub struct MergeOptions {
@@ -99,14 +97,27 @@ impl Home {
     /// outputs and unique claims are not merged: the seal recomputes the
     /// outputs, and each merged entity moves its own claims here,
     /// from its placement on the head to its merged placement.
-    pub(super) fn three_way(
+    pub(super) fn three_way<Op: GatedOp>(
         &self,
+        pass: &GatePass<Op>,
         target: BranchId,
         rows: (&[RowSpace], &RowSpace),
         keys: &BTreeSet<RowKey>,
         resolutions: &Resolutions,
     ) -> Result<(Tx, Vec<MergeConflict>), Error> {
-        let mut tx = self.begin(target)?;
+        let tx = self.begin_tx(pass, target, None)?;
+        self.three_way_on(tx, rows, keys, resolutions)
+    }
+
+    /// [`Home::three_way`] onto the already begun `tx`: a session of the
+    /// target branch, an actor's when one is bound.
+    pub(super) fn three_way_on(
+        &self,
+        mut tx: Tx,
+        rows: (&[RowSpace], &RowSpace),
+        keys: &BTreeSet<RowKey>,
+        resolutions: &Resolutions,
+    ) -> Result<(Tx, Vec<MergeConflict>), Error> {
         let schema = &self.shared.schema;
         let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output).collect();
         let mut merged = BTreeSet::new();
@@ -114,7 +125,7 @@ impl Home {
             // Claims and holder indexes are rebuilt from the merged rows;
             // derived outputs are recomputed by the seal.
             let output = key.cluster() < RESERVED_CLUSTERS && derived.contains(&key.aspect());
-            if ClusterPolicy::of(key)?.merge == MergeLaw::Raw && !output {
+            if ClusterSpec::of(key)?.merge == MergePolicy::Raw && !output {
                 merged.insert(*key);
             }
         }
@@ -177,12 +188,18 @@ impl Home {
         Ok((into, from, bases, digest))
     }
 
+    /// What merging `source` into `target` would do now. A three-way merge
+    /// whose rows merge cleanly is checked against the laws its merge
+    /// commit would meet, each refusal reported as a law conflict.
     pub fn preview_merge(
         &self,
         target: BranchId,
         source: BranchId,
         resolutions: &Resolutions,
     ) -> Result<MergePreview, Error> {
+        // One fence per operation: a preview, up to date or fast-forward
+        // too, is refused once the home began closing.
+        let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
         let (into, from, bases, digest) = self.plan(&root, target, source, resolutions)?;
         let up_to_date = bases.contains(&from);
@@ -191,8 +208,7 @@ impl Home {
             Vec::new()
         } else {
             let inputs = merge_inputs(&root, (into, from), &bases)?;
-            let rows = (&inputs.bases[..], &inputs.source);
-            self.three_way(target, rows, &inputs.keys, resolutions)?.1
+            self.previewed_conflicts(&pass, target, &inputs, resolutions)?
         };
         Ok(MergePreview {
             digest,
@@ -200,64 +216,6 @@ impl Home {
             fast_forward,
             up_to_date,
         })
-    }
-
-    /// Admits a merge into `target` through the ReBAC merge gate, reading
-    /// grants and relations through `facts`. Each touched entity is decided
-    /// at its partition on the target head and at its partition on the
-    /// source, whichever exist.
-    fn admit_merge<H: RowRead + ?Sized, B: RowRead + ?Sized>(
-        &self,
-        target: &BranchRef,
-        source: &BranchRef,
-        rows: (&RowSpace, &RowSpace),
-        keys: &BTreeSet<RowKey>,
-        options: &MergeOptions,
-        facts: &Facts<'_, H, B>,
-    ) -> Result<(), Error> {
-        // The source's protection binds whatever the target admits, actor
-        // or not, so a sandbox that forbids merging out never lands.
-        let source_protection = facts.protection(source.id, source.sharing);
-        if !source_protection
-            .decide(BranchOperation::MergeAsSource)
-            .is_allowed()
-        {
-            return Err(worth_authz::Error::MergeAsSourceForbidden { branch: source.id }.into());
-        }
-        let protection = facts.protection(target.id, target.sharing);
-        if protection == worth_authz::BranchProtection::open() && target.sharing == Sharing::Private
-        {
-            return Ok(());
-        }
-        let actor = options
-            .actor
-            .ok_or(Error::Schema("a shared branch merges only with an actor"))?;
-        let mut touched = BTreeSet::new();
-        for key in keys {
-            let entity = key.entity();
-            // Decided at the entity's partition on the target and on the
-            // source, so moving it across partitions needs both.
-            for side in [rows.0, rows.1] {
-                if let Some(row) = side.get(&directory_key(entity))? {
-                    touched.insert(RowRef::new(entity, DirectoryRow::decode(row.cell())?.scope));
-                }
-            }
-        }
-        let touched: Vec<RowRef> = touched.into_iter().collect();
-        let mut request = MergeRequest::new(
-            Audience::new(actor, target.id, self.now()?),
-            source.id,
-            &touched,
-        )
-        .protected_by(protection)
-        .source_protected_by(source_protection);
-        if let Some(approver) = options.approver {
-            request = request.approved_by(approver);
-        }
-        BranchAuthorization::all_from(self.shared.schema.policy().clone())
-            .merge_gate()
-            .admit(facts, &request)?;
-        Ok(())
     }
 
     /// Merges `source` into `target`: up to date, a fast-forward, or a
@@ -285,6 +243,9 @@ impl Home {
         options: &MergeOptions,
         note: super::CommitNote<'_>,
     ) -> Result<Receipt, Error> {
+        // One fence per operation: a merge, up to date too, is refused once
+        // the home began closing.
+        let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;
         let (into, from, bases, digest) = self.plan(&root, target, source, &options.resolutions)?;
         if options.expected.is_some_and(|expected| expected != digest) {
@@ -293,18 +254,7 @@ impl Home {
         let inputs = merge_inputs(&root, (into, from), &bases)?;
         let (keys, source_rows) = (&inputs.source_keys, &inputs.source);
         if bases.contains(&from) {
-            let head = &root.head(target)?.snapshot.rows;
-            let facts = Facts::new(&root.home_rows, head);
-            let admitted = self.admit_merge(
-                root.reference(target)?,
-                root.reference(source)?,
-                (head, source_rows),
-                keys,
-                options,
-                &facts,
-            );
-            facts.settle()?;
-            admitted?;
+            self.admit_on_head(&root, (target, source), (source_rows, keys), options)?;
             return Ok(Receipt {
                 commit: Some(into),
                 branch: Some(target),
@@ -317,23 +267,11 @@ impl Home {
         }
         if bases.contains(&into) {
             return self
-                .publish(|now| {
-                    let reference = now.reference(target)?;
-                    if reference.head != into {
+                .publish(&pass, |now| {
+                    if now.reference(target)?.head != into {
                         return Err(Error::HeadMoved { branch: target });
                     }
-                    let head = &now.head(target)?.snapshot.rows;
-                    let facts = Facts::new(&now.home_rows, head);
-                    let admitted = self.admit_merge(
-                        reference,
-                        now.reference(source)?,
-                        (head, source_rows),
-                        keys,
-                        options,
-                        &facts,
-                    );
-                    facts.settle()?;
-                    admitted?;
+                    self.admit_on_head(now, (target, source), (source_rows, keys), options)?;
                     Ok(Some((
                         RootDelta::Move {
                             branch: target,
@@ -347,6 +285,7 @@ impl Home {
                 .into_result();
         }
         let (mut tx, conflicts) = self.three_way(
+            &pass,
             target,
             (&inputs.bases, source_rows),
             &inputs.keys,
@@ -364,8 +303,7 @@ impl Home {
         let source_ref = *tx.base.reference(source)?;
         tx.with_facts(|facts| {
             self.admit_merge(
-                &reference,
-                &source_ref,
+                (&reference, &source_ref),
                 (&head, source_rows),
                 keys,
                 options,
@@ -379,6 +317,6 @@ impl Home {
             adopts: None,
         };
         note(&mut tx)?;
-        self.commit(tx).into_result()
+        self.commit_checked(&pass, tx, |_| Ok(())).into_result()
     }
 }

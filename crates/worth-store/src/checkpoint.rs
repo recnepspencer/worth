@@ -54,7 +54,10 @@ impl Store {
             roots: roots.to_vec(),
             ..manifest.clone()
         };
-        if let Err(error) = self.media.atomic_replace(MANIFEST_NAME, &next.encode()) {
+        let published = next
+            .encode()
+            .and_then(|bytes| self.media.atomic_replace(MANIFEST_NAME, &bytes));
+        if let Err(error) = published {
             self.pages.abandoned();
             return Err(error);
         }

@@ -13,10 +13,10 @@ use worth_authz::{BranchAuthorization, RowRef, WriteRequest};
 use worth_exec::Work;
 use worth_store::BlobStore;
 
+use super::settle::{settle_derived, Settlement};
 use super::tx::Tx;
-use crate::constraints::{check_referential_integrity, directory_key};
-use crate::derived::{settle_derived, Settlement};
-use crate::rows::{DirectoryRow, LoggedWrite, RowChange};
+use crate::constraints::check_referential_integrity;
+use crate::rows::{directory_key, DirectoryRow, LoggedWrite, RowChange};
 use crate::Error;
 
 /// A draft whose every attempted entity write the actor was admitted for.
@@ -97,7 +97,7 @@ pub(super) fn authorize(tx: &mut Tx) -> Result<AuthorizedDraft<'_>, Error> {
     let rows: Vec<RowRef> = touched.into_iter().collect();
     let (policy, branch, sharing) = (tx.schema.policy().clone(), tx.branch, tx.reference.sharing);
     tx.with_facts(|facts| {
-        let protection = facts.protection(branch, sharing);
+        let protection = facts.protection(branch, sharing.protection());
         BranchAuthorization::all_from(policy)
             .authorize_write(facts, &WriteRequest::new(actor, protection, &rows))
             .map(|_| ())

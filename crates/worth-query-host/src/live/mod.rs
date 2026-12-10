@@ -95,7 +95,7 @@ impl ChangeStream {
     fn resync(&mut self, head: CommitId, missed: usize) -> Result<ChangeDelivery, Error> {
         self.seen = head;
         Ok(ChangeDelivery::Lagged {
-            missed: missed as u64,
+            missed: worth_id::usize_to_u64(missed),
         })
     }
 }

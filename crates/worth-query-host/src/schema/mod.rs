@@ -19,7 +19,7 @@ use worth_query_decl::{
 use worth_relational::{DeleteRule, NamingScheme, RelationDecl, Schema};
 
 pub(crate) use entity::EntityLayout;
-pub(crate) use ids::{empty_slot, holds, name_id};
+pub(crate) use ids::{digest_u32_after_u64, digest_u64, empty_slot, holds, name_id};
 pub(crate) use index::{IndexPlan, LoweredIndex};
 pub(crate) use record::{AspectLayout, HomeLayout};
 pub(crate) use spatial::{bounds, grid, overlaps};
@@ -80,7 +80,10 @@ impl Lowered {
                 .owner()
                 .and_then(|owner| program.entity(owner.parent()))
                 .map(|p| p.table());
-            builder = layouts[decl.name()].constrain(decl, builder, parent);
+            // Every branch entity was laid out above.
+            let layout =
+                (layouts.get(decl.name())).ok_or(Error::Undeclared { name: decl.name() })?;
+            builder = layout.constrain(decl, builder, parent);
         }
         let (mut builder, records) = record::lower_records(program, &layouts, builder)?;
         homes.extend(records.homes);

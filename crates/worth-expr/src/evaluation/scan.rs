@@ -6,20 +6,24 @@
 use std::task::Poll;
 
 use super::text::{ByteComparison, Matcher, ScalarCount, ScalarRange, WORD};
-use crate::error::ExpressionResult;
+use crate::error::{Error, ExpressionResult};
+use crate::width::usize_to_u64;
 
 use super::cost::words;
+use super::invariant::Established;
 use super::jobs::{ready, Job};
 use super::meter::EvaluationMeter;
 use super::value::{ExpressionValue, Repr};
 
 /// The bytes of a String or Bytes value.
-fn bytes(value: &ExpressionValue) -> &[u8] {
-    match &value.0 {
-        Repr::String(text) => text.as_bytes(),
-        Repr::Bytes(bytes) => bytes,
-        _ => unreachable!("admission scans only String and Bytes"),
+fn bytes(value: &ExpressionValue) -> ExpressionResult<&[u8]> {
+    if let Repr::String(text) = &value.0 {
+        return Ok(text.as_bytes());
     }
+    let Repr::Bytes(bytes) = &value.0 else {
+        return Err(Error::invariant("admission scans only String and Bytes"));
+    };
+    Ok(bytes)
 }
 
 #[derive(Debug)]
@@ -73,7 +77,7 @@ impl TextJob {
     /// Bytes `[start, end)` of `source`, which the caller has bounds-checked.
     pub(super) fn copy(source: ExpressionValue, start: usize, end: usize) -> Job {
         Job::Text(Box::new(Self::Copy {
-            owed: words((end - start) as u64),
+            owed: words(usize_to_u64(end - start)),
             source,
             start,
             end,
@@ -87,8 +91,8 @@ impl TextJob {
         comparison: ByteComparison,
         meter: &mut EvaluationMeter,
     ) -> ExpressionResult<Job> {
-        meter.allocate(Matcher::table_bytes(bytes(&needle)))?;
-        let matcher = Matcher::new(bytes(&needle), comparison);
+        meter.allocate(Matcher::table_bytes(bytes(&needle)?))?;
+        let matcher = Matcher::new(bytes(&needle)?, comparison);
         Ok(Job::Text(Box::new(Self::Contains {
             haystack,
             needle,
@@ -124,22 +128,24 @@ impl TextJob {
                     owed,
                 } => {
                     ready!(meter.prepay(owed));
-                    let length = (*end - *start) as u64;
+                    let length = usize_to_u64(*end - *start);
                     meter.allocate(length + 16)?;
                     meter.copied(length);
-                    let slice = match &source.0 {
-                        Repr::String(text) => ExpressionValue::string(&text[*start..*end]),
-                        _ => ExpressionValue::bytes(&bytes(source)[*start..*end]),
+                    const FOUND: &str = "a found slice lies on scalar boundaries of its source";
+                    let slice = if let Repr::String(text) = &source.0 {
+                        ExpressionValue::string(text.get(*start..*end).established(FOUND)?)
+                    } else {
+                        ExpressionValue::bytes(bytes(source)?.get(*start..*end).established(FOUND)?)
                     };
                     meter.allocate(16)?;
                     return Ok(Poll::Ready(ExpressionValue::some(slice)));
                 }
                 _ if meter.work(1)?.is_pending() => return Ok(Poll::Pending),
-                Self::Count { text, count } => match count.step(bytes(text)) {
+                Self::Count { text, count } => match count.step(bytes(text)?) {
                     Some(scalars) => return Ok(Poll::Ready(ExpressionValue::integer(scalars))),
                     None => continue,
                 },
-                Self::Range { text, range } => match range.step(bytes(text)) {
+                Self::Range { text, range } => match range.step(bytes(text)?) {
                     None => continue,
                     Some(None) => return Ok(Poll::Ready(ExpressionValue::none())),
                     Some(Some(found)) => (text.clone(), found),
@@ -148,7 +154,7 @@ impl TextJob {
                     haystack,
                     needle,
                     matcher,
-                } => match matcher.step(bytes(haystack), bytes(needle)) {
+                } => match matcher.step(bytes(haystack)?, bytes(needle)?)? {
                     Some(contained) => return Ok(Poll::Ready(ExpressionValue::bool(contained))),
                     None => continue,
                 },
@@ -159,15 +165,19 @@ impl TextJob {
                     comparison,
                     offset,
                 } => {
-                    let (text, affix) = (bytes(text), bytes(affix));
+                    let (text, affix) = (bytes(text)?, bytes(affix)?);
                     if affix.len() > text.len() {
                         return Ok(Poll::Ready(ExpressionValue::bool(false)));
                     }
                     let base = if *suffix { text.len() - affix.len() } else { 0 };
                     let end = (*offset + WORD).min(affix.len());
-                    if !comparison
-                        .chunks_match(&text[base + *offset..base + end], &affix[*offset..end])
-                    {
+                    let (Some(window), Some(chunk)) = (
+                        text.get(base + *offset..base + end),
+                        affix.get(*offset..end),
+                    ) else {
+                        return Err(Error::invariant("affix windows stay inside the text"));
+                    };
+                    if !comparison.chunks_match(window, chunk) {
                         return Ok(Poll::Ready(ExpressionValue::bool(false)));
                     }
                     *offset = end;
@@ -179,7 +189,7 @@ impl TextJob {
             };
             let (source, (start, end)) = found;
             *self = Self::Copy {
-                owed: words((end - start) as u64),
+                owed: words(usize_to_u64(end - start)),
                 source,
                 start,
                 end,

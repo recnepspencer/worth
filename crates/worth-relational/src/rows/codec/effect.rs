@@ -1,10 +1,16 @@
 //! The effect ledger row: one outbound effect and where it stands.
 
-use worth_value::Value;
+use worth_value::{BlobRef, InlineBytes, Value};
 
 use super::super::cell::{cell, Cell};
-use crate::effects::EffectPayload;
 use crate::Error;
+
+/// The payload column of a ledger row: inline bytes or a committed blob.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum PayloadCell {
+    Inline(InlineBytes),
+    Blob(BlobRef),
+}
 
 /// A ledger row: id, destination, operation, payload, origin branch and
 /// clock, claims, dispatchability, the four state fields and the origin
@@ -14,7 +20,7 @@ pub(crate) struct EffectRow {
     pub(crate) id: u64,
     pub(crate) destination: u64,
     pub(crate) operation: u64,
-    pub(crate) payload: EffectPayload,
+    pub(crate) payload: PayloadCell,
     pub(crate) origin: u64,
     pub(crate) origin_clock: u64,
     pub(crate) claims: u64,
@@ -42,8 +48,8 @@ impl EffectRow {
             Value::UInt(destination),
             Value::UInt(operation),
             match payload {
-                EffectPayload::Inline(bytes) => Value::Bytes(bytes),
-                EffectPayload::Blob(blob) => Value::Blob(blob),
+                PayloadCell::Inline(bytes) => Value::Bytes(bytes),
+                PayloadCell::Blob(blob) => Value::Blob(blob),
             },
             Value::UInt(origin),
             Value::UInt(origin_clock),
@@ -64,9 +70,21 @@ impl EffectRow {
             return Err(Error::Corrupt("effect ledger row"));
         };
         let payload = match payload {
-            Value::Bytes(bytes) => EffectPayload::Inline(bytes.clone()),
-            Value::Blob(blob) => EffectPayload::Blob(*blob),
-            _ => return Err(Error::Corrupt("effect ledger row")),
+            Value::Bytes(bytes) => PayloadCell::Inline(bytes.clone()),
+            Value::Blob(blob) => PayloadCell::Blob(*blob),
+            Value::Bool(_)
+            | Value::Int(_)
+            | Value::UInt(_)
+            | Value::Float(_)
+            | Value::Decimal(_)
+            | Value::BigInt(_)
+            | Value::Text(_)
+            | Value::Date(_)
+            | Value::Timestamp(_)
+            | Value::Entity(_)
+            | Value::Name(_)
+            | Value::Secret(_)
+            | Value::Stamp(_) => return Err(Error::Corrupt("effect ledger row")),
         };
         Ok(Self {
             id: *id,

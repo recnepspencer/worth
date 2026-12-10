@@ -8,6 +8,11 @@
 //! where a slice ended. ASCII case-insensitive matching folds bytes as it
 //! compares them, so it scans the same words at the same cost.
 
+use crate::error::ExpressionResult;
+use crate::width::usize_to_u64;
+
+use super::invariant::Established;
+
 /// Bytes a scanner consumes per step.
 pub(crate) const WORD: usize = 8;
 
@@ -41,7 +46,8 @@ impl ByteComparison {
 
 /// Whether `byte` starts a UTF-8 scalar rather than continuing one.
 fn starts_scalar(byte: u8) -> bool {
-    (byte as i8) >= -0x40
+    // Continuation bytes are exactly `0b10xx_xxxx`.
+    byte & 0xc0 != 0x80
 }
 
 /// Counts the Unicode scalars of a String.
@@ -55,8 +61,13 @@ impl ScalarCount {
     /// Scans the next word; the count once `text` is exhausted.
     pub(crate) fn step(&mut self, text: &[u8]) -> Option<i128> {
         let end = (self.offset + WORD).min(text.len());
-        let chunk = &text[self.offset..end];
-        self.scalars += chunk.iter().filter(|byte| starts_scalar(**byte)).count() as i128;
+        // `offset` is the previous `end`, never past the text.
+        let chunk = text.get(self.offset..end).unwrap_or_default();
+        let starts: i128 = chunk
+            .iter()
+            .map(|byte| i128::from(starts_scalar(*byte)))
+            .sum();
+        self.scalars += starts;
         self.offset = end;
         (end == text.len()).then_some(self.scalars)
     }
@@ -90,7 +101,8 @@ impl ScalarRange {
         for index in self.offset..=end {
             // The word's end is its successor's first byte, except at the
             // end of the text, which always bounds a scalar.
-            let boundary = index == text.len() || (index < end && starts_scalar(text[index]));
+            let boundary = index == text.len()
+                || (index < end && text.get(index).is_some_and(|byte| starts_scalar(*byte)));
             if !boundary {
                 continue;
             }
@@ -124,7 +136,7 @@ pub(crate) struct Matcher {
 impl Matcher {
     /// Scratch the failure table needs, in bytes.
     pub(crate) fn table_bytes(needle: &[u8]) -> u64 {
-        needle.len() as u64 * 8
+        usize_to_u64(needle.len()) * 8
     }
 
     pub(crate) fn new(needle: &[u8], comparison: ByteComparison) -> Self {
@@ -138,40 +150,59 @@ impl Matcher {
     }
 
     /// Advances one word; the answer once it is known.
-    pub(crate) fn step(&mut self, haystack: &[u8], needle: &[u8]) -> Option<bool> {
+    pub(crate) fn step(
+        &mut self,
+        haystack: &[u8],
+        needle: &[u8],
+    ) -> ExpressionResult<Option<bool>> {
         if needle.is_empty() {
-            return Some(true);
+            return Ok(Some(true));
         }
-        let fold = |byte| self.comparison.fold(byte);
+        let comparison = self.comparison;
+        let byte_at = |bytes: &[u8], index: usize| {
+            let byte = bytes.get(index).map(|byte| comparison.fold(*byte));
+            byte.established("matcher positions stay inside their text")
+        };
         let mut budget = WORD;
         while budget > 0 && self.built < needle.len() {
-            let byte = fold(needle[self.built]);
-            let mut matched = self.table[self.built - 1];
-            while matched > 0 && byte != fold(needle[matched]) {
-                matched = self.table[matched - 1];
+            let byte = byte_at(needle, self.built)?;
+            let mut matched = self.failure(self.built)?;
+            while matched > 0 && byte != byte_at(needle, matched)? {
+                matched = self.failure(matched)?;
             }
-            if byte == fold(needle[matched]) {
+            if byte == byte_at(needle, matched)? {
                 matched += 1;
             }
-            self.table[self.built] = matched;
+            let entry = self.table.get_mut(self.built);
+            *entry.established("the failure table spans the needle")? = matched;
             self.built += 1;
             budget -= 1;
         }
         while budget > 0 && self.offset < haystack.len() {
-            let byte = fold(haystack[self.offset]);
-            while self.matched > 0 && byte != fold(needle[self.matched]) {
-                self.matched = self.table[self.matched - 1];
+            let byte = byte_at(haystack, self.offset)?;
+            while self.matched > 0 && byte != byte_at(needle, self.matched)? {
+                self.matched = self.failure(self.matched)?;
             }
-            if byte == fold(needle[self.matched]) {
+            if byte == byte_at(needle, self.matched)? {
                 self.matched += 1;
             }
             self.offset += 1;
             budget -= 1;
             if self.matched == needle.len() {
-                return Some(true);
+                return Ok(Some(true));
             }
         }
         let exhausted = self.built == needle.len() && self.offset == haystack.len();
-        exhausted.then_some(false)
+        Ok(exhausted.then_some(false))
+    }
+
+    /// The longest proper border of the needle's first `length` bytes.
+    fn failure(&self, length: usize) -> ExpressionResult<usize> {
+        let entry = length
+            .checked_sub(1)
+            .and_then(|index| self.table.get(index));
+        entry
+            .copied()
+            .established("borders are taken of built, nonempty prefixes")
     }
 }

@@ -1,14 +1,24 @@
 //! Replaying one change onto a branch: cherry-pick, revert, re-applying an
 //! undone merge and adopting a gesture. Each is a three-way merge of the
-//! change onto the branch head, committed as an ordinary transaction.
+//! change onto the branch head, committed as an ordinary transaction. A
+//! replay bound to a principal (`by: Some(ReplayAs)` on a `*_noted` entry
+//! point) names the branch it reads the change from: the lifecycle table's source-read requirement is cleared
+//! for the actor first, the commit must be in that branch's history, and
+//! the replayed writes are admitted on the target as the actor's own.
 
-use worth_id::{BranchId, CommitId};
+use std::sync::Arc;
+
+use worth_authz::Audience;
+use worth_id::{BranchId, CommitId, EntityId};
 
 use super::merging::merge_inputs;
 use super::publish::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, Tx};
-use crate::git::{CommitKind, Resolutions};
+use crate::git::{CommitKind, CommitNode, Resolutions};
+use crate::lifecycle::{
+    admit, AdoptGestureOp, CherryPickOp, GatePass, GatedOp, ReapplyMergeOp, RevertCommitOp,
+};
 use crate::Error;
 
 /// Writes an operation adds to the commit it makes, in the same delta: run
@@ -17,23 +27,89 @@ use crate::Error;
 /// with the commit.
 pub type CommitNote<'a> = &'a mut dyn FnMut(&mut Tx) -> Result<(), Error>;
 
+/// Who replays a change, and the branch it is read from. The actor must be
+/// an active principal holding read on `source`, whose history (from its
+/// head or its redo tip) must hold the replayed commit; the commit the
+/// replay lands is admitted on the target exactly as one of the actor's
+/// own transactions would be, so a replay never writes a row the actor
+/// could not write directly.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReplayAs {
+    pub actor: EntityId,
+    pub source: BranchId,
+}
+
+/// Which replay a commit undergoes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Replayed {
+    Pick,
+    Revert,
+    Reapply,
+}
+
+impl Replayed {
+    /// How the replay's commit advances its branch, and its kind. A
+    /// re-applied merge is a merge of `node`'s source (second parent) again.
+    fn advancing(self, node: &CommitNode) -> Result<(Advancing, CommitKind), Error> {
+        let user = |kind| {
+            let advancing = Advancing {
+                advance: Advance::UserCommit,
+                merge_source: None,
+                adopts: None,
+            };
+            Ok((advancing, kind))
+        };
+        match self {
+            Self::Pick => user(CommitKind::CherryPick),
+            Self::Revert => user(CommitKind::Revert),
+            Self::Reapply => {
+                let source = *node
+                    .parents
+                    .get(1)
+                    .ok_or(Error::Schema("not a merge commit"))?;
+                let advancing = Advancing {
+                    advance: Advance::Merge,
+                    merge_source: Some(source),
+                    adopts: None,
+                };
+                Ok((advancing, CommitKind::Merge))
+            }
+        }
+    }
+}
+
 fn silent(_: &mut Tx) -> Result<(), Error> {
     Ok(())
 }
 
 impl Home {
     /// Applies what `commit` changed relative to its first parent onto
-    /// `branch`'s head (`reverse`: undoes it instead).
-    fn replay(
+    /// `branch`'s head (a revert undoes it instead). Bound to `by`, the
+    /// source read is cleared from facts read through the replay's own
+    /// transaction — before the commit is even looked up, so an actor who
+    /// may not read the source learns nothing of its history — and the
+    /// commit is then taken from `by.source`'s history only.
+    fn replay<Op: GatedOp>(
         &self,
-        branch: BranchId,
-        commit: CommitId,
-        reverse: bool,
-        (advancing, kind): (Advancing, CommitKind),
+        pass: &GatePass<Op>,
+        (branch, commit): (BranchId, CommitId),
+        replayed: Replayed,
+        by: Option<ReplayAs>,
         note: CommitNote<'_>,
     ) -> Result<Receipt, Error> {
-        let root = self.root()?;
-        let node = root.commit(commit)?;
+        let mut tx = self.begin_tx(pass, branch, by.map(|by| by.actor))?;
+        let root = Arc::clone(&tx.base);
+        let node = match by {
+            None => root.commit(commit)?,
+            Some(by) => {
+                let policy = tx.schema.policy().clone();
+                let reader = Audience::new(by.actor, by.source, self.now()?);
+                tx.with_facts(|facts| pass.clear_source_read(facts, &policy, reader))??;
+                root.branch_commit(by.source, commit)?
+            }
+        };
+        let (advancing, kind) = replayed.advancing(&node)?;
         let parent = *node
             .parents
             .first()
@@ -41,12 +117,11 @@ impl Home {
         let parent = root.commit(parent)?;
         let (before, after) = (&parent.snapshot.rows, &node.snapshot.rows);
         let keys = node.writes.load()?.iter().map(|write| write.key).collect();
-        let rows = if reverse {
-            (std::slice::from_ref(after), before)
-        } else {
-            (std::slice::from_ref(before), after)
+        let rows = match replayed {
+            Replayed::Revert => (std::slice::from_ref(after), before),
+            Replayed::Pick | Replayed::Reapply => (std::slice::from_ref(before), after),
         };
-        let (mut tx, conflicts) = self.three_way(branch, rows, &keys, &Resolutions::new())?;
+        let (mut tx, conflicts) = self.three_way_on(tx, rows, &keys, &Resolutions::new())?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),
@@ -54,78 +129,73 @@ impl Home {
         }
         (tx.kind, tx.advancing) = (kind, advancing);
         note(&mut tx)?;
-        self.commit(tx).into_result()
+        self.commit_checked(pass, tx, |_| Ok(())).into_result()
     }
 
+    /// [`Home::cherry_pick_noted`], trusted and silent.
     pub fn cherry_pick(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
-        self.cherry_pick_noted(branch, commit, &mut silent)
+        self.cherry_pick_noted(branch, commit, None, &mut silent)
     }
 
-    /// [`Home::cherry_pick`], with `note` written into its commit.
+    /// Applies what `commit` changed relative to its first parent onto
+    /// `branch`'s head, with `note` written into its commit. Bound to a
+    /// principal by `by`, it is refused unless the actor may read
+    /// `by.source`, whose history holds `commit`, and write every row the
+    /// pick writes on `branch` (see [`ReplayAs`]); with `None` it is
+    /// trusted.
     pub fn cherry_pick_noted(
         &self,
         branch: BranchId,
         commit: CommitId,
+        by: Option<ReplayAs>,
         note: CommitNote<'_>,
     ) -> Result<Receipt, Error> {
-        let advancing = Advancing {
-            advance: Advance::UserCommit,
-            merge_source: None,
-            adopts: None,
-        };
-        self.replay(
-            branch,
-            commit,
-            false,
-            (advancing, CommitKind::CherryPick),
-            note,
-        )
+        let pass = admit::<CherryPickOp>(&self.shared.admission)?;
+        self.replay(&pass, (branch, commit), Replayed::Pick, by, note)
     }
 
+    /// [`Home::revert_commit_noted`], trusted and silent.
     pub fn revert_commit(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
-        self.revert_commit_noted(branch, commit, &mut silent)
+        self.revert_commit_noted(branch, commit, None, &mut silent)
     }
 
-    /// [`Home::revert_commit`], with `note` written into its commit.
+    /// Undoes what `commit` changed relative to its first parent on
+    /// `branch`'s head, with `note` written into its commit; bound to a
+    /// principal by `by` exactly as [`Home::cherry_pick_noted`] is.
     pub fn revert_commit_noted(
         &self,
         branch: BranchId,
         commit: CommitId,
+        by: Option<ReplayAs>,
         note: CommitNote<'_>,
     ) -> Result<Receipt, Error> {
-        let advancing = Advancing {
-            advance: Advance::UserCommit,
-            merge_source: None,
-            adopts: None,
-        };
-        self.replay(branch, commit, true, (advancing, CommitKind::Revert), note)
+        let pass = admit::<RevertCommitOp>(&self.shared.admission)?;
+        self.replay(&pass, (branch, commit), Replayed::Revert, by, note)
     }
 
-    /// Re-applies a merge that was undone or reverted, as a merge of the
-    /// same source again.
+    /// [`Home::reapply_undone_merge_noted`], trusted and silent.
     pub fn reapply_undone_merge(
         &self,
         branch: BranchId,
         merge: CommitId,
     ) -> Result<Receipt, Error> {
-        let source = *self
-            .root()?
-            .commit(merge)?
-            .parents
-            .get(1)
-            .ok_or(Error::Schema("not a merge commit"))?;
-        let advancing = Advancing {
-            advance: Advance::Merge,
-            merge_source: Some(source),
-            adopts: None,
-        };
-        self.replay(
-            branch,
-            merge,
-            false,
-            (advancing, CommitKind::Merge),
-            &mut silent,
-        )
+        self.reapply_undone_merge_noted(branch, merge, None, &mut silent)
+    }
+
+    /// Re-applies a merge that was undone or reverted, as a merge of the
+    /// same source again, with `note` written into its commit; bound to a
+    /// principal by `by` exactly as [`Home::cherry_pick_noted`] is. An
+    /// undone merge stays on its branch's redo tip, so `by.source`'s
+    /// history holds it there.
+    pub fn reapply_undone_merge_noted(
+        &self,
+        branch: BranchId,
+        merge: CommitId,
+        by: Option<ReplayAs>,
+        note: CommitNote<'_>,
+    ) -> Result<Receipt, Error> {
+        let pass = admit::<ReapplyMergeOp>(&self.shared.admission)?;
+        self.replay(&pass, (branch, merge), Replayed::Reapply, by, note)
     }
 
     /// Adopts a gesture: its net change becomes one commit on the branch it
@@ -144,6 +214,7 @@ impl Home {
         gesture: BranchId,
         note: CommitNote<'_>,
     ) -> Result<Receipt, Error> {
+        let pass = admit::<AdoptGestureOp>(&self.shared.admission)?;
         let root = self.root()?;
         let parent = root
             .reference(gesture)?
@@ -152,6 +223,7 @@ impl Home {
         let (into, from) = (root.reference(parent)?.head, root.reference(gesture)?.head);
         let inputs = merge_inputs(&root, (into, from), &root.graph.merge_bases(into, from)?)?;
         let (mut tx, conflicts) = self.three_way(
+            &pass,
             parent,
             (&inputs.bases, &inputs.source),
             &inputs.keys,
@@ -171,6 +243,6 @@ impl Home {
             },
         );
         note(&mut tx)?;
-        self.commit(tx).into_result()
+        self.commit_checked(&pass, tx, |_| Ok(())).into_result()
     }
 }

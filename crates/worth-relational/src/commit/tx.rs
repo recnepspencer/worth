@@ -19,16 +19,16 @@ use super::probes::{spatial_answer, SpatialProbe};
 use super::record::Advance;
 use super::root::DbRoot;
 use super::seal::Advancing;
-use crate::constraints::{
-    aspect_key, check_shape, check_stage, directory_key, locate, presence_key, reclaim, require,
-    Facts,
-};
+use crate::constraints::{check_shape, check_stage, reclaim, Facts};
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, Snapshot};
-use crate::home::Holder;
 use crate::indexes::IndexSet;
+use crate::lifecycle::Holder;
 use crate::naming::PostureCheck;
-use crate::rows::{cell, Committed, DirectoryRow, Draft, RowKey, Scope, RESERVED_CLUSTERS};
+use crate::rows::{
+    aspect_key, cell, directory_key, locate, presence_key, require, Committed, DirectoryRow, Draft,
+    RowKey, Scope, RESERVED_CLUSTERS,
+};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -147,7 +147,8 @@ impl Tx {
         hash.update(self.created.to_le_bytes());
         let digest: [u8; 32] = hash.finalize().into();
         self.created += 1;
-        let slot = u64::from_le_bytes(digest[..8].try_into().expect("eight bytes")) >> 1;
+        let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = digest;
+        let slot = u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]) >> 1;
         let entity = EntityId::new(table, slot, 0);
         self.insert(entity, cluster, scope)?;
         Ok(entity)

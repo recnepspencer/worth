@@ -11,8 +11,8 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::Aabb;
 use worth_value::Value;
 
-use super::reads::{DerivedReads, Unproduced};
 use crate::indexes::{aabb_of, ordered_bytes};
+use crate::schema::{DerivedReads, Unproduced};
 
 impl DerivedReads<'_, '_> {
     fn matching(

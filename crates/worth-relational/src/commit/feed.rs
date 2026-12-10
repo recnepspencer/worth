@@ -2,9 +2,8 @@
 
 use worth_id::ScopeKey;
 
-use crate::constraints::directory_key;
 use crate::indexes::{IndexSet, IndexedChange};
-use crate::rows::{DirectoryRow, RowChange, RowSpace};
+use crate::rows::{directory_key, DirectoryRow, RowChange, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 

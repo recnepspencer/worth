@@ -10,7 +10,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 
-use worth_id::EntityId;
+use worth_id::{usize_to_u64, EntityId};
 use worth_value::PersistentNameId;
 
 mod sealed {
@@ -102,7 +102,7 @@ impl NameKind for OfEntity {
     fn target(_: PersistentNameId, holder: NameHolder) -> Option<EntityId> {
         match holder {
             NameHolder::Entity(entity) => Some(entity),
-            _ => None,
+            NameHolder::Relation(_) | NameHolder::Group => None,
         }
     }
 }
@@ -116,7 +116,7 @@ impl NameKind for OfRelation {
     fn target(_: PersistentNameId, holder: NameHolder) -> Option<RelationEdge> {
         match holder {
             NameHolder::Relation(edge) => Some(edge),
-            _ => None,
+            NameHolder::Entity(_) | NameHolder::Group => None,
         }
     }
 }
@@ -260,11 +260,11 @@ impl Grammar<'_> {
         hash.update(&[self.kind]);
         hash.update(&self.scheme.to_le_bytes());
         hash.update(self.occurrence);
-        hash.update(&(self.roles.len() as u64).to_le_bytes());
+        hash.update(&usize_to_u64(self.roles.len()).to_le_bytes());
         for role in self.roles {
             hash.update(&role.to_le_bytes());
         }
-        hash.update(&(self.parents.len() as u64).to_le_bytes());
+        hash.update(&usize_to_u64(self.parents.len()).to_le_bytes());
         for parent in self.parents {
             hash.update(&parent.to_bytes());
         }

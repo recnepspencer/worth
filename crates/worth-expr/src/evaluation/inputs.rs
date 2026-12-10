@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use crate::error::{Detail, Error, ExpressionResult};
 use crate::types::{ExpressionSchema, ExpressionType, IntegerType};
+use crate::width::u32_to_usize;
 
 use super::value::{ExpressionValue, Repr};
 
@@ -127,7 +128,8 @@ fn conform(
             | (Repr::Logic4 { width, .. }, ExpressionType::Logic4(declared)) => width == declared,
             (Repr::Enum(index), ExpressionType::Enum(name)) => {
                 schema.enumeration(name.name()).is_some_and(|declaration| {
-                    declaration.name() == name && (*index as usize) < declaration.variants().len()
+                    declaration.name() == name
+                        && u32_to_usize(*index) < declaration.variants().len()
                 })
             }
             (Repr::Some(inner), ExpressionType::Option(inner_ty)) => {

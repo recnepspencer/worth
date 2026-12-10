@@ -49,10 +49,12 @@ verus_fn! {
     requires { edge.from < deleted@.len(), edge.to < deleted@.len(), }
     ensures { ok == edge_ok(deleted@, edge), }
     body {
+        let from_deleted = deleted.get(edge.from).copied().unwrap_or(true);
+        let to_deleted = deleted.get(edge.to).copied().unwrap_or(true);
         match edge.rule {
-            EdgeRule::Owned => !deleted[edge.from] || deleted[edge.to],
-            EdgeRule::Cascade => !deleted[edge.to] || deleted[edge.from],
-            EdgeRule::Block => !deleted[edge.to] || deleted[edge.from],
+            EdgeRule::Owned => !from_deleted || to_deleted,
+            EdgeRule::Cascade => !to_deleted || from_deleted,
+            EdgeRule::Block => !to_deleted || from_deleted,
             EdgeRule::Detach => true,
         }
     }
@@ -76,7 +78,11 @@ verus_loop_fn! {
     }
     decreases { edges@.len() - at }
     step {
-        if !edge_allows(deleted, edges[at]) {
+        let edge = match edges.get(at) {
+            Some(edge) => *edge,
+            None => return Some(at),
+        };
+        if !edge_allows(deleted, edge) {
             return Some(at);
         }
         at += 1;

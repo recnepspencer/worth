@@ -44,6 +44,14 @@ impl ExpressionTypeName {
         })
     }
 
+    /// A built-in name the crate spells itself, such as `Rounding`.
+    pub(crate) fn builtin(name: &'static str, version: u32) -> Self {
+        Self {
+            name: name.into(),
+            version,
+        }
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }

@@ -46,7 +46,7 @@ pub fn reveal_intent<E: WorthEntity, F: FieldType>(
 ) -> IntentDigest {
     let mut hash = blake3::Hasher::new_derive_key("worth.host.reveal.v1");
     hash.update(&id.id().to_le_bytes());
-    hash.update(&(field.index() as u64).to_le_bytes());
+    hash.update(&worth_id::usize_to_u64(field.index()).to_le_bytes());
     IntentDigest::new(*hash.finalize().as_bytes())
 }
 
@@ -70,9 +70,15 @@ impl<'s, P> SessionSecrets<'s, P> {
         field: usize,
         kms: &'a KmsScope,
     ) -> Result<SecretBinding<'a>, Error> {
-        if E::FIELDS[field].shape().policy() != FieldPolicy::Secret {
+        let Some(decl) = E::FIELDS.get(field) else {
             return Err(Error::unsupported(
-                E::FIELDS[field].name(),
+                E::NAME,
+                "a secret is sealed, revealed or rotated in a declared field",
+            ));
+        };
+        if decl.shape().policy() != FieldPolicy::Secret {
+            return Err(Error::unsupported(
+                decl.name(),
                 "only a field declared secret is sealed, revealed or rotated",
             ));
         }
@@ -80,7 +86,7 @@ impl<'s, P> SessionSecrets<'s, P> {
             home: self.session.core.config.home,
             entity: id.id(),
             aspect: E::NAME,
-            field: E::FIELDS[field].name(),
+            field: decl.name(),
             scope: kms,
         })
     }
@@ -122,7 +128,7 @@ impl<'s, P> SessionSecrets<'s, P> {
             entity: id.id(),
             aspect_name: E::NAME,
             field: field.index(),
-            field_name: E::FIELDS[field.index()].name(),
+            field_name: field.name(),
             intent: reveal_intent(id, field),
         };
         let request = self.spend_for(&cell, proof, kms)?;

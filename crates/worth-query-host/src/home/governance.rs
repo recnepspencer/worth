@@ -8,7 +8,7 @@ use worth_id::{BranchId, EntityId, TableId};
 use worth_relational::{Sharing, Tx, MAIN};
 
 use super::Core;
-use crate::schema::name_id;
+use crate::schema::{digest_u64, name_id};
 use crate::Error;
 
 /// A principal: the identity sessions act and read as.
@@ -42,7 +42,7 @@ impl<'h> Governance<'h> {
         let digest = blake3::Hasher::new_derive_key("worth.host.principal.v1")
             .update(key)
             .finalize();
-        let slot = u64::from_le_bytes(digest.as_bytes()[..8].try_into().expect("eight bytes")) >> 1;
+        let slot = digest_u64(&digest) >> 1;
         let principal = EntityId::new(
             TableId::new(name_id("table", "worth.host.principal")),
             slot,
@@ -58,7 +58,7 @@ impl<'h> Governance<'h> {
         let digest = blake3::Hasher::new_derive_key("worth.host.grant.v1")
             .update(label)
             .finalize();
-        let slot = u64::from_le_bytes(digest.as_bytes()[..8].try_into().expect("eight bytes")) >> 1;
+        let slot = digest_u64(&digest) >> 1;
         EntityId::new(TableId::new(name_id("table", "worth.host.grant")), slot, 0)
     }
 

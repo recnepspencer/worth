@@ -4,9 +4,9 @@
 
 use std::collections::BTreeSet;
 
+use crate::graph::obligation::record::Record;
+use crate::graph::obligation::table::{Command, ObligationParts, ObligationTable};
 use crate::graph::NodeId;
-use crate::obligation::record::Record;
-use crate::obligation::table::{Command, ObligationParts, ObligationTable};
 use crate::Error;
 
 impl<V: Clone> ObligationTable<V> {

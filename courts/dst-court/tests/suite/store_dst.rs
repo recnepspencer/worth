@@ -18,6 +18,7 @@ use worth_store::{
     RamDisk, RamMedia, RootPin, StorageBudgetEnvelope, Store, StoreConfig,
 };
 
+use super::matrix_run::run_matrix;
 use model::{Model, PageModel};
 
 pub const MATRIX: Matrix = Matrix::new("store_dst", 28, 200);
@@ -44,7 +45,7 @@ fn crashed<T>(result: Result<T, Error>, what: &str) -> Result<T, Crashed> {
 
 #[test]
 fn store_dst() {
-    MATRIX.run(simulate);
+    run_matrix(&MATRIX, simulate);
 }
 
 fn config(rng: &mut Rng) -> (StoreConfig, StorageBudgetEnvelope) {
@@ -150,12 +151,14 @@ fn act(
     let store = &process.store;
     match rng.weighted(&[22, 5, 16, 5, 4, 4, 3, 9, 3, 1, 10]) {
         0 => {
-            let durability = *rng.pick(&[
-                Durability::StrictFullSync,
-                Durability::BarrierSync,
-                Durability::CheckpointSync,
-                Durability::MemoryOnly,
-            ]);
+            let durability = *rng
+                .pick(&[
+                    Durability::StrictFullSync,
+                    Durability::BarrierSync,
+                    Durability::CheckpointSync,
+                    Durability::MemoryOnly,
+                ])
+                .expect("a pick from a non-empty pool");
             let len = rng.range(1, 900) as usize;
             let payload = rng.bytes(len);
             let lsn = store.last_lsn().get() + 1;
@@ -314,7 +317,7 @@ fn damage(
     if reachable.is_empty() {
         return Ok(());
     }
-    let page = *rng.pick(&reachable);
+    let page = *rng.pick(&reachable).expect("a pick from a non-empty pool");
     let len = model.published.table[&page].bytes.len();
     let offset = page.slot() as usize * 4096 + 16 + rng.index(len);
     trace.op(

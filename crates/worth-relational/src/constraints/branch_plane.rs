@@ -5,11 +5,13 @@
 //! [`ForkGrantCeiling`] and every deny copied whole, and copies the
 //! source's protection, all in the fork's own root delta.
 
-use worth_authz::{Grant, GrantEffect, GrantTarget, Rights};
+use worth_authz::{BranchProtection, Grant, GrantEffect, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 
 use super::authority::{decode_grant, grant_cell, grant_key};
-use crate::rows::{LoggedWrite, RowKey, RowSpace, SystemCluster, NO_ITEM};
+use crate::rows::{
+    BranchSharingRow, LoggedWrite, RowKey, RowRead, RowSpace, SystemCluster, NO_ITEM,
+};
 use crate::Error;
 
 /// The stand-in entity a branch's protection row is keyed by.
@@ -86,6 +88,22 @@ pub(crate) fn protection_key(branch: BranchId) -> RowKey {
         EntityId::new(PROTECTED_BRANCHES, branch.get(), 0),
         SchemaAspectId::new(0),
     )
+}
+
+/// `branch`'s protection as `home` stores it: its protection row, else
+/// `fallback`, what the branch's sharing stands for. The one reading of a
+/// stored protection, for a decision under the writer lock and a tracked
+/// one alike, so a branch whose row was removed reads exactly as one that
+/// never had a row.
+pub(crate) fn stored_protection<R: RowRead + ?Sized>(
+    home: &R,
+    branch: BranchId,
+    fallback: BranchProtection,
+) -> Result<BranchProtection, Error> {
+    match home.row(&protection_key(branch))? {
+        Some(fields) => Ok(BranchSharingRow::decode(&fields)?.protection()),
+        None => Ok(fallback),
+    }
 }
 
 /// The home writes that give fork `to` the security plane of `from`.

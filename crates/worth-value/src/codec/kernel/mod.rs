@@ -43,11 +43,21 @@ verus_fn! {
     pub fn u32_to_le(value: u32) -> (bytes: (u8, u8, u8, u8));
     ensures { le_u32(bytes.0, bytes.1, bytes.2, bytes.3) == value, }
     body {
-        let bytes = (value as u8, (value >> 8u32) as u8, (value >> 16u32) as u8, (value >> 24u32) as u8);
+        // Each masked lane is at most 0xff, so `try_from` never takes the
+        // neutral fallback (proved below).
+        let bytes = (
+            u8::try_from(value & 0xffu32).unwrap_or(0),
+            u8::try_from((value >> 8u32) & 0xffu32).unwrap_or(0),
+            u8::try_from((value >> 16u32) & 0xffu32).unwrap_or(0),
+            u8::try_from((value >> 24u32) & 0xffu32).unwrap_or(0),
+        );
         verified! {
-            assert(((value as u8) as u32) | ((((value >> 8u32) as u8) as u32) << 8u32)
-                | ((((value >> 16u32) as u8) as u32) << 16u32)
-                | ((((value >> 24u32) as u8) as u32) << 24u32) == value) by (bit_vector);
+            assert(value & 0xffu32 <= 255 && (value >> 8u32) & 0xffu32 <= 255
+                && (value >> 16u32) & 0xffu32 <= 255 && (value >> 24u32) & 0xffu32 <= 255
+                && ((((value & 0xffu32) as u8) as u32)
+                    | (((((value >> 8u32) & 0xffu32) as u8) as u32) << 8u32)
+                    | (((((value >> 16u32) & 0xffu32) as u8) as u32) << 16u32)
+                    | (((((value >> 24u32) & 0xffu32) as u8) as u32) << 24u32)) == value) by (bit_vector);
         }
         bytes
     }
@@ -62,7 +72,7 @@ verus_fn! {
         (value as u8, (value >> 8u32) as u8, (value >> 16u32) as u8, (value >> 24u32) as u8) == (b0, b1, b2, b3),
     }
     body {
-        let value = (b0 as u32) | ((b1 as u32) << 8u32) | ((b2 as u32) << 16u32) | ((b3 as u32) << 24u32);
+        let value = u32::from(b0) | (u32::from(b1) << 8u32) | (u32::from(b2) << 16u32) | (u32::from(b3) << 24u32);
         verified! {
             assert((((b0 as u32) | ((b1 as u32) << 8u32) | ((b2 as u32) << 16u32) | ((b3 as u32) << 24u32)) as u8) == b0) by (bit_vector);
             assert(((((b0 as u32) | ((b1 as u32) << 8u32) | ((b2 as u32) << 16u32) | ((b3 as u32) << 24u32)) >> 8u32) as u8) == b1) by (bit_vector);
@@ -101,7 +111,10 @@ verus_fn! {
             assert(c <= r / m ==> c * m <= r) by (nonlinear_arith) requires m >= 1, r >= 0, c >= 0;
             assert(c * m <= r ==> c <= r / m) by (nonlinear_arith) requires m >= 1, r >= 0, c >= 0;
         }
-        if (count as usize) <= limit { Some(count as usize) } else { None }
+        match usize::try_from(count).ok() {
+            Some(admitted) if admitted <= limit => Some(admitted),
+            Some(_) | None => None,
+        }
     }
 }
 

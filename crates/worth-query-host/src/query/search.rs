@@ -83,7 +83,11 @@ pub(crate) fn search<E>(
     if let worth_query_decl::RankOrder::RelevanceThen { field } = rank {
         let field = usize::from(field);
         hits.sort_by(|left, right| {
-            let key = |hit: &Ranked<E>| super::order::KeySlot::of(hit.row.slots()[field].as_ref());
+            // A field past the row's slots reads as absent; the rank field
+            // is declared on the row, so that branch is dead.
+            let key = |hit: &Ranked<E>| {
+                super::order::KeySlot::of(hit.row.slots().get(field).and_then(Option::as_ref))
+            };
             right.score.cmp(&left.score).then_with(|| {
                 let (l, r) = (key(left), key(right));
                 super::order::compare_positions(

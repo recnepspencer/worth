@@ -60,7 +60,11 @@ verus_method! {
                     Some(idx) => idx,
                     None => return Err(PinTransitionError::ParentPinNotActive),
                 };
-                let parent = self.entries[parent_idx];
+                // `find_index` keeps `parent_idx < len`.
+                let parent = match self.entries.get(parent_idx) {
+                    Some(parent) => *parent,
+                    None => return Err(PinTransitionError::ParentPinNotActive),
+                };
                 if !matches!(parent.state, PinLifecycleState::Active) {
                     return Err(PinTransitionError::ParentPinNotActive);
                 }
@@ -138,7 +142,11 @@ verus_method! {
             Some(idx) => idx,
             None => return Err(PinTransitionError::PinNotFound),
         };
-        let entry = self.entries[idx];
+        // `find_index` keeps `idx < len`.
+        let entry = match self.entries.get(idx) {
+            Some(entry) => *entry,
+            None => return Err(PinTransitionError::PinNotFound),
+        };
         if !matches!(entry.state, PinLifecycleState::Active) {
             return Err(PinTransitionError::LeaseNotActive);
         }
@@ -195,7 +203,11 @@ verus_method! {
             Some(idx) => idx,
             None => return Err(PinTransitionError::PinNotFound),
         };
-        let entry = self.entries[idx];
+        // `find_index` keeps `idx < len`.
+        let entry = match self.entries.get(idx) {
+            Some(entry) => *entry,
+            None => return Err(PinTransitionError::PinNotFound),
+        };
         if entry.active_reader_loans > 0 {
             let updated = PinRecord {
                 active_reader_loans: entry.active_reader_loans - 1,
@@ -287,7 +299,11 @@ verus_method! {
             Some(idx) => idx,
             None => return Err(PinTransitionError::PinNotFound),
         };
-        let entry = self.entries[idx];
+        // `find_index` keeps `idx < len`.
+        let entry = match self.entries.get(idx) {
+            Some(entry) => *entry,
+            None => return Err(PinTransitionError::PinNotFound),
+        };
         let next_state = match entry.state {
             PinLifecycleState::Active => {
                 let updated = PinRecord {
@@ -310,7 +326,12 @@ verus_method! {
                     };
                     match parent_idx_opt {
                         Some(parent_idx) if parent_idx != idx => {
-                            let parent = self.entries[parent_idx];
+                            // `find_index` keeps `parent_idx < len`; a
+                            // missing parent has no child count to release.
+                            let parent = match self.entries.get(parent_idx) {
+                                Some(parent) => *parent,
+                                None => PinRecord { live_child_pins: 0, ..entry },
+                            };
                             if parent.live_child_pins > 0 {
                                 let updated_parent = PinRecord {
                                     live_child_pins: parent.live_child_pins - 1,

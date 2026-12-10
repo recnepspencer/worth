@@ -67,7 +67,18 @@ pub(crate) fn arithmetic<F: Binary>(op: BinaryOp, a: F, b: F) -> ExpressionResul
             return Err(Error::new(Detail::DivisionByZero));
         }
         BinaryOp::Divide => a / b,
-        _ => unreachable!("admission gives floats no remainder"),
+        BinaryOp::Remainder
+        | BinaryOp::Less
+        | BinaryOp::LessEqual
+        | BinaryOp::Greater
+        | BinaryOp::GreaterEqual
+        | BinaryOp::Equal
+        | BinaryOp::NotEqual
+        | BinaryOp::And
+        | BinaryOp::Or
+        | BinaryOp::Coalesce => {
+            return Err(Error::invariant("admission gives floats no remainder"));
+        }
     };
     finish(value)
 }

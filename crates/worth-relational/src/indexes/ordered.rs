@@ -25,7 +25,12 @@ pub(crate) fn ordered_bytes(value: &Value) -> Option<Vec<u8>> {
         Value::Entity(v) => (10, encode_key(v).as_bytes().to_vec()),
         Value::Name(v) => (11, encode_key(v).as_bytes().to_vec()),
         Value::Stamp(v) => (14, encode_key(v).as_bytes().to_vec()),
-        _ => return None,
+        Value::Float(_)
+        | Value::Decimal(_)
+        | Value::BigInt(_)
+        | Value::Bytes(_)
+        | Value::Blob(_)
+        | Value::Secret(_) => return None,
     };
     let mut key = Vec::with_capacity(bytes.len() + 1);
     key.push(kind);

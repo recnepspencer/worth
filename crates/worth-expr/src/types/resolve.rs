@@ -54,17 +54,19 @@ fn resolve_at(
     if let Some(scalar) = scalar {
         return no_arguments(arguments, scalar);
     }
-    let nested = |index: usize| match arguments.get(index) {
-        Some(TypeArgument::Type(inner)) => resolve_at(schema, inner, depth + 1),
-        _ => Err(invalid("expected a type argument")),
+    let nested = |argument: &TypeArgument| {
+        let TypeArgument::Type(inner) = argument else {
+            return Err(invalid("expected a type argument"));
+        };
+        resolve_at(schema, inner, depth + 1)
     };
-    match (name.as_str(), arguments.len()) {
-        ("Option", 1) => Ok(ExpressionType::option(nested(0)?)),
-        ("List", 1) => Ok(ExpressionType::list(nested(0)?)),
-        ("Map", 2) => Ok(ExpressionType::map(nested(0)?, nested(1)?)),
-        ("Quantity", 1) => Ok(ExpressionType::Quantity(dimension(&arguments[0])?)),
-        ("Bits", 1) => Ok(ExpressionType::Bits(width(&arguments[0])?)),
-        ("Logic4", 1) => Ok(ExpressionType::Logic4(width(&arguments[0])?)),
+    match (name.as_str(), arguments) {
+        ("Option", [inner]) => Ok(ExpressionType::option(nested(inner)?)),
+        ("List", [element]) => Ok(ExpressionType::list(nested(element)?)),
+        ("Map", [key, value]) => Ok(ExpressionType::map(nested(key)?, nested(value)?)),
+        ("Quantity", [argument]) => Ok(ExpressionType::Quantity(dimension(argument)?)),
+        ("Bits", [argument]) => Ok(ExpressionType::Bits(width(argument)?)),
+        ("Logic4", [argument]) => Ok(ExpressionType::Logic4(width(argument)?)),
         ("Option" | "List" | "Map" | "Quantity" | "Bits" | "Logic4", _) => {
             Err(invalid("wrong number of type arguments"))
         }
@@ -89,10 +91,10 @@ fn no_arguments(
 }
 
 fn width(argument: &TypeArgument) -> ExpressionResult<u32> {
-    match argument {
-        TypeArgument::Width(width) => Ok(*width),
-        _ => Err(invalid("expected a bit width")),
-    }
+    let TypeArgument::Width(width) = argument else {
+        return Err(invalid("expected a bit width"));
+    };
+    Ok(*width)
 }
 
 fn dimension(argument: &TypeArgument) -> ExpressionResult<ExpressionDimension> {
@@ -118,7 +120,7 @@ fn dimension(argument: &TypeArgument) -> ExpressionResult<ExpressionDimension> {
             }
             Ok(dimension)
         }
-        _ => Err(invalid("expected a dimension")),
+        TypeArgument::Type(_) | TypeArgument::Width(_) => Err(invalid("expected a dimension")),
     }
 }
 

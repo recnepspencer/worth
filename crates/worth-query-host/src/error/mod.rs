@@ -127,7 +127,26 @@ impl Error {
         match self {
             Self::Exec(error) => Some(error.stop()),
             Self::Relational(error) => error.stop(),
-            _ => None,
+            Self::Declaration(_)
+            | Self::Store(_)
+            | Self::Authz(_)
+            | Self::Unsupported { .. }
+            | Self::Undeclared { .. }
+            | Self::NotFound(_)
+            | Self::HomeClosed
+            | Self::HoldersRemain(_)
+            | Self::Cursor(_)
+            | Self::Invariant { .. }
+            | Self::Contended { .. }
+            | Self::UnknownCommit(_)
+            | Self::UnknownBookmark
+            | Self::BranchName { .. }
+            | Self::StepUpRequired(_)
+            | Self::Withheld { .. }
+            | Self::GestureOpen(_)
+            | Self::SpeculativeEffect { .. }
+            | Self::UndeclaredWrite { .. }
+            | Self::Poisoned => None,
         }
     }
 
@@ -138,15 +157,63 @@ impl Error {
 
 impl From<worth_relational::Error> for Error {
     fn from(error: worth_relational::Error) -> Self {
+        use worth_relational::Error as Rel;
         match error {
-            worth_relational::Error::HomeClosed => Self::HomeClosed,
-            worth_relational::Error::HoldersRemain(census) => Self::HoldersRemain(Box::new(census)),
-            worth_relational::Error::UnknownEntity(entity) => Self::NotFound(entity),
-            worth_relational::Error::Poisoned => Self::Poisoned,
+            Rel::HomeClosed => Self::HomeClosed,
+            Rel::HoldersRemain(census) => Self::HoldersRemain(Box::new(census)),
+            Rel::UnknownEntity(entity) => Self::NotFound(entity),
+            Rel::Poisoned => Self::Poisoned,
             // One refusal shape for every authority decision, whichever
             // layer made it.
-            worth_relational::Error::Authz(refusal) => Self::Authz(Box::new(refusal)),
-            other => Self::Relational(Box::new(other)),
+            Rel::Authz(refusal) => Self::Authz(Box::new(refusal)),
+            other @ (Rel::Id(_)
+            | Rel::Value(_)
+            | Rel::Ptree(_)
+            | Rel::Exec(_)
+            | Rel::Merge(_)
+            | Rel::Signal(_)
+            | Rel::Store(_)
+            | Rel::UnknownBranch(_)
+            | Rel::UnknownCommit(_)
+            | Rel::UnknownTable(_)
+            | Rel::UnknownAspect(_)
+            | Rel::UnknownRelation(_)
+            | Rel::UnknownAction(_)
+            | Rel::UnknownEffect(_)
+            | Rel::WrongTable { .. }
+            | Rel::Shape { .. }
+            | Rel::ReservedCluster(_)
+            | Rel::Schema(_)
+            | Rel::Law { .. }
+            | Rel::OneOf { .. }
+            | Rel::Invariant { .. }
+            | Rel::StillReferencedByBranches { .. }
+            | Rel::Conflict(_)
+            | Rel::HeadMoved { .. }
+            | Rel::TagMoved
+            | Rel::NothingToUndo
+            | Rel::NothingToRedo
+            | Rel::EffectAlreadySent { .. }
+            | Rel::StaleClaim { .. }
+            | Rel::EffectState { .. }
+            | Rel::ForeignView
+            | Rel::EffectPinMismatch { .. }
+            | Rel::GestureActive(_)
+            | Rel::NotAGesture(_)
+            | Rel::MainBranch
+            | Rel::MergeConflicts { .. }
+            | Rel::MergePlanChanged
+            | Rel::Stage { .. }
+            | Rel::Naming(_)
+            | Rel::DuplicateBirth { .. }
+            | Rel::LineagePostureMismatch { .. }
+            | Rel::InvalidMergeKeeper { .. }
+            | Rel::UnknownName(_)
+            | Rel::DanglingReference { .. }
+            | Rel::Corrupt(_)
+            | Rel::Producer(_)
+            | Rel::ExpectationFailed { .. }
+            | Rel::EffectPosture { .. }) => Self::Relational(Box::new(other)),
         }
     }
 }

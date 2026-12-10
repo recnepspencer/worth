@@ -1,5 +1,15 @@
 //! Tier-1 behaviour suite of worth-relational.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::as_conversions,
+    clippy::wildcard_enum_match_arm,
+    reason = "behaviour tests fail loudly on unexpected outcomes; a panic is the assertion"
+)]
+
 mod suite {
     mod fixture;
 
@@ -8,6 +18,7 @@ mod suite {
     mod commit_fence;
     mod criss_cross_merges;
     mod disclosed_reads;
+    mod disclosure_fingerprint;
     mod effect_ledger;
     mod field_merges;
     mod formal_vectors;
@@ -20,6 +31,7 @@ mod suite {
     mod moved_uniqueness;
     mod partition_moves;
     mod quint_traces;
+    mod refusal_specs;
     mod reopen_recovery;
     mod replay_fencing;
     mod schedule_firing;

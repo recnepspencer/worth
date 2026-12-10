@@ -15,14 +15,12 @@ pub(super) type GridStore = PagedTreeStore<GridKey<EntityId>, Aabb, BoxSummary>;
 pub(crate) fn aabb_of(fields: &[Value]) -> Result<Aabb, Error> {
     let mut corners = [0i64; 6];
     for (corner, field) in corners.iter_mut().zip(fields) {
-        *corner = match field {
-            Value::Int(v) => *v,
-            _ => {
-                return Err(Error::Schema(
-                    "a spatial aspect's first six fields are Int box corners",
-                ))
-            }
+        let Value::Int(v) = field else {
+            return Err(Error::Schema(
+                "a spatial aspect's first six fields are Int box corners",
+            ));
         };
+        *corner = *v;
     }
     Ok(Aabb::new(
         [corners[0], corners[1], corners[2]],

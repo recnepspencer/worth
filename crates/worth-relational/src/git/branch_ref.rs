@@ -13,6 +13,17 @@ pub enum Sharing {
     Shared(BranchProtection),
 }
 
+impl Sharing {
+    /// The protection this sharing stands for when the branch has no
+    /// protection row of its own: a private branch is open.
+    pub(crate) fn protection(self) -> BranchProtection {
+        match self {
+            Self::Private => BranchProtection::open(),
+            Self::Shared(protection) => protection,
+        }
+    }
+}
+
 /// How durable a branch's commits are before they are acknowledged.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DurabilityPolicy {

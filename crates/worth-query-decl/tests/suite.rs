@@ -2,6 +2,14 @@
 //! values, field types, field indexes, domain abilities and governance,
 //! naming schemes, expression filters over disclosed rows, assembly refusals, invariant scopes, persistent names and
 //! the compile-time fences.
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::wildcard_enum_match_arm,
+    reason = "tests fail loudly on an unexpected outcome, index rows and fixtures they built, and name the refusal they did not expect"
+)]
 mod suite {
     mod assembly_refusals;
     mod binary_values;

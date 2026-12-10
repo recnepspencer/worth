@@ -11,7 +11,7 @@ mod search;
 
 use std::cmp::Ordering;
 
-use worth_authz::{DisclosedRow, GrantTarget, SortDirection};
+use worth_authz::{DisclosedField, DisclosedRow, GrantTarget, SortDirection};
 use worth_id::EntityId;
 use worth_query_decl::{CompareOp, QueryAuthority, QueryDecl};
 use worth_relational::Select;
@@ -105,7 +105,7 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
     for (row, slots) in rows {
         let matched = conditions
             .iter()
-            .all(|(field, op, value)| satisfies(slots[*field].as_ref(), *op, value))
+            .all(|(field, op, value)| satisfies(slot(&slots, *field), *op, value))
             && match filter {
                 Some(filter) => {
                     filter
@@ -119,7 +119,7 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
         let position = (
             order
                 .iter()
-                .map(|(field, _)| KeySlot::of(slots[*field].as_ref()))
+                .map(|(field, _)| KeySlot::of(slot(&slots, *field)))
                 .collect(),
             row.row().entity(),
         );
@@ -133,15 +133,18 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
     found.sort_by(|left, right| compare_positions(&order, &left.0, &right.0));
     let limit = decl
         .row_limit()
-        .map_or(DEFAULT_LIMIT, |limit| limit as usize)
+        .map_or(DEFAULT_LIMIT, worth_id::u32_to_usize)
         .max(1);
-    let next = match found.len() > limit {
-        true => Some(cursor::issue(
+    let last = (found.len() > limit)
+        .then(|| found.get(limit - 1))
+        .flatten();
+    let next = match last {
+        Some((position, _)) => Some(cursor::issue(
             core.config.cursor_secret()?,
             &binding,
-            &found[limit - 1].0,
+            position,
         )?),
-        false => None,
+        None => None,
     };
     found.truncate(limit);
     let rows = found
@@ -169,6 +172,13 @@ fn authorize(pinned: &Pinned, authority: Option<QueryAuthority>) -> Result<(), E
     }
 }
 
+/// The disclosed field `field` of a row's `slots`; the slots are laid
+/// out from the row's declared fields, which every condition and order
+/// key names, so a field past them reads as absent only in a dead branch.
+fn slot(slots: &[Option<DisclosedField>], field: usize) -> Option<&DisclosedField> {
+    slots.get(field).and_then(Option::as_ref)
+}
+
 /// The rows a query reads before its conditions: an ordered index's
 /// candidates when one is driven by the parameters, else every row.
 fn candidates(
@@ -181,11 +191,14 @@ fn candidates(
         let IndexPlan::Ordered { fields } = index.plan else {
             continue;
         };
-        let Some((low, high)) = range_on(usize::from(fields[0]), conditions) else {
+        let Some(&first) = fields.first() else {
+            continue;
+        };
+        let Some((low, high)) = range_on(usize::from(first), conditions) else {
             continue;
         };
         let mut rows = Vec::new();
-        for entity in view.ordered(layout.row, usize::from(fields[0]), low, high)? {
+        for entity in view.ordered(layout.row, usize::from(first), low, high)? {
             rows.extend(disclose_row(view, layout, entity)?);
         }
         return Ok((rows, QueryPlan::Ordered { index: name }));
@@ -229,10 +242,9 @@ fn binding(
     }
     let ordering: Vec<u8> = (order.iter())
         .flat_map(|(field, direction)| {
-            [
-                *field as u8,
-                u8::from(*direction == SortDirection::Descending),
-            ]
+            // The binding keeps the field index's low byte.
+            let [low, ..] = field.to_le_bytes();
+            [low, u8::from(*direction == SortDirection::Descending)]
         })
         .collect();
     let home = pinned.core.config.home.to_bytes();

@@ -22,7 +22,7 @@ mod wire;
 
 pub(crate) use claim::UniqueClaimRow;
 pub(crate) use directory::DirectoryRow;
-pub(crate) use effect::EffectRow;
+pub(crate) use effect::{EffectRow, PayloadCell};
 pub(crate) use grant::GrantRow;
 pub(crate) use home::{ReferenceMarkerRow, TagRow};
 pub(crate) use keyed::{KeyedReceiptRow, RetentionRow};

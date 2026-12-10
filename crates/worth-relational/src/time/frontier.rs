@@ -137,7 +137,7 @@ fn replay_fire(temporal: Temporal, state: TemporalState, at: Tick) -> Result<Tem
     let decision = temporal.decide(state, false, at);
     match decision.gate() {
         Gate::Eligible => Ok(decision.state()),
-        _ => Err(Error::Corrupt(
+        Gate::Suppressed | Gate::Deferred { .. } => Err(Error::Corrupt(
             "a recorded firing the combinator does not admit",
         )),
     }

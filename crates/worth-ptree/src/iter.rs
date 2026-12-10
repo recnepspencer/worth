@@ -3,8 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::child::Link;
-use crate::node::{Body, Node};
+use crate::node::{Body, Link, Node};
 use crate::store::NodeStore;
 use crate::summary::Summary;
 use crate::tree::PTree;

@@ -13,6 +13,7 @@ use super::Home;
 use crate::commit::Tx;
 use crate::constraints::check_all;
 use crate::git::CommitKind;
+use crate::lifecycle::{admit, ProgramTransitionOp};
 use crate::Error;
 
 impl Home {
@@ -30,12 +31,13 @@ impl Home {
         branch: BranchId,
         migrate: impl FnOnce(&mut Tx) -> Result<R, Error>,
     ) -> Result<(R, Receipt), Error> {
-        let mut tx = self.begin(branch)?;
+        let pass = admit::<ProgramTransitionOp>(&self.shared.admission)?;
+        let mut tx = self.begin_tx(&pass, branch, None)?;
         self.authorize_transition(&mut tx, principal)?;
         let expected = tx.reference.token(tx.base.home);
         let answer = migrate(&mut tx)?;
         check_all(&tx.schema.clone(), &mut tx.rows)?;
-        let outcome = self.commit_expected(tx, expected, CommitKind::ProgramTransition);
+        let outcome = self.commit_at(&pass, tx, expected, CommitKind::ProgramTransition);
         Ok((answer, outcome.into_result()?))
     }
 

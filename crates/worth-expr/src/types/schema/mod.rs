@@ -1,14 +1,15 @@
 //! Closed operand schemas: nominal declarations plus typed operands.
 
+mod builder;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::error::{Detail, Error, SyntaxDenial};
-use crate::syntax::GENERIC_INTRINSICS;
+use crate::error::{Detail, Error};
 
-use super::name::{check_qualified_name, is_identifier};
-use super::resolve::BUILTIN_TYPE_NAMES;
 use super::{ExpressionType, ExpressionTypeName};
+
+pub use builder::ExpressionSchemaBuilder;
 
 /// Nested type structure is bounded like syntax, so checks never recurse deep.
 const TYPE_DEPTH: u32 = 64;
@@ -46,7 +47,7 @@ impl ExpressionRecordDeclaration {
 
     pub(crate) fn field(&self, name: &str) -> Option<(usize, &ExpressionType)> {
         let index = *self.positions.get(name)?;
-        Some((index, &self.fields[index].1))
+        self.fields.get(index).map(|(_, ty)| (index, ty))
     }
 }
 
@@ -94,13 +95,6 @@ struct Declarations {
 }
 
 impl ExpressionSchema {
-    pub fn builder() -> ExpressionSchemaBuilder {
-        ExpressionSchemaBuilder {
-            schema: Self::default(),
-            operands: BTreeMap::new(),
-        }
-    }
-
     pub fn record(&self, name: &str) -> Option<&ExpressionRecordDeclaration> {
         self.declarations.records.get(name)
     }
@@ -120,7 +114,8 @@ impl ExpressionSchema {
 
     pub fn operand(&self, name: &str) -> Option<&ExpressionType> {
         self.operand_index(name)
-            .map(|index| &self.operands[index].1)
+            .and_then(|index| self.operands.get(index))
+            .map(|(_, ty)| ty)
     }
 
     /// The position of `name` in canonical operand order, by binary search.
@@ -163,7 +158,17 @@ impl ExpressionSchema {
                 .records
                 .get(name.name())
                 .map_or(0, |record| record.widest_bus),
-            _ => 0,
+            ExpressionType::Bool
+            | ExpressionType::Integer(_)
+            | ExpressionType::Float32
+            | ExpressionType::Float64
+            | ExpressionType::Decimal
+            | ExpressionType::String
+            | ExpressionType::Bytes
+            | ExpressionType::Id(_)
+            | ExpressionType::Enum(_)
+            | ExpressionType::Quantity(_)
+            | ExpressionType::Date => 0,
         }
     }
 
@@ -181,7 +186,18 @@ impl ExpressionSchema {
                 .records
                 .get(name.name())
                 .is_some_and(|record| record.four_valued),
-            _ => false,
+            ExpressionType::Bool
+            | ExpressionType::Integer(_)
+            | ExpressionType::Float32
+            | ExpressionType::Float64
+            | ExpressionType::Decimal
+            | ExpressionType::String
+            | ExpressionType::Bytes
+            | ExpressionType::Id(_)
+            | ExpressionType::Enum(_)
+            | ExpressionType::Quantity(_)
+            | ExpressionType::Bits(_)
+            | ExpressionType::Date => false,
         }
     }
 
@@ -244,147 +260,19 @@ impl ExpressionSchema {
                     invalid("bit widths are 1 through 4096")
                 }
             }
-            _ => Ok(()),
+            ExpressionType::Bool
+            | ExpressionType::Integer(_)
+            | ExpressionType::Float32
+            | ExpressionType::Float64
+            | ExpressionType::Decimal
+            | ExpressionType::String
+            | ExpressionType::Bytes
+            | ExpressionType::Quantity(_)
+            | ExpressionType::Date => Ok(()),
         }
     }
 }
 
 pub(crate) fn rounding_type() -> ExpressionType {
-    ExpressionType::Enum(ExpressionTypeName::new(ROUNDING_NAME, 1).expect("valid builtin name"))
-}
-
-/// Builds an [`ExpressionSchema`], checking each declaration as it is added.
-#[derive(Debug, Clone)]
-pub struct ExpressionSchemaBuilder {
-    schema: ExpressionSchema,
-    operands: BTreeMap<Box<str>, ExpressionType>,
-}
-
-impl ExpressionSchemaBuilder {
-    /// Declares a record. Field types may reference only earlier declarations.
-    pub fn record<'a>(
-        self,
-        name: &str,
-        version: u32,
-        fields: impl IntoIterator<Item = (&'a str, ExpressionType)>,
-    ) -> Result<Self, Error> {
-        self.declare_record(name, version, fields.into_iter().collect())
-    }
-
-    fn declare_record(
-        mut self,
-        name: &str,
-        version: u32,
-        fields: Vec<(&str, ExpressionType)>,
-    ) -> Result<Self, Error> {
-        let name = self.nominal_name(name, version)?;
-        let mut declared: Vec<(Box<str>, ExpressionType)> = Vec::new();
-        let mut positions = BTreeMap::new();
-        for (field, ty) in fields {
-            check_member(field, positions.contains_key(field))?;
-            self.schema.check_type(&ty)?;
-            positions.insert(field.into(), declared.len());
-            declared.push((field.into(), ty));
-        }
-        let key: Box<str> = name.name().into();
-        let widest_bus = declared
-            .iter()
-            .map(|(_, ty)| self.schema.widest_bus(ty))
-            .max()
-            .unwrap_or(0);
-        let four_valued = declared.iter().any(|(_, ty)| self.schema.four_valued(ty));
-        Arc::make_mut(&mut self.schema.declarations).records.insert(
-            key,
-            ExpressionRecordDeclaration {
-                name,
-                fields: declared,
-                positions,
-                widest_bus,
-                four_valued,
-            },
-        );
-        Ok(self)
-    }
-
-    /// Declares an enum with at least one variant.
-    pub fn enumeration<'a>(
-        mut self,
-        name: &str,
-        version: u32,
-        variants: impl IntoIterator<Item = &'a str>,
-    ) -> Result<Self, Error> {
-        let name = self.nominal_name(name, version)?;
-        let mut declared: Vec<Box<str>> = Vec::new();
-        let mut positions = BTreeMap::new();
-        for variant in variants {
-            check_member(variant, positions.contains_key(variant))?;
-            positions.insert(variant.into(), declared.len());
-            declared.push(variant.into());
-        }
-        if declared.is_empty() {
-            return Err(Error::new(Detail::InvalidValue(
-                "an enum declares at least one variant",
-            )));
-        }
-        let key: Box<str> = name.name().into();
-        Arc::make_mut(&mut self.schema.declarations).enums.insert(
-            key,
-            ExpressionEnumDeclaration {
-                name,
-                variants: declared,
-                positions,
-            },
-        );
-        Ok(self)
-    }
-
-    /// Declares an opaque nominal identifier type.
-    pub fn identifier(mut self, name: &str, version: u32) -> Result<Self, Error> {
-        let name = self.nominal_name(name, version)?;
-        Arc::make_mut(&mut self.schema.declarations)
-            .ids
-            .insert(name.name().into(), name);
-        Ok(self)
-    }
-
-    /// Declares a typed operand. Qualified operand names are allowed.
-    pub fn operand(mut self, name: &str, ty: ExpressionType) -> Result<Self, Error> {
-        check_qualified_name(name)?;
-        if GENERIC_INTRINSICS.contains(&name) {
-            return Err(Error::new(Detail::AmbiguousBinding(name.to_string())));
-        }
-        if self.operands.contains_key(name) {
-            return Err(duplicate(name));
-        }
-        self.schema.check_type(&ty)?;
-        self.operands.insert(name.into(), ty);
-        Ok(self)
-    }
-
-    pub fn build(mut self) -> ExpressionSchema {
-        self.schema.operands = self.operands.into_iter().collect();
-        self.schema
-    }
-
-    fn nominal_name(&self, name: &str, version: u32) -> Result<ExpressionTypeName, Error> {
-        let name = ExpressionTypeName::new(name, version)?;
-        if BUILTIN_TYPE_NAMES.contains(&name.name()) || self.schema.nominal(name.name()).is_some() {
-            return Err(duplicate(name.name()));
-        }
-        Ok(name)
-    }
-}
-
-fn check_member(name: &str, exists: bool) -> Result<(), Error> {
-    if !is_identifier(name) {
-        return Err(Error::new(Detail::Syntax(SyntaxDenial::InvalidIdentifier)));
-    }
-    if exists {
-        return Err(duplicate(name));
-    }
-    Ok(())
-}
-
-fn duplicate(name: &str) -> Error {
-    Error::new(Detail::AmbiguousBinding(name.to_string()))
+    ExpressionType::Enum(ExpressionTypeName::builtin(ROUNDING_NAME, 1))
 }

@@ -1,6 +1,6 @@
 //! The holder-index row of an entity or relation edge: the live name it
-//! holds. Lineage records themselves are the naming module's
-//! [`Record`](crate::naming::Record), decoded by its own cursor.
+//! holds. Lineage records themselves belong to the naming layer, which
+//! decodes them with its own cursor.
 
 use worth_value::{PersistentNameId, Value};
 

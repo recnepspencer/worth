@@ -66,9 +66,11 @@ verus_loop_fn! {
     }
     decreases { targets@.len() - e }
     step {
-        let target = targets[e];
-        let next = degrees[target] + 1;
-        degrees[target] = next;
+        let target = targets.get(e).copied().unwrap_or(0);
+        let next = degrees.get(target).copied().unwrap_or(0) + 1;
+        if let Some(slot) = degrees.get_mut(target) {
+            *slot = next;
+        }
         e += 1;
     }
     after { degrees }
@@ -89,28 +91,35 @@ verus_loop_fn! {
         final(queue)@.len() >= old(queue)@.len(),
         forall|i: int| 0 <= i < final(queue)@.len() ==> (#[trigger] final(queue)@[i]) < old(degrees)@.len(),
     }
-    init { let mut e = offsets[v]; let end = offsets[v + 1]; }
+    init {
+        let start = offsets.get(v).copied().unwrap_or(0);
+        let mut e = start;
+        let end = offsets.get(v + 1).copied().unwrap_or(0);
+    }
     while (e < end)
     invariant {
         rows_ok(degrees@.len() as nat, offsets@, targets@),
         degrees@.len() == old(degrees)@.len(),
-        v < degrees@.len(), offsets@[v as int] <= e <= end, end == offsets@[v + 1],
+        v < degrees@.len(), start == offsets@[v as int], start <= e <= end, end == offsets@[v + 1],
         queue@.len() >= old(queue)@.len(),
         forall|i: int| 0 <= i < queue@.len() ==> (#[trigger] queue@[i]) < degrees@.len(),
     }
     decreases { end - e }
     step {
-        let target = targets[e];
-        if degrees[target] > 0 {
-            let left = degrees[target] - 1;
-            degrees[target] = left;
+        let target = targets.get(e).copied().unwrap_or(0);
+        let pending = degrees.get(target).copied().unwrap_or(0);
+        if pending > 0 {
+            let left = pending - 1;
+            if let Some(slot) = degrees.get_mut(target) {
+                *slot = left;
+            }
             if left == 0 {
                 queue.push(target);
             }
         }
         e += 1;
     }
-    after { end - offsets[v] }
+    after { end - start }
 }
 
 verus_loop_fn! {
@@ -122,7 +131,7 @@ verus_loop_fn! {
     invariant { v <= degrees@.len(), queue@.len() <= v, forall|i: int| 0 <= i < queue@.len() ==> (#[trigger] queue@[i]) < v, }
     decreases { degrees@.len() - v }
     step {
-        if degrees[v] == 0 {
+        if degrees.get(v).copied().unwrap_or(1) == 0 {
             queue.push(v);
         }
         v += 1;
@@ -213,8 +222,8 @@ verus_loop_fn! {
     }
     decreases { n - head }
     step {
-        let v = queue[head];
-        if popped[v] {
+        let v = queue.get(head).copied().unwrap_or(0);
+        if popped.get(v).copied().unwrap_or(true) {
             return None;
         }
         let followed = release(offsets, targets, v, &mut degrees, &mut queue);
@@ -222,8 +231,10 @@ verus_loop_fn! {
             popped_edges_mark(popped@, offsets@, n as int, v as int);
             popped_edges_bounded(popped@.update(v as int, true), offsets@, targets@, n as int);
         }
-        popped[v] = true;
-        fuel += 1 + followed as u64;
+        if let Some(flag) = popped.get_mut(v) {
+            *flag = true;
+        }
+        fuel += 1 + u64::try_from(followed).unwrap_or(0);
         head += 1;
     }
     after {
@@ -250,11 +261,13 @@ verus_loop_fn! {
     }
     decreases { n - i }
     step {
-        let v = order[i];
-        if v >= n || position[v] != n {
+        let v = order.get(i).copied().unwrap_or(n);
+        if v >= n || position.get(v).copied().unwrap_or(0) != n {
             return None;
         }
-        position[v] = i;
+        if let Some(slot) = position.get_mut(v) {
+            *slot = i;
+        }
         i += 1;
     }
     after { Some(position) }
@@ -265,7 +278,10 @@ verus_loop_fn! {
     pub(crate) fn row_respected(offsets: &Vec<usize>, targets: &Vec<usize>, position: &Vec<usize>, v: usize) -> (ok: bool);
     requires { rows_ok(position@.len() as nat, offsets@, targets@), v < position@.len(), }
     ensures { ok <==> forall|e: int| offsets@[v as int] <= e < offsets@[v + 1] ==> position@[v as int] < position@[#[trigger] targets@[e] as int], }
-    init { let mut e = offsets[v]; let end = offsets[v + 1]; }
+    init {
+        let mut e = offsets.get(v).copied().unwrap_or(0);
+        let end = offsets.get(v + 1).copied().unwrap_or(0);
+    }
     while (e < end)
     invariant {
         rows_ok(position@.len() as nat, offsets@, targets@), v < position@.len(),
@@ -274,7 +290,10 @@ verus_loop_fn! {
     }
     decreases { end - e }
     step {
-        if position[v] >= position[targets[e]] {
+        let target = targets.get(e).copied().unwrap_or(0);
+        let source_at = position.get(v).copied().unwrap_or(0);
+        let target_at = position.get(target).copied().unwrap_or(0);
+        if source_at >= target_at {
             return false;
         }
         e += 1;

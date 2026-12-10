@@ -20,17 +20,19 @@ impl Checker<'_> {
             Some(ExpressionType::List(element)) => Some((**element).clone()),
             _ => None,
         };
-        if items.is_empty() && element.is_none() {
-            return Err(self.deny(id, Detail::TypeRequired("an empty list")));
-        }
         let mut children = Vec::with_capacity(items.len());
         for item in items {
             let child = self.check(*item, element.as_ref())?;
-            element.get_or_insert_with(|| self.ty(child).clone());
+            if element.is_none() {
+                element = Some(self.ty(child)?.clone());
+            }
             children.push(child);
         }
-        let ty = ExpressionType::list(element.expect("a nonempty list or an expected element"));
-        self.emit(id, Op::List, ty, children)
+        // Only an empty list without an expected element type stays untyped.
+        let Some(element) = element else {
+            return Err(self.deny(id, Detail::TypeRequired("an empty list")));
+        };
+        self.emit(id, Op::List, ExpressionType::list(element), children)
     }
 
     pub(super) fn map(
@@ -45,25 +47,32 @@ impl Checker<'_> {
             }
             _ => (None, None),
         };
-        if entries.is_empty() && key_type.is_none() {
-            return Err(self.deny(id, Detail::TypeRequired("an empty map")));
-        }
         let mut children = Vec::with_capacity(entries.len() * 2);
         for (key, value) in entries {
             let key = self.check(*key, key_type.as_ref())?;
-            if !self.ty(key).is_map_key() {
+            let key_ty = self.ty(key)?;
+            if !key_ty.is_map_key() {
                 return Err(self.expected_kind(id, "a String, integer, or ID map key", key));
             }
-            key_type.get_or_insert_with(|| self.ty(key).clone());
+            if key_type.is_none() {
+                key_type = Some(key_ty.clone());
+            }
             let value = self.check(*value, value_type.as_ref())?;
-            value_type.get_or_insert_with(|| self.ty(value).clone());
+            if value_type.is_none() {
+                value_type = Some(self.ty(value)?.clone());
+            }
             children.extend([key, value]);
         }
-        let ty = ExpressionType::map(
-            key_type.expect("a nonempty map or an expected key"),
-            value_type.expect("a nonempty map or an expected value"),
-        );
-        self.emit(id, Op::Map, ty, children)
+        // Only an empty map without an expected type stays untyped.
+        let (Some(key_type), Some(value_type)) = (key_type, value_type) else {
+            return Err(self.deny(id, Detail::TypeRequired("an empty map")));
+        };
+        self.emit(
+            id,
+            Op::Map,
+            ExpressionType::map(key_type, value_type),
+            children,
+        )
     }
 
     /// Fields evaluate in schema order; omitted Option fields are `none`.

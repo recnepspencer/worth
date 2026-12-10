@@ -8,6 +8,8 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use worth_id::usize_to_u64;
+
 use crate::SyncStrength;
 
 #[derive(Default)]
@@ -27,12 +29,14 @@ pub(crate) struct MediaCounters {
 impl MediaCounters {
     pub(crate) fn read(&self, bytes: usize) {
         self.reads.fetch_add(1, Ordering::Relaxed);
-        self.read_bytes.fetch_add(bytes as u64, Ordering::Relaxed);
+        self.read_bytes
+            .fetch_add(usize_to_u64(bytes), Ordering::Relaxed);
     }
 
     pub(crate) fn write(&self, bytes: usize) {
         self.writes.fetch_add(1, Ordering::Relaxed);
-        self.write_bytes.fetch_add(bytes as u64, Ordering::Relaxed);
+        self.write_bytes
+            .fetch_add(usize_to_u64(bytes), Ordering::Relaxed);
     }
 
     pub(crate) fn sync(&self, strength: SyncStrength) {
@@ -48,7 +52,8 @@ impl MediaCounters {
 
     pub(crate) fn atomic_replace(&self, bytes: usize) {
         self.atomic_replaces.fetch_add(1, Ordering::Relaxed);
-        self.write_bytes.fetch_add(bytes as u64, Ordering::Relaxed);
+        self.write_bytes
+            .fetch_add(usize_to_u64(bytes), Ordering::Relaxed);
     }
 
     pub(crate) fn truncation(&self) {

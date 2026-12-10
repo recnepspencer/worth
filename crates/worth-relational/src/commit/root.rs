@@ -10,14 +10,14 @@ use worth_store::RootPin;
 
 use worth_authz::BranchProtection;
 
-use crate::constraints::{protection_key, MembershipClosure};
+use crate::constraints::{stored_protection, MembershipClosure};
 use crate::derived::DerivedHeads;
 use crate::git::{
     commit_id, BranchRef, CommitGraph, CommitKind, CommitNode, DurabilityPolicy, Sharing, Snapshot,
 };
 use crate::indexes::IndexSet;
 use crate::pages::{Pages, Spilled};
-use crate::rows::{BranchSharingRow, RowSpace};
+use crate::rows::RowSpace;
 use crate::schema::Schema;
 use crate::Error;
 
@@ -112,14 +112,8 @@ impl DbRoot {
 
     /// `branch`'s protection: its home row, else what its sharing says.
     pub(crate) fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
-        let sharing = self.reference(branch)?.sharing;
-        Ok(match self.home_rows.get(&protection_key(branch))? {
-            Some(row) => BranchSharingRow::decode(row.cell())?.protection(),
-            None => match sharing {
-                Sharing::Private => BranchProtection::open(),
-                Sharing::Shared(protection) => protection,
-            },
-        })
+        let fallback = self.reference(branch)?.sharing.protection();
+        stored_protection(&self.home_rows, branch, fallback)
     }
 
     pub(crate) fn reference(&self, branch: BranchId) -> Result<&BranchRef, Error> {

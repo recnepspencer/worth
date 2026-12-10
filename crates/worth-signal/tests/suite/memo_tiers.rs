@@ -217,7 +217,9 @@ fn memoized_when_gated_node_records_its_gate_once_and_never_lends_it() {
             .iter()
             .map(|reading| match reading {
                 Reading::Node { node, .. } => *node,
-                other => panic!("unexpected reading {other:?}"),
+                other @ (Reading::Row { .. } | Reading::Range { .. }) => {
+                    panic!("unexpected reading {other:?}")
+                }
             })
             .collect()
     };

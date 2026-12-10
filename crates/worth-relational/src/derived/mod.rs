@@ -26,16 +26,15 @@ mod naming;
 mod parts;
 mod persist;
 mod probes;
-mod reads;
+mod report;
 mod rewind;
-mod settle;
 mod state;
 
-pub use reads::{DerivedReads, Unproduced};
-pub use settle::DerivedReport;
+pub use report::DerivedReport;
 
+pub(crate) use advance::commit_phase;
 pub(crate) use checkpoint::{put_heads, repointed, take_heads, HeadWire};
+pub(crate) use fault::signal;
 pub(crate) use heads::DerivedHeads;
 pub(crate) use rewind::rebase_holds;
-pub(crate) use settle::{settle_derived, Settlement};
 pub(crate) use state::{DerivedState, Target};

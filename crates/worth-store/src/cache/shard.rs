@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_id::HomeId;
+use worth_id::{usize_to_u64, HomeId};
 
 use crate::kernel::{clock_probe, frame_lookup_matches, ClockEntry, GuardIdentity, GuardRange};
 use crate::{Error, StorageBudgetEnvelope, StorageRequest, StorageUsage};
@@ -38,6 +38,20 @@ impl Frame {
 
     fn held(&self) -> bool {
         self.dirty || self.pins > 0
+    }
+
+    fn size(&self) -> u64 {
+        usize_to_u64(self.bytes.len())
+    }
+
+    /// The bytes this frame charges to the pinned budget: its size while
+    /// any pin holds it.
+    fn pinned_size(&self) -> u64 {
+        if self.pins > 0 {
+            self.size()
+        } else {
+            0
+        }
     }
 }
 
@@ -98,20 +112,24 @@ impl Shard {
     /// The frame's bytes, only at the exact generation requested; a frame of
     /// an older generation of the slot is dropped.
     pub(crate) fn lookup(&mut self, key: FrameKey, generation: u64) -> Option<Arc<[u8]>> {
-        let Some(&at) = self.index.get(&key) else {
+        let Some((at, frame)) = self.resident(&key) else {
             self.counters.misses += 1;
             return None;
         };
-        if !frame_lookup_matches(self.frames[at].identity(), identity(key.slot, generation)) {
+        if !frame_lookup_matches(frame.identity(), identity(key.slot, generation)) {
+            let held = frame.held();
             self.counters.misses += 1;
-            if !self.frames[at].held() {
+            if !held {
                 self.evict(at);
             }
             return None;
         }
+        let bytes = frame.bytes.clone();
         self.counters.hits += 1;
-        self.clock[at].referenced = true;
-        Some(self.frames[at].bytes.clone())
+        if let Some((_, entry)) = self.resident_mut(&key) {
+            entry.referenced = true;
+        }
+        Some(bytes)
     }
 
     /// Admits a frame, evicting cold frames until it fits the shard budget.
@@ -126,7 +144,7 @@ impl Shard {
         if let Some(&at) = self.index.get(&key) {
             self.discard(at)?;
         }
-        let size = bytes.len() as u64;
+        let size = usize_to_u64(bytes.len());
         let mut probes = 0;
         while !envelope.admits(&self.usage(), StorageRequest::Resident(size)) {
             if self.frames.is_empty() {
@@ -183,9 +201,23 @@ impl Shard {
         }
     }
 
+    /// The position and frame resident under `key`. The index only names
+    /// positions of `frames`, so a dangling entry reads as not resident.
+    fn resident(&self, key: &FrameKey) -> Option<(usize, &Frame)> {
+        let &at = self.index.get(key)?;
+        Some((at, self.frames.get(at)?))
+    }
+
+    /// The frame and its CLOCK entry resident under `key`; `frames` and
+    /// `clock` always have the same length.
+    fn resident_mut(&mut self, key: &FrameKey) -> Option<(&mut Frame, &mut ClockEntry)> {
+        let &at = self.index.get(key)?;
+        self.frames.get_mut(at).zip(self.clock.get_mut(at))
+    }
+
     /// Removes a frame that a newer write of the same slot replaces.
     fn discard(&mut self, at: usize) -> Result<(), Error> {
-        if self.frames[at].pins > 0 {
+        if self.frames.get(at).is_some_and(|frame| frame.pins > 0) {
             return Err(Error::PinRefused {
                 reason: "a pinned frame cannot be replaced",
             });
@@ -201,11 +233,11 @@ impl Shard {
         if let Some(moved) = self.frames.get(at) {
             self.index.insert(moved.key, at);
         }
-        self.resident -= frame.bytes.len() as u64;
+        self.resident -= frame.size();
         if frame.dirty {
-            self.dirty -= frame.bytes.len() as u64;
+            self.dirty -= frame.size();
         }
-        self.pinned -= u64::from(frame.pins.min(1)) * frame.bytes.len() as u64;
+        self.pinned -= frame.pinned_size();
         self.hand = if self.frames.is_empty() {
             0
         } else {
@@ -216,11 +248,10 @@ impl Shard {
     /// Forgets a frame outright (its page was retired); returns the pinned
     /// bytes that leave with it.
     pub(crate) fn remove(&mut self, key: FrameKey) -> u64 {
-        let Some(&at) = self.index.get(&key) else {
+        let Some((at, frame)) = self.resident(&key) else {
             return 0;
         };
-        let frame = &self.frames[at];
-        let released = u64::from(frame.pins.min(1)) * frame.bytes.len() as u64;
+        let released = frame.pinned_size();
         self.evict(at);
         released
     }
@@ -237,57 +268,58 @@ impl Shard {
     }
 
     pub(crate) fn mark_clean(&mut self, key: FrameKey, generation: u64) {
-        if let Some(&at) = self.index.get(&key)
-            && self.frames[at].generation == generation
-            && self.frames[at].dirty
-        {
-            self.frames[at].dirty = false;
-            self.dirty -= self.frames[at].bytes.len() as u64;
-            self.clock[at].pinned = self.frames[at].held();
+        let Some((frame, entry)) = self.resident_mut(&key) else {
+            return;
+        };
+        if frame.generation != generation || !frame.dirty {
+            return;
         }
+        frame.dirty = false;
+        entry.pinned = frame.held();
+        let cleaned = frame.size();
+        self.dirty -= cleaned;
     }
 
     /// How many pins the resident frame at `generation` holds.
     pub(crate) fn pins_of(&self, key: FrameKey, generation: u64) -> Option<u32> {
-        let &at = self.index.get(&key)?;
-        let frame = &self.frames[at];
+        let (_, frame) = self.resident(&key)?;
         (frame.generation == generation).then_some(frame.pins)
     }
 
     /// Pins a resident frame at `generation`; `Some(true)` on its first pin.
     pub(crate) fn pin(&mut self, key: FrameKey, generation: u64) -> Option<bool> {
-        let &at = self.index.get(&key)?;
-        let frame = &mut self.frames[at];
+        let (frame, entry) = self.resident_mut(&key)?;
         if frame.generation != generation {
             return None;
         }
         frame.pins += 1;
-        self.clock[at].pinned = true;
-        if frame.pins == 1 {
-            self.pinned += frame.bytes.len() as u64;
+        entry.pinned = true;
+        let first = frame.pins == 1;
+        let size = frame.size();
+        if first {
+            self.pinned += size;
         }
-        Some(frame.pins == 1)
+        Some(first)
     }
 
     /// Releases one pin of the frame at `generation`; returns the size
     /// released when it was the last. A pin whose frame was retired (and
     /// whose slot may now hold a newer generation) releases nothing.
     pub(crate) fn unpin(&mut self, key: FrameKey, generation: u64) -> u64 {
-        let Some(&at) = self.index.get(&key) else {
+        let Some((frame, entry)) = self.resident_mut(&key) else {
             return 0;
         };
-        let frame = &mut self.frames[at];
         if frame.generation != generation || frame.pins == 0 {
             return 0;
         }
         frame.pins -= 1;
-        self.clock[at].pinned = frame.held();
-        if frame.pins == 0 {
-            let size = frame.bytes.len() as u64;
-            self.pinned -= size;
-            return size;
+        entry.pinned = frame.held();
+        if frame.pins > 0 {
+            return 0;
         }
-        0
+        let size = frame.size();
+        self.pinned -= size;
+        size
     }
 
     /// The bytes of `home`'s dirty frames, by slot.

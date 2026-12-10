@@ -18,7 +18,7 @@ pub(crate) fn ln(x: f64) -> f64 {
     );
     // x = m * 2^e with m in [1, 2), then m moved into [sqrt(1/2), sqrt(2)).
     let bits = x.to_bits();
-    let mut exponent = ((bits >> 52) & 0x7ff) as i64 - 1023;
+    let mut exponent = i32::from(biased_exponent(bits)) - 1023;
     let mut mantissa = f64::from_bits((bits & ((1 << 52) - 1)) | (1023 << 52));
     if mantissa > SQRT_2 {
         mantissa /= 2.0;
@@ -33,5 +33,11 @@ pub(crate) fn ln(x: f64) -> f64 {
         series += power / f64::from(2 * term + 1);
         power *= square;
     }
-    2.0 * series + exponent as f64 * LN_2
+    2.0 * series + f64::from(exponent) * LN_2
+}
+
+/// The 11-bit biased exponent field of an IEEE-754 double's `bits`.
+fn biased_exponent(bits: u64) -> u16 {
+    let [low, high, ..] = ((bits >> 52) & 0x7ff).to_le_bytes();
+    u16::from_le_bytes([low, high])
 }

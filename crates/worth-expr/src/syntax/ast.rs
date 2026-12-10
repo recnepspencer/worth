@@ -4,14 +4,16 @@
 //! index order without recursion, and tree depth is recorded per node.
 
 use super::literal::DecimalText;
-use super::SourceSpan;
+use crate::error::{Error, ExpressionResult, Resource};
+use crate::source_map::SourceSpan;
+use crate::width::u32_to_usize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct NodeId(pub(crate) u32);
 
 impl NodeId {
-    pub(crate) const fn index(self) -> usize {
-        self.0 as usize
+    pub(crate) fn index(self) -> usize {
+        u32_to_usize(self.0)
     }
 }
 
@@ -172,26 +174,39 @@ impl SyntaxTree {
 
     /// Appends a node whose children are already present, returning its id
     /// and depth. Callers enforce node-count and depth ceilings.
-    pub(crate) fn push(&mut self, node: SyntaxNode, span: SourceSpan) -> (NodeId, u16) {
-        let depth = node
-            .children()
-            .iter()
-            .map(|child| self.depths[child.index()])
-            .max()
-            .map_or(1, |deepest| deepest.saturating_add(1));
-        let id = NodeId(self.nodes.len() as u32);
+    pub(crate) fn push(
+        &mut self,
+        node: SyntaxNode,
+        span: SourceSpan,
+    ) -> ExpressionResult<(NodeId, u16)> {
+        let mut deepest = None;
+        for child in node.children() {
+            let child_depth = self
+                .depths
+                .get(child.index())
+                .copied()
+                .ok_or_else(|| Error::invariant("a syntax child precedes its parent"))?;
+            deepest = deepest.max(Some(child_depth));
+        }
+        let depth = deepest.map_or(1, |deepest| deepest.saturating_add(1));
+        let id = u32::try_from(self.nodes.len())
+            .map(NodeId)
+            .map_err(|_| Error::resource(Resource::SyntaxNodes, u64::from(u32::MAX)))?;
         self.nodes.push(node);
         self.depths.push(depth);
         self.spans.push(span);
-        (id, depth)
+        Ok((id, depth))
     }
 
-    pub(crate) fn node(&self, id: NodeId) -> &SyntaxNode {
-        &self.nodes[id.index()]
+    pub(crate) fn node(&self, id: NodeId) -> ExpressionResult<&SyntaxNode> {
+        self.nodes
+            .get(id.index())
+            .ok_or_else(|| Error::invariant("a syntax node id addresses its own tree"))
     }
 
-    pub(crate) fn depth(&self, id: NodeId) -> u16 {
-        self.depths[id.index()]
+    /// The root's depth; an empty tree has depth zero.
+    pub(crate) fn depth(&self) -> u16 {
+        self.depths.last().copied().unwrap_or(0)
     }
 
     pub(crate) fn span(&self, id: NodeId) -> Option<SourceSpan> {
@@ -199,10 +214,12 @@ impl SyntaxTree {
     }
 
     pub(crate) fn root(&self) -> Option<NodeId> {
+        // `push` refuses ids beyond 32 bits, so every last index converts.
         self.nodes
             .len()
             .checked_sub(1)
-            .map(|last| NodeId(last as u32))
+            .and_then(|last| u32::try_from(last).ok())
+            .map(NodeId)
     }
 
     pub(crate) fn len(&self) -> usize {

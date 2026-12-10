@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use worth_id::HomeId;
+use worth_id::{usize_to_u64, HomeId};
 
 use crate::cache::shard::{FrameKey, Shard};
 use crate::{Error, StorageBudgetEnvelope, StorageRequest, StorageUsage};
@@ -29,7 +29,7 @@ pub struct SharedCachePool {
 
 struct PoolInner {
     envelope: StorageBudgetEnvelope,
-    shards: Vec<Mutex<Shard>>,
+    shards: [Mutex<Shard>; CACHE_SHARDS],
     pinned: Mutex<u64>,
 }
 
@@ -54,9 +54,7 @@ pub struct CacheStats {
 
 impl SharedCachePool {
     pub fn new(envelope: StorageBudgetEnvelope) -> Self {
-        let shards = (0..CACHE_SHARDS)
-            .map(|id| Mutex::new(Shard::new(id)))
-            .collect();
+        let shards = std::array::from_fn(|id| Mutex::new(Shard::new(id)));
         Self {
             inner: Arc::new(PoolInner {
                 envelope,
@@ -102,7 +100,11 @@ impl SharedCachePool {
     }
 
     fn shard(&self, key: FrameKey) -> MutexGuard<'_, Shard> {
-        lock(&self.inner.shards[shard_index(key.home, key.slot)])
+        let shards = &self.inner.shards;
+        let [first, ..] = shards;
+        // `shard_index` is a residue modulo `CACHE_SHARDS`, so it always
+        // names one of the shards and the first is never substituted.
+        lock(shards.get(shard_index(key.home, key.slot)).unwrap_or(first))
     }
 
     pub(crate) fn lookup(&self, key: FrameKey, generation: u64) -> Option<Arc<[u8]>> {
@@ -200,5 +202,6 @@ fn shard_index(home: HomeId, slot: u64) -> usize {
     for byte in home.to_bytes().into_iter().chain(slot.to_le_bytes()) {
         hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
     }
-    (hash % CACHE_SHARDS as u64) as usize
+    // A residue modulo `CACHE_SHARDS` always fits `usize`.
+    usize::try_from(hash % usize_to_u64(CACHE_SHARDS)).unwrap_or(0)
 }

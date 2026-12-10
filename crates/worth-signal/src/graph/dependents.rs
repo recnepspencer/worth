@@ -4,8 +4,6 @@
 //! thousand nodes read finds it in O(log n) rather than by a scan. Both are
 //! shared by a fork and copied a page or a path at a time.
 
-use std::ops::Index;
-
 use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 
 use crate::graph::paged::Paged;
@@ -44,7 +42,10 @@ impl Dependents {
 
     /// Records that `reader` reads `upstream`, which it did not.
     pub(crate) fn link(&mut self, upstream: usize, reader: usize) {
-        let list = self.lists.get_mut(upstream);
+        // Every node has a list, so `upstream` always finds one.
+        let Some(list) = self.lists.get_mut(upstream) else {
+            return;
+        };
         let Ok(at) = self.at.insert((upstream, reader), list.len());
         self.at = at;
         list.push(reader);
@@ -58,9 +59,15 @@ impl Dependents {
         let Some(place) = found.map(|place| *place) else {
             return;
         };
-        let list = self.lists.get_mut(upstream);
+        // A placed reader's upstream has a list holding it at `place`, so
+        // the list and its last entry are always found.
+        let Some(list) = self.lists.get_mut(upstream) else {
+            return;
+        };
         let plan = swap_remove_plan(place, list.len());
-        let moved = list[plan.last];
+        let Some(&moved) = list.get(plan.last) else {
+            return;
+        };
         list.swap_remove(place);
         let mut edits = vec![Edit::Remove((upstream, reader))];
         if plan.moves {
@@ -72,7 +79,11 @@ impl Dependents {
 
     /// Unlinks and returns every reader of `upstream`.
     pub(crate) fn take(&mut self, upstream: usize) -> Paged<usize> {
-        let readers = std::mem::take(self.lists.get_mut(upstream));
+        let readers = self
+            .lists
+            .get_mut(upstream)
+            .map(std::mem::take)
+            .unwrap_or_default();
         let edits = readers
             .iter()
             .map(|reader| Edit::Remove((upstream, *reader)));
@@ -85,22 +96,23 @@ impl Dependents {
         self.lists.iter()
     }
 
+    /// The readers of `node`, in list order; none for a node past the end.
+    pub(crate) fn of(&self, node: usize) -> impl Iterator<Item = usize> + '_ {
+        self.lists
+            .get(node)
+            .into_iter()
+            .flat_map(Paged::iter)
+            .copied()
+    }
+
     /// Whether every reader's recorded place is its place, and every
     /// reader has one.
     pub(crate) fn places_agree(&self) -> bool {
         let edges: usize = self.lists.iter().map(Paged::len).sum();
         let placed = self.at.iter().all(|entry| {
             let Ok(((upstream, reader), place)) = entry;
-            self.lists[upstream].get(place) == Some(&reader)
+            self.lists.get(upstream).and_then(|list| list.get(place)) == Some(&reader)
         });
         edges == self.at.len() && placed
-    }
-}
-
-impl Index<usize> for Dependents {
-    type Output = Paged<usize>;
-
-    fn index(&self, node: usize) -> &Paged<usize> {
-        &self.lists[node]
     }
 }

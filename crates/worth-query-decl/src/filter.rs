@@ -104,7 +104,13 @@ fn operand_value(operand: &str, value: &Value) -> Result<ExpressionValue, Error>
         Value::Text(value) => ExpressionValue::string(value.as_str()),
         Value::Bytes(value) => ExpressionValue::bytes(value.as_bytes()),
         Value::Date(value) => ExpressionValue::date(*value),
-        other => {
+        other @ (Value::BigInt(_)
+        | Value::Timestamp(_)
+        | Value::Entity(_)
+        | Value::Name(_)
+        | Value::Blob(_)
+        | Value::Secret(_)
+        | Value::Stamp(_)) => {
             return Err(Error::FilterOperandKind {
                 operand: operand.to_owned(),
                 kind: other.kind(),

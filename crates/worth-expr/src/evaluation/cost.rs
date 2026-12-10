@@ -9,10 +9,11 @@
 //! contents (comparisons, text scans, collection traversal, and copies) is
 //! charged by the operation as it happens.
 
-use crate::functions::Builtin;
+use crate::builtins::Builtin;
 use crate::program::{ExpressionProgram, Op, ProgramNode};
 use crate::syntax::BinaryOp;
 use crate::types::ExpressionType;
+use crate::width::u32_to_usize;
 
 /// Decimal `+`, `-`, `*`, `decimal_div`, `quantize`, and one `sum` step.
 pub(super) const DECIMAL_WORK: u64 = 8;
@@ -22,10 +23,14 @@ pub(super) const WIDE_WORK: u64 = 64;
 
 /// Limbs across a bus type's planes; zero for other types.
 pub(super) fn planes(ty: &ExpressionType) -> u64 {
-    match ty {
-        ExpressionType::Bits(width) => u64::from(width.div_ceil(64)),
-        ExpressionType::Logic4(width) => u64::from(width.div_ceil(64)) * 2,
-        _ => 0,
+    let (ExpressionType::Bits(width) | ExpressionType::Logic4(width)) = ty else {
+        return 0;
+    };
+    let limbs = u64::from(width.div_ceil(64));
+    if matches!(ty, ExpressionType::Logic4(_)) {
+        limbs * 2
+    } else {
+        limbs
     }
 }
 
@@ -54,10 +59,13 @@ fn is_bus_operation(builtin: Builtin) -> bool {
 
 /// The extra work `node` charges before it runs.
 pub(super) fn static_cost(program: &ExpressionProgram, node: &ProgramNode) -> u64 {
+    // Admitted programs are in post-order: every child index addresses a
+    // node before its parent, so no child is ever skipped.
     let types = || {
         node.children
             .iter()
-            .map(|child| &program.nodes()[*child as usize].ty)
+            .filter_map(|child| program.nodes().get(u32_to_usize(*child)))
+            .map(|child| &child.ty)
             .chain([&node.ty])
     };
     let decimal = types().any(|ty| *ty == ExpressionType::Decimal);
@@ -69,7 +77,20 @@ pub(super) fn static_cost(program: &ExpressionProgram, node: &ProgramNode) -> u6
         Op::Builtin(Builtin::Near | Builtin::Quantity(_) | Builtin::Magnitude(_)) => WIDE_WORK,
         Op::Builtin(Builtin::ExactCast | Builtin::RoundedCast) if decimal => WIDE_WORK,
         Op::Builtin(builtin) if is_bus_operation(*builtin) => types().map(planes).sum(),
-        _ => 0,
+        Op::Literal(_)
+        | Op::Operand(_)
+        | Op::Local(_)
+        | Op::Field(_)
+        | Op::Unary(_)
+        | Op::Binary(_)
+        | Op::Conditional
+        | Op::Let
+        | Op::Comprehension(_)
+        | Op::Builtin(_)
+        | Op::Call(_)
+        | Op::List
+        | Op::Map
+        | Op::Record => 0,
     }
 }
 

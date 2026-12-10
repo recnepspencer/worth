@@ -1,8 +1,8 @@
 //! Width- and type-parameterized intrinsics: explicit casts and static bit
 //! width changes. Every conversion is spelled; nothing converts implicitly.
 
+use crate::builtins::Builtin;
 use crate::error::{Detail, ExpressionResult, Resource};
-use crate::functions::Builtin;
 use crate::profile::check_limit;
 use crate::program::Op;
 use crate::syntax::{NodeId, TypeArgument};
@@ -50,7 +50,7 @@ impl Checker<'_> {
         value: NodeId,
     ) -> ExpressionResult<u32> {
         let value = self.check(value, None)?;
-        let source = self.ty(value);
+        let source = self.ty(value)?;
         let allowed = if rounded {
             rounded_cast_allowed(source, target)
         } else {
@@ -92,11 +92,10 @@ impl Checker<'_> {
         }
         check_limit(self.context.profile, Resource::BitWidth, u64::from(width))?;
         let value = self.check(value, None)?;
-        let (ty, current) = match *self.ty(value) {
-            ExpressionType::Bits(current) => (ExpressionType::Bits(width), current),
-            ExpressionType::Logic4(current) => (ExpressionType::Logic4(width), current),
-            _ => return Err(self.expected_kind(id, "Bits or Logic4", value)),
+        let Some(bus) = self.ty(value)?.bus() else {
+            return Err(self.expected_kind(id, "Bits or Logic4", value));
         };
+        let (ty, current) = (bus.resized(width), bus.width);
         let valid = if extend {
             width > current
         } else {
@@ -126,7 +125,7 @@ impl Checker<'_> {
         }
         check_limit(self.context.profile, Resource::BitWidth, u64::from(width))?;
         let value = self.check(value, None)?;
-        if !matches!(self.ty(value), ExpressionType::Integer(_)) {
+        if !matches!(self.ty(value)?, ExpressionType::Integer(_)) {
             return Err(self.expected_kind(id, "an integer type", value));
         }
         self.emit(
@@ -146,19 +145,13 @@ impl Checker<'_> {
         value: NodeId,
     ) -> ExpressionResult<u32> {
         let value = self.check(value, None)?;
-        let (width, logic) = match *self.ty(value) {
-            ExpressionType::Bits(width) => (width, false),
-            ExpressionType::Logic4(width) => (width, true),
-            _ => return Err(self.expected_kind(id, "Bits or Logic4", value)),
+        let Some(bus) = self.ty(value)?.bus() else {
+            return Err(self.expected_kind(id, "Bits or Logic4", value));
         };
-        if low >= high || high > width {
+        if low >= high || high > bus.width {
             return Err(self.deny(id, Detail::Bounds("bit slice bounds are outside the width")));
         }
-        let ty = if logic {
-            ExpressionType::Logic4(high - low)
-        } else {
-            ExpressionType::Bits(high - low)
-        };
+        let ty = bus.resized(high - low);
         self.emit(id, Op::Builtin(Builtin::BitSlice { low }), ty, vec![value])
     }
 }

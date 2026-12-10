@@ -134,7 +134,7 @@ pub(super) fn cell_fields(sim: &mut Sim, aspect: SchemaAspectId) -> Vec<Value> {
 
 pub(super) fn text(sim: &mut Sim) -> Vec<Value> {
     let words: Vec<&str> = (0..sim.rng.range(1, 4))
-        .map(|_| *sim.rng.pick(&WORDS))
+        .map(|_| *sim.rng.pick(&WORDS).expect("a pick from a non-empty pool"))
         .collect();
     vec![Value::Text(words.join(" "))]
 }
@@ -146,7 +146,7 @@ fn pointer(sim: &mut Sim, rows: &Rows, table: TableId) -> Vec<Value> {
     let target = if live.is_empty() || sim.rng.chance(1, 8) {
         EntityId::new(table, 1 << 40 | sim.rng.below(4), 0)
     } else {
-        *sim.rng.pick(&live)
+        *sim.rng.pick(&live).expect("a pick from a non-empty pool")
     };
     vec![Value::Entity(target)]
 }
@@ -185,7 +185,7 @@ pub(super) fn random_act(sim: &mut Sim, rows: &mut Rows) -> Act {
     let crowded = rows.len() > 320;
     let pick = |sim: &mut Sim, rows: &Rows, table| {
         let live = of_table(rows, table);
-        (!live.is_empty()).then(|| *sim.rng.pick(&live))
+        sim.rng.pick(&live).copied()
     };
     let choice = sim.rng.weighted(&[
         if crowded { 0 } else { 5 },
@@ -205,7 +205,10 @@ pub(super) fn random_act(sim: &mut Sim, rows: &mut Rows) -> Act {
         2 => Some(insert(sim, rows, FORMULA)),
         3 => Some(insert(sim, rows, STAGE)),
         4 => pick(sim, rows, CELL).map(|entity| {
-            let aspect = *sim.rng.pick(&[VALUE, VALUE, SPAN, BOX, TAGS, NOTE]);
+            let aspect = *sim
+                .rng
+                .pick(&[VALUE, VALUE, SPAN, BOX, TAGS, NOTE])
+                .expect("a pick from a non-empty pool");
             Act::Put {
                 entity,
                 aspect,
@@ -229,10 +232,16 @@ pub(super) fn random_act(sim: &mut Sim, rows: &mut Rows) -> Act {
         }),
         8 => pick(sim, rows, CELL).map(|entity| Act::Remove {
             entity,
-            aspect: *sim.rng.pick(&[NOTE, TAGS, SPAN]),
+            aspect: *sim
+                .rng
+                .pick(&[NOTE, TAGS, SPAN])
+                .expect("a pick from a non-empty pool"),
         }),
         _ => {
-            let table = *sim.rng.pick(&[CELL, CELL, DOC, FORMULA, STAGE]);
+            let table = *sim
+                .rng
+                .pick(&[CELL, CELL, DOC, FORMULA, STAGE])
+                .expect("a pick from a non-empty pool");
             pick(sim, rows, table).map(|entity| Act::Delete { entity })
         }
     };

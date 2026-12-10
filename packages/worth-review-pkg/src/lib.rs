@@ -157,17 +157,18 @@ impl ReviewCandidate {
     }
 
     fn resolutions(&self) -> Result<Resolutions, Error> {
-        let remaining = self
-            .conflicts
-            .iter()
-            .filter(|(_, _, side)| side.is_none())
-            .count();
+        let mut resolutions = Resolutions::new();
+        let mut remaining = 0;
+        for (conflict, _, side) in &self.conflicts {
+            match side {
+                Some(side) => {
+                    resolutions.choose(conflict, *side);
+                }
+                None => remaining += 1,
+            }
+        }
         if remaining > 0 {
             return Err(Error::Unresolved { remaining });
-        }
-        let mut resolutions = Resolutions::new();
-        for (conflict, _, side) in &self.conflicts {
-            resolutions.choose(conflict, side.expect("every conflict is resolved"));
         }
         Ok(resolutions)
     }

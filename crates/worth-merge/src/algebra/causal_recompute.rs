@@ -24,7 +24,10 @@ merge_loop_fn! {
             return false;
         }
     }
-    while (index < observed.len() && same_image(&observed[index], &merged[index]))
+    while (index < observed.len() && match (observed.get(index), merged.get(index)) {
+        (Some(seen), Some(now)) => same_image(seen, now),
+        _ => false,
+    })
     invariant {
         observed@.len() == merged@.len(),
         index <= observed@.len(),
@@ -78,11 +81,13 @@ merge_loop_fn! {
     }
     decreases { parents@.len() - edge }
     step {
-        let parent = parents[edge];
-        if parent >= selected.len() {
+        let Some(&parent) = parents.get(edge) else {
+            return None;
+        };
+        let Some(&parent_selected) = selected.get(parent) else {
             verified! { assert(parents@[edge as int] >= selected@.len()); }
             return None;
-        }
+        };
         verified! {
             let earlier = parents@.take(edge as int);
             let next = parents@.take(edge as int + 1);
@@ -98,7 +103,7 @@ merge_loop_fn! {
                 }
             }
         }
-        affected = affected || selected[parent];
+        affected = affected || parent_selected;
         edge += 1;
     }
     after {
@@ -136,8 +141,10 @@ merge_loop_fn! {
     }
     decreases { changed@.len() - node }
     step {
-        let row = &parents[node];
-        let outcome = follows_selected_parent(outputs.as_slice(), row.as_slice(), changed[node]);
+        let (Some(row), Some(&was_changed)) = (parents.get(node), changed.get(node)) else {
+            return None;
+        };
+        let outcome = follows_selected_parent(outputs.as_slice(), row.as_slice(), was_changed);
         let Some(affected) = outcome else {
             return None;
         };

@@ -148,5 +148,7 @@ fn total_length<'c>(counts: impl Iterator<Item = &'c u32>) -> u32 {
 fn term_frequency(terms: &[(String, u32)], term: &str) -> u32 {
     terms
         .binary_search_by(|(probe, _)| probe.as_str().cmp(term))
-        .map_or(0, |at| terms[at].1)
+        .ok()
+        .and_then(|at| terms.get(at))
+        .map_or(0, |(_, count)| *count)
 }

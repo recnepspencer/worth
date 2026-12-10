@@ -80,7 +80,7 @@ impl CommitId {
     pub fn derive(parents: &[CommitId], delta_digest: [u8; 32]) -> Self {
         let mut hash = Sha256::new();
         hash.update(b"worth.commit.v1\0");
-        hash.update((parents.len() as u64).to_le_bytes());
+        hash.update(crate::usize_to_u64(parents.len()).to_le_bytes());
         for parent in parents {
             hash.update(parent.0);
         }

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, VecDeque};
 
-use worth_id::EntityId;
+use worth_id::{usize_to_u64, EntityId};
 
 use crate::Error;
 
@@ -22,7 +22,7 @@ pub(crate) fn component_of(
         neighbors(entity, &mut next)?;
         for &other in &next {
             if seen.insert(other) {
-                if seen.len() as u64 > limit {
+                if usize_to_u64(seen.len()) > limit {
                     return Ok(None);
                 }
                 todo.push_back(other);

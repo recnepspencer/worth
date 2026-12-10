@@ -19,10 +19,11 @@ use worth_value::Value;
 
 use super::Home;
 use crate::commit::DbRoot;
-use crate::constraints::{directory_key, Facts};
+use crate::constraints::Facts;
 use crate::git::CommitNode;
 use crate::indexes::InversePredicates;
-use crate::rows::{DirectoryRow, RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS};
+use crate::lifecycle::{admit, SubscribeOp};
+use crate::rows::{directory_key, DirectoryRow, RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS};
 use crate::Error;
 
 /// The rows of one commit an audience can observe.
@@ -84,10 +85,10 @@ impl Live {
 }
 
 fn int_at(fields: Option<&[Value]>, field: usize) -> Option<i64> {
-    match fields?.get(field)? {
-        Value::Int(value) => Some(*value),
-        _ => None,
-    }
+    let Value::Int(value) = fields?.get(field)? else {
+        return None;
+    };
+    Some(*value)
 }
 
 impl Live {
@@ -167,7 +168,7 @@ impl Home {
         // Checked under the lock the close's census reads, so a watch is
         // either counted or refused.
         let mut live = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
-        self.admit()?;
+        admit::<SubscribeOp>(&self.shared.admission)?;
         let mut window = DeliveryWindow::new(self.shared.config.live_capacity);
         let subscriber = window.subscribe();
         let id = live.next;
@@ -219,8 +220,9 @@ impl Home {
                 let relevant = match watch.range {
                     None => changes,
                     Some(_) => {
+                        // A hit is the position of one of `changes`.
                         narrowed = matched.get(id).map_or_else(Vec::new, |hits| {
-                            hits.iter().map(|at| changes[*at].clone()).collect()
+                            hits.iter().flat_map(|&i| changes.get(i)).cloned().collect()
                         });
                         &narrowed
                     }

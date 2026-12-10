@@ -24,7 +24,13 @@ impl ExpressionType {
             ValueKind::Text => Self::String,
             ValueKind::Bytes => Self::Bytes,
             ValueKind::Date => Self::Date,
-            _ => return Err(unsupported()),
+            ValueKind::BigInt
+            | ValueKind::Timestamp
+            | ValueKind::Entity
+            | ValueKind::Name
+            | ValueKind::Blob
+            | ValueKind::Secret
+            | ValueKind::Stamp => return Err(unsupported()),
         })
     }
 }
@@ -42,7 +48,13 @@ impl ExpressionValue {
             Value::Text(value) => Self::string(value.as_str()),
             Value::Bytes(value) => Self::bytes(value.as_bytes()),
             Value::Date(value) => Self::date(*value),
-            _ => return Err(unsupported()),
+            Value::BigInt(_)
+            | Value::Timestamp(_)
+            | Value::Entity(_)
+            | Value::Name(_)
+            | Value::Blob(_)
+            | Value::Secret(_)
+            | Value::Stamp(_) => return Err(unsupported()),
         })
     }
 }

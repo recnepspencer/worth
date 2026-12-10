@@ -226,7 +226,8 @@ verus_loop_fn! {
             assert(entered@.len() <= dependents@.len());
         }
         if next < seeds.len() {
-            let seed = seeds[next];
+            // The loop runs this branch only below `seeds.len()`.
+            let seed = seeds.get(next).copied().unwrap_or(0);
             if !marks.flag(seed) {
                 verified! {
                     lemma_enter_exact(entered@, old(marks)@, marks@, seed);
@@ -240,7 +241,8 @@ verus_loop_fn! {
             }
             next += 1;
         } else {
-            let node = entered[head];
+            // The loop runs this branch only below `entered.len()`.
+            let node = entered.get(head).copied().unwrap_or(0);
             verified! {
                 let done = entered@.take(head as int);
                 assert forall|i: int| 0 <= i < done.len() implies (#[trigger] done[i]) < dependents@.len() by {
@@ -290,10 +292,12 @@ verus_loop_fn! {
             lemma_subscribed_bound(subscribed@, entered@);
             lemma_count_true_bound(marks@);
         }
-        let nodes = entered.len() as u64;
+        // Both lengths are at most `MAX_NODES`, so neither saturates.
+        let nodes = u64::try_from(entered.len()).ok().unwrap_or(u64::MAX);
+        let index = u64::try_from(seeds.len()).ok().unwrap_or(u64::MAX);
         Cone {
             entered,
-            fuel: ConeFuel { index: seeds.len() as u64, nodes, edges, callbacks },
+            fuel: ConeFuel { index, nodes, edges, callbacks },
         }
     }
 }

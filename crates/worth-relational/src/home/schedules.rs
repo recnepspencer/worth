@@ -12,6 +12,7 @@ use worth_signal::Tick;
 
 use super::publish::{CommitOutcome, Receipt};
 use super::Home;
+use crate::lifecycle::{admit, FireScheduleOp, GatePass};
 use crate::rows::Cell;
 use crate::time::{
     due, frontier_key, schedule_key, schedules_range, tick_of, Definition, Due, Frontier,
@@ -55,11 +56,19 @@ impl Home {
     /// so it decides from one snapshot and a racing firing of the same
     /// occurrence conflicts with it.
     pub fn fire_due(&self, branch: BranchId) -> Result<Vec<Fired>, Error> {
+        // The fence comes before the schedules are even listed, so a
+        // closing or closed home refuses every call with `HomeClosed`,
+        // whether or not the branch has anything to fire. Listing publishes
+        // nothing, so this pass is spent here; each firing below is
+        // admitted again on its own.
+        admit::<FireScheduleOp>(&self.shared.admission)?;
         let now = tick_of(self.now()?);
         let mut fired = Vec::new();
         for listed in self.definitions(branch)? {
             for _ in 0..MAX_CATCH_UP {
-                let mut tx = self.begin(branch)?;
+                // Each firing is one operation, admitted on its own.
+                let pass = admit::<FireScheduleOp>(&self.shared.admission)?;
+                let mut tx = self.begin_tx(&pass, branch, None)?;
                 let Some(stored) = tx.rows.get(&schedule_key(listed.spec.id))? else {
                     break;
                 };
@@ -86,16 +95,18 @@ impl Home {
                         let action = action.ok_or(Error::UnknownAction(definition.spec.action))?;
                         tx.home.put(key, next.cell())?;
                         action(&mut tx, &occurrence)?;
-                        let (receipt, refused) = match self.commit(tx) {
+                        let (receipt, refused) = match self.commit_checked(&pass, tx, |_| Ok(())) {
                             CommitOutcome::ProvenNoEffect(Error::Authz(denied)) => {
                                 let Some(receipt) =
-                                    self.refuse(branch, key, seen.as_ref(), &next)?
+                                    self.refuse(&pass, branch, key, seen.as_ref(), &next)?
                                 else {
                                     continue;
                                 };
                                 (receipt, Some(Error::Authz(denied)))
                             }
-                            outcome => (outcome.into_result()?, None),
+                            outcome @ (CommitOutcome::Committed(_)
+                            | CommitOutcome::ProvenNoEffect(_)
+                            | CommitOutcome::Indeterminate(_)) => (outcome.into_result()?, None),
                         };
                         fired.push(Fired {
                             occurrence,
@@ -106,7 +117,7 @@ impl Home {
                     Due::Wait(_) => {
                         if activated {
                             tx.home.put(key, frontier.cell())?;
-                            self.commit(tx).into_result()?;
+                            self.commit_checked(&pass, tx, |_| Ok(())).into_result()?;
                         }
                         break;
                     }
@@ -120,17 +131,20 @@ impl Home {
     /// writes nothing else; `None` when another firing moved it first.
     fn refuse(
         &self,
+        pass: &GatePass<FireScheduleOp>,
         branch: BranchId,
         key: crate::rows::RowKey,
         seen: Option<&Cell>,
         next: &Frontier,
     ) -> Result<Option<Receipt>, Error> {
-        let mut tx = self.begin(branch)?;
+        let mut tx = self.begin_tx(pass, branch, None)?;
         if tx.home.get(&key)?.as_ref() != seen {
             return Ok(None);
         }
         tx.home.put(key, next.cell())?;
-        self.commit(tx).into_result().map(Some)
+        self.commit_checked(pass, tx, |_| Ok(()))
+            .into_result()
+            .map(Some)
     }
 
     /// The earliest tick at which one of `branch`'s schedules is due.

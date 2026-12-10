@@ -17,6 +17,7 @@ use worth_authz::{
 };
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 
+use super::matrix_run::run_matrix;
 use facts::{
     at, entity, group, principal, row, Honest, World, CONFLICT, CONTAINS, ENTITIES, GROUPS, PARENT,
     PRINCIPALS, SCOPES,
@@ -84,7 +85,7 @@ fn subject(rng: &mut Rng) -> EntityId {
 
 #[test]
 fn authz_dst() {
-    MATRIX.run(simulate);
+    run_matrix(&MATRIX, simulate);
 }
 
 fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
@@ -139,10 +140,14 @@ fn mutate(sim: &mut Sim, rng: &mut Rng, step: usize, trace: &mut Trace) {
             let same_target: Vec<EntityId> =
                 sim.world.grants_on_target(target).map(Grant::id).collect();
             if !same_target.is_empty() && rng.chance(1, 2) {
-                grant = grant.delegated_from(*rng.pick(&same_target));
+                grant = grant.delegated_from(
+                    *rng.pick(&same_target)
+                        .expect("a pick from a non-empty pool"),
+                );
             } else if !sim.world.grants.is_empty() && rng.chance(1, 10) {
                 let any: Vec<EntityId> = sim.world.grants.keys().copied().collect();
-                grant = grant.delegated_from(*rng.pick(&any));
+                grant =
+                    grant.delegated_from(*rng.pick(&any).expect("a pick from a non-empty pool"));
             }
             trace.op(step, format_args!("grant {grant:?}"));
             sim.world.grants.insert(id, grant);
@@ -169,7 +174,9 @@ fn mutate(sim: &mut Sim, rng: &mut Rng, step: usize, trace: &mut Trace) {
             }
         }
         3 => {
-            let relation = *rng.pick(&[PARENT, PARENT, CONTAINS]);
+            let relation = *rng
+                .pick(&[PARENT, PARENT, CONTAINS])
+                .expect("a pick from a non-empty pool");
             let (from, to) = (entity(rng.below(ENTITIES)), entity(rng.below(ENTITIES)));
             trace.op(
                 step,
@@ -190,7 +197,9 @@ fn mutate(sim: &mut Sim, rng: &mut Rng, step: usize, trace: &mut Trace) {
             }
         }
         5 => {
-            sim.budget = *rng.pick(&[0, 1, 2, 3, 4, 5, 6, 8, 11, 65_536]);
+            sim.budget = *rng
+                .pick(&[0, 1, 2, 3, 4, 5, 6, 8, 11, 65_536])
+                .expect("a pick from a non-empty pool");
             trace.op(step, format_args!("traversal budget {}", sim.budget));
         }
         6 => {
@@ -199,12 +208,14 @@ fn mutate(sim: &mut Sim, rng: &mut Rng, step: usize, trace: &mut Trace) {
         }
         7 => {
             let p = principal(rng.below(PRINCIPALS));
-            let status = *rng.pick(&[
-                PrincipalStatus::Active,
-                PrincipalStatus::Active,
-                PrincipalStatus::Suspended,
-                PrincipalStatus::Unknown,
-            ]);
+            let status = *rng
+                .pick(&[
+                    PrincipalStatus::Active,
+                    PrincipalStatus::Active,
+                    PrincipalStatus::Suspended,
+                    PrincipalStatus::Unknown,
+                ])
+                .expect("a pick from a non-empty pool");
             trace.op(step, format_args!("principal {p:?} is {status:?}"));
             sim.world.status.insert(p, status);
         }

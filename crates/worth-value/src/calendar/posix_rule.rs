@@ -102,11 +102,11 @@ impl PosixRule {
         let Some(daylight) = &self.daylight else {
             return self.standard;
         };
-        let (transitions, count) = self.transitions(second, daylight);
-        let transitions = &transitions[..count];
-        let in_daylight = match transitions.iter().rev().find(|(at, _)| *at <= second) {
+        let transitions = self.transitions(second, daylight);
+        let mut present = transitions.iter().flatten();
+        let in_daylight = match present.clone().rev().find(|(at, _)| *at <= second) {
             Some(&(_, is_start)) => is_start,
-            None => transitions.first().is_some_and(|&(_, is_start)| !is_start),
+            None => present.next().is_some_and(|&(_, is_start)| !is_start),
         };
         if in_daylight {
             daylight.offset
@@ -115,28 +115,28 @@ impl PosixRule {
         }
     }
 
-    fn transitions(&self, second: i64, daylight: &Daylight) -> ([(i64, bool); 6], usize) {
+    /// The `(utc second, is_start)` transitions of the surrounding three
+    /// years, ascending; absent slots (`None`) sort first.
+    fn transitions(&self, second: i64, daylight: &Daylight) -> [Option<(i64, bool)>; 6] {
         let local = second.saturating_add(i64::from(self.standard.seconds_east()));
         let year = year_of(local);
-        let mut transitions = [(i64::MAX, false); 6];
-        let mut count = 0;
-        for year in [year.checked_sub(1), Some(year), year.checked_add(1)]
+        let candidates = [year.checked_sub(1), Some(year), year.checked_add(1)]
             .into_iter()
             .flatten()
-        {
-            // A start is expressed in standard time and an end in daylight time.
-            let starts = daylight.start.utc_second(year, self.standard);
-            let ends = daylight.end.utc_second(year, daylight.offset);
-            for (at, is_start) in [(starts, true), (ends, false)] {
-                if let Some(at) = at {
-                    transitions[count] = (at, is_start);
-                    count += 1;
-                }
-            }
+            .flat_map(|year| {
+                // A start is expressed in standard time and an end in daylight time.
+                [
+                    (daylight.start.utc_second(year, self.standard), true),
+                    (daylight.end.utc_second(year, daylight.offset), false),
+                ]
+            });
+        let mut transitions = [None; 6];
+        for (slot, (at, is_start)) in transitions.iter_mut().zip(candidates) {
+            *slot = at.map(|at| (at, is_start));
         }
         // On a tie an end precedes a start, so permanent daylight time holds.
-        transitions[..count].sort_unstable();
-        (transitions, count)
+        transitions.sort_unstable();
+        transitions
     }
 }
 
@@ -212,26 +212,25 @@ impl RuleCursor<'_> {
                 .filter(|&count| count >= 3)
                 .ok_or(Denial::MalformedZone)?
         };
-        self.0 = &self.0[length..];
+        self.0 = self.0.get(length..).ok_or(Denial::MalformedZone)?;
         Ok(())
     }
 
     /// `[+-]hh[:mm[:ss]]` with hours at most `max_hours`, in seconds.
     fn offset(&mut self, max_hours: i64) -> Result<i64, Denial> {
-        let sign = match self.0.first() {
-            Some(b'-') => -1,
-            _ => 1,
+        let (sign, unsigned) = match self.0.split_first() {
+            Some((b'-', rest)) => (-1, rest),
+            Some((b'+', rest)) => (1, rest),
+            Some(_) | None => (1, self.0),
         };
-        if matches!(self.0.first(), Some(b'+' | b'-')) {
-            self.0 = &self.0[1..];
-        }
+        self.0 = unsigned;
         let hours = self.number(3)?;
         let mut seconds = hours * 3_600;
         for unit in [60, 1] {
-            if self.0.first() != Some(&b':') {
+            let Some(rest) = self.0.strip_prefix(b":") else {
                 break;
-            }
-            self.0 = &self.0[1..];
+            };
+            self.0 = rest;
             let part = self.number(2)?;
             if part > 59 {
                 return Err(Denial::MalformedZone);
@@ -246,13 +245,13 @@ impl RuleCursor<'_> {
     /// `,rule[/time]`.
     fn transition(&mut self) -> Result<Transition, Denial> {
         self.0 = self.0.strip_prefix(b",").ok_or(Denial::MalformedZone)?;
-        let day = match self.0.first() {
-            Some(b'J') => {
-                self.0 = &self.0[1..];
+        let day = match self.0.split_first() {
+            Some((b'J', rest)) => {
+                self.0 = rest;
                 DayRule::JulianNoLeap(self.bounded(1..=365)?)
             }
-            Some(b'M') => {
-                self.0 = &self.0[1..];
+            Some((b'M', rest)) => {
+                self.0 = rest;
                 let month = self.bounded(1..=12)?;
                 self.0 = self.0.strip_prefix(b".").ok_or(Denial::MalformedZone)?;
                 let week = self.bounded(1..=5)?;
@@ -264,7 +263,7 @@ impl RuleCursor<'_> {
                     weekday,
                 }
             }
-            _ => DayRule::ZeroBased(self.bounded(0..=365)?),
+            Some(_) | None => DayRule::ZeroBased(self.bounded(0..=365)?),
         };
         let local_second = match self.0.strip_prefix(b"/") {
             Some(rest) => {
@@ -298,10 +297,14 @@ impl RuleCursor<'_> {
         if digits == 0 || digits > max_digits {
             return Err(Denial::MalformedZone);
         }
-        let value = self.0[..digits]
+        let (numeral, rest) = self
+            .0
+            .split_at_checked(digits)
+            .ok_or(Denial::MalformedZone)?;
+        let value = numeral
             .iter()
             .fold(0_i64, |value, digit| value * 10 + i64::from(digit - b'0'));
-        self.0 = &self.0[digits..];
+        self.0 = rest;
         Ok(value)
     }
 }

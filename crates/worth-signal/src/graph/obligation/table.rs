@@ -9,9 +9,9 @@ use std::sync::Arc;
 
 use worth_ptree::{Count, Edit, HeapNodeStore, PTree};
 
+use crate::graph::obligation::policy::{AsyncPolicy, AttemptId};
+use crate::graph::obligation::record::{Effect, Event, Freshness, Phase, Record};
 use crate::graph::NodeId;
-use crate::obligation::policy::{AsyncPolicy, AttemptId};
-use crate::obligation::record::{Effect, Event, Freshness, Phase, Record};
 use crate::time::Tick;
 use crate::Error;
 
@@ -157,7 +157,12 @@ impl<V: Clone> ObligationTable<V> {
             Phase::Running { attempt, .. } if !self.outbox.iter().any(unsent(attempt)) => {
                 Some(attempt)
             }
-            _ => None,
+            Phase::Idle
+            | Phase::Running { .. }
+            | Phase::Backoff { .. }
+            | Phase::Ready
+            | Phase::Failed { .. }
+            | Phase::Cancelled => None,
         };
         self.outbox.retain(|command| match command {
             Command::Start { node, .. } | Command::Cancel { node, .. } => *node != id,

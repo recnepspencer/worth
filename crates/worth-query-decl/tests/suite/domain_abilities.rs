@@ -150,7 +150,7 @@ fn query_authority_is_refused_at_install_when_undeclared_or_unknown() {
 #[test]
 fn domain_ability_sets_refuse_shared_slots_and_repeated_names() {
     const OTHER: AbilitySetDecl =
-        AbilitySetDecl::new("other.abilities", &[(custom_slot(0), "publish")]);
+        AbilitySetDecl::new("other.abilities", &[(custom_slot::<0>(), "publish")]);
     const SHARED: ProgramParts = ProgramParts::new().abilities(&[SaceAbility::ABILITIES, OTHER]);
     let shared = refusal(&SHARED);
     assert!(

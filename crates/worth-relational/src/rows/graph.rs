@@ -9,7 +9,7 @@ use std::ops::RangeInclusive;
 
 use worth_id::{EntityId, SchemaAspectId};
 
-use crate::rows::{cell, DirectoryRow, Draft, RowKey, Scope, SystemCluster, PRESENCE};
+use super::{cell, DirectoryRow, Draft, RowKey, Scope, SystemCluster, PRESENCE};
 use crate::Error;
 
 /// The relation kind that records a branch row's reference to a global record.

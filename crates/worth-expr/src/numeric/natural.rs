@@ -6,6 +6,8 @@
 
 use std::cmp::Ordering;
 
+use crate::width::usize_to_u64;
+
 /// Little-endian `u32` limbs with no trailing zero limbs; zero is empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Natural {
@@ -16,7 +18,7 @@ impl Natural {
     pub(crate) fn from_u128(mut value: u128) -> Self {
         let mut limbs = Vec::new();
         while value != 0 {
-            limbs.push(value as u32);
+            limbs.push(low_limb_of_u128(value));
             value >>= 32;
         }
         Self { limbs }
@@ -26,14 +28,15 @@ impl Natural {
     pub(crate) fn from_decimal(digits: &str) -> Option<Self> {
         let mut value = Self::from_u128(0);
         for chunk in digits.as_bytes().chunks(9) {
-            let mut part = 0_u32;
+            let (mut part, mut scale) = (0_u32, 1_u32);
             for byte in chunk {
                 if !byte.is_ascii_digit() {
                     return None;
                 }
                 part = part * 10 + u32::from(byte - b'0');
+                scale *= 10;
             }
-            value.mul_add_small(10_u32.pow(chunk.len() as u32), part);
+            value.mul_add_small(scale, part);
         }
         Some(value)
     }
@@ -44,7 +47,9 @@ impl Natural {
 
     pub(crate) fn bit_len(&self) -> u64 {
         match self.limbs.last() {
-            Some(top) => (self.limbs.len() as u64 - 1) * 32 + u64::from(32 - top.leading_zeros()),
+            Some(top) => {
+                (usize_to_u64(self.limbs.len()) - 1) * 32 + u64::from(32 - top.leading_zeros())
+            }
             None => 0,
         }
     }
@@ -53,11 +58,11 @@ impl Natural {
         let mut carry = u64::from(addend);
         for limb in &mut self.limbs {
             let product = u64::from(*limb) * u64::from(factor) + carry;
-            *limb = product as u32;
+            *limb = low_limb(product);
             carry = product >> 32;
         }
         if carry != 0 {
-            self.limbs.push(carry as u32);
+            self.limbs.push(low_limb(carry));
         }
         self.trim();
     }
@@ -67,14 +72,19 @@ impl Natural {
             return Self::from_u128(0);
         }
         let mut limbs = vec![0_u32; self.limbs.len() + other.limbs.len()];
-        for (i, left) in self.limbs.iter().enumerate() {
+        for (row, left) in self.limbs.iter().enumerate() {
             let mut carry = 0_u64;
-            for (j, right) in other.limbs.iter().enumerate() {
-                let slot = u64::from(limbs[i + j]) + u64::from(*left) * u64::from(*right) + carry;
-                limbs[i + j] = slot as u32;
-                carry = slot >> 32;
+            let mut slots = limbs.iter_mut().skip(row);
+            // `other` leads the zip, so `slots` advances only per product limb.
+            for (right, slot) in other.limbs.iter().zip(slots.by_ref()) {
+                let sum = u64::from(*slot) + u64::from(*left) * u64::from(*right) + carry;
+                *slot = low_limb(sum);
+                carry = sum >> 32;
             }
-            limbs[i + other.limbs.len()] = carry as u32;
+            // The product has a limb past every row, so the slot exists.
+            if let Some(slot) = slots.next() {
+                *slot = low_limb(carry);
+            }
         }
         let mut product = Self { limbs };
         product.trim();
@@ -101,8 +111,10 @@ impl Natural {
         if self.is_zero() {
             return self.clone();
         }
-        let whole = (bits / 32) as usize;
-        let part = (bits % 32) as u32;
+        // Callers bound sizes; a shift past the address space could not be
+        // allocated either way, so saturating keeps the allocation failure.
+        let whole = usize::try_from(bits / 32).unwrap_or(usize::MAX);
+        let part = low_limb(bits % 32);
         let mut limbs = vec![0_u32; whole];
         let mut carry = 0_u32;
         for limb in &self.limbs {
@@ -129,7 +141,7 @@ impl Natural {
             if difference < 0 {
                 difference += 1 << 32;
             }
-            *limb = difference as u32;
+            *limb = low_limb_of_i64(difference);
         }
         debug_assert_eq!(borrow, 0, "subtraction underflow");
         self.trim();
@@ -151,11 +163,11 @@ impl Natural {
                     + u64::from(short.limbs.get(index).copied().unwrap_or(0))
                     + carry;
                 carry = sum >> 32;
-                sum as u32
+                low_limb(sum)
             })
             .collect();
         if carry != 0 {
-            limbs.push(carry as u32);
+            limbs.push(low_limb(carry));
         }
         Self { limbs }
     }
@@ -166,12 +178,19 @@ impl Natural {
         debug_assert!(!divisor.is_zero(), "division by zero");
         let mut remainder = self.clone();
         let mut quotient = vec![0_u32; self.limbs.len()];
-        let shift = self.bit_len() as i64 - divisor.bit_len() as i64;
-        for bit in (0..=shift.max(-1)).rev() {
-            let shifted = divisor.shl(bit as u64);
+        // A divisor longer than `self` leaves the quotient zero.
+        let shift = self.bit_len().checked_sub(divisor.bit_len());
+        for bit in shift.map(|shift| (0..=shift).rev()).into_iter().flatten() {
+            let shifted = divisor.shl(bit);
             if remainder >= shifted {
                 remainder.sub_assign(&shifted);
-                quotient[(bit / 32) as usize] |= 1 << (bit % 32);
+                // `bit < self.bit_len()`, so its limb is inside `quotient`.
+                let limb = usize::try_from(bit / 32)
+                    .ok()
+                    .and_then(|index| quotient.get_mut(index));
+                if let Some(limb) = limb {
+                    *limb |= 1 << (bit % 32);
+                }
             }
         }
         let mut quotient = Self { limbs: quotient };
@@ -216,4 +235,23 @@ impl PartialOrd for Natural {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
+}
+
+/// The low 32 bits of `value`, as `value as u32` would truncate.
+pub(super) fn low_limb(value: u64) -> u32 {
+    let [b0, b1, b2, b3, ..] = value.to_le_bytes();
+    u32::from_le_bytes([b0, b1, b2, b3])
+}
+
+/// The low 32 bits of `value`, as `value as u32` would truncate.
+fn low_limb_of_u128(value: u128) -> u32 {
+    let [b0, b1, b2, b3, ..] = value.to_le_bytes();
+    u32::from_le_bytes([b0, b1, b2, b3])
+}
+
+/// The low 32 bits of `value`'s two's complement, as `value as u32` would
+/// truncate.
+fn low_limb_of_i64(value: i64) -> u32 {
+    let [b0, b1, b2, b3, ..] = value.to_le_bytes();
+    u32::from_le_bytes([b0, b1, b2, b3])
 }

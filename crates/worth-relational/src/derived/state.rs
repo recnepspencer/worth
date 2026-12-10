@@ -8,30 +8,30 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_id::{EntityId, Stamp};
-use worth_ptree::{Count, CountAndMaxStamp, HeapNodeStore, PTree};
+use worth_id::{u32_to_usize, EntityId, Stamp};
+use worth_ptree::{Count, HeapNodeStore, PTree};
 use worth_signal::{Batch, FreshNode, Graph, NodeId, Reads, SourceId};
 
 use super::fault::signal;
 use super::parts::{Dirty, PartsTree};
 use super::persist::{Base, Read, Settled};
-use super::reads::DerivedReads;
-use crate::pages::PagedTreeStore;
-use crate::rows::RESERVED_CLUSTERS;
 use crate::rows::{
     DirectoryRow, RowChange, RowKey, RowSpace, RowVersion, Scope, SystemCluster, AUTHORED,
+    RESERVED_CLUSTERS,
 };
-use crate::schema::{DerivedOutput, Schema};
+use crate::schema::{DerivedReads, Produced, RowStore, Schema};
 use crate::Error;
 
-pub(crate) type RowStore = PagedTreeStore<RowKey, RowVersion, CountAndMaxStamp>;
-/// A producer's answer: its output, or why it refused its inputs.
-pub(crate) type Produced = Result<DerivedOutput, String>;
 pub(crate) type DerivedGraph = Graph<RowKey, Produced, RowVersion, RowStore>;
 type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
 
 /// One output: the index of its declaration and the entity it belongs to.
 pub(crate) type Target = (u32, EntityId);
+
+/// Each derived declaration with its number, the `u32` a target names it by.
+pub(super) fn decl_numbers<T>(decls: &[T]) -> impl Iterator<Item = (u32, &T)> {
+    (0..=u32::MAX).zip(decls)
+}
 
 type NodesByTarget = PTree<Target, NodeId, Count, HeapNodeStore>;
 type TargetsByNode = PTree<NodeId, Target, Count, HeapNodeStore>;
@@ -115,7 +115,7 @@ impl DerivedState {
         let (decl, entity) = target;
         let producer = schema
             .derived()
-            .get(decl as usize)
+            .get(u32_to_usize(decl))
             .ok_or(Error::Schema("a derived target names no declaration"))?
             .producer
             .clone();
@@ -140,7 +140,7 @@ impl DerivedState {
     /// Every node waiting for the next settlement — declared, marked by a
     /// commit, or hydrated unsettled — in node order, as the graph's own
     /// marked set holds them: O(m log m) for m marked, whatever the size.
-    pub(super) fn unsettled(&self) -> Vec<NodeId> {
+    pub(crate) fn unsettled(&self) -> Vec<NodeId> {
         self.graph.marked()
     }
 
@@ -150,7 +150,7 @@ impl DerivedState {
     }
 
     /// Notes that `target`'s settled state may have changed since `base`.
-    pub(super) fn touch(&mut self, target: Target) {
+    pub(crate) fn touch(&mut self, target: Target) {
         if self.base.is_some() {
             let Ok(dirty) = self.dirty.insert(target, ());
             self.dirty = dirty;
@@ -211,7 +211,7 @@ impl DerivedState {
             })
         };
         let overwritten = |(decl, entity): Target| {
-            let output = schema.derived().get(decl as usize).map(|d| d.output);
+            let output = schema.derived().get(u32_to_usize(decl)).map(|d| d.output);
             changes.iter().any(|change| {
                 branch(change, entity)
                     && change.phase == AUTHORED
@@ -272,9 +272,9 @@ pub(crate) fn targets_of(schema: &Schema, rows: &RowSpace) -> Result<Vec<Target>
         if let Err(error) = DirectoryRow::decode(row.cell()) {
             corrupt.get_or_insert(error);
         }
-        for (decl, table) in tables.iter().enumerate() {
+        for (decl, table) in decl_numbers(&tables) {
             if key.entity().table() == *table {
-                targets.push((decl as u32, key.entity()));
+                targets.push((decl, key.entity()));
             }
         }
     })?;

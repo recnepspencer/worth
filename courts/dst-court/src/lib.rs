@@ -13,6 +13,6 @@ mod rng;
 mod trace;
 
 pub use fault_node_store::{Fault, FaultNodeStore, PageId};
-pub use matrix::{Executed, Matrix};
+pub use matrix::{Executed, Matrix, MatrixFailure};
 pub use rng::{Rng, SplitMix64};
 pub use trace::Trace;

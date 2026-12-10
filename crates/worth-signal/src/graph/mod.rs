@@ -55,7 +55,9 @@ mod key_readers;
 mod lifecycle;
 mod marks;
 mod memo;
+mod narrow;
 mod node;
+mod obligation;
 mod ordered_set;
 mod paged;
 mod reads;
@@ -64,6 +66,7 @@ mod report;
 mod schema;
 mod settle;
 mod settled;
+mod settled_acyclic;
 mod slot;
 mod source;
 mod staging;
@@ -79,6 +82,10 @@ pub use explain::{Cause, Explanation, Reading};
 pub use memo::{RecipeId, TierTwoCache};
 pub use node::{
     AsyncNode, Condition, EvaluationMode, FreshNode, HistoryNode, NodeId, NodeSpec, Settlement,
+};
+pub use obligation::{
+    AsyncPolicy, AttemptId, Backoff, Command, Completion, ObligationParts, Phase, RetryPolicy,
+    Serving, Supersede,
 };
 pub use reads::{Pending, Reads};
 pub use report::{Invalidation, InvalidationCost, SettleReport};
@@ -241,6 +248,7 @@ where
         self.branch.scratch.settled = settled;
         result?;
         self.assert_structure();
-        Ok(self.branch.slots[node.index()].value.as_ref())
+        let slot = self.branch.slots.get(node.index());
+        Ok(slot.ok_or(Error::UnknownNode { node })?.value.as_ref())
     }
 }

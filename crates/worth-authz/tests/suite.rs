@@ -1,5 +1,12 @@
 //! Authorization, closure maintenance, disclosure and governance through the
 //! public API, as `worth-relational` will call them.
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::as_conversions,
+    clippy::panic,
+    reason = "tests fail loudly on an unexpected refusal, index fixtures they built, and size them with literal casts"
+)]
 mod suite {
     mod ancestor_memo;
     mod branch_isolation;

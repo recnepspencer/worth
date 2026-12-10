@@ -11,6 +11,7 @@ mod date;
 mod logical_size;
 
 use crate::error::{Detail, Error, ExpressionResult};
+use crate::width::u32_to_usize;
 use worth_value::{CanonicalF32, CanonicalF64, Decimal};
 
 /// An immutable expression value.
@@ -189,7 +190,7 @@ impl ExpressionValue {
         entries.sort_by(|(a, _), (b, _)| key_order(a, b));
         if entries
             .windows(2)
-            .any(|pair| key_order(&pair[0].0, &pair[1].0) == Ordering::Equal)
+            .any(|pair| matches!(pair, [(a, _), (b, _)] if key_order(a, b) == Ordering::Equal))
         {
             return Err(invalid("map keys are unique"));
         }
@@ -202,133 +203,128 @@ impl ExpressionValue {
     }
 
     pub fn as_bool(&self) -> Option<bool> {
-        match self.0 {
-            Repr::Bool(value) => Some(value),
-            _ => None,
-        }
+        let Repr::Bool(value) = self.0 else {
+            return None;
+        };
+        Some(value)
     }
 
     pub fn as_integer(&self) -> Option<i128> {
-        match self.0 {
-            Repr::Integer(value) => Some(value),
-            _ => None,
-        }
+        let Repr::Integer(value) = self.0 else {
+            return None;
+        };
+        Some(value)
     }
 
     pub fn as_f32(&self) -> Option<f32> {
-        match self.0 {
-            Repr::Float32(bits) => Some(f32::from_bits(bits)),
-            _ => None,
-        }
+        let Repr::Float32(bits) = self.0 else {
+            return None;
+        };
+        Some(f32::from_bits(bits))
     }
 
     pub fn as_f64(&self) -> Option<f64> {
-        match self.0 {
-            Repr::Float64(bits) => Some(f64::from_bits(bits)),
-            _ => None,
-        }
+        let Repr::Float64(bits) = self.0 else {
+            return None;
+        };
+        Some(f64::from_bits(bits))
     }
 
     /// The canonical SI magnitude of a quantity.
     pub fn as_quantity(&self) -> Option<f64> {
-        match self.0 {
-            Repr::Quantity(bits) => Some(f64::from_bits(bits)),
-            _ => None,
-        }
+        let Repr::Quantity(bits) = self.0 else {
+            return None;
+        };
+        Some(f64::from_bits(bits))
     }
 
     pub fn as_decimal(&self) -> Option<Decimal> {
-        match self.0 {
-            Repr::Decimal { coefficient, scale } => Decimal::new(coefficient, scale).ok(),
-            _ => None,
-        }
+        let Repr::Decimal { coefficient, scale } = self.0 else {
+            return None;
+        };
+        Decimal::new(coefficient, scale).ok()
     }
 
     pub fn as_str(&self) -> Option<&str> {
-        match &self.0 {
-            Repr::String(text) => Some(text),
-            _ => None,
-        }
+        let Repr::String(text) = &self.0 else {
+            return None;
+        };
+        Some(text)
     }
 
     /// The bytes of a Bytes or ID value.
     pub fn as_bytes(&self) -> Option<&[u8]> {
-        match &self.0 {
-            Repr::Bytes(bytes) | Repr::Id(bytes) => Some(bytes),
-            _ => None,
-        }
+        let (Repr::Bytes(bytes) | Repr::Id(bytes)) = &self.0 else {
+            return None;
+        };
+        Some(bytes)
     }
 
     pub fn as_variant(&self) -> Option<u32> {
-        match self.0 {
-            Repr::Enum(index) => Some(index),
-            _ => None,
-        }
+        let Repr::Enum(index) = self.0 else {
+            return None;
+        };
+        Some(index)
     }
 
     /// `Some(None)` for an absent option, `Some(Some(value))` for a present one.
     pub fn as_option(&self) -> Option<Option<&Self>> {
-        match &self.0 {
-            Repr::None => Some(None),
-            Repr::Some(inner) => Some(Some(inner)),
-            _ => None,
+        if let Repr::Some(inner) = &self.0 {
+            Some(Some(inner))
+        } else {
+            matches!(self.0, Repr::None).then_some(None)
         }
     }
 
     /// List elements, record fields, or an entry's key and value.
     pub fn items(&self) -> Option<&[Self]> {
-        match &self.0 {
-            Repr::List(parts) | Repr::Record(parts) | Repr::Entry(parts) => Some(&parts.items),
-            _ => None,
-        }
+        let (Repr::List(parts) | Repr::Record(parts) | Repr::Entry(parts)) = &self.0 else {
+            return None;
+        };
+        Some(&parts.items)
     }
 
     /// Record fields only; lists and entries are not records.
     pub fn record_fields(&self) -> Option<&[Self]> {
-        match &self.0 {
-            Repr::Record(parts) => Some(&parts.items),
-            _ => None,
-        }
+        let Repr::Record(parts) = &self.0 else {
+            return None;
+        };
+        Some(&parts.items)
     }
     /// Map entries in canonical key order.
     pub fn map_entries(&self) -> Option<impl ExactSizeIterator<Item = (&Self, &Self)>> {
-        match &self.0 {
-            Repr::Map(parts) => Some(
-                parts
-                    .items
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|pair| (&pair[0], &pair[1])),
-            ),
-            _ => None,
-        }
+        let Repr::Map(parts) = &self.0 else {
+            return None;
+        };
+        let (pairs, _) = parts.items.as_chunks::<2>();
+        Some(pairs.iter().map(|[key, value]| (key, value)))
     }
 
     /// `(width, limbs)` of a Bits value.
     pub fn as_bits(&self) -> Option<(u32, &[u64])> {
-        match &self.0 {
-            Repr::Bits { width, limbs } => Some((*width, limbs)),
-            _ => None,
-        }
+        let Repr::Bits { width, limbs } = &self.0 else {
+            return None;
+        };
+        Some((*width, limbs))
     }
 
     /// `(width, value plane, unknown plane)` of a Logic4 value.
     pub fn as_logic4(&self) -> Option<(u32, &[u64], &[u64])> {
-        match &self.0 {
-            Repr::Logic4 {
-                width,
-                value,
-                unknown,
-            } => Some((*width, value, unknown)),
-            _ => None,
-        }
+        let Repr::Logic4 {
+            width,
+            value,
+            unknown,
+        } = &self.0
+        else {
+            return None;
+        };
+        Some((*width, value, unknown))
     }
 }
 
 /// Planes hold exactly `ceil(width / 64)` limbs with no bits past `width`.
 fn check_planes(width: u32, limbs: &[u64]) -> ExpressionResult<()> {
-    let expected = (width as usize).div_ceil(64);
+    let expected = u32_to_usize(width).div_ceil(64);
     let clean = match (width % 64, limbs.last()) {
         (0, _) | (_, None) => true,
         (used, Some(top)) => top >> used == 0,
@@ -348,7 +344,22 @@ pub(crate) fn key_order(a: &ExpressionValue, b: &ExpressionValue) -> Ordering {
         Repr::Integer(_) => 0,
         Repr::String(_) => 1,
         Repr::Id(_) => 2,
-        _ => 3,
+        Repr::Bool(_)
+        | Repr::Float32(_)
+        | Repr::Float64(_)
+        | Repr::Decimal { .. }
+        | Repr::Bytes(_)
+        | Repr::Enum(_)
+        | Repr::Quantity(_)
+        | Repr::Bits { .. }
+        | Repr::Logic4 { .. }
+        | Repr::None
+        | Repr::Some(_)
+        | Repr::List(_)
+        | Repr::Map(_)
+        | Repr::Record(_)
+        | Repr::Entry(_)
+        | Repr::Date(_) => 3,
     };
     match (&a.0, &b.0) {
         (Repr::Integer(a), Repr::Integer(b)) => a.cmp(b),

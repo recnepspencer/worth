@@ -1,5 +1,15 @@
 //! The worth-query-host suite: one binary, one module per property.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::as_conversions,
+    clippy::let_underscore_must_use,
+    reason = "behaviour tests fail loudly on unexpected outcomes; a panic is the assertion"
+)]
+
 mod suite {
     mod fixture;
 
@@ -18,6 +28,7 @@ mod suite {
     mod lifecycle;
     mod live_changes;
     mod lowering_refusals;
+    mod principal_bound_replays;
     mod query_pages;
     mod records_and_home_rows;
     mod secret_reveal;

@@ -19,6 +19,9 @@ pub struct HomeConfig {
     pub(crate) effect_lease_micros: u64,
 }
 
+/// The default bound of each live subscription's queue: 64 entries.
+const DEFAULT_LIVE_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
+
 impl HomeConfig {
     /// A home that reads time only from `clock` and runs serially.
     pub fn new(home: HomeId, clock: Arc<dyn Clock>) -> Self {
@@ -27,7 +30,7 @@ impl HomeConfig {
             clock,
             workers: ExecutionRequestPolicy::Serial,
             cache: None,
-            live_capacity: NonZeroUsize::new(64).expect("non-zero"),
+            live_capacity: DEFAULT_LIVE_CAPACITY,
             effect_lease_micros: 30_000_000,
         }
     }

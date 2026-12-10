@@ -16,7 +16,7 @@ use worth_value::Value;
 
 use super::Session;
 use crate::disclose::{DisclosedEntity, Slots};
-use crate::schema::HomeLayout;
+use crate::schema::{digest_u64, HomeLayout};
 use crate::Error;
 
 fn space(home: &HomeLayout) -> String {
@@ -53,7 +53,7 @@ impl<P> Session<P> {
         self.admit_home(home, key, Ability::Read)?;
         let row = match home.scope {
             RowScope::Volatile => self.core.observed_record(&space(home), &bytes)?,
-            _ => self.core.record(&space(home), &bytes)?,
+            RowScope::Branch | RowScope::Home => self.core.record(&space(home), &bytes)?,
         };
         let Some(row) = row else { return Ok(None) };
         let slots = self.disclose_home(home, &row)?;
@@ -70,7 +70,7 @@ impl<P> Session<P> {
             .update(&minted.to_le_bytes())
             .update(&self.core.now()?.unix_micros().to_le_bytes())
             .finalize();
-        let slot = u64::from_le_bytes(digest.as_bytes()[..8].try_into().expect("eight bytes"));
+        let slot = digest_u64(&digest);
         let id = EntityRef::new(EntityId::new(E::ENTITY.table(), slot >> 1, 0))?;
         self.observe_at(id, Some(row))?;
         Ok(id)
@@ -106,7 +106,7 @@ impl<P> Session<P> {
             RowScope::Volatile => {
                 (self.core.rel).observed(id.id(), worth_id::SchemaAspectId::new(1))?
             }
-            _ => self.core.home_row(id.id())?,
+            RowScope::Branch | RowScope::Home => self.core.home_row(id.id())?,
         };
         let row = row.ok_or(Error::NotFound(id.id()))?;
         Ok(DisclosedEntity::new(
@@ -133,7 +133,20 @@ impl<P> Session<P> {
         let view = self.core.rel.view(branch, self.principal())?;
         for entity in key.iter().filter_map(|value| match value {
             Value::Entity(entity) => Some(*entity),
-            _ => None,
+            Value::Bool(_)
+            | Value::Int(_)
+            | Value::UInt(_)
+            | Value::Float(_)
+            | Value::Decimal(_)
+            | Value::BigInt(_)
+            | Value::Text(_)
+            | Value::Bytes(_)
+            | Value::Date(_)
+            | Value::Timestamp(_)
+            | Value::Name(_)
+            | Value::Blob(_)
+            | Value::Secret(_)
+            | Value::Stamp(_) => None,
         }) {
             if !view.exists(entity)? {
                 return Err(Error::NotFound(entity));
@@ -150,7 +163,9 @@ impl<P> Session<P> {
     ) -> Result<(), Error> {
         match home.scope {
             RowScope::Volatile => self.core.observe_record(&space(home), key, fields),
-            _ => self.core.put_records(&space(home), &[(key, fields)], false),
+            RowScope::Branch | RowScope::Home => {
+                self.core.put_records(&space(home), &[(key, fields)], false)
+            }
         }
     }
 
@@ -160,8 +175,10 @@ impl<P> Session<P> {
         Ok((home.fields.iter().zip(home.decode(row)))
             .map(|(field, slot)| match field.shape().policy() {
                 FieldPolicy::Open => slot.map(DisclosedField::Value),
-                _ if sensitive => slot.map(DisclosedField::Value),
-                _ => Some(DisclosedField::Withheld),
+                FieldPolicy::Sensitive | FieldPolicy::Secret if sensitive => {
+                    slot.map(DisclosedField::Value)
+                }
+                FieldPolicy::Sensitive | FieldPolicy::Secret => Some(DisclosedField::Withheld),
             })
             .collect())
     }

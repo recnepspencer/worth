@@ -37,6 +37,7 @@ mod git;
 mod home;
 mod indexes;
 mod kernel;
+mod lifecycle;
 mod naming;
 mod pages;
 mod rows;
@@ -47,7 +48,7 @@ mod walks;
 
 pub use commit::{CommitStage, Tx, MAIN};
 pub use constraints::ForkGrantCeiling;
-pub use derived::{DerivedReads, DerivedReport, Unproduced};
+pub use derived::DerivedReport;
 pub use effects::{
     DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectPin, EffectRecord,
     EffectState, IdempotencyKey, Inbound, ReconcileOutcome,
@@ -58,11 +59,17 @@ pub use git::{
     MergeConflict, Movement, Resolutions, Sharing, Side,
 };
 pub use home::{
-    CommitNote, CommitOutcome, DriveReport, Fired, ForkPlan, ForkProtection, HolderCensus, Home,
-    HomeConfig, KeyedOutcome, KeyedRun, LiveChange, MemoRequest, MemoTag, MergeOptions,
-    MergePreview, OpenReport, Receipt, RecordWrites, Reproducibility, Subscription,
+    CommitNote, CommitOutcome, DriveReport, Fired, ForkPlan, ForkProtection, Home, HomeConfig,
+    KeyedOutcome, KeyedRun, LiveChange, MemoRequest, MemoTag, MergeOptions, MergePreview,
+    OpenReport, Receipt, RecordWrites, ReplayAs, Reproducibility, Subscription,
 };
 pub use indexes::Arena;
+pub use lifecycle::{
+    BranchPrecondition, CommitLifecycle, CommitStageSpec, ConflictSurface, EditConflict,
+    EntityLifecycle, EntityStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,
+    HomeStageSpec, NameStanding, PrincipalPolicy, ProtectionCheck, Publication, Restoration,
+    SourceRead, Writability,
+};
 pub use naming::{
     Birth, EntityName, GroupName, GroupPart, Lineage, LineageOp, MergePosture, NameHolder,
     NameInput, NameKind, NameSelection, NameSpec, NamingBatch, OfEntity, OfGroup, OfRelation,
@@ -71,9 +78,9 @@ pub use naming::{
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::RESERVED_CLUSTERS;
 pub use schema::{
-    AspectDecl, AspectMerge, ContinuityRule, DeleteRule, DerivedDecl, DerivedOutput, ExtractInput,
-    Extractor, IndexDecl, InvariantDecl, NamingScheme, Producer, RelationDecl, RowPredicate,
-    Schema, SchemaBuilder, UniqueDecl,
+    AspectDecl, AspectMerge, ContinuityRule, DeleteRule, DerivedDecl, DerivedOutput, DerivedReads,
+    ExtractInput, Extractor, IndexDecl, InvariantDecl, NamingScheme, Producer, RelationDecl,
+    RowPredicate, Schema, SchemaBuilder, UniqueDecl, Unproduced,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{

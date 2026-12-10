@@ -56,9 +56,10 @@ impl TzifRules {
             .collect::<Result<Vec<_>, _>>()?;
         let mut transitions = Vec::with_capacity(header.timecnt);
         for (time, &index) in times.chunks_exact(time_bytes).zip(indices) {
+            let malformed = |_| Denial::MalformedZone;
             let second = match time_bytes {
-                4 => i64::from(i32::from_be_bytes([time[0], time[1], time[2], time[3]])),
-                _ => i64::from_be_bytes(time.try_into().map_err(|_| Denial::MalformedZone)?),
+                4 => i64::from(i32::from_be_bytes(time.try_into().map_err(malformed)?)),
+                _ => i64::from_be_bytes(time.try_into().map_err(malformed)?),
             };
             let ascending = transitions.last().is_none_or(|&(last, _)| last < second);
             if !ascending || usize::from(index) >= offsets.len() {
@@ -82,11 +83,14 @@ impl TzifRules {
             return rule.offset_at(second);
         }
         // Before the first transition, time type 0 applies (RFC 8536 §3.2).
-        let index = match self.transitions.partition_point(|&(at, _)| at <= second) {
-            0 => 0,
-            passed => self.transitions[passed - 1].1,
-        };
-        self.offsets[index]
+        let passed = self.transitions.partition_point(|&(at, _)| at <= second);
+        let index = passed
+            .checked_sub(1)
+            .and_then(|last| self.transitions.get(last))
+            .map_or(0, |&(_, index)| index);
+        // `from_block` admits only indices below `offsets.len()`, and at least
+        // one time type, so the UTC fallback is never taken.
+        self.offsets.get(index).copied().unwrap_or(UtcOffset::UTC)
     }
 }
 
@@ -103,17 +107,20 @@ struct Header {
 impl Header {
     fn read(bytes: &[u8]) -> Result<Self, Denial> {
         let header = bytes.get(..HEADER_BYTES).ok_or(Denial::MalformedZone)?;
-        if &header[..4] != b"TZif" {
+        if !header.starts_with(b"TZif") {
             return Err(Denial::MalformedZone);
         }
-        let version = match header[4] {
-            0 => 0,
-            b'2'..=b'4' => header[4] - b'0',
-            _ => return Err(Denial::MalformedZone),
+        let version = match header.get(4).copied() {
+            Some(0) => 0,
+            Some(digit @ b'2'..=b'4') => digit - b'0',
+            Some(_) | None => return Err(Denial::MalformedZone),
         };
         let count = |index: usize| {
             let at = 20 + index * 4;
-            let raw = [header[at], header[at + 1], header[at + 2], header[at + 3]];
+            let raw = header
+                .get(at..at + 4)
+                .and_then(|raw| <[u8; 4]>::try_from(raw).ok())
+                .ok_or(Denial::MalformedZone)?;
             usize::try_from(u32::from_be_bytes(raw)).map_err(|_| Denial::MalformedZone)
         };
         let header = Self {

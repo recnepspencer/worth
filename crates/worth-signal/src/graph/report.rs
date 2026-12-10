@@ -3,8 +3,8 @@
 use worth_id::Stamp;
 
 use crate::graph::node::NodeId;
+use crate::graph::obligation::Command;
 use crate::kernel::ConeFuel;
-use crate::obligation::Command;
 
 /// The work one invalidation cost, each kind counted on its own: reverse
 /// index hits, nodes entering the dirty cone, dependent edges followed, and

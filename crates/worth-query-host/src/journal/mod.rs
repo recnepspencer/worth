@@ -13,10 +13,10 @@
 use worth_authz::{Ability, DisclosedField};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{DurabilityPolicy, Receipt, Tx};
-use worth_value::{Timestamp, Value};
+use worth_value::{InlineBytes, Timestamp, Value};
 
 use crate::diagnostics::{TransactionEvent, TransactionKind};
-use crate::home::{bytes, put_record_in, Core};
+use crate::home::{put_record_in, Core};
 use crate::Error;
 
 const SPACE: &str = "worth.host.commit";
@@ -94,11 +94,13 @@ pub(crate) fn note(
         return Ok(());
     }
     let fields = vec![
-        Value::UInt(KINDS.iter().position(|known| *known == kind).unwrap_or(0) as u64),
+        Value::UInt(worth_id::usize_to_u64(
+            KINDS.iter().position(|known| *known == kind).unwrap_or(0),
+        )),
         Value::Entity(actor),
         Value::Timestamp(core.now()?),
         Value::Text(summary.unwrap_or_default().to_owned()),
-        bytes(&tx.base_head().to_bytes()),
+        Value::Bytes(InlineBytes::from_array(&tx.base_head().to_bytes())),
     ];
     put_record_in(tx, SPACE, &key(branch, tx.commit_clock()), fields)
 }
@@ -159,8 +161,9 @@ pub(crate) fn read(
     };
     Ok(Some(CommitRecord {
         commit,
-        kind: KINDS
-            .get(*kind as usize)
+        kind: usize::try_from(*kind)
+            .ok()
+            .and_then(|kind| KINDS.get(kind))
             .copied()
             .unwrap_or(TransactionKind::Batch),
         parents: facts.parents,

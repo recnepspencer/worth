@@ -47,6 +47,20 @@ impl BaseDimension {
     pub(crate) fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|base| base.name() == name)
     }
+
+    /// The exponent vector of this base dimension alone, in `ALL` order.
+    const fn unit_exponents(self) -> [i8; 8] {
+        match self {
+            Self::Length => [1, 0, 0, 0, 0, 0, 0, 0],
+            Self::Mass => [0, 1, 0, 0, 0, 0, 0, 0],
+            Self::Time => [0, 0, 1, 0, 0, 0, 0, 0],
+            Self::Current => [0, 0, 0, 1, 0, 0, 0, 0],
+            Self::Temperature => [0, 0, 0, 0, 1, 0, 0, 0],
+            Self::Amount => [0, 0, 0, 0, 0, 1, 0, 0],
+            Self::LuminousIntensity => [0, 0, 0, 0, 0, 0, 1, 0],
+            Self::Angle => [0, 0, 0, 0, 0, 0, 0, 1],
+        }
+    }
 }
 
 /// A dimension exponent vector, indexed in [`BaseDimension`] order.
@@ -72,9 +86,9 @@ impl ExpressionDimension {
     }
 
     pub const fn base(base: BaseDimension) -> Self {
-        let mut exponents = [0; 8];
-        exponents[base as usize] = 1;
-        Self { exponents }
+        Self {
+            exponents: base.unit_exponents(),
+        }
     }
 
     pub const fn exponents(self) -> [i8; 8] {
@@ -82,7 +96,18 @@ impl ExpressionDimension {
     }
 
     pub fn exponent(self, base: BaseDimension) -> i8 {
-        self.exponents[base as usize]
+        let [length, mass, time, current, temperature, amount, luminous_intensity, angle] =
+            self.exponents;
+        match base {
+            BaseDimension::Length => length,
+            BaseDimension::Mass => mass,
+            BaseDimension::Time => time,
+            BaseDimension::Current => current,
+            BaseDimension::Temperature => temperature,
+            BaseDimension::Amount => amount,
+            BaseDimension::LuminousIntensity => luminous_intensity,
+            BaseDimension::Angle => angle,
+        }
     }
 
     pub fn is_dimensionless(self) -> bool {
@@ -113,8 +138,9 @@ impl ExpressionDimension {
 
     fn combine(self, other: Self, op: fn(i8, i8) -> Option<i8>) -> Option<Self> {
         let mut exponents = [0; 8];
-        for (index, exponent) in exponents.iter_mut().enumerate() {
-            *exponent = op(self.exponents[index], other.exponents[index])?;
+        let operands = self.exponents.into_iter().zip(other.exponents);
+        for (exponent, (left, right)) in exponents.iter_mut().zip(operands) {
+            *exponent = op(left, right)?;
         }
         Self::new(exponents)
     }

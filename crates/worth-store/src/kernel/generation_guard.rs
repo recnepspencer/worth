@@ -95,7 +95,12 @@ verus_loop_fn! {
     }
     decreases { writes@.len() - i, }
     step {
-        if ranges_overlap(range, writes[i]) {
+        // `i < len`; a missing writeback reads as overlapping.
+        let overlaps = match writes.get(i) {
+            Some(write) => ranges_overlap(range, *write),
+            None => true,
+        };
+        if overlaps {
             return false;
         }
         i += 1;
@@ -124,7 +129,11 @@ verus_loop_fn! {
     }
     decreases { seen@.len() - i, }
     step {
-        let entry = seen[i];
+        // `i < len`; a missing identity refuses reuse.
+        let entry = match seen.get(i) {
+            Some(entry) => *entry,
+            None => return false,
+        };
         if ranges_overlap(range, entry.range) && entry.generation >= next {
             return false;
         }

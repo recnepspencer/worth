@@ -109,7 +109,11 @@ impl IndexSet {
         }
         Ok(match *decl {
             IndexDecl::Text { field, .. } => fields.get(field).cloned().into_iter().collect(),
-            _ => fields.to_vec(),
+            IndexDecl::Ordered { .. }
+            | IndexDecl::Spatial { .. }
+            | IndexDecl::Arena { .. }
+            | IndexDecl::Interval { .. }
+            | IndexDecl::Multikey { .. } => fields.to_vec(),
         })
     }
 

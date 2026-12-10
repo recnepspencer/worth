@@ -192,10 +192,11 @@ dag_loop_fn! {
             position <= i < frontier@.len() ==> !older(frontier@[i], entry),
     }
     init { let mut position = frontier.len(); }
-    while (position > 0
-        && (frontier[position - 1].generation > entry.generation
-            || (frontier[position - 1].generation == entry.generation
-                && frontier[position - 1].commit >= entry.commit)))
+    while (position > 0 && match frontier.get(position - 1) {
+        Some(last) => last.generation > entry.generation
+            || (last.generation == entry.generation && last.commit >= entry.commit),
+        None => false,
+    })
     invariant {
         position <= frontier@.len(),
         forall|i: int| #![trigger frontier@[i]]
@@ -242,18 +243,22 @@ dag_fn! {
     body {
         let position = older_than(&frontier, entry);
         let mut after = frontier;
-        if position < after.len()
-            && after[position].generation == entry.generation
-            && after[position].commit == entry.commit
-        {
-            let listed = after[position];
+        let listed_entry = match after.get(position) {
+            Some(&listed) if listed.generation == entry.generation && listed.commit == entry.commit => {
+                Some(listed)
+            }
+            Some(_) | None => None,
+        };
+        if let Some(listed) = listed_entry {
             let joined = FrontierCommit {
                 from_target: listed.from_target || entry.from_target,
                 from_source: listed.from_source || entry.from_source,
                 below_common: listed.below_common || entry.below_common,
                 ..listed
             };
-            after[position] = joined;
+            if let Some(slot) = after.get_mut(position) {
+                *slot = joined;
+            }
             verified! { lemma_marks_join(frontier@, entry, position as int, joined, after@); }
         } else {
             after.insert(position, entry);
@@ -287,7 +292,10 @@ dag_loop_fn! {
         open ==> frontier@.len() > 0,
     }
     init { let mut index = frontier.len(); }
-    while (index > 0 && frontier[index - 1].below_common)
+    while (index > 0 && match frontier.get(index - 1) {
+        Some(last) => last.below_common,
+        None => false,
+    })
     invariant {
         index <= frontier@.len(),
         forall|i: int| #![trigger frontier@[i]]

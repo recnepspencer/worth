@@ -1,11 +1,15 @@
 //! Call resolution: reserved intrinsics, closed builtins, and installed
 //! functions by exact signature.
 
-use crate::error::{Detail, ExpressionResult};
-use crate::functions::Builtin;
+use std::sync::Arc;
+
+use crate::builtins::Builtin;
+use crate::error::{Detail, Error, ExpressionResult, Resource};
+use crate::functions::InstalledExpressionFunction;
 use crate::program::Op;
 use crate::syntax::{NodeId, QualifiedName, TypeArgument};
 use crate::types::{rounding_type, ExpressionType};
+use crate::width::usize_to_u64;
 
 use super::Checker;
 
@@ -58,10 +62,10 @@ impl Checker<'_> {
             .collect::<ExpressionResult<Vec<_>>>()?;
         let types: Vec<ExpressionType> = children
             .iter()
-            .map(|child| self.ty(*child).clone())
-            .collect();
+            .map(|child| self.ty(*child).cloned())
+            .collect::<ExpressionResult<_>>()?;
         let Some((builtin, ty)) = builtin_signature(name, &types) else {
-            let detail = if super::super::functions::is_reserved_callable(name) {
+            let detail = if crate::builtins::is_reserved_callable(name) {
                 Detail::FunctionContractMismatch {
                     function: name.to_string(),
                     reason: "no builtin signature matches the argument types",
@@ -91,35 +95,34 @@ impl Checker<'_> {
         if overloads == 0 {
             return Err(self.deny(id, Detail::UnknownBinding(name)));
         }
-        self.meter.charge(overloads as u64)?;
-        let candidates: Vec<usize> = catalog
+        self.meter.charge(usize_to_u64(overloads))?;
+        let candidates: Vec<(usize, &Arc<InstalledExpressionFunction>)> = catalog
             .overloads(&name)
-            .filter(|index| catalog.function(*index).parameters().len() == arguments.len())
+            .filter(|(_, candidate)| candidate.parameters().len() == arguments.len())
             .collect();
         // The agreement scan below and the signature match each visit every
         // candidate parameter once.
-        let scan = (candidates.len() as u64).saturating_mul(arguments.len() as u64);
+        let scan = usize_to_u64(candidates.len()).saturating_mul(usize_to_u64(arguments.len()));
         self.meter.charge(scan.saturating_mul(2))?;
         // An argument checks against its parameter type only where every
         // same-arity overload declares that type, so the denial family for a
         // mismatch depends on the declared signatures, not on their count.
+        let agreed = agreed_parameter_types(&candidates, arguments.len());
         let mut children = Vec::with_capacity(arguments.len());
-        for (position, argument) in arguments.iter().enumerate() {
-            let mut declared = candidates
-                .iter()
-                .map(|index| &catalog.function(*index).parameters()[position].1);
-            let first = declared.next();
-            let expected = first.filter(|first| declared.all(|ty| ty == *first));
+        for (argument, expected) in arguments.iter().zip(agreed) {
             children.push(self.check(*argument, expected)?);
         }
-        let matched = candidates.into_iter().find(|index| {
-            let parameters = catalog.function(*index).parameters();
-            children
+        let child_types = children
+            .iter()
+            .map(|child| self.ty(*child))
+            .collect::<ExpressionResult<Vec<_>>>()?;
+        let matched = candidates.into_iter().find(|(_, candidate)| {
+            child_types
                 .iter()
-                .zip(parameters)
-                .all(|(child, (_, ty))| self.ty(*child) == ty)
+                .zip(candidate.parameters())
+                .all(|(child, (_, ty))| *child == ty)
         });
-        let Some(index) = matched else {
+        let Some((index, callee)) = matched else {
             return Err(self.deny(
                 id,
                 Detail::FunctionContractMismatch {
@@ -128,10 +131,33 @@ impl Checker<'_> {
                 },
             ));
         };
-        self.functions.insert(index);
-        let ty = catalog.function(index).result().clone();
-        self.emit(id, Op::Call(index as u32), ty, children)
+        // Program call nodes address the catalog with 32-bit indices.
+        let call = u32::try_from(index)
+            .map_err(|_| Error::resource(Resource::CatalogEntries, u64::from(u32::MAX)))?;
+        self.functions.insert(index, callee);
+        self.emit(id, Op::Call(call), callee.result().clone(), children)
     }
+}
+
+/// Per argument position, the parameter type every candidate declares there,
+/// or `None` where candidates disagree or there are none.
+fn agreed_parameter_types<'f>(
+    candidates: &[(usize, &'f Arc<InstalledExpressionFunction>)],
+    arity: usize,
+) -> Vec<Option<&'f ExpressionType>> {
+    let Some(((_, first), rest)) = candidates.split_first() else {
+        return vec![None; arity];
+    };
+    let mut agreed: Vec<Option<&ExpressionType>> =
+        first.parameters().iter().map(|(_, ty)| Some(ty)).collect();
+    for (_, candidate) in rest {
+        for (slot, (_, ty)) in agreed.iter_mut().zip(candidate.parameters()) {
+            if slot.is_some_and(|agreed| agreed != ty) {
+                *slot = None;
+            }
+        }
+    }
+    agreed
 }
 
 /// The closed numeric, option, string, and collection builtin signatures.
@@ -144,9 +170,12 @@ fn builtin_signature(name: &str, types: &[ExpressionType]) -> Option<(Builtin, E
             T::Integer(_) | T::Float32 | T::Float64 | T::Decimal | T::Quantity(_)
         )
     };
-    let signed = |ty: &T| match ty {
-        T::Integer(integer) => integer.is_signed(),
-        other => summable(other),
+    let signed = |ty: &T| {
+        if let T::Integer(integer) = ty {
+            integer.is_signed()
+        } else {
+            summable(ty)
+        }
     };
     let rounding = rounding_type();
     Some(match (name, types) {

@@ -70,13 +70,17 @@ fn envelopes() -> &'static [SecretEnvelope] {
 
 fn text(rng: &mut Rng) -> String {
     (0..rng.range(1, 4))
-        .map(|_| *rng.pick(&WORDS))
+        .map(|_| *rng.pick(&WORDS).expect("a pick from a non-empty pool"))
         .collect::<Vec<_>>()
         .join(" ")
 }
 
 fn values(rng: &mut Rng) -> (Vec<Value>, [Option<i64>; 4]) {
-    let secret = Value::Secret(rng.pick(envelopes()).clone());
+    let secret = Value::Secret(
+        rng.pick(envelopes())
+            .expect("a pick from a non-empty pool")
+            .clone(),
+    );
     let fields = vec![
         Value::Text(text(rng)),
         Value::Int(rng.range(0, 30) as i64),

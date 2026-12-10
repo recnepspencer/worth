@@ -113,10 +113,15 @@ impl HomeLayout {
     /// declaration order of the key.
     pub(crate) fn key_bytes(&self, key: &[Value]) -> Result<Vec<u8>, Error> {
         let fields = self.key.unwrap_or_default();
-        let kinds = fields
-            .iter()
-            .map(|at| self.fields[usize::from(*at)].shape().kind());
-        if key.len() != fields.len() || !kinds.zip(key).all(|(kind, value)| holds(kind, value)) {
+        let kinds = (fields.iter()).map(|at| {
+            self.fields
+                .get(usize::from(*at))
+                .map(|field| field.shape().kind())
+        });
+        let typed = kinds
+            .zip(key)
+            .all(|(kind, value)| kind.is_some_and(|kind| holds(kind, value)));
+        if key.len() != fields.len() || !typed {
             return Err(Error::unsupported(
                 self.name,
                 "a record is looked up by one value of each declared key field",
@@ -125,7 +130,9 @@ impl HomeLayout {
         let mut bytes = Vec::new();
         for value in key {
             let column = encode_column(value)?;
-            bytes.extend((column.as_bytes().len() as u32).to_le_bytes());
+            let length = u32::try_from(column.as_bytes().len())
+                .map_err(|_| Error::unsupported(self.name, "a record key value is under 4 GiB"))?;
+            bytes.extend(length.to_le_bytes());
             bytes.extend(column.as_bytes());
         }
         Ok(bytes)

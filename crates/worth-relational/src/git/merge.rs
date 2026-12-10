@@ -166,7 +166,10 @@ pub(crate) fn merge_rows(
             .collect();
         // A field-wise merge may differ by base under one normalized
         // outcome, so the bases must then agree on the written row itself.
-        let same = decided.iter().all(Result::is_err) || decided.windows(2).all(|w| w[0] == w[1]);
+        let same = decided.iter().all(Result::is_err)
+            || decided
+                .windows(2)
+                .all(|pair| matches!(pair, [first, second] if first == second));
         let resolved = if check_all_bases_agree(&outcomes) && same {
             decided.swap_remove(0)
         } else {

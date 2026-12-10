@@ -18,7 +18,7 @@ impl BigInt {
         let mut magnitude = value.unsigned_abs();
         let mut limbs = Vec::new();
         while magnitude != 0 {
-            limbs.push(magnitude as u32);
+            limbs.push(low_limb(magnitude.to_le_bytes()));
             magnitude >>= 32;
         }
         Self {
@@ -102,7 +102,9 @@ impl fmt::Display for BigInt {
             let mut remainder = 0_u64;
             for limb in limbs.iter_mut().rev() {
                 let value = (remainder << 32) | u64::from(*limb);
-                *limb = (value / 1_000_000_000) as u32;
+                // `remainder < 10^9`, so the quotient is below 2^32 and
+                // its low limb is all of it.
+                *limb = low_limb((value / 1_000_000_000).to_le_bytes());
                 remainder = value % 1_000_000_000;
             }
             chunks.push(remainder);
@@ -119,4 +121,14 @@ impl fmt::Display for BigInt {
         }
         chunks.try_for_each(|chunk| write!(f, "{chunk:09}"))
     }
+}
+
+/// The low 32 bits of a little-endian integer, the same bits a truncating
+/// cast keeps.
+fn low_limb<const N: usize>(le_bytes: [u8; N]) -> u32 {
+    let mut limb = [0_u8; 4];
+    for (slot, byte) in limb.iter_mut().zip(le_bytes) {
+        *slot = byte;
+    }
+    u32::from_le_bytes(limb)
 }

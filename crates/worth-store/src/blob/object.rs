@@ -12,16 +12,13 @@ pub(crate) struct ObjectRecord {
 }
 
 impl ObjectRecord {
-    pub(crate) fn encode(&self) -> Vec<u8> {
+    pub(crate) fn encode(&self) -> Result<Vec<u8>, Error> {
         let mut writer = LeWriter::with_capacity(24 + 32 * self.chunks.len());
-        writer
-            .bytes(MAGIC)
-            .u64(self.len)
-            .u32(self.chunks.len() as u32);
+        writer.bytes(MAGIC).u64(self.len).count(self.chunks.len())?;
         for chunk in &self.chunks {
             writer.bytes(chunk);
         }
-        writer.finish_with_crc()
+        Ok(writer.finish_with_crc())
     }
 
     pub(crate) fn decode(name: &str, bytes: &[u8]) -> Result<Self, Error> {

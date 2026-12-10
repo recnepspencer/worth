@@ -76,7 +76,7 @@ impl EntityLayout {
         let policies: Vec<FieldPolicy> = (fields.iter())
             .map(|f| match f.shape().policy() {
                 FieldPolicy::Secret => FieldPolicy::Open,
-                policy => policy,
+                policy @ (FieldPolicy::Open | FieldPolicy::Sensitive) => policy,
             })
             .collect();
         let mut aspects = vec![AspectDecl::fields(row, table, &policies)];
@@ -209,7 +209,10 @@ impl EntityLayout {
             .collect();
         let mut writes = vec![(self.row, Some(row))];
         for (field, aspect) in &self.sides {
-            writes.push((*aspect, slots[*field].clone().map(|value| vec![value])));
+            // `slots` holds one slot per declared field (checked above), and
+            // every side aspect's field is declared.
+            let slot = slots.get(*field).cloned().flatten();
+            writes.push((*aspect, slot.map(|value| vec![value])));
         }
         for key in &self.uniques {
             writes.push((

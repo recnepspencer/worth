@@ -145,7 +145,11 @@ impl<P> JobContext<'_, P> {
         let core = &self.job.core;
         core.admit()?;
         let id = core.rel.store().blobs().put(state)?;
-        let blob = BlobRef::new(id.to_bytes(), id.to_bytes(), state.len() as u64);
+        let blob = BlobRef::new(
+            id.to_bytes(),
+            id.to_bytes(),
+            worth_id::usize_to_u64(state.len()),
+        );
         let record = vec![Value::Blob(blob)];
         core.put_records(CHECKPOINTS, &[(&self.job.key, Some(record))], false)?;
         Ok(blob)

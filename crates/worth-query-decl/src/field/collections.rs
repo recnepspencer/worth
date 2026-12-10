@@ -7,7 +7,6 @@ use std::fmt;
 use worth_value::{OrderedKey, TypeFingerprint, Value, WorthBinaryValue};
 
 use super::{decode_atomic, encode_atomic, FieldShape, FieldType};
-use crate::handles::FieldRef;
 use crate::Error;
 
 /// A collection field whose elements a multikey (`each`) index posts one
@@ -51,11 +50,6 @@ impl ElementKeys {
             identity: T::IDENTITY,
             keys: T::element_keys,
         }
-    }
-
-    /// The element keys of the collection field `field`.
-    pub const fn of_field<R, T: MultikeyField>(_field: FieldRef<R, T>) -> Self {
-        Self::of::<T>()
     }
 
     pub const fn identity(&self) -> TypeFingerprint {

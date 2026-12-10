@@ -69,7 +69,11 @@ pub(crate) fn claim(
                 lease_until: until,
                 ..
             } => holder != incarnation || until <= now,
-            _ => false,
+            EffectState::Accepted
+            | EffectState::Completed
+            | EffectState::Uncertain
+            | EffectState::Failed
+            | EffectState::Cancelled => false,
         };
     if !claimable {
         return Err(Error::EffectState { effect: record.id });
@@ -104,7 +108,11 @@ pub(crate) fn settle(
             ..
         } => incarnation == claim.incarnation && generation == claim.claim,
         EffectState::Accepted => record.claims == claim.claim,
-        _ => false,
+        EffectState::Pending
+        | EffectState::Completed
+        | EffectState::Uncertain
+        | EffectState::Failed
+        | EffectState::Cancelled => false,
     };
     if !current || claim.incarnation != live {
         return Err(Error::StaleClaim { effect: record.id });
@@ -125,7 +133,10 @@ pub(crate) fn reconcile(
             record.state = outcome.state();
             Ok(record)
         }
-        _ => Err(Error::EffectState { effect: record.id }),
+        EffectState::Pending
+        | EffectState::Completed
+        | EffectState::Failed
+        | EffectState::Cancelled => Err(Error::EffectState { effect: record.id }),
     }
 }
 
@@ -137,7 +148,11 @@ pub(crate) fn cancel(mut record: EffectRecord) -> Result<EffectRecord, Error> {
             Ok(record)
         }
         EffectState::Cancelled => Ok(record),
-        _ => Err(Error::EffectAlreadySent { effect: record.id }),
+        EffectState::InFlight { .. }
+        | EffectState::Accepted
+        | EffectState::Completed
+        | EffectState::Uncertain
+        | EffectState::Failed => Err(Error::EffectAlreadySent { effect: record.id }),
     }
 }
 

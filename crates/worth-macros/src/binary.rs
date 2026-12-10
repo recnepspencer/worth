@@ -140,10 +140,8 @@ fn shape(fields: &Fields) -> Result<Shape> {
     }
     let width = quote! {{
         let mut width: usize = 0;
-        #(width = match width.checked_add(#widths) {
-            ::core::option::Option::Some(sum) => sum,
-            ::core::option::Option::None => ::core::panic!("a WorthBinaryValue's minimum width overflows usize"),
-        };)*
+        // A sum past `usize` saturates, which the column bound then refuses.
+        #(width = width.saturating_add(#widths);)*
         width
     }};
     let reads = names.iter().map(|_| quote!(input.read()?));
@@ -212,7 +210,10 @@ fn enum_codec(input: &DeriveInput, data: &syn::DataEnum) -> Result<Codec> {
         let tag = explicit_tag(variant, repr)?;
         let (name, literal) = (persisted(&variant.ident), Literal::u16_unsuffixed(tag));
         let tag_lit = if repr == 8 {
-            Literal::u8_suffixed(tag as u8)
+            let narrow = u8::try_from(tag).map_err(|_| {
+                Error::new(variant.ident.span(), "the tag does not fit #[repr(u8)]")
+            })?;
+            Literal::u8_suffixed(narrow)
         } else {
             Literal::u16_suffixed(tag)
         };

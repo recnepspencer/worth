@@ -14,7 +14,7 @@ use worth_query_decl::{EntityRef, KeyChange, RowScope, WorthAspect, WorthEntity}
 use worth_value::Value;
 
 use super::Write;
-use crate::schema::HomeLayout;
+use crate::schema::{digest_u64, HomeLayout};
 use crate::Error;
 
 impl<P> Write<'_, P> {
@@ -62,9 +62,9 @@ impl<P> Write<'_, P> {
             .update(&self.tx.base_head().to_bytes())
             .update(&self.view.audience().principal().to_le_bytes())
             .update(&self.core.now()?.unix_micros().to_le_bytes())
-            .update(&(self.log.homes.len() as u64).to_le_bytes())
+            .update(&worth_id::usize_to_u64(self.log.homes.len()).to_le_bytes())
             .finalize();
-        let slot = u64::from_le_bytes(digest.as_bytes()[..8].try_into().expect("eight bytes"));
+        let slot = digest_u64(&digest);
         let id = EntityId::new(home.table, slot >> 1, 0);
         if self.tx.record(id)?.is_some() {
             return Err(Error::unsupported(
@@ -133,7 +133,21 @@ impl<P> Write<'_, P> {
                     Value::Entity(target) if lowered.is_home_entity(target.table()) => {
                         Some(*target)
                     }
-                    _ => None,
+                    Value::Entity(_)
+                    | Value::Bool(_)
+                    | Value::Int(_)
+                    | Value::UInt(_)
+                    | Value::Float(_)
+                    | Value::Decimal(_)
+                    | Value::BigInt(_)
+                    | Value::Text(_)
+                    | Value::Bytes(_)
+                    | Value::Date(_)
+                    | Value::Timestamp(_)
+                    | Value::Name(_)
+                    | Value::Blob(_)
+                    | Value::Secret(_)
+                    | Value::Stamp(_) => None,
                 })
                 .collect()
         };

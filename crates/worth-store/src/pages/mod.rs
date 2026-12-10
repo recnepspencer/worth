@@ -51,10 +51,10 @@ impl PageRef {
     }
 
     pub fn from_bytes(bytes: [u8; 16]) -> Self {
-        let (slot, generation) = bytes.split_at(8);
+        let [s0, s1, s2, s3, s4, s5, s6, s7, g0, g1, g2, g3, g4, g5, g6, g7] = bytes;
         Self {
-            slot: u64::from_le_bytes(slot.try_into().expect("eight bytes")),
-            generation: u64::from_le_bytes(generation.try_into().expect("eight bytes")),
+            slot: u64::from_le_bytes([s0, s1, s2, s3, s4, s5, s6, s7]),
+            generation: u64::from_le_bytes([g0, g1, g2, g3, g4, g5, g6, g7]),
         }
     }
 }

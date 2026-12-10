@@ -15,8 +15,9 @@ use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore};
 
 use crate::graph::memo::RecipeId;
+use crate::graph::narrow::low_u32;
+use crate::graph::obligation::AsyncPolicy;
 use crate::graph::reads::{Pending, Reads};
-use crate::obligation::AsyncPolicy;
 use crate::time::Temporal;
 
 /// A node of a [`Graph`](crate::Graph): an input or a derived value.
@@ -33,13 +34,13 @@ pub struct NodeId {
 impl NodeId {
     pub(crate) fn new(index: usize, generation: u32) -> Self {
         Self {
-            index: index as u32,
+            index: low_u32(index),
             generation,
         }
     }
 
     pub(crate) fn index(self) -> usize {
-        self.index as usize
+        worth_id::u32_to_usize(self.index)
     }
 
     pub(crate) fn generation(self) -> u32 {

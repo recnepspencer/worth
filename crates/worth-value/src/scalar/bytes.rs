@@ -10,7 +10,7 @@ pub struct InlineBytes(Vec<u8>);
 
 impl InlineBytes {
     /// One tag byte and four length bytes share the `u32` frame.
-    pub const MAXIMUM_LENGTH: usize = u32::MAX as usize - 5;
+    pub const MAXIMUM_LENGTH: usize = 0xFFFF_FFFF - 5;
 
     /// Moves the caller's allocation after checking its length.
     pub fn try_new(bytes: Vec<u8>) -> Result<Self, Error> {

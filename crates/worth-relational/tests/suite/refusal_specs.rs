@@ -1,0 +1,198 @@
+//! Every relational refusal maps to one stable spec row: a distinct code,
+//! an HTTP error status, a fix hint, and an S8 posture that marks every
+//! variant able to reveal what a principal may not observe.
+
+use std::collections::BTreeSet;
+
+use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
+use worth_relational::{ConflictReason, Error, GraphLaw, HolderCensus, NameHolder, RelationEdge};
+use worth_value::PersistentNameId;
+
+fn entity() -> EntityId {
+    EntityId::new(TableId::new(1), 2, 0)
+}
+
+fn name() -> PersistentNameId {
+    PersistentNameId::from_bytes([7; 32])
+}
+
+/// Pairs one sample of every variant with the arm it must take. The arms
+/// form an exhaustive match, so a new variant does not compile here until
+/// it has a sample.
+macro_rules! every_variant {
+    ($($pattern:pat => $sample:expr,)*) => {
+        fn every_variant() -> Vec<(&'static str, Error)> {
+            vec![$((stringify!($pattern), $sample)),*]
+        }
+
+        fn arm(error: &Error) -> &'static str {
+            match error {
+                $($pattern => stringify!($pattern),)*
+            }
+        }
+    };
+}
+
+every_variant! {
+    Error::Id(_) => Error::Id(worth_id::Error::CounterExhausted),
+    Error::Value(_) => Error::Value(worth_value::Error::InvalidUtf8),
+    Error::Ptree(_) => Error::Ptree(worth_ptree::Error::InvertedBox),
+    Error::Exec(_) => Error::Exec(worth_exec::Error::Cancelled),
+    Error::Merge(_) => Error::Merge(worth_merge::Error::SameCommit),
+    Error::Signal(_) => Error::Signal(worth_signal::Error::UnknownSubscriber { subscriber: 1 }),
+    Error::Authz(_) => Error::Authz(worth_authz::Error::SecretFieldNotIndexable),
+    Error::Store(_) => Error::Store(worth_store::Error::WriterLocked),
+    Error::UnknownBranch(_) => Error::UnknownBranch(BranchId::new(9)),
+    Error::UnknownCommit(_) => Error::UnknownCommit(CommitId::from_bytes([3; 32])),
+    Error::UnknownTable(_) => Error::UnknownTable(TableId::new(9)),
+    Error::UnknownAspect(_) => Error::UnknownAspect(SchemaAspectId::new(9)),
+    Error::UnknownRelation(_) => Error::UnknownRelation(9),
+    Error::UnknownEntity(_) => Error::UnknownEntity(entity()),
+    Error::UnknownAction(_) => Error::UnknownAction(9),
+    Error::UnknownEffect(_) => Error::UnknownEffect(9),
+    Error::WrongTable { .. } => Error::WrongTable { expected: TableId::new(1), found: TableId::new(2) },
+    Error::Shape { .. } => Error::Shape { aspect: SchemaAspectId::new(1), expected: 2, found: 3 },
+    Error::ReservedCluster(_) => Error::ReservedCluster(u64::MAX),
+    Error::Schema(_) => Error::Schema("a naming scheme is declared twice"),
+    Error::Law { .. } => Error::Law { law: GraphLaw::Acyclicity, entity: entity() },
+    Error::OneOf { .. } => Error::OneOf { entity: entity() },
+    Error::Invariant { .. } => Error::Invariant { name: "positive", entity: entity() },
+    Error::StillReferencedByBranches { .. } => Error::StillReferencedByBranches { record: entity(), branches: 2 },
+    Error::Conflict(ConflictReason::ReadSetChanged) => Error::Conflict(ConflictReason::ReadSetChanged),
+    Error::Conflict(ConflictReason::WriteWrite) => Error::Conflict(ConflictReason::WriteWrite),
+    Error::Conflict(ConflictReason::Rewound) => Error::Conflict(ConflictReason::Rewound),
+    Error::Conflict(ConflictReason::BranchGone) => Error::Conflict(ConflictReason::BranchGone),
+    Error::HeadMoved { .. } => Error::HeadMoved { branch: BranchId::new(1) },
+    Error::TagMoved => Error::TagMoved,
+    Error::NothingToUndo => Error::NothingToUndo,
+    Error::NothingToRedo => Error::NothingToRedo,
+    Error::EffectAlreadySent { .. } => Error::EffectAlreadySent { effect: 1 },
+    Error::StaleClaim { .. } => Error::StaleClaim { effect: 1 },
+    Error::EffectState { .. } => Error::EffectState { effect: 1 },
+    Error::ForeignView => Error::ForeignView,
+    Error::EffectPinMismatch { .. } => Error::EffectPinMismatch { effect: 1 },
+    Error::GestureActive(_) => Error::GestureActive(BranchId::new(2)),
+    Error::NotAGesture(_) => Error::NotAGesture(BranchId::new(2)),
+    Error::MainBranch => Error::MainBranch,
+    Error::MergeConflicts { .. } => Error::MergeConflicts { conflicts: 2 },
+    Error::MergePlanChanged => Error::MergePlanChanged,
+    Error::Stage { .. } => Error::Stage { stage: 1, cause: Box::new(Error::OneOf { entity: entity() }) },
+    Error::Naming(_) => Error::Naming("a merge needs a name"),
+    Error::DuplicateBirth { .. } => Error::DuplicateBirth {
+        identity: name(),
+        first: Box::new(NameHolder::Entity(entity())),
+        second: Box::new(NameHolder::Relation(RelationEdge::new(4, entity(), entity()))),
+    },
+    Error::LineagePostureMismatch { .. } => Error::LineagePostureMismatch { identity: name() },
+    Error::InvalidMergeKeeper { .. } => Error::InvalidMergeKeeper { keeper: name() },
+    Error::UnknownName(_) => Error::UnknownName(name()),
+    Error::DanglingReference { .. } => Error::DanglingReference { entity: entity(), what: "a half edge" },
+    Error::Corrupt(_) => Error::Corrupt("tag row"),
+    Error::Producer(_) => Error::Producer("division by zero".into()),
+    Error::ExpectationFailed { .. } => Error::ExpectationFailed { entity: entity() },
+    Error::EffectPosture { .. } => Error::EffectPosture { branch: BranchId::new(2) },
+    Error::HomeClosed => Error::HomeClosed,
+    Error::HoldersRemain(_) => Error::HoldersRemain(HolderCensus { sessions: 1, ..HolderCensus::default() }),
+    Error::Poisoned => Error::Poisoned,
+}
+
+#[test]
+fn every_sample_takes_its_own_arm() {
+    for (pattern, error) in every_variant() {
+        assert_eq!(arm(&error), pattern);
+    }
+}
+
+#[test]
+fn spec_codes_are_distinct_screaming_snake_identifiers() {
+    let samples = every_variant();
+    let codes: BTreeSet<&str> = samples.iter().map(|(_, error)| error.spec().code).collect();
+    assert_eq!(codes.len(), samples.len(), "two variants share a code");
+    for code in codes {
+        assert!(
+            code.starts_with("REL_") || code.starts_with("STORE_"),
+            "{code}"
+        );
+        assert!(
+            code.bytes().all(|b| b.is_ascii_uppercase() || b == b'_'),
+            "{code}"
+        );
+    }
+}
+
+#[test]
+fn spec_rows_carry_an_http_error_status_and_a_fix_hint() {
+    for (pattern, error) in every_variant() {
+        let spec = error.spec();
+        assert!((400..=599).contains(&spec.http_status), "{pattern}");
+        assert!(spec.fix_hint.ends_with('.'), "{pattern}: {}", spec.fix_hint);
+    }
+}
+
+#[test]
+fn variants_that_can_reveal_withheld_state_are_marked_s8_unsafe() {
+    let unsafe_codes: BTreeSet<&str> = every_variant()
+        .iter()
+        .filter(|(_, error)| !error.spec().s8_oracle_safe)
+        .map(|(_, error)| error.spec().code)
+        .collect();
+    for code in [
+        "REL_UNKNOWN_ENTITY",
+        "REL_LAW",
+        "REL_DUPLICATE_BIRTH",
+        "REL_DANGLING_REFERENCE",
+        "REL_STILL_REFERENCED",
+        "REL_MERGE_CONFLICTS",
+        "REL_AUTHZ",
+    ] {
+        assert!(unsafe_codes.contains(code), "{code} must be S8-unsafe");
+    }
+}
+
+#[test]
+fn a_wrapped_storage_refusal_keeps_the_store_spec() {
+    let store = worth_store::Error::Corrupt {
+        name: "wal".into(),
+        offset: 0,
+        reason: "crc",
+    };
+    assert_eq!(Error::Store(store.clone()).spec(), store.spec());
+    assert!(
+        Error::Store(worth_store::Error::WriterLocked)
+            .spec()
+            .retryable
+    );
+}
+
+#[test]
+fn a_refused_stage_keeps_its_cause_posture_under_its_own_code() {
+    let cause = Error::Law {
+        law: GraphLaw::Uniqueness,
+        entity: entity(),
+    };
+    let staged = Error::Stage {
+        stage: 3,
+        cause: Box::new(cause.clone()),
+    }
+    .spec();
+    assert_eq!(staged.code, "REL_STAGE");
+    assert_eq!(staged.s8_oracle_safe, cause.spec().s8_oracle_safe);
+    assert_eq!(staged.http_status, cause.spec().http_status);
+}
+
+#[test]
+fn refusal_messages_describe_problems_without_rust_identifiers() {
+    for (pattern, error) in every_variant() {
+        let message = error.to_string();
+        assert!(!message.contains("::"), "{pattern}: {message}");
+        for identifier in [
+            "SchemaBuilder",
+            "Home",
+            "HolderCensus",
+            "NameHolder",
+            "PersistentNameId",
+        ] {
+            assert!(!message.contains(identifier), "{pattern}: {message}");
+        }
+    }
+}

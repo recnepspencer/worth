@@ -93,8 +93,9 @@ pub(crate) fn disclosed_cell(
 ) -> Result<(SchemaAspectId, usize), Error> {
     let (aspect, position) = core.lowered.field_cell(name, field)?;
     match view.optional(entity, aspect, position)? {
+        // `field_cell` above found the field, so its name is always found.
         DisclosedOptional::Withheld => Err(Error::Withheld {
-            field: core.lowered.layout(name)?.fields[field].name(),
+            field: (core.lowered.layout(name)?.fields.get(field)).map_or("", FieldDecl::name),
         }),
         DisclosedOptional::Present(_) | DisclosedOptional::Absent => Ok((aspect, position)),
     }
@@ -146,8 +147,10 @@ impl<E> DisclosedEntity<E> {
 }
 
 impl<E: WorthEntity> DisclosedEntity<E> {
-    pub fn id(&self) -> EntityRef<E> {
-        EntityRef::new(self.entity).expect("rows are only disclosed from their entity's table")
+    /// The row's typed reference; refused when the row was disclosed from
+    /// another table than `E`'s.
+    pub fn id(&self) -> Result<EntityRef<E>, Error> {
+        Ok(EntityRef::new(self.entity)?)
     }
 }
 
@@ -175,9 +178,11 @@ impl<E: WorthRow> DisclosedEntity<E> {
                 None => None,
                 Some(DisclosedField::Value(value)) => Some(value.clone()),
                 Some(DisclosedField::Revealable(envelope)) => Some(Value::Secret(envelope.clone())),
+                // The slots are laid out from `E::FIELDS`, so the name is
+                // always found.
                 Some(DisclosedField::Withheld | DisclosedField::Redacted(_)) => {
                     return Err(Error::Withheld {
-                        field: E::FIELDS[index].name(),
+                        field: E::FIELDS.get(index).map_or("", FieldDecl::name),
                     })
                 }
             });

@@ -166,7 +166,10 @@ fn obligation_lifecycle_trace_matches_the_committed_model_trace() {
             Step::Clock => {}
         }
         // A refused completion leaves the record as it was, as in the model.
-        let _ = fetch.commit(batch);
+        let before = fetch.phase();
+        if fetch.commit(batch).is_err() {
+            assert_eq!(fetch.phase(), before, "a refused commit changed the record");
+        }
         states.push(obligation_state(name, arg, ok, &fetch));
     }
     assert_eq!(fetch.phase(), Phase::Ready);

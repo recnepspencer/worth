@@ -124,7 +124,11 @@ pub(super) fn share(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
     let sharing = if sim.rng.chance(1, 3) {
         Sharing::Private
     } else {
-        Sharing::Shared(*sim.rng.pick(&protections))
+        Sharing::Shared(
+            *sim.rng
+                .pick(&protections)
+                .expect("a pick from a non-empty pool"),
+        )
     };
     trace.op(step, format_args!("set_sharing {branch:?} {sharing:?}"));
     let mut after = sim.model.clone();

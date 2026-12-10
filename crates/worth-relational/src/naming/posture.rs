@@ -6,8 +6,7 @@
 use worth_value::PersistentNameId;
 
 use super::name::NameHolder;
-use crate::constraints::{locate, out_key};
-use crate::rows::Draft;
+use crate::rows::{locate, out_key, Draft};
 use crate::Error;
 
 /// Whether a split keeps the parent's identity on one part.

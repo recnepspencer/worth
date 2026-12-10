@@ -19,13 +19,18 @@ impl ReadView {
     /// Visible entities whose disclosed interval of `aspect` contains
     /// `point`, in entity order.
     pub fn stab(&self, aspect: SchemaAspectId, point: &Value) -> Result<Vec<EntityId>, Error> {
-        let Some((low, high)) = self.schema.indexes().iter().find_map(|decl| match *decl {
-            IndexDecl::Interval {
+        let Some((low, high)) = self.schema.indexes().iter().find_map(|decl| {
+            if let IndexDecl::Interval {
                 aspect: a,
                 low,
                 high,
-            } if a == aspect => Some((low, high)),
-            _ => None,
+            } = *decl
+                && a == aspect
+            {
+                Some((low, high))
+            } else {
+                None
+            }
         }) else {
             return Ok(Vec::new());
         };
@@ -36,7 +41,15 @@ impl ReadView {
         let first = low.min(high);
         let fields = first..low.max(high) + 1;
         self.probe(aspect, fields, candidates, |values| {
-            let bound = |at: usize| values[at - first].and_then(ordered_bytes);
+            // The probe passes exactly the fields `first..` onward; a bound
+            // outside them reads as absent and matches nothing.
+            let bound = |at: usize| {
+                values
+                    .get(at - first)
+                    .copied()
+                    .flatten()
+                    .and_then(ordered_bytes)
+            };
             Ok(match (bound(low), bound(high)) {
                 (Some(lower), Some(upper)) => {
                     (lower.first() == upper.first() && lower <= point && point <= upper)
