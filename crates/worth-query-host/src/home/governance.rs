@@ -7,7 +7,9 @@
 
 use worth_authz::{BranchProtection, Grant, GrantTarget};
 use worth_id::{BranchId, Domain, EntityId, TableId};
-use worth_relational::{PostureWatch, Sharing, Tx, MAIN};
+use worth_relational::{
+    BreakGlassAudit, BreakGlassRequest, Elevation, PostureWatch, Sharing, Tx, MAIN,
+};
 
 use super::Core;
 use crate::lifecycle::FrontDoorOp;
@@ -104,6 +106,25 @@ impl<'h> Governance<'h> {
     pub fn watch_postures(&self) -> Result<PostureWatch, Error> {
         self.core.admit(FrontDoorOp::Governance)?;
         Ok(self.core.rel.watch_posture())
+    }
+
+    /// Elevates `request.principal` in an emergency: refused unless it
+    /// holds break-glass on the branch, gives a reason and asks for a
+    /// positive time of at most a day. The emergency grant and its audit
+    /// record land in one commit on the branch; no undo or revert passes
+    /// that commit, and the grant lapses on the home clock with no commit,
+    /// never to return however the clock is set back. Every posture the
+    /// grant reaches moves, so [`Self::watch_postures`] is told at once.
+    pub fn activate_break_glass(&self, request: &BreakGlassRequest) -> Result<Elevation, Error> {
+        self.core.admit(FrontDoorOp::Governance)?;
+        Ok(self.core.rel.activate_break_glass(request)?)
+    }
+
+    /// Every emergency elevation this home recorded, oldest first.
+    pub fn break_glass_audits(&self) -> Result<Vec<BreakGlassAudit>, Error> {
+        self.core.admit(FrontDoorOp::Governance)?;
+        let effects = self.core.rel.effects()?;
+        Ok(effects.iter().filter_map(BreakGlassAudit::of).collect())
     }
 
     /// `branch`'s protection as its home row holds it.

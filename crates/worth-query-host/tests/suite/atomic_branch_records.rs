@@ -7,7 +7,7 @@
 use worth_query_host::{BranchId, BranchProtection, RamDisk, RamMedia, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
-use super::fixture::{config, editor_home, open_on, part, principal, EDITOR};
+use super::fixture::{config, editor_home, open_on, part, principal, OWNER};
 
 /// Runs `crashing` on a home whose second sync from now crashes, then
 /// answers the reopened home's editor session.
@@ -35,7 +35,7 @@ fn a_crash_while_creating_a_named_branch_never_leaves_it_unnamed_or_unprotected(
     let disk = RamDisk::new();
     let (editor, probe) = {
         let home = open_on(RamMedia::new(&disk), config());
-        let editor = principal(&home, "editor", EDITOR);
+        let editor = principal(&home, "editor", OWNER);
         let before = home.media_counters();
         let session = home.session(editor).unwrap();
         let probe = session.branches().create("probe").unwrap();
@@ -71,7 +71,7 @@ fn a_crash_while_deleting_a_named_branch_never_leaves_its_name_behind() {
     let disk = RamDisk::new();
     let editor = {
         let home = open_on(RamMedia::new(&disk), config());
-        let editor = principal(&home, "editor", EDITOR);
+        let editor = principal(&home, "editor", OWNER);
         home.session(editor)
             .unwrap()
             .branches()

@@ -2,7 +2,7 @@
 //! relation kinds and naming-scheme ids, plus the empty-slot marker a row
 //! aspect stores for an absent optional field.
 
-use worth_authz::FieldPolicy;
+use worth_authz::{AbilityId, FieldPolicy};
 
 use crate::kernel::{self, Disclosure, Feed};
 use worth_id::{derive, usize_to_u64, Domain, SchemaAspectId};
@@ -68,16 +68,18 @@ pub(crate) fn holds(kind: ValueKind, value: &Value) -> bool {
 }
 
 /// What an output read from fields of `policies` discloses: the strictest
-/// of them, or open when there are none.
-pub(crate) fn strictest(policies: impl IntoIterator<Item = FieldPolicy>) -> FieldPolicy {
+/// of them, or open when there are none; `None` when two gate it
+/// differently (a sensitive field beside a capability field, or two
+/// capabilities), since no one policy would disclose both.
+pub(crate) fn strictest(policies: impl IntoIterator<Item = FieldPolicy>) -> Option<FieldPolicy> {
     policy_of(folded(policies))
 }
 
 /// What a derived output fed by fields of `policies` discloses, or `None`
-/// when a secret feeds it: a secret never feeds a derived output.
+/// when a secret feeds it or its sources are gated differently.
 pub(crate) fn fed(policies: impl IntoIterator<Item = FieldPolicy>) -> Option<FieldPolicy> {
     match kernel::feed(folded(policies)) {
-        Feed::Admit(policy) => Some(policy_of(policy)),
+        Feed::Admit(policy) => policy_of(policy),
         Feed::Refuse => None,
     }
 }
@@ -87,16 +89,19 @@ fn folded(policies: impl IntoIterator<Item = FieldPolicy>) -> Disclosure {
         .map(|policy| match policy {
             FieldPolicy::Open => Disclosure::Open,
             FieldPolicy::Sensitive => Disclosure::Sensitive,
+            FieldPolicy::Capability(gate) => Disclosure::Capability(gate.get()),
             FieldPolicy::Secret => Disclosure::Secret,
         })
         .collect();
     kernel::strictest(&policies)
 }
 
-fn policy_of(policy: Disclosure) -> FieldPolicy {
+fn policy_of(policy: Disclosure) -> Option<FieldPolicy> {
     match policy {
-        Disclosure::Open => FieldPolicy::Open,
-        Disclosure::Sensitive => FieldPolicy::Sensitive,
-        Disclosure::Secret => FieldPolicy::Secret,
+        Disclosure::Open => Some(FieldPolicy::Open),
+        Disclosure::Sensitive => Some(FieldPolicy::Sensitive),
+        Disclosure::Capability(gate) => AbilityId::new(gate).map(FieldPolicy::Capability),
+        Disclosure::Secret => Some(FieldPolicy::Secret),
+        Disclosure::Conflicted => None,
     }
 }

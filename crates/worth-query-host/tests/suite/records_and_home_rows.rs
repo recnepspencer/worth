@@ -7,8 +7,8 @@
 use worth_query_host::{DisclosedField, Error, ReadAccess, Value};
 
 use super::fixture::{
-    editor_home, part, principal, text, Cursor, Drafted, Order, Part, Presence, Released, Supplier,
-    Unit, VIEWER,
+    editor_home, entrant, part, principal, text, Cursor, Drafted, Order, Part, Presence, Released,
+    Supplier, Unit, VIEWER,
 };
 
 #[test]
@@ -41,9 +41,7 @@ fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
         released.field(Released::LOT),
         Some(&DisclosedField::Withheld)
     );
-    let stranger = home
-        .session(home.governance().register_principal(b"stranger").unwrap())
-        .unwrap();
+    let stranger = home.session(entrant(&home, "stranger")).unwrap();
     let hidden = stranger.aspect::<Released>(bolt).map(|_| ());
     assert!(matches!(hidden, Err(Error::NotFound(_))), "{hidden:?}");
 }

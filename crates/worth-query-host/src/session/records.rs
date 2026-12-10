@@ -189,14 +189,23 @@ impl<P> Session<P> {
             .fenced_read(self.branch()?, self.principal(), None)?
             .view;
         let sensitive = view.allows_on_branch(Ability::ReadSensitive)?;
-        Ok((home.fields.iter().zip(home.decode(row)))
-            .map(|(field, slot)| match field.shape().policy() {
-                FieldPolicy::Open => slot.map(DisclosedField::Value),
-                FieldPolicy::Sensitive | FieldPolicy::Secret if sensitive => {
-                    slot.map(DisclosedField::Value)
+        let mut slots = Vec::with_capacity(home.fields.len());
+        for (field, slot) in home.fields.iter().zip(home.decode(row)) {
+            // A capability field needs read and its own ability; reading
+            // sensitive fields never stands in for it.
+            let disclosed = match field.shape().policy() {
+                FieldPolicy::Open => true,
+                FieldPolicy::Sensitive | FieldPolicy::Secret => sensitive,
+                FieldPolicy::Capability(gate) => {
+                    view.allows_on_branch(Ability::Read)?
+                        && view.allows_on_branch(Ability::Custom(gate))?
                 }
-                FieldPolicy::Sensitive | FieldPolicy::Secret => Some(DisclosedField::Withheld),
-            })
-            .collect())
+            };
+            slots.push(match disclosed {
+                true => slot.map(DisclosedField::Value),
+                false => Some(DisclosedField::Withheld),
+            });
+        }
+        Ok(slots)
     }
 }

@@ -180,6 +180,12 @@ fn a_lapsing_grant_window_moves_the_fingerprint_and_reaches_a_pinned_snapshot() 
     let rights = Rights::of(&[Ability::Read]);
     let window = Grant::allow(id, temp, rights, GrantTarget::Scope(SCOPE)).expiring_at(lapse);
     home.governance().grant(&window).unwrap();
+    grant(
+        &home,
+        ("temp@main", temp),
+        &[],
+        GrantTarget::Branch(worth_query_host::MAIN),
+    );
     let temp = home.session(temp).unwrap();
     let pinned = temp.pin().unwrap();
     let before = pinned.disclosure_fingerprint().unwrap();

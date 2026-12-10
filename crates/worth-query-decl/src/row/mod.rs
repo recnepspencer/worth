@@ -1,7 +1,7 @@
 //! Declared row shapes: the fields of an entity, record, relation edge or
 //! action input, lowered to the one schema descriptor.
 
-use worth_authz::{FieldPolicy, RowShape};
+use worth_authz::{Ability, FieldPolicy, RowShape};
 use worth_value::{FieldDescriptor, SchemaDescriptor, TypeFingerprint, Value};
 
 use crate::field::{FieldShape, FieldType};
@@ -33,9 +33,26 @@ impl FieldDecl {
     /// A secret field stays secret.
     pub const fn sensitive(self) -> Self {
         let shape = match self.shape.policy() {
-            FieldPolicy::Secret => self.shape,
+            FieldPolicy::Secret | FieldPolicy::Capability(_) => self.shape,
             FieldPolicy::Open | FieldPolicy::Sensitive => {
                 self.shape.disclosed(FieldPolicy::Sensitive)
+            }
+        };
+        Self { shape, ..self }
+    }
+
+    /// Discloses the field only to audiences that may read the row and hold
+    /// the domain ability `capability` on it; reading sensitive fields
+    /// alone never discloses it. A secret field stays secret. Refused, in a
+    /// constant, for a built-in ability: only a domain ability gates a field.
+    pub const fn capability(self, capability: Ability) -> Self {
+        let Ability::Custom(capability) = capability else {
+            panic!("a capability field is gated by a domain ability");
+        };
+        let shape = match self.shape.policy() {
+            FieldPolicy::Secret => self.shape,
+            FieldPolicy::Open | FieldPolicy::Sensitive | FieldPolicy::Capability(_) => {
+                self.shape.disclosed(FieldPolicy::Capability(capability))
             }
         };
         Self { shape, ..self }

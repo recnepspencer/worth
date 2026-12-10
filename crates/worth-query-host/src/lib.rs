@@ -83,7 +83,7 @@ pub use write::{action_intent, Batch, Committed, KeyedRunOutcome, RunKey, Write}
 pub use worth_authz::{
     Ability, AuthChallengePolicy, AuthenticatedEvent, BranchProtection, DisclosedField,
     FieldAccess, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest, FreshAuthenticator, Grant,
-    GrantTarget, IntentDigest, Rights,
+    GrantTarget, IntentDigest, PurposeId, Rights,
 };
 pub use worth_exec::{
     CancellationSource, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy, ExecutionStop, Work,
@@ -93,10 +93,10 @@ pub use worth_id::{BranchId, CommitId, EntityId, HomeId, ScopeKey, Stamp, TableI
 pub use worth_merge::MergePlanDigest;
 pub use worth_query_decl::ProgramDecl;
 pub use worth_relational::{
-    Birth, ConflictKind, DurabilityPolicy, EntityName, Fence, ForkGrantCeiling, HolderCensus,
-    MergeConflict, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, OpenReport,
-    PrincipalPolicy, Receipt, Resolutions, ResolvedName, Side, SplitPosture, Unproduced,
-    WalkDirection, MAIN,
+    Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, DurabilityPolicy,
+    Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, MergeConflict, MergePosture,
+    NameInput, NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy, Receipt,
+    Resolutions, ResolvedName, Side, SplitPosture, Unproduced, WalkDirection, MAIN,
 };
 pub use worth_relational::{
     DriverOutcome, EffectClaim, EffectIntent, EffectPayload, EffectPin, EffectPosture,

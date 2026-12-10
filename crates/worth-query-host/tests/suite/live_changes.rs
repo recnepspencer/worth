@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use worth_query_host::{ChangeDelivery, ChangeKind, ReadAccess};
 
-use super::fixture::{editor_home, part, principal, Part, VIEWER};
+use super::fixture::{editor_home, entrant, part, principal, Part, VIEWER};
 
 #[test]
 fn change_stream_reports_inserts_updates_and_removals() {
@@ -54,9 +54,7 @@ fn change_stream_reports_inserts_updates_and_removals() {
 #[test]
 fn change_stream_of_an_ungranted_principal_sees_no_rows() {
     let (home, editor) = editor_home();
-    let stranger = home
-        .session(home.governance().register_principal(b"stranger").unwrap())
-        .unwrap();
+    let stranger = home.session(entrant(&home, "stranger")).unwrap();
     let mut stream = stranger.subscribe_changes().unwrap();
     editor
         .batch()

@@ -14,6 +14,9 @@ use worth_id::{BranchId, CommitId, EntityId};
 pub use access::ReadAccess;
 pub use memo::{Confined, Reading};
 
+use worth_authz::PurposeId;
+use worth_relational::Reader;
+
 use crate::disclose::Pinned;
 use crate::home::{Core, DisclosureFingerprint, Fenced};
 use crate::lifecycle::FrontDoorOp;
@@ -43,28 +46,30 @@ impl<P> PinnedSnapshot<P> {
     pub(crate) fn head(
         core: &Arc<Core>,
         branch: BranchId,
-        principal: EntityId,
+        reader: impl Into<Reader>,
     ) -> Result<Self, Error> {
         core.admit(FrontDoorOp::Read)?;
-        let fenced = core.fenced_read(branch, principal, None)?;
-        Ok(Self::from_view(core, fenced, principal))
+        let reader = reader.into();
+        let fenced = core.entered_read(branch, reader, None)?;
+        Ok(Self::from_view(core, fenced, reader))
     }
 
     /// Pins `commit` of `branch`'s history.
     pub(crate) fn at(
         core: &Arc<Core>,
         branch: BranchId,
-        principal: EntityId,
+        reader: impl Into<Reader>,
         commit: CommitId,
     ) -> Result<Self, Error> {
         core.admit(FrontDoorOp::Read)?;
-        let fenced = core.fenced_read(branch, principal, Some(commit))?;
-        Ok(Self::from_view(core, fenced, principal))
+        let reader = reader.into();
+        let fenced = core.entered_read(branch, reader, Some(commit))?;
+        Ok(Self::from_view(core, fenced, reader))
     }
 
-    fn from_view(core: &Arc<Core>, disclosed: Fenced, principal: EntityId) -> Self {
+    fn from_view(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
         Self {
-            pinned: Arc::new(Pinned::new(core.clone(), disclosed, principal)),
+            pinned: Arc::new(Pinned::new(core.clone(), disclosed, reader)),
             program: PhantomData,
         }
     }
@@ -84,7 +89,12 @@ impl<P> PinnedSnapshot<P> {
 
     /// The principal this snapshot discloses to.
     pub fn principal(&self) -> EntityId {
-        self.pinned.principal
+        self.pinned.reader.principal()
+    }
+
+    /// The purpose this snapshot was disclosed for, if any.
+    pub fn purpose(&self) -> Option<PurposeId> {
+        self.pinned.reader.purpose()
     }
 
     /// The principal's disclosure posture on this snapshot's branch now:

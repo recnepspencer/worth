@@ -181,12 +181,26 @@ pub(crate) fn emit_row(
     let mut reads = Vec::new();
     for (index, field) in fields.iter_mut().enumerate() {
         let sensitive = field.attrs.flag("sensitive")?;
+        let capability = field.attrs.take("capability")?;
         let attrs = std::mem::replace(&mut field.attrs, Attrs::empty(field.ident.span()));
-        attrs.finish("sensitive")?;
+        attrs.finish("sensitive, capability = Abilities::Variant")?;
         let (field_ty, field_name) = (&field.ty, persisted(&field.ident));
-        let sensitive = sensitive.then(|| quote!(.sensitive()));
+        let disclosure = match (sensitive, capability) {
+            (true, Some(entry)) => {
+                return Err(syn::Error::new(
+                    entry.span(),
+                    "a field is either sensitive or gated by a capability, not both",
+                ))
+            }
+            (true, None) => Some(quote!(.sensitive())),
+            (false, Some(entry)) => {
+                let ability = crate::abilities::ability(entry.path()?)?;
+                Some(quote!(.capability(#ability)))
+            }
+            (false, None) => None,
+        };
         decls.push(quote_spanned! {field_ty.span()=>
-            ::worth_query_decl::FieldDecl::of::<#field_ty>(#field_name) #sensitive
+            ::worth_query_decl::FieldDecl::of::<#field_ty>(#field_name) #disclosure
         });
         let (vis, handle) = (&field.vis, constant(&field.ident));
         let declared = declared_index(index, field.ident.span())?;

@@ -61,7 +61,7 @@ fn log(
         next: None,
     };
     let head = core.fenced_read(branch, principal, None)?.view;
-    if !head.allows_on_branch(Ability::Read)? {
+    if !head.allows_on_branch(Ability::Enter)? {
         return Ok(empty);
     }
     let parent_of = |commit: CommitId| match core.fenced_read(branch, principal, Some(commit)) {

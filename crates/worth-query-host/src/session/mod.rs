@@ -16,9 +16,10 @@ mod undo;
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 
+use worth_authz::PurposeId;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{Declares, WorthAction};
-use worth_relational::{SessionHold, MAIN};
+use worth_relational::{Reader, SessionHold, MAIN};
 
 pub use blobs::{BlobSlot, BlobUpload, SessionBlobs};
 pub use branches::SessionBranches;
@@ -41,6 +42,7 @@ pub struct Session<P> {
     pub(crate) core: Arc<Core>,
     _hold: SessionHold,
     principal: EntityId,
+    purpose: Option<PurposeId>,
     standing: Mutex<Standing>,
     program: PhantomData<fn() -> P>,
 }
@@ -56,6 +58,7 @@ impl<P> Home<P> {
             core: self.core.clone(),
             _hold: hold,
             principal,
+            purpose: None,
             program: PhantomData,
         })
     }
@@ -65,6 +68,27 @@ impl<P> Session<P> {
     /// The principal this session reads and acts as.
     pub fn principal(&self) -> EntityId {
         self.principal
+    }
+
+    /// The same session reading for `purpose`: grants and path rules bound
+    /// to a purpose apply only while the session reads for it, and every
+    /// snapshot, aggregate, stream and watch it opens from now on is
+    /// disclosed, and fenced, under the posture of that purpose. Handles
+    /// opened before stay bound to the purpose they were disclosed for.
+    #[must_use]
+    pub fn with_purpose(mut self, purpose: Option<PurposeId>) -> Self {
+        self.purpose = purpose;
+        self
+    }
+
+    /// The purpose this session reads for, if any.
+    pub fn purpose(&self) -> Option<PurposeId> {
+        self.purpose
+    }
+
+    /// The principal reading for the session's purpose.
+    pub(crate) fn reader(&self) -> Reader {
+        Reader::new(self.principal).for_purpose(self.purpose)
     }
 
     /// The program the home serves: its declarations, never its rows.
@@ -77,11 +101,11 @@ impl<P> Session<P> {
         Ok(self.standing.lock()?.branch())
     }
 
-    /// Whether the principal holds `Read` on `branch` itself; a branch
-    /// that does not exist is as unreadable as one it may not read.
+    /// Whether the principal may enter `branch`; a branch that does not
+    /// exist is as unreadable as one it may not enter.
     pub(crate) fn readable(&self, branch: BranchId) -> Result<bool, Error> {
         match self.core.fenced_read(branch, self.principal, None) {
-            Ok(fenced) => Ok(fenced.view.allows_on_branch(worth_authz::Ability::Read)?),
+            Ok(fenced) => Ok(fenced.view.allows_on_branch(worth_authz::Ability::Enter)?),
             Err(Error::Relational(refused))
                 if matches!(*refused, worth_relational::Error::UnknownBranch(_)) =>
             {
@@ -161,7 +185,7 @@ impl<P> Session<P> {
     /// been taken there, disclosed under the authority that stands today.
     /// A commit not in the branch's history refuses.
     pub fn pin_at(&self, commit: CommitId) -> Result<PinnedSnapshot<P>, Error> {
-        PinnedSnapshot::at(&self.core, self.branch()?, self.principal, commit)
+        PinnedSnapshot::at(&self.core, self.branch()?, self.reader(), commit)
     }
 
     /// The program rows that differ between `from` and `to` of the
@@ -192,6 +216,6 @@ impl<P> Session<P> {
 
 impl<P> ReadAccess<P> for Session<P> {
     fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
-        PinnedSnapshot::head(&self.core, self.branch()?, self.principal)
+        PinnedSnapshot::head(&self.core, self.branch()?, self.reader())
     }
 }

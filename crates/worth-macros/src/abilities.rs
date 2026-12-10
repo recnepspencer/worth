@@ -15,13 +15,18 @@ use crate::fields::persisted;
 /// `Ability::CAPACITY`: one bit of a rights mask per domain ability.
 const CAPACITY: u16 = 64;
 
-const BUILTIN: [&str; 6] = [
+const BUILTIN: [&str; 11] = [
     "Read",
     "ReadSensitive",
     "Reveal",
     "Write",
     "Merge",
     "Approve",
+    "Enter",
+    "Commit",
+    "Fork",
+    "Protect",
+    "BreakGlass",
 ];
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {

@@ -1,0 +1,5 @@
+error: a field is either sensitive or gated by a capability, not both
+  --> tests/suite/ui/field_sensitive_and_capability.rs:11:24
+   |
+11 |     #[worth(sensitive, capability = Acme::SeeSalary)]
+   |                        ^^^^^^^^^^

@@ -11,7 +11,7 @@
 
 use worth_authz::{Ability, BranchProtection};
 use worth_id::BranchId;
-use worth_relational::{DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection};
+use worth_relational::{DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Sharing};
 use worth_value::Value;
 
 use super::Session;
@@ -123,7 +123,7 @@ impl<'s, P> SessionBranches<'s, P> {
         ceiling: ForkGrantCeiling,
     ) -> Result<BranchId, Error> {
         let from = self.session.branch()?;
-        self.require(from, Ability::Read)?;
+        self.require(from, Ability::Fork)?;
         fork_named(self.core(), from, name, durability, ceiling)
     }
 
@@ -152,14 +152,14 @@ impl<'s, P> SessionBranches<'s, P> {
         Ok(named)
     }
 
-    /// Whether the principal holds `Read` on `branch`.
+    /// Whether the principal may enter `branch`.
     fn readable(&self, branch: BranchId) -> Result<bool, Error> {
         self.session.readable(branch)
     }
 
     /// Moves the session to `branch`; the next read and batch use it.
     pub fn switch(&self, branch: BranchId) -> Result<(), Error> {
-        self.require(branch, Ability::Read)?;
+        self.require(branch, Ability::Enter)?;
         self.session.move_to(branch)
     }
 
@@ -167,7 +167,7 @@ impl<'s, P> SessionBranches<'s, P> {
     /// protection forbids deleting it.
     pub fn delete(&self, name: &str) -> Result<(), Error> {
         let branch = self.lookup(name)?;
-        self.require(branch, Ability::Write)?;
+        self.require(branch, Ability::Merge)?;
         let core = self.core();
         core.rel.delete_branch(branch, |edit| {
             RecordTxn::new(edit).remove::<BranchName>(name.as_bytes())
@@ -176,7 +176,17 @@ impl<'s, P> SessionBranches<'s, P> {
     }
 
     pub fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
-        self.require(branch, Ability::Read)?;
+        self.require(branch, Ability::Enter)?;
         Ok(self.core().rel.protection(branch)?)
+    }
+
+    /// Shares `branch` under `protection`, as the session's principal:
+    /// refused unless it holds protect on the branch. A branch's
+    /// protection is a home row no undo or checkout rewinds.
+    pub fn protect(&self, branch: BranchId, protection: BranchProtection) -> Result<(), Error> {
+        self.require(branch, Ability::Protect)?;
+        let sharing = Sharing::Shared(protection);
+        self.core().rel.set_sharing(branch, sharing)?;
+        Ok(())
     }
 }

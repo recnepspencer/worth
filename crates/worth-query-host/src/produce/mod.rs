@@ -105,13 +105,14 @@ impl ProducerRegistry {
             ));
         }
         // The output discloses as strictly as the strictest field it may
-        // read; a secret one never feeds a produced output.
+        // read; a secret one, or fields gated differently, never feed a
+        // produced output.
         let policies = (read.values().flat_map(|layout| layout.fields.iter()))
             .map(|field| field.shape().policy());
         let Some(policy) = fed(policies) else {
             return Err(Error::unsupported(
                 name,
-                "a secret field never feeds a produced output",
+                "a secret field, or fields gated differently (sensitive and a capability, or two capabilities), never feed a produced output",
             ));
         };
         let aspect = aspect_id(name, "produced", 0);

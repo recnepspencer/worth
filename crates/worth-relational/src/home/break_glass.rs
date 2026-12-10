@@ -167,7 +167,10 @@ impl Home {
                 .ok_or(Error::BreakGlass("elevation too long"))?,
         );
         let (principal, branch) = (request.principal, request.branch);
-        let mut tx = self.begin(branch, Some(principal))?;
+        // Not bound to the principal: breaking glass is decided on its own
+        // ability below, not on commit rights it may not hold; the audit
+        // record names who elevated.
+        let mut tx = self.begin(branch, None)?;
         let policy = tx.schema.policy().clone();
         let audience = Audience::new(principal, branch, activated);
         let decided = tx.with_facts(|facts| {

@@ -188,8 +188,12 @@ fn derived_policy(
     let policies = (fields.iter())
         .filter_map(|field| layout.fields.get(*field))
         .map(|field| field.shape().policy());
-    fed(policies)
-        .ok_or_else(|| Error::unsupported(index.name(), "a secret field never feeds an index"))
+    fed(policies).ok_or_else(|| {
+        Error::unsupported(
+            index.name(),
+            "a secret field, or fields gated differently, never feed an index",
+        )
+    })
 }
 
 /// The relational extractor posting each element of a stored collection.

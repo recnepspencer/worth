@@ -3,7 +3,7 @@
 
 use worth_query_host::{DisclosedField, Error, ReadAccess};
 
-use super::fixture::{editor_home, part, principal, Part, VIEWER};
+use super::fixture::{editor_home, entrant, part, principal, Part, VIEWER};
 
 #[test]
 fn sensitive_fields_are_withheld_from_a_plain_reader() {
@@ -41,9 +41,7 @@ fn an_ungranted_reader_cannot_tell_a_hidden_row_from_an_absent_one() {
         .run(|w| w.insert(part("gone", 1, 1)))
         .unwrap();
     editor.batch().unwrap().run(|w| w.delete(gone)).unwrap();
-    let stranger = home
-        .session(home.governance().register_principal(b"stranger").unwrap())
-        .unwrap();
+    let stranger = home.session(entrant(&home, "stranger")).unwrap();
     let hidden = stranger.read(bracket).map(|_| ()).unwrap_err();
     let absent = stranger.read(gone).map(|_| ()).unwrap_err();
     assert!(matches!(hidden, Error::NotFound(id) if id == bracket.id()));

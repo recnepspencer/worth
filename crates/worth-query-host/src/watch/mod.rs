@@ -15,8 +15,9 @@ mod pacer;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use worth_id::{derive, BranchId, Domain, EntityId};
+use worth_id::{derive, BranchId, Domain};
 use worth_query_decl::{Declares, WorthQuery};
+use worth_relational::Reader;
 use worth_signal::{Temporal, Tick, TickSpan};
 use worth_value::Value;
 
@@ -86,7 +87,7 @@ impl<P> Session<P> {
         P: Declares<Q>,
     {
         self.core.admit(FrontDoorOp::WatchQuery)?;
-        let pacer = Pacer::open(&self.core, (self.branch()?, self.principal()), policy.0)?;
+        let pacer = Pacer::open(&self.core, (self.branch()?, self.reader()), policy.0)?;
         Ok(QueryWatch {
             pacer,
             params: query.into_params()?,
@@ -182,7 +183,7 @@ impl<P, Q: WorthQuery> QueryWatch<P, Q> {
 /// moved while it ran: then it is discarded and a `retry` is owed.
 fn evaluate<P, Q: WorthQuery>(
     core: &Arc<Core>,
-    (branch, principal): (BranchId, EntityId),
+    (branch, principal): (BranchId, Reader),
     params: &[Option<Value>],
     (delivered, retry): (&mut Option<[u8; 32]>, &mut bool),
 ) -> Result<Option<QueryPage<Q::From>>, Error> {

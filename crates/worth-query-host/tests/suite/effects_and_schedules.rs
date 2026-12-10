@@ -13,11 +13,11 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     EffectIntent, EffectPayload, EffectState, EntityId, Error, Grant, GrantTarget, Home,
-    HomeBuilder, HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, ReadAccess, Rights,
-    Session, Temporal, TickSpan, MAIN,
+    HomeBuilder, HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, ReadAccess, Session,
+    Temporal, TickSpan, MAIN,
 };
 
-use super::fixture::{clock, text, EDITOR, HOME, SCOPE};
+use super::fixture::{clock, rights_on, text, EDITOR, HOME, SCOPE};
 
 #[derive(WorthSchema)]
 #[worth(entity = "ops.ticket")]
@@ -88,7 +88,7 @@ pub(super) fn enroll(home: &Home<Ops>, name: &str) -> EntityId {
     ] {
         let id = governance.grant_id(label.as_bytes());
         governance
-            .grant(&Grant::allow(id, who, Rights::of(EDITOR), target))
+            .grant(&Grant::allow(id, who, rights_on(target, EDITOR), target))
             .unwrap();
     }
     who

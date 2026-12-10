@@ -4,8 +4,9 @@
 //! own ([`worth_relational::AuthorityPosture`]): the host keeps no record
 //! of authority, so nothing here can drift from the rows that decide.
 
-use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{AuthorityPosture, ReadView};
+use worth_authz::{Ability, GrantTarget};
+use worth_id::{BranchId, CommitId};
+use worth_relational::{AuthorityPosture, ReadView, Reader};
 
 use super::Core;
 use crate::Error;
@@ -48,12 +49,35 @@ impl Core {
     pub(crate) fn fenced_read(
         &self,
         branch: BranchId,
-        principal: EntityId,
+        reader: impl Into<Reader>,
         commit: Option<CommitId>,
     ) -> Result<Fenced, Error> {
-        let view = self.rel.view(branch, principal, commit)?;
+        let view = self.rel.view(branch, reader, commit)?;
         let posture = view.posture()?.into();
         Ok(Fenced { posture, view })
+    }
+
+    /// `reader`'s view as [`Self::fenced_read`] answers it, refused unless
+    /// the reader may enter `branch`: what every read handle opens with.
+    /// Entering discloses no row; which rows the view shows its row grants
+    /// alone decide.
+    pub(crate) fn entered_read(
+        &self,
+        branch: BranchId,
+        reader: impl Into<Reader>,
+        commit: Option<CommitId>,
+    ) -> Result<Fenced, Error> {
+        let reader = reader.into();
+        let fenced = self.fenced_read(branch, reader, commit)?;
+        match fenced.view.allows_on_branch(Ability::Enter)? {
+            true => Ok(fenced),
+            false => Err(worth_authz::Error::MissingRight {
+                principal: reader.principal(),
+                ability: Ability::Enter,
+                target: GrantTarget::Branch(branch),
+            }
+            .into()),
+        }
     }
 
     /// `principal`'s disclosure posture on `branch` now, without a view:
@@ -61,9 +85,9 @@ impl Core {
     /// whether it must be disclosed afresh.
     pub(crate) fn posture(
         &self,
-        principal: EntityId,
+        reader: impl Into<Reader>,
         branch: BranchId,
     ) -> Result<DisclosureFingerprint, Error> {
-        Ok(self.rel.posture(branch, principal)?.into())
+        Ok(self.rel.posture(branch, reader)?.into())
     }
 }

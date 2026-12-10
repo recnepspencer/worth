@@ -4,8 +4,8 @@
 //! whether a row matches.
 
 use worth_authz::{
-    Ability, Audience, Authorizer, DisclosedRow, Disclosure, Error, FactReader, Grant, GrantTarget,
-    PrincipalStatus, RelationKind, RowRef, RowShape,
+    Ability, Audience, Authorizer, DisclosedRow, Disclosure, Error, FactReader, FieldRef, Grant,
+    GrantTarget, PrincipalStatus, RelationKind, RowRef, RowShape,
 };
 use worth_expr::{
     AdmittedExpression, ExpressionDraft, ExpressionFunctionCatalog, ExpressionProfile,
@@ -39,6 +39,12 @@ impl FactReader for Facts {
     fn groups_of(&self, _: EntityId, _: &mut Vec<EntityId>) {}
 
     fn related(&self, _: EntityId, _: RelationKind, _: &mut Vec<EntityId>) {}
+
+    fn relating(&self, _: EntityId, _: RelationKind, _: &mut Vec<EntityId>) {}
+
+    fn field(&self, _: EntityId, _: FieldRef) -> Option<Value> {
+        None
+    }
 
     fn grants_on(&self, on: GrantTarget, out: &mut Vec<Grant>) {
         out.extend(self.0.iter().filter(|grant| grant.target() == on));

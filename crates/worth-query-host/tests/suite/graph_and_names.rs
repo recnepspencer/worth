@@ -3,7 +3,7 @@
 
 use worth_query_host::{NameSelection, ReadAccess, ResolvedName, WalkDirection};
 
-use super::fixture::{editor_home, part, text, Attached, Holds, Mount};
+use super::fixture::{editor_home, entrant, part, text, Attached, Holds, Mount};
 
 #[test]
 fn walks_and_reachability_follow_declared_relations() {
@@ -32,9 +32,7 @@ fn walks_and_reachability_follow_declared_relations() {
     assert!(!editor.reaches::<Attached>(c.id(), a.id()).unwrap());
     let cycle = editor.batch().unwrap().run(|w| w.relate::<Attached>(c, a));
     assert!(cycle.is_err(), "the relation is declared acyclic");
-    let stranger = home
-        .session(home.governance().register_principal(b"stranger").unwrap())
-        .unwrap();
+    let stranger = home.session(entrant(&home, "stranger")).unwrap();
     assert!(!stranger.reaches::<Attached>(a.id(), c.id()).unwrap());
 }
 

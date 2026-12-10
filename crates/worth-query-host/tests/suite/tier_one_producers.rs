@@ -10,10 +10,10 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, EntityId, Error, Grant, GrantTarget, Home, HomeBuilder, ProducerReads, RamDisk,
-    RamMedia, ReadAccess, Rights, Session, Unproduced, MAIN,
+    RamMedia, ReadAccess, Session, Unproduced, MAIN,
 };
 
-use super::fixture::{config, EDITOR, SCOPE, VIEWER};
+use super::fixture::{config, rights_on, EDITOR, SCOPE, VIEWER};
 
 #[derive(WorthSchema)]
 #[worth(entity = "sheet.panel")]
@@ -134,7 +134,7 @@ pub(super) fn principal(home: &Home<Sheet>, name: &str, abilities: &[Ability]) -
         (format!("{name}@main"), GrantTarget::Branch(MAIN)),
     ] {
         let id = governance.grant_id(label.as_bytes());
-        let grant = Grant::allow(id, who, Rights::of(abilities), target);
+        let grant = Grant::allow(id, who, rights_on(target, abilities), target);
         governance.grant(&grant).unwrap();
     }
     home.session(who).unwrap()

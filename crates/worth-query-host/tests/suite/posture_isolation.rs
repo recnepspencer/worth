@@ -19,7 +19,8 @@ use worth_query_host::{
 };
 
 use super::fixture::{
-    clock, config, grant, open_on, principal, text, Cad, PartsByName, EDITOR, SCOPE, VIEWER,
+    clock, config, grant, open_on, principal, rights_on, text, Cad, PartsByName, EDITOR, SCOPE,
+    VIEWER,
 };
 
 fn fingerprint<P>(session: &Session<P>) -> DisclosureFingerprint {
@@ -186,7 +187,7 @@ fn drive_home() -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
     ] {
         let id = governance.grant_id(label.as_bytes());
         governance
-            .grant(&Grant::allow(id, who, Rights::of(rights), target))
+            .grant(&Grant::allow(id, who, rights_on(target, rights), target))
             .unwrap();
     }
     let editor = home.session(editor).unwrap();
@@ -209,6 +210,11 @@ fn drive_home() -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
     let target = GrantTarget::Entity(filed.0.id());
     governance
         .grant(&Grant::allow(id, reader, rights, target))
+        .unwrap();
+    let enter = Rights::of(&[Ability::Enter]);
+    let id = governance.grant_id(b"reader enters main");
+    governance
+        .grant(&Grant::allow(id, reader, enter, GrantTarget::Branch(MAIN)))
         .unwrap();
     let reader = home.session(reader).unwrap();
     (home, editor, reader, filed)

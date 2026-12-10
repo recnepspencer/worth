@@ -164,7 +164,7 @@ fn authorize(pinned: &Pinned, authority: Option<QueryAuthority>) -> Result<(), E
     match pinned.view()?.allows_on_branch(ability)? {
         true => Ok(()),
         false => Err(worth_authz::Error::MissingRight {
-            principal: pinned.principal,
+            principal: pinned.reader.principal(),
             ability,
             target: GrantTarget::Branch(pinned.view()?.branch()),
         }

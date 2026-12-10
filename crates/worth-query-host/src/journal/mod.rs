@@ -197,7 +197,7 @@ pub(crate) fn read(
         }
         Err(other) => return Err(other),
     };
-    if !view.allows_on_branch(Ability::Read)? {
+    if !view.allows_on_branch(Ability::Enter)? {
         return Ok(None);
     }
     let facts = view.commit_facts();
