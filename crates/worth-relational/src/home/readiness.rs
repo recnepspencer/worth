@@ -15,8 +15,8 @@
 use std::collections::BTreeSet;
 
 use worth_authz::{
-    Ability, Audience, BranchAuthorization, DisclosedField, FieldPolicy, GateId, MergeRequest,
-    PartitionAccess, Rights, RuleId,
+    Ability, Audience, BranchAuthorization, DisclosedField, Disclosure, FieldPolicy, GateId,
+    MergeRequest, PartitionAccess, Rights, RuleId,
 };
 use worth_id::BranchId;
 
@@ -191,7 +191,8 @@ impl Home {
     /// it sees both on the head and where the merge would leave it, or of
     /// a partition it reads whole. A row is seen only where the target
     /// head, the source and the merged rows each let the audience see it,
-    /// relations each of them holds included.
+    /// relations each of them holds included; a partition is read whole
+    /// only when it is on each of the three.
     fn reads_whole(
         &self,
         gate: &GateDecl,
@@ -209,18 +210,21 @@ impl Home {
         if open.contains(&false) {
             return Ok(false);
         }
+        let mut merged = draft.base().clone();
+        merged.apply_phased(&draft.changes()?, 0)?;
         match scope {
-            InvariantScope::Row(entity) => {
-                let mut merged = draft.base().clone();
-                merged.apply_phased(&draft.changes()?, 0)?;
-                Ok(view.exists(entity)?
-                    && readable(from, source, entity)?
-                    && readable_over(view, &merged, entity)?)
+            InvariantScope::Row(entity) => Ok(view.exists(entity)?
+                && readable(from, source, entity)?
+                && readable_over(view, &merged, entity)?),
+            InvariantScope::Partition(partition) => {
+                let whole = |disclosure: &Disclosure<'_>| {
+                    let needs = Rights::NONE.with(Ability::Read);
+                    Ok(disclosure.partition_access(partition, needs) == PartitionAccess::Whole)
+                };
+                Ok(view.disclose(whole)?
+                    && from.disclose(whole)?
+                    && view.disclose_over(&merged, whole)?)
             }
-            InvariantScope::Partition(partition) => view.disclose(|disclosure| {
-                let needs = Rights::NONE.with(Ability::Read);
-                Ok(disclosure.partition_access(partition, needs) == PartitionAccess::Whole)
-            }),
             InvariantScope::ChildrenOf(_) | InvariantScope::Table => Ok(false),
         }
     }

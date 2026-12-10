@@ -51,6 +51,7 @@ mod suite {
     mod moved_uniqueness;
     mod partition_moves;
     mod quint_traces;
+    mod readiness_twins;
     mod refusal_specs;
     mod reopen_recovery;
     mod replay_fencing;

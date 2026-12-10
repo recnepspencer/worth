@@ -51,7 +51,11 @@ impl Home {
         let mut visible = BTreeSet::new();
         'keys: for key in keys {
             let spec = ClusterSpec::of(key)?;
-            if spec.merge != MergePolicy::Raw || rows.0.get(key)? == rows.1.get(key)? {
+            // Cells, not versions: when the source wrote a row says nothing.
+            let (before, after) = (rows.0.get(key)?, rows.1.get(key)?);
+            if spec.merge != MergePolicy::Raw
+                || before.as_ref().map(|row| row.cell()) == after.as_ref().map(|row| row.cell())
+            {
                 continue;
             }
             let entities: Vec<EntityId> = spec.endpoints.of(key).into_iter().flatten().collect();
