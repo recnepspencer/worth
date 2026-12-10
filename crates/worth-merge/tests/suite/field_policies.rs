@@ -105,11 +105,6 @@ pub const POLICIES: [(&str, MergePolicy); 8] = [
     ),
 ];
 
-/// Small enough that every weight here is an `i64`.
-pub fn number(delta: SignedDelta) -> i128 {
-    delta.to_i128().expect("a small weight")
-}
-
 /// The name of an outcome's kind.
 pub fn outcome(outcome: &FieldOutcome) -> &'static str {
     match outcome {

@@ -13,20 +13,6 @@ verus_items! {
         ForeignCounterEvents,
         /// A set that only grows lost the member with this add tag.
         UnionOnlyRemoval { tag: u64 },
-        /// The commit has no parent.
-        RootCommit,
-        /// The commit has two parents and the caller named neither.
-        ParentNotNamed,
-        /// The commit has no parent at this index.
-        NoSuchParent { index: u8 },
-        /// The merged commit belongs to another history.
-        ForeignOwner,
-        /// The branch no longer selects the merge's first parent.
-        MainlineMoved,
-        /// The merged commit is not retained.
-        SourceUnavailable,
-        /// A commit cannot be merged into itself.
-        SameCommit,
         /// A commit the answer depends on is not retained.
         HistoryUnavailable { missing: u64 },
         /// The walk read as many commits as its budget allowed.
@@ -52,21 +38,6 @@ impl std::fmt::Display for Error {
                 formatter,
                 "add tag {tag} was removed from a union-only set; restore it or change the policy",
             ),
-            Self::RootCommit => formatter.write_str("a root commit has no parent to diff against"),
-            Self::ParentNotNamed => formatter
-                .write_str("a merge commit has two parents; name the mainline or the merged source"),
-            Self::NoSuchParent { index } => {
-                write!(formatter, "the commit has no parent at index {index}")
-            }
-            Self::ForeignOwner => {
-                formatter.write_str("the merged commit belongs to another history")
-            }
-            Self::MainlineMoved => formatter.write_str(
-                "the branch moved since the merge was planned; plan it again from the new head",
-            ),
-            Self::SourceUnavailable => formatter
-                .write_str("the merged commit is not retained; restore it before merging"),
-            Self::SameCommit => formatter.write_str("a commit cannot be merged into itself"),
             Self::HistoryUnavailable { missing } => write!(
                 formatter,
                 "commit {missing} is not retained; the walk needs it to answer",

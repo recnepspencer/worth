@@ -39,29 +39,15 @@ mod history;
 #[cfg(not(verus_keep_ghost))]
 mod plan;
 
-#[cfg(not(verus_keep_ghost))]
-pub use algebra::selected_in_order;
 pub use algebra::{
-    admit_union_only, apply_directed_patch, carries_emergency_elevation, check_aftermath_rewind,
-    check_aftermath_settled, check_all_bases_agree, check_effect_rewind,
-    check_obligation_participant, check_outbound_dispatch_settled, check_predeclared,
-    check_program_epoch, check_subject_reach, classify_visible, compensate_patch,
-    compensating_events, compute_merge_footprint_delta, corresponding_key, counter_delta,
-    decide_binding, decide_naming, decide_transition, detect_grant_mutation, discloses,
-    history_accounts_for, patched_presence, preserve_parent_child_ownership, reconcile_active_arm,
-    reconcile_counter, reconcile_field, reconcile_member, reject_emergency_elevation,
-    resolve_modify_delete, retire_inactive_arm_projection, select_affected_outputs, shared_birth,
-    unreached_subjects, validate_restorations, verify_causal_read_set_currency, ComparatorVerdict,
-    Compensation, ConcurrentRule, CounterEvent, CustodyVerdict, CustomPolicyLaws, Disclosure,
-    FieldOutcome, FieldSides, FootprintDelta, GrantStanding, KeyedCandidate, LifecycleEdit,
-    MemberOutcome, MergePolicy, NamingVerdict, PatchedCount, PatchedTag, ProgramEpoch, Sign,
-    SignedDelta, SubjectReach, TagPresence, VisibleAnswer,
+    check_all_bases_agree, check_effect_rewind, decide_naming, reconcile_counter, reconcile_field,
+    ComparatorVerdict, ConcurrentRule, CounterEvent, CustodyVerdict, CustomPolicyLaws,
+    FieldOutcome, FieldSides, MergePolicy, NamingVerdict, Sign, SignedDelta, TagPresence,
 };
 pub use error::Error;
 pub use history::{
-    admit_merge, exclusive_commits, joined_jump, maximal_common_ancestors, select_parent,
-    successor_generation, CommitParentEdge, ExclusiveCommits, FirstParentFastForward,
-    FirstParentRelation, MergeBases, MergeClaim, MergeOrdinals, RetainedCommit, RetainedHistory,
+    exclusive_commits, maximal_common_ancestors, successor_generation, ExclusiveCommits,
+    FirstParentFastForward, FirstParentRelation, MergeBases, RetainedCommit, RetainedHistory,
     FRONTIER_ENTRY_BYTES,
 };
 #[cfg(not(verus_keep_ghost))]

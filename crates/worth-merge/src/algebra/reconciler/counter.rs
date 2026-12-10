@@ -4,7 +4,7 @@ use super::counter_events::CounterEvent;
 #[cfg(verus_keep_ghost)]
 use super::counter_events::{ledger, payloads_agree, total_of, union_total};
 use super::exact_sum::{plus, total, zero, ExactSum};
-use crate::algebra::signed_delta::{at_most, negated, SignedDelta};
+use crate::algebra::signed_delta::{at_most, SignedDelta};
 use crate::Error;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -12,47 +12,8 @@ use vstd::prelude::*;
 verus_items! {}
 
 merge_loop_fn! {
-    /// The exact weight of every listed event.
-    fn sum_of(events: &Vec<CounterEvent>) -> (sum: ExactSum);
-    ensures {
-        sum.value() == total_of(events@),
-        sum.room() >= u128::MAX - events@.len(),
-        events@.len() <= usize::MAX,
-    }
-    init {
-        let mut sum = zero();
-        let mut index: usize = 0;
-        let length = events.len();
-        verified! { assert(events@.take(0) =~= Seq::<CounterEvent>::empty()); }
-    }
-    while (index < length)
-    invariant {
-        index <= length,
-        length == events@.len(),
-        sum.value() == total_of(events@.take(index as int)),
-        sum.room() >= u128::MAX - index,
-    }
-    decreases { length - index }
-    step {
-        verified! {
-            let next = events@.take(index as int + 1);
-            assert(next.drop_last() =~= events@.take(index as int));
-            assert(next.last() == events@[index as int]);
-        }
-        if let Some(event) = events.get(index) {
-            sum = plus(sum, event.weight);
-        }
-        index += 1;
-    }
-    after {
-        verified! { assert(events@.take(index as int) =~= events@); }
-        sum
-    }
-}
-
-merge_loop_fn! {
     /// Whether the events are a ledger: strictly ascending.
-    pub(super) fn is_ledger(events: &Vec<CounterEvent>) -> (is_ledger: bool);
+    fn is_ledger(events: &Vec<CounterEvent>) -> (is_ledger: bool);
     ensures { is_ledger == ledger(events@), }
     init {
         let mut index: usize = 1;
@@ -312,37 +273,4 @@ merge_fn! {
             _ => Err(Error::CounterOutOfRange),
         }
     }
-}
-
-merge_fn! {
-    /// Whether the retained events account for every unit between two values.
-    ///
-    /// An event that retention already pruned is part of `base`. Where one is
-    /// in neither, its weight would be lost, and this answers `false`.
-    pub fn history_accounts_for(
-        base: SignedDelta, events: &Vec<CounterEvent>, value: SignedDelta,
-    ) -> (accounted: bool);
-    ensures { accounted == (base.value() + total_of(events@) == value.value()), }
-    body {
-        match total(plus(sum_of(events), base)) {
-            Some(exact) => same_weight(exact, value),
-            None => false,
-        }
-    }
-}
-
-merge_fn! {
-    /// The exact weight that takes `before` to `after`, if one delta can.
-    pub fn counter_delta(before: SignedDelta, after: SignedDelta) -> (weight: Option<SignedDelta>);
-    ensures {
-        match weight {
-            Some(weight) => weight.canonical()
-                && before.value() + weight.value() == after.value(),
-            None => {
-                let exact = after.value() - before.value();
-                exact > u128::MAX || exact < -(u128::MAX as int)
-            },
-        },
-    }
-    body { total(plus(plus(zero(), after), negated(before))) }
 }

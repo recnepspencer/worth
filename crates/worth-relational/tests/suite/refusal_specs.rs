@@ -38,7 +38,7 @@ every_variant! {
     Error::Value(_) => Error::Value(worth_value::Error::InvalidUtf8),
     Error::Ptree(_) => Error::Ptree(worth_ptree::Error::InvertedBox),
     Error::Exec(_) => Error::Exec(worth_exec::Error::Cancelled),
-    Error::Merge(_) => Error::Merge(worth_merge::Error::SameCommit),
+    Error::Merge(_) => Error::Merge(worth_merge::Error::EmptyIntersection),
     Error::Signal(_) => Error::Signal(worth_signal::Error::UnknownSubscriber { subscriber: 1 }),
     Error::Authz(_) => Error::Authz(worth_authz::Error::SecretFieldNotIndexable),
     Error::Store(_) => Error::Store(worth_store::Error::WriterLocked),

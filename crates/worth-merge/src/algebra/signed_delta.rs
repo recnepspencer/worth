@@ -84,22 +84,6 @@ merge_fn! {
 }
 
 merge_fn! {
-    /// Zero stays zero and every other delta flips its sign.
-    pub fn negated(delta: SignedDelta) -> (negated: SignedDelta);
-    ensures {
-        negated.canonical(),
-        negated.value() == -delta.value(),
-        negated.magnitude == delta.magnitude,
-    }
-    body {
-        match delta.sign {
-            Sign::Positive => signed(Sign::Negative, delta.magnitude),
-            Sign::Negative => signed(Sign::Positive, delta.magnitude),
-        }
-    }
-}
-
-merge_fn! {
     /// Whether one delta is at most another.
     pub fn at_most(left: SignedDelta, right: SignedDelta) -> (at_most: bool);
     ensures { at_most == (left.value() <= right.value()), }
@@ -121,11 +105,6 @@ impl SignedDelta {
 
     pub fn new(sign: Sign, magnitude: u128) -> Self {
         signed(sign, magnitude)
-    }
-
-    /// Exact for every delta, `i128::MIN` included.
-    pub fn negate(self) -> Self {
-        negated(self)
     }
 
     pub const fn sign(self) -> Sign {
