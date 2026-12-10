@@ -20,7 +20,7 @@ pub use reports::{
     StoreInspection, VerifyReport,
 };
 
-use crate::Error;
+use crate::error::Error;
 use overlay::{fingerprint, OverlayMedia};
 
 /// The store's documented layout: its manifest, WAL segments and the
@@ -141,7 +141,14 @@ impl StoreDirectory {
         let mut corrupt: Vec<String> = (scrub.corrupt_chunks.iter())
             .map(|chunk| format!("chunk {chunk}"))
             .collect();
-        for (blob, _) in objects(&opened)? {
+        // By name, not through `objects`: a rotten object file is a failure
+        // to report, not an error that ends the check.
+        let named = fanout(opened.media.as_ref(), OBJECTS)?;
+        for blob in named
+            .iter()
+            .filter_map(|(name, _)| parse_id(name))
+            .map(BlobId::from_bytes)
+        {
             if !opened.store.blobs().verify(blob).unwrap_or(false) {
                 corrupt.push(format!("blob {blob}"));
             }

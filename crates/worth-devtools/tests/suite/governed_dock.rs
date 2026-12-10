@@ -5,23 +5,35 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_devtools::{DevToolsDock, FieldCell, RowView, TransactionTapConfig, REDACTED};
+use worth_devtools::{
+    DevToolsDock, FieldCell, RowView, TapOutcome, TransactionTapConfig, REDACTED,
+};
 use worth_query_decl::EntityRef;
 use worth_query_host::{Home, ReadAccess, Session};
 
 use super::fixture::{
-    contractor, insert_in, owner, ram_home, seal_pin, task, Desk, Task, HIDDEN, PIN, PUBLIC,
+    contractor, insert_in, owner, ram_home, seal_pin, tapped_insert, task, Desk, Task, HIDDEN, PIN,
+    PUBLIC,
 };
 
 /// A dock whose wakes are counted.
 fn counted_dock(home: &Home<Desk>) -> (DevToolsDock<Desk>, Arc<AtomicUsize>) {
+    counted(home, TransactionTapConfig::new())
+}
+
+fn counted(
+    home: &Home<Desk>,
+    config: TransactionTapConfig,
+) -> (DevToolsDock<Desk>, Arc<AtomicUsize>) {
     let wakes = Arc::new(AtomicUsize::new(0));
     let counter = wakes.clone();
     let wake = move || {
         counter.fetch_add(1, Ordering::SeqCst);
     };
-    let dock = DevToolsDock::attach(home, TransactionTapConfig::new(), wake).expect("docks");
-    (dock, wakes)
+    (
+        DevToolsDock::attach(home, config, wake).expect("docks"),
+        wakes,
+    )
 }
 
 /// The task as `session` reads it, field by field.
@@ -221,4 +233,85 @@ fn the_dock_walks_branch_history_and_counts_live_holders() {
     dock.detach();
     drop(owner);
     home.close().expect("a detached dock holds nothing open");
+}
+
+#[test]
+fn an_own_refusal_wakes_the_dock_and_another_principals_does_not() {
+    let home = ram_home();
+    let (owner, contractor) = (owner(&home), contractor(&home));
+    let (mut dock, wakes) = counted(&home, TransactionTapConfig::new().with_refusals());
+    let tap = dock.tap().clone();
+    dock.refresh(&contractor).expect("refreshes");
+
+    tapped_insert(&tap, &owner, "").expect_err("the owner's untitled task is refused");
+    assert_eq!(wakes.load(Ordering::SeqCst), 0, "not the viewer's refusal");
+    assert!(!dock.refresh(&contractor).expect("refreshes"));
+
+    tapped_insert(&tap, &contractor, "not mine").expect_err("read-only");
+    assert_eq!(
+        wakes.load(Ordering::SeqCst),
+        1,
+        "no commit lands, yet the viewer's refusal wakes the dock"
+    );
+    assert!(dock.refresh(&contractor).expect("refreshes"));
+    let view = dock.model().view.as_ref().expect("refreshed");
+    let refused: Vec<&str> = (view.transactions.iter())
+        .filter(|tx| matches!(tx.outcome, TapOutcome::Refused { .. }))
+        .map(|tx| tx.summary.display())
+        .collect();
+    assert_eq!(refused, ["not mine"]);
+}
+
+/// The contractor's dock after two refusals of its own, with `hidden`
+/// hidden commits and refusals of the owner's before and between them.
+fn contractor_dock_json(hidden: i64) -> String {
+    let home = ram_home();
+    let (owner, contractor) = (owner(&home), contractor(&home));
+    let (mut dock, _) = counted(&home, TransactionTapConfig::new().with_refusals());
+    let tap = dock.tap().clone();
+    for _ in 0..2 {
+        for n in 0..hidden {
+            insert_in(&owner, HIDDEN, "hidden plan", task("hidden plan", n));
+            tapped_insert(&tap, &owner, "").expect_err("refused");
+        }
+        tapped_insert(&tap, &contractor, "not mine").expect_err("read-only");
+    }
+    dock.refresh(&contractor).expect("refreshes");
+    let view = dock.model().view.as_ref().expect("refreshed");
+    assert_eq!(view.transactions.len(), 2, "its own two refusals");
+    view.to_json()
+}
+
+#[test]
+fn hidden_work_between_disclosed_entries_leaves_the_dock_byte_identical() {
+    assert_eq!(
+        contractor_dock_json(0),
+        contractor_dock_json(3),
+        "no counter or position in the dock counts what it was not shown"
+    );
+}
+
+#[test]
+fn disclosed_text_is_escaped_in_json_and_html() {
+    let home = ram_home();
+    let contractor = contractor(&home);
+    let (mut dock, _) = counted(&home, TransactionTapConfig::new().with_refusals());
+    let label = "say \"hi\" \\ \u{0}\u{1f}\n\r\t é <b>&";
+    let row = task("x", 1);
+    let refused = dock.tap().run(&contractor, label, |s| {
+        s.batch()?.run(|w| w.insert(row.clone())).map(|_| ())
+    });
+    refused.expect_err("read-only");
+    dock.refresh(&contractor).expect("refreshes");
+    let json = disclosed(&dock);
+    assert!(
+        json.contains(r#""summary":"say \"hi\" \\ \u0000\u001f\n\r\t é <b>&""#),
+        "{json}"
+    );
+    assert!(
+        dock.render_html().contains("say &quot;hi&quot; \\ ")
+            && dock.render_html().contains("é &lt;b&gt;&amp;"),
+        "{}",
+        dock.render_html()
+    );
 }

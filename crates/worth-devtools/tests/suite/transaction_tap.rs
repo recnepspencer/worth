@@ -5,24 +5,9 @@
 use std::num::NonZeroUsize;
 
 use worth_devtools::{refusal_code, TapOutcome, TapView, TransactionTap, TransactionTapConfig};
-use worth_query_host::{Error, Session, TransactionKind};
+use worth_query_host::{TransactionKind, MAIN};
 
-use super::fixture::{contractor, insert_in, owner, ram_home, task, Desk, PUBLIC};
-
-/// Runs an insert of a task titled `title` through `tap`.
-fn tapped_insert(
-    tap: &TransactionTap<Desk>,
-    session: &Session<Desk>,
-    title: &str,
-) -> Result<(), Error> {
-    let row = task(title, 1);
-    tap.run(session, title, |s| {
-        s.batch()?
-            .summary(title)
-            .run(|w| w.insert(row.clone()))
-            .map(|_| ())
-    })
-}
+use super::fixture::{contractor, insert_in, owner, ram_home, tapped_insert, task, PUBLIC};
 
 fn outcomes(views: &[TapView]) -> Vec<(String, &'static str)> {
     let outcome = |view: &TapView| match &view.outcome {
@@ -61,22 +46,15 @@ fn commits_and_typed_refusals_fill_a_bounded_ring() {
         .map(|(s, o)| ((*s).to_owned(), *o))
         .collect();
     assert_eq!(outcomes(&views), expected, "the oldest entry left the ring");
-    assert!(views
-        .windows(2)
-        .all(|pair| pair.first().map(|a| a.seq) < pair.get(1).map(|b| b.seq)));
     for view in &views {
         let work = view.work.expect("routed writes carry their work");
         match &view.outcome {
             TapOutcome::Committed { kind, .. } => {
                 assert_eq!(*kind, TransactionKind::Batch);
-                assert!(
-                    view.lsn > 0 && work.media.writes > 0,
-                    "a commit writes the WAL: {view:?}"
-                );
+                assert!(work.media.writes > 0, "a commit writes the WAL: {view:?}");
             }
             TapOutcome::Refused { message, .. } => {
                 assert!(message.contains("a task needs a title"), "{message}");
-                assert_eq!(view.lsn, 0);
             }
         }
     }
@@ -124,4 +102,26 @@ fn a_refusal_is_disclosed_only_to_the_principal_it_refused() {
     );
     let owners = tap.disclosed(&owner).expect("discloses");
     assert_eq!(outcomes(&owners), [("owner work".to_owned(), "committed")]);
+}
+
+#[test]
+fn a_refusal_is_disclosed_only_on_the_branch_it_was_met() {
+    let home = ram_home();
+    let owner = owner(&home);
+    let tap =
+        TransactionTap::open(&home, TransactionTapConfig::new().with_refusals()).expect("taps");
+    tapped_insert(&tap, &owner, "").expect_err("an untitled task is refused");
+    let review = owner.branches().create("review").expect("creates a branch");
+
+    owner.branches().switch(review).expect("switches");
+    assert_eq!(
+        outcomes(&tap.disclosed(&owner).expect("discloses")),
+        [],
+        "a refusal met on main is not shown on review"
+    );
+    owner.branches().switch(MAIN).expect("switches back");
+    assert_eq!(
+        outcomes(&tap.disclosed(&owner).expect("discloses")),
+        [(String::new(), "worth.invariant")]
+    );
 }

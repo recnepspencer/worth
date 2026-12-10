@@ -228,7 +228,6 @@ fn tap_json(view: &TapView) -> Json {
         TapOutcome::Refused { code, .. } => ("refused", Json::str(*code)),
     };
     Json::Obj(vec![
-        ("seq", Json::UInt(view.seq)),
         ("branch", Json::UInt(view.branch.get())),
         ("outcome", Json::str(outcome)),
         ("code", code),
@@ -236,7 +235,6 @@ fn tap_json(view: &TapView) -> Json {
         ("at", Json::opt(view.at, |at| Json::Int(at.unix_micros()))),
         ("summary", view.summary.json()),
         ("actor", view.actor.json()),
-        ("lsn", Json::UInt(view.lsn)),
         ("work", Json::opt(view.work.as_ref(), work)),
     ])
 }

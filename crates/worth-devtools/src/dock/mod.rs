@@ -19,9 +19,9 @@ use worth_query_host::{
 
 pub use model::{BranchView, CommitView, DockModel, HealthView, InspectorView, LineView};
 
+use crate::error::Error;
 use crate::field::{FieldCell, RowView};
-use crate::tap::{TransactionTap, TransactionTapConfig};
-use crate::Error;
+use crate::tap::{TransactionTap, TransactionTapConfig, Watcher};
 
 /// How far back the dock walks the branch journal.
 const HISTORY_DEPTH: usize = 32;
@@ -45,8 +45,10 @@ pub struct DevToolsDock<P> {
 
 impl<P> DevToolsDock<P> {
     /// Docks on `home`, tapping its transactions under `config`. `wake` is
-    /// called whenever the inspected session can observe a new commit; it
-    /// should only schedule a repaint that calls [`Self::refresh`].
+    /// called whenever the inspected session can observe a new commit, and
+    /// when a write its principal routed through the tap on its branch is
+    /// refused; it should only schedule a repaint that calls
+    /// [`Self::refresh`].
     pub fn attach(
         home: &Home<P>,
         config: TransactionTapConfig,
@@ -140,6 +142,11 @@ impl<P> DevToolsDock<P> {
             dirty.store(true, Ordering::SeqCst);
             wake();
         })?;
+        self.tap.watch(Some(Watcher {
+            viewer,
+            dirty: self.dirty.clone(),
+            wake: self.wake.clone(),
+        }))?;
         self.stream = Some(stream);
         self.viewer = Some(viewer);
         self.dirty.store(true, Ordering::SeqCst);

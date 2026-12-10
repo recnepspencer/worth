@@ -168,15 +168,15 @@ fn the_cli_refuses_a_real_recovery_and_a_directory_without_a_store() {
         "recovery runs only as a dry run"
     );
     assert_eq!(cli(&["store", "inspect"]).0, 2, "a path is required");
-    let empty = TempDir::new("empty");
-    std::fs::create_dir_all(&empty.0).expect("creates");
+    let empty = dir.0.join("empty");
+    std::fs::create_dir_all(&empty).expect("creates");
     assert_eq!(
-        cli(&["store", "inspect", path(&empty)]).0,
+        cli(&["store", "inspect", empty.to_str().expect("UTF-8")]).0,
         2,
         "no manifest, no store"
     );
-    assert!(StoreDirectory::new(&empty.0).inspect().is_err());
-    assert_eq!(snapshot(&empty.0), Vec::new(), "nothing was created");
+    assert!(StoreDirectory::new(&empty).inspect().is_err());
+    assert_eq!(snapshot(&empty), Vec::new(), "nothing was created");
 }
 
 #[test]

@@ -3,10 +3,14 @@
 //! with the clock time and media work each write took. The ring holds raw
 //! events; it is read only through a session, which discloses each commit
 //! through its own journal read (S8) and each refusal only to the
-//! principal that met it.
+//! principal that met it, on the branch it met it. A disclosed entry
+//! carries nothing home-wide (no tap counter, no WAL position) from which
+//! the number of undisclosed entries between two disclosed ones could be
+//! read.
 
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use worth_query_host::{
@@ -14,9 +18,9 @@ use worth_query_host::{
     Timestamp, TransactionEvent, TransactionFeed, TransactionKind,
 };
 
+use crate::error::Error;
 use crate::field::FieldCell;
 use crate::refusal::refusal_code;
-use crate::Error;
 
 const DEFAULT_CAPACITY: NonZeroUsize = match NonZeroUsize::new(256) {
     Some(capacity) => capacity,
@@ -94,8 +98,6 @@ pub enum TapOutcome {
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TapView {
-    /// Tap order, oldest first; gaps are entries dropped or not disclosed.
-    pub seq: u64,
     pub branch: BranchId,
     pub outcome: TapOutcome,
     /// When the commit was journaled, or the refusal returned.
@@ -104,8 +106,6 @@ pub struct TapView {
     pub summary: FieldCell,
     /// The committing principal; withheld without `ReadSensitive`.
     pub actor: FieldCell,
-    /// The WAL position written; `0` for a refusal.
-    pub lsn: u64,
     /// Present for writes routed through [`TransactionTap::run`].
     pub work: Option<WorkMetrics>,
 }
@@ -135,13 +135,21 @@ struct Started {
     at: Option<Timestamp>,
 }
 
+/// A dock following one principal on one branch: told of each refusal
+/// that principal meets there, which no commit wake would announce.
+pub(crate) struct Watcher {
+    pub(crate) viewer: (EntityId, BranchId),
+    pub(crate) dirty: Arc<AtomicBool>,
+    pub(crate) wake: Arc<dyn Fn() + Send + Sync>,
+}
+
 struct TapState {
     config: TransactionTapConfig,
     feed: TransactionFeed,
-    entries: VecDeque<(u64, Captured)>,
-    next_seq: u64,
+    entries: VecDeque<Captured>,
     /// Events the home's window evicted before the tap read them.
     missed: u64,
+    watcher: Option<Watcher>,
 }
 
 impl TapState {
@@ -149,8 +157,7 @@ impl TapState {
         if self.entries.len() >= self.config.capacity() {
             self.entries.pop_front();
         }
-        self.entries.push_back((self.next_seq, captured));
-        self.next_seq += 1;
+        self.entries.push_back(captured);
     }
 
     /// Moves every published event into the ring; returns how many.
@@ -195,8 +202,8 @@ impl<P> TransactionTap<P> {
             config,
             feed,
             entries: VecDeque::new(),
-            next_seq: 0,
             missed: 0,
+            watcher: None,
         };
         Ok(Self {
             home: home.clone(),
@@ -206,6 +213,12 @@ impl<P> TransactionTap<P> {
 
     pub fn config(&self) -> Result<TransactionTapConfig, Error> {
         Ok(self.state.lock()?.config)
+    }
+
+    /// Replaces the dock told of its viewer's refusals.
+    pub(crate) fn watch(&self, watcher: Option<Watcher>) -> Result<(), Error> {
+        self.state.lock()?.watcher = watcher;
+        Ok(())
     }
 
     /// Runs `write` on `session`, recording the time and media work it took
@@ -242,20 +255,31 @@ impl<P> TransactionTap<P> {
             return;
         };
         let landed = state.drain().unwrap_or(0);
-        match (refusal, started.branch) {
-            (None, _) => attach(&mut state, landed, started.principal, work),
-            (Some(error), Some(branch)) if state.config.records_refusals() => {
-                state.push(Captured::Refusal {
-                    principal: started.principal,
-                    branch,
-                    label: label.to_owned(),
-                    code: refusal_code(error),
-                    message: error.to_string(),
-                    at: end,
-                    work,
-                });
+        let refused = match (refusal, started.branch) {
+            (None, _) => {
+                attach(&mut state, landed, started.principal, work);
+                return;
             }
-            (Some(_), Some(_) | None) => {}
+            (Some(error), Some(branch)) if state.config.records_refusals() => (error, branch),
+            (Some(_), Some(_) | None) => return,
+        };
+        let (error, branch) = refused;
+        state.push(Captured::Refusal {
+            principal: started.principal,
+            branch,
+            label: label.to_owned(),
+            code: refusal_code(error),
+            message: error.to_string(),
+            at: end,
+            work,
+        });
+        let notify = (state.watcher.as_ref())
+            .filter(|watcher| watcher.viewer == (started.principal, branch))
+            .map(|watcher| (watcher.dirty.clone(), watcher.wake.clone()));
+        drop(state);
+        if let Some((dirty, wake)) = notify {
+            dirty.store(true, Ordering::SeqCst);
+            wake();
         }
     }
 
@@ -263,15 +287,15 @@ impl<P> TransactionTap<P> {
     /// on its branch whose journal entry it may read, and its principal's
     /// own refusals. Every other entry stays undisclosed.
     pub fn disclosed(&self, session: &Session<P>) -> Result<Vec<TapView>, Error> {
-        let entries: Vec<(u64, Captured)> = {
+        let entries: Vec<Captured> = {
             let mut state = self.state.lock()?;
             state.drain()?;
             state.entries.iter().cloned().collect()
         };
         let (principal, branch) = (session.principal(), session.branch()?);
         let mut views = Vec::new();
-        for (seq, captured) in entries {
-            if let Some(view) = disclose(session, (principal, branch), seq, captured)? {
+        for captured in entries {
+            if let Some(view) = disclose(session, (principal, branch), captured)? {
                 views.push(view);
             }
         }
@@ -289,7 +313,7 @@ impl<P> TransactionTap<P> {
 /// of the write that landed it.
 fn attach(state: &mut TapState, landed: usize, principal: EntityId, metrics: WorkMetrics) {
     let newest = state.entries.iter_mut().rev().take(landed);
-    for (_, captured) in newest {
+    for captured in newest {
         if let Captured::Commit { event, work } = captured
             && event.actor == Some(principal)
         {
@@ -302,7 +326,6 @@ fn attach(state: &mut TapState, landed: usize, principal: EntityId, metrics: Wor
 fn disclose<P>(
     session: &Session<P>,
     (principal, branch): (EntityId, BranchId),
-    seq: u64,
     captured: Captured,
 ) -> Result<Option<TapView>, Error> {
     Ok(match captured {
@@ -314,7 +337,6 @@ fn disclose<P>(
                 return Ok(None);
             };
             Some(TapView {
-                seq,
                 branch,
                 outcome: TapOutcome::Committed {
                     kind: event.kind,
@@ -323,26 +345,23 @@ fn disclose<P>(
                 at: Some(record.timestamp()),
                 summary: FieldCell::of(Some(record.summary())),
                 actor: FieldCell::of(Some(record.actor())),
-                lsn: event.lsn,
                 work,
             })
         }
         Captured::Refusal {
             principal: refused,
-            branch,
+            branch: on,
             label,
             code,
             message,
             at,
             work,
-        } => (refused == principal).then(|| TapView {
-            seq,
+        } => (refused == principal && on == branch).then(|| TapView {
             branch,
             outcome: TapOutcome::Refused { code, message },
             at,
             summary: FieldCell::Present(label),
             actor: FieldCell::Present(refused.to_string()),
-            lsn: 0,
             work: Some(work),
         }),
     })

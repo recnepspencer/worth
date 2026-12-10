@@ -4,15 +4,16 @@
 //! field. Every test opens its own home.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use worth_devtools::TransactionTap;
 use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, ChangedKey, EntityRef,
     RebacPolicy, Scope, ScopeRows, SecretField, Violation, WorthBinaryValue, WorthInvariant,
     WorthManagedIndex, WorthSchema,
 };
 use worth_query_host::{
-    Ability, EntityId, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
+    Ability, EntityId, Error, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
     LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia, Rights, ScopeKey, Session, Timestamp,
     MAIN,
 };
@@ -187,6 +188,22 @@ pub fn insert_in(
         .0
 }
 
+/// Runs an insert of a task titled `title` through `tap`, labelled and
+/// summarized `title`; an empty title is refused by `TitledTasks`.
+pub fn tapped_insert(
+    tap: &TransactionTap<Desk>,
+    session: &Session<Desk>,
+    title: &str,
+) -> Result<(), Error> {
+    let row = task(title, 1);
+    tap.run(session, title, |s| {
+        s.batch()?
+            .summary(title)
+            .run(|w| w.insert(row.clone()))
+            .map(|_| ())
+    })
+}
+
 /// Seals `PIN` into the task's secret field.
 pub fn seal_pin(session: &Session<Desk>, task: EntityRef<Task>) {
     let keys = LocalKmsProvider::from_master_key([9; 32]);
@@ -197,17 +214,31 @@ pub fn seal_pin(session: &Session<Desk>, task: EntityRef<Task>) {
         .expect("seals");
 }
 
-/// A fresh directory for one test, removed when dropped.
-pub struct TempDir(pub PathBuf);
+/// Held by every test that works in a directory. Those tests take the
+/// directory's writer lock and spawn the CLI; a child process spawned on
+/// one test thread can briefly hold descriptors open on another, so a lock
+/// that test just released could still read as held.
+static DIRECTORY_TESTS: Mutex<()> = Mutex::new(());
+
+/// A fresh directory for one test, removed when dropped; while it lives no
+/// other directory test runs.
+pub struct TempDir(
+    pub PathBuf,
+    #[expect(dead_code, reason = "held only to be dropped with the directory")]
+    MutexGuard<'static, ()>,
+);
 
 impl TempDir {
     pub fn new(test: &str) -> Self {
+        let alone = DIRECTORY_TESTS
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let path =
             std::env::temp_dir().join(format!("worth-devtools-{}-{test}", std::process::id()));
         if path.exists() {
             std::fs::remove_dir_all(&path).expect("clears a stale directory");
         }
-        Self(path)
+        Self(path, alone)
     }
 }
 

@@ -134,7 +134,16 @@ impl Media for OverlayMedia {
         let mut file = File::open(self.source(name)?).map_err(fail)?;
         file.seek(SeekFrom::Start(offset)).map_err(fail)?;
         let mut bytes = vec![0; len];
-        file.read_exact(&mut bytes).map_err(fail)?;
+        file.read_exact(&mut bytes).map_err(|error| {
+            if error.kind() != io::ErrorKind::UnexpectedEof {
+                return fail(error);
+            }
+            StoreError::Corrupt {
+                name: name.to_owned(),
+                offset,
+                reason: "read past the end",
+            }
+        })?;
         Ok(bytes)
     }
 
@@ -200,6 +209,10 @@ impl Media for OverlayMedia {
                 format!("{dir}/{name}")
             };
             let directory = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            // The writer lock is the media's own, never a store artifact.
+            if full == WRITER_LOCK {
+                continue;
+            }
             if directory || !owned.contains(&full) {
                 names.insert(name);
             }

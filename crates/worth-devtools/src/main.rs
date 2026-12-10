@@ -111,8 +111,13 @@ fn run(command: &Command) -> Result<(String, bool), Error> {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let outcome = parse(&args).and_then(|command| run(&command));
+    let args: Result<Vec<String>, Error> = (std::env::args_os().skip(1))
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|arg| Error::Usage(format!("argument {arg:?} is not UTF-8\n{USAGE}")))
+        })
+        .collect();
+    let outcome = args.and_then(|args| parse(&args).and_then(|command| run(&command)));
     let (text, status) = match outcome {
         Ok((report, true)) => (report, ExitCode::SUCCESS),
         Ok((report, false)) => (report, ExitCode::from(1)),

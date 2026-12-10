@@ -36,15 +36,15 @@ pub(super) fn render(model: &DockModel) -> String {
     table(
         &mut out,
         "Transactions",
-        &["seq", "outcome", "summary", "elapsed µs"],
+        &["outcome", "summary", "actor", "elapsed µs"],
         view.transactions.iter().map(|t| {
             let elapsed = t
                 .work
                 .map_or_else(String::new, |work| work.elapsed_micros.to_string());
             vec![
-                t.seq.to_string(),
                 outcome_text(&t.outcome),
                 t.summary.display().to_owned(),
+                t.actor.display().to_owned(),
                 elapsed,
             ]
         }),
