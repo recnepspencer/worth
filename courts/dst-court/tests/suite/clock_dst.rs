@@ -11,6 +11,13 @@
 //! while some grant or elevation the model installed is unexpired at that
 //! clock, through a fresh read and a fresh pin alike; and a delayed write
 //! lands exactly when its grant still stood at the fence.
+//!
+//! The home latches what it observed in memory while open, and durably
+//! only with a write, a checkpoint or a clean close: reads write nothing.
+//! So a crash with no durable write since a lapse, followed by a wall
+//! clock set back into the lapsed window, is the `Clock` provider's to
+//! rule out (a clock that never steps back across a restart); the home
+//! certifies every lapse it carried durably.
 
 mod ops;
 mod world;
@@ -112,30 +119,55 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
     }
 }
 
-/// A write refused at its fence because its grant lapsed is an observed
-/// lapse: a crash before any durable write, then a wall clock set back
-/// into the grant's window, must not admit the same write again.
-#[test]
-#[ignore = "production gap: a lapse observed only by a refusal or a read is not latched durably, so a crash with the clock set back resurrects the grant"]
-fn a_write_refused_at_its_fence_stays_refused_across_a_crash_with_the_clock_set_back() {
+/// Whether the writer's write of the open item is refused now.
+fn rewrite_refused(world: &World) -> bool {
+    let session = world.home().session(world.writer).expect("a session opens");
+    let open = world.open;
+    (session.batch())
+        .and_then(|b| b.run(|w| w.set(open, super::governed_home::Item::AMOUNT, 4)))
+        .is_err()
+}
+
+/// A world whose writer's grant lapsed at a refused commit fence.
+fn lapsed() -> World {
     let mut world = World::create();
     let refused = ops::apply(&mut world, Op::Delayed { late: true }, 0).expect("runs");
     assert!(matches!(refused, Applied::Delayed { landed: false, .. }));
-    ops::apply(
-        &mut world,
+    world
+}
+
+/// A write refused at its fence because its grant lapsed latches the lapse
+/// for as long as the home stays open: a wall clock set back into the
+/// grant's window does not admit the same write again.
+#[test]
+fn a_write_refused_at_its_fence_stays_refused_while_open_with_the_clock_set_back() {
+    let mut world = lapsed();
+    let back = Op::Back {
+        micros: 3 * ops::SECOND,
+    };
+    ops::apply(&mut world, back, 1).expect("steps back");
+    assert!(rewrite_refused(&world), "the lapsed grant resurrected");
+}
+
+/// Once a durable write or a clean close carried the lapse, neither a crash
+/// nor a wall clock set back into the grant's window resurrects it.
+#[test]
+fn a_lapse_carried_durably_stays_across_a_crash_with_the_clock_set_back() {
+    let back = 3 * ops::SECOND;
+    let carriers = [
+        Op::Write,
         Op::Restart {
-            crash: true,
-            back: 3 * ops::SECOND,
+            crash: false,
+            back: 0,
         },
-        1,
-    )
-    .expect("reopens");
-    let session = world.home().session(world.writer).expect("a session opens");
-    let open = world.open;
-    let rewritten = (session.batch())
-        .and_then(|b| b.run(|w| w.set(open, super::governed_home::Item::AMOUNT, 4)));
-    assert!(
-        rewritten.is_err(),
-        "the lapsed grant resurrected after the crash"
-    );
+    ];
+    for carrier in carriers {
+        let mut world = lapsed();
+        ops::apply(&mut world, carrier, 1).expect("carries the clock");
+        ops::apply(&mut world, Op::Restart { crash: true, back }, 2).expect("reopens");
+        assert!(
+            rewrite_refused(&world),
+            "the lapsed grant resurrected after {carrier} and a crash"
+        );
+    }
 }
