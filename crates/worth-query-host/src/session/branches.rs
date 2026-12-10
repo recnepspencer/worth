@@ -11,16 +11,43 @@
 
 use worth_authz::{Ability, BranchProtection};
 use worth_id::BranchId;
-use worth_relational::{
-    DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, RecordWrites,
-};
+use worth_relational::{DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection};
 use worth_value::Value;
 
 use super::Session;
-use crate::home::{key_bytes, note_record, Core};
+use crate::home::{corrupt, Core, HostRecord, RecordTxn};
+use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
-const NAMES: &str = "worth.host.branch-name";
+/// The branch a name names.
+struct BranchName {
+    name: String,
+    branch: BranchId,
+}
+
+impl HostRecord for BranchName {
+    const SPACE: &'static str = "worth.host.branch-name";
+    const INDEXED: bool = true;
+
+    fn key(&self) -> Vec<u8> {
+        self.name.as_bytes().to_vec()
+    }
+
+    fn fields(&self) -> Vec<Value> {
+        vec![Value::UInt(self.branch.get())]
+    }
+
+    fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
+        let name = String::from_utf8(key.to_vec()).map_err(|_| corrupt("branch name key"))?;
+        match fields {
+            [Value::UInt(branch)] => Ok(Self {
+                name,
+                branch: BranchId::new(*branch),
+            }),
+            _ => Err(corrupt("branch name record")),
+        }
+    }
+}
 
 /// The session's branch operations.
 pub struct SessionBranches<'s, P> {
@@ -28,10 +55,8 @@ pub struct SessionBranches<'s, P> {
 }
 
 fn lookup(core: &Core, name: &str) -> Result<Option<BranchId>, Error> {
-    Ok(match core.record(NAMES, name.as_bytes())?.as_deref() {
-        Some([Value::UInt(branch)]) => Some(BranchId::new(*branch)),
-        _ => None,
-    })
+    let named = core.records().get::<BranchName>(name.as_bytes())?;
+    Ok(named.map(|named| named.branch))
 }
 
 /// Forks `from` as `name`: the name, its protection and the fork land in
@@ -43,27 +68,24 @@ fn fork_named(
     durability: DurabilityPolicy,
     ceiling: ForkGrantCeiling,
 ) -> Result<BranchId, Error> {
-    // One registry lock from the name check to its record: two forks
-    // racing for one name never both win it.
-    let _records = core.records.lock()?;
-    if lookup(core, name)?.is_some() {
-        return Err(Error::BranchName { exists: true });
-    }
-    let mut named = RecordWrites::default();
-    let pending = [(name.as_bytes(), Some(Vec::new()))];
-    core.note_records(&mut named, NAMES, &pending, true)?;
     let plan = ForkPlan {
         durability,
         ceiling,
         protection: ForkProtection::Set(core.program.protection_for(name)),
     };
-    let key = key_bytes(name.as_bytes())?;
-    let branch = core.rel.fork_noted(from, plan, |branch, _| {
-        let record = vec![Value::UInt(branch.get())];
-        note_record(&mut named, NAMES, &key, Some(record));
-        named
-    })?;
-    Ok(branch)
+    // The name is checked and taken in the fork's own edit, against the
+    // root it publishes onto: two forks racing for one name never both
+    // win it.
+    core.rel.fork(from, plan, |edit, branch, _| {
+        let mut records = RecordTxn::new(edit);
+        if records.get::<BranchName>(name.as_bytes())?.is_some() {
+            return Err(Error::BranchName { exists: true });
+        }
+        records.put(&BranchName {
+            name: name.to_owned(),
+            branch,
+        })
+    })
 }
 
 impl<'s, P> SessionBranches<'s, P> {
@@ -76,7 +98,7 @@ impl<'s, P> SessionBranches<'s, P> {
     }
 
     pub(super) fn require(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
-        self.core().admit()?;
+        self.core().admit(FrontDoorOp::Branches)?;
         self.core()
             .require(branch, self.session.principal(), ability)
     }
@@ -108,7 +130,7 @@ impl<'s, P> SessionBranches<'s, P> {
     /// The branch named `name`; a branch the principal may not read is
     /// not found, exactly like one that does not exist.
     pub fn lookup(&self, name: &str) -> Result<BranchId, Error> {
-        self.core().admit()?;
+        self.core().admit(FrontDoorOp::Branches)?;
         match lookup(self.core(), name)? {
             Some(branch) if self.readable(branch)? => Ok(branch),
             _ => Err(Error::BranchName { exists: false }),
@@ -119,16 +141,10 @@ impl<'s, P> SessionBranches<'s, P> {
     /// `prefix`, in name order.
     pub fn list(&self, prefix: &str) -> Result<Vec<(String, BranchId)>, Error> {
         let core = self.core();
-        core.admit()?;
+        core.admit(FrontDoorOp::Branches)?;
         let mut named = Vec::new();
-        for key in core.record_keys(NAMES)? {
-            let Ok(name) = String::from_utf8(key.into_vec()) else {
-                continue;
-            };
-            if name.starts_with(prefix)
-                && let Some(branch) = lookup(core, &name)?
-                && self.readable(branch)?
-            {
+        for BranchName { name, branch } in core.records().list::<BranchName>()? {
+            if name.starts_with(prefix) && self.readable(branch)? {
                 named.push((name, branch));
             }
         }
@@ -153,10 +169,9 @@ impl<'s, P> SessionBranches<'s, P> {
         let branch = self.lookup(name)?;
         self.require(branch, Ability::Write)?;
         let core = self.core();
-        let _records = core.records.lock()?;
-        let mut forgotten = RecordWrites::default();
-        core.note_records(&mut forgotten, NAMES, &[(name.as_bytes(), None)], true)?;
-        core.rel.delete_branch_noted(branch, forgotten)?;
+        core.rel.delete_branch(branch, |edit| {
+            RecordTxn::new(edit).remove::<BranchName>(name.as_bytes())
+        })?;
         Ok(())
     }
 

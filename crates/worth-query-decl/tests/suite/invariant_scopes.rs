@@ -77,11 +77,11 @@ impl WorthInvariant for DistinctCodes {
 const PARTITION: ScopeKey = ScopeKey::new(1);
 
 fn bay(slot: u64) -> EntityId {
-    EntityId::new(Bay::TABLE, slot, 0)
+    EntityId::new(Bay::ENTITY.table(), slot, 0)
 }
 
 fn slot(slot: u64) -> EntityId {
-    EntityId::new(Slot::TABLE, slot, 0)
+    EntityId::new(Slot::ENTITY.table(), slot, 0)
 }
 
 fn slot_row(id: u64, load: u32) -> StoredRow {
@@ -102,7 +102,7 @@ fn invariant_check_changes_loads_each_distinct_scope_once() {
     RuleDecl::of::<BayLoad>()
         .check_changes(&changes, |scope| {
             loads.borrow_mut().push(scope);
-            Ok(vec![slot_row(1, 4), slot_row(2, 6)])
+            Ok::<_, worth_query_decl::Error>(vec![slot_row(1, 4), slot_row(2, 6)])
         })
         .expect("both bays carry 10 units");
     let first = EntityRef::<Bay>::new(bay(1)).expect("a bay");

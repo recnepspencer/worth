@@ -171,9 +171,9 @@ fn a_home_that_began_closing_admits_no_further_mutation() {
         .unwrap()
         .run(|w| w.insert(part("bolt", 1, 1)))
         .unwrap();
-    assert!(matches!(home.close(), Err(Error::HoldersRemain(_))));
+    assert_eq!(home.close().unwrap_err().spec().code, "REL_HOLDERS_REMAIN");
     let closed = |result: Result<(), Error>| {
-        assert!(matches!(result, Err(Error::HomeClosed)), "{result:?}");
+        assert_eq!(result.unwrap_err().spec().code, "REL_HOME_CLOSED");
     };
     closed(
         editor
@@ -216,7 +216,8 @@ fn cherry_pick_and_revert_need_read_on_a_branch_holding_the_commit() {
     let (writer, b, commit) = unreadable_commit(&home, &editor);
     let unknown = |result: Result<worth_query_host::Receipt, Error>| {
         assert!(
-            matches!(result, Err(Error::UnknownCommit(c)) if c == commit),
+            matches!(&result, Err(Error::Relational(spine))
+                if matches!(**spine, worth_relational::Error::UnknownCommit(c) if c == commit)),
             "{result:?}"
         );
     };

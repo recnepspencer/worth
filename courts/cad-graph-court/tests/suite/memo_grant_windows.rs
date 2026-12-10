@@ -42,7 +42,7 @@ fn across_a_starting_grant(
         .unwrap();
     let request = MemoRequest::new(RECIPE, [6; 32], Reproducibility::Exact);
     let memo = || {
-        let view = court.home.view(MAIN, LIMITED).unwrap();
+        let view = court.home.view(MAIN, LIMITED, None).unwrap();
         let before = view.disclosure_fingerprint().unwrap();
         let memoized = court.home.memoized(&view, request, |view| tags(view, face));
         (before, memoized.unwrap())

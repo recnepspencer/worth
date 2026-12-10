@@ -85,21 +85,21 @@ impl SchemaCatalog {
     /// The catalog of the program `home` runs.
     pub fn of<P>(home: &Home<P>) -> Self {
         let program = home.program();
-        let tables = (program.entities().iter())
+        let tables = (program.parts().entities.iter())
             .map(|entity| TableEntry {
                 name: entity.name(),
                 placement: format!("{:?}", entity.scope()),
                 fields: fields_of!(entity.field_decls()),
             })
             .collect();
-        let aspects = (program.records().iter())
+        let aspects = (program.parts().records.iter())
             .map(|record| TableEntry {
                 name: record.name(),
                 placement: format!("{:?}", record.placement()),
                 fields: fields_of!(record.field_decls()),
             })
             .collect();
-        let relations = (program.relations().iter())
+        let relations = (program.parts().relations.iter())
             .map(|relation| RelationEntry {
                 name: relation.name(),
                 from: relation.from(),
@@ -118,10 +118,10 @@ impl SchemaCatalog {
         let indexes = (program.indexes().iter())
             .map(|index| named(index.name(), index.on(), format!("{:?}", index.kind())))
             .collect();
-        let invariants = (program.rules().iter())
+        let invariants = (program.parts().rules.iter())
             .map(|rule| named(rule.name(), rule.entity(), "invariant".to_owned()))
             .collect();
-        let queries = (program.queries().iter())
+        let queries = (program.parts().queries.iter())
             .map(|query| {
                 named(
                     query.name(),
@@ -130,13 +130,13 @@ impl SchemaCatalog {
                 )
             })
             .collect();
-        let branch_rules = (program.branch_rules().iter())
+        let branch_rules = (program.parts().branches.iter())
             .map(|rule| {
                 let pattern = format!("{:?}", rule.pattern());
                 named(&pattern, "branches", format!("{:?}", rule.protection()))
             })
             .collect();
-        let mut policies: Vec<NamedEntry> = (program.ability_sets().iter())
+        let mut policies: Vec<NamedEntry> = (program.parts().abilities.iter())
             .map(|set| {
                 let abilities = set.abilities().iter().map(|(_, name)| *name);
                 named(

@@ -12,8 +12,8 @@ use crate::constraints::{fork_plane, protection_key, ForkGrantCeiling};
 use crate::effects::{cancel, effect_key, reinstate, EffectRecord, EffectState};
 use crate::git::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
 use crate::lifecycle::{
-    admit, BeginGestureOp, CancelGestureOp, CommitExpectedOp, GatePass, GatedOp, MemoPutOp, RedoOp,
-    SetSharingOp, TagFrontierOp, UndoOp,
+    admit, BeginGestureOp, CancelGestureOp, GatePass, GatedOp, MemoPutOp, RedoOp, SetSharingOp,
+    TagFrontierOp, UndoOp,
 };
 use crate::rows::{cell, BranchSharingRow, LoggedWrite, RowKey, SystemCluster, TagRow, PRESENCE};
 use crate::Error;
@@ -86,28 +86,16 @@ impl Home {
             .into_result()
     }
 
-    /// Forks a new branch at `from`'s head, with every branch grant and
-    /// the protection of `from`.
-    pub fn fork(&self, from: BranchId, durability: DurabilityPolicy) -> Result<BranchId, Error> {
-        self.fork_under(from, durability, ForkGrantCeiling::inherit_all())
-    }
-
-    /// Forks a new branch at `from`'s head. The fork receives `from`'s
-    /// protection and its branch grants, each allow clamped to `ceiling`,
-    /// in the fork's own delta; later changes to either branch's grants or
-    /// protection, and any undo of either, never reach the other.
-    pub fn fork_under(
+    /// [`Home::moved`], returning a refusal of `delta` as it was raised,
+    /// in the caller's error type.
+    pub(super) fn moved_with<Op: GatedOp, E: From<Error>>(
         &self,
-        from: BranchId,
-        durability: DurabilityPolicy,
-        ceiling: ForkGrantCeiling,
-    ) -> Result<BranchId, Error> {
-        let plan = super::ForkPlan {
-            durability,
-            ceiling,
-            protection: super::ForkProtection::Inherit,
-        };
-        self.fork_noted(from, plan, |_, _| super::RecordWrites::default())
+        pass: &GatePass<Op>,
+        delta: impl FnOnce(&DbRoot) -> Result<RootDelta, E>,
+    ) -> Result<Receipt, E> {
+        let decided =
+            self.publish_decided(pass, |root| delta(root).map(|delta| Some((delta, None))));
+        Ok(decided?.into_result()?)
     }
 
     /// Opens a memory-only gesture branch over `branch`; one at a time.
@@ -148,10 +136,6 @@ impl Home {
             )))
         })
         .into_result()
-    }
-
-    pub fn delete_branch(&self, branch: BranchId) -> Result<Receipt, Error> {
-        self.delete_branch_noted(branch, super::RecordWrites::default())
     }
 
     /// `branch`'s protection, every flag of it, as its home row holds it.
@@ -241,22 +225,8 @@ impl Home {
         })
     }
 
-    /// Commits `tx` only if its branch is still exactly at `expected`: a
-    /// program transition never rebases.
-    pub fn commit_expected(
-        &self,
-        tx: Tx,
-        expected: ExpectedHeadToken,
-        kind: CommitKind,
-    ) -> CommitOutcome {
-        match admit::<CommitExpectedOp>(&self.shared.admission) {
-            Ok(pass) => self.commit_at(&pass, tx, expected, kind),
-            Err(closed) => CommitOutcome::ProvenNoEffect(closed),
-        }
-    }
-
-    /// [`commit_expected`](Self::commit_expected) for the operation `pass`
-    /// admitted.
+    /// Commits `tx` as `kind` for the operation `pass` admitted, only if
+    /// its branch is still exactly at `expected`.
     pub(super) fn commit_at<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,

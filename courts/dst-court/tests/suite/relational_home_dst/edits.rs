@@ -266,7 +266,7 @@ pub(super) fn edit(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
         step,
         format_args!("edit {branch:?} group={group:?} effect={effect:?} {acts:?}"),
     );
-    let mut tx = must(sim.home().begin(branch), "begin")?;
+    let mut tx = must(sim.home().begin(branch, None), "begin")?;
     for act in &acts {
         must(apply(&mut tx, act), "edit")?;
     }
@@ -286,7 +286,7 @@ pub(super) fn edit(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
         group,
         None,
     );
-    let receipt = landed(sim.home().commit(tx), &after)?
+    let receipt = landed(sim.home().commit(tx, None), &after)?
         .unwrap_or_else(|error| panic!("edit refused: {error:?}"));
     assert_eq!(
         receipt.effects().len(),

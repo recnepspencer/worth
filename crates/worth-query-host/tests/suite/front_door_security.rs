@@ -1,0 +1,235 @@
+//! The front door's operation table, certified exhaustively: every
+//! operation in `FrontDoorOp::ALL` refuses behind a raised close fence as
+//! its row says, refuses a principal its row's authority does not admit,
+//! and answers a principal who may not see a row exactly as if the row were
+//! absent. The driver matches every operation, so a new one does not
+//! compile until it is driven here.
+
+use worth_query_decl::EntityRef;
+use worth_query_host::{
+    reveal_intent, Ability, CommitId, Disclosure, Error, ExecutionBudget, Fence, FrontDoorOp,
+    Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, PrincipalPolicy, ReadAccess, Rights,
+    Session, MAIN,
+};
+
+use super::fixture::{
+    grant, guarded_home, issuer, part, principal, text, Cad, Part, Unit, Vault, EDITOR, SCOPE,
+};
+
+/// A home with one part and one vault, written by an editor. A twin world
+/// deletes both again, so a reader who may not see them must not tell the
+/// two worlds apart.
+struct World {
+    home: Home<Cad>,
+    editor: Session<Cad>,
+    part: EntityRef<Part>,
+    vault: EntityRef<Vault>,
+    commit: CommitId,
+}
+
+fn world(deleted: bool) -> World {
+    let home = guarded_home();
+    let abilities = [EDITOR, &[Ability::Reveal]].concat();
+    let editor = home
+        .session(principal(&home, "editor", &abilities))
+        .unwrap();
+    let ((part, vault), _) = (editor.batch().unwrap())
+        .run(|w| {
+            let vault = Vault {
+                label: text("v"),
+                pin: None,
+                drawing: None,
+            };
+            Ok((w.insert(part("bolt", 1, 1))?, w.insert(vault)?))
+        })
+        .unwrap();
+    let commit = editor.pin().unwrap().commit();
+    if deleted {
+        (editor.batch().unwrap())
+            .run(|w| {
+                w.delete(part)?;
+                w.delete(vault)
+            })
+            .unwrap();
+    }
+    World {
+        home,
+        editor,
+        part,
+        vault,
+        commit,
+    }
+}
+
+/// What an operation answered: its success's shape, or its whole refusal,
+/// so two worlds compare equal only when the answers are indistinguishable.
+#[derive(Debug, Eq, PartialEq)]
+enum Outcome {
+    Done,
+    Found,
+    Missing,
+    Refused { code: &'static str, payload: String },
+}
+
+impl Outcome {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Done | Self::Found | Self::Missing => "ok",
+            Self::Refused { code, .. } => code,
+        }
+    }
+}
+
+fn refused(refusal: Error) -> Outcome {
+    Outcome::Refused {
+        code: refusal.spec().code,
+        payload: format!("{refusal:?}"),
+    }
+}
+
+fn outcome<T>(result: Result<T, Error>) -> Outcome {
+    result.map_or_else(refused, |_| Outcome::Done)
+}
+
+/// An optional answer, kept apart by whether anything was found.
+fn found<T>(result: Result<Option<T>, Error>) -> Outcome {
+    match result {
+        Ok(Some(_)) => Outcome::Found,
+        Ok(None) => Outcome::Missing,
+        Err(refusal) => refused(refusal),
+    }
+}
+
+/// Performs `op` as `session`'s principal on the world's rows.
+fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
+    let World {
+        home,
+        part,
+        vault,
+        commit,
+        ..
+    } = world;
+    let (part, vault) = (*part, *vault);
+    match op {
+        FrontDoorOp::OpenSession => outcome(home.session(session.principal())),
+        FrontDoorOp::Read => outcome(session.get(part)),
+        FrontDoorOp::Subscribe => outcome(session.subscribe_changes()),
+        FrontDoorOp::Batch => outcome(
+            session
+                .batch()
+                .and_then(|b| b.run(|w| w.set(part, Part::X, 9))),
+        ),
+        FrontDoorOp::Transition => outcome(home.with_program_transition(
+            session.principal(),
+            MAIN,
+            |w| w.set(part, Part::X, 9),
+        )),
+        FrontDoorOp::KeyedRun => {
+            outcome(session.run_with_key([1; 32], [2; 32], |w| w.set(part, Part::X, 9)))
+        }
+        FrontDoorOp::HomeRows => outcome(session.put_record(Unit {
+            code: text("mm"),
+            per_metre: 1_000,
+            supplier: None,
+        })),
+        FrontDoorOp::Governance => outcome(home.governance().register_principal(b"late")),
+        FrontDoorOp::Compute => {
+            outcome(session.compute_job("court", ExecutionBudget::new(Some(1_000), None)))
+        }
+        FrontDoorOp::Gesture => outcome(session.begin_gesture()),
+        FrontDoorOp::Branches => outcome(session.branches().create("court")),
+        FrontDoorOp::History => outcome(session.history().undo()),
+        FrontDoorOp::Blobs => outcome(session.blobs().writer()),
+        FrontDoorOp::Secrets => {
+            let intent = reveal_intent(vault, Vault::PIN);
+            let target = [GrantTarget::Entity(vault.id())];
+            let proof = issuer()
+                .issue(&7, session.principal(), intent, target)
+                .unwrap();
+            let keys = LocalKmsProvider::from_master_key([9; 32]);
+            let kms = KmsScope::new("cad.vault").unwrap();
+            outcome(
+                session
+                    .secrets()
+                    .reveal(vault, Vault::PIN, &proof, &keys, &kms),
+            )
+        }
+        FrontDoorOp::CommitInfo => found(session.commit_info(*commit)),
+    }
+}
+
+#[test]
+fn every_front_door_operation_refuses_behind_the_raised_close_fence() {
+    let world = world(false);
+    // The editor's session holds the home open, so the close raises the
+    // fence and reports the holder.
+    assert_eq!(outcome(world.home.close()).code(), "REL_HOLDERS_REMAIN");
+    for &op in FrontDoorOp::ALL {
+        let expected = match op.admitted_while_closing() {
+            true => "ok",
+            false => "REL_HOME_CLOSED",
+        };
+        assert_eq!(drive(op, &world, &world.editor).code(), expected, "{op:?}");
+    }
+}
+
+#[test]
+fn every_publishing_operation_refuses_a_principal_its_authority_does_not_admit() {
+    let world = world(false);
+    let stranger = world
+        .home
+        .governance()
+        .register_principal(b"stranger")
+        .unwrap();
+    let stranger = world.home.session(stranger).unwrap();
+    for &op in FrontDoorOp::ALL {
+        let spec = op.spec();
+        let publishes = matches!(spec.fence, Fence::Publication | Fence::EntryThenPublication);
+        let decided_for_principal = spec.principal != PrincipalPolicy::Trusted;
+        if publishes && decided_for_principal {
+            let answer = drive(op, &world, &stranger);
+            assert!(
+                matches!(answer, Outcome::Refused { .. }),
+                "{op:?}: {answer:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_view_filtered_operation_answers_a_hidden_row_as_an_absent_one() {
+    let (present, absent) = (world(false), world(true));
+    // A stranger holds nothing; a branch reader may read `MAIN` (its
+    // commits and history) but is denied the scope its rows live in.
+    let readers = |world: &World| {
+        let governance = world.home.governance();
+        let stranger = governance.register_principal(b"stranger").unwrap();
+        let branch_reader = governance.register_principal(b"branch reader").unwrap();
+        let on_main = ("branch reader@main", branch_reader);
+        grant(
+            &world.home,
+            on_main,
+            &[Ability::Read],
+            GrantTarget::Branch(MAIN),
+        );
+        let rows = governance.grant_id(b"branch reader denied rows");
+        let read = Rights::of(&[Ability::Read]);
+        let denied = Grant::deny(rows, branch_reader, read, GrantTarget::Scope(SCOPE));
+        governance.grant(&denied).unwrap();
+        let branch_reader = world.home.session(branch_reader).unwrap();
+        assert!(branch_reader.commit_info(world.commit).unwrap().is_some());
+        [world.home.session(stranger).unwrap(), branch_reader]
+    };
+    let (seen_present, seen_absent) = (readers(&present), readers(&absent));
+    for (in_present, in_absent) in seen_present.iter().zip(&seen_absent) {
+        for &op in FrontDoorOp::ALL {
+            if op.spec().disclosure == Disclosure::ViewFiltered {
+                assert_eq!(
+                    drive(op, &present, in_present),
+                    drive(op, &absent, in_absent),
+                    "{op:?}"
+                );
+            }
+        }
+    }
+}

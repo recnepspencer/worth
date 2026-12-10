@@ -25,12 +25,12 @@ impl Home {
     /// on the branch; the facts deciding it are fenced like every other
     /// read, so a revocation racing the transition refuses it. Any refusal
     /// leaves the home exactly as it was.
-    pub fn with_program_transition<R>(
+    pub fn with_program_transition<R, E: From<Error>>(
         &self,
         principal: EntityId,
         branch: BranchId,
-        migrate: impl FnOnce(&mut Tx) -> Result<R, Error>,
-    ) -> Result<(R, Receipt), Error> {
+        migrate: impl FnOnce(&mut Tx) -> Result<R, E>,
+    ) -> Result<(R, Receipt), E> {
         let pass = admit::<ProgramTransitionOp>(&self.shared.admission)?;
         let mut tx = self.begin_tx(&pass, branch, None)?;
         self.authorize_transition(&mut tx, principal)?;

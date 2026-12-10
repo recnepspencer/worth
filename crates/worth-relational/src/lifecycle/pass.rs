@@ -53,6 +53,7 @@ gated_ops! {
     KeyedRunOp => Gated::Commit(CommitLifecycle::KeyedRun);
     FireScheduleOp => Gated::Commit(CommitLifecycle::FireSchedule);
     OpenOp => Gated::Home(HomeOperation::Open);
+    HoldSessionOp => Gated::Home(HomeOperation::HoldSession);
     PinSnapshotOp => Gated::Home(HomeOperation::PinSnapshot);
     SubscribeOp => Gated::Home(HomeOperation::Subscribe);
     StageBlobOp => Gated::Home(HomeOperation::StageBlob);

@@ -96,7 +96,8 @@ fn spatial_graph_program_assembles_with_orbit_and_symmetric_laws() {
     let program = SpatialGraph::declaration().expect("the graph assembles");
     assert_eq!(
         program
-            .rules()
+            .parts()
+            .rules
             .iter()
             .map(|rule| (rule.name(), rule.entity()))
             .collect::<Vec<_>>(),
@@ -104,8 +105,12 @@ fn spatial_graph_program_assembles_with_orbit_and_symmetric_laws() {
     );
     let next = Next::RELATION;
     assert!(next.has(GraphLaw::Orbit) && next.has(GraphLaw::SamePartition));
-    assert_eq!(next.on_delete(), DeleteRule::Cascade);
-    assert_eq!(Adjacent::RELATION.on_delete(), DeleteRule::Block);
+    assert!(next.has(GraphLaw::OnDelete(DeleteRule::Cascade)));
+    // No delete rule declared: deleting an endpoint is blocked.
+    assert!(!Adjacent::RELATION
+        .graph_laws()
+        .iter()
+        .any(|law| matches!(law, GraphLaw::OnDelete(_))));
     assert!(Adjacent::RELATION.has(GraphLaw::MinReachability(1)));
     let bounded = GraphLaw::Cardinality {
         max_out: None,
@@ -153,8 +158,7 @@ fn spatial_graph_fields_keep_their_merge_law_and_typed_handles() {
         IndexKind::Interval { start: 0, end: 1 }
     ));
     assert_eq!(WideSpans::QUERY.row_limit(), None);
-    assert_ne!(Node::TABLE, Region::TABLE);
-    assert_eq!(Node::ENTITY.table(), Node::TABLE);
+    assert_ne!(Node::ENTITY.table(), Region::ENTITY.table());
 }
 
 #[test]

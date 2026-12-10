@@ -13,10 +13,10 @@ use std::collections::BTreeMap;
 use worth_authz::{Ability, RebacPolicy};
 use worth_id::TableId;
 use worth_query_decl::{
-    DeleteRule as DeclDelete, GraphLaw, LineagePosture, NamedKind, NamingSchemeDecl, ProgramDecl,
+    LineagePosture, NamedKind, NamingSchemeDecl, ProgramDecl, ProgramParts, QueryDecl,
     RelationDecl as DeclRelation, RowScope,
 };
-use worth_relational::{DeleteRule, NamingScheme, RelationDecl, Schema};
+use worth_relational::{NamingScheme, RelationDecl, Schema};
 
 pub(crate) use entity::EntityLayout;
 pub(crate) use ids::{digest_u32_after_u64, digest_u64, empty_slot, holds, name_id};
@@ -29,7 +29,7 @@ use crate::Error;
 /// A program lowered onto the relational spine.
 pub(crate) struct Lowered {
     pub(crate) schema: Schema,
-    layouts: BTreeMap<&'static str, EntityLayout>,
+    layouts: BTreeMap<TableId, EntityLayout>,
     aspects: BTreeMap<&'static str, AspectLayout>,
     homes: BTreeMap<&'static str, HomeLayout>,
     relations: BTreeMap<&'static str, u32>,
@@ -49,10 +49,27 @@ impl Lowered {
         if let Some(ability) = transitions {
             builder = builder.program_transitions(ability);
         }
-        let mut layouts = BTreeMap::new();
+        let ProgramParts {
+            entities,
+            records,
+            relations,
+            naming,
+            // Field indexes come with the entities and records, so the
+            // index list is read through `ProgramDecl::indexes`.
+            indexes: _,
+            // Checked at open (queries), enforced per commit (rules,
+            // actions) or per read (producers); ability sets and branch
+            // rules are the governed policy already in `policy`.
+            actions: _,
+            queries: _,
+            producers: _,
+            rules: _,
+            abilities: _,
+            branches: _,
+        } = *program.parts();
+        let mut layouts: BTreeMap<TableId, EntityLayout> = BTreeMap::new();
         let mut homes = BTreeMap::new();
-        let mut tables: BTreeMap<TableId, &'static str> = BTreeMap::new();
-        for decl in program.entities() {
+        for decl in entities {
             if decl.scope() != RowScope::Branch {
                 homes.insert(decl.name(), HomeLayout::entity(decl)?);
                 continue;
@@ -61,42 +78,34 @@ impl Lowered {
             builder = aspects
                 .into_iter()
                 .fold(builder.table(decl.table()), |b, a| b.aspect(a));
-            if let Some(other) = tables.insert(decl.table(), decl.name()) {
+            if let Some(other) = layouts.insert(decl.table(), layout) {
                 return Err(Error::Declaration(Box::new(
                     worth_query_decl::Error::TableCollision {
-                        first: other.to_owned(),
+                        first: other.name.to_owned(),
                         second: decl.name().to_owned(),
                     },
                 )));
             }
-            layouts.insert(decl.name(), layout);
         }
-        for decl in program
-            .entities()
-            .iter()
-            .filter(|d| d.scope() == RowScope::Branch)
-        {
-            let parent = decl
-                .owner()
-                .and_then(|owner| program.entity(owner.parent()))
-                .map(|p| p.table());
-            // Every branch entity was laid out above.
-            let layout =
-                (layouts.get(decl.name())).ok_or(Error::Undeclared { name: decl.name() })?;
+        for decl in entities.iter().filter(|d| d.scope() == RowScope::Branch) {
+            let parent = decl.owner().map(|owner| owner.table());
+            let layout = layouts
+                .get(&decl.table())
+                .ok_or(worth_relational::Error::UnknownTable(decl.table()))?;
             builder = layout.constrain(decl, builder, parent);
         }
-        let (mut builder, records) = record::lower_records(program, &layouts, builder)?;
-        homes.extend(records.homes);
-        let mut relations = BTreeMap::new();
-        for decl in program.relations() {
+        let (mut builder, rows) = record::lower_records((entities, records), &layouts, builder)?;
+        homes.extend(rows.homes);
+        let mut kinds = BTreeMap::new();
+        for decl in relations {
             let lowered = lower_relation(program, decl)?;
-            relations.insert(decl.name(), lowered.kind());
+            kinds.insert(decl.name(), lowered.kind());
             builder = builder.relation(lowered);
         }
         let (mut builder, indexes) =
             index::lower_indexes(program.indexes(), &mut layouts, builder)?;
         let mut schemes = BTreeMap::new();
-        for scheme in program.naming_schemes() {
+        for scheme in naming {
             let id = name_id("scheme", scheme.name());
             builder = builder.naming(lower_scheme(scheme, id)?);
             schemes.insert(scheme.name(), id);
@@ -104,18 +113,31 @@ impl Lowered {
         Ok(Self {
             schema: builder.build()?,
             layouts,
-            aspects: records.aspects,
+            aspects: rows.aspects,
             homes,
-            relations,
+            relations: kinds,
             indexes,
             schemes,
         })
     }
 
-    pub(crate) fn layout(&self, entity: &'static str) -> Result<&EntityLayout, Error> {
-        self.layouts
-            .get(entity)
-            .ok_or(Error::Undeclared { name: entity })
+    /// The layout of the entity `query` reads.
+    pub(crate) fn query_layout(
+        &self,
+        program: &ProgramDecl,
+        query: &QueryDecl,
+    ) -> Result<&EntityLayout, Error> {
+        let from = program.entity(query.from());
+        self.layout(
+            from.ok_or(Error::Undeclared { name: query.from() })?
+                .table(),
+        )
+    }
+
+    /// The layout of the branch entity whose rows live in `table`.
+    pub(crate) fn layout(&self, table: TableId) -> Result<&EntityLayout, Error> {
+        let layout = self.layouts.get(&table);
+        Ok(layout.ok_or(worth_relational::Error::UnknownTable(table))?)
     }
 
     pub(crate) fn aspect(&self, record: &'static str) -> Result<&AspectLayout, Error> {
@@ -152,15 +174,14 @@ impl Lowered {
             .ok_or(Error::Undeclared { name })
     }
 
-    /// The indexes declared over `entity`, in name order.
+    /// The indexes declared over the entity in `table`, in name order.
     pub(crate) fn indexes_on(
         &self,
-        entity: &str,
+        table: TableId,
     ) -> impl Iterator<Item = (&'static str, LoweredIndex)> + '_ {
-        let entity = entity.to_owned();
         self.indexes
             .iter()
-            .filter(move |(_, index)| index.entity == entity)
+            .filter(move |(_, index)| index.table == table)
             .map(|(name, index)| (*name, *index))
     }
 
@@ -210,44 +231,21 @@ fn lower_relation(program: &ProgramDecl, decl: &DeclRelation) -> Result<Relation
         )),
         None => Err(Error::Undeclared { name }),
     };
-    let mut lowered = RelationDecl::new(decl.kind().get(), table(decl.from())?, table(decl.to())?);
-    if !decl.has(GraphLaw::NoSelfEdge) {
-        lowered = lowered.allow_self_edges();
-    }
-    lowered = lowered.on_delete(match decl.on_delete() {
-        DeclDelete::Block => DeleteRule::Block,
-        DeclDelete::Cascade => DeleteRule::Cascade,
-    });
-    for law in decl.graph_laws() {
-        lowered =
-            match *law {
-                GraphLaw::Cardinality { max_out, max_in } => {
-                    lowered.cardinality(max_out.map(u64::from), max_in.map(u64::from))
-                }
-                GraphLaw::Acyclic => lowered.acyclic(),
-                GraphLaw::CrossContext => lowered.allow_cross_context(),
-                GraphLaw::Symmetric => lowered.symmetric(),
-                GraphLaw::SamePartition => lowered.same_partition(),
-                GraphLaw::Orbit => return Err(Error::unsupported(
-                    decl.name(),
-                    "orbit laws are not enforced yet; drop `orbit` or model the group as an entity",
-                )),
-                GraphLaw::MinReachability(minimum) => lowered.min_in_degree(u64::from(minimum)),
-                GraphLaw::NoSelfEdge | GraphLaw::UniqueEdge | GraphLaw::OnDelete(_) => lowered,
-            };
-    }
-    Ok(lowered)
+    Ok(
+        RelationDecl::new(decl.kind().get(), table(decl.from())?, table(decl.to())?)
+            .laws(decl.graph_laws()),
+    )
 }
 
 impl Lowered {
-    /// The aspect and position holding declared field `field` of `entity`:
-    /// its counter aspect for a counter, else its row-aspect slot.
+    /// The aspect and position holding declared field `field` of the entity
+    /// in `table`: its counter aspect for a counter, else its row-aspect slot.
     pub(crate) fn field_cell(
         &self,
-        entity: &'static str,
+        table: TableId,
         field: usize,
     ) -> Result<(worth_id::SchemaAspectId, usize), Error> {
-        let layout = self.layout(entity)?;
+        let layout = self.layout(table)?;
         Ok(match layout.side_of(field) {
             Some(aspect) => (aspect, 0),
             None => (layout.row, field),

@@ -15,6 +15,7 @@ use worth_relational::Receipt;
 use crate::diagnostics::TransactionKind;
 use crate::home::Core;
 use crate::journal;
+use crate::lifecycle::FrontDoorOp;
 use crate::read::{PinnedSnapshot, ReadAccess};
 use crate::session::Session;
 use crate::write::Batch;
@@ -68,10 +69,13 @@ impl<P> WorkspaceGesture<P> {
         may_land(&self.core, self.parent, self.principal)?;
         let actor = (TransactionKind::GestureAdopt, self.principal);
         let core = &self.core;
-        let receipt = core.rel.adopt_gesture_noted(self.gesture, &mut |tx| {
-            journal::note(core, tx, actor, None)
-                .map_err(|_| worth_relational::Error::Schema("the gesture journal refused"))
-        })?;
+        let receipt = core.rel.adopt_gesture(
+            self.gesture,
+            Some(&mut |tx| {
+                journal::note(core, tx, actor, None)
+                    .map_err(|_| worth_relational::Error::Schema("the gesture journal refused"))
+            }),
+        )?;
         self.open = false;
         journal::announce(core, actor, self.parent, &receipt)?;
         Ok(receipt)
@@ -87,7 +91,7 @@ impl<P> WorkspaceGesture<P> {
 
 /// Refuses unless `principal` may land a gesture's changes on `parent`.
 fn may_land(core: &Core, parent: BranchId, principal: EntityId) -> Result<(), Error> {
-    core.admit()?;
+    core.admit(FrontDoorOp::Gesture)?;
     core.require(parent, principal, Ability::Write)?;
     core.permits(parent, BranchOperation::DirectWrite)
 }

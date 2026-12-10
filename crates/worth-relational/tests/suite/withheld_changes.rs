@@ -55,7 +55,7 @@ fn commit_with(home: &Home, node: EntityId, sensitive: i64) {
 }
 
 fn diff(home: &Home, reader: u64, from: CommitId) -> Vec<RowDiff> {
-    home.view(MAIN, principal(reader))
+    home.view(MAIN, principal(reader), None)
         .unwrap()
         .diff_from(from)
         .unwrap()
@@ -88,7 +88,7 @@ fn a_commit_changing_only_a_withheld_field_is_not_why_a_row_changed() {
     let (unchanged, twin_node, twin_written) = twin();
     commit_with(&unchanged, twin_node, 50);
     let why = |home: &Home, reader, node| {
-        home.view(MAIN, principal(reader))
+        home.view(MAIN, principal(reader), None)
             .unwrap()
             .why_changed(node, GUARDED, 10)
             .unwrap()

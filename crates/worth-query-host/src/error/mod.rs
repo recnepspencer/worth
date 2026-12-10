@@ -1,10 +1,11 @@
 //! The one refusal type of the front door. Every dependency's refusal is
 //! boxed, so a `Result<_, Error>` stays small on every hot path.
 
+mod spec;
+
 use std::fmt;
 
-use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::HolderCensus;
+use worth_id::{BranchId, EntityId};
 
 /// Why a cursor handed back to the home was refused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -42,10 +43,6 @@ pub enum Error {
     /// The entity does not exist on the read branch, or the reader may not
     /// see it; the two are never told apart.
     NotFound(EntityId),
-    /// The home is closing or closed.
-    HomeClosed,
-    /// Live holders keep the home from closing.
-    HoldersRemain(Box<HolderCensus>),
     /// A pagination cursor was refused.
     Cursor(CursorRefusal),
     /// A declared invariant refused the batch.
@@ -57,8 +54,6 @@ pub enum Error {
     Contended {
         attempts: u8,
     },
-    /// The commit is not one this home recorded on the branch.
-    UnknownCommit(CommitId),
     /// The operation needs a named bookmark that does not exist.
     UnknownBookmark,
     /// A branch name is taken, or names no branch.
@@ -85,8 +80,6 @@ pub enum Error {
         action: &'static str,
         wrote: &'static str,
     },
-    /// An internal lock was poisoned by a panic; reopen the home.
-    Poisoned,
 }
 
 impl fmt::Display for Error {
@@ -100,12 +93,9 @@ impl fmt::Display for Error {
             Self::Unsupported { item, why } => write!(f, "`{item}` cannot open: {why}"),
             Self::Undeclared { name } => write!(f, "`{name}` is not declared by the program; add it to worth_program!"),
             Self::NotFound(entity) => write!(f, "{entity} does not exist on this branch or is not visible to this principal"),
-            Self::HomeClosed => f.write_str("the home is closing; it admits no new session, snapshot, gesture or commit"),
-            Self::HoldersRemain(census) => write!(f, "the home still has live holders ({census:?}); drop or adopt them, then close again"),
             Self::Cursor(refusal) => write!(f, "pagination cursor refused ({refusal:?}); restart the query from its first page"),
             Self::Invariant { rule, message } => write!(f, "invariant `{rule}` refused the batch: {message}"),
             Self::Contended { attempts } => write!(f, "the branch head moved under the batch {attempts} times; retry later"),
-            Self::UnknownCommit(commit) => write!(f, "commit {commit} carries no host record on this branch's history"),
             Self::UnknownBookmark => f.write_str("no bookmark has that name; list them with SessionUndo::bookmarks"),
             Self::BranchName { exists: true } => f.write_str("a branch already has that name; pick another"),
             Self::BranchName { exists: false } => f.write_str("no branch has that name; list them with SessionBranches::list"),
@@ -114,7 +104,6 @@ impl fmt::Display for Error {
             Self::GestureOpen(branch) => write!(f, "branch {} is an open gesture; adopt or cancel it first", branch.get()),
             Self::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
             Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` wrote `{wrote}`, which its `writes` does not declare"),
-            Self::Poisoned => f.write_str("a home lock was poisoned by a panic; reopen the home"),
         }
     }
 }
@@ -133,20 +122,16 @@ impl Error {
             | Self::Unsupported { .. }
             | Self::Undeclared { .. }
             | Self::NotFound(_)
-            | Self::HomeClosed
-            | Self::HoldersRemain(_)
             | Self::Cursor(_)
             | Self::Invariant { .. }
             | Self::Contended { .. }
-            | Self::UnknownCommit(_)
             | Self::UnknownBookmark
             | Self::BranchName { .. }
             | Self::StepUpRequired(_)
             | Self::Withheld { .. }
             | Self::GestureOpen(_)
             | Self::SpeculativeEffect { .. }
-            | Self::UndeclaredWrite { .. }
-            | Self::Poisoned => None,
+            | Self::UndeclaredWrite { .. } => None,
         }
     }
 
@@ -159,10 +144,7 @@ impl From<worth_relational::Error> for Error {
     fn from(error: worth_relational::Error) -> Self {
         use worth_relational::Error as Rel;
         match error {
-            Rel::HomeClosed => Self::HomeClosed,
-            Rel::HoldersRemain(census) => Self::HoldersRemain(Box::new(census)),
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
-            Rel::Poisoned => Self::Poisoned,
             // One refusal shape for every authority decision, whichever
             // layer made it.
             Rel::Authz(refusal) => Self::Authz(Box::new(refusal)),
@@ -213,14 +195,32 @@ impl From<worth_relational::Error> for Error {
             | Rel::Corrupt(_)
             | Rel::Producer(_)
             | Rel::ExpectationFailed { .. }
-            | Rel::EffectPosture { .. }) => Self::Relational(Box::new(other)),
+            | Rel::EffectPosture { .. }
+            | Rel::HomeClosed
+            | Rel::HoldersRemain(_)
+            | Rel::Poisoned) => Self::Relational(Box::new(other)),
         }
     }
 }
 
 impl From<worth_query_decl::Error> for Error {
     fn from(error: worth_query_decl::Error) -> Self {
-        Self::Declaration(Box::new(error))
+        match error {
+            worth_query_decl::Error::RuleViolated { rule, message } => Self::Invariant {
+                rule,
+                message: message.into(),
+            },
+            other @ (worth_query_decl::Error::Value(_)
+            | worth_query_decl::Error::InvalidName { .. }
+            | worth_query_decl::Error::DuplicateName { .. }
+            | worth_query_decl::Error::Undeclared { .. }
+            | worth_query_decl::Error::TableCollision { .. }
+            | worth_query_decl::Error::InvalidDeclaration { .. }
+            | worth_query_decl::Error::FieldKind { .. }
+            | worth_query_decl::Error::MissingField { .. }
+            | worth_query_decl::Error::WrongTable { .. }
+            | worth_query_decl::Error::Filter { .. }) => Self::Declaration(Box::new(other)),
+        }
     }
 }
 
@@ -250,6 +250,6 @@ impl From<worth_exec::Error> for Error {
 
 impl<T> From<std::sync::PoisonError<T>> for Error {
     fn from(_: std::sync::PoisonError<T>) -> Self {
-        Self::Poisoned
+        worth_relational::Error::Poisoned.into()
     }
 }

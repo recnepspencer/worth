@@ -16,9 +16,17 @@ use super::{Home, Writer};
 use crate::commit::DbRoot;
 use crate::effects::EffectState;
 use crate::lifecycle::{
-    admit, CloseOp, GatePass, GatedOp, Holder, HolderCensus, HomeLifecycle, Role, StageBlobOp,
+    admit, CloseOp, GatePass, GatedOp, HoldSessionOp, Holder, HolderCensus, HomeLifecycle, Role,
+    StageBlobOp,
 };
 use crate::Error;
+
+/// A session of a front door above the spine: counted in the census as
+/// one session until dropped, so the close fence and census here are the
+/// only ones a front door needs.
+pub struct SessionHold {
+    _held: Holder,
+}
 
 impl Home {
     /// The one door to publication: the writer, entered only while the
@@ -43,6 +51,15 @@ impl Home {
         role: Role,
     ) -> Result<Holder, Error> {
         Holder::admit(&self.shared.admission, role, pass.fence())
+    }
+
+    /// Counts a front door's session, refused with `HomeClosed` once the
+    /// home began closing; it is counted before the fence is checked, so a
+    /// close either counts it or this refuses.
+    pub fn hold_session(&self) -> Result<SessionHold, Error> {
+        let pass = admit::<HoldSessionOp>(&self.shared.admission)?;
+        let held = self.hold(&pass, Role::Session)?;
+        Ok(SessionHold { _held: held })
     }
 
     /// The live holders of this home now, by role.

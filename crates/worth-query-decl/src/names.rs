@@ -1,22 +1,6 @@
-//! Declaration names and the table identities derived from them.
-
-use worth_id::TableId;
+//! Declaration names.
 
 use crate::Error;
-
-/// FNV-1a over the entity name: a declared name always lands on the same
-/// table, and program assembly refuses two names that collide.
-pub(crate) const fn table_of(name: &str) -> TableId {
-    let mut unhashed = name.as_bytes();
-    let mut state: u32 = 0x811c_9dc5;
-    while let [byte, rest @ ..] = unhashed {
-        // `u32::from` is not callable in a constant; this is the same
-        // zero-extension.
-        state = (state ^ u32::from_le_bytes([*byte, 0, 0, 0])).wrapping_mul(0x0100_0193);
-        unhashed = rest;
-    }
-    TableId::new(state)
-}
 
 pub(crate) const fn same_name(left: &str, right: &str) -> bool {
     let (mut left, mut right) = (left.as_bytes(), right.as_bytes());

@@ -17,19 +17,10 @@ pub use spatial::SpatialBox;
 
 use worth_authz::FieldPolicy;
 use worth_value::{
-    decode_column, encode_column, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
+    decode_column, encode_column, MergeLaw, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
 };
 
 use crate::Error;
-
-/// How concurrent edits of one field merge structurally.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum MergeLaw {
-    /// `(base, ours, theirs)`: one side's change wins, two changes conflict.
-    ThreeWay,
-    /// Signed deltas add: concurrent increments both land.
-    DeltaSum,
-}
 
 const KEY: u8 = 1;
 const TEXT: u8 = 2;

@@ -3,46 +3,37 @@
 //! aspect stores for an absent optional field.
 
 use worth_authz::FieldPolicy;
-use worth_id::SchemaAspectId;
+use worth_id::{derive, usize_to_u64, Domain, SchemaAspectId};
 use worth_value::{Value, ValueKind};
 
 /// The aspect `role` of row `name`: derived from names only, so renaming a
 /// Rust type never moves stored rows. Zero is reserved for presence.
 pub(super) fn aspect_id(name: &str, role: &str, index: usize) -> SchemaAspectId {
-    let mut hash = blake3::Hasher::new();
-    hash.update(b"worth.host.aspect\0");
-    hash.update(name.as_bytes());
-    hash.update(b"\0");
-    hash.update(role.as_bytes());
-    hash.update(&worth_id::usize_to_u64(index).to_le_bytes());
-    SchemaAspectId::new(digest_u32(&hash.finalize()).max(1))
+    let index = usize_to_u64(index).to_le_bytes();
+    let digest = derive(Domain::Aspect, &[name.as_bytes(), role.as_bytes(), &index]);
+    SchemaAspectId::new(digest_u32(&digest).max(1))
 }
 
 /// A 32-bit identity for a declared name in `space`.
 pub(crate) fn name_id(space: &str, name: &str) -> u32 {
-    let mut hash = blake3::Hasher::new();
-    hash.update(b"worth.host.name\0");
-    hash.update(space.as_bytes());
-    hash.update(b"\0");
-    hash.update(name.as_bytes());
-    digest_u32(&hash.finalize()).max(1)
+    digest_u32(&derive(Domain::Name, &[space.as_bytes(), name.as_bytes()])).max(1)
 }
 
 /// A digest's first four bytes, as a little-endian word.
-pub(crate) fn digest_u32(digest: &blake3::Hash) -> u32 {
-    let [b0, b1, b2, b3, ..] = *digest.as_bytes();
+pub(crate) fn digest_u32(digest: &[u8; 32]) -> u32 {
+    let [b0, b1, b2, b3, ..] = *digest;
     u32::from_le_bytes([b0, b1, b2, b3])
 }
 
 /// A digest's first eight bytes, as a little-endian word.
-pub(crate) fn digest_u64(digest: &blake3::Hash) -> u64 {
-    let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = *digest.as_bytes();
+pub(crate) fn digest_u64(digest: &[u8; 32]) -> u64 {
+    let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = *digest;
     u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])
 }
 
 /// A digest's bytes eight to twelve, as a little-endian word.
-pub(crate) fn digest_u32_after_u64(digest: &blake3::Hash) -> u32 {
-    let [_, _, _, _, _, _, _, _, b8, b9, b10, b11, ..] = *digest.as_bytes();
+pub(crate) fn digest_u32_after_u64(digest: &[u8; 32]) -> u32 {
+    let [_, _, _, _, _, _, _, _, b8, b9, b10, b11, ..] = *digest;
     u32::from_le_bytes([b8, b9, b10, b11])
 }
 

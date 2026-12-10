@@ -11,6 +11,7 @@ use worth_id::{EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, Error, HomeConfig, IndexDecl, RelationDecl, Schema, Tx,
 };
+use worth_value::{DeleteRule, GraphLaw};
 use worth_value::{ManualClock, Timestamp, Value};
 
 pub const VERTEX: TableId = TableId::new(10);
@@ -54,13 +55,27 @@ pub fn schema_observed(observe: impl Fn(i64) + Send + Sync + 'static) -> Schema 
         .aspect(AspectDecl::fields(BOUNDS, FACE, &[open; 6]))
         .aspect(AspectDecl::fields(TAG, FACE, &[open]))
         .aspect(AspectDecl::fields(AREA, FACE, &[open]))
-        .relation(
-            RelationDecl::new(LOOPS, FACE, EDGE)
-                .owned()
-                .cardinality(None, Some(1)),
-        )
-        .relation(RelationDecl::new(ENDS, EDGE, VERTEX).cardinality(Some(2), None))
-        .relation(RelationDecl::new(ADJACENT, FACE, FACE).symmetric())
+        .relation(RelationDecl::new(LOOPS, FACE, EDGE).laws(&[
+            GraphLaw::NoSelfEdge,
+            GraphLaw::Owned,
+            GraphLaw::Cardinality {
+                max_out: None,
+                max_in: Some(1),
+            },
+        ]))
+        .relation(RelationDecl::new(ENDS, EDGE, VERTEX).laws(&[
+            GraphLaw::NoSelfEdge,
+            GraphLaw::OnDelete(DeleteRule::Detach),
+            GraphLaw::Cardinality {
+                max_out: Some(2),
+                max_in: None,
+            },
+        ]))
+        .relation(RelationDecl::new(ADJACENT, FACE, FACE).laws(&[
+            GraphLaw::NoSelfEdge,
+            GraphLaw::OnDelete(DeleteRule::Detach),
+            GraphLaw::Symmetric,
+        ]))
         .derived(DerivedDecl::new(AREA, &[BOUNDS], move |_, inputs| {
             let corner = |at: usize| match inputs[0].and_then(|fields| fields.get(at)) {
                 Some(Value::Int(value)) => *value,

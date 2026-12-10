@@ -197,13 +197,13 @@ fn governance_refuses_bad_windows_undeclared_conflicts_and_repeated_branch_rules
 
 /// Conflict rules are keyed by relationship kind, so two relations whose
 /// names hash to one kind would share each other's rules. These two names
-/// collide under the 32-bit FNV-1a kind derivation (both 0x868cfc4b).
+/// collide in the 32-bit SHA-256 table derivation (both 0xd12e66c3).
 #[test]
 fn governance_refuses_relations_whose_names_share_a_relationship_kind() {
     const FIRST: RelationDecl =
-        RelationDecl::new("graph.edge_132789", 1, "review.paper", "review.paper");
+        RelationDecl::new("graph.edge_5502", 1, "review.paper", "review.paper");
     const SECOND: RelationDecl =
-        RelationDecl::new("graph.edge_729192", 1, "review.paper", "review.paper");
+        RelationDecl::new("graph.edge_149635", 1, "review.paper", "review.paper");
     assert_eq!(FIRST.kind(), SECOND.kind());
     const PAPERS: ProgramParts = ProgramParts::new().entities(&[Paper::ENTITY]);
     assert!(ProgramDecl::assemble("review.ok", 1, &PAPERS.relations(&[FIRST])).is_ok());
@@ -211,8 +211,8 @@ fn governance_refuses_relations_whose_names_share_a_relationship_kind() {
     assert_eq!(
         collision.unwrap_err(),
         Error::TableCollision {
-            first: "graph.edge_132789".into(),
-            second: "graph.edge_729192".into(),
+            first: "graph.edge_5502".into(),
+            second: "graph.edge_149635".into(),
         }
     );
 }

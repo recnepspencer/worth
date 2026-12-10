@@ -2,43 +2,21 @@
 //! fork and the records naming it, a deletion and the records forgetting
 //! it, land together or not at all, so a crash or a refusal never leaves a
 //! branch its records do not describe, or a record naming a branch that is
-//! gone.
-
-use std::collections::BTreeMap;
+//! gone. The records are edited against the root the movement publishes
+//! onto ([`RecordEdit`]).
 
 use worth_authz::BranchProtection;
-use worth_id::{BranchId, CommitId, EntityId};
-use worth_value::Value;
+use worth_id::{BranchId, CommitId};
 
 use super::publish::Receipt;
+use super::record_edit::RecordEdit;
 use super::Home;
-use crate::commit::{record_key, DbRoot, RootDelta};
+use crate::commit::{DbRoot, RootDelta};
 use crate::constraints::{fork_plane, protection_key, ForkGrantCeiling};
 use crate::git::DurabilityPolicy;
-use crate::lifecycle::{
-    admit, DeleteBranchOp, ForkHistoryLineOp, ForkOp, GatePass, GatedOp, WriteRecordsOp,
-};
-use crate::rows::{cell, BranchSharingRow, LoggedWrite, RowKey, RowSpace};
+use crate::lifecycle::{admit, DeleteBranchOp, ForkHistoryLineOp, ForkOp, GatePass, GatedOp};
+use crate::rows::{BranchSharingRow, LoggedWrite};
 use crate::Error;
-
-/// Global records one root delta writes beside a branch movement.
-#[derive(Clone, Debug, Default)]
-pub struct RecordWrites {
-    writes: Vec<LoggedWrite>,
-}
-
-impl RecordWrites {
-    /// Writes global record `record` (`None` deletes it). A later write of
-    /// the same record in one delta replaces an earlier one.
-    pub fn put(&mut self, record: EntityId, fields: Option<Vec<Value>>) {
-        self.writes
-            .push(LoggedWrite::authored(record_key(record), fields.map(cell)));
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.writes.is_empty()
-    }
-}
 
 /// The protection a fork is born with.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -62,6 +40,18 @@ pub struct ForkPlan {
     pub durability: DurabilityPolicy,
     pub ceiling: ForkGrantCeiling,
     pub protection: ForkProtection,
+}
+
+/// A fork of `durability` with every branch grant and the protection of
+/// its source.
+impl From<DurabilityPolicy> for ForkPlan {
+    fn from(durability: DurabilityPolicy) -> Self {
+        Self {
+            durability,
+            ceiling: ForkGrantCeiling::inherit_all(),
+            protection: ForkProtection::Inherit,
+        }
+    }
 }
 
 /// `protection` without `forbid_delete`: a history line keeps every
@@ -103,56 +93,44 @@ fn releasable(protection: BranchProtection) -> BranchProtection {
     kept
 }
 
-/// `writes` as one delta's home writes: the last write of each key wins,
-/// a deletion of an absent row is dropped, and keys are in order.
-fn settled(home: &RowSpace, writes: Vec<LoggedWrite>) -> Result<Vec<LoggedWrite>, Error> {
-    let mut last: BTreeMap<RowKey, LoggedWrite> = BTreeMap::new();
-    for write in writes {
-        last.insert(write.key, write);
-    }
-    let mut kept = Vec::with_capacity(last.len());
-    for (key, write) in last {
-        if write.after.is_some() || home.get(&key)?.is_some() {
-            kept.push(write);
-        }
-    }
-    Ok(kept)
-}
-
 impl Home {
-    /// Forks a new branch at `from`'s head under `plan`, writing in the
-    /// same delta the records `note` answers for the new branch and the
-    /// head it forked at. A history line is its own lifecycle operation:
-    /// no protection flag of its source refuses it.
-    pub fn fork_noted(
+    /// Forks a new branch at `from`'s head under `plan` (a bare
+    /// durability inherits every branch grant and the source's
+    /// protection), writing in the same delta the records `note` answers
+    /// for the new branch and the head it forked at ([`no_note`](super::no_note)
+    /// writes none). The fork receives its protection and its branch
+    /// grants, each allow clamped to the plan's ceiling, in its own delta;
+    /// later changes to either branch's grants or protection, and any undo
+    /// of either, never reach the other. A history line is its own
+    /// lifecycle operation: no protection flag of its source refuses it.
+    pub fn fork<E: From<Error>>(
         &self,
         from: BranchId,
-        plan: ForkPlan,
-        note: impl FnOnce(BranchId, CommitId) -> RecordWrites,
-    ) -> Result<BranchId, Error> {
-        let mut note = Some(note);
-        let mut note = |branch, head| note.take().map(|note| note(branch, head));
+        plan: impl Into<ForkPlan>,
+        note: impl FnOnce(&mut RecordEdit<'_>, BranchId, CommitId) -> Result<(), E>,
+    ) -> Result<BranchId, E> {
+        let plan = plan.into();
         match plan.protection {
             ForkProtection::HistoryLine => {
                 let pass = admit::<ForkHistoryLineOp>(&self.shared.admission)?;
-                self.fork_with(&pass, from, plan, &mut note)
+                self.fork_with(&pass, from, plan, note)
             }
             ForkProtection::Inherit | ForkProtection::Set(_) => {
                 let pass = admit::<ForkOp>(&self.shared.admission)?;
-                self.fork_with(&pass, from, plan, &mut note)
+                self.fork_with(&pass, from, plan, note)
             }
         }
     }
 
-    fn fork_with<Op: GatedOp>(
+    fn fork_with<Op: GatedOp, E: From<Error>>(
         &self,
         pass: &GatePass<Op>,
         from: BranchId,
         plan: ForkPlan,
-        note: &mut dyn FnMut(BranchId, CommitId) -> Option<RecordWrites>,
-    ) -> Result<BranchId, Error> {
+        note: impl FnOnce(&mut RecordEdit<'_>, BranchId, CommitId) -> Result<(), E>,
+    ) -> Result<BranchId, E> {
         let mut forked = None;
-        self.moved(pass, |root| {
+        self.moved_with(pass, |root| {
             pass.clear(from, root.protection(from)?)?;
             let branch = BranchId::new(root.next_branch);
             let ceiling = match plan.protection {
@@ -170,44 +148,36 @@ impl Home {
                     .then(|| BranchSharingRow::of(protection).cell());
                 home.push(LoggedWrite::authored(protection_key(branch), row));
             }
-            let noted = note(branch, root.head(from)?.id).ok_or(Error::Poisoned)?;
-            home.extend(noted.writes);
+            let mut records = RecordEdit::over(&root.home_rows);
+            note(&mut records, branch, root.head(from)?.id)?;
             forked = Some(branch);
-            Ok(RootDelta::Fork {
+            Ok::<_, E>(RootDelta::Fork {
                 branch,
                 from,
                 durability: plan.durability,
                 gesture_of: None,
-                home: settled(&root.home_rows, home)?,
+                home: records.settled(home)?,
             })
         })?;
-        forked.ok_or(Error::Poisoned)
+        Ok(forked.ok_or(Error::Poisoned)?)
     }
 
-    /// Deletes `branch`, writing `note` in the same delta.
-    pub fn delete_branch_noted(
+    /// Deletes `branch`, writing the records `note` edits in the same
+    /// delta.
+    pub fn delete_branch<E: From<Error>>(
         &self,
         branch: BranchId,
-        note: RecordWrites,
-    ) -> Result<Receipt, Error> {
+        note: impl FnOnce(&mut RecordEdit<'_>) -> Result<(), E>,
+    ) -> Result<Receipt, E> {
         let pass = admit::<DeleteBranchOp>(&self.shared.admission)?;
-        self.moved(&pass, |root| {
+        self.moved_with(&pass, |root| {
             deletable(root, branch)?;
             pass.clear(branch, root.protection(branch)?)?;
-            Ok(RootDelta::Delete {
+            let mut records = RecordEdit::over(&root.home_rows);
+            note(&mut records)?;
+            Ok::<_, E>(RootDelta::Delete {
                 branch,
-                home: settled(&root.home_rows, note.writes.clone())?,
-            })
-        })
-    }
-
-    /// Writes `note` alone, in one durable delta.
-    pub fn write_records(&self, note: RecordWrites) -> Result<Receipt, Error> {
-        let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
-        self.moved(&pass, |root| {
-            Ok(RootDelta::Home {
-                writes: settled(&root.home_rows, note.writes.clone())?,
-                effects: Vec::new(),
+                home: records.settled(Vec::new())?,
             })
         })
     }

@@ -5,7 +5,7 @@
 //! WAL replay or a checkpoint and reopen.
 
 use worth_authz::BranchProtection;
-use worth_relational::{DurabilityPolicy, Error, Home, Sharing, MAIN};
+use worth_relational::{no_note, DurabilityPolicy, Error, Home, Sharing, MAIN};
 use worth_store::RamDisk;
 
 use super::{gate_home, merge_along, open, MERGER, PATHS, STRANGER};
@@ -60,7 +60,9 @@ fn observe(home: &Home) -> Governance {
             merges.push(merge_along(home, path, actor));
         }
     }
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     Governance {
         protection: home.protection(MAIN).unwrap(),
         sharing: home.branch(MAIN).unwrap().sharing(),

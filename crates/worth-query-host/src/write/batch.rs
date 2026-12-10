@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use worth_authz::FreshAuthProof;
 use worth_id::{BranchId, CommitId, EntityId, Stamp};
-use worth_query_decl::{EntityRef, FieldRef, FieldType, WorthAction, WorthEntity};
+use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthAction, WorthEntity};
 use worth_relational::{CommitKind, CommitOutcome, ConflictReason, Receipt};
 use worth_value::Value;
 
@@ -19,6 +19,7 @@ use super::Write;
 use crate::diagnostics::TransactionKind;
 use crate::home::Core;
 use crate::journal;
+use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// How many times a batch reruns after losing its branch head.
@@ -61,7 +62,7 @@ pub struct Batch<'s, P> {
     principal: EntityId,
     summary: Option<String>,
     stamps: Vec<(EntityId, Option<Stamp>)>,
-    fields: Vec<(EntityId, &'static str, usize, Option<Value>)>,
+    fields: Vec<(EntityId, usize, Option<Value>)>,
     undo_group: Option<u64>,
     action: Option<ActionRun>,
     program: PhantomData<fn() -> P>,
@@ -92,7 +93,10 @@ impl<'s, P> Batch<'s, P> {
     /// Commits only if row `id`'s newest stamp is `stamp`. Checked like
     /// [`Write::expect_stamp`]: an invisible row refuses as absent.
     #[must_use]
-    pub fn expect_stamp<E: WorthEntity>(mut self, id: EntityRef<E>, stamp: Option<Stamp>) -> Self {
+    pub fn expect_stamp<E: WorthEntity>(mut self, id: EntityRef<E>, stamp: Option<Stamp>) -> Self
+    where
+        P: Declares<E>,
+    {
         self.stamps.push((id.id(), stamp));
         self
     }
@@ -104,10 +108,12 @@ impl<'s, P> Batch<'s, P> {
         id: EntityRef<E>,
         field: FieldRef<E, T>,
         expected: Option<T>,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, Error>
+    where
+        P: Declares<E>,
+    {
         self.fields.push((
             id.id(),
-            E::NAME,
             field.index(),
             expected.map(T::to_value).transpose()?,
         ));
@@ -123,7 +129,10 @@ impl<'s, P> Batch<'s, P> {
         mut self,
         subject: EntityId,
         proof: Option<&FreshAuthProof>,
-    ) -> Result<Self, Error> {
+    ) -> Result<Self, Error>
+    where
+        P: Declares<A>,
+    {
         let declared = (A::ACTION, subject, super::action_intent::<A>(subject));
         let run = ActionRun::admit(self.core, (self.branch, self.principal), declared, proof)?;
         self.action = Some(run);
@@ -144,7 +153,7 @@ impl<'s, P> Batch<'s, P> {
         self,
         mut write: impl FnMut(&mut Write<'_, P>) -> Result<R, Error>,
     ) -> Result<(R, Committed), Error> {
-        self.core.admit()?;
+        self.core.admit(FrontDoorOp::Batch)?;
         for attempts in 1..=ATTEMPTS {
             if let Some((answer, receipt)) = self.attempt(&mut write)? {
                 return Ok((answer, self.committed(&receipt, attempts)?));
@@ -159,7 +168,7 @@ impl<'s, P> Batch<'s, P> {
     ) -> Result<Option<(R, Receipt)>, Error> {
         let rel = &self.core.rel;
         let token = rel.expected_head(self.branch)?;
-        let mut tx = rel.begin_as(self.branch, self.principal)?;
+        let mut tx = rel.begin(self.branch, Some(self.principal))?;
         if let Some(group) = self.undo_group {
             tx.set_undo_group(group);
         }
@@ -168,8 +177,8 @@ impl<'s, P> Batch<'s, P> {
             for (entity, stamp) in &self.stamps {
                 w.expect_stamp_of(*entity, *stamp)?;
             }
-            for (entity, name, field, expected) in &self.fields {
-                w.expect_cell(*entity, (name, *field), expected.clone())?;
+            for (entity, field, expected) in &self.fields {
+                w.expect_cell(*entity, *field, expected.clone())?;
             }
             let answer = write(w)?;
             if let Some(action) = &self.action {
@@ -183,7 +192,7 @@ impl<'s, P> Batch<'s, P> {
         let summary = summary.or_else(|| self.summary.clone());
         let actor = (TransactionKind::Batch, self.principal);
         journal::note(self.core, &mut tx, actor, summary.as_deref())?;
-        match rel.commit_expected(tx, token, CommitKind::User) {
+        match rel.commit(tx, Some((token, CommitKind::User))) {
             CommitOutcome::Committed(receipt) => Ok(Some((answer, receipt))),
             CommitOutcome::ProvenNoEffect(error) if lost_race(&error) => Ok(None),
             CommitOutcome::ProvenNoEffect(error) | CommitOutcome::Indeterminate(error) => {

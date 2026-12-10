@@ -5,7 +5,6 @@ use std::marker::PhantomData;
 use worth_id::{EntityId, ScopeKey};
 
 use crate::field::FieldType;
-use crate::names::table_of;
 use crate::{EntityRef, Error, FieldRef, WorthEntity, WorthOwned};
 
 /// The rows one rule check reads, as the platform loads them.
@@ -53,7 +52,7 @@ impl<E: WorthEntity> Scope<E> {
             }
             ScopeSelect::ChildrenOf(parent) => {
                 let owned = E::ENTITY.owner();
-                if !owned.is_some_and(|owner| parent.table() == table_of(owner.parent())) {
+                if !owned.is_some_and(|owner| parent.table() == owner.table()) {
                     return Err(Error::invalid(
                         E::NAME,
                         "a children scope names a row of the entity's owner",
@@ -121,7 +120,7 @@ impl<'a, E: WorthEntity> ChangedKey<'a, E> {
         EntityRef::<E>::new(change.entity)?;
         match (E::ENTITY.owner(), change.parent) {
             (None, None) => {}
-            (Some(owner), Some(parent)) if parent.table() == table_of(owner.parent()) => {}
+            (Some(owner), Some(parent)) if parent.table() == owner.table() => {}
             _ => {
                 return Err(Error::invalid(
                     E::NAME,

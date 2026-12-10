@@ -6,17 +6,14 @@ use std::collections::BTreeMap;
 use worth_authz::{BranchAuthorization, BranchProtection, Rights, RowFilter, RowShape};
 use worth_value::SchemaDescriptor;
 
-use super::assemble::{check_rows, declared_indexes, Catalog};
+use super::assemble::{check_rows, Catalog};
 use super::governance::check_governance;
 use super::parts::ProgramParts;
 use super::uses::check_uses;
 use crate::decl::protection_for;
 use crate::names::check_name;
 use crate::row::row_shape;
-use crate::{
-    AbilitySetDecl, ActionDecl, BranchRuleDecl, EntityDecl, Error, IndexDecl, NamingSchemeDecl,
-    ProducerDecl, QueryDecl, RecordDecl, RelationDecl, RuleDecl,
-};
+use crate::{EntityDecl, Error, IndexDecl, RecordDecl, RelationDecl};
 
 /// A checked program: every declaration resolves, every law holds, every
 /// row shape is lowered to its one [`SchemaDescriptor`].
@@ -39,17 +36,33 @@ impl ProgramDecl {
         check_rows(&catalog)?;
         let filters = check_uses(&catalog)?;
         let abilities = check_governance(&catalog)?;
+        // Every list is named here, so a new one states whether it lowers
+        // to a schema.
+        let ProgramParts {
+            entities,
+            records,
+            relations,
+            actions,
+            // Checked above; they read and write the schemas below.
+            queries: _,
+            producers: _,
+            indexes: _,
+            rules: _,
+            abilities: _,
+            branches: _,
+            naming: _,
+        } = *parts;
         let mut schemas = BTreeMap::new();
-        for entity in parts.entities {
+        for entity in entities {
             schemas.insert(entity.name(), entity.schema()?);
         }
-        for record in parts.records {
+        for record in records {
             schemas.insert(record.name(), record.schema()?);
         }
-        for relation in parts.relations {
+        for relation in relations {
             schemas.insert(relation.name(), relation.schema()?);
         }
-        for action in parts.actions {
+        for action in actions {
             schemas.insert(action.name(), action.input_schema()?);
         }
         Ok(Self {
@@ -61,7 +74,7 @@ impl ProgramDecl {
             indexes: parts
                 .indexes
                 .iter()
-                .chain(declared_indexes(parts))
+                .chain(parts.declared_indexes())
                 .copied()
                 .collect(),
             abilities,
@@ -88,18 +101,25 @@ impl ProgramDecl {
             .entity(name)
             .map(EntityDecl::field_decls)
             .or_else(|| {
-                self.records()
+                self.parts()
+                    .records
                     .iter()
                     .find(|r| r.name() == name)
                     .map(RecordDecl::field_decls)
             })
             .or_else(|| {
-                self.relations()
+                self.parts()
+                    .relations
                     .iter()
                     .find(|r| r.name() == name)
                     .map(RelationDecl::field_decls)
             })?;
         Some(row_shape(fields))
+    }
+
+    /// Every list as the program declares it.
+    pub fn parts(&self) -> &ProgramParts {
+        &self.parts
     }
 
     pub fn entity(&self, name: &str) -> Option<&EntityDecl> {
@@ -109,33 +129,9 @@ impl ProgramDecl {
             .find(|entity| entity.name() == name)
     }
 
-    pub fn entities(&self) -> &'static [EntityDecl] {
-        self.parts.entities
-    }
-
-    pub fn records(&self) -> &'static [RecordDecl] {
-        self.parts.records
-    }
-
-    pub fn relations(&self) -> &'static [RelationDecl] {
-        self.parts.relations
-    }
-
-    pub fn actions(&self) -> &'static [ActionDecl] {
-        self.parts.actions
-    }
-
-    pub fn queries(&self) -> &'static [QueryDecl] {
-        self.parts.queries
-    }
-
     /// The admitted filter of the query `name`, if it declares one.
     pub fn query_filter(&self, name: &str) -> Option<&RowFilter> {
         self.filters.get(name)
-    }
-
-    pub fn producers(&self) -> &'static [ProducerDecl] {
-        self.parts.producers
     }
 
     /// Every index: those declared as index types, then those declared on
@@ -144,21 +140,9 @@ impl ProgramDecl {
         &self.indexes
     }
 
-    pub fn rules(&self) -> &'static [RuleDecl] {
-        self.parts.rules
-    }
-
-    pub fn ability_sets(&self) -> &'static [AbilitySetDecl] {
-        self.parts.abilities
-    }
-
     /// Every declared domain ability.
     pub fn domain_rights(&self) -> Rights {
         self.abilities
-    }
-
-    pub fn branch_rules(&self) -> &'static [BranchRuleDecl] {
-        self.parts.branches
     }
 
     /// The protection a new branch called `branch` is created with: the
@@ -167,14 +151,10 @@ impl ProgramDecl {
         protection_for(self.parts.branches, branch)
     }
 
-    pub fn naming_schemes(&self) -> &'static [NamingSchemeDecl] {
-        self.parts.naming
-    }
-
     /// `authorization` with every relation's conflict-of-interest rule, so
     /// rules declared on the schema are decided like the policy's own.
     pub fn governed(&self, authorization: &BranchAuthorization) -> BranchAuthorization {
-        let policy = (self.relations().iter())
+        let policy = (self.parts.relations.iter())
             .fold(authorization.policy().clone(), |policy, relation| {
                 relation.govern(policy)
             });

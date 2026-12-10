@@ -18,11 +18,11 @@ use worth_id::{SchemaAspectId, TableId};
 pub use aspect::{AspectDecl, AspectMerge};
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
 pub use index::{ExtractInput, Extractor, IndexDecl};
-pub use naming::{ContinuityRule, NamingScheme};
+pub use naming::NamingScheme;
 pub use producer_reads::{DerivedReads, Unproduced};
 pub(crate) use producer_reads::{Produced, RowStore};
-pub use relation::{DeleteRule, RelationDecl};
-pub use rules::{InvariantDecl, RowPredicate, UniqueDecl};
+pub use relation::RelationDecl;
+pub use rules::{InvariantDecl, UniqueDecl};
 
 use crate::rows::PRESENCE;
 use crate::Error;
@@ -213,6 +213,11 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
             if !catalog.tables.contains(&table) {
                 return Err(Error::UnknownTable(table));
             }
+        }
+        if relation.orbit {
+            return Err(Error::Schema(
+                "orbit laws are not enforced yet; drop `orbit` or model the group as an entity",
+            ));
         }
         if relation.symmetric && relation.from != relation.to {
             return Err(Error::Schema(

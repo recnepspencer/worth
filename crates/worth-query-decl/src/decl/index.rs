@@ -4,7 +4,9 @@ use worth_authz::FieldPolicy;
 use worth_value::ValueKind;
 
 use super::extract::{ExtractorDecl, RankOrder};
-use crate::field::{ElementKeys, MergeLaw};
+use worth_value::MergeLaw;
+
+use crate::field::ElementKeys;
 use crate::names::check_name;
 use crate::row::{FieldDecl, WorthRow};
 use crate::Error;

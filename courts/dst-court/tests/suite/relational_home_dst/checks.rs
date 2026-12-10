@@ -159,7 +159,7 @@ pub(super) fn envelope(sim: &Sim) {
 }
 
 fn audience(sim: &Sim, branch: BranchId, principal: EntityId) -> Result<(), Crash> {
-    let view = must(sim.home().view(branch, principal), "view")?;
+    let view = must(sim.home().view(branch, principal, None), "view")?;
     let rows = sim.model.rows(branch).clone();
     let mut visible = Vec::new();
     for (entity, scope) in entities(&rows) {

@@ -37,12 +37,12 @@ pub struct CratesByWeight;
 
 #[test]
 fn field_type_entity_refs_refuse_ids_from_another_table() {
-    let depot = EntityId::new(Depot::TABLE, 3, 1);
+    let depot = EntityId::new(Depot::ENTITY.table(), 3, 1);
     assert_eq!(
         EntityRef::<Depot>::new(depot).expect("a depot id").id(),
         depot
     );
-    let stray = EntityId::new(Crate::TABLE, 3, 1);
+    let stray = EntityId::new(Crate::ENTITY.table(), 3, 1);
     assert!(matches!(
         EntityRef::<Depot>::new(stray),
         Err(Error::WrongTable {
@@ -112,7 +112,8 @@ fn field_type_bounded_shapes_refuse_invalid_construction() {
 
 #[test]
 fn field_type_row_decoding_names_the_refusing_field() {
-    let depot = EntityRef::<Depot>::new(EntityId::new(Depot::TABLE, 1, 0)).expect("a depot id");
+    let depot =
+        EntityRef::<Depot>::new(EntityId::new(Depot::ENTITY.table(), 1, 0)).expect("a depot id");
     let slots = Crate {
         depot,
         weight: 12,

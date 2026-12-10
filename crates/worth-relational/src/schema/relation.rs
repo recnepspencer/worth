@@ -1,17 +1,9 @@
-//! Relation declarations and the native graph laws each one opts into.
+//! Relation declarations and the native graph laws each one opts into,
+//! named in the one shared vocabulary ([`GraphLaw`]) a declaration lowers
+//! into unchanged.
 
 use worth_id::TableId;
-
-/// What deleting an entity does to the edges that touch it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DeleteRule {
-    /// Refuse while the entity is a target of this relation.
-    Block,
-    /// Delete the sources pointing at it too, recursively.
-    Cascade,
-    /// Drop the edges and keep both entities.
-    Detach,
-}
+use worth_value::{DeleteRule, GraphLaw};
 
 /// One directed relation from entities of `from` to entities of `to`.
 #[derive(Clone, Debug)]
@@ -26,6 +18,7 @@ pub struct RelationDecl {
     pub(crate) on_delete: DeleteRule,
     pub(crate) cross_context: bool,
     pub(crate) symmetric: bool,
+    pub(crate) orbit: bool,
     pub(crate) orbit_limit: Option<u64>,
     pub(crate) same_partition: bool,
     pub(crate) owned: bool,
@@ -34,8 +27,9 @@ pub struct RelationDecl {
 }
 
 impl RelationDecl {
-    /// A relation with every law off except: no self-edges, no crossing of
-    /// disclosure contexts, and detaching deletes.
+    /// A relation declaring no law: self-edges allowed, both endpoints in
+    /// one disclosure scope, and a delete of a target refused while edges
+    /// point at it ([`DeleteRule::Block`]).
     pub fn new(kind: u32, from: TableId, to: TableId) -> Self {
         Self {
             kind,
@@ -44,10 +38,11 @@ impl RelationDecl {
             max_out: None,
             max_in: None,
             acyclic: false,
-            self_edges: false,
-            on_delete: DeleteRule::Detach,
+            self_edges: true,
+            on_delete: DeleteRule::Block,
             cross_context: false,
             symmetric: false,
+            orbit: false,
             orbit_limit: None,
             same_partition: false,
             owned: false,
@@ -56,71 +51,34 @@ impl RelationDecl {
         }
     }
 
-    /// At most `out` edges leave a source and `into` arrive at a target.
-    pub fn cardinality(mut self, out: Option<u64>, into: Option<u64>) -> Self {
-        self.max_out = out;
-        self.max_in = into;
-        self
+    /// Declares every law of `laws`, in order.
+    #[must_use]
+    pub fn laws(self, laws: &[GraphLaw]) -> Self {
+        laws.iter().fold(self, |decl, law| decl.law(*law))
     }
 
-    pub fn acyclic(mut self) -> Self {
-        self.acyclic = true;
-        self
-    }
-
-    pub fn allow_self_edges(mut self) -> Self {
-        self.self_edges = true;
-        self
-    }
-
-    pub fn on_delete(mut self, rule: DeleteRule) -> Self {
-        self.on_delete = rule;
-        self
-    }
-
-    /// Lets an edge join entities of different disclosure scopes.
-    pub fn allow_cross_context(mut self) -> Self {
-        self.cross_context = true;
-        self
-    }
-
-    /// Every edge has its reverse; writing one writes both.
-    pub fn symmetric(mut self) -> Self {
-        self.symmetric = true;
-        self
-    }
-
-    /// The connected components of this relation (its orbits) hold at most `limit` entities.
-    pub fn orbit_limit(mut self, limit: u64) -> Self {
-        self.orbit_limit = Some(limit);
-        self
-    }
-
-    /// Both endpoints must live in the same cluster.
-    pub fn same_partition(mut self) -> Self {
-        self.same_partition = true;
-        self
-    }
-
-    /// The source owns the target: deleting the source deletes its owned
-    /// children, recursively, in the same commit.
-    pub fn owned(mut self) -> Self {
-        self.owned = true;
-        self.on_delete = DeleteRule::Block;
-        self
-    }
-
-    /// Every target must stay reachable, through this relation, from an
-    /// entity of `root`.
-    pub fn reachable_from(mut self, root: TableId) -> Self {
-        self.reach_from = Some(root);
-        self
-    }
-
-    /// Every live target keeps at least `minimum` incoming edges of this
-    /// relation, from the batch that creates it on.
-    pub fn min_in_degree(mut self, minimum: u64) -> Self {
-        self.min_in = Some(minimum);
+    /// Declares `law`.
+    #[must_use]
+    pub fn law(mut self, law: GraphLaw) -> Self {
+        match law {
+            GraphLaw::Cardinality { max_out, max_in } => {
+                (self.max_out, self.max_in) = (max_out, max_in)
+            }
+            GraphLaw::Acyclic => self.acyclic = true,
+            GraphLaw::NoSelfEdge => self.self_edges = false,
+            // An edge is keyed by its endpoints and kind: at most one per
+            // `(from, to)` holds without a declaration.
+            GraphLaw::UniqueEdge => {}
+            GraphLaw::OnDelete(rule) => self.on_delete = rule,
+            GraphLaw::CrossContext => self.cross_context = true,
+            GraphLaw::Symmetric => self.symmetric = true,
+            GraphLaw::Orbit => self.orbit = true,
+            GraphLaw::OrbitLimit(limit) => self.orbit_limit = Some(limit),
+            GraphLaw::SamePartition => self.same_partition = true,
+            GraphLaw::MinReachability(minimum) => self.min_in = Some(minimum),
+            GraphLaw::ReachableFrom(root) => self.reach_from = Some(root),
+            GraphLaw::Owned => (self.owned, self.on_delete) = (true, DeleteRule::Block),
+        }
         self
     }
 

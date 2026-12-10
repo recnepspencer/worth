@@ -8,10 +8,10 @@
 //! placeholder in the row aspect.
 
 use worth_authz::FieldPolicy;
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{EntityDecl, FieldDecl, MergeLaw};
 use worth_relational::{AspectDecl, RelationDecl, SchemaBuilder, UniqueDecl};
-use worth_value::{encode_column, InlineBytes, Value, ValueKind};
+use worth_value::{encode_column, GraphLaw, InlineBytes, Value, ValueKind};
 
 use super::ids::{aspect_id, empty_slot, holds, name_id, stricter};
 use crate::Error;
@@ -172,9 +172,14 @@ impl EntityLayout {
             builder = builder.unique(if global { unique.global() } else { unique });
         }
         if let (Some(owner), Some(parent)) = (self.owner, parent) {
-            let relation = RelationDecl::new(owner.relation, parent, self.table)
-                .owned()
-                .cardinality(None, Some(1));
+            let relation = RelationDecl::new(owner.relation, parent, self.table).laws(&[
+                GraphLaw::NoSelfEdge,
+                GraphLaw::Owned,
+                GraphLaw::Cardinality {
+                    max_out: None,
+                    max_in: Some(1),
+                },
+            ]);
             builder = builder.relation(relation);
         }
         builder
@@ -263,21 +268,20 @@ fn unique_digest(
     slots: &[Option<Value>],
     parent: Option<EntityId>,
 ) -> Result<Option<Value>, Error> {
-    let mut hash = blake3::Hasher::new();
-    hash.update(b"worth.host.unique\0");
+    let mut hash = Derivation::new(Domain::Unique);
     if key.with_parent {
         let Some(parent) = parent else {
             return Ok(None);
         };
-        hash.update(encode_column(&Value::Entity(parent))?.as_bytes());
+        hash = hash.framed(encode_column(&Value::Entity(parent))?.as_bytes());
     }
     for field in &key.fields {
         let Some(Some(value)) = slots.get(*field) else {
             return Ok(None);
         };
-        hash.update(encode_column(value)?.as_bytes());
+        hash = hash.framed(encode_column(value)?.as_bytes());
     }
-    let digest = InlineBytes::from_array(hash.finalize().as_bytes());
+    let digest = InlineBytes::from_array(&hash.finish());
     Ok(Some(Value::Bytes(digest)))
 }
 

@@ -220,9 +220,9 @@ fn a_schedule_fires_under_its_definers_rights_and_a_revocation_refuses_it_termin
             tx.put(face, TAG, vec![Value::Int(100 + at)])
         })
         .unwrap();
-    let mut tx = court.home.begin_as(MAIN, BOB).unwrap();
+    let mut tx = court.home.begin(MAIN, Some(BOB)).unwrap();
     tx.define_schedule(every_second(1)).unwrap();
-    court.home.commit(tx).into_result().unwrap();
+    court.home.commit(tx, None).into_result().unwrap();
     court.home.fire_due(MAIN).unwrap();
 
     court.clock.advance(Duration::from_secs(1)).unwrap();

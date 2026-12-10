@@ -5,8 +5,8 @@ use cad_graph_court::{READER, SCOPE, TAG};
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_id::{EntityId, HomeId, TableId};
 use worth_relational::{
-    DriverOutcome, EffectDriver, EffectIntent, EffectPayload, EffectState, Error, IdempotencyKey,
-    Inbound, MemoRequest, MemoTag, ReconcileOutcome, Reproducibility, MAIN,
+    no_note, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, EffectState, Error,
+    IdempotencyKey, Inbound, MemoRequest, MemoTag, ReconcileOutcome, Reproducibility, MAIN,
 };
 use worth_value::{InlineBytes, Timestamp, Value};
 
@@ -158,7 +158,7 @@ fn a_memo_entry_is_reused_only_by_the_same_audience_with_the_same_rights() {
     let court = Court::new();
     let face = court.face(3);
     let exact = MemoRequest::new(RECIPE, [1; 32], Reproducibility::Exact);
-    let view = court.home.view(MAIN, READER).unwrap();
+    let view = court.home.view(MAIN, READER, None).unwrap();
     let memo = |view: &worth_relational::ReadView, request| {
         court
             .home
@@ -182,18 +182,18 @@ fn a_memo_entry_is_reused_only_by_the_same_audience_with_the_same_rights() {
         "an observation is fresh by default"
     );
 
-    let other = court.home.view(MAIN, LIMITED).unwrap();
+    let other = court.home.view(MAIN, LIMITED, None).unwrap();
     assert_eq!(
         memo(&other, exact),
         MemoTag::Produced,
         "another principal never reuses it"
     );
     let grant = court.admit(LIMITED, &[Ability::Read]);
-    let granted = court.home.view(MAIN, LIMITED).unwrap();
+    let granted = court.home.view(MAIN, LIMITED, None).unwrap();
     assert_eq!(memo(&granted, exact), MemoTag::Produced);
     assert_eq!(memo(&granted, exact), MemoTag::Reused);
     court.revoke(grant);
-    let revoked = court.home.view(MAIN, LIMITED).unwrap();
+    let revoked = court.home.view(MAIN, LIMITED, None).unwrap();
     assert_eq!(
         memo(&revoked, exact),
         MemoTag::Produced,
@@ -223,7 +223,7 @@ fn a_memo_entry_is_not_reused_once_an_expiring_grant_has_lapsed() {
         .unwrap();
     let request = MemoRequest::new(RECIPE, [2; 32], Reproducibility::Exact);
     let memo = || {
-        let view = court.home.view(MAIN, LIMITED).unwrap();
+        let view = court.home.view(MAIN, LIMITED, None).unwrap();
         court
             .home
             .memoized(&view, request, |view| tags(view, face))
@@ -264,14 +264,18 @@ fn a_memo_entry_made_on_main_is_not_reused_on_a_fork_clamped_to_nothing() {
         .unwrap();
     let clamped = court
         .home
-        .fork_under(
+        .fork(
             MAIN,
-            worth_relational::DurabilityPolicy::PowerLossDurable,
-            worth_relational::ForkGrantCeiling::nothing(),
+            worth_relational::ForkPlan {
+                durability: worth_relational::DurabilityPolicy::PowerLossDurable,
+                ceiling: worth_relational::ForkGrantCeiling::nothing(),
+                protection: worth_relational::ForkProtection::Inherit,
+            },
+            no_note,
         )
         .unwrap();
     let on = |branch| {
-        let view = court.home.view(branch, LIMITED).unwrap();
+        let view = court.home.view(branch, LIMITED, None).unwrap();
         court
             .home
             .memoized(&view, exact(3), |view| tags(view, face))
@@ -290,7 +294,7 @@ fn a_view_taken_before_a_revocation_never_poisons_the_memo_for_later_views() {
     let court = Court::new();
     let face = court.face(3);
     let grant = court.admit(LIMITED, &[Ability::Read]);
-    let stale = court.home.view(MAIN, LIMITED).unwrap();
+    let stale = court.home.view(MAIN, LIMITED, None).unwrap();
     court.revoke(grant);
     let produced = court
         .home
@@ -299,7 +303,7 @@ fn a_view_taken_before_a_revocation_never_poisons_the_memo_for_later_views() {
         produced.unwrap(),
         (vec![Value::Bool(true)], MemoTag::Produced)
     );
-    let fresh = court.home.view(MAIN, LIMITED).unwrap();
+    let fresh = court.home.view(MAIN, LIMITED, None).unwrap();
     let after = court
         .home
         .memoized(&fresh, exact(4), |view| tags(view, face));
@@ -312,7 +316,7 @@ fn a_historical_view_is_not_answered_from_an_entry_made_behind_an_earlier_head()
     let face = court.face(3);
     let at = court.home.branch(MAIN).unwrap().head();
     let memo = || {
-        let view = court.home.view_at(MAIN, READER, at).unwrap();
+        let view = court.home.view(MAIN, READER, Some(at)).unwrap();
         court
             .home
             .memoized(&view, exact(5), |view| tags(view, face))

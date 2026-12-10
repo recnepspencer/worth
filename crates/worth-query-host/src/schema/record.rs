@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{EntityDecl, FieldDecl, MergeLaw, ProgramDecl, RecordPlacement, RowScope};
+use worth_query_decl::{EntityDecl, FieldDecl, MergeLaw, RecordDecl, RecordPlacement, RowScope};
 use worth_relational::{AspectDecl, SchemaBuilder};
 use worth_value::{encode_column, Value};
 
@@ -155,21 +155,21 @@ impl HomeLayout {
     }
 }
 
-/// Lowers every record of `program` over the entity `layouts`: each aspect
+/// Lowers every record over the entity `layouts`: each aspect
 /// onto its entity's table, each `one_of` group as exclusive aspects, each
 /// keyed record as a home-wide row.
 pub(super) fn lower_records(
-    program: &ProgramDecl,
-    layouts: &BTreeMap<&'static str, EntityLayout>,
+    (entities, declared): (&[EntityDecl], &[RecordDecl]),
+    layouts: &BTreeMap<TableId, EntityLayout>,
     mut builder: SchemaBuilder,
 ) -> Result<(SchemaBuilder, Records), Error> {
     let mut records = Records::default();
-    for record in program.records() {
+    for record in declared {
         let (name, fields) = (record.name(), record.field_decls());
         let policies = whole_row(name, fields)?;
         match record.placement() {
             RecordPlacement::Aspect { of } => {
-                let layout = layouts.get(of).ok_or(Error::unsupported(
+                let layout = layouts.get(&TableId::derive(of)).ok_or(Error::unsupported(
                     name,
                     "an aspect of a home or volatile entity is not lowered; key a record by the entity",
                 ))?;
@@ -200,7 +200,7 @@ pub(super) fn lower_records(
             }
         }
     }
-    for entity in program.entities() {
+    for entity in entities {
         for group in entity.one_of_decls() {
             let members = (group.aspects().iter())
                 .map(|name| records.aspects.get(name).map(|a| a.aspect))

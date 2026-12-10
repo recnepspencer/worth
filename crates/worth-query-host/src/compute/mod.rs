@@ -9,10 +9,12 @@
 use std::sync::Arc;
 
 use worth_exec::{CancellationSource, ChargedBytes, ExecutionBudget, Work, WorkLedger};
+use worth_id::{Derivation, Domain};
 use worth_store::BlobId;
 use worth_value::{BlobRef, Value};
 
-use crate::home::Core;
+use crate::home::{corrupt, Core, HostRecord};
+use crate::lifecycle::FrontDoorOp;
 use crate::read::PinnedSnapshot;
 use crate::session::Session;
 use crate::Error;
@@ -35,17 +37,41 @@ pub struct JobContext<'j, P> {
 }
 
 /// The record space of job checkpoints.
-const CHECKPOINTS: &str = "worth.host.compute-checkpoint";
+/// A job's last checkpoint.
+struct Checkpoint {
+    job: [u8; 32],
+    state: BlobRef,
+}
+
+impl HostRecord for Checkpoint {
+    const SPACE: &'static str = "worth.host.compute-checkpoint";
+    const INDEXED: bool = false;
+
+    fn key(&self) -> Vec<u8> {
+        self.job.to_vec()
+    }
+
+    fn fields(&self) -> Vec<Value> {
+        vec![Value::Blob(self.state)]
+    }
+
+    fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
+        match (key.try_into(), fields) {
+            (Ok(job), [Value::Blob(state)]) => Ok(Self { job, state: *state }),
+            _ => Err(corrupt("compute checkpoint record")),
+        }
+    }
+}
 
 /// The checkpoint key of job `name` over `snapshot`: its principal, its
 /// branch, what its view discloses and the name.
 fn job_key<P>(snapshot: &PinnedSnapshot<P>, name: &str) -> Result<[u8; 32], Error> {
-    let mut hash = blake3::Hasher::new_derive_key("worth.host.compute-job.v2");
-    hash.update(&snapshot.principal().to_le_bytes());
-    hash.update(&snapshot.branch().get().to_le_bytes());
-    hash.update(&snapshot.disclosure_fingerprint()?.bytes());
-    hash.update(name.as_bytes());
-    Ok(*hash.finalize().as_bytes())
+    Ok(Derivation::new(Domain::ComputeJob)
+        .fixed(&snapshot.principal().to_le_bytes())
+        .u64(snapshot.branch().get())
+        .fixed(&snapshot.disclosure_fingerprint()?.bytes())
+        .framed(name.as_bytes())
+        .finish())
 }
 
 impl<P> Session<P> {
@@ -55,7 +81,7 @@ impl<P> Session<P> {
         name: &str,
         budget: ExecutionBudget,
     ) -> Result<ManagedComputeJob<P>, Error> {
-        self.core.admit()?;
+        self.core.admit(FrontDoorOp::Compute)?;
         let snapshot = crate::read::ReadAccess::pin(self)?;
         let key = job_key(&snapshot, name)?;
         Ok(ManagedComputeJob {
@@ -80,7 +106,7 @@ impl<P> ManagedComputeJob<P> {
         &self,
         job: impl FnOnce(&mut JobContext<'_, P>) -> Result<R, Error>,
     ) -> Result<(R, WorkLedger), Error> {
-        self.core.admit()?;
+        self.core.admit(FrontDoorOp::Compute)?;
         let resumed = self
             .checkpointed()?
             .map(|blob| {
@@ -104,17 +130,15 @@ impl<P> ManagedComputeJob<P> {
 
     /// The job's last checkpoint, if it made one.
     pub fn checkpointed(&self) -> Result<Option<BlobRef>, Error> {
-        self.core.admit()?;
-        Ok(match self.core.record(CHECKPOINTS, &self.key)?.as_deref() {
-            Some([Value::Blob(blob)]) => Some(*blob),
-            _ => None,
-        })
+        self.core.admit(FrontDoorOp::Compute)?;
+        let found = self.core.records().get::<Checkpoint>(&self.key)?;
+        Ok(found.map(|checkpoint| checkpoint.state))
     }
 
     /// Forgets the job's checkpoint once its result is kept.
     pub fn finish(&self) -> Result<(), Error> {
-        self.core
-            .put_records(CHECKPOINTS, &[(&self.key, None)], false)
+        self.core.admit(FrontDoorOp::Compute)?;
+        (self.core.records()).edit(|records| records.remove::<Checkpoint>(&self.key))
     }
 }
 
@@ -143,15 +167,18 @@ impl<P> JobContext<'_, P> {
     pub fn checkpoint(&mut self, state: &[u8]) -> Result<BlobRef, Error> {
         self.work.checkpoint()?;
         let core = &self.job.core;
-        core.admit()?;
+        core.admit(FrontDoorOp::Compute)?;
         let id = core.rel.store().blobs().put(state)?;
         let blob = BlobRef::new(
             id.to_bytes(),
             id.to_bytes(),
             worth_id::usize_to_u64(state.len()),
         );
-        let record = vec![Value::Blob(blob)];
-        core.put_records(CHECKPOINTS, &[(&self.job.key, Some(record))], false)?;
+        let checkpoint = Checkpoint {
+            job: self.job.key,
+            state: blob,
+        };
+        core.records().edit(|records| records.put(&checkpoint))?;
         Ok(blob)
     }
 }

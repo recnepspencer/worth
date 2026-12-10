@@ -67,7 +67,7 @@ fn a_hundred_thousand_cell_graph_meets_its_gates() {
 
     // Range summary: count and newest stamp of a whole cluster, and the
     // fence re-validating that range after an unrelated commit landed.
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     let (rows, summary) = timed(|| tx.cluster_rows(0).unwrap());
     tx.put(
         bodies[0].vertices[0],
@@ -83,7 +83,7 @@ fn a_hundred_thousand_cell_graph_meets_its_gates() {
         )
     })
     .unwrap();
-    let (fenced, revalidated) = timed(|| home.commit(tx));
+    let (fenced, revalidated) = timed(|| home.commit(tx, None));
     assert!(fenced.is_committed(), "{fenced:?}");
 
     // A 2,000-row batch commit.
@@ -93,17 +93,17 @@ fn a_hundred_thousand_cell_graph_meets_its_gates() {
         .take(2_000)
         .collect();
     let before = home.branch(MAIN).unwrap().head();
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     for (at, vertex) in batch.iter().enumerate() {
         tx.put(*vertex, READING, vec![Value::Int(at as i64), Value::Int(7)])
             .unwrap();
     }
     let ((receipt, batch_time), batch_allocations) =
-        allocations_during(|| timed(|| home.commit(tx).into_result().unwrap()));
+        allocations_during(|| timed(|| home.commit(tx, None).into_result().unwrap()));
     assert!(receipt.changed());
 
     // Spatial queries on the committed head.
-    let view = home.view(MAIN, reader).unwrap();
+    let view = home.view(MAIN, reader, None).unwrap();
     let query = Aabb::new([0, 0, 0], [15, 15, 5]).unwrap();
     let spatial = median(
         (0..101)
@@ -135,7 +135,7 @@ fn a_hundred_thousand_cell_graph_meets_its_gates() {
             })
             .collect(),
     );
-    let view = home.view(MAIN, reader).unwrap();
+    let view = home.view(MAIN, reader, None).unwrap();
     let (arena, arena_read) = timed(|| view.arena(READING, 0).unwrap().unwrap());
     assert_eq!(arena.entities().len(), RING);
 

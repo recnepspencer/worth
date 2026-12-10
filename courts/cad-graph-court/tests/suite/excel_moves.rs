@@ -8,7 +8,8 @@ use std::sync::atomic::Ordering;
 use cad_graph_court::{reader, SCOPE};
 use worth_id::EntityId;
 use worth_relational::{
-    CommitOutcome, ConflictReason, DerivedReads, DurabilityPolicy, Error, Home, Unproduced, MAIN,
+    no_note, CommitOutcome, ConflictReason, DerivedReads, DurabilityPolicy, Error, Home,
+    Unproduced, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::Value;
@@ -32,14 +33,14 @@ fn a_commit_racing_a_formula_retargeted_at_the_cell_it_writes_never_publishes_a_
         .unwrap();
     assert_eq!(shown(&home, formula, RESULT), 7);
 
-    let mut slow = home.begin(MAIN).unwrap();
+    let mut slow = home.begin(MAIN, None).unwrap();
     slow.put(x, VALUE, int(20)).unwrap();
     home.act(MAIN, |tx| tx.put(formula, TARGET, vec![Value::Entity(x)]))
         .unwrap();
     assert_eq!(shown(&home, formula, RESULT), 1, "the formula now reads X");
     assert!(
         matches!(
-            home.commit(slow),
+            home.commit(slow, None),
             CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged))
         ),
         "a rebase that leaves the retargeted formula unsettled is refused"
@@ -111,7 +112,9 @@ fn a_checkpoint_after_one_edit_and_a_fork_rewrite_only_the_pages_of_the_targets_
     home.checkpoint().unwrap();
     let edited = persisted() - first;
 
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     home.act(fork, |tx| tx.put(cells[900].0, VALUE, int(9)))
         .unwrap();
     let before = persisted();
@@ -158,27 +161,30 @@ fn a_commit_rebased_onto_a_head_an_earlier_rebase_left_unsettled_is_refused() {
             Ok((formula, x, z))
         })
         .unwrap();
-    let mut unrelated = home.begin(MAIN).unwrap();
+    let mut unrelated = home.begin(MAIN, None).unwrap();
     unrelated.put(z, VALUE, int(1)).unwrap();
-    let mut repoint = home.begin(MAIN).unwrap();
+    let mut repoint = home.begin(MAIN, None).unwrap();
     repoint
         .put(formula, TARGET, vec![Value::Entity(x)])
         .unwrap();
-    let mut slow = home.begin(MAIN).unwrap();
+    let mut slow = home.begin(MAIN, None).unwrap();
     slow.put(x, VALUE, int(20)).unwrap();
 
     assert!(matches!(
-        home.commit(unrelated),
+        home.commit(unrelated, None),
         CommitOutcome::Committed(_)
     ));
-    assert!(matches!(home.commit(repoint), CommitOutcome::Committed(_)));
+    assert!(matches!(
+        home.commit(repoint, None),
+        CommitOutcome::Committed(_)
+    ));
     assert_eq!(
         shown(&home, formula, RESULT),
         1,
         "the rebased repoint reads X"
     );
     assert!(
-        refused(home.commit(slow)),
+        refused(home.commit(slow, None)),
         "a head a rebase left unsettled cannot hold a second rebase"
     );
     assert_eq!(
@@ -210,16 +216,19 @@ fn a_formula_an_undo_left_unsettled_fences_its_reads_in_the_commit_that_settles_
     first.undo(MAIN).unwrap();
     assert_eq!(shown(&first, formula, RESULT), 1);
 
-    let mut edit = first.begin(MAIN).unwrap();
+    let mut edit = first.begin(MAIN, None).unwrap();
     edit.put(a, VALUE, int(50)).unwrap();
-    let mut repoint = first.begin(MAIN).unwrap();
+    let mut repoint = first.begin(MAIN, None).unwrap();
     repoint
         .put(formula, TARGET, vec![Value::Entity(b)])
         .unwrap();
-    assert!(matches!(first.commit(repoint), CommitOutcome::Committed(_)));
+    assert!(matches!(
+        first.commit(repoint, None),
+        CommitOutcome::Committed(_)
+    ));
     assert_eq!(shown(&first, formula, RESULT), 1, "the formula now reads B");
     assert!(
-        refused(first.commit(edit)),
+        refused(first.commit(edit, None)),
         "the edit settled the formula through a target the repoint changed"
     );
     assert_eq!(

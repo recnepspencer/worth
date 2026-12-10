@@ -6,7 +6,6 @@ use worth_id::TableId;
 use worth_value::SchemaDescriptor;
 
 use super::index::IndexDecl;
-use crate::names::table_of;
 use crate::row::{lower, row_shape, FieldDecl, WorthRow};
 use crate::Error;
 
@@ -86,12 +85,18 @@ impl OneOfDecl {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OwnerDecl {
     parent: &'static str,
+    table: TableId,
     key: Option<u16>,
 }
 
 impl OwnerDecl {
     pub const fn parent(&self) -> &'static str {
         self.parent
+    }
+
+    /// The table of the owning entity's rows.
+    pub const fn table(&self) -> TableId {
+        self.table
     }
 
     pub fn key(&self) -> Option<usize> {
@@ -103,6 +108,7 @@ impl OwnerDecl {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EntityDecl {
     name: &'static str,
+    table: TableId,
     version: u16,
     scope: RowScope,
     fields: &'static [FieldDecl],
@@ -113,9 +119,12 @@ pub struct EntityDecl {
 }
 
 impl EntityDecl {
-    pub const fn new(name: &'static str, version: u16, scope: RowScope) -> Self {
+    /// An entity named `name` whose rows live in `table`, which program
+    /// assembly checks is [`TableId::derive`] of the name.
+    pub const fn new(name: &'static str, table: TableId, version: u16, scope: RowScope) -> Self {
         Self {
             name,
+            table,
             version,
             scope,
             fields: &[],
@@ -143,10 +152,11 @@ impl EntityDecl {
         Self { indexes, ..self }
     }
 
-    /// Owned by rows of `parent`, keyed by the field at `key` if any.
-    pub const fn owned_by(self, parent: &'static str, key: Option<u16>) -> Self {
+    /// Owned by rows of `parent` (in `table`), keyed by the field at `key`
+    /// if any.
+    pub const fn owned_by(self, parent: &'static str, table: TableId, key: Option<u16>) -> Self {
         Self {
-            owner: Some(OwnerDecl { parent, key }),
+            owner: Some(OwnerDecl { parent, table, key }),
             ..self
         }
     }
@@ -164,7 +174,22 @@ impl EntityDecl {
     }
 
     pub const fn table(&self) -> TableId {
-        table_of(self.name)
+        self.table
+    }
+
+    /// Refuses a table, the entity's or its owner's, that is not
+    /// [`TableId::derive`] of the persisted name.
+    pub(crate) fn check_tables(&self) -> Result<(), Error> {
+        let owner = self
+            .owner
+            .map(|owner| owner.table == TableId::derive(owner.parent));
+        if self.table != TableId::derive(self.name) || owner == Some(false) {
+            return Err(Error::invalid(
+                self.name,
+                "an entity's table, and its owner's, derive from the persisted names",
+            ));
+        }
+        Ok(())
     }
 
     pub const fn field_decls(&self) -> &'static [FieldDecl] {
@@ -201,9 +226,9 @@ impl EntityDecl {
 /// An entity table: rows with generational [`worth_id::EntityId`]s.
 // v2-guard: law-trait
 pub trait WorthEntity: WorthRow {
+    /// The declaration; its table derives from the persisted name, so it is
+    /// stable across Rust renames.
     const ENTITY: EntityDecl;
-    /// Derived from the name, so it is stable across Rust renames.
-    const TABLE: TableId = table_of(Self::NAME);
 }
 
 /// An entity owned by rows of [`WorthOwned::Parent`].

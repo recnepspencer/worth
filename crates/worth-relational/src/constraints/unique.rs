@@ -14,7 +14,9 @@ use crate::rows::{
     PRESENCE, RESERVED_CLUSTERS,
 };
 use crate::schema::{Schema, UniqueDecl};
-use crate::{Error, GraphLaw};
+use worth_value::GraphBreach;
+
+use crate::Error;
 
 fn claim_key(rule: usize, decl: &UniqueDecl, scope: u64, value: &Value) -> Result<RowKey, Error> {
     let mut hash = Sha256::new();
@@ -73,7 +75,7 @@ pub(crate) fn reclaim(
             })?;
             if taken {
                 return Err(Error::Law {
-                    law: GraphLaw::Uniqueness,
+                    law: GraphBreach::Uniqueness,
                     entity,
                 });
             }

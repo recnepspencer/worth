@@ -7,8 +7,8 @@
 use cad_graph_court::READER;
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    ConflictKind, DurabilityPolicy, EntityName, MergeOptions, NameInput, NameSelection, NameSpec,
-    NamingBatch, OfEntity, Resolutions, ResolvedName, Side, SplitPosture, Tx, MAIN,
+    no_note, ConflictKind, DurabilityPolicy, EntityName, MergeOptions, NameInput, NameSelection,
+    NameSpec, NamingBatch, OfEntity, Resolutions, ResolvedName, Side, SplitPosture, Tx, MAIN,
 };
 
 use super::part_graph::{blank, Parts, PARTS};
@@ -44,7 +44,7 @@ fn merge_preferring(parts: &Parts, fork: BranchId, side: Side) -> Vec<ConflictKi
         resolutions,
         ..MergeOptions::default()
     };
-    parts.home.merge_branch(MAIN, fork, &options).unwrap();
+    parts.home.merge_branch(MAIN, fork, &options, None).unwrap();
     preview
         .conflicts
         .iter()
@@ -55,7 +55,7 @@ fn merge_preferring(parts: &Parts, fork: BranchId, side: Side) -> Vec<ConflictKi
 /// Every holder's name resolves back to it; every holder without a name
 /// can be given a fresh one.
 fn holders_agree(parts: &Parts, holders: &[EntityId], names: &[EntityName]) {
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     for holder in holders {
         if let Some(held) = view.name_of(*holder).unwrap() {
             let resolved = view.resolve(held, NameSelection::Exact).unwrap();
@@ -69,7 +69,7 @@ fn holders_agree(parts: &Parts, holders: &[EntityId], names: &[EntityName]) {
     }
     drop(view);
     for (at, holder) in holders.iter().enumerate() {
-        let view = parts.home.view(MAIN, READER).unwrap();
+        let view = parts.home.view(MAIN, READER, None).unwrap();
         if view.name_of(*holder).unwrap().is_none() {
             drop(view);
             let fresh = format!("fresh-{at}");
@@ -83,7 +83,10 @@ fn named(parts: &Parts, holder: EntityId, key: &str) -> EntityName {
 }
 
 fn fork(parts: &Parts) -> BranchId {
-    parts.home.fork(MAIN, DurabilityPolicy::MemoryOnly).unwrap()
+    parts
+        .home
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .unwrap()
 }
 
 #[test]
@@ -120,7 +123,7 @@ fn an_occurrence_collision_settled_for_the_target_frees_the_sources_holder() {
     on(&parts, fork, |tx| name(tx, holders[1], "hub"));
     let kinds = merge_preferring(&parts, fork, Side::Target);
     assert!(kinds.contains(&ConflictKind::OccurrenceCollision));
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     assert_eq!(view.name_of(holders[1]).unwrap(), None);
     drop(view);
     holders_agree(&parts, &holders, &[]);
@@ -140,7 +143,7 @@ fn two_live_names_claiming_one_holder_conflict_and_the_losing_name_retires() {
     let (target, source) = (name_on(MAIN, "a"), name_on(fork, "b"));
     let kinds = merge_preferring(&parts, fork, Side::Source);
     assert_eq!(kinds, vec![ConflictKind::HolderCollision]);
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     assert_eq!(view.name_of(holder).unwrap(), Some(source));
     let lost = view.resolve(target, NameSelection::Exact).unwrap();
     assert!(matches!(lost, ResolvedName::Retired { .. }));

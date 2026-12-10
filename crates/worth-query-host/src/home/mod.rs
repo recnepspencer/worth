@@ -1,14 +1,14 @@
-//! The home: the program lowered onto one relational home, the host's own
-//! holder counts and close fence, and the handles every other subsystem
-//! reaches the spine through.
+//! The home: the program lowered onto one relational home, whose holder
+//! census and close fence are the spine's own, and the handles every other
+//! subsystem reaches the spine through.
 
 mod governance;
 mod records;
+mod standing;
 mod storage;
 
-use std::collections::BTreeMap;
 use std::marker::PhantomData;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
 use worth_authz::{Ability, BranchOperation, GrantTarget};
@@ -19,11 +19,13 @@ use worth_store::{Media, MediaCounterSnapshot};
 use worth_value::Timestamp;
 
 pub use governance::{Governance, PrincipalId};
-pub(crate) use records::{key_bytes, note_index, note_record, put_record_in};
+pub(crate) use records::{corrupt, put_in, HostRecord, RecordTxn};
+pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
 
 use crate::config::HomeConfig;
 use crate::diagnostics::{Diagnostics, TransactionLog};
+use crate::lifecycle::FrontDoorOp;
 use crate::schema::Lowered;
 use crate::Error;
 
@@ -33,45 +35,20 @@ pub(crate) struct Core {
     pub(crate) program: ProgramDecl,
     pub(crate) lowered: Lowered,
     pub(crate) config: HomeConfig,
-    closing: AtomicBool,
-    sessions: AtomicU64,
     /// How many volatile entities this process has minted.
     pub(crate) volatile: AtomicU64,
-    /// Serializes read-modify-write of the host's home records: branch
-    /// names, history lines, bookmarks and blob custody.
-    pub(crate) records: Mutex<()>,
     pub(crate) transactions: Arc<Mutex<TransactionLog>>,
-    /// How many live sessions stand on each branch: history retention
-    /// never truncates a line a session is on.
-    occupied: Mutex<BTreeMap<BranchId, usize>>,
-}
-
-/// Counts one host session until dropped.
-pub(crate) struct SessionHold {
-    core: Arc<Core>,
-}
-
-impl Drop for SessionHold {
-    fn drop(&mut self) {
-        self.core.sessions.fetch_sub(1, Ordering::SeqCst);
-    }
+    /// Where live sessions stand.
+    pub(crate) occupied: Occupancy,
 }
 
 impl Core {
-    /// Counts a session first, then checks the fence, so a close that found
-    /// no session can never race one in.
-    pub(crate) fn hold_session(self: &Arc<Self>) -> Result<SessionHold, Error> {
-        self.sessions.fetch_add(1, Ordering::SeqCst);
-        let hold = SessionHold { core: self.clone() };
-        match self.closing.load(Ordering::SeqCst) || self.rel.is_closing() {
-            true => Err(Error::HomeClosed),
-            false => Ok(hold),
-        }
-    }
-
-    pub(crate) fn admit(&self) -> Result<(), Error> {
-        match self.closing.load(Ordering::SeqCst) || self.rel.is_closing() {
-            true => Err(Error::HomeClosed),
+    /// Admits `op` through its row's fence: once the spine began closing
+    /// (the spine's lifecycle is the only close fence), only an operation
+    /// whose fence admits a closing home passes.
+    pub(crate) fn admit(&self, op: FrontDoorOp) -> Result<(), Error> {
+        match self.rel.is_closing() && !op.admitted_while_closing() {
+            true => Err(worth_relational::Error::HomeClosed.into()),
             false => Ok(()),
         }
     }
@@ -86,7 +63,7 @@ impl Core {
     ) -> Result<(), Error> {
         match self
             .rel
-            .view(branch, principal)?
+            .view(branch, principal, None)?
             .allows_on_branch(ability)?
         {
             true => Ok(()),
@@ -144,36 +121,8 @@ impl Core {
         Ok(())
     }
 
-    /// Moves one session's standing from `from` to `to`.
-    pub(crate) fn occupy(&self, from: Option<BranchId>, to: Option<BranchId>) -> Result<(), Error> {
-        let mut occupied = self.occupied.lock()?;
-        if let Some(from) = from
-            && let Some(count) = occupied.get_mut(&from)
-        {
-            *count -= 1;
-            if *count == 0 {
-                occupied.remove(&from);
-            }
-        }
-        if let Some(to) = to {
-            *occupied.entry(to).or_default() += 1;
-        }
-        Ok(())
-    }
-
-    /// Whether a live session stands on `branch`.
-    pub(crate) fn is_occupied(&self, branch: BranchId) -> Result<bool, Error> {
-        Ok(self.occupied.lock()?.contains_key(&branch))
-    }
-
     pub(crate) fn now(&self) -> Result<Timestamp, Error> {
         Ok(self.rel.clock()?)
-    }
-
-    fn census(&self) -> Result<HolderCensus, Error> {
-        let mut census = self.rel.census()?;
-        census.sessions += self.sessions.load(Ordering::SeqCst);
-        Ok(census)
     }
 }
 
@@ -235,12 +184,9 @@ impl Core {
             program,
             lowered,
             config,
-            closing: AtomicBool::new(false),
-            sessions: AtomicU64::new(0),
             volatile: AtomicU64::new(0),
-            records: Mutex::new(()),
             transactions: Arc::new(Mutex::new(TransactionLog::new())),
-            occupied: Mutex::new(BTreeMap::new()),
+            occupied: Occupancy::default(),
         };
         // The main branch is born with the protection the program's rules
         // declare for "main"; an administrator's later change stands.
@@ -254,14 +200,14 @@ impl Core {
 /// A query may not compare, filter or order by a field kept in a side
 /// aspect (a counter or a secret): its row position holds no value.
 fn check_queries(program: &ProgramDecl, lowered: &Lowered) -> Result<(), Error> {
-    for query in program.queries() {
+    for query in program.parts().queries {
         if query.authority().is_none() {
             return Err(Error::unsupported(
                 query.name(),
                 "a query declares `ability` or `public`",
             ));
         }
-        let layout = lowered.layout(query.from())?;
+        let layout = lowered.query_layout(program, query)?;
         let filtered = program
             .query_filter(query.name())
             .map(|f| f.reads().to_vec())
@@ -308,27 +254,15 @@ impl<P> Home<P> {
 
     /// The live holders of this home, by role.
     pub fn census(&self) -> Result<HolderCensus, Error> {
-        self.core.census()
+        Ok(self.core.rel.census()?)
     }
 
-    /// Closes the home: the first call raises the admission fence of the
-    /// host and of the spine beneath it, so no session, snapshot, gesture,
-    /// upload or commit is admitted from then on; it refuses with the
-    /// census while any holder is live (never abandoning one), and once
-    /// none is, seals, checkpoints and closes the home.
+    /// Closes the home: the first call raises the spine's admission fence,
+    /// so no session, snapshot, gesture, upload or commit is admitted from
+    /// then on; it refuses with the census while any holder is live (never
+    /// abandoning one), and once none is, seals, checkpoints and closes the
+    /// home.
     pub fn close(&self) -> Result<(), Error> {
-        self.core.closing.store(true, Ordering::SeqCst);
-        let census = self.core.census()?;
-        if census.sessions > 0 {
-            // A transaction holds the spine's census non-empty while its
-            // close raises the fence, so it refuses without sealing.
-            if let Ok(fence) = self.core.rel.begin(MAIN) {
-                let raised = self.core.rel.close();
-                drop(fence);
-                debug_assert!(raised.is_err(), "a held spine never seals");
-            }
-            return Err(Error::HoldersRemain(Box::new(census)));
-        }
         Ok(self.core.rel.close()?)
     }
 

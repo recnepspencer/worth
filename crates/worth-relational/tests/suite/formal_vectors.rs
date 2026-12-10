@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use worth_id::EntityId;
 use worth_relational::{
-    CommitOutcome, ConflictReason, DurabilityPolicy, Error, Home, MergePosture, NameInput,
+    no_note, CommitOutcome, ConflictReason, DurabilityPolicy, Error, Home, MergePosture, NameInput,
     NameSpec, NamingBatch, OfEntity, SplitPosture, MAIN,
 };
 use worth_value::PersistentNameId;
@@ -59,7 +59,7 @@ fn fence(cluster: u64, kind: u64, key: u64) -> bool {
         put(&home, &mut keys, key);
     }
     let probe = home.act(MAIN, |tx| tx.create(NODE, 9, SCOPE)).unwrap().0;
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     tx.cluster_rows(cluster).unwrap();
     tx.put(probe, NOTE, vec![text("probe")]).unwrap();
     if kind == 0 {
@@ -68,7 +68,7 @@ fn fence(cluster: u64, kind: u64, key: u64) -> bool {
         let doomed = keys[&key];
         home.act(MAIN, |tx| tx.delete(doomed)).unwrap();
     }
-    match home.commit(tx) {
+    match home.commit(tx, None) {
         CommitOutcome::Committed(_) => true,
         CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged)) => false,
         other => panic!("the fence decided neither way: {other:?}"),
@@ -168,8 +168,12 @@ fn minted(
 fn naming_lineage_matches_the_lean_persistent_naming_vector() {
     let home = home();
     holders(&home);
-    let forward = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
-    let permuted = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let forward = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    let permuted = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     let (names, parents) = minted(&home, forward, &[0, 1, 2, 3, 4, 5]);
     let flat: Vec<PersistentNameId> = names.iter().flatten().copied().collect();
     let index = |name: &PersistentNameId| {

@@ -6,7 +6,7 @@
 use dst_court::Trace;
 use worth_authz::{Ability, BranchProtection, Rights};
 use worth_id::{BranchId, CommitId};
-use worth_relational::{DurabilityPolicy, Error, ForkGrantCeiling, MergeOptions, Sharing};
+use worth_relational::{no_note, DurabilityPolicy, Error, ForkGrantCeiling, MergeOptions, Sharing};
 
 use super::model::{changed, three_way, Branch, Effect, DIR, READ};
 use super::{attempt_after, commit_of, edits, Crash, Sim, UNSEEN, UNSEEN_BRANCH};
@@ -48,8 +48,15 @@ pub(super) fn fork(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
     let mut after = sim.model.clone();
     forked(&mut after, UNSEEN_BRANCH);
     match attempt_after(
-        sim.home()
-            .fork_under(from, DurabilityPolicy::PowerLossDurable, ceiling),
+        sim.home().fork(
+            from,
+            worth_relational::ForkPlan {
+                durability: DurabilityPolicy::PowerLossDurable,
+                ceiling,
+                protection: worth_relational::ForkProtection::Inherit,
+            },
+            no_note,
+        ),
         &after,
     )? {
         Ok(id) if !forbidden => {
@@ -108,7 +115,7 @@ pub(super) fn merge(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
     }
     match attempt_after(
         sim.home()
-            .merge_branch(target, source, &MergeOptions::default()),
+            .merge_branch(target, source, &MergeOptions::default(), None),
         &after,
     )? {
         Ok(receipt) if !refused && up_to_date => assert_eq!(
@@ -286,9 +293,9 @@ pub(super) fn replay(
     let mut after = sim.model.clone();
     after.advance(branch, UNSEEN, merged.rows.clone(), Vec::new(), None, None);
     let result = if reverse {
-        sim.home().revert_commit(branch, commit)
+        sim.home().revert_commit(branch, commit, None, None)
     } else {
-        sim.home().cherry_pick(branch, commit)
+        sim.home().cherry_pick(branch, commit, None, None)
     };
     match attempt_after(result, &after)? {
         Ok(receipt) if merged.conflicts.is_empty() && merged.orphans == 0 => {

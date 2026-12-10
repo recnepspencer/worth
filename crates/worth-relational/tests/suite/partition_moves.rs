@@ -21,7 +21,7 @@ fn move_to(tx: &mut Tx, node: EntityId, scope: ScopeKey) -> Result<(), Error> {
 }
 
 fn label_on_main(home: &Home, node: EntityId) -> Option<Vec<Value>> {
-    home.begin(MAIN).unwrap().get(node, LABEL).unwrap()
+    home.begin(MAIN, None).unwrap().get(node, LABEL).unwrap()
 }
 
 #[test]
@@ -33,19 +33,19 @@ fn a_write_cannot_move_an_entity_out_of_a_forbidden_partition() {
         .act(MAIN, |tx| tx.create(NODE, 0, FORBIDDEN))
         .unwrap()
         .0;
-    let mut tx = home.begin_as(MAIN, writer).unwrap();
+    let mut tx = home.begin(MAIN, Some(writer)).unwrap();
     move_to(&mut tx, node, SCOPE).unwrap();
-    let outcome = home.commit(tx);
+    let outcome = home.commit(tx, None);
     assert!(
         matches!(outcome, CommitOutcome::ProvenNoEffect(Error::Authz(_))),
         "{outcome:?}"
     );
     assert_eq!(label_on_main(&home, node), None);
-    let mut own = home.begin_as(MAIN, writer).unwrap();
+    let mut own = home.begin(MAIN, Some(writer)).unwrap();
     let mine = own.create(NODE, 0, SCOPE).unwrap();
     move_to(&mut own, mine, SCOPE).unwrap();
     assert!(
-        home.commit(own).is_committed(),
+        home.commit(own, None).is_committed(),
         "a move within the writer's partition is admitted"
     );
 }
@@ -61,7 +61,7 @@ fn a_merge_cannot_move_an_entity_into_a_forbidden_partition() {
             on(&home, MAIN, "ours");
         }
         home.act(fork, |tx| move_to(tx, node, FORBIDDEN)).unwrap();
-        let refused = home.merge_branch(MAIN, fork, &as_actor());
+        let refused = home.merge_branch(MAIN, fork, &as_actor(), None);
         assert!(
             matches!(refused, Err(Error::Authz(_))),
             "target moved: {target_moved}: {refused:?}"

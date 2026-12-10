@@ -37,13 +37,13 @@ pub(super) fn gesture(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<B
         let mut rows: Rows = (**working.rows(on)).clone();
         let act = random_act(sim, &mut rows);
         trace.note(format_args!("  commit on {on:?}: {act:?}"));
-        let mut tx = must(sim.home().begin(on), "begin")?;
+        let mut tx = must(sim.home().begin(on, None), "begin")?;
         must(apply(&mut tx, &act), "gesture edit")?;
         let mut after = sim.model.clone();
         if on == parent {
             after.advance(parent, UNSEEN, rows.clone(), Vec::new(), None, None);
         }
-        let receipt = landed(sim.home().commit(tx), &after)?
+        let receipt = landed(sim.home().commit(tx, None), &after)?
             .unwrap_or_else(|error| panic!("gesture edit refused: {error:?}"));
         working.land(on, commit_of(&receipt), rows, Vec::new(), None);
         if on == parent {
@@ -69,7 +69,7 @@ pub(super) fn gesture(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<B
     ));
     let mut after = sim.model.clone();
     after.advance(parent, UNSEEN, merged.rows.clone(), Vec::new(), None, None);
-    match attempt_after(sim.home().adopt_gesture(gesture), &after)? {
+    match attempt_after(sim.home().adopt_gesture(gesture, None), &after)? {
         Ok(receipt) if merged.conflicts.is_empty() && merged.orphans == 0 => {
             sim.model
                 .land(parent, commit_of(&receipt), merged.rows, Vec::new(), None)
@@ -97,7 +97,11 @@ pub(super) fn delete(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Br
     );
     let mut after = sim.model.clone();
     after.branches.remove(&branch);
-    match attempt_after(sim.home().delete_branch(branch), &after)? {
+    match attempt_after(
+        sim.home()
+            .delete_branch(branch, |_| Ok::<_, worth_relational::Error>(())),
+        &after,
+    )? {
         Ok(_) if !forbidden => {
             sim.model = after;
             Ok(MAIN)

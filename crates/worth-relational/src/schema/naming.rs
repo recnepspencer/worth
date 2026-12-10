@@ -5,24 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use crate::Error;
+use worth_value::ContinuityRule;
 
-/// Which successor of a regrouping keeps a group's identity: the closed
-/// three-rule continuity model.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum ContinuityRule {
-    /// The successor holding the group's anchor member continues it. When
-    /// the anchor itself is gone, the least surviving former member (by
-    /// name) anchors it instead, so removing the anchor never orphans it.
-    #[default]
-    Anchor,
-    /// The successor sharing the most former members continues it; a tie
-    /// goes to the successor whose least member name is smallest.
-    Boundary,
-    /// The successor the producer tags with the group's own role continues
-    /// it; none or several such successors continue nothing.
-    ProducerRole,
-}
+use crate::Error;
 
 /// One naming scheme.
 #[derive(Clone, Debug, Eq, PartialEq)]

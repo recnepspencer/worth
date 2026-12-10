@@ -7,15 +7,10 @@
 //! written in the delta that forks or deletes the branch they describe.
 
 use worth_id::{BranchId, CommitId};
-use worth_relational::RecordWrites;
 use worth_value::{InlineBytes, Value};
 
-use crate::home::{note_index, note_record, Core};
+use crate::home::{corrupt, Core, HostRecord, RecordTxn};
 use crate::Error;
-
-const LINES: &str = "worth.host.history-line";
-const BOOKMARKS: &str = "worth.host.bookmark";
-const BOUNDARY: &str = "worth.host.history-boundary";
 
 /// One history line.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -68,171 +63,171 @@ impl Bookmark {
 }
 
 fn commit_of(value: &Value) -> Option<CommitId> {
-    match value {
-        Value::Bytes(bytes) => Some(CommitId::from_bytes(bytes.as_bytes().try_into().ok()?)),
-        Value::Bool(_)
-        | Value::Int(_)
-        | Value::UInt(_)
-        | Value::Float(_)
-        | Value::Decimal(_)
-        | Value::BigInt(_)
-        | Value::Text(_)
-        | Value::Date(_)
-        | Value::Timestamp(_)
-        | Value::Entity(_)
-        | Value::Name(_)
-        | Value::Blob(_)
-        | Value::Secret(_)
-        | Value::Stamp(_) => None,
-    }
-}
-
-fn corrupt(what: &'static str) -> Error {
-    worth_relational::Error::Corrupt(what).into()
-}
-
-fn line_key(line: BranchId) -> InlineBytes {
-    InlineBytes::from_array(&line.get().to_le_bytes())
+    let Value::Bytes(bytes) = value else {
+        return None;
+    };
+    Some(CommitId::from_bytes(bytes.as_bytes().try_into().ok()?))
 }
 
 fn commit_bytes(commit: CommitId) -> Value {
     Value::Bytes(InlineBytes::from_array(&commit.to_bytes()))
 }
 
-/// Every live line, oldest first.
-pub(crate) fn lines(core: &Core) -> Result<Vec<HistoryLine>, Error> {
-    let mut lines = Vec::new();
-    for key in core.record_keys(LINES)? {
-        let id = key
-            .as_bytes()
-            .try_into()
-            .map_err(|_| corrupt("history line key"))?;
-        let id = u64::from_le_bytes(id);
-        if let Some(found) = line_of(core, BranchId::new(id))? {
-            lines.push(found);
+pub(super) fn line_key(line: BranchId) -> Vec<u8> {
+    line.get().to_le_bytes().to_vec()
+}
+
+impl HostRecord for HistoryLine {
+    const SPACE: &'static str = "worth.host.history-line";
+    const INDEXED: bool = true;
+
+    fn key(&self) -> Vec<u8> {
+        line_key(self.line)
+    }
+
+    fn fields(&self) -> Vec<Value> {
+        vec![Value::UInt(self.parent.get()), commit_bytes(self.forked_at)]
+    }
+
+    fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
+        let line = key.try_into().map_err(|_| corrupt("history line key"))?;
+        let [Value::UInt(parent), forked_at] = fields else {
+            return Err(corrupt("history line record"));
+        };
+        Ok(Self {
+            line: BranchId::new(u64::from_le_bytes(line)),
+            parent: BranchId::new(*parent),
+            forked_at: commit_of(forked_at).ok_or(corrupt("history line record"))?,
+        })
+    }
+}
+
+impl HostRecord for Bookmark {
+    const SPACE: &'static str = "worth.host.bookmark";
+    const INDEXED: bool = true;
+
+    fn key(&self) -> Vec<u8> {
+        self.name.as_bytes().to_vec()
+    }
+
+    fn fields(&self) -> Vec<Value> {
+        vec![
+            commit_bytes(self.commit),
+            Value::UInt(self.origin.get()),
+            Value::UInt(self.pin.get()),
+        ]
+    }
+
+    fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
+        let name = String::from_utf8(key.to_vec()).map_err(|_| corrupt("bookmark key"))?;
+        let [commit, Value::UInt(origin), Value::UInt(pin)] = fields else {
+            return Err(corrupt("bookmark record"));
+        };
+        Ok(Self {
+            name,
+            commit: commit_of(commit).ok_or(corrupt("bookmark record"))?,
+            origin: BranchId::new(*origin),
+            pin: BranchId::new(*pin),
+        })
+    }
+}
+
+/// The line below which every line that is gone was truncated.
+struct Boundary(u64);
+
+impl HostRecord for Boundary {
+    const SPACE: &'static str = "worth.host.history-boundary";
+    const INDEXED: bool = false;
+
+    fn key(&self) -> Vec<u8> {
+        Vec::new()
+    }
+
+    fn fields(&self) -> Vec<Value> {
+        vec![Value::UInt(self.0)]
+    }
+
+    fn decode(_: &[u8], fields: &[Value]) -> Result<Self, Error> {
+        match fields {
+            [Value::UInt(boundary)] => Ok(Self(*boundary)),
+            _ => Err(corrupt("history boundary record")),
         }
     }
-    Ok(lines)
+}
+
+/// Every live line, oldest first.
+pub(crate) fn lines(core: &Core) -> Result<Vec<HistoryLine>, Error> {
+    core.records().list()
 }
 
 pub(crate) fn line_of(core: &Core, line: BranchId) -> Result<Option<HistoryLine>, Error> {
-    let Some(fields) = core.record(LINES, line_key(line).as_bytes())? else {
-        return Ok(None);
-    };
-    let [Value::UInt(parent), forked_at] = fields.as_slice() else {
-        return Err(corrupt("history line record"));
-    };
-    Ok(Some(HistoryLine {
-        line,
-        parent: BranchId::new(*parent),
-        forked_at: commit_of(forked_at).ok_or(corrupt("history line record"))?,
-    }))
+    core.records().get(&line_key(line))
 }
 
-/// The writes that register `line` beside the live lines `keys`.
-pub(crate) fn note_line(note: &mut RecordWrites, line: &HistoryLine, keys: &[InlineBytes]) {
-    let fields = vec![Value::UInt(line.parent.get()), commit_bytes(line.forked_at)];
-    note_record(note, LINES, &line_key(line.line), Some(fields));
-    let mut keys = keys.to_vec();
-    if !keys.contains(&line_key(line.line)) {
-        keys.push(line_key(line.line));
-    }
-    note_index(note, LINES, &keys);
-}
-
-/// The keys of every live line.
-pub(crate) fn line_keys(core: &Core) -> Result<Vec<InlineBytes>, Error> {
-    core.record_keys(LINES)
-}
-
-/// The writes that forget `line`, leaving the rest of `keys` live.
-pub(crate) fn note_forget(note: &mut RecordWrites, line: BranchId, keys: &[InlineBytes]) {
-    note_record(note, LINES, &line_key(line), None);
-    let live: Vec<InlineBytes> = (keys.iter())
-        .filter(|key| **key != line_key(line))
-        .cloned()
-        .collect();
-    note_index(note, LINES, &live);
-}
-
-/// The writes that forget truncated `line`, leaving the rest of `keys`
-/// live, and raise the truncation boundary to it.
-pub(crate) fn note_truncation(
-    core: &Core,
-    note: &mut RecordWrites,
+/// Forgets `line`; `truncating` raises the truncation boundary to it.
+pub(crate) fn forget_in(
+    records: &mut RecordTxn<'_, '_>,
     line: BranchId,
-    keys: &[InlineBytes],
+    truncating: bool,
 ) -> Result<(), Error> {
-    note_forget(note, line, keys);
-    let boundary = boundary(core)?.max(line.get());
-    let key = InlineBytes::from_array(b"");
-    note_record(note, BOUNDARY, &key, Some(vec![Value::UInt(boundary)]));
+    records.remove::<HistoryLine>(&line_key(line))?;
+    if truncating {
+        let boundary = records.get::<Boundary>(&[])?.map_or(0, |found| found.0);
+        records.put(&Boundary(boundary.max(line.get())))?;
+    }
     Ok(())
-}
-
-fn boundary(core: &Core) -> Result<u64, Error> {
-    Ok(match core.record(BOUNDARY, b"")?.as_deref() {
-        Some([Value::UInt(boundary)]) => *boundary,
-        _ => 0,
-    })
 }
 
 /// Whether `line`, which no longer exists, lies below the truncation
 /// boundary.
 pub(crate) fn truncated(core: &Core, line: BranchId) -> Result<bool, Error> {
-    Ok(line_of(core, line)?.is_none() && line.get() <= boundary(core)?)
+    let boundary = core
+        .records()
+        .get::<Boundary>(&[])?
+        .map_or(0, |found| found.0);
+    Ok(line_of(core, line)?.is_none() && line.get() <= boundary)
 }
 
 /// Every bookmark, oldest first.
 pub(crate) fn bookmarks(core: &Core) -> Result<Vec<Bookmark>, Error> {
-    let mut all = Vec::new();
-    for key in core.record_keys(BOOKMARKS)? {
-        let name = String::from_utf8(key.into_vec()).map_err(|_| corrupt("bookmark key"))?;
-        all.push(bookmark(core, &name)?);
-    }
-    Ok(all)
+    core.records().list()
 }
 
 pub(crate) fn bookmark(core: &Core, name: &str) -> Result<Bookmark, Error> {
-    let Some(fields) = core.record(BOOKMARKS, name.as_bytes())? else {
-        return Err(Error::UnknownBookmark);
+    core.records()
+        .get(name.as_bytes())?
+        .ok_or(Error::UnknownBookmark)
+}
+
+/// Removes `mark` and the branch pinning it, in one delta. The record is
+/// removed only while it still names `mark`'s pin, so a bookmark removed
+/// and recreated under the same name meanwhile keeps its record and its
+/// own pin; `UnknownBookmark` when a racing removal took `mark` first.
+pub(crate) fn remove_bookmark(core: &Core, mark: &Bookmark) -> Result<(), Error> {
+    let key = mark.name.as_bytes();
+    let removed = |records: &mut RecordTxn<'_, '_>| {
+        let held = records.get::<Bookmark>(key)?;
+        let ours = held.is_some_and(|held| held.pin == mark.pin);
+        if ours {
+            records.remove::<Bookmark>(key)?;
+        }
+        Ok::<_, Error>(ours)
     };
-    match fields.as_slice() {
-        [commit, Value::UInt(origin), Value::UInt(pin)] => Ok(Bookmark {
-            name: name.to_owned(),
-            commit: commit_of(commit).ok_or(corrupt("bookmark record"))?,
-            origin: BranchId::new(*origin),
-            pin: BranchId::new(*pin),
-        }),
-        _ => Err(corrupt("bookmark record")),
-    }
-}
-
-/// The writes that set the bookmark named `name` (or with `None` remove
-/// it) beside the bookmarks `keys`.
-pub(crate) fn note_bookmark(
-    note: &mut RecordWrites,
-    name: &InlineBytes,
-    mark: Option<&Bookmark>,
-    keys: &[InlineBytes],
-) {
-    let fields = mark.map(|mark| {
-        vec![
-            commit_bytes(mark.commit),
-            Value::UInt(mark.origin.get()),
-            Value::UInt(mark.pin.get()),
-        ]
+    let deleted = (core.rel).delete_branch(mark.pin, |edit| {
+        removed(&mut RecordTxn::new(edit)).map(drop)
     });
-    let mut keys = keys.to_vec();
-    keys.retain(|key| key != name);
-    if mark.is_some() {
-        keys.push(name.clone());
+    match deleted {
+        Ok(_) => Ok(()),
+        // The pin is gone: a racing removal took it, and this one may only
+        // clear a record still naming it.
+        Err(Error::Relational(refused))
+            if matches!(*refused, worth_relational::Error::UnknownBranch(_)) =>
+        {
+            match core.records().edit(removed)? {
+                true => Ok(()),
+                false => Err(Error::UnknownBookmark),
+            }
+        }
+        Err(other) => Err(other),
     }
-    note_record(note, BOOKMARKS, name, fields);
-    note_index(note, BOOKMARKS, &keys);
-}
-
-/// The keys of every bookmark.
-pub(crate) fn bookmark_keys(core: &Core) -> Result<Vec<InlineBytes>, Error> {
-    core.record_keys(BOOKMARKS)
 }

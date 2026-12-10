@@ -4,7 +4,7 @@
 
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{
-    EntityRef, WorthAspect, WorthEntity, WorthIndex, WorthQuery, WorthRelation,
+    Declares, EntityRef, WorthAspect, WorthEntity, WorthIndex, WorthQuery, WorthRelation,
 };
 use worth_relational::{EntityName, NameSelection, ResolvedName, WalkDirection};
 
@@ -24,15 +24,21 @@ pub trait ReadAccess<P> {
     /// Row `id` in full. [`Error::NotFound`] when it does not exist or is
     /// invisible to the reader; [`Error::Withheld`] when a field is not
     /// disclosed to it (read it with [`ReadAccess::read`]).
-    fn get<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E, Error> {
+    fn get<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E, Error>
+    where
+        P: Declares<E>,
+    {
         self.read(id)?.decode()
     }
 
     /// Row `id` as the reader observes it, field by field.
-    fn read<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error> {
+    fn read<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error>
+    where
+        P: Declares<E>,
+    {
         let snapshot = self.pin()?;
         let pinned = snapshot.pinned();
-        let layout = pinned.core.lowered.layout(E::NAME)?;
+        let layout = pinned.core.lowered.layout(E::ENTITY.table())?;
         match disclose_row(&pinned.view, layout, id.id())? {
             Some((_, slots)) => Ok(DisclosedEntity::new(id.id(), slots)),
             None => Err(Error::NotFound(id.id())),
@@ -40,13 +46,19 @@ pub trait ReadAccess<P> {
     }
 
     /// Whether row `id` exists and is visible to the reader.
-    fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error> {
+    fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
+    where
+        P: Declares<E>,
+    {
         Ok(self.pin()?.pinned().view.exists(id.id())?)
     }
 
     /// The newest stamp of row `id`, for a batch's `expect_stamp`; `None`
     /// when it is absent or invisible.
-    fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error> {
+    fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error>
+    where
+        P: Declares<E>,
+    {
         Ok(self.pin()?.pinned().view.stamp(id.id())?)
     }
 
@@ -56,7 +68,10 @@ pub trait ReadAccess<P> {
     fn aspect<R: WorthAspect>(
         &self,
         entity: EntityRef<R::Of>,
-    ) -> Result<Option<DisclosedEntity<R>>, Error> {
+    ) -> Result<Option<DisclosedEntity<R>>, Error>
+    where
+        P: Declares<R>,
+    {
         let snapshot = self.pin()?;
         let pinned = snapshot.pinned();
         if !pinned.view.exists(entity.id())? {
@@ -70,7 +85,10 @@ pub trait ReadAccess<P> {
     }
 
     /// The first page of declared query `Q`.
-    fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error> {
+    fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Q>,
+    {
         let call = QueryCall {
             decl: &Q::QUERY,
             params: query.into_params()?,
@@ -85,7 +103,10 @@ pub trait ReadAccess<P> {
         &self,
         query: Q,
         cursor: &Cursor,
-    ) -> Result<QueryPage<Q::From>, Error> {
+    ) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Q>,
+    {
         let call = QueryCall {
             decl: &Q::QUERY,
             params: query.into_params()?,
@@ -99,12 +120,18 @@ pub trait ReadAccess<P> {
         &self,
         terms: &[&str],
         limit: usize,
-    ) -> Result<Vec<Ranked<I::On>>, Error> {
+    ) -> Result<Vec<Ranked<I::On>>, Error>
+    where
+        P: Declares<I>,
+    {
         query::search(self.pin()?.pinned(), I::INDEX.name(), terms, limit)
     }
 
     /// The rows postings or interval index `I` answers for `probe`.
-    fn probe<I: WorthIndex>(&self, probe: &Probe) -> Result<Vec<DisclosedEntity<I::On>>, Error> {
+    fn probe<I: WorthIndex>(&self, probe: &Probe) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    where
+        P: Declares<I>,
+    {
         query::probe(self.pin()?.pinned(), I::INDEX.name(), probe)
     }
 
@@ -114,7 +141,10 @@ pub trait ReadAccess<P> {
         &self,
         from: EntityId,
         direction: WalkDirection,
-    ) -> Result<Vec<(usize, EntityId)>, Error> {
+    ) -> Result<Vec<(usize, EntityId)>, Error>
+    where
+        P: Declares<R>,
+    {
         let snapshot = self.pin()?;
         let relation = snapshot
             .pinned()
@@ -129,7 +159,10 @@ pub trait ReadAccess<P> {
         &self,
         roots: &[EntityId],
         direction: WalkDirection,
-    ) -> Result<Vec<(usize, EntityId)>, Error> {
+    ) -> Result<Vec<(usize, EntityId)>, Error>
+    where
+        P: Declares<R>,
+    {
         let snapshot = self.pin()?;
         let relation = snapshot
             .pinned()
@@ -141,7 +174,10 @@ pub trait ReadAccess<P> {
 
     /// Whether `to` is reachable from `from` over relation `R` through
     /// rows the reader may see.
-    fn reaches<R: WorthRelation>(&self, from: EntityId, to: EntityId) -> Result<bool, Error> {
+    fn reaches<R: WorthRelation>(&self, from: EntityId, to: EntityId) -> Result<bool, Error>
+    where
+        P: Declares<R>,
+    {
         let snapshot = self.pin()?;
         let relation = snapshot
             .pinned()

@@ -16,7 +16,7 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{KeyedOutcome, KeyedRun, MAIN};
+use worth_relational::{KeyedOutcome, KeyedRun, SessionHold, MAIN};
 
 pub use blobs::{BlobSlot, BlobUpload, SessionBlobs};
 pub use branches::SessionBranches;
@@ -26,8 +26,9 @@ pub use merges::{MergeApproval, MergeReview};
 pub use secrets::{reveal_intent, SecretSlot, SessionSecrets};
 pub use undo::SessionUndo;
 
-use crate::home::{Core, Home, SessionHold};
+use crate::home::{Core, Home, Standing};
 use crate::journal::{self, CommitRecord};
+use crate::lifecycle::FrontDoorOp;
 use crate::read::{PinnedSnapshot, ReadAccess};
 use crate::write::{Batch, Write};
 use crate::Error;
@@ -37,7 +38,7 @@ pub struct Session<P> {
     pub(crate) core: Arc<Core>,
     _hold: SessionHold,
     principal: EntityId,
-    branch: Mutex<BranchId>,
+    standing: Mutex<Standing>,
     program: PhantomData<fn() -> P>,
 }
 
@@ -45,25 +46,15 @@ impl<P> Home<P> {
     /// A session acting and reading as `principal` on the main branch.
     /// Every read and write it makes is authorized for `principal` alone.
     pub fn session(&self, principal: EntityId) -> Result<Session<P>, Error> {
-        let hold = self.core.hold_session()?;
-        self.core.occupy(None, Some(MAIN))?;
+        self.core.admit(FrontDoorOp::OpenSession)?;
+        let hold = self.core.rel.hold_session()?;
         Ok(Session {
+            standing: Mutex::new(Standing::on(&self.core, MAIN)),
             core: self.core.clone(),
             _hold: hold,
             principal,
-            branch: Mutex::new(MAIN),
             program: PhantomData,
         })
-    }
-}
-
-impl<P> Drop for Session<P> {
-    fn drop(&mut self) {
-        if let Ok(branch) = self.branch.lock() {
-            // A drop cannot report; `occupy` refuses only on a poisoned
-            // lock, whose home must be reopened anyway.
-            drop(self.core.occupy(Some(*branch), None));
-        }
     }
 }
 
@@ -80,13 +71,13 @@ impl<P> Session<P> {
 
     /// The branch this session reads and commits on.
     pub fn branch(&self) -> Result<BranchId, Error> {
-        Ok(*self.branch.lock()?)
+        Ok(self.standing.lock()?.branch())
     }
 
     /// Whether the principal holds `Read` on `branch` itself; a branch
     /// that does not exist is as unreadable as one it may not read.
     pub(crate) fn readable(&self, branch: BranchId) -> Result<bool, Error> {
-        match self.core.rel.view(branch, self.principal) {
+        match self.core.rel.view(branch, self.principal, None) {
             Ok(view) => Ok(view.allows_on_branch(worth_authz::Ability::Read)?),
             Err(worth_relational::Error::UnknownBranch(_)) => Ok(false),
             Err(other) => Err(other.into()),
@@ -94,9 +85,7 @@ impl<P> Session<P> {
     }
 
     pub(crate) fn move_to(&self, branch: BranchId) -> Result<(), Error> {
-        let mut held = self.branch.lock()?;
-        self.core.occupy(Some(*held), Some(branch))?;
-        *held = branch;
+        *self.standing.lock()? = Standing::on(&self.core, branch);
         Ok(())
     }
 
@@ -124,7 +113,7 @@ impl<P> Session<P> {
     /// branch's history, the principal may not read the branch, or the
     /// front door did not land it.
     pub fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
-        self.core.admit()?;
+        self.core.admit(FrontDoorOp::CommitInfo)?;
         journal::read(&self.core, self.branch()?, self.principal, commit)
     }
 

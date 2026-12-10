@@ -166,8 +166,8 @@ impl<P> SessionBranches<'_, P> {
         let actor = (kind, principal);
         let mut note = |tx: &mut worth_relational::Tx| noted(core, tx, actor);
         let replayed = match reverting {
-            true => core.rel.revert_commit_noted(target, commit, by, &mut note),
-            false => core.rel.cherry_pick_noted(target, commit, by, &mut note),
+            true => core.rel.revert_commit(target, commit, by, Some(&mut note)),
+            false => core.rel.cherry_pick(target, commit, by, Some(&mut note)),
         };
         let receipt =
             replayed.map_err(|refused| unknown_or(refused, commit, (principal, source)))?;
@@ -176,18 +176,18 @@ impl<P> SessionBranches<'_, P> {
     }
 
     /// `branch`, when its history holds `commit` and the principal may
-    /// read it; otherwise [`Error::UnknownCommit`], whether the commit is
+    /// read it; otherwise `UnknownCommit`, whether the commit is
     /// absent, elsewhere or unreadable.
     fn holder(&self, branch: BranchId, commit: CommitId) -> Result<BranchId, Error> {
         let principal = self.session.principal();
-        let held = match self.core().rel.view_at(branch, principal, commit) {
+        let held = match self.core().rel.view(branch, principal, Some(commit)) {
             Ok(view) => view.allows_on_branch(Ability::Read)?,
             Err(worth_relational::Error::UnknownCommit(_)) => false,
             Err(other) => return Err(other.into()),
         };
         match held {
             true => Ok(branch),
-            false => Err(Error::UnknownCommit(commit)),
+            false => Err(worth_relational::Error::UnknownCommit(commit).into()),
         }
     }
 
@@ -210,13 +210,13 @@ impl<P> SessionBranches<'_, P> {
                 Err(refused) => forbidden = Some(refused),
             }
         }
-        Err(forbidden.unwrap_or(Error::UnknownCommit(commit)))
+        Err(forbidden.unwrap_or(worth_relational::Error::UnknownCommit(commit).into()))
     }
 }
 
 /// A replay's refusal as the caller learns it: a commit outside the
 /// source's history and a source the principal may not read are both
-/// [`Error::UnknownCommit`], so an unreadable commit and an absent one
+/// `UnknownCommit`, so an unreadable commit and an absent one
 /// refuse alike.
 fn unknown_or(
     refused: worth_relational::Error,
@@ -232,7 +232,7 @@ fn unknown_or(
         }) if *who == principal && *branch == source)
     };
     match matches!(refused, Rel::UnknownCommit(_)) || unreadable(&refused) {
-        true => Error::UnknownCommit(commit),
+        true => Rel::UnknownCommit(commit).into(),
         false => refused.into(),
     }
 }
@@ -256,8 +256,8 @@ fn review(
 ) -> Result<MergeReview, Error> {
     let preview = core.rel.preview_merge(target, source, resolutions)?;
     let (into, from) = (
-        core.rel.view(target, principal)?,
-        core.rel.view(source, principal)?,
+        core.rel.view(target, principal, None)?,
+        core.rel.view(source, principal, None)?,
     );
     let mut conflicts = Vec::new();
     let mut withheld = 0;
@@ -303,9 +303,12 @@ fn land(
         approver,
     };
     let actor = (TransactionKind::Merge, actor);
-    let receipt = core
-        .rel
-        .merge_branch_noted(target, source, &options, &mut |tx| noted(core, tx, actor))?;
+    let receipt = core.rel.merge_branch(
+        target,
+        source,
+        &options,
+        Some(&mut |tx| noted(core, tx, actor)),
+    )?;
     journal::announce(core, actor, target, &receipt)?;
     Ok(receipt)
 }

@@ -23,7 +23,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let name = entry.str()?;
         let indexes = field_index::take(&name, &mut fields, true)?;
         let row = emit_row(ident, &name, version, &mut fields)?;
-        let entity = entity(ident, &mut attrs, &fields, indexes)?;
+        let entity = entity(ident, &name, &mut attrs, &fields, indexes)?;
         attrs.finish(ENTITY_KEYS)?;
         Ok(quote!(#row #entity))
     } else if let Some(entry) = attrs.take("relation")? {
@@ -68,11 +68,14 @@ fn positions(entry: &Entry, fields: &[Field]) -> Result<Vec<u16>> {
 
 fn entity(
     ident: &Ident,
+    name: &str,
     attrs: &mut Attrs,
     fields: &[Field],
     indexes: FieldIndexes,
 ) -> Result<TokenStream> {
     let scope = row_scope(attrs, "branch")?;
+    // Derived here, once, so a typed handle checks its table without hashing.
+    let table = worth_id::TableId::derive(name).get();
     let field_indexes = indexes.builder();
     let mut unique = indexes.unique;
     for (key, constructor) in [
@@ -119,7 +122,11 @@ fn entity(
                 None => quote!(::core::option::Option::None),
             };
             (
-                quote!(.owned_by(<#parent as ::worth_query_decl::WorthRow>::NAME, #key)),
+                quote!(.owned_by(
+                    <#parent as ::worth_query_decl::WorthRow>::NAME,
+                    <#parent as ::worth_query_decl::WorthEntity>::ENTITY.table(),
+                    #key,
+                )),
                 quote!(impl ::worth_query_decl::WorthOwned for #ident { type Parent = #parent; }),
             )
         }
@@ -139,6 +146,7 @@ fn entity(
         impl ::worth_query_decl::WorthEntity for #ident {
             const ENTITY: ::worth_query_decl::EntityDecl = ::worth_query_decl::EntityDecl::new(
                 <Self as ::worth_query_decl::WorthRow>::NAME,
+                ::worth_query_decl::TableId::new(#table),
                 <Self as ::worth_query_decl::WorthRow>::VERSION,
                 #scope,
             )
@@ -180,7 +188,7 @@ fn relation(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenS
             laws.push(quote!(::worth_query_decl::GraphLaw::#law));
         }
     }
-    let bound = |attrs: &mut Attrs, key: &str| -> Result<Option<u32>> {
+    let bound = |attrs: &mut Attrs, key: &str| -> Result<Option<u64>> {
         attrs.take(key)?.map(|entry| entry.int()).transpose()
     };
     let (max_out, max_in) = (bound(attrs, "max_out")?, bound(attrs, "max_in")?);
@@ -189,17 +197,18 @@ fn relation(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenS
         laws.push(quote!(::worth_query_decl::GraphLaw::Cardinality { max_out: #max_out, max_in: #max_in }));
     }
     if let Some(entry) = attrs.take("min_reachability")? {
-        let value: u32 = entry.int()?;
+        let value: u64 = entry.int()?;
         laws.push(quote!(::worth_query_decl::GraphLaw::MinReachability(#value)));
     }
     if let Some(entry) = attrs.take("on_delete")? {
         let rule = match entry.word()?.as_str() {
             "block" => quote!(Block),
             "cascade" => quote!(Cascade),
+            "detach" => quote!(Detach),
             _ => {
                 return Err(Error::new(
                     entry.span(),
-                    "on_delete is `block` or `cascade`",
+                    "on_delete is `block`, `cascade` or `detach`",
                 ))
             }
         };
@@ -243,7 +252,7 @@ fn relation(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenS
     })
 }
 
-fn optional(value: Option<u32>) -> TokenStream {
+fn optional(value: Option<u64>) -> TokenStream {
     match value {
         Some(value) => quote!(::core::option::Option::Some(#value)),
         None => quote!(::core::option::Option::None),

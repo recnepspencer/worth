@@ -12,19 +12,21 @@ use super::stage::{
 pub enum HomeOperation {
     /// The new incarnation `Home::open` records.
     Open,
-    /// `Home::view` and `Home::view_at`.
+    /// `Home::hold_session`: a front door's session, counted until dropped.
+    HoldSession,
+    /// `Home::view`.
     PinSnapshot,
     /// `Home::subscribe` and `Home::subscribe_range`.
     Subscribe,
     /// `Home::stage_blob`.
     StageBlob,
-    /// `Home::fork`, `Home::fork_under`, and `Home::fork_noted` with an
+    /// `Home::fork` with an
     /// inherited or a set protection.
     Fork,
-    /// `Home::fork_noted` of a history line: a line of the source's own
+    /// `Home::fork` of a history line: a line of the source's own
     /// history, which no protection flag of the source refuses.
     ForkHistoryLine,
-    /// `Home::delete_branch` and `Home::delete_branch_noted`.
+    /// `Home::delete_branch`.
     DeleteBranch,
     /// `Home::set_sharing`.
     SetSharing,
@@ -36,7 +38,7 @@ pub enum HomeOperation {
     TagFrontier,
     /// `Home::memo_put`.
     MemoPut,
-    /// `Home::write_records`.
+    /// `Home::edit_records`.
     WriteRecords,
     /// The entry `Home::memoized` records on a miss, admitted before its
     /// producer runs; an answer from a recorded entry publishes nothing
@@ -65,6 +67,7 @@ pub enum HomeOperation {
 impl HomeOperation {
     pub const ALL: &'static [Self] = &[
         Self::Open,
+        Self::HoldSession,
         Self::PinSnapshot,
         Self::Subscribe,
         Self::StageBlob,
@@ -109,7 +112,7 @@ impl HomeOperation {
                 publishes: U::Nothing,
                 conflict: C::None,
             },
-            Self::StageBlob => HomeStageSpec {
+            Self::HoldSession | Self::StageBlob => HomeStageSpec {
                 fence: F::HolderEntry,
                 principal: P::Trusted,
                 protection: X::None,

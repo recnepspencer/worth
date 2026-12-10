@@ -5,7 +5,7 @@
 
 use worth_authz::Ability;
 use worth_id::CommitId;
-use worth_relational::{DurabilityPolicy, Error, Home, MAIN};
+use worth_relational::{no_note, DurabilityPolicy, Error, Home, MAIN};
 
 use super::fixture::{admit, home, label, labelled, principal, SCOPE};
 
@@ -16,11 +16,11 @@ fn head(home: &Home, branch: worth_id::BranchId) -> CommitId {
 }
 
 fn view_at(home: &Home, commit: CommitId) -> Result<(), Error> {
-    home.view_at(MAIN, principal(READER), commit).map(|_| ())
+    home.view(MAIN, principal(READER), Some(commit)).map(|_| ())
 }
 
 fn diff_from(home: &Home, commit: CommitId) -> Result<(), Error> {
-    let view = home.view(MAIN, principal(READER)).unwrap();
+    let view = home.view(MAIN, principal(READER), None).unwrap();
     view.diff_from(commit).map(|_| ())
 }
 
@@ -28,7 +28,9 @@ fn diff_from(home: &Home, commit: CommitId) -> Result<(), Error> {
 fn another_branchs_commit_is_as_unknown_as_one_that_never_existed() {
     let home = home();
     admit(&home, principal(READER), SCOPE, &[Ability::Read]);
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     home.act(fork, |tx| Ok(label(tx, "elsewhere", 1))).unwrap();
     let elsewhere = head(&home, fork);
     let never = CommitId::derive(&[], [7; 32]);

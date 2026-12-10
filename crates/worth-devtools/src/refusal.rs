@@ -7,19 +7,16 @@ use worth_query_host::Error as HostError;
 pub fn refusal_code(error: &HostError) -> &'static str {
     match error {
         HostError::Declaration(_) => "worth.declaration",
-        HostError::Relational(_) => "worth.relational",
+        HostError::Relational(_) => relational_code(error),
         HostError::Store(_) => "worth.store",
         HostError::Authz(_) => "worth.authorization",
         HostError::Exec(_) => "worth.execution_stopped",
         HostError::Unsupported { .. } => "worth.unsupported",
         HostError::Undeclared { .. } => "worth.undeclared",
         HostError::NotFound(_) => "worth.not_found",
-        HostError::HomeClosed => "worth.home_closed",
-        HostError::HoldersRemain(_) => "worth.holders_remain",
         HostError::Cursor(_) => "worth.cursor",
         HostError::Invariant { .. } => "worth.invariant",
         HostError::Contended { .. } => "worth.contended",
-        HostError::UnknownCommit(_) => "worth.unknown_commit",
         HostError::UnknownBookmark => "worth.unknown_bookmark",
         HostError::BranchName { .. } => "worth.branch_name",
         HostError::StepUpRequired(_) => "worth.step_up_required",
@@ -27,6 +24,18 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::GestureOpen(_) => "worth.gesture_open",
         HostError::SpeculativeEffect { .. } => "worth.speculative_effect",
         HostError::UndeclaredWrite { .. } => "worth.undeclared_write",
-        HostError::Poisoned => "worth.poisoned",
+    }
+}
+
+/// The stable code of a refusal from the relational spine: the lifecycle
+/// and commit refusals it owns keep their own codes, by the spine's error
+/// spec.
+fn relational_code(error: &HostError) -> &'static str {
+    match error.spec().code {
+        "REL_HOME_CLOSED" => "worth.home_closed",
+        "REL_HOLDERS_REMAIN" => "worth.holders_remain",
+        "REL_UNKNOWN_COMMIT" => "worth.unknown_commit",
+        "REL_POISONED" => "worth.poisoned",
+        _ => "worth.relational",
     }
 }

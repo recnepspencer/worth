@@ -10,7 +10,7 @@ use cad_graph_court::{clock, config, reader, READER, SCOPE};
 use worth_authz::FieldPolicy;
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, Home, Schema, MAIN,
+    no_note, AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, Home, Schema, MAIN,
 };
 use worth_store::{Error as StoreError, FsMedia, RamDisk, RamMedia};
 use worth_value::Value;
@@ -49,7 +49,7 @@ fn read(
     entity: EntityId,
     aspect: SchemaAspectId,
 ) -> Result<u64, Error> {
-    let row = home.view(branch, READER)?.get(entity, aspect)?;
+    let row = home.view(branch, READER, None)?.get(entity, aspect)?;
     Ok(row.map_or(0, |row| match row.fields()[0].value() {
         Some(Value::Int(value)) => *value as u64,
         _ => 0,
@@ -209,7 +209,9 @@ fn fork_vector_replays_as_isolated_branches_of_one_home() {
                 Ok(cells)
             })
             .unwrap();
-        let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+        let fork = home
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .unwrap();
         for write in writes.tuples() {
             let cell = cells[(OFFSETS * write[0] + write[1]) as usize];
             home.act(fork, |tx| tx.put(cell, VALUE, int(write[2] as i64)))

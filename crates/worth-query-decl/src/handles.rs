@@ -28,10 +28,10 @@ pub struct EntityRef<E> {
 impl<E: WorthEntity> EntityRef<E> {
     /// Admits `id` as a row of `E`, refusing ids of any other table.
     pub fn new(id: EntityId) -> Result<Self, Error> {
-        if id.table() != E::TABLE {
+        if id.table() != E::ENTITY.table() {
             return Err(Error::WrongTable {
                 entity: E::NAME,
-                expected: E::TABLE,
+                expected: E::ENTITY.table(),
                 found: id.table(),
             });
         }

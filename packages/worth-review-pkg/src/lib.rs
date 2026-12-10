@@ -102,7 +102,8 @@ impl ReviewCandidate {
             .map(|conflict| {
                 let table = conflict.entity().table();
                 let row = program
-                    .entities()
+                    .parts()
+                    .entities
                     .iter()
                     .find(|entity| entity.table() == table)
                     .map(|entity| entity.name());

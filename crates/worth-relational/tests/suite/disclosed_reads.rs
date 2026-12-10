@@ -31,7 +31,7 @@ fn rows_outside_the_audiences_scopes_are_hidden() {
         })
         .unwrap()
         .0;
-    let view = home.view(MAIN, reader).unwrap();
+    let view = home.view(MAIN, reader, None).unwrap();
     assert!(view.get(seen, LABEL).unwrap().is_some());
     assert!(view.get(hidden, LABEL).unwrap().is_none());
     assert!(!view.exists(hidden).unwrap());
@@ -73,7 +73,7 @@ fn secret_fields_stay_redacted_unless_revealed_with_the_reveal_ability() {
         &[Ability::Read, Ability::ReadSensitive, Ability::Reveal],
     );
     let row = home
-        .view(MAIN, plain)
+        .view(MAIN, plain, None)
         .unwrap()
         .get(node, PRIVATE)
         .unwrap()
@@ -89,12 +89,12 @@ fn secret_fields_stay_redacted_unless_revealed_with_the_reveal_ability() {
         kms: &kms,
     };
     assert!(home
-        .view(MAIN, plain)
+        .view(MAIN, plain, None)
         .unwrap()
         .reveal_field::<String>(&request, &provider)
         .is_err());
     let revealed = home
-        .view(MAIN, revealer)
+        .view(MAIN, revealer, None)
         .unwrap()
         .reveal_field::<String>(&request, &provider)
         .unwrap();
@@ -109,7 +109,7 @@ fn a_historical_view_is_fenced_by_a_revocation_at_the_head() {
     let node = labelled(&home, "old", 1);
     let then = home.branch(MAIN).unwrap().head();
     assert!(home
-        .view_at(MAIN, reader, then)
+        .view(MAIN, reader, Some(then))
         .unwrap()
         .get(node, LABEL)
         .unwrap()
@@ -120,7 +120,7 @@ fn a_historical_view_is_fenced_by_a_revocation_at_the_head() {
     })
     .unwrap();
     assert!(home
-        .view_at(MAIN, reader, then)
+        .view(MAIN, reader, Some(then))
         .unwrap()
         .get(node, LABEL)
         .unwrap()
@@ -140,7 +140,7 @@ fn selection_orders_pages_and_aggregates_only_visible_rows() {
         tx.put(node, LABEL, vec![text("z"), Value::Int(100)])
     })
     .unwrap();
-    let view = home.view(MAIN, reader).unwrap();
+    let view = home.view(MAIN, reader, None).unwrap();
     let order = RowOrder::new().then_by(1, SortDirection::Ascending);
     let page = view
         .select(&Select::new(LABEL).order(&order).page(2, None))
@@ -178,7 +178,7 @@ fn text_ranking_scores_only_visible_documents() {
         .unwrap()
         .0;
     let ranked = home
-        .view(MAIN, reader)
+        .view(MAIN, reader, None)
         .unwrap()
         .rank(NOTE, &["ledger"], 10)
         .unwrap();
@@ -202,16 +202,16 @@ fn bounds(low: i64, high: i64) -> Vec<Value> {
 #[test]
 fn spatial_queries_see_an_actions_uncommitted_boxes() {
     let home = home();
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     let node = label(&mut tx, "boxed", 1);
     tx.put(node, BOUNDS, bounds(0, 10)).unwrap();
     let query = Aabb::new([5, 5, 5], [6, 6, 6]).unwrap();
     assert_eq!(tx.spatial(BOUNDS, &query).unwrap(), vec![node]);
-    home.commit(tx).into_result().unwrap();
+    home.commit(tx, None).into_result().unwrap();
     let reader = principal(7);
     admit(&home, reader, SCOPE, &[Ability::Read]);
     assert_eq!(
-        home.view(MAIN, reader)
+        home.view(MAIN, reader, None)
             .unwrap()
             .spatial(BOUNDS, &query)
             .unwrap(),
@@ -229,7 +229,7 @@ fn ordered_index_and_arena_answer_from_the_committed_head() {
         tx.put(low, READINGS, vec![Value::Int(4), Value::Int(5)])
     })
     .unwrap();
-    let view = home.view(MAIN, reader).unwrap();
+    let view = home.view(MAIN, reader, None).unwrap();
     assert_eq!(
         view.ordered(LABEL, 1, &Value::Int(5), &Value::Int(10))
             .unwrap(),
@@ -254,7 +254,7 @@ fn why_changed_and_diff_report_visible_history() {
     })
     .unwrap();
     let second = home.branch(MAIN).unwrap().head();
-    let view = home.view(MAIN, reader).unwrap();
+    let view = home.view(MAIN, reader, None).unwrap();
     assert_eq!(
         view.why_changed(node, LABEL, 10).unwrap(),
         vec![second, first]

@@ -12,7 +12,7 @@ use crate::schema::EntityLayout;
 use crate::Error;
 
 pub(crate) fn check(core: &Core, tx: &mut Tx, log: &WriteLog) -> Result<(), Error> {
-    for rule in core.program.rules() {
+    for rule in core.program.parts().rules {
         let changes: Vec<KeyChange> = (log.changes.iter())
             .filter(|(entity, _)| *entity == rule.entity())
             .map(|(_, change)| *change)
@@ -20,30 +20,8 @@ pub(crate) fn check(core: &Core, tx: &mut Tx, log: &WriteLog) -> Result<(), Erro
         if changes.is_empty() {
             continue;
         }
-        let layout = core.lowered.layout(rule.entity())?;
-        let mut refused = None;
-        let checked = rule.check_changes(&changes, |scope| {
-            load(tx, layout, scope).map_err(|error| {
-                refused = Some(error);
-                worth_query_decl::Error::InvalidDeclaration {
-                    item: rule.name().to_owned(),
-                    reason: String::new(),
-                }
-            })
-        });
-        if let Some(error) = refused {
-            return Err(error);
-        }
-        match checked {
-            Ok(()) => {}
-            Err(worth_query_decl::Error::RuleViolated { rule, message }) => {
-                return Err(Error::Invariant {
-                    rule,
-                    message: message.into(),
-                })
-            }
-            Err(other) => return Err(other.into()),
-        }
+        let layout = core.lowered.layout(rule.table())?;
+        rule.check_changes(&changes, |scope| load(tx, layout, scope))?;
     }
     Ok(())
 }

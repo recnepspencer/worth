@@ -16,14 +16,12 @@
 mod lines;
 
 use worth_id::{BranchId, CommitId};
-use worth_relational::{
-    DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Receipt, RecordWrites,
-};
+use worth_relational::{DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Receipt};
 
-pub(crate) use lines::{bookmark, bookmark_keys, bookmarks, lines, note_bookmark, truncated};
+pub(crate) use lines::{bookmark, bookmarks, lines, remove_bookmark, truncated};
 pub use lines::{Bookmark, HistoryLine};
 
-use crate::home::Core;
+use crate::home::{Core, RecordTxn};
 use crate::Error;
 
 /// Where one history move left the session.
@@ -50,7 +48,6 @@ pub(crate) fn history_plan(durability: DurabilityPolicy) -> ForkPlan {
 /// Undoes `branch`'s newest undo group, first forking a line that keeps
 /// its head when no line keeps it yet.
 pub(crate) fn undo(core: &Core, branch: BranchId) -> Result<Receipt, Error> {
-    let _records = core.records.lock()?;
     let reference = core.rel.branch(branch)?;
     let head = reference.head();
     let kept = reference.redo_tip().is_some() || keeps(core, branch, head)?;
@@ -76,14 +73,19 @@ pub(crate) fn undo(core: &Core, branch: BranchId) -> Result<Receipt, Error> {
         if at != to {
             // A commit raced in between: the line shares the head the
             // undo actually reached.
-            let mut note = RecordWrites::default();
             let moved = HistoryLine {
                 line,
                 parent: branch,
                 forked_at: at,
             };
-            lines::note_line(&mut note, &moved, &lines::line_keys(core)?);
-            core.rel.write_records(note)?;
+            // Moved only while the line is still live: a line forgotten
+            // meanwhile stays forgotten rather than resurrected.
+            core.records().edit(|records| {
+                match records.get::<HistoryLine>(&lines::line_key(line))? {
+                    Some(_) => records.put(&moved),
+                    None => Ok(()),
+                }
+            })?;
         }
         retain(core, &[line, branch])?;
     }
@@ -108,7 +110,6 @@ pub(crate) fn fork_line(
     parent: BranchId,
     durability: DurabilityPolicy,
 ) -> Result<BranchId, Error> {
-    let _records = core.records.lock()?;
     let line = record_line(core, source, (parent, None), durability)?;
     retain(core, &[line, parent])?;
     Ok(line)
@@ -122,46 +123,36 @@ fn record_line(
     (parent, forked_at): (BranchId, Option<CommitId>),
     durability: DurabilityPolicy,
 ) -> Result<BranchId, Error> {
-    let keys = lines::line_keys(core)?;
-    Ok(core
-        .rel
-        .fork_noted(source, history_plan(durability), |line, head| {
-            let mut note = RecordWrites::default();
-            let forked_at = forked_at.unwrap_or(head);
-            lines::note_line(
-                &mut note,
-                &HistoryLine {
-                    line,
-                    parent,
-                    forked_at,
-                },
-                &keys,
-            );
-            note
-        })?)
+    let plan = history_plan(durability);
+    core.rel.fork(source, plan, |edit, line, head| {
+        RecordTxn::new(edit).put(&HistoryLine {
+            line,
+            parent,
+            forked_at: forked_at.unwrap_or(head),
+        })
+    })
 }
 
 /// Deletes `line` with its record; `truncating` raises the truncation
 /// boundary to it. Answers whether it is gone: a line some branch still
 /// references, or whose protection forbids deleting it, stays.
 fn forget(core: &Core, line: BranchId, truncating: bool) -> Result<bool, Error> {
-    let mut note = RecordWrites::default();
-    let keys = lines::line_keys(core)?;
-    match truncating {
-        true => lines::note_truncation(core, &mut note, line, &keys)?,
-        false => lines::note_forget(&mut note, line, &keys),
-    }
-    match core.rel.delete_branch_noted(line, note.clone()) {
+    let forgotten = |edit: &mut RecordTxn<'_, '_>| lines::forget_in(edit, line, truncating);
+    let deleted = core
+        .rel
+        .delete_branch(line, |edit| forgotten(&mut RecordTxn::new(edit)));
+    use worth_relational::Error::{StillReferencedByBranches, UnknownBranch};
+    match deleted {
         Ok(_) => Ok(true),
-        Err(worth_relational::Error::UnknownBranch(_)) => {
-            core.rel.write_records(note)?;
+        Err(Error::Relational(refused)) if matches!(*refused, UnknownBranch(_)) => {
+            core.records().edit(forgotten)?;
             Ok(true)
         }
-        Err(
-            worth_relational::Error::StillReferencedByBranches { .. }
-            | worth_relational::Error::Authz(_),
-        ) => Ok(false),
-        Err(other) => Err(other.into()),
+        Err(Error::Relational(refused)) if matches!(*refused, StillReferencedByBranches { .. }) => {
+            Ok(false)
+        }
+        Err(Error::Authz(_)) => Ok(false),
+        Err(other) => Err(other),
     }
 }
 
@@ -174,7 +165,7 @@ fn retain(core: &Core, keep: &[BranchId]) -> Result<(), Error> {
         if excess == 0 {
             break;
         }
-        if keep.contains(&line.line) || core.is_occupied(line.line)? {
+        if keep.contains(&line.line) || core.occupied.is_occupied(line.line) {
             continue;
         }
         if let Ok(reference) = core.rel.branch(line.line)

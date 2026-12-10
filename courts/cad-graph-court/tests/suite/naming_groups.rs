@@ -80,7 +80,7 @@ fn an_anchored_group_whose_anchor_leaves_moves_its_anchor_and_stays_live() {
     let g = group(&parts, ANCHORED, 0, &names);
     let kept = pick(&names, &[order[1], order[2]]);
     assert_eq!(regroup(&parts, g, &[(0, kept.clone())]), vec![g]);
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     let mut expected = vec![holders[order[1]], holders[order[2]]];
     expected.sort_unstable();
     assert_eq!(view.group_members(g).unwrap(), expected);
@@ -130,7 +130,7 @@ fn a_role_group_continues_only_on_a_uniquely_tagged_side() {
         !twice.contains(&g),
         "two sides with its role leave no claim"
     );
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     match view.resolve(g, NameSelection::Exact).unwrap() {
         ResolvedName::Ambiguous { mut candidates } => {
             let mut expected = twice.clone();
@@ -148,7 +148,7 @@ fn a_dissolved_group_revives_on_its_lineage_with_new_members() {
     let (holders, names) = members(&parts, 3);
     let g = group(&parts, ANCHORED, 0, &names[..2]);
     parts.act(|tx| tx.dissolve_group(g));
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     assert!(matches!(
         view.resolve(g, NameSelection::Exact).unwrap(),
         ResolvedName::Retired { .. }
@@ -157,7 +157,7 @@ fn a_dissolved_group_revives_on_its_lineage_with_new_members() {
     let spec = NameSpec::new(ANCHORED, b"pattern").role(0);
     let revived = parts.act(|tx| tx.name_group(&spec, &names[2..]));
     assert_eq!(revived, (g, Birth::Restored));
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     assert_eq!(view.group_members(g).unwrap(), vec![holders[2]]);
 }
 
@@ -171,7 +171,7 @@ fn a_retired_group_resolves_by_carrier_to_the_successor_holding_that_member() {
         g,
         &[(7, pick(&names, &[0, 1])), (7, pick(&names, &[2, 3]))],
     );
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     let carried = |carrier: usize| {
         let carriers = [holders[carrier]];
         view.resolve(g, NameSelection::BoundedByCarriers(&carriers))

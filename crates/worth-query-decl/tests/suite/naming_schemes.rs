@@ -100,7 +100,7 @@ fn naming_schemes_declare_kind_roles_splits_and_postures() {
     );
     assert_eq!(shells.merge_posture(), LineagePosture::KeepParent);
     let program = Solid::declaration().expect("the program assembles");
-    assert_eq!(program.naming_schemes().len(), 3);
+    assert_eq!(program.parts().naming.len(), 3);
 }
 
 fn hex(bytes: [u8; 32]) -> String {

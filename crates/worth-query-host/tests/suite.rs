@@ -16,12 +16,14 @@ mod suite {
     mod actions_and_producers;
     mod atomic_branch_records;
     mod blob_custody;
+    mod bookmark_races;
     mod branch_authority;
     mod commit_journal;
     mod crash_recovery;
     mod disclosure_twins;
     mod error_and_firewall;
     mod field_merge;
+    mod front_door_security;
     mod gestures_and_media;
     mod graph_and_names;
     mod history_tree;
@@ -34,5 +36,6 @@ mod suite {
     mod secret_reveal;
     mod spatial_and_each_indexes;
     mod typed_batches;
+    mod undeclared_rows;
     mod write_preconditions;
 }

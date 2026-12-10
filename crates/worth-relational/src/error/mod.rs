@@ -3,29 +3,14 @@
 use std::fmt;
 
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
-use worth_value::PersistentNameId;
+use worth_value::{GraphBreach, PersistentNameId};
 
 use crate::lifecycle::HolderCensus;
 use crate::naming::NameHolder;
-use prose::{conflict_cause, law_name, Census, Holder, Name};
+use prose::{conflict_cause, Census, Holder, Name};
 
 mod prose;
 mod spec;
-
-/// Which native graph law a write broke.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum GraphLaw {
-    Cardinality,
-    Acyclicity,
-    SelfEdge,
-    Uniqueness,
-    BlockedDelete,
-    CrossContext,
-    Symmetry,
-    Orbit,
-    SamePartition,
-    MinReachability,
-}
 
 /// Why a commit could not be admitted under the writer fence.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -78,7 +63,7 @@ pub enum Error {
     Schema(&'static str),
     /// A native graph law refused the write.
     Law {
-        law: GraphLaw,
+        law: GraphBreach,
         entity: EntityId,
     },
     /// Two aspects of one exclusive group are present on `entity`.
@@ -212,7 +197,7 @@ impl fmt::Display for Error {
             Self::Shape { aspect, expected, found } => write!(f, "aspect {} has {expected} fields but {found} were written", aspect.get()),
             Self::ReservedCluster(c) => write!(f, "cluster {c} is reserved; application clusters lie below {}", crate::rows::RESERVED_CLUSTERS),
             Self::Schema(what) => write!(f, "schema: {what}"),
-            Self::Law { law, entity } => write!(f, "the {} law refused the write at {entity}; read the relation's declared laws", law_name(*law)),
+            Self::Law { law, entity } => write!(f, "the {} law refused the write at {entity}; read the relation's declared laws", law.name()),
             Self::OneOf { entity } => write!(f, "{entity} would hold two aspects of one exclusive group; delete the other first"),
             Self::Invariant { name, entity } => write!(f, "invariant `{name}` refused {entity}"),
             Self::StillReferencedByBranches { record, branches } => write!(f, "{record} is still referenced from {branches} branch heads; remove those references first"),

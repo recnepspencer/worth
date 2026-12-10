@@ -6,7 +6,7 @@
 
 use cad_graph_court::{reader, SCOPE};
 use worth_id::EntityId;
-use worth_relational::{CommitOutcome, DurabilityPolicy, Home, MAIN};
+use worth_relational::{no_note, CommitOutcome, DurabilityPolicy, Home, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
@@ -33,14 +33,15 @@ fn sheet_home() -> (Home, [EntityId; 4]) {
 #[test]
 fn reverting_a_rebased_commit_restores_the_output_it_changed() {
     let (home, [formula, a, _, z]) = sheet_home();
-    let mut slow = home.begin(MAIN).unwrap();
+    let mut slow = home.begin(MAIN, None).unwrap();
     slow.put(a, VALUE, int(20)).unwrap();
     home.act(MAIN, |tx| tx.put(z, VALUE, int(5))).unwrap();
-    let CommitOutcome::Committed(rebased) = home.commit(slow) else {
+    let CommitOutcome::Committed(rebased) = home.commit(slow, None) else {
         panic!("a commit disjoint from the moved head rebases")
     };
     assert_eq!(shown(&home, formula, RESULT), 20);
-    home.revert_commit(MAIN, rebased.commit().unwrap()).unwrap();
+    home.revert_commit(MAIN, rebased.commit().unwrap(), None, None)
+        .unwrap();
     assert_eq!(shown(&home, a, VALUE), 1, "the revert restored A");
     assert_eq!(shown(&home, formula, RESULT), 1, "the output follows A");
 }
@@ -48,12 +49,12 @@ fn reverting_a_rebased_commit_restores_the_output_it_changed() {
 #[test]
 fn a_rebased_retarget_undone_redone_then_edited_shows_the_new_target() {
     let (home, [formula, a, b, z]) = sheet_home();
-    let mut retarget = home.begin(MAIN).unwrap();
+    let mut retarget = home.begin(MAIN, None).unwrap();
     retarget
         .put(formula, TARGET, vec![Value::Entity(b)])
         .unwrap();
     home.act(MAIN, |tx| tx.put(z, VALUE, int(5))).unwrap();
-    assert!(home.commit(retarget).is_committed());
+    assert!(home.commit(retarget, None).is_committed());
     assert_eq!(shown(&home, formula, RESULT), 2);
     home.undo(MAIN).unwrap();
     assert_eq!(shown(&home, formula, RESULT), 1);
@@ -67,13 +68,16 @@ fn a_rebased_retarget_undone_redone_then_edited_shows_the_new_target() {
 #[test]
 fn cherry_picking_onto_a_rebased_head_rewrites_the_output_it_restores() {
     let (home, [formula, a, _, z]) = sheet_home();
-    let mut slow = home.begin(MAIN).unwrap();
+    let mut slow = home.begin(MAIN, None).unwrap();
     slow.put(a, VALUE, int(20)).unwrap();
     home.act(MAIN, |tx| tx.put(z, VALUE, int(5))).unwrap();
-    assert!(home.commit(slow).is_committed());
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    assert!(home.commit(slow, None).is_committed());
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     let (_, restore) = home.act(fork, |tx| tx.put(a, VALUE, int(1))).unwrap();
-    home.cherry_pick(MAIN, restore.commit().unwrap()).unwrap();
+    home.cherry_pick(MAIN, restore.commit().unwrap(), None, None)
+        .unwrap();
     assert_eq!(shown(&home, a, VALUE), 1, "the pick restored A");
     assert_eq!(shown(&home, formula, RESULT), 1, "the output follows A");
 }

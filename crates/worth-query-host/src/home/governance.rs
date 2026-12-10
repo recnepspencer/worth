@@ -4,11 +4,12 @@
 //! rewinds or resurrects them.
 
 use worth_authz::{BranchProtection, Grant, GrantTarget};
-use worth_id::{BranchId, EntityId, TableId};
+use worth_id::{BranchId, Domain, EntityId, TableId};
 use worth_relational::{Sharing, Tx, MAIN};
 
 use super::Core;
-use crate::schema::{digest_u64, name_id};
+use crate::lifecycle::FrontDoorOp;
+use crate::schema::name_id;
 use crate::Error;
 
 /// A principal: the identity sessions act and read as.
@@ -29,20 +30,17 @@ impl<'h> Governance<'h> {
         &self,
         change: impl FnOnce(&mut Tx) -> Result<(), worth_relational::Error>,
     ) -> Result<(), Error> {
-        self.core.admit()?;
-        let mut tx = self.core.rel.begin(MAIN)?;
+        self.core.admit(FrontDoorOp::Governance)?;
+        let mut tx = self.core.rel.begin(MAIN, None)?;
         change(&mut tx)?;
-        self.core.rel.commit(tx).into_result()?;
+        self.core.rel.commit(tx, None).into_result()?;
         Ok(())
     }
 
     /// The principal named `key` (a login, a service account), registered
     /// active. The same key always names the same principal.
     pub fn register_principal(&self, key: &[u8]) -> Result<PrincipalId, Error> {
-        let digest = blake3::Hasher::new_derive_key("worth.host.principal.v1")
-            .update(key)
-            .finalize();
-        let slot = digest_u64(&digest) >> 1;
+        let slot = Domain::Principal.slot(key);
         let principal = EntityId::new(
             TableId::new(name_id("table", "worth.host.principal")),
             slot,
@@ -55,10 +53,7 @@ impl<'h> Governance<'h> {
     /// The grant id `label` names in this home; the same label always
     /// names the same grant, so installing it again replaces it.
     pub fn grant_id(&self, label: &[u8]) -> EntityId {
-        let digest = blake3::Hasher::new_derive_key("worth.host.grant.v1")
-            .update(label)
-            .finalize();
-        let slot = digest_u64(&digest) >> 1;
+        let slot = Domain::Grant.slot(label);
         EntityId::new(TableId::new(name_id("table", "worth.host.grant")), slot, 0)
     }
 
@@ -91,7 +86,7 @@ impl<'h> Governance<'h> {
     /// Shares `branch` under `protection` (direct-write, merge, delete and
     /// branching isolation flags).
     pub fn protect(&self, branch: BranchId, protection: BranchProtection) -> Result<(), Error> {
-        self.core.admit()?;
+        self.core.admit(FrontDoorOp::Governance)?;
         self.core
             .rel
             .set_sharing(branch, Sharing::Shared(protection))?;

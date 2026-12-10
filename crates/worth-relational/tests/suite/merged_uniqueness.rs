@@ -4,8 +4,9 @@
 
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    DurabilityPolicy, Error, GraphLaw, Home, MergeOptions, Resolutions, Side, MAIN,
+    no_note, DurabilityPolicy, Error, Home, MergeOptions, Resolutions, Side, MAIN,
 };
+use worth_value::GraphBreach;
 use worth_value::Value;
 
 use super::fixture::{home, label, labelled, text, LABEL, NODE, SCOPE};
@@ -22,7 +23,9 @@ fn rename(home: &Home, branch: BranchId, node: EntityId, name: &str, rank: i64) 
 /// answers the fork and `E`.
 fn renamed_apart(home: &Home) -> (BranchId, EntityId) {
     let node = labelled(home, "alpha", 1);
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     rename(home, MAIN, node, "alpha", 2);
     rename(home, fork, node, "beta", 3);
     (fork, node)
@@ -47,18 +50,18 @@ fn a_resolved_merge_cannot_land_a_value_the_target_side_still_holds() {
     let (fork, node) = renamed_apart(&home);
     let other = home.act(fork, |tx| Ok(label(tx, "alpha", 99))).unwrap().0;
     let options = keeping_target(&home, fork);
-    let refused = home.merge_branch(MAIN, fork, &options);
+    let refused = home.merge_branch(MAIN, fork, &options, None);
     assert!(
         matches!(
             refused,
             Err(Error::Law {
-                law: GraphLaw::Uniqueness,
+                law: GraphBreach::Uniqueness,
                 ..
             })
         ),
         "E keeps \"alpha\" on the target, so F cannot take it: {refused:?}"
     );
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     assert!(!tx.exists(other).unwrap());
     assert_eq!(
         tx.get(node, LABEL).unwrap(),
@@ -71,15 +74,15 @@ fn a_value_the_resolution_discards_leaves_no_claim_behind() {
     let home = home();
     let (fork, node) = renamed_apart(&home);
     let options = keeping_target(&home, fork);
-    home.merge_branch(MAIN, fork, &options).unwrap();
-    let mut tx = home.begin(MAIN).unwrap();
+    home.merge_branch(MAIN, fork, &options, None).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     assert_eq!(
         tx.get(node, LABEL).unwrap(),
         Some(vec![text("alpha"), Value::Int(2)])
     );
     label(&mut tx, "beta", 1);
     assert!(
-        home.commit(tx).is_committed(),
+        home.commit(tx, None).is_committed(),
         "\"beta\" is free again on the target"
     );
     let taken = home.act(MAIN, |tx| {
@@ -90,7 +93,7 @@ fn a_value_the_resolution_discards_leaves_no_claim_behind() {
         matches!(
             taken,
             Err(Error::Law {
-                law: GraphLaw::Uniqueness,
+                law: GraphBreach::Uniqueness,
                 ..
             })
         ),

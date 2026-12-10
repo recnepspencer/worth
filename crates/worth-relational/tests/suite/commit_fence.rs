@@ -3,7 +3,7 @@
 
 use worth_authz::{Ability, GrantTarget};
 use worth_id::SchemaAspectId;
-use worth_relational::{CommitOutcome, ConflictReason, DurabilityPolicy, Error, MAIN};
+use worth_relational::{no_note, CommitOutcome, ConflictReason, DurabilityPolicy, Error, MAIN};
 use worth_value::Value;
 
 use super::fixture::{admit, home, label, labelled, principal, text, LABEL, LENGTH, SCOPE};
@@ -18,13 +18,13 @@ fn conflict(outcome: CommitOutcome) -> ConflictReason {
 #[test]
 fn disjoint_commits_prepared_on_one_head_both_publish() {
     let home = home();
-    let mut first = home.begin(MAIN).unwrap();
-    let mut second = home.begin(MAIN).unwrap();
+    let mut first = home.begin(MAIN, None).unwrap();
+    let mut second = home.begin(MAIN, None).unwrap();
     let a = label(&mut first, "a", 1);
     let b = label(&mut second, "b", 2);
-    assert!(home.commit(first).is_committed());
-    assert!(home.commit(second).is_committed());
-    let mut tx = home.begin(MAIN).unwrap();
+    assert!(home.commit(first, None).is_committed());
+    assert!(home.commit(second, None).is_committed());
+    let mut tx = home.begin(MAIN, None).unwrap();
     assert!(tx.exists(a).unwrap() && tx.exists(b).unwrap());
 }
 
@@ -32,7 +32,7 @@ fn disjoint_commits_prepared_on_one_head_both_publish() {
 fn a_commit_whose_read_changed_meanwhile_is_refused() {
     let home = home();
     let node = labelled(&home, "base", 1);
-    let mut reader = home.begin(MAIN).unwrap();
+    let mut reader = home.begin(MAIN, None).unwrap();
     let seen = reader.get(node, LABEL).unwrap().unwrap();
     label(
         &mut reader,
@@ -44,7 +44,7 @@ fn a_commit_whose_read_changed_meanwhile_is_refused() {
     })
     .unwrap();
     assert_eq!(
-        conflict(home.commit(reader)),
+        conflict(home.commit(reader, None)),
         ConflictReason::ReadSetChanged
     );
 }
@@ -53,43 +53,48 @@ fn a_commit_whose_read_changed_meanwhile_is_refused() {
 fn two_writes_of_one_row_conflict_as_write_write() {
     let home = home();
     let node = labelled(&home, "row", 1);
-    let mut first = home.begin(MAIN).unwrap();
-    let mut second = home.begin(MAIN).unwrap();
+    let mut first = home.begin(MAIN, None).unwrap();
+    let mut second = home.begin(MAIN, None).unwrap();
     first
         .put(node, LABEL, vec![text("row"), Value::Int(5)])
         .unwrap();
     second
         .put(node, LABEL, vec![text("row"), Value::Int(6)])
         .unwrap();
-    assert!(home.commit(first).is_committed());
-    assert_eq!(conflict(home.commit(second)), ConflictReason::WriteWrite);
+    assert!(home.commit(first, None).is_committed());
+    assert_eq!(
+        conflict(home.commit(second, None)),
+        ConflictReason::WriteWrite
+    );
 }
 
 #[test]
 fn an_undo_between_prepare_and_commit_refuses_as_rewound() {
     let home = home();
     labelled(&home, "one", 1);
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     label(&mut tx, "two", 2);
     home.undo(MAIN).unwrap();
-    assert_eq!(conflict(home.commit(tx)), ConflictReason::Rewound);
+    assert_eq!(conflict(home.commit(tx, None)), ConflictReason::Rewound);
 }
 
 #[test]
 fn commits_on_different_branches_never_conflict() {
     let home = home();
     let node = labelled(&home, "shared", 1);
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
-    let mut on_main = home.begin(MAIN).unwrap();
-    let mut on_fork = home.begin(fork).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    let mut on_main = home.begin(MAIN, None).unwrap();
+    let mut on_fork = home.begin(fork, None).unwrap();
     on_main
         .put(node, LABEL, vec![text("shared"), Value::Int(2)])
         .unwrap();
     on_fork
         .put(node, LABEL, vec![text("shared"), Value::Int(3)])
         .unwrap();
-    assert!(home.commit(on_main).is_committed());
-    assert!(home.commit(on_fork).is_committed());
+    assert!(home.commit(on_main, None).is_committed());
+    assert!(home.commit(on_fork, None).is_committed());
 }
 
 #[test]
@@ -97,14 +102,17 @@ fn a_revocation_committed_meanwhile_refuses_the_write_it_admitted() {
     let home = home();
     let writer = principal(1);
     let grant = admit(&home, writer, SCOPE, &[Ability::Read, Ability::Write]);
-    let mut tx = home.begin_as(MAIN, writer).unwrap();
+    let mut tx = home.begin(MAIN, Some(writer)).unwrap();
     label(&mut tx, "by writer", 1);
     home.act(MAIN, |tx| {
         tx.revoke(GrantTarget::Scope(SCOPE), grant)?;
         Ok(())
     })
     .unwrap();
-    assert_eq!(conflict(home.commit(tx)), ConflictReason::ReadSetChanged);
+    assert_eq!(
+        conflict(home.commit(tx, None)),
+        ConflictReason::ReadSetChanged
+    );
 }
 
 #[test]
@@ -112,10 +120,10 @@ fn a_write_without_the_write_ability_is_refused() {
     let home = home();
     let reader = principal(2);
     admit(&home, reader, SCOPE, &[Ability::Read]);
-    let mut tx = home.begin_as(MAIN, reader).unwrap();
+    let mut tx = home.begin(MAIN, Some(reader)).unwrap();
     label(&mut tx, "not allowed", 1);
     assert!(matches!(
-        home.commit(tx),
+        home.commit(tx, None),
         CommitOutcome::ProvenNoEffect(Error::Authz(_))
     ));
 }
@@ -138,7 +146,7 @@ fn a_memo_write_never_restores_a_concurrently_revoked_grant() {
         Some(vec![Value::Int(42)])
     );
     assert!(home
-        .view(MAIN, reader)
+        .view(MAIN, reader, None)
         .unwrap()
         .get(node, LABEL)
         .unwrap()
@@ -150,7 +158,7 @@ fn derived_outputs_settle_in_the_same_revision_as_their_inputs() {
     let home = home();
     let node = labelled(&home, "seven!!", 1);
     let receipt_head = home.branch(MAIN).unwrap().head();
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     assert_eq!(tx.get(node, LENGTH).unwrap(), Some(vec![Value::Int(7)]));
     assert_eq!(home.branch(MAIN).unwrap().head(), receipt_head);
 }

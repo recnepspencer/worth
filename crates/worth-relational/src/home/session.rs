@@ -9,17 +9,11 @@ use worth_authz::Audience;
 use worth_id::{BranchId, EntityId};
 
 use super::publish::{CommitOutcome, Receipt};
-use super::{key_entities, Home};
+use super::Home;
 use crate::commit::{admit_prepared, seal, CommitStage, DbRoot, Tx};
-use crate::lifecycle::{admit, ActAsPrincipalOp, ActOp, GatePass, GatedOp, Role};
-use crate::rows::{RowKey, SystemCluster, PRESENCE};
+use crate::git::{CommitKind, ExpectedHeadToken};
+use crate::lifecycle::{admit, ActAsPrincipalOp, ActOp, CommitExpectedOp, GatePass, GatedOp, Role};
 use crate::Error;
-
-/// The branch row recording that the action keyed `key` was applied.
-fn receipt_key(key: [u8; 32]) -> RowKey {
-    let (entity, item) = key_entities(key);
-    RowKey::system(SystemCluster::Receipts, entity, PRESENCE).with_item(item)
-}
 
 impl Home {
     /// Opens a transaction on `branch`'s current head for the operation
@@ -47,27 +41,35 @@ impl Home {
         Ok(tx)
     }
 
-    /// Starts an unauthenticated action on `branch`'s current head.
-    pub fn begin(&self, branch: BranchId) -> Result<Tx, Error> {
-        let pass = admit::<ActOp>(&self.shared.admission)?;
-        self.begin_tx(&pass, branch, None)
-    }
-
-    /// Starts an action by `principal`; its writes are admitted by the
-    /// branch's ReBAC policy at commit.
-    pub fn begin_as(&self, branch: BranchId, principal: EntityId) -> Result<Tx, Error> {
-        let pass = admit::<ActAsPrincipalOp>(&self.shared.admission)?;
-        self.begin_tx(&pass, branch, Some(principal))
+    /// Starts an action on `branch`'s current head: by `principal`, whose
+    /// writes the branch's ReBAC policy admits at commit, or
+    /// unauthenticated without one.
+    pub fn begin(&self, branch: BranchId, principal: Option<EntityId>) -> Result<Tx, Error> {
+        match principal {
+            None => admit::<ActOp>(&self.shared.admission)
+                .and_then(|pass| self.begin_tx(&pass, branch, None)),
+            Some(principal) => admit::<ActAsPrincipalOp>(&self.shared.admission)
+                .and_then(|pass| self.begin_tx(&pass, branch, Some(principal))),
+        }
     }
 
     /// Seals `tx` off the writer lock, then admits it through the fence.
     /// It is admitted as the action its session was begun for: a
     /// principal's when one is bound, an unauthenticated one otherwise.
-    pub fn commit(&self, tx: Tx) -> CommitOutcome {
-        let admitted = match tx.actor {
-            None => admit::<ActOp>(&self.shared.admission)
+    /// With `expected`, it commits as that kind only if its branch is
+    /// still exactly at the expected head: a program transition never
+    /// rebases.
+    pub fn commit(
+        &self,
+        tx: Tx,
+        expected: Option<(ExpectedHeadToken, CommitKind)>,
+    ) -> CommitOutcome {
+        let admitted = match (expected, tx.actor) {
+            (Some((expected, kind)), _) => admit::<CommitExpectedOp>(&self.shared.admission)
+                .map(|pass| self.commit_at(&pass, tx, expected, kind)),
+            (None, None) => admit::<ActOp>(&self.shared.admission)
                 .map(|pass| self.commit_checked(&pass, tx, |_| Ok(()))),
-            Some(_) => admit::<ActAsPrincipalOp>(&self.shared.admission)
+            (None, Some(_)) => admit::<ActAsPrincipalOp>(&self.shared.admission)
                 .map(|pass| self.commit_checked(&pass, tx, |_| Ok(()))),
         };
         admitted.unwrap_or_else(CommitOutcome::ProvenNoEffect)
@@ -121,26 +123,5 @@ impl Home {
         let answer = action(&mut tx)?;
         let receipt = self.commit_checked(&pass, tx, |_| Ok(())).into_result()?;
         Ok((answer, receipt))
-    }
-
-    /// Runs `action` at most once per `key` on `branch`: the idempotency
-    /// receipt is a branch row written in the same commit, so a retry —
-    /// or a concurrent duplicate — of an applied action changes nothing.
-    pub fn act_once<R>(
-        &self,
-        branch: BranchId,
-        key: [u8; 32],
-        action: impl FnOnce(&mut Tx) -> Result<R, Error>,
-    ) -> Result<Option<(R, Receipt)>, Error> {
-        let pass = admit::<ActOp>(&self.shared.admission)?;
-        let mut tx = self.begin_tx(&pass, branch, None)?;
-        let receipt = receipt_key(key);
-        if tx.rows.get(&receipt)?.is_some() {
-            return Ok(None);
-        }
-        tx.rows.put(receipt, crate::rows::cell(Vec::new()))?;
-        let answer = action(&mut tx)?;
-        let receipt = self.commit_checked(&pass, tx, |_| Ok(())).into_result()?;
-        Ok(Some((answer, receipt)))
     }
 }

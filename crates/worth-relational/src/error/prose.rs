@@ -4,24 +4,9 @@ use std::fmt;
 
 use worth_value::PersistentNameId;
 
-use super::{ConflictReason, GraphLaw};
+use super::ConflictReason;
 use crate::lifecycle::HolderCensus;
 use crate::naming::NameHolder;
-
-pub(super) const fn law_name(law: GraphLaw) -> &'static str {
-    match law {
-        GraphLaw::Cardinality => "cardinality",
-        GraphLaw::Acyclicity => "acyclicity",
-        GraphLaw::SelfEdge => "no-self-edge",
-        GraphLaw::Uniqueness => "uniqueness",
-        GraphLaw::BlockedDelete => "blocked-delete",
-        GraphLaw::CrossContext => "same-context",
-        GraphLaw::Symmetry => "symmetry",
-        GraphLaw::Orbit => "orbit",
-        GraphLaw::SamePartition => "same-partition",
-        GraphLaw::MinReachability => "minimum-reachability",
-    }
-}
 
 pub(super) const fn conflict_cause(reason: ConflictReason) -> &'static str {
     match reason {

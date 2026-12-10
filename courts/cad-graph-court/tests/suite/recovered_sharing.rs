@@ -4,7 +4,7 @@
 //! forbade.
 
 use worth_authz::BranchProtection;
-use worth_relational::{DurabilityPolicy, Home, Sharing, MAIN};
+use worth_relational::{no_note, DurabilityPolicy, Home, Sharing, MAIN};
 use worth_store::RamDisk;
 
 use super::excel_derived::{chase, home, sheet, Calls};
@@ -36,7 +36,7 @@ fn reopened_sharing(checkpointed: bool) -> Vec<(Sharing, Sharing)> {
     let mut forks = Vec::new();
     for protection in each_flag() {
         let fork = first
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable)
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
             .unwrap();
         first
             .set_sharing(fork, Sharing::Shared(protection))

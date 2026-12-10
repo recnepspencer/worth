@@ -91,7 +91,7 @@ impl TransactionFeed {
             .lock()?
             .window
             .poll(self.subscriber)
-            .map_err(|_| Error::Poisoned)?;
+            .map_err(|_| worth_relational::Error::Poisoned)?;
         Ok(match delivered {
             Delivery::Items(items) => Ok(items.iter().map(|event| (**event).clone()).collect()),
             Delivery::Lagged { missed } => Err(missed),

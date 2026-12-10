@@ -35,7 +35,7 @@ fn name_edge(
 }
 
 fn retired<K: worth_relational::NameKind>(parts: &Parts, name: PersistentName<K>) -> bool {
-    let view = parts.home.view(MAIN, ADMIN).unwrap();
+    let view = parts.home.view(MAIN, ADMIN, None).unwrap();
     let resolved = view.resolve(name, NameSelection::Exact).unwrap();
     matches!(resolved, ResolvedName::Retired { .. })
 }
@@ -67,7 +67,12 @@ fn cherry_picking_a_name_onto_a_deleted_entity_is_a_conflict() {
         tx.name_entity(doomed, &spec("doomed")).map(drop)
     });
     delete(&parts, MAIN, doomed);
-    conflicted(parts.home.cherry_pick(MAIN, named.commit().unwrap()), 1);
+    conflicted(
+        parts
+            .home
+            .cherry_pick(MAIN, named.commit().unwrap(), None, None),
+        1,
+    );
 }
 
 #[test]
@@ -83,7 +88,12 @@ fn reverting_a_retire_after_its_holder_was_deleted_is_a_conflict() {
         tx.name(&batch).map(drop)
     });
     delete(&parts, MAIN, doomed);
-    conflicted(parts.home.revert_commit(MAIN, retire.commit().unwrap()), 1);
+    conflicted(
+        parts
+            .home
+            .revert_commit(MAIN, retire.commit().unwrap(), None, None),
+        1,
+    );
     assert!(retired(&parts, name));
 }
 
@@ -94,10 +104,15 @@ fn naming_an_edge_against_a_deleted_endpoint_conflicts_in_a_merge_and_a_cherry_p
     let side = fork(&parts);
     let (_, named) = name_edge(&parts, side, edge);
     delete(&parts, MAIN, to);
-    conflicted(parts.home.cherry_pick(MAIN, named.commit().unwrap()), 1);
+    conflicted(
+        parts
+            .home
+            .cherry_pick(MAIN, named.commit().unwrap(), None, None),
+        1,
+    );
     let merged = parts
         .home
-        .merge_branch(MAIN, side, &MergeOptions::default());
+        .merge_branch(MAIN, side, &MergeOptions::default(), None);
     conflicted(merged, 1);
 }
 
@@ -140,8 +155,8 @@ fn an_edge_added_and_named_against_a_deleted_endpoint_shows_both_conflicts_at_on
         resolutions,
         ..MergeOptions::default()
     };
-    parts.home.merge_branch(MAIN, side, &options).unwrap();
-    let mut tx = parts.home.begin(MAIN).unwrap();
+    parts.home.merge_branch(MAIN, side, &options, None).unwrap();
+    let mut tx = parts.home.begin(MAIN, None).unwrap();
     assert_eq!(tx.targets(LINK, from).unwrap(), Vec::new());
     assert!(retired(&parts, name));
 }
@@ -166,7 +181,7 @@ fn replayed_removal(
 fn cherry_picking_an_unrelate_onto_a_named_edge_is_a_conflict() {
     replayed_removal(
         |parts, side, from, to| on(parts, side, |tx| tx.unrelate(LINK, from, to)),
-        |parts, commit| parts.home.cherry_pick(MAIN, commit),
+        |parts, commit| parts.home.cherry_pick(MAIN, commit, None, None),
     );
 }
 
@@ -174,7 +189,7 @@ fn cherry_picking_an_unrelate_onto_a_named_edge_is_a_conflict() {
 fn cherry_picking_an_endpoint_delete_onto_a_named_edge_is_a_conflict() {
     replayed_removal(
         |parts, side, _, to| delete(parts, side, to),
-        |parts, commit| parts.home.cherry_pick(MAIN, commit),
+        |parts, commit| parts.home.cherry_pick(MAIN, commit, None, None),
     );
 }
 
@@ -186,7 +201,12 @@ fn reverting_the_relate_of_an_edge_named_since_is_a_conflict() {
     };
     let related = on(&parts, MAIN, |tx| tx.relate(LINK, from, to));
     let (name, _) = name_edge(&parts, MAIN, RelationEdge::new(LINK, from, to));
-    conflicted(parts.home.revert_commit(MAIN, related.commit().unwrap()), 1);
+    conflicted(
+        parts
+            .home
+            .revert_commit(MAIN, related.commit().unwrap(), None, None),
+        1,
+    );
     assert!(!retired(&parts, name), "a refused revert changed nothing");
 }
 
@@ -199,17 +219,17 @@ fn reapplying_an_undone_merge_that_named_an_edge_since_unrelated_is_a_conflict()
     parts.parts(1);
     let merged = parts
         .home
-        .merge_branch(MAIN, side, &MergeOptions::default())
+        .merge_branch(MAIN, side, &MergeOptions::default(), None)
         .unwrap();
     parts.home.undo(MAIN).unwrap();
     on(&parts, MAIN, |tx| tx.unrelate(LINK, from, to));
     let reapplied = parts
         .home
-        .reapply_undone_merge(MAIN, merged.commit().unwrap());
+        .reapply_undone_merge(MAIN, merged.commit().unwrap(), None, None);
     conflicted(reapplied, 1);
-    let mut tx = parts.home.begin(MAIN).unwrap();
+    let mut tx = parts.home.begin(MAIN, None).unwrap();
     assert_eq!(tx.targets(LINK, from).unwrap(), Vec::new());
-    let view = parts.home.view(MAIN, ADMIN).unwrap();
+    let view = parts.home.view(MAIN, ADMIN, None).unwrap();
     assert!(
         view.resolve(name, NameSelection::Exact).is_err(),
         "a refused reapply left the edge's name on MAIN"

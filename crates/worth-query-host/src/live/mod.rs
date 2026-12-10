@@ -13,6 +13,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::Subscription;
 
 use crate::home::Core;
+use crate::lifecycle::FrontDoorOp;
 use crate::session::{changes_between, RowChange, Session};
 use crate::Error;
 
@@ -39,7 +40,7 @@ impl<P> Session<P> {
     /// A change stream over the session's branch from its head now.
     pub fn subscribe_changes(&self) -> Result<ChangeStream, Error> {
         let (branch, principal) = (self.branch()?, self.principal());
-        self.core.admit()?;
+        self.core.admit(FrontDoorOp::Subscribe)?;
         let subscription = self.core.rel.subscribe(branch, principal)?;
         let seen = self.core.rel.branch(branch)?.head();
         Ok(ChangeStream {
@@ -69,7 +70,7 @@ impl ChangeStream {
         if commits.is_empty() || head == self.seen {
             return Ok(ChangeDelivery::Changes(Vec::new()));
         }
-        let view = match self.core.rel.view_at(self.branch, self.principal, head) {
+        let view = match self.core.rel.view(self.branch, self.principal, Some(head)) {
             Ok(view) => view,
             Err(worth_relational::Error::UnknownCommit(_)) => {
                 return self.resync(head, commits.len())

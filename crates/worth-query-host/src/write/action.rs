@@ -6,21 +6,22 @@
 use worth_authz::{
     Ability, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights,
 };
-use worth_id::{BranchId, EntityId};
+use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::{ActionDecl, EffectPosture, WorthAction};
 use worth_relational::{StepUp, Tx};
 
 use super::Write;
 use crate::home::Core;
+use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// The intent a step-up proof must be issued for to run action `A` on
 /// `subject`.
 pub fn action_intent<A: WorthAction>(subject: EntityId) -> IntentDigest {
-    let mut hash = blake3::Hasher::new_derive_key("worth.host.action.v1");
-    hash.update(A::ACTION.name().as_bytes());
-    hash.update(&subject.to_le_bytes());
-    IntentDigest::new(*hash.finalize().as_bytes())
+    IntentDigest::new(derive(
+        Domain::Action,
+        &[A::ACTION.name().as_bytes(), &subject.to_le_bytes()],
+    ))
 }
 
 /// An admitted action a batch runs.
@@ -40,7 +41,7 @@ impl ActionRun {
         (decl, subject, intent): (ActionDecl, EntityId, IntentDigest),
         proof: Option<&FreshAuthProof>,
     ) -> Result<Self, Error> {
-        core.admit()?;
+        core.admit(FrontDoorOp::Batch)?;
         if decl.effect() == EffectPosture::ExternalEffect && core.speculative(branch)? {
             return Err(Error::SpeculativeEffect {
                 action: decl.name(),
@@ -57,7 +58,7 @@ impl ActionRun {
                     intent,
                     needed,
                 };
-                let view = core.rel.view(branch, principal)?;
+                let view = core.rel.view(branch, principal, None)?;
                 match view.step_up(subject, step, proof)? {
                     FreshAuthDecision::Allowed(admission) => Some(admission),
                     FreshAuthDecision::Denied(_) => return Err(Error::StepUpRequired(subject)),

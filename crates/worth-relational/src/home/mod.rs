@@ -19,6 +19,7 @@ mod merging;
 mod noted;
 mod open;
 mod publish;
+mod record_edit;
 mod replay;
 mod schedules;
 mod session;
@@ -43,15 +44,17 @@ use crate::time::Occurrence;
 use crate::view::ReadView;
 use crate::Error;
 
+pub use close::SessionHold;
 pub use config::HomeConfig;
 pub use driving::DriveReport;
 pub use keyed::{KeyedOutcome, KeyedRun};
 pub use live::{LiveChange, Subscription};
 pub use memo::{MemoRequest, MemoTag, Reproducibility};
 pub use merging::{MergeOptions, MergePreview};
-pub use noted::{ForkPlan, ForkProtection, RecordWrites};
+pub use noted::{ForkPlan, ForkProtection};
 pub use open::OpenReport;
 pub use publish::{CommitOutcome, Receipt};
+pub use record_edit::{no_note, RecordEdit};
 pub use replay::{CommitNote, ReplayAs};
 pub use schedules::Fired;
 
@@ -158,7 +161,7 @@ impl Home {
     }
 
     /// The token expecting `branch`'s current head in this home, for
-    /// [`Home::commit_expected`].
+    /// [`Home::commit`].
     pub fn expected_head(&self, branch: BranchId) -> Result<ExpectedHeadToken, Error> {
         let root = self.root()?;
         Ok(root.reference(branch)?.token(root.home))
@@ -168,28 +171,15 @@ impl Home {
         Ok(self.root()?.branches.values().copied().collect())
     }
 
-    /// `principal`'s view of `branch`'s head.
-    pub fn view(&self, branch: BranchId, principal: EntityId) -> Result<ReadView, Error> {
-        let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
-        let held = self.hold(&pass, Role::PinnedSnapshot)?;
-        ReadView::at(
-            self.shared.schema.clone(),
-            self.root()?,
-            Audience::new(principal, branch, self.now()?),
-            None,
-        )
-        .map(|view| view.held(held))
-    }
-
-    /// `principal`'s view of an earlier commit of `branch`, disclosed no
-    /// further than the head's rights allow. A commit outside `branch`'s
-    /// history (head or redo tip) is refused as `UnknownCommit`, exactly as
-    /// one that never existed.
-    pub fn view_at(
+    /// `principal`'s view of `branch`'s head, or with `at` of an earlier
+    /// commit of `branch`, disclosed no further than the head's rights
+    /// allow. A commit outside `branch`'s history (head or redo tip) is
+    /// refused as `UnknownCommit`, exactly as one that never existed.
+    pub fn view(
         &self,
         branch: BranchId,
         principal: EntityId,
-        commit: worth_id::CommitId,
+        at: Option<worth_id::CommitId>,
     ) -> Result<ReadView, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
         let held = self.hold(&pass, Role::PinnedSnapshot)?;
@@ -197,7 +187,7 @@ impl Home {
             self.shared.schema.clone(),
             self.root()?,
             Audience::new(principal, branch, self.now()?),
-            Some(commit),
+            at,
         )
         .map(|view| view.held(held))
     }

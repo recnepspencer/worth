@@ -8,7 +8,7 @@
 
 use cad_graph_court::{reader, READER, SCOPE};
 use worth_id::{BranchId, EntityId};
-use worth_relational::{DurabilityPolicy, Home, MAIN};
+use worth_relational::{no_note, DurabilityPolicy, Home, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
@@ -18,7 +18,7 @@ const FORKS: usize = 4;
 
 fn result_on(home: &Home, branch: BranchId, formula: EntityId) -> i64 {
     let row = home
-        .view(branch, READER)
+        .view(branch, READER, None)
         .unwrap()
         .get(formula, RESULT)
         .unwrap();
@@ -57,7 +57,9 @@ fn every_reopened_fork_settles_on_its_own_checkpointed_derived_parts() {
         let home = sheet_home(&disk);
         let forks = (0..FORKS)
             .map(|at| {
-                let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+                let fork = home
+                    .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+                    .unwrap();
                 home.act(fork, |tx| {
                     tx.put(formula, TARGET, vec![Value::Entity(cells[at])])
                 })

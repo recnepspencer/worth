@@ -11,10 +11,11 @@ use worth_authz::{
 };
 use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    AspectDecl, ContinuityRule, DerivedDecl, DerivedOutput, DerivedReads, Error, Home,
-    NamingScheme, RelationDecl, Schema, Tx, Unproduced, MAIN,
+    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, Error, Home, NamingScheme, RelationDecl,
+    Schema, Tx, Unproduced, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
+use worth_value::{ContinuityRule, DeleteRule, GraphLaw};
 use worth_value::{ManualClock, Value};
 
 pub(super) const PART: TableId = TableId::new(60);
@@ -69,8 +70,15 @@ pub(super) fn schema(calls: &Calls, show: Show) -> Schema {
         .aspect(AspectDecl::fields(BOX, PART, &[FieldPolicy::Open; 6]))
         .aspect(AspectDecl::fields(ROOT, LABEL, &open))
         .aspect(AspectDecl::fields(SHOWN, LABEL, &open))
-        .relation(RelationDecl::new(LINK, PART, PART).allow_cross_context())
-        .relation(RelationDecl::new(AUTHORED, PART, PERSON))
+        .relation(RelationDecl::new(LINK, PART, PART).laws(&[
+            GraphLaw::NoSelfEdge,
+            GraphLaw::OnDelete(DeleteRule::Detach),
+            GraphLaw::CrossContext,
+        ]))
+        .relation(
+            RelationDecl::new(AUTHORED, PART, PERSON)
+                .laws(&[GraphLaw::NoSelfEdge, GraphLaw::OnDelete(DeleteRule::Detach)]),
+        )
         .policy(
             RebacPolicy::new()
                 .deny_on_relation(RelationKind::new(AUTHORED), Rights::of(&[Ability::Write])),
@@ -162,7 +170,11 @@ impl Parts {
 
     /// The label's `SHOWN`, as `READER` reads it.
     pub(super) fn shown(&self, label: EntityId) -> i64 {
-        let row = self.home.view(MAIN, READER).unwrap().get(label, SHOWN);
+        let row = self
+            .home
+            .view(MAIN, READER, None)
+            .unwrap()
+            .get(label, SHOWN);
         match row.unwrap().as_ref().map(|row| row.fields()[0].value()) {
             Some(Some(Value::Int(shown))) => *shown,
             _ => i64::MIN,
