@@ -168,7 +168,9 @@ impl PathRule {
         self
     }
 
-    /// The rule applies only to an audience acting for `purpose`.
+    /// An allow rule applies only to an audience acting for `purpose`; a
+    /// deny rule binds every audience, since the purpose is the caller's
+    /// own declaration.
     #[must_use]
     pub fn for_purpose(mut self, purpose: PurposeId) -> Self {
         self.purpose = Some(purpose);

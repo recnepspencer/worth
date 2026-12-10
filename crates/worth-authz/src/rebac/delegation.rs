@@ -40,10 +40,13 @@ pub enum DelegationFault {
     WidensPurpose,
     /// The parent carries a ceiling the child lacks or exceeds.
     RaisesCeiling,
+    /// The parent is an emergency elevation on one branch and the child is
+    /// not confined to that same branch.
+    LeavesElevation,
 }
 
-/// Whether `child` only attenuates `parent`: no right, instant, purpose or
-/// ceiling it holds lies beyond the parent's.
+/// Whether `child` only attenuates `parent`: no right, instant, purpose,
+/// ceiling or branch it holds lies beyond the parent's.
 fn attenuates(child: &Grant, parent: &Grant) -> Result<(), DelegationFault> {
     let starts_inside = match (parent.valid_from(), child.valid_from()) {
         (None, _) => true,
@@ -68,6 +71,10 @@ fn attenuates(child: &Grant, parent: &Grant) -> Result<(), DelegationFault> {
         Err(DelegationFault::WidensPurpose)
     } else if !ceiling_inside {
         Err(DelegationFault::RaisesCeiling)
+    } else if parent.emergency_branch().is_some()
+        && parent.emergency_branch() != child.emergency_branch()
+    {
+        Err(DelegationFault::LeavesElevation)
     } else {
         Ok(())
     }

@@ -8,10 +8,11 @@
 
 use std::sync::Arc;
 
-use worth_authz::Audience;
+use worth_authz::{Audience, BranchAuthorization};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::{check_effect_rewind, CustodyVerdict};
 
+use super::merge_gate::touched_rows;
 use super::merging::merge_inputs;
 use super::receipt::Receipt;
 use super::Home;
@@ -139,6 +140,20 @@ impl Home {
         let parent = root.commit(parent)?;
         let (before, after) = (&parent.snapshot.rows, &node.snapshot.rows);
         let keys = node.writes.load()?.iter().map(|write| write.key).collect();
+        if let Some(by) = by {
+            // The replay carries the commit's rows out of the source: the
+            // actor must read every one of them there, as a merge would.
+            let rows = touched_rows(&keys, [before, after])?;
+            let policy = tx.schema.policy().clone();
+            let reader = Audience::new(by.actor, by.source, self.now()?);
+            let source = &root.head(by.source)?.snapshot.rows;
+            tx.with_facts(|facts| {
+                let at_source = facts.with_branch(source);
+                let read = BranchAuthorization::all_from(policy)
+                    .authorize_source_read(&at_source, reader, &rows);
+                at_source.settle().map(|()| read)
+            })???;
+        }
         let rows = match replayed {
             Replayed::Revert => (std::slice::from_ref(after), before),
             Replayed::Pick | Replayed::Reapply => (std::slice::from_ref(before), after),

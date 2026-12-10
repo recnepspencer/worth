@@ -86,14 +86,9 @@ fn a_snapshot_pinned_before_a_revocation_answers_a_revoked_row_exactly_as_an_abs
     (editor.batch().unwrap()).run(|w| w.delete(ghost)).unwrap();
     let pinned = analyst.pin().unwrap();
     assert!(pinned.exists(ids[0]).unwrap());
-    // Both of the analyst's row grants go: its scope grant and its
-    // branch grant, which discloses the branch's rows too.
+    // The analyst's row grant goes; its branch grant, which discloses no
+    // row, still lets it enter, so the snapshot keeps answering.
     revoke(&home, "analyst");
-    revoke_on(
-        &home,
-        "analyst@main",
-        GrantTarget::Branch(worth_query_host::MAIN),
-    );
     let revoked = pinned.get(ids[0]).map(|_| ());
     let absent = pinned.get(ghost).map(|_| ());
     assert!(matches!(revoked, Err(Error::NotFound(_))), "{revoked:?}");
@@ -202,4 +197,27 @@ fn a_lapsing_grant_window_moves_the_fingerprint_and_reaches_a_pinned_snapshot() 
         !pinned.exists(bolt).unwrap(),
         "a lapsed window still disclosed a pinned row"
     );
+}
+
+#[test]
+fn revoking_enter_closes_snapshots_and_change_streams_already_open() {
+    let (home, editor, analyst, ids) = analyst_world(1);
+    let pinned = analyst.pin().unwrap();
+    let mut stream = analyst.subscribe_changes().unwrap();
+    assert!(pinned.exists(ids[0]).unwrap());
+    // Its row grant stays; only entering main goes.
+    revoke_on(
+        &home,
+        "analyst@main",
+        GrantTarget::Branch(worth_query_host::MAIN),
+    );
+    (editor.batch().unwrap())
+        .run(|w| w.insert(part("late", 1, 1)))
+        .unwrap();
+    let barred = |refused: Result<(), Error>| {
+        matches!(&refused, Err(Error::Authz(denied))
+            if matches!(**denied, worth_authz::Error::MissingRight { ability: Ability::Enter, .. }))
+    };
+    assert!(barred(pinned.get(ids[0]).map(drop)));
+    assert!(barred(stream.poll().map(drop)));
 }

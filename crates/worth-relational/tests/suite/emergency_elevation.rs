@@ -21,14 +21,14 @@ use super::fixture::{admit, principal, schema, text, LABEL, NODE, SCOPE};
 
 /// The partition the responder holds no grant on.
 const SEALED: ScopeKey = ScopeKey::new(2);
-const RESPONDER: u64 = 70;
-const TTL: Duration = Duration::from_secs(60);
+pub(crate) const RESPONDER: u64 = 70;
+pub(crate) const TTL: Duration = Duration::from_secs(60);
 
 /// A wall clock a test sets anywhere, backwards included.
-struct SetClock(AtomicI64);
+pub(crate) struct SetClock(pub(crate) AtomicI64);
 
 impl SetClock {
-    fn shift(&self, micros: i64) {
+    pub(crate) fn shift(&self, micros: i64) {
         self.0.fetch_add(micros, Ordering::SeqCst);
     }
 }
@@ -46,7 +46,7 @@ impl Clock for SetClock {
 /// A home whose responder may enter `MAIN` and read `SCOPE`, with one
 /// labelled node in `SEALED` it cannot see; with `may_break_glass`, it
 /// also holds the break-glass ability on `MAIN`.
-fn responder_home(may_break_glass: bool) -> (Home, Arc<SetClock>, EntityId) {
+pub(crate) fn responder_home(may_break_glass: bool) -> (Home, Arc<SetClock>, EntityId) {
     let clock = Arc::new(SetClock(AtomicI64::new(1_000_000)));
     let config = HomeConfig::new(worth_id::HomeId::from_bytes([9; 16]), clock.clone());
     let home = Home::open(RamMedia::new(&RamDisk::new()), schema(), config)
@@ -75,7 +75,7 @@ fn responder_home(may_break_glass: bool) -> (Home, Arc<SetClock>, EntityId) {
     (home, clock, sealed)
 }
 
-fn request(ttl: Duration) -> BreakGlassRequest {
+pub(crate) fn request(ttl: Duration) -> BreakGlassRequest {
     BreakGlassRequest {
         principal: principal(RESPONDER),
         branch: MAIN,
@@ -87,7 +87,7 @@ fn request(ttl: Duration) -> BreakGlassRequest {
     }
 }
 
-fn sees(home: &Home, node: EntityId) -> bool {
+pub(crate) fn sees(home: &Home, node: EntityId) -> bool {
     sees_on(home, MAIN, node)
 }
 

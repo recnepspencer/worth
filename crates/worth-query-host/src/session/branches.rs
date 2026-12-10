@@ -97,10 +97,17 @@ impl<'s, P> SessionBranches<'s, P> {
         &self.session.core
     }
 
+    /// Refuses unless the session holds `ability` on `branch`: entering it
+    /// as the session reads, for its purpose; acting on it (fork, merge,
+    /// protect) as its principal, which writes bind to no purpose.
     pub(super) fn require(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
         self.core().admit(FrontDoorOp::Branches)?;
-        self.core()
-            .require(branch, self.session.principal(), ability)
+        if ability == Ability::Enter {
+            self.core().require(branch, self.session.reader(), ability)
+        } else {
+            self.core()
+                .require(branch, self.session.principal(), ability)
+        }
     }
 
     /// Forks the session's branch as `name`, durable, inheriting every

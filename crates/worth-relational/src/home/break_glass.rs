@@ -4,9 +4,11 @@
 //! of who elevated, to what, until when and why land in one commit on that
 //! branch. The audit record enters the effect ledger already delivered, so
 //! no undo or revert rewinds past the commit that holds it, and the grant is
-//! a home row no branch movement takes back. The grant lapses on the home's
-//! authority clock, which never steps back, so a clock set back after
-//! expiry never restores the elevation.
+//! a home row no branch movement takes back. An elevation reaches no other
+//! branch and grants no right whose effect outlasts it. The grant lapses on
+//! the home's authority clock, which never steps back (a checkpoint carries
+//! it across a reopen), so a clock set back after expiry never restores the
+//! elevation.
 
 use std::time::Duration;
 
@@ -28,6 +30,35 @@ pub const MAX_BREAK_GLASS_REASON: usize = 1024;
 const EMERGENCY_GRANTS: TableId = TableId::new(u32::MAX - 4);
 /// The audit operation an elevation records.
 const ELEVATE: u64 = 1;
+
+/// Abilities no elevation grants, since what each does outlasts it: a
+/// protection, an approval, a fork or a further elevation stays after the
+/// elevation lapses.
+fn never_elevated() -> Rights {
+    Rights::of(&[
+        Ability::BreakGlass,
+        Ability::Protect,
+        Ability::Approve,
+        Ability::Fork,
+    ])
+}
+
+/// Refuses a request reaching past its branch or its time: a target that
+/// is another branch, a right [`never_elevated`], or a time not positive or
+/// longer than [`MAX_BREAK_GLASS_TTL`]; answers the time in micros.
+fn confined(request: &BreakGlassRequest) -> Result<i64, Error> {
+    if matches!(request.target, GrantTarget::Branch(target) if target != request.branch) {
+        return Err(Error::BreakGlass(
+            "an elevation targets no branch but the one it is broken on",
+        ));
+    }
+    if !request.rights.intersect(never_elevated()).is_empty() {
+        return Err(Error::BreakGlass(
+            "an elevation never grants break glass, protect, approve or fork",
+        ));
+    }
+    ttl_micros(request.ttl)
+}
 
 /// Why a principal broke glass: non-empty, and at most
 /// [`MAX_BREAK_GLASS_REASON`] bytes.
@@ -157,11 +188,12 @@ fn ttl_micros(ttl: Duration) -> Result<i64, Error> {
 impl Home {
     /// Elevates `request.principal` as `request` asks, refused unless it
     /// is an active principal holding [`Ability::BreakGlass`] on the
-    /// branch, gives a reason and asks for a bounded, positive time. The
+    /// branch, gives a reason, asks for a bounded, positive time and stays
+    /// [confined](confined) to the branch and to rights that lapse. The
     /// grant and its audit record land in one commit or not at all; the
     /// facts deciding it are fenced, so a revocation racing it refuses it.
     pub fn activate_break_glass(&self, request: &BreakGlassRequest) -> Result<Elevation, Error> {
-        let ttl = ttl_micros(request.ttl)?;
+        let ttl = confined(request)?;
         let activated = self.now()?;
         let expires = Timestamp::from_unix_micros(
             (activated.unix_micros())
@@ -187,9 +219,22 @@ impl Home {
                 target: GrantTarget::Branch(branch),
             }));
         }
+        // Every field of the request and the transaction's own distinction
+        // name the grant, so two elevations never share a row.
+        let (builtin, custom) = rights_masks(request.rights);
         let mut key = principal.to_le_bytes().to_vec();
         key.extend(branch.get().to_le_bytes());
         key.extend(activated.unix_micros().to_le_bytes());
+        key.extend(tx.distinction());
+        key.extend(builtin.to_le_bytes());
+        key.extend(custom.to_le_bytes());
+        key.extend(request.target.to_string().as_bytes());
+        key.extend(
+            request
+                .purpose
+                .map_or(u64::MAX, |p| u64::from(p.get()))
+                .to_le_bytes(),
+        );
         key.extend(request.reason.as_str().as_bytes());
         let id = EntityId::new(EMERGENCY_GRANTS, Domain::Grant.slot(&key), 0);
         let mut grant = Grant::allow(id, principal, request.rights, request.target)

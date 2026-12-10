@@ -224,6 +224,10 @@ impl<'a> Access<'a> {
                     && grant.is_live_at(at)
                     && grant.applies_to(purpose)
                     && grant.applies_on(self.audience.branch())
+                    && match target {
+                        GrantTarget::Branch(branch) => grant.applies_on(branch),
+                        GrantTarget::Scope(_) | GrantTarget::Entity(_) => true,
+                    }
                     && self.subjects.contains(&grant.subject())
             })
             .fold(Tally::default(), |tally, grant| {

@@ -98,12 +98,13 @@ impl Pinned {
         Ok((current.posture, current.view.clone()))
     }
 
-    /// The pinned commit disclosed afresh, fenced by the head's rights now.
+    /// The pinned commit disclosed afresh, fenced by the head's rights now:
+    /// refused once the reader may no longer enter the branch.
     fn refenced(&self) -> Result<Fenced, Error> {
         use worth_relational::Error as Rel;
         match self
             .core
-            .fenced_read(self.branch, self.reader, Some(self.commit))
+            .entered_read(self.branch, self.reader, Some(self.commit))
         {
             Ok(fenced) => Ok(fenced),
             Err(Error::Relational(refused))

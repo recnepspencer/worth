@@ -172,9 +172,12 @@ impl Home {
             .clone())
     }
 
-    /// The authority clock: the wall clock, latched so it never steps back
-    /// within this process. A grant or emergency elevation seen expired
-    /// stays expired however the wall clock is set back afterwards.
+    /// The authority clock: the wall clock, latched so it never steps back.
+    /// Every checkpoint, a close's included, records the latch and a reopen
+    /// resumes from it, so a grant or emergency elevation seen expired
+    /// before the last checkpoint stays expired however the wall clock is
+    /// set back afterwards, across restarts too. A reading taken after the
+    /// last checkpoint is lost with a crash.
     pub(crate) fn now(&self) -> Result<Timestamp, Error> {
         let wall = self.shared.config.clock.wall()?.unix_micros();
         let latched = self.shared.latest.fetch_max(wall, Ordering::SeqCst);

@@ -70,8 +70,9 @@ impl<P> Session<P> {
         self.principal
     }
 
-    /// The same session reading for `purpose`: grants and path rules bound
-    /// to a purpose apply only while the session reads for it, and every
+    /// The same session reading for `purpose`: allow grants and path rules
+    /// bound to a purpose open their rights only while the session reads
+    /// for it (a deny binds whatever the purpose), and every
     /// snapshot, aggregate, stream and watch it opens from now on is
     /// disclosed, and fenced, under the posture of that purpose. Handles
     /// opened before stay bound to the purpose they were disclosed for.
@@ -104,7 +105,7 @@ impl<P> Session<P> {
     /// Whether the principal may enter `branch`; a branch that does not
     /// exist is as unreadable as one it may not enter.
     pub(crate) fn readable(&self, branch: BranchId) -> Result<bool, Error> {
-        match self.core.fenced_read(branch, self.principal, None) {
+        match self.core.fenced_read(branch, self.reader(), None) {
             Ok(fenced) => Ok(fenced.view.allows_on_branch(worth_authz::Ability::Enter)?),
             Err(Error::Relational(refused))
                 if matches!(*refused, worth_relational::Error::UnknownBranch(_)) =>
@@ -177,7 +178,7 @@ impl<P> Session<P> {
     /// front door did not land it.
     pub fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
         self.core.admit(FrontDoorOp::CommitInfo)?;
-        journal::read(&self.core, self.branch()?, self.principal, commit)
+        journal::read(&self.core, self.branch()?, self.reader(), commit)
     }
 
     /// Pins `commit` of the session's branch history as the principal may
@@ -191,7 +192,7 @@ impl<P> Session<P> {
     /// The program rows that differ between `from` and `to` of the
     /// session's history, as the principal may observe them.
     pub fn diff_commits(&self, from: CommitId, to: CommitId) -> Result<Vec<RowChange>, Error> {
-        let snapshot = PinnedSnapshot::<P>::at(&self.core, self.branch()?, self.principal, to)?;
+        let snapshot = PinnedSnapshot::<P>::at(&self.core, self.branch()?, self.reader(), to)?;
         let all = changes_between(&self.core, &*snapshot.pinned().view()?, from, usize::MAX)?;
         Ok(all.unwrap_or_default())
     }

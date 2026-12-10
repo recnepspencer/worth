@@ -143,8 +143,8 @@ impl<P> Session<P> {
         if durable && self.core.speculative(branch)? {
             return Err(Error::SpeculativeEffect { action: home.name });
         }
-        self.core.require(branch, self.principal(), ability)?;
-        let view = self.core.fenced_read(branch, self.principal(), None)?.view;
+        let view = self.core.entered_read(branch, self.reader(), None)?.view;
+        self.core.require(branch, self.reader(), ability)?;
         for entity in key.iter().filter_map(|value| match value {
             Value::Entity(entity) => Some(*entity),
             Value::Bool(_)
@@ -183,10 +183,15 @@ impl<P> Session<P> {
         }
     }
 
+    /// `row` of `home` as the session may observe it. A home record is home
+    /// metadata read by a session that may enter its branch, not a branch
+    /// row: no row grant reaches it, so the rights the session holds on its
+    /// branch decide each field as its policy asks. A program never stores
+    /// a secret in one; were it to, only reveal would disclose it.
     fn disclose_home(&self, home: &HomeLayout, row: &[Value]) -> Result<Slots, Error> {
         let view = self
             .core
-            .fenced_read(self.branch()?, self.principal(), None)?
+            .entered_read(self.branch()?, self.reader(), None)?
             .view;
         let sensitive = view.allows_on_branch(Ability::ReadSensitive)?;
         let mut slots = Vec::with_capacity(home.fields.len());
@@ -195,7 +200,8 @@ impl<P> Session<P> {
             // sensitive fields never stands in for it.
             let disclosed = match field.shape().policy() {
                 FieldPolicy::Open => true,
-                FieldPolicy::Sensitive | FieldPolicy::Secret => sensitive,
+                FieldPolicy::Sensitive => sensitive,
+                FieldPolicy::Secret => view.allows_on_branch(Ability::Reveal)?,
                 FieldPolicy::Capability(gate) => {
                     view.allows_on_branch(Ability::Read)?
                         && view.allows_on_branch(Ability::Custom(gate))?

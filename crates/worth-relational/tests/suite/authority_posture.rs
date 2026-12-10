@@ -250,3 +250,34 @@ fn editing_a_field_a_path_rule_compares_moves_the_posture() {
         "the compared field decides disclosure"
     );
 }
+
+#[test]
+fn a_path_rule_comparing_a_field_not_open_to_every_reader_is_refused() {
+    use worth_authz::FieldPolicy;
+    use worth_relational::{AspectDecl, Schema};
+    let fields = [
+        FieldPolicy::Open,
+        FieldPolicy::Sensitive,
+        FieldPolicy::Secret,
+    ];
+    let built = |index| {
+        let compared =
+            HopPredicate::new(FieldRef::new(LABEL, index), Comparison::Ge, Value::Int(5));
+        let rule = PathRule::deny(Rights::of(&[Ability::Read]))
+            .hop(Hop::out(RelationKind::new(LINK)).when(compared));
+        Schema::builder()
+            .table(super::fixture::NODE)
+            .aspect(AspectDecl::fields(LABEL, super::fixture::NODE, &fields))
+            .policy(RebacPolicy::new().path(rule))
+            .build()
+    };
+    assert!(built(0).is_ok(), "an open field may decide a path");
+    for index in [1, 2] {
+        // Whether the rule holds would tell every reader it decides what
+        // the field holds.
+        assert!(matches!(
+            built(index),
+            Err(worth_relational::Error::Schema(_))
+        ));
+    }
+}

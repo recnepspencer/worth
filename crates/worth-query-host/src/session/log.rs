@@ -5,7 +5,8 @@
 //! unreadable history from an absent one.
 
 use worth_authz::Ability;
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{BranchId, CommitId};
+use worth_relational::Reader;
 
 use super::Session;
 use crate::home::Core;
@@ -45,14 +46,14 @@ impl<P> Session<P> {
         limit: usize,
     ) -> Result<CommitLogPage, Error> {
         self.core.admit(FrontDoorOp::CommitLog)?;
-        log(&self.core, (self.branch()?, self.principal()), after, limit)
+        log(&self.core, (self.branch()?, self.reader()), after, limit)
     }
 }
 
-/// The commit log page of `branch` as `principal` may observe it.
+/// The commit log page of `branch` as `reader` may observe it.
 fn log(
     core: &Core,
-    (branch, principal): (BranchId, EntityId),
+    (branch, reader): (BranchId, Reader),
     after: Option<CommitId>,
     limit: usize,
 ) -> Result<CommitLogPage, Error> {
@@ -60,13 +61,13 @@ fn log(
         records: Vec::new(),
         next: None,
     };
-    let head = core.fenced_read(branch, principal, None)?.view;
+    let head = core.fenced_read(branch, reader, None)?.view;
     // The log describes every commit, hidden rows' included: reading it is
     // a branch-wide read granted on the branch, beyond entering it.
     if !(head.allows_on_branch(Ability::Enter)? && head.allows_on_branch(Ability::Read)?) {
         return Ok(empty);
     }
-    let parent_of = |commit: CommitId| match core.fenced_read(branch, principal, Some(commit)) {
+    let parent_of = |commit: CommitId| match core.fenced_read(branch, reader, Some(commit)) {
         Ok(fenced) => Ok(fenced.view.commit_facts().parents.first().copied()),
         Err(Error::Relational(refused))
             if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
@@ -84,7 +85,7 @@ fn log(
         if records.len() == limit || skipped == UNJOURNALED_PER_PAGE {
             break;
         }
-        match journal::read(core, branch, principal, commit)? {
+        match journal::read(core, branch, reader, commit)? {
             Some(record) => records.push(record),
             None => skipped += 1,
         }

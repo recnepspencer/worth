@@ -164,3 +164,32 @@ fn a_deny_on_the_branch_still_withholds_from_every_row() {
         );
     }
 }
+
+#[test]
+fn an_emergency_grant_on_another_branch_opens_it_from_nowhere() {
+    let other = worth_id::BranchId::new(7);
+    let mut world = FactWorld::new();
+    world.push(
+        worth_authz::Grant::allow(
+            super::world::grant_id(1),
+            principal(1),
+            rights(&[Ability::Enter]),
+            GrantTarget::Branch(other),
+        )
+        .emergency(MAIN),
+    );
+    let policy = RebacPolicy::new();
+    let enter = |on| {
+        Authorizer::new(&world, &policy)
+            .access(Audience::new(principal(1), on, at(0)))
+            .expect("access")
+            .check_branch(Ability::Enter, other)
+    };
+    for on in [MAIN, other] {
+        assert_eq!(
+            enter(on),
+            Decision::Denied(DenialReason::NotGranted),
+            "glass broken on main elevates nothing on another branch, seen from {on:?}"
+        );
+    }
+}

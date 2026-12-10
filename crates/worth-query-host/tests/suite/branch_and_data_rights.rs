@@ -155,3 +155,30 @@ fn every_read_handle_needs_enter_on_the_branch() {
             .map(drop),
     );
 }
+
+#[test]
+fn history_reads_follow_the_sessions_purpose() {
+    let (home, editor) = editor_home();
+    for name in ["first", "second"] {
+        (editor.batch().unwrap())
+            .run(|w| w.insert(part(name, 1, 1)))
+            .unwrap();
+    }
+    // The auditor may enter and read main's history only while auditing.
+    let audit = PurposeId::new(9);
+    let governance = home.governance();
+    let auditor = governance.register_principal(b"auditor").unwrap();
+    let id = governance.grant_id(b"auditor@main");
+    let history = Rights::of(&[Ability::Enter, Ability::Read]);
+    let bound = Grant::allow(id, auditor, history, GrantTarget::Branch(MAIN)).for_purpose(audit);
+    governance.grant(&bound).unwrap();
+    let auditing = home.session(auditor).unwrap().with_purpose(Some(audit));
+    let log = auditing.commit_log(None, 8).unwrap();
+    let (head, parent) = (log.records()[0].commit(), log.records()[1].commit());
+    assert!(auditing.commit_info(head).unwrap().is_some());
+    assert!(auditing.diff_commits(parent, head).is_ok());
+    assert!(auditing.branches().switch(MAIN).is_ok());
+    let plain = home.session(auditor).unwrap();
+    assert!(plain.commit_log(None, 8).unwrap().records().is_empty());
+    assert!(plain.commit_info(head).unwrap().is_none());
+}

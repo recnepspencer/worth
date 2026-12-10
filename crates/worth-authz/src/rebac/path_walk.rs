@@ -20,7 +20,13 @@ impl Access<'_> {
         let purpose = self.audience.purpose();
         let mut tally = Tally::default();
         for rule in policy.path_rules() {
-            if !PurposeId::admits(rule.purpose(), purpose) || !self.path_reaches(rule, entity)? {
+            // A purpose only narrows what an allow opens: the caller
+            // declares it, so a deny binds whatever purpose is declared.
+            let applies = match rule.effect() {
+                PathEffect::Allow(_) => PurposeId::admits(rule.purpose(), purpose),
+                PathEffect::Deny(_) => true,
+            };
+            if !applies || !self.path_reaches(rule, entity)? {
                 continue;
             }
             tally = match rule.effect() {
@@ -38,7 +44,8 @@ impl Access<'_> {
         let mut frontier = BTreeSet::from([entity]);
         let mut expanded = 0usize;
         let mut stepped = Vec::new();
-        for hop in rule.hops() {
+        let last = rule.hops().len().saturating_sub(1);
+        for (step, hop) in rule.hops().iter().enumerate() {
             let mut reached = BTreeSet::new();
             for &node in &frontier {
                 expanded += 1;
@@ -55,6 +62,15 @@ impl Access<'_> {
                         predicate.admits(facts.field(next, predicate.field()).as_ref())
                     })
                 }));
+            }
+            // The last hop's ends are never expanded, so they are charged
+            // here: a final hop fanning in from more entities than the
+            // budget allows fails closed too.
+            if step == last {
+                expanded += reached.len();
+                if expanded > budget {
+                    return Err(Error::TraversalBudgetExceeded { budget });
+                }
             }
             if reached.is_empty() {
                 return Ok(false);

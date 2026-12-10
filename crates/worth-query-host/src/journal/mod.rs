@@ -12,7 +12,7 @@
 
 use worth_authz::{Ability, DisclosedField};
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{DurabilityPolicy, Receipt, Tx};
+use worth_relational::{DurabilityPolicy, Reader, Receipt, Tx};
 use worth_value::{InlineBytes, Timestamp, Value};
 
 use crate::diagnostics::{TransactionEvent, TransactionKind};
@@ -179,16 +179,16 @@ pub(crate) fn announce(
     Ok(())
 }
 
-/// The journal entry of `commit` as `principal` may observe it on
-/// `branch`: `None` when the commit is not in the branch's history, the
-/// reader may not read the branch, or the front door did not land it.
+/// The journal entry of `commit` as `reader` may observe it on `branch`:
+/// `None` when the commit is not in the branch's history, the reader may
+/// not read the branch, or the front door did not land it.
 pub(crate) fn read(
     core: &Core,
     branch: BranchId,
-    principal: EntityId,
+    reader: Reader,
     commit: CommitId,
 ) -> Result<Option<CommitRecord>, Error> {
-    let view = match core.fenced_read(branch, principal, Some(commit)) {
+    let view = match core.fenced_read(branch, reader, Some(commit)) {
         Ok(fenced) => fenced.view,
         Err(Error::Relational(refused))
             if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>

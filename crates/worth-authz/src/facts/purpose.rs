@@ -1,5 +1,6 @@
-//! Purpose binding: why a session reads or acts, so a grant issued for one
-//! purpose opens nothing to a session acting for another.
+//! Purpose binding: why a session reads or acts, so an allow issued for
+//! one purpose opens nothing to a session acting for another. A purpose is
+//! the caller's own declaration, so it never lifts a deny.
 
 /// One purpose a session declares and a grant may be bound to, such as
 /// "billing" or "incident response". An application numbers its purposes

@@ -2,8 +2,8 @@
 //! and every touched row, distinct approvers, and approvals that lapse.
 
 use worth_authz::{
-    Ability, Audience, BranchAuthorization, BranchProtection, Error, GrantTarget, MergeRequest,
-    RebacPolicy, RowRef, WriteRequest,
+    Ability, Audience, BranchAuthorization, BranchProtection, Error, GrantTarget, Hop,
+    MergeRequest, PathRule, RebacPolicy, RelationKind, RowRef, WriteRequest,
 };
 use worth_id::BranchId;
 
@@ -237,6 +237,33 @@ fn a_suspended_actor_or_approver_is_refused_before_any_rights_check() {
         governance().authorize_write(&world, &write).err(),
         Some(Error::PrincipalInactive {
             principal: principal(1)
+        })
+    );
+}
+
+#[test]
+fn a_merge_reads_its_rows_as_the_source_branch_holds_them() {
+    // A deny reached through an edge only the source carries withholds the
+    // row there, though the target has no such edge.
+    let flagged = RelationKind::new(9);
+    let policy = RebacPolicy::new()
+        .path(PathRule::deny(super::world::rights(&[Ability::Read])).hop(Hop::out(flagged)));
+    let gate = BranchAuthorization::all_from(policy);
+    let (target, touched) = (world(), [row(1, 1)]);
+    let mut source = target.clone();
+    source.relate_through(row(1, 1).entity(), flagged, principal(1));
+    assert!(gate
+        .merge_gate()
+        .admit(&target, &merge(1, 0, &touched))
+        .is_ok());
+    assert_eq!(
+        gate.merge_gate()
+            .admit(&target, &merge(1, 0, &touched).source_facts(&source))
+            .err(),
+        Some(Error::RowsOutOfReach {
+            ability: Ability::Read,
+            branch: FEATURE,
+            unreachable: 1,
         })
     );
 }

@@ -46,6 +46,20 @@ impl BranchAuthorization {
         })
     }
 
+    /// Admits `reader` taking `rows` out of its branch into another, as a
+    /// merge or a replay does, or refuses it: enter on the branch and read
+    /// on every row, decided on `facts` as that branch holds them.
+    pub fn authorize_source_read(
+        &self,
+        facts: &dyn FactReader,
+        reader: Audience,
+        rows: &[RowRef],
+    ) -> Result<(), Error> {
+        let access = self.active_access(facts, reader)?;
+        require_on_branch(&access, Ability::Enter, reader.branch())?;
+        require_on_rows(&access, Ability::Read, rows)
+    }
+
     /// The gate that admits merges under this policy.
     pub fn merge_gate(&self) -> RebacMergeGate<'_> {
         RebacMergeGate::new(self)

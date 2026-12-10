@@ -154,6 +154,15 @@ impl Tx {
     /// Its slot derives from the branch, its clock, the home's count of
     /// transactions begun and this action's creation count, so the same
     /// sequence of actions mints the same ids.
+    /// What distinguishes this transaction from others prepared on the
+    /// same head: its branch's head and clock, and its nonce.
+    pub(crate) fn distinction(&self) -> Vec<u8> {
+        let mut bytes = self.reference.head.to_bytes().to_vec();
+        bytes.extend(self.reference.clock.to_le_bytes());
+        bytes.extend(self.nonce.to_le_bytes());
+        bytes
+    }
+
     pub fn create(
         &mut self,
         table: TableId,

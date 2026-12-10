@@ -57,9 +57,9 @@ impl Home {
         let checkpointed = load(&store, &pages, config.home, recovery.roots())?;
         let checkpoint_loads = pages.loads();
         let from_checkpoint = checkpointed.is_some();
-        let mut root = match checkpointed {
-            Some(root) => root,
-            None => DbRoot::genesis(&schema, config.home, &pages)?,
+        let (mut root, clock) = match checkpointed {
+            Some((root, clock)) => (root, clock),
+            None => (DbRoot::genesis(&schema, config.home, &pages)?, i64::MIN),
         };
         let records = recovery.into_records();
         for record in &records {
@@ -85,7 +85,7 @@ impl Home {
             shown: Condvar::new(),
             published: RwLock::new(Arc::new(root)),
             synced: AtomicU64::new(last),
-            latest: AtomicI64::new(i64::MIN),
+            latest: AtomicI64::new(clock),
             lanes: Default::default(),
             checkpointing: Mutex::new(()),
             reconciliation: Default::default(),

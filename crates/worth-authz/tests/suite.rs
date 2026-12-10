@@ -32,6 +32,7 @@ mod suite {
     mod paged_corpus;
     mod parallel_decisions;
     mod path_rules;
+    mod purpose_binding;
     mod quint_traces;
     mod ranking_visibility;
     mod reachability_oracle;

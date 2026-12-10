@@ -16,7 +16,7 @@ use super::Home;
 use crate::commit::DbRoot;
 use crate::constraints::Facts;
 use crate::git::{BranchRef, Sharing};
-use crate::rows::{directory_key, DirectoryRow, RowKey, RowRead, RowSpace};
+use crate::rows::{directory_key, ClusterSpec, DirectoryRow, RowKey, RowRead, RowSpace};
 use crate::Error;
 
 /// Whether every merge into a branch must pass the merge gate.
@@ -43,11 +43,39 @@ impl MergeGovernance {
     }
 }
 
+/// The rows `keys` touch: every entity a key belongs to — both endpoints
+/// of an edge, rights-bearing edges included — at its partition on each of
+/// `sides` where it exists there, so moving an entity across partitions
+/// touches both.
+pub(super) fn touched_rows(
+    keys: &BTreeSet<RowKey>,
+    sides: [&RowSpace; 2],
+) -> Result<Vec<RowRef>, Error> {
+    let mut touched = BTreeSet::new();
+    for key in keys {
+        for entity in ClusterSpec::of(key)?
+            .endpoints
+            .of(key)
+            .into_iter()
+            .flatten()
+        {
+            for side in sides {
+                if let Some(row) = side.get(&directory_key(entity))? {
+                    touched.insert(RowRef::new(entity, DirectoryRow::decode(row.cell())?.scope));
+                }
+            }
+        }
+    }
+    Ok(touched.into_iter().collect())
+}
+
 impl Home {
     /// Admits a merge into `target` through the merge gate, reading grants,
-    /// relations and both branches' protection through `facts`. Each
-    /// touched entity is decided at its partition on the target head and
-    /// at its partition on the source, whichever exist.
+    /// relations and both branches' protection through `facts`, and the
+    /// source's own relations and fields through `facts` read with the
+    /// source's rows. Every entity a key of `keys` belongs to — both ends
+    /// of an edge — is decided at its partition on the target head and at
+    /// its partition on the source, whichever exist.
     pub(super) fn admit_merge<H: RowRead + ?Sized, B: RowRead + ?Sized>(
         &self,
         (target, source): (&BranchRef, &BranchRef),
@@ -55,6 +83,21 @@ impl Home {
         keys: &BTreeSet<RowKey>,
         options: &MergeOptions,
         facts: &Facts<'_, H, B>,
+    ) -> Result<(), Error> {
+        let at_source = facts.with_branch(rows.1);
+        let admitted =
+            self.admit_merge_on((target, source), rows, keys, options, (facts, &at_source));
+        at_source.settle()?;
+        admitted
+    }
+
+    fn admit_merge_on<H: RowRead + ?Sized, B: RowRead + ?Sized>(
+        &self,
+        (target, source): (&BranchRef, &BranchRef),
+        rows: (&RowSpace, &RowSpace),
+        keys: &BTreeSet<RowKey>,
+        options: &MergeOptions,
+        (facts, at_source): (&Facts<'_, H, B>, &dyn worth_authz::FactReader),
     ) -> Result<(), Error> {
         // The source's protection binds whatever the target admits, actor
         // or not, so a sandbox that forbids merging out never lands.
@@ -78,28 +121,15 @@ impl Home {
                 ))
             }
         };
-        let mut touched = BTreeSet::new();
-        for key in keys {
-            // An edge is two rows, one keyed by each endpoint, and a merge
-            // that lands one lands both: every endpoint of an edge the diff
-            // touches is decided here, rights-bearing edges included.
-            let entity = key.entity();
-            // Decided at the entity's partition on the target and on the
-            // source, so moving it across partitions needs both.
-            for side in [rows.0, rows.1] {
-                if let Some(row) = side.get(&directory_key(entity))? {
-                    touched.insert(RowRef::new(entity, DirectoryRow::decode(row.cell())?.scope));
-                }
-            }
-        }
-        let touched: Vec<RowRef> = touched.into_iter().collect();
+        let touched = touched_rows(keys, [rows.0, rows.1])?;
         let mut request = MergeRequest::new(
             Audience::new(actor, target.id, self.now()?),
             source.id,
             &touched,
         )
         .protected_by(protection)
-        .source_protected_by(source_protection);
+        .source_protected_by(source_protection)
+        .source_facts(at_source);
         if let Some(approver) = options.approver {
             request = request.approved_by(approver);
         }

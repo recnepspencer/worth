@@ -205,3 +205,19 @@ fn a_predicate_on_another_kind_or_an_absent_field_admits_nothing() {
         Decision::Denied(DenialReason::NotGranted)
     );
 }
+
+#[test]
+fn a_last_hop_fanning_in_past_the_budget_fails_closed() {
+    let policy = RebacPolicy::new()
+        .path(PathRule::allow(rights(&[Ability::Read])).hop(Hop::out(INITIATED_BY)))
+        .with_traversal_budget(3);
+    let mut world = bank();
+    for extra in 10..20 {
+        world.relate_through(row(1, 1).entity(), INITIATED_BY, principal(extra));
+    }
+    let refused = Authorizer::new(&world, &policy)
+        .access(Audience::new(principal(1), MAIN, at(0)))
+        .expect("access")
+        .check(Ability::Read, row(1, 1));
+    assert_eq!(refused, Err(Error::TraversalBudgetExceeded { budget: 3 }));
+}

@@ -121,6 +121,14 @@ impl Home {
         if let Err(refused) = self.rollout_admits(&tx) {
             return CommitOutcome::ProvenNoEffect(refused);
         }
+        // The actor is judged at the instant the commit seals, not when it
+        // began: a grant or elevation that lapsed meanwhile admits nothing.
+        if let Some(actor) = tx.actor {
+            match self.now() {
+                Ok(now) => tx.actor = Some(actor.as_of(now)),
+                Err(error) => return CommitOutcome::ProvenNoEffect(error),
+            }
+        }
         match seal(tx, self.shared.config.workers, self.shared.store.blobs()) {
             Ok(prepared) => {
                 let mut branches = vec![prepared.branch];

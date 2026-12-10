@@ -25,8 +25,9 @@ pub struct Audience {
 }
 
 impl Audience {
-    /// An audience acting for no declared purpose: only grants and path
-    /// rules bound to no purpose apply to it.
+    /// An audience acting for no declared purpose: only allow grants and
+    /// path rules bound to no purpose open anything to it; every deny
+    /// binds it, bound to a purpose or not.
     pub const fn new(principal: EntityId, branch: BranchId, at: Timestamp) -> Self {
         Self {
             principal,
@@ -36,8 +37,9 @@ impl Audience {
         }
     }
 
-    /// The same audience acting for `purpose`: grants and path rules bound
-    /// to it apply too, those bound to another purpose do not.
+    /// The same audience acting for `purpose`: allows bound to it open
+    /// their rights too, those bound to another purpose do not. Denies bind
+    /// whatever the purpose.
     #[must_use]
     pub const fn with_purpose(self, purpose: Option<PurposeId>) -> Self {
         Self { purpose, ..self }
@@ -57,6 +59,12 @@ impl Audience {
 
     pub const fn at(self) -> Timestamp {
         self.at
+    }
+
+    /// The same principal, branch and purpose, judged at `at`.
+    #[must_use]
+    pub const fn as_of(self, at: Timestamp) -> Self {
+        Self { at, ..self }
     }
 
     /// The same principal and instant, reading `branch`.

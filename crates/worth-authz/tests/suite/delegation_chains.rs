@@ -233,3 +233,24 @@ fn a_deny_with_a_parent_still_denies_in_full() {
     );
     assert_eq!(held(&world, 1, 0), Rights::NONE);
 }
+
+#[test]
+fn a_delegation_from_an_emergency_elevation_stays_on_its_branch() {
+    let elevated = Grant::allow(grant_id(1), principal(1), rights(&[Ability::Read]), scope())
+        .delegable()
+        .emergency(MAIN);
+    let mut world = FactWorld::new();
+    world.push(elevated);
+    let escaped = delegated(2, 2, &[Ability::Read], 1);
+    let confined = delegated(3, 3, &[Ability::Read], 1).emergency(MAIN);
+    world.push(escaped);
+    world.push(confined);
+    assert_eq!(
+        fault(&world, &escaped, at(0)),
+        Some(DelegationFault::LeavesElevation),
+        "a child holding everywhere would outlive the branch the glass broke on"
+    );
+    assert_eq!(held(&world, 2, 0), Rights::NONE);
+    assert_eq!(fault(&world, &confined, at(0)), None);
+    assert_eq!(held(&world, 3, 0), rights(&[Ability::Read]));
+}

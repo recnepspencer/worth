@@ -135,7 +135,9 @@ impl Grant {
         self
     }
 
-    /// The grant applies only to an audience acting for `purpose`.
+    /// An allow opens its rights only to an audience acting for `purpose`.
+    /// A deny is recorded with its purpose but binds every audience: the
+    /// purpose is the caller's declaration, so it never escapes a deny.
     #[must_use]
     pub fn for_purpose(mut self, purpose: PurposeId) -> Self {
         self.purpose = Some(purpose);
@@ -219,9 +221,11 @@ impl Grant {
         self.emergency.is_none_or(|elevated| elevated == branch)
     }
 
-    /// Whether the grant applies to an audience acting for `acting`.
+    /// Whether the grant applies to an audience acting for `acting`. A
+    /// purpose is the caller's own declaration, so it only narrows what
+    /// an allow opens: a deny applies whatever purpose is declared.
     pub fn applies_to(&self, acting: Option<PurposeId>) -> bool {
-        PurposeId::admits(self.purpose, acting)
+        self.effect == GrantEffect::Deny || PurposeId::admits(self.purpose, acting)
     }
 
     /// Whether the grant's own window holds `instant`: `valid_from <=

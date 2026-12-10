@@ -71,7 +71,8 @@ impl ChangeStream {
         if commits.is_empty() || head == self.seen {
             return Ok(ChangeDelivery::Changes(Vec::new()));
         }
-        let view = match self.core.fenced_read(self.branch, self.reader, Some(head)) {
+        // Refused once the reader may no longer enter the branch.
+        let view = match self.core.entered_read(self.branch, self.reader, Some(head)) {
             Ok(fenced) => fenced.view,
             Err(Error::Relational(refused))
                 if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>

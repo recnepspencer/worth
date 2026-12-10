@@ -204,16 +204,22 @@ impl Home {
         }
         // No checkpoint reclaims a page while the fork copies it: the root
         // it copies is the published one, pinned by its handle.
+        let clock = self.now()?.unix_micros();
         self.with_pages_kept(|kept| {
             let mut root = kept.clone();
-            Self::forked(&media, &config, &mut root)
+            Self::forked(&media, &config, &mut root, clock)
         })?;
         Home::open_shared(media, self.shared.schema.clone(), config)
     }
 
-    /// Seeds `media` with `root`, its effect ledger inherited and its
-    /// effect posture inert.
-    fn forked(media: &Arc<dyn Media>, config: &HomeConfig, root: &mut DbRoot) -> Result<(), Error> {
+    /// Seeds `media` with `root`, its effect ledger inherited, its effect
+    /// posture inert and its authority clock at `clock`.
+    fn forked(
+        media: &Arc<dyn Media>,
+        config: &HomeConfig,
+        root: &mut DbRoot,
+        clock: i64,
+    ) -> Result<(), Error> {
         let mut changes = Vec::new();
         let mut undecodable = Ok(());
         root.home_rows.scan(&ledger_range(), |key, row| {
@@ -242,6 +248,6 @@ impl Home {
             .unwrap_or(worth_id::Stamp::ZERO);
         root.home_rows.apply(&changes, stamp)?;
         root.home = config.home;
-        seed(Arc::clone(media), config, root)
+        seed(Arc::clone(media), config, (root, clock))
     }
 }

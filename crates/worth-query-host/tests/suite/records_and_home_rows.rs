@@ -4,7 +4,9 @@
 //! is observed at once; and a branch row keeps the home entity it names
 //! alive.
 
-use worth_query_host::{DisclosedField, Error, ReadAccess, Value};
+use worth_query_host::{
+    Ability, DisclosedField, Error, Grant, GrantTarget, ReadAccess, Rights, Value, MAIN,
+};
 
 use super::fixture::{
     editor_home, entrant, part, principal, text, Cursor, Drafted, Order, Part, Presence, Released,
@@ -141,4 +143,35 @@ fn a_volatile_entity_is_observed_and_cleared_without_a_commit() {
         "observing commits nothing"
     );
     let _ = Part::X;
+}
+
+#[test]
+fn a_home_record_is_read_only_by_a_principal_that_may_enter_the_branch() {
+    let (home, editor) = editor_home();
+    editor
+        .put_record(Unit {
+            code: text("mm"),
+            per_metre: 1000,
+            supplier: None,
+        })
+        .unwrap();
+    // Read on main without entering it reads no record.
+    let governance = home.governance();
+    let outsider = governance.register_principal(b"outsider").unwrap();
+    let id = governance.grant_id(b"outsider@main");
+    let read = Rights::of(&[Ability::Read]);
+    governance
+        .grant(&Grant::allow(id, outsider, read, GrantTarget::Branch(MAIN)))
+        .unwrap();
+    let key = [Value::Text("mm".into())];
+    let refused = home
+        .session(outsider)
+        .unwrap()
+        .record::<Unit>(&key)
+        .map(drop);
+    assert!(
+        matches!(&refused, Err(Error::Authz(denied))
+            if matches!(**denied, worth_authz::Error::MissingRight { ability: Ability::Enter, .. })),
+        "{refused:?}"
+    );
 }

@@ -73,6 +73,15 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
         }
     }
 
+    /// The same home's facts read with `branch`'s rows: what another
+    /// branch holds, its grants and protections read as these are.
+    pub(crate) fn with_branch<'b, C: RowRead + ?Sized>(&self, branch: &'b C) -> Facts<'b, H, C>
+    where
+        'a: 'b,
+    {
+        Facts::new(self.home, branch)
+    }
+
     /// The first fact that failed to load since the last settle.
     pub(crate) fn settle(&self) -> Result<(), Error> {
         self.failure.take().map_or(Ok(()), Err)

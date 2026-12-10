@@ -48,7 +48,7 @@ impl<'s, P> SessionUndo<'s, P> {
     fn may_read(&self, line: BranchId) -> Result<(), Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::History)?;
-        core.require(line, self.session.principal(), Ability::Enter)
+        core.require(line, self.session.reader(), Ability::Enter)
     }
 
     /// Bookmark `name` if the principal may read its pin; a bookmark
