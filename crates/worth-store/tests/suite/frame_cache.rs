@@ -206,9 +206,10 @@ fn a_second_pin_of_a_frame_fits_an_exactly_full_pinned_budget() {
 }
 
 /// A write that fills a shard with dirty frames, then fails to write them
-/// back, leaves no slot behind: the next checkpoint and writes go on.
+/// back, admits no frame of its own, and the failure fuses the store: it
+/// refuses until a reopen, after which writes and checkpoints go on.
 #[test]
-fn a_write_whose_saturated_write_back_fails_leaves_no_slot_behind() {
+fn a_write_whose_saturated_write_back_fails_admits_nothing_and_fuses_the_store() {
     let disk = RamDisk::new();
     let failing = Arc::new(AtomicBool::new(false));
     let armed = failing.clone();
@@ -235,11 +236,21 @@ fn a_write_whose_saturated_write_back_fails_leaves_no_slot_behind() {
         assert!(written.len() <= CACHE_SHARDS, "two frames share a shard");
     };
     assert!(matches!(refused, Error::Crashed), "{refused:?}");
+    assert_eq!(
+        pages.cache_pool().stats().frames,
+        written.len(),
+        "the refused write left no frame behind"
+    );
     failing.store(false, Ordering::SeqCst);
-    store.checkpoint(&written, store.last_lsn()).unwrap();
-    let later = pages.write(&[0xee; 3000], &[]).unwrap();
+    assert!(matches!(
+        store.checkpoint(&written, store.last_lsn()),
+        Err(Error::Crashed)
+    ));
+    drop(store);
+    let (store, _) = open_ram(&disk, config(1).with_envelope(roomy_dirty));
+    let later = store.pages().write(&[0xee; 3000], &[]).unwrap();
     store.checkpoint(&[later], store.last_lsn()).unwrap();
-    assert_eq!(&*pages.read(later).unwrap(), &[0xee; 3000]);
+    assert_eq!(&*store.pages().read(later).unwrap(), &[0xee; 3000]);
 }
 
 /// Regression for `WORTH_DST_SEED=143 cargo test --release -p dst-court

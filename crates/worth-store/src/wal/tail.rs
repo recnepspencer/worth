@@ -40,7 +40,7 @@ impl TailBatch {
 
     /// The encoded bytes of a run of whole frames. The frame lengths sum to
     /// the batch's bytes, so a run outside them is an internal fault the
-    /// leader refuses (poisoning the log) rather than writes short.
+    /// leader refuses (fusing the store) rather than writes short.
     pub(crate) fn run(&self, run: std::ops::Range<usize>) -> Result<&[u8], Error> {
         let start = usize_to_u64(run.start);
         self.bytes

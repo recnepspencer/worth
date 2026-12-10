@@ -10,8 +10,8 @@ use crate::blob::index::{BlobIndex, ObjectEntry};
 use crate::blob::lease::{lease_name, refs_frame};
 use crate::blob::object::ObjectRecord;
 use crate::blob::segment::{chunk_frame, object_frame, segment_name};
-use crate::blob::store::{BlobsState, LeaseLog};
-use crate::blob::{sha256, BlobId, BlobStore, ChunkId, LeaseId, CHUNK_BYTES, LEASES_DIR};
+use crate::blob::store::{Attachment, BlobsState, LeaseLog};
+use crate::blob::{sha256, BlobId, BlobStore, ChunkId, LeaseId, CHUNK_BYTES};
 use crate::media::sync_full;
 use crate::{Error, Media};
 
@@ -29,13 +29,15 @@ use crate::{Error, Media};
 /// loss.
 pub struct BlobWriter {
     store: BlobStore,
-    lease: LeaseId,
     buffer: Vec<u8>,
     /// Whole chunks not yet flushed.
     batch: Vec<(ChunkId, Vec<u8>)>,
     durable_len: u64,
     hasher: Sha256,
+    /// Committed or aborted: dropping the writer flushes nothing.
     closed: bool,
+    /// Dropped last, whatever happened: the lease is detached.
+    attachment: Attachment,
 }
 
 /// Appends a frame for each chunk of `chunks` the index lacks (once) and
@@ -51,7 +53,7 @@ fn append_frames(
     let mut frames = Vec::new();
     let mut seen = BTreeSet::new();
     for (id, bytes) in chunks {
-        if !index.chunks.contains_key(id) && seen.insert(*id) {
+        if index.chunk(id).is_none() && seen.insert(*id) {
             frames.push(chunk_frame(id, bytes)?);
             fresh.push(*id);
         }
@@ -65,7 +67,7 @@ fn append_frames(
     }
     let mut deps: Vec<_> = chunks
         .iter()
-        .filter_map(|(id, _)| index.chunks.get(id).copied())
+        .filter_map(|(id, _)| index.chunk(id))
         .collect();
     if let (Some((blob, lease, _)), Some(&at)) = (object, placed.last()) {
         index.insert_object(blob, ObjectEntry { at, lease });
@@ -75,52 +77,42 @@ fn append_frames(
 }
 
 impl BlobStore {
-    /// Runs the syncs `append_frames` planned under the sync gate, the
-    /// state lock released while each sync runs (see `BlobIndex::to_sync`
-    /// and `BlobIndex::settle`). The gate makes a failed sync, and the
-    /// poisoning it records, visible to every other sync before that one
-    /// can count as durable: after a failure the device may report a later
-    /// sync of the same segment clean although the pages it dropped are
-    /// lost.
+    /// Runs the syncs `append_frames` planned, the state lock released
+    /// while each sync runs (see `BlobIndex::to_sync` and
+    /// `BlobIndex::settle`).
     fn sync_segments(&self, plan: &[(u64, u64)]) -> Result<(), Error> {
-        let permit = self.inner.sync_gate();
         for &(segment, needed) in plan {
-            let Some(len) = self
-                .inner
-                .state()?
-                .index
-                .to_sync(segment, needed, &permit)?
-            else {
+            let Some(len) = self.inner.state()?.index.to_sync(segment, needed) else {
                 continue;
             };
             let synced = sync_full(self.inner.media.as_ref(), &segment_name(segment));
             let mut state = self.inner.state_unchecked();
-            state.index.settle(segment, len, synced, &permit)?;
+            state.index.settle(segment, len, synced)?;
         }
         Ok(())
     }
 }
 
 impl BlobWriter {
-    pub(crate) fn start(store: BlobStore, lease: LeaseId) -> Self {
+    pub(crate) fn start(store: BlobStore, attachment: Attachment) -> Self {
         Self {
             store,
-            lease,
             buffer: Vec::with_capacity(CHUNK_BYTES),
             batch: Vec::new(),
             durable_len: 0,
             hasher: Sha256::new(),
             closed: false,
+            attachment,
         }
     }
 
     pub(crate) fn resume(
         store: BlobStore,
-        lease: LeaseId,
+        attachment: Attachment,
         durable_len: u64,
         chunks: Vec<Vec<u8>>,
     ) -> Self {
-        let mut writer = Self::start(store, lease);
+        let mut writer = Self::start(store, attachment);
         for chunk in &chunks {
             writer.hasher.update(chunk);
         }
@@ -129,7 +121,7 @@ impl BlobWriter {
     }
 
     pub fn lease(&self) -> LeaseId {
-        self.lease
+        self.attachment.lease()
     }
 
     /// Bytes accepted so far.
@@ -150,7 +142,7 @@ impl BlobWriter {
 
     fn missing(&self) -> Error {
         Error::LeaseMissing {
-            lease: self.lease.get(),
+            lease: self.lease().get(),
         }
     }
 
@@ -186,7 +178,9 @@ impl BlobWriter {
         let plan = {
             let mut state = inner.state()?;
             let BlobsState { leases, index, .. } = &mut *state;
-            let open = leases.get_mut(&self.lease).ok_or_else(|| self.missing())?;
+            let open = leases
+                .get_mut(&self.lease())
+                .ok_or_else(|| self.missing())?;
             let chunks: Vec<_> = self
                 .batch
                 .iter()
@@ -198,32 +192,28 @@ impl BlobWriter {
         };
         self.store.sync_segments(&plan)?;
         // The batch's frames are durable: only now may the log name them.
-        let name = lease_name(self.lease);
-        let created = {
+        let name = lease_name(self.lease());
+        let appended = {
             let mut state = inner.state()?;
             let open = state
                 .leases
-                .get_mut(&self.lease)
+                .get_mut(&self.lease())
                 .ok_or_else(|| self.missing())?;
-            match std::mem::replace(&mut open.log, LeaseLog::Unknown) {
-                LeaseLog::Current => {
-                    media.append(&name, &refs_frame(&ids)?)?;
-                    Some(false)
-                }
-                LeaseLog::Absent => {
-                    media.append(&name, &open.record.compacted(&ids)?)?;
-                    Some(true)
-                }
-                LeaseLog::Unknown => {
-                    media.atomic_replace(&name, &open.record.compacted(&ids)?)?;
-                    None
-                }
-            }
+            let appended = match open.log {
+                LeaseLog::Current => media.append(&name, &refs_frame(&ids)?).map(|_| true),
+                // A replace is durable, name included, once it returns.
+                LeaseLog::NeedsRewrite => media
+                    .atomic_replace(&name, &open.record.compacted(&ids)?)
+                    .map(|()| false),
+            }?;
+            // Written in this hold: an abort from now on removes it.
+            open.log = LeaseLog::Current;
+            appended
         };
-        let synced = match created {
-            Some(true) => sync_full(media, &name).and_then(|()| media.sync_namespace(LEASES_DIR)),
-            Some(false) => sync_full(media, &name),
-            None => Ok(()),
+        let synced = if appended {
+            sync_full(media, &name)
+        } else {
+            Ok(())
         };
         self.flushed(ids, synced)
     }
@@ -234,10 +224,9 @@ impl BlobWriter {
         // An abort while the log synced wins, whatever the sync reported.
         let open = state
             .leases
-            .get_mut(&self.lease)
+            .get_mut(&self.lease())
             .ok_or_else(|| self.missing())?;
         synced?;
-        open.log = LeaseLog::Current;
         open.record.chunks.extend(ids);
         open.pending.clear();
         self.durable_len = open.record.len();
@@ -265,7 +254,7 @@ impl BlobWriter {
                 young,
                 ..
             } = &mut *state;
-            let open = leases.get(&self.lease).ok_or_else(|| self.missing())?;
+            let open = leases.get(&self.lease()).ok_or_else(|| self.missing())?;
             let mut chunks: Vec<(ChunkId, &[u8])> = self
                 .batch
                 .iter()
@@ -280,31 +269,31 @@ impl BlobWriter {
                 len: self.len() + usize_to_u64(tail.len()),
                 chunks: ids,
             };
-            let object = Some((blob, self.lease, &record));
-            let previous = index.objects.get(&blob).copied();
+            let object = Some((blob, self.lease(), &record));
+            let previous = index.object(&blob);
             let plan = append_frames(index, inner.media.as_ref(), &chunks, object)?;
             young.insert(blob);
-            let open = leases.remove(&self.lease).ok_or_else(|| self.missing())?;
+            let open = leases.remove(&self.lease()).ok_or_else(|| self.missing())?;
             (plan, open, previous)
         };
         if let Err(error) = self.store.sync_segments(&plan) {
             // The object is not durable: unindex it, and the upload stays
-            // resumable from its last flush (after a reopen, if poisoned).
+            // resumable from its last flush (after a reopen, if the media failed).
             let mut state = inner.state_unchecked();
-            if state.index.objects.get(&blob).map(|e| e.lease) == Some(self.lease) {
+            if state.index.object(&blob).map(|e| e.lease) == Some(self.lease()) {
                 state.index.remove_object(blob);
                 if let Some(previous) = previous {
                     state.index.insert_object(blob, previous);
                 }
             }
-            state.leases.insert(self.lease, open);
+            state.leases.insert(self.lease(), open);
             return Err(error);
         }
         self.closed = true;
-        if open.log != LeaseLog::Absent {
+        if open.log == LeaseLog::Current {
             // The object frame names this lease, so a log a failed removal
             // leaves behind is retired at the next open.
-            drop(inner.media.remove(&lease_name(self.lease)));
+            drop(inner.media.remove(&lease_name(self.lease())));
         }
         Ok(blob)
     }
@@ -312,7 +301,7 @@ impl BlobWriter {
     /// Abandons the upload: drops its lease, never its chunks.
     pub fn abort(mut self) -> Result<(), Error> {
         self.closed = true;
-        self.store.abort_staged(self.lease)
+        self.store.abort_staged(self.lease())
     }
 }
 
@@ -329,22 +318,12 @@ impl io::Write for BlobWriter {
 }
 
 impl Drop for BlobWriter {
-    /// Flushes the whole chunks pushed so far, so a detached lease resumes
-    /// from them, and detaches the lease. A failed flush only shortens what
-    /// a resume finds.
+    /// Flushes the whole chunks pushed so far, so the detached lease
+    /// resumes from them (the attachment detaches it next). A failed flush
+    /// only shortens what a resume finds.
     fn drop(&mut self) {
-        if self.closed {
-            return;
-        }
-        drop(self.flush());
-        if let Some(open) = self
-            .store
-            .inner
-            .state_unchecked()
-            .leases
-            .get_mut(&self.lease)
-        {
-            open.attached = false;
+        if !self.closed {
+            drop(self.flush());
         }
     }
 }

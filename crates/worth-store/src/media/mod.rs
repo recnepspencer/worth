@@ -9,6 +9,7 @@ mod append_handles;
 mod counters;
 mod faults;
 mod fs_media;
+mod fused;
 mod os_synchronization;
 mod ram_disk;
 mod ram_media;
@@ -21,4 +22,5 @@ pub use ram_disk::RamDisk;
 pub use ram_media::RamMedia;
 pub use seam::{AchievedDurability, Media, SyncStrength};
 
+pub(crate) use fused::{FusedMedia, Health};
 pub(crate) use seam::{read_all, sync_full};

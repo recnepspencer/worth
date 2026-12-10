@@ -7,6 +7,7 @@ use worth_id::{CommitSeq, HomeId, RecoveryEpoch, Stamp};
 
 use crate::durability::mint;
 use crate::manifest::Manifest;
+use crate::media::FusedMedia;
 use crate::recovery::{recover, Recovered};
 use crate::wal::{Need, RecordPayload, WalLog, WalSettings};
 use crate::{
@@ -75,6 +76,9 @@ impl Store {
         floor: Option<Stamp>,
     ) -> Result<(Self, Recovery), Error> {
         config.validate()?;
+        let fused = FusedMedia::new(media);
+        let health = fused.health();
+        let media: Arc<dyn Media> = Arc::new(fused);
         let Recovered {
             manifest,
             tip,
@@ -88,10 +92,11 @@ impl Store {
             segment_bytes: config.segment_bytes,
             envelope: config.envelope,
         };
-        let wal = WalLog::open(media.clone(), settings, tip);
+        let wal = WalLog::open(media.clone(), health.clone(), settings, tip);
         let pages = PagedNodeStore::open(media.clone(), config.home, config.cache_pool(), table);
         let blobs = BlobStore::open(
             media.clone(),
+            health,
             manifest.epoch,
             config.lease_ttl_epochs,
             config.blob,

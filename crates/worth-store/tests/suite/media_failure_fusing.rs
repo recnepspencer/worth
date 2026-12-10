@@ -1,0 +1,162 @@
+//! The first failed write or sync fuses the store until it reopens.
+//!
+//! After a failed sync the device may have dropped the written pages
+//! while marking them clean, so a later sync of the same file reports
+//! success over bytes that are gone. [`ForgetfulMedia`] models exactly
+//! that: nothing the store does afterwards may count those bytes durable.
+
+use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use worth_store::{
+    AchievedDurability, Error, Media, MediaCounterObserver, MediaOp, RamDisk, RamMedia, Store,
+    SyncStrength,
+};
+
+use crate::{config, open_ram, ScriptedMedia};
+
+const SLOTS: &str = "pages/slots.dat";
+
+/// Media whose next sync of the page slots, once armed, fails the way a
+/// device that dropped the written pages fails: the bytes written since
+/// the last sync are lost (the slots read back zeroed), and every later
+/// sync reports success.
+struct ForgetfulMedia {
+    inner: RamMedia,
+    unsynced: Mutex<Vec<(u64, usize)>>,
+    armed: Arc<AtomicBool>,
+}
+
+impl Media for ForgetfulMedia {
+    fn lock(&self) -> Result<(), Error> {
+        self.inner.lock()
+    }
+    fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
+        self.inner.read_range(name, offset, len)
+    }
+    fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
+        if name == SLOTS {
+            self.unsynced.lock().unwrap().push((offset, bytes.len()));
+        }
+        self.inner.write_at(name, offset, bytes)
+    }
+    fn append(&self, name: &str, bytes: &[u8]) -> Result<u64, Error> {
+        self.inner.append(name, bytes)
+    }
+    fn sync(&self, name: &str, strength: SyncStrength) -> Result<AchievedDurability, Error> {
+        if name == SLOTS && self.armed.swap(false, Ordering::SeqCst) {
+            for (offset, len) in self.unsynced.lock().unwrap().drain(..) {
+                self.inner.write_at(name, offset, &vec![0; len])?;
+            }
+            self.inner.sync(name, strength)?;
+            return Err(Error::Media {
+                op: MediaOp::Sync,
+                name: name.to_owned(),
+                kind: io::ErrorKind::Other,
+                detail: "writeback failed".to_owned(),
+            });
+        }
+        if name == SLOTS {
+            self.unsynced.lock().unwrap().clear();
+        }
+        self.inner.sync(name, strength)
+    }
+    fn sync_namespace(&self, dir: &str) -> Result<(), Error> {
+        self.inner.sync_namespace(dir)
+    }
+    fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        self.inner.atomic_replace(name, bytes)
+    }
+    fn truncate(&self, name: &str, len: u64) -> Result<(), Error> {
+        self.inner.truncate(name, len)
+    }
+    fn remove(&self, name: &str) -> Result<(), Error> {
+        self.inner.remove(name)
+    }
+    fn list(&self, dir: &str) -> Result<Vec<String>, Error> {
+        self.inner.list(dir)
+    }
+    fn stat(&self, name: &str) -> Result<Option<u64>, Error> {
+        self.inner.stat(name)
+    }
+    fn observer(&self) -> MediaCounterObserver {
+        self.inner.observer()
+    }
+}
+
+/// A checkpoint's slots sync fails and the device drops the pages it
+/// wrote. The store refuses every later checkpoint (one would find nothing
+/// dirty, sync successfully and publish an index naming the lost pages),
+/// and the reopened store finds the last published roots intact.
+#[test]
+fn a_checkpoint_after_a_failed_slots_sync_never_publishes_pages_the_device_lost() {
+    let disk = RamDisk::new();
+    let armed = Arc::new(AtomicBool::new(false));
+    let media = ForgetfulMedia {
+        inner: RamMedia::new(&disk),
+        unsynced: Mutex::default(),
+        armed: armed.clone(),
+    };
+    let (store, _) = Store::open(media, config(1)).unwrap();
+    let kept = store.pages().write(b"kept", &[]).unwrap();
+    store.checkpoint(&[kept], store.last_lsn()).unwrap();
+    let lost = store.pages().write(&[9; 500], &[kept]).unwrap();
+    armed.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        store.checkpoint(&[lost], store.last_lsn()),
+        Err(Error::Media { .. })
+    ));
+    assert!(!armed.load(Ordering::SeqCst), "the slots sync failed");
+    assert!(matches!(
+        store.checkpoint(&[lost], store.last_lsn()),
+        Err(Error::Poisoned)
+    ));
+    drop(store);
+
+    disk.crash();
+    let (store, recovery) = open_ram(&disk, config(1));
+    assert_eq!(recovery.roots(), [kept]);
+    for root in recovery.roots() {
+        assert_eq!(&*store.pages().read(*root).unwrap(), b"kept");
+    }
+}
+
+/// A writer whose abort a fused store refuses leaves its lease detached:
+/// listed as staged, never attached to a writer that no longer exists.
+#[test]
+fn an_abort_a_fused_store_refuses_leaves_the_lease_detached() {
+    let disk = RamDisk::new();
+    let armed = Arc::new(AtomicBool::new(false));
+    let media = ForgetfulMedia {
+        inner: RamMedia::new(&disk),
+        unsynced: Mutex::default(),
+        armed: armed.clone(),
+    };
+    let (store, _) = Store::open(media, config(1)).unwrap();
+    let mut writer = store.blobs().writer().unwrap();
+    writer.push(&[3; 100]).unwrap();
+    let lease = writer.lease();
+    let page = store.pages().write(b"page", &[]).unwrap();
+    armed.store(true, Ordering::SeqCst);
+    assert!(store.checkpoint(&[page], store.last_lsn()).is_err());
+    assert_eq!(writer.abort(), Err(Error::Poisoned));
+    assert_eq!(store.blobs().staged_leases(), [lease]);
+}
+
+/// A full segment sync that reaches only ordering fails the commit and
+/// fuses the store: no later sync may count the segment durable.
+#[test]
+fn a_segment_sync_short_of_power_loss_durability_fuses_the_store() {
+    let disk = RamDisk::new();
+    let weak = Arc::new(AtomicBool::new(false));
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).weakening_syncs(weak.clone());
+    let (store, _) = Store::open(media, config(1)).unwrap();
+    weak.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        store.blobs().put(&[5; 1000]),
+        Err(Error::FullSyncUnavailable { .. })
+    ));
+    weak.store(false, Ordering::SeqCst);
+    assert_eq!(store.blobs().put(&[6; 1000]), Err(Error::Poisoned));
+}

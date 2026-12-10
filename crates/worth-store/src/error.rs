@@ -199,7 +199,7 @@ impl fmt::Display for Error {
             Self::SeekBeforeStart => f.write_str("a seek would move before the start of the blob"),
             Self::PinRefused { reason } => write!(f, "root pin refused: {reason}"),
             Self::Poisoned => f.write_str(
-                "an earlier durable write failed, so the store no longer accepts writes; reopen it to recover",
+                "an earlier media write or sync failed, so the store refuses every operation; reopen it to recover",
             ),
             Self::FullSyncUnavailable { name } => write!(
                 f,

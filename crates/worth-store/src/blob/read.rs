@@ -6,27 +6,35 @@
 //! fails is quarantined (its frame copied aside, its entry dropped, so a
 //! later write of the same bytes heals it) and refused.
 
+use std::sync::MutexGuard;
+
 use worth_id::usize_to_u64;
 
+use crate::blob::index::BlobIndex;
 use crate::blob::object::ObjectRecord;
-use crate::blob::segment::{chunk_bytes, object_record, segment_name, Location};
+use crate::blob::segment::{segment_name, verified_chunk, verified_object, Location};
+use crate::blob::store::BlobsState;
 use crate::blob::{hex, BlobId, BlobReader, BlobStore, ChunkId, QUARANTINE_DIR};
 use crate::Error;
 
-/// What re-reading a chunk under the lock found.
-pub(crate) enum Confirmed {
-    /// Its frame verifies after all (a compaction had moved it).
-    Sound(Vec<u8>),
-    /// Its frame still fails: copied aside and dropped from the index.
-    Quarantined,
-    /// Collection or another reader dropped it meanwhile.
+/// What reading a frame the index names found.
+pub(crate) enum Checked<'a, T> {
+    /// It verifies.
+    Sound(T),
+    /// The index no longer names it.
     Gone,
+    /// It still fails to verify under the blob state lock, which stays
+    /// held: nothing can move or drop the frame until the caller is done.
+    Unsound {
+        frame: Vec<u8>,
+        state: MutexGuard<'a, BlobsState>,
+    },
 }
 
 impl BlobStore {
     /// Whether the blob is stored.
     pub fn contains(&self, blob: BlobId) -> Result<bool, Error> {
-        Ok(self.inner.state()?.index.objects.contains_key(&blob))
+        Ok(self.inner.state()?.index.object(&blob).is_some())
     }
 
     /// A seekable reader over the blob.
@@ -56,70 +64,84 @@ impl BlobStore {
             .read_range(&segment_name(at.segment), at.offset, len)
     }
 
-    pub(crate) fn object(&self, blob: BlobId) -> Result<ObjectRecord, Error> {
-        let missing = || Error::BlobMissing {
-            blob: blob.to_string(),
-        };
-        let at = self.inner.state()?.index.objects.get(&blob).map(|e| e.at);
-        let read = at.ok_or_else(missing).map(|at| self.frame(at));
-        if let Ok(Ok(frame)) = &read
-            && let Some(record) = object_record(frame, blob)
+    /// Reads the frame `locate` finds in the index and checks it with
+    /// `verify`: first without the blob state lock, then, when that read
+    /// fails or does not verify, again under it, where no compaction can
+    /// move the frame. A read the media refuses under the lock is
+    /// reported, never taken for a frame that fails to verify.
+    pub(crate) fn read_verified<T>(
+        &self,
+        locate: impl Fn(&BlobIndex) -> Option<Location>,
+        verify: impl Fn(&[u8]) -> Option<T>,
+    ) -> Result<Checked<'_, T>, Error> {
+        let first = locate(&self.inner.state()?.index);
+        if let Some(at) = first
+            && let Ok(frame) = self.frame(at)
+            && let Some(value) = verify(&frame)
         {
-            return Ok(record);
+            return Ok(Checked::Sound(value));
         }
-        // Again under the lock: a compaction may have moved the record.
         let state = self.inner.state()?;
-        let at = state.index.objects.get(&blob).ok_or_else(missing)?.at;
-        self.object_at(blob, at)
+        let Some(at) = locate(&state.index) else {
+            return Ok(Checked::Gone);
+        };
+        let frame = self.frame(at)?;
+        Ok(match verify(&frame) {
+            Some(value) => Checked::Sound(value),
+            None => Checked::Unsound { frame, state },
+        })
+    }
+
+    pub(crate) fn object(&self, blob: BlobId) -> Result<ObjectRecord, Error> {
+        let locate = |index: &BlobIndex| index.object(&blob).map(|entry| entry.at);
+        match self.read_verified(locate, |frame| verified_object(frame, blob))? {
+            Checked::Sound(record) => Ok(record),
+            Checked::Gone => Err(Error::BlobMissing {
+                blob: blob.to_string(),
+            }),
+            Checked::Unsound { .. } => Err(unsound_object(blob)),
+        }
     }
 
     /// The object record at `at`, read under the blob state lock.
     pub(crate) fn object_at(&self, blob: BlobId, at: Location) -> Result<ObjectRecord, Error> {
-        object_record(&self.frame(at)?, blob).ok_or_else(|| {
-            Error::corrupt(
-                &format!("blob {blob}"),
-                0,
-                "its object record fails its checksum",
-            )
-        })
+        verified_object(&self.frame(at)?, blob).ok_or_else(|| unsound_object(blob))
     }
 
     /// A chunk's bytes; a chunk whose frame no longer verifies is
     /// quarantined and refused.
     pub(crate) fn read_chunk(&self, chunk: &ChunkId) -> Result<Vec<u8>, Error> {
-        let at = self.inner.state()?.index.chunks.get(chunk).copied();
-        let Some(at) = at else {
-            return Err(Error::ChunkCorrupt { chunk: hex(chunk) });
-        };
-        if let Ok(frame) = self.frame(at)
-            && let Some(bytes) = chunk_bytes(&frame, chunk)
-        {
-            return Ok(bytes);
-        }
-        match self.confirm_corrupt(chunk)? {
-            Confirmed::Sound(bytes) => Ok(bytes),
-            Confirmed::Quarantined | Confirmed::Gone => {
+        let locate = |index: &BlobIndex| index.chunk(chunk);
+        match self.read_verified(locate, |frame| verified_chunk(frame, chunk))? {
+            Checked::Sound(bytes) => Ok(bytes),
+            Checked::Gone => Err(Error::ChunkCorrupt { chunk: hex(chunk) }),
+            Checked::Unsound { frame, mut state } => {
+                self.quarantine(&mut state, chunk, &frame)?;
                 Err(Error::ChunkCorrupt { chunk: hex(chunk) })
             }
         }
     }
 
-    /// Re-reads a chunk that failed to load under the blob state lock,
-    /// quarantining it if its frame still fails to verify. A read the
-    /// media refuses is reported, never taken for corruption.
-    pub(crate) fn confirm_corrupt(&self, chunk: &ChunkId) -> Result<Confirmed, Error> {
-        let mut state = self.inner.state()?;
-        let Some(at) = state.index.chunks.get(chunk).copied() else {
-            return Ok(Confirmed::Gone);
-        };
-        let frame = self.frame(at)?;
-        if let Some(bytes) = chunk_bytes(&frame, chunk) {
-            return Ok(Confirmed::Sound(bytes));
-        }
+    /// Copies a chunk's frame that fails to verify aside and drops its
+    /// entry, so a later write of the same bytes heals it.
+    pub(crate) fn quarantine(
+        &self,
+        state: &mut BlobsState,
+        chunk: &ChunkId,
+        frame: &[u8],
+    ) -> Result<(), Error> {
         self.inner
             .media
-            .atomic_replace(&format!("{QUARANTINE_DIR}/{}", hex(chunk)), &frame)?;
+            .atomic_replace(&format!("{QUARANTINE_DIR}/{}", hex(chunk)), frame)?;
         state.index.remove_chunk(chunk);
-        Ok(Confirmed::Quarantined)
+        Ok(())
     }
+}
+
+fn unsound_object(blob: BlobId) -> Error {
+    Error::corrupt(
+        &format!("blob {blob}"),
+        0,
+        "its object record fails its checksum",
+    )
 }

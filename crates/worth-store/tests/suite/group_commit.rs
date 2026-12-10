@@ -86,7 +86,7 @@ fn cohort_policies_need_room_for_at_least_one_record() {
 }
 
 #[test]
-fn a_failed_log_write_poisons_the_log_for_every_later_commit() {
+fn a_failed_log_write_refuses_every_later_commit_and_checkpoint() {
     let disk = RamDisk::new();
     let media = ScriptedMedia::new(RamMedia::new(&disk)).stopping_at(40, None);
     let (store, _) = Store::open(media, config(1)).unwrap();
@@ -97,10 +97,10 @@ fn a_failed_log_write_poisons_the_log_for_every_later_commit() {
     );
     assert!(matches!(
         store.commit(b"y", Durability::MemoryOnly, ()),
-        Err(Error::Poisoned)
+        Err(Error::Crashed)
     ));
     assert!(matches!(
         store.checkpoint(&[], store.last_lsn()),
-        Err(Error::Poisoned)
+        Err(Error::Crashed)
     ));
 }

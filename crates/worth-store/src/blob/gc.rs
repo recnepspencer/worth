@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::blob::index_file::persist;
 use crate::blob::segment::chunk_payload;
-use crate::blob::store::{BlobsState, SyncPermit};
+use crate::blob::store::BlobsState;
 use crate::blob::{object::ObjectRecord, span_key, BlobId, BlobStore};
 use crate::kernel::{
     budget_admits, plan_reclaim_intent, ReachSpan, ReclaimBudget, ReclaimCoverage, ReclaimVerdict,
@@ -107,7 +107,6 @@ impl BlobStore {
         live: &[BlobId],
         limits: ReclaimLimits,
     ) -> Result<ReclaimReport, Error> {
-        let permit = self.inner.sync_gate();
         let mut state = self.inner.state()?;
         let budget = ReclaimBudget {
             max_artifacts: limits.max_artifacts,
@@ -123,12 +122,7 @@ impl BlobStore {
         let live_keys: BTreeSet<u64> = live.iter().map(|blob| span_key(&blob.to_bytes())).collect();
 
         let mut kept_chunks = BTreeSet::new();
-        let objects: Vec<_> = state
-            .index
-            .objects
-            .iter()
-            .map(|(b, e)| (*b, e.at))
-            .collect();
+        let objects: Vec<_> = state.index.objects().map(|(b, e)| (b, e.at)).collect();
         for (blob, at) in objects {
             let id = blob.to_bytes();
             let coverage = if state.young.contains(&blob) {
@@ -153,12 +147,7 @@ impl BlobStore {
             let owed = open.record.chunks.iter().chain(&open.pending);
             obligations.extend(owed.map(span_key));
         }
-        let chunks: Vec<_> = state
-            .index
-            .chunks
-            .iter()
-            .map(|(id, at)| (*id, *at))
-            .collect();
+        let chunks: Vec<_> = state.index.chunks().collect();
         for (id, at) in chunks {
             let reach = meeting(&kept_chunks, CHUNK_SPACE, &id);
             let owed = meeting(&obligations, CHUNK_SPACE, &id);
@@ -176,7 +165,7 @@ impl BlobStore {
             }
         }
         report.more_remaining = pass.more;
-        self.reclaim_segments(&mut state, &mut report, &permit)?;
+        self.reclaim_segments(&mut state, &mut report)?;
         Ok(report)
     }
 
@@ -186,13 +175,12 @@ impl BlobStore {
         &self,
         state: &mut BlobsState,
         report: &mut ReclaimReport,
-        permit: &SyncPermit<'_>,
     ) -> Result<(), Error> {
         let media = self.inner.media.as_ref();
-        if self.compact_one(&mut state.index, permit)? {
+        if self.compact_one(&mut state.index)? {
             report.segments_compacted += 1;
         }
-        persist(&mut state.index, media, permit)?;
+        persist(&mut state.index, media)?;
         let empty: Vec<u64> = state
             .index
             .sealed()

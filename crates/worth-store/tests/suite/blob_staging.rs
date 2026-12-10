@@ -242,9 +242,9 @@ fn an_abort_and_collection_pass_during_a_commit_keep_its_chunks() {
 
 /// A lease aborted while its writer syncs a batch stays aborted: the
 /// writer refuses the batch instead of recording it, and no log returns.
-/// The abort runs on another thread the moment the batch is appended (the
-/// writer holds the blob state until then) and wins the state while the
-/// slowed sync runs.
+/// The abort runs on another thread the moment the second batch is
+/// appended to the log (the writer holds the blob state until then) and
+/// wins the state while the slowed sync runs.
 #[test]
 fn a_lease_aborted_while_its_batch_syncs_is_not_written_back() {
     let disk = RamDisk::new();
@@ -270,8 +270,11 @@ fn a_lease_aborted_while_its_batch_syncs_is_not_written_back() {
     let (store, _) = Store::open(media, config(1).with_blob_batch_bytes(64 << 10)).unwrap();
     blobs.set(store.blobs().clone()).ok().unwrap();
     let mut writer = store.blobs().writer().unwrap();
+    let bytes = Seed::new(17).bytes(128 << 10);
+    // The first batch creates the log whole, with no sync to race.
+    writer.push(&bytes[..64 << 10]).unwrap();
     lease.set(writer.lease()).unwrap();
-    let refused = writer.push(&Seed::new(17).bytes(64 << 10));
+    let refused = writer.push(&bytes[64 << 10..]);
     let racer = racer.lock().unwrap().take().unwrap();
     racer.join().unwrap().unwrap();
     assert!(
@@ -281,6 +284,8 @@ fn a_lease_aborted_while_its_batch_syncs_is_not_written_back() {
     assert!(store.blobs().staged_leases().is_empty());
     let listed = RamMedia::new(&disk).list("blobs/leases").unwrap();
     assert!(listed.is_empty(), "no lease log came back: {listed:?}");
+    // The sync of the removed log found no file: an answer, not a failure.
+    store.blobs().put(b"after the race").unwrap();
 }
 
 /// A resume that fails to read a staged chunk leaves the lease resumable

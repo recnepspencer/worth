@@ -1,7 +1,7 @@
 //! Lease logs stay bounded: a log carries 32 bytes per chunk id plus 13 per
 //! flushed batch, committed and aborted uploads delete theirs, an expired
-//! lease's log is reaped on open, and a log a failed write left unknown is
-//! rewritten whole by the next flush instead of growing garbage.
+//! lease's log is reaped on open, and no flush ever appends after a log
+//! write that failed.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -80,20 +80,18 @@ fn committed_aborted_and_expired_leases_leave_no_log_behind() {
     assert!(lease_logs(&disk).is_empty());
 }
 
-/// The second batch's log append fails: the log may now hold a partial
-/// frame, so the next flush replaces it whole, and a reopen finds every
-/// flushed chunk.
+/// The second batch's log append fails after landing: the log may now end
+/// in a frame its sync never covered, so the store refuses every later
+/// flush rather than append after it, and a reopen after a power loss
+/// resumes from the batch the log durably names.
 #[test]
-fn a_failed_log_append_is_healed_by_a_whole_rewrite() {
+fn a_failed_log_append_refuses_later_flushes_and_a_reopen_resumes_the_synced_batches() {
     let disk = RamDisk::new();
     let failed = Arc::new(AtomicBool::new(false));
     let armed = failed.clone();
-    let appends = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let media = ScriptedMedia::new(RamMedia::new(&disk)).with_hook(move |op, name, landing| {
         let lease_append = op == MediaOp::Append && name.starts_with("blobs/leases/");
-        if lease_append && landing == Landing::After && appends.fetch_add(1, Ordering::SeqCst) == 1
-        {
-            armed.store(true, Ordering::SeqCst);
+        if lease_append && landing == Landing::After && !armed.swap(true, Ordering::SeqCst) {
             return Err(Error::Crashed);
         }
         Ok(())
@@ -103,20 +101,22 @@ fn a_failed_log_append_is_healed_by_a_whole_rewrite() {
         let (store, _) = Store::open(media, per_chunk(9)).unwrap();
         let mut writer = store.blobs().writer().unwrap();
         writer.push(&bytes[..CHUNK]).unwrap();
-        assert!(writer.push(&bytes[CHUNK..2 * CHUNK]).is_err());
+        assert_eq!(writer.push(&bytes[CHUNK..2 * CHUNK]), Err(Error::Crashed));
         assert!(failed.load(Ordering::SeqCst));
+        assert_eq!(writer.push(&bytes[2 * CHUNK..]), Err(Error::Crashed));
         assert_eq!(
             lease_logs(&disk),
             [log_len(2, 1)],
-            "the failed frame landed"
+            "the failed frame landed, and nothing after it"
         );
-        writer.push(&bytes[2 * CHUNK..]).unwrap();
-        assert_eq!(lease_logs(&disk), [log_len(1, 3) + log_len(1, 1) - 29]);
-        writer.lease()
+        let lease = writer.lease();
+        drop(writer);
+        lease
     };
     disk.crash();
     let (store, _) = open_ram(&disk, per_chunk(9));
-    let writer = store.blobs().resume(lease).unwrap();
-    assert_eq!(writer.durable_len(), 4 * CHUNK as u64);
+    let mut writer = store.blobs().resume(lease).unwrap();
+    assert_eq!(writer.durable_len(), CHUNK as u64);
+    writer.push(&bytes[CHUNK..]).unwrap();
     assert_eq!(writer.commit().unwrap(), store.blobs().put(&bytes).unwrap());
 }

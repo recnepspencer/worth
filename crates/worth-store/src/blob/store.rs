@@ -7,6 +7,7 @@ use crate::blob::index::BlobIndex;
 use crate::blob::index_file::persist;
 use crate::blob::lease::{lease_name, LeaseRecord};
 use crate::blob::{BlobId, BlobWriter, ChunkId, LeaseId};
+use crate::media::Health;
 use crate::{Error, Media};
 
 /// Content-addressed blob storage sharing the store's media.
@@ -30,21 +31,21 @@ pub(crate) struct BlobsInner {
     pub(crate) media: Arc<dyn Media>,
     pub(crate) epoch: u32,
     pub(crate) settings: BlobSettings,
+    /// Fused by the first media failure; the store refuses from then on.
+    health: Health,
     state: Mutex<BlobsState>,
-    /// Held across every segment sync and what it records (see
-    /// `SyncPermit`); always taken before the state lock.
-    sync_gate: Mutex<()>,
 }
 
-/// What a lease's log on media holds.
+/// What a lease's log on media holds. A failed append fuses the store (see
+/// `FusedMedia`), so no flush ever appends after one; a failed replace
+/// leaves the lease needing a rewrite, which the next flush retries whole.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum LeaseLog {
-    /// No flush has created it yet.
-    Absent,
-    /// Exactly the record's chunks.
+    /// The log names the record's chunks (and, while a flush syncs it, the
+    /// batch being flushed): the next flush appends to it.
     Current,
-    /// A write failed part-way: the next flush rewrites it whole.
-    Unknown,
+    /// No flush has written it yet: the next flush writes it whole.
+    NeedsRewrite,
 }
 
 /// One staging lease known to this process.
@@ -65,6 +66,36 @@ impl OpenLease {
             pending: Vec::new(),
             attached,
             log,
+        }
+    }
+}
+
+/// A writer's hold on its attached lease. Dropping it detaches the lease,
+/// leaving it resumable (or abortable), however the writer ended: even a
+/// refused abort or commit never leaves a lease attached to no writer.
+pub(crate) struct Attachment {
+    inner: Arc<BlobsInner>,
+    lease: LeaseId,
+}
+
+impl Attachment {
+    /// For a lease just marked attached.
+    fn new(inner: &Arc<BlobsInner>, lease: LeaseId) -> Self {
+        Self {
+            inner: inner.clone(),
+            lease,
+        }
+    }
+
+    pub(crate) fn lease(&self) -> LeaseId {
+        self.lease
+    }
+}
+
+impl Drop for Attachment {
+    fn drop(&mut self) {
+        if let Some(open) = self.inner.state_unchecked().leases.get_mut(&self.lease) {
+            open.attached = false;
         }
     }
 }
@@ -94,6 +125,7 @@ impl BlobsState {
 impl BlobStore {
     pub(crate) fn assemble(
         media: Arc<dyn Media>,
+        health: Health,
         epoch: u32,
         settings: BlobSettings,
         state: BlobsState,
@@ -103,8 +135,8 @@ impl BlobStore {
                 media,
                 epoch,
                 settings,
+                health,
                 state: Mutex::new(state),
-                sync_gate: Mutex::new(()),
             }),
         }
     }
@@ -118,8 +150,9 @@ impl BlobStore {
         let record = LeaseRecord::new(lease, self.inner.epoch);
         state
             .leases
-            .insert(lease, OpenLease::new(record, true, LeaseLog::Absent));
-        Ok(BlobWriter::start(self.clone(), lease))
+            .insert(lease, OpenLease::new(record, true, LeaseLog::NeedsRewrite));
+        let attachment = Attachment::new(&self.inner, lease);
+        Ok(BlobWriter::start(self.clone(), attachment))
     }
 
     /// Resumes an upload from its last durably flushed chunk.
@@ -136,22 +169,15 @@ impl BlobStore {
             open.attached = true;
             open.record.clone()
         };
+        // A failed read below drops it: the lease stays resumable.
+        let attachment = Attachment::new(&self.inner, lease);
         let mut chunks = Vec::with_capacity(record.chunks.len());
         for chunk in &record.chunks {
-            match self.read_chunk(chunk) {
-                Ok(bytes) => chunks.push(bytes),
-                Err(error) => {
-                    // Leave the lease resumable (or abortable) after the failure.
-                    if let Some(open) = self.inner.state_unchecked().leases.get_mut(&lease) {
-                        open.attached = false;
-                    }
-                    return Err(error);
-                }
-            }
+            chunks.push(self.read_chunk(chunk)?);
         }
         Ok(BlobWriter::resume(
             self.clone(),
-            lease,
+            attachment,
             record.len(),
             chunks,
         ))
@@ -173,7 +199,7 @@ impl BlobStore {
             .leases
             .remove(&lease)
             .ok_or(Error::LeaseMissing { lease: lease.get() })?;
-        if open.log == LeaseLog::Absent {
+        if open.log == LeaseLog::NeedsRewrite {
             return Ok(());
         }
         self.inner.media.remove(&lease_name(lease))
@@ -206,42 +232,24 @@ impl BlobStore {
     /// one sync and one index file per such segment (called by a
     /// checkpoint).
     pub(crate) fn persist_index(&self) -> Result<(), Error> {
-        let permit = self.inner.sync_gate();
         let mut state = self.inner.state()?;
-        persist(&mut state.index, self.inner.media.as_ref(), &permit)
+        persist(&mut state.index, self.inner.media.as_ref())
     }
-}
-
-/// The right to sync a segment: the sync gate, held. Only
-/// [`BlobsInner::sync_gate`] makes one, so no segment sync can bypass it.
-pub(crate) struct SyncPermit<'a> {
-    _gate: MutexGuard<'a, ()>,
 }
 
 impl BlobsInner {
-    /// The state, refused once a failed segment sync poisoned the store
-    /// (see `BlobIndex::poison`).
+    /// The state, refused once the store's media failed (see
+    /// `FusedMedia`).
     pub(crate) fn state(&self) -> Result<MutexGuard<'_, BlobsState>, Error> {
-        let state = self.state_unchecked();
-        state.index.healthy()?;
-        Ok(state)
+        self.health.check()?;
+        Ok(self.state_unchecked())
     }
 
-    /// The state even when poisoned: only for detaching or restoring a
-    /// lease, settling a sync, and the inventory views.
+    /// The state even after a media failure: only for detaching or
+    /// restoring a lease, settling a sync, and the inventory views.
     pub(crate) fn state_unchecked(&self) -> MutexGuard<'_, BlobsState> {
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// Waits for the sync gate. Taken before the state lock, never while
-    /// holding it.
-    pub(crate) fn sync_gate(&self) -> SyncPermit<'_> {
-        let gate = self
-            .sync_gate
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        SyncPermit { _gate: gate }
     }
 }
