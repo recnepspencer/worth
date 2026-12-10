@@ -123,6 +123,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cad-slice-court"
+version = "0.1.0"
+dependencies = [
+ "worth-query-decl",
+ "worth-query-host",
+]
+
+[[package]]
 name = "cap-primitives"
 version = "4.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,23 @@
+[package]
+name = "cad-slice-court"
+description = "Funding Gate 1: a 200-body spatial assembly driven end to end through worth-query-decl and worth-query-host alone, on RAM and directory homes: same-revision derived outputs, branch, merge, pin and revocation, cold reboot integrity, degraded reopens and warm point-read scaling behind 100 checkpoints."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+doctest = false
+
+# The consumer firewall: the court imports the two consumer facades and
+# nothing beneath them.
+[dependencies]
+worth-query-decl.workspace = true
+worth-query-host.workspace = true
+
+# The court installs a counting global allocator, which needs `unsafe impl
+# GlobalAlloc`; the facades themselves stay `#![forbid(unsafe_code)]`.
+[lints.rust]
+unsafe_code = "deny"
