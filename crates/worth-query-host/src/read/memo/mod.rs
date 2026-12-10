@@ -90,17 +90,10 @@ fn remember(
     output: Value,
 ) -> Result<(), Error> {
     let mut memo = pinned.core.memo.lock()?;
-    if cache_posture(pinned)? == posture {
+    if pinned.posture()? == posture {
         memo.record(key, output);
     }
     Ok(())
-}
-
-/// The posture a memo entry over `pinned` is keyed by: the one its view
-/// is disclosed under, bound to the branch's current head when the policy
-/// reads relation edges, since the head's edges fence the pinned commit.
-fn cache_posture(pinned: &Pinned) -> Result<DisclosureFingerprint, Error> {
-    pinned.posture()
 }
 
 /// The memo key of `reading` of `decl` over `pinned`, with the posture it
@@ -111,9 +104,8 @@ fn memo_key(
     decl: ProducerDecl,
     reading: &Reading<'_>,
 ) -> Result<([u8; 32], DisclosureFingerprint), Error> {
-    let posture = cache_posture(pinned)?;
-    let view = pinned.view()?;
-    let audience = (pinned.posture()?.bytes(), pinned.branch());
+    let (posture, view) = pinned.disclosed()?;
+    let audience = (posture.bytes(), pinned.branch());
     let versions = pinned
         .core
         .footprints

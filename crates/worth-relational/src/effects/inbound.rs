@@ -7,18 +7,9 @@
 use worth_id::{BranchId, HomeId, HomeIncarnation};
 
 use super::record::{EffectRecord, EffectState};
+pub use crate::kernel::ReconcileOutcome;
+use crate::kernel::{reconcile, Reconciled, Standing};
 use crate::Error;
-
-/// What a provider reports became of an effect.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReconcileOutcome {
-    /// It executed.
-    Confirmed,
-    /// It provably never executed, so it may be sent again.
-    ProvenNotExecuted,
-    /// The provider cannot tell yet.
-    StillUncertain,
-}
 
 /// The effect a report answers.
 // v2-guard: plain-data
@@ -52,20 +43,25 @@ pub(crate) fn report(
     outcome: ReconcileOutcome,
 ) -> Result<Inbound<EffectRecord>, Error> {
     use EffectState as S;
-    use ReconcileOutcome as O;
-    let next = match (record.state, outcome) {
-        (S::Pending, _) => return Ok(Inbound::RetryBeforeAcceptance),
-        (S::Uncertain, O::StillUncertain)
-        | (S::Completed, O::Confirmed | O::StillUncertain)
-        | (S::Failed | S::Cancelled, O::ProvenNotExecuted | O::StillUncertain) => {
-            return Ok(Inbound::AlreadyRecorded)
+    let standing = match record.state {
+        S::Pending => Standing::Pending,
+        S::InFlight { .. } | S::Accepted => Standing::Sent,
+        S::Uncertain => Standing::Uncertain,
+        S::Completed => Standing::Completed,
+        S::Failed => Standing::Failed,
+        S::Cancelled => Standing::Cancelled,
+    };
+    let next = match reconcile(standing, outcome) {
+        Reconciled::Unclaimed => return Ok(Inbound::RetryBeforeAcceptance),
+        Reconciled::Already => return Ok(Inbound::AlreadyRecorded),
+        Reconciled::Conflicting => {
+            return Ok(Inbound::ConflictingReport {
+                recorded: record.state,
+            })
         }
-        (recorded @ (S::Completed | S::Failed | S::Cancelled), _) => {
-            return Ok(Inbound::ConflictingReport { recorded })
-        }
-        (S::InFlight { .. } | S::Accepted | S::Uncertain, O::Confirmed) => S::Completed,
-        (S::InFlight { .. } | S::Accepted | S::Uncertain, O::ProvenNotExecuted) => S::Pending,
-        (S::InFlight { .. } | S::Accepted, O::StillUncertain) => S::Uncertain,
+        Reconciled::Complete => S::Completed,
+        Reconciled::Resend => S::Pending,
+        Reconciled::Hold => S::Uncertain,
     };
     record.state = next;
     Ok(Inbound::Recorded(record))

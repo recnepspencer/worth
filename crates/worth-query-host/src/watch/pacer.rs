@@ -56,7 +56,7 @@ impl Pacer {
         graph.add(served).map_err(signal)?;
         Ok(Self {
             subscription: Some(core.rel.subscribe(branch, principal)?),
-            posture: core.live_posture(principal, branch)?,
+            posture: core.posture(principal, branch)?,
             core: core.clone(),
             principal,
             branch,
@@ -83,7 +83,7 @@ impl Pacer {
         };
         self.core.admit(FrontDoorOp::WatchQuery)?;
         let (commits, lagged) = subscription.poll()?;
-        let posture = self.core.live_posture(self.principal, self.branch)?;
+        let posture = self.core.posture(self.principal, self.branch)?;
         let posture_moved = posture != self.posture;
         self.posture = posture;
         Ok((
@@ -110,7 +110,7 @@ impl Pacer {
             self.bumps += 1;
             batch.set(self.changes, self.bumps);
         }
-        batch.advance_clock(tick_of(self.core.now()?));
+        batch.advance_clock(self.tick()?);
         self.commit(batch)?;
         let settled = self.graph.settle_eager(&work).map_err(signal)?;
         for command in settled.commands().to_vec() {
@@ -137,6 +137,11 @@ impl Pacer {
 
     pub(super) fn evaluations(&self) -> u64 {
         self.evaluations
+    }
+
+    /// The pacing's tick now, by the home's clock.
+    pub(super) fn tick(&self) -> Result<Tick, Error> {
+        Ok(tick_of(self.core.now()?))
     }
 
     /// When a held change is due to be let through.

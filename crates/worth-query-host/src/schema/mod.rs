@@ -20,7 +20,7 @@ use worth_relational::{AspectDecl, DerivedDecl, NamingScheme, RelationDecl, Sche
 
 pub(crate) use entity::EntityLayout;
 pub(crate) use ids::{
-    aspect_id, digest_u32_after_u64, digest_u64, empty_slot, holds, name_id, stricter,
+    aspect_id, digest_u32_after_u64, digest_u64, empty_slot, fed, holds, name_id,
 };
 pub(crate) use index::{IndexPlan, LoweredIndex};
 pub(crate) use record::{AspectLayout, HomeLayout};

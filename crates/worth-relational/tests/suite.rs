@@ -14,6 +14,7 @@ mod suite {
     mod fixture;
     mod gates;
 
+    mod authority_posture;
     mod branch_history;
     mod branch_lanes;
     mod branch_scoped_history;

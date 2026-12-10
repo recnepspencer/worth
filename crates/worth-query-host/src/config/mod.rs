@@ -1,5 +1,6 @@
 //! How a home opens: its identity, clock, worker policy, page cache, live
-//! delivery bounds, history retention, cursor key and step-up policy.
+//! delivery bounds, history retention, cursor key, step-up policy and how
+//! branches not yet reconciled to the program's row rules are treated.
 //! One configuration for every [`Media`](worth_store::Media): a RAM home
 //! and a directory home differ only in the media they open on.
 
@@ -10,6 +11,7 @@ use worth_authz::{Ability, AuthChallengePolicy, FreshAuthIssuer};
 use worth_exec::ExecutionRequestPolicy;
 use worth_id::HomeId;
 use worth_query_decl::WorthAction;
+use worth_relational::RolloutPosture;
 use worth_store::{SharedCachePool, StorageBudgetEnvelope};
 use worth_value::{Clock, KeyProvider, SystemClock};
 
@@ -32,6 +34,7 @@ pub struct HomeConfig {
     pub(crate) cursor_key: Option<[u8; 32]>,
     pub(crate) transitions: Option<Ability>,
     pub(crate) memo_budget: MemoBudget,
+    pub(crate) rollout: RolloutPosture,
 }
 
 const MIB: u64 = 1 << 20;
@@ -60,6 +63,7 @@ impl HomeConfig {
             cursor_key: None,
             transitions: None,
             memo_budget: MemoBudget::default(),
+            rollout: RolloutPosture::default(),
         }
     }
 
@@ -194,6 +198,14 @@ impl HomeConfig {
         self
     }
 
+    /// How a branch whose rows were last checked against another rule set
+    /// is treated until it is reconciled; `Ratchet` by default.
+    #[must_use]
+    pub fn rollout(mut self, posture: RolloutPosture) -> Self {
+        self.rollout = posture;
+        self
+    }
+
     /// The home's clock.
     pub fn clock(&self) -> &Arc<dyn Clock> {
         &self.clock
@@ -208,5 +220,6 @@ impl HomeConfig {
                     .unwrap_or_else(|| SharedCachePool::new(self.budget)),
             )
             .live_capacity(self.live_capacity)
+            .rollout(self.rollout)
     }
 }

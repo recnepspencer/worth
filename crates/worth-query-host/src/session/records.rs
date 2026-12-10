@@ -144,7 +144,7 @@ impl<P> Session<P> {
             return Err(Error::SpeculativeEffect { action: home.name });
         }
         self.core.require(branch, self.principal(), ability)?;
-        let view = self.core.rel.view(branch, self.principal(), None)?;
+        let view = self.core.fenced_read(branch, self.principal(), None)?.view;
         for entity in key.iter().filter_map(|value| match value {
             Value::Entity(entity) => Some(*entity),
             Value::Bool(_)
@@ -184,7 +184,10 @@ impl<P> Session<P> {
     }
 
     fn disclose_home(&self, home: &HomeLayout, row: &[Value]) -> Result<Slots, Error> {
-        let view = self.core.rel.view(self.branch()?, self.principal(), None)?;
+        let view = self
+            .core
+            .fenced_read(self.branch()?, self.principal(), None)?
+            .view;
         let sensitive = view.allows_on_branch(Ability::ReadSensitive)?;
         Ok((home.fields.iter().zip(home.decode(row)))
             .map(|(field, slot)| match field.shape().policy() {

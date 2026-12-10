@@ -63,6 +63,12 @@ fn target_slot(target: GrantTarget) -> (EntityId, u32) {
     }
 }
 
+/// The branch the grant row at `key` targets, when it targets a branch.
+pub(crate) fn granted_branch(key: &RowKey) -> Option<BranchId> {
+    let slot = key.entity();
+    (slot.table() == BRANCH_TARGETS).then(|| BranchId::new(slot.slot()))
+}
+
 pub(crate) fn grant_key(target: GrantTarget, grant: EntityId) -> RowKey {
     let (entity, tag) = target_slot(target);
     RowKey::system(SystemCluster::HomeGrants, entity, SchemaAspectId::new(tag)).with_item(grant)

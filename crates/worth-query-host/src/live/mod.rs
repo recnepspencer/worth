@@ -70,12 +70,17 @@ impl ChangeStream {
         if commits.is_empty() || head == self.seen {
             return Ok(ChangeDelivery::Changes(Vec::new()));
         }
-        let view = match self.core.rel.view(self.branch, self.principal, Some(head)) {
-            Ok(view) => view,
-            Err(worth_relational::Error::UnknownCommit(_)) => {
+        let view = match self
+            .core
+            .fenced_read(self.branch, self.principal, Some(head))
+        {
+            Ok(fenced) => fenced.view,
+            Err(Error::Relational(refused))
+                if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
+            {
                 return self.resync(head, commits.len())
             }
-            Err(other) => return Err(other.into()),
+            Err(other) => return Err(other),
         };
         let limit = usize::try_from(self.core.config.change_bytes).unwrap_or(usize::MAX)
             / std::mem::size_of::<RowChange>();

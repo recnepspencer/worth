@@ -188,10 +188,14 @@ pub(crate) fn read(
     principal: EntityId,
     commit: CommitId,
 ) -> Result<Option<CommitRecord>, Error> {
-    let view = match core.rel.view(branch, principal, Some(commit)) {
-        Ok(view) => view,
-        Err(worth_relational::Error::UnknownCommit(_)) => return Ok(None),
-        Err(other) => return Err(other.into()),
+    let view = match core.fenced_read(branch, principal, Some(commit)) {
+        Ok(fenced) => fenced.view,
+        Err(Error::Relational(refused))
+            if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
+        {
+            return Ok(None)
+        }
+        Err(other) => return Err(other),
     };
     if !view.allows_on_branch(Ability::Read)? {
         return Ok(None);

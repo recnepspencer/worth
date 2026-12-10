@@ -1,0 +1,180 @@
+//! Authority postures as the spine publishes them: a principal's posture
+//! on a branch read from the root readers see now, and a watch told each
+//! time a shown delta may have moved some posture, so a front door can push
+//! a revocation instead of waiting for its next read.
+
+use std::num::NonZeroUsize;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use worth_authz::Audience;
+use worth_id::{BranchId, EntityId};
+use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
+
+use super::Home;
+use crate::commit::{DbRoot, Staged, Step};
+use crate::rows::{ClusterSpec, DisclosureInput};
+use crate::view::{posture_of, relation_bound, AuthorityPosture};
+use crate::Error;
+
+/// What one shown delta may have moved.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PostureChange {
+    /// The log position of the delta.
+    pub lsn: u64,
+    /// Whether it changed authorization rows or a branch's protection, so
+    /// any principal's posture may have moved.
+    pub authority: bool,
+    /// The branches whose relation epoch it moved, under a policy that
+    /// discloses through relations, ascending.
+    pub branches: Vec<BranchId>,
+}
+
+/// How many deliveries a posture watch retains unread.
+const WATCH_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
+
+struct WatchState {
+    window: DeliveryWindow<PostureChange>,
+    watching: usize,
+}
+
+/// The watchers of one home's postures.
+pub(crate) struct Watchers(Mutex<WatchState>);
+
+impl Default for Watchers {
+    fn default() -> Self {
+        Self(Mutex::new(WatchState {
+            window: DeliveryWindow::new(WATCH_CAPACITY),
+            watching: 0,
+        }))
+    }
+}
+
+impl Watchers {
+    fn state(&self) -> MutexGuard<'_, WatchState> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A watch delivered a [`PostureChange`] for each shown delta that may have
+/// moved a posture. Dropping it stops the deliveries.
+pub struct PostureWatch {
+    home: Home,
+    subscriber: SubscriberId,
+}
+
+impl PostureWatch {
+    /// The changes delivered since the last poll, oldest first, and how
+    /// many it missed by falling behind; a missed change may have moved
+    /// any posture.
+    pub fn poll(&self) -> Result<(Vec<Arc<PostureChange>>, u64), Error> {
+        let mut state = self.home.shared.posture.state();
+        Ok(match state.window.poll(self.subscriber)? {
+            Delivery::Items(items) => (items, 0),
+            Delivery::Lagged { missed } => (Vec::new(), missed),
+        })
+    }
+
+    /// Calls `callback` when a delivery arrives after the watch caught up.
+    pub fn on_dirty(&self, callback: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
+        let mut state = self.home.shared.posture.state();
+        Ok(state.window.on_dirty(self.subscriber, callback)?)
+    }
+}
+
+impl Drop for PostureWatch {
+    fn drop(&mut self) {
+        let mut state = self.home.shared.posture.state();
+        if state.window.unsubscribe(self.subscriber).is_ok() {
+            state.watching = state.watching.saturating_sub(1);
+        }
+    }
+}
+
+impl Home {
+    /// `principal`'s authority posture on `branch`, from the root readers
+    /// see now and the home's clock: equal to the posture of a view taken
+    /// from that same root at that same instant.
+    pub fn posture(
+        &self,
+        branch: BranchId,
+        principal: EntityId,
+    ) -> Result<AuthorityPosture, Error> {
+        let root = self.root()?;
+        let head = root.head(branch)?;
+        let audience = Audience::new(principal, branch, self.now()?);
+        posture_of(&root, self.shared.schema.policy(), audience, &head)
+    }
+
+    /// Watches every posture of this home: each shown delta that may have
+    /// moved one is delivered. A grant window opening or lapsing moves
+    /// postures with no delta at all; a reader compares postures for that.
+    pub fn watch_posture(&self) -> PostureWatch {
+        let mut state = self.shared.posture.state();
+        let subscriber = state.window.subscribe();
+        state.watching += 1;
+        PostureWatch {
+            home: self.clone(),
+            subscriber,
+        }
+    }
+
+    /// After delta `staged` at `lsn` moved `before` to `after`: delivers
+    /// what it may have moved to watchers, if anyone watches and it moved
+    /// anything.
+    pub(super) fn posture_moved(
+        &self,
+        lsn: u64,
+        staged: &Staged,
+        (before, after): (&DbRoot, &DbRoot),
+    ) {
+        let mut state = self.shared.posture.state();
+        if state.watching == 0 {
+            return;
+        }
+        let change = PostureChange {
+            lsn,
+            authority: moves_authority(staged, before),
+            branches: match relation_bound(self.shared.schema.policy()) {
+                true => moved_epochs(staged, before, after),
+                false => Vec::new(),
+            },
+        };
+        if change.authority || !change.branches.is_empty() {
+            let wakes = state.window.publish(change);
+            drop(state);
+            wakes.notify();
+        }
+    }
+}
+
+/// Whether `staged` writes an authorization home row, drops a branch's
+/// plane, or changes a branch's sharing.
+fn moves_authority(staged: &Staged, before: &DbRoot) -> bool {
+    let decides =
+        |key| ClusterSpec::of(key).is_ok_and(|spec| spec.disclosure == DisclosureInput::Decides);
+    staged.steps.iter().any(|step| match step {
+        Step::Home { writes, .. } => writes.iter().any(|write| decides(&write.key)),
+        Step::DropPlane(_) => true,
+        Step::Ref(branch, Some(reference)) => before
+            .branches
+            .get(branch)
+            .is_some_and(|found| found.sharing != reference.sharing),
+        Step::Ref(_, None)
+        | Step::Graph(_)
+        | Step::Derived(..)
+        | Step::NextBranch(_)
+        | Step::Incarnation(_) => false,
+    })
+}
+
+/// The branches `staged` moved whose head's relation epoch differs.
+fn moved_epochs(staged: &Staged, before: &DbRoot, after: &DbRoot) -> Vec<BranchId> {
+    let epoch = |root: &DbRoot, branch| root.head(branch).ok().map(|head| head.relation_epoch);
+    let mut moved: Vec<BranchId> = (staged.footprint.iter().copied())
+        .filter(|branch| epoch(before, *branch) != epoch(after, *branch))
+        .collect();
+    moved.sort_unstable();
+    moved.dedup();
+    moved
+}

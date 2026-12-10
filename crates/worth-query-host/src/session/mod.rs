@@ -80,10 +80,14 @@ impl<P> Session<P> {
     /// Whether the principal holds `Read` on `branch` itself; a branch
     /// that does not exist is as unreadable as one it may not read.
     pub(crate) fn readable(&self, branch: BranchId) -> Result<bool, Error> {
-        match self.core.rel.view(branch, self.principal, None) {
-            Ok(view) => Ok(view.allows_on_branch(worth_authz::Ability::Read)?),
-            Err(worth_relational::Error::UnknownBranch(_)) => Ok(false),
-            Err(other) => Err(other.into()),
+        match self.core.fenced_read(branch, self.principal, None) {
+            Ok(fenced) => Ok(fenced.view.allows_on_branch(worth_authz::Ability::Read)?),
+            Err(Error::Relational(refused))
+                if matches!(*refused, worth_relational::Error::UnknownBranch(_)) =>
+            {
+                Ok(false)
+            }
+            Err(other) => Err(other),
         }
     }
 

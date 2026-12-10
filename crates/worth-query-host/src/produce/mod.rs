@@ -13,7 +13,6 @@ mod reads;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_authz::FieldPolicy;
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
     encode_atomic, EntityRef, Evaluation, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
@@ -23,7 +22,7 @@ use worth_value::Value;
 
 pub use reads::ProducerReads;
 
-use crate::schema::{aspect_id, stricter, EntityLayout, ProducedOutput};
+use crate::schema::{aspect_id, fed, EntityLayout, ProducedOutput};
 use crate::Error;
 
 /// One producer's implementation, its output type and subject erased.
@@ -107,16 +106,14 @@ impl ProducerRegistry {
         }
         // The output discloses as strictly as the strictest field it may
         // read; a secret one never feeds a produced output.
-        let policy = (read.values().flat_map(|layout| layout.fields.iter()))
-            .fold(FieldPolicy::Open, |policy, field| {
-                stricter(policy, field.shape().policy())
-            });
-        if policy == FieldPolicy::Secret {
+        let policies = (read.values().flat_map(|layout| layout.fields.iter()))
+            .map(|field| field.shape().policy());
+        let Some(policy) = fed(policies) else {
             return Err(Error::unsupported(
                 name,
                 "a secret field never feeds a produced output",
             ));
-        }
+        };
         let aspect = aspect_id(name, "produced", 0);
         let (read, run) = (Arc::new(read), run.clone());
         let derived = DerivedDecl::tracked(aspect, move |reads, entity| {

@@ -58,7 +58,7 @@ pub(crate) fn write_in<P, R>(
     let mut log = WriteLog::default();
     let answer = {
         // Visibility is judged at the head the transaction writes onto.
-        let view = core.rel.view(branch, actor, Some(parent))?;
+        let view = core.fenced_read(branch, actor, Some(parent))?.view;
         write(&mut Write::new(tx, core, &view, &mut log))?
     };
     rules::check(core, tx, &log)?;

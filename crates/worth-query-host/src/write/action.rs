@@ -58,7 +58,7 @@ impl ActionRun {
                     intent,
                     needed,
                 };
-                let view = core.rel.view(branch, principal, None)?;
+                let view = core.fenced_read(branch, principal, None)?.view;
                 match view.step_up(subject, step, proof)? {
                     FreshAuthDecision::Allowed(admission) => Some(admission),
                     FreshAuthDecision::Denied(_) => return Err(Error::StepUpRequired(subject)),

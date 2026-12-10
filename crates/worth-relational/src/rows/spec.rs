@@ -112,6 +112,11 @@ pub(crate) enum DisclosureInput {
     /// fingerprint names these rows by range stamps over home rows, which
     /// are never rewound.
     Decides,
+    /// Read by authorization from the branch's own rows: where an entity is
+    /// placed and the relation edges inheritance and conflict rules follow.
+    /// A posture names them by the commit that last moved them, its
+    /// relation epoch, since branch rows are rewound and forked.
+    DecidesOnBranch,
     /// Never read by an authorization decision.
     Inert,
 }

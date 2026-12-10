@@ -13,6 +13,7 @@
 mod suite {
     mod authz_dst;
     mod exec_signal_dst;
+    mod host_session_dst;
     mod matrix_run;
     mod merge_dst;
     mod ptree_dst;

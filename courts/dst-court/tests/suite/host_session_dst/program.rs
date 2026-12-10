@@ -1,0 +1,142 @@
+//! The declared program every world runs: open, sensitive and secret
+//! fields; a filing relation grants inherit through and a flagging
+//! relation a conflict-of-interest rule withholds writes through; a
+//! required Tier-1 producer and a memoized one; an external action that
+//! sends a durable effect and a pure one a schedule fires; release
+//! branches nothing may fork from.
+
+use std::sync::Arc;
+
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField,
+    WorthAction, WorthBranch, WorthProducer, WorthQuery, WorthRelation, WorthSchema,
+};
+use worth_query_host::{
+    Ability, EffectIntent, EffectPayload, Home, HomeBuilder, HomeConfig, HomeId, InlineBytes,
+    ManualClock, Rights, ScopeKey, Unproduced,
+};
+
+#[derive(WorthSchema)]
+#[worth(entity = "dst.folder")]
+pub struct Folder {
+    pub label: BoundedString<16>,
+    pub pin: Option<SecretField<BoundedString<16>>>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "dst.doc")]
+pub struct Doc {
+    pub size: i64,
+    #[worth(sensitive)]
+    pub cost: i64,
+}
+
+/// A table only the twin's hidden writes touch.
+#[derive(WorthSchema)]
+#[worth(entity = "dst.ledger")]
+pub struct Ledger {
+    pub amount: i64,
+}
+
+/// A doc filed in a folder: a grant on the folder covers what it files.
+#[derive(WorthSchema)]
+#[worth(relation = "dst.filed_in", from = Doc, to = Folder)]
+pub struct FiledIn;
+
+/// A doc flagged against a folder: the conflict rule's relation.
+#[derive(WorthSchema)]
+#[worth(relation = "dst.flagged", from = Doc, to = Folder)]
+pub struct Flagged;
+
+/// A doc's weight, settled in the commit that edits it.
+#[derive(WorthProducer)]
+#[worth(producer = "dst.weight", evaluation = fresh, output = i64, reads(Doc), required)]
+pub struct Weight;
+
+/// A doc's size as its reader sees it, memoized.
+#[derive(WorthProducer)]
+#[worth(producer = "dst.seen", evaluation = fresh, output = i64, reads(Doc))]
+pub struct Seen;
+
+#[derive(WorthQuery)]
+#[worth(query = "dst.docs", from = Doc, public, order_by(size))]
+pub struct Docs;
+
+/// Notifies a doc's owner: an external effect.
+#[derive(WorthAction)]
+#[worth(action = "dst.notify", writes(Doc), effect = external)]
+pub struct Notify {
+    pub doc: EntityRef<Doc>,
+}
+
+/// Books a ledger line: a pure action a schedule fires.
+#[derive(WorthAction)]
+#[worth(action = "dst.book", writes(Ledger))]
+pub struct Book {
+    pub ledger: EntityRef<Ledger>,
+}
+
+/// Release branches take no fork.
+#[derive(WorthBranch)]
+#[worth(prefix = "release/", forbid_branch_from, forbid_delete)]
+pub struct Release;
+
+worth_program! {
+    pub struct Vault;
+    name: "dst.vault",
+    version: 1,
+    entities: [Folder, Doc, Ledger],
+    relations: [FiledIn, Flagged],
+    queries: [Docs],
+    actions: [Notify, Book],
+    producers: [Weight, Seen],
+    branches: [Release],
+    authorization: BranchAuthorization::all_from(
+        RebacPolicy::new()
+            .inherit_through(FiledIn::RELATION.kind())
+            .deny_on_relation(Flagged::RELATION.kind(), Rights::of(&[Ability::Write]))
+    ),
+}
+
+pub const HOME: HomeId = HomeId::from_bytes([0xD8; 16]);
+pub const SCOPE: ScopeKey = ScopeKey::new(0);
+pub const EDITOR: &[Ability] = &[
+    Ability::Read,
+    Ability::ReadSensitive,
+    Ability::Write,
+    Ability::Merge,
+];
+
+/// The weight a doc of `size` and `cost` settles to.
+pub fn weight(size: i64, cost: i64) -> i64 {
+    size * 3 + cost
+}
+
+pub fn intent(operation: u64) -> EffectIntent {
+    let bytes = InlineBytes::try_new(b"notify".to_vec()).expect("inline bytes");
+    EffectIntent {
+        destination: 9,
+        operation,
+        payload: EffectPayload::Inline(bytes),
+    }
+}
+
+/// The program's home builder on `media`, its producer and schedules
+/// implemented.
+pub fn builder(
+    media: impl worth_query_host::Media + 'static,
+    clock: &Arc<ManualClock>,
+) -> HomeBuilder<Vault> {
+    let config = HomeConfig::new(HOME, clock.clone()).cursor_key([9; 32]);
+    Home::<Vault>::builder(media, config)
+        .produce::<Weight, Doc>(|reads, id| {
+            let doc = reads
+                .get(id)?
+                .ok_or_else(|| Unproduced::refused("the doc is gone"))?;
+            Ok(weight(doc.size, doc.cost))
+        })
+        .on_schedule::<Book>(|w, occurrence| {
+            let amount = i64::try_from(occurrence.ordinal()).unwrap_or(i64::MAX);
+            w.insert(Ledger { amount }).map(|_| ())
+        })
+}

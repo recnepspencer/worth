@@ -20,6 +20,7 @@ mod merge_preview;
 mod merging;
 mod noted;
 mod open;
+mod posture;
 mod publish;
 mod receipt;
 mod reconcile;
@@ -59,6 +60,7 @@ pub use merge_preview::MergeLanding;
 pub use merging::{MergeOptions, MergePreview};
 pub use noted::{ForkPlan, ForkProtection};
 pub use open::OpenReport;
+pub use posture::{PostureChange, PostureWatch};
 pub use receipt::{CommitOutcome, Receipt};
 pub use reconcile::{ReconciliationStatus, ReconciliationWatch};
 pub use record_edit::{no_note, RecordEdit};
@@ -102,6 +104,8 @@ pub(crate) struct Shared {
     pub(crate) checkpointing: Mutex<()>,
     /// Watchers of the fleet's reconciliation.
     pub(crate) reconciliation: reconcile::Watchers,
+    /// Watchers of the home's authority postures.
+    pub(crate) posture: posture::Watchers,
     /// Transactions begun, the nonce of the next.
     pub(crate) begun: AtomicU64,
     pub(crate) actions: RwLock<BTreeMap<u64, Action>>,

@@ -203,10 +203,14 @@ impl<P> SessionBranches<'_, P> {
     /// absent, elsewhere or unreadable.
     fn holder(&self, branch: BranchId, commit: CommitId) -> Result<BranchId, Error> {
         let principal = self.session.principal();
-        let held = match self.core().rel.view(branch, principal, Some(commit)) {
-            Ok(view) => view.allows_on_branch(Ability::Read)?,
-            Err(worth_relational::Error::UnknownCommit(_)) => false,
-            Err(other) => return Err(other.into()),
+        let held = match self.core().fenced_read(branch, principal, Some(commit)) {
+            Ok(fenced) => fenced.view.allows_on_branch(Ability::Read)?,
+            Err(Error::Relational(refused))
+                if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
+            {
+                false
+            }
+            Err(other) => return Err(other),
         };
         match held {
             true => Ok(branch),
@@ -283,8 +287,8 @@ fn review(
         .preview_landing(target, source, resolutions, principal)?;
     let preview = landing.preview;
     let (into, from) = (
-        core.rel.view(target, principal, None)?,
-        core.rel.view(source, principal, None)?,
+        core.fenced_read(target, principal, None)?.view,
+        core.fenced_read(source, principal, None)?.view,
     );
     let mut conflicts = Vec::new();
     let mut withheld = 0;

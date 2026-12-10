@@ -260,6 +260,7 @@ impl Home {
         if staged.moves_reconciliation(&base) {
             self.reconciliation_moved();
         }
+        self.posture_moved(lsn, &staged, (&base, &root));
         Ok(CommitOutcome::Committed(Receipt {
             commit: staged.commit,
             branch: staged.branch,

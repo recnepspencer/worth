@@ -1,0 +1,197 @@
+//! Every principal, membership and grant row of a root's home rows, by the
+//! lane of authority it decides: a principal's or group's own rows (its
+//! status, the groups it joined and its grants on entities and scopes), and
+//! its grants on one branch. Built from the home rows the first time a
+//! posture is asked for, then carried across every commit by the rows it
+//! changes, like the membership closure. It is a function of the home rows
+//! alone, so a replay, a checkpoint and a reopen all reach the same lanes,
+//! and no second record of authority is ever kept.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
+
+use worth_id::{BranchId, EntityId, Stamp};
+use worth_value::Timestamp;
+
+use super::authority::granted_branch;
+use crate::rows::{
+    Cell, ClusterSpec, DisclosureInput, GrantRow, RowChange, RowKey, RowSpace, Scope, SystemCluster,
+};
+use crate::Error;
+
+/// One lane of authority.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Lane {
+    /// A subject's status, memberships and grants on entities or scopes.
+    Subject(EntityId),
+    /// A subject's grants on one branch.
+    SubjectOn(EntityId, BranchId),
+}
+
+/// What an authorization row adds to a subject's reach.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Reach {
+    Nothing,
+    /// A membership: its subject belongs to this group.
+    Group(EntityId),
+    /// A delegated grant: it stands only while this parent grant does.
+    Parent(EntityId),
+}
+
+/// One authorization row as a posture reads it: the stamp naming its
+/// content, the window boundaries of a grant, and what it reaches.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct LaneRow {
+    pub(crate) stamp: Stamp,
+    /// A grant's `valid_from` and `expires_at`.
+    pub(crate) window: [Option<Timestamp>; 2],
+    pub(crate) reach: Reach,
+}
+
+/// The rows of every lane, where each row lies, and who holds each grant.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Lanes {
+    rows: BTreeMap<Lane, BTreeMap<RowKey, LaneRow>>,
+    placed: BTreeMap<RowKey, Lane>,
+    /// Grant id to the rows installing it, each with its subject.
+    holders: BTreeMap<EntityId, BTreeMap<RowKey, EntityId>>,
+}
+
+impl Lanes {
+    /// The rows of `lane`, in key order.
+    pub(crate) fn lane(&self, lane: Lane) -> impl Iterator<Item = (&RowKey, &LaneRow)> {
+        self.rows.get(&lane).into_iter().flatten()
+    }
+
+    /// The subjects holding grant `grant` on any target.
+    pub(crate) fn holders_of(&self, grant: EntityId) -> impl Iterator<Item = EntityId> + '_ {
+        self.holders
+            .get(&grant)
+            .into_iter()
+            .flatten()
+            .map(|(_, s)| *s)
+    }
+
+    /// Places the row at `key`, as `after` holds it stamped `stamp`, or
+    /// removes it when `after` is `None`.
+    fn place(&mut self, key: RowKey, after: Option<(&Cell, Stamp)>) -> Result<(), Error> {
+        if let Some(lane) = self.placed.remove(&key)
+            && let Some(rows) = self.rows.get_mut(&lane)
+        {
+            rows.remove(&key);
+            if rows.is_empty() {
+                self.rows.remove(&lane);
+            }
+        }
+        let grant = key.item();
+        if key.cluster() == SystemCluster::HomeGrants.id()
+            && let Some(rows) = self.holders.get_mut(&grant)
+        {
+            rows.remove(&key);
+            if rows.is_empty() {
+                self.holders.remove(&grant);
+            }
+        }
+        let Some((cell, stamp)) = after else {
+            return Ok(());
+        };
+        let (lane, row) = classify(&key, cell, stamp)?;
+        if let (Lane::Subject(subject) | Lane::SubjectOn(subject, _), true) =
+            (lane, key.cluster() == SystemCluster::HomeGrants.id())
+        {
+            self.holders
+                .entry(key.item())
+                .or_default()
+                .insert(key, subject);
+        }
+        self.rows.entry(lane).or_default().insert(key, row);
+        self.placed.insert(key, lane);
+        Ok(())
+    }
+}
+
+/// The lane the row at `key` holding `cell` decides, and the row as a
+/// posture reads it.
+fn classify(key: &RowKey, cell: &Cell, stamp: Stamp) -> Result<(Lane, LaneRow), Error> {
+    let row = |reach, window| LaneRow {
+        stamp,
+        window,
+        reach,
+    };
+    if key.cluster() == SystemCluster::HomeGrants.id() {
+        let grant = GrantRow::decode(cell)?;
+        let lane = match granted_branch(key) {
+            Some(branch) => Lane::SubjectOn(grant.subject, branch),
+            None => Lane::Subject(grant.subject),
+        };
+        let reach = grant.parent.map_or(Reach::Nothing, Reach::Parent);
+        return Ok((lane, row(reach, [grant.valid_from, grant.expires_at])));
+    }
+    let reach = match key.cluster() == SystemCluster::Memberships.id() {
+        true => Reach::Group(key.item()),
+        false => Reach::Nothing,
+    };
+    Ok((Lane::Subject(key.entity()), row(reach, [None, None])))
+}
+
+/// Whether the row at `key` lies in a lane: a home row authorization reads
+/// that names a subject. Branch protection is read whole by the posture.
+fn in_a_lane(key: &RowKey) -> bool {
+    key.scope() == Scope::Home
+        && ClusterSpec::of(key).is_ok_and(|spec| spec.disclosure == DisclosureInput::Decides)
+        && key.cluster() != SystemCluster::BranchProtections.id()
+}
+
+/// The clusters whose rows lie in lanes, in id order.
+fn laned_clusters() -> impl Iterator<Item = SystemCluster> {
+    SystemCluster::ALL.iter().copied().filter(|cluster| {
+        let range = RowKey::cluster_range(cluster.spec().tier.scope(), cluster.id());
+        in_a_lane(range.start())
+    })
+}
+
+/// A root's lanes: built from its home rows on first use.
+#[derive(Clone, Default)]
+pub(crate) struct AuthorityLanes(Arc<OnceLock<Lanes>>);
+
+impl AuthorityLanes {
+    /// The lanes of `home`'s rows, which these lanes were carried to.
+    pub(crate) fn of(&self, home: &RowSpace) -> Result<&Lanes, Error> {
+        if let Some(built) = self.0.get() {
+            return Ok(built);
+        }
+        let mut lanes = Lanes::default();
+        let mut failed = None;
+        for cluster in laned_clusters() {
+            let range = RowKey::cluster_range(Scope::Home, cluster.id());
+            home.scan(&range, |key, row| {
+                if failed.is_none() {
+                    failed = lanes.place(*key, Some((row.cell(), row.stamp()))).err();
+                }
+            })?;
+        }
+        if let Some(error) = failed {
+            return Err(error);
+        }
+        Ok(self.0.get_or_init(|| lanes))
+    }
+
+    /// The lanes after home row `changes`, written at `stamp`: each laned
+    /// row they write or remove placed again if the lanes were built, else
+    /// still unbuilt.
+    pub(crate) fn advanced(&self, changes: &[RowChange], stamp: Stamp) -> Result<Self, Error> {
+        let mut laned = changes.iter().filter(|change| in_a_lane(&change.key));
+        let Some(first) = laned.next() else {
+            return Ok(self.clone());
+        };
+        let Some(built) = self.0.get() else {
+            return Ok(Self::default());
+        };
+        let mut next = built.clone();
+        for change in std::iter::once(first).chain(laned) {
+            let after = change.after.as_ref().map(|cell| (cell, stamp));
+            next.place(change.key, after)?;
+        }
+        Ok(Self(Arc::new(OnceLock::from(next))))
+    }
+}

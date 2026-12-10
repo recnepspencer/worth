@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    reveal_intent, Ability, BranchId, CommitId, Disclosure, Error, ExecutionBudget, Fence,
-    FrontDoorOp, Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, PrincipalPolicy, ReadAccess,
-    Resolutions, Rights, RunKey, Session, WatchDelivery, WatchPolicy, MAIN,
+    reveal_intent, Ability, BranchId, CommitId, Disclosure, EffectPosture, Error, ExecutionBudget,
+    Fence, FrontDoorOp, Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, PrincipalPolicy,
+    ReadAccess, Resolutions, Rights, RunKey, Session, WatchDelivery, WatchPolicy, MAIN,
 };
 
 use super::fixture::{
@@ -208,6 +208,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         FrontDoorOp::RetireKeyedRuns => {
             outcome(home.storage().retire_keyed_runs(Duration::from_secs(60)))
         }
+        FrontDoorOp::Reconcile => outcome(home.reconcile_branch(MAIN)),
     }
 }
 
@@ -298,4 +299,27 @@ fn the_security_court_previews_the_feature_merge_through_the_real_diff() {
             "deleted: {deleted}: the nut lands"
         );
     }
+}
+
+#[test]
+fn the_trusted_fleet_surface_reports_reconciliation_and_holds_effects_back() {
+    let world = world(false);
+    let status = world.home.reconciliation_status().unwrap();
+    assert!(
+        status.all_reconciled && status.pending.is_empty(),
+        "{status:?}"
+    );
+    assert!(status.reconciled.contains(&MAIN) && status.reconciled.contains(&world.feature));
+    let watch = world.home.watch_reconciliation().unwrap();
+    let receipt = world.home.reconcile_branch(MAIN).unwrap();
+    assert_eq!(
+        receipt.commit(),
+        None,
+        "a reconciled branch publishes nothing"
+    );
+    assert_eq!(watch.poll().unwrap(), (Vec::new(), 0));
+    let effects = world.home.effects();
+    assert_eq!(effects.effect_posture().unwrap(), EffectPosture::Live);
+    effects.set_effect_posture(EffectPosture::Inert).unwrap();
+    assert_eq!(effects.effect_posture().unwrap(), EffectPosture::Inert);
 }

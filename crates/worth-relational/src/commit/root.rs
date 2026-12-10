@@ -10,7 +10,7 @@ use worth_store::RootPin;
 
 use worth_authz::BranchProtection;
 
-use crate::constraints::{stored_protection, MembershipClosure};
+use crate::constraints::{stored_protection, AuthorityLanes, MembershipClosure};
 use crate::derived::DerivedHeads;
 use crate::git::{
     commit_id, BranchRef, CommitGraph, CommitKind, CommitNode, DurabilityPolicy, Sharing, Snapshot,
@@ -30,6 +30,8 @@ pub(crate) struct DbRoot {
     pub(crate) home_rows: RowSpace,
     /// Group membership closed transitively over `home_rows`.
     pub(crate) membership: MembershipClosure,
+    /// The authorization rows of `home_rows`, by the lane they decide.
+    pub(crate) authority: AuthorityLanes,
     pub(crate) branches: BTreeMap<BranchId, BranchRef>,
     pub(crate) graph: CommitGraph,
     pub(crate) incarnation: HomeIncarnation,
@@ -66,6 +68,7 @@ impl DbRoot {
                 derived: None,
             },
             reconciled: InvariantSetDigest::VACUOUS,
+            relation_epoch: root,
         })?;
         let main = BranchRef {
             id: MAIN,
@@ -86,6 +89,7 @@ impl DbRoot {
             home,
             home_rows: RowSpace::new(pages),
             membership: MembershipClosure::default(),
+            authority: AuthorityLanes::default(),
             branches: BTreeMap::from([(MAIN, main)]),
             graph,
             incarnation: HomeIncarnation::new(0),

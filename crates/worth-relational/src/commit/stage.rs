@@ -15,7 +15,7 @@ use super::root::{DbRoot, MAIN};
 use super::splice::{Node, Staged, StagedNode, Step};
 use crate::git::{commit_id, transition, BranchRef, Movement, Snapshot};
 use crate::pages::Spilled;
-use crate::rows::{RowChange, RowSpace, AUTHORED};
+use crate::rows::{ClusterSpec, DisclosureInput, RowChange, RowSpace, SystemCluster, AUTHORED};
 use crate::schema::Schema;
 use crate::Error;
 use worth_value::encode_column;
@@ -245,6 +245,7 @@ fn stage_commit(
             writes: Spilled::new(commit.writes.clone()),
             snapshot,
             reconciled: commit.reconciled,
+            relation_epoch: relation_epoch(&changes, id, head.relation_epoch),
         }))));
     let movement = match commit.advance {
         Advance::UserCommit => Movement::UserCommit { head: id, clock },
@@ -268,6 +269,25 @@ fn stage_commit(
     staged.commit = Some(id);
     staged.branch = Some(commit.branch);
     Ok(())
+}
+
+/// The relation epoch of commit `id`, whose rows differ from its mainline
+/// parent's by `changes`: itself when it moves a row authorization reads
+/// from the branch, else its parent's `epoch`. A placement written for an
+/// entity that had none decides nothing an existing row inherits, so it
+/// moves no epoch; moving or removing one does.
+fn relation_epoch(changes: &[RowChange], id: CommitId, epoch: CommitId) -> CommitId {
+    let moves = |change: &RowChange| {
+        let decides = ClusterSpec::of(&change.key)
+            .is_ok_and(|spec| spec.disclosure == DisclosureInput::DecidesOnBranch);
+        let placed_anew =
+            change.before.is_none() && change.key.cluster() == SystemCluster::Directory.id();
+        decides && !placed_anew
+    };
+    match changes.iter().any(moves) {
+        true => id,
+        false => epoch,
+    }
 }
 
 /// The branch rows that differ between two heads, found from the writes of

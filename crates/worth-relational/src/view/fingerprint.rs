@@ -42,7 +42,8 @@ fn authority_ranges() -> Vec<RangeInclusive<RowKey>> {
         let spec = cluster.spec();
         match spec.disclosure {
             DisclosureInput::Decides => {}
-            DisclosureInput::Inert => continue,
+            // Branch rows are named by the head and selected commit ids.
+            DisclosureInput::DecidesOnBranch | DisclosureInput::Inert => continue,
         }
         let (scope, id) = (spec.tier.scope(), cluster.id());
         let range = RowKey::cluster_range(scope, id);

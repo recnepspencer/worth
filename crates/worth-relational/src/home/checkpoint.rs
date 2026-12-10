@@ -19,7 +19,7 @@ use worth_value::{
 
 use super::Home;
 use crate::commit::{resplice, sharing_fields, sharing_of, DbRoot};
-use crate::constraints::MembershipClosure;
+use crate::constraints::{AuthorityLanes, MembershipClosure};
 use crate::derived::{put_heads, repointed, take_heads, DerivedHeads, HeadWire};
 use crate::git::{BranchRef, CommitGraph, DurabilityPolicy};
 use crate::lifecycle::{admit, CheckpointOp};
@@ -207,6 +207,7 @@ pub(crate) fn load(
         home,
         home_rows: opened.home_rows,
         membership: MembershipClosure::default(),
+        authority: AuthorityLanes::default(),
         branches: opened
             .manifest
             .branches

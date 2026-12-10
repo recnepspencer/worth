@@ -60,14 +60,18 @@ fn log(
         records: Vec::new(),
         next: None,
     };
-    let head = core.rel.view(branch, principal, None)?;
+    let head = core.fenced_read(branch, principal, None)?.view;
     if !head.allows_on_branch(Ability::Read)? {
         return Ok(empty);
     }
-    let parent_of = |commit: CommitId| match core.rel.view(branch, principal, Some(commit)) {
-        Ok(view) => Ok(view.commit_facts().parents.first().copied()),
-        Err(worth_relational::Error::UnknownCommit(_)) => Ok(None),
-        Err(other) => Err(Error::from(other)),
+    let parent_of = |commit: CommitId| match core.fenced_read(branch, principal, Some(commit)) {
+        Ok(fenced) => Ok(fenced.view.commit_facts().parents.first().copied()),
+        Err(Error::Relational(refused))
+            if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
+        {
+            Ok(None)
+        }
+        Err(other) => Err(other),
     };
     let mut cursor = match after {
         None => Some(head.commit()),

@@ -15,6 +15,7 @@ use worth_value::{Timestamp, Value};
 
 use super::{key_entities, CommitOutcome, Home, Receipt};
 use crate::commit::{expectation_digest, Expectation, RootDelta, Tx};
+use crate::kernel::{admit_key, raised, retires, KeyAdmission, UNBOUNDED};
 use crate::lifecycle::{admit, KeyedRunOp, RetireKeyedRunsOp};
 use crate::rows::{
     KeyedReceiptRow, LoggedWrite, RetentionRow, RowKey, Scope, SystemCluster, PRESENCE,
@@ -43,6 +44,10 @@ pub struct KeyedRun {
 }
 
 impl KeyedRun {
+    /// The issue instant of a key that is never retired: it lies past
+    /// every retention watermark.
+    pub const NEVER_RETIRED: Timestamp = Timestamp::from_unix_micros(UNBOUNDED);
+
     pub fn new(
         branch: BranchId,
         principal: EntityId,
@@ -201,7 +206,7 @@ fn watermark_of(fields: Option<&[Value]>) -> Option<Timestamp> {
 /// is never retired, so it keeps answering its key as a conflict.
 fn issued_before(fields: &[Value], mark: Timestamp) -> bool {
     match KeyedReceiptRow::decode(fields) {
-        Ok(KeyedReceiptRow { issued, .. }) => issued < mark,
+        Ok(KeyedReceiptRow { issued, .. }) => retires(issued.unix_micros(), mark.unix_micros()),
         Err(_) => false,
     }
 }
@@ -242,7 +247,11 @@ impl Home {
         for _ in 0..ATTEMPTS {
             let mut tx = self.begin_tx(&pass, run.branch, Some(run.principal))?;
             let digest = bound(&run)?;
-            if let Some(fields) = tx.home.get(&key)? {
+            let found = tx.home.get(&key)?;
+            let watermark = tx.home.get(&watermark_key())?;
+            let mark = watermark_of(watermark.as_deref()).map(Timestamp::unix_micros);
+            let admission = admit_key(found.is_some(), run.issued.unix_micros(), mark);
+            if let (KeyAdmission::Answer, Some(fields)) = (admission, found) {
                 let stamp = tx.home.base().get(&key)?.map(|row| row.stamp());
                 return Ok(match (KeyedReceiptRow::decode(&fields), stamp) {
                     (
@@ -261,8 +270,7 @@ impl Home {
                     _ => KeyedOutcome::Conflict,
                 });
             }
-            let watermark = tx.home.get(&watermark_key())?;
-            if watermark_of(watermark.as_deref()).is_some_and(|mark| run.issued < mark) {
+            if admission == KeyAdmission::Unknown {
                 return Ok(KeyedOutcome::IdempotencyUnknown);
             }
             tx.expectations.extend(run.expectations.iter().cloned());
@@ -310,7 +318,10 @@ impl Home {
                     .as_ref()
                     .map(|row| row.cell().as_ref()),
             );
-            let mark = mark.map_or(before, |mark| mark.max(before));
+            let mark = Timestamp::from_unix_micros(raised(
+                mark.map(Timestamp::unix_micros),
+                before.unix_micros(),
+            ));
             let mut writes = vec![LoggedWrite::authored(
                 watermark_key(),
                 Some(RetentionRow { watermark: mark }.cell()),

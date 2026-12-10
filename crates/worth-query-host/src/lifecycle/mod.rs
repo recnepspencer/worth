@@ -54,6 +54,9 @@ pub enum FrontDoorOp {
     Schedules,
     /// `HomeStorage::retire_keyed_runs`.
     RetireKeyedRuns,
+    /// `Home::reconciliation_status`, `Home::watch_reconciliation` and
+    /// `Home::reconcile_branch`: the fleet against the program's row rules.
+    Reconcile,
 }
 
 /// What an operation may return to its principal.
@@ -117,6 +120,7 @@ impl FrontDoorOp {
         Self::Effects,
         Self::Schedules,
         Self::RetireKeyedRuns,
+        Self::Reconcile,
     ];
 
     /// The lifecycle row of this operation.
@@ -129,7 +133,7 @@ impl FrontDoorOp {
             Self::Read | Self::Subscribe | Self::CommitInfo | Self::Compute | Self::Blobs
             | Self::CommitLog | Self::WatchQuery | Self::Aggregate => spec(Fence::HolderEntry, Actor, Filtered),
             Self::PreviewMerge => spec(Fence::Publication, Capability, Filtered),
-            Self::Effects | Self::Schedules | Self::RetireKeyedRuns => spec(Fence::Publication, PrincipalPolicy::Trusted, Trusted),
+            Self::Effects | Self::Schedules | Self::RetireKeyedRuns | Self::Reconcile => spec(Fence::Publication, PrincipalPolicy::Trusted, Trusted),
             Self::Batch | Self::KeyedRun | Self::HomeRows | Self::History => spec(Fence::Publication, Actor, Filtered),
             Self::Transition | Self::Branches | Self::Gesture => spec(Fence::Publication, Capability, Filtered),
             Self::Governance => spec(Fence::Publication, PrincipalPolicy::Trusted, Trusted),
