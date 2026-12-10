@@ -3,9 +3,11 @@
 //! decided by the home's authority rows (principals, memberships, grants
 //! and branch protection), by which grant windows have opened or lapsed,
 //! and, for a policy that inherits or withholds through relations, by
-//! those relation edges; branch data decides it only there, so a cache
-//! that reads across commits folds the commit in through
-//! [`Core::cache_posture`](super::Core::cache_posture).
+//! those relation edges; branch data decides it only there, so a reader
+//! fenced by the head's rights folds the current head in through
+//! [`Core::live_posture`](super::Core::live_posture), and a cache that
+//! reads at one commit folds that commit in through
+//! [`Core::bound_to`](super::Core::bound_to).
 //!
 //! Every authority write the front door makes passes through
 //! [`PostureLedger::change`], which advances the epoch of exactly the
@@ -40,8 +42,11 @@ use crate::Error;
 /// data either reads. Data commits never move it, nor does authority
 /// about other principals; a grant, revocation, membership, status or
 /// protection change that reaches this principal on this branch, or one
-/// of its grant windows opening or lapsing, always does. Caches keyed by
-/// it never leak across audiences or across a revocation.
+/// of its grant windows opening or lapsing, always does. Under a policy
+/// that inherits or withholds through relation edges, the posture a
+/// snapshot answers is also bound to the branch's current head, so a
+/// head move (which may move an edge) rotates it. Caches keyed by it
+/// never leak across audiences or across a revocation.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct DisclosureFingerprint([u8; 32]);
 

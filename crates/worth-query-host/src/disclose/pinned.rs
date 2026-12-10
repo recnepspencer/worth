@@ -64,12 +64,6 @@ impl Pinned {
         self.commit
     }
 
-    /// The principal's authority posture on the snapshot's branch now,
-    /// apart from any data.
-    pub(crate) fn authority(&self) -> Result<DisclosureFingerprint, Error> {
-        self.core.posture(self.principal, self.branch)
-    }
-
     /// The posture the pinned commit is disclosed under now: the
     /// authority, bound to the branch's current head when the policy reads
     /// relation edges, since the head's edges fence the pinned commit. A

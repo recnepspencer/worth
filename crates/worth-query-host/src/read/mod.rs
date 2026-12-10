@@ -94,14 +94,16 @@ impl<P> PinnedSnapshot<P> {
     }
 
     /// The principal's disclosure posture on this snapshot's branch now:
-    /// only the authority deciding what it may see, never the data it
-    /// reads. Unrelated commits leave it byte-identical; a grant, a
-    /// revocation or a window opening or lapsing moves it at once. Two
-    /// principals with the same authority share it only when they are the
-    /// same principal on the same branch. Caches keyed by it (with what
-    /// they read) never leak across audiences or across a revocation.
+    /// what decides what it may see, never the data it reads. Unrelated
+    /// commits leave it byte-identical; a grant, a revocation or a window
+    /// opening or lapsing moves it at once. Under a policy that inherits
+    /// or withholds through relation edges, the edges decide too, so it is
+    /// bound to the branch's current head and every head move rotates it.
+    /// Two principals with the same authority share it only when they are
+    /// the same principal on the same branch. Caches keyed by it (with
+    /// what they read) never leak across audiences or across a revocation.
     pub fn disclosure_fingerprint(&self) -> Result<DisclosureFingerprint, Error> {
-        self.pinned.authority()
+        self.pinned.posture()
     }
 
     /// How many stored rows reads through this snapshot projected so far.

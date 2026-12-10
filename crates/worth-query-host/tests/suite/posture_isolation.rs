@@ -283,7 +283,13 @@ fn a_snapshot_pinned_before_the_move_is_fenced_by_the_edges_now() {
     let (editor, reader, (first, second, doc)) = drive();
     let pinned = reader.pin().unwrap();
     assert!(pinned.exists(doc).unwrap());
+    let before = pinned.disclosure_fingerprint().unwrap();
     refile(&editor, doc, (first, second));
+    assert_ne!(
+        pinned.disclosure_fingerprint().unwrap(),
+        before,
+        "the edges decide what the reader sees: the fingerprint rotates"
+    );
     assert!(
         !pinned.exists(doc).unwrap(),
         "the pinned commit is disclosed by the head's edges, which moved"
