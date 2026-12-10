@@ -40,6 +40,13 @@ proptest! {
     }
 
     #[test]
+    fn derived_table_ids_avoid_zero_and_the_reserved_top_ids(name: String) {
+        let table = TableId::derive(&name);
+        prop_assert!(table > TableId::new(0) && table <= TableId::MAX_DERIVED);
+        prop_assert_eq!(TableId::MAX_DERIVED, TableId::new(u32::MAX - 4));
+    }
+
+    #[test]
     fn derived_slots_keep_the_top_bit_clear(key: Vec<u8>) {
         for domain in Domain::ALL {
             prop_assert_eq!(domain.slot(&key) >> 63, 0);
@@ -213,7 +220,10 @@ fn domain_labels_are_distinct_versioned_and_separate_digests() {
 fn table_and_slot_derivations_read_the_digest_little_endian() {
     let table = sha256(&[b"worth.table.v1\0", &5u64.to_le_bytes(), b"order"]);
     let word = u32::from_le_bytes([table[0], table[1], table[2], table[3]]);
-    assert_eq!(TableId::derive("order"), TableId::new(word.max(1)));
+    assert_eq!(
+        TableId::derive("order"),
+        TableId::new(word % (u32::MAX - 4) + 1)
+    );
     assert_ne!(TableId::derive("order"), TableId::derive("orders"));
     let slot = sha256(&[b"worth.principal.v1\0", &5u64.to_le_bytes(), b"alice"]);
     let word = u64::from_le_bytes(slot[..8].try_into().unwrap());

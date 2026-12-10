@@ -145,3 +145,39 @@ fn associated_data_separates_suites() {
     assert_ne!(xchacha, aes);
     assert_eq!(xchacha.len(), aes.len());
 }
+
+/// `bytes` relabelled as `suite`, its nonce cut or zero-padded to that
+/// suite's width, so the forgery decodes and only opening can refuse it.
+fn relabel(bytes: &[u8], scope: &KmsScope, suite: CipherSuite) -> Vec<u8> {
+    let at = suite_offset(scope);
+    let wrapped = u32::from_le_bytes(bytes[at + 1..at + 5].try_into().unwrap()) as usize;
+    let nonce_at = at + 5 + wrapped;
+    let width = u32::from_le_bytes(bytes[nonce_at..nonce_at + 4].try_into().unwrap()) as usize;
+    let mut nonce = bytes[nonce_at + 4..nonce_at + 4 + width].to_vec();
+    nonce.resize(suite.nonce_len(), 0);
+    let mut forged = bytes[..nonce_at].to_vec();
+    forged[at] = suite.tag();
+    forged.extend_from_slice(&(nonce.len() as u32).to_le_bytes());
+    forged.extend_from_slice(&nonce);
+    forged.extend_from_slice(&bytes[nonce_at + 4 + width..]);
+    forged
+}
+
+#[test]
+fn an_envelope_relabelled_as_the_other_suite_decodes_but_never_opens() {
+    let scope = scope();
+    for (sealed_with, forged_as) in [
+        (CipherSuite::XChaCha20Poly1305, CipherSuite::Aes256Gcm),
+        (CipherSuite::Aes256Gcm, CipherSuite::XChaCha20Poly1305),
+    ] {
+        let provider = LocalKmsProvider::from_master_key(MASTER).with_payload_suite(sealed_with);
+        let bytes = encode_column(&seal(&provider, &scope, "4111-1111")).unwrap();
+        let forged: SecretEnvelope =
+            decode_column(&relabel(bytes.as_bytes(), &scope, forged_as)).unwrap();
+        assert_eq!(forged.suite(), forged_as);
+        assert_eq!(
+            reveal(&provider, &forged, binding(&scope, 7)),
+            Err(Error::SecretTampered)
+        );
+    }
+}

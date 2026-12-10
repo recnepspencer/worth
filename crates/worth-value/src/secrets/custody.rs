@@ -197,7 +197,13 @@ fn open(
     let mut payload = Zeroizing::new(ciphertext.to_vec());
     let suite = envelope.suite();
     let associated = binding.associated_data(suite, summary.key_version());
-    suite.open(&key, envelope.nonce(), &associated, &mut payload, tag)?;
+    suite.open(
+        key.expose(),
+        envelope.nonce(),
+        &associated,
+        &mut payload,
+        tag,
+    )?;
     let (salt, plaintext) = payload
         .split_first_chunk::<32>()
         .ok_or(Error::SecretTampered)?;
@@ -219,7 +225,7 @@ fn encrypt(
     let associated = binding.associated_data(sealing.suite, sealing.version);
     let tag = sealing
         .suite
-        .seal(&sealing.key, &nonce, &associated, payload)?;
+        .seal(sealing.key.expose(), &nonce, &associated, payload)?;
     let summary = SecretEnvelope::summary_parts(digest, sealing.version, binding.scope.clone());
     let sealed = Sealed {
         suite: sealing.suite,

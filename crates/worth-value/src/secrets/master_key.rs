@@ -84,6 +84,7 @@ impl MasterKey {
             Kind::SealOnly(public) => public,
         };
         let (ciphertext, shared) = public.encapsulate_deterministic(entropy.into());
+        let shared = Zeroizing::new(shared);
         let kek = key_encryption_key(&shared);
         let sealed = seal(&kek, &[0; NONCE], &wrap_data(HYBRID, scope, version), key)?;
         Ok([ciphertext.as_slice(), &sealed].concat())
@@ -106,7 +107,7 @@ impl MasterKey {
                 let (ciphertext, sealed) = wrapped
                     .split_first_chunk::<KEM_CIPHERTEXT>()
                     .ok_or(Error::SecretTampered)?;
-                let shared = pair.decapsulate(&Ciphertext::from(*ciphertext));
+                let shared = Zeroizing::new(pair.decapsulate(&Ciphertext::from(*ciphertext)));
                 let kek = key_encryption_key(&shared);
                 open(
                     &kek,

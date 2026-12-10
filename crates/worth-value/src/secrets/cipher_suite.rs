@@ -4,7 +4,6 @@ use aes_gcm::Aes256Gcm;
 use chacha20poly1305::aead::{AeadInPlace, KeyInit};
 use chacha20poly1305::{Tag, XChaCha20Poly1305};
 
-use super::DataKey;
 use crate::{Error, InlineBytes};
 
 /// The width of every suite's authentication tag.
@@ -55,7 +54,7 @@ impl CipherSuite {
     /// Encrypts `buffer` in place under `key`, returning the tag.
     pub(super) fn seal(
         self,
-        key: &DataKey,
+        key: &[u8; 32],
         nonce: &[u8],
         associated: &[u8],
         buffer: &mut [u8],
@@ -65,9 +64,9 @@ impl CipherSuite {
             maximum: InlineBytes::MAXIMUM_LENGTH,
         };
         let tag = match self {
-            Self::XChaCha20Poly1305 => XChaCha20Poly1305::new(key.expose().into())
+            Self::XChaCha20Poly1305 => XChaCha20Poly1305::new(key.into())
                 .encrypt_in_place_detached(fixed::<24>(nonce)?.into(), associated, buffer),
-            Self::Aes256Gcm => Aes256Gcm::new(key.expose().into()).encrypt_in_place_detached(
+            Self::Aes256Gcm => Aes256Gcm::new(key.into()).encrypt_in_place_detached(
                 fixed::<12>(nonce)?.into(),
                 associated,
                 buffer,
@@ -80,7 +79,7 @@ impl CipherSuite {
     /// Decrypts `buffer` in place under `key` if `tag` authenticates it.
     pub(super) fn open(
         self,
-        key: &DataKey,
+        key: &[u8; 32],
         nonce: &[u8],
         associated: &[u8],
         buffer: &mut [u8],
@@ -88,9 +87,9 @@ impl CipherSuite {
     ) -> Result<(), Error> {
         let tag = Tag::from(*tag);
         match self {
-            Self::XChaCha20Poly1305 => XChaCha20Poly1305::new(key.expose().into())
+            Self::XChaCha20Poly1305 => XChaCha20Poly1305::new(key.into())
                 .decrypt_in_place_detached(fixed::<24>(nonce)?.into(), associated, buffer, &tag),
-            Self::Aes256Gcm => Aes256Gcm::new(key.expose().into()).decrypt_in_place_detached(
+            Self::Aes256Gcm => Aes256Gcm::new(key.into()).decrypt_in_place_detached(
                 fixed::<12>(nonce)?.into(),
                 associated,
                 buffer,
