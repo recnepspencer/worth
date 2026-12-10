@@ -5,19 +5,25 @@
 
 use std::sync::{Arc, OnceLock};
 
-use worth_authz::{Ability, GrantTarget};
-use worth_id::{BranchId, EntityId};
+use worth_authz::{Ability, Grant, GrantTarget, Hop, PathRule, RebacPolicy, RelationKind, Rights};
+use worth_id::{BranchId, EntityId, TableId};
 use worth_relational::{
-    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, Error, GateDecl, GateReadiness, Home,
-    ManualField, MergeLanding, MergeReadiness, Resolutions, Tx, MAIN,
+    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, ConflictKind, Error, GateDecl, GateReadiness,
+    Home, ManualField, MergeLanding, MergeReadiness, NameSpec, NamingScheme, RelationDecl,
+    Resolutions, Schema, Tx, UniqueDecl, MAIN,
 };
 use worth_value::Value;
 
-use super::fixture::{principal, SCOPE};
+use super::fixture::{principal, NODE, SCOPE};
 use super::governed::{
-    as_principal, distinct, fork, govern, grant, home, item, item_in, no_bad_in_scope, no_bad_row,
-    schema, ALICE, HIDDEN, NAME, NO_BAD, POLICY, PRICE, REVIEW,
+    as_principal, builder, distinct, fork, govern, grant, home, item, item_in, no_bad_in_scope,
+    no_bad_row, schema, ALICE, HIDDEN, NAME, NO_BAD, POLICY, PRICE, REVIEW,
 };
+
+/// The naming scheme of the suite's persistent names.
+const NAMES: u32 = 1;
+/// Node -> node: flags a row, withholding it from every reader it flags.
+const FLAGS: u32 = 9;
 
 const FEATURE: BranchId = BranchId::new(1);
 
@@ -28,6 +34,14 @@ enum Secret {
     Repriced(i64),
     /// Renamed on both sides, differently: a row conflict.
     Conflicted,
+    /// The label Alice reads moved into the hidden partition, repriced.
+    MovedAway(i64),
+    /// A hidden row created and deleted again, in two commits.
+    Transient,
+    /// Renamed on the source alone: its unique claim moves.
+    Renamed,
+    /// Given a persistent name: a lineage row keyed by no entity.
+    Named,
 }
 
 /// Whether `MAIN` moves on after the fork, so the merge is three-way.
@@ -50,7 +64,13 @@ fn cut() -> ManualField {
 /// secret as `secret` says. Alice merges into `MAIN` and reads the
 /// suite's partition, never `HIDDEN`.
 fn world(policy: BranchPolicyDecl, secret: Secret, main: Main) -> (Home, EntityId) {
-    let home = home(schema(policy, Some(cut())));
+    world_on(schema(policy, Some(cut())), secret, (main, true))
+}
+
+/// [`world`] under `schema`, `FEATURE` renaming the label Alice reads
+/// only when `renamed`.
+fn world_on(schema: Schema, secret: Secret, (main, renamed): (Main, bool)) -> (Home, EntityId) {
+    let home = home(schema);
     let merger = [Ability::Enter, Ability::Commit, Ability::Merge];
     grant(&home, ALICE, &merger, GrantTarget::Branch(MAIN));
     grant(
@@ -67,15 +87,32 @@ fn world(policy: BranchPolicyDecl, secret: Secret, main: Main) -> (Home, EntityI
         })
         .unwrap();
     assert_eq!(fork(&home), FEATURE);
-    home.act(FEATURE, |tx| {
-        rename(tx, shown, "fine")?;
-        match secret {
-            Secret::Untouched => Ok(()),
-            Secret::Repriced(price) => tx.put(hidden, PRICE, vec![Value::Int(price)]),
-            Secret::Conflicted => rename(tx, hidden, "theirs"),
-        }
-    })
-    .unwrap();
+    let transient = home
+        .act(FEATURE, |tx| {
+            if renamed {
+                rename(tx, shown, "fine")?;
+            }
+            match secret {
+                Secret::Untouched => {}
+                Secret::Repriced(price) => tx.put(hidden, PRICE, vec![Value::Int(price)])?,
+                Secret::Conflicted => rename(tx, hidden, "theirs")?,
+                Secret::MovedAway(price) => {
+                    tx.delete(shown)?;
+                    tx.insert(shown, 0, HIDDEN)?;
+                    rename(tx, shown, "good")?;
+                    tx.put(shown, PRICE, vec![Value::Int(price)])?;
+                }
+                Secret::Transient => return Ok(Some(item_in(tx, HIDDEN, "fleeting", 3)?)),
+                Secret::Renamed => rename(tx, hidden, "classified")?,
+                Secret::Named => drop(tx.name_entity(hidden, &NameSpec::new(NAMES, b"secret"))?),
+            }
+            Ok(None)
+        })
+        .unwrap()
+        .0;
+    if let Some(fleeting) = transient {
+        home.act(FEATURE, |tx| tx.delete(fleeting)).unwrap();
+    }
     home.act(MAIN, |tx| {
         if main == Main::Moved {
             item(tx, "main", 1)?;
@@ -175,4 +212,101 @@ fn a_row_gate_over_a_row_the_source_moves_out_of_sight_is_unknown_alike() {
     let unknown = vec![(NO_BAD, GateReadiness::Unknown)];
     assert_eq!(verdict("bad"), unknown);
     assert_eq!(verdict("fine"), unknown);
+}
+
+/// The suite's schema under `policy` and `rebac`, labels unique within
+/// their partition and nodes nameable and flaggable.
+fn extended(policy: BranchPolicyDecl, rebac: RebacPolicy) -> Schema {
+    builder(policy, Some(cut()), &[])
+        .unique(UniqueDecl::new(NAME, 0))
+        .naming(NamingScheme::new(NAMES))
+        .relation(RelationDecl::new(FLAGS, NODE, NODE))
+        .policy(rebac)
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn hidden_rows_the_source_drops_names_or_claims_never_reach_a_review() {
+    // Every merge landing anything Alice sees needs an approval, and every
+    // manual field a merge commit: neither may turn on a hidden row.
+    let always = ApprovalDecl::new(REVIEW, ApprovalTouch::Always, distinct(1));
+    let review = |secret| {
+        let policy = BranchPolicyDecl::new(POLICY).approval(always);
+        let schema = extended(policy, RebacPolicy::new());
+        reviewed(&world_on(schema, secret, (Main::Still, false)).0)
+    };
+    let baseline = review(Secret::Repriced(15));
+    assert_eq!(baseline.2.approvals, vec![]);
+    assert!(baseline.0.contains("fast-forward true"), "{}", baseline.0);
+    for secret in [Secret::Transient, Secret::Renamed, Secret::Named] {
+        assert_eq!(review(secret), baseline);
+    }
+}
+
+#[test]
+fn a_row_moved_out_of_sight_escalates_its_manual_field_alike_cut_or_raised() {
+    let review = |price| {
+        let policy = BranchPolicyDecl::new(POLICY);
+        reviewed(&world(policy, Secret::MovedAway(price), Main::Moved).0)
+    };
+    let (cut, raised) = (review(5), review(15));
+    assert_eq!(cut, raised);
+    let manual = format!("{:?}", ConflictKind::Manual);
+    assert_eq!(cut.0.matches(&manual).count(), 1, "{}", cut.0);
+    assert_eq!(cut.1, None, "the escalation blocks the landing");
+}
+
+#[test]
+fn a_row_gate_over_a_row_the_source_flags_out_of_sight_is_unknown_alike() {
+    // A row flagging its reader is withheld from that reader.
+    let flagged =
+        PathRule::deny(Rights::of(&[Ability::Read])).hop(Hop::out(RelationKind::new(FLAGS)));
+    let verdict = |name: &str| {
+        let watched = Arc::new(OnceLock::new());
+        let policy = BranchPolicyDecl::new(POLICY).gate(no_bad_row(watched.clone()));
+        let rebac = RebacPolicy::new().path(flagged.clone());
+        let (home, shown) = world_on(
+            extended(policy, rebac),
+            Secret::Untouched,
+            (Main::Moved, false),
+        );
+        watched.set(shown).unwrap();
+        // The reader is a node the source holds, flagged by the label.
+        let reader = home
+            .act(FEATURE, |tx| {
+                let reader = tx.create(NODE, 0, SCOPE)?;
+                rename(tx, shown, name)?;
+                tx.relate(FLAGS, shown, reader)?;
+                Ok(reader)
+            })
+            .unwrap()
+            .0;
+        admit(&home, reader);
+        let resolutions = Resolutions::new();
+        let review = home.review_merge((MAIN, FEATURE), &resolutions, reader.into());
+        review.unwrap().1.gates
+    };
+    let unknown = vec![(NO_BAD, GateReadiness::Unknown)];
+    assert_eq!(verdict("bad"), unknown);
+    assert_eq!(verdict("fine"), unknown);
+}
+
+/// Lets the node `reader` act as a principal entering both branches and
+/// reading the suite's partition.
+fn admit(home: &Home, reader: EntityId) {
+    let grants = [
+        (1, &[Ability::Enter][..], GrantTarget::Branch(MAIN)),
+        (2, &[Ability::Enter][..], GrantTarget::Branch(FEATURE)),
+        (3, &[Ability::Read][..], GrantTarget::Scope(SCOPE)),
+    ];
+    home.act(MAIN, |tx| {
+        tx.set_principal(reader, true)?;
+        for (slot, rights, target) in grants {
+            let id = EntityId::new(TableId::new(93), 800_000 + slot, 0);
+            tx.grant(&Grant::allow(id, reader, Rights::of(rights), target))?;
+        }
+        Ok(())
+    })
+    .unwrap();
 }

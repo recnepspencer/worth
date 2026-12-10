@@ -14,7 +14,7 @@ use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
     no_note, ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, DisclosedCommit,
     DurabilityPolicy, Error, GateDecl, Home, InvariantRefusal, InvariantScope, ManualField,
-    MergeOptions, Resolutions, Schema, Sharing, Tx, MAIN,
+    MergeOptions, Resolutions, Schema, SchemaBuilder, Sharing, Tx, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::Value;
@@ -110,6 +110,18 @@ pub(crate) fn schema_with(
     price: Option<ManualField>,
     terms: &[ManualField],
 ) -> Schema {
+    builder(policy, price, terms)
+        .policy(RebacPolicy::new())
+        .build()
+        .expect("the governed schema is valid")
+}
+
+/// [`schema_with`], short of its ReBAC policy, for a suite to extend.
+pub(crate) fn builder(
+    policy: BranchPolicyDecl,
+    price: Option<ManualField>,
+    terms: &[ManualField],
+) -> SchemaBuilder {
     let open = FieldPolicy::Open;
     let prices = AspectDecl::fields(PRICE, NODE, &[open]);
     let terms = (terms.iter().cloned()).fold(
@@ -125,9 +137,6 @@ pub(crate) fn schema_with(
         })
         .aspect(terms)
         .branch_policy(policy)
-        .policy(RebacPolicy::new())
-        .build()
-        .expect("the governed schema is valid")
 }
 
 /// A fresh home under `schema`.

@@ -26,6 +26,7 @@ mod suite {
     mod branch_scoped_history;
     mod commit_accounts;
     mod commit_fence;
+    mod conflict_refusals;
     mod corrupt_blobs;
     mod criss_cross_merges;
     mod disclosed_reads;

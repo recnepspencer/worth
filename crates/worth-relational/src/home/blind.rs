@@ -8,12 +8,14 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use worth_authz::{RowRef, RowShape};
 use worth_id::{BranchId, EntityId};
 
 use super::Home;
 use crate::commit::DbRoot;
 use crate::rows::{
-    directory_key, ClusterSpec, DirectoryRow, Draft, RowKey, RowSpace, Scope, RESERVED_CLUSTERS,
+    directory_key, ClusterSpec, DirectoryRow, MergePolicy, RowKey, RowSpace, Scope,
+    RESERVED_CLUSTERS,
 };
 use crate::view::{ReadView, Reader};
 use crate::Error;
@@ -34,9 +36,12 @@ impl Home {
         Ok((view(target)?, view(source)?))
     }
 
-    /// Every key of `keys` the audience of `views` reads: each entity the
-    /// key belongs to (both ends of an edge) readable where it stands on
-    /// the target head (`rows.0`) and on the source (`rows.1`).
+    /// Every key of `keys` the audience of `views` sees the merge change:
+    /// a row merged row by row whose cell differs between the target head
+    /// (`rows.0`) and the source (`rows.1`), every entity it belongs to
+    /// (both ends of an edge) standing on one of them and readable wherever
+    /// it stands. A row keyed by no entity, a rebuilt index and a row the
+    /// source wrote and dropped again are never seen.
     pub(super) fn visible_keys(
         &self,
         (into, from): &(ReadView, ReadView),
@@ -45,13 +50,18 @@ impl Home {
     ) -> Result<BTreeSet<RowKey>, Error> {
         let mut visible = BTreeSet::new();
         'keys: for key in keys {
-            for entity in ClusterSpec::of(key)?
-                .endpoints
-                .of(key)
-                .into_iter()
-                .flatten()
-            {
-                if !(readable(into, rows.0, entity)? && readable(from, rows.1, entity)?) {
+            let spec = ClusterSpec::of(key)?;
+            if spec.merge != MergePolicy::Raw || rows.0.get(key)? == rows.1.get(key)? {
+                continue;
+            }
+            let entities: Vec<EntityId> = spec.endpoints.of(key).into_iter().flatten().collect();
+            if entities.is_empty() {
+                continue;
+            }
+            for entity in entities {
+                let directory = directory_key(entity);
+                let stands = rows.0.get(&directory)?.is_some() || rows.1.get(&directory)?.is_some();
+                if !(stands && readable(into, rows.0, entity)? && readable(from, rows.1, entity)?) {
                     continue 'keys;
                 }
             }
@@ -98,10 +108,19 @@ pub(super) fn readable(view: &ReadView, rows: &RowSpace, entity: EntityId) -> Re
     }
 }
 
-/// [`readable`] over a draft's current rows.
-pub(super) fn readable_in(view: &ReadView, draft: &Draft, entity: EntityId) -> Result<bool, Error> {
-    match draft.peek(&directory_key(entity))? {
-        None => Ok(true),
-        Some(cell) => view.may_see(entity, DirectoryRow::decode(&cell)?.scope),
-    }
+/// Whether `view`'s audience would see `entity` where it stands on
+/// `rows` were they its branch's head: rows no commit holds yet, decided
+/// by the grants and relations they hold.
+pub(super) fn readable_over(
+    view: &ReadView,
+    rows: &RowSpace,
+    entity: EntityId,
+) -> Result<bool, Error> {
+    let Some(row) = rows.get(&directory_key(entity))? else {
+        return Ok(true);
+    };
+    let placed = RowRef::new(entity, DirectoryRow::decode(row.cell())?.scope);
+    view.disclose_over(rows, |disclosure| {
+        Ok(disclosure.row(placed, &RowShape::new([]))?.is_visible())
+    })
 }

@@ -193,6 +193,17 @@ impl Home {
         let now = self.now()?;
         let policy = self.shared.schema.policy().clone();
         tx.with_facts(|facts| {
+            // Refused as the merge itself would be: the source's protection
+            // first, actor or not, then the gate in its own order.
+            let source_protection = facts.protection(source.id, source.sharing.protection());
+            if !source_protection
+                .decide(BranchOperation::MergeAsSource)
+                .is_allowed()
+            {
+                return Err(
+                    worth_authz::Error::MergeAsSourceForbidden { branch: source.id }.into(),
+                );
+            }
             let protection = facts.protection(target.id, target.sharing.protection());
             let Some(actor) = actor else {
                 return match MergeGovernance::of(protection, target.sharing) {
@@ -202,12 +213,16 @@ impl Home {
                     )),
                 };
             };
-            if !protection.decide(BranchOperation::MergeInto).is_allowed() {
-                return Err(worth_authz::Error::MergeIntoForbidden { branch: target.id }.into());
-            }
+            // No approver is asked of a merge that cannot land yet.
+            let merging = match protection.forbids_merge_into() {
+                true => BranchProtection::open().forbid_merge_into(),
+                false => BranchProtection::open(),
+            };
             let at_source = facts.with_branch(source_rows);
             let request =
                 MergeRequest::new(Audience::new(actor, target.id, now), source.id, &touched)
+                    .protected_by(merging)
+                    .source_protected_by(source_protection)
                     .source_facts(&at_source);
             let admitted = BranchAuthorization::all_from(policy)
                 .merge_gate()
