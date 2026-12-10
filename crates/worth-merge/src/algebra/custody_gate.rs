@@ -16,7 +16,7 @@ verus_items! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     /// Admit reverting a commit only where it sent no external effect. What it sent
     /// is answered by a forward compensating action, never by a commit that
     /// pretends it did not happen. A pick re-applies records and sends nothing.

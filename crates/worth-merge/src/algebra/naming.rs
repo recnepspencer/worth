@@ -13,7 +13,7 @@ verus_items! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     /// An occurrence is compared by lineage provenance before record policy.
     pub fn decide_naming(
         target_lineage: bool,

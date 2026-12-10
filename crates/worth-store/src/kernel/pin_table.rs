@@ -86,6 +86,7 @@ verus! {
 }
 
 verus_method! {
+    impl PinTableKernel;
     /// An empty pin table.
     pub(crate) fn new() -> (result: Self);
     ensures {
@@ -98,6 +99,7 @@ verus_method! {
 }
 
 verus_scan_method! {
+    impl PinTableKernel;
     /// The index of the entry for `pin_id`.
     pub(crate) fn find_index(&self, pin_id: u64) -> (result: Option<usize>);
     ensures {
@@ -133,6 +135,7 @@ verus_scan_method! {
 }
 
 verus_scan_method! {
+    impl PinTableKernel;
     /// Whether any pin that has not expired protects `root_id`.
     pub(crate) fn is_root_protected(&self, root_id: u64) -> (result: bool);
     ensures {
@@ -164,6 +167,7 @@ verus_scan_method! {
 }
 
 verus_method! {
+    impl PinTableKernel;
     /// Forgets `pin_id` once it has expired; every protected root stays protected.
     pub(crate) fn forget_expired(&mut self, pin_id: u64) -> (result: bool);
     requires {

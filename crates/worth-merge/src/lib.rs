@@ -32,7 +32,8 @@
 //! ```
 
 #[macro_use]
-mod macros;
+#[path = "../../../tools/verus/verus_macros.rs"]
+mod verus_macros;
 mod algebra;
 mod error;
 mod history;

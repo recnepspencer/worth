@@ -3,9 +3,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-dag_fn! {
+verus_fn! {
     /// One more than the newest parent, or nothing once generations run out.
-    pub fn successor_generation[](mainline: u64, source: Option<u64>)
+    pub fn successor_generation(mainline: u64, source: Option<u64>)
         -> (generation: Option<u64>);
     ensures {
         ({

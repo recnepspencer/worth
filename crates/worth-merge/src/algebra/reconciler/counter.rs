@@ -11,7 +11,7 @@ use vstd::prelude::*;
 
 verus_items! {}
 
-merge_loop_fn! {
+verus_loop_fn! {
     /// Whether the events are a ledger: strictly ascending.
     fn is_ledger(events: &Vec<CounterEvent>) -> (is_ledger: bool);
     ensures { is_ledger == ledger(events@), }
@@ -64,7 +64,7 @@ verus! {
     {}
 }
 
-merge_loop_fn! {
+verus_loop_fn! {
     /// The exact weight of `target ∪ source`, each event once.
     fn union_of(target: &Vec<CounterEvent>, source: &Vec<CounterEvent>)
         -> (sum: Result<ExactSum, Error>);
@@ -148,13 +148,13 @@ merge_loop_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     fn same_weight(left: SignedDelta, right: SignedDelta) -> (same: bool);
     ensures { same == (left.value() == right.value()), }
     body { at_most(left, right) && at_most(right, left) }
 }
 
-merge_loop_fn! {
+verus_loop_fn! {
     /// Add what one side lists after the other side ran out.
     fn add_rest(
         sum: ExactSum, target: &Vec<CounterEvent>, target_rest: usize,
@@ -233,7 +233,7 @@ merge_loop_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     /// `value(b) + Σ weight(e) for e in (E(t) ∪ E(s)) \ E(b)`.
     ///
     /// `target` and `source` are the events each side added since the base.

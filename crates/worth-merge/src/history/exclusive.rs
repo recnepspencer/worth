@@ -167,14 +167,14 @@ verus! {
     {}
 }
 
-dag_loop_fn! {
+verus_loop_fn! {
     /// Every commit `head` reaches and `below` does not, newest first.
     ///
     /// Commits are read newest generation first. The walk stops once everything
     /// listed lies below a common ancestor, so shared history is not read.
     ///
     /// Complexity: O(commits newer than the oldest merge base), at most `budget`.
-    pub fn exclusive_commits[<H: RetainedHistory>](
+    pub fn exclusive_commits<H: RetainedHistory>(
         history: &H, head: u64, below: u64, budget: usize,
     ) -> (walked: Result<ExclusiveCommits, Error>);
     requires { topological(history), }

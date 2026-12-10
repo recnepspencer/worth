@@ -50,6 +50,8 @@ Rules over every crates/*/src/** file, beside the per-package ones:
     listed in DEAD_EXPORT_ALLOW with the reason it stays public; a listed
     name that gains a host caller or stops being exported is reported too,
     so the list cannot go stale.
+The Verus shim at VERUS_SHIM, which every Verus kernel mounts by `#[path]`,
+is checked as source of packages 1-13.
 The root Cargo.toml must deny every lint in CLIPPY_DENY, and every core
 Cargo.toml must inherit them with `[lints] workspace = true`.
 """
@@ -101,6 +103,7 @@ SEAMS = frozenset({
     "EffectDriver", "KeyProvider", "Clock", "FreshAuthenticator"})
 DYN_STD = frozenset({"Fn", "FnMut", "FnOnce", "Error", "Display", "Debug", "Write", "Read", "Iterator"})
 MAX_FILE_LINES = 400
+VERUS_SHIM = "tools/verus/verus_macros.rs"
 MAX_PUB_GENERICS = 6
 MAX_PUB_ARGS = 6
 INLINE_ALWAYS_BODY = 15
@@ -582,6 +585,15 @@ class Guard:
                 if BAD_TEST_NAME.search(test) or test.count("_") < 2:
                     self.error(f"{rel}:{line_of(code, m.start(1))}", f"test `{test}` is not named for a behaviour")
 
+    def check_verus_shim(self) -> None:
+        """The shim lives outside crates/ but compiles into packages 1-13, so it
+        keeps their per-file rules."""
+        shim = ROOT / VERUS_SHIM
+        lines = shim.read_text().count("\n")
+        if lines > MAX_FILE_LINES:
+            self.error(VERUS_SHIM, f"{lines} lines exceeds {MAX_FILE_LINES}")
+        self.check_source("worth-value", ROOT, shim)
+
     def check_mirrors(self) -> None:
         own = pathlib.Path(__file__).resolve()
         for top in ("crates", "courts", "proofs", "tools"):
@@ -620,6 +632,7 @@ class Guard:
                 self.error(self.rel(crate), "core package is not a workspace member")
             self.check_manifest(crate.name, crate, courts)
             self.check_crate(crate.name, crate)
+        self.check_verus_shim()
         self.check_mirrors()
         check_dead_exports(self)
         for line in self.warnings:

@@ -1,20 +1,41 @@
-//! One production body, proved by Verus and compiled unchanged by `cargo`.
+//! The one bridge between Verus and `cargo`: each production body is written
+//! once, proved by Verus and compiled unchanged by `cargo`.
 //!
+//! Every Verus-bearing kernel mounts this file with
+//! `#[macro_use] #[path = ".../tools/verus/verus_macros.rs"] mod verus_macros;`.
 //! Under `cfg(verus_keep_ghost)` (set only by the verifier) the macros keep
-//! `requires`/`ensures` and proof blocks; plain builds erase them.
+//! `requires`/`ensures`, loop invariants and proof blocks; plain builds erase
+//! them. `tools/verus/run_verus.py` follows the `#[path]` into this file and
+//! audits it with the kernel.
+#![allow(unused_macros, reason = "each kernel uses only the macros it needs")]
 
 #[cfg(verus_keep_ghost)]
 macro_rules! verus_fn {
     (
         $(#[$meta:meta])*
-        $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
+        $vis:vis const fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
+        ensures { $($ens:tt)* }
+        body { $($body:tt)* }
+    ) => {
+        verus! {
+            $(#[$meta])*
+            $vis const fn $name ( $($args)* ) -> ($res: $ret)
+                ensures $($ens)*
+            {
+                $($body)*
+            }
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        $vis:vis fn $name:ident $(< $($gen:ident : $bound:path),+ >)? ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(requires { $($req:tt)* })?
         ensures { $($ens:tt)* }
         body { $($body:tt)* }
     ) => {
         verus! {
             $(#[$meta])*
-            $vis fn $name ( $($args)* ) -> ($res: $ret)
+            $vis fn $name $(< $($gen : $bound),+ >)? ( $($args)* ) -> ($res: $ret)
                 $(requires $($req)*)?
                 ensures $($ens)*
             {
@@ -28,16 +49,40 @@ macro_rules! verus_fn {
 macro_rules! verus_fn {
     (
         $(#[$meta:meta])*
-        $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
+        $vis:vis const fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
+        ensures { $($ens:tt)* }
+        body { $($body:tt)* }
+    ) => {
+        $(#[$meta])*
+        $vis const fn $name ( $($args)* ) -> $ret {
+            $($body)*
+        }
+    };
+    (
+        $(#[$meta:meta])*
+        $vis:vis fn $name:ident $(< $($gen:ident : $bound:path),+ >)? ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(requires { $($req:tt)* })?
         ensures { $($ens:tt)* }
         body { $($body:tt)* }
     ) => {
         $(#[$meta])*
-        $vis fn $name ( $($args)* ) -> $ret {
+        $vis fn $name $(< $($gen : $bound),+ >)? ( $($args)* ) -> $ret {
             $($body)*
         }
     };
+}
+
+/// Ghost variables only the verifier sees, in scope for the rest of the body.
+#[cfg(verus_keep_ghost)]
+macro_rules! ghost_decl {
+    ($($tt:tt)*) => {
+        proof_decl! { $($tt)* }
+    };
+}
+
+#[cfg(not(verus_keep_ghost))]
+macro_rules! ghost_decl {
+    ($($tt:tt)*) => {};
 }
 
 /// Statements only the verifier sees.
@@ -73,7 +118,7 @@ macro_rules! verus_items {
 macro_rules! verus_loop_fn {
     (
         $(#[$meta:meta])*
-        $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
+        $vis:vis fn $name:ident $(< $($gen:ident : $bound:path),+ >)? ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(requires { $($req:tt)* })?
         ensures { $($ens:tt)* }
         init { $($init:tt)* }
@@ -85,7 +130,7 @@ macro_rules! verus_loop_fn {
     ) => {
         verus! {
             $(#[$meta])*
-            $vis fn $name ( $($args)* ) -> ($res: $ret)
+            $vis fn $name $(< $($gen : $bound),+ >)? ( $($args)* ) -> ($res: $ret)
                 $(requires $($req)*)?
                 ensures $($ens)*
             {
@@ -104,7 +149,7 @@ macro_rules! verus_loop_fn {
 macro_rules! verus_loop_fn {
     (
         $(#[$meta:meta])*
-        $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
+        $vis:vis fn $name:ident $(< $($gen:ident : $bound:path),+ >)? ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(requires { $($req:tt)* })?
         ensures { $($ens:tt)* }
         init { $($init:tt)* }
@@ -115,7 +160,7 @@ macro_rules! verus_loop_fn {
         after { $($after:tt)* }
     ) => {
         $(#[$meta])*
-        $vis fn $name ( $($args)* ) -> $ret {
+        $vis fn $name $(< $($gen : $bound),+ >)? ( $($args)* ) -> $ret {
             $($init)*
             while $cond
             $step
@@ -124,10 +169,11 @@ macro_rules! verus_loop_fn {
     };
 }
 
-/// A `PinTableKernel` method with its proof-only contract.
+/// A method of `impl $owner` with its proof-only contract.
 #[cfg(verus_keep_ghost)]
 macro_rules! verus_method {
     (
+        impl $owner:ident;
         $(#[$fn_meta:meta])*
         $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(requires { $($req:tt)* })?
@@ -135,7 +181,7 @@ macro_rules! verus_method {
         body $body:block
     ) => {
         verus! {
-            impl PinTableKernel {
+            impl $owner {
                 $(#[$fn_meta])*
                 $vis fn $name ( $($args)* ) -> ($res: $ret)
                     $(requires $($req)*)?
@@ -145,6 +191,7 @@ macro_rules! verus_method {
         }
     };
     (
+        impl $owner:ident;
         $(#[$fn_meta:meta])*
         $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(requires { $($req:tt)* })?
@@ -154,7 +201,7 @@ macro_rules! verus_method {
         ok_value { $ok:expr }
     ) => {
         verus! {
-            impl PinTableKernel {
+            impl $owner {
                 $(#[$fn_meta])*
                 $vis fn $name ( $($args)* ) -> ($res: $ret)
                     $(requires $($req)*)?
@@ -172,19 +219,21 @@ macro_rules! verus_method {
 #[cfg(not(verus_keep_ghost))]
 macro_rules! verus_method {
     (
+        impl $owner:ident;
         $(#[$fn_meta:meta])*
         $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(requires { $($req:tt)* })?
         $(ensures { $($ens:tt)* })?
         body $body:block
     ) => {
-        impl PinTableKernel {
+        impl $owner {
             $(#[$fn_meta])*
             $vis fn $name ( $($args)* ) -> $ret
             $body
         }
     };
     (
+        impl $owner:ident;
         $(#[$fn_meta:meta])*
         $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(requires { $($req:tt)* })?
@@ -193,7 +242,7 @@ macro_rules! verus_method {
         ok_proof { $($pf:tt)* }
         ok_value { $ok:expr }
     ) => {
-        impl PinTableKernel {
+        impl $owner {
             $(#[$fn_meta])*
             $vis fn $name ( $($args)* ) -> $ret {
                 $($stmts)*
@@ -203,9 +252,11 @@ macro_rules! verus_method {
     };
 }
 
+/// A scanning method of `impl $owner` with its loop invariant and measure.
 #[cfg(verus_keep_ghost)]
 macro_rules! verus_scan_method {
     (
+        impl $owner:ident;
         $(#[$fn_meta:meta])*
         $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(ensures { $($ens:tt)* })?
@@ -217,7 +268,7 @@ macro_rules! verus_scan_method {
         after { $($after:tt)* }
     ) => {
         verus! {
-            impl PinTableKernel {
+            impl $owner {
                 $(#[$fn_meta])*
                 $vis fn $name ( $($args)* ) -> ($res: $ret)
                     $(ensures $($ens)*)?
@@ -237,6 +288,7 @@ macro_rules! verus_scan_method {
 #[cfg(not(verus_keep_ghost))]
 macro_rules! verus_scan_method {
     (
+        impl $owner:ident;
         $(#[$fn_meta:meta])*
         $vis:vis fn $name:ident ( $($args:tt)* ) -> ($res:ident : $ret:ty);
         $(ensures { $($ens:tt)* })?
@@ -247,7 +299,7 @@ macro_rules! verus_scan_method {
         step $step:block
         after { $($after:tt)* }
     ) => {
-        impl PinTableKernel {
+        impl $owner {
             $(#[$fn_meta])*
             $vis fn $name ( $($args)* ) -> $ret {
                 $($init)*

@@ -48,7 +48,7 @@ verus! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     fn widen(total: WideTotal, magnitude: u128) -> (after: WideTotal);
     requires { total.high < u128::MAX, }
     ensures {
@@ -75,7 +75,7 @@ merge_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     pub fn zero() -> (sum: ExactSum);
     ensures { sum.value() == 0, sum.room() == u128::MAX, }
     body {
@@ -84,7 +84,7 @@ merge_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     pub fn plus(sum: ExactSum, delta: SignedDelta) -> (after: ExactSum);
     requires { sum.room() > 0, }
     ensures {
@@ -103,7 +103,7 @@ merge_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     /// `larger - smaller`, where it is below `2^128`.
     fn difference(larger: WideTotal, smaller: WideTotal) -> (difference: Option<u128>);
     requires { larger.value() >= smaller.value(), }
@@ -147,7 +147,7 @@ merge_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     fn not_below(left: WideTotal, right: WideTotal) -> (not_below: bool);
     ensures { not_below == (left.value() >= right.value()), }
     body {
@@ -169,7 +169,7 @@ merge_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     /// The total, where a [`SignedDelta`] can name it.
     pub fn total(sum: ExactSum) -> (total: Option<SignedDelta>);
     ensures {

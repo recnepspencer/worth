@@ -67,7 +67,7 @@ verus! {
     {}
 }
 
-merge_fn! {
+verus_fn! {
     /// The canonical delta of one sign and magnitude.
     pub fn signed(sign: Sign, magnitude: u128) -> (delta: SignedDelta);
     ensures {
@@ -83,7 +83,7 @@ merge_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     /// Whether one delta is at most another.
     pub fn at_most(left: SignedDelta, right: SignedDelta) -> (at_most: bool);
     ensures { at_most == (left.value() <= right.value()), }

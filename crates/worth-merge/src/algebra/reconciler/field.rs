@@ -173,7 +173,7 @@ verus! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     fn reconcile_state(sides: &FieldSides) -> (outcome: FieldOutcome);
     ensures { outcome == state_outcome(*sides), }
     body {
@@ -189,7 +189,7 @@ merge_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     fn decided(verdict: ComparatorVerdict) -> (outcome: FieldOutcome);
     ensures { outcome == verdict_outcome(verdict), }
     body {
@@ -201,7 +201,7 @@ merge_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     fn mirrors(verdict: ComparatorVerdict, exchanged: ComparatorVerdict) -> (mirrors: bool);
     ensures { mirrors == (exchanged == mirrored(verdict)), }
     body {
@@ -214,7 +214,7 @@ merge_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     fn reconcile_custom(sides: &FieldSides, laws: CustomPolicyLaws) -> (outcome: FieldOutcome);
     ensures { custom_agrees(*sides, laws, outcome), }
     body {
@@ -242,7 +242,7 @@ merge_fn! {
     }
 }
 
-merge_fn! {
+verus_fn! {
     /// Merge one field against one base, by its policy and nothing before it.
     ///
     /// Two equal values coalesce only under `FailOnConflict`: two branches that
