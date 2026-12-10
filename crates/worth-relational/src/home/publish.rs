@@ -110,12 +110,15 @@ impl Home {
                 "a delta moves a branch whose lane its operation does not hold",
             ));
         }
-        // The record carries the authority clock's latch, every reading
-        // handed out so far (this commit's authority decisions included),
-        // so a reopen replaying it never reads the clock earlier. Reading
-        // the latch, not the wall, keeps a failing wall clock from
-        // refusing a commit that decided nothing by time.
-        let clock = self.shared.latest.load(Ordering::SeqCst);
+        // The record carries the authority clock read now, at least every
+        // reading handed out before it, so a reopen replaying it never
+        // reads the clock earlier, whether or not this write decided
+        // anything by time. A failing wall clock falls back to the latch
+        // rather than refusing a commit.
+        let clock = match self.now() {
+            Ok(now) => now.unix_micros(),
+            Err(_) => self.shared.latest.load(Ordering::SeqCst),
+        };
         let logged = LoggedDelta { clock, delta };
         match encode_column(&logged) {
             Ok(bytes) => Decided::Ready(Prepared {

@@ -11,7 +11,7 @@ use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_id::{EntityId, HomeId, TableId};
 use worth_relational::{Error, Home, HomeConfig, MAIN};
 use worth_store::{RamDisk, RamMedia};
-use worth_value::{Timestamp, Value};
+use worth_value::{Clock, Timestamp, Value};
 
 use super::emergency_elevation::{request, SetClock, RESPONDER, TTL};
 use super::fixture::{admit, labelled, lifecycle, principal, schema, text, LABEL, NODE};
@@ -78,7 +78,9 @@ fn a_commit_after_an_elevation_lapses_keeps_it_lapsed_across_a_crash_with_the_cl
     let (disk, clock) = (RamDisk::new(), Arc::new(SetClock(AtomicI64::new(SECOND))));
     let (home, sealed) = elevated(&disk, &clock);
     clock.shift(120 * SECOND);
-    let committed_at = home.clock().unwrap();
+    // Read off the wall, not the home, so nothing but the commit itself
+    // advances the home's clock.
+    let committed_at = clock.wall().unwrap();
     labelled(&home, "after the lapse", 2);
     // A crash: no checkpoint, no close; only the WAL survives.
     drop(home);

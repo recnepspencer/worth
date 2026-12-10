@@ -2,8 +2,8 @@
 //! cold tree roots, replay only the WAL records after it through the same
 //! apply the writer used, resume the authority clock from the latest
 //! reading the checkpoint or a replayed record carries, then move to a new
-//! incarnation so claims of the previous process are fenced off. Replay runs no producer and no action:
-//! derived outputs are rows.
+//! incarnation so claims of the previous process are fenced off. Replay
+//! runs no producer and no action: derived outputs are rows.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, AtomicU64};
