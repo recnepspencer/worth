@@ -95,6 +95,12 @@ Unmodeled Rust paths: the content of lane rows beyond their count and
   the relational writer fence ordering an authority write against data
   commits (crates/worth-relational/src/commit/), and the caches that key
   by the posture (CacheRefinement.lean, HostSessionLifecycle.qnt).
+
+Conformance: `tests/suite/lean_vectors.rs` in worth-query-host reads
+`aliceHome`, `aliceReads` and the grant and revocation that
+`revocation_moves_posture` and `bob_grant_keeps_alice_posture` state from
+this file and replays them through `PinnedSnapshot::disclosure_fingerprint`
+(`ReadView::posture`) on a real home.
 -/
 
 namespace PostureSoundness
@@ -533,11 +539,11 @@ theorem filter_le_mono (l : List Nat) {now now' : Nat} (h : now ≤ now') :
   | cons b l ih =>
     by_cases k : b ≤ now
     · have k' : b ≤ now' := Nat.le_trans k h
-      simp [List.filter_cons, k, k']
+      simp [k, k']
       exact ih
     · by_cases k' : b ≤ now'
-      · simp [List.filter_cons, k, k']; omega
-      · simp [List.filter_cons, k, k']; exact ih
+      · simp [k, k']; omega
+      · simp [k, k']; exact ih
 
 /-- Equal counts of boundaries reached at `now ≤ now'` mean no boundary
 lies between them. -/
@@ -550,14 +556,14 @@ theorem reached_eq_iff (l : List Nat) {now now' : Nat} (h : now ≤ now')
     have mono := filter_le_mono l h
     by_cases k : c ≤ now
     · have k' : c ≤ now' := Nat.le_trans k h
-      simp [List.filter_cons, k, k'] at eq
+      simp [k, k'] at eq
       intro b hb
       cases hb with
       | head => exact ⟨fun _ => k', fun _ => k⟩
       | tail _ hb => exact ih eq b hb
     · by_cases k' : c ≤ now'
-      · simp [List.filter_cons, k, k'] at eq; omega
-      · simp [List.filter_cons, k, k'] at eq
+      · simp [k, k'] at eq; omega
+      · simp [k, k'] at eq
         intro b hb
         cases hb with
         | head => exact ⟨fun x => absurd x k, fun x => absurd x k'⟩
@@ -1069,7 +1075,7 @@ theorem revoked_withheld (now : Nat) :
     simp only [apply, write, hk] at hg
     by_cases k : i = 1 ∧ t = .scope 9
     · simp [k] at hg
-    · simp only [k, ite_false, aliceHome] at hg; simp [k] at hg
+    · simp only [k, ite_false, aliceHome] at hg; simp at hg
   exact decision_withheld (none_ false) rfl (none_ true)
 
 /-- Revoking Alice's grant changes what she sees, so her posture moves. -/

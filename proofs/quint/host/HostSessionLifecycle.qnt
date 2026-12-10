@@ -88,8 +88,12 @@
 //      temporal.rs). Mutants `WatchPreRevocationReadyCache` (the first page
 //      is evaluated when the watch opens) and `WatchHoldsPostureMove` (a
 //      posture move waits for the policy).
-//   A5 A live aggregate reads the posture before the view it folds:
-//      `LiveAggregate::refresh` (aggregate/mod.rs). Mutant
+//   A5 A live aggregate folds the view its posture was read with:
+//      `LiveAggregate::refresh` (aggregate/mod.rs) takes both from one root
+//      in one `Core::fenced_read` (home/fenced.rs). The model splits that
+//      read into `aggBegin` (the posture) and `aggEnd` (the view) with any
+//      step between them, which over-approximates the atomic read: every
+//      fenced read is an interleaving with nothing between. Mutant
 //      `AggregateViewBeforePosture` reads the view first.
 //   A6 A keyed run with no receipt whose key was issued behind the watermark
 //      is unknown, never run; an unbounded key is never behind it; a

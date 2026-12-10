@@ -70,8 +70,12 @@ Unmodeled Rust paths: read-set conflicts re-running an action
   state, and crash recovery of in-flight claims (reconciled by key in
   `Home::drive_effects`).
 
-Conformance: `tests/suite/keyed_idempotency.rs` drives these scripts
-through a real home; HostSessionLifecycle.qnt's trace replays them too.
+Conformance: `tests/suite/lean_vectors.rs` in worth-query-host reads
+`keyedScript`, `reuseScript`, `keyed_vector` and `reuse_vector` from this
+file and replays the scripts through `Session::run_action_with_key` and
+`retire_keyed_runs` on a real home; `tests/suite/keyed_idempotency.rs`
+drives the same behaviours by hand, and HostSessionLifecycle.qnt's trace
+replays them too.
 -/
 
 namespace WatermarkIdempotency

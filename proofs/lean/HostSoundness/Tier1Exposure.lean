@@ -7,8 +7,10 @@ Models the registration of a required (tier-one) producer in
 (`crates/worth-query-host/src/produce/reads.rs`, `ProducerReads::layout`).
 A produced output is an aspect of its subject row, disclosed with it under
 the policy folded from every field the producer may read with `stricter`
-(`crates/worth-query-host/src/schema/ids.rs`); a fold reaching `Secret`
-refuses the registration, and a read of any row but the subject refuses
+(`fed` in `crates/worth-query-host/src/schema/ids.rs`, folding with the
+Verus kernel `strictest` over `stricter` in
+`crates/worth-query-host/src/kernel/producer_policy_kernel.rs`); a fold
+reaching `Secret` refuses the registration, and a read of any row but the subject refuses
 the commit.
 
 `tier1_exposure`: whoever observes a produced output observes every field
@@ -24,7 +26,8 @@ System guarantee: `tier1_exposure`, `output_observed_implies_inputs`.
 Assumptions:
   A1 The output's policy is the `stricter` fold of every field the
      producer's read set may read, from `Open` (`Producers::output`,
-     produce/mod.rs; `stricter`, schema/ids.rs). Mutant: the fold starts
+     produce/mod.rs; `fed`, schema/ids.rs; `strictest` and `stricter`,
+     kernel/producer_policy_kernel.rs). Mutant: the fold starts
      from the strictest-but-one policy it meets (keeps `left`).
   A2 A fold reaching `Secret` refuses the registration
      (`Producers::output`). Mutant: the refusal is dropped
@@ -41,7 +44,8 @@ Assumptions:
 Modeled Rust paths:
   crates/worth-query-host/src/produce/mod.rs: Producers::output, Producers::admit
   crates/worth-query-host/src/produce/reads.rs: ProducerReads::layout
-  crates/worth-query-host/src/schema/ids.rs: stricter
+  crates/worth-query-host/src/schema/ids.rs: fed, strictest
+  crates/worth-query-host/src/kernel/producer_policy_kernel.rs: stricter, strictest, feed
 
 Unmodeled Rust paths: tier-two memoized producers (CacheRefinement.lean),
   coupled producer settlement, the spine's derived-read tracking
@@ -52,7 +56,9 @@ Conformance: `tests/suite/tier_one_producers.rs` in worth-query-host runs
 the three registrations of `exposure_vector` through production
 (`a_produced_output_is_disclosed_like_the_fields_it_reads`,
 `a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read`,
-`a_producer_reading_a_secret_field_never_registers`).
+`a_producer_reading_a_secret_field_never_registers`), and
+`tests/suite/lean_vectors.rs` reads `exposureCases` and `exposure_vector`
+from this file and replays each case through those registrations.
 -/
 
 namespace Tier1Exposure
@@ -68,7 +74,7 @@ def rank : Policy → Nat
   | .sensitive => 1
   | .secret => 2
 
-/-- `stricter` (schema/ids.rs). -/
+/-- `stricter` (kernel/producer_policy_kernel.rs). -/
 def stricter (left right : Policy) : Policy :=
   if rank right > rank left then right else left
 

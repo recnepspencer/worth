@@ -101,7 +101,7 @@ fn panel(reads: &mut ProducerReads<'_, '_, '_>, id: EntityRef<Panel>) -> Result<
         .ok_or_else(|| Unproduced::refused("the panel is gone"))
 }
 
-fn builder() -> HomeBuilder<Sheet> {
+pub(super) fn builder() -> HomeBuilder<Sheet> {
     Home::<Sheet>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<Area, Panel>(|reads, id| {
             let panel = panel(reads, id)?;
@@ -116,7 +116,7 @@ fn builder() -> HomeBuilder<Sheet> {
         })
 }
 
-fn complete() -> HomeBuilder<Sheet> {
+pub(super) fn complete() -> HomeBuilder<Sheet> {
     builder().produce::<UnitPrice, Panel>(|reads, id| {
         let panel = panel(reads, id)?;
         match panel.width * panel.height {
@@ -126,7 +126,7 @@ fn complete() -> HomeBuilder<Sheet> {
     })
 }
 
-fn principal(home: &Home<Sheet>, name: &str, abilities: &[Ability]) -> Session<Sheet> {
+pub(super) fn principal(home: &Home<Sheet>, name: &str, abilities: &[Ability]) -> Session<Sheet> {
     let governance = home.governance();
     let who: EntityId = governance.register_principal(name.as_bytes()).unwrap();
     for (label, target) in [

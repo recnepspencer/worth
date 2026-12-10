@@ -31,6 +31,7 @@ mod suite {
     mod history_tree;
     mod host_quint_trace;
     mod keyed_idempotency;
+    mod lean_vectors;
     mod lifecycle;
     mod live_changes;
     mod lowering_refusals;
