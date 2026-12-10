@@ -72,3 +72,24 @@ fn an_unknown_branch_refuses_exactly_as_one_the_principal_may_not_enter() {
     assert_eq!(through_hidden[0], Ability::Enter);
     assert!(stranger.branches().lookup("hidden").is_err());
 }
+
+#[test]
+fn a_session_shut_out_of_its_own_line_learns_nothing_of_another() {
+    let (home, editor) = editor_home();
+    let hidden = editor.branches().create("hidden").unwrap();
+    let unknown = BranchId::new(hidden.get() + 1_000);
+    let stranger = entrant(&home, "stranger");
+    let session = home.session(stranger).unwrap();
+    // The stranger loses Enter on main, the line its session stands on.
+    let governance = home.governance();
+    let id = governance.grant_id(b"stranger@main");
+    governance.revoke(GrantTarget::Branch(MAIN), id).unwrap();
+    let undo = session.history();
+    for line in [hidden, unknown] {
+        assert_eq!(
+            missing(undo.checkout_history(line), stranger, line),
+            Ability::Enter
+        );
+        assert_eq!(missing(undo.redo_to(line), stranger, line), Ability::Enter);
+    }
+}
