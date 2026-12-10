@@ -3,9 +3,11 @@
 //! refusal names the branch asked about and the ability that was missing,
 //! and nothing else, so it never tells which of the two the branch is.
 
-use worth_query_host::{Ability, BranchId, Error, GrantTarget, Resolutions, Session, MAIN};
+use worth_query_host::{
+    Ability, BranchId, Error, GrantTarget, RamDisk, RamMedia, Resolutions, Session, MAIN,
+};
 
-use super::fixture::{editor_home, entrant, grant, Cad};
+use super::fixture::{config, editor_home, entrant, grant, open_on, part, principal, Cad, EDITOR};
 
 /// The ability a refusal says `who` lacked on `branch`, after checking it
 /// names that principal and that branch and nothing else.
@@ -86,6 +88,46 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_another() {
     governance.revoke(GrantTarget::Branch(MAIN), id).unwrap();
     let undo = session.history();
     for line in [hidden, unknown] {
+        assert_eq!(
+            missing(undo.checkout_history(line), stranger, line),
+            Ability::Enter
+        );
+        assert_eq!(missing(undo.redo_to(line), stranger, line), Ability::Enter);
+    }
+}
+
+#[test]
+fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
+    let home = open_on(RamMedia::new(&RamDisk::new()), config().recent_steps(1));
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let set = |y: i64| {
+        let name = format!("bolt {y}");
+        editor
+            .batch()
+            .unwrap()
+            .run(|w| w.insert(part(&name, 0, y)))
+            .unwrap();
+    };
+    set(0);
+    editor.history().undo().unwrap();
+    let truncated = editor.history().lines().unwrap()[0].line();
+    for y in 1..4 {
+        set(y);
+        editor.history().undo().unwrap();
+    }
+    let lines = editor.history().lines().unwrap();
+    assert!(
+        lines.iter().all(|line| line.line() != truncated),
+        "{lines:?}"
+    );
+    let stranger = entrant(&home, "stranger");
+    let session = home.session(stranger).unwrap();
+    let governance = home.governance();
+    let id = governance.grant_id(b"stranger@main");
+    governance.revoke(GrantTarget::Branch(MAIN), id).unwrap();
+    let unknown = BranchId::new(truncated.get() + 1_000);
+    let undo = session.history();
+    for line in [truncated, unknown] {
         assert_eq!(
             missing(undo.checkout_history(line), stranger, line),
             Ability::Enter

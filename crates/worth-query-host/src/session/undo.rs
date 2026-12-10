@@ -73,16 +73,17 @@ impl<'s, P> SessionUndo<'s, P> {
     /// Refuses unless the session may switch to `line`. A line that is
     /// gone answers [`HistoryStep::TruncatedBoundary`] when it was truncated
     /// and the session may read the line it stands on. Any other line, held
-    /// or not, is judged by `line` alone, so an unknown line and one the
-    /// session may not enter refuse alike, naming `line`.
+    /// or not, and any line at all when the session may not read its own,
+    /// is judged by `line` alone, so an unknown line, a truncated one and
+    /// one the session may not enter refuse alike, naming `line`.
     fn reachable(&self, line: BranchId) -> Result<Option<HistoryStep>, Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::History)?;
         let held = Unknown::Branch.absent(core.rel.branch(line).map_err(Error::from))?;
-        if held.is_some() || !history::truncated(core, line)? {
+        let shut_out = !self.session.readable(self.session.branch()?)?;
+        if held.is_some() || shut_out || !history::truncated(core, line)? {
             return self.may_read(line).map(|()| None);
         }
-        self.may_read(self.session.branch()?)?;
         Ok(Some(HistoryStep::TruncatedBoundary))
     }
 
