@@ -10,17 +10,17 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Grant, GrantTarget, Home, HomeConfig, ManualClock, QueryWatch, RamDisk, RamMedia, Rights,
-    Session, TickSpan, WatchDelivery, WatchPolicy,
+    Grant, GrantTarget, Home, ManualClock, QueryWatch, RamDisk, RamMedia, Rights, Session,
+    TickSpan, WatchDelivery, WatchPolicy,
 };
 
-use super::fixture::{clock, open_on, part, principal, Cad, Part, PartsByName, EDITOR, HOME};
+use super::fixture::{clock, open_on, part, principal, Cad, Part, PartsByName, EDITOR};
 use super::fixture::{SCOPE, VIEWER};
 
 /// An editor and a reader of the shared scope, on a manual clock.
 fn reading() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>, Session<Cad>) {
     let clock = clock();
-    let config = HomeConfig::new(HOME, clock.clone()).cursor_key([7; 32]);
+    let config = super::fixture::config_at(clock.clone());
     let home = open_on(RamMedia::new(&RamDisk::new()), config);
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();

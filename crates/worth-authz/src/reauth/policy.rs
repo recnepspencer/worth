@@ -108,6 +108,13 @@ impl AuthChallengePolicy {
         self
     }
 
+    /// Whether the policy trusts an issuer: one that trusts none refuses
+    /// every proof, so an installation that leaves it so has not bound it.
+    #[must_use]
+    pub const fn is_bound(&self) -> bool {
+        self.trusted.is_some()
+    }
+
     /// Each proof satisfies one challenge only.
     #[must_use]
     pub const fn single_use(mut self) -> Self {

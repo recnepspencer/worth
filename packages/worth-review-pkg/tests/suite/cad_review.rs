@@ -64,7 +64,11 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let (home, _) = Home::<Cad>::open(
         RamMedia::new(&RamDisk::new()),
-        HomeConfig::new(HomeId::from_bytes([3; 16]), clock),
+        HomeConfig::new(
+            HomeId::from_bytes([3; 16]),
+            clock,
+            worth_query_host::CursorKey::new([3; 32]),
+        ),
     )
     .unwrap();
     let rows = GrantTarget::Scope(ScopeKey::new(0));
@@ -166,7 +170,11 @@ fn a_plan_that_moved_after_its_seal_does_not_land() {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let (home, _) = Home::<Cad>::open(
         RamMedia::new(&RamDisk::new()),
-        HomeConfig::new(HomeId::from_bytes([4; 16]), clock),
+        HomeConfig::new(
+            HomeId::from_bytes([4; 16]),
+            clock,
+            worth_query_host::CursorKey::new([4; 32]),
+        ),
     )
     .unwrap();
     let rows = GrantTarget::Scope(ScopeKey::new(0));

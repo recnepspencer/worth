@@ -8,12 +8,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, ThreadId};
 
 use worth_query_host::{
-    Clock, Error, HistoryStep, Home, HomeConfig, ManualClock, RamDisk, RamMedia, ReadAccess,
-    Session, Timestamp,
+    Clock, Error, HistoryStep, Home, ManualClock, RamDisk, RamMedia, ReadAccess, Session, Timestamp,
 };
 use worth_value::MonotonicInstant;
 
-use super::fixture::{open_on, part, principal, Cad, Part, EDITOR, HOME};
+use super::fixture::{open_on, part, principal, Cad, Part, EDITOR};
 
 type Race = Box<dyn FnOnce() + Send>;
 
@@ -66,7 +65,7 @@ impl Clock for RaceClock {
 /// A home on `clock` with two editor sessions: the one under test and the
 /// racing one.
 fn raced_home(clock: &Arc<RaceClock>) -> (Home<Cad>, Session<Cad>, Session<Cad>) {
-    let config = HomeConfig::new(HOME, Arc::<RaceClock>::clone(clock)).cursor_key([7; 32]);
+    let config = super::fixture::config_at(Arc::<RaceClock>::clone(clock));
     let home = open_on(RamMedia::new(&RamDisk::new()), config);
     let editor = principal(&home, "editor", EDITOR);
     let (tested, racing) = (home.session(editor).unwrap(), home.session(editor).unwrap());

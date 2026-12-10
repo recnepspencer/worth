@@ -122,7 +122,7 @@ fn span(micros: u64) -> worth_query_host::TickSpan {
 fn config_on(
     clock: &std::sync::Arc<worth_query_host::ManualClock>,
 ) -> worth_query_host::HomeConfig {
-    worth_query_host::HomeConfig::new(super::fixture::HOME, clock.clone()).cursor_key([7; 32])
+    super::fixture::config_at(clock.clone())
 }
 
 #[derive(WorthSchema)]

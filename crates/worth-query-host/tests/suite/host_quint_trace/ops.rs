@@ -41,7 +41,11 @@ fn open() -> Script {
     let clock = clock();
     let target = Arc::new(OnceLock::<EntityRef<Ticket>>::new());
     let touched = target.clone();
-    let config = HomeConfig::new(HOME, clock.clone()).cursor_key([7; 32]);
+    let config = HomeConfig::new(
+        HOME,
+        clock.clone(),
+        worth_query_host::CursorKey::new([7; 32]),
+    );
     let (home, _) = Home::<Ops>::builder(RamMedia::new(&RamDisk::new()), config)
         .on_schedule::<File>(move |w, _| w.set(*touched.get().expect("a target"), Ticket::SENT, 1))
         .on_schedule::<Notify>(|w, occurrence| w.send_effect(intent(occurrence.ordinal())))

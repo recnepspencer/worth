@@ -20,7 +20,7 @@
 //! #[worth(entity = "notes.note")]
 //! pub struct Note { pub title: BoundedString<64> }
 //! worth_program! { pub struct Notes; name: "notes", entities: [Note], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
-//! # let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))));
+//! # let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))), worth_query_host::CursorKey::new([7; 32]));
 //! # let (home, _) = Home::<Notes>::open(RamMedia::new(&RamDisk::new()), config)?;
 //! # let (governance, rights) = (home.governance(), Rights::of(&[Ability::Read, Ability::Write]));
 //! # let ada = governance.register_principal(b"ada")?;

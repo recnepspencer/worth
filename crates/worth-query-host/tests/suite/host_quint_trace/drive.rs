@@ -53,7 +53,11 @@ struct Script {
 }
 
 fn config(clock: &Arc<ManualClock>) -> HomeConfig {
-    HomeConfig::new(HOME, clock.clone()).cursor_key([7; 32])
+    HomeConfig::new(
+        HOME,
+        clock.clone(),
+        worth_query_host::CursorKey::new([7; 32]),
+    )
 }
 
 fn allow(home: &Home<Drive>, (who, label): (EntityId, &str), rights: &[Ability], on: GrantTarget) {

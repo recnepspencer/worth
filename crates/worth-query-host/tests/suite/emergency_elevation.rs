@@ -10,14 +10,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_host::{
-    Ability, BreakGlassReason, BreakGlassRequest, Clock, Error, GrantTarget, HomeConfig,
-    PinnedSnapshot, QueryWatch, RamDisk, RamMedia, ReadAccess, Reading, Rights, ScopeKey,
-    Timestamp, WatchDelivery, WatchPolicy, MAIN,
+    Ability, BreakGlassReason, BreakGlassRequest, Clock, Error, GrantTarget, PinnedSnapshot,
+    QueryWatch, RamDisk, RamMedia, ReadAccess, Reading, Rights, ScopeKey, Timestamp, WatchDelivery,
+    WatchPolicy, MAIN,
 };
 use worth_value::MonotonicInstant;
 
 use super::fixture::{
-    grant, open_on, part, principal, Cad, Part, PartCount, PartsByName, EDITOR, HOME, VIEWER,
+    grant, open_on, part, principal, Cad, Part, PartCount, PartsByName, EDITOR, VIEWER,
 };
 
 /// The partition only the editor is granted.
@@ -63,7 +63,7 @@ fn counted(snapshot: &PinnedSnapshot<Cad>) -> u64 {
 #[test]
 fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
     let clock = Arc::new(SetClock(AtomicI64::new(1_000_000)));
-    let config = HomeConfig::new(HOME, clock.clone()).cursor_key([7; 32]);
+    let config = super::fixture::config_at(clock.clone());
     let home = open_on(RamMedia::new(&RamDisk::new()), config);
     let editor = principal(&home, "editor", EDITOR);
     grant(

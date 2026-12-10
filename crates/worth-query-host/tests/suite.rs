@@ -21,6 +21,7 @@ mod suite {
     mod branch_authority;
     mod branch_existence;
     mod commit_accounts;
+    mod config_refusals;
     mod crash_recovery;
     mod disclosure_twins;
     mod effects_and_schedules;

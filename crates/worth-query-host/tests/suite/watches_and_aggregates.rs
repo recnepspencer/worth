@@ -9,17 +9,17 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, Error, Grant, GrantTarget, Home, HomeConfig, ManualClock, QueryWatch, RamDisk,
-    RamMedia, Rights, Session, TickSpan, WatchDelivery, WatchPolicy,
+    Ability, Error, Grant, GrantTarget, Home, ManualClock, QueryWatch, RamDisk, RamMedia, Rights,
+    Session, TickSpan, WatchDelivery, WatchPolicy,
 };
 
 use super::fixture::{
-    clock, grant, open_on, part, principal, Cad, Part, PartsByName, EDITOR, HOME, SCOPE, VIEWER,
+    clock, grant, open_on, part, principal, Cad, Part, PartsByName, EDITOR, SCOPE, VIEWER,
 };
 
 fn clocked() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
     let clock = clock();
-    let config = HomeConfig::new(HOME, clock.clone()).cursor_key([7; 32]);
+    let config = super::fixture::config_at(clock.clone());
     let home = open_on(RamMedia::new(&RamDisk::new()), config);
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     (clock, home, editor)

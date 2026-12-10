@@ -197,6 +197,7 @@ impl Core {
         config: HomeConfig,
         producers: &ProducerRegistry,
     ) -> Result<(Arc<Self>, OpenReport), Error> {
+        config.check(&program)?;
         let governed = program.governed(&authorization);
         let outputs = |layouts: &_| producers.outputs(&program, layouts);
         let lowered = Lowered::lower(

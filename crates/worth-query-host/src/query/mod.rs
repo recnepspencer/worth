@@ -97,7 +97,7 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
         .collect();
     let binding = binding(pinned, decl, &call.params, &order)?;
     let after = (call.after)
-        .map(|presented| cursor::verify(core.config.cursor_secret()?, &binding, presented))
+        .map(|presented| cursor::verify(core.config.cursor_secret(), &binding, presented))
         .transpose()?;
     let (rows, plan) = candidates(pinned, layout, &conditions)?;
     let filter = core.program.query_filter(decl.name());
@@ -140,7 +140,7 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
         .flatten();
     let next = match last {
         Some((position, _)) => Some(cursor::issue(
-            core.config.cursor_secret()?,
+            core.config.cursor_secret(),
             &binding,
             position,
         )?),
