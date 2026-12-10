@@ -56,8 +56,8 @@ pub use effects::{
 };
 pub use error::{ConflictReason, Error};
 pub use git::{
-    transition, BranchRef, CommitKind, ConflictKind, DurabilityPolicy, ExpectedHeadToken,
-    MergeConflict, Movement, Resolutions, Sharing, Side,
+    transition, BranchRef, CommitKind, CommitMeta, ConflictKind, DurabilityPolicy,
+    ExpectedHeadToken, MergeConflict, Movement, Resolutions, Sharing, Side, MAX_COMMIT_SUMMARY,
 };
 pub use home::{
     no_note, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, CommitNote, CommitOutcome,
@@ -86,7 +86,8 @@ pub use schema::{
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
-    AuthorityPosture, CommitFacts, ReadView, Reader, RevealRequest, RowDiff, Select, StepUp,
+    AuthorityPosture, CommitFacts, CommitLog, DisclosedCommit, ReadView, Reader, RevealRequest,
+    RowDiff, Select, StepUp,
 };
 pub use walks::WalkDirection;
 pub use worth_ptree::Aabb;

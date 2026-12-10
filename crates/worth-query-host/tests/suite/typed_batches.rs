@@ -91,10 +91,7 @@ fn commit_info_reports_parent_timestamp_actor_and_summary() {
         info.actor(),
         &DisclosedField::Value(Value::Entity(session.principal()))
     );
-    assert_eq!(
-        info.summary(),
-        &DisclosedField::Value(Value::Text("add bracket".into()))
-    );
+    assert_eq!(info.summary(), "add bracket");
 }
 
 #[test]

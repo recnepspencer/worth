@@ -69,6 +69,7 @@ impl DbRoot {
             },
             reconciled: InvariantSetDigest::VACUOUS,
             relation_epoch: root,
+            meta: None,
         })?;
         let main = BranchRef {
             id: MAIN,

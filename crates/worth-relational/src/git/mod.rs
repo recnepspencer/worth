@@ -2,6 +2,7 @@
 //! content-addressed commit graph, and the structural three-way merge.
 
 mod branch_ref;
+mod commit_meta;
 mod commit_page;
 mod history;
 mod holders;
@@ -9,6 +10,7 @@ mod merge;
 mod transition;
 
 pub use branch_ref::{BranchRef, DurabilityPolicy, ExpectedHeadToken, Sharing};
+pub use commit_meta::{CommitMeta, MAX_COMMIT_SUMMARY};
 pub use history::CommitKind;
 pub(crate) use history::{commit_id, kind_of, kind_tag, CommitGraph, CommitNode, Snapshot};
 pub(crate) use holders::{reconcile_holders, settle_dead_name};

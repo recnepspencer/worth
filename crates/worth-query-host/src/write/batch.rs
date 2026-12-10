@@ -1,7 +1,7 @@
 //! One flat batch: `session.batch().run(|w| ...)`. Each attempt reads the
 //! branch head, checks the batch's preconditions, runs the writes in one
 //! transaction, checks invariants and commits only if the head has not
-//! moved (compare-and-swap); the journal then records the commit. A lost
+//! moved (compare-and-swap), carrying its account (actor, time, summary). A lost
 //! race reruns the writes on the new head; the session never holds a lock
 //! across the caller's closure.
 
@@ -18,7 +18,6 @@ use super::action::ActionRun;
 use super::Write;
 use crate::diagnostics::TransactionKind;
 use crate::home::Core;
-use crate::journal;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
@@ -83,7 +82,7 @@ impl<'s, P> Batch<'s, P> {
         }
     }
 
-    /// The summary the commit journal carries.
+    /// The summary the commit's account carries.
     #[must_use]
     pub fn summary(mut self, summary: impl Into<String>) -> Self {
         self.summary = Some(summary.into());
@@ -191,8 +190,7 @@ impl<'s, P> Batch<'s, P> {
             action.spend(&mut tx, self.principal)?;
         }
         let summary = summary.or_else(|| self.summary.clone());
-        let actor = (TransactionKind::Batch, self.principal);
-        journal::note(self.core, &mut tx, actor, summary.as_deref())?;
+        super::note(self.core, &mut tx, self.principal, summary)?;
         match rel.commit(tx, Some((token, CommitKind::User))) {
             CommitOutcome::Committed(receipt) => Ok(Some((answer, receipt))),
             CommitOutcome::ProvenNoEffect(error) if lost_race(&error) => Ok(None),
@@ -204,7 +202,7 @@ impl<'s, P> Batch<'s, P> {
 
     fn committed(&self, receipt: &Receipt, attempts: u8) -> Result<Committed, Error> {
         let actor = (TransactionKind::Batch, self.principal);
-        journal::announce(self.core, actor, self.branch, receipt)?;
+        self.core.announce(actor, self.branch, receipt)?;
         Ok(Committed {
             commit: receipt.commit(),
             branch: self.branch,

@@ -95,6 +95,28 @@ impl DisclosedRow {
     }
 }
 
+impl RowDisclosure {
+    /// Optional field `field` of policy `policy`, holding `value` or
+    /// nothing, as the audience observes it: withheld (whether set or not)
+    /// unless the record is visible and the field readable, a secret
+    /// included, so a withheld or sealed field never tells whether it is
+    /// set; otherwise its value, or `None` when it holds nothing.
+    pub fn optional_field(
+        &self,
+        field: usize,
+        policy: FieldPolicy,
+        value: Option<&Value>,
+    ) -> Result<Option<DisclosedField>, Error> {
+        let access = self.field_access(field);
+        match access {
+            FieldAccess::Withheld | FieldAccess::Sealed => Ok(Some(DisclosedField::Withheld)),
+            FieldAccess::Observed | FieldAccess::Revealable => value
+                .map(|value| disclose_field(field, policy, access, value))
+                .transpose(),
+        }
+    }
+}
+
 /// One field's projection of its [`FieldAccess`] under the verified
 /// [`field_view`]. A sealed secret never appears as a plain value or a
 /// revealable envelope, and a secret field never holds anything but a sealed

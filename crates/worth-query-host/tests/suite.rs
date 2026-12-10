@@ -19,7 +19,7 @@ mod suite {
     mod bookmark_races;
     mod branch_and_data_rights;
     mod branch_authority;
-    mod commit_journal;
+    mod commit_accounts;
     mod crash_recovery;
     mod disclosure_twins;
     mod effects_and_schedules;

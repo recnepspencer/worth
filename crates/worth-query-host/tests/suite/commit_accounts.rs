@@ -1,7 +1,8 @@
-//! Every commit the front door lands is journaled inside the commit
-//! itself — batches, merges, cherry-picks, reverts and adopted gestures —
-//! and disclosed per reader: the actor only to a reader of sensitive
-//! fields, and nothing to a principal who may not read the branch.
+//! Every commit the front door lands carries its account inside the
+//! commit itself — batches, merges, cherry-picks, reverts and adopted
+//! gestures — and is disclosed per reader: the actor only to a reader of
+//! sensitive fields, and nothing to a principal who may not read the
+//! branch.
 
 use worth_query_host::{
     CommitId, DisclosedField, ReadAccess, Resolutions, Session, TransactionKind, Value, MAIN,
@@ -16,7 +17,7 @@ fn kind_of(session: &Session<Cad>, commit: CommitId) -> TransactionKind {
 }
 
 #[test]
-fn merges_cherry_picks_reverts_and_adopted_gestures_are_journaled() {
+fn merges_cherry_picks_reverts_and_adopted_gestures_carry_their_account() {
     let (home, editor) = editor_home();
     let merging = [EDITOR, &[worth_query_host::Ability::Merge]].concat();
     let merger = home.session(principal(&home, "merger", &merging)).unwrap();
@@ -80,10 +81,7 @@ fn the_actor_is_withheld_from_a_reader_without_read_sensitive() {
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let seen = viewer.commit_info(commit).unwrap().unwrap();
     assert_eq!(seen.actor(), &DisclosedField::Withheld);
-    assert_eq!(
-        seen.summary(),
-        &DisclosedField::Value(Value::Text("add bolt".into()))
-    );
+    assert_eq!(seen.summary(), "add bolt");
     let full = editor.commit_info(commit).unwrap().unwrap();
     assert_eq!(
         full.actor(),

@@ -1,7 +1,8 @@
 //! Writes: typed rows written through one relational transaction, checked
 //! by the program's invariants and committed compare-and-swap on the
-//! branch head; the commit journal records each landed commit.
+//! branch head; each landed commit carries its own account.
 
+mod account;
 mod action;
 mod batch;
 mod effect;
@@ -21,6 +22,7 @@ use worth_query_decl::{
 };
 use worth_relational::{ReadView, Tx};
 
+pub(crate) use account::note;
 pub use action::action_intent;
 pub(crate) use action::{confine, ActionRun};
 pub use batch::{Batch, Committed};
@@ -100,7 +102,7 @@ impl<'a, P> Write<'a, P> {
         self
     }
 
-    /// The summary the commit journal carries.
+    /// The summary the commit's account carries.
     pub fn summary(&mut self, summary: impl Into<String>) -> &mut Self {
         self.log.summary = Some(summary.into());
         self

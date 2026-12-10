@@ -22,7 +22,7 @@ use worth_value::Timestamp;
 pub use fenced::DisclosureFingerprint;
 pub(crate) use fenced::Fenced;
 pub use governance::{Governance, PrincipalId};
-pub(crate) use records::{corrupt, put_in, HostRecord, RecordTxn};
+pub(crate) use records::{corrupt, HostRecord, RecordTxn};
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
 

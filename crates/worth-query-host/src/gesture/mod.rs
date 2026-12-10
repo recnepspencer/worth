@@ -1,7 +1,7 @@
 //! Workspace gestures: a memory-only branch over the session's branch for
 //! one interactive gesture (a drag, a resize). Its commits never sync the
-//! media; adopting it lands every change on the parent as one durable,
-//! journaled commit; cancelling or dropping it discards them. One gesture
+//! media; adopting it lands every change on the parent as one durable
+//! commit carrying its account; cancelling or dropping it discards them. One gesture
 //! per branch at a time. Opening and adopting one need `Write` on the
 //! parent itself and a parent that admits direct writes.
 
@@ -14,7 +14,6 @@ use worth_relational::Receipt;
 
 use crate::diagnostics::TransactionKind;
 use crate::home::Core;
-use crate::journal;
 use crate::lifecycle::FrontDoorOp;
 use crate::read::{PinnedSnapshot, ReadAccess};
 use crate::session::Session;
@@ -64,7 +63,7 @@ impl<P> WorkspaceGesture<P> {
     }
 
     /// Lands every gesture change on the parent as one durable commit,
-    /// journaled in that same commit.
+    /// carrying its account in that same commit.
     pub fn adopt(mut self) -> Result<Receipt, Error> {
         may_land(&self.core, self.parent, self.principal)?;
         let actor = (TransactionKind::GestureAdopt, self.principal);
@@ -72,12 +71,12 @@ impl<P> WorkspaceGesture<P> {
         let receipt = core.rel.adopt_gesture(
             self.gesture,
             Some(&mut |tx| {
-                journal::note(core, tx, actor, None)
-                    .map_err(|_| worth_relational::Error::Schema("the gesture journal refused"))
+                crate::write::note(core, tx, actor.1, None)
+                    .map_err(|_| worth_relational::Error::Schema("the gesture account refused"))
             }),
         )?;
         self.open = false;
-        journal::announce(core, actor, self.parent, &receipt)?;
+        core.announce(actor, self.parent, &receipt)?;
         Ok(receipt)
     }
 

@@ -15,7 +15,6 @@ use super::branches::SessionBranches;
 use super::changes::{RowChange, RowChanges};
 use crate::diagnostics::TransactionKind;
 use crate::home::Core;
-use crate::journal;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
@@ -195,7 +194,7 @@ impl<P> SessionBranches<'_, P> {
         };
         let receipt =
             replayed.map_err(|refused| unknown_or(refused, commit, (principal, source)))?;
-        journal::announce(core, actor, target, &receipt)?;
+        core.announce(actor, target, &receipt)?;
         Ok(receipt)
     }
 
@@ -265,14 +264,14 @@ fn unknown_or(
     }
 }
 
-/// Journals the commit a spine operation makes, inside it.
+/// Notes the account of the commit a spine operation makes, inside it.
 fn noted(
     core: &Core,
     tx: &mut worth_relational::Tx,
-    actor: (TransactionKind, EntityId),
+    (_, actor): (TransactionKind, EntityId),
 ) -> Result<(), worth_relational::Error> {
-    journal::note(core, tx, actor, None)
-        .map_err(|_| worth_relational::Error::Schema("the commit journal refused"))
+    crate::write::note(core, tx, actor, None)
+        .map_err(|_| worth_relational::Error::Schema("the commit account refused"))
 }
 
 /// The disclosed review of merging `source` into `target`: worked out in
@@ -353,7 +352,7 @@ fn land(
         &options,
         Some(&mut |tx| noted(core, tx, actor)),
     )?;
-    journal::announce(core, actor, target, &receipt)?;
+    core.announce(actor, target, &receipt)?;
     Ok(receipt)
 }
 

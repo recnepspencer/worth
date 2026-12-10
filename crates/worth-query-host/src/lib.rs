@@ -41,7 +41,6 @@ mod error;
 mod gesture;
 mod history;
 mod home;
-mod journal;
 mod kernel;
 mod lifecycle;
 mod live;
@@ -67,7 +66,6 @@ pub use error::{CursorRefusal, Error, IdempotencyUnknownReason};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{DisclosureFingerprint, Governance, Home, HomeStorage, PrincipalId};
-pub use journal::CommitRecord;
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{ChangeDelivery, ChangeStream};
 pub use memo::{MemoBudget, MemoStats};
@@ -75,8 +73,9 @@ pub use produce::ProducerReads;
 pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
 pub use read::{Confined, PinnedSnapshot, ReadAccess, Reading};
 pub use session::{
-    reveal_intent, BlobSlot, BlobUpload, ChangeKind, CommitLogPage, MergeApproval, MergeReview,
-    RowChange, SecretSlot, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
+    reveal_intent, BlobSlot, BlobUpload, ChangeKind, CommitLogPage, CommitRecord, MergeApproval,
+    MergeReview, RowChange, SecretSlot, Session, SessionBlobs, SessionBranches, SessionSecrets,
+    SessionUndo,
 };
 pub use watch::{QueryWatch, WatchDelivery, WatchPolicy};
 pub use write::{action_intent, Batch, Committed, KeyedRunOutcome, RunKey, Write};

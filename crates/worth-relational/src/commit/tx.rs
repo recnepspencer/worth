@@ -21,7 +21,7 @@ use super::root::DbRoot;
 use super::seal::Advancing;
 use crate::constraints::{check_shape, check_stage, reclaim, Facts};
 use crate::effects::EffectIntent;
-use crate::git::{BranchRef, CommitKind, Snapshot};
+use crate::git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY};
 use crate::indexes::IndexSet;
 use crate::lifecycle::Holder;
 use crate::naming::PostureCheck;
@@ -64,6 +64,8 @@ pub struct Tx {
     /// writes, so the audit is in the branch's history and no rewind passes
     /// it.
     pub(crate) audits: bool,
+    /// The front door's account of the commit this transaction makes.
+    pub(crate) meta: Option<CommitMeta>,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
@@ -108,6 +110,7 @@ impl Tx {
             held: None,
             reconciles: false,
             audits: false,
+            meta: None,
             nonce,
             created: 0,
             base,
@@ -123,6 +126,18 @@ impl Tx {
     /// unauthenticated.
     pub fn actor(&self) -> Option<EntityId> {
         self.actor.map(|audience| audience.principal())
+    }
+
+    /// Records `meta` as the account of the commit this transaction makes;
+    /// a later note replaces it. Refused when its summary is longer than
+    /// [`MAX_COMMIT_SUMMARY`] bytes. A transaction that writes nothing
+    /// makes no commit, so its note is dropped with it.
+    pub fn note(&mut self, meta: CommitMeta) -> Result<(), Error> {
+        if meta.summary.len() > MAX_COMMIT_SUMMARY {
+            return Err(Error::Schema("a commit summary is at most 4096 bytes"));
+        }
+        self.meta = Some(meta);
+        Ok(())
     }
 
     /// Enqueues an outbound effect; it becomes `Pending` in the same commit

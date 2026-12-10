@@ -25,13 +25,12 @@ pub use blobs::{BlobSlot, BlobUpload, SessionBlobs};
 pub use branches::SessionBranches;
 pub(crate) use changes::changes_between;
 pub use changes::{ChangeKind, RowChange};
-pub use log::CommitLogPage;
+pub use log::{CommitLogPage, CommitRecord};
 pub use merges::{MergeApproval, MergeReview};
 pub use secrets::{reveal_intent, SecretSlot, SessionSecrets};
 pub use undo::SessionUndo;
 
 use crate::home::{Core, Home, Standing};
-use crate::journal::{self, CommitRecord};
 use crate::lifecycle::FrontDoorOp;
 use crate::read::{PinnedSnapshot, ReadAccess};
 use crate::write::{action_intent, ActionRun, Batch, KeyedCall, KeyedRunOutcome, RunKey, Write};
@@ -170,15 +169,6 @@ impl<P> Session<P> {
             action: Some(run.decl()),
         };
         crate::write::run_keyed(&self.core, call, write)
-    }
-
-    /// The journal entry of `commit` on the session's branch as the
-    /// principal may observe it: `None` when the commit is not in the
-    /// branch's history, the principal may not read the branch, or the
-    /// front door did not land it.
-    pub fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
-        self.core.admit(FrontDoorOp::CommitInfo)?;
-        journal::read(&self.core, self.branch()?, self.reader(), commit)
     }
 
     /// Pins `commit` of the session's branch history as the principal may

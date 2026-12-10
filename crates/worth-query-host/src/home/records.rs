@@ -1,5 +1,5 @@
 //! Home records: the host's own (branch names, history lines, bookmarks,
-//! commit journal, compute checkpoints and blob custody) and the program's
+//! compute checkpoints and blob custody) and the program's
 //! keyed records and home entities. Each is a home row of the spine's
 //! records cluster — authoritative, durable, never rewound by undo or
 //! checkout and never evicted like a tier-two memo. A volatile record is
@@ -12,7 +12,7 @@
 //! without any lock of the host's own.
 
 use worth_id::{derive, Domain, EntityId, SchemaAspectId, TableId};
-use worth_relational::{RecordEdit, Tx, MAIN};
+use worth_relational::{RecordEdit, MAIN};
 use worth_value::{InlineBytes, Value};
 
 use super::Core;
@@ -161,17 +161,6 @@ impl<'e, 'r> RecordTxn<'e, 'r> {
         self.edit.put(record_id(space, key), stored.transpose()?);
         Ok(())
     }
-}
-
-/// Writes `record` in `tx`, so it lands with whatever `tx` commits. Its
-/// space must be unindexed: `tx` cannot read-modify-write the index
-/// atomically, so an indexed record is refused at compile time.
-pub(crate) fn put_in<R: HostRecord>(tx: &mut Tx, record: &R) -> Result<(), Error> {
-    const { assert!(!R::INDEXED) };
-    let key = record.key();
-    let fields = stored(key_bytes(&key)?, record.fields());
-    tx.put_record(record_id(R::SPACE, &key), fields)?;
-    Ok(())
 }
 
 /// The home tier's records: never rewound with a branch, never evicted.

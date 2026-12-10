@@ -1,21 +1,89 @@
 //! The commit log: the session branch's first-parent history, newest
-//! first, as the principal may observe it, one bounded page at a time.
-//! A principal who may not read the branch sees an empty log, and a
-//! cursor outside the branch's history ends the log, so neither tells an
-//! unreadable history from an absent one.
+//! first, as the principal may observe it, one bounded page at a time,
+//! each page walked inside one view of one root. Each commit's account
+//! (actor, time and summary) is the commit's own, recorded in it by the
+//! front door. A principal who may not read the branch sees an empty log,
+//! and a cursor outside the branch's history ends the log, so neither
+//! tells an unreadable history from an absent one.
 
-use worth_authz::Ability;
-use worth_id::{BranchId, CommitId};
-use worth_relational::Reader;
+use worth_authz::DisclosedField;
+use worth_id::CommitId;
+use worth_relational::{CommitKind, DisclosedCommit};
+use worth_value::Timestamp;
 
 use super::Session;
-use crate::home::Core;
-use crate::journal::{self, CommitRecord};
+use crate::diagnostics::TransactionKind;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
-/// Bounds the commits one page walks past without a journal entry.
-const UNJOURNALED_PER_PAGE: usize = 256;
+/// Bounds the commits one page walks past without an account.
+const UNACCOUNTED_PER_PAGE: usize = 256;
+
+/// One commit the front door landed, as its reader may observe it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CommitRecord {
+    commit: CommitId,
+    kind: TransactionKind,
+    parents: Vec<CommitId>,
+    at: Timestamp,
+    actor: DisclosedField,
+    summary: String,
+}
+
+impl CommitRecord {
+    fn of(account: DisclosedCommit) -> Self {
+        Self {
+            commit: account.commit,
+            kind: kind_of(account.kind),
+            parents: account.parents,
+            at: account.at,
+            actor: account.actor,
+            summary: account.summary,
+        }
+    }
+
+    pub fn commit(&self) -> CommitId {
+        self.commit
+    }
+
+    pub fn kind(&self) -> TransactionKind {
+        self.kind
+    }
+
+    /// The commit's parents: the branch head it was made on first, a
+    /// merged source second.
+    pub fn parents(&self) -> &[CommitId] {
+        &self.parents
+    }
+
+    pub fn timestamp(&self) -> Timestamp {
+        self.at
+    }
+
+    /// The committing principal, withheld from a reader without
+    /// `ReadSensitive` on the branch.
+    pub fn actor(&self) -> &DisclosedField {
+        &self.actor
+    }
+
+    pub fn summary(&self) -> &str {
+        &self.summary
+    }
+}
+
+/// The front-door movement a commit of `kind` records: a commit is a
+/// batch unless the spine made it as a merge, replay, adoption or
+/// transition. Undo, redo and checkout move a branch without a commit.
+fn kind_of(kind: CommitKind) -> TransactionKind {
+    match kind {
+        CommitKind::Merge => TransactionKind::Merge,
+        CommitKind::CherryPick => TransactionKind::CherryPick,
+        CommitKind::Revert => TransactionKind::Revert,
+        CommitKind::GestureAdopt => TransactionKind::GestureAdopt,
+        CommitKind::ProgramTransition => TransactionKind::ProgramTransition,
+        CommitKind::Root | CommitKind::User | CommitKind::Reconcile => TransactionKind::Batch,
+    }
+}
 
 /// One page of a commit log.
 #[derive(Clone, Debug)]
@@ -46,54 +114,35 @@ impl<P> Session<P> {
         limit: usize,
     ) -> Result<CommitLogPage, Error> {
         self.core.admit(FrontDoorOp::CommitLog)?;
-        log(&self.core, (self.branch()?, self.reader()), after, limit)
+        let view = self
+            .core
+            .fenced_read(self.branch()?, self.reader(), None)?
+            .view;
+        let log = view.commit_log(after, limit, UNACCOUNTED_PER_PAGE)?;
+        Ok(CommitLogPage {
+            records: log.commits.into_iter().map(CommitRecord::of).collect(),
+            next: log.next,
+        })
     }
-}
 
-/// The commit log page of `branch` as `reader` may observe it.
-fn log(
-    core: &Core,
-    (branch, reader): (BranchId, Reader),
-    after: Option<CommitId>,
-    limit: usize,
-) -> Result<CommitLogPage, Error> {
-    let empty = CommitLogPage {
-        records: Vec::new(),
-        next: None,
-    };
-    let head = core.fenced_read(branch, reader, None)?.view;
-    // The log describes every commit, hidden rows' included: reading it is
-    // a branch-wide read granted on the branch, beyond entering it.
-    if !(head.allows_on_branch(Ability::Enter)? && head.allows_on_branch(Ability::Read)?) {
-        return Ok(empty);
-    }
-    let parent_of = |commit: CommitId| match core.fenced_read(branch, reader, Some(commit)) {
-        Ok(fenced) => Ok(fenced.view.commit_facts().parents.first().copied()),
-        Err(Error::Relational(refused))
-            if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
+    /// The account of `commit` on the session's branch as the principal
+    /// may observe it: `None` when the commit is not in the branch's
+    /// history, the principal may not read the branch, or the front door
+    /// did not land it.
+    pub fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
+        self.core.admit(FrontDoorOp::CommitInfo)?;
+        let view = match self
+            .core
+            .fenced_read(self.branch()?, self.reader(), Some(commit))
         {
-            Ok(None)
-        }
-        Err(other) => Err(other),
-    };
-    let mut cursor = match after {
-        None => Some(head.commit()),
-        Some(after) => parent_of(after)?,
-    };
-    let (mut records, mut skipped, mut scanned) = (Vec::new(), 0, None);
-    while let Some(commit) = cursor {
-        if records.len() == limit || skipped == UNJOURNALED_PER_PAGE {
-            break;
-        }
-        match journal::read(core, branch, reader, commit)? {
-            Some(record) => records.push(record),
-            None => skipped += 1,
-        }
-        scanned = Some(commit);
-        cursor = parent_of(commit)?;
+            Ok(fenced) => fenced.view,
+            Err(Error::Relational(refused))
+                if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
+            {
+                return Ok(None)
+            }
+            Err(other) => return Err(other),
+        };
+        Ok(view.commit_meta()?.map(CommitRecord::of))
     }
-    // The cursor is the last commit scanned, journaled or not, so a page
-    // that met only unjournaled commits still moves the next one on.
-    let next = cursor.and(scanned);
-    Ok(CommitLogPage { records, next })
 }

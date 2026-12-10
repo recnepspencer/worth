@@ -8,7 +8,6 @@ use worth_relational::Receipt;
 use super::Write;
 use crate::diagnostics::TransactionKind;
 use crate::home::Home;
-use crate::journal;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
@@ -29,10 +28,10 @@ impl<P> Home<P> {
         let (answer, receipt) = core.rel.with_program_transition(principal, branch, |tx| {
             let at = (branch, principal, tx.base_head());
             let (answer, summary) = super::write_in(core, tx, at, migrate)?;
-            journal::note(core, tx, actor, summary.as_deref())?;
+            super::note(core, tx, principal, summary)?;
             Ok::<_, Error>(answer)
         })?;
-        journal::announce(core, actor, branch, &receipt)?;
+        core.announce(actor, branch, &receipt)?;
         Ok((answer, receipt))
     }
 }

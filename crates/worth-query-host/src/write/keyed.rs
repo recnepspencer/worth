@@ -4,7 +4,7 @@
 //! retry after its receipt was retired is answered as unknown rather than
 //! run twice; an unbounded key is never retired. A replay reports the live
 //! state of every effect the first run sent, never a settled-looking
-//! stand-in. An executed run is journaled like a batch.
+//! stand-in. An executed run carries its account like a batch.
 
 use worth_id::{BranchId, EntityId, Stamp};
 use worth_query_decl::ActionDecl;
@@ -15,7 +15,6 @@ use super::Write;
 use crate::diagnostics::TransactionKind;
 use crate::error::IdempotencyUnknownReason;
 use crate::home::Core;
-use crate::journal;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
@@ -126,12 +125,12 @@ pub(crate) fn run_with_key<P, R>(
             }
             Ok(answer)
         })?;
-        journal::note(core, tx, actor, summary.as_deref())?;
+        super::note(core, tx, principal, summary)?;
         Ok::<_, Error>(answer)
     })?;
     Ok(match outcome {
         KeyedOutcome::Executed(answer, receipt) => {
-            journal::announce(core, actor, branch, &receipt)?;
+            core.announce(actor, branch, &receipt)?;
             KeyedRunOutcome::Executed(answer, receipt)
         }
         KeyedOutcome::Replayed {

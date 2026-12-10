@@ -56,6 +56,27 @@ impl TransactionLog {
     }
 }
 
+impl crate::home::Core {
+    /// Announces a published movement of `branch` by `actor` on the
+    /// transaction feed.
+    pub(crate) fn announce(
+        &self,
+        (kind, actor): (TransactionKind, EntityId),
+        branch: BranchId,
+        receipt: &worth_relational::Receipt,
+    ) -> Result<(), Error> {
+        let event = TransactionEvent {
+            kind,
+            branch,
+            commit: receipt.commit(),
+            actor: Some(actor),
+            lsn: receipt.lsn(),
+        };
+        self.transactions.lock()?.publish(event);
+        Ok(())
+    }
+}
+
 /// The home's diagnostic feeds.
 pub struct Diagnostics {
     log: Arc<Mutex<TransactionLog>>,

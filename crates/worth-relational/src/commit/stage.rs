@@ -246,6 +246,7 @@ fn stage_commit(
             snapshot,
             reconciled: commit.reconciled,
             relation_epoch: relation_epoch(schema, &changes, (id, head.relation_epoch)),
+            meta: commit.meta.clone(),
         }))));
     let movement = match commit.advance {
         Advance::UserCommit => Movement::UserCommit { head: id, clock },

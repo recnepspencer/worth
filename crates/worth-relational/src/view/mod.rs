@@ -6,6 +6,7 @@
 
 mod branch_rights;
 mod commit_facts;
+mod commit_meta;
 mod fresh_auth;
 mod history;
 mod lookup;
@@ -32,6 +33,7 @@ use crate::schema::Schema;
 use crate::Error;
 
 pub use commit_facts::CommitFacts;
+pub use commit_meta::{CommitLog, DisclosedCommit};
 pub use fresh_auth::StepUp;
 pub use history::RowDiff;
 pub(crate) use lookup::DisclosedLookup;

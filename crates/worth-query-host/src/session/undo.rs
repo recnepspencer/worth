@@ -14,7 +14,6 @@ use super::Session;
 use crate::diagnostics::TransactionKind;
 use crate::history::{self, Bookmark, HistoryLine, HistoryStep};
 use crate::home::RecordTxn;
-use crate::journal;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
@@ -64,7 +63,7 @@ impl<'s, P> SessionUndo<'s, P> {
 
     fn moved(&self, kind: TransactionKind, line: BranchId, receipt: &Receipt) -> Result<(), Error> {
         let actor = (kind, self.session.principal());
-        journal::announce(&self.session.core, actor, line, receipt)
+        self.session.core.announce(actor, line, receipt)
     }
 
     /// Refuses unless the session may switch to `line`. A line that is
