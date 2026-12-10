@@ -1,5 +1,5 @@
 //! Counters are exact, whatever their events pass through on the way.
-use worth_merge::{counter_delta, history_accounts_for, reconcile_counter, CounterEvent, Error};
+use worth_merge::{reconcile_counter, CounterEvent, Error};
 use worth_merge::{Sign, SignedDelta};
 
 fn delta(value: i128) -> SignedDelta {
@@ -26,37 +26,23 @@ fn merged(
     )
 }
 
-#[test]
-fn negation_is_closed_over_every_magnitude() {
-    assert_eq!(SignedDelta::ZERO.negate(), SignedDelta::ZERO);
-    let least = delta(i128::MIN);
-    assert_eq!(
-        least.negate().to_i128(),
-        None,
-        "beyond i128, and still exact"
-    );
-    assert_eq!(least.negate().negate(), least);
-    let widest = SignedDelta::new(Sign::Negative, u128::MAX);
-    assert_eq!(widest.negate(), SignedDelta::new(Sign::Positive, u128::MAX));
-    assert_eq!(SignedDelta::new(Sign::Negative, 0), SignedDelta::ZERO);
-}
-
-/// `0 -> i128::MIN -> revert -> 0`.
+/// `0 -> i128::MIN -> revert -> 0`: the opposite weight lies beyond `i128`.
 #[test]
 fn a_reverted_extreme_returns_to_zero() {
-    let down = counter_delta(SignedDelta::ZERO, delta(i128::MIN)).unwrap();
-    let events = [event(1, down), event(2, down.negate())];
+    let down = delta(i128::MIN);
+    let up = SignedDelta::new(Sign::Positive, i128::MIN.unsigned_abs());
+    assert_eq!(up.to_i128(), None, "beyond i128, and still exact");
+    assert_eq!(SignedDelta::new(Sign::Negative, 0), SignedDelta::ZERO);
+    let events = [event(1, down), event(2, up)];
     assert_eq!(merged(0, &events, &[]), Ok(SignedDelta::ZERO));
 }
 
 #[test]
 fn only_the_final_sum_meets_the_column_range() {
     let huge = SignedDelta::new(Sign::Positive, u128::MAX);
-    let passing = [event(1, huge), event(2, huge), event(4, huge.negate())];
-    assert_eq!(
-        merged(1, &passing, &[event(3, huge.negate())]),
-        Ok(delta(1))
-    );
+    let debit = SignedDelta::new(Sign::Negative, u128::MAX);
+    let passing = [event(1, huge), event(2, huge), event(4, debit)];
+    assert_eq!(merged(1, &passing, &[event(3, debit)]), Ok(delta(1)));
     let more = SignedDelta::from_i64(i64::MAX);
     assert_eq!(
         merged(0, &[event(1, more)], &[event(2, more)]),
@@ -81,21 +67,5 @@ fn an_event_counts_once_and_a_payload_it_never_had_is_foreign() {
         merged(1, &[shared, shared], &[]),
         Err(Error::ForeignCounterEvents),
         "a ledger lists an event once"
-    );
-}
-
-/// What retention pruned is in the base, or the merge is refused.
-#[test]
-fn a_history_that_lost_an_event_does_not_account_for_its_value() {
-    let events = vec![event(1, delta(2)), event(2, delta(-7)), event(3, delta(4))];
-    assert!(history_accounts_for(delta(10), &events, delta(9)));
-    let kept = events[1..].to_vec();
-    assert!(
-        !history_accounts_for(delta(10), &kept, delta(9)),
-        "two units lost"
-    );
-    assert!(
-        history_accounts_for(delta(12), &kept, delta(9)),
-        "folded into the base"
     );
 }

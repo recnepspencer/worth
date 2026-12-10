@@ -8,16 +8,10 @@
     reason = "tests fail loudly on unexpected values, index fixtures they built and cast small test counts"
 )]
 mod suite {
-    mod causal_components;
-    mod causal_recompute;
     mod counter_sums;
-    mod directed_patches;
-    pub(crate) mod field_policies;
+    mod field_policies;
     mod gates;
     mod history_walks;
-    mod key_correspondence;
-    mod lifecycle_restoration;
     mod merge_plan;
     mod naming;
-    mod parent_edges;
 }

@@ -16,9 +16,7 @@ mod first_parent;
 mod frontier;
 pub use frontier::FRONTIER_ENTRY_BYTES;
 mod lca_walker;
-mod mainline_jump;
 mod merge_parents;
-mod parent_edge;
 #[cfg(verus_keep_ghost)]
 mod relation;
 #[cfg(verus_keep_ghost)]
@@ -29,9 +27,7 @@ mod walk_settlement;
 pub use exclusive::{exclusive_commits, ExclusiveCommits};
 pub use first_parent::{FirstParentFastForward, FirstParentRelation};
 pub use lca_walker::{maximal_common_ancestors, MergeBases};
-pub use mainline_jump::joined_jump;
-pub use merge_parents::{admit_merge, successor_generation, MergeClaim, MergeOrdinals};
-pub use parent_edge::{select_parent, CommitParentEdge};
+pub use merge_parents::successor_generation;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

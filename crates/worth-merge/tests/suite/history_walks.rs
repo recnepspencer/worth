@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_merge::{
-    admit_merge, exclusive_commits, maximal_common_ancestors, successor_generation, Error,
-    FirstParentFastForward, FirstParentRelation, MergeClaim, RetainedCommit, RetainedHistory,
+    exclusive_commits, maximal_common_ancestors, successor_generation, Error,
+    FirstParentFastForward, FirstParentRelation, RetainedCommit, RetainedHistory,
 };
 
 const WIDE: usize = 1_000;
@@ -131,42 +131,7 @@ fn a_missing_commit_refuses_only_the_questions_that_need_it() {
 }
 
 #[test]
-fn a_merge_names_two_owned_retained_commits_in_order() {
-    let claim = MergeClaim {
-        selected: 4,
-        mainline: 4,
-        source: 9,
-        same_owner: true,
-        source_retained: true,
-    };
-    let admitted = admit_merge(claim).unwrap();
-    assert_eq!((admitted.mainline(), admitted.source()), (4, 9));
-    for (claim, denial) in [
-        (
-            MergeClaim {
-                same_owner: false,
-                ..claim
-            },
-            Error::ForeignOwner,
-        ),
-        (
-            MergeClaim {
-                selected: 5,
-                ..claim
-            },
-            Error::MainlineMoved,
-        ),
-        (MergeClaim { source: 4, ..claim }, Error::SameCommit),
-        (
-            MergeClaim {
-                source_retained: false,
-                ..claim
-            },
-            Error::SourceUnavailable,
-        ),
-    ] {
-        assert_eq!(admit_merge(claim), Err(denial));
-    }
+fn a_successor_is_one_generation_past_its_newest_parent() {
     assert_eq!(successor_generation(3, Some(7)), Some(8));
     assert_eq!(successor_generation(7, Some(3)), Some(8));
     assert_eq!(successor_generation(7, None), Some(8));
