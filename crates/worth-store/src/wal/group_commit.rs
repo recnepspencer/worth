@@ -5,14 +5,15 @@
 //! it becomes the leader: it takes a cohort from the tail, releases the lock,
 //! writes the cohort and performs one sync for every waiter's strongest
 //! demand. Followers that arrive meanwhile only append to the tail, so one
-//! sync settles a whole cohort. A failed write or sync poisons the log: every
-//! waiter is refused and nothing is reported durable that might not be.
+//! sync settles a whole cohort. A failed write or sync fuses the store's
+//! [`Health`]: every waiter is refused and nothing is reported durable that
+//! might not be.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use worth_id::{usize_to_u64, HomeId};
 
-use crate::media::sync_full;
+use crate::media::{sync_full, Health};
 use crate::wal::frame::{encode_frame, RecordPayload, SEGMENT_HEADER_BYTES};
 use crate::wal::policy::WalGroupCommitPolicy;
 use crate::wal::segments::{create_segment, retirable, Segment};
@@ -48,7 +49,6 @@ struct WalState {
     durable: u64,
     leader: bool,
     demand: Need,
-    poisoned: bool,
     sealed: Vec<Segment>,
     active: Segment,
     active_len: u64,
@@ -88,6 +88,7 @@ pub(crate) struct WalLog {
     envelope: StorageBudgetEnvelope,
     state: Mutex<WalState>,
     turn: Condvar,
+    health: Health,
 }
 
 /// The settings a log is opened with.
@@ -100,7 +101,12 @@ pub(crate) struct WalSettings {
 }
 
 impl WalLog {
-    pub(crate) fn open(media: Arc<dyn Media>, settings: WalSettings, tip: WalTip) -> Self {
+    pub(crate) fn open(
+        media: Arc<dyn Media>,
+        health: Health,
+        settings: WalSettings,
+        tip: WalTip,
+    ) -> Self {
         let state = WalState {
             next_lsn: tip.last_lsn + 1,
             tail: UnflushedWalTail::default(),
@@ -109,7 +115,6 @@ impl WalLog {
             durable: tip.last_lsn,
             leader: false,
             demand: Need::Written,
-            poisoned: false,
             sealed: tip.sealed,
             active: tip.active,
             active_len: tip.active_len,
@@ -123,6 +128,7 @@ impl WalLog {
             envelope: settings.envelope,
             state: Mutex::new(state),
             turn: Condvar::new(),
+            health,
         }
     }
 
@@ -141,9 +147,7 @@ impl WalLog {
     ) -> Result<u64, Error> {
         let (lsn, spill) = {
             let mut state = self.lock();
-            if state.poisoned {
-                return Err(Error::Poisoned);
-            }
+            self.health.check()?;
             let lsn = state.next_lsn;
             state.next_lsn = lsn.checked_add(1).ok_or(Error::Exhausted)?;
             let usage = StorageUsage {
@@ -176,9 +180,7 @@ impl WalLog {
             return Err(Error::ForeignCommit);
         }
         loop {
-            if state.poisoned {
-                return Err(Error::Poisoned);
-            }
+            self.health.check()?;
             if state.reached(lsn, need) {
                 return Ok(());
             }
@@ -210,7 +212,7 @@ impl WalLog {
                     state.tail.recycle(batch, keep);
                 }
                 Err(error) => {
-                    state.poisoned = true;
+                    self.health.fuse(&error);
                     self.turn.notify_all();
                     return Err(error);
                 }
@@ -316,9 +318,7 @@ impl WalLog {
                     .wait(state)
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
-            if state.poisoned {
-                return Err(Error::Poisoned);
-            }
+            self.health.check()?;
             if state.durable >= state.written {
                 break;
             }
@@ -331,7 +331,7 @@ impl WalLog {
             state.leader = false;
             self.turn.notify_all();
             if let Err(error) = synced {
-                state.poisoned = true;
+                self.health.fuse(&error);
                 return Err(error);
             }
             state.ordered = state.ordered.max(written);
@@ -344,7 +344,7 @@ impl WalLog {
                 first_lsn: state.written + 1,
             };
             if let Err(error) = self.create_segment(next) {
-                state.poisoned = true;
+                self.health.fuse(&error);
                 return Err(error);
             }
             state.roll_to(next);

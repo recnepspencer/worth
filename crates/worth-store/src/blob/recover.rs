@@ -17,7 +17,7 @@ use crate::blob::index_file::load;
 use crate::blob::lease::{lease_name, parse_lease, replay};
 use crate::blob::store::{BlobSettings, BlobsState, LeaseLog, OpenLease};
 use crate::blob::{BlobStore, LEASES_DIR};
-use crate::media::sync_full;
+use crate::media::{sync_full, Health};
 use crate::{Error, Media};
 
 impl BlobStore {
@@ -26,6 +26,7 @@ impl BlobStore {
     /// epochs.
     pub(crate) fn open(
         media: Arc<dyn Media>,
+        health: Health,
         epoch: u32,
         lease_ttl_epochs: u32,
         settings: BlobSettings,
@@ -57,6 +58,7 @@ impl BlobStore {
         }
         Ok(Self::assemble(
             media,
+            health,
             epoch,
             settings,
             BlobsState::new(leases, index),

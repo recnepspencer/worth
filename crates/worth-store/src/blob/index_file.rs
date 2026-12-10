@@ -26,10 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::blob::frame::{scan_at, Scanned};
 use crate::blob::index::{BlobIndex, ObjectEntry};
-use crate::blob::segment::{
-    body_record, classify, index_name, parse_file, segment_name, Entry, Location, SEGMENTS_DIR,
-};
-use crate::blob::store::SyncPermit;
+use crate::blob::segment::{index_name, parse_file, segment_name, Frame, Location, SEGMENTS_DIR};
 use crate::blob::{BlobId, ChunkId, LeaseId};
 use crate::little_endian::{LeReader, LeWriter};
 use crate::media::{read_all, sync_full};
@@ -94,16 +91,11 @@ fn decode(segment: u64, bytes: &[u8]) -> Result<(u64, SegmentEntries), Error> {
 
 /// Syncs and writes the index file of every segment whose entries
 /// changed. Called under the blob state lock.
-pub(crate) fn persist(
-    index: &mut BlobIndex,
-    media: &dyn Media,
-    permit: &SyncPermit<'_>,
-) -> Result<(), Error> {
+pub(crate) fn persist(index: &mut BlobIndex, media: &dyn Media) -> Result<(), Error> {
     let dirty: BTreeSet<u64> = index
-        .segments
-        .iter()
+        .segments()
         .filter(|(_, state)| state.dirty)
-        .map(|(id, _)| *id)
+        .map(|(id, _)| id)
         .collect();
     if dirty.is_empty() {
         return Ok(());
@@ -112,32 +104,34 @@ pub(crate) fn persist(
         .iter()
         .map(|id| (*id, SegmentEntries::default()))
         .collect();
-    for (id, at) in &index.chunks {
+    for (id, at) in index.chunks() {
         if let Some(bucket) = buckets.get_mut(&at.segment) {
-            bucket.chunks.push((*id, *at));
+            bucket.chunks.push((id, at));
         }
     }
-    for (blob, entry) in &index.objects {
+    for (blob, entry) in index.objects() {
         if let Some(bucket) = buckets.get_mut(&entry.at.segment) {
-            bucket.objects.push((*blob, *entry));
+            bucket.objects.push((blob, entry));
         }
     }
     for (segment, entries) in buckets {
-        index.sync(media, segment, permit)?;
-        let Some(state) = index.segments.get_mut(&segment) else {
+        index.sync(media, segment)?;
+        let Some(state) = index.segment(segment) else {
             continue;
         };
         media.atomic_replace(&index_name(segment), &encode(segment, state.len, &entries)?)?;
-        state.dirty = false;
+        index.persisted(segment);
     }
     Ok(())
 }
 
-/// An object frame a tail scan found, with the chunks its record names.
-struct ScannedObject {
+/// An object entry recovery found, resolved once every segment is read.
+struct FoundObject {
     blob: BlobId,
     entry: ObjectEntry,
-    chunks: Vec<ChunkId>,
+    /// The chunks a tail-scanned frame names; `None` for an entry an index
+    /// file names (written only after its commit was durable).
+    scanned: Option<Vec<ChunkId>>,
 }
 
 /// What recovering one segment found.
@@ -170,29 +164,28 @@ pub(crate) fn load(
     let newest = segments.last().copied();
     let next = segments.iter().chain(&indexed).max().map_or(1, |id| id + 1);
     let mut index = BlobIndex::new(roll_bytes, next);
-    let mut scanned = Vec::new();
+    let mut objects = Vec::new();
     for &segment in &segments {
         let is_newest = Some(segment) == newest;
-        let found = recover(media, &mut index, &mut scanned, segment, is_newest)?;
+        let found = recover(media, &mut index, &mut objects, segment, is_newest)?;
         index.adopt(segment, found.len, found.tail, is_newest && found.valid);
     }
     let mut committed = BTreeSet::new();
-    for object in scanned {
-        if object.chunks.iter().all(|id| index.chunks.contains_key(id)) {
+    for object in objects {
+        let chunks = object.scanned.as_deref().unwrap_or_default();
+        if chunks.iter().all(|id| index.chunk(id).is_some()) {
             committed.insert(object.entry.lease);
-        } else if index.objects.get(&object.blob).map(|e| e.at) == Some(object.entry.at) {
-            index.remove_object(object.blob);
+            index.resolve_object(object.blob, object.entry);
         }
     }
     index.recount();
-    committed.extend(index.objects.values().map(|entry| entry.lease));
     Ok((index, committed))
 }
 
 fn recover(
     media: &dyn Media,
     index: &mut BlobIndex,
-    scanned: &mut Vec<ScannedObject>,
+    objects: &mut Vec<FoundObject>,
     segment: u64,
     is_newest: bool,
 ) -> Result<Recovered, Error> {
@@ -211,9 +204,16 @@ fn recover(
         for (id, location) in entries.chunks {
             index.insert_chunk(id, location);
         }
-        for (blob, entry) in entries.objects {
-            index.insert_object(blob, entry);
-        }
+        objects.extend(
+            entries
+                .objects
+                .into_iter()
+                .map(|(blob, entry)| FoundObject {
+                    blob,
+                    entry,
+                    scanned: None,
+                }),
+        );
         at = covered;
     }
     let scanned_from = at;
@@ -225,26 +225,23 @@ fn recover(
                     offset: at,
                     len: end - at,
                 };
-                match classify(kind, &body) {
-                    Some(Entry::Header(id)) if at == 0 && id == segment => {}
-                    Some(Entry::Chunk(id)) if at > 0 => {
+                match Frame::parse(kind, &body) {
+                    Some(Frame::Header(id)) if at == 0 && id == segment => {}
+                    Some(Frame::Chunk { id, .. }) if at > 0 => {
                         index.insert_chunk(id, location);
                     }
-                    Some(Entry::Object(blob, lease)) if at > 0 => {
-                        let Some(record) = body_record(&body) else {
-                            break;
-                        };
-                        let entry = ObjectEntry {
+                    Some(Frame::Object {
+                        blob,
+                        lease,
+                        record,
+                    }) if at > 0 => objects.push(FoundObject {
+                        blob,
+                        entry: ObjectEntry {
                             at: location,
                             lease,
-                        };
-                        index.insert_object(blob, entry);
-                        scanned.push(ScannedObject {
-                            blob,
-                            entry,
-                            chunks: record.chunks,
-                        });
-                    }
+                        },
+                        scanned: Some(record.chunks),
+                    }),
                     _ => break,
                 }
                 at = end;

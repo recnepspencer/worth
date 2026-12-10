@@ -164,11 +164,11 @@ fn checkpoints_neither_run_ahead_of_the_log_nor_go_back() {
     ));
 }
 
-/// A checkpoint whose manifest is not published retires nothing: the pages
-/// only the previous roots reach stay readable, linkable and pinnable, and
-/// a later checkpoint of those roots succeeds.
+/// A checkpoint whose manifest write fails publishes nothing and fuses the
+/// store: it refuses until a reopen, which finds the previous roots and
+/// every page they reach.
 #[test]
-fn a_checkpoint_whose_manifest_write_fails_keeps_every_live_page() {
+fn a_checkpoint_whose_manifest_write_fails_keeps_the_published_roots() {
     let disk = RamDisk::new();
     let refuse = Arc::new(AtomicBool::new(false));
     let armed = refuse.clone();
@@ -185,28 +185,20 @@ fn a_checkpoint_whose_manifest_write_fails_keeps_every_live_page() {
     store.checkpoint(&[root], store.last_lsn()).unwrap();
     let dirty = pages.write(&[8; 300], &[]).unwrap();
 
-    let elsewhere = pages.write(b"elsewhere", &[]).unwrap();
+    let elsewhere = pages.write(b"elsewhere", &[dirty]).unwrap();
     refuse.store(true, Ordering::SeqCst);
     assert!(store.checkpoint(&[elsewhere], store.last_lsn()).is_err());
     refuse.store(false, Ordering::SeqCst);
-
-    assert_eq!(&*pages.read(child).unwrap(), &[7; 900]);
-    assert_eq!(&*pages.read(dirty).unwrap(), &[8; 300]);
-    let pin = pages.pin_root(root).unwrap();
-    let linked = pages
-        .write(b"links the old child", &[child, dirty])
-        .unwrap();
-    let receipt = store.checkpoint(&[root, linked], store.last_lsn()).unwrap();
-    assert_eq!(
-        receipt.retired_pages, 1,
-        "only the unpublished root is retired"
-    );
-    drop((pin, store));
+    assert!(matches!(
+        store.checkpoint(&[elsewhere], store.last_lsn()),
+        Err(Error::Crashed)
+    ));
+    drop(store);
 
     let (store, recovery) = Store::open(RamMedia::new(&disk), crash_config()).unwrap();
-    assert_eq!(recovery.roots(), [root, linked]);
+    assert_eq!(recovery.roots(), [root]);
     assert_eq!(&*store.pages().read(child).unwrap(), &[7; 900]);
-    assert_eq!(&*store.pages().read(dirty).unwrap(), &[8; 300]);
+    assert_eq!(&*store.pages().read(root).unwrap(), b"root");
 }
 
 /// Commits that only write, landing while checkpoints seal the log, are

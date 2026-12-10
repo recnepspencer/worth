@@ -158,10 +158,6 @@ impl PageTable {
             })
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.slots.len()
-    }
-
     /// The durable index: retired slots, and the live `retiring` slots the
     /// checkpoint publishing this index no longer references, are written as
     /// free.

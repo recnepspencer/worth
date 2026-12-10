@@ -20,6 +20,7 @@ use worth_relational::{
     CommitLifecycle, Error, Fence, HomeLifecycle, HomeOperation, PrincipalPolicy, ProtectionCheck,
     MAIN,
 };
+use worth_store::Error as StoreError;
 
 use drive::{commit_op, home_op, Reached};
 use world::{World, GRANTED, STRANGER};
@@ -68,7 +69,10 @@ const fn sealed(state: HomeLifecycle) -> bool {
 }
 
 /// Asserts `reached` is refused as closed exactly where `fence` refuses
-/// `state`, and is unreached exactly where `unreached` says.
+/// `state`, and is unreached exactly where `unreached` says. A sealed home's
+/// failed final checkpoint fused its store, so staging a blob, which takes
+/// its lease from the store before the fence is checked, is refused by the
+/// store first.
 fn judge(op: &str, fence: Fence, state: HomeLifecycle, reached: Reached, unreached: bool) {
     match reached {
         None => assert!(unreached, "{op} was not driven in {state:?}"),
@@ -77,7 +81,10 @@ fn judge(op: &str, fence: Fence, state: HomeLifecycle, reached: Reached, unreach
                 !unreached,
                 "{op} was driven in {state:?}, which cannot hand it its input"
             );
-            let closed = matches!(result, Err(Error::HomeClosed));
+            let fused_first = op == "StageBlob"
+                && state == HomeLifecycle::Sealed
+                && matches!(result, Err(Error::Store(StoreError::Poisoned)));
+            let closed = fused_first || matches!(result, Err(Error::HomeClosed));
             assert_eq!(
                 closed,
                 !fence.admits(state),
@@ -121,8 +128,11 @@ fn every_operation_is_refused_as_closed_exactly_where_its_fence_refuses_the_stat
     assert!(HomeOperation::Open.spec().fence.admits(HomeLifecycle::Open));
 }
 
+/// The failed final checkpoint fused the store: the sealed home publishes
+/// nothing and refuses to finish closing until it reopens, and the reopened
+/// home is open on the head it had.
 #[test]
-fn a_close_left_sealed_by_a_failed_checkpoint_resumes_and_publishes_nothing_meanwhile() {
+fn a_close_left_sealed_by_a_failed_checkpoint_refuses_until_the_home_reopens() {
     let world = World::new(HomeLifecycle::Sealed, GRANTED);
     let head = world.home.branch(MAIN).unwrap().head();
     assert!(matches!(
@@ -130,9 +140,17 @@ fn a_close_left_sealed_by_a_failed_checkpoint_resumes_and_publishes_nothing_mean
         Err(Error::HomeClosed)
     ));
     assert!(world.home.is_closing());
-    world.home.close().unwrap();
-    assert_eq!(world.home.lifecycle(), HomeLifecycle::Closed);
+    assert!(matches!(
+        world.home.close(),
+        Err(Error::Store(StoreError::Poisoned))
+    ));
+    assert_eq!(world.home.lifecycle(), HomeLifecycle::Sealed);
     assert_eq!(world.home.branch(MAIN).unwrap().head(), head);
+    let home = world.reopened();
+    assert_eq!(home.lifecycle(), HomeLifecycle::Open);
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+    home.close().unwrap();
+    assert_eq!(home.lifecycle(), HomeLifecycle::Closed);
 }
 
 #[test]

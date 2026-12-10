@@ -47,14 +47,6 @@ impl Location {
     }
 }
 
-/// What a frame of a segment holds.
-pub(crate) enum Entry {
-    Header(u64),
-    Chunk(ChunkId),
-    /// A blob's object record, and the lease whose commit wrote it.
-    Object(BlobId, LeaseId),
-}
-
 pub(crate) fn segment_name(segment: u64) -> String {
     format!("{SEGMENTS_DIR}/{segment:016x}.seg")
 }
@@ -99,51 +91,78 @@ pub(crate) fn object_frame(
     )
 }
 
-/// What a whole frame's body holds; `None` for a body no kind accepts.
-pub(crate) fn classify(kind: u8, body: &[u8]) -> Option<Entry> {
-    match kind {
-        KIND_HEADER => {
-            let mut reader = LeReader::new("segment header", body);
-            reader.expect(MAGIC, "not a WRSTSEG1 segment").ok()?;
-            let segment = reader.u64().ok()?;
-            reader.end().ok()?;
-            Some(Entry::Header(segment))
+/// A whole segment frame, decoded: the one place frame bodies are read.
+pub(crate) enum Frame<'a> {
+    Header(u64),
+    Chunk {
+        id: ChunkId,
+        bytes: &'a [u8],
+    },
+    /// A blob's object record, and the lease whose commit wrote it.
+    Object {
+        blob: BlobId,
+        lease: LeaseId,
+        record: ObjectRecord,
+    },
+}
+
+impl<'a> Frame<'a> {
+    /// What a whole frame's `kind` and `body` hold; `None` for a body its
+    /// kind does not accept.
+    pub(crate) fn parse(kind: u8, body: &'a [u8]) -> Option<Self> {
+        match kind {
+            KIND_HEADER => {
+                let mut reader = LeReader::new("segment header", body);
+                reader.expect(MAGIC, "not a WRSTSEG1 segment").ok()?;
+                let segment = reader.u64().ok()?;
+                reader.end().ok()?;
+                Some(Self::Header(segment))
+            }
+            KIND_CHUNK => {
+                let (id, bytes) = body.split_first_chunk::<32>()?;
+                Some(Self::Chunk { id: *id, bytes })
+            }
+            KIND_OBJECT => {
+                let (blob, rest) = body.split_first_chunk::<32>()?;
+                let (lease, record) = rest.split_first_chunk::<8>()?;
+                let mut reader = LeReader::new("blob object", record);
+                Some(Self::Object {
+                    blob: BlobId::from_bytes(*blob),
+                    lease: LeaseId::new(u64::from_le_bytes(*lease)),
+                    record: ObjectRecord::decode(&mut reader).ok()?,
+                })
+            }
+            _ => None,
         }
-        KIND_CHUNK => body.first_chunk::<32>().map(|id| Entry::Chunk(*id)),
-        KIND_OBJECT => {
-            let (blob, rest) = body.split_first_chunk::<32>()?;
-            let lease = rest.first_chunk::<8>().copied().map(u64::from_le_bytes)?;
-            Some(Entry::Object(
-                BlobId::from_bytes(*blob),
-                LeaseId::new(lease),
-            ))
-        }
-        _ => None,
+    }
+
+    /// `bytes` as exactly one whole frame whose CRC32C matches.
+    pub(crate) fn decode(bytes: &'a [u8]) -> Option<Self> {
+        let (kind, body) = decode(bytes)?;
+        Self::parse(kind, body)
     }
 }
 
 /// The chunk's bytes, when `frame` is a whole chunk frame for `id` whose
 /// bytes still hash to it.
-pub(crate) fn chunk_bytes(frame: &[u8], id: &ChunkId) -> Option<Vec<u8>> {
-    let (kind, body) = decode(frame)?;
-    let (named, bytes) = body.split_first_chunk::<32>()?;
-    (kind == KIND_CHUNK && named == id && sha256(bytes) == *id).then(|| bytes.to_vec())
+pub(crate) fn verified_chunk(frame: &[u8], id: &ChunkId) -> Option<Vec<u8>> {
+    let Frame::Chunk { id: named, bytes } = Frame::decode(frame)? else {
+        return None;
+    };
+    (named == *id && sha256(bytes) == *id).then(|| bytes.to_vec())
 }
 
 /// The object record, when `frame` is a whole object frame for `blob`.
-pub(crate) fn object_record(frame: &[u8], blob: BlobId) -> Option<ObjectRecord> {
-    let (kind, body) = decode(frame)?;
-    let named = body.first_chunk::<32>()?;
-    if kind != KIND_OBJECT || *named != blob.to_bytes() {
+pub(crate) fn verified_object(frame: &[u8], blob: BlobId) -> Option<ObjectRecord> {
+    let Frame::Object {
+        blob: named,
+        record,
+        ..
+    } = Frame::decode(frame)?
+    else {
         return None;
-    }
-    body_record(body)
-}
-
-/// The record an object frame's body carries after its blob and lease.
-pub(crate) fn body_record(body: &[u8]) -> Option<ObjectRecord> {
-    let mut reader = LeReader::new("blob object", body.get(40..)?);
-    ObjectRecord::decode(&mut reader).ok()
+    };
+    (named == blob).then_some(record)
 }
 
 /// A chunk's own bytes, from the length of its frame.

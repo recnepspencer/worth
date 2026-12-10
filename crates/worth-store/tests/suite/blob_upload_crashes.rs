@@ -1,6 +1,6 @@
 //! Crashes during an upload, on media that models power loss: before a
 //! batch flush, with a torn trailing segment or lease frame, on either side
-//! of a commit, before a new lease log's name is durable, and a segment
+//! of a commit, before a lease log append is synced, and a segment
 //! sync that fails outright. Whatever survives reads back bit-exact, and a
 //! staged upload resumes from its last durable batch.
 
@@ -101,7 +101,8 @@ fn a_torn_trailing_lease_frame_is_cut_off_and_the_upload_resumes() {
     let disk = RamDisk::new();
     let bytes = Seed::new(3).bytes(14 * CHUNK + 5);
     {
-        let store = stopping(&disk, MediaOp::Append, is_lease_log, 2, Some(20));
+        // The first batch creates the log whole; the second appends.
+        let store = stopping(&disk, MediaOp::Append, is_lease_log, 1, Some(20));
         let mut writer = store.blobs().writer().unwrap();
         assert!(writer.push(&bytes).is_err());
     }
@@ -161,33 +162,21 @@ fn a_crash_after_the_commit_is_durable_keeps_the_blob_and_retires_the_lease() {
     assert_eq!(store.blobs().read_all(blob).unwrap(), bytes);
 }
 
-fn is_leases_dir(name: &str) -> bool {
-    name == "blobs/leases"
-}
-
-/// The process dies as a new lease log's first batch is synced, or after
-/// that but before the leases directory is. Reopening syncs the log and
-/// the directory, so the staged upload it reports survives a power loss
-/// right away, or after the resumed upload's next batch (appending to an
-/// existing log never syncs the directory).
+/// The process dies as a lease log's second batch is synced. Reopening
+/// syncs the log, so the staged upload it reports survives a power loss
+/// right away, or after the resumed upload's next batch.
 #[test]
-fn a_lease_log_never_synced_whole_survives_a_later_power_loss() {
-    let stops: [(MediaOp, fn(&str) -> bool); 2] = [
-        (MediaOp::Sync, is_lease_log),
-        (MediaOp::SyncNamespace, is_leases_dir),
-    ];
-    for (op, matches) in stops {
-        for resume_first in [false, true] {
-            a_new_lease_log_stopped_at(op, matches, resume_first);
-        }
+fn a_lease_log_append_never_synced_survives_a_later_power_loss() {
+    for resume_first in [false, true] {
+        a_lease_log_sync_stopped(resume_first);
     }
 }
 
-fn a_new_lease_log_stopped_at(op: MediaOp, matches: fn(&str) -> bool, resume_first: bool) {
+fn a_lease_log_sync_stopped(resume_first: bool) {
     let disk = RamDisk::new();
-    let bytes = Seed::new(6).bytes(10 * CHUNK + 9);
+    let bytes = Seed::new(6).bytes(14 * CHUNK + 9);
     {
-        let store = stopping(&disk, op, matches, 1, None);
+        let store = stopping(&disk, MediaOp::Sync, is_lease_log, 1, None);
         let mut writer = store.blobs().writer().unwrap();
         assert!(writer.push(&bytes).is_err(), "the media stopped");
     }
@@ -195,12 +184,12 @@ fn a_new_lease_log_stopped_at(op: MediaOp, matches: fn(&str) -> bool, resume_fir
     let [lease] = store.blobs().staged_leases()[..] else {
         panic!("one staged lease");
     };
-    let mut durable = 4 * CHUNK;
+    let mut durable = 8 * CHUNK;
     if resume_first {
         let mut writer = store.blobs().resume(lease).unwrap();
         assert_eq!(writer.durable_len(), durable as u64);
-        writer.push(&bytes[durable..8 * CHUNK]).unwrap();
-        durable = 8 * CHUNK;
+        writer.push(&bytes[durable..12 * CHUNK]).unwrap();
+        durable = 12 * CHUNK;
         assert_eq!(writer.durable_len(), durable as u64);
     }
     drop(store);

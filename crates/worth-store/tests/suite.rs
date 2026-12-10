@@ -28,6 +28,7 @@ mod suite {
     mod frame_cache;
     mod fs_media;
     mod group_commit;
+    mod media_failure_fusing;
     mod quint_traces;
     mod ram_media;
     mod recovery_oracle;

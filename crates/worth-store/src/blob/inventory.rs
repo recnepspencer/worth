@@ -33,9 +33,8 @@ impl BlobStore {
         self.inner
             .state_unchecked()
             .index
-            .objects
-            .keys()
-            .copied()
+            .objects()
+            .map(|(blob, _)| blob)
             .collect()
     }
 
@@ -44,9 +43,8 @@ impl BlobStore {
         self.inner
             .state_unchecked()
             .index
-            .chunks
-            .keys()
-            .copied()
+            .chunks()
+            .map(|(id, _)| id)
             .collect()
     }
 
@@ -56,12 +54,12 @@ impl BlobStore {
         let index = &state.index;
         let staged = state.leases.values().filter(|open| !open.attached).count();
         Ok(BlobInventory {
-            blobs: usize_to_u64(index.objects.len()),
-            chunks: usize_to_u64(index.chunks.len()),
-            chunk_bytes: index.chunks.values().map(|at| chunk_payload(*at)).sum(),
-            segments: usize_to_u64(index.segments.len()),
-            segment_bytes: index.segments.values().map(|segment| segment.len).sum(),
-            dead_bytes: index.segments.values().map(|segment| segment.dead()).sum(),
+            blobs: usize_to_u64(index.objects().len()),
+            chunks: usize_to_u64(index.chunks().len()),
+            chunk_bytes: index.chunks().map(|(_, at)| chunk_payload(at)).sum(),
+            segments: usize_to_u64(index.segments().len()),
+            segment_bytes: index.segments().map(|(_, segment)| segment.len).sum(),
+            dead_bytes: index.segments().map(|(_, segment)| segment.dead()).sum(),
             staged_leases: usize_to_u64(staged),
             quarantined,
         })

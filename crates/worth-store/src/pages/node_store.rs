@@ -312,25 +312,31 @@ impl PagesInner {
         }
     }
 
-    /// Writes every dirty frame of this home into its slot (no sync),
-    /// except pages waiting to be retired.
+    /// Writes every dirty frame of this home into its slot, except pages
+    /// waiting to be retired, and syncs the slots once. Only a completed
+    /// sync lets a frame count as on the media and leave the dirty set: a
+    /// failed one leaves every frame dirty (and fuses the media).
     fn write_back(&self, state: &mut PagesState) -> Result<(), Error> {
+        let mut written = Vec::new();
         for (slot, generation, bytes) in self.pool.dirty_frames(self.home) {
-            if state.retiring.contains(&slot) {
-                continue;
-            }
-            let Some(live) = state.table.live_mut(slot) else {
-                continue;
-            };
-            if live.generation != generation {
+            let current = state.table.live_mut(slot).map(|live| live.generation);
+            if state.retiring.contains(&slot) || current != Some(generation) {
                 continue;
             }
             let encoded = encode_slot(generation, &bytes)?;
             self.media
                 .write_at(SLOTS_NAME, slot_offset(slot), &encoded)?;
-            live.on_media = true;
+            written.push((slot, generation, usize_to_u64(bytes.len())));
+        }
+        if !written.is_empty() {
+            sync_full(self.media.as_ref(), SLOTS_NAME)?;
+        }
+        for (slot, generation, len) in written {
+            if let Some(live) = state.table.live_mut(slot) {
+                live.on_media = true;
+            }
             self.pool.mark_clean(self.key(slot), generation);
-            state.dirty_bytes -= usize_to_u64(bytes.len());
+            state.dirty_bytes -= len;
         }
         Ok(())
     }
@@ -364,9 +370,6 @@ impl PagesInner {
 
     fn write_index(&self, state: &mut PagesState, index_generation: u64) -> Result<(), Error> {
         self.write_back(state)?;
-        if state.table.len() > 0 && self.media.stat(SLOTS_NAME)?.is_some() {
-            sync_full(self.media.as_ref(), SLOTS_NAME)?;
-        }
         let index = state.table.encode_index(&state.retiring)?;
         self.media
             .atomic_replace(&index_name(index_generation), &index)

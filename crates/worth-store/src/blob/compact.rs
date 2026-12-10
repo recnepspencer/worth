@@ -13,8 +13,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
 use crate::blob::index::{BlobIndex, ObjectEntry};
-use crate::blob::segment::{chunk_bytes, index_name, object_record, segment_name};
-use crate::blob::store::SyncPermit;
+use crate::blob::segment::{index_name, segment_name, verified_chunk, verified_object};
 use crate::blob::{BlobId, BlobStore, ChunkId, LeaseId};
 use crate::Error;
 
@@ -31,11 +30,7 @@ impl BlobStore {
     /// frames all verify, if any. A segment with a frame that no longer
     /// verifies is left to the scrubber and the readers, and the next
     /// deadest is tried, so one rotted frame never stalls compaction.
-    pub(crate) fn compact_one(
-        &self,
-        index: &mut BlobIndex,
-        permit: &SyncPermit<'_>,
-    ) -> Result<bool, Error> {
+    pub(crate) fn compact_one(&self, index: &mut BlobIndex) -> Result<bool, Error> {
         let percent = u64::from(self.inner.settings.compact_dead_percent);
         let mut victims: Vec<(u64, u64)> = index
             .sealed()
@@ -45,7 +40,7 @@ impl BlobStore {
         victims.sort_by_key(|(_, dead)| Reverse(*dead));
         for (victim, _) in victims {
             if let Some(live) = self.verified_frames(index, victim)? {
-                self.copy_forward(index, live, permit)?;
+                self.copy_forward(index, live)?;
                 return Ok(true);
             }
         }
@@ -56,37 +51,32 @@ impl BlobStore {
     /// fails to verify.
     fn verified_frames(&self, index: &BlobIndex, victim: u64) -> Result<Option<Live>, Error> {
         let mut live = Live::default();
-        for (id, at) in index.chunks.iter().filter(|(_, at)| at.segment == victim) {
-            let frame = self.frame(*at)?;
-            if chunk_bytes(&frame, id).is_none() {
+        for (id, at) in index.chunks().filter(|(_, at)| at.segment == victim) {
+            let frame = self.frame(at)?;
+            if verified_chunk(&frame, &id).is_none() {
                 return Ok(None);
             }
-            live.chunks.push(*id);
+            live.chunks.push(id);
             live.frames.push(frame);
         }
-        for (blob, entry) in index.objects.iter().filter(|(_, e)| e.at.segment == victim) {
+        for (blob, entry) in index.objects().filter(|(_, e)| e.at.segment == victim) {
             let frame = self.frame(entry.at)?;
-            if object_record(&frame, *blob).is_none() {
+            if verified_object(&frame, blob).is_none() {
                 return Ok(None);
             }
-            live.objects.push((*blob, entry.lease));
+            live.objects.push((blob, entry.lease));
             live.frames.push(frame);
         }
         Ok(Some(live))
     }
 
     /// Appends the copies, syncs them, then indexes them.
-    fn copy_forward(
-        &self,
-        index: &mut BlobIndex,
-        live: Live,
-        permit: &SyncPermit<'_>,
-    ) -> Result<(), Error> {
+    fn copy_forward(&self, index: &mut BlobIndex, live: Live) -> Result<(), Error> {
         let media = self.inner.media.as_ref();
         let placed = index.append(media, &live.frames)?;
         let touched: BTreeSet<u64> = placed.iter().map(|at| at.segment).collect();
         for segment in touched {
-            index.sync(media, segment, permit)?;
+            index.sync(media, segment)?;
         }
         let (chunk_places, object_places) = placed.split_at(live.chunks.len());
         for (id, at) in live.chunks.iter().zip(chunk_places) {
@@ -106,7 +96,7 @@ impl BlobStore {
     pub(crate) fn unlink_segment(&self, index: &mut BlobIndex, segment: u64) -> Result<(), Error> {
         let media = self.inner.media.as_ref();
         media.remove(&segment_name(segment))?;
-        index.segments.remove(&segment);
+        index.unlink(segment);
         media.remove(&index_name(segment))
     }
 }

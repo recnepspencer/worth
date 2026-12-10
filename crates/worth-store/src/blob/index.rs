@@ -9,11 +9,11 @@
 //! sealed segment with none is unlinked, and one mostly dead is compacted.
 
 use std::collections::BTreeMap;
+use std::ops::Bound;
 
 use worth_id::usize_to_u64;
 
 use crate::blob::segment::{header_frame, segment_name, Location, HEADER_BYTES};
-use crate::blob::store::SyncPermit;
 use crate::blob::{BlobId, ChunkId, LeaseId};
 use crate::media::sync_full;
 use crate::{Error, Media};
@@ -45,22 +45,15 @@ impl SegmentState {
 }
 
 pub(crate) struct BlobIndex {
-    pub(crate) chunks: BTreeMap<ChunkId, Location>,
-    pub(crate) objects: BTreeMap<BlobId, ObjectEntry>,
-    pub(crate) segments: BTreeMap<u64, SegmentState>,
+    chunks: BTreeMap<ChunkId, Location>,
+    objects: BTreeMap<BlobId, ObjectEntry>,
+    segments: BTreeMap<u64, SegmentState>,
     /// The segment appends go to; `None` until the first append.
-    pub(crate) active: Option<u64>,
+    active: Option<u64>,
     /// An append to the active segment failed: its length past what the
     /// index knows is unknown, so the next append rolls.
     broken: bool,
-    /// A segment sync failed. The device may have dropped the unsynced
-    /// pages while marking them clean, so a retried sync could report
-    /// lost frames durable: every later write and read refuses until the
-    /// store reopens and recovers from what the media really holds (the
-    /// inventory views still answer from the index). The
-    /// refusal is `Poisoned`, or `Crashed` when the media crashed.
-    poisoned: Option<Error>,
-    pub(crate) next_segment: u64,
+    next_segment: u64,
     roll_bytes: u64,
 }
 
@@ -72,9 +65,64 @@ impl BlobIndex {
             segments: BTreeMap::new(),
             active: None,
             broken: false,
-            poisoned: None,
             next_segment: next_segment.max(1),
             roll_bytes,
+        }
+    }
+
+    pub(crate) fn chunk(&self, id: &ChunkId) -> Option<Location> {
+        self.chunks.get(id).copied()
+    }
+
+    pub(crate) fn object(&self, blob: &BlobId) -> Option<ObjectEntry> {
+        self.objects.get(blob).copied()
+    }
+
+    pub(crate) fn chunks(&self) -> impl ExactSizeIterator<Item = (ChunkId, Location)> + '_ {
+        self.chunks.iter().map(|(id, at)| (*id, *at))
+    }
+
+    /// The ids of the chunks in `range`, in order.
+    pub(crate) fn chunk_ids(
+        &self,
+        range: (Bound<ChunkId>, Bound<ChunkId>),
+    ) -> impl Iterator<Item = ChunkId> + '_ {
+        self.chunks.range(range).map(|(id, _)| *id)
+    }
+
+    pub(crate) fn objects(&self) -> impl ExactSizeIterator<Item = (BlobId, ObjectEntry)> + '_ {
+        self.objects.iter().map(|(blob, entry)| (*blob, *entry))
+    }
+
+    pub(crate) fn segments(&self) -> impl ExactSizeIterator<Item = (u64, SegmentState)> + '_ {
+        self.segments.iter().map(|(id, state)| (*id, *state))
+    }
+
+    pub(crate) fn segment(&self, segment: u64) -> Option<SegmentState> {
+        self.segments.get(&segment).copied()
+    }
+
+    /// Records that `segment`'s index file now matches its entries.
+    pub(crate) fn persisted(&mut self, segment: u64) {
+        if let Some(state) = self.segments.get_mut(&segment) {
+            state.dirty = false;
+        }
+    }
+
+    /// Forgets an unlinked segment.
+    pub(crate) fn unlink(&mut self, segment: u64) {
+        self.segments.remove(&segment);
+    }
+
+    /// Indexes an object recovery resolved, after every segment is
+    /// adopted: a segment whose index file named the entry it replaces is
+    /// marked for rewriting (live bytes are recounted afterwards).
+    pub(crate) fn resolve_object(&mut self, blob: BlobId, entry: ObjectEntry) {
+        if let Some(old) = self.objects.insert(blob, entry)
+            && old.at.segment != entry.at.segment
+            && let Some(segment) = self.segments.get_mut(&old.at.segment)
+        {
+            segment.dirty = true;
         }
     }
 
@@ -142,7 +190,6 @@ impl BlobIndex {
         media: &dyn Media,
         frames: &[Vec<u8>],
     ) -> Result<Vec<Location>, Error> {
-        self.healthy()?;
         let mut placed = Vec::with_capacity(frames.len());
         let mut run = Vec::new();
         for frame in frames {
@@ -234,80 +281,47 @@ impl BlobIndex {
         plan.into_iter().collect()
     }
 
-    /// Every segment sync goes through here and [`Self::settle`], under
-    /// the sync gate. Answers the length to sync `segment` to, `None`
-    /// once its first `needed` bytes are durable (or it is gone): the
-    /// segment's whole current length, so one sync covers every writer
-    /// that appended before it.
-    pub(crate) fn to_sync(
-        &self,
-        segment: u64,
-        needed: u64,
-        _permit: &SyncPermit<'_>,
-    ) -> Result<Option<u64>, Error> {
-        self.healthy()?;
-        Ok(self
-            .segments
+    /// Every segment sync goes through here and [`Self::settle`]. Answers
+    /// the length to sync `segment` to, `None` once its first `needed`
+    /// bytes are durable (or it is gone): the segment's whole current
+    /// length, so one sync covers every writer that appended before it. A
+    /// failed sync fuses the store's media (see `FusedMedia`), so no later
+    /// sync of the segment can count lost frames durable.
+    pub(crate) fn to_sync(&self, segment: u64, needed: u64) -> Option<u64> {
+        self.segments
             .get(&segment)
             .filter(|state| state.durable < needed)
-            .map(|state| state.len))
+            .map(|state| state.len)
     }
 
-    /// Records how a full sync of `segment` to `len` went. A failure of a
-    /// segment still present poisons; once poisoned, even a sync that
-    /// reported success counts for nothing.
+    /// Records how a full sync of `segment` to `len` went.
     pub(crate) fn settle(
         &mut self,
         segment: u64,
         len: u64,
         synced: Result<(), Error>,
-        _permit: &SyncPermit<'_>,
     ) -> Result<(), Error> {
         match synced {
             Ok(()) => {
-                self.healthy()?;
                 if let Some(state) = self.segments.get_mut(&segment) {
                     state.durable = state.durable.max(len);
                 }
                 Ok(())
             }
             // A compaction copied its live frames durably and unlinked it.
-            Err(_) if !self.segments.contains_key(&segment) => self.healthy(),
-            Err(error) => {
-                self.poison(&error);
-                Err(error)
-            }
+            Err(Error::NotFound { .. }) if !self.segments.contains_key(&segment) => Ok(()),
+            Err(error) => Err(error),
         }
     }
 
     /// Syncs `segment` whole now, holding the state lock throughout.
-    pub(crate) fn sync(
-        &mut self,
-        media: &dyn Media,
-        segment: u64,
-        permit: &SyncPermit<'_>,
-    ) -> Result<(), Error> {
+    pub(crate) fn sync(&mut self, media: &dyn Media, segment: u64) -> Result<(), Error> {
         let needed = self.segments.get(&segment).map_or(0, |state| state.len);
-        let Some(len) = self.to_sync(segment, needed, permit)? else {
+        let Some(len) = self.to_sync(segment, needed) else {
             return Ok(());
         };
         let synced = sync_full(media, &segment_name(segment));
-        self.settle(segment, len, synced, permit)
-    }
-
-    /// Records that a sync of a segment still present failed.
-    fn poison(&mut self, cause: &Error) {
-        let refusal = if matches!(cause, Error::Crashed) {
-            Error::Crashed
-        } else {
-            Error::Poisoned
-        };
-        self.poisoned.get_or_insert(refusal);
-    }
-
-    /// Refuses once a failed segment sync poisoned the index.
-    pub(crate) fn healthy(&self) -> Result<(), Error> {
-        self.poisoned.clone().map_or(Ok(()), Err)
+        self.settle(segment, len, synced)
     }
 
     /// The sealed segments: every one but the active one.

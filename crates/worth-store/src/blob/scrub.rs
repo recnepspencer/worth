@@ -2,8 +2,9 @@
 
 use std::ops::Bound;
 
-use crate::blob::read::Confirmed;
-use crate::blob::segment::chunk_bytes;
+use crate::blob::index::BlobIndex;
+use crate::blob::read::Checked;
+use crate::blob::segment::verified_chunk;
 use crate::blob::{hex, BlobStore};
 use crate::{BlobId, Error};
 
@@ -33,10 +34,8 @@ impl BlobStore {
             let from = state.scrub_cursor.map_or(Bound::Unbounded, Bound::Excluded);
             state
                 .index
-                .chunks
-                .range((from, Bound::Unbounded))
+                .chunk_ids((from, Bound::Unbounded))
                 .take(max_chunks.saturating_add(1))
-                .map(|(id, at)| (*id, *at))
                 .collect()
         };
         let mut report = ScrubReport {
@@ -44,21 +43,19 @@ impl BlobStore {
             ..ScrubReport::default()
         };
         slice.truncate(max_chunks);
-        for (id, at) in &slice {
+        for id in &slice {
             report.chunks_checked += 1;
-            let sound = self
-                .frame(*at)
-                .ok()
-                .and_then(|frame| chunk_bytes(&frame, id))
-                .is_some();
-            if !sound && matches!(self.confirm_corrupt(id)?, Confirmed::Quarantined) {
+            let locate = |index: &BlobIndex| index.chunk(id);
+            let verify = |frame: &[u8]| verified_chunk(frame, id).map(drop);
+            if let Checked::Unsound { frame, mut state } = self.read_verified(locate, verify)? {
+                self.quarantine(&mut state, id, &frame)?;
                 report.corrupt_chunks.push(hex(id));
             }
         }
         self.inner.state()?.scrub_cursor = if report.completed_pass {
             None
         } else {
-            slice.last().map(|(id, _)| *id)
+            slice.last().copied()
         };
         Ok(report)
     }
