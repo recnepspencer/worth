@@ -23,6 +23,8 @@ use crate::Error;
 pub(crate) const SEGMENT_MAGIC: &[u8; 8] = b"WRSTWAL1";
 pub(crate) const SEGMENT_HEADER_BYTES: usize = 40;
 const KIND_RECORD: u8 = 1;
+/// The artifact a frame header's read errors name.
+const FRAME_NAME: &str = "WAL frame header";
 
 /// The largest record payload a frame carries.
 pub(crate) const MAX_RECORD_BYTES: usize = MAX_FRAME_PAYLOAD;
@@ -157,18 +159,27 @@ struct FrameHeader {
 }
 
 impl FrameHeader {
-    fn parse(header: &[u8; FRAME_HEADER_BYTES]) -> Self {
-        let [l0, l1, l2, l3, c0, c1, c2, c3, covered @ ..] = *header;
-        let [s0, s1, s2, s3, s4, s5, s6, s7, e0, e1, e2, e3, kind, reserved @ ..] = covered;
-        Self {
-            declared_len: u32::from_le_bytes([l0, l1, l2, l3]),
-            recorded_crc: u32::from_le_bytes([c0, c1, c2, c3]),
+    /// The header at the front of `frame` and the bytes after it; a frame
+    /// shorter than a header is [`Error::Corrupt`].
+    fn parse(frame: &[u8]) -> Result<(Self, &[u8]), Error> {
+        let mut reader = LeReader::new(FRAME_NAME, frame);
+        let declared_len = reader.u32()?;
+        let recorded_crc = reader.u32()?;
+        let covered = reader.array()?;
+        let mut fields = LeReader::new(FRAME_NAME, &covered);
+        let (lsn, epoch, kind, reserved) =
+            (fields.u64()?, fields.u32()?, fields.u8()?, fields.array()?);
+        fields.end()?;
+        let header = Self {
+            declared_len,
+            recorded_crc,
             covered,
-            lsn: u64::from_le_bytes([s0, s1, s2, s3, s4, s5, s6, s7]),
-            epoch: u32::from_le_bytes([e0, e1, e2, e3]),
+            lsn,
+            epoch,
             kind,
             reserved,
-        }
+        };
+        Ok((header, reader.rest()))
     }
 
     fn checksum_matches(&self, payload: &[u8]) -> bool {
@@ -209,11 +220,10 @@ pub(crate) fn decode_frames(
         // whole header, so a span that does not reads as the torn tail.
         let Some((header, payload_bytes)) = bytes
             .get(start..end)
-            .and_then(<[u8]>::split_first_chunk::<FRAME_HEADER_BYTES>)
+            .and_then(|frame| FrameHeader::parse(frame).ok())
         else {
             break;
         };
-        let header = FrameHeader::parse(header);
         let well_formed = header.checksum_matches(payload_bytes)
             && header.kind == KIND_RECORD
             && header.reserved == [0, 0, 0]
@@ -242,11 +252,10 @@ pub(crate) fn decode_frames(
 pub(crate) fn frame_epoch_beyond(bytes: &[u8], at: usize, max_epoch: u32) -> bool {
     let Some((header, rest)) = bytes
         .get(at..)
-        .and_then(<[u8]>::split_first_chunk::<FRAME_HEADER_BYTES>)
+        .and_then(|frame| FrameHeader::parse(frame).ok())
     else {
         return false;
     };
-    let header = FrameHeader::parse(header);
     let Some(payload) = rest.get(..u32_to_usize(header.declared_len)) else {
         return false;
     };
