@@ -68,12 +68,14 @@ pub use invariant::{
 };
 pub use naming::{NameKey, WorthNameDiscriminator, WorthNameRole};
 pub use program::{Declares, ProgramDecl, ProgramParts, WorthProgram};
-pub use row::{FieldDecl, FieldId, FieldRef, RowSlots, WorthRow};
+pub use row::{
+    Disclosed, FieldDecl, FieldId, FieldRef, RowSlots, Seal, Sealed, Shown, ViewSlots, WorthRow,
+};
 
 pub use worth_authz::{
     Ability, AbilityId, AuthChallengePolicy, BranchAuthorization, BranchProtection, Comparison,
-    FieldPolicy, Hop, HopPredicate, PathEffect, PathRule, PurposeId, RebacPolicy, RelationKind,
-    Rights, RowFilter, RowOrder, SortDirection,
+    DisclosedField, FieldPolicy, Hop, HopPredicate, PathEffect, PathRule, PurposeId, RebacPolicy,
+    RelationKind, Rights, RowFilter, RowOrder, SortDirection,
 };
 pub use worth_id::{EntityId, ScopeKey, TableId};
 pub use worth_macros::{

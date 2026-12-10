@@ -221,7 +221,7 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
         let refused = (Home::<Lockers>::builder(media, config()))
             .produce::<Locked, Locker>(|reads, id| Ok(i64::from(reads.get(id)?.is_some())))
             .open();
-        assert!(matches!(refused, Err(Error::Unsupported { .. })));
+        assert!(matches!(refused, Err(Error::Declaration(_))));
         return (false, Some(2));
     }
     if reads.iter().any(|&(row, _)| row != subject) {

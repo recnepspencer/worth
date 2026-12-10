@@ -7,7 +7,6 @@
 use worth_id::EntityId;
 use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthQuery};
 
-use crate::disclose::DisclosedEntity;
 use crate::query::QueryPage;
 use crate::read::PinnedSnapshot;
 use crate::Error;
@@ -85,13 +84,13 @@ impl<P> Confined<'_, P> {
         self.snapshot.get(id)
     }
 
-    /// Row `id` field by field, as [`PinnedSnapshot::read`] reads it.
-    pub fn read<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error>
+    /// Row `id` through its view, as [`PinnedSnapshot::row`] reads it.
+    pub fn row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
         P: Declares<E>,
     {
         self.admit(E::NAME, Some(id.id()))?;
-        self.snapshot.read(id)
+        self.snapshot.row(id)
     }
 
     pub fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>

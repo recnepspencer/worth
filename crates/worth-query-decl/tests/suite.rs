@@ -25,4 +25,5 @@ mod suite {
     mod netlist_program;
     mod persistent_names;
     mod spatial_graph_program;
+    mod storage_laws;
 }

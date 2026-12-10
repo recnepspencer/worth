@@ -5,6 +5,7 @@ mod assemble;
 mod assembled;
 mod governance;
 mod parts;
+mod storage;
 mod uses;
 
 pub use assembled::ProgramDecl;

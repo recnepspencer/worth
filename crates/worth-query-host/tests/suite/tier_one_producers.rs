@@ -5,8 +5,8 @@
 //! produced output is disclosed like the fields it reads.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField,
-    WorthAction, WorthProducer, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, Error as DeclError, RebacPolicy,
+    SecretField, WorthAction, WorthProducer, WorthProgram, WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, EntityId, Error, Grant, GrantTarget, Home, HomeBuilder, ProducerReads, RamDisk,
@@ -370,26 +370,21 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
 #[test]
 fn a_producer_reading_a_secret_field_never_registers() {
     // Its output would be disclosed as merely sensitive, unsealing what
-    // the secret field keeps sealed.
-    let media = RamMedia::new(&RamDisk::new());
-    let refused = (Home::<Lockers>::builder(media, config()))
-        .produce::<Locked, Locker>(|reads, id| {
-            let locker = reads.get(id)?;
-            Ok(i64::from(
-                locker.is_some_and(|locker| locker.code.is_some()),
-            ))
-        })
-        .open()
-        .err()
-        .unwrap();
+    // the secret field keeps sealed: the declaration itself refuses, so no
+    // home opens it.
+    let refused = Lockers::declaration().map(|_| ()).unwrap_err();
     assert!(
-        matches!(
-            &refused,
-            Error::Unsupported {
-                item: "sheet.locked",
-                ..
-            }
-        ),
+        matches!(&refused, DeclError::InvalidDeclaration { item, .. } if item == "sheet.locked"),
         "{refused}"
+    );
+    let media = RamMedia::new(&RamDisk::new());
+    let opened = (Home::<Lockers>::builder(media, config()))
+        .produce::<Locked, Locker>(|reads, id| Ok(i64::from(reads.get(id)?.is_some())))
+        .open()
+        .map(|_| ())
+        .unwrap_err();
+    assert!(
+        matches!(&opened, Error::Declaration(inner) if **inner == refused),
+        "{opened}"
     );
 }

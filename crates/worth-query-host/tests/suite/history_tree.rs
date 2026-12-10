@@ -17,15 +17,7 @@ use super::fixture::{
 };
 
 fn head_y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
-    session
-        .pin()
-        .unwrap()
-        .read(part)
-        .unwrap()
-        .value(Part::Y)
-        .unwrap()
-        .present()
-        .unwrap()
+    session.pin().unwrap().row(part).unwrap().y
 }
 
 fn set_y(session: &Session<Cad>, part: EntityRef<Part>, y: i64) {

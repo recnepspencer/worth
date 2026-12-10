@@ -139,7 +139,7 @@ impl<'s, P> SessionBlobs<'s, P> {
     where
         P: Declares<E>,
     {
-        let row = self.session.pin()?.read(id)?;
+        let row = self.session.pin()?.disclosed(id)?;
         let Some(value) = row.field(field) else {
             return Ok(None);
         };

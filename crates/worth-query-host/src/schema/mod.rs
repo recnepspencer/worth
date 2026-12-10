@@ -87,7 +87,7 @@ impl Lowered {
         let mut homes = BTreeMap::new();
         for decl in entities {
             if decl.scope() != RowScope::Branch {
-                homes.insert(decl.name(), HomeLayout::entity(decl)?);
+                homes.insert(decl.name(), HomeLayout::entity(decl));
                 continue;
             }
             let (layout, aspects) = EntityLayout::lower(decl)?;

@@ -1,0 +1,118 @@
+error[E0277]: `SecretEnvelope` has no row view
+  --> tests/suite/ui/sealed_field_views.rs:16:12
+   |
+16 | pub struct Safe {
+   |            ^^^^ not viewable
+   |
+   = help: within `SafeView`, the trait `Shown<true>` is not implemented for `SecretEnvelope`
+   = note: declare a secret entity field as `SecretField<T>` or `Option<SecretField<T>>`
+help: the following other types implement trait `Shown<SECRET>`
+  --> src/row/view.rs
+   |
+   | impl<T: FieldType + WorthBinaryValue> Shown<true> for SecretField<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SecretField<T>`
+...
+   | impl<T: FieldType + WorthBinaryValue> Shown<true> for Option<SecretField<T>> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<SecretField<T>>`
+note: required because it appears within the type `SafeView`
+  --> tests/suite/ui/sealed_field_views.rs:16:12
+   |
+16 | pub struct Safe {
+   |            ^^^^
+note: required by a bound in `worth_query_decl::WorthEntity::View`
+  --> src/decl/entity.rs
+   |
+   |     type View;
+   |     ^^^^^^^^^^ required by this bound in `WorthEntity::View`
+
+error[E0277]: `SecretEnvelope` has no row view
+  --> tests/suite/ui/sealed_field_views.rs:14:10
+   |
+14 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ not viewable
+   |
+   = help: within `SafeView`, the trait `Shown<true>` is not implemented for `SecretEnvelope`
+   = note: declare a secret entity field as `SecretField<T>` or `Option<SecretField<T>>`
+help: the following other types implement trait `Shown<SECRET>`
+  --> src/row/view.rs
+   |
+   | impl<T: FieldType + WorthBinaryValue> Shown<true> for SecretField<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SecretField<T>`
+...
+   | impl<T: FieldType + WorthBinaryValue> Shown<true> for Option<SecretField<T>> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<SecretField<T>>`
+note: required because it appears within the type `SafeView`
+  --> tests/suite/ui/sealed_field_views.rs:16:12
+   |
+16 | pub struct Safe {
+   |            ^^^^
+note: required by an implicit `Sized` bound in `Result`
+  --> $RUST/core/src/result.rs
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `SecretEnvelope` has no row view
+  --> tests/suite/ui/sealed_field_views.rs:17:14
+   |
+17 |     pub pin: SecretEnvelope,
+   |              ^^^^^^^^^^^^^^ not viewable
+   |
+   = help: the trait `Shown<true>` is not implemented for `SecretEnvelope`
+   = note: declare a secret entity field as `SecretField<T>` or `Option<SecretField<T>>`
+help: the following other types implement trait `Shown<SECRET>`
+  --> src/row/view.rs
+   |
+   | impl<T: FieldType + WorthBinaryValue> Shown<true> for SecretField<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SecretField<T>`
+...
+   | impl<T: FieldType + WorthBinaryValue> Shown<true> for Option<SecretField<T>> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<SecretField<T>>`
+
+error[E0080]: evaluation panicked: a secret field is sealed already; remove `sensitive` or `capability`
+ --> tests/suite/ui/sealed_field_views.rs:9:14
+  |
+9 |     pub pin: SecretField<BoundedString<16>>,
+  |              ^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0277]: `?` couldn't convert the error: `SecretEnvelope: Shown<true>` is not satisfied
+  --> tests/suite/ui/sealed_field_views.rs:14:20
+   |
+14 | #[derive(WorthSchema)]
+   |          ----------^
+   |          |         |
+   |          |         not viewable
+   |          this can't be annotated with `?` because it has type `Result<_, worth_query_decl::Error>`
+   |
+   = help: within `SafeView`, the trait `Shown<true>` is not implemented for `SecretEnvelope`
+   = note: the question mark operation (`?`) implicitly performs a conversion on the error value using the `From` trait
+help: the following other types implement trait `Shown<SECRET>`
+  --> src/row/view.rs
+   |
+   | impl<T: FieldType + WorthBinaryValue> Shown<true> for SecretField<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SecretField<T>`
+...
+   | impl<T: FieldType + WorthBinaryValue> Shown<true> for Option<SecretField<T>> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<SecretField<T>>`
+note: required because it appears within the type `SafeView`
+  --> tests/suite/ui/sealed_field_views.rs:16:12
+   |
+16 | pub struct Safe {
+   |            ^^^^
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `SecretEnvelope` has no row view
+  --> tests/suite/ui/sealed_field_views.rs:14:10
+   |
+14 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ not viewable
+   |
+   = help: the trait `Shown<true>` is not implemented for `SecretEnvelope`
+   = note: declare a secret entity field as `SecretField<T>` or `Option<SecretField<T>>`
+help: the following other types implement trait `Shown<SECRET>`
+  --> src/row/view.rs
+   |
+   | impl<T: FieldType + WorthBinaryValue> Shown<true> for SecretField<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `SecretField<T>`
+...
+   | impl<T: FieldType + WorthBinaryValue> Shown<true> for Option<SecretField<T>> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<SecretField<T>>`
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

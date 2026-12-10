@@ -49,7 +49,7 @@ impl Error {
             Self::UnknownBookmark => row("HOST_UNKNOWN_BOOKMARK", FINAL, SAFE, 404, "List the bookmarks and name one of them."),
             Self::BranchName { .. } => row("HOST_BRANCH_NAME", FINAL, ORACLE, 409, "Pick another branch name, or list the branches."),
             Self::StepUpRequired(_) => row("HOST_STEP_UP_REQUIRED", FINAL, SAFE, 401, "Present a fresh step-up proof from the trusted issuer."),
-            Self::Withheld { .. } => row("HOST_WITHHELD", FINAL, SAFE, 403, "Read the row field by field with PinnedSnapshot::read."),
+            Self::Withheld { .. } => row("HOST_WITHHELD", FINAL, SAFE, 403, "Read the row through its view with PinnedSnapshot::row."),
             Self::GestureOpen(_) => row("HOST_GESTURE_OPEN", FINAL, SAFE, 409, "Adopt or cancel the open gesture first."),
             Self::SpeculativeEffect { .. } => row("HOST_SPECULATIVE_EFFECT", FINAL, SAFE, 409, "Run the effectful action on a durable branch."),
             Self::UndeclaredWrite { .. } => row("HOST_UNDECLARED_WRITE", FINAL, SAFE, 422, "Declare the written row in the action's `writes`."),

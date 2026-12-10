@@ -44,7 +44,7 @@ fn every_right_on_main_reads_and_writes_no_ungranted_row() {
     governance.grant(&on_main).unwrap();
     let holder = home.session(holder).unwrap();
     assert!(matches!(
-        holder.pin().unwrap().read(secret),
+        holder.pin().unwrap().row(secret),
         Err(Error::NotFound(_))
     ));
     assert!(holder
@@ -60,8 +60,7 @@ fn every_right_on_main_reads_and_writes_no_ungranted_row() {
         })
         .and_then(Acted::executed);
     assert!(write.is_err(), "{write:?}");
-    let still = editor.pin().unwrap().read(secret).unwrap();
-    assert_eq!(still.value(Part::X).unwrap().present(), Some(1));
+    assert_eq!(editor.pin().unwrap().row(secret).unwrap().x, 1);
 }
 
 #[test]
@@ -132,33 +131,13 @@ fn a_merge_lands_only_rows_its_actor_may_write_on_the_target() {
     let refused = (merger.branches()).merge_branch(touches_secret, &Resolutions::new(), None, None);
     assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
     assert_eq!(editor.pin().unwrap().commit(), head, "nothing landed");
-    assert_eq!(
-        editor
-            .pin()
-            .unwrap()
-            .read(secret)
-            .unwrap()
-            .value(Part::X)
-            .unwrap()
-            .present(),
-        Some(1)
-    );
+    assert_eq!(editor.pin().unwrap().row(secret).unwrap().x, 1);
 
     let touches_public = edit_on_fork("public edit", public, 8);
     (merger.branches())
         .merge_branch(touches_public, &Resolutions::new(), None, None)
         .unwrap();
-    assert_eq!(
-        editor
-            .pin()
-            .unwrap()
-            .read(public)
-            .unwrap()
-            .value(Part::X)
-            .unwrap()
-            .present(),
-        Some(8)
-    );
+    assert_eq!(editor.pin().unwrap().row(public).unwrap().x, 8);
 }
 
 #[test]

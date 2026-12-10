@@ -17,19 +17,30 @@ use crate::Error;
 impl<P> PinnedSnapshot<P> {
     /// Row `id` in full. [`Error::NotFound`] when it does not exist or is
     /// invisible to the reader; [`Error::Withheld`] when a field is not
-    /// disclosed to it (read it with [`PinnedSnapshot::read`]).
+    /// disclosed to it (read it with [`PinnedSnapshot::row`]).
     pub fn get<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E, Error>
     where
         P: Declares<E>,
     {
-        self.read(id)?.decode()
+        self.disclosed(id)?.decode()
     }
 
-    /// Row `id` as the reader observes it, field by field.
-    pub fn read<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error>
+    /// Row `id` as the reader observes it: its [`WorthEntity::View`], where
+    /// each field the reader may be refused says so in its type.
+    /// [`Error::NotFound`] when it does not exist or is invisible to the
+    /// reader.
+    pub fn row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
         P: Declares<E>,
     {
+        Ok(E::view(self.disclosed(id)?.slots())?)
+    }
+
+    /// Row `id` field by field as disclosed.
+    pub(crate) fn disclosed<E: WorthEntity>(
+        &self,
+        id: EntityRef<E>,
+    ) -> Result<DisclosedEntity<E>, Error> {
         let pinned = self.pinned();
         let layout = pinned.core.lowered.layout(E::ENTITY.table())?;
         match disclose_row(&*pinned.view()?, layout, id.id())? {

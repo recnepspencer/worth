@@ -3,7 +3,7 @@
 
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{DeriveInput, Error, Ident, Result};
+use syn::{DeriveInput, Error, Ident, Result, Visibility};
 
 use crate::ability_expr::rights;
 use crate::attr::{Attrs, Entry, Value};
@@ -23,7 +23,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let name = entry.str()?;
         let indexes = field_index::take(&name, &mut fields, true)?;
         let row = emit_row(ident, &name, version, &mut fields)?;
-        let entity = entity(ident, &name, &mut attrs, &fields, indexes)?;
+        let entity = entity((ident, &input.vis), &name, &mut attrs, &fields, indexes)?;
         attrs.finish(ENTITY_KEYS)?;
         Ok(quote!(#row #entity))
     } else if let Some(entry) = attrs.take("relation")? {
@@ -67,7 +67,7 @@ fn positions(entry: &Entry, fields: &[Field]) -> Result<Vec<u16>> {
 }
 
 fn entity(
-    ident: &Ident,
+    (ident, vis): (&Ident, &Visibility),
     name: &str,
     attrs: &mut Attrs,
     fields: &[Field],
@@ -142,6 +142,7 @@ fn entity(
         }
         None => (TokenStream::new(), TokenStream::new()),
     };
+    let (view, view_items) = crate::view::emit_view(ident, vis, fields);
     Ok(quote! {
         impl ::worth_query_decl::WorthEntity for #ident {
             const ENTITY: ::worth_query_decl::EntityDecl = ::worth_query_decl::EntityDecl::new(
@@ -155,7 +156,9 @@ fn entity(
             .one_of(&[#(#groups),*])
             #field_indexes
             #owned_by;
+            #view_items
         }
+        #view
         #owned
         const _: fn() = || {
             fn aspect_of<A: ::worth_query_decl::WorthAspect<Of = #ident>>() {}

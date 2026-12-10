@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, Acted, DisclosedField, Error, Grant, GrantTarget, Home, ManualClock, Rights, Run,
-    Session, Timestamp,
+    Ability, Acted, Disclosed, Error, Grant, GrantTarget, Home, ManualClock, Rights, Run, Session,
+    Timestamp,
 };
 
 use super::fixture::{
@@ -59,8 +59,8 @@ fn a_snapshot_pinned_before_a_revocation_withholds_every_revoked_sensitive_field
     let visible = |ids: &[EntityRef<Part>]| {
         ids.iter()
             .filter(|id| {
-                let row = pinned.read(**id).unwrap();
-                matches!(row.field(Part::COST), Some(DisclosedField::Value(_)))
+                let row = pinned.row(**id).unwrap();
+                matches!(row.cost, Disclosed::Present(_))
             })
             .count()
     };
@@ -73,15 +73,7 @@ fn a_snapshot_pinned_before_a_revocation_withholds_every_revoked_sensitive_field
     );
     // The open fields stay readable: the revocation narrowed, it did not
     // close the snapshot.
-    assert_eq!(
-        pinned
-            .read(ids[0])
-            .unwrap()
-            .value(Part::X)
-            .unwrap()
-            .present(),
-        Some(0)
-    );
+    assert_eq!(pinned.row(ids[0]).unwrap().x, 0);
 }
 
 #[test]

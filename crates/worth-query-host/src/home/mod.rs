@@ -205,7 +205,6 @@ impl Core {
             governed.policy().clone(),
             (config.transitions, &outputs),
         )?;
-        check_queries(&program, &lowered)?;
         let (rel, report) = worth_relational::Home::open_shared(
             media,
             lowered.schema.clone(),
@@ -231,33 +230,6 @@ impl Core {
         }
         Ok((Arc::new(core), report))
     }
-}
-
-/// A query may not compare, filter or order by a field kept in a side
-/// aspect (a counter or a secret): its row position holds no value.
-fn check_queries(program: &ProgramDecl, lowered: &Lowered) -> Result<(), Error> {
-    for query in program.parts().queries {
-        if query.authority().is_none() {
-            return Err(Error::unsupported(
-                query.name(),
-                "a query declares `ability` or `public`",
-            ));
-        }
-        let layout = lowered.query_layout(program, query)?;
-        let filtered = program
-            .query_filter(query.name())
-            .map(|f| f.reads().to_vec())
-            .unwrap_or_default();
-        let read = (query.param_decls().iter().map(|p| p.field().index()))
-            .chain(query.order_decls().iter().map(|o| o.field().index()))
-            .chain(filtered);
-        for field in read {
-            if layout.side_of(field).is_some() {
-                return Err(Error::unsupported(query.name(), "a query reads a Counter or secret field, kept in its own aspect; read it per row instead"));
-            }
-        }
-    }
-    Ok(())
 }
 
 impl<P> Home<P> {

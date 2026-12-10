@@ -1,9 +1,10 @@
 //! How one disclosed field and one disclosed row render. A field is shown
 //! exactly as the session disclosed it: a value, absent, withheld, or
 //! `<redacted>` for every secret. Nothing here reads a row; the inspector
-//! renders only what its session already disclosed.
+//! renders only what its session already disclosed, field by field from
+//! the row's typed view.
 
-use worth_query_host::{DisclosedField, EntityId, Value};
+use worth_query_host::{Disclosed, DisclosedField, EntityId, FieldType, Seal, Sealed, Value};
 
 use crate::json::Json;
 
@@ -34,10 +35,44 @@ impl FieldCell {
             None => Self::Absent,
             Some(DisclosedField::Withheld) => Self::Withheld,
             Some(DisclosedField::Redacted(_) | DisclosedField::Revealable(_)) => Self::Redacted,
-            Some(DisclosedField::Value(value)) => match render_value(value) {
-                Some(text) => Self::Present(text),
-                None => Self::Redacted,
-            },
+            Some(DisclosedField::Value(value)) => Self::value(value),
+        }
+    }
+
+    /// The cell of a disclosed value: rendered, or redacted when sealed.
+    fn value(value: &Value) -> Self {
+        match render_value(value) {
+            Some(text) => Self::Present(text),
+            None => Self::Redacted,
+        }
+    }
+
+    /// The cell of an open field of a row view: its value, or absent.
+    pub fn open<T: FieldType + Clone>(value: &T) -> Self {
+        match value.clone().write_slot() {
+            Ok(None) => Self::Absent,
+            Ok(Some(value)) => Self::value(&value),
+            // A read projection that cannot be written back (a secret's
+            // summary) never renders.
+            Err(_) => Self::Redacted,
+        }
+    }
+
+    /// The cell of a sensitive or capability-gated field of a row view.
+    pub fn disclosed<T: FieldType + Clone>(field: &Disclosed<T>) -> Self {
+        match field {
+            Disclosed::Present(value) => Self::open(value),
+            Disclosed::Absent => Self::Absent,
+            Disclosed::Withheld => Self::Withheld,
+        }
+    }
+
+    /// The cell of a secret field of a row view: never its contents.
+    pub fn sealed<T>(field: &Sealed<T>) -> Self {
+        match field.seal() {
+            Seal::Absent => Self::Absent,
+            Seal::Withheld => Self::Withheld,
+            Seal::Revealable(_) | Seal::Redacted(_) => Self::Redacted,
         }
     }
 
@@ -110,9 +145,9 @@ impl RowView {
     }
 
     /// Adds field `name` as the session disclosed it:
-    /// `RowView::new(Task::NAME, id).field("title", row.field(Task::TITLE))`.
-    pub fn field(mut self, name: &str, field: Option<&DisclosedField>) -> Self {
-        self.fields.push((name.to_owned(), FieldCell::of(field)));
+    /// `RowView::new(Task::NAME, id).field("title", FieldCell::open(&row.title))`.
+    pub fn field(mut self, name: &str, cell: FieldCell) -> Self {
+        self.fields.push((name.to_owned(), cell));
         self
     }
 

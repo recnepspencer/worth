@@ -41,13 +41,13 @@ fn row_view(session: &Session<Desk>, task: EntityRef<Task>) -> RowView {
     let row = session
         .pin()
         .expect("pins")
-        .read(task)
+        .row(task)
         .expect("the row is visible");
     RowView::new("desk.task", task.id())
-        .field("title", row.field(Task::TITLE))
-        .field("notes", row.field(Task::NOTES))
-        .field("budget", row.field(Task::BUDGET))
-        .field("pin", row.field(Task::PIN))
+        .field("title", FieldCell::open(&row.title))
+        .field("notes", FieldCell::open(&row.notes))
+        .field("budget", FieldCell::disclosed(&row.budget))
+        .field("pin", FieldCell::sealed(&row.pin))
 }
 
 fn disclosed(dock: &DevToolsDock<Desk>) -> String {

@@ -12,7 +12,7 @@ use worth_query_host::{
 };
 use worth_value::MonotonicInstant;
 
-use super::fixture::{open_on, part, principal, Cad, Edit, Part, EDITOR};
+use super::fixture::{open_on, part, principal, Cad, Edit, EDITOR};
 
 type Race = Box<dyn FnOnce() + Send>;
 
@@ -86,17 +86,7 @@ fn edit(session: &Session<Cad>, y: i64) {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(
-        session
-            .pin()
-            .unwrap()
-            .read(bolt)
-            .unwrap()
-            .value(Part::Y)
-            .unwrap()
-            .present(),
-        Some(y)
-    );
+    assert_eq!(session.pin().unwrap().row(bolt).unwrap().y, y);
 }
 
 #[test]

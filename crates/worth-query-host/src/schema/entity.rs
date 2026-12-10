@@ -11,7 +11,7 @@ use worth_authz::FieldPolicy;
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{EntityDecl, FieldDecl, MergeLaw};
 use worth_relational::{AspectDecl, RelationDecl, SchemaBuilder, UniqueDecl};
-use worth_value::{encode_column, GraphLaw, InlineBytes, Value, ValueKind};
+use worth_value::{encode_column, GraphLaw, InlineBytes, Value};
 
 use super::ids::{aspect_id, empty_slot, holds, name_id};
 use crate::Error;
@@ -93,13 +93,7 @@ impl EntityLayout {
             if field.shape().merge() != MergeLaw::DeltaSum {
                 continue;
             }
-            if field.shape().kind() != ValueKind::Int || field.shape().policy() != FieldPolicy::Open
-            {
-                return Err(Error::unsupported(
-                    field.name(),
-                    "a merge-additive total is an open Counter (DeltaSum<i64>); relational counter aspects hold one open Int",
-                ));
-            }
+            // Assembly admits only an open Int counter.
             let aspect = aspect_id(name, "counter", index);
             aspects.push(AspectDecl::counter(aspect, table, i64::MIN, i64::MAX));
             sides.push((index, aspect));

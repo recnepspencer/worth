@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{EntityDecl, FieldDecl, MergeLaw, RecordDecl, RecordPlacement, RowScope};
+use worth_query_decl::{EntityDecl, FieldDecl, RecordDecl, RecordPlacement, RowScope};
 use worth_relational::{AspectDecl, SchemaBuilder};
 use worth_value::{encode_column, Value};
 
@@ -44,45 +44,25 @@ pub(super) struct Records {
     pub(super) homes: BTreeMap<&'static str, HomeLayout>,
 }
 
-/// The disclosure policy of each field a record or home row stores whole.
-fn whole_row(name: &'static str, fields: &[FieldDecl]) -> Result<Vec<FieldPolicy>, Error> {
+/// The disclosure policy of each field a record or home row stores whole;
+/// assembly admits no field kept in its own aspect there.
+fn whole_row(fields: &[FieldDecl]) -> Vec<FieldPolicy> {
     (fields.iter())
-        .map(|field| match (field.shape().policy(), field.shape().merge()) {
-            (FieldPolicy::Secret, _) => Err(Error::unsupported(
-                name,
-                "a record or home row stores no secret field; keep the secret on a branch entity",
-            )),
-            (_, MergeLaw::DeltaSum) => Err(Error::unsupported(
-                name,
-                "a record or home row holds no merge-additive total; keep the counter on a branch entity",
-            )),
-            (policy, _) => Ok(policy),
-        })
+        .map(|field| field.shape().policy())
         .collect()
 }
 
 impl HomeLayout {
-    /// A home or volatile entity, which declares no uniqueness, owner,
-    /// exclusive group or index.
-    pub(super) fn entity(decl: &EntityDecl) -> Result<Self, Error> {
-        let constrained = !decl.unique_decls().is_empty()
-            || decl.owner().is_some()
-            || !decl.one_of_decls().is_empty()
-            || !decl.index_decls().is_empty();
-        if constrained {
-            return Err(Error::unsupported(
-                decl.name(),
-                "a home or volatile entity declares no uniqueness, owner, one_of group or index",
-            ));
-        }
-        whole_row(decl.name(), decl.field_decls())?;
-        Ok(Self {
+    /// A home or volatile entity, which assembly admits only stored whole
+    /// and without uniqueness, owner, exclusive group or index.
+    pub(super) fn entity(decl: &EntityDecl) -> Self {
+        Self {
             name: decl.name(),
             scope: decl.scope(),
             fields: decl.field_decls(),
             key: None,
             table: decl.table(),
-        })
+        }
     }
 
     /// The stored row of `slots`, one per declared field.
@@ -166,7 +146,7 @@ pub(super) fn lower_records(
     let mut records = Records::default();
     for record in declared {
         let (name, fields) = (record.name(), record.field_decls());
-        let policies = whole_row(name, fields)?;
+        let policies = whole_row(fields);
         match record.placement() {
             RecordPlacement::Aspect { of } => {
                 let layout = layouts.get(&TableId::derive(of)).ok_or(Error::unsupported(

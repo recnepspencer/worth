@@ -64,7 +64,7 @@ pub use builder::HomeBuilder;
 pub use compute::{JobContext, ManagedComputeJob};
 pub use config::{CursorKey, HomeConfig};
 pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
-pub use disclose::{Disclosed, DisclosedEntity};
+pub use disclose::DisclosedEntity;
 pub use effects::HomeEffectLedger;
 pub(crate) use error::Unknown;
 pub use error::{CursorRefusal, Error, IdempotencyUnknownReason};
@@ -82,6 +82,7 @@ pub use session::{
     MergeReview, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
 };
 pub use watch::{QueryWatch, WatchDelivery, WatchPolicy};
+pub use worth_query_decl::{Disclosed, FieldType, Seal, Sealed};
 pub use write::{action_intent, Acted, Committed, Draft, Run, RunKey, SecretSlot, Transition};
 
 pub use worth_authz::{

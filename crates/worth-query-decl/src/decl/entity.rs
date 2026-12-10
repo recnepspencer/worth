@@ -229,6 +229,14 @@ pub trait WorthEntity: WorthRow {
     /// The declaration; its table derives from the persisted name, so it is
     /// stable across Rust renames.
     const ENTITY: EntityDecl;
+
+    /// The row as one reader observes it: open fields as their values,
+    /// fields the reader may be refused as [`crate::Disclosed`] or
+    /// [`crate::Sealed`].
+    type View;
+
+    /// The view of one row's disclosed slots, one per declared field.
+    fn view(slots: &[Option<crate::DisclosedField>]) -> Result<Self::View, crate::Error>;
 }
 
 /// An entity owned by rows of [`WorthOwned::Parent`].

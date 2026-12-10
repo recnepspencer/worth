@@ -170,18 +170,14 @@ fn memo(
     let memoized = pin
         .produce::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
             Ok(match reads.exists(doc)? {
-                true => reads.read(doc)?.value(Doc::SIZE)?.present().unwrap_or(-1),
+                true => reads.row(doc)?.size,
                 false => -1,
             })
         })
         .map_err(e)?;
     let exists = pin.exists(doc).map_err(e)?;
     let direct = match exists {
-        true => pin
-            .read(doc)
-            .and_then(|row| row.value(Doc::SIZE).map(Disclosed::present))
-            .map_err(e)?
-            .unwrap_or(-1),
+        true => pin.row(doc).map_err(e)?.size,
         false => -1,
     };
     if memoized != direct {
@@ -227,15 +223,12 @@ fn answers(
     for doc in plan.docs.iter().map(|doc| doc[twin]) {
         let code = |error: Error| error.spec().code;
         let exists = pin.exists(doc).map_err(code);
-        let size = pin
-            .read(doc)
-            .and_then(|row| row.value(Doc::SIZE).map(Disclosed::present))
-            .map_err(code);
+        let size = pin.row(doc).map(|row| Some(row.size)).map_err(code);
         let rows = [doc.id()];
         let memoized = pin
             .produce::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
                 Ok(match reads.exists(doc)? {
-                    true => reads.read(doc)?.value(Doc::SIZE)?.present().unwrap_or(-1),
+                    true => reads.row(doc)?.size,
                     false => -1,
                 })
             })

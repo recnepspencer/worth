@@ -53,7 +53,7 @@ fn shelve(draft: &mut Draft<'_, Shop, List>, row: Shelf) {
 }
 
 fn read(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Unlisted>) {
-    let _ = snapshot.read(id);
+    let _ = snapshot.row(id);
 }
 
 fn main() {}
