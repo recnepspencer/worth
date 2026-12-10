@@ -896,6 +896,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-devtools"
+version = "0.1.0"
+dependencies = [
+ "worth-query-decl",
+ "worth-query-host",
+ "worth-store",
+]
+
+[[package]]
 name = "worth-exec"
 version = "0.1.0"
 dependencies = [

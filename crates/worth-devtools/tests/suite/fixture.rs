@@ -1,0 +1,283 @@
+//! A small task-desk program, its homes and principals. The owner reads,
+//! writes and reveals across both scopes; the contractor reads the public
+//! scope only, holds no grant on the branch itself, and sees no sensitive
+//! field. Every test opens its own home.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use worth_query_decl::{
+    worth_program, BlobField, BoundedString, BranchAuthorization, ChangedKey, EntityRef,
+    RebacPolicy, Scope, ScopeRows, SecretField, Violation, WorthBinaryValue, WorthInvariant,
+    WorthManagedIndex, WorthSchema,
+};
+use worth_query_host::{
+    Ability, EntityId, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
+    LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia, Rights, ScopeKey, Session, Timestamp,
+    MAIN,
+};
+
+#[derive(Clone, WorthSchema)]
+#[worth(entity = "desk.task")]
+pub struct Task {
+    pub title: BoundedString<64>,
+    pub notes: Option<BoundedString<64>>,
+    #[worth(sensitive)]
+    pub budget: i64,
+    pub pin: Option<SecretField<BoundedString<16>>>,
+}
+
+/// What an attachment's bytes decode as.
+#[derive(Debug, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "desk.sketch")]
+pub struct Sketch {
+    pub strokes: u32,
+}
+
+#[derive(Clone, WorthSchema)]
+#[worth(entity = "desk.attachment")]
+pub struct Attachment {
+    pub name: BoundedString<32>,
+    pub file: Option<BlobField<Sketch>>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "desk.blocks", from = Task, to = Task, acyclic, no_self_edge)]
+pub struct Blocks;
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "desk.tasks_by_title", on = Task, ordered(title))]
+pub struct TasksByTitle;
+
+/// Every task has a title.
+pub struct TitledTasks;
+
+impl WorthInvariant for TitledTasks {
+    const NAME: &'static str = "desk.titled_tasks";
+    type Entity = Task;
+
+    fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
+        Scope::row(changed.entity())
+    }
+
+    fn check(_: &Scope<Task>, rows: ScopeRows<'_, Task>) -> Result<(), Violation> {
+        for row in rows.iter() {
+            if row.get(Task::TITLE)?.as_str().is_empty() {
+                return Err(Violation::new("a task needs a title"));
+            }
+        }
+        Ok(())
+    }
+}
+
+worth_program! {
+    pub struct Desk;
+    name: "desk",
+    version: 1,
+    entities: [Task, Attachment],
+    relations: [Blocks],
+    indexes: [TasksByTitle],
+    rules: [TitledTasks],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+pub const PUBLIC: ScopeKey = ScopeKey::new(0);
+pub const HIDDEN: ScopeKey = ScopeKey::new(1);
+pub const HOME: HomeId = HomeId::from_bytes([42; 16]);
+pub const PIN: &str = "4711";
+
+pub fn config() -> HomeConfig {
+    HomeConfig::new(
+        HOME,
+        Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000))),
+    )
+}
+
+pub fn open_on(media: impl Media + 'static) -> Home<Desk> {
+    Home::<Desk>::open(media, config())
+        .expect("the desk home opens")
+        .0
+}
+
+pub fn ram_home() -> Home<Desk> {
+    open_on(RamMedia::new(&RamDisk::new()))
+}
+
+fn grant(
+    home: &Home<Desk>,
+    (label, who): (&str, EntityId),
+    abilities: &[Ability],
+    target: GrantTarget,
+) {
+    let governance = home.governance();
+    let id = governance.grant_id(label.as_bytes());
+    let rights = Rights::of(abilities);
+    governance
+        .grant(&Grant::allow(id, who, rights, target))
+        .expect("grants");
+}
+
+/// The owner: every right on both scopes and on the main branch.
+pub fn owner(home: &Home<Desk>) -> Session<Desk> {
+    let who = home
+        .governance()
+        .register_principal(b"owner")
+        .expect("registers");
+    let all = [
+        Ability::Read,
+        Ability::ReadSensitive,
+        Ability::Write,
+        Ability::Reveal,
+    ];
+    grant(
+        home,
+        ("owner@public", who),
+        &all,
+        GrantTarget::Scope(PUBLIC),
+    );
+    grant(
+        home,
+        ("owner@hidden", who),
+        &all,
+        GrantTarget::Scope(HIDDEN),
+    );
+    grant(home, ("owner@main", who), &all, GrantTarget::Branch(MAIN));
+    home.session(who).expect("a session")
+}
+
+/// The contractor: `Read` on the public scope's rows, nothing else.
+pub fn contractor(home: &Home<Desk>) -> Session<Desk> {
+    let who = home
+        .governance()
+        .register_principal(b"contractor")
+        .expect("registers");
+    grant(
+        home,
+        ("contractor@public", who),
+        &[Ability::Read],
+        GrantTarget::Scope(PUBLIC),
+    );
+    home.session(who).expect("a session")
+}
+
+pub fn text<const N: usize>(value: &str) -> BoundedString<N> {
+    BoundedString::new(value).expect("bounded text")
+}
+
+pub fn task(title: &str, budget: i64) -> Task {
+    Task {
+        title: text(title),
+        notes: None,
+        budget,
+        pin: None,
+    }
+}
+
+/// Inserts `row` in `scope` as one summarized batch.
+pub fn insert_in(
+    session: &Session<Desk>,
+    scope: ScopeKey,
+    summary: &str,
+    row: Task,
+) -> EntityRef<Task> {
+    let batch = session.batch().expect("a batch").summary(summary);
+    batch
+        .run(|w| w.in_scope(scope).insert(row.clone()))
+        .expect("the insert commits")
+        .0
+}
+
+/// Seals `PIN` into the task's secret field.
+pub fn seal_pin(session: &Session<Desk>, task: EntityRef<Task>) {
+    let keys = LocalKmsProvider::from_master_key([9; 32]);
+    let scope = KmsScope::new("desk.task").expect("a kms scope");
+    session
+        .secrets()
+        .seal(task, Task::PIN, &text(PIN), &keys, &scope)
+        .expect("seals");
+}
+
+/// A fresh directory for one test, removed when dropped.
+pub struct TempDir(pub PathBuf);
+
+impl TempDir {
+    pub fn new(test: &str) -> Self {
+        let path =
+            std::env::temp_dir().join(format!("worth-devtools-{}-{test}", std::process::id()));
+        if path.exists() {
+            std::fs::remove_dir_all(&path).expect("clears a stale directory");
+        }
+        Self(path)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        if let Err(error) = std::fs::remove_dir_all(&self.0) {
+            assert!(
+                error.kind() == std::io::ErrorKind::NotFound,
+                "cleanup: {error}"
+            );
+        }
+    }
+}
+
+/// A closed directory home holding two tasks and one attachment whose
+/// blob spans two chunks; returns the blob's length.
+pub fn closed_directory_home(dir: &TempDir) -> u64 {
+    let home = open_on(FsMedia::open(&dir.0).expect("directory media"));
+    let session = owner(&home);
+    insert_in(&session, PUBLIC, "first", task("first", 1));
+    insert_in(&session, PUBLIC, "second", task("second", 2));
+    let mut upload = session.blobs().writer().expect("an upload");
+    let bytes: Vec<u8> = (0..100_000u32)
+        .map(|at| u8::try_from(at % 251).expect("a byte"))
+        .collect();
+    upload.push(&bytes).expect("pushes");
+    let blob = upload.commit().expect("commits the upload");
+    let attachment = Attachment {
+        name: text("sketch"),
+        file: Some(BlobField::new(blob)),
+    };
+    session
+        .batch()
+        .expect("a batch")
+        .run(|w| w.insert(attachment.clone()))
+        .expect("attaches");
+    drop(session);
+    home.close().expect("the home closes cleanly");
+    blob.length()
+}
+
+/// Runs the CLI with `args`; returns its exit code and standard output.
+pub fn cli(args: &[&str]) -> (i32, String) {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_worth-devtools"))
+        .args(args)
+        .output()
+        .expect("the CLI runs");
+    let code = output.status.code().expect("the CLI exits with a code");
+    (
+        code,
+        String::from_utf8(output.stdout).expect("UTF-8 output"),
+    )
+}
+
+/// Every file under `root` with its bytes, in path order.
+pub fn snapshot(root: &std::path::Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).expect("reads the directory") {
+            let path = entry.expect("an entry").path();
+            match path.is_dir() {
+                true => pending.push(path),
+                false => {
+                    let bytes = std::fs::read(&path).expect("reads a file");
+                    files.push((path, bytes));
+                }
+            }
+        }
+    }
+    files.sort();
+    files
+}

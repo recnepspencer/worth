@@ -1,0 +1,63 @@
+//! Governed developer tools for WORTH homes. A [`DevToolsDock`] docks one
+//! inspector on a [`worth_query_host::Session`]: it is woken only by
+//! commits the session's principal can observe, never polls, and shows
+//! rows, history, branches and tapped transactions exactly as the session
+//! discloses them — secrets as `<redacted>`, withheld fields as withheld,
+//! hidden rows not at all. A [`TransactionTap`] records commits and, with
+//! [`TransactionTapConfig::with_refusals`], typed refusals in a bounded
+//! ring; a [`SchemaCatalog`] lists what the program declares. Offline, a
+//! [`StoreDirectory`] inspects, verifies, recovers (dry-run) and scrubs a
+//! closed home's directory without changing a byte; the `worth-devtools`
+//! binary prints its reports as text or `--json`.
+//!
+//! ```
+//! # use std::sync::Arc;
+//! use worth_devtools::{DevToolsDock, SchemaCatalog, TransactionTapConfig};
+//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthSchema};
+//! # use worth_query_host::{Ability, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
+//! # use worth_query_host::{RamDisk, RamMedia, Rights, ScopeKey, Timestamp, MAIN};
+//! #[derive(Clone, WorthSchema)]
+//! #[worth(entity = "notes.note")]
+//! pub struct Note { pub title: BoundedString<64> }
+//! worth_program! { pub struct Notes; name: "notes", entities: [Note], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
+//! # let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))));
+//! # let (home, _) = Home::<Notes>::open(RamMedia::new(&RamDisk::new()), config)?;
+//! # let (governance, rights) = (home.governance(), Rights::of(&[Ability::Read, Ability::Write]));
+//! # let ada = governance.register_principal(b"ada")?;
+//! # governance.grant(&Grant::allow(governance.grant_id(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::new(0))))?;
+//! # governance.grant(&Grant::allow(governance.grant_id(b"ada@main"), ada, rights, GrantTarget::Branch(MAIN)))?;
+//! let session = home.session(ada)?;
+//! let mut dock = DevToolsDock::attach(&home, TransactionTapConfig::new().with_refusals(), || {})?;
+//! assert!(dock.refresh(&session)?, "the first refresh reads the home");
+//! assert!(!dock.refresh(&session)?, "no wake, no read");
+//! let note = Note { title: BoundedString::new("hello")? };
+//! dock.tap().run(&session, "Add note", |s| s.batch()?.run(|w| w.insert(note.clone())))?;
+//! assert!(dock.refresh(&session)?, "the visible commit woke the dock");
+//! let view = dock.model().view.as_ref().expect("refreshed");
+//! assert_eq!((view.changes.len(), view.transactions.len()), (1, 1));
+//! assert_eq!(SchemaCatalog::of(&home).table("notes.note").map(|t| t.fields.len()), Some(1));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+#![forbid(unsafe_code)]
+
+mod catalog;
+mod dock;
+mod error;
+mod field;
+mod json;
+mod refusal;
+mod store;
+mod tap;
+
+pub use catalog::{FieldEntry, NamedEntry, RelationEntry, SchemaCatalog, TableEntry};
+pub use dock::{
+    BranchView, CommitView, DevToolsDock, DockModel, HealthView, InspectorView, LineView,
+};
+pub use error::Error;
+pub use field::{FieldCell, RowView, ABSENT, REDACTED, WITHHELD};
+pub use refusal::refusal_code;
+pub use store::{
+    Artifact, BlobCensus, Check, CheckStatus, RecoveryDryRun, RecoverySummary, ScrubRun, ScrubStep,
+    StoreDirectory, StoreInspection, VerifyReport,
+};
+pub use tap::{TapOutcome, TapView, TransactionTap, TransactionTapConfig, WorkMetrics};
