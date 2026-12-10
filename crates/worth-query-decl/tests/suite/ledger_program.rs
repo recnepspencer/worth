@@ -222,7 +222,7 @@ fn ledger_uses_name_their_inputs_evaluation_and_keys() {
     assert_eq!(totals.output(), Totals::FINGERPRINT);
     let memo = totals.memo_footprint().expect("memoized");
     assert_eq!(memo.fields(), [Account::BALANCE.id()]);
-    assert_eq!(DailyTotals::SIGNAL.name(), "ledger.totals");
+    assert_eq!(DailyTotals::NAME, "ledger.totals");
     assert!(matches!(
         ByOpened::INDEX.kind(),
         IndexKind::Ordered { fields: [4, 1] }
