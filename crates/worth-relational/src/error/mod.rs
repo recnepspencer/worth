@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
+use worth_id::{BranchId, CommitId, EntityId, HomeId, SchemaAspectId, TableId};
 use worth_value::{GraphBreach, PersistentNameId};
 
 use crate::lifecycle::HolderCensus;
@@ -193,6 +193,11 @@ pub enum Error {
     EffectDispatchHeld {
         effect: u64,
     },
+    /// An environment fork was asked to run under its parent's own home
+    /// id: the two would send under the same idempotency keys.
+    EnvironmentForkSharesHome {
+        home: HomeId,
+    },
 }
 
 impl fmt::Display for Error {
@@ -255,6 +260,7 @@ impl fmt::Display for Error {
             Self::CorruptBlob { chunk } => write!(f, "blob chunk {chunk} no longer matches its content hash; it was quarantined, so restore the blob from its source"),
             Self::ExternalEffectCannotRewind { commit, effect } => write!(f, "commit {commit} sent effect {effect}, which already left the home; answer it with a forward compensating action instead of a revert"),
             Self::EffectDispatchHeld { effect } => write!(f, "effect {effect} is held back by this environment's effect posture and cannot be dispatched"),
+            Self::EnvironmentForkSharesHome { home } => write!(f, "an environment fork cannot run under its parent's home id {home}; give it a home id of its own"),
         }
     }
 }

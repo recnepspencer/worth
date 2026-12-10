@@ -82,6 +82,20 @@ impl Home {
         Ok(lanes)
     }
 
+    /// Releases `lanes` once their delta is shown, forgetting the lanes of
+    /// branches it removed. A poisoned root keeps them: nothing commits on
+    /// a poisoned home.
+    pub(super) fn release_lanes(&self, lanes: LaneSet) {
+        let held: Vec<BranchId> = lanes.branches().collect();
+        drop(lanes);
+        let Ok(now) = self.root() else { return };
+        for branch in held {
+            if !now.branches.contains_key(&branch) {
+                self.shared.lanes.retire(branch);
+            }
+        }
+    }
+
     /// Branch lanes the home keeps now, idle or held.
     pub fn branch_lanes(&self) -> usize {
         self.shared.lanes.len()

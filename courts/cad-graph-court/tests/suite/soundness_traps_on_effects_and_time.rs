@@ -9,11 +9,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use cad_graph_court::{config, READER, SCOPE};
-use worth_id::{EntityId, ScopeKey, TableId};
+use cad_graph_court::{READER, SCOPE};
+use worth_id::{EntityId, HomeId, ScopeKey, TableId};
 use worth_relational::{
-    DriverOutcome, EffectDriver, EffectIntent, EffectPayload, EffectState, Error, IdempotencyKey,
-    ScheduleSpec, MAIN,
+    DriverOutcome, EffectDriver, EffectIntent, EffectPayload, EffectState, Error, HomeConfig,
+    IdempotencyKey, ScheduleSpec, MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_store::{RamDisk, RamMedia};
@@ -129,7 +129,7 @@ fn an_environment_fork_never_sends_an_inherited_effect_again() {
         .home
         .environment_fork(
             Arc::new(RamMedia::new(&RamDisk::new())),
-            config(&court.clock),
+            HomeConfig::new(HomeId::from_bytes([8; 16]), court.clock.clone()),
         )
         .unwrap();
     let provider = Provider::new(|| ());

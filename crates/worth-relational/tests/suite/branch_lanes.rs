@@ -240,3 +240,16 @@ fn deleting_a_branch_releases_its_lane() {
         "no lane for a deleted branch"
     );
 }
+
+#[test]
+fn adopting_a_gesture_releases_its_lane() {
+    let home = open(&RamDisk::new(), schema(), &clock());
+    on(&home, MAIN, "base");
+    let lanes = home.branch_lanes();
+    for round in 0..4 {
+        let gesture = home.begin_gesture(MAIN).unwrap();
+        on(&home, gesture, &format!("stroke{round}"));
+        home.adopt_gesture(gesture, None).unwrap();
+        assert_eq!(home.branch_lanes(), lanes, "round {round}");
+    }
+}

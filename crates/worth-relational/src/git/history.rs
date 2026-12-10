@@ -136,8 +136,15 @@ impl CommitGraph {
         Ok(self.by_ordinal.get(&ordinal)?.map(|node| Arc::clone(&node)))
     }
 
-    pub(crate) fn next_ordinal(&self) -> u64 {
-        usize_to_u64(self.by_ordinal.len())
+    /// One past the newest ordinal. Ordinals are unique, not dense: a root
+    /// readers saw while an earlier durable commit still awaited its sync
+    /// lacks that commit but holds later ones, past `len` — so does an
+    /// environment forked from it. Only those are visited.
+    pub(crate) fn next_ordinal(&self) -> Result<u64, Error> {
+        let mut next = usize_to_u64(self.by_ordinal.len());
+        self.by_ordinal
+            .visit(next.., |_| true, |ordinal, _| next = next.max(ordinal + 1))?;
+        Ok(next)
     }
 
     /// The generation a commit with `parents` takes: one past the newest.

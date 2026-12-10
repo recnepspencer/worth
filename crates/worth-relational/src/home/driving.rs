@@ -49,8 +49,8 @@ impl AdmittedDriver<'_> {
 
 impl Home {
     /// Dispatches every pending effect the home's effect posture admits
-    /// through `driver` (the rest stay pending) and reconciles
-    /// every uncertain one, and every claim a dead incarnation left in
+    /// through `driver` (the rest stay pending) and reconciles every
+    /// uncertain one it admits, and every claim a dead incarnation left in
     /// flight, at most `limit` of each. A home that began closing refuses
     /// before the next claim or provider question.
     pub fn drive_effects(
@@ -78,15 +78,15 @@ impl Home {
             report.uncertain += usize::from(outcome == DriverOutcome::Uncertain);
         }
         // A claim held by a dead incarnation may or may not have been sent:
-        // it is reconciled by key, never dispatched again.
+        // it is reconciled by key, never dispatched again. A provider is
+        // asked only about effects this home may send: never one an
+        // environment fork inherited, nor one its posture holds back.
         let live = self.root()?.incarnation;
         let orphaned = |state: EffectState| matches!(state, EffectState::InFlight { incarnation, .. } if incarnation != live);
         for uncertain in ledger
             .iter()
-            .filter(|record| {
-                record.state == EffectState::Uncertain
-                    || (record.dispatchable && orphaned(record.state))
-            })
+            .filter(|record| record.dispatchable && posture.admits(record.intent.destination))
+            .filter(|record| record.state == EffectState::Uncertain || orphaned(record.state))
             .take(limit)
         {
             admitted.reconcile(uncertain.id, &uncertain.intent)?;

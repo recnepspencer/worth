@@ -124,12 +124,17 @@ impl Home {
 
     /// Watches the fleet: a status is delivered each time the set of
     /// pending branches empties.
+    ///
+    /// While anyone watches, only [`Home::reconciliation_moved`] tracks
+    /// whether every branch is reconciled: a joining watcher never resets
+    /// it, so it cannot swallow a delivery owed to one already watching.
     pub fn watch_reconciliation(&self) -> Result<ReconciliationWatch, Error> {
-        let now = self.reconciliation_status()?;
         let mut state = self.shared.reconciliation.state();
+        if state.watching == 0 {
+            state.all = self.reconciliation_status()?.all_reconciled;
+        }
         let subscriber = state.window.subscribe();
         state.watching += 1;
-        state.all = now.all_reconciled;
         Ok(ReconciliationWatch {
             home: self.clone(),
             subscriber,

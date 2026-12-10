@@ -182,6 +182,9 @@ impl Home {
             Decided::Refused(refused) => return Err(refused),
             Decided::NoEffect(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
+        // What readers saw before this delta: a live watch is told only
+        // what shown roots disclose, never through an unshown grant.
+        let seen = self.root();
         let lsn = shared.store.last_lsn().get() + 1;
         let at = LogPosition {
             lsn,
@@ -247,8 +250,12 @@ impl Home {
         if let Err(failed) = self.await_shown(lsn) {
             return Ok(CommitOutcome::Indeterminate(failed));
         }
-        if let (Some(branch), false) = (staged.branch, staged.changes.is_empty()) {
-            self.notify_live(branch, &base, &root, &staged.changes);
+        if let (Some(branch), false, Ok(seen), Ok(shown)) =
+            (staged.branch, staged.changes.is_empty(), seen, self.root())
+        {
+            // The branch's lane, held until now, keeps its head between
+            // the two shown roots this delta's own.
+            self.notify_live(branch, &seen, &shown, &staged.changes);
         }
         if staged.moves_reconciliation(&base) {
             self.reconciliation_moved();

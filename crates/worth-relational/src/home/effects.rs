@@ -199,6 +199,9 @@ impl Home {
         config: HomeConfig,
     ) -> Result<(Home, OpenReport), Error> {
         admit::<EnvironmentForkOp>(&self.shared.admission)?;
+        if config.home == self.shared.config.home {
+            return Err(Error::EnvironmentForkSharesHome { home: config.home });
+        }
         // No checkpoint reclaims a page while the fork copies it: the root
         // it copies is the published one, pinned by its handle.
         self.with_pages_kept(|kept| {

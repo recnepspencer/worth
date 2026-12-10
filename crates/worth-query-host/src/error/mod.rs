@@ -202,6 +202,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::CorruptBlob { .. }
             | Rel::ExternalEffectCannotRewind { .. }
             | Rel::EffectDispatchHeld { .. }
+            | Rel::EnvironmentForkSharesHome { .. }
             | Rel::Poisoned) => Self::Relational(Box::new(other)),
         }
     }

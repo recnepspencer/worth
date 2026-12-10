@@ -125,6 +125,8 @@ impl Home {
                 };
                 match self.publish(pass, &lanes, admitted) {
                     CommitOutcome::Committed(mut receipt) => {
+                        // An adoption removes its gesture: its lane goes too.
+                        self.release_lanes(lanes);
                         stages.push(CommitStage::CompareAndSwapRoot);
                         (receipt.derived, receipt.stages, receipt.affected) =
                             (derived, stages, affected);

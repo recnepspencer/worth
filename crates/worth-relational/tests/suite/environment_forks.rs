@@ -4,17 +4,18 @@
 //! parent keeps committing.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_id::HomeId;
 use worth_relational::{
-    no_note, DriverOutcome, DurabilityPolicy, EffectPosture, EffectState, Error, Home, HomeConfig,
-    MAIN,
+    no_note, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPosture,
+    EffectState, Error, Home, HomeConfig, IdempotencyKey, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 
 use super::effect_ledger::{intent, provider};
-use super::fixture::{clock, home, label, on};
+use super::fixture::{clock, config, home, label, on, schema};
 use super::gates::{spawn, Gate, Gated, GatedMedia};
 
 /// An environment fork of `home` on a fresh disk under its own home id.
@@ -37,6 +38,43 @@ fn enqueue(home: &Home, operation: u64) -> u64 {
     .effects()[0]
 }
 
+/// Counts every question put to the provider, dispatch or reconcile.
+#[derive(Default)]
+struct Asked(AtomicUsize);
+
+impl EffectDriver for Asked {
+    fn dispatch(&self, _: &IdempotencyKey, _: &EffectIntent) -> DriverOutcome {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        DriverOutcome::Uncertain
+    }
+
+    fn reconcile(&self, _: &IdempotencyKey) -> DriverOutcome {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        DriverOutcome::Completed
+    }
+}
+
+#[test]
+fn a_fork_never_asks_a_provider_about_an_uncertain_effect_it_inherited() {
+    let parent = home();
+    let effect = enqueue(&parent, 1);
+    parent.drive_effects(&Asked::default(), 10).unwrap();
+    assert_eq!(
+        parent.effect(effect).unwrap().state(),
+        EffectState::Uncertain
+    );
+    let fork = environment(&parent);
+    let asked = Asked::default();
+    // Neither while inert nor once live: the parent sent it, not the fork.
+    for posture in [EffectPosture::Inert, EffectPosture::Live] {
+        fork.set_effect_posture(posture).unwrap();
+        let report = fork.drive_effects(&asked, 10).unwrap();
+        assert_eq!((report.dispatched, report.reconciled), (0, 0));
+    }
+    assert_eq!(asked.0.load(Ordering::SeqCst), 0, "no provider call");
+    assert_eq!(fork.effect(effect).unwrap().state(), EffectState::Uncertain);
+}
+
 #[test]
 fn a_fork_and_its_parent_send_one_intent_under_distinct_keys() {
     let parent = home();
@@ -55,6 +93,21 @@ fn a_fork_and_its_parent_send_one_intent_under_distinct_keys() {
     assert_eq!(parent_key, intent(1).key(parent.store().home()));
     assert_eq!(fork_key, intent(1).key(fork.store().home()));
     assert_ne!(parent_key, fork_key, "one intent, two homes, two keys");
+}
+
+#[test]
+fn an_environment_fork_under_its_parent_home_id_is_refused() {
+    let parent = home();
+    let home = parent.store().home();
+    let refused = parent
+        .environment_fork(
+            Arc::new(RamMedia::new(&RamDisk::new())),
+            HomeConfig::new(home, clock()),
+        )
+        .map(drop)
+        .unwrap_err();
+    assert_eq!(refused, Error::EnvironmentForkSharesHome { home });
+    assert_eq!(refused.spec().code, "REL_ENVIRONMENT_FORK_SHARES_HOME");
 }
 
 #[test]
@@ -128,4 +181,41 @@ fn branches_of_the_parent_commit_while_an_environment_fork_is_mid_copy() {
     assert!(!forking.finished(), "the fork is still copying");
     gate.release();
     forking.finish("the released environment fork").unwrap();
+}
+
+#[test]
+fn a_fork_copied_while_a_durable_commit_awaits_its_sync_keeps_every_commit_it_copied() {
+    let gate = Arc::new(Gate::default());
+    let media = GatedMedia::new(&RamDisk::new(), Gated::WalSync, &gate);
+    let parent = Home::open_shared(media, schema(), config(&clock()))
+        .unwrap()
+        .0;
+    let durable = parent
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    let memory = parent
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .unwrap();
+    gate.arm();
+    let mut syncing = {
+        let parent = parent.clone();
+        spawn(move || on(&parent, durable, "unsynced"))
+    };
+    gate.await_parked();
+    // Shown past the unsynced commit: readers see a commit numbered after
+    // one they cannot see yet, and the fork copies what readers see.
+    let shown = on(&parent, memory, "shown");
+    let fork = environment(&parent);
+    assert!(!syncing.finished(), "the fork copied mid-sync");
+    let forked = on(&fork, memory, "forked");
+    fork.undo(memory).unwrap();
+    let mut tx = fork.begin(memory, None).unwrap();
+    assert!(
+        tx.exists(shown).unwrap(),
+        "the copied commit keeps its rows"
+    );
+    assert!(!tx.exists(forked).unwrap(), "and only its rows");
+    drop(tx);
+    gate.release();
+    syncing.finish("the parent's durable commit");
 }

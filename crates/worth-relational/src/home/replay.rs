@@ -129,7 +129,8 @@ impl Home {
                 root.branch_commit(by.source, commit)?
             }
         };
-        custody_admits(&root, &node, replayed == Replayed::Revert)?;
+        let reverting = replayed == Replayed::Revert;
+        custody_admits(&root, &node, reverting)?;
         let (advancing, kind) = replayed.advancing(&node)?;
         let parent = *node
             .parents
@@ -152,7 +153,10 @@ impl Home {
         if let Some(note) = note {
             note(&mut tx)?;
         }
-        self.commit_checked(pass, tx, |_| Ok(())).into_result()
+        // Custody again on the root the commit lands on: an effect claimed
+        // since the replay began is sent, and its commit no longer rewinds.
+        self.commit_checked(pass, tx, |now| custody_admits(now, &node, reverting))
+            .into_result()
     }
 
     /// Applies what `commit` changed relative to its first parent onto

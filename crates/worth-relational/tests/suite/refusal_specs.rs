@@ -97,6 +97,7 @@ every_variant! {
     Error::BranchNeedsReconciliation { .. } => Error::BranchNeedsReconciliation { branch: BranchId::new(2) },
     Error::CorruptBlob { .. } => Error::CorruptBlob { chunk: "00ff".into() },
     Error::EffectDispatchHeld { .. } => Error::EffectDispatchHeld { effect: 1 },
+    Error::EnvironmentForkSharesHome { .. } => Error::EnvironmentForkSharesHome { home: worth_id::HomeId::from_bytes([1; 16]) },
     Error::ExternalEffectCannotRewind { .. } => Error::ExternalEffectCannotRewind { commit: CommitId::from_bytes([3; 32]), effect: 1 },
     Error::Poisoned => Error::Poisoned,
 }

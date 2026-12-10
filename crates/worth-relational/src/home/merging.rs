@@ -17,7 +17,7 @@ use crate::git::{
     merge_rows, reconcile_holders, CommitKind, MergeConflict, MergeSides, Resolutions,
 };
 use crate::lifecycle::{admit, GatePass, GatedOp, MergeBranchOp, PreviewMergeOp};
-use crate::rows::{ClusterSpec, MergePolicy, RowKey, RowSpace, RESERVED_CLUSTERS};
+use crate::rows::{ClusterSpec, Draft, MergePolicy, RowKey, RowSpace, RESERVED_CLUSTERS};
 use crate::Error;
 
 /// How to merge: conflict choices, the plan the caller previewed, who
@@ -266,9 +266,10 @@ impl Home {
         }
         if bases.contains(&into) {
             let reconciled = match fenced {
+                // The rows checked are `from`'s own — the commit the target
+                // moves to — never the source's head, which may move on.
                 true => {
-                    let mut checked = self.begin_tx(&pass, source, None)?;
-                    check_all(&self.shared.schema, &mut checked.rows)?;
+                    check_all(&self.shared.schema, &mut Draft::new(source_rows.clone()))?;
                     rules
                 }
                 false => root.commit(from)?.reconciled,

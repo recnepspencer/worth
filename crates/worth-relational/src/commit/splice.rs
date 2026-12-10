@@ -148,7 +148,7 @@ pub(crate) fn splice(
         if let Step::Graph(node @ Node::Staged(_)) = step
             && let Node::Staged(parts) = node
         {
-            *node = Node::Built(Arc::new(build(root, parts, &ids)));
+            *node = Node::Built(Arc::new(build(root, parts, &ids)?));
         }
     }
     resplice(root, staged, at)
@@ -193,10 +193,10 @@ pub(crate) fn resplice(
     Ok(ids)
 }
 
-fn build(root: &DbRoot, staged: &StagedNode, effects: &[u64]) -> CommitNode {
-    CommitNode {
+fn build(root: &DbRoot, staged: &StagedNode, effects: &[u64]) -> Result<CommitNode, Error> {
+    Ok(CommitNode {
         id: staged.id,
-        ordinal: root.graph.next_ordinal(),
+        ordinal: root.graph.next_ordinal()?,
         parents: staged.parents.clone(),
         generation: staged.generation,
         branch: staged.branch,
@@ -207,7 +207,7 @@ fn build(root: &DbRoot, staged: &StagedNode, effects: &[u64]) -> CommitNode {
         effects: effects.to_vec(),
         snapshot: staged.snapshot.clone(),
         reconciled: staged.reconciled,
-    }
+    })
 }
 
 /// Writes home rows and enqueues effects, stamped with the delta's position.

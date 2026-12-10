@@ -8,12 +8,12 @@ use std::sync::{Arc, Mutex};
 use worth_id::HomeId;
 use worth_relational::{
     CommitOutcome, ConflictReason, DriverOutcome, EffectDriver, EffectIntent, EffectPayload,
-    EffectState, Error, IdempotencyKey, MAIN,
+    EffectState, Error, HomeConfig, IdempotencyKey, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::InlineBytes;
 
-use super::fixture::{clock, config, home, label, labelled, open, schema, LABEL};
+use super::fixture::{clock, home, label, labelled, open, schema, LABEL};
 
 pub(super) fn intent(operation: u64) -> EffectIntent {
     EffectIntent {
@@ -172,8 +172,7 @@ fn an_environment_fork_never_dispatches_inherited_effects() {
     let home = home();
     let effect = enqueue(&home, 1);
     let disk = RamDisk::new();
-    let mut fork_config = config(&clock());
-    fork_config = fork_config.effect_lease_micros(1);
+    let fork_config = HomeConfig::new(HomeId::from_bytes([8; 16]), clock()).effect_lease_micros(1);
     let (fork, _) = home
         .environment_fork(Arc::new(RamMedia::new(&disk)), fork_config)
         .unwrap();
@@ -257,6 +256,28 @@ fn reverting_a_commit_whose_effect_was_sent_is_refused_and_lands_nothing() {
     );
     assert_eq!(refused.spec().code, "REL_EFFECT_CANNOT_REWIND");
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
+}
+
+#[test]
+fn an_effect_sent_while_its_commit_is_being_reverted_refuses_the_revert() {
+    let home = home();
+    let (commit, effect) = effect_commit(&home, 1);
+    let head = home.branch(MAIN).unwrap().head();
+    // The note runs after the revert read the effect as pending: the
+    // dispatch it races lands first.
+    let mut race = |_: &mut worth_relational::Tx| {
+        home.drive_effects(&provider(DriverOutcome::Accepted), 10)
+            .map(drop)
+    };
+    let refused = home
+        .revert_commit(MAIN, commit, None, Some(&mut race))
+        .unwrap_err();
+    assert!(
+        matches!(refused, Error::ExternalEffectCannotRewind { commit: c, effect: e } if c == commit && e == effect),
+        "{refused:?}"
+    );
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+    assert_eq!(home.effect(effect).unwrap().state(), EffectState::Accepted);
 }
 
 #[test]

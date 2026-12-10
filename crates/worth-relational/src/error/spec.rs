@@ -100,6 +100,7 @@ impl Error {
             Self::CorruptBlob { .. } => row("REL_CORRUPT_BLOB", FINAL, SAFE, 500, "Restore the blob from its source; its stored bytes no longer match their hash."),
             Self::ExternalEffectCannotRewind { .. } => row("REL_EFFECT_CANNOT_REWIND", FINAL, SAFE, 409, "Answer the sent effect with a forward compensating action instead."),
             Self::EffectDispatchHeld { .. } => row("REL_EFFECT_DISPATCH_HELD", FINAL, SAFE, 409, "Set the home's effect posture to admit the effect's destination."),
+            Self::EnvironmentForkSharesHome { .. } => row("REL_ENVIRONMENT_FORK_SHARES_HOME", FINAL, SAFE, 400, "Open the environment fork under a home id distinct from its parent's."),
         }
     }
 }
