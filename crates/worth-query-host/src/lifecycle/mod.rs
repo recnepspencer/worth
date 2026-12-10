@@ -1,0 +1,123 @@
+//! The front door's operations and the one table stating how each passes
+//! the home's lifecycle: which close fence admits it, whose authority
+//! decides it, and what it may disclose. Every admission names its row
+//! (`Core::admit`), so the fence an operation passes is the table's, and
+//! the host security court drives [`FrontDoorOp::ALL`] exhaustively.
+
+use worth_relational::{Fence, PrincipalPolicy};
+
+/// One family of front-door operations.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum FrontDoorOp {
+    /// `Home::session`: a counted session holder.
+    OpenSession,
+    /// `PinnedSnapshot`s at a head or a commit, and every read through one.
+    Read,
+    /// `Session::subscribe_changes`.
+    Subscribe,
+    /// `Session::batch`, with or without a declared action.
+    Batch,
+    /// `Home::with_program_transition`.
+    Transition,
+    /// `Session::run_with_key`.
+    KeyedRun,
+    /// Home and volatile rows and keyed records.
+    HomeRows,
+    /// Principals, grants and branch protection.
+    Governance,
+    /// Managed compute jobs: each reads through its principal's pinned
+    /// view, and its checkpoints are host records only the job writes.
+    Compute,
+    /// `Session::begin_gesture`.
+    Gesture,
+    /// Named branches: create, look up, list, delete.
+    Branches,
+    /// Undo, redo, history lines and bookmarks.
+    History,
+    /// Blob writers and leases.
+    Blobs,
+    /// Secret reveals and rotations.
+    Secrets,
+    /// `Session::commit_info`.
+    CommitInfo,
+}
+
+/// What an operation may return to its principal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Disclosure {
+    /// Rows, fields and commits as the principal's view discloses them: a
+    /// hidden row answers exactly as an absent one.
+    ViewFiltered,
+    /// The home's own state (principals, grants, protection), for the
+    /// trusted caller of the home rather than a principal.
+    HomeTrusted,
+}
+
+/// How one front-door operation passes the lifecycle.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FrontDoorStageSpec {
+    pub fence: Fence,
+    pub principal: PrincipalPolicy,
+    pub disclosure: Disclosure,
+}
+
+const fn spec(
+    fence: Fence,
+    principal: PrincipalPolicy,
+    disclosure: Disclosure,
+) -> FrontDoorStageSpec {
+    FrontDoorStageSpec {
+        fence,
+        principal,
+        disclosure,
+    }
+}
+
+impl FrontDoorOp {
+    pub const ALL: &'static [Self] = &[
+        Self::OpenSession,
+        Self::Read,
+        Self::Subscribe,
+        Self::Batch,
+        Self::Transition,
+        Self::KeyedRun,
+        Self::HomeRows,
+        Self::Governance,
+        Self::Compute,
+        Self::Gesture,
+        Self::Branches,
+        Self::History,
+        Self::Blobs,
+        Self::Secrets,
+        Self::CommitInfo,
+    ];
+
+    /// The lifecycle row of this operation.
+    #[rustfmt::skip]
+    pub const fn spec(self) -> FrontDoorStageSpec {
+        use Disclosure::{HomeTrusted as Trusted, ViewFiltered as Filtered};
+        use PrincipalPolicy::{ActorIfPresent as Actor, BranchCapability as Capability};
+        match self {
+            Self::OpenSession => spec(Fence::SessionThenPublication, PrincipalPolicy::Trusted, Filtered),
+            Self::Read | Self::Subscribe | Self::CommitInfo | Self::Compute | Self::Blobs => {
+                spec(Fence::HolderEntry, Actor, Filtered)
+            }
+            Self::Batch | Self::KeyedRun | Self::HomeRows | Self::History => spec(Fence::Publication, Actor, Filtered),
+            Self::Transition | Self::Branches | Self::Gesture => spec(Fence::Publication, Capability, Filtered),
+            Self::Governance => spec(Fence::Publication, PrincipalPolicy::Trusted, Trusted),
+            Self::Secrets => spec(Fence::EntryThenPublication, Actor, Filtered),
+        }
+    }
+
+    /// Whether the fence admits this operation once the home began closing.
+    pub const fn admitted_while_closing(self) -> bool {
+        match self.spec().fence {
+            Fence::Drain | Fence::WriterOnly | Fence::CloseItself => true,
+            Fence::SessionThenPublication
+            | Fence::Publication
+            | Fence::EntryThenPublication
+            | Fence::HolderEntry => false,
+        }
+    }
+}

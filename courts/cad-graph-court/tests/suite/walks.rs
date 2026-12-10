@@ -14,7 +14,7 @@ use worth_relational::{ReadView, WalkDirection, MAIN};
 use super::part_graph::{blank, part, root_of, Parts, ADMIN, HIDDEN, LINK, SEEN};
 
 fn view(parts: &Parts, who: EntityId) -> ReadView {
-    parts.home.view(MAIN, who).unwrap()
+    parts.home.view(MAIN, who, None).unwrap()
 }
 
 /// Commits `edges` between `nodes`, in the order given.

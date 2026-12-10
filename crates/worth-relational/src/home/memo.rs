@@ -75,29 +75,31 @@ fn entry_key(digest: [u8; 32]) -> RowKey {
 impl Home {
     /// Answers `request` from an entry bound to `view`'s disclosure, or
     /// runs `produce` over `view` and records its output.
-    pub fn memoized(
+    /// A refusal of `produce` is returned as it was raised, in the
+    /// caller's error type.
+    pub fn memoized<E: From<Error>>(
         &self,
         view: &ReadView,
         request: MemoRequest,
-        produce: impl FnOnce(&ReadView) -> Result<Vec<Value>, Error>,
-    ) -> Result<(Vec<Value>, MemoTag), Error> {
+        produce: impl FnOnce(&ReadView) -> Result<Vec<Value>, E>,
+    ) -> Result<(Vec<Value>, MemoTag), E> {
         let mut produce = Some(produce);
         self.memo_entry(view, request, &mut |view| {
             produce
                 .take()
-                .map_or(Err(Error::Poisoned), |produce| produce(view))
+                .map_or(Err(Error::Poisoned.into()), |produce| produce(view))
         })
     }
 
-    fn memo_entry(
+    fn memo_entry<E: From<Error>>(
         &self,
         view: &ReadView,
         request: MemoRequest,
-        produce: &mut dyn FnMut(&ReadView) -> Result<Vec<Value>, Error>,
-    ) -> Result<(Vec<Value>, MemoTag), Error> {
+        produce: &mut dyn FnMut(&ReadView) -> Result<Vec<Value>, E>,
+    ) -> Result<(Vec<Value>, MemoTag), E> {
         let root = self.root()?;
         if view.root.home != root.home {
-            return Err(Error::ForeignView);
+            return Err(Error::ForeignView.into());
         }
         let seed = match request.reproducibility {
             Reproducibility::Exact => [0, 0],

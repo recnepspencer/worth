@@ -50,7 +50,7 @@ fn resolve(
     name: EntityName,
     selection: NameSelection<'_>,
 ) -> ResolvedName<EntityId> {
-    let view = parts.home.view(MAIN, who).unwrap();
+    let view = parts.home.view(MAIN, who, None).unwrap();
     view.resolve(name, selection).unwrap()
 }
 
@@ -120,13 +120,13 @@ fn a_split_whose_declared_posture_contradicts_its_holders_refuses_whole() {
     let parts = Parts::new(blank());
     let holders = parts.parts(3);
     let name = named(&parts, holders[0], "slot");
-    let mut tx = parts.home.begin(MAIN).unwrap();
+    let mut tx = parts.home.begin(MAIN, None).unwrap();
     let mut batch = entities();
     let sides = [(0, holders[0]), (1, holders[1])];
     batch.split(NameInput::Existing(name), SplitPosture::MintNew, &sides);
     tx.name(&batch).unwrap();
     assert!(matches!(
-        parts.home.commit(tx).into_result(),
+        parts.home.commit(tx, None).into_result(),
         Err(Error::LineagePostureMismatch { identity }) if identity == name.id()
     ));
     let kept = split(
@@ -139,7 +139,7 @@ fn a_split_whose_declared_posture_contradicts_its_holders_refuses_whole() {
         kept[1], name,
         "the kept side continues the parent's identity"
     );
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     assert_eq!(view.name_of(holders[2]).unwrap(), Some(name));
     assert_eq!(view.name_of(holders[0]).unwrap(), None);
 }
@@ -184,7 +184,7 @@ fn relation_names_split_onto_new_edges_and_resolve_by_their_carriers() {
         Ok((minted[born][0], minted[1].clone()))
     });
     assert_eq!(sides[0], name);
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     assert_eq!(view.relation_name_of(edge(2)).unwrap(), Some(sides[1]));
     let carried = view.resolve(sides[1], NameSelection::BoundedByCarriers(&[holders[2]]));
     assert_eq!(carried.unwrap(), ResolvedName::Exact(edge(2)));
@@ -247,7 +247,7 @@ fn an_undo_of_a_retirement_brings_the_name_back_on_its_exact_entity() {
         tx.delete(entity)
     });
     parts.home.undo(MAIN).unwrap();
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     assert_eq!(view.name_of(entity).unwrap(), Some(name));
     assert_eq!(
         view.resolve(name, NameSelection::Exact).unwrap(),
@@ -261,7 +261,7 @@ fn a_reopened_home_verifies_its_own_names_and_refuses_forged_bytes() {
     let holder = parts.parts(1)[0];
     let name = named(&parts, holder, "pocket");
     let parts = parts.crash_and_reopen();
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     assert_eq!(
         view.verify_name::<OfEntity>(name.id().to_bytes()).unwrap(),
         name
@@ -307,7 +307,7 @@ fn a_reader_resolves_only_through_holders_it_may_see() {
         ResolvedName::Ambiguous { candidates } => assert_eq!(sorted(candidates), sorted(shown)),
         other => panic!("a withheld side must not resolve, got {other:?}"),
     }
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     assert_eq!(view.name_of(hidden).unwrap(), None);
 }
 

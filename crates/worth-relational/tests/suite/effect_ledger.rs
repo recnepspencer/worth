@@ -183,11 +183,11 @@ fn effect_decided_from(
     meanwhile: impl FnOnce(&worth_relational::Home, worth_id::EntityId),
 ) -> CommitOutcome {
     let node = labelled(home, "subject", 1);
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     assert!(tx.get(node, LABEL).unwrap().is_some());
     tx.enqueue_effect(intent(1));
     meanwhile(home, node);
-    home.commit(tx)
+    home.commit(tx, None)
 }
 
 #[test]

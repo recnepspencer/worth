@@ -1,5 +1,5 @@
 //! Typed persistent names and the allocation-independent grammar that mints
-//! them. A name is the BLAKE3 digest of its kind, scheme, authored
+//! them. A name is the domain-separated SHA-256 digest of its kind, scheme, authored
 //! occurrence key, role path, sorted parent names and canonical
 //! discriminator: never a slot, generation, entity id, commit or worker
 //! order, and never geometry. A child digests its parents' 32 bytes, so a
@@ -10,7 +10,7 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 
-use worth_id::{usize_to_u64, EntityId};
+use worth_id::{derive, usize_to_u64, Derivation, Domain, EntityId};
 use worth_value::PersistentNameId;
 
 mod sealed {
@@ -216,12 +216,9 @@ impl NameSpec {
     /// stable key of the feature or step that makes it. An empty key is
     /// refused when the name is minted.
     pub fn new(scheme: u32, occurrence: &[u8]) -> Self {
-        let mut hash = blake3::Hasher::new();
-        hash.update(b"worth.relational.occurrence\0");
-        hash.update(occurrence);
         Self {
             scheme,
-            occurrence: *hash.finalize().as_bytes(),
+            occurrence: derive(Domain::Occurrence, &[occurrence]),
             authored: !occurrence.is_empty(),
             roles: Vec::new(),
             discriminator: 0,
@@ -255,20 +252,16 @@ pub(crate) struct Grammar<'a> {
 
 impl Grammar<'_> {
     pub(crate) fn mint(&self) -> PersistentNameId {
-        let mut hash = blake3::Hasher::new();
-        hash.update(b"worth.relational.name.v2\0");
-        hash.update(&[self.kind]);
-        hash.update(&self.scheme.to_le_bytes());
-        hash.update(self.occurrence);
-        hash.update(&usize_to_u64(self.roles.len()).to_le_bytes());
-        for role in self.roles {
-            hash.update(&role.to_le_bytes());
-        }
-        hash.update(&usize_to_u64(self.parents.len()).to_le_bytes());
-        for parent in self.parents {
-            hash.update(&parent.to_bytes());
-        }
-        hash.update(&self.discriminator.to_le_bytes());
-        PersistentNameId::from_bytes(*hash.finalize().as_bytes())
+        let hash = Derivation::new(Domain::PersistentName)
+            .fixed(&[self.kind])
+            .fixed(&self.scheme.to_le_bytes())
+            .fixed(self.occurrence)
+            .u64(usize_to_u64(self.roles.len()));
+        let hash = (self.roles.iter()).fold(hash, |hash, role| hash.fixed(&role.to_le_bytes()));
+        let hash = (self.parents.iter().map(|parent| parent.to_bytes())).fold(
+            hash.u64(usize_to_u64(self.parents.len())),
+            |hash, parent| hash.fixed(&parent),
+        );
+        PersistentNameId::from_bytes(hash.u64(self.discriminator).finish())
     }
 }

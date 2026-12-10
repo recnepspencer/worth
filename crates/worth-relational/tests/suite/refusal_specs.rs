@@ -5,7 +5,8 @@
 use std::collections::BTreeSet;
 
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
-use worth_relational::{ConflictReason, Error, GraphLaw, HolderCensus, NameHolder, RelationEdge};
+use worth_relational::{ConflictReason, Error, HolderCensus, NameHolder, RelationEdge};
+use worth_value::GraphBreach;
 use worth_value::PersistentNameId;
 
 fn entity() -> EntityId {
@@ -54,7 +55,7 @@ every_variant! {
     Error::Shape { .. } => Error::Shape { aspect: SchemaAspectId::new(1), expected: 2, found: 3 },
     Error::ReservedCluster(_) => Error::ReservedCluster(u64::MAX),
     Error::Schema(_) => Error::Schema("a naming scheme is declared twice"),
-    Error::Law { .. } => Error::Law { law: GraphLaw::Acyclicity, entity: entity() },
+    Error::Law { .. } => Error::Law { law: GraphBreach::Acyclicity, entity: entity() },
     Error::OneOf { .. } => Error::OneOf { entity: entity() },
     Error::Invariant { .. } => Error::Invariant { name: "positive", entity: entity() },
     Error::StillReferencedByBranches { .. } => Error::StillReferencedByBranches { record: entity(), branches: 2 },
@@ -167,7 +168,7 @@ fn a_wrapped_storage_refusal_keeps_the_store_spec() {
 #[test]
 fn a_refused_stage_keeps_its_cause_posture_under_its_own_code() {
     let cause = Error::Law {
-        law: GraphLaw::Uniqueness,
+        law: GraphBreach::Uniqueness,
         entity: entity(),
     };
     let staged = Error::Stage {

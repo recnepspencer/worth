@@ -16,10 +16,67 @@ use worth_relational::{DurabilityPolicy, Receipt, Tx};
 use worth_value::{InlineBytes, Timestamp, Value};
 
 use crate::diagnostics::{TransactionEvent, TransactionKind};
-use crate::home::{put_record_in, Core};
+use crate::home::{corrupt, put_in, Core, HostRecord};
 use crate::Error;
 
-const SPACE: &str = "worth.host.commit";
+/// The journal entry of one commit, keyed by its branch and branch clock.
+struct Entry {
+    at: (BranchId, u64),
+    kind: TransactionKind,
+    actor: EntityId,
+    time: Timestamp,
+    summary: String,
+    parent: CommitId,
+}
+
+impl HostRecord for Entry {
+    const SPACE: &'static str = "worth.host.commit";
+    const INDEXED: bool = false;
+
+    fn key(&self) -> Vec<u8> {
+        key(self.at.0, self.at.1).to_vec()
+    }
+
+    fn fields(&self) -> Vec<Value> {
+        let kind = KINDS
+            .iter()
+            .position(|known| *known == self.kind)
+            .unwrap_or(0);
+        vec![
+            Value::UInt(worth_id::usize_to_u64(kind)),
+            Value::Entity(self.actor),
+            Value::Timestamp(self.time),
+            Value::Text(self.summary.clone()),
+            Value::Bytes(InlineBytes::from_array(&self.parent.to_bytes())),
+        ]
+    }
+
+    fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
+        let refuse = || corrupt("host commit journal record");
+        let (
+            Some((branch, clock)),
+            [Value::UInt(kind), Value::Entity(actor), Value::Timestamp(time), Value::Text(summary), Value::Bytes(parent)],
+        ) = (key.split_first_chunk::<8>(), fields)
+        else {
+            return Err(refuse());
+        };
+        Ok(Self {
+            at: (
+                BranchId::new(u64::from_le_bytes(*branch)),
+                u64::from_le_bytes(clock.try_into().map_err(|_| refuse())?),
+            ),
+            kind: usize::try_from(*kind)
+                .ok()
+                .and_then(|kind| KINDS.get(kind))
+                .copied()
+                .unwrap_or(TransactionKind::Batch),
+            actor: *actor,
+            time: *time,
+            summary: summary.clone(),
+            parent: CommitId::from_bytes(parent.as_bytes().try_into().map_err(|_| refuse())?),
+        })
+    }
+}
 
 /// One commit the front door landed, as its reader may observe it.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -93,16 +150,15 @@ pub(crate) fn note(
     if core.rel.branch(branch)?.durability() == DurabilityPolicy::MemoryOnly {
         return Ok(());
     }
-    let fields = vec![
-        Value::UInt(worth_id::usize_to_u64(
-            KINDS.iter().position(|known| *known == kind).unwrap_or(0),
-        )),
-        Value::Entity(actor),
-        Value::Timestamp(core.now()?),
-        Value::Text(summary.unwrap_or_default().to_owned()),
-        Value::Bytes(InlineBytes::from_array(&tx.base_head().to_bytes())),
-    ];
-    put_record_in(tx, SPACE, &key(branch, tx.commit_clock()), fields)
+    let entry = Entry {
+        at: (branch, tx.commit_clock()),
+        kind,
+        actor,
+        time: core.now()?,
+        summary: summary.unwrap_or_default().to_owned(),
+        parent: tx.base_head(),
+    };
+    put_in(tx, &entry)
 }
 
 /// Announces a published movement of `branch` on the transaction feed.
@@ -132,7 +188,7 @@ pub(crate) fn read(
     principal: EntityId,
     commit: CommitId,
 ) -> Result<Option<CommitRecord>, Error> {
-    let view = match core.rel.view_at(branch, principal, commit) {
+    let view = match core.rel.view(branch, principal, Some(commit)) {
         Ok(view) => view,
         Err(worth_relational::Error::UnknownCommit(_)) => return Ok(None),
         Err(other) => return Err(other.into()),
@@ -141,34 +197,27 @@ pub(crate) fn read(
         return Ok(None);
     }
     let facts = view.commit_facts();
-    let Some(fields) = core.record(SPACE, &key(facts.branch, facts.clock))? else {
-        return Ok(None);
-    };
-    let [Value::UInt(kind), Value::Entity(actor), Value::Timestamp(at), Value::Text(summary), Value::Bytes(parent)] =
-        fields.as_slice()
+    let Some(entry) = core
+        .records()
+        .get::<Entry>(&key(facts.branch, facts.clock))?
     else {
-        return Err(worth_relational::Error::Corrupt("host commit journal record").into());
+        return Ok(None);
     };
     // An entry written for a commit that was replayed onto a moved head
     // names another parent: it is not this commit's.
-    let first = facts.parents.first().map(|first| first.to_bytes());
-    if first.as_ref().map(<[u8; 32]>::as_slice) != Some(parent.as_bytes()) {
+    if facts.parents.first() != Some(&entry.parent) {
         return Ok(None);
     }
     let actor = match view.allows_on_branch(Ability::ReadSensitive)? {
-        true => DisclosedField::Value(Value::Entity(*actor)),
+        true => DisclosedField::Value(Value::Entity(entry.actor)),
         false => DisclosedField::Withheld,
     };
     Ok(Some(CommitRecord {
         commit,
-        kind: usize::try_from(*kind)
-            .ok()
-            .and_then(|kind| KINDS.get(kind))
-            .copied()
-            .unwrap_or(TransactionKind::Batch),
+        kind: entry.kind,
         parents: facts.parents,
-        at: *at,
+        at: entry.time,
         actor,
-        summary: DisclosedField::Value(Value::Text(summary.clone())),
+        summary: DisclosedField::Value(Value::Text(entry.summary)),
     }))
 }

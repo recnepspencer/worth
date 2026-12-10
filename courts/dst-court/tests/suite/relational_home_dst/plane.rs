@@ -109,7 +109,7 @@ pub(super) struct Regrant {
 impl Regrant {
     /// Commits the write; a crash leaves it ambiguous.
     pub(super) fn issue(&self, sim: &Sim, after: &Model) -> Result<Receipt, Crash> {
-        let mut tx = must(sim.home().begin(self.on), "begin")?;
+        let mut tx = must(sim.home().begin(self.on, None), "begin")?;
         match self.bits {
             Some(bits) => must(
                 tx.grant(&Grant::allow(self.id, GUEST, rights_of(bits), self.target)),
@@ -117,7 +117,7 @@ impl Regrant {
             )?,
             None => must(tx.revoke(self.target, self.id), "revoke")?,
         }
-        Ok(landed(sim.home().commit(tx), after)?
+        Ok(landed(sim.home().commit(tx, None), after)?
             .unwrap_or_else(|error| panic!("grant commit refused: {error:?}")))
     }
 }
@@ -161,7 +161,7 @@ pub(super) fn memo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
         step,
         format_args!("memoized recipe {recipe} on {branch:?} as {principal:?}: expect {expected}"),
     );
-    let view = must(sim.home().view(branch, principal), "view")?;
+    let view = must(sim.home().view(branch, principal, None), "view")?;
     let request = MemoRequest::new(recipe, [recipe as u8; 32], Reproducibility::Exact);
     let (value, tag) = must(
         sim.home()

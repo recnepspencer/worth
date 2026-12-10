@@ -102,7 +102,7 @@ fn domain_abilities_and_query_authority_assemble_into_the_program() {
     }
     assert!(declared.contains(CadAbility::ApproveRelease.ability()));
     assert!(!declared.contains(Ability::Custom(slot(2))));
-    assert_eq!(program.ability_sets().len(), 2);
+    assert_eq!(program.parts().abilities.len(), 2);
     assert_eq!(
         SymbolsNamed::QUERY.authority(),
         Some(QueryAuthority::Requires(SaceAbility::ReadSymbol.ability()))

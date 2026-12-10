@@ -1,14 +1,15 @@
 //! Graph laws and row rules are enforced at each stage of a transaction,
 //! and a refused stage leaves nothing behind.
 
-use worth_relational::{Error, GraphLaw, MAIN};
+use worth_relational::{Error, MAIN};
+use worth_value::GraphBreach;
 use worth_value::Value;
 
 use super::fixture::{
     home, label, labelled, text, GUARDS, LABEL, LINK, NODE, OTHER, OWNS, ROUND, SCOPE, SQUARE,
 };
 
-fn law(error: Error) -> GraphLaw {
+fn law(error: Error) -> GraphBreach {
     match error {
         Error::Law { law, .. } => law,
         Error::Stage { cause, .. } => law(*cause),
@@ -20,7 +21,7 @@ fn law(error: Error) -> GraphLaw {
 fn rows_written_in_one_action_are_read_back_by_the_next() {
     let home = home();
     let node = labelled(&home, "alpha", 3);
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     assert_eq!(
         tx.get(node, LABEL).unwrap(),
         Some(vec![text("alpha"), Value::Int(3)])
@@ -31,7 +32,7 @@ fn rows_written_in_one_action_are_read_back_by_the_next() {
 #[test]
 fn a_cycle_through_an_acyclic_relation_is_refused() {
     let home = home();
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     let (a, b, c) = (
         label(&mut tx, "a", 1),
         label(&mut tx, "b", 1),
@@ -41,14 +42,14 @@ fn a_cycle_through_an_acyclic_relation_is_refused() {
     tx.stage(|tx| tx.relate(OWNS, b, c)).unwrap();
     assert_eq!(
         law(tx.stage(|tx| tx.relate(OWNS, c, a)).unwrap_err()),
-        GraphLaw::Acyclicity
+        GraphBreach::Acyclicity
     );
 }
 
 #[test]
 fn a_second_owner_exceeds_the_incoming_cardinality() {
     let home = home();
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     let (a, b, c) = (
         label(&mut tx, "a", 1),
         label(&mut tx, "b", 1),
@@ -57,25 +58,25 @@ fn a_second_owner_exceeds_the_incoming_cardinality() {
     tx.stage(|tx| tx.relate(OWNS, a, c)).unwrap();
     assert_eq!(
         law(tx.stage(|tx| tx.relate(OWNS, b, c)).unwrap_err()),
-        GraphLaw::Cardinality
+        GraphBreach::Cardinality
     );
 }
 
 #[test]
 fn self_edges_are_refused_unless_declared() {
     let home = home();
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     let a = label(&mut tx, "a", 1);
     assert_eq!(
         law(tx.stage(|tx| tx.relate(LINK, a, a)).unwrap_err()),
-        GraphLaw::SelfEdge
+        GraphBreach::SelfEdge
     );
 }
 
 #[test]
 fn a_symmetric_relation_is_walkable_from_both_ends() {
     let home = home();
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     let (a, b) = (label(&mut tx, "a", 1), label(&mut tx, "b", 1));
     tx.stage(|tx| tx.relate(LINK, a, b)).unwrap();
     assert_eq!(tx.targets(LINK, b).unwrap(), vec![a]);
@@ -95,7 +96,7 @@ fn duplicate_unique_values_in_one_scope_are_refused() {
         matches!(
             refused,
             Error::Law {
-                law: GraphLaw::Uniqueness,
+                law: GraphBreach::Uniqueness,
                 ..
             }
         ),
@@ -107,7 +108,7 @@ fn duplicate_unique_values_in_one_scope_are_refused() {
 fn exclusive_aspects_cannot_both_be_present() {
     let home = home();
     let node = labelled(&home, "shape", 1);
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     tx.put(node, ROUND, vec![Value::Int(1)]).unwrap();
     tx.put(node, SQUARE, vec![Value::Int(1)]).unwrap();
     assert!(
@@ -146,7 +147,7 @@ fn deleting_an_owner_deletes_what_it_owns() {
         .0;
     let deleted = home.act(MAIN, |tx| tx.delete(owner)).unwrap().0;
     assert_eq!(deleted, vec![owner, owned]);
-    assert!(!home.begin(MAIN).unwrap().exists(owned).unwrap());
+    assert!(!home.begin(MAIN, None).unwrap().exists(owned).unwrap());
 }
 
 #[test]
@@ -165,7 +166,7 @@ fn a_blocking_edge_refuses_deleting_its_target() {
         matches!(
             refused,
             Error::Law {
-                law: GraphLaw::BlockedDelete,
+                law: GraphBreach::BlockedDelete,
                 ..
             }
         ),
@@ -177,7 +178,7 @@ fn a_blocking_edge_refuses_deleting_its_target() {
 fn a_refused_stage_names_its_index_and_commits_nothing() {
     let home = home();
     let before = home.branch(MAIN).unwrap().head();
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     tx.stage(|tx| {
         label(tx, "first", 1);
         Ok(())
@@ -200,7 +201,7 @@ fn a_refused_stage_names_its_index_and_commits_nothing() {
 #[test]
 fn rows_in_reserved_clusters_cannot_be_created() {
     let home = home();
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     assert!(matches!(
         tx.create(NODE, u64::MAX, SCOPE),
         Err(Error::ReservedCluster(_))
@@ -211,7 +212,7 @@ fn rows_in_reserved_clusters_cannot_be_created() {
 fn a_row_of_the_wrong_width_is_refused() {
     let home = home();
     let node = labelled(&home, "w", 1);
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     assert!(matches!(
         tx.put(node, LABEL, vec![text("w")]),
         Err(Error::Shape { .. })

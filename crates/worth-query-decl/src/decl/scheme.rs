@@ -5,7 +5,7 @@
 
 use sha2::{Digest, Sha256};
 use worth_id::usize_to_u64;
-use worth_value::TypeFingerprint;
+use worth_value::{ContinuityRule, TypeFingerprint};
 
 use crate::naming::WorthNameRole;
 use crate::row::WorthRow;
@@ -22,20 +22,6 @@ pub enum NamedKind {
     /// group has no row of its own, so its continuity rules decide which
     /// successor keeps its name.
     Group { relation: &'static str },
-}
-
-/// How a group's name continues when its members change: the first rule, in
-/// declared order, that identifies a unique successor decides.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum ContinuityRule {
-    /// The successor holding the group's anchor member keeps the name.
-    Anchor,
-    /// The successor sharing the most boundary edges with the group keeps
-    /// the name.
-    Boundary,
-    /// The successor the producer marks with the group's role keeps the
-    /// name.
-    ProducerRole,
 }
 
 /// What a split or merge does to the name it consumes.

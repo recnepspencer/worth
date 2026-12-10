@@ -4,7 +4,7 @@
 
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    ConflictKind, DurabilityPolicy, Error, Home, MergeOptions, Resolutions, MAIN,
+    no_note, ConflictKind, DurabilityPolicy, Error, Home, MergeOptions, Resolutions, MAIN,
 };
 use worth_value::Value;
 
@@ -18,7 +18,7 @@ fn set(home: &Home, branch: BranchId, node: EntityId, name: &str, rank: i64) {
 }
 
 fn rank(home: &Home, branch: BranchId, node: EntityId) -> Option<Value> {
-    let fields = home.begin(branch).unwrap().get(node, LABEL).unwrap();
+    let fields = home.begin(branch, None).unwrap().get(node, LABEL).unwrap();
     fields.map(|fields| fields[1].clone())
 }
 
@@ -28,13 +28,17 @@ fn rank(home: &Home, branch: BranchId, node: EntityId) -> Option<Value> {
 /// `right` and the three nodes.
 fn criss_cross(home: &Home) -> (BranchId, [EntityId; 3]) {
     let [x, y, z] = ["x", "y", "z"].map(|name| labelled(home, name, 0));
-    let right = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let right = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     set(home, MAIN, x, "x", 1);
-    let left_one = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let left_one = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     set(home, right, y, "y", 1);
     let merge = MergeOptions::default();
-    home.merge_branch(MAIN, right, &merge).unwrap();
-    home.merge_branch(right, left_one, &merge).unwrap();
+    home.merge_branch(MAIN, right, &merge, None).unwrap();
+    home.merge_branch(right, left_one, &merge, None).unwrap();
     (right, [x, y, z])
 }
 
@@ -58,7 +62,7 @@ fn a_criss_cross_merge_never_reverts_a_later_change_to_a_merged_row() {
         assert_eq!(preview.conflicts.len(), 1, "left reverts: {reverting_left}");
         assert_eq!(preview.conflicts[0].kind(), ConflictKind::BasesDisagree);
         assert_eq!(preview.conflicts[0].entity(), node);
-        let refused = home.merge_branch(target, source, &MergeOptions::default());
+        let refused = home.merge_branch(target, source, &MergeOptions::default(), None);
         assert!(
             matches!(refused, Err(Error::MergeConflicts { conflicts: 1 })),
             "{refused:?}"
@@ -72,7 +76,7 @@ fn a_row_every_base_agrees_on_merges_across_a_criss_cross() {
     let home = home();
     let (right, [x, y, z]) = criss_cross(&home);
     set(&home, right, z, "z", 2);
-    home.merge_branch(MAIN, right, &MergeOptions::default())
+    home.merge_branch(MAIN, right, &MergeOptions::default(), None)
         .unwrap();
     for (node, rank_now) in [(x, 1), (y, 1), (z, 2)] {
         assert_eq!(rank(&home, MAIN, node), Some(Value::Int(rank_now)));

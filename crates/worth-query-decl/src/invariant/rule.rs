@@ -63,6 +63,7 @@ pub trait WorthInvariant: 'static {
 pub struct RuleDecl {
     name: &'static str,
     entity: &'static str,
+    table: worth_id::TableId,
     prepare: fn(&KeyChange) -> Result<ScopeSelect, Error>,
     check: fn(ScopeSelect, &[StoredRow]) -> Result<(), Error>,
 }
@@ -72,6 +73,7 @@ impl RuleDecl {
         Self {
             name: I::NAME,
             entity: <I::Entity as crate::WorthRow>::NAME,
+            table: <I::Entity as WorthEntity>::ENTITY.table(),
             prepare: prepare::<I>,
             check: check::<I>,
         }
@@ -86,6 +88,11 @@ impl RuleDecl {
         self.entity
     }
 
+    /// The table of the watched entity's rows.
+    pub const fn table(&self) -> worth_id::TableId {
+        self.table
+    }
+
     /// The scope `change` affects.
     pub fn prepare(&self, change: &KeyChange) -> Result<ScopeSelect, Error> {
         (self.prepare)(change)
@@ -97,27 +104,28 @@ impl RuleDecl {
     }
 
     /// Checks a candidate's changed keys: each distinct scope is loaded by
-    /// `load` exactly once, in scope order, and checked.
-    pub fn check_changes(
+    /// `load` exactly once, in scope order, and checked. A refusal of
+    /// `load` is returned as it was raised, in the caller's error type.
+    pub fn check_changes<E: From<Error>>(
         &self,
         changes: &[KeyChange],
-        mut load: impl FnMut(ScopeSelect) -> Result<Vec<StoredRow>, Error>,
-    ) -> Result<(), Error> {
+        mut load: impl FnMut(ScopeSelect) -> Result<Vec<StoredRow>, E>,
+    ) -> Result<(), E> {
         self.check_changes_with(changes, &mut load)
     }
 
-    fn check_changes_with(
+    fn check_changes_with<E: From<Error>>(
         &self,
         changes: &[KeyChange],
-        load: &mut dyn FnMut(ScopeSelect) -> Result<Vec<StoredRow>, Error>,
-    ) -> Result<(), Error> {
+        load: &mut dyn FnMut(ScopeSelect) -> Result<Vec<StoredRow>, E>,
+    ) -> Result<(), E> {
         let scopes = changes
             .iter()
             .map(|change| self.prepare(change))
             .collect::<Result<BTreeSet<_>, _>>()?;
         scopes
             .into_iter()
-            .try_for_each(|scope| self.check(scope, &load(scope)?))
+            .try_for_each(|scope| Ok(self.check(scope, &load(scope)?)?))
     }
 }
 

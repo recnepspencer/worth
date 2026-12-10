@@ -48,18 +48,17 @@ mod row;
 
 pub use decl::{
     custom_slot, AbilitySetDecl, ActionDecl, BranchPattern, BranchRuleDecl, CompareOp,
-    ContinuityRule, DeleteRule, EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl,
-    GraphLaw, IndexDecl, IndexKind, LineagePosture, MemoFootprint, NamedKind, NamingSchemeDecl,
-    OneOfDecl, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, RankOrder,
-    RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SignalRef, SplitRule,
-    UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor,
-    WorthIndex, WorthNamingScheme, WorthOwned, WorthProducer, WorthQuery, WorthRecord,
-    WorthRelation,
+    EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, IndexDecl, IndexKind,
+    LineagePosture, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, OrderDecl, OwnerDecl,
+    ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, RankOrder, RecordDecl, RecordPlacement,
+    RelationDecl, Reproducibility, RowScope, SignalRef, SplitRule, UniqueDecl, WorthAbilities,
+    WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
+    WorthNamingScheme, WorthOwned, WorthProducer, WorthQuery, WorthRecord, WorthRelation,
 };
 pub use error::Error;
 pub use field::{
     decode_atomic, encode_atomic, BlobField, BoundedString, Counter, DeltaSum, ElementKeys,
-    FieldShape, FieldType, InlineBytes, MergeLaw, MultikeyField, SpatialBox, Summand,
+    FieldShape, FieldType, InlineBytes, MultikeyField, SpatialBox, Summand,
 };
 pub use filter::ExpressionFilter;
 pub use handles::{EntityRef, IndexRef, RelationRef};
@@ -68,7 +67,7 @@ pub use invariant::{
     StoredRow, Violation, WorthInvariant,
 };
 pub use naming::{NameKey, WorthNameDiscriminator, WorthNameRole};
-pub use program::{ProgramDecl, ProgramParts, WorthProgram};
+pub use program::{Declares, ProgramDecl, ProgramParts, WorthProgram};
 pub use row::{FieldDecl, FieldId, FieldRef, RowSlots, WorthRow};
 
 pub use worth_authz::{
@@ -85,9 +84,9 @@ pub use worth_macros::{
 pub use worth_value::Error as ValueError;
 pub use worth_value::{
     decode_column, decode_key, encode_column, encode_key, BigInt, BlobRef, CanonicalF32,
-    CanonicalF64, CivilDate, ColumnReader, ColumnWriter, Decimal, KeyReader, KeyWriter, OrderedKey,
-    PersistentNameId, SchemaDescriptor, SecretEnvelope, SecretField, Timestamp, TypeFingerprint,
-    Value, ValueKind, WorthBinaryValue,
+    CanonicalF64, CivilDate, ColumnReader, ColumnWriter, ContinuityRule, Decimal, DeleteRule,
+    GraphLaw, KeyReader, KeyWriter, MergeLaw, OrderedKey, PersistentNameId, SchemaDescriptor,
+    SecretEnvelope, SecretField, Timestamp, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
 };
 
 /// The largest column value: a [`WorthBinaryValue`] whose minimum encoding

@@ -5,7 +5,7 @@
 
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, TableId};
-use worth_relational::{DurabilityPolicy, Error, MAIN};
+use worth_relational::{no_note, DurabilityPolicy, Error, MAIN};
 use worth_value::Value;
 
 use super::part_graph::{blank, Parts, ADMIN, SHAPE, TRANSITION};
@@ -47,7 +47,10 @@ fn a_delegated_branch_grant_stands_on_its_source_and_on_every_fork_of_it() {
     let target = parts.parts(1)[0];
     delegate(&parts);
     assert!(transitions(&parts, OPERATOR, MAIN, target));
-    let fork = parts.home.fork(MAIN, DurabilityPolicy::MemoryOnly).unwrap();
+    let fork = parts
+        .home
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .unwrap();
     assert!(
         transitions(&parts, OPERATOR, MAIN, target),
         "the source keeps it"
@@ -79,7 +82,10 @@ fn a_fork_inherits_the_domain_abilities_its_source_grants() {
             GrantTarget::Branch(MAIN),
         ))
     });
-    let fork = parts.home.fork(MAIN, DurabilityPolicy::MemoryOnly).unwrap();
+    let fork = parts
+        .home
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .unwrap();
     assert!(transitions(&parts, ADMIN, fork, target));
     assert!(
         !transitions(&parts, OPERATOR, fork, target),

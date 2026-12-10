@@ -266,6 +266,14 @@ controls = [
   '\n#[derive(Clone, Debug)]\nstruct CommitStageSpec { fence: u8 }\nimpl Default for Other { fn default() -> Self { todo!() } }\nuse ', NO_DEFAULT),
 ]
 
+# Every relational root export has a host caller or a listed reason.
+cases += [
+ ("dead export", 'crates/worth-relational/src/lib.rs', 'pub use worth_ptree::Aabb;',
+  'pub use worth_ptree::Aabb;\npub use rows::RESERVED_CLUSTERS;', 'never names it'),
+ ("stale export allowance", 'crates/worth-query-host/src/journal/mod.rs', '\nuse ',
+  '\nfn noted(_: &worth_relational::CommitNote<\'_>) {}\nuse ', 'now names'),
+]
+
 
 def edit(rel, old, new):
     """Apply one edit; return the restore action."""

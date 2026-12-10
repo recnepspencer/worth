@@ -8,8 +8,12 @@ use worth_id::EntityId;
 
 use crate::kernel::{admit_cascade, CascadeEdge, EdgeRule};
 use crate::rows::{sources, targets, Draft};
-use crate::schema::{DeleteRule, Schema};
-use crate::{Error, GraphLaw};
+use worth_value::DeleteRule;
+
+use crate::schema::Schema;
+use worth_value::GraphBreach;
+
+use crate::Error;
 
 /// The entities deleting `root` deletes, root first, admitted by the
 /// cascade kernel; a blocking edge whose source survives refuses.
@@ -92,7 +96,7 @@ pub(crate) fn deletion_set(
                 .copied()
                 .unwrap_or(root);
             Err(Error::Law {
-                law: GraphLaw::BlockedDelete,
+                law: GraphBreach::BlockedDelete,
                 entity,
             })
         }

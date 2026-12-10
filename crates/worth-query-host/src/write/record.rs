@@ -9,8 +9,8 @@
 use std::collections::BTreeSet;
 
 use worth_authz::Ability;
-use worth_id::EntityId;
-use worth_query_decl::{EntityRef, KeyChange, RowScope, WorthAspect, WorthEntity};
+use worth_id::{Derivation, Domain, EntityId};
+use worth_query_decl::{Declares, EntityRef, KeyChange, RowScope, WorthAspect, WorthEntity};
 use worth_value::Value;
 
 use super::Write;
@@ -23,7 +23,10 @@ impl<P> Write<'_, P> {
         &mut self,
         entity: EntityRef<R::Of>,
         record: R,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error>
+    where
+        P: Declares<R>,
+    {
         let aspect = self.core.lowered.aspect(R::NAME)?;
         let fields = (aspect.fields.iter().zip(record.into_slots()?))
             .map(|(field, slot)| {
@@ -37,7 +40,10 @@ impl<P> Write<'_, P> {
 
     /// Detaches aspect record `R` from row `entity`; detaching an absent
     /// aspect writes nothing.
-    pub fn detach<R: WorthAspect>(&mut self, entity: EntityRef<R::Of>) -> Result<(), Error> {
+    pub fn detach<R: WorthAspect>(&mut self, entity: EntityRef<R::Of>) -> Result<(), Error>
+    where
+        P: Declares<R>,
+    {
         let aspect = self.core.lowered.aspect(R::NAME)?.aspect;
         self.visible(entity.id())?;
         if self.tx.get(entity.id(), aspect)?.is_some() {
@@ -56,14 +62,17 @@ impl<P> Write<'_, P> {
     }
 
     /// Inserts `row` as a new home entity.
-    pub fn insert_home<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error> {
+    pub fn insert_home<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<E>,
+    {
         let home = self.home::<E>()?;
-        let digest = (blake3::Hasher::new_derive_key("worth.host.home-entity.v1"))
-            .update(&self.tx.base_head().to_bytes())
-            .update(&self.view.audience().principal().to_le_bytes())
-            .update(&self.core.now()?.unix_micros().to_le_bytes())
-            .update(&worth_id::usize_to_u64(self.log.homes.len()).to_le_bytes())
-            .finalize();
+        let digest = Derivation::new(Domain::HomeEntity)
+            .fixed(&self.tx.base_head().to_bytes())
+            .fixed(&self.view.audience().principal().to_le_bytes())
+            .fixed(&self.core.now()?.unix_micros().to_le_bytes())
+            .u64(worth_id::usize_to_u64(self.log.homes.len()))
+            .finish();
         let slot = digest_u64(&digest);
         let id = EntityId::new(home.table, slot >> 1, 0);
         if self.tx.record(id)?.is_some() {
@@ -77,7 +86,10 @@ impl<P> Write<'_, P> {
     }
 
     /// Replaces every field of home entity `id` with `row`'s.
-    pub fn put_home<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error> {
+    pub fn put_home<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error>
+    where
+        P: Declares<E>,
+    {
         let home = self.home::<E>()?;
         self.tx.record(id.id())?.ok_or(Error::NotFound(id.id()))?;
         Ok(self
@@ -87,7 +99,10 @@ impl<P> Write<'_, P> {
 
     /// Deletes home entity `id`; refused while any branch head references
     /// it.
-    pub fn delete_home<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error> {
+    pub fn delete_home<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
+    where
+        P: Declares<E>,
+    {
         self.home::<E>()?;
         self.tx.record(id.id())?.ok_or(Error::NotFound(id.id()))?;
         Ok(self.tx.delete_record(id.id())?)

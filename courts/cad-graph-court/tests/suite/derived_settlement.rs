@@ -17,8 +17,8 @@ use cad_graph_court::{
 use worth_authz::FieldPolicy;
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, CommitOutcome, ConflictReason, DerivedDecl, DerivedOutput, DurabilityPolicy, Error,
-    Home, Schema, MAIN,
+    no_note, AspectDecl, CommitOutcome, ConflictReason, DerivedDecl, DerivedOutput,
+    DurabilityPolicy, Error, Home, Schema, MAIN,
 };
 use worth_store::{Error as StoreError, FsMedia, RamDisk, RamMedia};
 use worth_value::Value;
@@ -102,7 +102,7 @@ fn read(
     entity: EntityId,
     aspect: SchemaAspectId,
 ) -> Result<i64, Error> {
-    let row = home.view(branch, READER)?.get(entity, aspect)?;
+    let row = home.view(branch, READER, None)?.get(entity, aspect)?;
     Ok(row.map_or(0, |row| match row.fields()[0].value() {
         Some(Value::Int(value)) => *value,
         _ => 0,
@@ -203,11 +203,11 @@ fn an_input_only_settlement_read_refuses_the_commit_when_it_changed_meanwhile() 
         .unwrap();
     // The output stays 0 under this write, so only the fenced read of
     // `READ` can notice that the stale action's 2 × 10 is superseded.
-    let mut stale = home.begin(MAIN).unwrap();
+    let mut stale = home.begin(MAIN, None).unwrap();
     stale.put(entity, WRITTEN, int(2)).unwrap();
     home.act(MAIN, |tx| tx.put(entity, READ, int(20))).unwrap();
 
-    match home.commit(stale) {
+    match home.commit(stale, None) {
         CommitOutcome::ProvenNoEffect(Error::Conflict(reason)) => {
             assert_eq!(reason, ConflictReason::ReadSetChanged);
         }
@@ -255,8 +255,13 @@ fn a_fork_burst_shares_every_page_and_settles_each_branch_alone() {
         for cluster in 0..bodies {
             home.act(MAIN, |tx| body(tx, cluster, 40)).unwrap();
         }
-        home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
-        allocations_during(|| home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap()).1
+        home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .unwrap();
+        allocations_during(|| {
+            home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+                .unwrap()
+        })
+        .1
     };
     let (small, large) = (fork_cost(1), fork_cost(40));
     assert_eq!(
@@ -269,7 +274,10 @@ fn a_fork_burst_shares_every_page_and_settles_each_branch_alone() {
     let face = shared.faces[0];
     let original = read(&home, MAIN, face, AREA).unwrap();
     let forks: Vec<BranchId> = (0..BURST)
-        .map(|_| home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap())
+        .map(|_| {
+            home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+                .unwrap()
+        })
         .collect();
     let produced = calls.load(Ordering::SeqCst);
     let receipts: Vec<_> = thread::scope(|scope| {

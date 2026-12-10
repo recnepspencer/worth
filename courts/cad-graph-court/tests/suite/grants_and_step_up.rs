@@ -78,7 +78,12 @@ fn admit(parts: &Parts, grants: &[Grant]) {
 }
 
 fn sees(parts: &Parts, who: EntityId, entity: EntityId) -> bool {
-    parts.home.view(MAIN, who).unwrap().exists(entity).unwrap()
+    parts
+        .home
+        .view(MAIN, who, None)
+        .unwrap()
+        .exists(entity)
+        .unwrap()
 }
 
 fn at(micros: i64) -> Timestamp {
@@ -143,9 +148,9 @@ fn an_author_may_not_write_its_part_nor_approve_its_own_work() {
         &[on_seen(1, author, &writers), on_seen(2, BOB, &writers)],
     );
     let write = |who: EntityId, part: EntityId| {
-        let mut tx = parts.home.begin_as(MAIN, who).unwrap();
+        let mut tx = parts.home.begin(MAIN, Some(who)).unwrap();
         tx.put(part, SHAPE, vec![Value::Int(5)])?;
-        parts.home.commit(tx).into_result().map(|_| ())
+        parts.home.commit(tx, None).into_result().map(|_| ())
     };
     assert!(matches!(write(author, own), Err(Error::Authz(_))));
     write(author, other).unwrap();
@@ -163,12 +168,12 @@ fn an_optional_field_is_present_absent_or_withheld_by_what_the_reader_may_see() 
         let unset = tx.create(PART, 0, SEEN)?;
         Ok((part(tx, SEEN)?, unset, part(tx, HIDDEN)?))
     });
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     let optional = |entity| view.optional(entity, SHAPE, 0).unwrap();
     assert_eq!(optional(set), DisclosedOptional::Present(Value::Int(1)));
     assert_eq!(optional(unset), DisclosedOptional::Absent);
     assert_eq!(optional(hidden), DisclosedOptional::Withheld);
-    let admin = parts.home.view(MAIN, ADMIN).unwrap();
+    let admin = parts.home.view(MAIN, ADMIN, None).unwrap();
     let opened = admin.optional(hidden, SHAPE, 0).unwrap();
     assert_eq!(opened, DisclosedOptional::Present(Value::Int(1)));
 }
@@ -191,7 +196,7 @@ fn a_single_use_step_up_admits_once_and_its_spent_nonce_refuses_a_second_spend()
     let now = parts.home.clock().unwrap();
     let proof = |who| step_up_proof(&passkeys, who, intent, SEEN, (42, now));
     let decide = |who, proof: Option<&FreshAuthProof>| {
-        let view = parts.home.view(MAIN, who).unwrap();
+        let view = parts.home.view(MAIN, who, None).unwrap();
         view.step_up(target, step, proof).unwrap()
     };
     let denied = |reason| FreshAuthDecision::Denied(reason);
@@ -235,7 +240,7 @@ fn a_step_up_on_a_withheld_or_absent_entity_denies_alike() {
     };
     let now = parts.home.clock().unwrap();
     let proof = step_up_proof(&passkeys, READER, intent, HIDDEN, (1, now));
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     let decide = |entity| view.step_up(entity, step, Some(&proof)).unwrap();
     let denied = FreshAuthDecision::Denied(DenialReason::NotGranted);
     assert_eq!((decide(hidden), decide(absent)), (denied, denied));
@@ -256,9 +261,9 @@ fn a_write_of_a_rows_own_value_refuses_whoever_may_not_write_it() {
         &[on_seen(1, author, &writers), on_seen(2, BOB, &writers)],
     );
     let rewrite = |who: EntityId| {
-        let mut tx = parts.home.begin_as(MAIN, who).unwrap();
+        let mut tx = parts.home.begin(MAIN, Some(who)).unwrap();
         tx.put(own, SHAPE, vec![Value::Int(1)]).unwrap();
-        parts.home.commit(tx).into_result()
+        parts.home.commit(tx, None).into_result()
     };
     assert!(matches!(rewrite(READER), Err(Error::Authz(_))), "read-only");
     assert!(

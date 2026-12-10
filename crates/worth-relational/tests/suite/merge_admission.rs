@@ -8,30 +8,33 @@ use std::sync::atomic::Ordering;
 use worth_authz::GrantTarget;
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{
-    ConflictReason, DurabilityPolicy, Error, GraphLaw, Home, MergeOptions, MAIN,
+    no_note, ConflictReason, DurabilityPolicy, Error, Home, MergeOptions, MAIN,
 };
+use worth_value::GraphBreach;
 
 use super::fixture::{
     as_actor, home, labelled, on, racing_home, shared_main_with_fork, NODE, ROWS_GRANT, SCOPE,
 };
 
 fn exists(home: &Home, entity: EntityId) -> bool {
-    home.begin(MAIN).unwrap().exists(entity).unwrap()
+    home.begin(MAIN, None).unwrap().exists(entity).unwrap()
 }
 
 #[test]
 fn branches_that_each_create_one_unique_value_do_not_merge() {
     let home = home();
     labelled(&home, "base", 1);
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     let ours = on(&home, MAIN, "taken");
     let theirs = on(&home, fork, "taken");
-    let refused = home.merge_branch(MAIN, fork, &MergeOptions::default());
+    let refused = home.merge_branch(MAIN, fork, &MergeOptions::default(), None);
     assert!(
         matches!(
             refused,
             Err(Error::Law {
-                law: GraphLaw::Uniqueness,
+                law: GraphBreach::Uniqueness,
                 ..
             })
         ),
@@ -50,13 +53,13 @@ fn the_merge_gate_decides_an_entity_the_source_created_at_its_partition() {
             on(&home, MAIN, "ours");
         }
         let inside = on(&home, fork, "inside");
-        home.merge_branch(MAIN, fork, &as_actor()).unwrap();
+        home.merge_branch(MAIN, fork, &as_actor(), None).unwrap();
         assert!(exists(&home, inside));
         let outside = home
             .act(fork, |tx| tx.create(NODE, 0, ScopeKey::new(2)))
             .unwrap()
             .0;
-        let refused = home.merge_branch(MAIN, fork, &as_actor());
+        let refused = home.merge_branch(MAIN, fork, &as_actor(), None);
         assert!(
             matches!(refused, Err(Error::Authz(_))),
             "an entity outside the actor's partitions is not merged (target moved: \
@@ -76,7 +79,7 @@ fn a_revocation_racing_a_merge_commit_refuses_it() {
     on(&home, MAIN, "ours");
     let theirs = on(&home, fork, "theirs");
     armed.store(true, Ordering::SeqCst);
-    let refused = home.merge_branch(MAIN, fork, &as_actor());
+    let refused = home.merge_branch(MAIN, fork, &as_actor(), None);
     assert!(!armed.load(Ordering::SeqCst), "the race ran");
     assert_eq!(
         refused,
@@ -90,15 +93,17 @@ fn a_commit_on_the_target_racing_a_merge_commit_refuses_it() {
     let (home, armed) = racing_home(|home| {
         on(home, MAIN, "raced");
     });
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     on(&home, MAIN, "ours");
     let theirs = on(&home, fork, "theirs");
     armed.store(true, Ordering::SeqCst);
-    let refused = home.merge_branch(MAIN, fork, &MergeOptions::default());
+    let refused = home.merge_branch(MAIN, fork, &MergeOptions::default(), None);
     assert!(!armed.load(Ordering::SeqCst), "the race ran");
     assert_eq!(refused, Err(Error::HeadMoved { branch: MAIN }));
     assert!(!exists(&home, theirs));
-    home.merge_branch(MAIN, fork, &MergeOptions::default())
+    home.merge_branch(MAIN, fork, &MergeOptions::default(), None)
         .unwrap();
     assert!(exists(&home, theirs), "a fresh merge plans on the new head");
 }

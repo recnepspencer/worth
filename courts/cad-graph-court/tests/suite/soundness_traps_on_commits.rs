@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use cad_graph_court::{face_box, AREA, BOUNDS, READER, READER_GRANT, TAG};
 use worth_authz::Ability;
 use worth_relational::{
-    ConflictReason, DurabilityPolicy, Error, MergeOptions, Resolutions, Side, MAIN,
+    no_note, ConflictReason, DurabilityPolicy, Error, MergeOptions, Resolutions, Side, MAIN,
 };
 use worth_value::Value;
 
@@ -18,7 +18,7 @@ use super::court_home::{conflict, person, Court};
 fn a_commit_built_on_a_stale_read_is_refused() {
     let court = Court::new();
     let (read, written) = (court.face(1), court.face(2));
-    let mut tx = court.home.begin(MAIN).unwrap();
+    let mut tx = court.home.begin(MAIN, None).unwrap();
     let seen = tx.get(read, TAG).unwrap();
     tx.put(written, TAG, seen.unwrap()).unwrap();
     court
@@ -26,7 +26,7 @@ fn a_commit_built_on_a_stale_read_is_refused() {
         .act(MAIN, |tx| tx.put(read, TAG, vec![Value::Int(9)]))
         .unwrap();
     assert_eq!(
-        conflict(court.home.commit(tx)),
+        conflict(court.home.commit(tx, None)),
         ConflictReason::ReadSetChanged
     );
     assert_eq!(court.tag_of(written), Some(2));
@@ -36,7 +36,7 @@ fn a_commit_built_on_a_stale_read_is_refused() {
 fn an_undo_that_restores_the_same_head_content_still_refuses_as_rewound() {
     let court = Court::new();
     let face = court.face(1);
-    let mut tx = court.home.begin(MAIN).unwrap();
+    let mut tx = court.home.begin(MAIN, None).unwrap();
     tx.get(face, TAG).unwrap();
     tx.put(face, BOUNDS, face_box(0, 5)).unwrap();
     court
@@ -45,7 +45,10 @@ fn an_undo_that_restores_the_same_head_content_still_refuses_as_rewound() {
         .unwrap();
     court.home.undo(MAIN).unwrap();
     assert_eq!(court.tag_of(face), Some(1));
-    assert_eq!(conflict(court.home.commit(tx)), ConflictReason::Rewound);
+    assert_eq!(
+        conflict(court.home.commit(tx, None)),
+        ConflictReason::Rewound
+    );
 }
 
 #[test]
@@ -67,7 +70,7 @@ fn a_memo_written_after_a_revocation_discloses_nothing_and_restores_nothing() {
     );
     assert!(court
         .home
-        .view(MAIN, READER)
+        .view(MAIN, READER, None)
         .unwrap()
         .get(face, TAG)
         .unwrap()
@@ -80,11 +83,11 @@ fn a_write_admitted_before_a_concurrent_revocation_is_refused() {
     let face = court.face(1);
     let writer = person(1);
     let grant = court.admit(writer, &[Ability::Read, Ability::Write]);
-    let mut tx = court.home.begin_as(MAIN, writer).unwrap();
+    let mut tx = court.home.begin(MAIN, Some(writer)).unwrap();
     tx.put(face, TAG, vec![Value::Int(5)]).unwrap();
     court.revoke(grant);
     assert_eq!(
-        conflict(court.home.commit(tx)),
+        conflict(court.home.commit(tx, None)),
         ConflictReason::ReadSetChanged
     );
     assert_eq!(court.tag_of(face), Some(1));
@@ -97,7 +100,7 @@ fn a_historical_view_obeys_a_revocation_made_after_its_commit() {
     let then = court.home.branch(MAIN).unwrap().head();
     assert!(court
         .home
-        .view_at(MAIN, READER, then)
+        .view(MAIN, READER, Some(then))
         .unwrap()
         .get(face, TAG)
         .unwrap()
@@ -105,7 +108,7 @@ fn a_historical_view_obeys_a_revocation_made_after_its_commit() {
     court.revoke(READER_GRANT);
     assert!(court
         .home
-        .view_at(MAIN, READER, then)
+        .view(MAIN, READER, Some(then))
         .unwrap()
         .get(face, TAG)
         .unwrap()
@@ -116,8 +119,15 @@ fn a_historical_view_obeys_a_revocation_made_after_its_commit() {
 fn derived_outputs_never_lag_their_inputs_across_rebase_and_undo() {
     let court = Court::new();
     let (first, second) = (court.face(1), court.face(2));
-    let area = |face| court.home.begin(MAIN).unwrap().get(face, AREA).unwrap();
-    let mut tx = court.home.begin(MAIN).unwrap();
+    let area = |face| {
+        court
+            .home
+            .begin(MAIN, None)
+            .unwrap()
+            .get(face, AREA)
+            .unwrap()
+    };
+    let mut tx = court.home.begin(MAIN, None).unwrap();
     tx.put(first, BOUNDS, [0, 0, 0, 3, 4, 1].map(Value::Int).to_vec())
         .unwrap();
     court
@@ -126,7 +136,7 @@ fn derived_outputs_never_lag_their_inputs_across_rebase_and_undo() {
             tx.put(second, BOUNDS, [0, 0, 0, 5, 6, 1].map(Value::Int).to_vec())
         })
         .unwrap();
-    assert!(court.home.commit(tx).is_committed());
+    assert!(court.home.commit(tx, None).is_committed());
     assert_eq!(
         (area(first), area(second)),
         (Some(vec![Value::Int(12)]), Some(vec![Value::Int(30)]))
@@ -144,7 +154,7 @@ fn recovery_replays_derived_outputs_without_calling_a_producer() {
     let before = court.producer_calls();
     let court = court.crash_and_reopen();
     assert_eq!(court.producer_calls(), before);
-    let mut tx = court.home.begin(MAIN).unwrap();
+    let mut tx = court.home.begin(MAIN, None).unwrap();
     assert_eq!(tx.get(early, AREA).unwrap(), Some(vec![Value::Int(64)]));
     assert_eq!(tx.get(late, AREA).unwrap(), Some(vec![Value::Int(64)]));
     assert_eq!(court.calls.load(Ordering::SeqCst), before);
@@ -156,20 +166,23 @@ fn a_merge_surfaces_a_concurrent_edit_instead_of_overwriting_it() {
     let (contested, other) = (court.face(1), court.face(2));
     let fork = court
         .home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
         .unwrap();
     let on_main = {
-        let mut tx = court.home.begin(MAIN).unwrap();
+        let mut tx = court.home.begin(MAIN, None).unwrap();
         tx.put(contested, TAG, vec![Value::Int(100)]).unwrap();
         tx
     };
     let on_fork = {
-        let mut tx = court.home.begin(fork).unwrap();
+        let mut tx = court.home.begin(fork, None).unwrap();
         tx.put(contested, TAG, vec![Value::Int(200)]).unwrap();
         tx.put(other, BOUNDS, face_box(0, 7)).unwrap();
         tx
     };
-    assert!(court.home.commit(on_main).is_committed() && court.home.commit(on_fork).is_committed());
+    assert!(
+        court.home.commit(on_main, None).is_committed()
+            && court.home.commit(on_fork, None).is_committed()
+    );
     let preview = court
         .home
         .preview_merge(MAIN, fork, &Resolutions::new())
@@ -182,12 +195,17 @@ fn a_merge_surfaces_a_concurrent_edit_instead_of_overwriting_it() {
     assert!(matches!(
         court
             .home
-            .merge_branch(MAIN, fork, &MergeOptions::default()),
+            .merge_branch(MAIN, fork, &MergeOptions::default(), None),
         Err(Error::MergeConflicts { conflicts: 1 })
     ));
     assert_eq!(court.tag_of(contested), Some(100));
     assert_eq!(
-        court.home.begin(MAIN).unwrap().get(other, BOUNDS).unwrap(),
+        court
+            .home
+            .begin(MAIN, None)
+            .unwrap()
+            .get(other, BOUNDS)
+            .unwrap(),
         Some(face_box(0, 2))
     );
     let mut resolutions = Resolutions::new();
@@ -209,11 +227,17 @@ fn a_merge_surfaces_a_concurrent_edit_instead_of_overwriting_it() {
                 expected,
                 ..MergeOptions::default()
             },
+            None,
         )
         .unwrap();
     assert_eq!(court.tag_of(contested), Some(100));
     assert_eq!(
-        court.home.begin(MAIN).unwrap().get(other, BOUNDS).unwrap(),
+        court
+            .home
+            .begin(MAIN, None)
+            .unwrap()
+            .get(other, BOUNDS)
+            .unwrap(),
         Some(face_box(0, 7))
     );
 }

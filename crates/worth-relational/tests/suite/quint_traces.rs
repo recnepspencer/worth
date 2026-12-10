@@ -6,8 +6,8 @@
 
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    CommitOutcome, ConflictReason, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent,
-    EffectPayload, EffectState, Error, Home, IdempotencyKey, MergeOptions, Tx, MAIN,
+    no_note, CommitOutcome, ConflictReason, DriverOutcome, DurabilityPolicy, EffectDriver,
+    EffectIntent, EffectPayload, EffectState, Error, Home, IdempotencyKey, MergeOptions, Tx, MAIN,
 };
 use worth_value::{InlineBytes, Value};
 
@@ -126,7 +126,7 @@ struct Git {
 
 impl Git {
     fn values(&self, branch: BranchId) -> [i64; 2] {
-        let mut tx = self.home.begin(branch).unwrap();
+        let mut tx = self.home.begin(branch, None).unwrap();
         self.keys.map(|key| counter(&mut tx, key))
     }
 
@@ -139,18 +139,18 @@ impl Git {
                 "ok"
             }
             "prepare" => {
-                let mut tx = self.home.begin(MAIN).unwrap();
+                let mut tx = self.home.begin(MAIN, None).unwrap();
                 increment(&mut tx, key).unwrap();
                 self.prepared[slot] = Some(tx);
                 "ok"
             }
-            "commit" => outcome(self.home.commit(self.prepared[slot].take().unwrap())),
+            "commit" => outcome(self.home.commit(self.prepared[slot].take().unwrap(), None)),
             "undo" => self.home.undo(MAIN).map_or("none", |_| "ok"),
             "redo" => self.home.redo(MAIN).map_or("none", |_| "ok"),
             "fork" => {
                 self.fork = Some(
                     self.home
-                        .fork(MAIN, DurabilityPolicy::PowerLossDurable)
+                        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
                         .unwrap(),
                 );
                 "ok"
@@ -160,10 +160,12 @@ impl Git {
                 self.home.act(fork, |tx| increment(tx, key)).unwrap();
                 "ok"
             }
-            _ => match self
-                .home
-                .merge_branch(MAIN, self.fork.unwrap(), &MergeOptions::default())
-            {
+            _ => match self.home.merge_branch(
+                MAIN,
+                self.fork.unwrap(),
+                &MergeOptions::default(),
+                None,
+            ) {
                 Ok(receipt) if receipt.changed() => "ok",
                 Ok(_) => "none",
                 Err(Error::MergeConflicts { .. }) => "conflict",
@@ -245,7 +247,7 @@ fn undo_state(
     step: (&str, i64, bool),
     outcome: &str,
 ) -> Vec<(&'static str, String)> {
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     let depth = made
         .iter()
         .filter(|node| tx.exists(**node).unwrap())

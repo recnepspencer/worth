@@ -44,7 +44,12 @@ Rules over every crates/*/src/** file, beside the per-package ones:
     (or a group holding one), except the no-op
     `cfg_attr(verus_keep_ghost, allow(clippy::as_conversions))`;
   - structs named `*StageSpec`/`*GateSpec` join the sealed structs (no `..` in
-    their literals or patterns) and never implement `Default`.
+    their literals or patterns) and never implement `Default`;
+  - every name the worth-relational root re-exports (`pub use`) is named
+    somewhere in worth-query-host/src, its one production consumer, or is
+    listed in DEAD_EXPORT_ALLOW with the reason it stays public; a listed
+    name that gains a host caller or stops being exported is reported too,
+    so the list cannot go stale.
 The root Cargo.toml must deny every lint in CLIPPY_DENY, and every core
 Cargo.toml must inherit them with `[lints] workspace = true`.
 """
@@ -74,7 +79,8 @@ CORE: dict[str, tuple[frozenset[str], int]] = {
     "worth-relational": (frozenset({
         "worth-id", "worth-value", "worth-ptree", "worth-exec",
         "worth-merge", "worth-signal", "worth-store", "worth-authz"}), 58_000),
-    "worth-macros": (frozenset(), 10_000),
+    # worth-id derives entity table ids once, at expansion time.
+    "worth-macros": (frozenset({"worth-id"}), 10_000),
     "worth-query-decl": (frozenset({
         "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}), 8_000),
     "worth-query-host": (frozenset({
@@ -109,6 +115,28 @@ BAD_TEST_NAME = re.compile(
     r"(^|_)(r\d+|round_?\d+|hardening\w*|fix_?\d+|misc|smoke|sanity|basic|works|wip|tmp|todo"
     r"|issue_?\d+|pr_?\d+|ticket_?\d+|bug_?\d+|regression_?\d+)($|_)|^test_|_\d+$")
 MIRROR = "proof" + "-mirror:"
+EXPORTER, EXPORT_CONSUMER = "worth-relational", "worth-query-host"
+_H2B = "H2-B: effects, schedules, derived producers, pages and async signals are not yet driven by the host"
+_LIFECYCLE = "lifecycle registry: the tables the lifecycle-gates court certifies exhaustively"
+_SIGNATURE = "named by a public signature the host calls; the host uses the value without naming the type"
+DEAD_EXPORT_ALLOW: dict[str, str] = {
+    **dict.fromkeys((
+        "Arena", "DerivedDecl", "DerivedOutput", "DerivedReads", "DerivedReport", "DriveReport",
+        "DriverOutcome", "EffectClaim", "EffectDriver", "EffectIntent", "EffectPayload", "EffectPin",
+        "EffectRecord", "EffectState", "ExtractInput", "Fired", "IdempotencyKey", "Inbound",
+        "Incoming", "InvariantDecl", "LiveChange", "Occurrence", "Outgoing", "PageCodec",
+        "PagedTreeStore", "Producer", "ReconcileOutcome", "ScheduleSpec", "Unproduced", "tick_of"), _H2B),
+    **dict.fromkeys((
+        "BranchPrecondition", "CommitLifecycle", "CommitStage", "CommitStageSpec", "ConflictSurface",
+        "EditConflict", "EntityLifecycle", "EntityStageSpec", "HomeLifecycle",
+        "HomeOperation", "HomeStageSpec", "NameStanding", "ProtectionCheck",
+        "Publication", "Restoration", "SourceRead", "Writability"), _LIFECYCLE),
+    **dict.fromkeys((
+        "AspectMerge", "BranchRef", "CommitFacts", "CommitNote", "ExpectedHeadToken", "GroupName",
+        "GroupPart", "Lineage", "LineageOp", "MergePreview", "Movement", "NameHolder", "NameKind",
+        "OfGroup", "OfRelation", "PersistentName", "RelationEdge", "RelationName", "ReplayAs",
+        "RowDiff", "no_note"), _SIGNATURE),
+}
 
 
 RAW_STRING = re.compile(r'b?r(#*)"')
@@ -593,6 +621,7 @@ class Guard:
             self.check_manifest(crate.name, crate, courts)
             self.check_crate(crate.name, crate)
         self.check_mirrors()
+        check_dead_exports(self)
         for line in self.warnings:
             print(f"warning: {line}")
         for line in self.errors:
@@ -1263,6 +1292,36 @@ def check_module_dag(guard: Guard, crate: pathlib.Path) -> None:
         else:
             places = ", ".join(f"{a} -> {b} ({seen[(a, b)]})" for a, b in inner)
             guard.error(guard.rel(src), f"module cycle among {', '.join(component)}: {places}")
+
+
+def check_dead_exports(guard: Guard) -> None:
+    lib = ROOT / "crates" / EXPORTER / "src/lib.rs"
+    consumer = ROOT / "crates" / EXPORT_CONSUMER / "src"
+    if not lib.is_file() or not consumer.is_dir():
+        return
+    code = sanitize(lib.read_text())
+    exported: dict[str, int] = {}
+    for m in re.finditer(r"\bpub\b(?:\s*\([^)]*\))?\s+use\s+([^;]*);", code):
+        for _, name in flatten_use(m.group(1)):
+            if name not in ("*", "_"):
+                exported.setdefault(name, line_of(code, m.start()))
+    named = set()
+    for path in sorted(consumer.rglob("*.rs")):
+        # A name after `::` is a variant or item of something else, unless
+        # the path is the exporter's own.
+        code = sanitize(path.read_text())
+        named |= set(re.findall(r"(?<!::)\b(\w+)\b", code))
+        named |= set(re.findall(r"\bworth_relational::(\w+)\b", code))
+    rel = guard.rel(lib)
+    for name, line in sorted(exported.items()):
+        if name not in named and name not in DEAD_EXPORT_ALLOW:
+            guard.error(f"{rel}:{line}", f"`{name}` is re-exported but {EXPORT_CONSUMER} never names it; "
+                        "drop the export or list it in DEAD_EXPORT_ALLOW with its reason")
+    for name in sorted(DEAD_EXPORT_ALLOW):
+        if name not in exported:
+            guard.error(rel, f"DEAD_EXPORT_ALLOW lists `{name}`, which is not re-exported; drop it from the list")
+        elif name in named:
+            guard.error(rel, f"DEAD_EXPORT_ALLOW lists `{name}`, which {EXPORT_CONSUMER} now names; drop it from the list")
 
 
 if __name__ == "__main__":

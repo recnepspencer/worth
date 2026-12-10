@@ -2,7 +2,9 @@
 
 use worth_value::{ColumnReader, ColumnWriter, Decimal, TypeFingerprint, Value, WorthBinaryValue};
 
-use super::{FieldShape, FieldType, MergeLaw};
+use worth_value::MergeLaw;
+
+use super::{FieldShape, FieldType};
 use crate::Error;
 
 /// An exact number whose deltas commute: two branches that each add to the

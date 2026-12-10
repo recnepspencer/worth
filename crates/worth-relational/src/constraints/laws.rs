@@ -10,9 +10,11 @@ use worth_id::EntityId;
 use crate::indexes::component_of;
 use crate::rows::{in_range, locate, out_range, require, sources, targets, Draft, Edge};
 use crate::schema::{RelationDecl, Schema};
-use crate::{Error, GraphLaw};
+use worth_value::GraphBreach;
 
-fn refuse(law: GraphLaw, entity: EntityId) -> Error {
+use crate::Error;
+
+fn refuse(law: GraphBreach, entity: EntityId) -> Error {
     Error::Law { law, entity }
 }
 
@@ -34,20 +36,20 @@ pub(crate) fn check_added_edge(
     let from = require(draft, edge.from)?;
     let to = require(draft, edge.to)?;
     if edge.from == edge.to && !decl.self_edges {
-        return Err(refuse(GraphLaw::SelfEdge, edge.from));
+        return Err(refuse(GraphBreach::SelfEdge, edge.from));
     }
     if from.scope != to.scope && !decl.cross_context {
-        return Err(refuse(GraphLaw::CrossContext, edge.from));
+        return Err(refuse(GraphBreach::CrossContext, edge.from));
     }
     if decl.same_partition && from.cluster != to.cluster {
-        return Err(refuse(GraphLaw::SamePartition, edge.from));
+        return Err(refuse(GraphBreach::SamePartition, edge.from));
     }
     check_cardinality(decl, draft, edge)?;
     if decl.symmetric && !draft.contains(&crate::rows::out_key(edge.to, edge.kind, edge.from))? {
-        return Err(refuse(GraphLaw::Symmetry, edge.to));
+        return Err(refuse(GraphBreach::Symmetry, edge.to));
     }
     if decl.acyclic && edge.from != edge.to && reaches(draft, edge.kind, edge.to, edge.from)? {
-        return Err(refuse(GraphLaw::Acyclicity, edge.from));
+        return Err(refuse(GraphBreach::Acyclicity, edge.from));
     }
     if let Some(limit) = decl.orbit_limit {
         let kind = edge.kind;
@@ -57,7 +59,7 @@ pub(crate) fn check_added_edge(
             Ok(())
         })?;
         if orbit.is_none() {
-            return Err(refuse(GraphLaw::Orbit, edge.from));
+            return Err(refuse(GraphBreach::Orbit, edge.from));
         }
     }
     Ok(())
@@ -67,12 +69,12 @@ fn check_cardinality(decl: &RelationDecl, draft: &mut Draft, edge: Edge) -> Resu
     if let Some(limit) = decl.max_out
         && draft.count(&out_range(edge.from, edge.kind))? > limit
     {
-        return Err(refuse(GraphLaw::Cardinality, edge.from));
+        return Err(refuse(GraphBreach::Cardinality, edge.from));
     }
     if let Some(limit) = decl.max_in
         && draft.count(&in_range(edge.to, edge.kind))? > limit
     {
-        return Err(refuse(GraphLaw::Cardinality, edge.to));
+        return Err(refuse(GraphBreach::Cardinality, edge.to));
     }
     Ok(())
 }
@@ -85,7 +87,7 @@ pub(crate) fn check_removed_edge(
 ) -> Result<(), Error> {
     let decl = schema.relation(edge.kind)?;
     if decl.symmetric && draft.contains(&crate::rows::out_key(edge.to, edge.kind, edge.from))? {
-        return Err(refuse(GraphLaw::Symmetry, edge.to));
+        return Err(refuse(GraphBreach::Symmetry, edge.to));
     }
     Ok(())
 }
@@ -121,7 +123,7 @@ pub(crate) fn check_reachability(
             && locate(draft, entity)?.is_some()
             && worth_id::usize_to_u64(sources(draft, entity, decl.kind)?.len()) < minimum
         {
-            return Err(refuse(GraphLaw::MinReachability, entity));
+            return Err(refuse(GraphBreach::MinReachability, entity));
         }
         let Some(root) = decl.reach_from else {
             continue;
@@ -150,7 +152,7 @@ pub(crate) fn check_reachability(
             }
         }
         if !rooted {
-            return Err(refuse(GraphLaw::MinReachability, entity));
+            return Err(refuse(GraphBreach::MinReachability, entity));
         }
     }
     Ok(())

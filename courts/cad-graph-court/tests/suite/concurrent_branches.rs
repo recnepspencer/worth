@@ -13,7 +13,7 @@ use std::{fs, thread};
 
 use cad_graph_court::{clock, config, reader, SCOPE};
 use worth_id::{BranchId, EntityId};
-use worth_relational::{CommitOutcome, DurabilityPolicy, Home, MAIN};
+use worth_relational::{no_note, CommitOutcome, DurabilityPolicy, Home, MAIN};
 use worth_store::FsMedia;
 use worth_value::{Clock, SystemClock};
 
@@ -56,7 +56,7 @@ fn home(threads: usize) -> (Home, Vec<(BranchId, EntityId)>) {
     let lanes = cells
         .into_iter()
         .map(|cell| {
-            let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable);
+            let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note);
             (fork.unwrap(), cell)
         })
         .collect();
@@ -81,9 +81,9 @@ fn run(threads: usize) -> Run {
                     barrier.wait();
                     for at in 1..=COMMITS {
                         let begun = clock.monotonic();
-                        let mut tx = home.begin(branch).unwrap();
+                        let mut tx = home.begin(branch, None).unwrap();
                         tx.put(cell, VALUE, int(at as i64)).unwrap();
-                        match home.commit(tx) {
+                        match home.commit(tx, None) {
                             CommitOutcome::Committed(receipt) => {
                                 assert_eq!(receipt.derived().evaluated, 1);
                             }
@@ -101,7 +101,7 @@ fn run(threads: usize) -> Run {
     let elapsed = monotonic.monotonic().saturating_duration_since(started);
     let syncs = home.store().media_counters().since(&before).full_syncs;
     for &(branch, cell) in &lanes {
-        let mut tx = home.begin(branch).unwrap();
+        let mut tx = home.begin(branch, None).unwrap();
         assert_eq!(tx.get(cell, VALUE).unwrap(), Some(int(COMMITS as i64)));
         let doubled = int(2 * COMMITS as i64);
         assert_eq!(

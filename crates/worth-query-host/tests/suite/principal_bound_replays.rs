@@ -101,7 +101,8 @@ fn a_replay_of_an_unreadable_commit_refuses_as_an_unknown_one() {
     let (blind, reader) = (home.session(blind).unwrap(), home.session(reader).unwrap());
     let unknown = |result: &Result<Receipt, Error>, commit: CommitId| {
         assert!(
-            matches!(result, Err(Error::UnknownCommit(c)) if *c == commit),
+            matches!(result, Err(Error::Relational(spine))
+                if matches!(**spine, worth_relational::Error::UnknownCommit(c) if c == commit)),
             "{result:?}"
         );
     };

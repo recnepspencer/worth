@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{ConflictReason, DurabilityPolicy, Error, Home, MAIN};
+use worth_relational::{no_note, ConflictReason, DurabilityPolicy, Error, Home, MAIN};
 use worth_value::Value;
 
 use super::fixture::{label, racing_home, text, LABEL, NOTE};
@@ -17,7 +17,7 @@ fn note(home: &Home, branch: BranchId, node: EntityId, value: &str) {
 }
 
 fn note_on_main(home: &Home, node: EntityId) -> Option<Vec<Value>> {
-    home.begin(MAIN).unwrap().get(node, NOTE).unwrap()
+    home.begin(MAIN, None).unwrap().get(node, NOTE).unwrap()
 }
 
 /// A home whose next armed commit computing a derived output races a
@@ -62,17 +62,19 @@ fn refused(outcome: &Result<worth_relational::Receipt, Error>) -> bool {
 #[test]
 fn a_commit_racing_a_cherry_pick_on_a_row_it_left_alone_refuses_it() {
     let (home, left, relabelled, armed) = racing_note();
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     let picked = both(&home, fork, left, relabelled);
     note(&home, MAIN, left, "1");
     armed.store(true, Ordering::SeqCst);
-    let outcome = home.cherry_pick(MAIN, picked);
+    let outcome = home.cherry_pick(MAIN, picked, None, None);
     assert!(!armed.load(Ordering::SeqCst), "the race ran");
     assert!(refused(&outcome), "{outcome:?}");
     assert_eq!(note_on_main(&home, left), Some(vec![text("raced")]));
     assert!(
         matches!(
-            home.cherry_pick(MAIN, picked),
+            home.cherry_pick(MAIN, picked, None, None),
             Err(Error::MergeConflicts { conflicts: 1 })
         ),
         "a fresh cherry-pick sees the raced row conflict"
@@ -85,13 +87,13 @@ fn a_commit_racing_a_revert_on_a_row_it_left_alone_refuses_it() {
     let reverted = both(&home, MAIN, left, relabelled);
     note(&home, MAIN, left, "0");
     armed.store(true, Ordering::SeqCst);
-    let outcome = home.revert_commit(MAIN, reverted);
+    let outcome = home.revert_commit(MAIN, reverted, None, None);
     assert!(!armed.load(Ordering::SeqCst), "the race ran");
     assert!(refused(&outcome), "{outcome:?}");
     assert_eq!(note_on_main(&home, left), Some(vec![text("raced")]));
     assert!(
         matches!(
-            home.revert_commit(MAIN, reverted),
+            home.revert_commit(MAIN, reverted, None, None),
             Err(Error::MergeConflicts { conflicts: 1 })
         ),
         "a fresh revert sees the raced row conflict"

@@ -6,7 +6,7 @@
 use worth_authz::{Ability, BranchProtection, FieldPolicy, Grant, GrantTarget, Rights};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, DurabilityPolicy, Error, ForkGrantCeiling, Home, Schema, Sharing, MAIN,
+    no_note, AspectDecl, DurabilityPolicy, Error, ForkGrantCeiling, Home, Schema, Sharing, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
@@ -48,9 +48,9 @@ fn bob_writes(
     item: EntityId,
     value: i64,
 ) -> Result<(), Error> {
-    let mut tx = home.begin_as(branch, BOB)?;
+    let mut tx = home.begin(branch, Some(BOB))?;
     tx.put(item, VALUE, vec![Value::Int(value)])?;
-    home.commit(tx).into_result().map(|_| ())
+    home.commit(tx, None).into_result().map(|_| ())
 }
 
 #[test]
@@ -94,12 +94,18 @@ fn a_fork_receives_its_sources_branch_grants_clamped_to_the_ceiling() {
             Ok(item)
         })
         .unwrap();
-    let full = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let full = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     let read_only = home
-        .fork_under(
+        .fork(
             MAIN,
-            DurabilityPolicy::PowerLossDurable,
-            ForkGrantCeiling::at_most(Rights::of(&[Ability::Read])),
+            worth_relational::ForkPlan {
+                durability: DurabilityPolicy::PowerLossDurable,
+                ceiling: ForkGrantCeiling::at_most(Rights::of(&[Ability::Read])),
+                protection: worth_relational::ForkProtection::Inherit,
+            },
+            no_note,
         )
         .unwrap();
     bob_writes(&home, full, item, 1).expect("an inheriting fork admits Bob's write");
@@ -108,7 +114,7 @@ fn a_fork_receives_its_sources_branch_grants_clamped_to_the_ceiling() {
         "a read-only ceiling still let Bob write"
     );
     assert!(home
-        .view(read_only, BOB)
+        .view(read_only, BOB, None)
         .unwrap()
         .get(item, VALUE)
         .unwrap()
@@ -128,7 +134,9 @@ fn every_flag_of_a_branch_protection_survives_a_checkpoint_and_reopen() {
         .forbid_branch_from();
     let branch = {
         let home = open(&disk);
-        let branch = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+        let branch = home
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .unwrap();
         home.set_sharing(branch, Sharing::Shared(protection))
             .unwrap();
         home.checkpoint().unwrap();
@@ -137,7 +145,8 @@ fn every_flag_of_a_branch_protection_survives_a_checkpoint_and_reopen() {
     let home = open(&disk);
     assert_eq!(home.protection(branch).unwrap(), protection);
     assert!(
-        home.delete_branch(branch).is_err(),
+        home.delete_branch(branch, |_| Ok::<_, worth_relational::Error>(()))
+            .is_err(),
         "forbid_delete was lost"
     );
 }
@@ -152,7 +161,9 @@ fn a_sandbox_that_forbids_merging_out_never_lands_on_an_open_main() {
             Ok(item)
         })
         .unwrap();
-    let sandbox = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let sandbox = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     home.set_sharing(
         sandbox,
         Sharing::Shared(BranchProtection::open().forbid_merge_as_source()),
@@ -160,7 +171,12 @@ fn a_sandbox_that_forbids_merging_out_never_lands_on_an_open_main() {
     .unwrap();
     home.act(sandbox, |tx| tx.put(item, VALUE, vec![Value::Int(9)]))
         .unwrap();
-    let refused = home.merge_branch(MAIN, sandbox, &worth_relational::MergeOptions::default());
+    let refused = home.merge_branch(
+        MAIN,
+        sandbox,
+        &worth_relational::MergeOptions::default(),
+        None,
+    );
     assert!(
         matches!(
             refused,
@@ -168,6 +184,6 @@ fn a_sandbox_that_forbids_merging_out_never_lands_on_an_open_main() {
         ),
         "{refused:?}"
     );
-    let main = home.begin(MAIN).unwrap().get(item, VALUE).unwrap();
+    let main = home.begin(MAIN, None).unwrap().get(item, VALUE).unwrap();
     assert_eq!(main, Some(vec![Value::Int(0)]), "nothing landed on main");
 }

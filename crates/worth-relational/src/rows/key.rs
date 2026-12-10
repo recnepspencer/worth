@@ -89,9 +89,6 @@ system_clusters! {
     /// Unique-key claims.
     Unique = 3 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert;
-    /// Action idempotency receipts.
-    Receipts = 4 =>
-        AuthoritativeBranch, Raw, Authored, Unchecked, NoEntity, Inert;
     /// Persistent naming lineage.
     Names = 5 =>
         AuthoritativeBranch, Raw, DerivedCleanup, Lineage, NoEntity, Inert;

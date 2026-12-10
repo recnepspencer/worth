@@ -202,25 +202,26 @@ impl Home {
     /// principal for the same request replays; any other use of the key
     /// conflicts. Both, and a key older than the retention watermark, are
     /// answered from the receipt without running `action`, which runs again
-    /// only when a concurrent commit moved what it read.
-    pub fn run_with_key<R>(
+    /// only when a concurrent commit moved what it read. A refusal of
+    /// `action` is returned as it was raised, in the caller's error type.
+    pub fn run_with_key<R, E: From<Error>>(
         &self,
         run: KeyedRun,
-        mut action: impl FnMut(&mut Tx) -> Result<R, Error>,
-    ) -> Result<KeyedOutcome<R>, Error> {
+        mut action: impl FnMut(&mut Tx) -> Result<R, E>,
+    ) -> Result<KeyedOutcome<R>, E> {
         let mut answer = None;
-        let outcome = self.run_keyed(run, &mut |tx| {
+        let outcome = self.run_keyed::<E>(run, &mut |tx| {
             answer = Some(action(tx)?);
             Ok(())
         })?;
-        outcome.answered(answer)
+        Ok(outcome.answered(answer)?)
     }
 
-    fn run_keyed(
+    fn run_keyed<E: From<Error>>(
         &self,
         run: KeyedRun,
-        action: &mut dyn FnMut(&mut Tx) -> Result<(), Error>,
-    ) -> Result<KeyedOutcome<()>, Error> {
+        action: &mut dyn FnMut(&mut Tx) -> Result<(), E>,
+    ) -> Result<KeyedOutcome<()>, E> {
         // Admitted before the key is claimed: a closing home answers
         // `HomeClosed`, never `InFlight`, and claims nothing.
         let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
@@ -265,13 +266,13 @@ impl Home {
                 }
                 CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::ReadSetChanged))
                 | CommitOutcome::ProvenNoEffect(Error::Conflict(ConflictReason::WriteWrite)) => {}
-                CommitOutcome::ProvenNoEffect(refused) => return Err(refused),
+                CommitOutcome::ProvenNoEffect(refused) => return Err(refused.into()),
                 CommitOutcome::Indeterminate(error) => {
                     return Ok(KeyedOutcome::Indeterminate(error))
                 }
             }
         }
-        Err(Error::Conflict(ConflictReason::ReadSetChanged))
+        Err(Error::Conflict(ConflictReason::ReadSetChanged).into())
     }
 
     /// The durable watermark below which keyed receipts may be retired.

@@ -25,7 +25,5 @@ pub use producer::{
 };
 pub use query::{CompareOp, OrderDecl, ParamDecl, QueryAuthority, QueryDecl, WorthQuery};
 pub use record::{RecordDecl, RecordPlacement, WorthAspect, WorthRecord};
-pub use relation::{DeleteRule, GraphLaw, RelationDecl, WorthRelation};
-pub use scheme::{
-    ContinuityRule, LineagePosture, NamedKind, NamingSchemeDecl, SplitRule, WorthNamingScheme,
-};
+pub use relation::{RelationDecl, WorthRelation};
+pub use scheme::{LineagePosture, NamedKind, NamingSchemeDecl, SplitRule, WorthNamingScheme};

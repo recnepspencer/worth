@@ -13,7 +13,7 @@ use std::thread;
 use cad_graph_court::{body, clock, config, face_box, reader, schema, Body, BOUNDS, TAG};
 use worth_exec::ExecutionRequestPolicy;
 use worth_id::{CommitId, EntityId, SchemaAspectId};
-use worth_relational::{DurabilityPolicy, Error, Home, MergeOptions, Resolutions, MAIN};
+use worth_relational::{no_note, DurabilityPolicy, Error, Home, MergeOptions, Resolutions, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
 
@@ -64,14 +64,17 @@ pub(super) fn run(policy: ExecutionRequestPolicy) -> Run {
         .0;
     let mut branches = vec![MAIN];
     for _ in 0..FORKS {
-        branches.push(home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap());
+        branches.push(
+            home.fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+                .unwrap(),
+        );
     }
     let mut refused = 0;
     for round in 0..ROUNDS {
         // Begun in a fixed order, so every run allocates the same entities.
         let prepared: Vec<_> = branches
             .iter()
-            .map(|branch| home.begin(*branch).unwrap())
+            .map(|branch| home.begin(*branch, None).unwrap())
             .collect();
         let barrier = Barrier::new(prepared.len());
         refused += thread::scope(|scope| {
@@ -83,7 +86,7 @@ pub(super) fn run(policy: ExecutionRequestPolicy) -> Run {
                     scope.spawn(move || {
                         barrier.wait();
                         edit(&mut tx, shared, at, round).unwrap();
-                        usize::from(!home.commit(tx).is_committed())
+                        usize::from(!home.commit(tx, None).is_committed())
                     })
                 })
                 .collect();
@@ -97,13 +100,13 @@ pub(super) fn run(policy: ExecutionRequestPolicy) -> Run {
         .iter()
         .map(|branch| home.branch(*branch).unwrap().head())
         .collect();
-    home.merge_branch(MAIN, branches[1], &MergeOptions::default())
+    home.merge_branch(MAIN, branches[1], &MergeOptions::default(), None)
         .unwrap();
     let preview = home
         .preview_merge(MAIN, branches[FORKS], &Resolutions::new())
         .unwrap();
     assert!(matches!(
-        home.merge_branch(MAIN, branches[FORKS], &MergeOptions::default()),
+        home.merge_branch(MAIN, branches[FORKS], &MergeOptions::default(), None),
         Err(Error::MergeConflicts { .. })
     ));
     let contested = preview
@@ -112,7 +115,7 @@ pub(super) fn run(policy: ExecutionRequestPolicy) -> Run {
         .map(|conflict| (conflict.entity(), conflict.aspect()))
         .collect();
     let merged = home.branch(MAIN).unwrap().head();
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     assert_eq!(
         tx.get(shared.faces[1], BOUNDS).unwrap(),
         Some(face_box(1, ROUNDS))

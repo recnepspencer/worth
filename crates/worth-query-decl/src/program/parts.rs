@@ -5,23 +5,32 @@ use crate::{
     ProducerDecl, QueryDecl, RecordDecl, RelationDecl, RuleDecl,
 };
 
-/// Everything a program declares, as `worth_program!` lists it.
+/// Everything a program declares, as `worth_program!` lists it. A consumer
+/// that lowers a program destructures it without `..`, so a new list is a
+/// compile error until every consumer decides what it lowers to.
 #[derive(Clone, Copy, Debug)]
+// v2-guard: plain-data
 pub struct ProgramParts {
-    pub(crate) entities: &'static [EntityDecl],
-    pub(crate) records: &'static [RecordDecl],
-    pub(crate) relations: &'static [RelationDecl],
-    pub(crate) actions: &'static [ActionDecl],
-    pub(crate) queries: &'static [QueryDecl],
-    pub(crate) producers: &'static [ProducerDecl],
-    pub(crate) indexes: &'static [IndexDecl],
-    pub(crate) rules: &'static [RuleDecl],
-    pub(crate) abilities: &'static [AbilitySetDecl],
-    pub(crate) branches: &'static [BranchRuleDecl],
-    pub(crate) naming: &'static [NamingSchemeDecl],
+    pub entities: &'static [EntityDecl],
+    pub records: &'static [RecordDecl],
+    pub relations: &'static [RelationDecl],
+    pub actions: &'static [ActionDecl],
+    pub queries: &'static [QueryDecl],
+    pub producers: &'static [ProducerDecl],
+    pub indexes: &'static [IndexDecl],
+    pub rules: &'static [RuleDecl],
+    pub abilities: &'static [AbilitySetDecl],
+    pub branches: &'static [BranchRuleDecl],
+    pub naming: &'static [NamingSchemeDecl],
 }
 
 impl ProgramParts {
+    /// The indexes declared on entity and record fields.
+    pub(crate) fn declared_indexes(&self) -> impl Iterator<Item = &'static IndexDecl> {
+        let entities = self.entities.iter().flat_map(|entity| entity.index_decls());
+        entities.chain(self.records.iter().flat_map(|record| record.index_decls()))
+    }
+
     pub const fn new() -> Self {
         Self {
             entities: &[],

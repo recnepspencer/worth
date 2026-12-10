@@ -223,25 +223,15 @@ impl Home {
     /// the plan differs from the previewed one, and when `target` moved
     /// after the plan. The merge gate reads its facts under the writer lock
     /// (fast-forward) or through the merge commit's tracked drafts, so a
-    /// revocation racing the merge refuses it.
+    /// revocation racing the merge refuses it. `note`, when given, is
+    /// written into the merge commit (not run for a fast-forward or an
+    /// up-to-date merge, which make none).
     pub fn merge_branch(
         &self,
         target: BranchId,
         source: BranchId,
         options: &MergeOptions,
-    ) -> Result<Receipt, Error> {
-        self.merge_branch_noted(target, source, options, &mut |_| Ok(()))
-    }
-
-    /// [`Home::merge_branch`], with `note` written into the merge commit
-    /// (not run for a fast-forward or an up-to-date merge, which make
-    /// none).
-    pub fn merge_branch_noted(
-        &self,
-        target: BranchId,
-        source: BranchId,
-        options: &MergeOptions,
-        note: super::CommitNote<'_>,
+        note: Option<super::CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
         // One fence per operation: a merge, up to date too, is refused once
         // the home began closing.
@@ -316,7 +306,9 @@ impl Home {
             merge_source: Some(from),
             adopts: None,
         };
-        note(&mut tx)?;
+        if let Some(note) = note {
+            note(&mut tx)?;
+        }
         self.commit_checked(&pass, tx, |_| Ok(())).into_result()
     }
 }

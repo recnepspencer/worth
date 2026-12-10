@@ -37,11 +37,13 @@ fn firing_a_branch_without_schedules_is_refused_once_the_home_began_closing() {
 fn a_closing_home_refuses_a_memo_miss_before_running_its_producer_and_still_answers_a_recorded_entry(
 ) {
     let world = World::new(HomeLifecycle::Open, GRANTED);
-    let view = world.home.view(MAIN, READER).expect("pins");
+    let view = world.home.view(MAIN, READER, None).expect("pins");
     let recorded = MemoRequest::new(1, [1; 32], Reproducibility::Exact);
     let (_, tag) = world
         .home
-        .memoized(&view, recorded, |_| Ok(vec![Value::Int(1)]))
+        .memoized(&view, recorded, |_| {
+            Ok::<_, worth_relational::Error>(vec![Value::Int(1)])
+        })
         .expect("records");
     assert_eq!(tag, MemoTag::Produced);
     assert!(matches!(world.home.close(), Err(Error::HoldersRemain(_))));

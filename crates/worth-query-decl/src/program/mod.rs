@@ -14,6 +14,18 @@ use worth_authz::BranchAuthorization;
 
 use crate::Error;
 
+/// The program `Self` declares `D` (an entity, record, relation, action,
+/// query, producer, index, rule or naming scheme). `worth_program!` emits
+/// one impl per listed declaration, and every typed host operation is
+/// bounded by it, so naming an undeclared row is a compile error.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not declare `{D}`",
+    label = "not listed in this program",
+    note = "add `{D}` to the program's worth_program! lists"
+)]
+// v2-guard: law-trait
+pub trait Declares<D> {}
+
 /// An application program. Declare one with `worth_program!`.
 // v2-guard: law-trait
 pub trait WorthProgram: 'static {

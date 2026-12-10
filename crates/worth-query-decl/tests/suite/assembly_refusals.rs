@@ -141,13 +141,26 @@ fn assembly_refuses_references_that_cross_scopes_the_wrong_way() {
 }
 
 #[test]
+fn assembly_refuses_a_table_id_not_derived_from_the_entity_name() {
+    // The derive computes the table from the persisted name; a hand-built
+    // declaration naming another table would let typed handles of one
+    // entity admit rows of another.
+    const STRAY: EntityDecl =
+        EntityDecl::new("refuse.lane", Task::ENTITY.table(), 1, RowScope::Branch)
+            .fields(Lane::FIELDS);
+    const STRAYS: ProgramParts = ProgramParts::new().entities(&[STRAY]);
+    refused_as(&STRAYS, "refuse.lane", "derive from the persisted names");
+}
+
+#[test]
 fn assembly_refuses_one_of_members_that_are_not_aspects() {
     // The derive refuses `one_of(state = [Active, Loose])` at compile time
     // (`Loose` is not a `WorthAspect<Of = Lane>`); assembly refuses the
     // same contradiction in a hand-built declaration.
-    const LANE: EntityDecl = EntityDecl::new("refuse.lane", 1, RowScope::Branch)
-        .fields(Lane::FIELDS)
-        .one_of(&[OneOfDecl::new("state", &["refuse.active", "refuse.loose"])]);
+    const LANE: EntityDecl =
+        EntityDecl::new("refuse.lane", Lane::ENTITY.table(), 1, RowScope::Branch)
+            .fields(Lane::FIELDS)
+            .one_of(&[OneOfDecl::new("state", &["refuse.active", "refuse.loose"])]);
     const LANES: ProgramParts = ProgramParts::new()
         .entities(&[LANE])
         .records(&[Active::RECORD, Loose::RECORD]);
@@ -273,9 +286,10 @@ fn assembly_refuses_action_references_and_one_of_group_names_it_cannot_resolve()
         OneOfDecl::new("state", &["refuse.active", "refuse.idle"]),
         OneOfDecl::new("state", &["refuse.loose", "refuse.active"]),
     ];
-    const TWICE: EntityDecl = EntityDecl::new("refuse.lane", 1, RowScope::Branch)
-        .fields(Lane::FIELDS)
-        .one_of(STATES);
+    const TWICE: EntityDecl =
+        EntityDecl::new("refuse.lane", Lane::ENTITY.table(), 1, RowScope::Branch)
+            .fields(Lane::FIELDS)
+            .one_of(STATES);
     const RECORDS: &[worth_query_decl::RecordDecl] = &[Active::RECORD, Idle::RECORD, Loose::RECORD];
     const DUPLICATE: ProgramParts = ProgramParts::new().entities(&[TWICE]).records(RECORDS);
     refused_as(
@@ -283,9 +297,10 @@ fn assembly_refuses_action_references_and_one_of_group_names_it_cannot_resolve()
         "refuse.lane",
         "the one_of group `state` is declared twice",
     );
-    const UNNAMED: EntityDecl = EntityDecl::new("refuse.lane", 1, RowScope::Branch)
-        .fields(Lane::FIELDS)
-        .one_of(&[OneOfDecl::new("", &["refuse.active", "refuse.idle"])]);
+    const UNNAMED: EntityDecl =
+        EntityDecl::new("refuse.lane", Lane::ENTITY.table(), 1, RowScope::Branch)
+            .fields(Lane::FIELDS)
+            .one_of(&[OneOfDecl::new("", &["refuse.active", "refuse.idle"])]);
     const NAMELESS: ProgramParts = ProgramParts::new().entities(&[UNNAMED]).records(RECORDS);
     assert!(matches!(refusal(&NAMELESS), Error::InvalidName { name } if name.is_empty()));
 }

@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_relational::{DurabilityPolicy, MAIN};
+use worth_relational::{no_note, DurabilityPolicy, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
@@ -22,7 +22,11 @@ fn durable_commits_survive_a_crash_and_reopen_bit_identically() {
     let reopened = open(&disk, schema(), &clock);
     assert_eq!(reopened.branch(MAIN).unwrap().head(), head);
     assert_eq!(
-        reopened.begin(MAIN).unwrap().get(node, LENGTH).unwrap(),
+        reopened
+            .begin(MAIN, None)
+            .unwrap()
+            .get(node, LENGTH)
+            .unwrap(),
         Some(vec![Value::Int(4)])
     );
 }
@@ -44,7 +48,7 @@ fn a_checkpointed_home_reopens_from_its_image_and_later_records() {
     .unwrap();
     assert!(report.from_checkpoint);
     assert_eq!(reopened.branch(MAIN).unwrap().head(), head);
-    let mut tx = reopened.begin(MAIN).unwrap();
+    let mut tx = reopened.begin(MAIN, None).unwrap();
     assert!(tx.exists(early).unwrap() && tx.exists(late).unwrap());
 }
 
@@ -100,7 +104,7 @@ fn every_open_runs_as_a_newer_incarnation_and_epoch() {
         worth_relational::Home::open(worth_store::RamMedia::new(&disk), schema(), config.clone())
             .unwrap();
     first
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
         .unwrap();
     drop(first);
     let (_, two) =

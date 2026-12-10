@@ -132,7 +132,7 @@ fn multikey_probes_narrow_to_posting_lists_and_never_answer_hidden_rows() {
         })
         .unwrap();
     let [red_big, red, blue_big, _hidden] = docs;
-    let view = home.view(MAIN, READER).unwrap();
+    let view = home.view(MAIN, READER, None).unwrap();
     let sorted = |mut entities: Vec<EntityId>| {
         entities.sort_unstable();
         entities
@@ -177,7 +177,7 @@ fn a_multikey_index_over_a_sensitive_field_answers_only_from_disclosed_keys() {
             Ok((open_hit, secret_only))
         })
         .unwrap();
-    let view = home.view(MAIN, READER).unwrap();
+    let view = home.view(MAIN, READER, None).unwrap();
     assert_eq!(
         view.probe_exact(GUARDED, &text("open")).unwrap(),
         vec![open_hit]
@@ -204,7 +204,7 @@ fn an_inverted_key_range_answers_nothing_over_a_partly_withheld_aspect() {
         doc(tx, SCOPE, TAGS, vec![Value::Int(15), text("x"), text("y")])
     })
     .unwrap();
-    let view = home.view(MAIN, READER).unwrap();
+    let view = home.view(MAIN, READER, None).unwrap();
     for aspect in [GUARDED, TAGS] {
         assert!(view
             .probe_range(aspect, &Value::Int(20), &Value::Int(10))
@@ -235,7 +235,7 @@ fn an_interval_index_answers_stabbing_points_across_a_cold_reopen() {
                     .collect::<Result<Vec<_>, _>>()
             })
             .unwrap();
-        let view = home.view(MAIN, READER).unwrap();
+        let view = home.view(MAIN, READER, None).unwrap();
         let mut first_two = spans[..2].to_vec();
         first_two.sort_unstable();
         assert_eq!(view.stab(SPAN, &Value::Int(7)).unwrap(), first_two);
@@ -245,7 +245,7 @@ fn an_interval_index_answers_stabbing_points_across_a_cold_reopen() {
     let mut first_two = spans[..2].to_vec();
     first_two.sort_unstable();
     let home = open(&disk);
-    let view = home.view(MAIN, READER).unwrap();
+    let view = home.view(MAIN, READER, None).unwrap();
     assert_eq!(view.stab(SPAN, &Value::Int(7)).unwrap(), first_two);
     assert_eq!(view.stab(SPAN, &Value::Int(25)).unwrap(), vec![spans[2]]);
     assert!(view.stab(SPAN, &Value::Int(17)).unwrap().is_empty());
@@ -273,7 +273,7 @@ fn an_extractor_posts_the_keys_it_reads_from_a_blob_field() {
             ])
         })
         .unwrap();
-    let view = home.view(MAIN, READER).unwrap();
+    let view = home.view(MAIN, READER, None).unwrap();
     let mut both = docs.to_vec();
     both.sort_unstable();
     assert_eq!(view.probe_exact(BODY, &text("beta")).unwrap(), both);
@@ -285,7 +285,7 @@ fn an_extractor_posts_the_keys_it_reads_from_a_blob_field() {
     let replaced = blob(&home, b"delta");
     home.act(MAIN, |tx| tx.put(docs[1], BODY, vec![replaced]))
         .unwrap();
-    let view = home.view(MAIN, READER).unwrap();
+    let view = home.view(MAIN, READER, None).unwrap();
     assert_eq!(
         view.probe_exact(BODY, &text("beta")).unwrap(),
         vec![docs[0]]
@@ -319,7 +319,7 @@ fn a_paged_text_corpus_reopens_cold_with_its_ranking_and_no_reindexing() {
         })
         .unwrap();
         let ranked = home
-            .view(MAIN, READER)
+            .view(MAIN, READER, None)
             .unwrap()
             .rank(TEXT, &["comet"], 5)
             .unwrap();
@@ -329,7 +329,7 @@ fn a_paged_text_corpus_reopens_cold_with_its_ranking_and_no_reindexing() {
     let home = open(&disk);
     let before = home.tree_loads().unwrap();
     let reopened = home
-        .view(MAIN, READER)
+        .view(MAIN, READER, None)
         .unwrap()
         .rank(TEXT, &["comet"], 5)
         .unwrap();
@@ -339,7 +339,7 @@ fn a_paged_text_corpus_reopens_cold_with_its_ranking_and_no_reindexing() {
     drop(home);
     let scan = open(&disk);
     let before = scan.tree_loads().unwrap();
-    scan.view(MAIN, READER)
+    scan.view(MAIN, READER, None)
         .unwrap()
         .select(&worth_relational::Select::new(TEXT).page(1, None))
         .unwrap();
@@ -381,7 +381,7 @@ fn nested_group_membership_grants_through_the_closure_and_revokes_with_its_edge(
         })
         .unwrap();
     let sees = |home: &Home| {
-        home.view(MAIN, MEMBER)
+        home.view(MAIN, MEMBER, None)
             .unwrap()
             .get(row, TAGS)
             .unwrap()

@@ -4,7 +4,8 @@
 //! leaves, so no claim is left behind there.
 
 use worth_id::{BranchId, EntityId, ScopeKey};
-use worth_relational::{DurabilityPolicy, Error, GraphLaw, Home, MergeOptions, MAIN};
+use worth_relational::{no_note, DurabilityPolicy, Error, Home, MergeOptions, MAIN};
+use worth_value::GraphBreach;
 use worth_value::Value;
 
 use super::fixture::{home, labelled, text, LABEL, NODE, SCOPE};
@@ -31,7 +32,9 @@ fn create(
 /// Forks `MAIN` and, on the fork, moves `node` into `ENTERED` labelled
 /// `[name, 1]`.
 fn moved_on_fork(home: &Home, node: EntityId, name: &str) -> BranchId {
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     home.act(fork, |tx| {
         tx.delete(node)?;
         tx.insert(node, 0, ENTERED)?;
@@ -45,7 +48,7 @@ fn is_uniqueness(outcome: &Result<impl std::fmt::Debug, Error>) -> bool {
     matches!(
         outcome,
         Err(Error::Law {
-            law: GraphLaw::Uniqueness,
+            law: GraphBreach::Uniqueness,
             ..
         })
     )
@@ -57,9 +60,9 @@ fn a_merge_cannot_move_a_value_into_a_partition_that_holds_it() {
     let node = labelled(&home, "alpha", 1);
     let fork = moved_on_fork(&home, node, "alpha");
     create(&home, MAIN, ENTERED, "alpha", 1).unwrap();
-    let refused = home.merge_branch(MAIN, fork, &MergeOptions::default());
+    let refused = home.merge_branch(MAIN, fork, &MergeOptions::default(), None);
     assert!(is_uniqueness(&refused), "{refused:?}");
-    let placed = home.begin(MAIN).unwrap().get(node, LABEL).unwrap();
+    let placed = home.begin(MAIN, None).unwrap().get(node, LABEL).unwrap();
     assert_eq!(placed, Some(vec![text("alpha"), Value::Int(1)]));
 }
 
@@ -69,7 +72,7 @@ fn a_moved_value_is_claimed_where_it_lands_and_freed_where_it_left() {
     let node = labelled(&home, "alpha", 1);
     let fork = moved_on_fork(&home, node, "alpha");
     labelled(&home, "unrelated", 1);
-    home.merge_branch(MAIN, fork, &MergeOptions::default())
+    home.merge_branch(MAIN, fork, &MergeOptions::default(), None)
         .unwrap();
     let taken = create(&home, MAIN, ENTERED, "alpha", 2);
     assert!(is_uniqueness(&taken), "the moved node holds it: {taken:?}");
@@ -82,7 +85,7 @@ fn a_move_that_also_renames_leaves_no_claim_where_it_left() {
     let node = labelled(&home, "alpha", 1);
     let fork = moved_on_fork(&home, node, "beta");
     labelled(&home, "unrelated", 1);
-    home.merge_branch(MAIN, fork, &MergeOptions::default())
+    home.merge_branch(MAIN, fork, &MergeOptions::default(), None)
         .unwrap();
     create(&home, MAIN, SCOPE, "alpha", 2).expect("no ghost claim of \"alpha\"");
     let taken = create(&home, MAIN, ENTERED, "beta", 2);

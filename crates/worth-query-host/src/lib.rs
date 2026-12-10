@@ -37,6 +37,7 @@ mod gesture;
 mod history;
 mod home;
 mod journal;
+mod lifecycle;
 mod live;
 mod query;
 mod read;
@@ -53,6 +54,7 @@ pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{Governance, Home, HomeStorage, PrincipalId};
 pub use journal::CommitRecord;
+pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{ChangeDelivery, ChangeStream};
 pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
 pub use read::{PinnedSnapshot, ReadAccess};
@@ -74,10 +76,10 @@ pub use worth_exec::{
 pub use worth_id::{BranchId, CommitId, EntityId, HomeId, ScopeKey, Stamp, TableId};
 pub use worth_merge::MergePlanDigest;
 pub use worth_relational::{
-    Birth, ConflictKind, DisclosureFingerprint, DurabilityPolicy, EntityName, ForkGrantCeiling,
-    HolderCensus, KeyedOutcome, MemoTag, MergeConflict, MergePosture, NameInput, NameSelection,
-    NamingBatch, OfEntity, OpenReport, Receipt, Resolutions, ResolvedName, Side, SplitPosture,
-    WalkDirection, MAIN,
+    Birth, ConflictKind, DisclosureFingerprint, DurabilityPolicy, EntityName, Fence,
+    ForkGrantCeiling, HolderCensus, KeyedOutcome, MemoTag, MergeConflict, MergePosture, NameInput,
+    NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy, Receipt, Resolutions,
+    ResolvedName, Side, SplitPosture, WalkDirection, MAIN,
 };
 pub use worth_store::{
     BlobReader, CacheStats, FsMedia, LeaseId, Media, MediaCounterSnapshot, RamDisk, RamMedia,

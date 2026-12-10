@@ -95,11 +95,11 @@ fn a_principal_replay_of_a_commit_outside_the_named_source_history_is_refused() 
         actor: GRANTED,
         source: world.spare,
     };
-    let picked = world.home.cherry_pick_noted(
+    let picked = world.home.cherry_pick(
         MAIN,
         world.feature_commit,
         Some(from_spare),
-        &mut |_| Ok(()),
+        None,
     );
     assert!(
         matches!(picked, Err(Error::UnknownCommit(commit)) if commit == world.feature_commit),
@@ -109,11 +109,11 @@ fn a_principal_replay_of_a_commit_outside_the_named_source_history_is_refused() 
         actor: GRANTED,
         source: world.feature,
     };
-    let reverted = world.home.revert_commit_noted(
+    let reverted = world.home.revert_commit(
         MAIN,
         world.main_commit,
         Some(from_feature),
-        &mut |_| Ok(()),
+        None,
     );
     assert!(
         matches!(reverted, Err(Error::UnknownCommit(_))),

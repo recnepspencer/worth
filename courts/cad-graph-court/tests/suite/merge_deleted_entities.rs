@@ -5,7 +5,7 @@
 use cad_graph_court::reader;
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    ConflictKind, DurabilityPolicy, Error, Home, MergeOptions, Resolutions, Side, MAIN,
+    no_note, ConflictKind, DurabilityPolicy, Error, Home, MergeOptions, Resolutions, Side, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::Value;
@@ -21,7 +21,9 @@ fn forked() -> (Home, BranchId, [EntityId; 2]) {
             Ok([cell(tx, 1, 1)?, cell(tx, 2, 2)?])
         })
         .unwrap();
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     (home, fork, cells)
 }
 
@@ -33,7 +35,7 @@ fn points(home: &Home, branch: BranchId, [doomed, other]: [EntityId; 2]) {
 }
 
 fn survivors(home: &Home, [doomed, other]: [EntityId; 2]) {
-    let mut tx = home.begin(MAIN).unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
     assert!(!tx.exists(doomed).unwrap());
     assert_eq!(tx.get(other, VALUE).unwrap(), Some(int(2)));
 }
@@ -43,7 +45,7 @@ fn deleting_an_entity_against_an_added_aspect_is_a_merge_conflict() {
     let (home, fork, cells) = forked();
     home.act(MAIN, |tx| tx.delete(cells[0]).map(drop)).unwrap();
     points(&home, fork, cells);
-    let merged = home.merge_branch(MAIN, fork, &MergeOptions::default());
+    let merged = home.merge_branch(MAIN, fork, &MergeOptions::default(), None);
     assert!(
         matches!(merged, Err(Error::MergeConflicts { conflicts: 1 })),
         "the merge landed an aspect on a deleted entity: {merged:?}"
@@ -72,6 +74,6 @@ fn an_aspect_added_against_a_merged_in_delete_is_a_merge_conflict() {
         resolutions,
         ..MergeOptions::default()
     };
-    home.merge_branch(MAIN, fork, &options).unwrap();
+    home.merge_branch(MAIN, fork, &options, None).unwrap();
     survivors(&home, cells);
 }

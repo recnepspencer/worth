@@ -10,11 +10,12 @@ mod unprotect;
 use worth_authz::{Ability, BranchProtection, FieldPolicy, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, ConflictKind, DurabilityPolicy, Error, GraphLaw, Home, MergeOptions, MergePreview,
+    no_note, AspectDecl, ConflictKind, DurabilityPolicy, Error, Home, MergeOptions, MergePreview,
     RelationDecl, Resolutions, Schema, Sharing, Tx, UniqueDecl, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
+use worth_value::{DeleteRule, GraphBreach, GraphLaw};
 
 use cad_graph_court::{clock, config, SCOPE};
 
@@ -32,7 +33,11 @@ fn gate_schema() -> Schema {
     Schema::builder()
         .table(ITEM)
         .aspect(AspectDecl::fields(NAME, ITEM, &[FieldPolicy::Open]))
-        .relation(RelationDecl::new(PARENT, ITEM, ITEM).acyclic())
+        .relation(RelationDecl::new(PARENT, ITEM, ITEM).laws(&[
+            GraphLaw::NoSelfEdge,
+            GraphLaw::OnDelete(DeleteRule::Detach),
+            GraphLaw::Acyclic,
+        ]))
         .unique(UniqueDecl::new(NAME, 0))
         .build()
         .expect("the gate schema is valid")
@@ -100,7 +105,9 @@ const PATHS: [Path; 3] = [Path::UpToDate, Path::FastForward, Path::ThreeWay];
 
 /// A fork of `MAIN` whose merge back takes `path`; names are unique per fork.
 fn fork_for(home: &Home, path: Path) -> BranchId {
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     let id = fork.get();
     match path {
         Path::UpToDate => {}
@@ -125,7 +132,8 @@ fn as_actor(actor: Option<EntityId>) -> MergeOptions {
 /// Merges a fresh fork into `MAIN` along `path` as `actor`.
 fn merge_along(home: &Home, path: Path, actor: Option<EntityId>) -> Result<(), Error> {
     let fork = fork_for(home, path);
-    home.merge_branch(MAIN, fork, &as_actor(actor)).map(|_| ())
+    home.merge_branch(MAIN, fork, &as_actor(actor), None)
+        .map(|_| ())
 }
 
 #[test]
@@ -134,7 +142,7 @@ fn a_stranger_cannot_merge_into_a_never_shared_private_main_on_any_path() {
     for path in PATHS {
         let fork = fork_for(&home, path);
         let before = head(&home);
-        let refused = home.merge_branch(MAIN, fork, &as_actor(Some(STRANGER)));
+        let refused = home.merge_branch(MAIN, fork, &as_actor(Some(STRANGER)), None);
         assert!(
             matches!(refused, Err(Error::Authz(_))),
             "a named stranger merged along {path:?}: {refused:?}"
@@ -176,7 +184,9 @@ fn a_cycle_closed_across_branches_previews_as_one_law_conflict_and_refuses_the_m
         .act(MAIN, |tx| Ok((item_in(tx, "a")?, item_in(tx, "b")?)))
         .unwrap()
         .0;
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     home.act(MAIN, |tx| tx.relate(PARENT, a, b)).unwrap();
     home.act(fork, |tx| tx.relate(PARENT, b, a)).unwrap();
 
@@ -189,12 +199,12 @@ fn a_cycle_closed_across_branches_previews_as_one_law_conflict_and_refuses_the_m
     );
 
     let before = head(&home);
-    let refused = home.merge_branch(MAIN, fork, &MergeOptions::default());
+    let refused = home.merge_branch(MAIN, fork, &MergeOptions::default(), None);
     assert!(
         matches!(
             refused,
             Err(Error::Law {
-                law: GraphLaw::Acyclicity,
+                law: GraphBreach::Acyclicity,
                 ..
             })
         ),
@@ -206,7 +216,9 @@ fn a_cycle_closed_across_branches_previews_as_one_law_conflict_and_refuses_the_m
 #[test]
 fn preview_and_merge_agree_on_a_unique_value_both_branches_take() {
     let home = gate_home(&RamDisk::new());
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     item(&home, MAIN, "taken");
     item(&home, fork, "taken");
 
@@ -214,12 +226,12 @@ fn preview_and_merge_agree_on_a_unique_value_both_branches_take() {
     assert_eq!(conflict_kinds(&preview), [ConflictKind::Law]);
 
     let before = head(&home);
-    let refused = home.merge_branch(MAIN, fork, &MergeOptions::default());
+    let refused = home.merge_branch(MAIN, fork, &MergeOptions::default(), None);
     assert!(
         matches!(
             refused,
             Err(Error::Law {
-                law: GraphLaw::Uniqueness,
+                law: GraphBreach::Uniqueness,
                 ..
             })
         ),
@@ -234,7 +246,7 @@ fn a_merge_the_preview_finds_clean_lands() {
     let fork = fork_for(&home, Path::ThreeWay);
     let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
     assert_eq!(conflict_kinds(&preview), []);
-    home.merge_branch(MAIN, fork, &MergeOptions::default())
+    home.merge_branch(MAIN, fork, &MergeOptions::default(), None)
         .unwrap();
 }
 
@@ -247,23 +259,25 @@ fn an_actorless_merge_into_a_governed_branch_is_refused() {
         .unwrap();
     let fork = fork_for(&home, Path::ThreeWay);
     let before = head(&home);
-    let refused = home.merge_branch(MAIN, fork, &MergeOptions::default());
+    let refused = home.merge_branch(MAIN, fork, &MergeOptions::default(), None);
     assert!(refused.is_err(), "{refused:?}");
     assert_eq!(head(&home), before);
 
-    let guarded = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let guarded = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     let protection = BranchProtection::open().forbid_delete();
     home.set_sharing(guarded, Sharing::Shared(protection))
         .unwrap();
     let inheritor = home
-        .fork(guarded, DurabilityPolicy::PowerLossDurable)
+        .fork(guarded, DurabilityPolicy::PowerLossDurable, no_note)
         .unwrap();
     assert_eq!(home.branch(inheritor).unwrap().sharing(), Sharing::Private);
     assert_eq!(home.protection(inheritor).unwrap(), protection);
     let source = home
-        .fork(inheritor, DurabilityPolicy::PowerLossDurable)
+        .fork(inheritor, DurabilityPolicy::PowerLossDurable, no_note)
         .unwrap();
     item(&home, source, "into the inheritor");
-    let refused = home.merge_branch(inheritor, source, &MergeOptions::default());
+    let refused = home.merge_branch(inheritor, source, &MergeOptions::default(), None);
     assert!(refused.is_err(), "{refused:?}");
 }

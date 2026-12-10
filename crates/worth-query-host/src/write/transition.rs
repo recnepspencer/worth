@@ -9,6 +9,7 @@ use super::Write;
 use crate::diagnostics::TransactionKind;
 use crate::home::Home;
 use crate::journal;
+use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 impl<P> Home<P> {
@@ -23,21 +24,14 @@ impl<P> Home<P> {
         migrate: impl FnOnce(&mut Write<'_, P>) -> Result<R, Error>,
     ) -> Result<(R, Receipt), Error> {
         let core = &self.core;
-        core.admit()?;
+        core.admit(FrontDoorOp::Transition)?;
         let actor = (TransactionKind::ProgramTransition, principal);
-        let mut refused = None;
-        let outcome = core.rel.with_program_transition(principal, branch, |tx| {
+        let (answer, receipt) = core.rel.with_program_transition(principal, branch, |tx| {
             let at = (branch, principal, tx.base_head());
-            let written = super::write_in(core, tx, at, migrate).and_then(|(answer, summary)| {
-                journal::note(core, tx, actor, summary.as_deref())?;
-                Ok(answer)
-            });
-            written.map_err(|error| {
-                refused = Some(error);
-                worth_relational::Error::Schema("the program transition refused")
-            })
-        });
-        let (answer, receipt) = super::settle(outcome, refused)?;
+            let (answer, summary) = super::write_in(core, tx, at, migrate)?;
+            journal::note(core, tx, actor, summary.as_deref())?;
+            Ok::<_, Error>(answer)
+        })?;
         journal::announce(core, actor, branch, &receipt)?;
         Ok((answer, receipt))
     }

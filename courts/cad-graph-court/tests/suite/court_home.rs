@@ -68,7 +68,7 @@ impl Court {
     pub(crate) fn tag_of(&self, face: EntityId) -> Option<i64> {
         match self
             .home
-            .begin(MAIN)
+            .begin(MAIN, None)
             .unwrap()
             .get(face, TAG)
             .unwrap()?

@@ -1,9 +1,9 @@
 //! Replaying one change onto a branch: cherry-pick, revert, re-applying an
 //! undone merge and adopting a gesture. Each is a three-way merge of the
 //! change onto the branch head, committed as an ordinary transaction. A
-//! replay bound to a principal (`by: Some(ReplayAs)` on a `*_noted` entry
-//! point) names the branch it reads the change from: the lifecycle table's source-read requirement is cleared
-//! for the actor first, the commit must be in that branch's history, and
+//! replay bound to a principal (`by: Some(ReplayAs)`) names the branch it
+//! reads the change from: the lifecycle table's source-read requirement is
+//! cleared for the actor first, the commit must be in that branch's history, and
 //! the replayed writes are admitted on the target as the actor's own.
 
 use std::sync::Arc;
@@ -79,10 +79,6 @@ impl Replayed {
     }
 }
 
-fn silent(_: &mut Tx) -> Result<(), Error> {
-    Ok(())
-}
-
 impl Home {
     /// Applies what `commit` changed relative to its first parent onto
     /// `branch`'s head (a revert undoes it instead). Bound to `by`, the
@@ -96,7 +92,7 @@ impl Home {
         (branch, commit): (BranchId, CommitId),
         replayed: Replayed,
         by: Option<ReplayAs>,
-        note: CommitNote<'_>,
+        note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
         let mut tx = self.begin_tx(pass, branch, by.map(|by| by.actor))?;
         let root = Arc::clone(&tx.base);
@@ -128,71 +124,55 @@ impl Home {
             });
         }
         (tx.kind, tx.advancing) = (kind, advancing);
-        note(&mut tx)?;
+        if let Some(note) = note {
+            note(&mut tx)?;
+        }
         self.commit_checked(pass, tx, |_| Ok(())).into_result()
     }
 
-    /// [`Home::cherry_pick_noted`], trusted and silent.
-    pub fn cherry_pick(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
-        self.cherry_pick_noted(branch, commit, None, &mut silent)
-    }
-
     /// Applies what `commit` changed relative to its first parent onto
-    /// `branch`'s head, with `note` written into its commit. Bound to a
-    /// principal by `by`, it is refused unless the actor may read
-    /// `by.source`, whose history holds `commit`, and write every row the
-    /// pick writes on `branch` (see [`ReplayAs`]); with `None` it is
-    /// trusted.
-    pub fn cherry_pick_noted(
+    /// `branch`'s head, with `note`, when given, written into the picking
+    /// commit. Bound to a principal by `by`, it is refused unless the actor
+    /// may read `by.source`, whose history holds `commit`, and write every
+    /// row the pick writes on `branch` (see [`ReplayAs`]); with `None` it
+    /// is trusted.
+    pub fn cherry_pick(
         &self,
         branch: BranchId,
         commit: CommitId,
         by: Option<ReplayAs>,
-        note: CommitNote<'_>,
+        note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<CherryPickOp>(&self.shared.admission)?;
         self.replay(&pass, (branch, commit), Replayed::Pick, by, note)
     }
 
-    /// [`Home::revert_commit_noted`], trusted and silent.
-    pub fn revert_commit(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
-        self.revert_commit_noted(branch, commit, None, &mut silent)
-    }
-
-    /// Undoes what `commit` changed relative to its first parent on
-    /// `branch`'s head, with `note` written into its commit; bound to a
-    /// principal by `by` exactly as [`Home::cherry_pick_noted`] is.
-    pub fn revert_commit_noted(
+    /// Undoes what `commit` changed relative to its first parent, as a new
+    /// commit on `branch`'s head, with `note`, when given, written into the
+    /// reverting commit; bound to a principal by `by` exactly as
+    /// [`Home::cherry_pick`] is.
+    pub fn revert_commit(
         &self,
         branch: BranchId,
         commit: CommitId,
         by: Option<ReplayAs>,
-        note: CommitNote<'_>,
+        note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<RevertCommitOp>(&self.shared.admission)?;
         self.replay(&pass, (branch, commit), Replayed::Revert, by, note)
     }
 
-    /// [`Home::reapply_undone_merge_noted`], trusted and silent.
+    /// Re-applies a merge that was undone or reverted, as a merge of the
+    /// same source again, with `note`, when given, written into its commit;
+    /// bound to a principal by `by` exactly as [`Home::cherry_pick`] is. An
+    /// undone merge stays on its branch's redo tip, so `by.source`'s
+    /// history holds it there.
     pub fn reapply_undone_merge(
         &self,
         branch: BranchId,
         merge: CommitId,
-    ) -> Result<Receipt, Error> {
-        self.reapply_undone_merge_noted(branch, merge, None, &mut silent)
-    }
-
-    /// Re-applies a merge that was undone or reverted, as a merge of the
-    /// same source again, with `note` written into its commit; bound to a
-    /// principal by `by` exactly as [`Home::cherry_pick_noted`] is. An
-    /// undone merge stays on its branch's redo tip, so `by.source`'s
-    /// history holds it there.
-    pub fn reapply_undone_merge_noted(
-        &self,
-        branch: BranchId,
-        merge: CommitId,
         by: Option<ReplayAs>,
-        note: CommitNote<'_>,
+        note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<ReapplyMergeOp>(&self.shared.admission)?;
         self.replay(&pass, (branch, merge), Replayed::Reapply, by, note)
@@ -202,17 +182,12 @@ impl Home {
     /// was opened over, and the gesture branch closes in the same delta.
     /// Refused with `HeadMoved` on the gesture when it moved, closed or was
     /// replaced after its head was read, so no gesture commit is lost and
-    /// no other gesture closes.
-    pub fn adopt_gesture(&self, gesture: BranchId) -> Result<Receipt, Error> {
-        self.adopt_gesture_noted(gesture, &mut silent)
-    }
-
-    /// [`Home::adopt_gesture`], with `note` written into the adopting
-    /// commit.
-    pub fn adopt_gesture_noted(
+    /// no other gesture closes. `note`, when given, is written into the
+    /// adopting commit.
+    pub fn adopt_gesture(
         &self,
         gesture: BranchId,
-        note: CommitNote<'_>,
+        note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<AdoptGestureOp>(&self.shared.admission)?;
         let root = self.root()?;
@@ -242,7 +217,9 @@ impl Home {
                 adopts: Some((gesture, from)),
             },
         );
-        note(&mut tx)?;
+        if let Some(note) = note {
+            note(&mut tx)?;
+        }
         self.commit_checked(&pass, tx, |_| Ok(())).into_result()
     }
 }

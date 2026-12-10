@@ -94,7 +94,7 @@ fn edit(
 
 pub(super) fn shown(home: &Home, entity: EntityId, aspect: SchemaAspectId) -> i64 {
     let row = home
-        .view(MAIN, READER)
+        .view(MAIN, READER, None)
         .unwrap()
         .get(entity, aspect)
         .unwrap();

@@ -217,7 +217,7 @@ const ALL_ROWS: u64 = 2 * ROWS as u64;
 #[test]
 fn open_fields_narrow_to_their_candidates_in_either_partition() {
     let home = home(PER_ROW_BASE + 1);
-    let view = home.view(MAIN, AUDIENCE).unwrap();
+    let view = home.view(MAIN, AUDIENCE, None).unwrap();
     for range in [10..=19, PER_ROW_BASE + 10..=PER_ROW_BASE + 19] {
         let probe = ordered(&view, OPEN_RANK, range.clone());
         assert_eq!(probe.answer.len(), 10);
@@ -231,7 +231,7 @@ fn open_fields_narrow_to_their_candidates_in_either_partition() {
 #[test]
 fn sensitive_fields_never_narrow_even_in_a_partition_read_whole() {
     let home = home(PER_ROW_BASE + 1);
-    let view = home.view(MAIN, AUDIENCE).unwrap();
+    let view = home.view(MAIN, AUDIENCE, None).unwrap();
     for (range, disclosed) in [(10..=19, 10), (PER_ROW_BASE + 10..=PER_ROW_BASE + 19, 5)] {
         for probe in [
             ordered(&view, SENSITIVE_RANK, range.clone()),
@@ -255,8 +255,8 @@ fn a_withheld_value_never_changes_an_answer() {
     let inside = home(5);
     let outside = home(PER_ROW_BASE + 1);
     let (inside, outside) = (
-        inside.view(MAIN, AUDIENCE).unwrap(),
-        outside.view(MAIN, AUDIENCE).unwrap(),
+        inside.view(MAIN, AUDIENCE, None).unwrap(),
+        outside.view(MAIN, AUDIENCE, None).unwrap(),
     );
     for range in [0..=9, 0..=2 * PER_ROW_BASE] {
         assert_eq!(
@@ -281,8 +281,8 @@ fn a_withheld_value_never_changes_how_many_rows_are_projected() {
     let inside = home(5);
     let outside = home(PER_ROW_BASE + 1);
     let (inside, outside) = (
-        inside.view(MAIN, AUDIENCE).unwrap(),
-        outside.view(MAIN, AUDIENCE).unwrap(),
+        inside.view(MAIN, AUDIENCE, None).unwrap(),
+        outside.view(MAIN, AUDIENCE, None).unwrap(),
     );
     for range in [0..=9, 0..=2 * PER_ROW_BASE] {
         assert_eq!(
@@ -315,7 +315,7 @@ fn lean_vector(lean: &str, name: &str) -> Vec<i64> {
 fn the_models_queries_answer_and_project_as_it_proves() {
     // The model's `sample`: four rows per partition, `PER_ROW` from 10.
     let home = home_of(4, 10, 11);
-    let view = home.view(MAIN, AUDIENCE).unwrap();
+    let view = home.view(MAIN, AUDIENCE, None).unwrap();
     let measured: Vec<i64> = lean_vector(MODEL, "queryVector")
         .chunks(3)
         .flat_map(|query| {

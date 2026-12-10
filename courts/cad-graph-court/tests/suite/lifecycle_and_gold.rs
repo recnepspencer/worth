@@ -15,9 +15,9 @@ use worth_exec::ExecutionBudget;
 use worth_id::{EntityId, TableId};
 use worth_ptree::Aabb;
 use worth_relational::{
-    DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPayload, EffectState, Error,
-    HolderCensus, IdempotencyKey, Inbound, ReconcileOutcome, ScheduleSpec, Sharing, Tx,
-    WalkDirection, MAIN,
+    no_note, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent, EffectPayload,
+    EffectState, Error, HolderCensus, IdempotencyKey, Inbound, ReconcileOutcome, ScheduleSpec,
+    Sharing, Tx, WalkDirection, MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_value::{InlineBytes, Value};
@@ -90,8 +90,8 @@ fn shape(tx: &mut Tx, part: EntityId, value: i64) -> Result<(), Error> {
 #[test]
 fn a_closing_home_refuses_new_holders_and_names_every_one_it_waits_for() {
     let parts = Parts::new(blank());
-    let tx = parts.home.begin(MAIN).unwrap();
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let tx = parts.home.begin(MAIN, None).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     let subscription = parts.home.subscribe(MAIN, READER).unwrap();
     let gesture = parts.home.begin_gesture(MAIN).unwrap();
     let blob = parts.home.stage_blob().unwrap();
@@ -108,9 +108,12 @@ fn a_closing_home_refuses_new_holders_and_names_every_one_it_waits_for() {
         other => panic!("the close must wait for its holders, got {other:?}"),
     }
     assert!(parts.home.is_closing());
-    assert!(matches!(parts.home.begin(MAIN), Err(Error::HomeClosed)));
     assert!(matches!(
-        parts.home.view(MAIN, READER),
+        parts.home.begin(MAIN, None),
+        Err(Error::HomeClosed)
+    ));
+    assert!(matches!(
+        parts.home.view(MAIN, READER, None),
         Err(Error::HomeClosed)
     ));
     assert!(matches!(
@@ -123,7 +126,7 @@ fn a_closing_home_refuses_new_holders_and_names_every_one_it_waits_for() {
     ));
     assert!(matches!(parts.home.stage_blob(), Err(Error::HomeClosed)));
     assert!(matches!(
-        parts.home.commit(tx).into_result(),
+        parts.home.commit(tx, None).into_result(),
         Err(Error::HomeClosed)
     ));
     drop((view, subscription));
@@ -180,7 +183,7 @@ fn a_program_transition_needs_its_declared_capability_and_refused_leaves_no_trac
         .with_program_transition(OPERATOR, MAIN, |tx| shape(tx, target, 4))
         .unwrap();
     assert!(receipt.changed());
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     assert_eq!(
         view.get(target, SHAPE).unwrap().unwrap().fields()[0].value(),
         Some(&Value::Int(4))
@@ -227,12 +230,12 @@ fn an_exhausted_work_budget_refuses_the_commit_as_an_execution_stop() {
         Ok(reads.walk(LINK, WalkDirection::Out, root)?.len() as i64)
     }));
     let root = parts.parts(1)[0];
-    let mut tx = parts.home.begin(MAIN).unwrap();
+    let mut tx = parts.home.begin(MAIN, None).unwrap();
     tx.set_budget(ExecutionBudget::new(Some(0), None));
     let label = tx.create(super::part_graph::LABEL, 1, SEEN).unwrap();
     tx.put(label, super::part_graph::ROOT, vec![Value::Entity(root)])
         .unwrap();
-    let error = parts.home.commit(tx).into_result().unwrap_err();
+    let error = parts.home.commit(tx, None).into_result().unwrap_err();
     assert!(error.stop().is_some(), "a stop, not a refusal: {error:?}");
     assert!(!matches!(error, Error::Producer(_)));
 }
@@ -243,7 +246,7 @@ fn an_empty_spatial_probe_reevaluates_when_a_matching_box_arrives_in_its_cluster
     let query = Aabb::new([0, 0, 0], [10, 10, 10]).unwrap();
     let parts = Parts::new(Arc::new(move |reads, label| {
         root_of(reads, label)?;
-        Ok(reads.spatial_in(PROBED, BOX, &query)?.len() as i64)
+        Ok(reads.spatial(PROBED, BOX, &query)?.len() as i64)
     }));
     let root = parts.parts(1)[0];
     let label = parts.label(root);
@@ -276,20 +279,27 @@ fn a_closed_home_publishes_nothing_of_any_kind() {
     let parts = Parts::new(blank());
     let target = parts.parts(1)[0];
     let effect = enqueue(&parts);
-    let fork = parts.home.fork(MAIN, DurabilityPolicy::MemoryOnly).unwrap();
+    let fork = parts
+        .home
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .unwrap();
     parts.home.close().unwrap();
     let head = parts.home.branch(MAIN).unwrap().head();
     refused(parts.home.undo(MAIN));
     refused(parts.home.redo(MAIN));
-    refused(parts.home.fork(MAIN, DurabilityPolicy::MemoryOnly));
+    refused(parts.home.fork(MAIN, DurabilityPolicy::MemoryOnly, no_note));
     refused(parts.home.set_sharing(MAIN, Sharing::Private));
-    refused(parts.home.delete_branch(fork));
+    refused(
+        parts
+            .home
+            .delete_branch(fork, |_| Ok::<_, worth_relational::Error>(())),
+    );
     refused(parts.home.tag_frontier_expected(target, None, head));
     refused(parts.home.claim_effect(effect));
     refused(parts.home.begin_gesture(MAIN));
     refused(parts.home.subscribe(MAIN, READER));
     refused(parts.home.stage_blob());
-    refused(parts.home.begin(MAIN));
+    refused(parts.home.begin(MAIN, None));
     assert_eq!(parts.home.branch(MAIN).unwrap().head(), head);
     assert_eq!(
         parts.home.effect(effect).unwrap().state(),

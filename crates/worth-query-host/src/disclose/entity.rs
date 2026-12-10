@@ -82,20 +82,21 @@ fn side_slot(
     })
 }
 
-/// The stored cell of field `field` of `entity` (a row of entity `name`),
-/// once the reader is known to observe it in full; a precondition may
-/// compare it without confirming a guess at a withheld value.
+/// The stored cell of field `field` of row `entity`, once the reader is
+/// known to observe it in full; a precondition may compare it without
+/// confirming a guess at a withheld value.
 pub(crate) fn disclosed_cell(
     core: &Core,
     view: &ReadView,
-    (entity, name): (EntityId, &'static str),
+    entity: EntityId,
     field: usize,
 ) -> Result<(SchemaAspectId, usize), Error> {
-    let (aspect, position) = core.lowered.field_cell(name, field)?;
+    let (aspect, position) = core.lowered.field_cell(entity.table(), field)?;
     match view.optional(entity, aspect, position)? {
         // `field_cell` above found the field, so its name is always found.
         DisclosedOptional::Withheld => Err(Error::Withheld {
-            field: (core.lowered.layout(name)?.fields.get(field)).map_or("", FieldDecl::name),
+            field: (core.lowered.layout(entity.table())?.fields.get(field))
+                .map_or("", FieldDecl::name),
         }),
         DisclosedOptional::Present(_) | DisclosedOptional::Absent => Ok((aspect, position)),
     }

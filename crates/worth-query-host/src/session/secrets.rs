@@ -6,8 +6,8 @@
 //! without exposing the plaintext to the host.
 
 use worth_authz::{Ability, FieldPolicy, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights};
-use worth_id::EntityId;
-use worth_query_decl::{EntityRef, FieldRef, FieldType, WorthEntity};
+use worth_id::{Derivation, Domain, EntityId};
+use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
 use worth_relational::{RevealRequest, StepUp, MAIN};
 use worth_value::{
     rotate_secret, seal_secret, KeyProvider, KeyVersion, KmsScope, RevealedSecret, SecretBinding,
@@ -16,6 +16,7 @@ use worth_value::{
 use zeroize::Zeroize;
 
 use super::Session;
+use crate::lifecycle::FrontDoorOp;
 use crate::read::ReadAccess;
 use crate::Error;
 
@@ -44,10 +45,12 @@ pub fn reveal_intent<E: WorthEntity, F: FieldType>(
     id: EntityRef<E>,
     field: FieldRef<E, F>,
 ) -> IntentDigest {
-    let mut hash = blake3::Hasher::new_derive_key("worth.host.reveal.v1");
-    hash.update(&id.id().to_le_bytes());
-    hash.update(&worth_id::usize_to_u64(field.index()).to_le_bytes());
-    IntentDigest::new(*hash.finalize().as_bytes())
+    IntentDigest::new(
+        Derivation::new(Domain::Reveal)
+            .fixed(&id.id().to_le_bytes())
+            .u64(worth_id::usize_to_u64(field.index()))
+            .finish(),
+    )
 }
 
 /// The secret cell a reveal targets, resolved from its typed handles.
@@ -100,7 +103,10 @@ impl<'s, P> SessionSecrets<'s, P> {
         value: &S::Plain,
         keys: &dyn KeyProvider,
         kms: &KmsScope,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error>
+    where
+        P: Declares<E>,
+    {
         let index = field.index();
         let input = SecretInput::new(value)?;
         let envelope = seal_secret(keys, self.binding(id, index, kms)?, &input)?;
@@ -122,7 +128,10 @@ impl<'s, P> SessionSecrets<'s, P> {
         proof: &FreshAuthProof,
         keys: &dyn KeyProvider,
         kms: &KmsScope,
-    ) -> Result<RevealedSecret<S::Plain>, Error> {
+    ) -> Result<RevealedSecret<S::Plain>, Error>
+    where
+        P: Declares<E>,
+    {
         self.binding(id, field.index(), kms)?;
         let cell = Cell {
             entity: id.id(),
@@ -149,7 +158,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         kms: &'k KmsScope,
     ) -> Result<RevealRequest<'k>, Error> {
         let core = &self.session.core;
-        core.admit()?;
+        core.admit(FrontDoorOp::Secrets)?;
         let refused = Error::StepUpRequired(cell.entity);
         let policy = core.config.fresh_auth.as_ref().ok_or(refused)?;
         let snapshot = self.session.pin()?;
@@ -165,10 +174,10 @@ impl<'s, P> SessionSecrets<'s, P> {
         let FreshAuthDecision::Allowed(admission) = decided else {
             return Err(Error::StepUpRequired(cell.entity));
         };
-        let mut tx = core.rel.begin(MAIN)?;
+        let mut tx = core.rel.begin(MAIN, None)?;
         let spent = tx
             .spend_fresh_auth(self.session.principal(), admission)
-            .and_then(|()| core.rel.commit(tx).into_result());
+            .and_then(|()| core.rel.commit(tx, None).into_result());
         match spent {
             Ok(_) => {}
             // A spent proof, or a race to spend it, refuses like a missing
@@ -179,7 +188,7 @@ impl<'s, P> SessionSecrets<'s, P> {
             ) => return Err(Error::StepUpRequired(cell.entity)),
             Err(other) => return Err(other.into()),
         }
-        let (aspect, position) = core.lowered.field_cell(cell.aspect_name, cell.field)?;
+        let (aspect, position) = core.lowered.field_cell(cell.entity.table(), cell.field)?;
         Ok(RevealRequest {
             entity: cell.entity,
             aspect,
@@ -199,7 +208,10 @@ impl<'s, P> SessionSecrets<'s, P> {
         keys: &dyn KeyProvider,
         kms: &KmsScope,
         version: KeyVersion,
-    ) -> Result<bool, Error> {
+    ) -> Result<bool, Error>
+    where
+        P: Declares<E>,
+    {
         let binding = self.binding(id, field.index(), kms)?;
         let index = field.index();
         let (rotated, _) = self.session.batch()?.run(|write| {

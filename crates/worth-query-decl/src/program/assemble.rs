@@ -7,12 +7,10 @@ use worth_authz::FieldPolicy;
 use worth_id::TableId;
 
 use super::parts::ProgramParts;
-use crate::field::MergeLaw;
 use crate::names::check_name;
 use crate::row::FieldDecl;
-use crate::{
-    EntityDecl, Error, GraphLaw, IndexDecl, RecordDecl, RecordPlacement, RelationDecl, RowScope,
-};
+use crate::{EntityDecl, Error, RecordDecl, RecordPlacement, RelationDecl, RowScope};
+use worth_value::{GraphLaw, MergeLaw};
 
 /// Every declaration of a program, indexed by its unique name.
 pub(super) struct Catalog<'a> {
@@ -33,17 +31,31 @@ impl<'a> Catalog<'a> {
             }
             Ok(())
         };
-        let rows: Vec<&'static str> = (parts.entities.iter().map(EntityDecl::name))
-            .chain(parts.records.iter().map(RecordDecl::name))
-            .chain(parts.relations.iter().map(RelationDecl::name))
+        let ProgramParts {
+            entities,
+            records,
+            relations,
+            actions,
+            queries,
+            producers,
+            indexes,
+            rules,
+            naming,
+            // Named in governance; neither is a row or an operation.
+            abilities: _,
+            branches: _,
+        } = *parts;
+        let rows: Vec<&'static str> = (entities.iter().map(EntityDecl::name))
+            .chain(records.iter().map(RecordDecl::name))
+            .chain(relations.iter().map(RelationDecl::name))
             .collect();
-        let others = (parts.actions.iter().map(|d| d.name()))
-            .chain(parts.queries.iter().map(|d| d.name()))
-            .chain(parts.producers.iter().map(|d| d.name()))
-            .chain(parts.indexes.iter().map(|d| d.name()))
-            .chain(declared_indexes(parts).map(|d| d.name()))
-            .chain(parts.rules.iter().map(|d| d.name()))
-            .chain(parts.naming.iter().map(|d| d.name()));
+        let others = (actions.iter().map(|d| d.name()))
+            .chain(queries.iter().map(|d| d.name()))
+            .chain(producers.iter().map(|d| d.name()))
+            .chain(indexes.iter().map(|d| d.name()))
+            .chain(parts.declared_indexes().map(|d| d.name()))
+            .chain(rules.iter().map(|d| d.name()))
+            .chain(naming.iter().map(|d| d.name()));
         rows.iter()
             .copied()
             .chain(others)
@@ -52,6 +64,7 @@ impl<'a> Catalog<'a> {
         let mut tables: BTreeMap<TableId, &'static str> = BTreeMap::new();
         let mut entities = BTreeMap::new();
         for entity in parts.entities {
+            entity.check_tables()?;
             if let Some(first) = tables.insert(entity.table(), entity.name()) {
                 return Err(Error::TableCollision {
                     first: first.to_owned(),
@@ -121,15 +134,6 @@ impl<'a> Catalog<'a> {
             list: "entities`, `records` or `relations",
         })
     }
-}
-
-/// The indexes declared on entity and record fields.
-pub(super) fn declared_indexes(parts: &ProgramParts) -> impl Iterator<Item = &'static IndexDecl> {
-    let entities = parts
-        .entities
-        .iter()
-        .flat_map(|entity| entity.index_decls());
-    entities.chain(parts.records.iter().flat_map(|record| record.index_decls()))
 }
 
 /// Whether a row in scope `from` may durably point at a row in scope `to`.
@@ -371,7 +375,10 @@ fn check_relation(catalog: &Catalog<'_>, relation: &RelationDecl) -> Result<(), 
             | GraphLaw::CrossContext
             | GraphLaw::Symmetric
             | GraphLaw::Orbit
-            | GraphLaw::SamePartition => {}
+            | GraphLaw::SamePartition
+            | GraphLaw::OrbitLimit(_)
+            | GraphLaw::ReachableFrom(_)
+            | GraphLaw::Owned => {}
         }
     }
     if let (Some(max_in), Some(min_in)) = (max_in, min_in)

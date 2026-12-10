@@ -9,27 +9,27 @@ use super::stage::{
 /// An operation that publishes a commit or moves a branch.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum CommitLifecycle {
-    /// `Home::act`, `Home::act_once`, and `Home::begin` with `Home::commit`.
+    /// `Home::act`, and `Home::begin` without a principal with `Home::commit`.
     Act,
-    /// `Home::begin_as` with `Home::commit`.
+    /// `Home::begin` with a principal, then `Home::commit`.
     ActAsPrincipal,
-    /// `Home::commit_expected`.
+    /// `Home::commit` with an expected head.
     CommitExpected,
-    /// `Home::merge_branch` and `Home::merge_branch_noted`.
+    /// `Home::merge_branch`.
     MergeBranch,
     /// `Home::preview_merge`.
     PreviewMerge,
-    /// `Home::cherry_pick` and `Home::cherry_pick_noted`.
+    /// `Home::cherry_pick`.
     CherryPick,
-    /// `Home::revert_commit` and `Home::revert_commit_noted`.
+    /// `Home::revert_commit`.
     RevertCommit,
-    /// `Home::reapply_undone_merge` and `Home::reapply_undone_merge_noted`.
+    /// `Home::reapply_undone_merge`.
     ReapplyMerge,
     /// `Home::undo`.
     Undo,
     /// `Home::redo`.
     Redo,
-    /// `Home::adopt_gesture` and `Home::adopt_gesture_noted`.
+    /// `Home::adopt_gesture`.
     AdoptGesture,
     /// `Home::with_program_transition`.
     ProgramTransition,

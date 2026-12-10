@@ -36,7 +36,7 @@ pub(super) fn schedule(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<
     let mut after = sim.model.clone();
     after.schedule = Some(id);
     after.advance(MAIN, UNSEEN, rows.clone(), Vec::new(), None, None);
-    let mut tx = must(sim.home().begin(MAIN), "begin")?;
+    let mut tx = must(sim.home().begin(MAIN, None), "begin")?;
     must(apply(&mut tx, &act), "alarm")?;
     let temporal = Temporal::Interval {
         period: TickSpan::new(PERIOD).expect("a period"),
@@ -46,7 +46,7 @@ pub(super) fn schedule(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<
         tx.define_schedule(ScheduleSpec::new(id, temporal, ACTION)),
         "define_schedule",
     )?;
-    let receipt = landed(sim.home().commit(tx), &after)?
+    let receipt = landed(sim.home().commit(tx, None), &after)?
         .unwrap_or_else(|error| panic!("schedule refused: {error:?}"));
     sim.model.schedule = Some(id);
     sim.model

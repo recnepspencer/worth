@@ -5,7 +5,7 @@
 
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
-    ConflictKind, DurabilityPolicy, Error, MergeOptions, NameSelection, NameSpec, Receipt,
+    no_note, ConflictKind, DurabilityPolicy, Error, MergeOptions, NameSelection, NameSpec, Receipt,
     Resolutions, ResolvedName, Side, Tx, MAIN,
 };
 use worth_value::Value;
@@ -15,7 +15,7 @@ use super::part_graph::{blank, Parts, ADMIN, BOX, LABEL, LINK, PARTS, ROOT, SEEN
 pub(super) fn fork(parts: &Parts) -> BranchId {
     parts
         .home
-        .fork(MAIN, DurabilityPolicy::PowerLossDurable)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
         .unwrap()
 }
 
@@ -41,7 +41,7 @@ fn boxed(parts: &Parts, branch: BranchId, entity: EntityId) -> Receipt {
 fn rows(parts: &Parts, cluster: u64) -> u64 {
     parts
         .home
-        .begin(MAIN)
+        .begin(MAIN, None)
         .unwrap()
         .cluster_rows(cluster)
         .unwrap()
@@ -63,7 +63,7 @@ pub(super) fn merge_resolving(parts: &Parts, from: BranchId, side: Side) -> Conf
         resolutions,
         ..MergeOptions::default()
     };
-    parts.home.merge_branch(MAIN, from, &options).unwrap();
+    parts.home.merge_branch(MAIN, from, &options, None).unwrap();
     conflict.kind()
 }
 
@@ -80,7 +80,7 @@ fn a_merged_in_delete_takes_the_entitys_derived_output_with_it() {
     on(&parts, MAIN, |tx| tx.put(root, SHAPE, vec![Value::Int(2)]));
     parts
         .home
-        .merge_branch(MAIN, side, &MergeOptions::default())
+        .merge_branch(MAIN, side, &MergeOptions::default(), None)
         .unwrap();
     assert_eq!(rows(&parts, 1), 0, "a derived output outlived its entity");
 }
@@ -100,7 +100,7 @@ fn reverting_a_create_and_cherry_picking_a_delete_take_the_derived_output() {
     on(&parts, MAIN, |tx| tx.put(other, SHAPE, vec![Value::Int(3)]));
     parts
         .home
-        .revert_commit(MAIN, created.commit().unwrap())
+        .revert_commit(MAIN, created.commit().unwrap(), None, None)
         .unwrap();
     assert_eq!(rows(&parts, 1), 0, "a reverted create left its output");
 
@@ -110,7 +110,7 @@ fn reverting_a_create_and_cherry_picking_a_delete_take_the_derived_output() {
     on(&parts, MAIN, |tx| tx.put(other, SHAPE, vec![Value::Int(4)]));
     parts
         .home
-        .cherry_pick(MAIN, deleted.commit().unwrap())
+        .cherry_pick(MAIN, deleted.commit().unwrap(), None, None)
         .unwrap();
     assert_eq!(rows(&parts, 1), 0, "a cherry-picked delete left its output");
 }
@@ -124,7 +124,9 @@ fn cherry_picking_a_delete_onto_an_added_aspect_is_a_conflict() {
     let side = fork(&parts);
     let deleted = delete(&parts, side, doomed);
     boxed(&parts, MAIN, doomed);
-    let picked = parts.home.cherry_pick(MAIN, deleted.commit().unwrap());
+    let picked = parts
+        .home
+        .cherry_pick(MAIN, deleted.commit().unwrap(), None, None);
     assert!(
         matches!(picked, Err(Error::MergeConflicts { conflicts: 1 })),
         "the delete left the added aspect behind: {picked:?}"
@@ -140,7 +142,7 @@ fn cherry_picking_an_added_aspect_onto_a_delete_is_a_conflict() {
     let side = fork(&parts);
     let added = boxed(&parts, side, doomed);
     delete(&parts, MAIN, doomed);
-    let picked = parts.home.cherry_pick(MAIN, added.commit().unwrap());
+    let picked = parts.home.cherry_pick(MAIN, added.commit().unwrap(), None, None);
     assert!(
         matches!(picked, Err(Error::MergeConflicts { conflicts: 1 })),
         "the aspect landed on a deleted entity: {picked:?}"
@@ -160,7 +162,7 @@ fn an_edge_to_a_merged_in_delete_conflicts_and_leaves_no_half_edge() {
         merge_resolving(&parts, side, Side::Source),
         ConflictKind::ModifyDelete
     );
-    let mut tx = parts.home.begin(MAIN).unwrap();
+    let mut tx = parts.home.begin(MAIN, None).unwrap();
     assert!(!tx.exists(doomed).unwrap());
     assert_eq!(
         tx.targets(LINK, from).unwrap(),
@@ -182,7 +184,7 @@ fn a_name_given_to_a_merged_in_delete_conflicts_and_retires() {
         merge_resolving(&parts, side, Side::Source),
         ConflictKind::ModifyDelete
     );
-    let view = parts.home.view(MAIN, ADMIN).unwrap();
+    let view = parts.home.view(MAIN, ADMIN, None).unwrap();
     let resolved = view.resolve(name, NameSelection::Exact).unwrap();
     assert!(
         matches!(resolved, ResolvedName::Retired { .. }),
@@ -206,7 +208,7 @@ fn keeping_the_deleting_sides_absence_is_the_only_resolution() {
         resolutions,
         ..MergeOptions::default()
     };
-    let kept = parts.home.merge_branch(MAIN, side, &options);
+    let kept = parts.home.merge_branch(MAIN, side, &options, None);
     assert!(
         matches!(kept, Err(Error::MergeConflicts { conflicts: 1 })),
         "keeping the aspect kept it on a deleted entity: {kept:?}"

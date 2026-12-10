@@ -26,13 +26,13 @@ fn resolve(
 ) -> Result<ResolvedName<EntityId>, Error> {
     parts
         .home
-        .view(MAIN, who)
+        .view(MAIN, who, None)
         .unwrap()
         .resolve(name, NameSelection::Exact)
 }
 
 fn verify(parts: &Parts, who: EntityId, name: EntityName) -> Result<EntityName, Error> {
-    let view = parts.home.view(MAIN, who).unwrap();
+    let view = parts.home.view(MAIN, who, None).unwrap();
     view.verify_name::<OfEntity>(name.id().to_bytes())
 }
 
@@ -141,7 +141,7 @@ fn removing_a_named_edge_retires_the_edges_name() {
         Ok(tx.name(&batch)?[0][0])
     });
     parts.act(|tx| tx.unrelate(LINK, ends[0], ends[1]));
-    let view = parts.home.view(MAIN, READER).unwrap();
+    let view = parts.home.view(MAIN, READER, None).unwrap();
     assert_eq!(view.relation_name_of(edge).unwrap(), None);
     let resolved = view.resolve(name, NameSelection::Exact).unwrap();
     assert!(matches!(resolved, ResolvedName::Retired { .. }));

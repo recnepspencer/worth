@@ -7,10 +7,11 @@ use std::sync::Arc;
 use cad_graph_court::READER;
 use worth_id::{BranchId, EntityId, HomeId, TableId};
 use worth_relational::{
-    CommitKind, CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectDriver, EffectIntent,
-    Error, ForkGrantCeiling, ForkPlan, ForkProtection, Home, HomeConfig, HomeLifecycle,
-    HomeOperation, IdempotencyKey, KeyedOutcome, KeyedRun, MemoRequest, MergeOptions, ReadView,
-    ReconcileOutcome, RecordWrites, ReplayAs, Reproducibility, Resolutions, Sharing, Tx, MAIN,
+    no_note, CommitKind, CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectDriver,
+    EffectIntent, Error, ForkGrantCeiling, ForkPlan, ForkProtection, Home, HomeConfig,
+    HomeLifecycle, HomeOperation, IdempotencyKey, KeyedOutcome, KeyedRun, MemoRequest,
+    MergeOptions, ReadView, ReconcileOutcome, ReplayAs, Reproducibility, Resolutions, Sharing, Tx,
+    MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Timestamp, Value};
@@ -48,7 +49,7 @@ fn done<T>(result: Result<T, Error>) -> Reached {
 fn session(world: &mut World) -> Option<Result<Tx, Error>> {
     match (world.session_as.take(), world.state) {
         (Some(tx), _) => Some(Ok(tx)),
-        (None, HomeLifecycle::Open) => Some(world.home.begin_as(MAIN, world.who)),
+        (None, HomeLifecycle::Open) => Some(world.home.begin(MAIN, Some(world.who))),
         (None, HomeLifecycle::Closing | HomeLifecycle::Sealed | HomeLifecycle::Closed) => None,
     }
 }
@@ -56,15 +57,15 @@ fn session(world: &mut World) -> Option<Result<Tx, Error>> {
 fn commit_expected(home: &Home, mut tx: Tx, item: EntityId) -> Result<(), Error> {
     write(&mut tx, item, 3)?;
     let expected = home.expected_head(MAIN)?;
-    home.commit_expected(tx, expected, CommitKind::User)
+    home.commit(tx, Some((expected, CommitKind::User)))
         .into_result()
         .map(drop)
 }
 
 fn act_as(home: &Home, who: EntityId, item: EntityId) -> Result<(), Error> {
-    let mut tx = home.begin_as(MAIN, who)?;
+    let mut tx = home.begin(MAIN, Some(who))?;
     write(&mut tx, item, 2)?;
-    home.commit(tx).into_result().map(drop)
+    home.commit(tx, None).into_result().map(drop)
 }
 
 fn keyed(world: &World) -> Result<(), Error> {
@@ -120,11 +121,6 @@ fn replay_as(world: &World, op: CommitLifecycle) -> ReplayAs {
     }
 }
 
-/// A replay's commit note that writes nothing.
-fn silent(_: &mut Tx) -> Result<(), Error> {
-    Ok(())
-}
-
 /// Drives `op` in `world` as `world.who` where it binds a principal.
 pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
     let (home, item) = (world.home.clone(), world.item);
@@ -139,26 +135,26 @@ pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
                 actor: Some(world.who),
                 ..MergeOptions::default()
             };
-            done(home.merge_branch(MAIN, world.feature, &options))
+            done(home.merge_branch(MAIN, world.feature, &options, None))
         }
         CommitLifecycle::PreviewMerge => {
             done(home.preview_merge(MAIN, world.feature, &Resolutions::new()))
         }
         CommitLifecycle::CherryPick => {
             let by = replay_as(world, op);
-            done(home.cherry_pick_noted(MAIN, world.feature_commit, Some(by), &mut silent))
+            done(home.cherry_pick(MAIN, world.feature_commit, Some(by), None))
         }
         CommitLifecycle::RevertCommit => {
             let by = replay_as(world, op);
-            done(home.revert_commit_noted(MAIN, world.main_commit, Some(by), &mut silent))
+            done(home.revert_commit(MAIN, world.main_commit, Some(by), None))
         }
         CommitLifecycle::ReapplyMerge => {
             let by = replay_as(world, op);
-            done(home.reapply_undone_merge_noted(MAIN, world.undone_merge, Some(by), &mut silent))
+            done(home.reapply_undone_merge(MAIN, world.undone_merge, Some(by), None))
         }
         CommitLifecycle::Undo => done(home.undo(MAIN)),
         CommitLifecycle::Redo => done(home.redo(MAIN)),
-        CommitLifecycle::AdoptGesture => done(home.adopt_gesture(world.gesture)),
+        CommitLifecycle::AdoptGesture => done(home.adopt_gesture(world.gesture, None)),
         CommitLifecycle::ProgramTransition => {
             done(home.with_program_transition(world.who, MAIN, |tx| write(tx, item, 4)))
         }
@@ -180,7 +176,7 @@ fn pinned(world: &World) -> Option<Result<(), Error>> {
     match (world.view.as_ref(), world.state) {
         (Some(view), _) => Some(memoize(home, view)),
         (None, HomeLifecycle::Open) => Some(
-            home.view(MAIN, READER)
+            home.view(MAIN, READER, None)
                 .and_then(|view| memoize(home, &view)),
         ),
         (None, HomeLifecycle::Closing | HomeLifecycle::Sealed | HomeLifecycle::Closed) => None,
@@ -206,14 +202,16 @@ fn history_line(home: &Home) -> Result<BranchId, Error> {
         ceiling: ForkGrantCeiling::inherit_all(),
         protection: ForkProtection::HistoryLine,
     };
-    home.fork_noted(MAIN, plan, |_, _| RecordWrites::default())
+    home.fork(MAIN, plan, no_note)
 }
 
 /// One global record write of `record`.
-fn record(record: EntityId) -> RecordWrites {
-    let mut writes = RecordWrites::default();
-    writes.put(record, Some(vec![Value::Int(1)]));
-    writes
+fn record(home: &Home, record: EntityId) -> Result<(), Error> {
+    home.edit_records(|records| {
+        records.put(record, Some(vec![Value::Int(1)]));
+        Ok::<_, Error>(())
+    })
+    .map(drop)
 }
 
 /// Drives the home-scoped `op` in `world`.
@@ -222,15 +220,18 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
     let tag = EntityId::new(TableId::new(84), 1, 0);
     match op {
         HomeOperation::Open => None,
-        HomeOperation::PinSnapshot => done(home.view(MAIN, READER)),
+        HomeOperation::HoldSession => done(home.hold_session()),
+        HomeOperation::PinSnapshot => done(home.view(MAIN, READER, None)),
         HomeOperation::Subscribe => done(home.subscribe(MAIN, READER)),
         HomeOperation::StageBlob => done(
             home.stage_blob()
                 .and_then(|lease| lease.abort().map_err(Error::from)),
         ),
-        HomeOperation::Fork => done(home.fork(MAIN, DurabilityPolicy::MemoryOnly)),
+        HomeOperation::Fork => done(home.fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)),
         HomeOperation::ForkHistoryLine => done(history_line(&home)),
-        HomeOperation::DeleteBranch => done(home.delete_branch(world.spare)),
+        HomeOperation::DeleteBranch => {
+            done(home.delete_branch(world.spare, |_| Ok::<_, worth_relational::Error>(())))
+        }
         HomeOperation::SetSharing => done(home.set_sharing(MAIN, Sharing::Private)),
         HomeOperation::BeginGesture => done(home.begin_gesture(world.feature)),
         HomeOperation::CancelGesture => done(home.cancel_gesture(world.gesture)),
@@ -238,7 +239,7 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
             done(home.tag_frontier_expected(tag, None, world.main_commit))
         }
         HomeOperation::MemoPut => done(home.memo_put(tag, VALUE, Some(vec![Value::Int(1)]))),
-        HomeOperation::WriteRecords => done(home.write_records(record(tag))),
+        HomeOperation::WriteRecords => done(record(&home, tag)),
         HomeOperation::Memoize => pinned(world),
         HomeOperation::ClaimEffect => done(home.claim_effect(world.pending)),
         HomeOperation::SettleEffect => {

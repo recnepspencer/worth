@@ -3,8 +3,10 @@
 //! producer's did, under the producer's declared reproducibility, and an
 //! observational producer runs afresh unless it declares otherwise.
 
+use worth_id::{derive, Derivation, Domain};
 use worth_query_decl::{
-    decode_atomic, encode_atomic, Evaluation, ProducerDecl, Reproducibility, WorthProducer,
+    decode_atomic, encode_atomic, Declares, Evaluation, ProducerDecl, Reproducibility,
+    WorthProducer,
 };
 use worth_relational::{MemoRequest, MemoTag};
 use worth_value::Value;
@@ -22,7 +24,10 @@ impl<P> PinnedSnapshot<P> {
         &self,
         (inputs, seed): (&[u8], u64),
         produce: impl FnOnce(&Self) -> Result<W::Output, Error>,
-    ) -> Result<(W::Output, MemoTag), Error> {
+    ) -> Result<(W::Output, MemoTag), Error>
+    where
+        P: Declares<W>,
+    {
         let mut produce = Some(produce);
         let mut run = || {
             let run = produce.take().ok_or(Error::Relational(Box::new(
@@ -49,20 +54,13 @@ fn memo(
             "only a fresh producer reaches the tier-two memo",
         ));
     }
-    let mut refused = None;
-    let answered = pinned
-        .core
-        .rel
-        .memoized(&pinned.view, request(decl, inputs, seed), |_| {
-            run().map(|output| vec![output]).map_err(|error| {
-                refused = Some(error);
-                worth_relational::Error::Producer(decl.name().to_owned())
-            })
-        });
-    if let Some(error) = refused {
-        return Err(error);
-    }
-    let (output, tag) = answered?;
+    let (output, tag) =
+        pinned
+            .core
+            .rel
+            .memoized(&pinned.view, request(decl, inputs, seed), |_| {
+                run().map(|output| vec![output])
+            })?;
     match <[Value; 1]>::try_from(output) {
         Ok([value]) => Ok((value, tag)),
         Err(_) => Err(Error::unsupported(
@@ -74,20 +72,21 @@ fn memo(
 
 /// The relational request for producer `decl` over `inputs`.
 fn request(decl: ProducerDecl, inputs: &[u8], seed: u64) -> MemoRequest {
-    let mut recipe = blake3::Hasher::new_derive_key("worth.host.producer.v1");
-    recipe.update(decl.name().as_bytes());
-    recipe.update(&decl.version().to_le_bytes());
     let output = decl.output();
-    recipe.update(output.namespace().as_bytes());
-    recipe.update(&output.version().to_le_bytes());
-    recipe.update(&output.schema_digest().to_le_bytes());
-    let recipe = digest_u64(&recipe.finalize());
+    let recipe = Derivation::new(Domain::Producer)
+        .framed(decl.name().as_bytes())
+        .fixed(&decl.version().to_le_bytes())
+        .framed(output.namespace().as_bytes())
+        .fixed(&output.version().to_le_bytes())
+        .fixed(&output.schema_digest().to_le_bytes())
+        .finish();
+    let recipe = digest_u64(&recipe);
     let reproducibility = match decl.reproducibility_posture() {
         Reproducibility::Exact => worth_relational::Reproducibility::Exact,
         Reproducibility::Seeded => worth_relational::Reproducibility::Seeded(seed),
         Reproducibility::Observational => worth_relational::Reproducibility::Observational,
     };
-    let inputs = *blake3::hash(inputs).as_bytes();
+    let inputs = derive(Domain::Memo, &[inputs]);
     MemoRequest::new(recipe, inputs, reproducibility)
         .require_fresh_occurrence(decl.requires_fresh_occurrence())
 }

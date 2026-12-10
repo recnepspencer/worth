@@ -6,7 +6,7 @@
 use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_relational::{
-    CommitOutcome, DurabilityPolicy, Error, Home, MergeOptions, Sharing, Tx, MAIN,
+    no_note, CommitOutcome, DurabilityPolicy, Error, Home, MergeOptions, Sharing, Tx, MAIN,
 };
 use worth_value::Value;
 
@@ -71,17 +71,17 @@ fn refused(outcome: &CommitOutcome) -> bool {
 fn an_edge_a_write_adds_does_not_admit_that_write() {
     let home = home();
     let (victim, parent) = victim_and_allowed_parent(&home);
-    let mut tx = home.begin_as(MAIN, principal(WRITER)).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(WRITER))).unwrap();
     tx.relate(OWNS, victim, parent).unwrap();
     relabel(&mut tx, victim).unwrap();
-    let outcome = home.commit(tx);
+    let outcome = home.commit(tx, None);
     assert!(refused(&outcome), "{outcome:?}");
     home.act(MAIN, |tx| tx.relate(OWNS, victim, parent))
         .unwrap();
-    let mut owned = home.begin_as(MAIN, principal(WRITER)).unwrap();
+    let mut owned = home.begin(MAIN, Some(principal(WRITER))).unwrap();
     relabel(&mut owned, victim).unwrap();
     assert!(
-        home.commit(owned).is_committed(),
+        home.commit(owned, None).is_committed(),
         "once the edge is committed, the parent's grant covers the victim"
     );
 }
@@ -90,24 +90,26 @@ fn an_edge_a_write_adds_does_not_admit_that_write() {
 fn an_edge_a_write_removes_does_not_lift_a_denial_from_that_write() {
     let home = home();
     let (victim, parent) = victim_under_denied_parent(&home);
-    let mut tx = home.begin_as(MAIN, principal(WRITER)).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(WRITER))).unwrap();
     tx.unrelate(OWNS, victim, parent).unwrap();
     relabel(&mut tx, victim).unwrap();
-    let outcome = home.commit(tx);
+    let outcome = home.commit(tx, None);
     assert!(refused(&outcome), "{outcome:?}");
     home.act(MAIN, |tx| tx.unrelate(OWNS, victim, parent))
         .unwrap();
-    let mut freed = home.begin_as(MAIN, principal(WRITER)).unwrap();
+    let mut freed = home.begin(MAIN, Some(principal(WRITER))).unwrap();
     relabel(&mut freed, victim).unwrap();
     assert!(
-        home.commit(freed).is_committed(),
+        home.commit(freed, None).is_committed(),
         "once the edge is gone, the denial no longer reaches the victim"
     );
 }
 
 /// Shares `MAIN` and lets the writer merge `fork` into it.
 fn shared_main(home: &Home) -> BranchId {
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     grant(home, 3, |id| {
         let merge = Rights::of(&[Ability::Merge]);
         Grant::allow(id, principal(WRITER), merge, GrantTarget::Branch(MAIN))
@@ -132,7 +134,7 @@ fn merge(home: &Home, fork: BranchId, target_moved: bool) -> Result<(), Error> {
         actor: Some(principal(WRITER)),
         ..MergeOptions::default()
     };
-    home.merge_branch(MAIN, fork, &options).map(|_| ())
+    home.merge_branch(MAIN, fork, &options, None).map(|_| ())
 }
 
 #[test]

@@ -131,7 +131,12 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
     let abilities = list("abilities");
     let branches = list("branches");
     let naming = list("naming");
+    let declared = [
+        entities, records, relations, actions, queries, producers, indexes, rules, naming,
+    ]
+    .concat();
     Ok(quote! {
+        #(impl ::worth_query_decl::Declares<#declared> for #ident {})*
         #vis struct #ident;
         impl ::worth_query_decl::WorthProgram for #ident {
             const NAME: &'static str = #name;

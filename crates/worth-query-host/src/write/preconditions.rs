@@ -3,7 +3,7 @@
 //! them, and persistent names given to the batch's rows.
 
 use worth_id::{EntityId, Stamp};
-use worth_query_decl::{EntityRef, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthEntity};
 use worth_relational::{Birth, EntityName, NameSpec, NamingBatch, OfEntity};
 
 use super::Write;
@@ -17,7 +17,10 @@ impl<P> Write<'_, P> {
         &mut self,
         id: EntityRef<E>,
         stamp: Option<Stamp>,
-    ) -> Result<&mut Self, Error> {
+    ) -> Result<&mut Self, Error>
+    where
+        P: Declares<E>,
+    {
         self.expect_stamp_of(id.id(), stamp)?;
         Ok(self)
     }
@@ -30,9 +33,12 @@ impl<P> Write<'_, P> {
         id: EntityRef<E>,
         field: FieldRef<E, T>,
         expected: Option<T>,
-    ) -> Result<&mut Self, Error> {
+    ) -> Result<&mut Self, Error>
+    where
+        P: Declares<E>,
+    {
         let expected = expected.map(T::to_value).transpose()?;
-        self.expect_cell(id.id(), (E::NAME, field.index()), expected)?;
+        self.expect_cell(id.id(), field.index(), expected)?;
         Ok(self)
     }
 
@@ -49,12 +55,12 @@ impl<P> Write<'_, P> {
     pub(crate) fn expect_cell(
         &mut self,
         entity: EntityId,
-        (name, field): (&'static str, usize),
+        field: usize,
         expected: Option<worth_value::Value>,
     ) -> Result<(), Error> {
         self.visible(entity)?;
         let (aspect, position) =
-            crate::disclose::disclosed_cell(self.core, self.view, (entity, name), field)?;
+            crate::disclose::disclosed_cell(self.core, self.view, entity, field)?;
         self.tx.expect_field(entity, aspect, position, expected);
         Ok(())
     }
@@ -66,7 +72,10 @@ impl<P> Write<'_, P> {
         id: EntityRef<E>,
         scheme: &'static str,
         occurrence: &[u8],
-    ) -> Result<(EntityName, Birth), Error> {
+    ) -> Result<(EntityName, Birth), Error>
+    where
+        P: Declares<E>,
+    {
         self.visible(id.id())?;
         let spec = NameSpec::new(self.core.lowered.scheme(scheme)?, occurrence);
         Ok(self.tx.name_entity(id.id(), &spec)?)

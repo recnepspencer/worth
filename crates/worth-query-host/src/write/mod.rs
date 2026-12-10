@@ -15,7 +15,8 @@ use std::marker::PhantomData;
 
 use worth_id::{BranchId, CommitId, EntityId, ScopeKey};
 use worth_query_decl::{
-    Counter, EntityRef, FieldRef, FieldType, KeyChange, WorthEntity, WorthOwned, WorthRelation,
+    Counter, Declares, EntityRef, FieldRef, FieldType, KeyChange, WorthEntity, WorthOwned,
+    WorthRelation,
 };
 use worth_relational::{ReadView, Tx};
 
@@ -49,23 +50,11 @@ pub(crate) fn write_in<P, R>(
     let mut log = WriteLog::default();
     let answer = {
         // Visibility is judged at the head the transaction writes onto.
-        let view = core.rel.view_at(branch, actor, parent)?;
+        let view = core.rel.view(branch, actor, Some(parent))?;
         write(&mut Write::new(tx, core, &view, &mut log))?
     };
     rules::check(core, tx, &log)?;
     Ok((answer, log.summary))
-}
-
-/// The outcome of a relational call whose action ran host writes: the
-/// host refusal the action hit, if any, wins over the spine's wrapper.
-pub(crate) fn settle<T>(
-    outcome: Result<T, worth_relational::Error>,
-    refused: Option<Error>,
-) -> Result<T, Error> {
-    match refused {
-        Some(error) => Err(error),
-        None => Ok(outcome?),
-    }
 }
 
 /// One attempt of a batch: typed writes as one principal. Every row the
@@ -160,8 +149,11 @@ impl<'a, P> Write<'a, P> {
     }
 
     /// Inserts `row` as a new entity.
-    pub fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error> {
-        let layout = self.core.lowered.layout(E::NAME)?;
+    pub fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<E>,
+    {
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
         if layout.owner.is_some() {
             return Err(Error::unsupported(
                 E::NAME,
@@ -178,9 +170,12 @@ impl<'a, P> Write<'a, P> {
         &mut self,
         parent: EntityRef<E::Parent>,
         row: E,
-    ) -> Result<EntityRef<E>, Error> {
+    ) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<E>,
+    {
         self.visible(parent.id())?;
-        let layout = self.core.lowered.layout(E::NAME)?;
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let owner = layout
             .owner
             .ok_or(Error::unsupported(E::NAME, "the entity declares no owner"))?;
@@ -204,9 +199,12 @@ impl<'a, P> Write<'a, P> {
     }
 
     /// Replaces every field of row `id` with `row`'s.
-    pub fn put<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error> {
+    pub fn put<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error>
+    where
+        P: Declares<E>,
+    {
         self.visible(id.id())?;
-        let layout = self.core.lowered.layout(E::NAME)?;
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let parent = self.parent_of(layout, id.id())?;
         self.store(layout, id.id(), &row.into_slots()?, parent)
     }
@@ -217,7 +215,10 @@ impl<'a, P> Write<'a, P> {
         id: EntityRef<E>,
         field: FieldRef<E, T>,
         value: T,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error>
+    where
+        P: Declares<E>,
+    {
         self.set_slot::<E>(id.id(), field.index(), Some(value.to_value()?))
     }
 
@@ -226,7 +227,10 @@ impl<'a, P> Write<'a, P> {
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error>
+    where
+        P: Declares<E>,
+    {
         self.set_slot::<E>(id.id(), field.index(), None)
     }
 
@@ -237,7 +241,7 @@ impl<'a, P> Write<'a, P> {
         value: Option<worth_value::Value>,
     ) -> Result<(), Error> {
         self.visible(entity)?;
-        let layout = self.core.lowered.layout(E::NAME)?;
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let mut slots = self.stored_slots(layout, entity)?;
         let Some(slot) = slots.get_mut(field) else {
             return Err(Error::unsupported(
@@ -265,7 +269,7 @@ impl<'a, P> Write<'a, P> {
         field: usize,
     ) -> Result<Option<worth_value::Value>, Error> {
         self.visible(entity)?;
-        let layout = self.core.lowered.layout(E::NAME)?;
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
         Ok(self.stored_slots(layout, entity)?.swap_remove(field))
     }
 
@@ -288,9 +292,12 @@ impl<'a, P> Write<'a, P> {
         id: EntityRef<E>,
         field: FieldRef<E, Counter>,
         delta: i64,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error>
+    where
+        P: Declares<E>,
+    {
         self.visible(id.id())?;
-        let layout = self.core.lowered.layout(E::NAME)?;
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let aspect = layout
             .side_of(field.index())
             .ok_or(Error::Undeclared { name: field.name() })?;
@@ -312,9 +319,12 @@ impl<'a, P> Write<'a, P> {
     }
 
     /// Deletes row `id`, applying every relation's delete rule.
-    pub fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error> {
+    pub fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
+    where
+        P: Declares<E>,
+    {
         self.visible(id.id())?;
-        let layout = self.core.lowered.layout(E::NAME)?;
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let mut change = KeyChange::new(id.id(), self.scope_of(id.id())?);
         if let Some(parent) = self.parent_of(layout, id.id())? {
             change = change.with_parent(parent);
@@ -328,7 +338,10 @@ impl<'a, P> Write<'a, P> {
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error>
+    where
+        P: Declares<R>,
+    {
         self.visible(from.id())?;
         self.visible(to.id())?;
         let relation = self.core.lowered.relation(R::RELATION.name())?;
@@ -339,7 +352,10 @@ impl<'a, P> Write<'a, P> {
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
-    ) -> Result<(), Error> {
+    ) -> Result<(), Error>
+    where
+        P: Declares<R>,
+    {
         self.visible(from.id())?;
         self.visible(to.id())?;
         let relation = self.core.lowered.relation(R::RELATION.name())?;

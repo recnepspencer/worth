@@ -4,7 +4,7 @@
 
 use worth_id::EntityId;
 use worth_relational::{
-    ConflictKind, DurabilityPolicy, EditConflict, EntityLifecycle, Error, HomeLifecycle,
+    no_note, ConflictKind, DurabilityPolicy, EditConflict, EntityLifecycle, Error, HomeLifecycle,
     Resolutions, Tx, Writability, MAIN,
 };
 use worth_value::Value;
@@ -32,7 +32,10 @@ fn in_stage(world: &World, stage: EntityLifecycle) -> EntityId {
 /// there when live), and answers the conflict a merge of the fork meets.
 fn concurrent_edit(stage: EntityLifecycle) -> EditConflict {
     let world = World::new(HomeLifecycle::Open, GRANTED);
-    let fork = world.home.fork(MAIN, DurabilityPolicy::MemoryOnly).unwrap();
+    let fork = world
+        .home
+        .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
+        .unwrap();
     let entity = match stage {
         EntityLifecycle::Absent => return EditConflict::NothingToEdit,
         EntityLifecycle::Live | EntityLifecycle::Deleted => world.item,

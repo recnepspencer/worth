@@ -8,11 +8,11 @@ use worth_authz::{
 };
 use worth_id::{BranchId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    AspectDecl, DeleteRule, DerivedDecl, DerivedOutput, DurabilityPolicy, Home, HomeConfig,
-    IndexDecl, InvariantDecl, MergeOptions, NamingScheme, RelationDecl, Schema, Sharing, Tx,
-    UniqueDecl, MAIN,
+    no_note, AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Home, HomeConfig, IndexDecl,
+    InvariantDecl, MergeOptions, NamingScheme, RelationDecl, Schema, Sharing, Tx, UniqueDecl, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
+use worth_value::{DeleteRule, GraphLaw};
 use worth_value::{ManualClock, Timestamp, Value};
 
 pub(crate) const NODE: TableId = TableId::new(1);
@@ -77,18 +77,24 @@ pub(crate) fn schema_with(
             NODE,
             &[FieldPolicy::Sensitive, open],
         ))
+        .relation(RelationDecl::new(OWNS, NODE, NODE).laws(&[
+            GraphLaw::NoSelfEdge,
+            GraphLaw::Acyclic,
+            GraphLaw::Cardinality {
+                max_out: None,
+                max_in: Some(1),
+            },
+            GraphLaw::Owned,
+        ]))
+        .relation(RelationDecl::new(LINK, NODE, NODE).laws(&[
+            GraphLaw::NoSelfEdge,
+            GraphLaw::Symmetric,
+            GraphLaw::OnDelete(DeleteRule::Detach),
+        ]))
         .relation(
-            RelationDecl::new(OWNS, NODE, NODE)
-                .acyclic()
-                .cardinality(None, Some(1))
-                .owned(),
+            RelationDecl::new(GUARDS, NODE, OTHER)
+                .laws(&[GraphLaw::NoSelfEdge, GraphLaw::OnDelete(DeleteRule::Block)]),
         )
-        .relation(
-            RelationDecl::new(LINK, NODE, NODE)
-                .symmetric()
-                .on_delete(DeleteRule::Detach),
-        )
-        .relation(RelationDecl::new(GUARDS, NODE, OTHER).on_delete(DeleteRule::Block))
         .unique(UniqueDecl::new(LABEL, 0))
         .one_of(&[ROUND, SQUARE])
         .invariant(InvariantDecl::new(
@@ -199,7 +205,9 @@ pub(crate) const ROWS_GRANT: EntityId = EntityId::new(TableId::new(92), 1, 0);
 /// writing the rows of `SCOPE` only.
 pub(crate) fn shared_main_with_fork(home: &Home) -> BranchId {
     let actor = principal(ACTOR);
-    let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     home.act(MAIN, |tx| {
         tx.set_principal(actor, true)?;
         let grants = [

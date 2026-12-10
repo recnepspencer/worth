@@ -53,15 +53,16 @@ pub use effects::{
     DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectPin, EffectRecord,
     EffectState, IdempotencyKey, Inbound, ReconcileOutcome,
 };
-pub use error::{ConflictReason, Error, GraphLaw};
+pub use error::{ConflictReason, Error};
 pub use git::{
     transition, BranchRef, CommitKind, ConflictKind, DurabilityPolicy, ExpectedHeadToken,
     MergeConflict, Movement, Resolutions, Sharing, Side,
 };
 pub use home::{
-    CommitNote, CommitOutcome, DriveReport, Fired, ForkPlan, ForkProtection, Home, HomeConfig,
-    KeyedOutcome, KeyedRun, LiveChange, MemoRequest, MemoTag, MergeOptions, MergePreview,
-    OpenReport, Receipt, RecordWrites, ReplayAs, Reproducibility, Subscription,
+    no_note, CommitNote, CommitOutcome, DriveReport, Fired, ForkPlan, ForkProtection, Home,
+    HomeConfig, KeyedOutcome, KeyedRun, LiveChange, MemoRequest, MemoTag, MergeOptions,
+    MergePreview, OpenReport, Receipt, RecordEdit, ReplayAs, Reproducibility, SessionHold,
+    Subscription,
 };
 pub use indexes::Arena;
 pub use lifecycle::{
@@ -76,11 +77,10 @@ pub use naming::{
     PersistentName, RelationEdge, RelationName, ResolvedName, SplitPosture,
 };
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
-pub use rows::RESERVED_CLUSTERS;
 pub use schema::{
-    AspectDecl, AspectMerge, ContinuityRule, DeleteRule, DerivedDecl, DerivedOutput, DerivedReads,
-    ExtractInput, Extractor, IndexDecl, InvariantDecl, NamingScheme, Producer, RelationDecl,
-    RowPredicate, Schema, SchemaBuilder, UniqueDecl, Unproduced,
+    AspectDecl, AspectMerge, DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor,
+    IndexDecl, InvariantDecl, NamingScheme, Producer, RelationDecl, Schema, SchemaBuilder,
+    UniqueDecl, Unproduced,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{

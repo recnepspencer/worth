@@ -20,7 +20,7 @@ fn set_rank(home: &Home, branch: BranchId, node: EntityId, rank: i64) {
 }
 
 fn rank(home: &Home, node: EntityId) -> Option<Value> {
-    let fields = home.begin(MAIN).unwrap().get(node, LABEL).unwrap();
+    let fields = home.begin(MAIN, None).unwrap().get(node, LABEL).unwrap();
     fields.map(|fields| fields[1].clone())
 }
 
@@ -49,11 +49,11 @@ fn a_gesture_commit_racing_its_adoption_refuses_the_adoption() {
     let (home, gesture, node, armed) = racing_adoption(|home, gesture, node| {
         set_rank(home, gesture, node, 3);
     });
-    let refused = home.adopt_gesture(gesture);
+    let refused = home.adopt_gesture(gesture, None);
     assert!(!armed.load(Ordering::SeqCst), "the race ran");
     assert_eq!(refused.unwrap_err(), Error::HeadMoved { branch: gesture });
     assert_eq!(rank(&home, node), Some(Value::Int(1)));
-    home.adopt_gesture(gesture).unwrap();
+    home.adopt_gesture(gesture, None).unwrap();
     assert_eq!(
         rank(&home, node),
         Some(Value::Int(3)),
@@ -69,7 +69,7 @@ fn a_gesture_replaced_while_it_is_adopted_is_not_adopted() {
         home.cancel_gesture(gesture).unwrap();
         assert!(opened.set(home.begin_gesture(MAIN).unwrap()).is_ok());
     });
-    let refused = home.adopt_gesture(gesture);
+    let refused = home.adopt_gesture(gesture, None);
     assert!(!armed.load(Ordering::SeqCst), "the race ran");
     assert_eq!(refused.unwrap_err(), Error::HeadMoved { branch: gesture });
     assert_eq!(rank(&home, node), Some(Value::Int(1)));

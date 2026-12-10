@@ -11,7 +11,7 @@ use std::{fs, hint};
 use cad_graph_court::{allocations_during, clock, config, reader, Allocated, READER, SCOPE};
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_relational::{AspectDecl, DurabilityPolicy, Home, Schema, MAIN};
+use worth_relational::{no_note, AspectDecl, DurabilityPolicy, Home, Schema, MAIN};
 use worth_store::FsMedia;
 use worth_value::{Clock, SystemClock, Value};
 
@@ -75,7 +75,7 @@ fn cold_home(name: &str, rows: u64) -> (Home, EntityId) {
 /// One warm-up read, then `READS` reads of the same cell: what one read
 /// allocated and how long it took, on average.
 fn warm_read_cost(home: &Home, cell: EntityId) -> (Allocated, Duration) {
-    let view = home.view(MAIN, READER).unwrap();
+    let view = home.view(MAIN, READER, None).unwrap();
     assert!(view.get(cell, VALUE).unwrap().is_some(), "the warm-up read");
     let monotonic = SystemClock::new();
     let started = monotonic.monotonic();
@@ -130,11 +130,15 @@ fn a_warm_point_read_after_a_cold_reopen_allocates_little_and_holds_flat_at_ten_
 
 /// What a fork of `MAIN` and the fork's first one-row write allocate.
 fn fork_and_write_cost(home: &Home, cell: EntityId) -> Allocated {
-    let warm = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let warm = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     home.act(warm, |tx| tx.put(cell, VALUE, vec![Value::Int(-1)]))
         .unwrap();
     allocations_during(|| {
-        let fork = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+        let fork = home
+            .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+            .unwrap();
         home.act(fork, |tx| tx.put(cell, VALUE, vec![Value::Int(-2)]))
             .unwrap();
     })

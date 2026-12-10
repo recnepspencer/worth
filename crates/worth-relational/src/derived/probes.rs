@@ -32,7 +32,7 @@ impl DerivedReads<'_, '_> {
 
     /// Entities of `cluster` whose spatial `aspect` box meets `query`, in
     /// entity order.
-    pub fn spatial_in(
+    pub fn spatial(
         &mut self,
         cluster: u64,
         aspect: SchemaAspectId,
@@ -45,7 +45,7 @@ impl DerivedReads<'_, '_> {
 
     /// Entities of `cluster` whose interval from field `low` to field
     /// `high` of `aspect` contains `point`, in entity order.
-    pub fn stab_in(
+    pub fn stab(
         &mut self,
         cluster: u64,
         aspect: SchemaAspectId,

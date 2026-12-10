@@ -129,16 +129,27 @@ impl Home {
         pass: &GatePass<Op>,
         decide: impl FnOnce(&DbRoot) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error>,
     ) -> CommitOutcome {
+        self.publish_decided(pass, decide)
+            .unwrap_or_else(CommitOutcome::ProvenNoEffect)
+    }
+
+    /// [`Home::publish`], returning a refusal of `decide` as it was
+    /// raised, in the caller's error type, before anything is written.
+    pub(crate) fn publish_decided<Op: GatedOp, E: From<Error>>(
+        &self,
+        pass: &GatePass<Op>,
+        decide: impl FnOnce(&DbRoot) -> Result<Option<(RootDelta, Option<Snapshot>)>, E>,
+    ) -> Result<CommitOutcome, E> {
         let shared = &self.shared;
         let mut writer = match self.enter_writer(pass) {
             Ok(writer) => writer,
-            Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
+            Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
         let base = writer.root.clone();
         let (delta, sealed) = match decide(&base) {
             Ok(Some(decided)) => decided,
             Ok(None) => {
-                return CommitOutcome::Committed(Receipt {
+                return Ok(CommitOutcome::Committed(Receipt {
                     commit: None,
                     branch: None,
                     lsn: 0,
@@ -146,9 +157,9 @@ impl Home {
                     derived: DerivedReport::default(),
                     stages: Vec::new(),
                     affected: 0,
-                })
+                }))
             }
-            Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
+            Err(refused) => return Err(refused),
         };
         let lsn = shared.store.last_lsn().get() + 1;
         let at = LogPosition {
@@ -157,27 +168,27 @@ impl Home {
         };
         let applied = match apply(&base, &shared.schema, &delta, at, sealed) {
             Ok(applied) => applied,
-            Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
+            Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused)),
         };
         let bytes = match encode_column(&delta) {
             Ok(bytes) => bytes.into_vec(),
-            Err(refused) => return CommitOutcome::ProvenNoEffect(refused.into()),
+            Err(refused) => return Ok(CommitOutcome::ProvenNoEffect(refused.into())),
         };
         let sync = needs_sync(&base, &delta);
         let appended = match shared.store.commit(&bytes, Durability::MemoryOnly, ()) {
             Ok(appended) if appended.lsn().get() == lsn => appended,
             Ok(_) => {
                 writer.poisoned = true;
-                return CommitOutcome::Indeterminate(Error::Corrupt(
+                return Ok(CommitOutcome::Indeterminate(Error::Corrupt(
                     "the WAL assigned an unexpected position",
-                ));
+                )));
             }
             Err(failed @ StoreError::TooLarge { .. }) => {
-                return CommitOutcome::ProvenNoEffect(failed.into())
+                return Ok(CommitOutcome::ProvenNoEffect(failed.into()))
             }
             Err(failed) => {
                 writer.poisoned = true;
-                return CommitOutcome::Indeterminate(failed.into());
+                return Ok(CommitOutcome::Indeterminate(failed.into()));
             }
         };
         let root = Arc::new(applied.root);
@@ -194,7 +205,7 @@ impl Home {
                 if let Ok(mut writer) = self.writer() {
                     writer.poisoned = true;
                 }
-                return CommitOutcome::Indeterminate(failed.into());
+                return Ok(CommitOutcome::Indeterminate(failed.into()));
             }
             shared.synced.fetch_max(lsn, Ordering::AcqRel);
         }
@@ -206,7 +217,7 @@ impl Home {
         if let (Some(branch), false) = (applied.branch, applied.changes.is_empty()) {
             self.notify_live(branch, &base, &root, &applied.changes);
         }
-        CommitOutcome::Committed(Receipt {
+        Ok(CommitOutcome::Committed(Receipt {
             commit: applied.commit,
             branch: applied.branch,
             lsn,
@@ -214,6 +225,6 @@ impl Home {
             derived: DerivedReport::default(),
             stages: Vec::new(),
             affected: 0,
-        })
+        }))
     }
 }

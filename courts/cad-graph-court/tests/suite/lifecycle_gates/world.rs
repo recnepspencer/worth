@@ -11,7 +11,7 @@ use cad_graph_court::{clock, config, reader, READER, SCOPE};
 use worth_authz::{Ability, AbilityId, BranchProtection, FieldPolicy, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, DurabilityPolicy, EffectClaim, EffectIntent, EffectPayload, Error, Home,
+    no_note, AspectDecl, DurabilityPolicy, EffectClaim, EffectIntent, EffectPayload, Error, Home,
     HomeLifecycle, MergeOptions, ReadView, ScheduleSpec, Schema, Sharing, Tx, MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
@@ -181,10 +181,10 @@ impl World {
             })
             .expect("the world is seeded");
         let feature = home
-            .fork(MAIN, DurabilityPolicy::MemoryOnly)
+            .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
             .expect("forks");
         let spare = home
-            .fork(MAIN, DurabilityPolicy::MemoryOnly)
+            .fork(MAIN, DurabilityPolicy::MemoryOnly, no_note)
             .expect("forks");
         let (_, on_feature) = home
             .act(feature, |tx| write(tx, other, 1))
@@ -217,7 +217,7 @@ impl World {
             .expect("commits");
         world.main_commit = on_main.commit().expect("a commit");
         (world.undone_merge, world.merged_line) = world.merge_and_undo();
-        let workspace = world.home.fork(MAIN, DurabilityPolicy::MemoryOnly);
+        let workspace = world.home.fork(MAIN, DurabilityPolicy::MemoryOnly, no_note);
         let workspace = workspace.expect("forks");
         world.gesture = world
             .home
@@ -242,11 +242,11 @@ impl World {
             period,
             missed: MissedTicks::CollapseToOne,
         };
-        let mut tx = self.home.begin_as(MAIN, definer).expect("begins");
+        let mut tx = self.home.begin(MAIN, Some(definer)).expect("begins");
         tx.define_schedule(ScheduleSpec::new(SCHEDULE, every, ACTION))
             .expect("defines");
         self.home
-            .commit(tx)
+            .commit(tx, None)
             .into_result()
             .expect("the definition commits");
         self.home.fire_due(MAIN).expect("the schedule activates");
@@ -259,9 +259,9 @@ impl World {
     /// merge on `MAIN`; answers the merge and the line.
     fn merge_and_undo(&self) -> (CommitId, BranchId) {
         let options = MergeOptions::default();
-        let merged = self.home.merge_branch(MAIN, self.feature, &options);
+        let merged = self.home.merge_branch(MAIN, self.feature, &options, None);
         let merge = merged.expect("merges").commit().expect("a merge commit");
-        let line = self.home.fork(MAIN, DurabilityPolicy::MemoryOnly);
+        let line = self.home.fork(MAIN, DurabilityPolicy::MemoryOnly, no_note);
         let line = line.expect("forks the merged line");
         self.home.undo(MAIN).expect("undoes the merge");
         (merge, line)
@@ -271,8 +271,8 @@ impl World {
         match state {
             HomeLifecycle::Open => {}
             HomeLifecycle::Closing => {
-                self.session_as = Some(self.home.begin_as(MAIN, self.who).expect("begins"));
-                self.view = Some(self.home.view(MAIN, READER).expect("pins"));
+                self.session_as = Some(self.home.begin(MAIN, Some(self.who)).expect("begins"));
+                self.view = Some(self.home.view(MAIN, READER, None).expect("pins"));
                 assert!(matches!(self.home.close(), Err(Error::HoldersRemain(_))));
             }
             HomeLifecycle::Sealed => {
@@ -307,7 +307,7 @@ impl World {
 
     /// The item's value on `MAIN`.
     pub(super) fn value(&self) -> Option<Vec<Value>> {
-        let mut tx = self.home.begin(MAIN).expect("begins");
+        let mut tx = self.home.begin(MAIN, None).expect("begins");
         tx.get(self.item, VALUE).expect("reads")
     }
 }

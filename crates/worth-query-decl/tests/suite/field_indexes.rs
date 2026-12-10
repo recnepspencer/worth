@@ -190,7 +190,8 @@ fn field_extractors_are_pure_functions_of_the_field_content() {
     assert_ne!(trigrams, ExtractorDecl::of::<Words>());
 }
 
-const FIELDS: EntityDecl = EntityDecl::new("grep.file", 1, RowScope::Branch).fields(File::FIELDS);
+const FIELDS: EntityDecl =
+    EntityDecl::new("grep.file", File::ENTITY.table(), 1, RowScope::Branch).fields(File::FIELDS);
 
 fn refused(entity: EntityDecl, indexes: &'static [IndexDecl]) -> String {
     let entities: &'static [EntityDecl] = Box::leak(Box::new([entity]));

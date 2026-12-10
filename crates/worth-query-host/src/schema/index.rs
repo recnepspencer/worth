@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use worth_authz::FieldPolicy;
-use worth_id::SchemaAspectId;
+use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{ElementKeys, ExtractorDecl, IndexDecl as Declared, IndexKind, RankOrder};
 use worth_relational::{AspectDecl, Extractor, IndexDecl, SchemaBuilder};
 use worth_value::Value;
@@ -44,21 +44,24 @@ pub(crate) enum IndexPlan {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LoweredIndex {
-    pub(crate) entity: &'static str,
+    /// The table of the indexed entity's rows.
+    pub(crate) table: TableId,
     pub(crate) plan: IndexPlan,
 }
 
 pub(super) fn lower_indexes(
     declared: &[Declared],
-    layouts: &mut BTreeMap<&'static str, EntityLayout>,
+    layouts: &mut BTreeMap<TableId, EntityLayout>,
     mut builder: SchemaBuilder,
 ) -> Result<(SchemaBuilder, BTreeMap<&'static str, LoweredIndex>), Error> {
     let mut plans = BTreeMap::new();
     for (position, index) in declared.iter().enumerate() {
-        let layout = layouts.get_mut(index.on()).ok_or(Error::unsupported(
-            index.name(),
-            "indexes over records are not lowered yet; index an entity",
-        ))?;
+        let layout = layouts
+            .get_mut(&TableId::derive(index.on()))
+            .ok_or(Error::unsupported(
+                index.name(),
+                "indexes over records are not lowered yet; index an entity",
+            ))?;
         let (row, table) = (layout.row, layout.table);
         let plan = match index.kind() {
             IndexKind::Ordered { fields } => {
@@ -167,7 +170,7 @@ pub(super) fn lower_indexes(
         plans.insert(
             index.name(),
             LoweredIndex {
-                entity: layout.name,
+                table: layout.table,
                 plan,
             },
         );

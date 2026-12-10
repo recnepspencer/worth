@@ -76,13 +76,13 @@ type Condition = (usize, CompareOp, Value);
 
 pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E>, Error> {
     let core = &pinned.core;
-    let decl = (core.program.queries().iter())
+    let decl = (core.program.parts().queries.iter())
         .find(|query| query.name() == call.decl.name())
         .ok_or(Error::Undeclared {
             name: call.decl.name(),
         })?;
     authorize(pinned, decl.authority())?;
-    let layout = core.lowered.layout(decl.from())?;
+    let layout = core.lowered.query_layout(&core.program, decl)?;
     let conditions: Vec<Condition> = (decl.param_decls().iter().zip(&call.params))
         .filter_map(|(param, value)| {
             value
@@ -187,7 +187,7 @@ fn candidates(
     conditions: &[Condition],
 ) -> Result<(Vec<(DisclosedRow, Slots)>, QueryPlan), Error> {
     let view = &pinned.view;
-    for (name, index) in pinned.core.lowered.indexes_on(layout.name) {
+    for (name, index) in pinned.core.lowered.indexes_on(layout.table) {
         let IndexPlan::Ordered { fields } = index.plan else {
             continue;
         };

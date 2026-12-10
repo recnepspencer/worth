@@ -8,17 +8,47 @@
 use std::sync::Arc;
 
 use worth_id::EntityId;
-use worth_query_decl::{BlobField, EntityRef, FieldRef, FieldType, WorthEntity, WorthRow};
+use worth_query_decl::{
+    BlobField, Declares, EntityRef, FieldRef, FieldType, WorthEntity, WorthRow,
+};
 use worth_store::{BlobId, BlobReader, BlobWriter, LeaseId};
 use worth_value::{BlobRef, Value, WorthBinaryValue};
 
 use super::Session;
-use crate::home::Core;
+use crate::home::{corrupt, Core, HostRecord};
+use crate::lifecycle::FrontDoorOp;
 use crate::read::ReadAccess;
 use crate::Error;
 
 /// Which principal holds each staging lease.
-const CUSTODY: &str = "worth.host.blob-lease";
+/// The principal holding a staging lease.
+struct Custody {
+    lease: u64,
+    holder: EntityId,
+}
+
+impl HostRecord for Custody {
+    const SPACE: &'static str = "worth.host.blob-lease";
+    const INDEXED: bool = false;
+
+    fn key(&self) -> Vec<u8> {
+        self.lease.to_le_bytes().to_vec()
+    }
+
+    fn fields(&self) -> Vec<Value> {
+        vec![Value::Entity(self.holder)]
+    }
+
+    fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
+        match (key.try_into(), fields) {
+            (Ok(lease), [Value::Entity(holder)]) => Ok(Self {
+                lease: u64::from_le_bytes(lease),
+                holder: *holder,
+            }),
+            _ => Err(corrupt("blob custody record")),
+        }
+    }
+}
 
 /// A declared blob field type.
 // v2-guard: law-trait
@@ -59,11 +89,13 @@ impl<'s, P> SessionBlobs<'s, P> {
     /// principal.
     pub fn writer(&self) -> Result<BlobUpload, Error> {
         let core = &self.session.core;
-        core.admit()?;
+        core.admit(FrontDoorOp::Blobs)?;
         let writer = core.rel.stage_blob()?;
-        let custody = vec![Value::Entity(self.session.principal())];
-        let key = writer.lease().get().to_le_bytes();
-        if let Err(refused) = core.put_records(CUSTODY, &[(&key, Some(custody))], false) {
+        let custody = Custody {
+            lease: writer.lease().get(),
+            holder: self.session.principal(),
+        };
+        if let Err(refused) = core.records().edit(|records| records.put(&custody)) {
             writer.abort()?;
             return Err(refused);
         }
@@ -103,7 +135,10 @@ impl<'s, P> SessionBlobs<'s, P> {
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, F>,
-    ) -> Result<Option<BlobReader>, Error> {
+    ) -> Result<Option<BlobReader>, Error>
+    where
+        P: Declares<E>,
+    {
         let row = self.session.read(id)?;
         let Some(value) = row.field(field) else {
             return Ok(None);
@@ -123,16 +158,18 @@ impl<'s, P> SessionBlobs<'s, P> {
 
 /// Refuses unless `principal` holds `lease`.
 fn held(core: &Core, lease: LeaseId, principal: EntityId) -> Result<(), Error> {
-    core.admit()?;
-    let holder = core.record(CUSTODY, &lease.get().to_le_bytes())?;
-    match holder.as_deref() {
-        Some([Value::Entity(holder)]) if *holder == principal => Ok(()),
-        _ => Err(worth_store::Error::LeaseMissing { lease: lease.get() }.into()),
+    core.admit(FrontDoorOp::Blobs)?;
+    let custody = core.records().get::<Custody>(&lease.get().to_le_bytes())?;
+    match custody {
+        Some(custody) if custody.holder == principal => Ok(()),
+        Some(_) | None => Err(worth_store::Error::LeaseMissing { lease: lease.get() }.into()),
     }
 }
 
 fn release(core: &Core, lease: LeaseId) -> Result<(), Error> {
-    core.put_records(CUSTODY, &[(&lease.get().to_le_bytes(), None)], false)
+    let key = lease.get().to_le_bytes();
+    core.records()
+        .edit(|records| records.remove::<Custody>(&key))
 }
 
 impl BlobUpload {

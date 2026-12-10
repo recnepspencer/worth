@@ -16,6 +16,7 @@ pub use access::ReadAccess;
 
 use crate::disclose::Pinned;
 use crate::home::Core;
+use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// One branch commit as one principal observes it. It never moves: commits
@@ -42,8 +43,8 @@ impl<P> PinnedSnapshot<P> {
         branch: BranchId,
         principal: EntityId,
     ) -> Result<Self, Error> {
-        core.admit()?;
-        let view = core.rel.view(branch, principal)?;
+        core.admit(FrontDoorOp::Read)?;
+        let view = core.rel.view(branch, principal, None)?;
         Ok(Self::from_view(core, view, principal))
     }
 
@@ -54,8 +55,8 @@ impl<P> PinnedSnapshot<P> {
         principal: EntityId,
         commit: CommitId,
     ) -> Result<Self, Error> {
-        core.admit()?;
-        let view = core.rel.view_at(branch, principal, commit)?;
+        core.admit(FrontDoorOp::Read)?;
+        let view = core.rel.view(branch, principal, Some(commit))?;
         Ok(Self::from_view(core, view, principal))
     }
 

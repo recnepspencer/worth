@@ -99,7 +99,11 @@ fn a_plain_entity_naming_scheme_opens() {
 
 #[test]
 fn an_orbit_relation_refuses_to_open_until_orbits_are_enforced() {
-    assert_eq!(refused::<Orbit>().0, "lower.next");
+    let refusal = open::<Orbit>().expect_err("an orbit relation must refuse to open");
+    assert!(
+        matches!(&refusal, Error::Relational(inner) if matches!(&**inner, worth_relational::Error::Schema(why) if why.contains("orbit"))),
+        "the relational schema refuses the unenforced orbit law, got {refusal:?}"
+    );
 }
 
 #[test]

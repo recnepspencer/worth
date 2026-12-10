@@ -53,7 +53,9 @@ impl HomeLifecycle {
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct HolderCensus {
-    /// Transactions begun and not yet committed or dropped.
+    /// Transactions begun and not yet committed or dropped, and front-door
+    /// sessions ([`Home::hold_session`](crate::Home::hold_session)) not yet
+    /// dropped.
     pub sessions: u64,
     /// Read views not yet dropped.
     pub pinned_snapshots: u64,

@@ -9,11 +9,11 @@ use std::time::Duration;
 
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_id::{EntityId, HomeId, ScopeKey, TableId};
-use worth_relational::{Error, Home, HomeConfig, MAIN};
+use worth_relational::{no_note, Error, Home, HomeConfig, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Clock, ManualClock, MonotonicInstant, Timestamp, Value};
 
-use super::fixture::{admit, home, label, labelled, principal, schema, text, LABEL, NODE, SCOPE};
+use super::fixture::{admit, home, labelled, principal, schema, text, LABEL, NODE, SCOPE};
 
 fn woken(subscription: &worth_relational::Subscription) -> Arc<AtomicUsize> {
     let count = Arc::new(AtomicUsize::new(0));
@@ -120,20 +120,6 @@ fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
 }
 
 #[test]
-fn an_idempotent_action_runs_once_per_key() {
-    let home = home();
-    let runs = AtomicUsize::new(0);
-    for _ in 0..2 {
-        home.act_once(MAIN, [4; 32], |tx| {
-            runs.fetch_add(1, Ordering::SeqCst);
-            Ok(label(tx, "once", 1))
-        })
-        .unwrap();
-    }
-    assert_eq!(runs.load(Ordering::SeqCst), 1);
-}
-
-#[test]
 fn a_global_record_cannot_be_deleted_while_a_branch_references_it() {
     let home = home();
     let record = EntityId::new(TableId::new(70), 1, 0);
@@ -144,7 +130,11 @@ fn a_global_record_cannot_be_deleted_while_a_branch_references_it() {
     .unwrap();
     let holder = labelled(&home, "holder", 1);
     let fork = home
-        .fork(MAIN, worth_relational::DurabilityPolicy::PowerLossDurable)
+        .fork(
+            MAIN,
+            worth_relational::DurabilityPolicy::PowerLossDurable,
+            no_note,
+        )
         .unwrap();
     home.act(fork, |tx| tx.reference_record(holder, record))
         .unwrap();
@@ -168,19 +158,23 @@ fn deleting_a_record_conflicts_with_a_racing_repeat_reference() {
         .unwrap();
     let holder = labelled(&home, "holder", 1);
     let fork = home
-        .fork(MAIN, worth_relational::DurabilityPolicy::PowerLossDurable)
+        .fork(
+            MAIN,
+            worth_relational::DurabilityPolicy::PowerLossDurable,
+            no_note,
+        )
         .unwrap();
     home.act(fork, |tx| tx.reference_record(holder, record))
         .unwrap();
     home.act(fork, |tx| tx.unreference_record(holder, record))
         .unwrap();
-    let mut deletion = home.begin(MAIN).unwrap();
+    let mut deletion = home.begin(MAIN, None).unwrap();
     deletion.delete_record(record).unwrap();
     home.act(fork, |tx| tx.reference_record(holder, record))
         .unwrap();
     assert!(
         matches!(
-            home.commit(deletion),
+            home.commit(deletion, None),
             worth_relational::CommitOutcome::ProvenNoEffect(Error::Conflict(_))
         ),
         "the deletion read no reference; one was taken since"

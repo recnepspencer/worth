@@ -17,8 +17,8 @@ use worth_value::PersistentNameId;
 use super::name::{EntityName, Grammar, NameHolder, NameKind, NameSpec, OfEntity, OfGroup};
 use super::ops::{Birth, Naming};
 use super::record::{LineageOp, Record};
-use crate::schema::ContinuityRule;
 use crate::Error;
+use worth_value::ContinuityRule;
 
 /// One successor of a regrouping: the role its producer tags it with, and
 /// its member entity names.

@@ -67,7 +67,7 @@ pub(crate) fn search<E>(
             "only a BM25 index answers a ranked search",
         ));
     };
-    let layout = pinned.core.lowered.layout(lowered.entity)?;
+    let layout = pinned.core.lowered.layout(lowered.table)?;
     let terms: Vec<String> = terms.iter().map(|term| term.to_lowercase()).collect();
     let terms: Vec<&str> = terms.iter().map(String::as_str).collect();
     let mut hits = Vec::new();
@@ -109,7 +109,7 @@ pub(crate) fn probe<E>(
     probe: &Probe,
 ) -> Result<Vec<DisclosedEntity<E>>, Error> {
     let lowered = pinned.core.lowered.index(index)?;
-    let layout = pinned.core.lowered.layout(lowered.entity)?;
+    let layout = pinned.core.lowered.layout(lowered.table)?;
     let view = &pinned.view;
     let ids = match (lowered.plan, probe) {
         (IndexPlan::Postings { aspect }, Probe::Exact(key)) => view.probe_exact(aspect, key)?,

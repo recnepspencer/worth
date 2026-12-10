@@ -6,7 +6,7 @@
 //! every page is disclosed afresh, so a revocation between pages applies
 //! to the next page.
 
-use worth_id::EntityId;
+use worth_id::{derive, Derivation, Domain, EntityId};
 use worth_value::{decode_column, encode_column, Value};
 
 use super::order::{KeySlot, Position};
@@ -36,13 +36,30 @@ pub(crate) struct Binding(pub(crate) [u8; 32]);
 
 impl Binding {
     pub(crate) fn new(parts: &[&[u8]]) -> Self {
-        let mut hash = blake3::Hasher::new_derive_key("worth.host.cursor.binding.v1");
-        for part in parts {
-            hash.update(&worth_id::usize_to_u64(part.len()).to_le_bytes());
-            hash.update(part);
-        }
-        Self(*hash.finalize().as_bytes())
+        let binding = Derivation::new(Domain::Cursor).framed(b"binding");
+        Self(
+            parts
+                .iter()
+                .fold(binding, |hash, part| hash.framed(part))
+                .finish(),
+        )
     }
+}
+
+/// The authentication tag of `payload` under the home's cursor `key`.
+/// Every field is length-framed, the payload last, so no extension of a
+/// tagged payload parses as another framed message: the tag cannot be
+/// extended without the key.
+fn tag(key: &[u8; 32], payload: &[u8]) -> [u8; 32] {
+    derive(Domain::Cursor, &[b"tag", key, payload])
+}
+
+/// Compares two tags in time independent of where they differ.
+fn same_tag(left: &[u8; 32], right: &[u8; 32]) -> bool {
+    left.iter()
+        .zip(right)
+        .fold(0u8, |differs, (a, b)| differs | (a ^ b))
+        == 0
 }
 
 pub(crate) fn issue(
@@ -67,8 +84,8 @@ pub(crate) fn issue(
         }
     }
     bytes.extend_from_slice(&position.1.to_le_bytes());
-    let tag = blake3::keyed_hash(key, &bytes);
-    bytes.extend_from_slice(tag.as_bytes());
+    let tag = tag(key, &bytes);
+    bytes.extend_from_slice(&tag);
     Ok(Cursor(bytes.into()))
 }
 
@@ -88,7 +105,7 @@ pub(crate) fn verify(
     let Some((&VERSION, body)) = payload.split_first() else {
         return Err(refuse(CursorRefusal::Malformed));
     };
-    if blake3::keyed_hash(key, payload) != blake3::Hash::from(*tag) {
+    if !same_tag(&self::tag(key, payload), tag) {
         return Err(refuse(CursorRefusal::Forged));
     }
     let Some((bound, rest)) = body.split_first_chunk::<32>() else {

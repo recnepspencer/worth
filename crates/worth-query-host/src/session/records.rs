@@ -10,12 +10,13 @@
 use std::sync::atomic::Ordering;
 
 use worth_authz::{Ability, DisclosedField, FieldPolicy};
-use worth_id::EntityId;
-use worth_query_decl::{EntityRef, RowScope, WorthEntity, WorthRecord};
+use worth_id::{Derivation, Domain, EntityId};
+use worth_query_decl::{Declares, EntityRef, RowScope, WorthEntity, WorthRecord};
 use worth_value::Value;
 
 use super::Session;
 use crate::disclose::{DisclosedEntity, Slots};
+use crate::lifecycle::FrontDoorOp;
 use crate::schema::{digest_u64, HomeLayout};
 use crate::Error;
 
@@ -27,7 +28,10 @@ impl<P> Session<P> {
     /// Writes keyed record `record`, replacing the one under its key: a
     /// home record in its own durable home transaction, a volatile one by
     /// observing it.
-    pub fn put_record<R: WorthRecord>(&self, record: R) -> Result<(), Error> {
+    pub fn put_record<R: WorthRecord>(&self, record: R) -> Result<(), Error>
+    where
+        P: Declares<R>,
+    {
         let home = self.core.lowered.home(R::NAME)?;
         let slots = record.into_slots()?;
         let key = home.key_of(&slots)?;
@@ -37,23 +41,28 @@ impl<P> Session<P> {
 
     /// Deletes the keyed record of `R` under `key`, one value per key
     /// field in key order.
-    pub fn delete_record<R: WorthRecord>(&self, key: &[Value]) -> Result<(), Error> {
+    pub fn delete_record<R: WorthRecord>(&self, key: &[Value]) -> Result<(), Error>
+    where
+        P: Declares<R>,
+    {
         let home = self.core.lowered.home(R::NAME)?;
         self.admit_home(home, key, Ability::Write)?;
         self.store_record(home, &home.key_bytes(key)?, None)
     }
 
     /// The keyed record of `R` under `key`, as the session observes it.
-    pub fn record<R: WorthRecord>(
-        &self,
-        key: &[Value],
-    ) -> Result<Option<DisclosedEntity<R>>, Error> {
+    pub fn record<R: WorthRecord>(&self, key: &[Value]) -> Result<Option<DisclosedEntity<R>>, Error>
+    where
+        P: Declares<R>,
+    {
         let home = self.core.lowered.home(R::NAME)?;
         let bytes = home.key_bytes(key)?;
         self.admit_home(home, key, Ability::Read)?;
         let row = match home.scope {
-            RowScope::Volatile => self.core.observed_record(&space(home), &bytes)?,
-            RowScope::Branch | RowScope::Home => self.core.record(&space(home), &bytes)?,
+            RowScope::Volatile => self.core.records().observed(&space(home), &bytes)?,
+            RowScope::Branch | RowScope::Home => {
+                self.core.records().fields(&space(home), &bytes)?
+            }
         };
         let Some(row) = row else { return Ok(None) };
         let slots = self.disclose_home(home, &row)?;
@@ -64,12 +73,15 @@ impl<P> Session<P> {
     }
 
     /// Observes `row` as a new volatile entity.
-    pub fn observe<E: WorthEntity>(&self, row: E) -> Result<EntityRef<E>, Error> {
+    pub fn observe<E: WorthEntity>(&self, row: E) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<E>,
+    {
         let minted = self.core.volatile.fetch_add(1, Ordering::SeqCst);
-        let digest = (blake3::Hasher::new_derive_key("worth.host.volatile-entity.v1"))
-            .update(&minted.to_le_bytes())
-            .update(&self.core.now()?.unix_micros().to_le_bytes())
-            .finalize();
+        let digest = Derivation::new(Domain::VolatileEntity)
+            .u64(minted)
+            .fixed(&self.core.now()?.unix_micros().to_le_bytes())
+            .finish();
         let slot = digest_u64(&digest);
         let id = EntityRef::new(EntityId::new(E::ENTITY.table(), slot >> 1, 0))?;
         self.observe_at(id, Some(row))?;
@@ -77,11 +89,10 @@ impl<P> Session<P> {
     }
 
     /// Replaces volatile entity `id` with `row`, or clears it with `None`.
-    pub fn observe_at<E: WorthEntity>(
-        &self,
-        id: EntityRef<E>,
-        row: Option<E>,
-    ) -> Result<(), Error> {
+    pub fn observe_at<E: WorthEntity>(&self, id: EntityRef<E>, row: Option<E>) -> Result<(), Error>
+    where
+        P: Declares<E>,
+    {
         let home = self.core.lowered.home(E::NAME)?;
         if home.scope != RowScope::Volatile {
             return Err(Error::unsupported(
@@ -99,14 +110,17 @@ impl<P> Session<P> {
 
     /// Home or volatile entity `id` as the session observes it;
     /// [`Error::NotFound`] when it does not exist.
-    pub fn home_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error> {
+    pub fn home_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error>
+    where
+        P: Declares<E>,
+    {
         let home = self.core.lowered.home(E::NAME)?;
         self.admit_home(home, &[], Ability::Read)?;
         let row = match home.scope {
             RowScope::Volatile => {
                 (self.core.rel).observed(id.id(), worth_id::SchemaAspectId::new(1))?
             }
-            RowScope::Branch | RowScope::Home => self.core.home_row(id.id())?,
+            RowScope::Branch | RowScope::Home => self.core.records().home_row(id.id())?,
         };
         let row = row.ok_or(Error::NotFound(id.id()))?;
         Ok(DisclosedEntity::new(
@@ -123,14 +137,14 @@ impl<P> Session<P> {
         key: &[Value],
         ability: Ability,
     ) -> Result<(), Error> {
-        self.core.admit()?;
+        self.core.admit(FrontDoorOp::HomeRows)?;
         let branch = self.branch()?;
         let durable = home.scope == RowScope::Home && ability == Ability::Write;
         if durable && self.core.speculative(branch)? {
             return Err(Error::SpeculativeEffect { action: home.name });
         }
         self.core.require(branch, self.principal(), ability)?;
-        let view = self.core.rel.view(branch, self.principal())?;
+        let view = self.core.rel.view(branch, self.principal(), None)?;
         for entity in key.iter().filter_map(|value| match value {
             Value::Entity(entity) => Some(*entity),
             Value::Bool(_)
@@ -162,15 +176,15 @@ impl<P> Session<P> {
         fields: Option<Vec<Value>>,
     ) -> Result<(), Error> {
         match home.scope {
-            RowScope::Volatile => self.core.observe_record(&space(home), key, fields),
+            RowScope::Volatile => self.core.records().observe(&space(home), key, fields),
             RowScope::Branch | RowScope::Home => {
-                self.core.put_records(&space(home), &[(key, fields)], false)
+                (self.core.records()).edit(|records| records.put_fields(&space(home), key, fields))
             }
         }
     }
 
     fn disclose_home(&self, home: &HomeLayout, row: &[Value]) -> Result<Slots, Error> {
-        let view = self.core.rel.view(self.branch()?, self.principal())?;
+        let view = self.core.rel.view(self.branch()?, self.principal(), None)?;
         let sensitive = view.allows_on_branch(Ability::ReadSensitive)?;
         Ok((home.fields.iter().zip(home.decode(row)))
             .map(|(field, slot)| match field.shape().policy() {

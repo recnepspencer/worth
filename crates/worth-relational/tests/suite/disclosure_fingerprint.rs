@@ -5,7 +5,7 @@
 
 use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, Rights};
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_relational::{DisclosureFingerprint, DurabilityPolicy, Home, Sharing, MAIN};
+use worth_relational::{no_note, DisclosureFingerprint, DurabilityPolicy, Home, Sharing, MAIN};
 use worth_value::Value;
 
 use super::fixture::{home, principal, text, SCOPE};
@@ -20,10 +20,12 @@ fn the_disclosure_fingerprint_moves_with_authority_rows_and_no_other_home_row() 
     // Every change lands on MAIN or the home, never on `quiet`, so the
     // head a view of `quiet` selects stays put and only home rows remain
     // to move its fingerprint.
-    let quiet = home.fork(MAIN, DurabilityPolicy::PowerLossDurable).unwrap();
+    let quiet = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
     let viewer = principal(1);
     let fingerprint = |home: &Home| -> DisclosureFingerprint {
-        home.view(quiet, viewer)
+        home.view(quiet, viewer, None)
             .unwrap()
             .disclosure_fingerprint()
             .unwrap()

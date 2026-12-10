@@ -13,14 +13,18 @@ use super::fixture::{config, editor_home, part, principal, ram_home, Part, EDITO
 fn close_refuses_with_a_census_until_every_holder_drops() {
     let (home, session) = editor_home();
     let snapshot = session.pin().unwrap();
-    let Err(Error::HoldersRemain(census)) = home.close() else {
-        panic!("holders remain")
+    let refusal = home.close().expect_err("holders remain");
+    let Error::Relational(spine) = &refusal else {
+        panic!("the spine refuses the close, got {refusal:?}")
+    };
+    let worth_relational::Error::HoldersRemain(census) = &**spine else {
+        panic!("holders remain, got {spine:?}")
     };
     assert_eq!((census.sessions, census.pinned_snapshots), (1, 1));
-    assert!(matches!(
-        home.session(session.principal()),
-        Err(Error::HomeClosed)
-    ));
+    // One code for the refusal, whichever layer reports it.
+    assert_eq!(refusal.spec().code, "REL_HOLDERS_REMAIN");
+    let late = home.session(session.principal()).map(|_| ());
+    assert_eq!(late.unwrap_err().spec().code, "REL_HOME_CLOSED");
     drop(snapshot);
     drop(session);
     home.close().unwrap();

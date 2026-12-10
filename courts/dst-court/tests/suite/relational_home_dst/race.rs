@@ -65,17 +65,17 @@ pub(super) fn race(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
     // commit leaves nothing to settle, and refusing is the documented answer.
     let derived = !dependents(&mine).is_empty() || !dependents(&theirs).is_empty();
     trace.op(step, format_args!("race on {branch:?} overlap={overlap} derived={derived} mine={mine:?} theirs={theirs:?}"));
-    let mut tx = must(sim.home().begin(branch), "begin")?;
+    let mut tx = must(sim.home().begin(branch, None), "begin")?;
     for act in &mine {
         must(apply(&mut tx, act), "racing edit")?;
     }
     let mut after = sim.model.clone();
     after.advance(branch, UNSEEN, landed_rows.clone(), Vec::new(), None, None);
-    let mut other = must(sim.home().begin(branch), "begin")?;
+    let mut other = must(sim.home().begin(branch, None), "begin")?;
     for act in &theirs {
         must(apply(&mut other, act), "concurrent edit")?;
     }
-    let receipt = landed(sim.home().commit(other), &after)?
+    let receipt = landed(sim.home().commit(other, None), &after)?
         .unwrap_or_else(|error| panic!("concurrent edit refused: {error:?}"));
     sim.model.land(
         branch,
@@ -94,7 +94,7 @@ pub(super) fn race(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
     mine.iter().for_each(|act| apply_model(&mut rebased, act));
     let mut after = sim.model.clone();
     after.advance(branch, UNSEEN, rebased.clone(), Vec::new(), None, None);
-    match landed(sim.home().commit(tx), &after)? {
+    match landed(sim.home().commit(tx, None), &after)? {
         Ok(receipt) if idle => {
             assert_eq!(
                 commit_of(&receipt),

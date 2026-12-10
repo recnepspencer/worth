@@ -1,71 +1,14 @@
 //! Relations: typed edges between entities and the graph laws they obey.
 
 use worth_authz::{RebacPolicy, RelationKind, Rights};
-use worth_value::SchemaDescriptor;
+use worth_value::{GraphLaw, SchemaDescriptor};
 
 use super::entity::WorthEntity;
-use crate::names::table_of;
 use crate::row::{lower, FieldDecl, WorthRow};
 use crate::Error;
 
-/// What deleting an endpoint does to its edges.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum DeleteRule {
-    /// Refuse the delete while edges remain.
-    Block,
-    /// Delete the edges with the endpoint.
-    Cascade,
-}
-
-/// One of the ten native graph integrity laws a relation may declare.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum GraphLaw {
-    /// At most this many outgoing / incoming edges per endpoint.
-    Cardinality {
-        max_out: Option<u32>,
-        max_in: Option<u32>,
-    },
-    /// No directed cycle.
-    Acyclic,
-    /// No edge from a row to itself.
-    NoSelfEdge,
-    /// At most one edge per `(from, to)`, phantom-guarded under MVCC.
-    UniqueEdge,
-    /// The delete rule for endpoints (`Block` when undeclared).
-    OnDelete(DeleteRule),
-    /// Endpoints may live in different row scopes (a branch row pointing at
-    /// a home record); without it both endpoints share a scope.
-    CrossContext,
-    /// Every edge `a -> b` has its mirror `b -> a`.
-    Symmetric,
-    /// Every row has exactly one outgoing and one incoming edge, so the
-    /// relation partitions rows into closed orbits.
-    Orbit,
-    /// Both endpoints share one disclosure scope.
-    SamePartition,
-    /// Every target keeps at least this many incoming edges.
-    MinReachability(u32),
-}
-
 const fn declares(seen: u16, law: GraphLaw) -> bool {
     seen & (1 << law.ordinal()) != 0
-}
-
-impl GraphLaw {
-    const fn ordinal(self) -> u8 {
-        match self {
-            Self::Cardinality { .. } => 0,
-            Self::Acyclic => 1,
-            Self::NoSelfEdge => 2,
-            Self::UniqueEdge => 3,
-            Self::OnDelete(_) => 4,
-            Self::CrossContext => 5,
-            Self::Symmetric => 6,
-            Self::Orbit => 7,
-            Self::SamePartition => 8,
-            Self::MinReachability(_) => 9,
-        }
-    }
 }
 
 /// The declaration of one relation.
@@ -189,8 +132,8 @@ impl RelationDecl {
 
     /// The relationship kind authorization records edges of this relation
     /// under, derived from the persisted name.
-    pub const fn kind(&self) -> RelationKind {
-        RelationKind::new(table_of(self.name).get())
+    pub fn kind(&self) -> RelationKind {
+        RelationKind::new(worth_id::TableId::derive(self.name).get())
     }
 
     /// The abilities a conflict-of-interest rule withholds; empty when none.
@@ -215,25 +158,6 @@ impl RelationDecl {
     /// Whether exactly `law`, payload included, is declared.
     pub fn has(&self, law: GraphLaw) -> bool {
         self.laws.contains(&law)
-    }
-
-    /// The declared delete rule, `Block` when none is declared.
-    pub fn on_delete(&self) -> DeleteRule {
-        self.laws
-            .iter()
-            .find_map(|law| match law {
-                GraphLaw::OnDelete(rule) => Some(*rule),
-                GraphLaw::Cardinality { .. }
-                | GraphLaw::Acyclic
-                | GraphLaw::NoSelfEdge
-                | GraphLaw::UniqueEdge
-                | GraphLaw::CrossContext
-                | GraphLaw::Symmetric
-                | GraphLaw::Orbit
-                | GraphLaw::SamePartition
-                | GraphLaw::MinReachability(_) => None,
-            })
-            .unwrap_or(DeleteRule::Block)
     }
 
     /// The schema of the edge payload.

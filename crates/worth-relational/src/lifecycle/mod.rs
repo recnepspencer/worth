@@ -26,7 +26,7 @@ pub(crate) use pass::{
     admit, ActAsPrincipalOp, ActOp, AdoptGestureOp, BeginGestureOp, CancelGestureOp, CheckpointOp,
     CherryPickOp, ClaimEffectOp, CloseOp, CommitExpectedOp, CompleteEffectOp, DeleteBranchOp,
     DriveEffectsOp, EnvironmentForkOp, FireScheduleOp, ForkHistoryLineOp, ForkOp, GatePass,
-    GatedOp, KeyedRunOp, MemoPutOp, MemoizeOp, MergeBranchOp, OpenOp, PinSnapshotOp,
+    GatedOp, HoldSessionOp, KeyedRunOp, MemoPutOp, MemoizeOp, MergeBranchOp, OpenOp, PinSnapshotOp,
     PreviewMergeOp, ProgramTransitionOp, ReapplyMergeOp, ReconcileEffectOp, RedoOp,
     RetireKeyedRunsOp, RevertCommitOp, SetSharingOp, SettleEffectOp, StageBlobOp, SubscribeOp,
     TagFrontierOp, UndoOp, WriteRecordsOp,

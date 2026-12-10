@@ -63,7 +63,7 @@ fn reopen_reads(directory: &Path) -> (Home, OpenReport, MediaCounterSnapshot) {
 }
 
 fn tag_of(home: &Home, face: EntityId) -> Result<Option<i64>, Error> {
-    let row = home.view(MAIN, READER)?.get(face, TAG)?;
+    let row = home.view(MAIN, READER, None)?.get(face, TAG)?;
     Ok(row.and_then(|row| match row.fields()[0].value() {
         Some(Value::Int(tag)) => Some(*tag),
         _ => None,
@@ -195,7 +195,7 @@ fn a_damaged_tree_page_refuses_the_read_that_reaches_it_with_a_typed_integrity_e
     let refused = tag_of(&home, faces[0]).expect_err("the read refuses");
     assert!(is_corrupt(&refused), "{refused:?}");
     let scan = home
-        .view(MAIN, READER)
+        .view(MAIN, READER, None)
         .and_then(|view| view.select(&Select::new(TAG)))
         .expect_err("a scan refuses too");
     assert!(is_corrupt(&scan), "{scan:?}");
