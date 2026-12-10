@@ -99,12 +99,19 @@ pub(crate) struct Recovered {
     pub(crate) recovery: Recovery,
 }
 
-/// Locks the media and runs recovery.
-pub(crate) fn recover(media: &dyn Media, home: HomeId) -> Result<Recovered, Error> {
+/// Locks the media and runs recovery. With a `floor`, the media must be
+/// empty, and the store it starts resumes strictly above the floor.
+pub(crate) fn recover(
+    media: &dyn Media,
+    home: HomeId,
+    floor: Option<Stamp>,
+) -> Result<Recovered, Error> {
     media.lock()?;
-    let previous = match media.stat(MANIFEST_NAME)? {
-        Some(_) => Manifest::decode(&read_all(media, MANIFEST_NAME)?)?,
-        None => Manifest::fresh(home),
+    let previous = match (media.stat(MANIFEST_NAME)?, floor) {
+        (Some(_), None) => Manifest::decode(&read_all(media, MANIFEST_NAME)?)?,
+        (Some(_), Some(_)) => return Err(Error::SeedOverHistory),
+        (None, None) => Manifest::fresh(home),
+        (None, Some(floor)) => Manifest::above(home, floor),
     };
     if previous.home != home {
         return Err(Error::ForeignHome {

@@ -237,19 +237,18 @@ pub(crate) fn load(
 }
 
 /// Seeds a fresh store on `media` with `root` as its checkpoint, its
-/// authority clock at `clock`: `root` is flushed into its own store and
-/// every page it reaches is copied across.
+/// authority clock at `clock` and its log resuming strictly above `floor`
+/// (at or above every stamp and LSN `root` holds): `root` is flushed into
+/// its own store and every page it reaches is copied across.
 /// The caller keeps `root`'s home from checkpointing (see
 /// [`Home::with_pages_kept`]), so no page is reclaimed while it is copied.
 pub(crate) fn seed(
     media: Arc<dyn worth_store::Media>,
     config: &super::HomeConfig,
     (root, clock): (&DbRoot, i64),
+    floor: worth_id::Stamp,
 ) -> Result<(), Error> {
-    let (store, recovery) = Store::open_shared(media, config.store())?;
-    if !recovery.records().is_empty() || !recovery.roots().is_empty() {
-        return Err(Error::Schema("an environment fork needs empty media"));
-    }
+    let (store, _) = Store::open_above(media, config.store(), floor)?;
     let (body, links) = flush(root, clock)?;
     let mut copied = BTreeMap::new();
     let links = links

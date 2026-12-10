@@ -157,7 +157,6 @@ fn isolate(seed: u64, trace: &mut Trace) {
 /// never takes the id of the parent's uncertain effect it inherited, so
 /// the fork still holds that effect as uncertain and never sends it.
 #[test]
-#[ignore = "production defect: an environment fork numbers new effects from its own log, reusing an inherited effect's id and overwriting that record"]
 fn an_effect_enqueued_on_a_fork_never_replaces_an_inherited_one() {
     let production = Home::open(RamMedia::new(&RamDisk::new()), schema(), config(PRODUCTION))
         .expect("opens")
@@ -219,8 +218,8 @@ fn a_merge_proposal_sealed_on_a_fork_is_refused_by_production() {
     };
     let merged = production.merge_branch(MAIN, feature, &options, None);
     assert!(
-        merged.is_err(),
-        "production honored a proposal sealed on the fork"
+        matches!(merged, Err(worth_relational::Error::MergePlanChanged)),
+        "production honored a proposal sealed on the fork: {merged:?}"
     );
 }
 
