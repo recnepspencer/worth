@@ -1,0 +1,201 @@
+//! Recovering the blob index from segment index files and tail scans never
+//! indexes an object whose chunks a power loss took, and never brings back
+//! what collection removed: not through the stale index file of a segment
+//! whose entries a later segment superseded, nor through an index file
+//! that covered torn bytes a later power loss took back.
+
+use std::collections::BTreeSet;
+
+use worth_store::{
+    BlobId, BlobStore, Media, MediaOp, RamDisk, RamMedia, ReclaimLimits, Store, StoreConfig,
+    SyncStrength,
+};
+
+use crate::suite::blob_disk::{is_segment, is_segment_index, segment_files};
+use crate::suite::blob_segment_compaction::{small_segments, upload_pair, CHUNK};
+use crate::{config, open_ram, ScriptedMedia, Seed};
+
+const HEADER_FRAME: u64 = 25;
+const CHUNK_FRAME: u64 = 65_577;
+
+/// 128 KiB segments: a header and one chunk frame, then small frames only.
+/// Never compacted, so collection leaves frames where they are.
+fn uncompacted() -> StoreConfig {
+    config(1)
+        .with_blob_segment_bytes(128 << 10)
+        .with_blob_compaction_dead_percent(100)
+}
+
+/// Every listed blob reads back whole, and they are exactly `kept`.
+fn assert_exactly(blobs: &BlobStore, kept: &[(BlobId, &[u8])]) {
+    let listed: BTreeSet<BlobId> = blobs.blob_ids().into_iter().collect();
+    let expected: BTreeSet<BlobId> = kept.iter().map(|(blob, _)| *blob).collect();
+    assert_eq!(listed, expected, "collected blobs stay collected");
+    for (blob, bytes) in kept {
+        assert_eq!(&blobs.read_all(*blob).unwrap(), bytes);
+    }
+}
+
+/// A commit's last chunk lands in one segment and its object frame rolls
+/// to the next. Power fails before the older segment syncs, after another
+/// writer's sync of the newer one: the object frame survives its chunk.
+/// It is not indexed, its lease is not taken for committed, and the
+/// upload resumes from its last flush.
+#[test]
+fn an_object_frame_whose_chunks_a_power_loss_took_is_not_indexed() {
+    // A header and two chunk frames, with 50 bytes to spare: too few for
+    // an object frame.
+    let tight = || config(1).with_blob_segment_bytes(HEADER_FRAME + 2 * CHUNK_FRAME + 50);
+    let disk = RamDisk::new();
+    let bytes = Seed::new(31).bytes(2 * CHUNK);
+    {
+        let media = ScriptedMedia::new(RamMedia::new(&disk)).stopping_at_named(
+            MediaOp::Sync,
+            is_segment,
+            2,
+            None,
+        );
+        let (store, _) = Store::open(media, tight()).unwrap();
+        let mut writer = store.blobs().writer().unwrap();
+        writer.push(&bytes[..CHUNK]).unwrap();
+        writer.flush().unwrap();
+        writer.push(&bytes[CHUNK..]).unwrap();
+        assert!(writer.commit().is_err(), "the media stopped");
+    }
+    let segments = segment_files(&disk);
+    assert_eq!(
+        segments.len(),
+        2,
+        "the object frame rolled to a fresh segment"
+    );
+    // Another writer appending to the newer segment syncs it.
+    RamMedia::new(&disk)
+        .sync(&segments[1], SyncStrength::Full)
+        .unwrap();
+    disk.crash();
+    let (store, _) = open_ram(&disk, tight());
+    let blobs = store.blobs();
+    assert!(blobs.blob_ids().is_empty(), "the object lost its chunk");
+    let [lease] = blobs.staged_leases()[..] else {
+        panic!("the upload is still staged: {:?}", blobs.staged_leases());
+    };
+    let mut writer = blobs.resume(lease).unwrap();
+    assert_eq!(writer.durable_len(), CHUNK as u64);
+    writer.push(&bytes[CHUNK..]).unwrap();
+    let blob = writer.commit().unwrap();
+    assert_exactly(blobs, &[(blob, &bytes)]);
+}
+
+/// A blob put again writes only a fresh object frame, here in a later
+/// segment each time. After a reopen that finds the newest by a tail scan,
+/// collection drops it; the older segment whose index file still named
+/// the blob is rewritten too, so the blob stays collected.
+#[test]
+fn a_blob_put_again_in_a_later_segment_stays_collected_after_reopen() {
+    let disk = RamDisk::new();
+    let small = Seed::new(41).bytes(1000);
+    let content: Vec<Vec<u8>> = (42..45).map(|seed| Seed::new(seed).bytes(CHUNK)).collect();
+    let mut kept = Vec::new();
+    {
+        let (store, _) = open_ram(&disk, uncompacted());
+        let blobs = store.blobs();
+        blobs.put(&small).unwrap();
+        kept.push(blobs.put(&content[0]).unwrap());
+        kept.push(blobs.put(&content[1]).unwrap());
+        blobs.put(&small).unwrap();
+        store.checkpoint(&[], store.last_lsn()).unwrap();
+        kept.push(blobs.put(&content[2]).unwrap());
+        blobs.put(&small).unwrap();
+        assert_eq!(segment_files(&disk).len(), 3, "one segment per large blob");
+    }
+    {
+        let (store, _) = open_ram(&disk, uncompacted());
+        let blobs = store.blobs();
+        blobs
+            .reclaim_within_budget(&kept, ReclaimLimits::UNBOUNDED)
+            .unwrap();
+    }
+    disk.crash();
+    let (store, _) = open_ram(&disk, uncompacted());
+    let kept: Vec<_> = kept
+        .into_iter()
+        .zip(content.iter().map(Vec::as_slice))
+        .collect();
+    assert_exactly(store.blobs(), &kept);
+}
+
+/// A pass that never compacts collects one blob of a pair. Power fails at
+/// the next, compacting pass's first index file, after its copies synced:
+/// on reopen the copies supersede the compacted segment's entries, and
+/// nothing else touches that segment. A last pass collects everything and
+/// power fails before it unlinks a segment: the compacted segment's index
+/// file was rewritten as well, so nothing returns.
+#[test]
+fn entries_a_compaction_copied_stay_collected_after_a_later_crash() {
+    let disk = RamDisk::new();
+    let pair = upload_pair(&open_ram(&disk, small_segments(25)).0, true);
+    open_ram(&disk, small_segments(100))
+        .0
+        .blobs()
+        .reclaim_within_budget(&[pair.live.0], ReclaimLimits::UNBOUNDED)
+        .unwrap();
+    let stops: [(MediaOp, fn(&str) -> bool, &[BlobId]); 2] = [
+        (MediaOp::AtomicReplace, is_segment_index, &[pair.live.0]),
+        (MediaOp::Remove, is_segment, &[]),
+    ];
+    for (op, matches, live) in stops {
+        let media =
+            ScriptedMedia::new(RamMedia::new(&disk)).stopping_at_named(op, matches, 1, None);
+        let (store, _) = Store::open(media, small_segments(25)).unwrap();
+        let pass = store
+            .blobs()
+            .reclaim_within_budget(live, ReclaimLimits::UNBOUNDED);
+        assert!(pass.is_err(), "the media stopped mid-pass");
+        drop(store);
+        disk.crash();
+    }
+    let (store, _) = open_ram(&disk, small_segments(25));
+    assert!(store.blobs().blob_ids().is_empty());
+    assert!(store.blobs().chunk_digests().is_empty());
+}
+
+/// Torn bytes that never synced lie past a sealed segment's last frame,
+/// as a power loss's partial writeback can leave them. Reopening syncs
+/// them before a later index file covers them, so a collection pass that
+/// rewrites that index file survives the next power loss.
+#[test]
+fn torn_bytes_past_a_sealed_segment_never_resurrect_collected_blobs() {
+    let disk = RamDisk::new();
+    let small = Seed::new(51).bytes(1000);
+    let other = Seed::new(53).bytes(CHUNK);
+    let (kept, dead) = {
+        let (store, _) = open_ram(&disk, uncompacted());
+        let blobs = store.blobs();
+        let small_blob = blobs.put(&small).unwrap();
+        let dead = blobs.put(&Seed::new(52).bytes(CHUNK)).unwrap();
+        let other_blob = blobs.put(&other).unwrap();
+        store.checkpoint(&[], store.last_lsn()).unwrap();
+        ([small_blob, other_blob], dead)
+    };
+    let segments = segment_files(&disk);
+    assert_eq!(
+        segments.len(),
+        2,
+        "the dead blob lies in the sealed segment"
+    );
+    RamMedia::new(&disk)
+        .append(&segments[0], &[0xA5; 100])
+        .unwrap();
+    {
+        let (store, _) = open_ram(&disk, uncompacted());
+        let report = store
+            .blobs()
+            .reclaim_within_budget(&kept, ReclaimLimits::UNBOUNDED)
+            .unwrap();
+        assert_eq!(report.objects_removed, 1);
+    }
+    disk.crash();
+    let (store, _) = open_ram(&disk, uncompacted());
+    assert!(!store.blobs().blob_ids().contains(&dead));
+    assert_exactly(store.blobs(), &[(kept[0], &small), (kept[1], &other)]);
+}

@@ -2,17 +2,14 @@
 
 use std::collections::BTreeSet;
 
-use worth_id::usize_to_u64;
-
-use crate::blob::object::ObjectRecord;
-use crate::blob::{
-    fanout_name, parse_hex, span_key, BlobId, BlobStore, ChunkId, CHUNKS_DIR, OBJECTS_DIR,
-};
+use crate::blob::index_file::persist;
+use crate::blob::segment::chunk_payload;
+use crate::blob::store::{BlobsState, SyncPermit};
+use crate::blob::{object::ObjectRecord, span_key, BlobId, BlobStore};
 use crate::kernel::{
     budget_admits, plan_reclaim_intent, ReachSpan, ReclaimBudget, ReclaimCoverage, ReclaimVerdict,
 };
-use crate::media::read_all;
-use crate::{Error, Media};
+use crate::Error;
 
 const OBJECT_SPACE: u64 = 2;
 const CHUNK_SPACE: u64 = 3;
@@ -41,24 +38,14 @@ impl ReclaimLimits {
 pub struct ReclaimReport {
     pub objects_removed: u64,
     pub chunks_removed: u64,
+    /// The record and chunk bytes no longer stored.
     pub bytes_removed: u64,
     /// Admitted garbage left for a later pass because the limits were reached.
     pub more_remaining: bool,
-}
-
-/// Every `name` under a fanout directory, as ids.
-fn fanout_ids(media: &dyn Media, dir: &str) -> Result<Vec<[u8; 32]>, Error> {
-    let mut ids = Vec::new();
-    for bucket in media.list(dir)? {
-        for file in media.list(&format!("{dir}/{bucket}"))? {
-            if let Some(id) = parse_hex(&file)
-                && file.starts_with(&bucket)
-            {
-                ids.push(id);
-            }
-        }
-    }
-    Ok(ids)
+    /// Sealed segments unlinked because nothing in them was live any more.
+    pub segments_removed: u64,
+    /// Mostly dead sealed segments whose live frames were copied forward.
+    pub segments_compacted: u64,
 }
 
 fn span(space: u64, id: &[u8; 32]) -> ReachSpan {
@@ -107,18 +94,21 @@ impl Pass {
 
 impl BlobStore {
     /// Deletes stored blobs outside `live` and chunks no remaining blob or
-    /// staging lease references, within `limits`.
+    /// staging lease references, within `limits`, then reclaims the disk
+    /// they held: a sealed segment left with nothing live is unlinked, and
+    /// the deadest one past the compaction threshold is compacted.
     ///
     /// A blob committed since the last checkpoint is never collected: no
     /// live set the caller computed can cover it yet. A chunk named by an open
-    /// or resumable lease is an obligation and is never collected.
+    /// or resumable lease is an obligation and is never collected. The
+    /// pass's deletions are persisted before it returns.
     pub fn reclaim_within_budget(
         &self,
         live: &[BlobId],
         limits: ReclaimLimits,
     ) -> Result<ReclaimReport, Error> {
-        let media = self.inner.media.as_ref();
-        let state = self.inner.state();
+        let permit = self.inner.sync_gate();
+        let mut state = self.inner.state()?;
         let budget = ReclaimBudget {
             max_artifacts: limits.max_artifacts,
             max_bytes: limits.max_bytes,
@@ -133,32 +123,43 @@ impl BlobStore {
         let live_keys: BTreeSet<u64> = live.iter().map(|blob| span_key(&blob.to_bytes())).collect();
 
         let mut kept_chunks = BTreeSet::new();
-        for id in fanout_ids(media, OBJECTS_DIR)? {
-            let name = fanout_name(OBJECTS_DIR, &id);
-            let bytes = read_all(media, &name)?;
-            let record = ObjectRecord::decode(&name, &bytes)?;
-            let coverage = if state.young.contains(&BlobId::from_bytes(id)) {
+        let objects: Vec<_> = state
+            .index
+            .objects
+            .iter()
+            .map(|(b, e)| (*b, e.at))
+            .collect();
+        for (blob, at) in objects {
+            let id = blob.to_bytes();
+            let coverage = if state.young.contains(&blob) {
                 ReclaimCoverage::Uncovered
             } else {
                 ReclaimCoverage::CanonicalSuccessor
             };
             let reach = meeting(&live_keys, OBJECT_SPACE, &id);
             let verdict = plan_reclaim_intent(&[span(OBJECT_SPACE, &id)], &reach, &[], coverage);
-            let size = usize_to_u64(bytes.len());
-            if verdict == ReclaimVerdict::Admit && pass.admits(size) {
-                media.remove(&name)?;
+            if verdict == ReclaimVerdict::Admit && pass.admits(at.len) {
+                state.index.remove_object(blob);
                 report.objects_removed += 1;
-                report.bytes_removed += size;
+                report.bytes_removed += at.len;
             } else {
+                let record: ObjectRecord = self.object_at(blob, at)?;
                 kept_chunks.extend(record.chunks.iter().map(span_key));
             }
         }
 
         let mut obligations = BTreeSet::new();
         for open in state.leases.values() {
-            obligations.extend(open.record.chunks.iter().chain(&open.pending).map(span_key));
+            let owed = open.record.chunks.iter().chain(&open.pending);
+            obligations.extend(owed.map(span_key));
         }
-        for id in fanout_ids(media, CHUNKS_DIR)? {
+        let chunks: Vec<_> = state
+            .index
+            .chunks
+            .iter()
+            .map(|(id, at)| (*id, *at))
+            .collect();
+        for (id, at) in chunks {
             let reach = meeting(&kept_chunks, CHUNK_SPACE, &id);
             let owed = meeting(&obligations, CHUNK_SPACE, &id);
             let verdict = plan_reclaim_intent(
@@ -167,25 +168,41 @@ impl BlobStore {
                 &owed,
                 ReclaimCoverage::CanonicalSuccessor,
             );
-            if verdict != ReclaimVerdict::Admit {
-                continue;
-            }
-            let name = fanout_name(CHUNKS_DIR, &id);
-            let len = media.stat(&name)?.unwrap_or(0);
-            if pass.admits(len) {
-                media.remove(&name)?;
+            let len = chunk_payload(at);
+            if verdict == ReclaimVerdict::Admit && pass.admits(len) {
+                state.index.remove_chunk(&id);
                 report.chunks_removed += 1;
                 report.bytes_removed += len;
             }
         }
         report.more_remaining = pass.more;
+        self.reclaim_segments(&mut state, &mut report, &permit)?;
         Ok(report)
     }
-}
 
-/// A chunk id, for the scrubber's ordered walk.
-pub(crate) fn chunk_ids(media: &dyn Media) -> Result<Vec<ChunkId>, Error> {
-    let mut ids = fanout_ids(media, CHUNKS_DIR)?;
-    ids.sort();
-    Ok(ids)
+    /// Compacts at most one segment, persists the index, then unlinks
+    /// every sealed segment nothing live remains in.
+    fn reclaim_segments(
+        &self,
+        state: &mut BlobsState,
+        report: &mut ReclaimReport,
+        permit: &SyncPermit<'_>,
+    ) -> Result<(), Error> {
+        let media = self.inner.media.as_ref();
+        if self.compact_one(&mut state.index, permit)? {
+            report.segments_compacted += 1;
+        }
+        persist(&mut state.index, media, permit)?;
+        let empty: Vec<u64> = state
+            .index
+            .sealed()
+            .filter(|(_, segment)| segment.live == 0)
+            .map(|(id, _)| id)
+            .collect();
+        for segment in empty {
+            self.unlink_segment(&mut state.index, segment)?;
+            report.segments_removed += 1;
+        }
+        Ok(())
+    }
 }

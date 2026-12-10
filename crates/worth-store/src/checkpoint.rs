@@ -1,9 +1,10 @@
 //! The one checkpoint.
 //!
-//! A checkpoint seals the WAL (every committed record durable, a fresh
-//! segment open), writes back and syncs every page reachable from the new
-//! roots (and from pinned roots), durably writes the page index, and then
-//! publishes all of it with one `atomic_replace` of the manifest. Only after
+//! A checkpoint first persists the blob index of every segment whose
+//! entries changed (one segment sync and one index file each), then seals
+//! the WAL (every committed record durable, a fresh segment open), writes
+//! back and syncs every page reachable from the new roots (and from pinned
+//! roots), durably writes the page index, and then publishes all of it with one `atomic_replace` of the manifest. Only after
 //! that publication does it delete WAL segments wholly at or below the
 //! cutoff, admit retired page slots for reuse and release young blobs to
 //! garbage collection. A crash before publication leaves the previous
@@ -42,6 +43,7 @@ impl Store {
                 checkpointed: manifest.checkpoint_lsn,
             });
         }
+        self.blobs.persist_index()?;
         self.wal.seal()?;
         let generation = manifest.checkpoint_generation + 1;
         let pages = self.pages.checkpoint(roots, generation)?;

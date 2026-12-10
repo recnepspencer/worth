@@ -1,0 +1,112 @@
+//! Reclaiming segment disk space after collection.
+//!
+//! Collection only drops index entries; the frames stay where they are,
+//! dead. A sealed segment left with nothing live is unlinked. A sealed
+//! segment whose dead bytes pass the configured share is compacted: every
+//! live frame is verified and copied to the active segment, the copies are
+//! synced and indexed, the index is persisted, and only then is the old
+//! segment unlinked. A crash before the index persists leaves the old
+//! segment authoritative (the copies are dead tail frames); a crash after
+//! it leaves an old segment nothing live names, unlinked by the next pass.
+
+use std::cmp::Reverse;
+use std::collections::BTreeSet;
+
+use crate::blob::index::{BlobIndex, ObjectEntry};
+use crate::blob::segment::{chunk_bytes, index_name, object_record, segment_name};
+use crate::blob::store::SyncPermit;
+use crate::blob::{BlobId, BlobStore, ChunkId, LeaseId};
+use crate::Error;
+
+/// A compaction victim's live frames, chunks first, then objects.
+#[derive(Default)]
+struct Live {
+    chunks: Vec<ChunkId>,
+    objects: Vec<(BlobId, LeaseId)>,
+    frames: Vec<Vec<u8>>,
+}
+
+impl BlobStore {
+    /// Compacts the deadest sealed segment past the threshold whose live
+    /// frames all verify, if any. A segment with a frame that no longer
+    /// verifies is left to the scrubber and the readers, and the next
+    /// deadest is tried, so one rotted frame never stalls compaction.
+    pub(crate) fn compact_one(
+        &self,
+        index: &mut BlobIndex,
+        permit: &SyncPermit<'_>,
+    ) -> Result<bool, Error> {
+        let percent = u64::from(self.inner.settings.compact_dead_percent);
+        let mut victims: Vec<(u64, u64)> = index
+            .sealed()
+            .filter(|(_, segment)| segment.live > 0 && segment.dead() * 100 > segment.len * percent)
+            .map(|(id, segment)| (id, segment.dead()))
+            .collect();
+        victims.sort_by_key(|(_, dead)| Reverse(*dead));
+        for (victim, _) in victims {
+            if let Some(live) = self.verified_frames(index, victim)? {
+                self.copy_forward(index, live, permit)?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The segment's live frames, each read and verified; `None` when one
+    /// fails to verify.
+    fn verified_frames(&self, index: &BlobIndex, victim: u64) -> Result<Option<Live>, Error> {
+        let mut live = Live::default();
+        for (id, at) in index.chunks.iter().filter(|(_, at)| at.segment == victim) {
+            let frame = self.frame(*at)?;
+            if chunk_bytes(&frame, id).is_none() {
+                return Ok(None);
+            }
+            live.chunks.push(*id);
+            live.frames.push(frame);
+        }
+        for (blob, entry) in index.objects.iter().filter(|(_, e)| e.at.segment == victim) {
+            let frame = self.frame(entry.at)?;
+            if object_record(&frame, *blob).is_none() {
+                return Ok(None);
+            }
+            live.objects.push((*blob, entry.lease));
+            live.frames.push(frame);
+        }
+        Ok(Some(live))
+    }
+
+    /// Appends the copies, syncs them, then indexes them.
+    fn copy_forward(
+        &self,
+        index: &mut BlobIndex,
+        live: Live,
+        permit: &SyncPermit<'_>,
+    ) -> Result<(), Error> {
+        let media = self.inner.media.as_ref();
+        let placed = index.append(media, &live.frames)?;
+        let touched: BTreeSet<u64> = placed.iter().map(|at| at.segment).collect();
+        for segment in touched {
+            index.sync(media, segment, permit)?;
+        }
+        let (chunk_places, object_places) = placed.split_at(live.chunks.len());
+        for (id, at) in live.chunks.iter().zip(chunk_places) {
+            index.insert_chunk(*id, *at);
+        }
+        for ((blob, lease), at) in live.objects.iter().zip(object_places) {
+            let moved = ObjectEntry {
+                at: *at,
+                lease: *lease,
+            };
+            index.insert_object(*blob, moved);
+        }
+        Ok(())
+    }
+
+    /// Unlinks a sealed segment nothing live remains in, then its index.
+    pub(crate) fn unlink_segment(&self, index: &mut BlobIndex, segment: u64) -> Result<(), Error> {
+        let media = self.inner.media.as_ref();
+        media.remove(&segment_name(segment))?;
+        index.segments.remove(&segment);
+        media.remove(&index_name(segment))
+    }
+}

@@ -18,16 +18,22 @@
 //   A1 An abort drops the lease, never its chunks: `BlobWriter::abort` and
 //      `BlobStore::abort_staged` (crates/worth-store/src/blob/writer.rs,
 //      blob/store.rs); mutant `AbortDeletesChunks`.
-//   A2 Collection keeps every chunk an open or resumable lease names, its
-//      durable chunks and its pending one: the `obligations` of
+//   A2 Collection keeps every chunk an open or resumable lease names (the
+//      chunks its log records, and those a flush in flight appended but
+//      has not logged yet): the `obligations` of
 //      `BlobStore::reclaim_within_budget` (blob/gc.rs); mutant `IgnoresLeases`.
 //   A3 Collection spares every blob committed since the last checkpoint:
 //      `state.young` checked in `reclaim_within_budget`, filled by
 //      `BlobWriter::commit`, cleared by `Store::checkpoint` through
 //      `BlobStore::checkpointed`; mutant `CollectsYoungBlobs`.
-//   A4 Lease records, chunks and object records are written by
-//      `atomic_replace` before a writer moves on, so a crash keeps them
-//      (blob/writer.rs `store_chunk`, `commit`); `young` lives in memory.
+//   A4 A staged chunk survives a crash: a flush syncs the segment its
+//      chunk frames went to before the lease log names them, and syncs the
+//      log (blob/writer.rs `flush`); a commit syncs its object frame before
+//      it returns (`commit`); a collection pass persists the index entries
+//      it dropped (blob/index_file.rs `persist`), and every open recovers
+//      the index (`load`); `young` lives in memory. A model `stage` is one
+//      flushed batch: the trace runs with one-chunk batches
+//      (`StoreConfig::with_blob_batch_bytes`).
 //   A5 Environment: callers pass as `live` every blob they reference, and
 //      reference only blobs committed since the last checkpoint (the model's
 //      `reference` guard); two writers, three chunks, two blobs.
@@ -40,8 +46,10 @@
 // Modeled Rust paths:
 //   crates/worth-store/src/blob/store.rs: BlobStore::writer, resume,
 //     abort_staged, contains
-//   crates/worth-store/src/blob/writer.rs: BlobWriter::push (store_chunk),
+//   crates/worth-store/src/blob/writer.rs: BlobWriter::push (flush),
 //     commit, abort
+//   crates/worth-store/src/blob/recover.rs: BlobStore::open, and
+//     blob/index_file.rs: load (index recovery)
 //   crates/worth-store/src/blob/gc.rs: BlobStore::reclaim_within_budget
 //     with `ReclaimLimits::UNBOUNDED`
 //   crates/worth-store/src/checkpoint.rs: Store::checkpoint (young release)

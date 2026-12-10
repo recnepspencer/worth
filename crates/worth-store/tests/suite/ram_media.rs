@@ -128,10 +128,30 @@ fn bit_rot_is_durable_and_reaches_readers() {
     media.atomic_replace("blob", b"abcdef").unwrap();
     assert!(disk.corrupt("blob", 2, b"Z"));
     disk.crash();
-    assert_eq!(media.read_range("blob", 0, 6).unwrap(), b"abZdef");
+    let reopened = RamMedia::new(&disk);
+    assert_eq!(reopened.read_range("blob", 0, 6).unwrap(), b"abZdef");
     assert!(
         !disk.corrupt("blob", 6, b"!"),
         "corruption past the end is refused"
+    );
+}
+
+#[test]
+fn a_power_loss_ends_every_handle_opened_before_it() {
+    let disk = RamDisk::new();
+    let before = RamMedia::new(&disk);
+    before.append("f", b"kept").unwrap();
+    before.sync("f", SyncStrength::Full).unwrap();
+    before.sync_namespace("").unwrap();
+    disk.crash();
+    assert!(matches!(before.append("f", b"late"), Err(Error::Crashed)));
+    assert!(matches!(before.read_range("f", 0, 4), Err(Error::Crashed)));
+    let after = RamMedia::new(&disk);
+    assert_eq!(after.read_range("f", 0, 4).unwrap(), b"kept");
+    assert_eq!(
+        disk.contents("f").unwrap(),
+        b"kept",
+        "the dead handle wrote nothing"
     );
 }
 

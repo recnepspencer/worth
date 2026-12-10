@@ -1,21 +1,40 @@
 //! The content-addressed blob store.
 //!
 //! A blob is cut into 64 KiB chunks, each stored once under the SHA-256 of
-//! its bytes in a 4096-way fanout of directories (`blobs/chunks/abc/abc…`),
-//! and described by an object record named by the SHA-256 of the whole blob.
-//! Identical chunks and identical blobs are stored once, whoever wrote them.
+//! its bytes, and described by an object record named by the SHA-256 of the
+//! whole blob. Identical chunks and identical blobs are stored once,
+//! whoever wrote them. Chunks and object records are frames appended to a
+//! few large segment files (see `segment`), found through an in-memory
+//! index persisted per segment (see `index`, `index_file`). An upload
+//! syncs the active segment once per batch, and its progress is an
+//! append-only lease log of chunk ids (see `lease`). Collection drops index
+//! entries; `compact` reclaims the segments' disk space. A failed segment
+//! sync poisons the blob store: every later write, read, resume, abort and
+//! collection refuses [`crate::Error::Poisoned`] until the store reopens;
+//! only the inventory views (`inventory`, `blob_ids`, `chunk_digests`,
+//! `open_leases`, `staged_leases`) still answer, from the index.
 
+mod compact;
+mod frame;
 mod gc;
+mod index;
+mod index_file;
+mod inventory;
 mod lease;
 mod object;
+mod read;
 mod reader;
+mod recover;
 mod scrub;
+mod segment;
 mod store;
 mod writer;
 
 pub use gc::{ReclaimLimits, ReclaimReport};
+pub use inventory::BlobInventory;
 pub use reader::BlobReader;
 pub use scrub::ScrubReport;
+pub(crate) use store::BlobSettings;
 pub use store::BlobStore;
 pub use writer::BlobWriter;
 
@@ -85,27 +104,8 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     out
 }
 
-pub(crate) fn parse_hex(text: &str) -> Option<[u8; 32]> {
-    if text.len() != 64 {
-        return None;
-    }
-    let mut out = [0; 32];
-    for (at, byte) in out.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(text.get(2 * at..2 * at + 2)?, 16).ok()?;
-    }
-    (hex(&out) == text).then_some(out)
-}
-
-pub(crate) const CHUNKS_DIR: &str = "blobs/chunks";
-pub(crate) const OBJECTS_DIR: &str = "blobs/objects";
 pub(crate) const LEASES_DIR: &str = "blobs/leases";
 pub(crate) const QUARANTINE_DIR: &str = "blobs/quarantine";
-
-/// `dir/abc/abcdef…`: the first three hex digits pick one of 4096 directories.
-pub(crate) fn fanout_name(dir: &str, id: &[u8; 32]) -> String {
-    let hex = hex(id);
-    format!("{dir}/{}/{hex}", &hex[..3])
-}
 
 /// The first eight bytes of an id: the opaque key the reclamation validator
 /// compares (a collision only ever protects more).

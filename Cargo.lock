@@ -1080,6 +1080,7 @@ dependencies = [
 name = "worth-devtools"
 version = "0.1.0"
 dependencies = [
+ "sha2",
  "worth-query-decl",
  "worth-query-host",
  "worth-store",

@@ -2,22 +2,10 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
-use worth_store::{
-    crc32c, BlobId, BlobStore, Error, Media, RamDisk, RamMedia, ReclaimLimits, Store,
-};
+use worth_store::{crc32c, BlobId, BlobStore, Error, RamDisk, ReclaimLimits, Store};
 
+use crate::suite::blob_disk::{hex, locate, occurrences, sha256};
 use crate::{config, open_ram, Seed};
-
-fn files_under(disk: &RamDisk, dir: &str) -> Vec<String> {
-    let media = RamMedia::new(disk);
-    let mut found = Vec::new();
-    for fanout in media.list(dir).unwrap() {
-        for file in media.list(&format!("{dir}/{fanout}")).unwrap() {
-            found.push(format!("{dir}/{fanout}/{file}"));
-        }
-    }
-    found
-}
 
 fn put(blobs: &BlobStore, bytes: &[u8]) -> BlobId {
     blobs.put(bytes).unwrap()
@@ -29,19 +17,33 @@ fn identical_blobs_and_chunks_are_stored_once() {
     let (store, _) = open_ram(&disk, config(1));
     let bytes = Seed::new(1).bytes(200 << 10);
     let first = put(store.blobs(), &bytes);
-    let chunks = files_under(&disk, "blobs/chunks").len();
+    let chunks = store.blobs().inventory().unwrap().chunks;
     assert_eq!(chunks, 4, "200 KiB is four 64 KiB chunks");
     assert_eq!(put(store.blobs(), &bytes), first);
     let mut extended = bytes.clone();
     extended.extend_from_slice(b"tail");
     let second = put(store.blobs(), &extended);
     assert_ne!(second, first);
+    let inventory = store.blobs().inventory().unwrap();
     assert_eq!(
-        files_under(&disk, "blobs/chunks").len(),
+        inventory.chunks,
         chunks + 1,
         "only the differing last chunk is new"
     );
-    assert_eq!(files_under(&disk, "blobs/objects").len(), 2);
+    assert_eq!(inventory.blobs, 2);
+    assert_eq!(
+        inventory.chunk_bytes,
+        u64::try_from(bytes.len() + extended.len() % (64 << 10)).unwrap(),
+        "every distinct chunk is stored once: the shared three and both last ones"
+    );
+    // Whole chunks as needles: the two last chunks share a prefix.
+    for chunk in extended.chunks(64 << 10) {
+        assert_eq!(
+            occurrences(&disk, chunk).len(),
+            1,
+            "each chunk's bytes are on the media once"
+        );
+    }
     assert_eq!(store.blobs().read_all(first).unwrap(), bytes);
     assert_eq!(store.blobs().read_all(second).unwrap(), extended);
     assert!(store.blobs().staged_leases().is_empty());
@@ -71,14 +73,20 @@ fn blob_readers_seek_and_read_across_chunk_boundaries() {
     );
 }
 
-/// Rewrites the object record's recorded length to `len`, resealing its
-/// checksum, so the record is well-formed but claims bytes its chunks lack.
-fn overstate_length(disk: &RamDisk, object: &str, len: u64) {
-    let bytes = disk.contents(object).expect("the object record exists");
-    let mut body = bytes[..bytes.len() - 4].to_vec();
-    body[8..16].copy_from_slice(&len.to_le_bytes());
-    assert!(disk.corrupt(object, 8, &len.to_le_bytes()));
-    assert!(disk.corrupt(object, body.len(), &crc32c(&body).to_le_bytes()));
+/// Rewrites the blob's object record to claim `len` bytes, resealing its
+/// frame's checksum, so the record is well-formed but claims bytes its
+/// chunks lack. An object frame is a `u32` length, a kind byte, the blob
+/// id, the committing lease, then the record (its length first), and a
+/// CRC32C of everything before it.
+fn overstate_length(disk: &RamDisk, blob: BlobId, len: u64) {
+    let (segment, at) = locate(disk, &blob.to_bytes());
+    let start = at - 5;
+    let mut bytes = disk.contents(&segment).unwrap();
+    let declared = u32::from_le_bytes(bytes[start..start + 4].try_into().unwrap()) as usize;
+    bytes[at + 40..at + 48].copy_from_slice(&len.to_le_bytes());
+    let crc = crc32c(&bytes[start..start + 4 + declared]);
+    assert!(disk.corrupt(&segment, at + 40, &len.to_le_bytes()));
+    assert!(disk.corrupt(&segment, start + 4 + declared, &crc.to_le_bytes()));
 }
 
 #[test]
@@ -87,11 +95,7 @@ fn reading_into_a_chunk_shorter_than_the_object_length_is_corruption_not_the_end
     let (store, _) = open_ram(&disk, config(1));
     let bytes = Seed::new(3).bytes((64 << 10) + 10);
     let blob = put(store.blobs(), &bytes);
-    let objects = files_under(&disk, "blobs/objects");
-    let [object] = objects.as_slice() else {
-        panic!("one object record: {objects:?}");
-    };
-    overstate_length(&disk, object, 2 * (64 << 10));
+    overstate_length(&disk, blob, 2 * (64 << 10));
     let mut reader = store.blobs().reader(blob).unwrap();
     reader.seek(SeekFrom::Start((64 << 10) + 10)).unwrap();
     let error = reader.read(&mut [0; 8]).expect_err("the chunk ended early");
@@ -134,9 +138,11 @@ fn an_empty_scrub_step_keeps_the_pass_in_place() {
 fn scrub_steps_find_bit_rot_and_quarantine_the_chunk() {
     let disk = RamDisk::new();
     let (store, _) = open_ram(&disk, config(1));
-    let blob = put(store.blobs(), &Seed::new(3).bytes(150_000));
-    let chunks = files_under(&disk, "blobs/chunks");
-    assert!(disk.corrupt(&chunks[1], 100, b"rot"));
+    let bytes = Seed::new(3).bytes(150_000);
+    let blob = put(store.blobs(), &bytes);
+    let second = &bytes[64 << 10..128 << 10];
+    let (segment, at) = locate(&disk, &second[..64]);
+    assert!(disk.corrupt(&segment, at + 100, b"rot"));
     let mut found = Vec::new();
     let mut checked = 0;
     loop {
@@ -152,12 +158,9 @@ fn scrub_steps_find_bit_rot_and_quarantine_the_chunk() {
         (3, 1),
         "a pass checks every chunk once and finds the rot"
     );
-    assert!(chunks[1].ends_with(&found[0]));
-    assert_eq!(
-        files_under(&disk, "blobs/quarantine").len()
-            + RamMedia::new(&disk).list("blobs/quarantine").unwrap().len(),
-        1
-    );
+    assert_eq!(found, [hex(&sha256(second))]);
+    let inventory = store.blobs().inventory().unwrap();
+    assert_eq!((inventory.chunks, inventory.quarantined), (2, 1));
     assert!(!store.blobs().verify(blob).unwrap());
     assert!(matches!(
         store.blobs().read_all(blob),

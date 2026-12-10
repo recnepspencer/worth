@@ -1,10 +1,9 @@
-//! The `WRSTBLB1` object record: a blob's length and chunk list.
+//! A blob's object record: its length and chunk list, carried in the body
+//! of an object frame (see `segment`).
 
 use crate::blob::ChunkId;
 use crate::little_endian::{LeReader, LeWriter};
 use crate::Error;
-
-const MAGIC: &[u8; 8] = b"WRSTBLB1";
 
 pub(crate) struct ObjectRecord {
     pub(crate) len: u64,
@@ -13,17 +12,16 @@ pub(crate) struct ObjectRecord {
 
 impl ObjectRecord {
     pub(crate) fn encode(&self) -> Result<Vec<u8>, Error> {
-        let mut writer = LeWriter::with_capacity(24 + 32 * self.chunks.len());
-        writer.bytes(MAGIC).u64(self.len).count(self.chunks.len())?;
+        let mut writer = LeWriter::with_capacity(12 + 32 * self.chunks.len());
+        writer.u64(self.len).count(self.chunks.len())?;
         for chunk in &self.chunks {
             writer.bytes(chunk);
         }
-        Ok(writer.finish_with_crc())
+        // The frame around the record carries its checksum.
+        Ok(writer.finish())
     }
 
-    pub(crate) fn decode(name: &str, bytes: &[u8]) -> Result<Self, Error> {
-        let mut reader = LeReader::checked(name, bytes)?;
-        reader.expect(MAGIC, "not a WRSTBLB1 object")?;
+    pub(crate) fn decode(reader: &mut LeReader<'_>) -> Result<Self, Error> {
         let len = reader.u64()?;
         let count = reader.count(32)?;
         let mut chunks = Vec::with_capacity(count);
