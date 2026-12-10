@@ -122,7 +122,7 @@ fn withheld_fields_never_match_filters_and_sort_last() {
 #[test]
 fn sealed_or_revealable_secrets_never_reach_a_filter_predicate() {
     let shape = RowShape::new([FieldPolicy::Open, FieldPolicy::Secret]);
-    let values = [Value::Int(50), Value::Secret(sealed(50))];
+    let values = [Value::Int(50), Value::secret(sealed(50))];
     for abilities in [&[Ability::Read][..], &[Ability::Read, Ability::Reveal]] {
         let mut world = FactWorld::new();
         world.allow(

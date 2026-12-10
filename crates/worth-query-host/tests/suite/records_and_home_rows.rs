@@ -92,7 +92,7 @@ fn a_keyed_home_record_is_shared_by_every_branch_and_never_rewinds() {
         .and_then(Acted::executed)
         .unwrap();
     editor.branches().switch(worth_query_host::MAIN).unwrap();
-    let key = [Value::Text("mm".into())];
+    let key = [Value::text("mm")];
     let read = editor.record::<Unit>(&key).unwrap().unwrap();
     assert_eq!(
         read.decode().unwrap().per_metre,
@@ -223,7 +223,7 @@ fn a_home_record_is_read_only_by_a_principal_that_may_enter_the_branch() {
     governance
         .grant(&Grant::allow(id, outsider, read, GrantTarget::Branch(MAIN)))
         .unwrap();
-    let key = [Value::Text("mm".into())];
+    let key = [Value::text("mm")];
     let refused = home
         .session(outsider)
         .unwrap()
@@ -262,7 +262,7 @@ fn a_write_allowed_only_for_a_purpose_puts_no_home_record() {
             if matches!(**denied, worth_authz::Error::MissingRight { ability: Ability::Write, .. })),
         "a purpose narrows reading only: {refused:?}"
     );
-    let key = [Value::Text("mm".into())];
+    let key = [Value::text("mm")];
     assert!(
         editor.record::<Unit>(&key).unwrap().is_none(),
         "nothing was put"

@@ -73,13 +73,13 @@ impl<T: FieldType + WorthBinaryValue> FieldType for BlobField<T> {
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
     fn to_value(self) -> Result<Value, Error> {
-        Ok(Value::Blob(self.blob))
+        Ok(Value::blob(self.blob))
     }
 
     fn from_value(value: &Value) -> Result<Self, Error> {
         let Value::Blob(blob) = value else {
             return Err(kind_mismatch(ValueKind::Blob, value));
         };
-        Ok(Self::new(*blob))
+        Ok(Self::new(**blob))
     }
 }

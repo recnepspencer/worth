@@ -116,7 +116,7 @@ fn a_merge_carrying_a_manual_field_lands_as_a_commit_never_a_fast_forward() {
 fn a_change_to_another_field_of_the_row_merges_itself() {
     let (home, node) = repriced(ManualField::new(0), 10);
     home.act(FEATURE, |tx| {
-        tx.put(node, NAME, vec![Value::Text("renamed".into())])
+        tx.put(node, NAME, vec![Value::text("renamed")])
     })
     .unwrap();
     assert_eq!(conflicts(&home), vec![]);

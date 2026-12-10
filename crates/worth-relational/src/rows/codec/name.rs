@@ -16,12 +16,12 @@ pub(crate) struct NameHolderRow {
 impl NameHolderRow {
     pub(crate) fn cell(self) -> Cell {
         let Self { name } = self;
-        cell(vec![Value::Name(name)])
+        cell(vec![Value::name(name)])
     }
 
     pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
-        match *fields {
-            [Value::Name(name)] => Ok(Self { name }),
+        match fields {
+            [Value::Name(name)] => Ok(Self { name: **name }),
             _ => Err(Error::Corrupt("holder index row")),
         }
     }

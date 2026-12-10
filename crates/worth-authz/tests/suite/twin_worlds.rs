@@ -96,10 +96,10 @@ pub fn title(seed: &mut Seed) -> String {
 
 fn random_row(seed: &mut Seed, secret: SecretEnvelope) -> Vec<Value> {
     vec![
-        Value::Text(title(seed)),
+        Value::text(title(seed)),
         Value::Int(seed.below(40) as i64),
-        Value::Text(title(seed)),
-        Value::Secret(secret),
+        Value::text(title(seed)),
+        Value::secret(secret),
     ]
 }
 
@@ -130,7 +130,7 @@ pub fn twin_for(who: worth_id::EntityId, rows: &Rows, seed: &mut Seed) -> Rows {
             Some(withheld) => {
                 let mut values = values.clone();
                 for field in withheld {
-                    values[field] = Value::Text(title(seed));
+                    values[field] = Value::text(title(seed));
                 }
                 twin.insert(at, values);
             }

@@ -1,6 +1,8 @@
 //! Row and field disclosure: masks, secret redaction against dual-ability
 //! reveal, malformed hidden data, and the head-time revocation fence.
 
+use std::sync::Arc;
+
 use worth_authz::{
     effective_rights, Ability, Audience, Authorizer, DisclosedField, Disclosure, Error,
     FieldPolicy, GrantTarget, RebacPolicy, RowShape,
@@ -38,9 +40,9 @@ pub fn sealed(plaintext: i64) -> SecretEnvelope {
 
 fn values_with(secret: &SecretEnvelope) -> Vec<Value> {
     vec![
-        Value::Text("alice".into()),
+        Value::text("alice"),
         Value::Int(7),
-        Value::Secret(secret.clone()),
+        Value::secret(secret.clone()),
     ]
 }
 
@@ -72,7 +74,7 @@ fn read_alone_discloses_open_fields_and_redacts_secrets() {
         .expect("visible");
     assert_eq!(
         seen.field(0),
-        Some(&DisclosedField::Value(Value::Text("alice".into())))
+        Some(&DisclosedField::Value(Value::text("alice")))
     );
     assert_eq!(seen.field(1), Some(&DisclosedField::Withheld));
     let Some(DisclosedField::Redacted(summary)) = seen.field(2) else {
@@ -108,7 +110,10 @@ fn revealing_needs_both_read_and_reveal() {
         .expect("projects")
         .expect("visible");
     assert_eq!(seen.field(1), Some(&DisclosedField::Value(Value::Int(7))));
-    assert_eq!(seen.field(2), Some(&DisclosedField::Revealable(secret)));
+    assert_eq!(
+        seen.field(2),
+        Some(&DisclosedField::Revealable(Arc::new(secret)))
+    );
 }
 
 #[test]
@@ -126,9 +131,9 @@ fn hidden_rows_and_withheld_fields_are_never_read() {
         GrantTarget::Scope(ScopeKey::new(1)),
     );
     let secret_in_sensitive = vec![
-        Value::Text("a".into()),
-        Value::Secret(sealed(1)),
-        Value::Secret(sealed(2)),
+        Value::text("a"),
+        Value::secret(sealed(1)),
+        Value::secret(sealed(2)),
     ];
     assert!(disclose(&world, &secret_in_sensitive)
         .expect("withheld is not read")
@@ -140,15 +145,15 @@ fn hidden_rows_and_withheld_fields_are_never_read() {
             found: 1
         })
     );
-    let unsealed = vec![Value::Text("a".into()), Value::Int(1), Value::Int(2)];
+    let unsealed = vec![Value::text("a"), Value::Int(1), Value::Int(2)];
     assert_eq!(
         disclose(&world, &unsealed),
         Err(Error::UnsealedSecretField { field: 2 })
     );
     let misplaced = vec![
-        Value::Secret(sealed(1)),
+        Value::secret(sealed(1)),
         Value::Int(1),
-        Value::Secret(sealed(2)),
+        Value::secret(sealed(2)),
     ];
     assert_eq!(
         disclose(&world, &misplaced),

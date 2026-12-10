@@ -188,7 +188,7 @@ fn a_hidden_field_a_hop_predicate_compares_wakes_the_subscription() {
     .unwrap();
     on_entity(&home, (1, false), reader, ticket);
     revokes_awake(&home, reader, ticket, |home| {
-        let fields = vec![Value::Text("incident".into()), Value::Int(9)];
+        let fields = vec![Value::text("incident"), Value::Int(9)];
         home.act(MAIN, |tx| tx.put(incident, LABEL, fields))
             .unwrap();
     });

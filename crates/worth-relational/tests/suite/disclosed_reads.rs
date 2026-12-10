@@ -60,7 +60,7 @@ fn secret_fields_stay_redacted_unless_revealed_with_the_reveal_ability() {
         tx.put(
             node,
             PRIVATE,
-            vec![Value::Int(1), Value::Int(2), Value::Secret(envelope)],
+            vec![Value::Int(1), Value::Int(2), Value::secret(envelope)],
         )
     })
     .unwrap();

@@ -25,7 +25,7 @@ fn entity(table: u32, slot: u64) -> EntityId {
 }
 
 fn role(name: &str) -> HopPredicate {
-    HopPredicate::new(ROLE, Comparison::Eq, Value::Text(name.into()))
+    HopPredicate::new(ROLE, Comparison::Eq, Value::text(name))
 }
 
 /// Payments are approved by an authorized user of their account holding the
@@ -62,7 +62,7 @@ fn bank() -> FactWorld {
         world
             .relate_through(authorization, AUTHORIZED_ON, on)
             .relate_through(authorization, AUTHORIZED_USER, principal(who))
-            .set_field(authorization, ROLE, Value::Text(title.into()));
+            .set_field(authorization, ROLE, Value::text(title));
     }
     world
 }
@@ -182,7 +182,7 @@ fn a_walk_over_the_traversal_budget_fails_closed() {
         world
             .relate_through(authorization, AUTHORIZED_ON, entity(400, 1))
             .relate_through(authorization, AUTHORIZED_USER, principal(extra))
-            .set_field(authorization, ROLE, Value::Text("approver".into()));
+            .set_field(authorization, ROLE, Value::text("approver"));
     }
     let refused = Authorizer::new(&world, &policy)
         .access(Audience::new(principal(2), MAIN, at(0)))

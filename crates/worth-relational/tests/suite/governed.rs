@@ -76,7 +76,7 @@ fn refuse_bad(
     _: InvariantScope,
     rows: &[worth_relational::ScopedRow],
 ) -> Result<(), InvariantRefusal> {
-    let bad = |row: &worth_relational::ScopedRow| matches!(row.aspects[0].as_deref(), Some([Value::Text(name)]) if name.as_str() == "bad");
+    let bad = |row: &worth_relational::ScopedRow| matches!(row.aspects[0].as_deref(), Some([Value::Text(name)]) if &**name == "bad");
     match rows.iter().any(bad) {
         true => Err(InvariantRefusal("a bad label".into())),
         false => Ok(()),
@@ -163,7 +163,7 @@ pub(crate) fn item_in(
     price: i64,
 ) -> Result<EntityId, Error> {
     let node = tx.create(NODE, 0, scope)?;
-    tx.put(node, NAME, vec![Value::Text(name.into())])?;
+    tx.put(node, NAME, vec![Value::text(name)])?;
     tx.put(node, PRICE, vec![Value::Int(price)])?;
     Ok(node)
 }

@@ -99,7 +99,7 @@ fn resolving_a_row_the_source_moved_needs_the_ability_in_its_new_partition_too()
     home.act(FEATURE, |tx| {
         tx.delete(node)?;
         tx.insert(node, 0, HIDDEN)?;
-        tx.put(node, NAME, vec![Value::Text("moved".into())])?;
+        tx.put(node, NAME, vec![Value::text("moved")])?;
         tx.put(node, PRICE, vec![Value::Int(12)])
     })
     .unwrap();

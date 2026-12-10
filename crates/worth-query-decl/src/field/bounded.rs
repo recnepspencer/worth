@@ -91,14 +91,14 @@ impl<const N: usize> FieldType for BoundedString<N> {
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
     fn to_value(self) -> Result<Value, Error> {
-        Ok(Value::Text(self.0))
+        Ok(Value::text(self.0))
     }
 
     fn from_value(value: &Value) -> Result<Self, Error> {
         let Value::Text(text) = value else {
             return Err(kind_mismatch(ValueKind::Text, value));
         };
-        Self::new(text.clone())
+        Self::new(&**text)
     }
 }
 
@@ -120,8 +120,8 @@ impl<const N: usize> InlineBytes<N> {
         self.0.as_bytes()
     }
 
-    pub fn into_vec(self) -> Vec<u8> {
-        self.0.into_vec()
+    pub fn to_vec(&self) -> Vec<u8> {
+        self.0.to_vec()
     }
 
     fn bounded(bytes: worth_value::InlineBytes) -> Result<Self, worth_value::Error> {

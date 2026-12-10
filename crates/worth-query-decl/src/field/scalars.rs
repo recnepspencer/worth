@@ -11,38 +11,38 @@ use super::binary32::exact_binary32;
 use super::{kind_mismatch, FieldShape, FieldType};
 use crate::Error;
 
-/// A scalar stored as its own `Value` variant.
+/// A scalar stored as its own `Value` variant, built by `$make`.
 macro_rules! direct_field {
-    ($($ty:ty => $variant:ident, $shape:expr;)*) => {$(
+    ($($ty:ty => $variant:ident($make:path), $shape:expr;)*) => {$(
         impl FieldType for $ty {
             const SHAPE: FieldShape = $shape;
             const IDENTITY: TypeFingerprint = <$ty as WorthBinaryValue>::FINGERPRINT;
 
             fn to_value(self) -> Result<Value, Error> {
-                Ok(Value::$variant(self))
+                Ok($make(self))
             }
 
             fn from_value(value: &Value) -> Result<Self, Error> {
                 let Value::$variant(inner) = value else {
                     return Err(kind_mismatch(ValueKind::$variant, value));
                 };
-                Ok(inner.clone())
+                Ok(<$ty>::clone(inner))
             }
         }
     )*};
 }
 
 direct_field! {
-    bool => Bool, FieldShape::stored(ValueKind::Bool).keyed();
-    i64 => Int, FieldShape::stored(ValueKind::Int).keyed();
-    u64 => UInt, FieldShape::stored(ValueKind::UInt).keyed();
-    CanonicalF64 => Float, FieldShape::stored(ValueKind::Float);
-    Decimal => Decimal, FieldShape::stored(ValueKind::Decimal);
-    BigInt => BigInt, FieldShape::stored(ValueKind::BigInt);
-    CivilDate => Date, FieldShape::stored(ValueKind::Date).keyed();
-    Timestamp => Timestamp, FieldShape::stored(ValueKind::Timestamp).keyed();
-    PersistentNameId => Name, FieldShape::stored(ValueKind::Name).keyed();
-    Stamp => Stamp, FieldShape::stored(ValueKind::Stamp).keyed();
+    bool => Bool(Value::Bool), FieldShape::stored(ValueKind::Bool).keyed();
+    i64 => Int(Value::Int), FieldShape::stored(ValueKind::Int).keyed();
+    u64 => UInt(Value::UInt), FieldShape::stored(ValueKind::UInt).keyed();
+    CanonicalF64 => Float(Value::Float), FieldShape::stored(ValueKind::Float);
+    Decimal => Decimal(Value::decimal), FieldShape::stored(ValueKind::Decimal);
+    BigInt => BigInt(Value::big_int), FieldShape::stored(ValueKind::BigInt);
+    CivilDate => Date(Value::Date), FieldShape::stored(ValueKind::Date).keyed();
+    Timestamp => Timestamp(Value::Timestamp), FieldShape::stored(ValueKind::Timestamp).keyed();
+    PersistentNameId => Name(Value::name), FieldShape::stored(ValueKind::Name).keyed();
+    Stamp => Stamp(Value::Stamp), FieldShape::stored(ValueKind::Stamp).keyed();
 }
 
 /// A narrower integer stored widened, refused on read if out of range.
@@ -134,13 +134,13 @@ impl FieldType for SecretEnvelope {
     const IDENTITY: TypeFingerprint = TypeFingerprint::new("worth.secret_envelope", 1);
 
     fn to_value(self) -> Result<Value, Error> {
-        Ok(Value::Secret(self))
+        Ok(Value::secret(self))
     }
 
     fn from_value(value: &Value) -> Result<Self, Error> {
         let Value::Secret(envelope) = value else {
             return Err(kind_mismatch(ValueKind::Secret, value));
         };
-        Ok(envelope.clone())
+        Ok(SecretEnvelope::clone(envelope))
     }
 }

@@ -149,7 +149,7 @@ impl Record {
             NameState::Retired { last_holder } => (false, last_holder),
         };
         let mut out = vec![
-            Value::Name(self.name),
+            Value::name(self.name),
             Value::UInt(u64::from(self.kind)),
             Value::UInt(self.op.tag()),
             Value::Bool(live),
@@ -174,9 +174,9 @@ impl Record {
         out.extend(self.roles.iter().map(|role| Value::UInt(u64::from(*role))));
         for list in [&self.parents, &self.successors, &self.members] {
             out.push(Value::UInt(usize_to_u64(list.len())));
-            out.extend(list.iter().map(|name| Value::Name(*name)));
+            out.extend(list.iter().map(|name| Value::name(*name)));
         }
-        out.push(self.anchor.map_or(Value::Bool(false), Value::Name));
+        out.push(self.anchor.map_or(Value::Bool(false), Value::name));
         out.push(Value::UInt(usize_to_u64(self.scopes.len())));
         out.extend(self.scopes.iter().map(|scope| Value::UInt(scope.get())));
         cell(out)
@@ -226,7 +226,7 @@ impl Record {
                 .collect::<Result<_, _>>()?;
         }
         let anchor = if let Value::Name(anchor) = at.next()? {
-            Some(*anchor)
+            Some(**anchor)
         } else {
             None
         };
@@ -280,7 +280,7 @@ impl Reader<'_> {
         let Value::Name(name) = self.next()? else {
             return Err(corrupt());
         };
-        Ok(*name)
+        Ok(**name)
     }
 
     fn entity(&mut self) -> Result<EntityId, Error> {

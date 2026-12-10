@@ -80,7 +80,7 @@ fn stored_at(dir: &Path, bytes: &[u8]) -> (PathBuf, usize) {
 fn attach(home: &Home, blob: BlobRef) -> Result<(), Error> {
     home.act(MAIN, |tx| {
         let node = tx.create(NODE, 0, SCOPE)?;
-        tx.put(node, DOC, vec![Value::Blob(blob)])
+        tx.put(node, DOC, vec![Value::blob(blob)])
     })
     .map(drop)
 }

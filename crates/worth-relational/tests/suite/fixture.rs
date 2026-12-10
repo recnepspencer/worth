@@ -166,12 +166,8 @@ pub(crate) fn home() -> Home {
 
 pub(crate) fn label(tx: &mut Tx, name: &str, rank: i64) -> EntityId {
     let node = tx.create(NODE, 0, SCOPE).expect("creates");
-    tx.put(
-        node,
-        LABEL,
-        vec![Value::Text(name.into()), Value::Int(rank)],
-    )
-    .expect("labels");
+    tx.put(node, LABEL, vec![Value::text(name), Value::Int(rank)])
+        .expect("labels");
     node
 }
 
@@ -231,7 +227,7 @@ pub(crate) fn admit(
 }
 
 pub(crate) fn text(value: &str) -> Value {
-    Value::Text(value.into())
+    Value::text(value)
 }
 
 /// Labels a new node `name` on `branch`.

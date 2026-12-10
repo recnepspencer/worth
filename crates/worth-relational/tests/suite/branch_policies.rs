@@ -163,10 +163,8 @@ fn an_undo_onto_a_head_a_gate_refuses_does_not_move_the_ref() {
     let home = home(schema(gated(Bypass::By(OVERRIDE)), None));
     // Landed while ungoverned, then fixed by a later commit.
     let bad = home.act(MAIN, |tx| item(tx, "bad", 1)).unwrap().0;
-    home.act(MAIN, |tx| {
-        tx.put(bad, NAME, vec![Value::Text("fixed".into())])
-    })
-    .unwrap();
+    home.act(MAIN, |tx| tx.put(bad, NAME, vec![Value::text("fixed")]))
+        .unwrap();
     govern(&home, MAIN);
     let head = home.branch(MAIN).unwrap().head();
     refused_by_gate(home.undo(MAIN, None));

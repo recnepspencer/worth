@@ -52,12 +52,15 @@ impl HostRecord for Checkpoint {
     }
 
     fn fields(&self) -> Vec<Value> {
-        vec![Value::Blob(self.state)]
+        vec![Value::blob(self.state)]
     }
 
     fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
         match (key.try_into(), fields) {
-            (Ok(job), [Value::Blob(state)]) => Ok(Self { job, state: *state }),
+            (Ok(job), [Value::Blob(state)]) => Ok(Self {
+                job,
+                state: **state,
+            }),
             _ => Err(corrupt("compute checkpoint record")),
         }
     }

@@ -1,5 +1,7 @@
 //! The one value representation stored in rows.
 
+use std::sync::Arc;
+
 use worth_id::{EntityId, Stamp};
 
 use crate::codec::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
@@ -11,24 +13,30 @@ use crate::{
 /// One stored value. Each semantic kind is its own variant: identities,
 /// names, blob references, sealed secrets, exact numbers and stamps are never
 /// carried as text or raw bytes.
+///
+/// A value is at most 24 bytes. Every payload wider than 16 bytes, and every
+/// heap payload, is shared behind an [`Arc`], so cloning a value never copies
+/// or allocates.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Value {
     Bool(bool),
     Int(i64),
     UInt(u64),
     Float(CanonicalF64),
-    Decimal(Decimal),
-    BigInt(BigInt),
-    Text(String),
+    Decimal(Arc<Decimal>),
+    BigInt(Arc<BigInt>),
+    Text(Arc<str>),
     Bytes(InlineBytes),
     Date(CivilDate),
     Timestamp(Timestamp),
     Entity(EntityId),
-    Name(PersistentNameId),
-    Blob(BlobRef),
-    Secret(SecretEnvelope),
+    Name(Arc<PersistentNameId>),
+    Blob(Arc<BlobRef>),
+    Secret(Arc<SecretEnvelope>),
     Stamp(Stamp),
 }
+
+const _: () = assert!(std::mem::size_of::<Value>() <= 24);
 
 /// The kind of a [`Value`], as a schema declares it. The discriminant is the
 /// value's canonical wire tag.
@@ -103,6 +111,33 @@ impl ValueKind {
 }
 
 impl Value {
+    /// Text shared with `text`'s allocation when it is already an
+    /// `Arc<str>`; the other builders below place their payload in a new
+    /// shared allocation.
+    pub fn text(text: impl Into<Arc<str>>) -> Self {
+        Self::Text(text.into())
+    }
+
+    pub fn decimal(decimal: Decimal) -> Self {
+        Self::Decimal(Arc::new(decimal))
+    }
+
+    pub fn big_int(integer: BigInt) -> Self {
+        Self::BigInt(Arc::new(integer))
+    }
+
+    pub fn name(name: PersistentNameId) -> Self {
+        Self::Name(Arc::new(name))
+    }
+
+    pub fn blob(blob: BlobRef) -> Self {
+        Self::Blob(Arc::new(blob))
+    }
+
+    pub fn secret(envelope: SecretEnvelope) -> Self {
+        Self::Secret(Arc::new(envelope))
+    }
+
     pub fn kind(&self) -> ValueKind {
         match self {
             Self::Bool(_) => ValueKind::Bool,
@@ -149,16 +184,16 @@ impl WorthBinaryValue for Value {
             Self::Int(value) => out.write(value),
             Self::UInt(value) => out.write(value),
             Self::Float(value) => out.write(value),
-            Self::Decimal(value) => out.write(value),
-            Self::BigInt(value) => out.write(value),
+            Self::Decimal(value) => out.write(&**value),
+            Self::BigInt(value) => out.write(&**value),
             Self::Text(value) => out.write(value),
             Self::Bytes(value) => out.write(value),
             Self::Date(value) => out.write(value),
             Self::Timestamp(value) => out.write(value),
             Self::Entity(value) => out.write(value),
-            Self::Name(value) => out.write(value),
-            Self::Blob(value) => out.write(value),
-            Self::Secret(value) => out.write(value),
+            Self::Name(value) => out.write(&**value),
+            Self::Blob(value) => out.write(&**value),
+            Self::Secret(value) => out.write(&**value),
             Self::Stamp(value) => out.write(value),
         }
     }
@@ -169,16 +204,16 @@ impl WorthBinaryValue for Value {
             ValueKind::Int => Self::Int(input.read()?),
             ValueKind::UInt => Self::UInt(input.read()?),
             ValueKind::Float => Self::Float(input.read()?),
-            ValueKind::Decimal => Self::Decimal(input.read()?),
-            ValueKind::BigInt => Self::BigInt(input.read()?),
+            ValueKind::Decimal => Self::decimal(input.read()?),
+            ValueKind::BigInt => Self::big_int(input.read()?),
             ValueKind::Text => Self::Text(input.read()?),
             ValueKind::Bytes => Self::Bytes(input.read()?),
             ValueKind::Date => Self::Date(input.read()?),
             ValueKind::Timestamp => Self::Timestamp(input.read()?),
             ValueKind::Entity => Self::Entity(input.read()?),
-            ValueKind::Name => Self::Name(input.read()?),
-            ValueKind::Blob => Self::Blob(input.read()?),
-            ValueKind::Secret => Self::Secret(input.read()?),
+            ValueKind::Name => Self::name(input.read()?),
+            ValueKind::Blob => Self::blob(input.read()?),
+            ValueKind::Secret => Self::secret(input.read()?),
             ValueKind::Stamp => Self::Stamp(input.read()?),
         })
     }

@@ -73,15 +73,12 @@ fn a_spatial_probe_answers_exactly_the_boxes_that_meet_the_area() {
 #[test]
 fn an_each_probe_answers_the_rows_holding_an_element() {
     let (_home, editor) = placed();
-    let steel = Probe::Exact(Value::Text("steel".into()));
+    let steel = Probe::Exact(Value::text("steel"));
     assert_eq!(
         names(editor.pin().unwrap().probe::<RegionsByTag>(&steel).unwrap()),
         ["far", "plate"]
     );
-    let either = Probe::Any(vec![
-        Value::Text("bolt".into()),
-        Value::Text("brass".into()),
-    ]);
+    let either = Probe::Any(vec![Value::text("bolt"), Value::text("brass")]);
     assert_eq!(
         names(
             editor
@@ -106,7 +103,7 @@ fn a_spatial_probe_never_matches_a_box_its_reader_may_not_see() {
         .probe::<RegionsByArea>(&probe)
         .unwrap()
         .is_empty());
-    let steel = Probe::Exact(Value::Text("steel".into()));
+    let steel = Probe::Exact(Value::text("steel"));
     assert_eq!(
         names(viewer.pin().unwrap().probe::<RegionsByTag>(&steel).unwrap()),
         ["far", "plate"]

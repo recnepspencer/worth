@@ -76,15 +76,15 @@ fn text(rng: &mut Rng) -> String {
 }
 
 fn values(rng: &mut Rng) -> (Vec<Value>, [Option<i64>; 4]) {
-    let secret = Value::Secret(
+    let secret = Value::secret(
         rng.pick(envelopes())
             .expect("a pick from a non-empty pool")
             .clone(),
     );
     let fields = vec![
-        Value::Text(text(rng)),
+        Value::text(text(rng)),
         Value::Int(rng.range(0, 30) as i64),
-        Value::Text(text(rng)),
+        Value::text(text(rng)),
         secret,
     ];
     let optional = [0; 4].map(|_| rng.chance(1, 2).then(|| rng.below(5) as i64));

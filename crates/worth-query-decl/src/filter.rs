@@ -1,6 +1,8 @@
 //! Post-disclosure `where` filters written in the expression language,
 //! lowered into `worth-authz`'s disclosed-row predicate seam.
 
+use std::sync::Arc;
+
 use worth_authz::{Error, RowFilter};
 use worth_expr::{
     AdmittedExpression, CompiledExpression, ExpressionInputs, ExpressionProfile, ExpressionSchema,
@@ -117,8 +119,8 @@ pub(crate) fn operand_value(operand: &str, value: &Value) -> Result<ExpressionVa
         Value::Int(value) => ExpressionValue::integer(i128::from(*value)),
         Value::UInt(value) => ExpressionValue::integer(i128::from(*value)),
         Value::Float(value) => ExpressionValue::float64(*value).map_err(expression_error)?,
-        Value::Decimal(value) => ExpressionValue::decimal(*value),
-        Value::Text(value) => ExpressionValue::string(value.as_str()),
+        Value::Decimal(value) => ExpressionValue::decimal(**value),
+        Value::Text(value) => ExpressionValue::string(Arc::clone(value)),
         Value::Bytes(value) => ExpressionValue::bytes(value.as_bytes()),
         Value::Date(value) => ExpressionValue::date(*value),
         other @ (Value::BigInt(_)

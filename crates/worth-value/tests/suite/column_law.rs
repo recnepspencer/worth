@@ -16,10 +16,10 @@ fn value() -> impl Strategy<Value = Value> {
         any::<u64>().prop_map(Value::UInt),
         any::<u64>().prop_map(|bits| Value::Float(CanonicalF64::from_bits(bits))),
         (-10i128.pow(20)..10i128.pow(20), 0u8..=18).prop_map(
-            |(coefficient, scale)| Value::Decimal(Decimal::new(coefficient, scale).unwrap())
+            |(coefficient, scale)| Value::decimal(Decimal::new(coefficient, scale).unwrap())
         ),
-        any::<i128>().prop_map(|value| Value::BigInt(BigInt::from_i128(value))),
-        ".{0,12}".prop_map(Value::Text),
+        any::<i128>().prop_map(|value| Value::big_int(BigInt::from_i128(value))),
+        ".{0,12}".prop_map(Value::text),
         prop::collection::vec(any::<u8>(), 0..24)
             .prop_map(|bytes| Value::Bytes(InlineBytes::try_new(bytes).unwrap())),
         (-1_000_000i32..1_000_000)
@@ -28,9 +28,9 @@ fn value() -> impl Strategy<Value = Value> {
         (any::<u32>(), any::<u64>(), any::<u32>()).prop_map(|(table, slot, generation)| {
             Value::Entity(EntityId::new(TableId::new(table), slot, generation))
         }),
-        any::<[u8; 32]>().prop_map(|bytes| Value::Name(PersistentNameId::from_bytes(bytes))),
+        any::<[u8; 32]>().prop_map(|bytes| Value::name(PersistentNameId::from_bytes(bytes))),
         (any::<[u8; 32]>(), any::<[u8; 32]>(), any::<u64>())
-            .prop_map(|(content, root, length)| Value::Blob(BlobRef::new(content, root, length))),
+            .prop_map(|(content, root, length)| Value::blob(BlobRef::new(content, root, length))),
         (any::<u32>(), any::<u64>()).prop_map(|(epoch, seq)| {
             Value::Stamp(Stamp::new(RecoveryEpoch::new(epoch), CommitSeq::new(seq)))
         }),

@@ -27,7 +27,7 @@ fn reader(home: &Home) {
 }
 
 fn rename(tx: &mut Tx, node: EntityId, name: &str) -> Result<(), worth_relational::Error> {
-    tx.put(node, NAME, vec![Value::Text(name.into())])
+    tx.put(node, NAME, vec![Value::text(name)])
 }
 
 fn readiness(home: &Home) -> MergeReadiness {

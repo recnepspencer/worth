@@ -18,7 +18,7 @@ fn rows_with_declared_kinds_and_required_fields_are_admitted() {
     let schema = invoice();
     assert_eq!(schema.admit(&[Some(Value::UInt(7)), None]), Ok(()));
     assert_eq!(
-        schema.admit(&[Some(Value::UInt(7)), Some(Value::Text("paid".into()))]),
+        schema.admit(&[Some(Value::UInt(7)), Some(Value::text("paid"))]),
         Ok(())
     );
     assert_eq!(schema.field("memo").map(|(at, _)| at), Some(1));

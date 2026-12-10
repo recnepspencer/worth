@@ -119,7 +119,7 @@ fn invariant_violations_name_the_rule_and_its_message() {
         }
         other => panic!("expected the bay load violation, got {other:?}"),
     }
-    let code = |text: &str| Some(Value::Text(text.to_owned()));
+    let code = |text: &str| Some(Value::text(text.to_owned()));
     let duplicate = [
         StoredRow::new(bay(1), PARTITION, vec![code("north")]),
         StoredRow::new(bay(2), PARTITION, vec![code("north")]),

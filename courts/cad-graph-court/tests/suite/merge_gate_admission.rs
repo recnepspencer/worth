@@ -82,7 +82,7 @@ fn gate_home(disk: &RamDisk) -> Home {
 
 fn item_in(tx: &mut Tx, name: &str) -> Result<EntityId, Error> {
     let item = tx.create(ITEM, 0, SCOPE)?;
-    tx.put(item, NAME, vec![Value::Text(name.into())])?;
+    tx.put(item, NAME, vec![Value::text(name)])?;
     Ok(item)
 }
 

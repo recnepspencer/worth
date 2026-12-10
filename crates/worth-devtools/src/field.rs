@@ -107,7 +107,7 @@ impl FieldCell {
 fn render_value(value: &Value) -> Option<String> {
     Some(match value {
         Value::Secret(_) => return None,
-        Value::Text(text) => text.clone(),
+        Value::Text(text) => text.to_string(),
         Value::Bool(value) => value.to_string(),
         Value::Int(value) => value.to_string(),
         Value::UInt(value) => value.to_string(),

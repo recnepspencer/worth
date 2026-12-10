@@ -49,7 +49,7 @@ impl EffectRow {
             Value::UInt(operation),
             match payload {
                 PayloadCell::Inline(bytes) => Value::Bytes(bytes),
-                PayloadCell::Blob(blob) => Value::Blob(blob),
+                PayloadCell::Blob(blob) => Value::blob(blob),
             },
             Value::UInt(origin),
             Value::UInt(origin_clock),
@@ -71,7 +71,7 @@ impl EffectRow {
         };
         let payload = match payload {
             Value::Bytes(bytes) => PayloadCell::Inline(bytes.clone()),
-            Value::Blob(blob) => PayloadCell::Blob(*blob),
+            Value::Blob(blob) => PayloadCell::Blob(**blob),
             Value::Bool(_)
             | Value::Int(_)
             | Value::UInt(_)

@@ -339,11 +339,11 @@ fn derived_value(source: &Derived, slots: &[Option<Value>]) -> Option<Vec<Value>
             let texts: Vec<&str> = fields
                 .iter()
                 .filter_map(|field| match slots.get(*field) {
-                    Some(Some(Value::Text(text))) => Some(text.as_str()),
+                    Some(Some(Value::Text(text))) => Some(&**text),
                     _ => None,
                 })
                 .collect();
-            (!texts.is_empty()).then(|| vec![Value::Text(texts.join("\n"))])
+            (!texts.is_empty()).then(|| vec![Value::text(texts.join("\n"))])
         }
     }
 }

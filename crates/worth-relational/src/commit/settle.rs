@@ -184,7 +184,7 @@ fn materialize(
             DerivedOutput::Inline(fields) if current.as_deref() == Some(&fields[..]) => continue,
             DerivedOutput::Inline(fields) => fields,
             DerivedOutput::Blob(bytes) if holds_blob(current.as_deref(), &bytes) => continue,
-            DerivedOutput::Blob(bytes) => vec![Value::Blob(store_blob(blobs, &bytes)?)],
+            DerivedOutput::Blob(bytes) => vec![Value::blob(store_blob(blobs, &bytes)?)],
         };
         tx.put(entity, aspect, fields)?;
         wrote = true;

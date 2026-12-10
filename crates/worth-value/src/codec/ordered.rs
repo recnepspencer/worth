@@ -5,6 +5,7 @@
 //! with the little-endian column codec, so the two cannot be mixed.
 
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use worth_id::{EntityId, Stamp, TableId};
 
@@ -197,6 +198,17 @@ impl OrderedKey for String {
 
     fn decode_key(input: &mut KeyReader<'_>) -> Result<Self, Error> {
         String::from_utf8(input.take_escaped()?).map_err(|_| Error::InvalidUtf8)
+    }
+}
+
+/// Shared text orders and encodes exactly as owned text.
+impl OrderedKey for Arc<str> {
+    fn encode_key(&self, out: &mut KeyWriter) {
+        put_escaped(out, self.as_bytes());
+    }
+
+    fn decode_key(input: &mut KeyReader<'_>) -> Result<Self, Error> {
+        String::decode_key(input).map(Arc::from)
     }
 }
 

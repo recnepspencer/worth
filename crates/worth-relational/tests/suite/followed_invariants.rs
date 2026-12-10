@@ -190,14 +190,14 @@ fn a_changed_neighbour_redecides_every_task_reaching_it() {
 fn rows_and_edges_no_rule_follows_decide_nothing() {
     let world = home();
     let (done, note, change) = setup(&world, |tx| {
-        let note = row(tx, (NOTE, MEMO), Value::Text("draft".into()));
+        let note = row(tx, (NOTE, MEMO), Value::text("draft"));
         Ok((task(tx, true), note, row(tx, (CHANGE, OPEN), Value::Int(0))))
     });
     let (landed, decided) = deciding(&world, |tx| {
-        tx.put(note, MEMO, vec![Value::Text("final".into())])?;
+        tx.put(note, MEMO, vec![Value::text("final")])?;
         tx.relate(MENTIONS, note, done)?;
         set(tx, change, OPEN, true)?;
-        row(tx, (NOTE, MEMO), Value::Text("another".into()));
+        row(tx, (NOTE, MEMO), Value::text("another"));
         Ok(())
     });
     landed.unwrap();
