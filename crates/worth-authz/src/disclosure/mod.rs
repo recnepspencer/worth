@@ -1,6 +1,7 @@
 //! S8 row and field disclosure: what one audience may observe of a row.
 
 mod decision;
+mod derived;
 mod engine;
 mod mask;
 mod optional;

@@ -72,8 +72,8 @@ pub use disclosure::{
 };
 pub use error::Error;
 pub use facts::{
-    effective_rights, Ability, AbilityId, FactReader, FieldRef, Grant, GrantEffect, GrantTarget,
-    PrincipalStatus, PurposeId, RelationKind, Rights, RowRef,
+    effective_rights, Ability, AbilityId, FactReader, FieldRef, Grant, GrantEffect, GrantParts,
+    GrantTarget, PrincipalStatus, PurposeId, RelationKind, Rights, RowRef,
 };
 pub use governance::{
     require_distinct_recorded_actor, BranchAdmission, BranchAuthorization, BranchOperation,

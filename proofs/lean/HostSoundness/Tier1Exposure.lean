@@ -7,9 +7,9 @@ Models the registration of a required (tier-one) producer in
 (`crates/worth-query-host/src/produce/reads.rs`, `ProducerReads::layout`).
 A produced output is an aspect of its subject row, disclosed with it under
 the policy folded from every field the producer may read with `stricter`
-(`fed` in `crates/worth-query-host/src/schema/ids.rs`, folding with the
-Verus kernel `strictest` over `stricter` in
-`crates/worth-query-host/src/kernel/producer_policy_kernel.rs`); a fold
+(`FieldPolicy::fed` in `crates/worth-authz/src/disclosure/derived.rs`,
+folding with the Verus kernel `strictest` over `stricter` in
+`crates/worth-authz/src/kernel/policy_fold.rs`); a fold
 reaching `Secret` refuses the registration, and a read of any row but the subject refuses
 the commit.
 
@@ -26,8 +26,8 @@ System guarantee: `tier1_exposure`, `output_observed_implies_inputs`.
 Assumptions:
   A1 The output's policy is the `stricter` fold of every field the
      producer's read set may read, from `Open` (`Producers::output`,
-     produce/mod.rs; `fed`, schema/ids.rs; `strictest` and `stricter`,
-     kernel/producer_policy_kernel.rs). Mutant: the fold starts
+     produce/mod.rs; `FieldPolicy::fed`, worth-authz disclosure/derived.rs;
+     `strictest` and `stricter`, worth-authz kernel/policy_fold.rs). Mutant: the fold starts
      from the strictest-but-one policy it meets (keeps `left`).
   A2 A fold reaching `Secret` refuses the registration
      (`Producers::output`). Mutant: the refusal is dropped
@@ -44,8 +44,8 @@ Assumptions:
 Modeled Rust paths:
   crates/worth-query-host/src/produce/mod.rs: Producers::output, Producers::admit
   crates/worth-query-host/src/produce/reads.rs: ProducerReads::layout
-  crates/worth-query-host/src/schema/ids.rs: fed, strictest
-  crates/worth-query-host/src/kernel/producer_policy_kernel.rs: stricter, strictest, feed
+  crates/worth-authz/src/disclosure/derived.rs: FieldPolicy::fed, FieldPolicy::strictest
+  crates/worth-authz/src/kernel/policy_fold.rs: stricter, strictest, feed
 
 Unmodeled Rust paths: tier-two memoized producers (CacheRefinement.lean),
   coupled producer settlement, the spine's derived-read tracking
@@ -74,7 +74,7 @@ def rank : Policy → Nat
   | .sensitive => 1
   | .secret => 2
 
-/-- `stricter` (kernel/producer_policy_kernel.rs). -/
+/-- `stricter` (worth-authz kernel/policy_fold.rs). -/
 def stricter (left right : Policy) : Policy :=
   if rank right > rank left then right else left
 

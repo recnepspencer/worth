@@ -8,7 +8,7 @@ use worth_id::EntityId;
 use worth_value::Timestamp;
 
 use super::Authorizer;
-use crate::facts::{Grant, GrantEffect, Rights};
+use crate::facts::{Grant, GrantEffect, GrantParts, Rights};
 use crate::Error;
 
 /// The longest parent chain a delegated grant may have. A deeper chain
@@ -47,33 +47,66 @@ pub enum DelegationFault {
 
 /// Whether `child` only attenuates `parent`: no right, instant, purpose,
 /// ceiling or branch it holds lies beyond the parent's.
+///
+/// Both grants are taken apart field by field with no rest pattern, so a
+/// field added to [`Grant`] stops this compiling until the delegation rule
+/// decides it. The fields left unbound are decided elsewhere: identity and
+/// subject never constrain a delegation, the parent's target, effect and
+/// delegability are checked by [`Authorizer::parent_link`], and the
+/// child's own parent link is the chain being walked.
 fn attenuates(child: &Grant, parent: &Grant) -> Result<(), DelegationFault> {
-    let starts_inside = match (parent.valid_from(), child.valid_from()) {
+    let GrantParts {
+        id: _,
+        subject: _,
+        rights: child_rights,
+        target: _,
+        effect: _,
+        valid_from: child_from,
+        expires_at: child_expiry,
+        parent_grant: _,
+        delegable: _,
+        purpose: child_purpose,
+        ceiling: child_ceiling,
+        emergency: child_emergency,
+    } = child.parts();
+    let GrantParts {
+        id: _,
+        subject: _,
+        rights: parent_rights,
+        target: _,
+        effect: _,
+        valid_from: parent_from,
+        expires_at: parent_expiry,
+        parent_grant: _,
+        delegable: _,
+        purpose: parent_purpose,
+        ceiling: parent_ceiling,
+        emergency: parent_emergency,
+    } = parent.parts();
+    let starts_inside = match (parent_from, child_from) {
         (None, _) => true,
         (Some(_), None) => false,
         (Some(parent), Some(child)) => parent <= child,
     };
-    let ends_inside = match (parent.expires_at(), child.expires_at()) {
+    let ends_inside = match (parent_expiry, child_expiry) {
         (None, _) => true,
         (Some(_), None) => false,
         (Some(parent), Some(child)) => child <= parent,
     };
-    let ceiling_inside = match (parent.ceiling(), child.ceiling()) {
+    let ceiling_inside = match (parent_ceiling, child_ceiling) {
         (None, _) => true,
         (Some(_), None) => false,
         (Some(parent), Some(child)) => child <= parent,
     };
-    if !parent.rights().covers(child.rights()) {
+    if !parent_rights.covers(child_rights) {
         Err(DelegationFault::WidensRights)
     } else if !(starts_inside && ends_inside) {
         Err(DelegationFault::WidensWindow)
-    } else if parent.purpose().is_some() && parent.purpose() != child.purpose() {
+    } else if parent_purpose.is_some() && parent_purpose != child_purpose {
         Err(DelegationFault::WidensPurpose)
     } else if !ceiling_inside {
         Err(DelegationFault::RaisesCeiling)
-    } else if parent.emergency_branch().is_some()
-        && parent.emergency_branch() != child.emergency_branch()
-    {
+    } else if parent_emergency.is_some() && parent_emergency != child_emergency {
         Err(DelegationFault::LeavesElevation)
     } else {
         Ok(())
