@@ -2,31 +2,35 @@
 //! first device failure.
 //!
 //! After a write or sync fails, the device may have dropped the written
-//! pages while marking them clean, so a later sync of the same file can
-//! report success over bytes that are gone. Nothing on the media may count
-//! as durable after such a failure: the first `Media` (or `Crashed`)
-//! failure of a write, append, truncate or sync fuses the handle, and every
-//! later operation refuses ([`Error::Poisoned`], or [`Error::Crashed`] when the
-//! media crashed) until the store reopens and recovers from what the media
-//! really holds. A failed `atomic_replace` or `remove` does not fuse: each
-//! is all or nothing and syncs itself, so it leaves the old bytes (or name)
-//! and no unsynced pages behind, and its caller retries it whole (a
-//! checkpoint whose manifest write failed publishes nothing and may run
-//! again). A full sync that reaches less than power-loss durability
-//! fuses too: every caller treats it as a failure (`sync_full`). Syncs of
-//! one name are serialized, so a sync waiting behind a failing one sees the
-//! fuse instead of a misleading success; syncs of different names still run
-//! concurrently. [`Error::NotFound`] (a name already deleted) is an answer,
-//! not a device failure, and never fuses. The shared [`Health`] carries the
-//! fuse to the WAL and the blob store, which refuse with it before touching
-//! their in-memory state, and fuse it themselves on a failure of their own
-//! (an internal fault refused part-way through a write).
+//! pages (or directory entries) while marking them clean, so a later sync
+//! can report success over bytes or names that are gone. Nothing on the
+//! media may count as durable after such a failure: the first `Media` (or
+//! `Crashed`) failure of a mutating operation (write, append, truncate,
+//! sync, namespace sync, atomic replace, remove) fuses the handle, and
+//! every later operation refuses ([`Error::Poisoned`], or
+//! [`Error::Crashed`] when the media crashed) until the store reopens and
+//! recovers from what the media really holds. A crash any operation
+//! reports, a read included, fuses too. A full sync that reaches less than
+//! power-loss durability fuses as well: every caller treats it as a
+//! failure (`sync_full`). [`Error::NotFound`] (a name already deleted) is
+//! an answer, not a device failure, and never fuses.
+//!
+//! Syncs of one name are serialized, so a sync waiting behind a failing
+//! one sees the fuse instead of a misleading success. An atomic replace or
+//! remove, which renames or unlinks and then syncs the parent directory,
+//! is serialized with the namespace syncs of that directory the same way.
+//! Other operations still run concurrently.
+//!
+//! The shared [`Health`] carries the fuse to the WAL and the blob store,
+//! which refuse with it under their own locks; the WAL also fuses it on a
+//! fault of its own (an internal fault refused part-way through a write).
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use worth_id::usize_to_u64;
 
+use crate::media::seam::parent_of;
 use crate::{AchievedDurability, Error, Media, MediaCounterObserver, SyncStrength};
 
 const HEALTHY: u8 = 0;
@@ -88,14 +92,23 @@ impl FusedMedia {
         self.health.clone()
     }
 
-    /// Runs an operation that leaves unsynced bytes behind unless fused,
-    /// fusing on its failure.
+    /// Runs a mutating operation unless fused, fusing on its failure.
     fn mutate<T>(&self, op: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
         self.health.check()?;
         let done = op();
         if let Err(error) = &done
             && fuses(error)
         {
+            self.health.fuse(error);
+        }
+        done
+    }
+
+    /// Runs a read unless fused, fusing if it reports a crash.
+    fn observe<T>(&self, op: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+        self.health.check()?;
+        let done = op();
+        if let Err(error @ Error::Crashed) = &done {
             self.health.fuse(error);
         }
         done
@@ -117,13 +130,11 @@ impl FusedMedia {
 
 impl Media for FusedMedia {
     fn lock(&self) -> Result<(), Error> {
-        self.health.check()?;
-        self.inner.lock()
+        self.observe(|| self.inner.lock())
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
-        self.health.check()?;
-        self.inner.read_range(name, offset, len)
+        self.observe(|| self.inner.read_range(name, offset, len))
     }
 
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
@@ -151,8 +162,8 @@ impl Media for FusedMedia {
     }
 
     fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
-        self.health.check()?;
-        self.inner.atomic_replace(name, bytes)
+        let _serial = self.stripe(parent_of(name));
+        self.mutate(|| self.inner.atomic_replace(name, bytes))
     }
 
     fn truncate(&self, name: &str, len: u64) -> Result<(), Error> {
@@ -160,18 +171,16 @@ impl Media for FusedMedia {
     }
 
     fn remove(&self, name: &str) -> Result<(), Error> {
-        self.health.check()?;
-        self.inner.remove(name)
+        let _serial = self.stripe(parent_of(name));
+        self.mutate(|| self.inner.remove(name))
     }
 
     fn list(&self, dir: &str) -> Result<Vec<String>, Error> {
-        self.health.check()?;
-        self.inner.list(dir)
+        self.observe(|| self.inner.list(dir))
     }
 
     fn stat(&self, name: &str) -> Result<Option<u64>, Error> {
-        self.health.check()?;
-        self.inner.stat(name)
+        self.observe(|| self.inner.stat(name))
     }
 
     fn observer(&self) -> MediaCounterObserver {

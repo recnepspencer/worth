@@ -146,8 +146,8 @@ impl WalLog {
         need: Option<Need>,
     ) -> Result<u64, Error> {
         let (lsn, spill) = {
-            self.health.check()?;
             let mut state = self.lock();
+            self.health.check()?;
             let lsn = state.next_lsn;
             state.next_lsn = lsn.checked_add(1).ok_or(Error::Exhausted)?;
             let usage = StorageUsage {

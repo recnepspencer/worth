@@ -1,7 +1,7 @@
 //! A home holding everything a lifecycle operation can act on — diverged
 //! branches, a gesture over a workspace branch, pending and claimed effects, a due schedule — on
 //! media whose manifest publication can be failed, so a close can be left
-//! sealed. A world is built for one principal and brought to one state.
+//! sealed (the failure fuses the store until the home reopens). A world is built for one principal and brought to one state.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -102,6 +102,8 @@ impl Media for Faulting {
 
 pub(super) struct World {
     pub(super) home: Home,
+    /// What the home's media holds, to reopen it on.
+    disk: RamDisk,
     pub(super) clock: Arc<ManualClock>,
     pub(super) state: HomeLifecycle,
     /// The principal principal-bound operations run as.
@@ -155,8 +157,9 @@ impl World {
     /// `state`.
     pub(super) fn new(state: HomeLifecycle, who: EntityId) -> Self {
         let (armed, clock) = (Arc::new(AtomicBool::new(false)), clock());
+        let disk = RamDisk::new();
         let media = Faulting {
-            inner: RamMedia::new(&RamDisk::new()),
+            inner: RamMedia::new(&disk),
             armed: armed.clone(),
         };
         let home = Home::open(media, schema(), config(&clock))
@@ -196,6 +199,7 @@ impl World {
         let claim = home.claim_effect(claimed).expect("claims");
         let mut world = Self {
             home,
+            disk,
             clock,
             state,
             who,
@@ -302,6 +306,17 @@ impl World {
             }
         }
         assert_eq!(self.home.lifecycle(), state);
+    }
+
+    /// The home reopened on what its media holds.
+    pub(super) fn reopened(self) -> Home {
+        let Self {
+            home, disk, clock, ..
+        } = self;
+        drop(home);
+        Home::open(RamMedia::new(&disk), schema(), config(&clock))
+            .expect("reopens")
+            .0
     }
 
     /// Lets go of every holder, keeping their (now stale) handles.

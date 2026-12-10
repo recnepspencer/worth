@@ -241,8 +241,9 @@ impl BlobsInner {
     /// The state, refused once the store's media failed (see
     /// `FusedMedia`).
     pub(crate) fn state(&self) -> Result<MutexGuard<'_, BlobsState>, Error> {
+        let state = self.state_unchecked();
         self.health.check()?;
-        Ok(self.state_unchecked())
+        Ok(state)
     }
 
     /// The state even after a media failure: only for detaching or

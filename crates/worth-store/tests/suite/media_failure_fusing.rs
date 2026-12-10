@@ -10,11 +10,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use worth_store::{
-    AchievedDurability, Error, Media, MediaCounterObserver, MediaOp, RamDisk, RamMedia, Store,
-    SyncStrength,
+    AchievedDurability, Durability, Error, Media, MediaCounterObserver, MediaOp, RamDisk, RamMedia,
+    Store, SyncStrength,
 };
 
-use crate::{config, open_ram, ScriptedMedia};
+use crate::suite::blob_disk::{is_lease_log, is_segment};
+use crate::{config, open_ram, Landing, ScriptedMedia};
 
 const SLOTS: &str = "pages/slots.dat";
 
@@ -159,4 +160,78 @@ fn a_segment_sync_short_of_power_loss_durability_fuses_the_store() {
     ));
     weak.store(false, Ordering::SeqCst);
     assert_eq!(store.blobs().put(&[6; 1000]), Err(Error::Poisoned));
+}
+
+/// A page index replace fails after its rename landed: its directory sync
+/// may have dropped entries a later sync of the same directory would
+/// report durable, so the next checkpoint refuses instead of retrying, and
+/// the reopened store finds the last published roots.
+#[test]
+fn a_page_index_replace_failing_after_it_landed_fuses_the_store() {
+    let disk = RamDisk::new();
+    let armed = Arc::new(AtomicBool::new(false));
+    let fail = armed.clone();
+    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_hook(move |op, name, landing| {
+        let index = op == MediaOp::AtomicReplace && name.starts_with("pages/index-");
+        if index && landing == Landing::After && fail.swap(false, Ordering::SeqCst) {
+            return Err(Error::Media {
+                op,
+                name: name.to_owned(),
+                kind: io::ErrorKind::Other,
+                detail: "directory sync failed".to_owned(),
+            });
+        }
+        Ok(())
+    });
+    let (store, _) = Store::open(media, config(1)).unwrap();
+    let kept = store.pages().write(b"kept", &[]).unwrap();
+    store.checkpoint(&[kept], store.last_lsn()).unwrap();
+    let next = store.pages().write(b"next", &[kept]).unwrap();
+    armed.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        store.checkpoint(&[next], store.last_lsn()),
+        Err(Error::Media { .. })
+    ));
+    assert_eq!(
+        store.checkpoint(&[next], store.last_lsn()).err(),
+        Some(Error::Poisoned)
+    );
+    drop(store);
+
+    let (store, recovery) = open_ram(&disk, config(1));
+    assert_eq!(recovery.roots(), [kept]);
+    assert_eq!(&*store.pages().read(kept).unwrap(), b"kept");
+}
+
+/// A crash any operation reports, a read or a remove whose failure the
+/// caller drops included, fuses the store: operations that never reach the
+/// media refuse from then on.
+#[test]
+fn a_crash_reported_by_a_read_or_a_dropped_remove_fuses_the_store() {
+    let stops: [(MediaOp, fn(&str) -> bool); 2] =
+        [(MediaOp::Read, is_segment), (MediaOp::Remove, is_lease_log)];
+    for (op, matches) in stops {
+        let disk = RamDisk::new();
+        let media =
+            ScriptedMedia::new(RamMedia::new(&disk)).stopping_at_named(op, matches, 1, None);
+        let batched = config(1).with_blob_batch_bytes(64 << 10);
+        let (store, _) = Store::open(media, batched).unwrap();
+        let mut writer = store.blobs().writer().unwrap();
+        writer.push(&[4; 100 << 10]).unwrap();
+        let blob = writer.commit();
+        if op == MediaOp::Read {
+            assert_eq!(
+                store.blobs().read_all(blob.unwrap()).err(),
+                Some(Error::Crashed)
+            );
+        } else {
+            assert!(blob.is_ok(), "the commit drops a failed log removal");
+        }
+        assert_eq!(
+            store.commit(b"x", Durability::MemoryOnly, ()).err(),
+            Some(Error::Crashed),
+            "{op:?}"
+        );
+        assert_eq!(store.blobs().writer().err(), Some(Error::Crashed), "{op:?}");
+    }
 }
