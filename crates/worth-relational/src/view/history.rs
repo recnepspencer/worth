@@ -130,29 +130,6 @@ impl ReadView {
         Ok(true)
     }
 
-    /// Hands `visit` each aspect row of `keys` whose disclosed projection
-    /// differs from this view's commit to `merged`, rows no commit holds
-    /// yet, disclosed as `merged` would disclose them at the branch head.
-    pub(crate) fn diff_onto(
-        &self,
-        merged: &RowSpace,
-        keys: BTreeSet<RowKey>,
-        visit: &mut dyn FnMut(RowDiff) -> Result<(), Error>,
-    ) -> Result<(), Error> {
-        let keys = keys
-            .into_iter()
-            .filter(|key| key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE)
-            .collect();
-        let old = self.rows();
-        let continued = self.disclose_over(merged, |disclosure| {
-            self.visit_diffs(disclosure, (old, merged), keys, &mut |diff| {
-                visit(diff).map(ControlFlow::Continue)
-            })
-        })?;
-        debug_assert!(continued.is_continue(), "a visit that never breaks");
-        Ok(())
-    }
-
     /// Hands `visit` each aspect row of `keys` whose projection through
     /// `disclosure` differs from `rows.0` to `rows.1`, until it breaks.
     fn visit_diffs(

@@ -2,11 +2,11 @@
 //! line by line so twins compare byte for byte: the query page, a cold
 //! and a live aggregate with the live one's refresh work, the diff since
 //! the previous step, a merge preview of the feature branch (conflicts,
-//! withheld count, landed rows), the change stream's and the query
-//! watch's deliveries, how often the stream was woken, and the memo's
-//! hits and misses for a reading over
-//! the public rows. Commit ids are content hashes of rows the reader may
-//! not see, so no line carries one; the page cursor counts by presence.
+//! withheld count, landed rows with their values and edges), the change
+//! stream's and the query watch's deliveries, how often the stream was
+//! woken, and the memo's hits and misses for a reading over the public
+//! rows. Commit ids are content hashes of rows the reader may not see, so
+//! no line carries one; the page cursor counts by presence.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -114,6 +114,8 @@ impl Reader {
                 review.up_to_date()
             ),
             format!("preview landed {:?}", review.landed()),
+            format!("preview values {:?}", review.landed_values()),
+            format!("preview edges {:?}", review.landed_edges()),
             format!("stream {:?}", self.stream.poll()?),
             format!("stream woken {}", self.woken.load(Ordering::SeqCst)),
             format!("watch {watched}"),

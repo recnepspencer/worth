@@ -82,5 +82,10 @@ fn preview(hiding: bool) -> (usize, String) {
         .branches()
         .preview_merge(review, &Resolutions::new())
         .expect("previews");
-    (review.conflicts().len(), format!("{:?}", review.landed()))
+    let landed = (
+        review.landed(),
+        review.landed_values(),
+        review.landed_edges(),
+    );
+    (review.conflicts().len(), format!("{landed:?}"))
 }

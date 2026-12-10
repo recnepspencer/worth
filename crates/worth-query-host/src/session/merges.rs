@@ -12,7 +12,9 @@ use worth_authz::{Ability, BranchOperation, GrantTarget};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 use worth_query_decl::WorthEntity;
-use worth_relational::{MergeConflict, MergeOptions, Reader, Receipt, ReplayAs, Resolutions, Side};
+use worth_relational::{
+    LandedEdge, LandedRow, MergeConflict, MergeOptions, Reader, Receipt, ReplayAs, Resolutions,
+};
 
 use super::branches::SessionBranches;
 use super::changes::{RowChange, RowChanges};
@@ -29,7 +31,15 @@ pub struct MergeReview {
     conflicts: Vec<MergeConflict>,
     fast_forward: bool,
     up_to_date: bool,
-    landed: Option<Vec<RowChange>>,
+    landed: Option<Landed>,
+}
+
+/// What a merge would land, as the principal may observe it.
+#[derive(Clone, Debug)]
+struct Landed {
+    changes: Vec<RowChange>,
+    rows: Vec<LandedRow>,
+    edges: Vec<LandedEdge>,
 }
 
 impl MergeReview {
@@ -58,18 +68,32 @@ impl MergeReview {
     /// see is taken as kept on the target for this answer only, so the
     /// answer never tells whether there is one.
     pub fn landed(&self) -> Option<&[RowChange]> {
-        self.landed.as_deref()
+        self.landed.as_ref().map(|landed| &landed.changes[..])
     }
 
     /// The rows of `E` the merge would land, as [`Self::landed`] shows them.
     pub fn landed_of<E: WorthEntity>(&self) -> Option<Vec<RowChange>> {
-        let rows = self.landed.as_ref()?;
+        let landed = self.landed.as_ref()?;
         Some(
-            rows.iter()
+            (landed.changes.iter())
                 .filter(|change| change.row == E::NAME)
                 .copied()
                 .collect(),
         )
+    }
+
+    /// Each aspect row the merge would change, with its disclosed value on
+    /// the target before, at the source head and merged, in entity order;
+    /// `None` exactly when [`Self::landed`] is.
+    pub fn landed_values(&self) -> Option<&[LandedRow]> {
+        self.landed.as_ref().map(|landed| &landed.rows[..])
+    }
+
+    /// Each relation edge (an owner's included) the merge would add or
+    /// remove, listed only when the principal may read both of its ends;
+    /// `None` exactly when [`Self::landed`] is.
+    pub fn landed_edges(&self) -> Option<&[LandedEdge]> {
+        self.landed.as_ref().map(|landed| &landed.edges[..])
     }
 }
 
@@ -260,11 +284,9 @@ fn unknown_or(
 }
 
 /// The disclosed review of merging `source` into `target`: worked out in
-/// memory, landing nothing and forking nothing. The preview and the two
-/// fenced reads are separate reads of the branches, not one root: a
-/// conflict is listed only when the principal may read its entity in one
-/// of the fenced reads, which come last, so a commit landing in between
-/// can leave the review out of date but never over-disclose it.
+/// memory on one root, landing nothing and forking nothing. The conflicts
+/// it names are those on entities the principal may read on either side;
+/// every other one is taken as kept on the target for its landing only.
 fn review(
     core: &Core,
     reader: Reader,
@@ -275,39 +297,21 @@ fn review(
         .rel
         .preview_landing(target, source, resolutions, reader)?;
     let preview = landing.preview;
-    let (into, from) = (
-        core.open_view(target, reader, None)?.view,
-        core.open_view(source, reader, None)?.view,
-    );
-    let (mut conflicts, mut hidden) = (Vec::new(), Resolutions::new());
-    for conflict in preview.conflicts {
-        let entity = conflict.entity();
-        match into.exists(entity)? || from.exists(entity)? {
-            true => conflicts.push(conflict),
-            false => {
-                hidden.choose(&conflict, Side::Target);
-            }
+    let landed = landing.landed.map(|landing| {
+        let mut changes = RowChanges::default();
+        for row in &landing.rows {
+            let shown = (row.before.is_some(), row.after.is_some());
+            changes.note_row(core, (row.entity, row.aspect), shown);
         }
-    }
-    let landed = match landing.landed {
-        None if conflicts.is_empty() && hidden != Resolutions::new() => {
-            let assumed = resolutions.clone().merged_with(&hidden);
-            (core.rel)
-                .preview_landing(target, source, &assumed, reader)?
-                .landed
+        Landed {
+            changes: changes.into_changes(),
+            rows: landing.rows,
+            edges: landing.edges,
         }
-        landed => landed,
-    };
-    let landed = landed.map(|diffs| {
-        let mut rows = RowChanges::default();
-        for diff in &diffs {
-            rows.note(core, diff);
-        }
-        rows.into_changes()
     });
     Ok(MergeReview {
         digest: preview.digest,
-        conflicts,
+        conflicts: preview.conflicts,
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,
         landed,

@@ -68,17 +68,26 @@ impl RowChanges {
     /// Counts `diff` toward its row, unless it is no program row's
     /// declared fields, counter or secret.
     pub(crate) fn note(&mut self, core: &Core, diff: &RowDiff) {
-        let Some(layout) = core
-            .lowered
-            .layouts()
-            .find(|layout| layout.table == diff.entity.table())
+        let shown = (diff.before.is_some(), diff.after.is_some());
+        self.note_row(core, (diff.entity, diff.aspect), shown);
+    }
+
+    /// Counts a change of `aspect` of `entity`, disclosed before and after
+    /// as `shown` says, toward its row.
+    pub(crate) fn note_row(
+        &mut self,
+        core: &Core,
+        (entity, aspect): (EntityId, SchemaAspectId),
+        shown: (bool, bool),
+    ) {
+        let Some(layout) = (core.lowered.layouts()).find(|layout| layout.table == entity.table())
         else {
             return;
         };
-        let Some(bit) = aspect_bit(layout, diff.aspect) else {
+        let Some(bit) = aspect_bit(layout, aspect) else {
             return;
         };
-        let kind = match (bit, diff.before.is_some(), diff.after.is_some()) {
+        let kind = match (bit, shown.0, shown.1) {
             (0, false, true) => ChangeKind::Inserted,
             (0, true, false) => ChangeKind::Removed,
             (_, false, false) => return,
@@ -86,7 +95,7 @@ impl RowChanges {
                 aspect_mask: 1 << bit,
             },
         };
-        let entry = self.0.entry(diff.entity).or_insert((layout.name, None));
+        let entry = self.0.entry(entity).or_insert((layout.name, None));
         entry.1 = Some(merge(entry.1, kind));
     }
 
