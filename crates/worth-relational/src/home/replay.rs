@@ -18,7 +18,7 @@ use super::receipt::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Tx};
 use crate::effects::{effect_key, EffectRecord};
-use crate::git::{CommitKind, CommitNode, Resolutions};
+use crate::git::{CommitKind, CommitNode, ManualMerge, Resolutions};
 use crate::lifecycle::{
     admit, AdoptGestureOp, CherryPickOp, GatePass, GatedOp, ReapplyMergeOp, RevertCommitOp,
 };
@@ -158,7 +158,8 @@ impl Home {
             Replayed::Revert => (std::slice::from_ref(after), before),
             Replayed::Pick | Replayed::Reapply => (std::slice::from_ref(before), after),
         };
-        let (mut tx, conflicts) = self.three_way_on(tx, rows, &keys, &Resolutions::new())?;
+        let (mut tx, conflicts) =
+            self.three_way_on(tx, rows, &keys, (&Resolutions::new(), ManualMerge::Off))?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),
@@ -248,8 +249,6 @@ impl Home {
         let (into, from) = (root.reference(parent)?.head, root.reference(gesture)?.head);
         let inputs = merge_inputs(&root, (into, from), &root.graph.merge_bases(into, from)?)?;
         let mut tx = self.begin_tx(&pass, parent, by)?;
-        // Set first: adopting a branch's own gesture escalates no manual
-        // field, which only another branch's change does.
         (tx.kind, tx.advancing) = (
             CommitKind::GestureAdopt,
             Advancing {
@@ -259,7 +258,12 @@ impl Home {
             },
         );
         let rows = (&inputs.bases[..], &inputs.source);
-        let (mut tx, conflicts) = self.three_way_on(tx, rows, &inputs.keys, &Resolutions::new())?;
+        let (mut tx, conflicts) = self.three_way_on(
+            tx,
+            rows,
+            &inputs.keys,
+            (&Resolutions::new(), ManualMerge::Off),
+        )?;
         if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
                 conflicts: conflicts.len(),

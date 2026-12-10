@@ -6,6 +6,7 @@
 //! delta onto the newest root and append it to the WAL.
 
 mod approval;
+mod blind;
 mod break_glass;
 mod checkpoint;
 mod close;

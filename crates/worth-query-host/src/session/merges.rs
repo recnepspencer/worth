@@ -265,12 +265,11 @@ fn review(
     (target, source): (BranchId, BranchId),
     resolutions: &Resolutions,
 ) -> Result<MergeReview, Error> {
-    let landing = core
+    // One root for the landing and its readiness: neither moves with a
+    // commit landing between them.
+    let (landing, readiness) = core
         .rel
-        .preview_landing(target, source, resolutions, reader)?;
-    let readiness = core
-        .rel
-        .merge_readiness(target, source, resolutions, reader)?;
+        .review_merge((target, source), resolutions, reader)?;
     let preview = landing.preview;
     let landed = landing.landed.map(|landing| {
         let mut changes = RowChanges::default();

@@ -13,8 +13,10 @@
 mod suite {
     mod fixture;
     mod gates;
+    mod governance_twins;
     mod governed;
 
+    mod approval_evidence;
     mod authority_clock;
     mod authority_posture;
     mod branch_and_data_rights;
@@ -40,6 +42,7 @@ mod suite {
     mod live_and_naming;
     mod live_postures;
     mod manual_fields;
+    mod manual_resolution;
     mod merge_admission;
     mod merge_approvals;
     mod merge_authority;

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use worth_authz::{DisclosedField, FieldPolicy, GateId, RowDisclosure, RowShape};
-use worth_id::CommitId;
+use worth_id::{CommitId, EntityId};
 use worth_value::{Timestamp, Value};
 
 use super::ReadView;
@@ -112,6 +112,26 @@ impl ReadView {
     /// the head; `None` unless it may enter the branch.
     fn account_disclosure(&self) -> Result<Option<RowDisclosure>, Error> {
         self.branch_disclosure(&shape())
+    }
+}
+
+impl ReadView {
+    /// `principals` recorded on the view's branch, each disclosed as an
+    /// account's actor is (a sensitive field); none unless the audience
+    /// may enter the branch.
+    pub(crate) fn disclosed_principals(
+        &self,
+        principals: &[EntityId],
+    ) -> Result<Vec<DisclosedField>, Error> {
+        let Some(disclosure) = self.account_disclosure()? else {
+            return Ok(Vec::new());
+        };
+        let mut shown = Vec::with_capacity(principals.len());
+        for principal in principals {
+            let principal = Value::Entity(*principal);
+            shown.push(disclosure.set_field(ACTOR, FieldPolicy::Sensitive, &principal)?);
+        }
+        Ok(shown)
     }
 }
 

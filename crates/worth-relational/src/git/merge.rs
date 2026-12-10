@@ -15,6 +15,7 @@ use worth_merge::{
 };
 use worth_value::{encode_column, Value};
 
+use super::manual::{manual_escalation, ManualMerge};
 use crate::naming::{is_lineage_row, resolve_lineage, NameResolution};
 use crate::rows::{cell, Cell, RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 use crate::schema::{AspectMerge, Schema};
@@ -160,9 +161,8 @@ pub(crate) struct MergeSides<'a> {
     pub(crate) bases: &'a [RowSpace],
     pub(crate) target: &'a RowSpace,
     pub(crate) source: &'a RowSpace,
-    /// Whether manual fields escalate: a merge or replay of another
-    /// branch's change, never the adoption of a branch's own gesture.
-    pub(crate) manual: bool,
+    /// How manual fields merge: escalated only by a branch merge.
+    pub(crate) manual: ManualMerge<'a>,
 }
 
 /// Merges `keys` (every key either side changed since a base). Each key is
@@ -184,18 +184,19 @@ pub(crate) fn merge_rows(
         if target == source {
             continue;
         }
-        if sides.manual {
-            let mut escalated = None;
-            for base in sides.bases {
-                let base = read(base)?;
-                escalated = escalated.or(manual_escalation(schema, key, (&base, &target, &source)));
-            }
-            if let Some(field) = escalated {
+        if sides.manual.escalates() {
+            let bases = sides
+                .bases
+                .iter()
+                .map(read)
+                .collect::<Result<Vec<_>, _>>()?;
+            let escalated =
+                manual_escalation(schema, key, sides.manual, (&bases, &target, &source));
+            if let Some(abilities) = escalated {
                 match resolutions.choice(key) {
                     Some(side) => {
-                        outcome
-                            .resolved
-                            .extend(field.map(|ability| (*key, ability)));
+                        let resolved = abilities.into_iter().map(|ability| (*key, ability));
+                        outcome.resolved.extend(resolved);
                         if side == Side::Source {
                             outcome.writes.push((*key, source));
                         }
@@ -239,22 +240,6 @@ pub(crate) fn merge_rows(
         }
     }
     Ok(outcome)
-}
-
-/// Whether the source's change of `key` against one base escalates a
-/// manual field of its aspect, and the ability resolving it needs.
-fn manual_escalation(
-    schema: &Schema,
-    key: &RowKey,
-    (base, target, source): (&Option<Cell>, &Option<Cell>, &Option<Cell>),
-) -> Option<Option<AbilityId>> {
-    if key.scope() != Scope::Branch || key.cluster() >= RESERVED_CLUSTERS {
-        return None;
-    }
-    let decl = schema.aspect(key.aspect()).ok()?;
-    let cells = (base.as_deref(), target.as_deref(), source.as_deref());
-    decl.escalated(cells)
-        .map(|field| field.resolution_ability())
 }
 
 /// One key against one base: unchanged on the source keeps the target's,

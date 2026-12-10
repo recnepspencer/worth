@@ -47,8 +47,9 @@ pub(crate) struct MergeEvidence {
 
 /// Who authored every commit `from` holds that no base does: each one's
 /// recorded principal, and, for a pick or revert, whoever authored the
-/// commit it replays, followed to its origin. Unknown when any commit on
-/// the way records no principal: who wrote it cannot be told apart from an
+/// commit it replays, followed to its origin — a replayed merge commit
+/// with every commit it merged in. Unknown when any commit on the way
+/// records no principal: who wrote it cannot be told apart from an
 /// approver.
 pub(crate) fn authors_of(
     root: &DbRoot,
@@ -73,9 +74,30 @@ pub(crate) fn authors_of(
             return Ok(AuthorSet::Unknown);
         };
         authors.insert(meta.actor);
-        pending.extend(meta.replayed_from);
+        if let Some(replayed) = meta.replayed_from {
+            pending.push(replayed);
+            pending.extend(merged_in(root, replayed)?);
+        }
     }
     Ok(AuthorSet::Known(authors))
+}
+
+/// Every commit the merge commit `commit` brought in from its other parents:
+/// what each holds that no merge base with its first parent does. A
+/// replayed merge carries their changes, so their authors are its authors.
+fn merged_in(root: &DbRoot, commit: CommitId) -> Result<Vec<CommitId>, Error> {
+    let node = root.commit(commit)?;
+    let mut merged = Vec::new();
+    let Some((first, others)) = node.parents.split_first() else {
+        return Ok(merged);
+    };
+    for other in others {
+        for base in root.graph.merge_bases(*first, *other)? {
+            let exclusive = root.graph.exclusive(*other, base)?;
+            merged.extend(exclusive.iter().map(|node| node.id));
+        }
+    }
+    Ok(merged)
 }
 
 /// The rules of `policy` a merge writing `keys` triggers, each with its
@@ -172,15 +194,18 @@ pub(crate) fn with_bypass<A>(
 
 impl Home {
     /// Whether a merge of `inputs` into `target`, a fast-forward by its
-    /// history, must still land as a merge commit: the source changed a
-    /// row of an aspect with manual fields, which only a merge decides, or
-    /// the target's policy triggers an approval rule, whose approvers only
-    /// a commit records.
+    /// history, must still land as a merge commit, judged over the source
+    /// keys `keys` (all of them for the merge itself; a preview judges only
+    /// those its principal may read): the source changed a row of an
+    /// aspect with manual fields, which only a merge decides, or the
+    /// target's policy triggers an approval rule, whose approvers only a
+    /// commit records.
     pub(super) fn lands_by_commit(
         &self,
         root: &DbRoot,
         target: BranchId,
         inputs: &MergeInputs,
+        keys: &BTreeSet<RowKey>,
     ) -> Result<bool, Error> {
         let schema = &self.shared.schema;
         let manual = |key: &RowKey| {
@@ -190,7 +215,7 @@ impl Home {
                     .aspect(key.aspect())
                     .is_ok_and(|decl| !decl.manual_fields().is_empty())
         };
-        if inputs.source_keys.iter().any(manual) {
+        if keys.iter().any(manual) {
             return Ok(true);
         }
         let reference = root.reference(target)?;
@@ -202,20 +227,20 @@ impl Home {
             return Ok(false);
         };
         let sides = [head, &inputs.source];
-        let touched = touched_rows(&inputs.source_keys, sides)?;
-        Ok(!triggered(policy, &inputs.source_keys, &touched, sides)?.is_empty())
+        let touched = touched_rows(keys, sides)?;
+        Ok(!triggered(policy, keys, &touched, sides)?.is_empty())
     }
 }
 
 /// The rows whose escalated manual conflicts `tx`'s merge resolved, each
-/// at its partition on the merged rows and on the head, with the ability
-/// its resolution needs.
-pub(crate) fn resolving(tx: &Tx) -> Result<Vec<(RowRef, AbilityId)>, Error> {
+/// at its partition on the target head and on the source — a row the
+/// source inserted, or moved, is decided where the source holds it — with
+/// the ability its resolution needs.
+pub(crate) fn resolving(tx: &Tx, source: &RowSpace) -> Result<Vec<(RowRef, AbilityId)>, Error> {
     let mut rows = Vec::new();
     for &(key, ability) in &tx.governed.resolved {
         let keys = BTreeSet::from([key]);
-        let head = tx.rows.base();
-        for row in touched_rows(&keys, [head, head])? {
+        for row in touched_rows(&keys, [tx.rows.base(), source])? {
             rows.push((row, ability));
         }
     }

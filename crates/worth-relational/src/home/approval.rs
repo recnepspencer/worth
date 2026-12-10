@@ -1,8 +1,9 @@
 //! Recording a merge approval. The plan is decided again and the approver
 //! judged on the newest root under the writer lock: a target or source
 //! that moved since the approver previewed refuses the approval, and an
-//! approver who may not approve on the target or read every row the merge
-//! touches never records one. The approval is a home row, so no rewind of
+//! approver who may not approve on the target, read every row the merge
+//! touches there, or enter the source and read them there never records
+//! one. The approval is a home row, so no rewind of
 //! either branch takes it back; it counts only for the exact plan it names.
 
 use worth_authz::{Audience, BranchAuthorization};
@@ -46,11 +47,14 @@ impl Home {
             let head = &root.commit(into)?.snapshot.rows;
             let touched = touched_rows(&inputs.source_keys, [head, &inputs.source])?;
             let facts = Facts::new(&root.home_rows, head);
+            let at_source = facts.with_branch(&inputs.source);
             let admitted = authorization.authorize_approval(
                 &facts,
                 Audience::new(approver, target, at),
+                (source, &at_source),
                 &touched,
             );
+            at_source.settle()?;
             facts.settle()?;
             admitted?;
             let row = ApprovalRow {

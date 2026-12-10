@@ -60,15 +60,22 @@ impl AspectDecl {
         &self.manual
     }
 
-    /// The first manual field a source change of a row of this aspect
-    /// escalates, over the row's base, target and source cells.
-    pub(crate) fn escalated(
-        &self,
-        cells: (Option<&[Value]>, Option<&[Value]>, Option<&[Value]>),
-    ) -> Option<&ManualField> {
-        self.manual.iter().find(|field| {
+    /// Every manual field a source change of a row of this aspect
+    /// escalates, over the row's base, target and source cells; a field's
+    /// condition is evaluated only when `judged` (the merging principal
+    /// reads the row) and the field is disclosed whenever its row is.
+    pub(crate) fn escalated<'s>(
+        &'s self,
+        cells: (
+            Option<&'s [Value]>,
+            Option<&'s [Value]>,
+            Option<&'s [Value]>,
+        ),
+        judged: bool,
+    ) -> impl Iterator<Item = &'s ManualField> + 's {
+        self.manual.iter().filter(move |field| {
             let open = self.field_policy(field.index) == Some(FieldPolicy::Open);
-            field.escalates(cells, open)
+            field.escalates(cells, judged && open)
         })
     }
 

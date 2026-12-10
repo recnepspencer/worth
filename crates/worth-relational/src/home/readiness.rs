@@ -5,21 +5,27 @@
 //! decides — one row it sees, or a partition every row of which it reads
 //! — over fields disclosed whenever their rows are; otherwise it is
 //! unknown, so a verdict never discloses what the requester may not read
-//! (S8). Readiness writes nothing and works on one root.
+//! (S8). Only the source changes the requester reads decide which rules
+//! a merge triggers and how far their quorums are met, and approvers are
+//! disclosed as an account's actor is. Readiness writes nothing, and is
+//! worked out on the one root and the one merged draft its preview was —
+//! every conflict the requester may not see kept on the target — so a
+//! hidden row never moves a verdict it is shown.
 
 use std::collections::BTreeSet;
 
 use worth_authz::{
-    Ability, Audience, BranchAuthorization, FieldPolicy, GateId, MergeRequest, PartitionAccess,
-    Rights, RuleId,
+    Ability, Audience, BranchAuthorization, DisclosedField, FieldPolicy, GateId, MergeRequest,
+    PartitionAccess, Rights, RuleId,
 };
-use worth_id::{BranchId, EntityId};
+use worth_id::BranchId;
 
+use super::blind::readable_in;
 use super::merge_gate::touched_rows;
 use super::merge_policy::{authors_of, triggered};
-use super::merge_preview::Merge;
-use super::merging::merge_inputs;
+use super::merge_preview::{MergeLanding, Reviewed};
 use super::Home;
+use crate::commit::DbRoot;
 use crate::constraints::{approvers_of, gate_scope, Facts};
 use crate::git::Resolutions;
 use crate::lifecycle::{admit, PreviewMergeOp};
@@ -43,10 +49,11 @@ pub enum GateReadiness {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ApprovalProgress {
     /// Whether the recorded approvals of the plan meet the rule's quorum
-    /// now, for this requester as the merging actor.
+    /// now, for this requester as the merging actor, over what it reads.
     pub met: bool,
-    /// Every principal who recorded an approval of exactly this plan.
-    pub approvers: Vec<EntityId>,
+    /// Every recorded approver of exactly this plan the rule counts,
+    /// disclosed as an account's actor is (a sensitive field).
+    pub approvers: Vec<DisclosedField>,
 }
 
 /// A merge's readiness under its target's policy.
@@ -68,19 +75,34 @@ impl Home {
         resolutions: &Resolutions,
         requester: impl Into<Reader>,
     ) -> Result<MergeReadiness, Error> {
-        self.readiness_of((target, source), resolutions, requester.into())
+        Ok(self
+            .review_merge((target, source), resolutions, requester.into())?
+            .1)
     }
 
-    fn readiness_of(
+    /// [`Home::preview_landing`] and [`Home::merge_readiness`] for one
+    /// requester, worked out together on one root.
+    pub fn review_merge(
         &self,
         (target, source): (BranchId, BranchId),
         resolutions: &Resolutions,
         reader: Reader,
-    ) -> Result<MergeReadiness, Error> {
+    ) -> Result<(MergeLanding, MergeReadiness), Error> {
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
-        let (into, from, bases, digest) = self.plan(&root, target, source, resolutions)?;
-        let inputs = merge_inputs(&root, (into, from), &bases)?;
+        let mut reviewed =
+            self.reviewed(&pass, &root, (target, source), resolutions, Some(reader))?;
+        let readiness = self.readiness_of(&root, (target, source), &mut reviewed, reader)?;
+        Ok((reviewed.landing, readiness))
+    }
+
+    fn readiness_of(
+        &self,
+        root: &DbRoot,
+        (target, source): (BranchId, BranchId),
+        reviewed: &mut Reviewed,
+        reader: Reader,
+    ) -> Result<MergeReadiness, Error> {
         let head = &root.head(target)?.snapshot.rows;
         let facts = Facts::new(&root.home_rows, head);
         let protection = facts.protection(target, root.reference(target)?.sharing.protection());
@@ -89,26 +111,14 @@ impl Home {
         let Some(policy) = schema.branch_policy(protection.policy())? else {
             return Ok(MergeReadiness::default());
         };
-        let now = self.now()?;
-        let view = ReadView::at(schema.clone(), root.clone(), reader.on(target, now), None)?;
-        let (movement, mut landed) = if bases.contains(&from) {
-            (RefMove::Merge, Some(Draft::new(head.clone())))
-        } else if bases.contains(&into) && !self.lands_by_commit(&root, target, &inputs)? {
-            (
-                RefMove::FastForward,
-                Some(Draft::new(inputs.source.clone())),
-            )
-        } else {
-            let merge = Merge {
-                pass: &pass,
-                root: &root,
-                target,
-                inputs: &inputs,
-                source: &inputs.source,
-            };
-            let merged = self.merged_on(&merge, resolutions)?.ok();
-            (RefMove::Merge, merged.map(|tx| tx.rows))
+        let Some((view, _)) = reviewed.views.as_ref() else {
+            return Ok(MergeReadiness::default());
         };
+        let (from, bases, digest) = reviewed.plan.clone();
+        let movement = reviewed
+            .draft
+            .as_ref()
+            .map_or(RefMove::Merge, |(movement, _)| *movement);
         let landing = GateLanding {
             target,
             movement,
@@ -117,38 +127,35 @@ impl Home {
         };
         let mut gates = Vec::with_capacity(policy.gates().len());
         for gate in policy.gates() {
-            let verdict = match &mut landed {
+            let verdict = match &mut reviewed.draft {
                 None => GateReadiness::Unknown,
-                Some(draft) => self.gate_readiness(gate, &landing, draft, &view)?,
+                Some((_, draft)) => self.gate_readiness(gate, &landing, draft, view)?,
             };
             gates.push((gate.id(), verdict));
         }
-        let sides = [head, &inputs.source];
-        let touched = touched_rows(&inputs.source_keys, sides)?;
-        let rules = triggered(policy, &inputs.source_keys, &touched, sides)?;
+        let sides = [head, &reviewed.inputs.source];
+        let visible = &reviewed.visible;
+        let touched = touched_rows(visible, sides)?;
+        let rules = triggered(policy, visible, &touched, sides)?;
         let approvers = approvers_of(&root.home_rows, (target, source), digest)?;
-        let authors = authors_of(&root, from, &bases)?;
-        let audience = Audience::new(reader.principal(), target, now);
+        let authors = authors_of(root, from, &bases)?;
+        let audience = Audience::new(reader.principal(), target, self.now()?);
         let authorization = BranchAuthorization::all_from(schema.policy().clone());
         let facts = Facts::new(&root.home_rows, head);
+        let at_source = facts.with_branch(&reviewed.inputs.source);
         let mut approvals = Vec::with_capacity(rules.len());
         for rule in rules {
             let demanded = [(rule.id(), rule.quorum())];
             let request = MergeRequest::new(audience, source, &touched)
+                .source_facts(&at_source)
                 .approved_by_all(&approvers)
                 .authored_by(&authors)
                 .quorum(&demanded);
-            let met = match authorization.quorum_progress(&facts, &request) {
-                Ok(_) => true,
-                Err(
-                    worth_authz::Error::QuorumUnmet { .. }
-                    | worth_authz::Error::AuthorsUnknown { .. },
-                ) => false,
-                Err(error) => return Err(error.into()),
-            };
-            let approvers = approvers.clone();
+            let (met, counted) = authorization.quorum_progress(&facts, &request)?;
+            let approvers = view.disclosed_principals(&counted)?;
             approvals.push((rule.id(), ApprovalProgress { met, approvers }));
         }
+        at_source.settle()?;
         facts.settle()?;
         Ok(MergeReadiness { gates, approvals })
     }
@@ -167,7 +174,7 @@ impl Home {
         let Some((scope, rows)) = gate_scope(gate, landing, draft)? else {
             return Ok(GateReadiness::Fail);
         };
-        if !self.reads_whole(gate, scope, view)? {
+        if !self.reads_whole(gate, scope, (view, draft))? {
             return Ok(GateReadiness::Unknown);
         }
         Ok(match (gate.check)(landing, scope, &rows) {
@@ -178,12 +185,13 @@ impl Home {
 
     /// Whether `view`'s audience reads every value `gate` decides over
     /// `scope`: only fields disclosed whenever their rows are, of one row
-    /// it sees or of a partition it reads whole.
+    /// it sees both on the head and where the merge would leave it, or of
+    /// a partition it reads whole.
     fn reads_whole(
         &self,
         gate: &GateDecl,
         scope: InvariantScope,
-        view: &ReadView,
+        (view, draft): (&ReadView, &Draft),
     ) -> Result<bool, Error> {
         let schema = &self.shared.schema;
         let mut open = BTreeSet::new();
@@ -196,7 +204,9 @@ impl Home {
             return Ok(false);
         }
         match scope {
-            InvariantScope::Row(entity) => view.exists(entity),
+            InvariantScope::Row(entity) => {
+                Ok(view.exists(entity)? && readable_in(view, draft, entity)?)
+            }
             InvariantScope::Partition(partition) => view.disclose(|disclosure| {
                 let needs = Rights::NONE.with(Ability::Read);
                 Ok(disclosure.partition_access(partition, needs) == PartitionAccess::Whole)

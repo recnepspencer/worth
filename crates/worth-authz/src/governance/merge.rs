@@ -19,8 +19,8 @@ use crate::Error;
 #[derive(Clone, Copy)]
 pub struct MergeRequest<'a> {
     pub(super) actor: Audience,
-    source: BranchId,
-    source_facts: Option<&'a dyn FactReader>,
+    pub(super) source: BranchId,
+    pub(super) source_facts: Option<&'a dyn FactReader>,
     pub(super) touched: &'a [RowRef],
     protection: BranchProtection,
     source_protection: BranchProtection,
@@ -163,7 +163,8 @@ impl<'a> RebacMergeGate<'a> {
     /// the source and write at the target on every touched row (each row's
     /// own grants, never the branches'); and, when the target demands it or
     /// an approver is named, an active approver other than the actor holding
-    /// approve on the target.
+    /// approve on the target and reading every touched row at the target
+    /// and at the source.
     pub fn admit(
         &self,
         facts: &dyn FactReader,
@@ -215,8 +216,11 @@ impl<'a> RebacMergeGate<'a> {
         };
         require_distinct_recorded_actor(approver, Some(request.actor.principal()))?;
         let audience = Audience::new(approver, target, request.actor.at());
-        let access = self.authorization.active_access(facts, audience)?;
-        require_on_branch(&access, Ability::Approve, target)?;
+        // Decided again as the merge lands: approve on the target and read
+        // of every touched row at the target and at the source.
+        let source = (request.source, request.source_facts.unwrap_or(facts));
+        self.authorization
+            .authorize_approval(facts, audience, source, request.touched)?;
         Ok(Some(approver))
     }
 }

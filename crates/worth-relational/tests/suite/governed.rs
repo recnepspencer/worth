@@ -4,12 +4,13 @@
 //! names.
 
 use std::num::NonZeroU8;
+use std::sync::{Arc, OnceLock};
 
 use worth_authz::{
     Ability, AbilityId, BranchPolicyId, BranchProtection, Bypass, FieldPolicy, GateId, Grant,
     GrantTarget, QuorumExpr, RebacPolicy, Rights, RuleId,
 };
-use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
+use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
     no_note, ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, DisclosedCommit,
     DurabilityPolicy, Error, GateDecl, Home, InvariantRefusal, InvariantScope, ManualField,
@@ -24,6 +25,11 @@ use super::fixture::{clock, open, principal, NODE, SCOPE};
 pub(crate) const NAME: SchemaAspectId = SchemaAspectId::new(1);
 /// `[price: Int]`, merged manually as the schema says.
 pub(crate) const PRICE: SchemaAspectId = SchemaAspectId::new(2);
+/// `[net: Int, discount: Int]`, for two manual fields of one row.
+pub(crate) const TERMS: SchemaAspectId = SchemaAspectId::new(3);
+/// A partition the suites grant no principal anything in, unless a test
+/// says so.
+pub(crate) const HIDDEN: ScopeKey = ScopeKey::new(2);
 pub(crate) const POLICY: BranchPolicyId = BranchPolicyId::new(7);
 pub(crate) const NO_BAD: GateId = GateId::new(1);
 pub(crate) const REVIEW: RuleId = RuleId::new(11);
@@ -47,6 +53,16 @@ pub(crate) fn no_bad(bypass: Bypass) -> GateDecl {
         refuse_bad,
     )
     .bypassable_by(bypass)
+}
+
+/// The gate refusing a label named `bad` on the one row `watched` holds
+/// once it is set.
+pub(crate) fn no_bad_row(watched: Arc<OnceLock<EntityId>>) -> GateDecl {
+    let row = move |_: &_| {
+        let entity = watched.get().ok_or(InvariantRefusal("no row yet".into()))?;
+        Ok(InvariantScope::Row(*entity))
+    };
+    GateDecl::new((NO_BAD, NODE), &[NAME], row, refuse_bad)
 }
 
 /// The gate refusing a label named `bad` in the suite's one partition.
@@ -85,8 +101,21 @@ pub(crate) fn review(quorum: QuorumExpr) -> ApprovalDecl {
 
 /// The schema: `policy`, and the price field merged as `price` says.
 pub(crate) fn schema(policy: BranchPolicyDecl, price: Option<ManualField>) -> Schema {
+    schema_with(policy, price, &[])
+}
+
+/// [`schema`], with the two fields of `TERMS` merged as `terms` say.
+pub(crate) fn schema_with(
+    policy: BranchPolicyDecl,
+    price: Option<ManualField>,
+    terms: &[ManualField],
+) -> Schema {
     let open = FieldPolicy::Open;
     let prices = AspectDecl::fields(PRICE, NODE, &[open]);
+    let terms = (terms.iter().cloned()).fold(
+        AspectDecl::fields(TERMS, NODE, &[open, open]),
+        AspectDecl::manual,
+    );
     Schema::builder()
         .table(NODE)
         .aspect(AspectDecl::fields(NAME, NODE, &[open]))
@@ -94,6 +123,7 @@ pub(crate) fn schema(policy: BranchPolicyDecl, price: Option<ManualField>) -> Sc
             Some(manual) => prices.manual(manual),
             None => prices,
         })
+        .aspect(terms)
         .branch_policy(policy)
         .policy(RebacPolicy::new())
         .build()
@@ -113,7 +143,17 @@ pub(crate) fn govern(home: &Home, branch: BranchId) {
 
 /// A label named `name` priced `price`, written by `tx`.
 pub(crate) fn item(tx: &mut Tx, name: &str, price: i64) -> Result<EntityId, Error> {
-    let node = tx.create(NODE, 0, SCOPE)?;
+    item_in(tx, SCOPE, name, price)
+}
+
+/// [`item`], placed in `scope`.
+pub(crate) fn item_in(
+    tx: &mut Tx,
+    scope: ScopeKey,
+    name: &str,
+    price: i64,
+) -> Result<EntityId, Error> {
+    let node = tx.create(NODE, 0, scope)?;
     tx.put(node, NAME, vec![Value::Text(name.into())])?;
     tx.put(node, PRICE, vec![Value::Int(price)])?;
     Ok(node)

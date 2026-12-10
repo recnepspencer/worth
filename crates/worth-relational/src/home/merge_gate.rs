@@ -14,7 +14,7 @@ use worth_id::BranchId;
 use super::merge_policy::{triggered, with_bypass, MergeAdmitted, MergeEvidence};
 use super::merging::MergeOptions;
 use super::Home;
-use crate::commit::DbRoot;
+use crate::commit::{DbRoot, Tx};
 use crate::constraints::{require_gates, Facts};
 use crate::git::{BranchRef, Sharing};
 use crate::rows::{directory_key, ClusterSpec, DirectoryRow, Draft, RowKey, RowRead, RowSpace};
@@ -129,12 +129,16 @@ impl Home {
         };
         let touched = touched_rows(keys, [rows.0, rows.1])?;
         let audience = Audience::new(actor, target.id, self.now()?);
-        let (rules, approvers) = match (policy, evidence) {
-            (Some(policy), Some(evidence)) => (
-                triggered(policy, keys, &touched, [rows.0, rows.1])?,
-                facts.approvers((target.id, source.id), evidence.digest)?,
-            ),
-            _ => (Vec::new(), Vec::new()),
+        let rules = match (policy, evidence) {
+            (Some(policy), Some(_)) => triggered(policy, keys, &touched, [rows.0, rows.1])?,
+            _ => Vec::new(),
+        };
+        // Recorded approvals are read only for a quorum to count them.
+        let approvers = match evidence {
+            Some(evidence) if !rules.is_empty() => {
+                facts.approvers((target.id, source.id), evidence.digest)?
+            }
+            _ => Vec::new(),
         };
         let resolving = evidence.map_or(&[][..], |evidence| &evidence.resolving[..]);
         let mut request = MergeRequest::new(audience, source.id, &touched)
@@ -155,11 +159,62 @@ impl Home {
             with_bypass(&rules, (facts, schema.policy(), audience), |quorum| {
                 Ok(gate.admit(facts, &request.quorum(quorum))?)
             })?;
+        // The named approver standing behind the merge is recorded with
+        // every approver a quorum counted.
+        let mut approvers = admission.approvers().to_vec();
+        if let Some(approver) = admission
+            .approver()
+            .filter(|named| !approvers.contains(named))
+        {
+            approvers.push(approver);
+        }
         Ok(MergeAdmitted {
             mover: Some(audience),
-            approvers: admission.approvers().to_vec(),
+            approvers,
             bypassed,
         })
+    }
+
+    /// Admits telling `actor` a merge into `target` has conflicts: an
+    /// actorless merge only into an ungoverned branch, and an actor only
+    /// when it may merge every row `keys` touch — enter and read at the
+    /// source, merge on the target and write there — so a conflict on a
+    /// row it may not read is refused as that, never counted (S8).
+    pub(super) fn admit_before_conflicts(
+        &self,
+        tx: &mut Tx,
+        (target, source): (&BranchRef, &BranchRef),
+        source_rows: &RowSpace,
+        keys: &BTreeSet<RowKey>,
+        actor: Option<worth_id::EntityId>,
+    ) -> Result<(), Error> {
+        let head = tx.rows.base().clone();
+        let touched = touched_rows(keys, [&head, source_rows])?;
+        let now = self.now()?;
+        let policy = self.shared.schema.policy().clone();
+        tx.with_facts(|facts| {
+            let protection = facts.protection(target.id, target.sharing.protection());
+            let Some(actor) = actor else {
+                return match MergeGovernance::of(protection, target.sharing) {
+                    MergeGovernance::Ungoverned => Ok(()),
+                    MergeGovernance::Governed => Err(Error::Schema(
+                        "a shared or protected branch merges only with an actor",
+                    )),
+                };
+            };
+            if !protection.decide(BranchOperation::MergeInto).is_allowed() {
+                return Err(worth_authz::Error::MergeIntoForbidden { branch: target.id }.into());
+            }
+            let at_source = facts.with_branch(source_rows);
+            let request =
+                MergeRequest::new(Audience::new(actor, target.id, now), source.id, &touched)
+                    .source_facts(&at_source);
+            let admitted = BranchAuthorization::all_from(policy)
+                .merge_gate()
+                .admit(facts, &request);
+            at_source.settle()?;
+            admitted.map(drop).map_err(Error::from)
+        })?
     }
 
     /// Admits a merge that lands no merge commit (up to date, or a

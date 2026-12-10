@@ -23,8 +23,8 @@ use super::governed::{
 
 const FEATURE: BranchId = BranchId::new(1);
 
-/// Alice writes `FEATURE`; Bob, Carol and Dave may approve merges into
-/// `MAIN`, which needs two approvers who did not author the merge.
+/// Alice writes `FEATURE`; Bob, Carol and Dave may approve merges of it
+/// into `MAIN`, which needs two approvers who did not author the merge.
 fn world(home: &Home) {
     let main = [
         Ability::Enter,
@@ -53,6 +53,9 @@ fn world(home: &Home) {
             GrantTarget::Branch(MAIN),
         );
         grant(home, approver, &[Ability::Read], GrantTarget::Scope(SCOPE));
+        // An approver takes the rows out of the source as a merge does.
+        let source = GrantTarget::Branch(FEATURE);
+        grant(home, approver, &[Ability::Enter], source);
     }
     assert_eq!(fork(home), FEATURE);
     act_as(home, (FEATURE, ALICE), |tx| item(tx, "good", 1).map(drop)).unwrap();
@@ -115,21 +118,35 @@ fn a_merge_needs_two_approvals_from_principals_who_did_not_author_it() {
 }
 
 #[test]
-fn readiness_reports_each_rules_progress_toward_its_quorum() {
+fn readiness_reports_each_rules_progress_disclosing_approvers_as_actors() {
     let home = governed();
-    let ready = |home: &Home| {
-        let readiness = home.merge_readiness(MAIN, FEATURE, &Resolutions::new(), principal(ALICE));
+    let auditor = 98;
+    let sensitive = [Ability::Read, Ability::ReadSensitive];
+    grant(&home, auditor, &sensitive, GrantTarget::Scope(SCOPE));
+    let branch = [Ability::Enter, Ability::Read, Ability::ReadSensitive];
+    grant(&home, auditor, &branch, GrantTarget::Branch(MAIN));
+    grant(
+        &home,
+        auditor,
+        &[Ability::Enter],
+        GrantTarget::Branch(FEATURE),
+    );
+    let ready = |who: u64| {
+        let readiness = home.merge_readiness(MAIN, FEATURE, &Resolutions::new(), principal(who));
         readiness.unwrap().approvals
     };
-    let progress = |met, approvers: &[u64]| ApprovalProgress {
-        met,
-        approvers: approvers.iter().map(|slot| principal(*slot)).collect(),
-    };
-    assert_eq!(ready(&home), vec![(REVIEW, progress(false, &[]))]);
+    let progress = |met, approvers| vec![(REVIEW, ApprovalProgress { met, approvers })];
+    assert_eq!(ready(ALICE), progress(false, vec![]));
     approve(&home, FEATURE, BOB).unwrap();
-    assert_eq!(ready(&home), vec![(REVIEW, progress(false, &[BOB]))]);
+    // Alice reads no sensitive field: who approved is withheld from her.
+    assert_eq!(
+        ready(ALICE),
+        progress(false, vec![DisclosedField::Withheld])
+    );
     approve(&home, FEATURE, CAROL).unwrap();
-    assert_eq!(ready(&home), vec![(REVIEW, progress(true, &[BOB, CAROL]))]);
+    let withheld = vec![DisclosedField::Withheld; 2];
+    assert_eq!(ready(ALICE), progress(true, withheld));
+    assert_eq!(ready(auditor), progress(true, shown(&[BOB, CAROL])));
 }
 
 #[test]
@@ -205,7 +222,14 @@ fn a_cherry_pick_never_launders_its_original_author_into_an_approver() {
         &[Ability::Read, Ability::Write],
         GrantTarget::Scope(SCOPE),
     );
-    grant(&home, BOB, &[Ability::Enter], GrantTarget::Branch(FEATURE));
+    for approver in [ALICE, CAROL, DAVE] {
+        grant(
+            &home,
+            approver,
+            &[Ability::Enter],
+            GrantTarget::Branch(replay),
+        );
+    }
     assert_eq!(fork(&home), replay);
     let written = home.branch(FEATURE).unwrap().head();
     let by = ReplayAs {

@@ -33,8 +33,9 @@ pub enum LandingOutcome {
 
 impl<P> SessionBranches<'_, P> {
     /// Lands `request` into the session's branch when its review shows it
-    /// ready, bound to the reviewed plan, as the session's principal: a
-    /// plan that moved since, a principal no longer active or holding the
+    /// ready, bound to the reviewed plan, as the session's principal; a
+    /// conflict or a moved plan the merge meets answers `NotReady` with a
+    /// fresh review. A principal no longer active or holding the
     /// rights the merge needs, a lapsed elevation and every gate and quorum
     /// are decided again by the merge itself — a gate readiness could not
     /// judge for the requester too, refusing naming only the gate.
@@ -44,8 +45,23 @@ impl<P> SessionBranches<'_, P> {
             return Ok(LandingOutcome::NotReady(review));
         }
         let expected = Some(review.digest());
-        let landed = self.merge_branch(request.source, &request.resolutions, expected, None)?;
-        Ok(LandingOutcome::Landed(landed))
+        match self.merge_branch(request.source, &request.resolutions, expected, None) {
+            Ok(landed) => Ok(LandingOutcome::Landed(landed)),
+            // A conflict or a plan that changed since the review is not a
+            // refusal of the requester: the merge is not ready, as a fresh
+            // review now shows.
+            Err(Error::Relational(refused))
+                if matches!(
+                    *refused,
+                    worth_relational::Error::MergeConflicts { .. }
+                        | worth_relational::Error::MergePlanChanged
+                ) =>
+            {
+                let review = self.preview_merge(request.source, &request.resolutions)?;
+                Ok(LandingOutcome::NotReady(review))
+            }
+            Err(refused) => Err(refused),
+        }
     }
 }
 

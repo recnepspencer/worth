@@ -6,6 +6,7 @@ mod commit_meta;
 mod commit_page;
 mod history;
 mod holders;
+mod manual;
 mod merge;
 mod transition;
 
@@ -14,6 +15,7 @@ pub use commit_meta::{CommitMeta, MAX_COMMIT_SUMMARY};
 pub use history::CommitKind;
 pub(crate) use history::{commit_id, kind_of, kind_tag, CommitGraph, CommitNode, Snapshot};
 pub(crate) use holders::{reconcile_holders, settle_dead_name};
+pub(crate) use manual::ManualMerge;
 pub(crate) use merge::{merge_rows, MergeSides};
 pub use merge::{ConflictKind, MergeConflict, Resolutions, Side};
 pub use transition::{transition, Movement};

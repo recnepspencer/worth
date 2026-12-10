@@ -129,9 +129,18 @@ fn lower_approval(
                 rule.name(),
                 "a field trigger names a branch entity's field",
             ))?;
-            ApprovalTouch::Field {
-                aspect: layout.row,
-                field: u32::from(field),
+            // A counter (or any field kept in its own side aspect) changes
+            // there, as that aspect's one field; every other field is the
+            // row aspect's field at its declared position.
+            match layout.side_of(usize::from(field)) {
+                Some(side) => ApprovalTouch::Field {
+                    aspect: side,
+                    field: 0,
+                },
+                None => ApprovalTouch::Field {
+                    aspect: layout.row,
+                    field: u32::from(field),
+                },
             }
         }
     };

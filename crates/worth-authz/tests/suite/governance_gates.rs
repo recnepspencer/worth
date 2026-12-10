@@ -17,7 +17,7 @@ fn governance() -> BranchAuthorization {
 
 /// Alice may enter the feature branch, and commit and merge on main; she
 /// reads and writes scope 1 and only reads scope 2. Carol approves on main
-/// until instant 50.
+/// until instant 50, reading scope 1 on both branches as an approver must.
 fn world() -> FactWorld {
     let mut world = FactWorld::new();
     let (alice, carol) = (principal(1), principal(3));
@@ -45,6 +45,12 @@ fn world() -> FactWorld {
     )
     .expiring_at(at(50));
     world.push(approval);
+    world.allow(carol, &[Ability::Enter], GrantTarget::Branch(FEATURE));
+    world.allow(
+        carol,
+        &[Ability::Read],
+        GrantTarget::Scope(row(1, 0).scope()),
+    );
     world
 }
 

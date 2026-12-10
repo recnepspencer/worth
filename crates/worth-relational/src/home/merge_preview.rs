@@ -13,14 +13,19 @@
 //! side, takes every other conflict as kept on the target for its answer
 //! only, and works all of it out on the one root it began on.
 
-use worth_id::BranchId;
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use worth_id::{BranchId, CommitId};
+use worth_merge::MergePlanDigest;
 
 use super::merging::{merge_inputs, written, MergeInputs, MergePreview};
 use super::Home;
 use crate::commit::{DbRoot, Tx};
-use crate::git::{ConflictKind, MergeConflict, Resolutions, Side};
+use crate::git::{ConflictKind, ManualMerge, MergeConflict, Resolutions, Side};
 use crate::lifecycle::{admit, GatePass, PreviewMergeOp};
-use crate::rows::{directory_key, RowSpace};
+use crate::rows::{directory_key, Draft, RowKey, RowSpace};
+use crate::schema::RefMove;
 use crate::view::{Landing, ReadView, Reader};
 use crate::Error;
 
@@ -79,60 +84,104 @@ impl Home {
         // too, is refused once the home began closing.
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
-        let (into, from, bases, digest) = self.plan(&root, target, source, resolutions)?;
+        let reviewed = self.reviewed(&pass, &root, (target, source), resolutions, reader)?;
+        Ok(reviewed.landing)
+    }
+
+    /// The preview of merging `source` into `target` on `root`, worked out
+    /// for `reader` when one is given: only what it may read decides the
+    /// conflicts it is told of, whether the merge fast-forwards, and what
+    /// it would land — every manual condition on a row it may not read
+    /// escalates unjudged, and every conflict it may not see is kept on the
+    /// target — so its answer is a function of what it may see alone.
+    pub(super) fn reviewed(
+        &self,
+        pass: &GatePass<PreviewMergeOp>,
+        root: &Arc<DbRoot>,
+        (target, source): (BranchId, BranchId),
+        resolutions: &Resolutions,
+        reader: Option<Reader>,
+    ) -> Result<Reviewed, Error> {
+        let (into, from, bases, digest) = self.plan(root, target, source, resolutions)?;
         let up_to_date = bases.contains(&from);
-        let inputs = merge_inputs(&root, (into, from), &bases)?;
-        // A history that fast-forwards still lands a merge commit when the
-        // target's policy needs one to record the merge's approvals on.
-        let fast_forward = !up_to_date
-            && bases.contains(&into)
-            && !self.lands_by_commit(&root, target, &inputs)?;
+        let inputs = merge_inputs(root, (into, from), &bases)?;
+        let head = &root.head(target)?.snapshot.rows;
+        let source_rows = &root.commit(from)?.snapshot.rows;
         let views = match reader {
-            Some(reader) => {
-                let now = self.now()?;
-                let view = |branch| {
-                    let audience = reader.on(branch, now);
-                    ReadView::at(self.shared.schema.clone(), root.clone(), audience, None)
-                };
-                Some((view(target)?, view(source)?))
-            }
+            Some(reader) => Some(self.views_of(root, (target, source), reader)?),
             None => None,
         };
-        let source_rows = &root.commit(from)?.snapshot.rows;
-        let (conflicts, landed) = match (up_to_date, fast_forward, &views) {
-            (true, _, _) => (Vec::new(), views.as_ref().map(|_| Landing::default())),
-            (false, true, None) => (Vec::new(), None),
-            (false, true, Some((view, _))) => {
-                let keys = written(&root, from, into)?;
-                let landing = view.landing_onto(source_rows, source_rows, keys)?;
-                (Vec::new(), Some(landing))
+        let (visible, blind) = match &views {
+            Some(views) => (
+                self.visible_keys(views, (head, source_rows), &inputs.source_keys)?,
+                self.blind_keys(views, (head, source_rows), &inputs.keys)?,
+            ),
+            None => (inputs.source_keys.clone(), BTreeSet::new()),
+        };
+        // A history that fast-forwards still lands a merge commit when the
+        // target's policy needs one to record the merge's approvals on, or
+        // a manual field needs one to decide it — as far as the reader sees.
+        let fast_forward = !up_to_date
+            && bases.contains(&into)
+            && !self.lands_by_commit(root, target, &inputs, &visible)?;
+        let (conflicts, landed, draft) = match (up_to_date, fast_forward) {
+            (true, _) => {
+                let shown = views.as_ref().map(|_| Landing::default());
+                (
+                    Vec::new(),
+                    shown,
+                    Some((RefMove::Merge, Draft::new(head.clone()))),
+                )
             }
-            (false, false, _) => {
+            (false, true) => {
+                let shown = match &views {
+                    Some((view, _)) => {
+                        let keys = written(root, from, into)?;
+                        Some(view.landing_onto(source_rows, source_rows, keys)?)
+                    }
+                    None => None,
+                };
+                let moved = Draft::new(source_rows.clone());
+                (Vec::new(), shown, Some((RefMove::FastForward, moved)))
+            }
+            (false, false) => {
                 let merge = Merge {
-                    pass: &pass,
-                    root: &root,
+                    pass,
+                    root,
                     target,
                     inputs: &inputs,
                     source: source_rows,
+                    manual: ManualMerge::Escalate { blind: &blind },
                 };
-                match (self.merged_on(&merge, resolutions)?, &views) {
-                    (Ok(tx), Some((view, _))) => (Vec::new(), Some(landing(view, &tx, &merge)?)),
-                    (Ok(_), None) => (Vec::new(), None),
+                let (conflicts, merged) = match (self.merged_on(&merge, resolutions)?, &views) {
+                    (Ok(tx), _) => (Vec::new(), Some(tx)),
                     (Err(conflicts), None) => (conflicts, None),
                     (Err(conflicts), Some(views)) => {
                         self.unseen_kept(&merge, resolutions, conflicts, views)?
                     }
-                }
+                };
+                let shown = match (&merged, &views) {
+                    (Some(tx), Some((view, _))) => Some(landing(view, tx, &merge)?),
+                    _ => None,
+                };
+                (conflicts, shown, merged.map(|tx| (RefMove::Merge, tx.rows)))
             }
         };
-        Ok(MergeLanding {
-            preview: MergePreview {
-                digest,
-                conflicts,
-                fast_forward,
-                up_to_date,
+        Ok(Reviewed {
+            landing: MergeLanding {
+                preview: MergePreview {
+                    digest,
+                    conflicts,
+                    fast_forward,
+                    up_to_date,
+                },
+                landed,
             },
-            landed,
+            plan: (from, bases, digest),
+            inputs,
+            draft,
+            views,
+            visible,
         })
     }
 
@@ -145,7 +194,7 @@ impl Home {
         resolutions: &Resolutions,
         conflicts: Vec<MergeConflict>,
         (into, from): &(ReadView, ReadView),
-    ) -> Result<(Vec<MergeConflict>, Option<Landing>), Error> {
+    ) -> Result<(Vec<MergeConflict>, Option<Tx>), Error> {
         let (mut seen, mut unseen) = (Vec::new(), Resolutions::new());
         for conflict in conflicts {
             let entity = conflict.entity();
@@ -160,11 +209,7 @@ impl Home {
             return Ok((seen, None));
         }
         let assumed = resolutions.clone().merged_with(&unseen);
-        let landed = match self.merged_on(merge, &assumed)? {
-            Ok(tx) => Some(landing(into, &tx, merge)?),
-            Err(_) => None,
-        };
-        Ok((seen, landed))
+        Ok((seen, self.merged_on(merge, &assumed)?.ok()))
     }
 
     /// [`Home::merged`] on a transaction begun on `merge`'s root.
@@ -174,7 +219,7 @@ impl Home {
         resolutions: &Resolutions,
     ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
         let tx = self.begin_on(merge.pass, merge.root.clone(), merge.target, None)?;
-        self.merged(tx, merge.inputs, resolutions)
+        self.merged(tx, merge.inputs, (resolutions, merge.manual))
     }
 
     /// The transaction holding the three-way merge of `inputs` onto the
@@ -186,10 +231,10 @@ impl Home {
         &self,
         tx: Tx,
         inputs: &MergeInputs,
-        resolutions: &Resolutions,
+        decided: (&Resolutions, ManualMerge<'_>),
     ) -> Result<Result<Tx, Vec<MergeConflict>>, Error> {
         let rows = (&inputs.bases[..], &inputs.source);
-        let (mut tx, conflicts) = match self.three_way_on(tx, rows, &inputs.keys, resolutions) {
+        let (mut tx, conflicts) = match self.three_way_on(tx, rows, &inputs.keys, decided) {
             Ok(merged) => merged,
             Err(refused) => return law_conflicts(Err(refused)).map(Err),
         };
@@ -207,11 +252,29 @@ impl Home {
 /// One three-way merge to work out on one root.
 pub(super) struct Merge<'m> {
     pub(super) pass: &'m GatePass<PreviewMergeOp>,
-    pub(super) root: &'m std::sync::Arc<DbRoot>,
+    pub(super) root: &'m Arc<DbRoot>,
     pub(super) target: BranchId,
     pub(super) inputs: &'m MergeInputs,
     /// The source head's rows.
     pub(super) source: &'m RowSpace,
+    /// How the merge treats manual fields.
+    pub(super) manual: ManualMerge<'m>,
+}
+
+/// A preview worked out on one root, with what readiness reads of it.
+pub(super) struct Reviewed {
+    pub(super) landing: MergeLanding,
+    /// The source head, the merge bases and the plan's digest.
+    pub(super) plan: (CommitId, Vec<CommitId>, MergePlanDigest),
+    pub(super) inputs: MergeInputs,
+    /// How the merge would move the target and the rows it would leave
+    /// there, every conflict the reader may not see kept on the target;
+    /// `None` while a conflict it sees (or a law) blocks the merge.
+    pub(super) draft: Option<(RefMove, Draft)>,
+    /// The reader's views of the target and the source.
+    pub(super) views: Option<(ReadView, ReadView)>,
+    /// The source's changed keys the reader reads (all, with no reader).
+    pub(super) visible: BTreeSet<RowKey>,
 }
 
 /// What the merge `tx` holds would land on `view`'s head, as its audience
