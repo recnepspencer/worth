@@ -1,0 +1,15 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "event": "start", "phase": "Open", "requests": { "#bigint": "0" }, "streams": { "#bigint": "0" }, "leases": { "#bigint": "0" }, "staged": { "#bigint": "0" } },
+    { "#meta": { "index": 1 }, "event": "begin", "phase": "Open", "requests": { "#bigint": "0" }, "streams": { "#bigint": "0" }, "leases": { "#bigint": "1" }, "staged": { "#bigint": "1" } },
+    { "#meta": { "index": 2 }, "event": "stream", "phase": "Open", "requests": { "#bigint": "0" }, "streams": { "#bigint": "1" }, "leases": { "#bigint": "1" }, "staged": { "#bigint": "1" } },
+    { "#meta": { "index": 3 }, "event": "append", "phase": "Open", "requests": { "#bigint": "0" }, "streams": { "#bigint": "1" }, "leases": { "#bigint": "1" }, "staged": { "#bigint": "1" } },
+    { "#meta": { "index": 4 }, "event": "begin", "phase": "Open", "requests": { "#bigint": "0" }, "streams": { "#bigint": "1" }, "leases": { "#bigint": "2" }, "staged": { "#bigint": "2" } },
+    { "#meta": { "index": 5 }, "event": "commit", "phase": "Open", "requests": { "#bigint": "0" }, "streams": { "#bigint": "1" }, "leases": { "#bigint": "1" }, "staged": { "#bigint": "1" } },
+    { "#meta": { "index": 6 }, "event": "drain", "phase": "Draining", "requests": { "#bigint": "0" }, "streams": { "#bigint": "0" }, "leases": { "#bigint": "0" }, "staged": { "#bigint": "0" } },
+    { "#meta": { "index": 7 }, "event": "refused", "phase": "Draining", "requests": { "#bigint": "0" }, "streams": { "#bigint": "0" }, "leases": { "#bigint": "0" }, "staged": { "#bigint": "0" } },
+    { "#meta": { "index": 8 }, "event": "close", "phase": "Closed", "requests": { "#bigint": "0" }, "streams": { "#bigint": "0" }, "leases": { "#bigint": "0" }, "staged": { "#bigint": "0" } }
+  ]
+}

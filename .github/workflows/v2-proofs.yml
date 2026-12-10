@@ -226,6 +226,21 @@ jobs:
           python3 tools/quint/run_quint.py refute "$spec" MergeGateSkipsUnprotected noUnauthorizedLanding --verify 5
           python3 tools/quint/run_quint.py refute "$spec" MergeSkipsApproval protectionHonored --verify 6
           python3 tools/quint/run_quint.py refute "$spec" MemoIgnoresDisclosure answersFaithful --verify 3
+      - name: HTTP admission, drain and shutdown
+        # Apalache 8 steps took 19 s locally (6 steps: 5 s); each mutant's
+        # counterexample needs at most 4 steps.
+        run: |
+          spec=proofs/quint/HttpAdmissionShutdown.qnt
+          python3 tools/quint/run_quint.py check "$spec" Production safety --samples 20000 --steps 20 --verify 8
+          python3 tools/quint/run_quint.py witness "$spec" Production witnessCleanShutdown --samples 20000 --steps 20 --verify 7
+          python3 tools/quint/run_quint.py witness "$spec" Production witnessAbortAtPark --samples 20000 --steps 20 --verify 6
+          python3 tools/quint/run_quint.py refute "$spec" AdmitsWhileDraining safety --verify 6
+          python3 tools/quint/run_quint.py refute "$spec" ParksAfterDrain safety --verify 6
+          python3 tools/quint/run_quint.py refute "$spec" DrainKeepsParked safety --verify 6
+          python3 tools/quint/run_quint.py refute "$spec" ClosesWithHolders safety --verify 6
+      - name: Replay the HTTP admission ITF conformance trace
+        run: |
+          python3 tools/quint/run_quint.py trace proofs/quint/HttpAdmissionShutdown.qnt proofs/quint/conformance/http_admission.itf.json --module HttpAdmissionTrace
       - name: Store models, witnesses, mutants and trace replays
         run: python3 proofs/quint/store/check_models.py
       - name: Relational models, witnesses, mutants and trace replays
