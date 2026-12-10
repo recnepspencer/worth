@@ -312,6 +312,7 @@ Every database exposes configurable runtime diagnostics (`Minimal`, `Standard`, 
 ### Governed Inspection & WORTH DevTools
 A program can expose schema and governed data inspection for a pinned snapshot, a Home transaction tap that includes settled undo, redo and gesture adoption, and branch history and comparison. The first-party [WORTH DevTools](workspaces/worth-devtools/crates/worth-devtools/src/lib.rs) dock uses these public surfaces to show schema, data, branches, transactions, indexes, authorization, and storage health.
 - **Tie in when:** Building an operator view, keep inspection tied to the admitted session and use disclosure-aware reads and branch comparisons.
+- **v2 (`crates/worth-devtools`):** `DevToolsDock<P>` is a zero-polling inspector over one `Session<P>`, woken only by commits its principal can observe, with a bounded `TransactionTap` of commits and typed refusals, a `SchemaCatalog`, and a `worth-devtools store` CLI that inspects, verifies, dry-runs recovery and scrubs a closed directory without changing a byte.
 
 ### Standalone WebAssembly Signal Runtime
 WORTH's reactive Signal engine also compiles standalone to WebAssembly (`wasm32`) for running glitch-free reactive graphs directly inside browser or worker environments with bounded snapshot history.

@@ -1,0 +1,26 @@
+[package]
+name = "worth-devtools"
+description = "Governed developer tools: a zero-polling inspector dock over one Session, a transaction and refusal tap, a schema catalog, and an offline read-only store CLI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[[bin]]
+name = "worth-devtools"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+worth-query-host.workspace = true
+worth-store.workspace = true
+
+[dev-dependencies]
+worth-query-decl.workspace = true
+
+[lints]
+workspace = true

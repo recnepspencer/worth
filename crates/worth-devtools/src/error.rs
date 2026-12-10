@@ -1,0 +1,58 @@
+//! The one refusal type of the developer tools.
+
+use std::fmt;
+
+/// Why a developer-tools operation refused.
+#[derive(Debug)]
+pub enum Error {
+    /// The home's front door refused.
+    Host(Box<worth_query_host::Error>),
+    /// The store refused while an offline command read it.
+    Store(Box<worth_store::Error>),
+    /// The operating system refused to read `path`.
+    Io { path: String, detail: String },
+    /// `path` holds no WORTH store: it has no manifest.
+    NotAStore { path: String },
+    /// A command line the CLI does not accept.
+    Usage(String),
+    /// A lock inside the tools was poisoned by a panic.
+    Poisoned,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Host(error) => write!(f, "host: {error}"),
+            Self::Store(error) => write!(f, "store: {error}"),
+            Self::Io { path, detail } => write!(f, "cannot read `{path}`: {detail}"),
+            Self::NotAStore { path } => {
+                write!(
+                    f,
+                    "`{path}` holds no WORTH store manifest; point at a home's directory"
+                )
+            }
+            Self::Usage(message) => f.write_str(message),
+            Self::Poisoned => f.write_str("a developer-tools lock was poisoned by a panic"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<worth_query_host::Error> for Error {
+    fn from(error: worth_query_host::Error) -> Self {
+        Self::Host(Box::new(error))
+    }
+}
+
+impl From<worth_store::Error> for Error {
+    fn from(error: worth_store::Error) -> Self {
+        Self::Store(Box::new(error))
+    }
+}
+
+impl<T> From<std::sync::PoisonError<T>> for Error {
+    fn from(_: std::sync::PoisonError<T>) -> Self {
+        Self::Poisoned
+    }
+}
