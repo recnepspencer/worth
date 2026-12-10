@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Derive which WORTH v2 proof tracks a change must run.
+
+Usage:
+  python3 tools/proof_scope.py --all                    # every track
+  python3 tools/proof_scope.py --diff <base> [<head>]   # tracks a git diff touches
+  python3 tools/proof_scope.py --paths <path>...        # tracks these paths touch
+  python3 tools/proof_scope.py --check                  # only the self-check
+  ... [--summary <file>]                                # append a Markdown table
+
+Prints GitHub step outputs on stdout:
+  lean=true|false
+  verus=all | <comma-separated kernels> | (empty: skip Verus)
+  quint=<JSON list of Quint tracks>
+
+Scope is derived from the tree, never hand-listed per crate:
+- a Verus kernel belongs to the crate holding its root in
+  `tools/verus/kernel_suite.py` (`KERNELS`);
+- Lean runs for every crate a Lean source names as `crates/worth-<name>`;
+- a Quint track runs for every crate its files (model headers, recorded
+  traces) name as `crates/worth-<name>`.
+
+A track runs whole when its own tool changes (`tools/lean/`, `tools/verus/`,
+`tools/quint/`); everything runs when this selector or the proof workflow
+changes. A changed file under `proofs/quint/` no track claims runs every Quint
+track.
+
+The self-check runs before any selection and refuses drift: every `.qnt`
+model and `.itf.json` trace under `proofs/quint/` belongs to exactly one
+track, every file a track names exists, every kernel root exists, and every
+`crates/worth-<name>` a proof names is a crate in the tree.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+CRATE_RE = re.compile(r"crates/(worth-[a-z0-9]+(?:-[a-z0-9]+)*)")
+
+WORKFLOW_INPUTS = (".github/workflows/v2-proofs.yml", "tools/proof_scope.py")
+LEAN_INPUTS = ("proofs/lean/", "tools/lean/")
+VERUS_INPUTS = ("tools/verus/",)
+QUINT_INPUTS = ("tools/quint/",)
+QUINT_ROOT = "proofs/quint/"
+
+# Quint track -> the files it checks (a trailing `/` claims a whole directory).
+# The workflow runs one matrix job per track.
+QUINT_TRACKS: dict[str, tuple[str, ...]] = {
+    "async": (
+        "proofs/quint/AsyncAndTemporalLifecycle.qnt",
+        "proofs/quint/conformance/obligation_lifecycle.itf.json",
+        "proofs/quint/conformance/debounce_burst.itf.json",
+    ),
+    "rebac": (
+        "proofs/quint/Rebac.qnt",
+        "proofs/quint/conformance/rebac_closure.itf.json",
+    ),
+    "whole-system": ("proofs/quint/WholeSystemLifecycle.qnt",),
+    "store": ("proofs/quint/store/",),
+    "relational": (
+        "proofs/quint/relational/",
+        "proofs/quint/conformance/semantic_git.itf.json",
+        "proofs/quint/conformance/workspace_undo.itf.json",
+    ),
+}
+
+
+def verus_kernel_crates() -> dict[str, str]:
+    """Verus kernel -> `crates/worth-<name>/` holding its root, read from the suite itself."""
+    path = ROOT / "tools/verus/kernel_suite.py"
+    spec = importlib.util.spec_from_file_location("kernel_suite", path)
+    suite = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(suite)
+    return {name: "/".join(root.split("/")[:2]) + "/" for name, (root, _) in suite.KERNELS.items()}
+
+
+def track_files(claims: tuple[str, ...]) -> list[pathlib.Path]:
+    files: list[pathlib.Path] = []
+    for claim in claims:
+        target = ROOT / claim
+        files += sorted(p for p in target.rglob("*") if p.is_file()) if claim.endswith("/") else [target]
+    return files
+
+
+def named_crates(files: list[pathlib.Path]) -> set[str]:
+    """Every `crates/worth-<name>/` the files mention."""
+    found: set[str] = set()
+    for path in files:
+        found |= {f"crates/{name}/" for name in CRATE_RE.findall(path.read_text(encoding="utf-8"))}
+    return found
+
+
+def lean_sources() -> list[pathlib.Path]:
+    return sorted(p for p in (ROOT / "proofs/lean").rglob("*")
+                  if p.is_file() and ".lake" not in p.parts and p.suffix in {".lean", ".py", ".json", ".toml"})
+
+
+def drift() -> list[str]:
+    """Every way the tree has drifted from this selector's tables."""
+    problems: list[str] = []
+    claimed: dict[pathlib.Path, list[str]] = {}
+    for track, claims in QUINT_TRACKS.items():
+        for claim in claims:
+            if not (ROOT / claim).exists():
+                problems.append(f"Quint track `{track}` names missing `{claim}`")
+        for path in track_files(claims):
+            claimed.setdefault(path, []).append(track)
+    for path in sorted((ROOT / QUINT_ROOT).rglob("*")):
+        if path.suffix == ".qnt" or path.name.endswith(".itf.json"):
+            owners = claimed.get(path, [])
+            if len(owners) != 1:
+                problems.append(f"`{path.relative_to(ROOT)}` belongs to {len(owners)} Quint tracks "
+                                f"{owners}; add it to exactly one in QUINT_TRACKS")
+    for kernel, crate in verus_kernel_crates().items():
+        if not (ROOT / crate).is_dir():
+            problems.append(f"Verus kernel `{kernel}` root is outside an existing crate ({crate})")
+    proof_files = lean_sources() + [p for claims in QUINT_TRACKS.values() for p in track_files(claims)
+                                    if p.exists()]
+    for crate in sorted(named_crates(proof_files)):
+        if not (ROOT / crate).is_dir():
+            problems.append(f"a proof names `{crate}`, which is not a crate in the tree")
+    return problems
+
+
+def touches(changed: list[str], prefixes: tuple[str, ...] | list[str] | set[str]) -> bool:
+    return any(path == prefix or path.startswith(prefix) for path in changed for prefix in prefixes)
+
+
+def select(changed: list[str] | None) -> tuple[bool, list[str], list[str]]:
+    """(Lean runs, Verus kernels, Quint tracks) for `changed`, or everything when None."""
+    kernels = verus_kernel_crates()
+    if changed is None or touches(changed, WORKFLOW_INPUTS):
+        return True, list(kernels), list(QUINT_TRACKS)
+    lean = touches(changed, LEAN_INPUTS) or touches(changed, named_crates(lean_sources()))
+    every_kernel = touches(changed, VERUS_INPUTS)
+    verus = [name for name, crate in kernels.items() if every_kernel or touches(changed, [crate])]
+    claimed = {p.relative_to(ROOT).as_posix() for claims in QUINT_TRACKS.values() for p in track_files(claims)}
+    unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
+    every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
+    quint = [track for track, claims in QUINT_TRACKS.items()
+             if every_track or touches(changed, claims) or touches(changed, named_crates(track_files(claims)))]
+    return lean, verus, quint
+
+
+def changed_between(base: str, head: str) -> list[str]:
+    # --no-renames reports both sides of a rename, so a file leaving a track counts too.
+    out = subprocess.run(["git", "diff", "--name-only", "--no-renames", base, head],
+                         cwd=ROOT, check=True, capture_output=True, text=True).stdout
+    return [line for line in out.splitlines() if line]
+
+
+def outputs(lean: bool, verus: list[str], quint: list[str]) -> str:
+    every_kernel = verus == list(verus_kernel_crates())
+    return (f"lean={'true' if lean else 'false'}\n"
+            f"verus={'all' if every_kernel else ','.join(verus)}\n"
+            f"quint={json.dumps(quint)}\n")
+
+
+def summary(changed: list[str] | None, lean: bool, verus: list[str], quint: list[str]) -> str:
+    basis = "every track (full sweep)" if changed is None else f"{len(changed)} changed path(s)"
+    return ("### Proof scope\n\n"
+            f"Derived from {basis}.\n\n| Track | Runs |\n|---|---|\n"
+            f"| Lean | {'all projects' if lean else 'skipped'} |\n"
+            f"| Verus | {', '.join(verus) if verus else 'skipped'} |\n"
+            f"| Quint | {', '.join(quint) if quint else 'skipped'} |\n")
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    scope = parser.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--all", action="store_true")
+    scope.add_argument("--diff", nargs="+", metavar="REV")
+    scope.add_argument("--paths", nargs="+", metavar="PATH")
+    scope.add_argument("--check", action="store_true")
+    parser.add_argument("--summary", type=pathlib.Path)
+    options = parser.parse_args(argv[1:])
+
+    problems = drift()
+    for problem in problems:
+        print(f"ERROR: proof scope drift: {problem}", file=sys.stderr)
+    if problems:
+        return 1
+    if options.check:
+        print("proof scope tables match the tree", file=sys.stderr)
+        return 0
+
+    if options.diff and len(options.diff) > 2:
+        parser.error("--diff takes <base> [<head>]")
+    changed = (None if options.all
+               else options.paths if options.paths
+               else changed_between(options.diff[0], options.diff[1] if len(options.diff) > 1 else "HEAD"))
+    lean, verus, quint = select(changed)
+    sys.stdout.write(outputs(lean, verus, quint))
+    report = summary(changed, lean, verus, quint)
+    sys.stderr.write(report)
+    if options.summary:
+        with options.summary.open("a", encoding="utf-8") as handle:
+            handle.write(report)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

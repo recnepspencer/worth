@@ -1,25 +1,64 @@
 name: WORTH v2 proofs
 
+# Pull requests run the proof tracks their diff touches, derived by
+# `tools/proof_scope.py` (any change to this workflow or the selector runs
+# everything). Pushes to master, the nightly schedule and manual dispatch
+# always run every Lean project, every Verus kernel and mutant, and every
+# Quint track. `Proof gate` is the single required check.
 on:
   push:
     branches: [ master ]
   pull_request:
     branches: [ master ]
+  schedule:
+    - cron: '0 7 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer push supersedes an older run of the same pull request or of master:
+# every master run is a full sweep, so the newest one covers every commit it
+# cancels. The schedule and manual runs have their own groups and never cancel.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  changes:
+    name: Proof scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      lean: ${{ steps.scope.outputs.lean }}
+      verus: ${{ steps.scope.outputs.verus }}
+      quint: ${{ steps.scope.outputs.quint }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A pull request checks out its merge commit: HEAD^1 is the base it
+          # merges into, so HEAD^1..HEAD is exactly the change under test.
+          fetch-depth: 2
+      - name: Derive the proof tracks to run
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            python3 tools/proof_scope.py --diff HEAD^1 HEAD --summary "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
+          else
+            python3 tools/proof_scope.py --all --summary "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
   lean:
     name: Lean 4 builds, kernel audits and mutants
+    needs: changes
+    if: needs.changes.outputs.lean == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -105,12 +144,16 @@ jobs:
 
   verus:
     name: Verus kernels and mutants
+    needs: changes
+    if: needs.changes.outputs.verus != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       VERUS_VERSION: 0.2026.11.22.1ce6a59
       VERUS_SHA256: c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db
       VERUS_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
+      # `all`, or the kernels whose crates the pull request touches.
+      KERNELS: ${{ needs.changes.outputs.verus }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -130,23 +173,43 @@ jobs:
           echo "${VERUS_SHA256}  $RUNNER_TEMP/verus.zip" | sha256sum -c -
           mkdir -p "$HOME/.local/tools/verus"
           unzip -q "$RUNNER_TEMP/verus.zip" -d "$HOME/.local/tools/verus"
+      - name: Cache the Rust toolchain Verus is built against
+        id: verus-toolchain-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.rustup/toolchains/${{ env.VERUS_TOOLCHAIN }}
+            ~/.rustup/update-hashes/${{ env.VERUS_TOOLCHAIN }}
+          key: ${{ runner.os }}-rustup-${{ env.VERUS_TOOLCHAIN }}-minimal
       - name: Install the Rust toolchain Verus is built against
-        run: |
-          rustup toolchain install "$VERUS_TOOLCHAIN" --profile minimal
-          echo "VERUS_BIN=$HOME/.local/tools/verus/verus-x86-linux/verus" >> "$GITHUB_ENV"
+        if: steps.verus-toolchain-cache.outputs.cache-hit != 'true'
+        run: rustup toolchain install "$VERUS_TOOLCHAIN" --profile minimal
+      - name: Locate Verus
+        run: echo "VERUS_BIN=$HOME/.local/tools/verus/verus-x86-linux/verus" >> "$GITHUB_ENV"
       - name: Verus version
         run: python3 tools/verus/run_verus.py version
-      - name: Verify every kernel with its exact count
-        run: python3 tools/verus/kernel_suite.py check
-      - name: Kill every kernel body mutant
-        run: python3 tools/verus/kernel_suite.py mutants
+      - name: Verify every selected kernel with its exact count
+        # Kernels verify concurrently (`--jobs`, default min(CPU count, 8));
+        # each keeps its exact recorded verified count.
+        run: python3 tools/verus/kernel_suite.py check --kernels "$KERNELS"
+      - name: Kill every selected kernel's body mutants
+        run: python3 tools/verus/kernel_suite.py mutants --kernels "$KERNELS"
 
   quint:
-    name: Quint models, Apalache and trace replays
+    name: Quint ${{ matrix.track }}
+    needs: changes
+    if: needs.changes.outputs.quint != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # One job per track in `tools/proof_scope.py` (QUINT_TRACKS): async,
+        # rebac, whole-system, store, relational.
+        track: ${{ fromJSON(needs.changes.outputs.quint) }}
     env:
       QUINT_VERSION: 0.35.0
+      NODE_VERSION: '22'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -154,46 +217,77 @@ jobs:
           python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: ${{ env.NODE_VERSION }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+      - name: Cache the Quint installation
+        id: quint-npm-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm-global
+          key: ${{ runner.os }}-quint-npm-${{ env.QUINT_VERSION }}-node${{ env.NODE_VERSION }}
       - name: Install Quint
+        env:
+          CACHED: ${{ steps.quint-npm-cache.outputs.cache-hit }}
         run: |
-          npm install --global "@informalsystems/quint@${QUINT_VERSION}"
-          quint --version
+          if [ "$CACHED" != true ]; then
+            npm install --global --prefix "$HOME/.npm-global" "@informalsystems/quint@${QUINT_VERSION}"
+          fi
+          echo "$HOME/.npm-global/bin" >> "$GITHUB_PATH"
+      - name: Quint version
+        run: |
+          version="$(quint --version)"
+          echo "quint $version"
+          [ "$version" = "$QUINT_VERSION" ] || { echo "::error::expected Quint $QUINT_VERSION, found $version"; exit 1; }
       - name: Cache Apalache and the Quint evaluator
+        id: quint-tools-cache
         uses: actions/cache@v4
         with:
           path: ~/.quint
           key: ${{ runner.os }}-quint-${{ env.QUINT_VERSION }}
-      - name: Async obligation and debounce lifecycle
+      - name: Fetch Apalache and the Quint evaluator before any concurrent run
+        # Quint downloads both into ~/.quint on first use. One serial run of a
+        # one-variable model fetches them, so the concurrent calls below never
+        # download into the same directory at once.
+        if: steps.quint-tools-cache.outputs.cache-hit != 'true'
         run: |
-          spec=proofs/quint/AsyncAndTemporalLifecycle.qnt
-          python3 tools/quint/run_quint.py check "$spec" Production safety --samples 20000 --steps 24 --verify 12
-          python3 tools/quint/run_quint.py witness "$spec" Production witnessRetryRejectsStale --samples 20000 --steps 24 --verify 8
-          python3 tools/quint/run_quint.py witness "$spec" Production witnessDebounceResetThenFire --samples 20000 --steps 24 --verify 8
-          python3 tools/quint/run_quint.py refute "$spec" StaleAttemptAccepted safety --verify 8
-          python3 tools/quint/run_quint.py refute "$spec" DebounceWithoutReset safety --verify 8
-      - name: Replay the signal ITF conformance traces
+          mkdir -p "$RUNNER_TEMP/quint-fetch"
+          cd "$RUNNER_TEMP/quint-fetch"
+          printf '%s\n' 'module Fetch {' '  var x: int' "  action init = x' = 0" "  action step = x' = x" '  val ok = x == 0' '}' > Fetch.qnt
+          quint run Fetch.qnt --main=Fetch --invariant=ok --max-samples=1 --max-steps=1
+          quint verify Fetch.qnt --main=Fetch --invariant=ok --max-steps=1
+      # Each track runs its independent `run_quint.py` calls concurrently
+      # (`tools/quint/run_batch.py`, at most min(4, CPU count) at once). Every
+      # call keeps its exact sample count, step bound and Apalache bound, and
+      # runs from its own scratch directory with its own Apalache server.
+      - name: Async obligation and debounce lifecycle, with signal ITF trace replays
+        if: matrix.track == 'async'
         run: |
-          spec=proofs/quint/AsyncAndTemporalLifecycle.qnt
-          python3 tools/quint/run_quint.py trace "$spec" proofs/quint/conformance/obligation_lifecycle.itf.json --module ObligationTrace
-          python3 tools/quint/run_quint.py trace "$spec" proofs/quint/conformance/debounce_burst.itf.json --module DebounceTrace
-      - name: ReBAC closure maintenance
+          python3 tools/quint/run_batch.py <<'EOF'
+          check proofs/quint/AsyncAndTemporalLifecycle.qnt Production safety --samples 20000 --steps 24 --verify 12
+          witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessRetryRejectsStale --samples 20000 --steps 24 --verify 8
+          witness proofs/quint/AsyncAndTemporalLifecycle.qnt Production witnessDebounceResetThenFire --samples 20000 --steps 24 --verify 8
+          refute proofs/quint/AsyncAndTemporalLifecycle.qnt StaleAttemptAccepted safety --verify 8
+          refute proofs/quint/AsyncAndTemporalLifecycle.qnt DebounceWithoutReset safety --verify 8
+          trace proofs/quint/AsyncAndTemporalLifecycle.qnt proofs/quint/conformance/obligation_lifecycle.itf.json --module ObligationTrace
+          trace proofs/quint/AsyncAndTemporalLifecycle.qnt proofs/quint/conformance/debounce_burst.itf.json --module DebounceTrace
+          EOF
+      - name: ReBAC closure maintenance, with the authz ITF trace replay
+        if: matrix.track == 'rebac'
         # Apalache stays at 4 steps: 5 steps took over ten minutes. The
         # diamond-revocation witness needs at least 7 steps (four edges, an
         # allow, a deny, a revocation), so simulation reaches it.
         run: |
-          spec=proofs/quint/Rebac.qnt
-          python3 tools/quint/run_quint.py check "$spec" Rebac safety --samples 10000 --steps 16 --verify 4
-          python3 tools/quint/run_quint.py witness "$spec" Rebac witnessDiamondRevocationDenied --samples 20000 --steps 12
-          python3 tools/quint/run_quint.py refute "$spec" RebacStaleRevocation safety --verify 4
-      - name: Replay the authz ITF conformance trace
-        run: |
-          python3 tools/quint/run_quint.py trace proofs/quint/Rebac.qnt proofs/quint/conformance/rebac_closure.itf.json --module RebacTrace
+          python3 tools/quint/run_batch.py <<'EOF'
+          check proofs/quint/Rebac.qnt Rebac safety --samples 10000 --steps 16 --verify 4
+          witness proofs/quint/Rebac.qnt Rebac witnessDiamondRevocationDenied --samples 20000 --steps 12
+          refute proofs/quint/Rebac.qnt RebacStaleRevocation safety --verify 4
+          trace proofs/quint/Rebac.qnt proofs/quint/conformance/rebac_closure.itf.json --module RebacTrace
+          EOF
       - name: Whole-system cross-crate lifecycle
+        if: matrix.track == 'whole-system'
         # Mac Studio timings (Quint 0.35.0, Apalache 0.62.4). Safety is
         # verified to 4 steps here (about 10 s); 5 steps also pass locally
         # (23 s), 6 took 41 s. Each mutant dies at its shortest
@@ -207,26 +301,67 @@ jobs:
         # `--verify 4` locally, and the close witness `--verify 5`, in about
         # 10 s each. The whole step took 123 s.
         run: |
-          spec=proofs/quint/WholeSystemLifecycle.qnt
-          python3 tools/quint/run_quint.py check "$spec" Production safety --samples 20000 --steps 24 --verify 4
-          python3 tools/quint/run_quint.py witness "$spec" Production witnessCloseRefusedThenClosed --samples 20000 --steps 24
-          python3 tools/quint/run_quint.py witness "$spec" Production witnessGestureAdopted --samples 20000 --steps 24
-          python3 tools/quint/run_quint.py witness "$spec" Production witnessGestureCrashDropped --samples 20000 --steps 24
-          python3 tools/quint/run_quint.py witness "$spec" Production witnessHiddenCommitQuiet --samples 1000000 --steps 48
-          python3 tools/quint/run_quint.py witness "$spec" Production witnessReplayRefusedAtFence --samples 20000 --steps 24
-          python3 tools/quint/run_quint.py witness "$spec" Production witnessMemoWipeKeepsAnswer --samples 20000 --steps 24
-          python3 tools/quint/run_quint.py witness "$spec" Production witnessGatedMergeLanded --samples 1000000 --steps 48
-          python3 tools/quint/run_quint.py witness "$spec" Production witnessApprovedProtectedMerge --samples 20000 --steps 24
-          python3 tools/quint/run_quint.py refute "$spec" CloseFenceBypass closedHasNoHolder --verify 4
-          python3 tools/quint/run_quint.py refute "$spec" ClosingAdmitsPublications noLateAdmission --verify 2
-          python3 tools/quint/run_quint.py refute "$spec" HiddenCommitWakes noHiddenWake --verify 4
-          python3 tools/quint/run_quint.py refute "$spec" NonceDoubleSpend singleUseNonce --verify 4
-          python3 tools/quint/run_quint.py refute "$spec" SpendNotDurable singleUseNonce --verify 5
-          python3 tools/quint/run_quint.py refute "$spec" ForkProtectionLags protectionHonored --verify 3
-          python3 tools/quint/run_quint.py refute "$spec" MergeGateSkipsUnprotected noUnauthorizedLanding --verify 5
-          python3 tools/quint/run_quint.py refute "$spec" MergeSkipsApproval protectionHonored --verify 6
-          python3 tools/quint/run_quint.py refute "$spec" MemoIgnoresDisclosure answersFaithful --verify 3
+          python3 tools/quint/run_batch.py <<'EOF'
+          check proofs/quint/WholeSystemLifecycle.qnt Production safety --samples 20000 --steps 24 --verify 4
+          witness proofs/quint/WholeSystemLifecycle.qnt Production witnessCloseRefusedThenClosed --samples 20000 --steps 24
+          witness proofs/quint/WholeSystemLifecycle.qnt Production witnessGestureAdopted --samples 20000 --steps 24
+          witness proofs/quint/WholeSystemLifecycle.qnt Production witnessGestureCrashDropped --samples 20000 --steps 24
+          witness proofs/quint/WholeSystemLifecycle.qnt Production witnessHiddenCommitQuiet --samples 1000000 --steps 48
+          witness proofs/quint/WholeSystemLifecycle.qnt Production witnessReplayRefusedAtFence --samples 20000 --steps 24
+          witness proofs/quint/WholeSystemLifecycle.qnt Production witnessMemoWipeKeepsAnswer --samples 20000 --steps 24
+          witness proofs/quint/WholeSystemLifecycle.qnt Production witnessGatedMergeLanded --samples 1000000 --steps 48
+          witness proofs/quint/WholeSystemLifecycle.qnt Production witnessApprovedProtectedMerge --samples 20000 --steps 24
+          refute proofs/quint/WholeSystemLifecycle.qnt CloseFenceBypass closedHasNoHolder --verify 4
+          refute proofs/quint/WholeSystemLifecycle.qnt ClosingAdmitsPublications noLateAdmission --verify 2
+          refute proofs/quint/WholeSystemLifecycle.qnt HiddenCommitWakes noHiddenWake --verify 4
+          refute proofs/quint/WholeSystemLifecycle.qnt NonceDoubleSpend singleUseNonce --verify 4
+          refute proofs/quint/WholeSystemLifecycle.qnt SpendNotDurable singleUseNonce --verify 5
+          refute proofs/quint/WholeSystemLifecycle.qnt ForkProtectionLags protectionHonored --verify 3
+          refute proofs/quint/WholeSystemLifecycle.qnt MergeGateSkipsUnprotected noUnauthorizedLanding --verify 5
+          refute proofs/quint/WholeSystemLifecycle.qnt MergeSkipsApproval protectionHonored --verify 6
+          refute proofs/quint/WholeSystemLifecycle.qnt MemoIgnoresDisclosure answersFaithful --verify 3
+          EOF
       - name: Store models, witnesses, mutants and trace replays
+        if: matrix.track == 'store'
         run: python3 proofs/quint/store/check_models.py
       - name: Relational models, witnesses, mutants and trace replays
+        if: matrix.track == 'relational'
         run: python3 proofs/quint/relational/check_models.py
+
+  gate:
+    name: Proof gate
+    # The one check branch protection requires. Each proof job must have
+    # succeeded when the scope selected it and been skipped when it did not;
+    # anything else (a failure, a cancellation, a job that ran out of scope or
+    # skipped in scope, a failed scope job) fails the gate.
+    needs: [changes, lean, verus, quint]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every selected proof job passed and every other one was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS"])
+          scope = needs["changes"]["outputs"]
+          if needs["changes"]["result"] != "success":
+              print(f"::error::Proof scope ended {needs['changes']['result']}")
+              sys.exit(1)
+          selected = {
+              "lean": scope.get("lean") == "true",
+              "verus": scope.get("verus", "") != "",
+              "quint": scope.get("quint", "[]") != "[]",
+          }
+          failed = False
+          for job, wanted in selected.items():
+              result = needs[job]["result"]
+              expected = "success" if wanted else "skipped"
+              print(f"{job}: {'selected' if wanted else 'out of scope'}, {result}")
+              if result != expected:
+                  print(f"::error::{job} ended {result}; expected {expected}")
+                  failed = True
+          sys.exit(1 if failed else 0)
+          EOF

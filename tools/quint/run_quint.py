@@ -29,6 +29,11 @@ type, an action `replay(s: State)` and a predicate `matches(s: State)`. Each sta
 trace after its first is replayed in turn and must match. A trace no run of the model
 explains fails.
 
+Every run is isolated, so independent runs may execute concurrently: Quint and
+Apalache run from a fresh scratch directory (Apalache's `_apalache-out` never
+lands in the tree or in another run's output), and each `quint verify` spawns
+its own Apalache server on a port reserved for it.
+
 Locates `quint` in PATH or QUINT. Apalache needs a JRE, found through JAVA_HOME.
 """
 
@@ -39,6 +44,7 @@ import json
 import os
 import pathlib
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -54,6 +60,18 @@ def binary() -> str:
 def quint(*args: str) -> int:
     print("Running: quint", " ".join(args), flush=True)
     return subprocess.run([binary(), *args]).returncode
+
+
+def apalache_endpoint() -> str:
+    """The `--server-endpoint` of a localhost port reserved for this run's own Apalache.
+
+    Quint attaches to whatever server already listens on its endpoint (default
+    `localhost:8822`) and kills the server it spawned when it exits, so two runs
+    sharing an endpoint would use, and then lose, one another's server.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return f"--server-endpoint=localhost:{probe.getsockname()[1]}"
 
 
 def literal(value: object) -> str:
@@ -95,7 +113,7 @@ def check(options: argparse.Namespace) -> int:
         return 1
     if options.verify is not None and quint(
         "verify", spec, f"--main={options.module}", f"--invariant={options.invariant}",
-        f"--max-steps={options.verify}",
+        f"--max-steps={options.verify}", apalache_endpoint(),
     ):
         return 1
     print(f"CHECKED: {options.module} satisfies {options.invariant} ({checkers(options)})", flush=True)
@@ -122,7 +140,7 @@ def witness(options: argparse.Namespace) -> int:
     reached = options.samples == 0 or observed(
         ["run", *search, f"--max-samples={options.samples}", f"--max-steps={options.steps}"])
     if reached and options.verify is not None:
-        reached = observed(["verify", *search, f"--max-steps={options.verify}"])
+        reached = observed(["verify", *search, f"--max-steps={options.verify}", apalache_endpoint()])
     if not reached:
         print(f"ERROR: NOT WITNESSED: no run of {options.module} reached {options.scenario} "
               f"({checkers(options)}); the scenario is unreachable or the bounds are too small",
@@ -137,7 +155,7 @@ def refute(options: argparse.Namespace) -> int:
     if quint("typecheck", spec):
         return 1
     args = ["verify", spec, f"--main={options.module}", f"--invariant={options.invariant}",
-            f"--max-steps={options.verify}"]
+            f"--max-steps={options.verify}", apalache_endpoint()]
     print("Running: quint", " ".join(args), flush=True)
     run = subprocess.run([binary(), *args], capture_output=True, text=True)
     output = run.stdout + run.stderr
@@ -209,13 +227,28 @@ def main(argv: list[str]) -> int:
     tracing.add_argument("traces", type=pathlib.Path, nargs="+")
     tracing.add_argument("--module", help="Trace module name (defaults to the spec file stem)")
     options = parser.parse_args(argv[1:])
+    # Every path the run needs is made absolute before it leaves the caller's directory.
+    os.environ["QUINT"] = os.path.abspath(binary())
+    options.spec = options.spec.resolve()
+    if options.mode == "trace":
+        options.traces = [trace.resolve() for trace in options.traces]
+    caller = os.getcwd()
+    with tempfile.TemporaryDirectory(prefix="quint-run-") as scratch:
+        os.chdir(scratch)
+        try:
+            return dispatch(options)
+        finally:
+            os.chdir(caller)
+
+
+def dispatch(options: argparse.Namespace) -> int:
     if options.mode == "check":
         return check(options)
     if options.mode == "refute":
         return refute(options)
     if options.mode == "witness":
         return witness(options)
-    return replay(options.spec.resolve(), options.traces, options.module or options.spec.stem)
+    return replay(options.spec, options.traces, options.module or options.spec.stem)
 
 
 if __name__ == "__main__":

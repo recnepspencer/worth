@@ -2,7 +2,7 @@
 """Check the store Quint models, witness their scenarios, refute every mutant
 and replay every recorded trace.
 
-Usage: python3 proofs/quint/store/check_models.py
+Usage: python3 proofs/quint/store/check_models.py [--jobs N]
 
 Each model as built is simulated (`quint run`) and then verified by Apalache
 up to its step bound; each mutant must be refuted (Apalache finds the
@@ -14,20 +14,23 @@ bound, so no invariant holds vacuously. Then the ITF traces the worth-store
 suite records from the real store are replayed: `recovery.itf.json`
 (tests/suite/formal_vectors.rs) through `DoubleCrashRecoveryTrace`, and
 `checkpoint.itf.json` and `blob_gc.itf.json` (tests/suite/quint_traces.rs)
-through `UnifiedCheckpointTrace` and `BlobStagingGcTrace`. Runs from a
-scratch directory so Apalache's output stays out of the tree. Needs quint on
+through `UnifiedCheckpointTrace` and `BlobStagingGcTrace`. Rows run
+concurrently through `tools/quint/run_batch.py` (`--jobs N`, default
+min(4, CPU count)), each `run_quint.py` call in its own scratch directory with
+its own Apalache server, and print in the fixed order below. Needs quint on
 PATH (or QUINT) and a JRE.
 """
 
 from __future__ import annotations
 
+import argparse
 import pathlib
-import subprocess
 import sys
-import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-RUNNER = HERE.parents[2] / "tools/quint/run_quint.py"
+sys.path.insert(0, str(HERE.parents[2] / "tools/quint"))
+import run_batch  # noqa: E402  (the shared Quint scheduler, beside run_quint.py)
+
 MODELS = HERE / "StoreModels.qnt"
 RECOVERY, CHECKPOINT, BLOBS = "10", "10", "6"
 SAMPLES, STEPS = "5000", "14"
@@ -65,41 +68,50 @@ TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
 ]
 
 
-def report(mode: str, module: str, prop: str, args: list[str], verdict: str, checker: str, scratch: str) -> bool:
-    result = subprocess.run([sys.executable, str(RUNNER), *args], cwd=scratch, capture_output=True, text=True)
-    passed = result.returncode == 0
-    print(f"| {mode} | {module} | `{prop}` | {verdict if passed else 'FAILED'} | {checker} |", flush=True)
-    if not passed:
-        print(result.stdout[-2000:] + result.stderr[-2000:], file=sys.stderr)
-    return passed
+# (mode, module, property, run_quint.py arguments, verdict when passed, checker)
+Row = tuple[str, str, str, list[str], str, str]
 
 
-def main() -> int:
+def report(row: Row, outcome: run_batch.Outcome) -> bool:
+    mode, module, prop, _, verdict, checker = row
+    print(f"| {mode} | {module} | `{prop}` | {verdict if outcome.passed else 'FAILED'} | {checker} |", flush=True)
+    if not outcome.passed:
+        print(outcome.output[-4000:], file=sys.stderr)
+    return outcome.passed
+
+
+def rows() -> list[Row]:
     simulated = f"quint run {SAMPLES} samples x {STEPS} steps"
-    print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
-    failed: list[str] = []
-    with tempfile.TemporaryDirectory(prefix="store-quint-") as scratch:
-        for module, invariant, holds, steps in RUNS:
-            if holds:
-                args = ["check", str(MODELS), module, invariant, "--samples", SAMPLES, "--steps", STEPS,
-                        "--verify", steps]
-                ok = report("check", module, invariant, args, "holds", f"{simulated}; Apalache {steps} steps", scratch)
-            else:
-                args = ["refute", str(MODELS), module, invariant, "--verify", steps]
-                ok = report("refute", module, invariant, args, "refuted", f"Apalache {steps} steps", scratch)
-            failed += [] if ok else [module]
-        for module, scenario, steps in WITNESSES:
-            args = ["witness", str(MODELS), module, scenario, "--samples", SAMPLES, "--steps", STEPS,
+    table: list[Row] = []
+    for module, invariant, holds, steps in RUNS:
+        if holds:
+            args = ["check", str(MODELS), module, invariant, "--samples", SAMPLES, "--steps", STEPS,
                     "--verify", steps]
-            ok = report("witness", module, scenario, args, "reached", f"{simulated}; Apalache {steps} steps", scratch)
-            failed += [] if ok else [scenario]
-        for spec, module, trace in TRACES:
-            args = ["trace", str(spec), str(trace), "--module", module]
-            ok = report("trace", module, f"matches on {trace.name}", args, "replayed",
-                        "quint test (TypeScript), 1 sample", scratch)
-            failed += [] if ok else [module]
-    return 1 if failed else 0
+            table.append(("check", module, invariant, args, "holds", f"{simulated}; Apalache {steps} steps"))
+        else:
+            args = ["refute", str(MODELS), module, invariant, "--verify", steps]
+            table.append(("refute", module, invariant, args, "refuted", f"Apalache {steps} steps"))
+    for module, scenario, steps in WITNESSES:
+        args = ["witness", str(MODELS), module, scenario, "--samples", SAMPLES, "--steps", STEPS,
+                "--verify", steps]
+        table.append(("witness", module, scenario, args, "reached", f"{simulated}; Apalache {steps} steps"))
+    for spec, module, trace in TRACES:
+        args = ["trace", str(spec), str(trace), "--module", module]
+        table.append(("trace", module, f"matches on {trace.name}", args, "replayed",
+                      "quint test (TypeScript), 1 sample"))
+    return table
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("--jobs", type=int, default=run_batch.default_jobs())
+    jobs = parser.parse_args(argv[1:]).jobs
+    table = rows()
+    print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
+    outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
+    passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
+    return 0 if all(passed) else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv))

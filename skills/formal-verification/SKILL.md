@@ -100,6 +100,17 @@ a gap to close, not a style nit.
   `check`, `witness`, `refute` and `trace` for every model and report, per
   row, the mode, module, property, result, checker, sample count and step
   bound. Report exact numbers; never call a simulation an exhaustive check.
+- Proof CI scope is derived by `tools/proof_scope.py`: a pull request runs
+  Lean, the Verus kernels and the Quint tracks its diff touches (by the
+  `crates/worth-<name>` paths each proof names, or the proof and tool files
+  themselves); master pushes, the nightly schedule and manual dispatch run
+  everything, and `Proof gate` is the one required check. A new `.qnt` model
+  or `.itf.json` trace joins exactly one track in `QUINT_TRACKS` there, or the
+  selector's self-check fails. Each Quint track is its own matrix job; its
+  independent `run_quint.py` calls run concurrently through
+  `tools/quint/run_batch.py` (every `run_quint.py` call isolates its scratch
+  directory and Apalache server port). Verus kernels and mutants run
+  concurrently (`kernel_suite.py --jobs`), and `--kernels` narrows a run.
 - Keep Apalache bounds within CI budget (aim for under 90 s per call on
   Linux CI). When a deeper bound is too slow, keep the bound, witness the
   deep scenario by simulation, and record the measured timing in the
