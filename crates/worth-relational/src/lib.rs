@@ -61,10 +61,10 @@ pub use git::{
 };
 pub use home::{
     no_note, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, CommitNote, CommitOutcome,
-    DriveReport, Elevation, Fired, ForkPlan, ForkProtection, Home, HomeConfig, KeyedOutcome,
-    KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview, OpenReport, PostureChange,
-    PostureWatch, Receipt, ReconciliationStatus, ReconciliationWatch, RecordEdit, ReplayAs,
-    SessionHold, Subscription, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    DriveReport, Elevation, Fired, ForkPlan, ForkProtection, Home, HomeConfig, HomeRecords,
+    KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview, OpenReport,
+    PostureChange, PostureWatch, Receipt, ReconciliationStatus, ReconciliationWatch, RecordEdit,
+    ReplayAs, SessionHold, Subscription, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::Arena;
 pub use lifecycle::{
