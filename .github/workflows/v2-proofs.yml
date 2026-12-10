@@ -205,7 +205,9 @@ jobs:
       fail-fast: false
       matrix:
         # One job per track in `tools/proof_scope.py` (QUINT_TRACKS): async,
-        # rebac, whole-system, store, relational.
+        # rebac, whole-system, store, relational; and one per part of a track
+        # QUINT_PARTS splits: host verify, host schedules, host mutants-reads,
+        # host mutants-writes.
         track: ${{ fromJSON(needs.changes.outputs.quint) }}
     env:
       QUINT_VERSION: 0.35.0
@@ -327,6 +329,11 @@ jobs:
       - name: Relational models, witnesses, mutants and trace replays
         if: matrix.track == 'relational'
         run: python3 proofs/quint/relational/check_models.py
+      - name: Host session models, witnesses, mutants and trace replays (one part)
+        if: startsWith(matrix.track, 'host ')
+        env:
+          TRACK: ${{ matrix.track }}
+        run: python3 proofs/quint/host/check_models.py --part "${TRACK#host }"
 
   gate:
     name: Proof gate

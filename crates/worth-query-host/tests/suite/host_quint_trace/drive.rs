@@ -1,0 +1,342 @@
+//! The relation-bound Drive script: one doc filed in the folder Alice is
+//! granted, moved between folders; Alice's and Bob's grants, a window
+//! lapsing, the memo, a live aggregate, a pin and a watch; and a
+//! revocation whose commit outcome is unknown (the store crashes after
+//! syncing it), settled by reopen.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use worth_query_decl::EntityRef;
+use worth_query_host::{
+    Ability, DisclosureFingerprint, EntityId, Grant, GrantTarget, Home, HomeConfig, LiveAggregate,
+    ManualClock, MemoTag, PinnedSnapshot, QueryWatch, RamDisk, RamMedia, ReadAccess, Reading,
+    Rights, Session, Timestamp, MAIN,
+};
+use worth_store::{FaultEffect, FaultPlan, MediaOp};
+
+use super::super::fixture::{clock, text, EDITOR as EDIT, HOME, SCOPE};
+use super::super::posture_isolation::{Doc, Docs, Drive, FiledIn, Folder, SeenSize};
+use super::{flag, same_as_committed, Answer, Op, Trace, ALICE, BOB, TICK_MICROS};
+
+const DRIVE_SESSION: &str = include_str!("../../../../../proofs/quint/host/drive_session.itf.json");
+
+/// The folders and the doc, and who is who.
+struct Cast {
+    first: EntityRef<Folder>,
+    second: EntityRef<Folder>,
+    doc: EntityRef<Doc>,
+    alice: EntityId,
+    bob: EntityId,
+    editor: EntityId,
+}
+
+/// What the script holds open in the current home.
+struct Open {
+    home: Home<Drive>,
+    alice: Session<Drive>,
+    editor: Session<Drive>,
+    aggregate: Option<LiveAggregate<Drive, Doc>>,
+    watch: Option<QueryWatch<Drive, Docs>>,
+    pin: Option<(PinnedSnapshot<Drive>, DisclosureFingerprint)>,
+}
+
+struct Script {
+    clock: Arc<ManualClock>,
+    disk: RamDisk,
+    cast: Cast,
+    open: Option<Open>,
+    grants: [u32; 2],
+    filed: i64,
+    last: DisclosureFingerprint,
+    unknown: bool,
+}
+
+fn config(clock: &Arc<ManualClock>) -> HomeConfig {
+    HomeConfig::new(HOME, clock.clone()).cursor_key([7; 32])
+}
+
+fn allow(home: &Home<Drive>, (who, label): (EntityId, &str), rights: &[Ability], on: GrantTarget) {
+    let governance = home.governance();
+    let id = governance.grant_id(label.as_bytes());
+    governance
+        .grant(&Grant::allow(id, who, Rights::of(rights), on))
+        .unwrap();
+}
+
+/// An editor's drive with two folders and a doc of size 7 filed in the
+/// first; Alice granted the first folder, Bob registered with nothing.
+fn start() -> Script {
+    let (clock, disk) = (clock(), RamDisk::new());
+    let home = Home::<Drive>::open(RamMedia::new(&disk), config(&clock))
+        .unwrap()
+        .0;
+    let governance = home.governance();
+    let [alice, bob, editor] =
+        [&b"alice"[..], b"bob", b"editor"].map(|name| governance.register_principal(name).unwrap());
+    allow(
+        &home,
+        (editor, "editor rows"),
+        EDIT,
+        GrantTarget::Scope(SCOPE),
+    );
+    allow(
+        &home,
+        (editor, "editor main"),
+        EDIT,
+        GrantTarget::Branch(MAIN),
+    );
+    let filed = (home.session(editor).unwrap().batch().unwrap())
+        .run(|w| {
+            let first = w.insert(Folder {
+                label: text("first"),
+            })?;
+            let second = w.insert(Folder {
+                label: text("second"),
+            })?;
+            let doc = w.insert(Doc { size: 7 })?;
+            w.relate::<FiledIn>(doc, first)?;
+            Ok((first, second, doc))
+        })
+        .unwrap()
+        .0;
+    let (first, second, doc) = filed;
+    allow(
+        &home,
+        (alice, "alice 0"),
+        &[Ability::Read],
+        GrantTarget::Entity(first.id()),
+    );
+    let cast = Cast {
+        first,
+        second,
+        doc,
+        alice,
+        bob,
+        editor,
+    };
+    let open = held(home, &cast);
+    let last = fingerprint(&open.alice);
+    Script {
+        clock,
+        disk,
+        cast,
+        open: Some(open),
+        grants: [0; 2],
+        filed: 1,
+        last,
+        unknown: false,
+    }
+}
+
+fn held(home: Home<Drive>, cast: &Cast) -> Open {
+    let (alice, editor) = (
+        home.session(cast.alice).unwrap(),
+        home.session(cast.editor).unwrap(),
+    );
+    Open {
+        home,
+        alice,
+        editor,
+        aggregate: None,
+        watch: None,
+        pin: None,
+    }
+}
+
+fn fingerprint(session: &Session<Drive>) -> DisclosureFingerprint {
+    session.pin().unwrap().disclosure_fingerprint().unwrap()
+}
+
+impl Script {
+    fn open(&mut self) -> &mut Open {
+        self.open.as_mut().unwrap()
+    }
+
+    fn step(&mut self, op: Op) -> Answer {
+        let (a, b, _) = op.args;
+        let doc = self.cast.doc;
+        match op.op {
+            "advance" => {
+                let micros = u64::try_from(a * TICK_MICROS).unwrap();
+                self.clock.advance(Duration::from_micros(micros)).unwrap();
+                ("ok", 0, 0)
+            }
+            "edit" => {
+                (self.open().editor.batch().unwrap())
+                    .run(|w| w.set(doc, Doc::SIZE, b))
+                    .unwrap();
+                ("ok", 0, 0)
+            }
+            "refile" => {
+                let folders = [self.cast.first, self.cast.second];
+                let folder = |n: i64| folders[usize::try_from(n - 1).unwrap()];
+                let (from, to) = (folder(self.filed), folder(b));
+                (self.open().editor.batch().unwrap())
+                    .run(|w| {
+                        w.unrelate::<FiledIn>(doc, from)?;
+                        w.relate::<FiledIn>(doc, to)
+                    })
+                    .unwrap();
+                self.filed = b;
+                ("ok", 0, 0)
+            }
+            "grant" => {
+                self.grants[usize::try_from(op.who).unwrap()] += 1;
+                let (who, id) = (self.principal(op.who), self.label(op.who));
+                let governance = self.open().home.governance();
+                let id = governance.grant_id(id.as_bytes());
+                let target = GrantTarget::Entity(self.cast.first.id());
+                let grant = Grant::allow(id, who, Rights::of(&[Ability::Read]), target);
+                let grant = match a {
+                    -1 => grant,
+                    off => grant.expiring_at(self.at(off)),
+                };
+                self.open().home.governance().grant(&grant).unwrap();
+                ("ok", 0, 0)
+            }
+            "revoke" => {
+                self.revoke(op.who).unwrap();
+                ("ok", 0, 0)
+            }
+            "revokeUnknown" => {
+                assert!(self.revoke(ALICE).is_err(), "the store crashes under it");
+                self.unknown = true;
+                ("indeterminate", 0, 0)
+            }
+            "reopen" => self.reopen(a == 1),
+            "memo" => self.memo(),
+            "fp" => {
+                let now = fingerprint(&self.open().alice);
+                let same = std::mem::replace(&mut self.last, now) == now;
+                (if same { "same" } else { "moved" }, 0, 0)
+            }
+            "pin" => {
+                let pinned = self.open().alice.pin().unwrap();
+                let (exists, at) = (pinned.exists(doc).unwrap(), pinned.disclosure_fingerprint());
+                self.open().pin = Some((pinned, at.unwrap()));
+                ("ok", flag(exists), 0)
+            }
+            "pinCheck" => {
+                let (pinned, at) = self.open().pin.as_ref().unwrap();
+                let moved = pinned.disclosure_fingerprint().unwrap() != *at;
+                ("ok", flag(pinned.exists(doc).unwrap()), flag(moved))
+            }
+            "aggOpen" => {
+                let live = self.open().alice.aggregate::<Doc>(Doc::SIZE).unwrap();
+                let value = live.value();
+                self.open().aggregate = Some(live);
+                ("ok", i64::try_from(value.count).unwrap(), value.sum)
+            }
+            "aggRefresh" => {
+                let value = self.open().aggregate.as_mut().unwrap().refresh().unwrap();
+                ("ok", i64::try_from(value.count).unwrap(), value.sum)
+            }
+            "watch" => {
+                let watch = self
+                    .open()
+                    .alice
+                    .watch_query(Docs, super::policy(a))
+                    .unwrap();
+                self.open().watch = Some(watch);
+                ("ok", 0, 0)
+            }
+            "poll" => super::poll(self.open().watch.as_mut().unwrap()),
+            other => panic!("the drive script has no `{other}`"),
+        }
+    }
+
+    fn principal(&self, who: i64) -> EntityId {
+        if who == BOB {
+            self.cast.bob
+        } else {
+            self.cast.alice
+        }
+    }
+
+    fn label(&self, who: i64) -> String {
+        format!("{who} {}", self.grants[usize::try_from(who).unwrap()])
+    }
+
+    fn at(&mut self, ticks: i64) -> Timestamp {
+        let now = self.open().home.clock().unwrap().unix_micros();
+        Timestamp::from_unix_micros(now + ticks * TICK_MICROS)
+    }
+
+    fn revoke(&mut self, who: i64) -> Result<(), worth_query_host::Error> {
+        let label = match (who, self.grants[usize::try_from(who).unwrap()]) {
+            (ALICE, 0) => "alice 0".to_owned(),
+            _ => self.label(who),
+        };
+        let target = GrantTarget::Entity(self.cast.first.id());
+        let governance = self.open().home.governance();
+        let id = governance.grant_id(label.as_bytes());
+        governance.revoke(target, id)
+    }
+
+    /// Row 0 through the memo: its size as Alice sees it, or -1.
+    fn memo(&mut self) -> Answer {
+        let doc = self.cast.doc;
+        let rows = [doc.id()];
+        let pinned = self.open().alice.pin().unwrap();
+        let (size, tag) = pinned
+            .memoized::<SeenSize>(Reading::of(b"seen").rows(&rows), |reads| {
+                Ok(reads.get(doc).map_or(-1, |doc| doc.size))
+            })
+            .unwrap();
+        (
+            if tag == MemoTag::Reused {
+                "reused"
+            } else {
+                "produced"
+            },
+            size,
+            0,
+        )
+    }
+
+    /// Drops every handle into the home and opens it again; `arm` arms a
+    /// crash right after the next sync, so the next authority write's
+    /// outcome is unknown. The reopen settles an unknown revocation: 1 when
+    /// it landed.
+    fn reopen(&mut self, arm: bool) -> Answer {
+        self.open = None;
+        let media = match arm {
+            false => RamMedia::new(&self.disk),
+            true => {
+                let opening = Home::<Drive>::open(RamMedia::new(&self.disk), config(&self.clock));
+                let syncs = opening.unwrap().0.media_counters().syncs();
+                let plan = FaultPlan::crash_at(MediaOp::Sync, syncs + 1, FaultEffect::CrashAfter);
+                RamMedia::with_faults(&self.disk, plan)
+            }
+        };
+        let home = Home::<Drive>::open(media, config(&self.clock)).unwrap().0;
+        self.open = Some(held(home, &self.cast));
+        let landed = std::mem::take(&mut self.unknown)
+            && !self
+                .open()
+                .alice
+                .pin()
+                .unwrap()
+                .exists(self.cast.doc)
+                .unwrap();
+        ("ok", flag(landed), 0)
+    }
+}
+
+#[test]
+fn a_relation_bound_home_replays_through_the_host_model() {
+    let mut trace = Trace::new();
+    let mut state: Option<Script> = None;
+    for step in super::scripts::drive() {
+        let answer = match step.op {
+            "open" => {
+                state = Some(start());
+                ("ok", flag(true), 0)
+            }
+            _ => state.as_mut().unwrap().step(step),
+        };
+        trace.push(step, answer);
+    }
+    same_as_committed("drive_session.itf.json", DRIVE_SESSION, &trace.render());
+}

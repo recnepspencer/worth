@@ -11,7 +11,8 @@ Usage:
 Prints GitHub step outputs on stdout:
   lean=true|false
   verus=all | <comma-separated kernels> | (empty: skip Verus)
-  quint=<JSON list of Quint tracks>
+  quint=<JSON list of Quint jobs: each track, or `<track> <part>` for every
+         part of a track QUINT_PARTS splits across parallel jobs>
 
 Scope is derived from the tree, never hand-listed per crate:
 - a Verus kernel belongs to the crate holding its root in
@@ -34,6 +35,7 @@ track, every file a track names exists, every kernel root exists, and every
 from __future__ import annotations
 
 import argparse
+import ast
 import importlib.util
 import json
 import pathlib
@@ -69,7 +71,28 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
         "proofs/quint/conformance/semantic_git.itf.json",
         "proofs/quint/conformance/workspace_undo.itf.json",
     ),
+    "host": ("proofs/quint/host/",),
 }
+
+# Tracks too long for one job, run as one job per part. Each part is a
+# `--part` of the track's own runner, whose `PARTS` must list the same parts
+# in the same order (checked by `drift`), so no part is silently left out of CI.
+QUINT_PARTS: dict[str, tuple[str, ...]] = {
+    "host": ("verify", "schedules", "mutants-reads", "mutants-writes"),
+}
+QUINT_RUNNERS: dict[str, str] = {
+    "host": "proofs/quint/host/check_models.py",
+}
+
+
+def runner_parts(runner: pathlib.Path) -> tuple[str, ...] | None:
+    """The literal `PARTS` tuple a split track's runner declares, read without running it."""
+    for node in ast.parse(runner.read_text(encoding="utf-8")).body:
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name) and node.targets[0].id == "PARTS"):
+            value = ast.literal_eval(node.value)
+            return tuple(value) if isinstance(value, tuple) else None
+    return None
 
 
 def verus_kernel_crates() -> dict[str, str]:
@@ -119,6 +142,18 @@ def drift() -> list[str]:
             if len(owners) != 1:
                 problems.append(f"`{path.relative_to(ROOT)}` belongs to {len(owners)} Quint tracks "
                                 f"{owners}; add it to exactly one in QUINT_TRACKS")
+    for track, parts in QUINT_PARTS.items():
+        if track not in QUINT_TRACKS:
+            problems.append(f"QUINT_PARTS splits `{track}`, which is not a Quint track")
+        runner = ROOT / QUINT_RUNNERS.get(track, "")
+        if track not in QUINT_RUNNERS or not runner.is_file():
+            problems.append(f"QUINT_PARTS splits `{track}`, but QUINT_RUNNERS names no runner for it")
+        elif (declared := runner_parts(runner)) != parts:
+            problems.append(f"QUINT_PARTS[`{track}`] is {parts}, but `{runner.relative_to(ROOT)}` "
+                            f"declares PARTS = {declared}; CI must run every part the runner has")
+    for track in QUINT_RUNNERS:
+        if track not in QUINT_PARTS:
+            problems.append(f"QUINT_RUNNERS names a runner for `{track}`, which QUINT_PARTS does not split")
     for kernel, crate in verus_kernel_crates().items():
         if not (ROOT / crate).is_dir():
             problems.append(f"Verus kernel `{kernel}` root is outside an existing crate ({crate})")
@@ -161,7 +196,13 @@ def outputs(lean: bool, verus: list[str], quint: list[str]) -> str:
     every_kernel = verus == list(verus_kernel_crates())
     return (f"lean={'true' if lean else 'false'}\n"
             f"verus={'all' if every_kernel else ','.join(verus)}\n"
-            f"quint={json.dumps(quint)}\n")
+            f"quint={json.dumps(quint_jobs(quint))}\n")
+
+
+def quint_jobs(tracks: list[str]) -> list[str]:
+    """One matrix entry per track, or per part of a track QUINT_PARTS splits."""
+    return [f"{track} {part}" if part else track
+            for track in tracks for part in QUINT_PARTS.get(track, ("",))]
 
 
 def summary(changed: list[str] | None, lean: bool, verus: list[str], quint: list[str]) -> str:

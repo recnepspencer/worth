@@ -1,0 +1,15 @@
+name = "host_soundness"
+version = "0.1.0"
+defaultTargets = ["PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency"]
+
+[[lean_lib]]
+name = "PostureSoundness"
+
+[[lean_lib]]
+name = "CacheRefinement"
+
+[[lean_lib]]
+name = "Tier1Exposure"
+
+[[lean_lib]]
+name = "WatermarkIdempotency"

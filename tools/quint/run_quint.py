@@ -3,8 +3,9 @@
 
 Usage:
   python tools/quint/run_quint.py check <Model.qnt> <module> <invariant>
-      [--samples N] [--steps N] [--verify N]
+      [--samples N] [--steps N] [--verify N] [--invariants-after]
   python tools/quint/run_quint.py refute <Model.qnt> <module> <invariant> --verify N
+      [--invariants-after]
   python tools/quint/run_quint.py witness <Model.qnt> <module> <scenario>
       [--samples N] [--steps N] [--verify N]
   python tools/quint/run_quint.py trace <Trace.qnt> <trace.itf.json> ...
@@ -14,6 +15,11 @@ Usage:
 
 `refute` is `check` for a mutant: Apalache must find `invariant` violated within N
 steps. Anything else, a clean verify or an error, fails.
+
+`--invariants-after` (check and refute) has Apalache check the invariant once per
+step over every transition taken together (`search.invariant.mode=after`), rather
+than after each transition apart: the same states up to the same bound, in far
+fewer solver calls when many transitions are enabled.
 
 `witness` proves a scenario is reachable on the unmutated model, so an invariant
 that holds is not holding vacuously. `scenario` is a state predicate of `module`
@@ -74,6 +80,17 @@ def apalache_endpoint() -> str:
         return f"--server-endpoint=localhost:{probe.getsockname()[1]}"
 
 
+def verifier(options: argparse.Namespace) -> list[str]:
+    """The Apalache options of one `quint verify`: its own server, and its tuning."""
+    args = [apalache_endpoint()]
+    if getattr(options, "invariants_after", False):
+        config = pathlib.Path("apalache-tuning.json").resolve()
+        config.write_text(json.dumps({"checker": {"tuning": {"search.invariant.mode": "after"}}}),
+                          encoding="utf-8")
+        args.append(f"--apalache-config={config}")
+    return args
+
+
 def literal(value: object) -> str:
     """One ITF value as a Quint expression."""
     if isinstance(value, bool):
@@ -113,7 +130,7 @@ def check(options: argparse.Namespace) -> int:
         return 1
     if options.verify is not None and quint(
         "verify", spec, f"--main={options.module}", f"--invariant={options.invariant}",
-        f"--max-steps={options.verify}", apalache_endpoint(),
+        f"--max-steps={options.verify}", *verifier(options),
     ):
         return 1
     print(f"CHECKED: {options.module} satisfies {options.invariant} ({checkers(options)})", flush=True)
@@ -155,7 +172,7 @@ def refute(options: argparse.Namespace) -> int:
     if quint("typecheck", spec):
         return 1
     args = ["verify", spec, f"--main={options.module}", f"--invariant={options.invariant}",
-            f"--max-steps={options.verify}", apalache_endpoint()]
+            f"--max-steps={options.verify}", *verifier(options)]
     print("Running: quint", " ".join(args), flush=True)
     run = subprocess.run([binary(), *args], capture_output=True, text=True)
     output = run.stdout + run.stderr
@@ -210,11 +227,13 @@ def main(argv: list[str]) -> int:
     checking.add_argument("--samples", type=int, default=10_000)
     checking.add_argument("--steps", type=int, default=16)
     checking.add_argument("--verify", type=int)
+    checking.add_argument("--invariants-after", action="store_true")
     refuting = modes.add_parser("refute")
     refuting.add_argument("spec", type=pathlib.Path)
     refuting.add_argument("module")
     refuting.add_argument("invariant")
     refuting.add_argument("--verify", type=int, required=True)
+    refuting.add_argument("--invariants-after", action="store_true")
     witnessing = modes.add_parser("witness")
     witnessing.add_argument("spec", type=pathlib.Path)
     witnessing.add_argument("module")

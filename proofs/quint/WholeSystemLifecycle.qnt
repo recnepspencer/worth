@@ -280,7 +280,7 @@ module WholeSystemLifecycle {
     val main = r.br.get(MAIN)
     (if (mayObserveV(r, aud)) main.v else WITHHELD, if (mayObserveH(aud)) main.h else WITHHELD)
 
-  /// What decides what `aud` may see: `ReadView::disclosure_fingerprint`.
+  /// What decides what `aud` may see: `ReadView::posture`.
   pure def fingerprint(r: Root, aud: int): int =
     if (aud == OWNER) 2 else if (r.readerSeesV) 1 else 0
 
