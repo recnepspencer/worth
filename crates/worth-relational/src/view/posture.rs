@@ -65,7 +65,7 @@ pub(crate) fn posture_of(
         .chain_update(root.home.to_bytes())
         .chain_update(principal.to_le_bytes())
         .chain_update(branch.get().to_le_bytes())
-        .chain_update([protection]);
+        .chain_update(protection.to_le_bytes());
     match audience.purpose() {
         Some(purpose) => hash.update([&[1u8][..], &purpose.get().to_le_bytes()].concat()),
         None => hash.update([0u8]),

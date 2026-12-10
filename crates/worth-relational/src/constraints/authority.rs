@@ -82,6 +82,11 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
         Facts::new(self.home, branch)
     }
 
+    /// The home rows these facts read.
+    pub(crate) fn home_rows(&self) -> &'a H {
+        self.home
+    }
+
     /// The first fact that failed to load since the last settle.
     pub(crate) fn settle(&self) -> Result<(), Error> {
         self.failure.take().map_or(Ok(()), Err)

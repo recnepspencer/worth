@@ -112,14 +112,14 @@ fn bad(what: &'static str) -> Error {
 }
 
 /// A sharing as its tag and every flag of its protection, one bit each.
-pub(crate) fn sharing_fields(sharing: Sharing) -> (u8, u8) {
+pub(crate) fn sharing_fields(sharing: Sharing) -> (u8, u64) {
     match sharing {
         Sharing::Private => (0, 0),
         Sharing::Shared(protection) => (1, BranchSharingRow::of(protection).bits()),
     }
 }
 
-pub(crate) fn sharing_of(tag: u8, bits: u8) -> Result<Sharing, Error> {
+pub(crate) fn sharing_of(tag: u8, bits: u64) -> Result<Sharing, Error> {
     let row = BranchSharingRow::from_bits(bits).ok_or_else(|| bad("branch protection flags"))?;
     Ok(match (tag, bits) {
         (0, 0) => Sharing::Private,
@@ -175,7 +175,7 @@ fn get_effects(input: &mut ColumnReader<'_>) -> Result<Vec<EffectIntent>, Error>
 }
 
 impl WorthBinaryValue for CommitRecord {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_record", 3);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_record", 4);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -242,7 +242,7 @@ impl WorthBinaryValue for LoggedDelta {
 }
 
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 6);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 7);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

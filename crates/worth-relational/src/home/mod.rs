@@ -5,6 +5,7 @@
 //! own lane ([`lanes`]); the home lane is held only to splice a staged
 //! delta onto the newest root and append it to the WAL.
 
+mod approval;
 mod break_glass;
 mod checkpoint;
 mod close;
@@ -18,16 +19,19 @@ mod keyed;
 mod lanes;
 mod live;
 mod merge_gate;
+mod merge_policy;
 mod merge_preview;
 mod merging;
 mod noted;
 mod open;
 mod posture;
 mod publish;
+mod readiness;
 mod receipt;
 mod reconcile;
 mod record_edit;
 mod replay;
+mod rewind;
 mod schedules;
 mod session;
 mod shown;
@@ -67,6 +71,7 @@ pub use merging::{MergeOptions, MergePreview};
 pub use noted::{ForkPlan, ForkProtection};
 pub use open::OpenReport;
 pub use posture::{PostureChange, PostureWatch};
+pub use readiness::{ApprovalProgress, GateReadiness, MergeReadiness};
 pub use receipt::{CommitOutcome, Receipt};
 pub use reconcile::{ReconciliationStatus, ReconciliationWatch};
 pub use record_edit::{no_note, RecordEdit};

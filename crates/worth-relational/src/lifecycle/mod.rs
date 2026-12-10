@@ -17,8 +17,8 @@ pub use entity::{
 };
 pub use home_table::HomeOperation;
 pub use stage::{
-    BranchPrecondition, CommitStageSpec, ConflictSurface, Fence, HomeStageSpec, PrincipalPolicy,
-    ProtectionCheck, Publication, SourceRead,
+    BranchPrecondition, CommitStageSpec, ConflictSurface, Fence, HomeStageSpec, PolicyCheck,
+    PrincipalPolicy, ProtectionCheck, Publication, SourceRead,
 };
 pub use state::{HolderCensus, HomeLifecycle};
 
@@ -28,7 +28,7 @@ pub(crate) use pass::{
     DriveEffectsOp, EnvironmentForkOp, FireScheduleOp, ForkHistoryLineOp, ForkOp, GatePass,
     GatedOp, HoldSessionOp, KeyedRunOp, MemoPutOp, MergeBranchOp, OpenOp, PinSnapshotOp,
     PreviewMergeOp, ProgramTransitionOp, ReapplyMergeOp, ReconcileBranchOp, ReconcileEffectOp,
-    RedoOp, RetireKeyedRunsOp, RevertCommitOp, SetEffectPostureOp, SetSharingOp, SettleEffectOp,
-    StageBlobOp, SubscribeOp, TagFrontierOp, UndoOp, WriteRecordsOp,
+    RecordApprovalOp, RedoOp, RetireKeyedRunsOp, RevertCommitOp, SetEffectPostureOp, SetSharingOp,
+    SettleEffectOp, StageBlobOp, SubscribeOp, TagFrontierOp, UndoOp, WriteRecordsOp,
 };
 pub(crate) use state::{Admission, Holder, Role};

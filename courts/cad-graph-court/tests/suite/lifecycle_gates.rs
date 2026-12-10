@@ -125,7 +125,10 @@ fn every_operation_is_refused_as_closed_exactly_where_its_fence_refuses_the_stat
 fn a_close_left_sealed_by_a_failed_checkpoint_resumes_and_publishes_nothing_meanwhile() {
     let world = World::new(HomeLifecycle::Sealed, GRANTED);
     let head = world.home.branch(MAIN).unwrap().head();
-    assert!(matches!(world.home.undo(MAIN), Err(Error::HomeClosed)));
+    assert!(matches!(
+        world.home.undo(MAIN, None),
+        Err(Error::HomeClosed)
+    ));
     assert!(world.home.is_closing());
     world.home.close().unwrap();
     assert_eq!(world.home.lifecycle(), HomeLifecycle::Closed);
@@ -140,7 +143,8 @@ fn every_operation_that_consults_a_principal_refuses_an_ungranted_stranger_and_w
             PrincipalPolicy::Trusted => true,
             PrincipalPolicy::ActorIfPresent
             | PrincipalPolicy::MergeGate
-            | PrincipalPolicy::BranchCapability => false,
+            | PrincipalPolicy::BranchCapability
+            | PrincipalPolicy::Approver => false,
         };
         let mut world = World::new(HomeLifecycle::Open, STRANGER);
         // Shared, so a merge into it consults the gate.
@@ -161,7 +165,16 @@ fn every_operation_that_consults_a_principal_refuses_an_ungranted_stranger_and_w
     }
     assert!(consulted > 0);
     for &op in HomeOperation::ALL {
-        assert_eq!(op.spec().principal, PrincipalPolicy::Trusted, "{op:?}");
+        match op.spec().principal {
+            PrincipalPolicy::Trusted => {}
+            PrincipalPolicy::Approver => {
+                let mut world = World::new(HomeLifecycle::Open, STRANGER);
+                let reached = home_op(&mut world, op);
+                let denied = matches!(reached, Some(Err(Error::Authz(_))));
+                assert!(denied, "{op:?} admitted a stranger: {reached:?}");
+            }
+            other => panic!("the home operation {op:?} consults {other:?}"),
+        }
     }
 }
 

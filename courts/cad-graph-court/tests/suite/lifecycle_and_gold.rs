@@ -285,8 +285,8 @@ fn a_closed_home_publishes_nothing_of_any_kind() {
         .unwrap();
     parts.home.close().unwrap();
     let head = parts.home.branch(MAIN).unwrap().head();
-    refused(parts.home.undo(MAIN));
-    refused(parts.home.redo(MAIN));
+    refused(parts.home.undo(MAIN, None));
+    refused(parts.home.redo(MAIN, None));
     refused(parts.home.fork(MAIN, DurabilityPolicy::MemoryOnly, no_note));
     refused(parts.home.set_sharing(MAIN, Sharing::Private));
     refused(

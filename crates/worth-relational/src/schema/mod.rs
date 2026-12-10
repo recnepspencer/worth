@@ -5,7 +5,9 @@ mod aspect;
 mod derived;
 mod index;
 mod invariant;
+mod manual;
 mod naming;
+mod policy;
 mod producer_reads;
 mod relation;
 mod rollout;
@@ -14,7 +16,7 @@ mod rules;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use worth_authz::{Ability, FieldPolicy, Hop, RebacPolicy};
+use worth_authz::{Ability, BranchPolicyId, FieldPolicy, Hop, RebacPolicy};
 use worth_id::{SchemaAspectId, TableId};
 
 pub use aspect::{AspectDecl, AspectMerge};
@@ -23,7 +25,9 @@ pub use index::{ExtractInput, Extractor, IndexDecl};
 pub use invariant::{
     ChangedRow, InvariantDecl, InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow,
 };
+pub use manual::{ManualField, ManualSides, ManualWhen};
 pub use naming::NamingScheme;
+pub use policy::{ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, RefMove};
 pub use producer_reads::{DerivedReads, Unproduced};
 pub(crate) use producer_reads::{Produced, RowStore};
 pub use relation::RelationDecl;
@@ -50,6 +54,8 @@ pub(crate) struct Catalog {
     extractors: BTreeMap<SchemaAspectId, Extractor>,
     policy: RebacPolicy,
     schemes: Vec<NamingScheme>,
+    /// Every branch policy a protection may name, by id.
+    policies: BTreeMap<BranchPolicyId, BranchPolicyDecl>,
     /// The ability a program transition demands, when one is declared.
     transition: Option<Ability>,
     /// The digest of `invariants`, `unique` and `one_of`, set by `build`.
@@ -127,6 +133,21 @@ impl Schema {
     }
 
     /// The ability a program transition demands on its branch.
+    /// The policy `named` names, when it names one; a protection naming a
+    /// policy this schema does not declare refuses every movement, so an
+    /// unknown policy never reads as none.
+    pub(crate) fn branch_policy(
+        &self,
+        named: Option<BranchPolicyId>,
+    ) -> Result<Option<&BranchPolicyDecl>, Error> {
+        match named {
+            None => Ok(None),
+            Some(id) => (self.0.policies.get(&id))
+                .map(Some)
+                .ok_or(Error::UnknownBranchPolicy(id)),
+        }
+    }
+
     pub(crate) fn transition_ability(&self) -> Option<Ability> {
         self.0.transition
     }
@@ -198,6 +219,12 @@ impl SchemaBuilder {
         self
     }
 
+    /// Declares a branch policy protections may name.
+    pub fn branch_policy(mut self, policy: BranchPolicyDecl) -> Self {
+        self.0.policies.insert(policy.id, policy);
+        self
+    }
+
     /// Declares the capability a program transition demands: only a
     /// principal holding `ability` on the branch may run one.
     pub fn program_transitions(mut self, ability: Ability) -> Self {
@@ -226,6 +253,13 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
         }
         if !catalog.tables.contains(&decl.table()) {
             return Err(Error::UnknownTable(decl.table()));
+        }
+        for field in decl.manual_fields() {
+            if decl.merge() != AspectMerge::Fields || decl.field_policy(field.index()).is_none() {
+                return Err(Error::Schema(
+                    "a manual field is a field of a fields aspect",
+                ));
+            }
         }
     }
     for relation in catalog.relations.values() {
@@ -267,6 +301,9 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
             }
         }
     }
+    policy::validate_policies(catalog.policies.values(), &aspect, |table| {
+        catalog.tables.contains(&table)
+    })?;
     for unique in &catalog.unique {
         if unique.field >= aspect(&unique.aspect)?.width() {
             return Err(Error::Schema("a unique field lies beyond its aspect"));

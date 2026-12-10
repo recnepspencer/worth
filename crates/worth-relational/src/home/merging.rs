@@ -9,6 +9,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
 use super::deleted::Deletions;
+use super::merge_policy::{authors_of, resolving, MergeEvidence};
 use super::receipt::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
@@ -18,6 +19,7 @@ use crate::git::{
 };
 use crate::lifecycle::{admit, GatePass, GatedOp, MergeBranchOp};
 use crate::rows::{ClusterSpec, Draft, MergePolicy, RowKey, RowSpace, RESERVED_CLUSTERS};
+use crate::schema::{GateLanding, RefMove};
 use crate::Error;
 
 /// How to merge: conflict choices, the plan the caller previewed, who
@@ -138,8 +140,10 @@ impl Home {
             bases: rows.0,
             target: &head,
             source: rows.1,
+            manual: tx.advancing.advance != Advance::GestureAdopt,
         };
         let outcome = merge_rows(schema, &sides, &keys, resolutions)?;
+        tx.governed.resolved = outcome.resolved;
         for (key, after) in &outcome.writes {
             match after {
                 Some(fields) => tx.rows.put(*key, fields.clone())?,
@@ -223,7 +227,12 @@ impl Home {
         let inputs = merge_inputs(&root, (into, from), &bases)?;
         let (keys, source_rows) = (&inputs.source_keys, &inputs.source);
         if bases.contains(&from) {
-            self.admit_on_head(&root, (target, source), (source_rows, keys), options)?;
+            self.admit_on_head(
+                &root,
+                (target, source),
+                (source_rows, keys),
+                (options, None),
+            )?;
             return Ok(Receipt {
                 commit: Some(into),
                 branch: Some(target),
@@ -234,7 +243,13 @@ impl Home {
                 affected: 0,
             });
         }
-        if bases.contains(&into) {
+        let landing = GateLanding {
+            target,
+            movement: RefMove::FastForward,
+            source_head: Some(from),
+            bases: bases.clone(),
+        };
+        if bases.contains(&into) && !self.lands_by_commit(&root, target, &inputs)? {
             let reconciled = match fenced {
                 // The rows checked are `from`'s own — the commit the target
                 // moves to — never the source's head, which may move on.
@@ -248,10 +263,16 @@ impl Home {
             let lanes = self.lanes(&[target, source])?;
             return self
                 .publish(&pass, &lanes, |now| {
-                    if now.reference(target)?.head != into {
+                    // What the target's policy demands is decided again on
+                    // the head published over: a merge that now needs a
+                    // commit to record its approvals on lands as one on retry.
+                    if now.reference(target)?.head != into
+                        || self.lands_by_commit(now, target, &inputs)?
+                    {
                         return Err(Error::HeadMoved { branch: target });
                     }
-                    self.admit_on_head(now, (target, source), (source_rows, keys), options)?;
+                    let judged = (options, Some(&landing));
+                    self.admit_on_head(now, (target, source), (source_rows, keys), judged)?;
                     Ok(Some((
                         RootDelta::Move {
                             branch: target,
@@ -288,15 +309,24 @@ impl Home {
         // source's diff: deletions it settles and holders it reconciles too.
         let mut written = keys.clone();
         written.extend(tx.rows.written());
-        tx.with_facts(|facts| {
+        let evidence = MergeEvidence {
+            digest,
+            authors: authors_of(&root, from, &bases)?,
+            resolving: resolving(&tx)?,
+        };
+        let admitted = tx.with_facts(|facts| {
             self.admit_merge(
                 (&reference, &source_ref),
                 (&head, source_rows),
                 &written,
-                options,
+                (options, Some(&evidence)),
                 facts,
             )
         })??;
+        tx.governed.mover = admitted.mover;
+        tx.governed.landing = Some((from, bases));
+        tx.governed.approvers = admitted.approvers;
+        tx.governed.bypassed = admitted.bypassed;
         tx.kind = CommitKind::Merge;
         tx.advancing = Advancing {
             advance: Advance::Merge,

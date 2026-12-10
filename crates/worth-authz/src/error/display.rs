@@ -150,6 +150,23 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
                 "branch {} cannot be forked; fork another branch",
                 branch.get()
             ),
+            Self::QuorumUnmet { branch, rule } => write!(
+                f,
+                "approval {rule} of branch {} is short of its quorum among approvers who still \
+                 count; collect approvals of this exact plan from active principals who read \
+                 every touched row",
+                branch.get()
+            ),
+            Self::AuthorsUnknown { branch } => write!(
+                f,
+                "a merge into branch {} needs approvers distinct from its authors, and a carried \
+                 commit records no author; land it through a merge whose commits record actors",
+                branch.get()
+            ),
+            Self::ApproverRepeated { approver } => write!(
+                f,
+                "approver {approver:?} is named twice; each principal approves a plan once"
+            ),
             Self::CorpusStore(error) => write!(
                 f,
                 "a corpus tree failed in its node store: {error}; the corpus is unchanged"

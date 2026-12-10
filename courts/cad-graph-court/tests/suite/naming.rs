@@ -246,7 +246,7 @@ fn an_undo_of_a_retirement_brings_the_name_back_on_its_exact_entity() {
         tx.name(&batch)?;
         tx.delete(entity)
     });
-    parts.home.undo(MAIN).unwrap();
+    parts.home.undo(MAIN, None).unwrap();
     let view = parts.home.view(MAIN, READER, None).unwrap();
     assert_eq!(view.name_of(entity).unwrap(), Some(name));
     assert_eq!(

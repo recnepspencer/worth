@@ -93,6 +93,13 @@ pub(crate) fn seal(
         || tx.audits
         || tx.advancing.merge_source.is_some()
         || tx.advancing.advance == Advance::GestureAdopt;
+    let governs = !writes.is_empty()
+        || tx.reconciles
+        || tx.advancing.merge_source.is_some()
+        || tx.advancing.advance == Advance::GestureAdopt;
+    if governs {
+        tx.check_policy()?;
+    }
     // Sealing checked every edited row against the program's rules; a
     // branch whose other rows were known to keep them still does.
     let target = tx.schema.invariant_digest();
@@ -118,7 +125,7 @@ pub(crate) fn seal(
             home,
             effects,
             reconciled,
-            meta: tx.meta.take(),
+            meta: tx.account(),
         }))
     } else if !home.is_empty() || !effects.is_empty() {
         Some(RootDelta::Home {

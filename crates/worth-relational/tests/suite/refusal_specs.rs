@@ -101,6 +101,8 @@ every_variant! {
     Error::EffectDispatchHeld { .. } => Error::EffectDispatchHeld { effect: 1 },
     Error::EnvironmentForkSharesHome { .. } => Error::EnvironmentForkSharesHome { home: worth_id::HomeId::from_bytes([1; 16]) },
     Error::ExternalEffectCannotRewind { .. } => Error::ExternalEffectCannotRewind { commit: CommitId::from_bytes([3; 32]), effect: 1 },
+    Error::UnknownBranchPolicy(_) => Error::UnknownBranchPolicy(worth_authz::BranchPolicyId::new(7)),
+    Error::GateRefused { .. } => Error::GateRefused { gate: worth_authz::GateId::new(9) },
     Error::Poisoned => Error::Poisoned,
 }
 

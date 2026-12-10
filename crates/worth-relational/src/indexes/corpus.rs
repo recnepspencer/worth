@@ -155,5 +155,8 @@ pub(crate) fn corpus_error(error: worth_authz::Error<Error>) -> Error {
         A::MergeAsSourceForbidden { branch } => A::MergeAsSourceForbidden { branch },
         A::MergeIntoForbidden { branch } => A::MergeIntoForbidden { branch },
         A::BranchFromForbidden { branch } => A::BranchFromForbidden { branch },
+        A::QuorumUnmet { branch, rule } => A::QuorumUnmet { branch, rule },
+        A::AuthorsUnknown { branch } => A::AuthorsUnknown { branch },
+        A::ApproverRepeated { approver } => A::ApproverRepeated { approver },
     })
 }

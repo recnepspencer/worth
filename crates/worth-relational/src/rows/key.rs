@@ -137,6 +137,9 @@ system_clusters! {
     /// The home's effect posture: which effects it may dispatch.
     EffectPosture = 20 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// Recorded merge approvals, never rewound with a branch.
+    Approvals = 21 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
 }
 
 impl SystemCluster {

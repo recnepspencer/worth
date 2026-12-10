@@ -67,6 +67,7 @@ gated_ops! {
     TagFrontierOp => Gated::Home(HomeOperation::TagFrontier);
     MemoPutOp => Gated::Home(HomeOperation::MemoPut);
     WriteRecordsOp => Gated::Home(HomeOperation::WriteRecords);
+    RecordApprovalOp => Gated::Home(HomeOperation::RecordApproval);
     ClaimEffectOp => Gated::Home(HomeOperation::ClaimEffect);
     SettleEffectOp => Gated::Home(HomeOperation::SettleEffect);
     ReconcileEffectOp => Gated::Home(HomeOperation::ReconcileEffect);

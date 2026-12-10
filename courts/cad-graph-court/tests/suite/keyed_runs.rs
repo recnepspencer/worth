@@ -118,7 +118,7 @@ fn a_keyed_receipt_survives_an_undo_of_the_commit_that_wrote_it() {
     let face = court.face(1);
     let mut runs = 0;
     bump(&court.home, run(ALICE, 5, 1, 10), face, &mut runs);
-    court.home.undo(MAIN).unwrap();
+    court.home.undo(MAIN, None).unwrap();
     assert_eq!(court.tag_of(face), Some(1), "the undo rewound the bump");
     let retried = bump(&court.home, run(ALICE, 5, 1, 10), face, &mut runs);
     assert!(matches!(retried, KeyedOutcome::Replayed { .. }));

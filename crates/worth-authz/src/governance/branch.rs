@@ -60,6 +60,21 @@ impl BranchAuthorization {
         require_on_rows(&access, Ability::Read, rows)
     }
 
+    /// Admits `approver` recording an approval of a merge into its
+    /// audience's branch touching `rows`, or refuses it: an active
+    /// principal holding approve on the branch and read on every touched
+    /// row, so no approval stands behind a change its approver cannot see.
+    pub fn authorize_approval(
+        &self,
+        facts: &dyn FactReader,
+        approver: Audience,
+        rows: &[RowRef],
+    ) -> Result<(), Error> {
+        let access = self.active_access(facts, approver)?;
+        require_on_branch(&access, Ability::Approve, approver.branch())?;
+        require_on_rows(&access, Ability::Read, rows)
+    }
+
     /// The gate that admits merges under this policy.
     pub fn merge_gate(&self) -> RebacMergeGate<'_> {
         RebacMergeGate::new(self)

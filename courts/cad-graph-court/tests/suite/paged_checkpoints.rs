@@ -134,12 +134,12 @@ fn a_hundred_undone_commits_are_served_from_evictable_pages_under_a_tight_envelo
     home.checkpoint().unwrap();
     let flushed = home.tree_loads().unwrap();
     for _ in 0..100 {
-        home.undo(MAIN).unwrap();
+        home.undo(MAIN, None).unwrap();
     }
     assert_eq!(tag_of(&home, faces[0]).unwrap(), original);
     home.checkpoint().unwrap();
     for _ in 0..100 {
-        home.redo(MAIN).unwrap();
+        home.redo(MAIN, None).unwrap();
     }
     assert_eq!(tag_of(&home, faces[0]).unwrap(), Some(1_080));
 

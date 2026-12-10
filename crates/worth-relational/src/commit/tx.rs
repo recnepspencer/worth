@@ -15,6 +15,7 @@ use worth_value::Value;
 
 use super::expect::Expectation;
 use super::feed::feed_indexes;
+use super::governed::Governed;
 use super::probes::{spatial_answer, SpatialProbe};
 use super::record::Advance;
 use super::root::DbRoot;
@@ -69,6 +70,8 @@ pub struct Tx {
     pub(crate) audits: bool,
     /// The front door's account of the commit this transaction makes.
     pub(crate) meta: Option<CommitMeta>,
+    /// What the target's policy decided and the merge or replay recorded.
+    pub(crate) governed: Governed,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
@@ -115,6 +118,7 @@ impl Tx {
             reconciles: false,
             audits: false,
             meta: None,
+            governed: Governed::default(),
             nonce,
             created: 0,
             base,

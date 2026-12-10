@@ -49,11 +49,11 @@ fn a_gesture_commit_racing_its_adoption_refuses_the_adoption() {
     let (home, gesture, node, armed) = racing_adoption(|home, gesture, node| {
         set_rank(home, gesture, node, 3);
     });
-    let refused = home.adopt_gesture(gesture, None);
+    let refused = home.adopt_gesture(gesture, None, None);
     assert!(!armed.load(Ordering::SeqCst), "the race ran");
     assert_eq!(refused.unwrap_err(), Error::HeadMoved { branch: gesture });
     assert_eq!(rank(&home, node), Some(Value::Int(1)));
-    home.adopt_gesture(gesture, None).unwrap();
+    home.adopt_gesture(gesture, None, None).unwrap();
     assert_eq!(
         rank(&home, node),
         Some(Value::Int(3)),
@@ -69,7 +69,7 @@ fn a_gesture_replaced_while_it_is_adopted_is_not_adopted() {
         home.cancel_gesture(gesture).unwrap();
         assert!(opened.set(home.begin_gesture(MAIN).unwrap()).is_ok());
     });
-    let refused = home.adopt_gesture(gesture, None);
+    let refused = home.adopt_gesture(gesture, None, None);
     assert!(!armed.load(Ordering::SeqCst), "the race ran");
     assert_eq!(refused.unwrap_err(), Error::HeadMoved { branch: gesture });
     assert_eq!(rank(&home, node), Some(Value::Int(1)));

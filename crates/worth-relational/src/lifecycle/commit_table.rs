@@ -2,7 +2,7 @@
 //! table stating how each passes through the lifecycle.
 
 use super::stage::{
-    BranchPrecondition as B, CommitStageSpec, ConflictSurface as C, Fence as F,
+    BranchPrecondition as B, CommitStageSpec, ConflictSurface as C, Fence as F, PolicyCheck as G,
     PrincipalPolicy as P, ProtectionCheck as X, Publication as U, SourceRead as S,
 };
 
@@ -25,9 +25,9 @@ pub enum CommitLifecycle {
     RevertCommit,
     /// `Home::reapply_undone_merge`.
     ReapplyMerge,
-    /// `Home::undo`.
+    /// `Home::undo`, by a principal or trusted.
     Undo,
-    /// `Home::redo`.
+    /// `Home::redo`, by a principal or trusted.
     Redo,
     /// `Home::adopt_gesture`.
     AdoptGesture,
@@ -71,6 +71,7 @@ impl CommitLifecycle {
                 branch: B::Exists,
                 publishes: U::Commit,
                 conflict: C::ReadSet,
+                policy: G::GatesAtSeal,
             },
             Self::ActAsPrincipal | Self::KeyedRun | Self::FireSchedule => CommitStageSpec {
                 fence: F::SessionThenPublication,
@@ -80,6 +81,7 @@ impl CommitLifecycle {
                 branch: B::Exists,
                 publishes: U::Commit,
                 conflict: C::ReadSet,
+                policy: G::GatesAtSeal,
             },
             Self::CommitExpected => CommitStageSpec {
                 fence: F::SessionThenPublication,
@@ -89,6 +91,7 @@ impl CommitLifecycle {
                 branch: B::HeadAtExpected,
                 publishes: U::Commit,
                 conflict: C::ExpectedHead,
+                policy: G::GatesAtSeal,
             },
             Self::MergeBranch => CommitStageSpec {
                 fence: F::SessionThenPublication,
@@ -98,6 +101,7 @@ impl CommitLifecycle {
                 branch: B::HeadAtPlan,
                 publishes: U::CommitOrFastForward,
                 conflict: C::MergePlan,
+                policy: G::GatesAndQuorum,
             },
             Self::PreviewMerge => CommitStageSpec {
                 fence: F::HolderEntry,
@@ -107,6 +111,7 @@ impl CommitLifecycle {
                 branch: B::Exists,
                 publishes: U::Nothing,
                 conflict: C::None,
+                policy: G::None,
             },
             // A principal-bound replay (`by: Some(ReplayAs)`) must read its
             // source and is admitted on the target as the actor's own
@@ -119,33 +124,43 @@ impl CommitLifecycle {
                 branch: B::Exists,
                 publishes: U::Commit,
                 conflict: C::ThreeWayThenReadSet,
+                policy: G::GatesAtSeal,
             },
+            // A rewind moves the ref past rows the mover writes back: bound to
+            // a principal, it is that principal's direct write of every row
+            // the rewound commits wrote, decided under the writer lock; the
+            // gates decide the head it lands on.
             Self::Undo => CommitStageSpec {
                 fence: F::Publication,
-                principal: P::Trusted,
+                principal: P::ActorIfPresent,
                 source_read: S::NotApplicable,
-                protection: X::None,
+                protection: X::DirectWriteWithActor,
                 branch: B::HasUndo,
                 publishes: U::BranchMove,
                 conflict: C::NewestRoot,
+                policy: G::GatesUnderLock,
             },
             Self::Redo => CommitStageSpec {
                 fence: F::Publication,
-                principal: P::Trusted,
+                principal: P::ActorIfPresent,
                 source_read: S::NotApplicable,
-                protection: X::None,
+                protection: X::DirectWriteWithActor,
                 branch: B::HasRedo,
                 publishes: U::BranchMove,
                 conflict: C::NewestRoot,
+                policy: G::GatesUnderLock,
             },
+            // Bound to a principal, the adopted change is that principal's
+            // direct write onto the branch the gesture was opened over.
             Self::AdoptGesture => CommitStageSpec {
                 fence: F::SessionThenPublication,
-                principal: P::Trusted,
+                principal: P::ActorIfPresent,
                 source_read: S::NotApplicable,
-                protection: X::None,
+                protection: X::DirectWriteWithActor,
                 branch: B::IsGesture,
                 publishes: U::Commit,
                 conflict: C::ThreeWayThenReadSet,
+                policy: G::GatesAtSeal,
             },
             // Checks every rule over the head under the branch's lane, so the
             // head it checked is the head it stamps.
@@ -157,6 +172,7 @@ impl CommitLifecycle {
                 branch: B::Exists,
                 publishes: U::Commit,
                 conflict: C::ReadSet,
+                policy: G::GatesAtSeal,
             },
             Self::ProgramTransition => CommitStageSpec {
                 fence: F::SessionThenPublication,
@@ -166,6 +182,7 @@ impl CommitLifecycle {
                 branch: B::HeadAtExpected,
                 publishes: U::Commit,
                 conflict: C::ExpectedHead,
+                policy: G::GatesAtSeal,
             },
         }
     }

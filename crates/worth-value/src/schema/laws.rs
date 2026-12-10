@@ -156,4 +156,7 @@ pub enum MergeLaw {
     ThreeWay,
     /// Signed deltas add: concurrent increments both land.
     DeltaSum,
+    /// Never merged automatically: a change the source brings, one-sided
+    /// or not, escalates to an explicit resolution.
+    Manual,
 }

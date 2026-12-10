@@ -40,6 +40,8 @@ pub enum HomeOperation {
     MemoPut,
     /// `Home::edit_records`.
     WriteRecords,
+    /// `Home::record_approval`.
+    RecordApproval,
     /// `Home::claim_effect`.
     ClaimEffect,
     /// `Home::settle_effect`.
@@ -78,6 +80,7 @@ impl HomeOperation {
         Self::TagFrontier,
         Self::MemoPut,
         Self::WriteRecords,
+        Self::RecordApproval,
         Self::ClaimEffect,
         Self::SettleEffect,
         Self::ReconcileEffect,
@@ -90,8 +93,9 @@ impl HomeOperation {
         Self::Close,
     ];
 
-    /// How this operation passes through the lifecycle. No home-scoped
-    /// operation consults a principal: the caller of the home is trusted.
+    /// How this operation passes through the lifecycle. Only recording an
+    /// approval consults a principal, the approver's own; every other
+    /// home-scoped operation trusts the caller of the home.
     pub const fn spec(self) -> HomeStageSpec {
         match self {
             Self::Open => HomeStageSpec {
@@ -175,6 +179,17 @@ impl HomeOperation {
                 principal: P::Trusted,
                 protection: X::None,
                 branch: B::None,
+                publishes: U::HomeRows,
+                conflict: C::NewestRoot,
+            },
+            // The approval names one plan of one merge: the plan is decided
+            // and the approver judged on the newest root, under the writer
+            // lock, so a target or source that moved refuses it.
+            Self::RecordApproval => HomeStageSpec {
+                fence: F::Publication,
+                principal: P::Approver,
+                protection: X::None,
+                branch: B::HeadAtPlan,
                 publishes: U::HomeRows,
                 conflict: C::NewestRoot,
             },

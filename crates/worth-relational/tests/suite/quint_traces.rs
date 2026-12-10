@@ -145,8 +145,8 @@ impl Git {
                 "ok"
             }
             "commit" => outcome(self.home.commit(self.prepared[slot].take().unwrap(), None)),
-            "undo" => self.home.undo(MAIN).map_or("none", |_| "ok"),
-            "redo" => self.home.redo(MAIN).map_or("none", |_| "ok"),
+            "undo" => self.home.undo(MAIN, None).map_or("none", |_| "ok"),
+            "redo" => self.home.redo(MAIN, None).map_or("none", |_| "ok"),
             "fork" => {
                 self.fork = Some(
                     self.home
@@ -298,13 +298,13 @@ fn workspace_undo_matches_the_quint_trace() {
                 made.push(node);
                 "ok"
             }
-            "undo" => match home.undo(MAIN) {
+            "undo" => match home.undo(MAIN, None) {
                 Ok(_) => "ok",
                 Err(Error::NothingToUndo) => "none",
                 Err(Error::EffectAlreadySent { .. }) => "sent",
                 Err(other) => panic!("the undo failed: {other}"),
             },
-            "redo" => home.redo(MAIN).map_or("none", |_| "ok"),
+            "redo" => home.redo(MAIN, None).map_or("none", |_| "ok"),
             _ => {
                 home.drive_effects(&Provider, 16).unwrap();
                 "ok"

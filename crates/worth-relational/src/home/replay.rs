@@ -165,6 +165,8 @@ impl Home {
             });
         }
         (tx.kind, tx.advancing) = (kind, advancing);
+        // Whoever authored the replayed commit stands behind this one too.
+        tx.governed.replayed_from = Some(node.id);
         if let Some(note) = note {
             note(&mut tx)?;
         }
@@ -229,10 +231,12 @@ impl Home {
     /// Refused with `HeadMoved` on the gesture when it moved, closed or was
     /// replaced after its head was read, so no gesture commit is lost and
     /// no other gesture closes. `note`, when given, is written into the
-    /// adopting commit.
+    /// adopting commit. Bound to a principal by `by`, the adopting commit
+    /// is admitted as that principal's own direct write on the parent.
     pub fn adopt_gesture(
         &self,
         gesture: BranchId,
+        by: Option<EntityId>,
         note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<AdoptGestureOp>(&self.shared.admission)?;
@@ -243,18 +247,9 @@ impl Home {
             .ok_or(Error::NotAGesture(gesture))?;
         let (into, from) = (root.reference(parent)?.head, root.reference(gesture)?.head);
         let inputs = merge_inputs(&root, (into, from), &root.graph.merge_bases(into, from)?)?;
-        let (mut tx, conflicts) = self.three_way(
-            &pass,
-            parent,
-            (&inputs.bases, &inputs.source),
-            &inputs.keys,
-            &Resolutions::new(),
-        )?;
-        if !conflicts.is_empty() {
-            return Err(Error::MergeConflicts {
-                conflicts: conflicts.len(),
-            });
-        }
+        let mut tx = self.begin_tx(&pass, parent, by)?;
+        // Set first: adopting a branch's own gesture escalates no manual
+        // field, which only another branch's change does.
         (tx.kind, tx.advancing) = (
             CommitKind::GestureAdopt,
             Advancing {
@@ -263,6 +258,13 @@ impl Home {
                 adopts: Some((gesture, from)),
             },
         );
+        let rows = (&inputs.bases[..], &inputs.source);
+        let (mut tx, conflicts) = self.three_way_on(tx, rows, &inputs.keys, &Resolutions::new())?;
+        if !conflicts.is_empty() {
+            return Err(Error::MergeConflicts {
+                conflicts: conflicts.len(),
+            });
+        }
         if let Some(note) = note {
             note(&mut tx)?;
         }

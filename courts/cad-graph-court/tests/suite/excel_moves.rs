@@ -64,7 +64,7 @@ fn an_undo_past_a_checkpoint_then_one_edit_evaluates_only_the_formula_it_touches
     home.act(MAIN, |tx| tx.put(x, VALUE, int(100))).unwrap();
     assert_eq!(shown(&home, formula, RESULT), 100);
     home.checkpoint().unwrap();
-    home.undo(MAIN).unwrap();
+    home.undo(MAIN, None).unwrap();
     assert_eq!(shown(&home, formula, RESULT), 1, "the undo restored X");
     calls.store(0, Ordering::SeqCst);
 
@@ -213,7 +213,7 @@ fn a_formula_an_undo_left_unsettled_fences_its_reads_in_the_commit_that_settles_
     first.act(MAIN, |tx| tx.put(a, VALUE, int(2))).unwrap();
     assert_eq!(shown(&first, formula, RESULT), 2);
     first.checkpoint().unwrap();
-    first.undo(MAIN).unwrap();
+    first.undo(MAIN, None).unwrap();
     assert_eq!(shown(&first, formula, RESULT), 1);
 
     let mut edit = first.begin(MAIN, None).unwrap();

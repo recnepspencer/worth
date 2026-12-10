@@ -242,9 +242,9 @@ fn undoing_a_reconcile_takes_the_stamp_back_and_redo_restores_it() {
     let branch = fleet.branches[0];
     home.reconcile_branch(branch).unwrap();
     assert!(pending(&home).is_empty());
-    home.undo(branch).unwrap();
+    home.undo(branch, None).unwrap();
     assert_eq!(pending(&home), vec![branch]);
-    home.redo(branch).unwrap();
+    home.redo(branch, None).unwrap();
     assert!(pending(&home).is_empty());
 }
 

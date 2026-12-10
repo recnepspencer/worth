@@ -72,7 +72,7 @@ fn get_reference(
     let _written_under: u64 = input.read()?;
     let movement_generation = input.read()?;
     let head = CommitId::from_bytes(input.read()?);
-    let (sharing, bits): (u8, u8) = input.read()?;
+    let (sharing, bits): (u8, u64) = input.read()?;
     let durable: bool = input.read()?;
     let redo_tip: Option<[u8; 32]> = input.read()?;
     let (undo_group, (clock, rewinds)): (u64, (u64, u64)) = input.read()?;
@@ -104,7 +104,7 @@ fn corrupt(what: &'static str) -> ValueError {
 }
 
 impl WorthBinaryValue for Manifest {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 5)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 6)
         .field("incarnation", u64::FINGERPRINT)
         .field("authority_clock", i64::FINGERPRINT)
         .field("next_branch", u64::FINGERPRINT)

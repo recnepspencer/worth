@@ -4,10 +4,12 @@
 //! batch stage and read through the draft, so the writer fence re-proves
 //! every fact they relied on.
 
+mod approvals;
 mod authority;
 mod authority_lanes;
 mod branch_plane;
 mod cascade;
+mod gates;
 mod grant_rows;
 mod integrity;
 mod laws;
@@ -19,11 +21,13 @@ mod unique;
 
 use std::collections::BTreeSet;
 
+pub(crate) use approvals::{approval_key, approvers_of};
 pub(crate) use authority::{membership_key, nonce_key, principal_cell, principal_key, Facts};
 pub(crate) use authority_lanes::{AuthorityLanes, Lane, Lanes, Reach};
 pub use branch_plane::ForkGrantCeiling;
 pub(crate) use branch_plane::{drop_plane, fork_plane, protection_key, stored_protection};
 pub(crate) use cascade::deletion_set;
+pub(crate) use gates::{gate_scope, refused_gates, require_gates};
 pub(crate) use grant_rows::{grant_cell, grant_key, rights_masks, rights_of};
 pub(crate) use integrity::{check_referential_integrity, stands};
 pub(crate) use membership::MembershipClosure;

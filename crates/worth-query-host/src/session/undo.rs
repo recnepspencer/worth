@@ -92,7 +92,7 @@ impl<'s, P> SessionUndo<'s, P> {
     pub fn undo(&self) -> Result<HistoryStep, Error> {
         let line = self.session.branch()?;
         self.may_move(line)?;
-        let receipt = history::undo(&self.session.core, line)?;
+        let receipt = history::undo(&self.session.core, line, self.session.principal())?;
         self.moved(TransactionKind::Undo, line, &receipt)?;
         self.at()
     }
@@ -126,7 +126,7 @@ impl<'s, P> SessionUndo<'s, P> {
         if reference.head() == head && reference.redo_tip().is_some() {
             self.may_move(line)?;
             self.session.move_to(line)?;
-            let receipt = core.rel.redo(line)?;
+            let receipt = core.rel.redo(line, Some(self.session.principal()))?;
             self.moved(TransactionKind::Redo, line, &receipt)?;
         } else {
             self.may_read(line)?;

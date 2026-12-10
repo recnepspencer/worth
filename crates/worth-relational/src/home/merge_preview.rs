@@ -81,7 +81,12 @@ impl Home {
         let root = self.root()?;
         let (into, from, bases, digest) = self.plan(&root, target, source, resolutions)?;
         let up_to_date = bases.contains(&from);
-        let fast_forward = !up_to_date && bases.contains(&into);
+        let inputs = merge_inputs(&root, (into, from), &bases)?;
+        // A history that fast-forwards still lands a merge commit when the
+        // target's policy needs one to record the merge's approvals on.
+        let fast_forward = !up_to_date
+            && bases.contains(&into)
+            && !self.lands_by_commit(&root, target, &inputs)?;
         let views = match reader {
             Some(reader) => {
                 let now = self.now()?;
@@ -103,7 +108,6 @@ impl Home {
                 (Vec::new(), Some(landing))
             }
             (false, false, _) => {
-                let inputs = merge_inputs(&root, (into, from), &bases)?;
                 let merge = Merge {
                     pass: &pass,
                     root: &root,
@@ -164,7 +168,7 @@ impl Home {
     }
 
     /// [`Home::merged`] on a transaction begun on `merge`'s root.
-    fn merged_on(
+    pub(super) fn merged_on(
         &self,
         merge: &Merge<'_>,
         resolutions: &Resolutions,
@@ -201,13 +205,13 @@ impl Home {
 }
 
 /// One three-way merge to work out on one root.
-struct Merge<'m> {
-    pass: &'m GatePass<PreviewMergeOp>,
-    root: &'m std::sync::Arc<DbRoot>,
-    target: BranchId,
-    inputs: &'m MergeInputs,
+pub(super) struct Merge<'m> {
+    pub(super) pass: &'m GatePass<PreviewMergeOp>,
+    pub(super) root: &'m std::sync::Arc<DbRoot>,
+    pub(super) target: BranchId,
+    pub(super) inputs: &'m MergeInputs,
     /// The source head's rows.
-    source: &'m RowSpace,
+    pub(super) source: &'m RowSpace,
 }
 
 /// What the merge `tx` holds would land on `view`'s head, as its audience

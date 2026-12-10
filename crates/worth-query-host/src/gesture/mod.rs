@@ -96,6 +96,7 @@ impl<P> WorkspaceGesture<P> {
             .rel
             .adopt_gesture(
                 self.gesture,
+                Some(actor.1),
                 Some(&mut |tx| crate::write::settle_movement(core, tx, actor.1, &mut refusal)),
             )
             .map_err(|refused| refusal.take().unwrap_or(refused.into()))?;

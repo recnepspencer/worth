@@ -3,6 +3,9 @@
 
 use worth_authz::{FieldPolicy, RowShape};
 use worth_id::{SchemaAspectId, TableId};
+use worth_value::Value;
+
+use super::manual::ManualField;
 
 /// How concurrent edits to one aspect of one entity merge.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -20,6 +23,7 @@ pub struct AspectDecl {
     table: TableId,
     fields: Vec<FieldPolicy>,
     merge: AspectMerge,
+    manual: Vec<ManualField>,
 }
 
 impl AspectDecl {
@@ -30,6 +34,7 @@ impl AspectDecl {
             table,
             fields: fields.to_vec(),
             merge: AspectMerge::Fields,
+            manual: Vec::new(),
         }
     }
 
@@ -40,7 +45,31 @@ impl AspectDecl {
             table,
             fields: vec![FieldPolicy::Open],
             merge: AspectMerge::Counter { minimum, maximum },
+            manual: Vec::new(),
         }
+    }
+
+    /// The aspect with `field` merged only by explicit resolution.
+    #[must_use]
+    pub fn manual(mut self, field: ManualField) -> Self {
+        self.manual.push(field);
+        self
+    }
+
+    pub fn manual_fields(&self) -> &[ManualField] {
+        &self.manual
+    }
+
+    /// The first manual field a source change of a row of this aspect
+    /// escalates, over the row's base, target and source cells.
+    pub(crate) fn escalated(
+        &self,
+        cells: (Option<&[Value]>, Option<&[Value]>, Option<&[Value]>),
+    ) -> Option<&ManualField> {
+        self.manual.iter().find(|field| {
+            let open = self.field_policy(field.index) == Some(FieldPolicy::Open);
+            field.escalates(cells, open)
+        })
     }
 
     pub fn id(&self) -> SchemaAspectId {

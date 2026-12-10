@@ -87,7 +87,7 @@ fn a_branch_grant_revoked_by_a_commit_stays_revoked_after_that_commit_is_undone(
     .unwrap();
     assert!(bob_writes(&home, MAIN, item, 3).is_err(), "S2: revoked");
 
-    home.undo(MAIN).unwrap();
+    home.undo(MAIN, None).unwrap();
     let refused = bob_writes(&home, MAIN, item, 4);
     assert!(
         matches!(refused, Err(Error::Authz(_))),

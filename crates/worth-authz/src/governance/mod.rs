@@ -5,10 +5,14 @@ mod branch;
 mod duty;
 mod lifecycle;
 mod merge;
+mod policy;
 mod protection;
+mod quorum;
 
 pub use branch::{BranchAuthorization, WriteAdmission, WriteRequest};
 pub use duty::require_distinct_recorded_actor;
 pub use lifecycle::BranchAdmission;
 pub use merge::{MergeAdmission, MergeRequest, RebacMergeGate};
+pub use policy::{BranchPolicyId, Bypass, GateId, RuleId};
 pub use protection::{BranchOperation, BranchProtection};
+pub use quorum::{AuthorSet, QuorumExpr};

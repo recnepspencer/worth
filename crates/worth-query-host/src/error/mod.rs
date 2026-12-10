@@ -274,6 +274,8 @@ impl From<worth_relational::Error> for Error {
             | Rel::EffectDispatchHeld { .. }
             | Rel::BreakGlass(_)
             | Rel::EnvironmentForkSharesHome { .. }
+            | Rel::UnknownBranchPolicy(_)
+            | Rel::GateRefused { .. }
             | Rel::Poisoned) => Self::Relational(Box::new(other)),
         }
     }
