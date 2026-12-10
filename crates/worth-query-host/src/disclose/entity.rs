@@ -4,6 +4,11 @@
 use std::marker::PhantomData;
 
 use worth_authz::{DisclosedField, DisclosedOptional, DisclosedRow};
+
+/// What a reader observes of one field of a row: present, absent, or
+/// withheld, and a withheld field never tells which of the first two it
+/// is. The verified kernel's own optional-field verdict.
+pub type Disclosed<T> = DisclosedOptional<T>;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{EntityRef, FieldDecl, FieldRef, FieldType, WorthEntity, WorthRow};
 use worth_relational::ReadView;
@@ -161,13 +166,21 @@ impl<E: WorthRow> DisclosedEntity<E> {
         self.slots.get(field.index()).and_then(Option::as_ref)
     }
 
-    /// The field's value when it is disclosed in full; `None` when it is
-    /// absent, withheld or redacted.
-    pub fn value<T: FieldType>(&self, field: FieldRef<E, T>) -> Result<Option<T>, Error> {
-        match self.field(field) {
-            Some(DisclosedField::Value(value)) => Ok(Some(T::from_value(value)?)),
-            _ => Ok(None),
-        }
+    /// The field as the reader observes it: [`Disclosed::Present`] with its
+    /// value when disclosed in full, [`Disclosed::Absent`] when disclosed
+    /// and holding nothing, and [`Disclosed::Withheld`] when the reader may
+    /// not observe it (a secret seen only as its summary included), which
+    /// never tells whether it holds a value.
+    pub fn value<T: FieldType>(&self, field: FieldRef<E, T>) -> Result<Disclosed<T>, Error> {
+        Ok(match self.field(field) {
+            None => Disclosed::Absent,
+            Some(DisclosedField::Value(value)) => Disclosed::Present(T::from_value(value)?),
+            Some(
+                DisclosedField::Withheld
+                | DisclosedField::Redacted(_)
+                | DisclosedField::Revealable(_),
+            ) => Disclosed::Withheld,
+        })
     }
 
     /// The whole row, when every present field is disclosed in full (a

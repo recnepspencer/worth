@@ -21,11 +21,21 @@ fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
     let dragged = home.media_counters().since(&before);
     assert_eq!(dragged.syncs(), 0, "{dragged:?}");
     assert_eq!(
-        gesture.read(bolt).unwrap().value(Part::X).unwrap(),
+        gesture
+            .read(bolt)
+            .unwrap()
+            .value(Part::X)
+            .unwrap()
+            .present(),
         Some(60)
     );
     assert_eq!(
-        session.read(bolt).unwrap().value(Part::X).unwrap(),
+        session
+            .read(bolt)
+            .unwrap()
+            .value(Part::X)
+            .unwrap()
+            .present(),
         Some(0),
         "the parent does not see the drag yet"
     );
@@ -33,7 +43,12 @@ fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
     gesture.adopt().unwrap();
     assert_eq!(home.media_counters().since(&before).syncs(), 1);
     assert_eq!(
-        session.read(bolt).unwrap().value(Part::X).unwrap(),
+        session
+            .read(bolt)
+            .unwrap()
+            .value(Part::X)
+            .unwrap()
+            .present(),
         Some(60)
     );
 }
@@ -53,6 +68,14 @@ fn cancelled_and_dropped_gestures_leave_the_parent_untouched() {
         let dropped = session.begin_gesture().unwrap();
         dropped.batch().run(|w| w.set(bolt, Part::X, 6)).unwrap();
     }
-    assert_eq!(session.read(bolt).unwrap().value(Part::X).unwrap(), Some(0));
+    assert_eq!(
+        session
+            .read(bolt)
+            .unwrap()
+            .value(Part::X)
+            .unwrap()
+            .present(),
+        Some(0)
+    );
     assert_eq!(home.census().unwrap().workspace_gestures, 0);
 }

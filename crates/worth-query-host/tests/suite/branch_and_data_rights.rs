@@ -45,7 +45,7 @@ fn every_right_on_main_reads_and_writes_no_ungranted_row() {
     let write = (holder.batch().unwrap()).run(|w| w.set(secret, Part::X, 9));
     assert!(write.is_err(), "{write:?}");
     let still = editor.read(secret).unwrap();
-    assert_eq!(still.value(Part::X).unwrap(), Some(1));
+    assert_eq!(still.value(Part::X).unwrap().present(), Some(1));
 }
 
 #[test]
@@ -90,7 +90,12 @@ fn a_merge_lands_only_rows_its_actor_may_write_on_the_target() {
     assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
     assert_eq!(editor.pin().unwrap().commit(), head, "nothing landed");
     assert_eq!(
-        editor.read(secret).unwrap().value(Part::X).unwrap(),
+        editor
+            .read(secret)
+            .unwrap()
+            .value(Part::X)
+            .unwrap()
+            .present(),
         Some(1)
     );
 
@@ -99,7 +104,12 @@ fn a_merge_lands_only_rows_its_actor_may_write_on_the_target() {
         .merge_branch(touches_public, &Resolutions::new(), None, None)
         .unwrap();
     assert_eq!(
-        editor.read(public).unwrap().value(Part::X).unwrap(),
+        editor
+            .read(public)
+            .unwrap()
+            .value(Part::X)
+            .unwrap()
+            .present(),
         Some(8)
     );
 }

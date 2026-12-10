@@ -9,7 +9,7 @@
 
 use std::sync::atomic::Ordering;
 
-use worth_authz::{Ability, DisclosedField, FieldPolicy};
+use worth_authz::{Ability, RowShape};
 use worth_id::{Derivation, Domain, EntityId};
 use worth_query_decl::{Declares, EntityRef, RowScope, WorthEntity, WorthRecord};
 use worth_value::Value;
@@ -193,32 +193,16 @@ impl<P> Session<P> {
     /// `row` of `home` as the session may observe it. A home record is home
     /// metadata read by a session that may enter its branch, not a branch
     /// row: no row grant reaches it, so the rights the session holds on its
-    /// branch decide each field as its policy asks. A program never stores
-    /// a secret in one; were it to, only reveal would disclose it.
+    /// branch decide each field as its policy asks, through the one
+    /// disclosure of a branch record. A program never stores a secret in
+    /// one; were it to, it would disclose only as a secret.
     fn disclose_home(&self, home: &HomeLayout, row: &[Value]) -> Result<Slots, Error> {
-        let view = self
-            .core
-            .open_view(self.branch()?, self.reader(), None)?
-            .view;
-        let sensitive = view.allows_on_branch(Ability::ReadSensitive)?;
-        let mut slots = Vec::with_capacity(home.fields.len());
-        for (field, slot) in home.fields.iter().zip(home.decode(row)) {
-            // A capability field needs read and its own ability; reading
-            // sensitive fields never stands in for it.
-            let disclosed = match field.shape().policy() {
-                FieldPolicy::Open => true,
-                FieldPolicy::Sensitive => sensitive,
-                FieldPolicy::Secret => view.allows_on_branch(Ability::Reveal)?,
-                FieldPolicy::Capability(gate) => {
-                    view.allows_on_branch(Ability::Read)?
-                        && view.allows_on_branch(Ability::Custom(gate))?
-                }
-            };
-            slots.push(match disclosed {
-                true => slot.map(DisclosedField::Value),
-                false => Some(DisclosedField::Withheld),
-            });
-        }
-        Ok(slots)
+        let opened = self.core.open_view(self.branch()?, self.reader(), None)?;
+        let policies = home.fields.iter().map(|field| field.shape().policy());
+        let disclosure = opened.branch_disclosure(&RowShape::new(policies.clone()))?;
+        let slots = policies.zip(home.decode(row)).enumerate();
+        slots
+            .map(|(at, (policy, slot))| Ok(disclosure.optional_field(at, policy, slot.as_ref())?))
+            .collect()
     }
 }

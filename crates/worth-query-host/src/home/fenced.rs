@@ -4,7 +4,7 @@
 //! own ([`worth_relational::AuthorityPosture`]): the host keeps no record
 //! of authority, so nothing here can drift from the rows that decide.
 
-use worth_authz::{Ability, GrantTarget};
+use worth_authz::{Ability, GrantTarget, RowDisclosure, RowShape};
 use worth_id::{BranchId, CommitId};
 use worth_relational::{AuthorityPosture, ReadView, Reader};
 
@@ -58,6 +58,16 @@ impl Fenced {
     /// itself, decided on the root the view already reads.
     pub(crate) fn require(&self, ability: Ability) -> Result<(), Error> {
         refuse_unless(&self.view, ability)
+    }
+
+    /// How the audience observes a record of `shape` held on the branch
+    /// itself (a home record), through the one disclosure of a branch
+    /// record; refused, as the door refuses, unless it may enter.
+    pub(crate) fn branch_disclosure(&self, shape: &RowShape) -> Result<RowDisclosure, Error> {
+        let view = &self.view;
+        let disclosure = view.branch_disclosure(shape)?;
+        disclosure
+            .ok_or_else(|| missing(view.audience().principal(), Ability::Enter, view.branch()))
     }
 }
 

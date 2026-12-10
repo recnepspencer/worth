@@ -7,12 +7,11 @@
 
 use std::sync::Arc;
 
-use worth_authz::{Ability, Authorizer, DisclosedField, FieldPolicy, RowDisclosure, RowShape};
+use worth_authz::{DisclosedField, FieldPolicy, RowDisclosure, RowShape};
 use worth_id::CommitId;
 use worth_value::{Timestamp, Value};
 
 use super::ReadView;
-use crate::constraints::Facts;
 use crate::git::{CommitKind, CommitNode};
 use crate::Error;
 
@@ -105,26 +104,7 @@ impl ReadView {
     /// How the audience observes this view's branch's accounts, decided at
     /// the head; `None` unless it may enter the branch.
     fn account_disclosure(&self) -> Result<Option<RowDisclosure>, Error> {
-        let head = Facts::new(&self.root.home_rows, &self.head.snapshot.rows);
-        let decided = (|| {
-            let membership = self.root.membership.of(&self.root.home_rows)?;
-            let access = Authorizer::new(&head, self.schema.policy())
-                .with_membership_closure(membership)
-                .access(self.audience)?;
-            if !access
-                .check_branch(Ability::Enter, self.branch)
-                .is_allowed()
-            {
-                return Ok(None);
-            }
-            Ok(Some(RowDisclosure::for_branch(
-                &access,
-                self.branch,
-                &shape(),
-            )))
-        })();
-        head.settle()?;
-        decided
+        self.branch_disclosure(&shape())
     }
 }
 

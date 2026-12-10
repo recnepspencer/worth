@@ -109,7 +109,10 @@ fn an_action_writes_only_the_rows_it_declares() {
         ),
         "{strayed:?}"
     );
-    assert_eq!(editor.read(bolt).unwrap().value(Part::X).unwrap(), Some(1));
+    assert_eq!(
+        editor.read(bolt).unwrap().value(Part::X).unwrap().present(),
+        Some(1)
+    );
     let supplier = (editor.batch().unwrap())
         .action::<Retag>(bolt.id(), None)
         .unwrap()

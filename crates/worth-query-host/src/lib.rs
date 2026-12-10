@@ -60,7 +60,7 @@ pub use builder::HomeBuilder;
 pub use compute::{JobContext, ManagedComputeJob};
 pub use config::HomeConfig;
 pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
-pub use disclose::DisclosedEntity;
+pub use disclose::{Disclosed, DisclosedEntity};
 pub use effects::HomeEffectLedger;
 pub(crate) use error::Unknown;
 pub use error::{CursorRefusal, Error, IdempotencyUnknownReason};

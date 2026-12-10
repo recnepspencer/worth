@@ -41,7 +41,12 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
     let ys: Vec<i64> = first
         .rows()
         .iter()
-        .map(|row| row.value(super::fixture::Part::Y).unwrap().unwrap())
+        .map(|row| {
+            row.value(super::fixture::Part::Y)
+                .unwrap()
+                .present()
+                .unwrap()
+        })
         .collect();
     assert_eq!(ys, [1, 2]);
     let second = session
@@ -50,7 +55,12 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
     let ys: Vec<i64> = second
         .rows()
         .iter()
-        .map(|row| row.value(super::fixture::Part::Y).unwrap().unwrap())
+        .map(|row| {
+            row.value(super::fixture::Part::Y)
+                .unwrap()
+                .present()
+                .unwrap()
+        })
         .collect();
     assert_eq!(ys, [3]);
     assert!(second.next().is_none());
@@ -154,6 +164,7 @@ fn bm25_search_ranks_only_rows_the_reader_may_see() {
             .row()
             .value(super::fixture::Part::NAME)
             .unwrap()
+            .present()
             .unwrap()
             .as_str(),
         "gear"

@@ -24,7 +24,13 @@ fn region(session: &Session<Cad>, name: &str, (min, max): ([f64; 2], [f64; 2]), 
 
 fn names(rows: Vec<worth_query_host::DisclosedEntity<Region>>) -> Vec<String> {
     let mut names: Vec<String> = (rows.iter())
-        .map(|row| row.value(Region::NAME).unwrap().unwrap().into_string())
+        .map(|row| {
+            row.value(Region::NAME)
+                .unwrap()
+                .present()
+                .unwrap()
+                .into_string()
+        })
         .collect();
     names.sort();
     names

@@ -73,7 +73,12 @@ fn a_snapshot_pinned_before_a_revocation_withholds_every_revoked_sensitive_field
     // The open fields stay readable: the revocation narrowed, it did not
     // close the snapshot.
     assert_eq!(
-        pinned.read(ids[0]).unwrap().value(Part::X).unwrap(),
+        pinned
+            .read(ids[0])
+            .unwrap()
+            .value(Part::X)
+            .unwrap()
+            .present(),
         Some(0)
     );
 }

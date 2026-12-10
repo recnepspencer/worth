@@ -84,7 +84,15 @@ fn edit(session: &Session<Cad>, y: i64) {
     let (bolt, _) = (session.batch().unwrap())
         .run(|w| w.insert(part("bolt", 0, y)))
         .unwrap();
-    assert_eq!(session.read(bolt).unwrap().value(Part::Y).unwrap(), Some(y));
+    assert_eq!(
+        session
+            .read(bolt)
+            .unwrap()
+            .value(Part::Y)
+            .unwrap()
+            .present(),
+        Some(y)
+    );
 }
 
 #[test]

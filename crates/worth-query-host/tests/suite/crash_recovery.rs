@@ -26,7 +26,15 @@ fn durable_batches_survive_a_crash_and_unadopted_gestures_do_not() {
     disk.crash();
     let home = open_on(RamMedia::new(&disk), config());
     let session = home.session(editor).unwrap();
-    assert_eq!(session.read(bolt).unwrap().value(Part::X).unwrap(), Some(1));
+    assert_eq!(
+        session
+            .read(bolt)
+            .unwrap()
+            .value(Part::X)
+            .unwrap()
+            .present(),
+        Some(1)
+    );
 }
 
 #[test]
