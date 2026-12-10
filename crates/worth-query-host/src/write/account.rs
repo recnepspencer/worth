@@ -38,11 +38,11 @@ pub(crate) fn settle_movement(
     refusal: &mut Option<Error>,
 ) -> Result<(), worth_relational::Error> {
     let settled = super::check_moved(core, tx).and_then(|()| note(core, tx, actor, None));
-    settled.map_err(|refused| match refused {
-        Error::Relational(spine) => *spine,
-        other => {
-            *refusal = Some(other);
-            worth_relational::Error::Schema("a declared invariant refused the movement")
+    settled.map_err(|refused| {
+        if let Error::Relational(spine) = refused {
+            return *spine;
         }
+        *refusal = Some(refused);
+        worth_relational::Error::Schema("a declared invariant refused the movement")
     })
 }
