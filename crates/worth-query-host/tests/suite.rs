@@ -47,6 +47,7 @@ mod suite {
     mod principal_bound_replays;
     mod query_pages;
     mod records_and_home_rows;
+    mod reparenting;
     mod same_branch_rebase;
     mod schedule_definers;
     mod secret_reveal;

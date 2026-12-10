@@ -49,6 +49,38 @@ impl<P, A> Draft<'_, P, A> {
         Ok(EntityRef::new(entity)?)
     }
 
+    /// Moves owned row `id` under `parent` in one write: its owner edge
+    /// leaves the old parent for the new one, and its owned key and every
+    /// field move with it (refused when the key is taken under `parent`).
+    /// The spine admits the write on the row and on both parents, so a
+    /// writer refused either parent cannot move it, and keeps an owned row
+    /// in its parent's partition; an ownership cycle among entity types
+    /// does not compile, so no row becomes its own ancestor. Moving a row
+    /// under its current parent writes nothing.
+    pub fn reparent<E: WorthOwned>(
+        &mut self,
+        id: EntityRef<E>,
+        parent: EntityRef<E::Parent>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<E>,
+        A: Writes<E>,
+    {
+        self.visible(id.id())?;
+        self.visible(parent.id())?;
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        let (Some(owner), Some(old)) = (layout.owner, self.parent_of(layout, id.id())?) else {
+            return Err(Error::NotFound(id.id()));
+        };
+        if old == parent.id() {
+            return Ok(());
+        }
+        let slots = self.stored_slots(layout, id.id())?;
+        self.tx.unrelate(owner.relation, old, id.id())?;
+        self.tx.relate(owner.relation, parent.id(), id.id())?;
+        self.store(layout, id.id(), &slots, Some(parent.id()))
+    }
+
     /// Replaces every field of row `id` with `row`'s.
     pub fn put<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error>
     where
