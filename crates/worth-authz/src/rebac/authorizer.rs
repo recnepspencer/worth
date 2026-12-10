@@ -11,25 +11,40 @@ use super::access::Standing;
 use super::traversal::reach;
 use super::{Access, RebacPolicy};
 use crate::closure::ClosureIndex;
-use crate::facts::{FactReader, PrincipalStatus};
+use crate::facts::{FactReader, PrincipalStatus, PurposeId};
 use crate::Error;
 
-/// Who is asking, on which branch, and at what instant. The instant is an
-/// explicit input: grant expiry never reads a clock.
+/// Who is asking, on which branch, at what instant and for which purpose.
+/// The instant is an explicit input: grant expiry never reads a clock.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct Audience {
     principal: EntityId,
     branch: BranchId,
     at: Timestamp,
+    purpose: Option<PurposeId>,
 }
 
 impl Audience {
+    /// An audience acting for no declared purpose: only grants and path
+    /// rules bound to no purpose apply to it.
     pub const fn new(principal: EntityId, branch: BranchId, at: Timestamp) -> Self {
         Self {
             principal,
             branch,
             at,
+            purpose: None,
         }
+    }
+
+    /// The same audience acting for `purpose`: grants and path rules bound
+    /// to it apply too, those bound to another purpose do not.
+    #[must_use]
+    pub const fn with_purpose(self, purpose: Option<PurposeId>) -> Self {
+        Self { purpose, ..self }
+    }
+
+    pub const fn purpose(self) -> Option<PurposeId> {
+        self.purpose
     }
 
     pub const fn principal(self) -> EntityId {

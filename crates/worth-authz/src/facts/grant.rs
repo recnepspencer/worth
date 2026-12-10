@@ -1,12 +1,13 @@
 //! Grants: one subject's allowed or denied rights over one target, within an
-//! optional validity window, optionally delegated from a parent grant.
+//! optional validity window and purpose, optionally delegated from a parent
+//! grant that it may only attenuate.
 
 use std::fmt;
 
 use worth_id::{BranchId, EntityId, ScopeKey};
 use worth_value::Timestamp;
 
-use super::Rights;
+use super::{PurposeId, Rights};
 
 /// What a grant applies to.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -16,7 +17,9 @@ pub enum GrantTarget {
     Entity(EntityId),
     /// Every row of one disclosure partition.
     Scope(ScopeKey),
-    /// Every row of one branch, and the branch itself.
+    /// One branch itself. An allow here opens only the branch lifecycle
+    /// abilities ([`Rights::BRANCH_LIFECYCLE`]) and never reaches a row; a
+    /// deny here withholds its rights from every row of the branch too.
     Branch(BranchId),
 }
 
@@ -40,14 +43,16 @@ pub enum GrantEffect {
 
 /// One grant row: `subject` (a principal or a group) is allowed or denied
 /// `rights` on `target`, from `valid_from` until `expires_at` when either is
-/// set.
+/// set, for one [purpose](Self::for_purpose) or any.
 ///
 /// An allow may be delegated from a parent grant
-/// ([`delegated_from`](Self::delegated_from)). It then never reaches beyond
-/// its parent chain: its rights are intersected with every ancestor's, each
-/// ancestor must be a [delegable](Self::delegable) allow on the same target
-/// and live at the instant decided, and a chain that is missing a link,
-/// cycles or runs deeper than
+/// ([`delegated_from`](Self::delegated_from)). It is then valid only as an
+/// attenuation of every ancestor: its rights within the parent's, its window
+/// within the parent's, its purpose the parent's when the parent names one,
+/// and its [ceiling](Self::with_ceiling) no higher than the parent's. Each
+/// ancestor must be a [delegable](Self::delegable) allow on the same target,
+/// live at the instant decided, and a chain that widens anything, is missing
+/// a link, cycles or runs deeper than
 /// [`MAX_DELEGATION_DEPTH`](crate::MAX_DELEGATION_DEPTH) grants nothing.
 /// Revoking or expiring any ancestor therefore withdraws every grant
 /// delegated below it at once. A deny is never narrowed by delegation.
@@ -62,6 +67,9 @@ pub struct Grant {
     expires_at: Option<Timestamp>,
     parent_grant: Option<EntityId>,
     delegable: bool,
+    purpose: Option<PurposeId>,
+    ceiling: Option<i64>,
+    emergency: bool,
 }
 
 impl Grant {
@@ -92,6 +100,9 @@ impl Grant {
             expires_at: None,
             parent_grant: None,
             delegable: false,
+            purpose: None,
+            ceiling: None,
+            emergency: false,
         }
     }
 
@@ -121,6 +132,31 @@ impl Grant {
     #[must_use]
     pub fn delegable(mut self) -> Self {
         self.delegable = true;
+        self
+    }
+
+    /// The grant applies only to an audience acting for `purpose`.
+    #[must_use]
+    pub fn for_purpose(mut self, purpose: PurposeId) -> Self {
+        self.purpose = Some(purpose);
+        self
+    }
+
+    /// The grant carries a domain ceiling, such as the largest amount it
+    /// lets its holder approve. Authorization keeps it monotone along
+    /// delegation; the application reads it from the grant.
+    #[must_use]
+    pub fn with_ceiling(mut self, ceiling: i64) -> Self {
+        self.ceiling = Some(ceiling);
+        self
+    }
+
+    /// The grant is an audited emergency elevation. Only the elevation
+    /// lifecycle writes one, always with an expiry, and it decides exactly
+    /// like any other allow while its window holds.
+    #[must_use]
+    pub fn emergency(mut self) -> Self {
+        self.emergency = true;
         self
     }
 
@@ -159,6 +195,25 @@ impl Grant {
 
     pub fn is_delegable(&self) -> bool {
         self.delegable
+    }
+
+    /// The purpose the grant is bound to, if any.
+    pub fn purpose(&self) -> Option<PurposeId> {
+        self.purpose
+    }
+
+    pub fn ceiling(&self) -> Option<i64> {
+        self.ceiling
+    }
+
+    /// Whether the grant is an audited emergency elevation.
+    pub fn is_emergency(&self) -> bool {
+        self.emergency
+    }
+
+    /// Whether the grant applies to an audience acting for `acting`.
+    pub fn applies_to(&self, acting: Option<PurposeId>) -> bool {
+        PurposeId::admits(self.purpose, acting)
     }
 
     /// Whether the grant's own window holds `instant`: `valid_from <=

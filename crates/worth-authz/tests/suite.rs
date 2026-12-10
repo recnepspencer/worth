@@ -9,7 +9,9 @@
 )]
 mod suite {
     mod ancestor_memo;
+    mod branch_data_separation;
     mod branch_isolation;
+    mod capability_fields;
     mod closure_maintenance;
     mod closure_stress;
     mod conflict_of_interest;
@@ -29,6 +31,7 @@ mod suite {
     mod page_store;
     mod paged_corpus;
     mod parallel_decisions;
+    mod path_rules;
     mod quint_traces;
     mod ranking_visibility;
     mod reachability_oracle;

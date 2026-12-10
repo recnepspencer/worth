@@ -1,5 +1,6 @@
-//! Delegated grants: what a grant still holds after its parent chain
-//! narrows it.
+//! Delegated grants: a grant delegated from a parent is valid only as an
+//! attenuation of it, and holds nothing once any ancestor is revoked,
+//! expired or widened past.
 
 use std::collections::BTreeSet;
 
@@ -31,15 +32,55 @@ pub enum DelegationFault {
     Cycle,
     /// The chain is deeper than [`MAX_DELEGATION_DEPTH`].
     TooDeep,
+    /// The child holds a right its parent does not.
+    WidensRights,
+    /// The child's window starts before or ends after its parent's.
+    WidensWindow,
+    /// The parent is bound to a purpose the child is not bound to.
+    WidensPurpose,
+    /// The parent carries a ceiling the child lacks or exceeds.
+    RaisesCeiling,
+}
+
+/// Whether `child` only attenuates `parent`: no right, instant, purpose or
+/// ceiling it holds lies beyond the parent's.
+fn attenuates(child: &Grant, parent: &Grant) -> Result<(), DelegationFault> {
+    let starts_inside = match (parent.valid_from(), child.valid_from()) {
+        (None, _) => true,
+        (Some(_), None) => false,
+        (Some(parent), Some(child)) => parent <= child,
+    };
+    let ends_inside = match (parent.expires_at(), child.expires_at()) {
+        (None, _) => true,
+        (Some(_), None) => false,
+        (Some(parent), Some(child)) => child <= parent,
+    };
+    let ceiling_inside = match (parent.ceiling(), child.ceiling()) {
+        (None, _) => true,
+        (Some(_), None) => false,
+        (Some(parent), Some(child)) => child <= parent,
+    };
+    if !parent.rights().covers(child.rights()) {
+        Err(DelegationFault::WidensRights)
+    } else if !(starts_inside && ends_inside) {
+        Err(DelegationFault::WidensWindow)
+    } else if parent.purpose().is_some() && parent.purpose() != child.purpose() {
+        Err(DelegationFault::WidensPurpose)
+    } else if !ceiling_inside {
+        Err(DelegationFault::RaisesCeiling)
+    } else {
+        Ok(())
+    }
 }
 
 impl Authorizer<'_> {
-    /// The rights `grant` holds at `at` after its parent chain narrows them:
-    /// its own rights intersected with every ancestor's, each ancestor a
-    /// live, delegable allow on the same target. A grant without a parent,
-    /// or a deny, holds its own rights. Refuses naming the first broken link,
-    /// so a grant write can be checked before it lands; a decision treats a
-    /// refusal as no rights at all.
+    /// The rights `grant` holds at `at` behind its parent chain: its own,
+    /// when every link attenuates the one above it (rights, window, purpose
+    /// and ceiling all within) and every ancestor is a live, delegable allow
+    /// on the same target. A grant without a parent, or a deny, holds its
+    /// own rights. Refuses naming the first broken link, so a grant write
+    /// can be checked before it lands; a decision treats a refusal as no
+    /// rights at all.
     pub fn delegated_rights(&self, grant: &Grant, at: Timestamp) -> Result<Rights, Error> {
         if grant.effect() == GrantEffect::Deny {
             return Ok(grant.rights());
@@ -60,6 +101,7 @@ impl Authorizer<'_> {
                 return Err(broken(DelegationFault::Cycle));
             }
             let link = self.parent_link(parent, &child, at).map_err(broken)?;
+            attenuates(&child, &link).map_err(broken)?;
             rights = rights.intersect(link.rights());
             child = link;
         }

@@ -3,13 +3,18 @@
 //!
 //! The audience may observe a field's value, or whether an optional field
 //! is set, exactly when its policy lets the audience's rights read it: an
-//! open field always, a sensitive one with read-sensitive, and a secret one
-//! only with reveal. A secret field the audience may not reveal is sealed:
-//! it shows its summary and nothing else, never its value and never
-//! whether an optional secret is set.
+//! open field always, a sensitive one with read-sensitive, a capability
+//! field with its named domain ability (never with read-sensitive alone),
+//! and a secret one only with reveal. A secret field the audience may not
+//! reveal is sealed: it shows its summary and nothing else, never its value
+//! and never whether an optional secret is set.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+use super::rights::holds;
+use super::rights::{holds_builtin, holds_custom, AbilityId, Rights, READ_SENSITIVE_BIT, REVEAL_BIT};
 
 verus_items! {
     /// What a visible row discloses of one field.
@@ -20,6 +25,11 @@ verus_items! {
         /// Disclosed only with [`Ability::ReadSensitive`](crate::Ability::ReadSensitive);
         /// otherwise withheld.
         Sensitive,
+        /// Disclosed only with the named domain ability
+        /// ([`Ability::Custom`](crate::Ability::Custom)) on the row; otherwise
+        /// withheld. Read-sensitive alone never discloses it, so one
+        /// capability's fields never leak to holders of another.
+        Capability(AbilityId),
         /// A sealed secret: a visible row shows its summary, and the sealed
         /// envelope is released for revealing only with both
         /// [`Ability::Read`](crate::Ability::Read) and
@@ -75,40 +85,51 @@ verus_items! {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    /// Whether a visible row's audience may observe the field's value, or
-    /// whether it is set.
-    pub(crate) open spec fn readable(policy: FieldPolicy, read_sensitive: bool, may_reveal: bool) -> bool {
+    /// Whether a visible row's audience holding `rights` may observe the
+    /// field's value, or whether it is set.
+    pub(crate) open spec fn readable(policy: FieldPolicy, rights: Rights) -> bool {
         match policy {
             FieldPolicy::Open => true,
-            FieldPolicy::Sensitive => read_sensitive,
-            FieldPolicy::Secret => may_reveal,
+            FieldPolicy::Sensitive => holds(rights, READ_SENSITIVE_BIT as int),
+            FieldPolicy::Capability(cap) => cap.0 < 64 && holds(rights, cap.0 as int + 16),
+            FieldPolicy::Secret => holds(rights, REVEAL_BIT as int),
         }
     }
 
     /// The bits a visible row's field holds under `policy`.
-    pub(crate) open spec fn bits_of(policy: FieldPolicy, read_sensitive: bool, may_reveal: bool) -> FieldBits {
+    pub(crate) open spec fn bits_of(policy: FieldPolicy, rights: Rights) -> FieldBits {
         let secret = policy == FieldPolicy::Secret;
-        let readable = readable(policy, read_sensitive, may_reveal);
+        let readable = readable(policy, rights);
         FieldBits { disclosed: readable || secret, revealable: secret && readable, sealed: secret && !readable }
     }
 }
 
 verus_fn! {
     /// The bits of a field under `policy` in a visible row whose audience
-    /// holds read-sensitive and reveal as given. A secret field is always
-    /// disclosed as its summary, released for revealing with reveal, and
-    /// sealed without it.
-    pub(crate) fn field_bits(policy: FieldPolicy, read_sensitive: bool, may_reveal: bool) -> (bits: FieldBits);
+    /// holds `rights`. A capability field is disclosed only with its own
+    /// domain ability. A secret field is always disclosed as its summary,
+    /// released for revealing with reveal, and sealed without it.
+    pub(crate) fn field_bits(policy: FieldPolicy, rights: Rights) -> (bits: FieldBits);
     ensures {
-        bits == bits_of(policy, read_sensitive, may_reveal),
+        bits == bits_of(policy, rights),
         bits.revealable ==> bits.disclosed && !bits.sealed,
         bits.sealed ==> bits.disclosed,
     }
     body {
         match policy {
             FieldPolicy::Open => FieldBits { disclosed: true, revealable: false, sealed: false },
-            FieldPolicy::Sensitive => FieldBits { disclosed: read_sensitive, revealable: false, sealed: false },
-            FieldPolicy::Secret => FieldBits { disclosed: true, revealable: may_reveal, sealed: !may_reveal },
+            FieldPolicy::Sensitive => {
+                let read_sensitive = holds_builtin(rights, READ_SENSITIVE_BIT);
+                FieldBits { disclosed: read_sensitive, revealable: false, sealed: false }
+            }
+            FieldPolicy::Capability(cap) => {
+                let capable = holds_custom(rights, cap.0);
+                FieldBits { disclosed: capable, revealable: false, sealed: false }
+            }
+            FieldPolicy::Secret => {
+                let may_reveal = holds_builtin(rights, REVEAL_BIT);
+                FieldBits { disclosed: true, revealable: may_reveal, sealed: !may_reveal }
+            }
         }
     }
 }
@@ -124,14 +145,14 @@ verus_fn! {
         access == FieldAccess::Sealed ==> visible && bits.disclosed && bits.sealed,
         (access == FieldAccess::Observed || access == FieldAccess::Revealable)
             <==> visible && bits.disclosed && !bits.sealed,
-        forall|policy: FieldPolicy, read_sensitive: bool, may_reveal: bool|
-            #[trigger] bits_of(policy, read_sensitive, may_reveal) == bits
+        forall|policy: FieldPolicy, rights: Rights|
+            #[trigger] bits_of(policy, rights) == bits
             ==> (access == FieldAccess::Observed
-                    <==> visible && policy != FieldPolicy::Secret && readable(policy, read_sensitive, may_reveal))
+                    <==> visible && policy != FieldPolicy::Secret && readable(policy, rights))
                 && (access == FieldAccess::Revealable
-                    <==> visible && policy == FieldPolicy::Secret && may_reveal)
+                    <==> visible && policy == FieldPolicy::Secret && readable(policy, rights))
                 && (access == FieldAccess::Sealed
-                    <==> visible && policy == FieldPolicy::Secret && !may_reveal),
+                    <==> visible && policy == FieldPolicy::Secret && !readable(policy, rights)),
     }
     body {
         if !visible || !bits.disclosed {

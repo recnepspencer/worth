@@ -10,6 +10,7 @@ use super::inherited::InheritedTallies;
 use super::tally::Tally;
 use super::{Audience, Authorizer, Decision, DenialReason, PartitionAccess};
 use crate::facts::{Ability, Grant, GrantTarget, Rights, RowRef};
+use crate::kernel::branch_row_share;
 use crate::Error;
 
 /// An audience bound to its subjects: the principal and every group it
@@ -70,9 +71,11 @@ impl<'a> Access<'a> {
     }
 
     /// Every right the audience holds on `row`: allowed by a live grant on
-    /// the row's entity, an entity it inherits from, its scope or the
-    /// audience's branch, less every right a live deny on any of them takes
-    /// and every right a conflict-of-interest rule withholds.
+    /// the row's entity, an entity it inherits from or its scope, or by a
+    /// matching path rule, less every right a live deny on any of them or
+    /// on the audience's branch takes, every right a matching path rule
+    /// denies and every right a conflict-of-interest rule withholds. An
+    /// allow on the branch never reaches a row.
     /// This visits every inherited entity; [`decide`](Self::decide) can stop
     /// sooner when only some rights matter.
     pub fn rights_on_row(&self, row: RowRef) -> Result<Rights, Error> {
@@ -82,7 +85,8 @@ impl<'a> Access<'a> {
         Ok(self.row_tally(row)?.effective())
     }
 
-    /// The rights grants on `branch` itself give the audience.
+    /// The rights grants on `branch` itself give the audience: what it may
+    /// do to the branch, never to its rows.
     pub fn rights_on_branch(&self, branch: BranchId) -> Rights {
         if !self.standing.active {
             return Rights::NONE;
@@ -135,19 +139,18 @@ impl<'a> Access<'a> {
         if !self.standing.active {
             return PartitionAccess::Hidden;
         }
-        let tally = self.tally(&[
-            GrantTarget::Scope(scope),
-            GrantTarget::Branch(self.audience.branch()),
-        ]);
-        let conflictable = self.authorizer.policy().conflictable();
+        let tally = self.partition_tally(scope);
+        let policy = self.authorizer.policy();
+        let withholdable = policy.conflictable().union(policy.path_deniable());
         if !tally.deny.intersect(needs).is_empty() {
             // A partition-wide deny reaches every row of the partition.
             PartitionAccess::Hidden
         } else if tally.allow.covers(needs)
-            && conflictable.intersect(needs).is_empty()
+            && withholdable.intersect(needs).is_empty()
             && !self.authorizer.facts().scope_has_row_denies(scope)
         {
-            // No row deny or conflict rule can withhold a needed right.
+            // No row deny, conflict rule or path rule can withhold a needed
+            // right.
             PartitionAccess::Whole
         } else {
             PartitionAccess::PerRow
@@ -155,14 +158,27 @@ impl<'a> Access<'a> {
     }
 
     /// Every live grant reaching `row`: its entity and everything the entity
-    /// inherits from, its scope, and the audience's branch.
+    /// inherits from, its scope, the denies on the audience's branch, and
+    /// every path rule matching it.
     fn row_tally(&self, row: RowRef) -> Result<Tally, Error> {
-        let partition = self.tally(&[
-            GrantTarget::Scope(row.scope()),
-            GrantTarget::Branch(self.audience.branch()),
-        ]);
-        let inherited = self.inherited_tally(row.entity())?.union(partition);
+        let partition = self.partition_tally(row.scope());
+        let paths = self.path_tally(row.entity())?;
+        let inherited = self.inherited_tally(row.entity())?.union(partition).union(paths);
         Ok(inherited.with_conflict(self.conflicts_on(row.entity())))
+    }
+
+    /// The grants every row of `scope` shares: those on the scope, and the
+    /// denies on the audience's branch (its allows open the branch, never
+    /// its rows).
+    fn partition_tally(&self, scope: ScopeKey) -> Tally {
+        self.tally(&[GrantTarget::Scope(scope)])
+            .union(self.branch_row_share())
+    }
+
+    /// What the grants on the audience's branch contribute to a decision on
+    /// one of its rows: their denies only.
+    pub(super) fn branch_row_share(&self) -> Tally {
+        branch_row_share(self.tally(&[GrantTarget::Branch(self.audience.branch())]))
     }
 
     /// The rights the policy's conflict-of-interest rules withhold on
@@ -197,11 +213,13 @@ impl<'a> Access<'a> {
         grants.clear();
         self.authorizer.facts().grants_on(target, grants);
         let at = self.audience.at();
+        let purpose = self.audience.purpose();
         grants
             .iter()
             .filter(|grant| {
                 grant.target() == target
                     && grant.is_live_at(at)
+                    && grant.applies_to(purpose)
                     && self.subjects.contains(&grant.subject())
             })
             .fold(Tally::default(), |tally, grant| {

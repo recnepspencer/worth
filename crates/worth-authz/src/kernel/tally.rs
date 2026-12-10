@@ -1,5 +1,6 @@
 //! What the applicable grants over a set of targets allow, deny and
-//! withhold, and how two such tallies fold.
+//! withhold, how two such tallies fold, and what a branch's own grants
+//! contribute to a decision on one of its rows.
 //!
 //! Folding is a union of each component, so a tally over a set of targets
 //! does not depend on visit order or on a target being counted twice, and a
@@ -11,7 +12,7 @@
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
-use super::rights::{joins, lemma_join_none, none};
+use super::rights::{joins, lemma_join_none, lemma_zero_none, none};
 use super::rights::{rights_union, Rights};
 
 verus_items! {
@@ -58,5 +59,33 @@ verus_fn! {
             lemma_join_none(folded.deny, a.deny, b.deny);
         }
         folded
+    }
+}
+
+verus_fn! {
+    /// What the grants on a branch contribute to a decision on one of its
+    /// rows: every deny and every withheld right, never an allow. A branch
+    /// grant opens operations on the branch itself (entering, committing,
+    /// merging); a row's data rights come only from its scope, its entity,
+    /// what the entity inherits from and the policy's path rules, so an
+    /// allow on the branch discloses no row, while a deny on it still
+    /// withholds its rights from every row of the branch.
+    pub(crate) fn branch_row_share(branch: Tally) -> (share: Tally);
+    ensures {
+        none(share.allow),
+        share.deny == branch.deny,
+        share.conflict == branch.conflict,
+        deny_free(share) <==> deny_free(branch),
+    }
+    body {
+        let share = Tally {
+            allow: Rights { builtin: 0, custom: 0 },
+            deny: branch.deny,
+            conflict: branch.conflict,
+        };
+        verified! {
+            lemma_zero_none(share.allow);
+        }
+        share
     }
 }

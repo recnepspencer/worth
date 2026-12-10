@@ -5,7 +5,7 @@ use worth_authz::{
     effective_rights, Ability, Audience, Authorizer, DisclosedField, Disclosure, Error,
     FieldPolicy, GrantTarget, RebacPolicy, RowShape,
 };
-use worth_id::HomeId;
+use worth_id::{HomeId, ScopeKey};
 use worth_value::{
     seal_secret, KmsScope, LocalKmsProvider, SecretBinding, SecretEnvelope, SecretInput, Value,
 };
@@ -61,7 +61,7 @@ fn disclose(
 #[test]
 fn read_alone_discloses_open_fields_and_redacts_secrets() {
     let mut world = FactWorld::new();
-    world.allow(principal(1), &[Ability::Read], GrantTarget::Branch(MAIN));
+    world.allow(principal(1), &[Ability::Read], GrantTarget::Scope(ScopeKey::new(1)));
     let secret = sealed(90_000);
     let seen = disclose(&world, &values_with(&secret))
         .expect("projects")
@@ -87,7 +87,7 @@ fn revealing_needs_both_read_and_reveal() {
     world.allow(
         principal(1),
         &[Ability::Reveal, Ability::ReadSensitive],
-        GrantTarget::Branch(MAIN),
+        GrantTarget::Scope(ScopeKey::new(1)),
     );
     assert_eq!(
         disclose(&world, &values()),
@@ -116,7 +116,7 @@ fn hidden_rows_and_withheld_fields_are_never_read() {
         Ok(None),
         "a hidden malformed row is just hidden"
     );
-    world.allow(principal(1), &[Ability::Read], GrantTarget::Branch(MAIN));
+    world.allow(principal(1), &[Ability::Read], GrantTarget::Scope(ScopeKey::new(1)));
     let secret_in_sensitive = vec![
         Value::Text("a".into()),
         Value::Secret(sealed(1)),
@@ -154,13 +154,13 @@ fn a_revocation_at_the_head_hides_rows_from_an_older_pinned_read() {
     pinned.allow(
         principal(1),
         &[Ability::Read, Ability::ReadSensitive],
-        GrantTarget::Branch(MAIN),
+        GrantTarget::Scope(ScopeKey::new(1)),
     );
     let mut head = FactWorld::new();
     head.allow(
         principal(1),
         &[Ability::Read, Ability::Write],
-        GrantTarget::Branch(MAIN),
+        GrantTarget::Scope(ScopeKey::new(1)),
     );
     let policy = RebacPolicy::new();
     let audience = Audience::new(principal(1), MAIN, at(0));

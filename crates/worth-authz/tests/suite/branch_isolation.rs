@@ -112,8 +112,10 @@ fn a_protected_branch_cannot_be_forked_or_deleted_but_an_open_one_can() {
 }
 
 #[test]
-fn forking_needs_read_and_deleting_needs_merge_on_the_branch() {
-    let world = FactWorld::new();
+fn forking_needs_fork_and_deleting_needs_merge_on_the_branch() {
+    let mut world = FactWorld::new();
+    let data = [Ability::Read, Ability::ReadSensitive, Ability::Write];
+    world.allow(principal(2), &data, GrantTarget::Branch(MAIN));
     let bob = Audience::new(principal(2), MAIN, at(0));
     let open = BranchProtection::open();
     let missing = |ability| Error::MissingRight {
@@ -123,7 +125,8 @@ fn forking_needs_read_and_deleting_needs_merge_on_the_branch() {
     };
     assert_eq!(
         governance().authorize_branch_from(&world, bob, open).err(),
-        Some(missing(Ability::Read))
+        Some(missing(Ability::Fork)),
+        "data rights on the branch open no lifecycle operation"
     );
     assert_eq!(
         governance().authorize_delete(&world, bob, open).err(),

@@ -82,11 +82,12 @@ impl<'a> RebacMergeGate<'a> {
 
     /// Admits `request`, or refuses it naming the first unmet requirement:
     /// an active actor; a target that admits merges into it and a source that
-    /// may merge into another branch; read on the source branch, merge and
+    /// may merge into another branch; enter on the source branch, merge and
     /// every [required](MergeRequest::requiring) right on the target; read at
-    /// the source and write at the target on every touched row; and, when the
-    /// target demands it or an approver is named, an active approver other
-    /// than the actor holding approve on the target.
+    /// the source and write at the target on every touched row (each row's
+    /// own grants, never the branches'); and, when the target demands it or
+    /// an approver is named, an active approver other than the actor holding
+    /// approve on the target.
     pub fn admit(
         &self,
         facts: &dyn FactReader,
@@ -103,7 +104,7 @@ impl<'a> RebacMergeGate<'a> {
             BranchOperation::MergeAsSource,
             request.source,
         )?;
-        require_on_branch(&at_source, Ability::Read, request.source)?;
+        require_on_branch(&at_source, Ability::Enter, request.source)?;
         require_on_branch(&at_target, Ability::Merge, target)?;
         for ability in request.required.iter() {
             require_on_branch(&at_target, ability, target)?;

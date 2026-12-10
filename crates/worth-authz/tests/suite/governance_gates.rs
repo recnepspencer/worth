@@ -15,18 +15,20 @@ fn governance() -> BranchAuthorization {
     BranchAuthorization::all_from(RebacPolicy::new())
 }
 
-/// Alice may read the feature branch and merge into main, and read and write
-/// scope 1 on both; Carol approves on main until instant 50.
+/// Alice may enter the feature branch, and commit and merge on main; she
+/// reads and writes scope 1 and only reads scope 2. Carol approves on main
+/// until instant 50.
 fn world() -> FactWorld {
     let mut world = FactWorld::new();
     let (alice, carol) = (principal(1), principal(3));
-    world.allow(alice, &[Ability::Read], GrantTarget::Branch(FEATURE));
-    world.allow(alice, &[Ability::Merge], GrantTarget::Branch(MAIN));
+    world.allow(alice, &[Ability::Enter], GrantTarget::Branch(FEATURE));
+    world.allow(alice, &[Ability::Merge, Ability::Commit], GrantTarget::Branch(MAIN));
     world.allow(
         alice,
         &[Ability::Read, Ability::Write],
         GrantTarget::Scope(row(1, 0).scope()),
     );
+    world.allow(alice, &[Ability::Read], GrantTarget::Scope(row(2, 0).scope()));
     let approval = worth_authz::Grant::allow(
         super::world::grant_id(900),
         carol,
@@ -78,7 +80,7 @@ fn a_protected_branch_refuses_direct_writes_but_admits_a_merge() {
 }
 
 #[test]
-fn a_merge_needs_read_on_the_source_and_merge_on_the_target() {
+fn a_merge_needs_enter_on_the_source_and_merge_on_the_target() {
     let touched = [row(1, 1)];
     let mut world = world();
     let gate_world = world.clone();
@@ -96,7 +98,7 @@ fn a_merge_needs_read_on_the_source_and_merge_on_the_target() {
             .err(),
         Some(Error::MissingRight {
             principal: principal(1),
-            ability: Ability::Read,
+            ability: Ability::Enter,
             target: GrantTarget::Branch(FEATURE),
         })
     );
@@ -128,7 +130,7 @@ fn a_merge_touching_rows_out_of_reach_is_refused_with_their_count() {
             branch: MAIN,
             unreachable: 2
         }),
-        "reading the whole source branch is not writing the target"
+        "reading a scope at the source is not writing it at the target"
     );
     let mut world = world();
     world.allow(

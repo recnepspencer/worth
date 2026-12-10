@@ -5,8 +5,8 @@ use std::cmp::Ordering;
 use worth_id::usize_to_u64;
 use worth_value::Value;
 
-use super::order::compare_values;
 use crate::disclosure::{DisclosedField, DisclosedRow};
+use crate::facts::compare_values;
 use crate::Error;
 
 /// One aggregate over a set of disclosed rows. Field aggregates fold only the

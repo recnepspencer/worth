@@ -1,6 +1,6 @@
 //! The coordinates authorization reads rows and relations by.
 
-use worth_id::{EntityId, ScopeKey};
+use worth_id::{EntityId, SchemaAspectId, ScopeKey};
 
 /// A named relation between entities, such as an item's containing folder.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -35,5 +35,27 @@ impl RowRef {
 
     pub const fn scope(self) -> ScopeKey {
         self.scope
+    }
+}
+
+/// One declared field of an entity, as a path-rule predicate reads it: the
+/// aspect row holding it and its position in that row.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct FieldRef {
+    aspect: SchemaAspectId,
+    index: u32,
+}
+
+impl FieldRef {
+    pub const fn new(aspect: SchemaAspectId, index: u32) -> Self {
+        Self { aspect, index }
+    }
+
+    pub const fn aspect(self) -> SchemaAspectId {
+        self.aspect
+    }
+
+    pub const fn index(self) -> u32 {
+        self.index
     }
 }

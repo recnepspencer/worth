@@ -3,9 +3,9 @@
 use std::collections::BTreeSet;
 
 use worth_id::{EntityId, ScopeKey};
-use worth_value::Timestamp;
+use worth_value::{Timestamp, Value};
 
-use super::{Grant, GrantTarget, RelationKind};
+use super::{FieldRef, Grant, GrantTarget, RelationKind};
 
 /// Whether a principal may act at all. Anything but `Active` holds no rights,
 /// whatever its grants say.
@@ -31,6 +31,14 @@ pub trait FactReader {
 
     /// The entities `entity` points at through `relation`, directly.
     fn related(&self, entity: EntityId, relation: RelationKind, targets: &mut Vec<EntityId>);
+
+    /// The entities that point at `entity` through `relation`, directly: the
+    /// inbound hops of a [`PathRule`](crate::PathRule).
+    fn relating(&self, entity: EntityId, relation: RelationKind, sources: &mut Vec<EntityId>);
+
+    /// The stored value of `field` of `entity`, or `None` when the entity or
+    /// the field is absent: what a path-rule predicate compares.
+    fn field(&self, entity: EntityId, field: FieldRef) -> Option<Value>;
 
     /// Every grant whose target is exactly `target`, expired ones included.
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>);

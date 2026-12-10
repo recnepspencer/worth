@@ -150,6 +150,7 @@ fn needed_rights(text_field: FieldPolicy) -> Result<Rights, Error> {
     match text_field {
         FieldPolicy::Open => Ok(Rights::of(&[Ability::Read])),
         FieldPolicy::Sensitive => Ok(Rights::of(&[Ability::Read, Ability::ReadSensitive])),
+        FieldPolicy::Capability(cap) => Ok(Rights::of(&[Ability::Read, Ability::Custom(cap)])),
         FieldPolicy::Secret => Err(Error::SecretFieldNotIndexable),
     }
 }

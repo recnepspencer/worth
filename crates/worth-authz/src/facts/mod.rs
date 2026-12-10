@@ -2,10 +2,14 @@
 
 mod ability;
 mod grant;
+mod purpose;
 mod reader;
 mod rows;
+mod value_order;
 
 pub use ability::{effective_rights, Ability, AbilityId, Rights};
 pub use grant::{Grant, GrantEffect, GrantTarget};
+pub use purpose::PurposeId;
 pub use reader::{FactReader, PrincipalStatus};
-pub use rows::{RelationKind, RowRef};
+pub use rows::{FieldRef, RelationKind, RowRef};
+pub(crate) use value_order::compare_values;

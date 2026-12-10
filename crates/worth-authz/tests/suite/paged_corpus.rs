@@ -33,7 +33,7 @@ fn documents() -> (Vec<TextDocument>, Vec<u64>) {
 /// is denied, so partitions are whole, per-row and hidden.
 fn world() -> FactWorld {
     let mut world = FactWorld::new();
-    world.allow(principal(1), &[Ability::Read], GrantTarget::Branch(MAIN));
+    world.allow_scopes(principal(1), &[Ability::Read], &[1, 2, 3, 4]);
     world.deny(
         principal(1),
         &[Ability::Read],

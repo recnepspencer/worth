@@ -30,6 +30,11 @@ struct Search<'s, 'a> {
 impl Search<'_, '_> {
     fn visit(&mut self, target: GrantTarget) -> Progress {
         let tally: Tally = self.access.target_tally(target, &mut self.grants);
+        self.fold(tally)
+    }
+
+    /// Folds what one point of the walk allows and denies.
+    fn fold(&mut self, tally: Tally) -> Progress {
         if !tally.deny.is_empty() {
             return Progress::DenySeen;
         }
@@ -44,10 +49,12 @@ impl Search<'_, '_> {
 
 impl Access<'_> {
     /// The decision for `needed` on `row` when the reader vouched that no
-    /// subject holds a live deny: the row's scope, branch and entity first,
-    /// then its ancestors breadth-first, stopping at the first target whose
-    /// allows complete `needed`. `None` when a deny is met anyway: the
-    /// voucher was wrong, so the complete traversal decides instead.
+    /// subject holds a live deny: the row's path rules (which no voucher
+    /// covers, so any deny among them hands over to the complete traversal),
+    /// the denies on the branch, the row's scope and entity first, then its
+    /// ancestors breadth-first, stopping at the first target whose allows
+    /// complete `needed`. `None` when a deny is met anyway: the voucher was
+    /// wrong, so the complete traversal decides instead.
     pub(super) fn decide_deny_free(
         &self,
         row: RowRef,
@@ -59,17 +66,19 @@ impl Access<'_> {
             allowed: Rights::NONE,
             grants: Vec::new(),
         };
+        let mut progress = search.fold(self.path_tally(row.entity())?);
+        if matches!(progress, Progress::Open) {
+            progress = search.fold(self.branch_row_share());
+        }
         let near = [
             GrantTarget::Scope(row.scope()),
-            GrantTarget::Branch(self.audience.branch()),
             GrantTarget::Entity(row.entity()),
         ];
-        let mut progress = Progress::Open;
         for target in near {
-            progress = search.visit(target);
             if !matches!(progress, Progress::Open) {
                 break;
             }
+            progress = search.visit(target);
         }
         if matches!(progress, Progress::Open) {
             progress = self.search_ancestors(row.entity(), &mut search)?;

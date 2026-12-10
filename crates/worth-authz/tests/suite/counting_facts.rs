@@ -5,9 +5,11 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_authz::{FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind};
+use worth_authz::{
+    FactReader, FieldRef, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind,
+};
 use worth_id::{EntityId, ScopeKey};
-use worth_value::Timestamp;
+use worth_value::{Timestamp, Value};
 
 use super::world::FactWorld;
 
@@ -74,6 +76,14 @@ impl FactReader for CountingFacts<'_> {
     fn related(&self, entity: EntityId, relation: RelationKind, targets: &mut Vec<EntityId>) {
         *self.expansions.borrow_mut().entry(entity).or_default() += 1;
         self.world.related(entity, relation, targets);
+    }
+
+    fn relating(&self, entity: EntityId, relation: RelationKind, sources: &mut Vec<EntityId>) {
+        self.world.relating(entity, relation, sources);
+    }
+
+    fn field(&self, entity: EntityId, field: FieldRef) -> Option<Value> {
+        self.world.field(entity, field)
     }
 
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>) {

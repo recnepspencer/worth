@@ -119,7 +119,7 @@ fn the_merge_gate_demands_a_domain_ability_on_the_target() {
     let publish = Ability::Custom(PUBLISH);
     let mut world = FactWorld::new();
     let alice = principal(1);
-    world.allow(alice, &[Ability::Read], GrantTarget::Branch(FEATURE));
+    world.allow(alice, &[Ability::Enter], GrantTarget::Branch(FEATURE));
     world.allow(alice, &[Ability::Merge], GrantTarget::Branch(MAIN));
     let touched = [];
     let request = MergeRequest::new(Audience::new(alice, MAIN, at(0)), FEATURE, &touched)
