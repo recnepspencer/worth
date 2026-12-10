@@ -163,7 +163,10 @@ impl<'a> Access<'a> {
     fn row_tally(&self, row: RowRef) -> Result<Tally, Error> {
         let partition = self.partition_tally(row.scope());
         let paths = self.path_tally(row.entity())?;
-        let inherited = self.inherited_tally(row.entity())?.union(partition).union(paths);
+        let inherited = self
+            .inherited_tally(row.entity())?
+            .union(partition)
+            .union(paths);
         Ok(inherited.with_conflict(self.conflicts_on(row.entity())))
     }
 

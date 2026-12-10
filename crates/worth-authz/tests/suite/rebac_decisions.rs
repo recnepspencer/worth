@@ -153,7 +153,11 @@ fn grants_expire_exactly_at_their_expiry_instant() {
 #[test]
 fn a_suspended_principal_holds_no_rights_whatever_its_grants() {
     let mut world = FactWorld::new();
-    world.allow(principal(1), &[Ability::Read], GrantTarget::Scope(ScopeKey::new(1)));
+    world.allow(
+        principal(1),
+        &[Ability::Read],
+        GrantTarget::Scope(ScopeKey::new(1)),
+    );
     world.allow(principal(1), &[Ability::Enter], GrantTarget::Branch(MAIN));
     world.suspended.insert(principal(1));
     let policy = RebacPolicy::new();
@@ -178,7 +182,11 @@ fn membership_cycles_terminate_and_still_carry_grants() {
     }
     world.join(groups[groups.len() - 1], groups[0]);
     world.join(principal(1), groups[25]);
-    world.allow(groups[3], &[Ability::Read], GrantTarget::Scope(ScopeKey::new(1)));
+    world.allow(
+        groups[3],
+        &[Ability::Read],
+        GrantTarget::Scope(ScopeKey::new(1)),
+    );
     assert!(decide(&world, &RebacPolicy::new(), 1, Ability::Read, 1, 1).is_allowed());
 }
 

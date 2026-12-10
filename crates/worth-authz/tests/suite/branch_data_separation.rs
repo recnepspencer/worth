@@ -36,7 +36,9 @@ fn branch_grants_disclose_no_row_of_an_ungranted_scope() {
     let policy = RebacPolicy::new();
     for voucher in [Voucher::Unknown, Voucher::Honest] {
         let facts = CountingFacts::new(&world, voucher);
-        let access = Authorizer::new(&facts, &policy).access(audience()).expect("access");
+        let access = Authorizer::new(&facts, &policy)
+            .access(audience())
+            .expect("access");
         let secret = row(CONFIDENTIAL, 1);
         assert_eq!(access.rights_on_row(secret), Ok(worth_authz::Rights::NONE));
         for ability in [Ability::Read, Ability::Write, Ability::ReadSensitive] {
@@ -60,7 +62,10 @@ fn branch_grants_disclose_no_row_of_an_ungranted_scope() {
             "a branch allow never makes a scope whole"
         );
         let shape = RowShape::new([FieldPolicy::Open]);
-        assert_eq!(disclosure.project(secret, &shape, &[Value::Int(1)]), Ok(None));
+        assert_eq!(
+            disclosure.project(secret, &shape, &[Value::Int(1)]),
+            Ok(None)
+        );
     }
 }
 
@@ -71,7 +76,9 @@ fn committing_on_a_branch_writes_no_row_of_an_ungranted_scope() {
     let open = BranchProtection::open();
     let rows = [row(PUBLIC, 1), row(CONFIDENTIAL, 1)];
     assert_eq!(
-        governance.authorize_write(&world, &WriteRequest::new(audience(), open, &rows)).err(),
+        governance
+            .authorize_write(&world, &WriteRequest::new(audience(), open, &rows))
+            .err(),
         Some(Error::RowsOutOfReach {
             ability: Ability::Write,
             branch: MAIN,
@@ -102,17 +109,31 @@ fn committing_on_a_branch_writes_no_row_of_an_ungranted_scope() {
 fn revoking_the_scope_grant_hides_every_row_but_leaves_the_branch_open() {
     let mut world = FactWorld::new();
     world.allow(principal(1), &[Ability::Enter], GrantTarget::Branch(MAIN));
-    let public = world.allow(principal(1), &[Ability::Read], GrantTarget::Scope(ScopeKey::new(PUBLIC)));
+    let public = world.allow(
+        principal(1),
+        &[Ability::Read],
+        GrantTarget::Scope(ScopeKey::new(PUBLIC)),
+    );
     let policy = RebacPolicy::new();
     let decide = |world: &FactWorld| {
-        let access = Authorizer::new(world, &policy).access(audience()).expect("access");
-        (access.check(Ability::Read, row(PUBLIC, 1)).expect("decision"), access.check_branch(Ability::Enter, MAIN))
+        let access = Authorizer::new(world, &policy)
+            .access(audience())
+            .expect("access");
+        (
+            access
+                .check(Ability::Read, row(PUBLIC, 1))
+                .expect("decision"),
+            access.check_branch(Ability::Enter, MAIN),
+        )
     };
     assert_eq!(decide(&world), (Decision::Allowed, Decision::Allowed));
     world.revoke(public);
     assert_eq!(
         decide(&world),
-        (Decision::Denied(DenialReason::NotGranted), Decision::Allowed),
+        (
+            Decision::Denied(DenialReason::NotGranted),
+            Decision::Allowed
+        ),
         "the branch still opens, empty"
     );
 }
@@ -124,13 +145,18 @@ fn a_deny_on_the_branch_still_withholds_from_every_row() {
     let policy = RebacPolicy::new();
     for voucher in [Voucher::Unknown, Voucher::Claim(false)] {
         let facts = CountingFacts::new(&world, voucher);
-        let access = Authorizer::new(&facts, &policy).access(audience()).expect("access");
+        let access = Authorizer::new(&facts, &policy)
+            .access(audience())
+            .expect("access");
         assert_eq!(
             access.check(Ability::Write, row(PUBLIC, 1)),
             Ok(Decision::Denied(DenialReason::ExplicitDeny)),
             "{voucher:?}"
         );
-        assert_eq!(access.rights_on_row(row(PUBLIC, 1)), Ok(rights(&[Ability::Read])));
+        assert_eq!(
+            access.rights_on_row(row(PUBLIC, 1)),
+            Ok(rights(&[Ability::Read]))
+        );
         assert_eq!(
             Disclosure::at_head(access)
                 .partition_access(ScopeKey::new(PUBLIC), rights(&[Ability::Write])),

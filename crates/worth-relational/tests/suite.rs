@@ -15,6 +15,7 @@ mod suite {
     mod gates;
 
     mod authority_posture;
+    mod branch_and_data_rights;
     mod branch_history;
     mod branch_lanes;
     mod branch_scoped_history;
@@ -23,6 +24,7 @@ mod suite {
     mod criss_cross_merges;
     mod disclosed_reads;
     mod effect_ledger;
+    mod emergency_elevation;
     mod environment_forks;
     mod field_merges;
     mod formal_vectors;
@@ -31,6 +33,7 @@ mod suite {
     mod inherited_rights;
     mod live_and_naming;
     mod merge_admission;
+    mod merge_authority;
     mod merged_uniqueness;
     mod moved_uniqueness;
     mod partition_moves;

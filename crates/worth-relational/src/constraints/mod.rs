@@ -8,6 +8,7 @@ mod authority;
 mod authority_lanes;
 mod branch_plane;
 mod cascade;
+mod grant_rows;
 mod integrity;
 mod laws;
 mod membership;
@@ -17,13 +18,12 @@ mod unique;
 
 use std::collections::BTreeSet;
 
-pub(crate) use authority::{
-    grant_cell, grant_key, membership_key, nonce_key, principal_cell, principal_key, Facts,
-};
+pub(crate) use authority::{membership_key, nonce_key, principal_cell, principal_key, Facts};
 pub(crate) use authority_lanes::{AuthorityLanes, Lane, Lanes, Reach};
 pub use branch_plane::ForkGrantCeiling;
 pub(crate) use branch_plane::{drop_plane, fork_plane, protection_key, stored_protection};
 pub(crate) use cascade::deletion_set;
+pub(crate) use grant_rows::{grant_cell, grant_key, rights_masks, rights_of};
 pub(crate) use integrity::{check_referential_integrity, stands};
 pub(crate) use membership::MembershipClosure;
 pub(crate) use references::check_unreferenced;

@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use worth_id::ScopeKey;
 
 use super::tx::Tx;
+use crate::effects::{EffectIntent, AUDIT_DESTINATION};
 use crate::git::DurabilityPolicy;
 use crate::rows::{directory_key, DirectoryRow, RowKey, Scope, SystemCluster};
 use crate::Error;
@@ -31,10 +32,15 @@ pub enum CommitStage {
 
 /// Refuses effects declared where they could be lost or outlive what
 /// declared them: a memory-only branch or an open gesture. A gesture's
-/// effects are declared once it is adopted.
+/// effects are declared once it is adopted. Only an auditing operation
+/// may record to the audit destination.
 pub(crate) fn check_effect_posture(tx: &Tx) -> Result<(), Error> {
     if tx.effects.is_empty() {
         return Ok(());
+    }
+    let forged = |intent: &EffectIntent| intent.destination == AUDIT_DESTINATION;
+    if !tx.audits && tx.effects.iter().any(forged) {
+        return Err(Error::BreakGlass("the audit destination is reserved"));
     }
     let reference = &tx.reference;
     if reference.gesture_of.is_some() || reference.durability == DurabilityPolicy::MemoryOnly {

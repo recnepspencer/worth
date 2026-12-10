@@ -61,7 +61,11 @@ fn disclose(
 #[test]
 fn read_alone_discloses_open_fields_and_redacts_secrets() {
     let mut world = FactWorld::new();
-    world.allow(principal(1), &[Ability::Read], GrantTarget::Scope(ScopeKey::new(1)));
+    world.allow(
+        principal(1),
+        &[Ability::Read],
+        GrantTarget::Scope(ScopeKey::new(1)),
+    );
     let secret = sealed(90_000);
     let seen = disclose(&world, &values_with(&secret))
         .expect("projects")
@@ -116,7 +120,11 @@ fn hidden_rows_and_withheld_fields_are_never_read() {
         Ok(None),
         "a hidden malformed row is just hidden"
     );
-    world.allow(principal(1), &[Ability::Read], GrantTarget::Scope(ScopeKey::new(1)));
+    world.allow(
+        principal(1),
+        &[Ability::Read],
+        GrantTarget::Scope(ScopeKey::new(1)),
+    );
     let secret_in_sensitive = vec![
         Value::Text("a".into()),
         Value::Secret(sealed(1)),

@@ -14,7 +14,7 @@ use super::apply::{changes_of, LogPosition};
 use super::root::DbRoot;
 use crate::constraints::drop_plane;
 use crate::derived::BranchDerived;
-use crate::effects::{effect_key, EffectIntent, EffectRecord, EffectState};
+use crate::effects::{effect_key, EffectIntent, EffectRecord, EffectState, AUDIT_DESTINATION};
 use crate::git::{BranchRef, CommitKind, CommitNode, Snapshot};
 use crate::pages::Spilled;
 use crate::rows::{KeyedReceiptRow, LoggedWrite, RowChange, AUTHORED};
@@ -237,9 +237,13 @@ fn apply_home(
                 .branches
                 .get(&origin.0)
                 .map_or(root.incarnation, |reference| reference.incarnation),
-            state: EffectState::Pending,
+            // An audit is delivered by landing; nothing dispatches it.
+            state: match intent.destination == AUDIT_DESTINATION {
+                true => EffectState::Completed,
+                false => EffectState::Pending,
+            },
             claims: 0,
-            dispatchable: true,
+            dispatchable: intent.destination != AUDIT_DESTINATION,
         };
         changes.push(RowChange {
             key: effect_key(*id),

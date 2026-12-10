@@ -1,9 +1,10 @@
 //! One principal's authority posture on one branch: a digest of exactly
 //! what decides which rows and fields it may see (S8), and nothing else.
 //!
-//! It names the content of every authorization row in the lanes that reach
-//! the principal (its own, its groups' transitively, and those of the
-//! holders of every grant one of them holds a grant delegated from), which
+//! It names the purpose the principal reads for, the content of every
+//! authorization row in the lanes that reach the principal (its own, its
+//! groups' transitively, and those of the holders of every grant one of them
+//! holds a grant delegated from), which
 //! of their grant window boundaries the instant has reached, the branch's
 //! protection, and, under a policy that inherits or withholds through
 //! relations, the branch head's relation epoch. A home row's stamp is its
@@ -41,10 +42,12 @@ impl AuthorityPosture {
     }
 }
 
-/// Whether `policy` discloses through relation edges, so a branch's edges
-/// decide disclosure as well as its home's authority rows.
+/// Whether `policy` discloses through relation edges (inheritance,
+/// conflict-of-interest or path rules), so a branch's edges, and the fields
+/// path rules compare, decide disclosure as well as its home's authority
+/// rows.
 pub(crate) fn relation_bound(policy: &RebacPolicy) -> bool {
-    !policy.inheriting().is_empty() || !policy.conflict_rules().is_empty()
+    !policy.deciding_relations().is_empty()
 }
 
 /// `audience`'s posture in `root`, whose branch head is `head`.
@@ -63,6 +66,10 @@ pub(crate) fn posture_of(
         .chain_update(principal.to_le_bytes())
         .chain_update(branch.get().to_le_bytes())
         .chain_update([protection]);
+    match audience.purpose() {
+        Some(purpose) => hash.update([&[1u8][..], &purpose.get().to_le_bytes()].concat()),
+        None => hash.update([0u8]),
+    }
     match relation_bound(policy) {
         true => hash.update(head.relation_epoch.to_bytes()),
         false => hash.update([0; 32]),

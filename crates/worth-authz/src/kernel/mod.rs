@@ -26,8 +26,8 @@ mod tally;
 pub(crate) use budget::{charge, charge_root};
 pub(crate) use field::{field_access, field_bits, field_view, FieldBits, FieldView};
 pub use field::{FieldAccess, FieldPolicy};
-pub use rights::{AbilityId, Rights};
 pub(crate) use rights::{rights_none, rights_union, READ_BIT, READ_SENSITIVE_BIT, REVEAL_BIT};
+pub use rights::{AbilityId, Rights};
 pub(crate) use tally::{branch_row_share, tally_union, Tally};
 
 #[cfg(verus_keep_ghost)]

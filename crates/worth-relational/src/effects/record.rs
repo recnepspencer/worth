@@ -110,6 +110,11 @@ impl EffectPayload {
     }
 }
 
+/// The destination reserved for audit records. An audit is delivered by
+/// landing: the ledger records it completed and never dispatches it, so no
+/// undo cancels it and no revert takes it back.
+pub const AUDIT_DESTINATION: u64 = u64::MAX;
+
 /// What an action asks the home to send.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]

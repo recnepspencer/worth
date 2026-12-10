@@ -8,7 +8,7 @@
 use worth_authz::{BranchProtection, Grant, GrantEffect, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 
-use super::authority::{decode_grant, grant_cell, grant_key};
+use super::grant_rows::{decode_grant, grant_cell, grant_key};
 use crate::rows::{
     BranchSharingRow, LoggedWrite, RowKey, RowRead, RowSpace, SystemCluster, NO_ITEM,
 };

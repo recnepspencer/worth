@@ -2,7 +2,9 @@
 //! multi-hop paths grant or deny them, and how much traversal one decision
 //! may do.
 
-use super::path::{PathEffect, PathRule};
+use worth_id::SchemaAspectId;
+
+use super::path::{Hop, PathEffect, PathRule};
 use crate::facts::{RelationKind, Rights};
 
 /// The default bound on entities one traversal may expand.
@@ -115,11 +117,27 @@ impl RebacPolicy {
     pub fn deciding_relations(&self) -> Vec<RelationKind> {
         let mut relations: Vec<RelationKind> = (self.inheriting.iter().copied())
             .chain(self.conflicts.iter().map(|&(relation, _)| relation))
-            .chain(self.paths.iter().flat_map(|rule| rule.hops().iter().map(|hop| hop.relation())))
+            .chain(
+                self.paths
+                    .iter()
+                    .flat_map(|rule| rule.hops().iter().map(|hop| hop.relation())),
+            )
             .collect();
         relations.sort_unstable();
         relations.dedup();
         relations
+    }
+
+    /// Every aspect a path rule's hop predicate reads: a change to one of
+    /// these fields can change which path rules reach a row.
+    pub fn deciding_aspects(&self) -> Vec<SchemaAspectId> {
+        let mut aspects: Vec<SchemaAspectId> = (self.paths.iter())
+            .flat_map(|rule| rule.hops().iter().filter_map(Hop::predicate))
+            .map(|predicate| predicate.field().aspect())
+            .collect();
+        aspects.sort_unstable();
+        aspects.dedup();
+        aspects
     }
 
     /// Every ability some path rule can deny.

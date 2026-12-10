@@ -5,7 +5,7 @@
 //! derived outputs are rows.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicI64, AtomicU64};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 
 use worth_store::{Media, Store};
@@ -85,6 +85,7 @@ impl Home {
             shown: Condvar::new(),
             published: RwLock::new(Arc::new(root)),
             synced: AtomicU64::new(last),
+            latest: AtomicI64::new(i64::MIN),
             lanes: Default::default(),
             checkpointing: Mutex::new(()),
             reconciliation: Default::default(),

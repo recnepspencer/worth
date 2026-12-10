@@ -5,6 +5,7 @@
 //! own lane ([`lanes`]); the home lane is held only to splice a staged
 //! delta onto the newest root and append it to the WAL.
 
+mod break_glass;
 mod checkpoint;
 mod close;
 mod config;
@@ -34,10 +35,9 @@ mod visible;
 mod volatile;
 
 use std::collections::BTreeMap;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
 
-use worth_authz::Audience;
 use worth_id::{BranchId, EntityId, TableId};
 use worth_store::Store;
 use worth_value::Timestamp;
@@ -48,9 +48,13 @@ use crate::lifecycle::{admit, Admission, PinSnapshotOp, Role};
 use crate::rows::RowSpace;
 use crate::schema::Schema;
 use crate::time::Occurrence;
-use crate::view::ReadView;
+use crate::view::{ReadView, Reader};
 use crate::Error;
 
+pub use break_glass::{
+    BreakGlassAudit, BreakGlassReason, BreakGlassRequest, Elevation, MAX_BREAK_GLASS_REASON,
+    MAX_BREAK_GLASS_TTL,
+};
 pub use close::SessionHold;
 pub use config::HomeConfig;
 pub use driving::DriveReport;
@@ -110,6 +114,8 @@ pub(crate) struct Shared {
     pub(crate) begun: AtomicU64,
     pub(crate) actions: RwLock<BTreeMap<u64, Action>>,
     pub(crate) live: Mutex<live::Live>,
+    /// The latest authority-clock reading handed out, in unix micros.
+    pub(crate) latest: AtomicI64,
     /// Observed channels and their sequence; never logged.
     pub(crate) volatile: RwLock<(RowSpace, u64)>,
     /// Keyed runs executing now.
@@ -166,8 +172,13 @@ impl Home {
             .clone())
     }
 
+    /// The authority clock: the wall clock, latched so it never steps back
+    /// within this process. A grant or emergency elevation seen expired
+    /// stays expired however the wall clock is set back afterwards.
     pub(crate) fn now(&self) -> Result<Timestamp, Error> {
-        Ok(self.shared.config.clock.wall()?)
+        let wall = self.shared.config.clock.wall()?.unix_micros();
+        let latched = self.shared.latest.fetch_max(wall, Ordering::SeqCst);
+        Ok(Timestamp::from_unix_micros(latched.max(wall)))
     }
 
     /// The home's clock now: the instant grant validity windows, live
@@ -200,14 +211,14 @@ impl Home {
         Ok(self.root()?.branches.values().copied().collect())
     }
 
-    /// `principal`'s view of `branch`'s head, or with `at` of an earlier
+    /// `reader`'s view of `branch`'s head, or with `at` of an earlier
     /// commit of `branch`, disclosed no further than the head's rights
     /// allow. A commit outside `branch`'s history (head or redo tip) is
     /// refused as `UnknownCommit`, exactly as one that never existed.
     pub fn view(
         &self,
         branch: BranchId,
-        principal: EntityId,
+        reader: impl Into<Reader>,
         at: Option<worth_id::CommitId>,
     ) -> Result<ReadView, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
@@ -215,7 +226,7 @@ impl Home {
         ReadView::at(
             self.shared.schema.clone(),
             self.root()?,
-            Audience::new(principal, branch, self.now()?),
+            reader.into().on(branch, self.now()?),
             at,
         )
         .map(|view| view.held(held))

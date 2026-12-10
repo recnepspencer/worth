@@ -16,7 +16,7 @@ use super::Home;
 use crate::commit::DbRoot;
 use crate::constraints::Facts;
 use crate::git::{BranchRef, Sharing};
-use crate::rows::{directory_key, DirectoryRow, RowKey, RowRead, RowSpace};
+use crate::rows::{directory_key, DirectoryRow, RowKey, RowRead, RowSpace, SystemCluster};
 use crate::Error;
 
 /// Whether every merge into a branch must pass the merge gate.
@@ -80,10 +80,22 @@ impl Home {
         };
         let mut touched = BTreeSet::new();
         for key in keys {
-            let entity = key.entity();
+            // An edge is decided at both its endpoints: one that carries
+            // rights (inheritance, a conflict rule, a path hop) changes what
+            // both ends disclose, so landing it needs write on both.
+            let edge = [SystemCluster::RelationOut, SystemCluster::RelationIn]
+                .iter()
+                .any(|cluster| cluster.id() == key.cluster());
+            let ends = match edge {
+                true => vec![key.entity(), key.item()],
+                false => vec![key.entity()],
+            };
             // Decided at the entity's partition on the target and on the
             // source, so moving it across partitions needs both.
-            for side in [rows.0, rows.1] {
+            for (entity, side) in ends
+                .into_iter()
+                .flat_map(|end| [(end, rows.0), (end, rows.1)])
+            {
                 if let Some(row) = side.get(&directory_key(entity))? {
                     touched.insert(RowRef::new(entity, DirectoryRow::decode(row.cell())?.scope));
                 }

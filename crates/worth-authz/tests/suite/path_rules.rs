@@ -51,7 +51,12 @@ fn bank() -> FactWorld {
     world
         .relate_through(payment, PAYMENT_ACCOUNT, account)
         .relate_through(payment, INITIATED_BY, principal(1));
-    let authorizations = [(1, account, "approver"), (2, account, "approver"), (3, account, "viewer"), (4, entity(400, 2), "approver")];
+    let authorizations = [
+        (1, account, "approver"),
+        (2, account, "approver"),
+        (3, account, "viewer"),
+        (4, entity(400, 2), "approver"),
+    ];
     for (who, on, title) in authorizations {
         let authorization = entity(500, who);
         world
@@ -94,8 +99,16 @@ fn only_an_authorized_approver_other_than_the_initiator_approves() {
 #[test]
 fn a_path_deny_dominates_a_direct_grant() {
     let mut world = bank();
-    world.allow(principal(1), &[Ability::Approve], GrantTarget::Scope(row(1, 1).scope()));
-    world.allow(principal(1), &[Ability::Approve], GrantTarget::Entity(row(1, 1).entity()));
+    world.allow(
+        principal(1),
+        &[Ability::Approve],
+        GrantTarget::Scope(row(1, 1).scope()),
+    );
+    world.allow(
+        principal(1),
+        &[Ability::Approve],
+        GrantTarget::Entity(row(1, 1).entity()),
+    );
     for voucher in [Voucher::Unknown, Voucher::Claim(false)] {
         assert_eq!(
             approve(&world, &four_eyes(), 1, voucher),
@@ -154,7 +167,10 @@ fn a_purpose_bound_rule_applies_only_to_that_purpose() {
     };
     assert_eq!(read(Some(audit)), Decision::Allowed);
     assert_eq!(read(None), Decision::Denied(DenialReason::NotGranted));
-    assert_eq!(read(Some(PurposeId::new(4))), Decision::Denied(DenialReason::NotGranted));
+    assert_eq!(
+        read(Some(PurposeId::new(4))),
+        Decision::Denied(DenialReason::NotGranted)
+    );
 }
 
 #[test]

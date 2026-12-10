@@ -22,13 +22,21 @@ fn world() -> FactWorld {
     let mut world = FactWorld::new();
     let (alice, carol) = (principal(1), principal(3));
     world.allow(alice, &[Ability::Enter], GrantTarget::Branch(FEATURE));
-    world.allow(alice, &[Ability::Merge, Ability::Commit], GrantTarget::Branch(MAIN));
+    world.allow(
+        alice,
+        &[Ability::Merge, Ability::Commit],
+        GrantTarget::Branch(MAIN),
+    );
     world.allow(
         alice,
         &[Ability::Read, Ability::Write],
         GrantTarget::Scope(row(1, 0).scope()),
     );
-    world.allow(alice, &[Ability::Read], GrantTarget::Scope(row(2, 0).scope()));
+    world.allow(
+        alice,
+        &[Ability::Read],
+        GrantTarget::Scope(row(2, 0).scope()),
+    );
     let approval = worth_authz::Grant::allow(
         super::world::grant_id(900),
         carol,

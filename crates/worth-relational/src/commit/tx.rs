@@ -60,6 +60,10 @@ pub struct Tx {
     /// Every row rule of the program was checked over the whole branch:
     /// the commit stamps the program's rule set even with no writes.
     pub(crate) reconciles: bool,
+    /// It records an audit: it commits on its branch even with no row
+    /// writes, so the audit is in the branch's history and no rewind passes
+    /// it.
+    pub(crate) audits: bool,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
     created: u64,
@@ -103,6 +107,7 @@ impl Tx {
             postures: Vec::new(),
             held: None,
             reconciles: false,
+            audits: false,
             nonce,
             created: 0,
             base,
@@ -124,6 +129,12 @@ impl Tx {
     /// and is dispatched only after that commit is durable.
     pub fn enqueue_effect(&mut self, intent: EffectIntent) {
         self.effects.push(intent);
+    }
+
+    /// Records `audit` in the effect ledger, delivered as it lands.
+    pub(crate) fn audit(&mut self, audit: EffectIntent) {
+        self.audits = true;
+        self.effects.push(audit);
     }
 
     /// Bounds what settling this action's derived outputs may spend. A

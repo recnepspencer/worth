@@ -8,8 +8,9 @@ use worth_authz::{
 };
 use worth_id::{BranchId, EntityId, HomeId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    no_note, AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Home, HomeConfig, IndexDecl,
-    InvariantDecl, MergeOptions, NamingScheme, RelationDecl, Schema, Sharing, Tx, UniqueDecl, MAIN,
+    no_note, AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, Home, HomeConfig,
+    IndexDecl, InvariantDecl, MergeOptions, NamingScheme, RelationDecl, Schema, Sharing, Tx,
+    UniqueDecl, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{DeleteRule, GraphLaw};
@@ -52,6 +53,19 @@ pub(crate) fn schema() -> Schema {
 /// The suite schema, with `producer_seen` called on every derived-output
 /// computation.
 pub(crate) fn schema_with(
+    producer_seen: impl Fn(EntityId, usize) + Send + Sync + 'static,
+) -> Schema {
+    let policy = RebacPolicy::new().inherit_through(RelationKind::new(OWNS));
+    suite_schema(policy, producer_seen)
+}
+
+/// The suite schema under `policy` instead of its own.
+pub(crate) fn schema_under(policy: RebacPolicy) -> Schema {
+    suite_schema(policy, |_, _| {})
+}
+
+fn suite_schema(
+    policy: RebacPolicy,
     producer_seen: impl Fn(EntityId, usize) + Send + Sync + 'static,
 ) -> Schema {
     let open = FieldPolicy::Open;
@@ -120,7 +134,7 @@ pub(crate) fn schema_with(
             field: 1,
         })
         .index(IndexDecl::Arena { aspect: READINGS })
-        .policy(RebacPolicy::new().inherit_through(RelationKind::new(OWNS)))
+        .policy(policy)
         .build()
         .expect("the suite schema is valid")
 }
@@ -166,16 +180,38 @@ pub(crate) fn principal(slot: u64) -> EntityId {
     EntityId::new(TableId::new(90), slot, 0)
 }
 
-/// Activates `who` and grants it `abilities` on `scope`.
+/// Lets `who` enter and commit to `branch`: the branch lifecycle rights
+/// a writer needs beside its row grants, which they never stand in for.
+pub(crate) fn lifecycle(tx: &mut Tx, who: EntityId, branch: BranchId) -> Result<(), Error> {
+    let grant = EntityId::new(
+        TableId::new(94),
+        who.slot().wrapping_mul(64).wrapping_add(branch.get()),
+        0,
+    );
+    tx.grant(&Grant::allow(
+        grant,
+        who,
+        Rights::of(&[Ability::Enter, Ability::Commit]),
+        GrantTarget::Branch(branch),
+    ))
+}
+
+/// Activates `who`, lets it enter and commit to `MAIN`, and grants it
+/// `abilities` on `scope`.
 pub(crate) fn admit(
     home: &Home,
     who: EntityId,
     scope: ScopeKey,
     abilities: &[Ability],
 ) -> EntityId {
-    let grant = EntityId::new(TableId::new(91), who.slot() * 16 + scope.get(), 0);
+    let grant = EntityId::new(
+        TableId::new(91),
+        who.slot().wrapping_mul(16).wrapping_add(scope.get()),
+        0,
+    );
     home.act(MAIN, |tx| {
         tx.set_principal(who, true)?;
+        lifecycle(tx, who, MAIN)?;
         tx.grant(&Grant::allow(
             grant,
             who,
@@ -212,7 +248,7 @@ pub(crate) fn shared_main_with_fork(home: &Home) -> BranchId {
         tx.set_principal(actor, true)?;
         let grants = [
             (2, &[Ability::Merge][..], GrantTarget::Branch(MAIN)),
-            (3, &[Ability::Read][..], GrantTarget::Branch(fork)),
+            (3, &[Ability::Enter][..], GrantTarget::Branch(fork)),
         ];
         for (slot, abilities, target) in grants {
             let id = EntityId::new(TableId::new(92), slot, 0);

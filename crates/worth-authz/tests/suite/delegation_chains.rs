@@ -50,9 +50,20 @@ fn a_delegation_widening_its_parents_rights_grants_nothing() {
     assert_eq!(held(&world, 3, 0), rights(&[Ability::Read]));
     world.revoke(narrowed);
     let widened = world.push(delegated(2, 2, &[Ability::Read, Ability::Approve], 1).delegable());
-    assert_eq!(held(&world, 2, 0), Rights::NONE, "approve was never the parent's to give");
-    assert_eq!(held(&world, 3, 0), Rights::NONE, "nor does the widening link stand behind a child");
-    assert_eq!(fault(&world, &widened, at(0)), Some(DelegationFault::WidensRights));
+    assert_eq!(
+        held(&world, 2, 0),
+        Rights::NONE,
+        "approve was never the parent's to give"
+    );
+    assert_eq!(
+        held(&world, 3, 0),
+        Rights::NONE,
+        "nor does the widening link stand behind a child"
+    );
+    assert_eq!(
+        fault(&world, &widened, at(0)),
+        Some(DelegationFault::WidensRights)
+    );
 }
 
 #[test]
@@ -81,15 +92,23 @@ fn a_delegation_stays_inside_its_parents_window_purpose_and_ceiling() {
             .expect("rights")
     };
     assert_eq!(acting(Some(billing)), rights(&[Ability::Read]));
-    assert_eq!(acting(None), Rights::NONE, "a bound grant opens nothing to another purpose");
+    assert_eq!(
+        acting(None),
+        Rights::NONE,
+        "a bound grant opens nothing to another purpose"
+    );
     let widenings = [
         (inside.starting_at(at(5)), DelegationFault::WidensWindow),
         (
-            delegated(2, 2, &[Ability::Read], 1).starting_at(at(20)).for_purpose(billing),
+            delegated(2, 2, &[Ability::Read], 1)
+                .starting_at(at(20))
+                .for_purpose(billing),
             DelegationFault::WidensWindow,
         ),
         (
-            delegated(2, 2, &[Ability::Read], 1).starting_at(at(20)).expiring_at(at(90)),
+            delegated(2, 2, &[Ability::Read], 1)
+                .starting_at(at(20))
+                .expiring_at(at(90)),
             DelegationFault::WidensPurpose,
         ),
         (inside.with_ceiling(501), DelegationFault::RaisesCeiling),

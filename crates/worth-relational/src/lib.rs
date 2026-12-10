@@ -52,6 +52,7 @@ pub use derived::DerivedReport;
 pub use effects::{
     DriverOutcome, EffectClaim, EffectDriver, EffectIntent, EffectPayload, EffectPin,
     EffectPosture, EffectRecord, EffectState, IdempotencyKey, Inbound, ReconcileOutcome,
+    AUDIT_DESTINATION,
 };
 pub use error::{ConflictReason, Error};
 pub use git::{
@@ -59,10 +60,11 @@ pub use git::{
     MergeConflict, Movement, Resolutions, Sharing, Side,
 };
 pub use home::{
-    no_note, CommitNote, CommitOutcome, DriveReport, Fired, ForkPlan, ForkProtection, Home,
-    HomeConfig, KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview,
-    OpenReport, PostureChange, PostureWatch, Receipt, ReconciliationStatus, ReconciliationWatch,
-    RecordEdit, ReplayAs, SessionHold, Subscription,
+    no_note, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, CommitNote, CommitOutcome,
+    DriveReport, Elevation, Fired, ForkPlan, ForkProtection, Home, HomeConfig, KeyedOutcome,
+    KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview, OpenReport, PostureChange,
+    PostureWatch, Receipt, ReconciliationStatus, ReconciliationWatch, RecordEdit, ReplayAs,
+    SessionHold, Subscription, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use indexes::Arena;
 pub use lifecycle::{
@@ -83,6 +85,8 @@ pub use schema::{
     RolloutPosture, Schema, SchemaBuilder, UniqueDecl, Unproduced,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
-pub use view::{AuthorityPosture, CommitFacts, ReadView, RevealRequest, RowDiff, Select, StepUp};
+pub use view::{
+    AuthorityPosture, CommitFacts, ReadView, Reader, RevealRequest, RowDiff, Select, StepUp,
+};
 pub use walks::WalkDirection;
 pub use worth_ptree::Aabb;

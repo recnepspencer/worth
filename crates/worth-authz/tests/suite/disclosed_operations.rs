@@ -18,7 +18,11 @@ use super::world::{at, principal, row, FactWorld, MAIN};
 /// (read only) sees them.
 fn disclosed(values: &[(i64, i64)]) -> Vec<DisclosedRow> {
     let mut world = FactWorld::new();
-    world.allow(principal(1), &[Ability::Read], GrantTarget::Scope(ScopeKey::new(1)));
+    world.allow(
+        principal(1),
+        &[Ability::Read],
+        GrantTarget::Scope(ScopeKey::new(1)),
+    );
     let policy = RebacPolicy::new();
     let access = Authorizer::new(&world, &policy)
         .access(Audience::new(principal(1), MAIN, at(0)))
@@ -118,7 +122,11 @@ fn sealed_or_revealable_secrets_never_reach_a_filter_predicate() {
     let values = [Value::Int(50), Value::Secret(sealed(50))];
     for abilities in [&[Ability::Read][..], &[Ability::Read, Ability::Reveal]] {
         let mut world = FactWorld::new();
-        world.allow(principal(1), abilities, GrantTarget::Scope(ScopeKey::new(1)));
+        world.allow(
+            principal(1),
+            abilities,
+            GrantTarget::Scope(ScopeKey::new(1)),
+        );
         let policy = RebacPolicy::new();
         let access = Authorizer::new(&world, &policy)
             .access(Audience::new(principal(1), MAIN, at(0)))

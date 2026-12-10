@@ -14,7 +14,9 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 use super::rights::holds;
-use super::rights::{holds_builtin, holds_custom, AbilityId, Rights, READ_SENSITIVE_BIT, REVEAL_BIT};
+use super::rights::{
+    holds_builtin, holds_custom, AbilityId, Rights, READ_SENSITIVE_BIT, REVEAL_BIT,
+};
 
 verus_items! {
     /// What a visible row discloses of one field.

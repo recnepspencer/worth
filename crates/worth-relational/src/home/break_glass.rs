@@ -1,0 +1,211 @@
+//! Audited emergency elevation ("break glass"). A principal holding
+//! [`Ability::BreakGlass`] on a branch may grant itself rights for a short,
+//! bounded time, giving a reason. The emergency grant and an audit record
+//! of who elevated, to what, until when and why land in one commit on that
+//! branch. The audit record enters the effect ledger already delivered, so
+//! no undo or revert rewinds past the commit that holds it, and the grant is
+//! a home row no branch movement takes back. The grant lapses on the home's
+//! authority clock, which never steps back, so a clock set back after
+//! expiry never restores the elevation.
+
+use std::time::Duration;
+
+use worth_authz::{Ability, Audience, Authorizer, Decision, Grant, GrantTarget, PurposeId, Rights};
+use worth_id::{BranchId, Domain, EntityId, TableId};
+use worth_value::{decode_column, encode_column, InlineBytes, Timestamp};
+
+use super::receipt::Receipt;
+use super::Home;
+use crate::constraints::{rights_masks, rights_of};
+use crate::effects::{EffectIntent, EffectPayload, EffectRecord, AUDIT_DESTINATION};
+use crate::Error;
+
+/// The longest an emergency elevation may last.
+pub const MAX_BREAK_GLASS_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+/// The longest reason an elevation may record, in bytes.
+pub const MAX_BREAK_GLASS_REASON: usize = 1024;
+/// The table emergency grant ids live in.
+const EMERGENCY_GRANTS: TableId = TableId::new(u32::MAX - 4);
+/// The audit operation an elevation records.
+const ELEVATE: u64 = 1;
+
+/// Why a principal broke glass: non-empty, and at most
+/// [`MAX_BREAK_GLASS_REASON`] bytes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BreakGlassReason(String);
+
+impl BreakGlassReason {
+    pub fn new(reason: impl Into<String>) -> Result<Self, Error> {
+        let reason = reason.into();
+        match (
+            reason.trim().is_empty(),
+            reason.len() > MAX_BREAK_GLASS_REASON,
+        ) {
+            (true, _) => Err(Error::BreakGlass("an elevation must give a reason")),
+            (false, true) => Err(Error::BreakGlass("an elevation's reason is too long")),
+            (false, false) => Ok(Self(reason)),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// One request to elevate `principal` to `rights` on `target` while it
+/// acts on `branch`, for `ttl` (strictly positive, at most
+/// [`MAX_BREAK_GLASS_TTL`]), optionally only while it reads for `purpose`.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BreakGlassRequest {
+    pub principal: EntityId,
+    pub branch: BranchId,
+    pub target: GrantTarget,
+    pub rights: Rights,
+    pub purpose: Option<PurposeId>,
+    pub ttl: Duration,
+    pub reason: BreakGlassReason,
+}
+
+/// An elevation's audit record, as the effect ledger holds it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BreakGlassAudit {
+    pub principal: EntityId,
+    pub grant: EntityId,
+    pub branch: BranchId,
+    pub rights: Rights,
+    pub activated: Timestamp,
+    pub expires: Timestamp,
+    pub reason: String,
+}
+
+/// `(principal, (grant, (branch, ((builtin, custom), (activated, (expires, reason))))))`.
+type AuditWire = (
+    EntityId,
+    (
+        EntityId,
+        (u64, ((u64, u64), (Timestamp, (Timestamp, String)))),
+    ),
+);
+
+impl BreakGlassAudit {
+    /// The elevation `record` audits, or `None` for any other effect.
+    pub fn of(record: &EffectRecord) -> Option<Self> {
+        let intent = record.intent();
+        let EffectPayload::Inline(bytes) = &intent.payload else {
+            return None;
+        };
+        if intent.destination != AUDIT_DESTINATION || intent.operation != ELEVATE {
+            return None;
+        }
+        let wire: AuditWire = decode_column(bytes.as_bytes()).ok()?;
+        let (principal, (grant, (branch, ((builtin, custom), (activated, (expires, reason)))))) =
+            wire;
+        Some(Self {
+            principal,
+            grant,
+            branch: BranchId::new(branch),
+            rights: rights_of(builtin, custom),
+            activated,
+            expires,
+            reason,
+        })
+    }
+
+    fn intent(&self) -> Result<EffectIntent, Error> {
+        let wire: AuditWire = (
+            self.principal,
+            (
+                self.grant,
+                (
+                    self.branch.get(),
+                    (
+                        rights_masks(self.rights),
+                        (self.activated, (self.expires, self.reason.clone())),
+                    ),
+                ),
+            ),
+        );
+        let bytes = encode_column(&wire)?.into_vec();
+        Ok(EffectIntent {
+            destination: AUDIT_DESTINATION,
+            operation: ELEVATE,
+            payload: EffectPayload::Inline(InlineBytes::try_new(bytes)?),
+        })
+    }
+}
+
+/// The emergency grant an elevation installs, and the commit auditing it.
+#[derive(Clone, Debug)]
+pub struct Elevation {
+    pub grant: Grant,
+    pub receipt: Receipt,
+}
+
+fn ttl_micros(ttl: Duration) -> Result<i64, Error> {
+    match (ttl.is_zero(), ttl > MAX_BREAK_GLASS_TTL) {
+        (true, _) => Err(Error::BreakGlass("an elevation must last a positive time")),
+        (false, true) => Err(Error::BreakGlass("an elevation may last at most a day")),
+        (false, false) => {
+            i64::try_from(ttl.as_micros()).map_err(|_| Error::BreakGlass("elevation too long"))
+        }
+    }
+}
+
+impl Home {
+    /// Elevates `request.principal` as `request` asks, refused unless it
+    /// is an active principal holding [`Ability::BreakGlass`] on the
+    /// branch, gives a reason and asks for a bounded, positive time. The
+    /// grant and its audit record land in one commit or not at all; the
+    /// facts deciding it are fenced, so a revocation racing it refuses it.
+    pub fn activate_break_glass(&self, request: &BreakGlassRequest) -> Result<Elevation, Error> {
+        let ttl = ttl_micros(request.ttl)?;
+        let activated = self.now()?;
+        let expires = Timestamp::from_unix_micros(
+            (activated.unix_micros())
+                .checked_add(ttl)
+                .ok_or(Error::BreakGlass("elevation too long"))?,
+        );
+        let (principal, branch) = (request.principal, request.branch);
+        let mut tx = self.begin(branch, Some(principal))?;
+        let policy = tx.schema.policy().clone();
+        let audience = Audience::new(principal, branch, activated);
+        let decided = tx.with_facts(|facts| {
+            Authorizer::new(facts, &policy)
+                .access(audience)
+                .map(|access| access.check_branch(Ability::BreakGlass, branch))
+        })??;
+        if let Decision::Denied(_) = decided {
+            return Err(Error::Authz(worth_authz::Error::MissingRight {
+                principal,
+                ability: Ability::BreakGlass,
+                target: GrantTarget::Branch(branch),
+            }));
+        }
+        let mut key = principal.to_le_bytes().to_vec();
+        key.extend(branch.get().to_le_bytes());
+        key.extend(activated.unix_micros().to_le_bytes());
+        key.extend(request.reason.as_str().as_bytes());
+        let id = EntityId::new(EMERGENCY_GRANTS, Domain::Grant.slot(&key), 0);
+        let mut grant = Grant::allow(id, principal, request.rights, request.target)
+            .starting_at(activated)
+            .expiring_at(expires)
+            .emergency();
+        if let Some(purpose) = request.purpose {
+            grant = grant.for_purpose(purpose);
+        }
+        let audit = BreakGlassAudit {
+            principal,
+            grant: id,
+            branch,
+            rights: request.rights,
+            activated,
+            expires,
+            reason: request.reason.as_str().to_owned(),
+        };
+        tx.grant(&grant)?;
+        tx.audit(audit.intent()?);
+        let receipt = self.commit(tx, None).into_result()?;
+        Ok(Elevation { grant, receipt })
+    }
+}

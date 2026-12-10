@@ -45,7 +45,10 @@ fn only_its_own_capability_discloses_a_capability_field() {
     );
     let withheld = DisclosedField::Withheld;
     let cases: [(&[Ability], Option<Vec<DisclosedField>>); 5] = [
-        (&[Ability::Read], Some(vec![open.clone(), withheld.clone(), withheld.clone()])),
+        (
+            &[Ability::Read],
+            Some(vec![open.clone(), withheld.clone(), withheld.clone()]),
+        ),
         (
             &[Ability::Read, Ability::ReadSensitive, Ability::Reveal],
             Some(vec![open.clone(), sensitive.clone(), withheld.clone()]),
@@ -54,7 +57,10 @@ fn only_its_own_capability_discloses_a_capability_field() {
             &[Ability::Read, Ability::Custom(MEDICAL)],
             Some(vec![open.clone(), withheld.clone(), withheld.clone()]),
         ),
-        (&[Ability::Read, Ability::Custom(SALARY)], Some(vec![open, withheld, salary])),
+        (
+            &[Ability::Read, Ability::Custom(SALARY)],
+            Some(vec![open, withheld, salary]),
+        ),
         (&[Ability::Custom(SALARY), Ability::ReadSensitive], None),
     ];
     for (granted, expected) in cases {
@@ -66,13 +72,28 @@ fn only_its_own_capability_discloses_a_capability_field() {
 fn a_withheld_capability_field_hides_whether_it_is_set() {
     let mut world = FactWorld::new();
     let sensitive = [Ability::Read, Ability::ReadSensitive];
-    world.allow(principal(1), &sensitive, GrantTarget::Scope(ScopeKey::new(1)));
+    world.allow(
+        principal(1),
+        &sensitive,
+        GrantTarget::Scope(ScopeKey::new(1)),
+    );
     let policy = RebacPolicy::new();
     let access = Authorizer::new(&world, &policy)
         .access(Audience::new(principal(1), MAIN, at(0)))
         .expect("access");
-    let disclosure = Disclosure::at_head(access).row(row(1, 1), &shape()).expect("row");
-    assert_eq!(disclosure.optional(2, || Some(5)), DisclosedOptional::<i32>::Withheld);
-    assert_eq!(disclosure.optional(2, || None), DisclosedOptional::<i32>::Withheld);
-    assert_eq!(disclosure.optional(1, || Some(5)), DisclosedOptional::Present(5));
+    let disclosure = Disclosure::at_head(access)
+        .row(row(1, 1), &shape())
+        .expect("row");
+    assert_eq!(
+        disclosure.optional(2, || Some(5)),
+        DisclosedOptional::<i32>::Withheld
+    );
+    assert_eq!(
+        disclosure.optional(2, || None),
+        DisclosedOptional::<i32>::Withheld
+    );
+    assert_eq!(
+        disclosure.optional(1, || Some(5)),
+        DisclosedOptional::Present(5)
+    );
 }

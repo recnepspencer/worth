@@ -10,7 +10,7 @@ use worth_relational::{
 };
 use worth_value::Value;
 
-use super::fixture::{admit, home, on, principal, text, LABEL, NODE, OWNS, SCOPE};
+use super::fixture::{admit, home, lifecycle, on, principal, text, LABEL, NODE, OWNS, SCOPE};
 
 const WRITER: u64 = 50;
 /// A partition the writer holds no grant on.
@@ -19,6 +19,7 @@ const FOREIGN: ScopeKey = ScopeKey::new(2);
 fn grant(home: &Home, slot: u64, grant: impl FnOnce(EntityId) -> Grant) {
     home.act(MAIN, |tx| {
         tx.set_principal(principal(WRITER), true)?;
+        lifecycle(tx, principal(WRITER), MAIN)?;
         tx.grant(&grant(EntityId::new(TableId::new(93), slot, 0)))
     })
     .unwrap();

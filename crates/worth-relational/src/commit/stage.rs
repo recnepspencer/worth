@@ -245,7 +245,7 @@ fn stage_commit(
             writes: Spilled::new(commit.writes.clone()),
             snapshot,
             reconciled: commit.reconciled,
-            relation_epoch: relation_epoch(&changes, id, head.relation_epoch),
+            relation_epoch: relation_epoch(schema, &changes, (id, head.relation_epoch)),
         }))));
     let movement = match commit.advance {
         Advance::UserCommit => Movement::UserCommit { head: id, clock },
@@ -276,8 +276,15 @@ fn stage_commit(
 /// from the branch, else its parent's `epoch`. A placement decides only
 /// its own entity's rows, so placing a new entity or deleting one moves no
 /// epoch (the entity's edges, which can decide other rows, are rows of
-/// their own and move it when they go); moving an existing entity does.
-fn relation_epoch(changes: &[RowChange], id: CommitId, epoch: CommitId) -> CommitId {
+/// their own and move it when they go); moving an existing entity does. A
+/// field a path rule's hop predicate compares decides other rows too, so
+/// any change to an aspect holding one moves it.
+fn relation_epoch(
+    schema: &Schema,
+    changes: &[RowChange],
+    (id, epoch): (CommitId, CommitId),
+) -> CommitId {
+    let compared = schema.policy().deciding_aspects();
     let moves = |change: &RowChange| {
         let decides = ClusterSpec::of(&change.key)
             .is_ok_and(|spec| spec.disclosure == DisclosureInput::DecidesOnBranch);
@@ -286,7 +293,11 @@ fn relation_epoch(changes: &[RowChange], id: CommitId, epoch: CommitId) -> Commi
                 (Some(before), Some(after)) => decides && before.cell() != after,
                 (None, _) | (_, None) => false,
             },
-            false => decides,
+            false => {
+                decides
+                    || (SystemCluster::of(change.key.cluster()).is_none()
+                        && compared.binary_search(&change.key.aspect()).is_ok())
+            }
         }
     };
     match changes.iter().any(moves) {

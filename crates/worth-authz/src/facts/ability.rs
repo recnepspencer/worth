@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-pub use crate::kernel::{AbilityId, Rights};
 use crate::kernel::{rights_none, rights_union, READ_BIT, READ_SENSITIVE_BIT, REVEAL_BIT};
+pub use crate::kernel::{AbilityId, Rights};
 
 impl AbilityId {
     /// Distinct domain abilities one application may define. Each is one bit

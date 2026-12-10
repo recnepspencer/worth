@@ -14,7 +14,9 @@ pub use inbound::{EffectPin, Inbound, ReconcileOutcome};
 pub(crate) use posture::posture_key;
 pub use posture::EffectPosture;
 pub(crate) use record::effect_key;
-pub use record::{EffectIntent, EffectPayload, EffectRecord, EffectState, IdempotencyKey};
+pub use record::{
+    EffectIntent, EffectPayload, EffectRecord, EffectState, IdempotencyKey, AUDIT_DESTINATION,
+};
 pub(crate) use transition::{cancel, claim, inherit, reconcile, reinstate, settle};
 pub use transition::{DriverOutcome, EffectClaim};
 
