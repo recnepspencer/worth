@@ -33,11 +33,8 @@
 //! impl FactReader for Facts {
 //!     fn principal_status(&self, _: EntityId) -> PrincipalStatus { PrincipalStatus::Active }
 //!     fn groups_of(&self, _: EntityId, _: &mut Vec<EntityId>) {} fn related(&self, _: EntityId, _: RelationKind, _: &mut Vec<EntityId>) {}
-//!     fn relating(&self, _: EntityId, _: RelationKind, _: &mut Vec<EntityId>) {}
-//!     fn field(&self, _: EntityId, _: worth_authz::FieldRef) -> Option<Value> { None }
-//!     fn grants_on(&self, on: GrantTarget, out: &mut Vec<Grant>) {
-//!         out.extend(self.0.iter().filter(|grant| grant.target() == on));
-//!     }
+//!     fn relating(&self, _: EntityId, _: RelationKind, _: &mut Vec<EntityId>) {} fn field(&self, _: EntityId, _: worth_authz::FieldRef) -> Option<Value> { None }
+//!     fn grants_on(&self, on: GrantTarget, out: &mut Vec<Grant>) { out.extend(self.0.iter().filter(|grant| grant.target() == on)); }
 //! }
 //! let id = |slot| EntityId::new(TableId::new(1), slot, 0);
 //! let (alice, row) = (id(1), RowRef::new(id(2), ScopeKey::new(7)));

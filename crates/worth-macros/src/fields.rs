@@ -194,8 +194,8 @@ pub(crate) fn emit_row(
             }
             (true, None) => Some(quote!(.sensitive())),
             (false, Some(entry)) => {
-                let ability = crate::abilities::ability(entry.path()?)?;
-                Some(quote!(.capability(#ability)))
+                let slot = crate::ability_expr::domain_slot(entry.path()?)?;
+                Some(quote!(.capability(#slot)))
             }
             (false, None) => None,
         };

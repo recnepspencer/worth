@@ -96,7 +96,8 @@ pub use worth_relational::{
     Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, DurabilityPolicy,
     Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, MergeConflict, MergePosture,
     NameInput, NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy, Receipt,
-    Resolutions, ResolvedName, Side, SplitPosture, Unproduced, WalkDirection, MAIN,
+    Resolutions, ResolvedName, Side, SplitPosture, Unproduced, WalkDirection, AUDIT_DESTINATION,
+    MAIN, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_relational::{
     DriverOutcome, EffectClaim, EffectIntent, EffectPayload, EffectPin, EffectPosture,

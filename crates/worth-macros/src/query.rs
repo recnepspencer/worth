@@ -5,7 +5,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, Error, Path, Result};
 
-use crate::abilities::ability;
+use crate::ability_expr::ability;
 use crate::attr::{Attrs, Entry, Value};
 use crate::fields::{constant, named_fields, persisted, Field};
 

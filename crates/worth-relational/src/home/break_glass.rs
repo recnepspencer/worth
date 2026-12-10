@@ -68,6 +68,7 @@ pub struct BreakGlassRequest {
 }
 
 /// An elevation's audit record, as the effect ledger holds it.
+// v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BreakGlassAudit {
     pub principal: EntityId,
@@ -136,6 +137,7 @@ impl BreakGlassAudit {
 }
 
 /// The emergency grant an elevation installs, and the commit auditing it.
+// v2-guard: plain-data
 #[derive(Clone, Debug)]
 pub struct Elevation {
     pub grant: Grant,

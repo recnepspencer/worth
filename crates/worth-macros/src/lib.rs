@@ -41,6 +41,7 @@
 #![forbid(unsafe_code)]
 
 mod abilities;
+mod ability_expr;
 mod action;
 mod attr;
 mod binary;
