@@ -120,6 +120,11 @@ fn replay_as(world: &World, op: CommitLifecycle) -> ReplayAs {
     }
 }
 
+/// A replay's commit note that writes nothing.
+fn silent(_: &mut Tx) -> Result<(), Error> {
+    Ok(())
+}
+
 /// Drives `op` in `world` as `world.who` where it binds a principal.
 pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
     let (home, item) = (world.home.clone(), world.item);
@@ -141,15 +146,15 @@ pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
         }
         CommitLifecycle::CherryPick => {
             let by = replay_as(world, op);
-            done(home.cherry_pick_as(MAIN, world.feature_commit, by))
+            done(home.cherry_pick_noted(MAIN, world.feature_commit, Some(by), &mut silent))
         }
         CommitLifecycle::RevertCommit => {
             let by = replay_as(world, op);
-            done(home.revert_commit_as(MAIN, world.main_commit, by))
+            done(home.revert_commit_noted(MAIN, world.main_commit, Some(by), &mut silent))
         }
         CommitLifecycle::ReapplyMerge => {
             let by = replay_as(world, op);
-            done(home.reapply_undone_merge_as(MAIN, world.undone_merge, by))
+            done(home.reapply_undone_merge_noted(MAIN, world.undone_merge, Some(by), &mut silent))
         }
         CommitLifecycle::Undo => done(home.undo(MAIN)),
         CommitLifecycle::Redo => done(home.redo(MAIN)),

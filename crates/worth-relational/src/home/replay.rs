@@ -1,8 +1,8 @@
 //! Replaying one change onto a branch: cherry-pick, revert, re-applying an
 //! undone merge and adopting a gesture. Each is a three-way merge of the
 //! change onto the branch head, committed as an ordinary transaction. A
-//! replay bound to a principal (`*_as`) names the branch it reads the
-//! change from: the lifecycle table's source-read requirement is cleared
+//! replay bound to a principal (`by: Some(ReplayAs)` on a `*_noted` entry
+//! point) names the branch it reads the change from: the lifecycle table's source-read requirement is cleared
 //! for the actor first, the commit must be in that branch's history, and
 //! the replayed writes are admitted on the target as the actor's own.
 
@@ -132,99 +132,70 @@ impl Home {
         self.commit_checked(pass, tx, |_| Ok(())).into_result()
     }
 
+    /// [`Home::cherry_pick_noted`], trusted and silent.
     pub fn cherry_pick(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
-        self.cherry_pick_noted(branch, commit, &mut silent)
+        self.cherry_pick_noted(branch, commit, None, &mut silent)
     }
 
-    /// [`Home::cherry_pick`], with `note` written into its commit.
+    /// Applies what `commit` changed relative to its first parent onto
+    /// `branch`'s head, with `note` written into its commit. Bound to a
+    /// principal by `by`, it is refused unless the actor may read
+    /// `by.source`, whose history holds `commit`, and write every row the
+    /// pick writes on `branch` (see [`ReplayAs`]); with `None` it is
+    /// trusted.
     pub fn cherry_pick_noted(
         &self,
         branch: BranchId,
         commit: CommitId,
+        by: Option<ReplayAs>,
         note: CommitNote<'_>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<CherryPickOp>(&self.shared.admission)?;
-        self.replay(&pass, (branch, commit), Replayed::Pick, None, note)
+        self.replay(&pass, (branch, commit), Replayed::Pick, by, note)
     }
 
-    /// [`Home::cherry_pick`] by `by.actor`, of a commit in `by.source`'s
-    /// history: refused unless the actor may read the source and write
-    /// every row the pick writes on `branch` (see [`ReplayAs`]).
-    pub fn cherry_pick_as(
-        &self,
-        branch: BranchId,
-        commit: CommitId,
-        by: ReplayAs,
-    ) -> Result<Receipt, Error> {
-        let pass = admit::<CherryPickOp>(&self.shared.admission)?;
-        self.replay(
-            &pass,
-            (branch, commit),
-            Replayed::Pick,
-            Some(by),
-            &mut silent,
-        )
-    }
-
+    /// [`Home::revert_commit_noted`], trusted and silent.
     pub fn revert_commit(&self, branch: BranchId, commit: CommitId) -> Result<Receipt, Error> {
-        self.revert_commit_noted(branch, commit, &mut silent)
+        self.revert_commit_noted(branch, commit, None, &mut silent)
     }
 
-    /// [`Home::revert_commit`], with `note` written into its commit.
+    /// Undoes what `commit` changed relative to its first parent on
+    /// `branch`'s head, with `note` written into its commit; bound to a
+    /// principal by `by` exactly as [`Home::cherry_pick_noted`] is.
     pub fn revert_commit_noted(
         &self,
         branch: BranchId,
         commit: CommitId,
+        by: Option<ReplayAs>,
         note: CommitNote<'_>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<RevertCommitOp>(&self.shared.admission)?;
-        self.replay(&pass, (branch, commit), Replayed::Revert, None, note)
+        self.replay(&pass, (branch, commit), Replayed::Revert, by, note)
     }
 
-    /// [`Home::revert_commit`] by `by.actor`, of a commit in `by.source`'s
-    /// history: refused unless the actor may read the source and write
-    /// every row the revert writes on `branch` (see [`ReplayAs`]).
-    pub fn revert_commit_as(
-        &self,
-        branch: BranchId,
-        commit: CommitId,
-        by: ReplayAs,
-    ) -> Result<Receipt, Error> {
-        let pass = admit::<RevertCommitOp>(&self.shared.admission)?;
-        self.replay(
-            &pass,
-            (branch, commit),
-            Replayed::Revert,
-            Some(by),
-            &mut silent,
-        )
-    }
-
-    /// Re-applies a merge that was undone or reverted, as a merge of the
-    /// same source again.
+    /// [`Home::reapply_undone_merge_noted`], trusted and silent.
     pub fn reapply_undone_merge(
         &self,
         branch: BranchId,
         merge: CommitId,
     ) -> Result<Receipt, Error> {
-        let pass = admit::<ReapplyMergeOp>(&self.shared.admission)?;
-        let replayed = Replayed::Reapply;
-        self.replay(&pass, (branch, merge), replayed, None, &mut silent)
+        self.reapply_undone_merge_noted(branch, merge, None, &mut silent)
     }
 
-    /// [`Home::reapply_undone_merge`] by `by.actor`, of a merge in
-    /// `by.source`'s history — an undone merge stays on its branch's redo
-    /// tip: refused unless the actor may read the source and write every
-    /// row the merge writes on `branch` (see [`ReplayAs`]).
-    pub fn reapply_undone_merge_as(
+    /// Re-applies a merge that was undone or reverted, as a merge of the
+    /// same source again, with `note` written into its commit; bound to a
+    /// principal by `by` exactly as [`Home::cherry_pick_noted`] is. An
+    /// undone merge stays on its branch's redo tip, so `by.source`'s
+    /// history holds it there.
+    pub fn reapply_undone_merge_noted(
         &self,
         branch: BranchId,
         merge: CommitId,
-        by: ReplayAs,
+        by: Option<ReplayAs>,
+        note: CommitNote<'_>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<ReapplyMergeOp>(&self.shared.admission)?;
-        let replayed = Replayed::Reapply;
-        self.replay(&pass, (branch, merge), replayed, Some(by), &mut silent)
+        self.replay(&pass, (branch, merge), Replayed::Reapply, by, note)
     }
 
     /// Adopts a gesture: its net change becomes one commit on the branch it

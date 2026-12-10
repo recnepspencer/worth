@@ -28,6 +28,7 @@ mod suite {
     mod lifecycle;
     mod live_changes;
     mod lowering_refusals;
+    mod principal_bound_replays;
     mod query_pages;
     mod records_and_home_rows;
     mod secret_reveal;

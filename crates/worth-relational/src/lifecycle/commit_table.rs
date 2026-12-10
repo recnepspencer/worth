@@ -19,13 +19,11 @@ pub enum CommitLifecycle {
     MergeBranch,
     /// `Home::preview_merge`.
     PreviewMerge,
-    /// `Home::cherry_pick`, `Home::cherry_pick_noted` and
-    /// `Home::cherry_pick_as`.
+    /// `Home::cherry_pick` and `Home::cherry_pick_noted`.
     CherryPick,
-    /// `Home::revert_commit`, `Home::revert_commit_noted` and
-    /// `Home::revert_commit_as`.
+    /// `Home::revert_commit` and `Home::revert_commit_noted`.
     RevertCommit,
-    /// `Home::reapply_undone_merge` and `Home::reapply_undone_merge_as`.
+    /// `Home::reapply_undone_merge` and `Home::reapply_undone_merge_noted`.
     ReapplyMerge,
     /// `Home::undo`.
     Undo,
@@ -107,9 +105,9 @@ impl CommitLifecycle {
                 publishes: U::Nothing,
                 conflict: C::None,
             },
-            // A principal-bound replay (`*_as`) must read its source and
-            // is admitted on the target as the actor's own commit; the
-            // unauthenticated entry points bind no actor and are trusted.
+            // A principal-bound replay (`by: Some(ReplayAs)`) must read its
+            // source and is admitted on the target as the actor's own
+            // commit; one bound to no principal is trusted.
             Self::CherryPick | Self::RevertCommit | Self::ReapplyMerge => CommitStageSpec {
                 fence: F::SessionThenPublication,
                 principal: P::ActorIfPresent,

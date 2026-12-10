@@ -193,6 +193,10 @@ cases += [
  ("super re-export cycle", EXEC_KERNEL, '\nmod cartesian;', '\nmod cartesian;\nuse super::ChargedBytes;', KERNEL_CYCLE),
  ("error module path not exempt", 'crates/worth-id/src/names.rs', '\nuse std::fmt;',
   '\nuse std::fmt;\nuse crate::error::Error;', 'crates/worth-id/src: module cycle'),
+ ("error re-exported from another module not exempt",
+  [('crates/worth-id/src/lib.rs', 'pub use error::Error;', 'pub use stamp::Error;'),
+   ('crates/worth-id/src/names.rs', '\nuse std::fmt;', '\nuse std::fmt;\nuse crate::Error;')],
+  None, None, 'crates/worth-id/src: module cycle names -> stamp -> names (names.rs:'),
  ("stale error exemption", 'crates/worth-id/src/error.rs', 'use crate::{HomeId, HomeIncarnation};', '',
   'crates/worth-id/src: `error` is a leaf module; drop the package from ERROR_EDGE_EXEMPT'),
 ]

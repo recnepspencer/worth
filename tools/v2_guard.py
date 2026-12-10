@@ -1046,8 +1046,9 @@ TOP_ITEM = re.compile(
 # modules that refuse with them, so `crate::Error` from such a module back to
 # `error` would close a cycle that is no layering fault: the enum is the
 # crate's one failure vocabulary, not a layer. It is documented and single,
-# not a pattern: it covers the name `Error` alone (not `crate::error::..` or
-# any other name `error` exports), only here, and only where the payloads
+# not a pattern: it covers the name `Error` alone, and only when the root
+# re-exports it from `error` (not `crate::error::..`, any other name `error`
+# exports, or an `Error` re-exported from another module), only here, and only where the payloads
 # cannot honestly move into `error`. A package whose `error` module imports no
 # sibling top-level module is a leaf and needs no entry; a listed one that is
 # a leaf is reported as a stale entry.
@@ -1163,8 +1164,10 @@ def lib_reexports(src: pathlib.Path, tops: set[str], package: str) -> dict[str, 
                         owners.setdefault(exposed, segments[0])
             elif name != "_" and name != segments[0]:
                 owners[name] = segments[0]
-    if package in ERROR_EDGE_EXEMPT:
-        owners.pop("Error", None)
+    # The exemption covers the crate's own `error` enum alone: an `Error` the
+    # root re-exports from any other module is an ordinary edge.
+    if package in ERROR_EDGE_EXEMPT and owners.get("Error") == "error":
+        del owners["Error"]
     return owners
 
 

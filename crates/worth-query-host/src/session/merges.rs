@@ -5,10 +5,10 @@
 //! approving needs `Approve` on the target. A preview names only the
 //! conflicts the principal may see on either side.
 
-use worth_authz::{Ability, BranchOperation};
+use worth_authz::{Ability, BranchOperation, GrantTarget};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
-use worth_relational::{MergeConflict, MergeOptions, Receipt, Resolutions};
+use worth_relational::{MergeConflict, MergeOptions, Receipt, ReplayAs, Resolutions};
 
 use super::branches::SessionBranches;
 use crate::diagnostics::TransactionKind;
@@ -144,22 +144,33 @@ impl<P> SessionBranches<'_, P> {
         self.replay(TransactionKind::Revert, commit)
     }
 
+    /// Replays `commit` onto the session's branch bound to the principal,
+    /// from the session's branch itself for a revert and from the branch
+    /// [`Self::source_of`] finds for a pick. The replay's own transaction
+    /// decides read on that source, the commit's place in its history, the
+    /// branch's direct-write protection and the write of every row it
+    /// lands, all at the commit fence.
     fn replay(&self, kind: TransactionKind, commit: CommitId) -> Result<Receipt, Error> {
         let target = self.session.branch()?;
         self.require(target, Ability::Write)?;
-        let core = self.core();
-        core.permits(target, BranchOperation::DirectWrite)?;
         let reverting = kind == TransactionKind::Revert;
-        match reverting {
-            true => self.holder(target, commit)?,
+        let source = match reverting {
+            true => target,
             false => self.source_of(target, commit)?,
         };
-        let actor = (kind, self.session.principal());
+        let (core, principal) = (self.core(), self.session.principal());
+        let by = Some(ReplayAs {
+            actor: principal,
+            source,
+        });
+        let actor = (kind, principal);
         let mut note = |tx: &mut worth_relational::Tx| noted(core, tx, actor);
-        let receipt = match reverting {
-            true => core.rel.revert_commit_noted(target, commit, &mut note)?,
-            false => core.rel.cherry_pick_noted(target, commit, &mut note)?,
+        let replayed = match reverting {
+            true => core.rel.revert_commit_noted(target, commit, by, &mut note),
+            false => core.rel.cherry_pick_noted(target, commit, by, &mut note),
         };
+        let receipt =
+            replayed.map_err(|refused| unknown_or(refused, commit, (principal, source)))?;
         journal::announce(core, actor, target, &receipt)?;
         Ok(receipt)
     }
@@ -182,7 +193,9 @@ impl<P> SessionBranches<'_, P> {
 
     /// The branch a cherry-pick of `commit` onto `target` takes it from:
     /// `target` itself when its history holds it, else a branch the
-    /// principal may read that holds it and may be merged from.
+    /// principal may read that holds it and may be merged from. Read here
+    /// only chooses the branch to name; the pick's own transaction decides
+    /// it again.
     fn source_of(&self, target: BranchId, commit: CommitId) -> Result<BranchId, Error> {
         if let Ok(own) = self.holder(target, commit) {
             return Ok(own);
@@ -198,6 +211,29 @@ impl<P> SessionBranches<'_, P> {
             }
         }
         Err(forbidden.unwrap_or(Error::UnknownCommit(commit)))
+    }
+}
+
+/// A replay's refusal as the caller learns it: a commit outside the
+/// source's history and a source the principal may not read are both
+/// [`Error::UnknownCommit`], so an unreadable commit and an absent one
+/// refuse alike.
+fn unknown_or(
+    refused: worth_relational::Error,
+    commit: CommitId,
+    (principal, source): (EntityId, BranchId),
+) -> Error {
+    use worth_relational::Error as Rel;
+    let unreadable = |refused: &Rel| {
+        matches!(refused, Rel::Authz(worth_authz::Error::MissingRight {
+            principal: who,
+            ability: Ability::Read,
+            target: GrantTarget::Branch(branch),
+        }) if *who == principal && *branch == source)
+    };
+    match matches!(refused, Rel::UnknownCommit(_)) || unreadable(&refused) {
+        true => Error::UnknownCommit(commit),
+        false => refused.into(),
     }
 }
 
