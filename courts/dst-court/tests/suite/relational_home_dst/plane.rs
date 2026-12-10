@@ -1,13 +1,12 @@
 //! The home-wide planes no branch movement may rewind: the guest's grants
-//! and revocations, memoized reads (never stale, never over-privileged)
-//! and keyed runs (executed once, then replayed or refused).
+//! and revocations, disclosed reads (never stale, never over-privileged,
+//! under a fingerprint that holds while the audience's rights do) and
+//! keyed runs (executed once, then replayed or refused).
 
 use dst_court::Trace;
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, EntityId};
-use worth_relational::{
-    KeyedOutcome, KeyedRun, MemoRequest, MemoTag, ReadView, Receipt, Reproducibility,
-};
+use worth_relational::{KeyedOutcome, KeyedRun, ReadView, Receipt};
 use worth_value::{Clock, Value};
 
 use super::checks::rights;
@@ -135,9 +134,11 @@ fn produce(view: &ReadView, recipe: u64) -> Result<Vec<Value>, worth_relational:
     Ok(vec![Value::Int(total)])
 }
 
-/// A memoized read must equal what its recipe computes from the model for
-/// that audience now, and an immediate repeat must reuse it.
-pub(super) fn memo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash> {
+/// A recipe read through a view must equal what it computes from the model
+/// for that audience now, and a fresh view of the same audience must
+/// disclose under the same fingerprint, so an output keyed by it is reused
+/// only while what its audience may see stands.
+pub(super) fn disclosed(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash> {
     let branch = sim.branch();
     let principal = if sim.rng.chance(1, 2) { ADMIN } else { GUEST };
     let recipe = sim.rng.range(1, 2);
@@ -159,30 +160,20 @@ pub(super) fn memo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
     }
     trace.op(
         step,
-        format_args!("memoized recipe {recipe} on {branch:?} as {principal:?}: expect {expected}"),
+        format_args!("disclosed recipe {recipe} on {branch:?} as {principal:?}: expect {expected}"),
     );
     let view = must(sim.home().view(branch, principal, None), "view")?;
-    let request = MemoRequest::new(recipe, [recipe as u8; 32], Reproducibility::Exact);
-    let (value, tag) = must(
-        sim.home()
-            .memoized(&view, request, |view| produce(view, recipe)),
-        "memoized",
-    )?;
+    let value = must(produce(&view, recipe), "disclosed")?;
     assert_eq!(
         value,
         int(expected),
-        "memoized recipe {recipe} ({tag:?}) is stale or over-privileged"
+        "disclosed recipe {recipe} is stale or over-privileged"
     );
-    let (again, tag) = must(
-        sim.home().memoized(&view, request, |_| {
-            panic!("an unchanged view re-ran its recipe")
-        }),
-        "memoized",
-    )?;
+    let again = must(sim.home().view(branch, principal, None), "view")?;
     assert_eq!(
-        (again, tag),
-        (int(expected), MemoTag::Reused),
-        "an unchanged view reuses its entry"
+        must(view.disclosure_fingerprint(), "fingerprint")?,
+        must(again.disclosure_fingerprint(), "fingerprint")?,
+        "an unchanged audience discloses under one fingerprint"
     );
     Ok(branch)
 }

@@ -17,7 +17,7 @@ use worth_query_decl::{
     decode_atomic, encode_atomic, Declares, Evaluation, ProducerDecl, Reproducibility,
     WorthProducer,
 };
-use worth_relational::{MemoTag, ReadView};
+use worth_relational::ReadView;
 use worth_value::Value;
 
 pub use footprint::{Confined, Reading};
@@ -25,7 +25,7 @@ pub use footprint::{Confined, Reading};
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
-use crate::memo::Versions;
+use crate::memo::{MemoTag, Versions};
 use crate::Error;
 
 /// How many written rows a footprint advance diffs before restarting.

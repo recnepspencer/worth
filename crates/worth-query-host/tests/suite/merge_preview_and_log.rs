@@ -4,7 +4,8 @@
 //! who may not read the branch.
 
 use worth_query_host::{
-    Ability, ChangeKind, Grant, GrantTarget, Home, ReadAccess, Resolutions, Rights, Session, MAIN,
+    Ability, BranchProtection, ChangeKind, Grant, GrantTarget, Home, ReadAccess, Resolutions,
+    Rights, Session, MAIN,
 };
 
 use super::fixture::{editor_home, grant, part, principal, Cad, Part, SCOPE};
@@ -73,7 +74,7 @@ fn a_merge_preview_names_the_rows_it_would_land_without_landing_them() {
     assert_eq!(
         main.branches().list("").unwrap().len(),
         branches,
-        "its scratch fork is gone"
+        "the preview made no branch"
     );
     // A principal who may merge but is denied the rows previews no row.
     let governance = home.governance();
@@ -109,6 +110,31 @@ fn a_merge_preview_names_the_rows_it_would_land_without_landing_them() {
         Some(&[][..]),
         "hidden rows neither appear nor count"
     );
+}
+
+#[test]
+fn a_three_way_preview_of_a_target_that_forbids_branching_writes_nothing() {
+    let (home, main, on_feature) = feature();
+    let feature = on_feature.branch().unwrap();
+    let protection = BranchProtection::open().forbid_branch_from();
+    home.governance().protect(MAIN, protection).unwrap();
+    let insert = |name: &str| {
+        let batch = main.batch().unwrap();
+        batch.run(|w| w.insert(part(name, 3, 3))).unwrap().1.lsn()
+    };
+    let lsn = insert("main only");
+    let media = home.media_counters();
+    let review = main
+        .branches()
+        .preview_merge(feature, &Resolutions::default())
+        .unwrap();
+    assert!(!review.fast_forward() && !review.up_to_date());
+    let landed = review.landed_of::<Part>().unwrap();
+    assert_eq!(landed.len(), 2, "the update and the insert: {landed:?}");
+    assert!(landed.iter().any(|row| row.kind == ChangeKind::Inserted));
+    let spent = home.media_counters().since(&media);
+    assert_eq!((spent.writes, spent.syncs()), (0, 0), "{spent:?}");
+    assert_eq!(insert("after"), lsn + 1, "the preview took no LSN");
 }
 
 #[test]

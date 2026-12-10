@@ -9,12 +9,12 @@
 use worth_id::{BranchId, EntityId, Stamp};
 use worth_query_decl::ActionDecl;
 use worth_relational::{EffectRecord, KeyedOutcome, KeyedRun, Receipt, Tx};
-use worth_value::{Timestamp, Value};
+use worth_value::Timestamp;
 
 use super::Write;
 use crate::diagnostics::TransactionKind;
 use crate::error::IdempotencyUnknownReason;
-use crate::home::{corrupt, put_in, Core, HostRecord};
+use crate::home::Core;
 use crate::journal;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
@@ -77,12 +77,12 @@ pub enum KeyedRunOutcome<R> {
     Executed(R, Receipt),
     /// An earlier run of the same principal and request committed; its
     /// receipt row carries `stamp`. `effects` are the effects that run
-    /// sent, each in its live ledger state; `None` when the host cannot
-    /// tell which they were.
+    /// sent, each in its live ledger state, as the receipt itself records
+    /// them.
     Replayed {
         stamp: Stamp,
         issued: Timestamp,
-        effects: Option<Vec<EffectRecord>>,
+        effects: Vec<EffectRecord>,
     },
     /// A run of the same key is executing now in this home.
     InFlight,
@@ -118,50 +118,30 @@ pub(crate) fn run_with_key<P, R>(
     let run = KeyedRun::new(branch, principal, key.raw, request, key.issued());
     let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
         let at = (branch, principal, tx.base_head());
-        let mut sent = 0;
         let (answer, summary) = super::write_in(core, tx, at, |w: &mut Write<'_, P>| {
             w.admit_effects(action);
             let answer = write(w)?;
             if let Some(decl) = action {
                 super::confine(decl, w)?;
             }
-            sent = w.log.effects;
             Ok(answer)
         })?;
-        if sent > 0 {
-            put_in(
-                tx,
-                &KeyedEffects {
-                    branch,
-                    key: key.raw,
-                    sent,
-                    ids: Vec::new(),
-                },
-            )?;
-        }
         journal::note(core, tx, actor, summary.as_deref())?;
         Ok::<_, Error>(answer)
     })?;
     Ok(match outcome {
         KeyedOutcome::Executed(answer, receipt) => {
-            if !receipt.effects().is_empty() {
-                let ids = receipt.effects().to_vec();
-                let sent = u64::try_from(ids.len()).unwrap_or(u64::MAX);
-                let index = KeyedEffects {
-                    branch,
-                    key: key.raw,
-                    sent,
-                    ids,
-                };
-                core.records().edit(|records| records.put(&index))?;
-            }
             journal::announce(core, actor, branch, &receipt)?;
             KeyedRunOutcome::Executed(answer, receipt)
         }
-        KeyedOutcome::Replayed { stamp, issued } => KeyedRunOutcome::Replayed {
+        KeyedOutcome::Replayed {
             stamp,
             issued,
-            effects: replayed_effects(core, branch, key.raw)?,
+            effects,
+        } => KeyedRunOutcome::Replayed {
+            stamp,
+            issued,
+            effects: replayed_effects(core, &effects)?,
         },
         KeyedOutcome::InFlight => KeyedRunOutcome::InFlight,
         KeyedOutcome::Conflict => KeyedRunOutcome::Conflict,
@@ -174,71 +154,10 @@ pub(crate) fn run_with_key<P, R>(
     })
 }
 
-/// The effects the run under `key` sent, each as the ledger holds it now;
-/// `None` when the run sent some but their ids were never indexed.
-fn replayed_effects(
-    core: &Core,
-    branch: BranchId,
-    key: [u8; 32],
-) -> Result<Option<Vec<EffectRecord>>, Error> {
-    let Some(index) = core
-        .records()
-        .get::<KeyedEffects>(&index_key(branch, key))?
-    else {
-        return Ok(Some(Vec::new()));
-    };
-    if u64::try_from(index.ids.len()).ok() != Some(index.sent) {
-        return Ok(None);
-    }
-    let live = index.ids.iter().map(|id| core.rel.effect(*id));
-    Ok(Some(live.collect::<Result<_, _>>()?))
-}
-
-/// The effects one keyed run sent: how many, written in the run's own
-/// commit, and their ledger ids, indexed once it committed.
-struct KeyedEffects {
-    branch: BranchId,
-    key: [u8; 32],
-    sent: u64,
-    ids: Vec<u64>,
-}
-
-fn index_key(branch: BranchId, key: [u8; 32]) -> Vec<u8> {
-    [&branch.get().to_le_bytes()[..], &key].concat()
-}
-
-impl HostRecord for KeyedEffects {
-    const SPACE: &'static str = "worth.host.keyed-effects";
-    const INDEXED: bool = false;
-
-    fn key(&self) -> Vec<u8> {
-        index_key(self.branch, self.key)
-    }
-
-    fn fields(&self) -> Vec<Value> {
-        let ids = self.ids.iter().map(|id| Value::UInt(*id));
-        std::iter::once(Value::UInt(self.sent)).chain(ids).collect()
-    }
-
-    fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
-        let refuse = || corrupt("keyed effects record");
-        let (branch, raw) = key.split_at_checked(8).ok_or_else(refuse)?;
-        let [Value::UInt(sent), ids @ ..] = fields else {
-            return Err(refuse());
-        };
-        let ids = (ids.iter())
-            .map(|id| {
-                let Value::UInt(id) = id else {
-                    return Err(refuse());
-                };
-                Ok(*id)
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Self {
-            branch: BranchId::new(u64::from_le_bytes(branch.try_into().map_err(|_| refuse())?)),
-            key: raw.try_into().map_err(|_| refuse())?,
-            sent: *sent,
-            ids,
-        })
-    }
+/// The effects a replayed run sent, each as the ledger holds it now.
+fn replayed_effects(core: &Core, ids: &[u64]) -> Result<Vec<EffectRecord>, Error> {
+    Ok(ids
+        .iter()
+        .map(|id| core.rel.effect(*id))
+        .collect::<Result<_, _>>()?)
 }

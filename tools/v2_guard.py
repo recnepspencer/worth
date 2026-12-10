@@ -120,7 +120,6 @@ BAD_TEST_NAME = re.compile(
 MIRROR = "proof" + "-mirror:"
 EXPORTER, EXPORT_CONSUMER = "worth-relational", "worth-query-host"
 _H2B = "H2-B: effect drivers, arenas, pages, history-dependent producers and inbound live changes are not yet driven by the host"
-_HOST_MEMO = "the host keys its tier-two memo by footprint and disclosure posture itself, so the spine's own memo request stays for spine callers"
 _LIFECYCLE = "lifecycle registry: the tables the lifecycle-gates court certifies exhaustively"
 _SIGNATURE = "named by a public signature the host calls; the host uses the value without naming the type"
 _H2B2 = "wired by H2-B2"
@@ -128,7 +127,6 @@ DEAD_EXPORT_ALLOW: dict[str, str] = {
     **dict.fromkeys((
         "Arena", "DerivedReport", "DriveReport", "EffectDriver", "ExtractInput", "Incoming",
         "InvariantDecl", "LiveChange", "Outgoing", "PageCodec", "PagedTreeStore", "Producer"), _H2B),
-    "MemoRequest": _HOST_MEMO,
     **dict.fromkeys((
         "BranchPrecondition", "CommitLifecycle", "CommitStage", "CommitStageSpec", "ConflictSurface",
         "EditConflict", "EntityLifecycle", "EntityStageSpec", "HomeLifecycle",
@@ -136,9 +134,9 @@ DEAD_EXPORT_ALLOW: dict[str, str] = {
         "Publication", "Restoration", "SourceRead", "Writability"), _LIFECYCLE),
     **dict.fromkeys((
         "AspectMerge", "BranchRef", "CommitFacts", "CommitNote", "ExpectedHeadToken", "GroupName",
-        "GroupPart", "Lineage", "LineageOp", "MergePreview", "Movement", "NameHolder", "NameKind",
-        "OfGroup", "OfRelation", "PersistentName", "RelationEdge", "RelationName",
-        "RowDiff", "no_note"), _SIGNATURE),
+        "GroupPart", "Lineage", "LineageOp", "MergeLanding", "MergePreview", "Movement",
+        "NameHolder", "NameKind", "OfGroup", "OfRelation", "PersistentName", "RelationEdge",
+        "RelationName", "no_note"), _SIGNATURE),
     **dict.fromkeys((
         "InvariantSetDigest", "ReconciliationStatus", "ReconciliationWatch", "RolloutPosture"), _H2B2),
 }

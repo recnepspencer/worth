@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    reveal_intent, Ability, CommitId, Disclosure, Error, ExecutionBudget, Fence, FrontDoorOp,
-    Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, PrincipalPolicy, ReadAccess, Resolutions,
-    Rights, RunKey, Session, WatchDelivery, WatchPolicy, MAIN,
+    reveal_intent, Ability, BranchId, CommitId, Disclosure, Error, ExecutionBudget, Fence,
+    FrontDoorOp, Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, PrincipalPolicy, ReadAccess,
+    Resolutions, Rights, RunKey, Session, WatchDelivery, WatchPolicy, MAIN,
 };
 
 use super::fixture::{
@@ -19,20 +19,22 @@ use super::fixture::{
     EDITOR, SCOPE,
 };
 
-/// A home with one part and one vault, written by an editor. A twin world
-/// deletes both again, so a reader who may not see them must not tell the
-/// two worlds apart.
+/// A home with one part and one vault, written by an editor, and a
+/// feature branch that inserted another part since. A twin world deletes
+/// both on `MAIN` again, so a reader who may not see them must not tell
+/// the two worlds apart, even previewing the feature's merge.
 struct World {
     home: Home<Cad>,
     editor: Session<Cad>,
     part: EntityRef<Part>,
     vault: EntityRef<Vault>,
     commit: CommitId,
+    feature: BranchId,
 }
 
 fn world(deleted: bool) -> World {
     let home = guarded_home();
-    let abilities = [EDITOR, &[Ability::Reveal]].concat();
+    let abilities = [EDITOR, &[Ability::Reveal, Ability::Merge]].concat();
     let editor = home
         .session(principal(&home, "editor", &abilities))
         .unwrap();
@@ -47,6 +49,12 @@ fn world(deleted: bool) -> World {
         })
         .unwrap();
     let commit = editor.pin().unwrap().commit();
+    let feature = editor.branches().create("feature").unwrap();
+    editor.branches().switch(feature).unwrap();
+    (editor.batch().unwrap())
+        .run(|w| w.insert(super::fixture::part("nut", 2, 2)))
+        .unwrap();
+    editor.branches().switch(MAIN).unwrap();
     if deleted {
         (editor.batch().unwrap())
             .run(|w| {
@@ -61,6 +69,7 @@ fn world(deleted: bool) -> World {
         part,
         vault,
         commit,
+        feature,
     }
 }
 
@@ -115,6 +124,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         part,
         vault,
         commit,
+        feature,
         ..
     } = world;
     let (part, vault) = (*part, *vault);
@@ -185,7 +195,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         FrontDoorOp::PreviewMerge => {
             let review = session
                 .branches()
-                .preview_merge(MAIN, &Resolutions::default());
+                .preview_merge(*feature, &Resolutions::default());
             match review {
                 Ok(review) => {
                     Outcome::Rows(review.landed().map_or(u64::MAX, |rows| rows.len() as u64))
@@ -243,18 +253,18 @@ fn every_publishing_operation_refuses_a_principal_its_authority_does_not_admit()
 fn every_view_filtered_operation_answers_a_hidden_row_as_an_absent_one() {
     let (present, absent) = (world(false), world(true));
     // A stranger holds nothing; a branch reader may read `MAIN` (its
-    // commits and history) but is denied the scope its rows live in.
+    // commits and history) and preview merging the feature into it, but
+    // is denied the scope its rows live in.
     let readers = |world: &World| {
         let governance = world.home.governance();
         let stranger = governance.register_principal(b"stranger").unwrap();
         let branch_reader = governance.register_principal(b"branch reader").unwrap();
         let on_main = ("branch reader@main", branch_reader);
-        grant(
-            &world.home,
-            on_main,
-            &[Ability::Read],
-            GrantTarget::Branch(MAIN),
-        );
+        let merges = [Ability::Read, Ability::Merge];
+        grant(&world.home, on_main, &merges, GrantTarget::Branch(MAIN));
+        let on_feature = ("branch reader@feature", branch_reader);
+        let feature = GrantTarget::Branch(world.feature);
+        grant(&world.home, on_feature, &[Ability::Read], feature);
         let rows = governance.grant_id(b"branch reader denied rows");
         let read = Rights::of(&[Ability::Read]);
         let denied = Grant::deny(rows, branch_reader, read, GrantTarget::Scope(SCOPE));
@@ -274,5 +284,18 @@ fn every_view_filtered_operation_answers_a_hidden_row_as_an_absent_one() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn the_security_court_previews_the_feature_merge_through_the_real_diff() {
+    for deleted in [false, true] {
+        let world = world(deleted);
+        let answer = drive(FrontDoorOp::PreviewMerge, &world, &world.editor);
+        assert_eq!(
+            answer,
+            Outcome::Rows(1),
+            "deleted: {deleted}: the nut lands"
+        );
     }
 }

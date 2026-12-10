@@ -1,8 +1,9 @@
 //! Honest idempotency: a windowed key retired behind the retention
 //! watermark is answered as unknown and never runs twice, a fresh one
 //! runs, an unbounded one survives every retirement, a replay reports the
-//! live state of the effects its first run sent, and reconciling an
-//! ambiguous provider answer keeps the effect uncertain.
+//! live state of the effects its first run sent — and a key reused after
+//! retirement never the retired run's — and reconciling an ambiguous
+//! provider answer keeps the effect uncertain.
 
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use worth_query_host::{
     ReconcileOutcome, RunKey, Session, Timestamp,
 };
 
-use super::effects_and_schedules::{intent, ops, ticket, tickets, Notify, Ops, Ticket};
+use super::effects_and_schedules::{enroll, intent, ops, ticket, tickets, Notify, Ops, Ticket};
 use super::fixture::{clock, text};
 
 fn file(session: &Session<Ops>, key: RunKey) -> Result<KeyedRunOutcome<()>, Error> {
@@ -120,11 +121,7 @@ fn replayed_states(
     let outcome = session
         .run_action_with_key::<Notify, _>((key, [9; 32]), subject, |w| w.send_effect(intent(7)))
         .unwrap();
-    let KeyedRunOutcome::Replayed {
-        effects: Some(effects),
-        ..
-    } = outcome
-    else {
+    let KeyedRunOutcome::Replayed { effects, .. } = outcome else {
         panic!("a replay names the effects its first run sent: {outcome:?}")
     };
     effects.iter().map(|effect| effect.state()).collect()
@@ -169,6 +166,42 @@ fn a_replay_reports_the_live_state_of_the_effects_its_first_run_sent() {
         0,
         "an uncertain effect is not resent"
     );
+}
+
+#[test]
+fn a_key_reused_after_retirement_never_resurrects_the_retired_runs_effects() {
+    let clock = clock();
+    let (home, first, _) = ops(&clock);
+    let subject = ticket(&first).id();
+    let notify = |session: &Session<Ops>, key: RunKey, effects: u64| {
+        session.run_action_with_key::<Notify, _>((key, [3; 32]), subject, |w| {
+            (0..effects).try_for_each(|operation| w.send_effect(intent(operation)))
+        })
+    };
+    let raw = [5; 32];
+    let early = RunKey::windowed(home.clock().unwrap(), raw);
+    let sent = notify(&first, early, 1).unwrap();
+    assert!(matches!(sent, KeyedRunOutcome::Executed(..)), "{sent:?}");
+    let replayed = notify(&first, early, 1).unwrap();
+    let KeyedRunOutcome::Replayed { effects, .. } = replayed else {
+        panic!("the first principal's retry replays: {replayed:?}")
+    };
+    assert_eq!(effects.len(), 1, "the receipt names the run's effect");
+    clock.advance(Duration::from_secs(60)).unwrap();
+    let retire = home.storage().retire_keyed_runs(Duration::from_secs(30));
+    assert_eq!(retire.unwrap(), 1);
+
+    // Another principal reuses the raw key, issued after the watermark,
+    // and sends nothing: its replay names nothing.
+    let second = home.session(enroll(&home, "second")).unwrap();
+    let late = RunKey::windowed(home.clock().unwrap(), raw);
+    let quiet = notify(&second, late, 0).unwrap();
+    assert!(matches!(quiet, KeyedRunOutcome::Executed(..)), "{quiet:?}");
+    let replayed = notify(&second, late, 0).unwrap();
+    let KeyedRunOutcome::Replayed { effects, .. } = replayed else {
+        panic!("the second principal's retry replays: {replayed:?}")
+    };
+    assert!(effects.is_empty(), "a retired run's effect: {effects:?}");
 }
 
 #[test]

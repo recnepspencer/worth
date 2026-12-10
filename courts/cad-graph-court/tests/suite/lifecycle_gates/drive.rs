@@ -9,9 +9,8 @@ use worth_id::{BranchId, EntityId, HomeId, TableId};
 use worth_relational::{
     no_note, CommitKind, CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectDriver,
     EffectIntent, EffectPosture, Error, ForkGrantCeiling, ForkPlan, ForkProtection, Home,
-    HomeConfig, HomeLifecycle, HomeOperation, IdempotencyKey, KeyedOutcome, KeyedRun, MemoRequest,
-    MergeOptions, ReadView, ReconcileOutcome, ReplayAs, Reproducibility, Resolutions, Sharing, Tx,
-    MAIN,
+    HomeConfig, HomeLifecycle, HomeOperation, IdempotencyKey, KeyedOutcome, KeyedRun, MergeOptions,
+    ReconcileOutcome, ReplayAs, Resolutions, Sharing, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Timestamp, Value};
@@ -165,26 +164,6 @@ pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
     }
 }
 
-fn memoize(home: &Home, view: &ReadView) -> Result<(), Error> {
-    let request = MemoRequest::new(1, [3; 32], Reproducibility::Exact);
-    home.memoized(view, request, |_| Ok(vec![Value::Int(1)]))
-        .map(drop)
-}
-
-/// A read view of `world` to memoize over: the one its closing state
-/// holds, a fresh one while open, none once sealed.
-fn pinned(world: &World) -> Option<Result<(), Error>> {
-    let home = &world.home;
-    match (world.view.as_ref(), world.state) {
-        (Some(view), _) => Some(memoize(home, view)),
-        (None, HomeLifecycle::Open) => Some(
-            home.view(MAIN, READER, None)
-                .and_then(|view| memoize(home, &view)),
-        ),
-        (None, HomeLifecycle::Closing | HomeLifecycle::Sealed | HomeLifecycle::Closed) => None,
-    }
-}
-
 fn complete(home: &Home, effect: u64) -> Result<(), Error> {
     let pin = home.effect_pin(effect)?;
     home.complete_effect(pin, ReconcileOutcome::Confirmed)
@@ -242,7 +221,6 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
         }
         HomeOperation::MemoPut => done(home.memo_put(tag, VALUE, Some(vec![Value::Int(1)]))),
         HomeOperation::WriteRecords => done(record(&home, tag)),
-        HomeOperation::Memoize => pinned(world),
         HomeOperation::ClaimEffect => done(home.claim_effect(world.pending)),
         HomeOperation::SettleEffect => {
             done(home.settle_effect(world.claim, DriverOutcome::Completed))

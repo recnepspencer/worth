@@ -12,8 +12,7 @@ use worth_query_decl::WorthEntity;
 use worth_relational::{MergeConflict, MergeOptions, Receipt, ReplayAs, Resolutions};
 
 use super::branches::SessionBranches;
-use super::changes::RowChange;
-use super::landed::landed_rows;
+use super::changes::{RowChange, RowChanges};
 use crate::diagnostics::TransactionKind;
 use crate::home::Core;
 use crate::journal;
@@ -271,14 +270,18 @@ fn noted(
         .map_err(|_| worth_relational::Error::Schema("the commit journal refused"))
 }
 
-/// The disclosed review of merging `source` into `target`.
+/// The disclosed review of merging `source` into `target`: worked out in
+/// memory over one root, landing nothing and forking nothing.
 fn review(
     core: &Core,
     principal: EntityId,
     (target, source): (BranchId, BranchId),
     resolutions: &Resolutions,
 ) -> Result<MergeReview, Error> {
-    let preview = core.rel.preview_merge(target, source, resolutions)?;
+    let landing = core
+        .rel
+        .preview_landing(target, source, resolutions, principal)?;
+    let preview = landing.preview;
     let (into, from) = (
         core.rel.view(target, principal, None)?,
         core.rel.view(source, principal, None)?,
@@ -292,10 +295,13 @@ fn review(
             false => withheld += 1,
         }
     }
-    let landed = match preview.up_to_date {
-        true => Some(Vec::new()),
-        false => landed_rows(core, principal, (target, source), resolutions)?,
-    };
+    let landed = landing.landed.map(|diffs| {
+        let mut rows = RowChanges::default();
+        for diff in &diffs {
+            rows.note(core, diff);
+        }
+        rows.into_changes()
+    });
     Ok(MergeReview {
         digest: preview.digest,
         conflicts,

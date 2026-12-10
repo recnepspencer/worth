@@ -13,9 +13,10 @@ use worth_query_decl::WorthAction;
 use worth_relational::{Fired, Occurrence, Tx};
 use worth_signal::Tick;
 
+use crate::home::corrupt;
 use crate::home::{Core, Home};
 use crate::lifecycle::FrontDoorOp;
-use crate::write::{action_id, confine, definer, write_in, Write};
+use crate::write::{action_id, confine, write_in, Write};
 use crate::Error;
 
 /// A schedule handler, its program erased.
@@ -38,7 +39,11 @@ impl ScheduleRegistry {
         let decl = A::ACTION;
         let run: Handler = Arc::new(move |core, tx, occurrence| {
             let branch = tx.branch();
-            let definer = definer(tx, occurrence.schedule())?;
+            // The spine binds the principal that defined this schedule on
+            // this branch before the handler runs.
+            let definer = tx
+                .actor()
+                .ok_or_else(|| corrupt("schedule without a definer"))?;
             let parent = tx.base_head();
             let at = (branch, definer, parent);
             write_in::<P, ()>(core, tx, at, |w| {
@@ -67,8 +72,10 @@ impl ScheduleRegistry {
 
 impl<P> Home<P> {
     /// Fires every occurrence of `branch`'s schedules due by the home's
-    /// clock now, each as its own commit; a firing the defining principal
-    /// may no longer write is refused terminally and recorded as such.
+    /// clock now, each as its own commit; a firing whose defining
+    /// principal may no longer see a row its handler reads, or write what
+    /// it writes, is refused terminally and recorded as such, and the
+    /// branch's other schedules still fire.
     pub fn tick_schedules(&self, branch: BranchId) -> Result<Vec<Fired>, Error> {
         self.core.admit(FrontDoorOp::Schedules)?;
         let _ticking = self.core.ticking.lock()?;

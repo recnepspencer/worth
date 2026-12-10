@@ -5,12 +5,10 @@
 
 use worth_id::{derive, Domain, EntityId, TableId};
 use worth_query_decl::{ActionDecl, Declares, EffectPosture, WorthAction};
-use worth_relational::{EffectIntent, ScheduleSpec, Tx};
+use worth_relational::{EffectIntent, ScheduleSpec};
 use worth_signal::Temporal;
-use worth_value::Value;
 
 use super::Write;
-use crate::home::{corrupt, put_in, HostRecord};
 use crate::schema::{digest_u64, name_id};
 use crate::Error;
 
@@ -30,7 +28,7 @@ impl<P> Write<'_, P> {
 
     /// Defines schedule `name` on this branch, firing action `A`'s
     /// registered handler when `temporal` says, as the principal writing
-    /// this batch. Redefining a name replaces its schedule.
+    /// this batch, whom the spine binds to the definition on its branch. Redefining a name replaces its schedule.
     pub fn schedule<A: WorthAction>(
         &mut self,
         name: &[u8],
@@ -42,8 +40,6 @@ impl<P> Write<'_, P> {
         let schedule = schedule_id(name);
         let spec = ScheduleSpec::new(schedule, temporal, action_id(&A::ACTION));
         self.tx.define_schedule(spec)?;
-        let definer = self.view.audience().principal();
-        put_in(self.tx, &ScheduleOwner { schedule, definer })?;
         Ok(schedule)
     }
 
@@ -61,8 +57,8 @@ impl<P> Write<'_, P> {
 
 /// The schedule `name` names.
 pub(crate) fn schedule_id(name: &[u8]) -> EntityId {
-    let digest = derive(Domain::Action, &[b"worth.host.schedule", name]);
-    let table = TableId::new(name_id("table", "worth.host.schedule"));
+    let digest = derive(Domain::Action, &[b"worth.host.schedule.name", name]);
+    let table = TableId::new(name_id("table", "worth.host.schedule.name"));
     EntityId::new(table, digest_u64(&digest) >> 1, 0)
 }
 
@@ -72,43 +68,4 @@ pub(crate) fn action_id(decl: &ActionDecl) -> u64 {
         Domain::Action,
         &[b"worth.host.schedule.action", decl.name().as_bytes()],
     ))
-}
-
-/// Who defined a schedule: its firings run as them.
-pub(crate) struct ScheduleOwner {
-    pub(crate) schedule: EntityId,
-    pub(crate) definer: EntityId,
-}
-
-impl HostRecord for ScheduleOwner {
-    const SPACE: &'static str = "worth.host.schedule";
-    const INDEXED: bool = false;
-
-    fn key(&self) -> Vec<u8> {
-        self.schedule.to_le_bytes().to_vec()
-    }
-
-    fn fields(&self) -> Vec<Value> {
-        vec![Value::Entity(self.definer)]
-    }
-
-    fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error> {
-        let refuse = || corrupt("host schedule owner record");
-        let [Value::Entity(definer)] = fields else {
-            return Err(refuse());
-        };
-        let key: [u8; EntityId::WIRE_BYTES] = key.try_into().map_err(|_| refuse())?;
-        Ok(Self {
-            schedule: EntityId::from_le_bytes(key),
-            definer: *definer,
-        })
-    }
-}
-
-/// The principal schedule `schedule` fires as, read through `tx`.
-pub(crate) fn definer(tx: &mut Tx, schedule: EntityId) -> Result<EntityId, Error> {
-    let owner: Option<ScheduleOwner> = crate::home::get_in(tx, &schedule.to_le_bytes())?;
-    owner
-        .map(|owner| owner.definer)
-        .ok_or_else(|| corrupt("schedule without an owner"))
 }

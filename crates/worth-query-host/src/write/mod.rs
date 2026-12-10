@@ -24,7 +24,7 @@ use worth_relational::{ReadView, Tx};
 pub use action::action_intent;
 pub(crate) use action::{confine, ActionRun};
 pub use batch::{Batch, Committed};
-pub(crate) use effect::{action_id, definer};
+pub(crate) use effect::action_id;
 pub(crate) use keyed::{run_with_key as run_keyed, KeyedCall};
 pub use keyed::{KeyedRunOutcome, RunKey};
 

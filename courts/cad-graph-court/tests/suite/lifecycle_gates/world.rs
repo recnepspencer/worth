@@ -7,12 +7,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use cad_graph_court::{clock, config, reader, READER, SCOPE};
+use cad_graph_court::{clock, config, reader, SCOPE};
 use worth_authz::{Ability, AbilityId, BranchProtection, FieldPolicy, Grant, GrantTarget, Rights};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
     no_note, AspectDecl, DurabilityPolicy, EffectClaim, EffectIntent, EffectPayload, Error, Home,
-    HomeLifecycle, MergeOptions, ReadView, ScheduleSpec, Schema, Sharing, Tx, MAIN,
+    HomeLifecycle, MergeOptions, ScheduleSpec, Schema, Sharing, Tx, MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_store::{
@@ -121,7 +121,6 @@ pub(super) struct World {
     pub(super) claim: EffectClaim,
     /// Holders the closing state waits for, kept to act on there.
     pub(super) session_as: Option<Tx>,
-    pub(super) view: Option<ReadView>,
 }
 
 fn write(tx: &mut Tx, item: EntityId, value: i64) -> Result<(), Error> {
@@ -208,7 +207,6 @@ impl World {
             claimed,
             claim,
             session_as: None,
-            view: None,
         };
         world.schedule_as(who);
         let (_, on_main) = world
@@ -272,7 +270,6 @@ impl World {
             HomeLifecycle::Open => {}
             HomeLifecycle::Closing => {
                 self.session_as = Some(self.home.begin(MAIN, Some(self.who)).expect("begins"));
-                self.view = Some(self.home.view(MAIN, READER, None).expect("pins"));
                 assert!(matches!(self.home.close(), Err(Error::HoldersRemain(_))));
             }
             HomeLifecycle::Sealed => {

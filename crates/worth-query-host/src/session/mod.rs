@@ -7,7 +7,6 @@
 mod blobs;
 mod branches;
 mod changes;
-mod landed;
 mod log;
 mod merges;
 mod records;

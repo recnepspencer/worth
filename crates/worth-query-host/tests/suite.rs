@@ -39,6 +39,7 @@ mod suite {
     mod principal_bound_replays;
     mod query_pages;
     mod records_and_home_rows;
+    mod schedule_definers;
     mod secret_reveal;
     mod spatial_and_each_indexes;
     mod tier_one_producers;

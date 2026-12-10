@@ -22,7 +22,7 @@ use worth_value::Timestamp;
 pub use governance::{Governance, PrincipalId};
 pub use posture::DisclosureFingerprint;
 pub(crate) use posture::{AuthorityChange, PostureLedger};
-pub(crate) use records::{corrupt, get_in, put_in, HostRecord, RecordTxn};
+pub(crate) use records::{corrupt, put_in, HostRecord, RecordTxn};
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
 
@@ -144,10 +144,20 @@ impl Core {
     }
 
     /// The spine's form of `error`, raised by schedule action `id`'s
-    /// handler: a front-door refusal is kept for the tick to answer.
+    /// handler. A row the definer may no longer see and an authorization
+    /// refusal are the spine's own refusals of the definer's rights, which
+    /// refuse that occurrence terminally while the branch's other
+    /// schedules fire; any other front-door refusal is kept for the tick
+    /// to answer.
     pub(crate) fn schedule_fault(&self, id: u64, error: Error) -> worth_relational::Error {
         if let Error::Relational(error) = error {
             return *error;
+        }
+        if let Error::NotFound(entity) = error {
+            return worth_relational::Error::UnknownEntity(entity);
+        }
+        if let Error::Authz(refusal) = error {
+            return worth_relational::Error::Authz(*refusal);
         }
         if let Ok(mut fault) = self.fault.lock() {
             *fault = Some(error);

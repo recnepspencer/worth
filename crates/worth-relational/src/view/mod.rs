@@ -122,26 +122,44 @@ impl ReadView {
     ) -> Result<R, Error> {
         let selected = Facts::new(&self.root.home_rows, &self.selected.snapshot.rows);
         let head = Facts::new(&self.root.home_rows, &self.head.snapshot.rows);
-        let read = self.disclosed_by(&selected, &head, read);
+        let fence = (self.selected.id != self.head.id).then_some(&head);
+        let read = self.disclosed_by(&selected, fence, read);
         selected.settle()?;
         head.settle()?;
         read
     }
 
+    /// Runs `read` under the disclosure `rows` would give this view's
+    /// audience as its branch's head: rows no commit holds yet, such as
+    /// those a merge would land.
+    pub(crate) fn disclose_over<R>(
+        &self,
+        rows: &RowSpace,
+        read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let facts = Facts::new(&self.root.home_rows, rows);
+        let read = self.disclosed_by(&facts, None, read);
+        facts.settle()?;
+        read
+    }
+
+    /// `read` under the rights `selected` grants, fenced by those of
+    /// `head` when the selected rows are not the head's.
     fn disclosed_by<R>(
         &self,
         selected: &ViewFacts<'_>,
-        head: &ViewFacts<'_>,
+        head: Option<&ViewFacts<'_>>,
         read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let policy = self.schema.policy();
         let membership = self.root.membership.of(&self.root.home_rows)?;
         let authorizer = |facts| Authorizer::new(facts, policy).with_membership_closure(membership);
         let selected_access = authorizer(selected).access(self.audience)?;
-        let disclosure = if self.selected.id == self.head.id {
-            Disclosure::at_head(selected_access)
-        } else {
-            Disclosure::fenced(selected_access, authorizer(head).access(self.audience)?)?
+        let disclosure = match head {
+            None => Disclosure::at_head(selected_access),
+            Some(head) => {
+                Disclosure::fenced(selected_access, authorizer(head).access(self.audience)?)?
+            }
         };
         read(&disclosure)
     }

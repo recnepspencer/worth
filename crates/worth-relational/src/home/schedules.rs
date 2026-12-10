@@ -3,8 +3,10 @@
 //! frontier is read through the transaction, so two workers racing to fire
 //! the same occurrence conflict and exactly one commits. A firing runs as
 //! the principal that defined the schedule; when that principal's rights
-//! no longer admit it, the occurrence is refused terminally: the frontier
-//! still moves past it and nothing else is written.
+//! no longer admit it — its handler meets a row the principal may no
+//! longer see, or its commit a write it may no longer make — the
+//! occurrence is refused terminally: the frontier still moves past it,
+//! nothing else is written, and the branch's other schedules still fire.
 
 use worth_authz::Audience;
 use worth_id::BranchId;
@@ -29,7 +31,8 @@ const MAX_CATCH_UP: usize = 1024;
 pub struct Fired {
     pub occurrence: Occurrence,
     pub receipt: Receipt,
-    /// Why the defining principal's rights refused this occurrence; its
+    /// Why the defining principal's rights refused this occurrence (an
+    /// authorization refusal, or an entity it may no longer see); its
     /// receipt then records only the advanced frontier.
     pub refused: Option<Error>,
 }
@@ -94,15 +97,28 @@ impl Home {
                             .cloned();
                         let action = action.ok_or(Error::UnknownAction(definition.spec.action))?;
                         tx.home.put(key, next.cell())?;
-                        action(&mut tx, &occurrence)?;
-                        let (receipt, refused) = match self.commit_checked(&pass, tx, |_| Ok(())) {
-                            CommitOutcome::ProvenNoEffect(Error::Authz(denied)) => {
+                        let outcome = match action(&mut tx, &occurrence) {
+                            Ok(()) => self.commit_checked(&pass, tx, |_| Ok(())),
+                            // The definer's rights refused the handler itself:
+                            // a row it may no longer see or a write it may no
+                            // longer make proves nothing happened, as a commit
+                            // those rights refuse does.
+                            Err(refused @ (Error::Authz(_) | Error::UnknownEntity(_))) => {
+                                drop(tx);
+                                CommitOutcome::ProvenNoEffect(refused)
+                            }
+                            Err(other) => return Err(other),
+                        };
+                        let (receipt, refused) = match outcome {
+                            CommitOutcome::ProvenNoEffect(
+                                refused @ (Error::Authz(_) | Error::UnknownEntity(_)),
+                            ) => {
                                 let Some(receipt) =
                                     self.refuse(&pass, branch, key, seen.as_ref(), &next)?
                                 else {
                                     continue;
                                 };
-                                (receipt, Some(Error::Authz(denied)))
+                                (receipt, Some(refused))
                             }
                             outcome @ (CommitOutcome::Committed(_)
                             | CommitOutcome::ProvenNoEffect(_)
