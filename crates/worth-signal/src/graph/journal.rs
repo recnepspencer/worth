@@ -15,7 +15,6 @@ use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::branch::Scratch;
 use crate::graph::dependency::Dep;
-use crate::graph::memo::TierTwoCache;
 use crate::graph::obligation::ObligationTable;
 use crate::graph::slot::ChangeStamps;
 use crate::graph::Graph;
@@ -45,9 +44,8 @@ pub(crate) enum Prior<K> {
 }
 
 /// What a refused settlement restores besides its journaled nodes.
-pub(crate) struct Savepoint<K, V, R> {
+pub(crate) struct Savepoint<V> {
     obligations: Arc<ObligationTable<V>>,
-    cache: Option<TierTwoCache<K, V, R>>,
 }
 
 impl<K, V> Scratch<K, V> {
@@ -83,11 +81,10 @@ where
     N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
 {
     /// Starts journaling a settlement.
-    pub(crate) fn savepoint(&mut self) -> Savepoint<K, V, R> {
+    pub(crate) fn savepoint(&mut self) -> Savepoint<V> {
         self.branch.scratch.journaling = true;
         Savepoint {
             obligations: Arc::clone(&self.branch.obligations),
-            cache: self.branch.cache.clone(),
         }
     }
 
@@ -119,7 +116,7 @@ where
     /// of it; success, or work cancelled or exhausted, keeps what it settled.
     pub(crate) fn conclude<T>(
         &mut self,
-        savepoint: Savepoint<K, V, R>,
+        savepoint: Savepoint<V>,
         result: Result<T, Error<N::Error>>,
     ) -> Result<T, Error<N::Error>> {
         self.branch.scratch.journaling = false;
@@ -129,7 +126,6 @@ where
                 self.restore(entry);
             }
             self.branch.obligations = savepoint.obligations;
-            self.branch.cache = savepoint.cache;
         }
         undo.clear();
         self.branch.scratch.undo = undo;

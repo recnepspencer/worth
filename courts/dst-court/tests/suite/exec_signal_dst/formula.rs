@@ -7,7 +7,7 @@ use std::sync::Arc;
 use dst_court::{Fault, FaultNodeStore, Rng};
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, Stamped};
-use worth_signal::{AspectMask, FreshNode, NodeId, Reads, RecipeId, SourceId};
+use worth_signal::{AspectMask, FreshNode, NodeId, Reads, SourceId};
 
 pub const KEYS: u64 = 16;
 
@@ -186,9 +186,8 @@ pub fn node(
     ids: Arc<Vec<NodeId>>,
     source: SourceId,
     aspect: AspectMask,
-    memo: Option<RecipeId>,
 ) -> FreshNode<u64, i64, Cell, Store> {
-    let fresh = FreshNode::new(move |reads: &mut SignalReads<'_>| {
+    FreshNode::new(move |reads: &mut SignalReads<'_>| {
         eval(
             &formula,
             &mut SignalEnv {
@@ -198,11 +197,7 @@ pub fn node(
                 aspect,
             },
         )
-    });
-    match memo {
-        Some(recipe) => fresh.memoized(recipe),
-        None => fresh,
-    }
+    })
 }
 
 /// The store error a graph reports for a failed row load.

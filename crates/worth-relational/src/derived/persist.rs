@@ -239,7 +239,6 @@ fn into_settled(
         node,
         shape: SettledShape::Derived {
             mode: EvaluationMode::Fresh,
-            recipe: None,
         },
         value: Some(settled.value.clone()),
         changed: settled.changed,

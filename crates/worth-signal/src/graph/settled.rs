@@ -11,7 +11,6 @@ use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 use crate::graph::aspect::AspectMask;
 use crate::graph::dependency::Dep;
 use crate::graph::edges::upstream_nodes;
-use crate::graph::memo::RecipeId;
 use crate::graph::node::{Condition, EvaluationMode, NodeId};
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
@@ -52,10 +51,7 @@ pub struct SettledNode<K, V> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettledShape {
     Input,
-    Derived {
-        mode: EvaluationMode,
-        recipe: Option<RecipeId>,
-    },
+    Derived { mode: EvaluationMode },
 }
 
 /// One read a settled node's last evaluation made. A row or range read is
@@ -200,7 +196,6 @@ where
             None => SettledShape::Input,
             Some(derived) => SettledShape::Derived {
                 mode: derived.mode(),
-                recipe: derived.recipe,
             },
         }
     }

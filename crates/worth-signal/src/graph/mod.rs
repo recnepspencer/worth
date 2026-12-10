@@ -54,7 +54,6 @@ mod journal;
 mod key_readers;
 mod lifecycle;
 mod marks;
-mod memo;
 mod narrow;
 mod node;
 mod obligation;
@@ -79,7 +78,6 @@ use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree, Stamped};
 pub use aspect::AspectMask;
 pub use batch::{Batch, RowChange};
 pub use explain::{Cause, Explanation, Reading};
-pub use memo::{RecipeId, TierTwoCache};
 pub use node::{
     AsyncNode, Condition, EvaluationMode, FreshNode, HistoryNode, NodeId, NodeSpec, Settlement,
 };
@@ -154,15 +152,7 @@ where
     pub fn new() -> Self {
         Self {
             schema: Arc::new(GraphSchema::new()),
-            branch: Branch::new(None),
-        }
-    }
-
-    /// An empty graph whose memoized fresh nodes consult and fill `cache`.
-    pub fn with_cache(cache: TierTwoCache<K, V, R>) -> Self {
-        Self {
-            schema: Arc::new(GraphSchema::new()),
-            branch: Branch::new(Some(cache)),
+            branch: Branch::new(),
         }
     }
 

@@ -19,7 +19,6 @@ mod suite {
     mod explain_causes;
     mod lean_vectors;
     mod marked_nodes;
-    mod memo_tiers;
     mod node_lifecycle;
     mod parallel_waves;
     pub(crate) mod plant;

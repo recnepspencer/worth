@@ -17,7 +17,6 @@ use crate::graph::flags::Flags;
 use crate::graph::hydrated::Hydrated;
 use crate::graph::journal::Undo;
 use crate::graph::marks::Marks;
-use crate::graph::memo::TierTwoCache;
 use crate::graph::ordered_set::OrderedSet;
 use crate::graph::paged::Paged;
 use crate::graph::slot::Slot;
@@ -41,7 +40,6 @@ where
     pub(crate) revision: Stamp,
     pub(crate) clock: Tick,
     pub(crate) wakes: OrderedSet<(Tick, usize)>,
-    pub(crate) cache: Option<TierTwoCache<K, V, R>>,
     pub(crate) obligations: Arc<ObligationTable<V>>,
     /// Slots removals vacated, for the next nodes declared.
     pub(crate) free: OrderedSet<usize>,
@@ -68,7 +66,6 @@ where
             revision: self.revision,
             clock: self.clock,
             wakes: self.wakes.clone(),
-            cache: self.cache.clone(),
             obligations: Arc::clone(&self.obligations),
             free: self.free.clone(),
             live: self.live,
@@ -79,7 +76,7 @@ where
 }
 
 impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
-    pub(crate) fn new(cache: Option<TierTwoCache<K, V, R>>) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             slots: Paged::default(),
             dependents: Dependents::default(),
@@ -90,7 +87,6 @@ impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
             revision: Stamp::ZERO,
             clock: Tick::ZERO,
             wakes: OrderedSet::new(),
-            cache,
             obligations: Arc::new(ObligationTable::new()),
             free: OrderedSet::new(),
             live: 0,

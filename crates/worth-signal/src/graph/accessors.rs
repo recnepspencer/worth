@@ -3,7 +3,6 @@
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
-use crate::graph::memo::TierTwoCache;
 use crate::graph::node::{EvaluationMode, NodeId};
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
@@ -17,11 +16,6 @@ where
     R: Stamped + Clone + PartialEq + Send + Sync,
     N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
 {
-    /// The Tier-2 memo this graph consults, as it stands now.
-    pub fn cache(&self) -> Option<&TierTwoCache<K, V, R>> {
-        self.branch.cache.as_ref()
-    }
-
     /// Asks for a wake whenever `node` may have changed: every commit whose
     /// dirty cone reaches it lists it in
     /// [`Invalidation::woken`](crate::Invalidation::woken).

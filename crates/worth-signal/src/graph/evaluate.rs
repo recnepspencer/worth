@@ -8,7 +8,6 @@
 use worth_ptree::{CountAndMaxStamp, NodeStore, Stamped};
 
 use crate::graph::dependency::{Dep, Holds};
-use crate::graph::memo::{Entry, TierTwoCache};
 use crate::graph::node::{Compute, Condition, Derived};
 use crate::graph::reads::{Pending, Reads, Wait};
 use crate::graph::Graph;
@@ -16,14 +15,14 @@ use crate::time::{Gate, TemporalState, Tick};
 use crate::Error;
 
 /// What evaluating a node decided. Applying it is a separate, serial step.
-pub(crate) struct Outcome<K, V, R> {
-    pub(crate) verdict: Verdict<K, V, R>,
+pub(crate) struct Outcome<K, V> {
+    pub(crate) verdict: Verdict<K, V>,
     /// The temporal state to keep and the tick to be asked again at.
     pub(crate) timing: Option<(TemporalState, Option<Tick>)>,
     pub(crate) range_checks: u64,
 }
 
-pub(crate) enum Verdict<K, V, R> {
+pub(crate) enum Verdict<K, V> {
     /// Every dependency held: the output stands as it is.
     Clean,
     /// A gate kept the output back. `deps` replaces the recorded reads
@@ -32,14 +31,8 @@ pub(crate) enum Verdict<K, V, R> {
         deps: Option<Vec<Dep<K>>>,
         closed: bool,
     },
-    /// The computation ran, or the memo answered for it. `memo` is the
-    /// Tier-2 entry a fresh, memoized run records.
-    Computed {
-        value: Option<V>,
-        deps: Vec<Dep<K>>,
-        memo_hit: bool,
-        memo: Option<Entry<K, V, R>>,
-    },
+    /// The computation ran.
+    Computed { value: Option<V>, deps: Vec<Dep<K>> },
 }
 
 /// Why evaluation stopped before deciding.
@@ -62,7 +55,7 @@ where
     R: Stamped + Clone + PartialEq + Send + Sync,
     N: NodeStore<K, R, CountAndMaxStamp, Handle: Send + Sync, Error: Send> + Clone + Send + Sync,
 {
-    pub(crate) fn evaluate(&self, node: usize) -> Result<Outcome<K, V, R>, Interrupt<N::Error>> {
+    pub(crate) fn evaluate(&self, node: usize) -> Result<Outcome<K, V>, Interrupt<N::Error>> {
         let slot = self
             .branch
             .slots
@@ -190,22 +183,7 @@ where
         node: usize,
         derived: &Derived<K, V, R, N>,
         gate_dep: Option<Dep<K>>,
-    ) -> Result<Verdict<K, V, R>, Interrupt<N::Error>> {
-        let memoized = match (derived.recipe, &self.branch.cache, &derived.compute) {
-            (Some(recipe), Some(cache), Compute::Fresh(_)) => Some((recipe, cache)),
-            _ => None,
-        };
-        if let Some((recipe, cache)) = memoized
-            && let Some((value, deps)) = cache.lookup(self, recipe)?
-        {
-            let deps = gate_dep.into_iter().chain(deps).collect();
-            return Ok(Verdict::Computed {
-                value,
-                deps,
-                memo_hit: true,
-                memo: None,
-            });
-        }
+    ) -> Result<Verdict<K, V>, Interrupt<N::Error>> {
         let mut reads = Reads::new(self);
         let result = match &derived.compute {
             Compute::Fresh(compute) => compute(&mut reads),
@@ -237,19 +215,7 @@ where
                 return Err(Interrupt::Failed(Error::UnknownSource { source }))
             }
         };
-        // A `When` gate's read is the node's own, not its recipe's: it stays
-        // out of the entry, and a node reusing the entry records its own
-        // gate in front of it.
-        let memo = match memoized {
-            Some(_) => TierTwoCache::entry(self, &reads, value.clone())?,
-            None => None,
-        };
         let deps = gate_dep.into_iter().chain(reads).collect();
-        Ok(Verdict::Computed {
-            value,
-            deps,
-            memo_hit: false,
-            memo,
-        })
+        Ok(Verdict::Computed { value, deps })
     }
 }

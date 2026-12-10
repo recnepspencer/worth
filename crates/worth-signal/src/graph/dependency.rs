@@ -222,7 +222,7 @@ where
         Ok(Some(written))
     }
 
-    /// A copy of the row at `key`, for a memo entry to compare later.
+    /// A copy of the row at `key` in the committed snapshot.
     pub(crate) fn row_at(&self, source: usize, key: &K) -> Result<Option<R>, Error<N::Error>> {
         let rows = &self.source_state(source)?.rows;
         let row = rows.get(key).map_err(Error::SourceRead)?;
