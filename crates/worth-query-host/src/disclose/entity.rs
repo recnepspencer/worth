@@ -77,14 +77,7 @@ fn side_slot(
     entity: EntityId,
     aspect: SchemaAspectId,
 ) -> Result<Option<DisclosedField>, Error> {
-    Ok(match view.optional(entity, aspect, 0)? {
-        DisclosedOptional::Present(Value::Secret(envelope)) => {
-            Some(DisclosedField::Revealable(envelope))
-        }
-        DisclosedOptional::Present(value) => Some(DisclosedField::Value(value)),
-        DisclosedOptional::Absent => None,
-        DisclosedOptional::Withheld => Some(DisclosedField::Withheld),
-    })
+    Ok(view.optional(entity, aspect, 0)?.into_field())
 }
 
 /// The stored cell of field `field` of row `entity`, once the reader is

@@ -17,6 +17,7 @@ mod probe;
 mod query;
 mod reader;
 mod reveal;
+mod tx_view;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;

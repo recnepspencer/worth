@@ -3,8 +3,8 @@
 //! front door judges what its writer may see through this view, never
 //! through a second snapshot that a commit landing in between could move.
 
-use super::tx::Tx;
-use crate::view::ReadView;
+use super::ReadView;
+use crate::commit::Tx;
 use crate::Error;
 
 impl Tx {

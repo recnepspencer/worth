@@ -124,9 +124,7 @@ fn disclosed(
         return Ok(None);
     }
     let actor = Value::Entity(meta.actor);
-    let actor = disclosure
-        .optional_field(ACTOR, FieldPolicy::Sensitive, Some(&actor))?
-        .unwrap_or(DisclosedField::Withheld);
+    let actor = disclosure.set_field(ACTOR, FieldPolicy::Sensitive, &actor)?;
     Ok(Some(DisclosedCommit {
         commit: node.id,
         kind: node.kind,

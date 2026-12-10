@@ -115,6 +115,23 @@ impl RowDisclosure {
                 .transpose(),
         }
     }
+
+    /// Field `field` of policy `policy`, holding `value`, as the audience
+    /// observes it: [`Self::optional_field`] of a field that is set.
+    pub fn set_field(
+        &self,
+        field: usize,
+        policy: FieldPolicy,
+        value: &Value,
+    ) -> Result<DisclosedField, Error> {
+        let access = self.field_access(field);
+        match access {
+            FieldAccess::Withheld | FieldAccess::Sealed => Ok(DisclosedField::Withheld),
+            FieldAccess::Observed | FieldAccess::Revealable => {
+                disclose_field(field, policy, access, value)
+            }
+        }
+    }
 }
 
 /// One field's projection of its [`FieldAccess`] under the verified

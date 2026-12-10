@@ -5,7 +5,7 @@
 //! A commit the spine builds (a merge, pick, revert or adoption) is
 //! settled here before it publishes: invariants first, then its account.
 
-use worth_id::EntityId;
+use worth_id::{BranchId, EntityId};
 use worth_relational::{CommitMeta, Tx};
 
 use crate::home::Core;
@@ -45,4 +45,25 @@ pub(crate) fn settle_movement(
         *refusal = Some(refused);
         worth_relational::Error::Schema("a declared invariant refused the movement")
     })
+}
+
+impl Core {
+    /// Announces a published movement of `branch` by `actor` on the
+    /// transaction feed.
+    pub(crate) fn announce(
+        &self,
+        (kind, actor): (crate::diagnostics::TransactionKind, EntityId),
+        branch: BranchId,
+        receipt: &worth_relational::Receipt,
+    ) -> Result<(), Error> {
+        let event = crate::diagnostics::TransactionEvent {
+            kind,
+            branch,
+            commit: receipt.commit(),
+            actor: Some(actor),
+            lsn: receipt.lsn(),
+        };
+        self.transactions.lock()?.publish(event);
+        Ok(())
+    }
 }

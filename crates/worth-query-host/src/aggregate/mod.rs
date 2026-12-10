@@ -76,12 +76,10 @@ impl<P, E: WorthEntity> LiveAggregate<P, E> {
     pub fn refresh(&mut self) -> Result<Aggregate, Error> {
         let core = self.cursor.core().clone();
         core.admit(FrontDoorOp::Aggregate)?;
-        // A lag (its authority moving among them) rebuilds.
-        if self.cursor.poll()?.lagged > 0 {
-            self.at = None;
-        }
-        let reader = self.cursor.reader();
-        let Fenced { posture, view } = core.open_view(self.cursor.branch(), reader, None)?;
+        let lagged = self.cursor.poll()?.lagged > 0;
+        let at = self.at.filter(|_| !lagged);
+        let Fenced { posture, view } =
+            core.open_view(self.cursor.branch(), self.cursor.reader(), None)?;
         let layout = core.lowered.layout(E::ENTITY.table())?;
         let work = Work::new(
             core.config.workers,
@@ -89,7 +87,8 @@ impl<P, E: WorthEntity> LiveAggregate<P, E> {
             CancellationSource::new().token(),
         );
         let head = view.commit();
-        match self.at {
+        // A lag (its authority moving among them) rebuilds.
+        match at {
             Some((at, seen)) if seen == posture && at == head => {}
             Some((at, seen)) if seen == posture => match self.changes(&view, at)? {
                 Some(changed) => self.apply(&work, &view, layout, &changed)?,
