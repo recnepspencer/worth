@@ -3,8 +3,8 @@
 Issues, design criticism, reproductions, documentation improvements, and code
 contributions are welcome.
 
-Before working on code, read [AGENTS.md](./AGENTS.md) and every document under
-[`docs/coding-guidelines`](./docs/coding-guidelines). WORTH treats authority,
+Before working on code, read [AGENTS.md](./AGENTS.md), including its hard
+laws, and [REVIEW.md](./REVIEW.md). WORTH treats authority,
 truth ownership, phase progression, physical placement, performance, and test
 evidence as mechanically enforced architecture rather than local convention.
 
