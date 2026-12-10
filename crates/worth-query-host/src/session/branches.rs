@@ -143,14 +143,8 @@ impl<'s, P> SessionBranches<'s, P> {
         let core = self.core();
         core.admit(FrontDoorOp::Branches)?;
         let mut named = Vec::new();
-        for key in core.records().keys::<BranchName>()? {
-            let Ok(name) = String::from_utf8(key.into_vec()) else {
-                continue;
-            };
-            if name.starts_with(prefix)
-                && let Some(branch) = lookup(core, &name)?
-                && self.readable(branch)?
-            {
+        for BranchName { name, branch } in core.records().list::<BranchName>()? {
+            if name.starts_with(prefix) && self.readable(branch)? {
                 named.push((name, branch));
             }
         }

@@ -195,22 +195,9 @@ impl<'s, P> SessionUndo<'s, P> {
 
     /// Removes bookmark `name` and the branch pinning it, in one delta.
     pub fn remove_bookmark(&self, name: &str) -> Result<(), Error> {
-        let core = &self.session.core;
         let mark = self.visible_bookmark(name)?;
         self.may_move(mark.origin)?;
-        let removed = |records: &mut RecordTxn<'_, '_>| records.remove::<Bookmark>(name.as_bytes());
-        match core
-            .rel
-            .delete_branch(mark.pin, |edit| removed(&mut RecordTxn::new(edit)))
-        {
-            Ok(_) => Ok(()),
-            Err(Error::Relational(refused))
-                if matches!(*refused, worth_relational::Error::UnknownBranch(_)) =>
-            {
-                core.records().edit(removed)
-            }
-            Err(other) => Err(other),
-        }
+        history::remove_bookmark(&self.session.core, &mark)
     }
 
     /// Returns to bookmark `name` in O(1): a new line forks from the

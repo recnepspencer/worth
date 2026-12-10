@@ -53,7 +53,12 @@ pub enum Disclosure {
     HomeTrusted,
 }
 
-/// How one front-door operation passes the lifecycle.
+/// How one front-door operation passes the lifecycle. Only `fence` is
+/// enforced by the table itself: `Core::admit` refuses an operation its
+/// fence does not admit. `principal` and `disclosure` state the contract
+/// each operation's own code keeps (authorizing through the session's
+/// principal, filtering through its view); the host's front-door security
+/// court holds every row to them.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FrontDoorStageSpec {

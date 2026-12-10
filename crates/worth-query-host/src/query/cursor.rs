@@ -1,7 +1,8 @@
 //! Stateless keyset cursors. A cursor is the last row's sort key and
 //! entity, bound to the home, branch, query, parameters, filter and order
-//! it was issued for, and authenticated with the home's cursor key
-//! (BLAKE3 keyed hash). The home keeps no cursor state: a cursor is
+//! it was issued for, and authenticated with the home's cursor key (a
+//! SHA-256 tag over the key and the payload, domain-separated by
+//! `worth_id::derive`). The home keeps no cursor state: a cursor is
 //! refused when forged or altered, or presented for another binding, and
 //! every page is disclosed afresh, so a revocation between pages applies
 //! to the next page.

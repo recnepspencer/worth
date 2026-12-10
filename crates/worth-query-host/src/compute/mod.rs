@@ -137,6 +137,7 @@ impl<P> ManagedComputeJob<P> {
 
     /// Forgets the job's checkpoint once its result is kept.
     pub fn finish(&self) -> Result<(), Error> {
+        self.core.admit(FrontDoorOp::Compute)?;
         (self.core.records()).edit(|records| records.remove::<Checkpoint>(&self.key))
     }
 }

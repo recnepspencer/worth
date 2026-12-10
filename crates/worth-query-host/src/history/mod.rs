@@ -18,7 +18,7 @@ mod lines;
 use worth_id::{BranchId, CommitId};
 use worth_relational::{DurabilityPolicy, ForkGrantCeiling, ForkPlan, ForkProtection, Receipt};
 
-pub(crate) use lines::{bookmark, bookmarks, lines, truncated};
+pub(crate) use lines::{bookmark, bookmarks, lines, remove_bookmark, truncated};
 pub use lines::{Bookmark, HistoryLine};
 
 use crate::home::{Core, RecordTxn};
@@ -78,7 +78,14 @@ pub(crate) fn undo(core: &Core, branch: BranchId) -> Result<Receipt, Error> {
                 parent: branch,
                 forked_at: at,
             };
-            core.records().edit(|records| records.put(&moved))?;
+            // Moved only while the line is still live: a line forgotten
+            // meanwhile stays forgotten rather than resurrected.
+            core.records().edit(|records| {
+                match records.get::<HistoryLine>(&lines::line_key(line))? {
+                    Some(_) => records.put(&moved),
+                    None => Ok(()),
+                }
+            })?;
         }
         retain(core, &[line, branch])?;
     }

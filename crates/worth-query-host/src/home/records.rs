@@ -163,9 +163,11 @@ impl<'e, 'r> RecordTxn<'e, 'r> {
     }
 }
 
-/// Writes unindexed `record` in `tx`, so it lands with whatever `tx`
-/// commits.
+/// Writes `record` in `tx`, so it lands with whatever `tx` commits. Its
+/// space must be unindexed: `tx` cannot read-modify-write the index
+/// atomically, so an indexed record is refused at compile time.
 pub(crate) fn put_in<R: HostRecord>(tx: &mut Tx, record: &R) -> Result<(), Error> {
+    const { assert!(!R::INDEXED) };
     let key = record.key();
     let fields = stored(key_bytes(&key)?, record.fields());
     tx.put_record(record_id(R::SPACE, &key), fields)?;
@@ -193,9 +195,20 @@ impl HomeRecords<'_> {
         decoded(self.row(record_id(R::SPACE, key))?, key)
     }
 
-    /// Every key of `R`'s space, in insertion order.
-    pub(crate) fn keys<R: HostRecord>(&self) -> Result<Vec<InlineBytes>, Error> {
-        Ok(indexed(self.row(record_id(R::SPACE, INDEX))?))
+    /// Every record of indexed space `R`, in insertion order, read from
+    /// one root: the index and every entry it lists come from the same
+    /// commit, so a concurrent edit never tears the listing.
+    pub(crate) fn list<R: HostRecord>(&self) -> Result<Vec<R>, Error> {
+        const { assert!(R::INDEXED) };
+        let mut snapshot = self.core.rel.begin(MAIN, None)?;
+        let index = snapshot.record(record_id(R::SPACE, INDEX))?;
+        indexed(index)
+            .iter()
+            .map(|key| {
+                let row = snapshot.record(record_id(R::SPACE, key.as_bytes()))?;
+                decoded::<R>(row, key.as_bytes())?.ok_or_else(|| corrupt("record index"))
+            })
+            .collect()
     }
 
     /// The untyped record `key` of `space`.

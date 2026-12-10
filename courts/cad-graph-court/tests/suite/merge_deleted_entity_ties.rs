@@ -142,7 +142,9 @@ fn cherry_picking_an_added_aspect_onto_a_delete_is_a_conflict() {
     let side = fork(&parts);
     let added = boxed(&parts, side, doomed);
     delete(&parts, MAIN, doomed);
-    let picked = parts.home.cherry_pick(MAIN, added.commit().unwrap(), None, None);
+    let picked = parts
+        .home
+        .cherry_pick(MAIN, added.commit().unwrap(), None, None);
     assert!(
         matches!(picked, Err(Error::MergeConflicts { conflicts: 1 })),
         "the aspect landed on a deleted entity: {picked:?}"

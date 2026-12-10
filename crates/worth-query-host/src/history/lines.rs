@@ -73,7 +73,7 @@ fn commit_bytes(commit: CommitId) -> Value {
     Value::Bytes(InlineBytes::from_array(&commit.to_bytes()))
 }
 
-fn line_key(line: BranchId) -> Vec<u8> {
+pub(super) fn line_key(line: BranchId) -> Vec<u8> {
     line.get().to_le_bytes().to_vec()
 }
 
@@ -157,12 +157,7 @@ impl HostRecord for Boundary {
 
 /// Every live line, oldest first.
 pub(crate) fn lines(core: &Core) -> Result<Vec<HistoryLine>, Error> {
-    let records = core.records();
-    let mut lines = Vec::new();
-    for key in records.keys::<HistoryLine>()? {
-        lines.extend(records.get::<HistoryLine>(key.as_bytes())?);
-    }
-    Ok(lines)
+    core.records().list()
 }
 
 pub(crate) fn line_of(core: &Core, line: BranchId) -> Result<Option<HistoryLine>, Error> {
@@ -195,20 +190,44 @@ pub(crate) fn truncated(core: &Core, line: BranchId) -> Result<bool, Error> {
 
 /// Every bookmark, oldest first.
 pub(crate) fn bookmarks(core: &Core) -> Result<Vec<Bookmark>, Error> {
-    let records = core.records();
-    let mut all = Vec::new();
-    for key in records.keys::<Bookmark>()? {
-        all.push(
-            records
-                .get::<Bookmark>(key.as_bytes())?
-                .ok_or(corrupt("bookmark index"))?,
-        );
-    }
-    Ok(all)
+    core.records().list()
 }
 
 pub(crate) fn bookmark(core: &Core, name: &str) -> Result<Bookmark, Error> {
     core.records()
         .get(name.as_bytes())?
         .ok_or(Error::UnknownBookmark)
+}
+
+/// Removes `mark` and the branch pinning it, in one delta. The record is
+/// removed only while it still names `mark`'s pin, so a bookmark removed
+/// and recreated under the same name meanwhile keeps its record and its
+/// own pin; `UnknownBookmark` when a racing removal took `mark` first.
+pub(crate) fn remove_bookmark(core: &Core, mark: &Bookmark) -> Result<(), Error> {
+    let key = mark.name.as_bytes();
+    let removed = |records: &mut RecordTxn<'_, '_>| {
+        let held = records.get::<Bookmark>(key)?;
+        let ours = held.is_some_and(|held| held.pin == mark.pin);
+        if ours {
+            records.remove::<Bookmark>(key)?;
+        }
+        Ok::<_, Error>(ours)
+    };
+    let deleted = (core.rel).delete_branch(mark.pin, |edit| {
+        removed(&mut RecordTxn::new(edit)).map(drop)
+    });
+    match deleted {
+        Ok(_) => Ok(()),
+        // The pin is gone: a racing removal took it, and this one may only
+        // clear a record still naming it.
+        Err(Error::Relational(refused))
+            if matches!(*refused, worth_relational::Error::UnknownBranch(_)) =>
+        {
+            match core.records().edit(removed)? {
+                true => Ok(()),
+                false => Err(Error::UnknownBookmark),
+            }
+        }
+        Err(other) => Err(other),
+    }
 }

@@ -134,7 +134,7 @@ DEAD_EXPORT_ALLOW: dict[str, str] = {
     **dict.fromkeys((
         "AspectMerge", "BranchRef", "CommitFacts", "CommitNote", "ExpectedHeadToken", "GroupName",
         "GroupPart", "Lineage", "LineageOp", "MergePreview", "Movement", "NameHolder", "NameKind",
-        "OfGroup", "OfRelation", "PersistentName", "RelationEdge", "RelationName", "ReplayAs",
+        "OfGroup", "OfRelation", "PersistentName", "RelationEdge", "RelationName",
         "RowDiff", "no_note"), _SIGNATURE),
 }
 

@@ -8,10 +8,13 @@
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     reveal_intent, Ability, CommitId, Disclosure, Error, ExecutionBudget, Fence, FrontDoorOp,
-    GrantTarget, Home, KmsScope, LocalKmsProvider, PrincipalPolicy, ReadAccess, Session, MAIN,
+    Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, PrincipalPolicy, ReadAccess, Rights,
+    Session, MAIN,
 };
 
-use super::fixture::{guarded_home, issuer, part, principal, text, Cad, Part, Unit, Vault, EDITOR};
+use super::fixture::{
+    grant, guarded_home, issuer, part, principal, text, Cad, Part, Unit, Vault, EDITOR, SCOPE,
+};
 
 /// A home with one part and one vault, written by an editor. A twin world
 /// deletes both again, so a reader who may not see them must not tell the
@@ -58,12 +61,47 @@ fn world(deleted: bool) -> World {
     }
 }
 
-fn outcome<T>(result: Result<T, Error>) -> &'static str {
-    result.map_or_else(|refusal| refusal.spec().code, |_| "ok")
+/// What an operation answered: its success's shape, or its whole refusal,
+/// so two worlds compare equal only when the answers are indistinguishable.
+#[derive(Debug, Eq, PartialEq)]
+enum Outcome {
+    Done,
+    Found,
+    Missing,
+    Refused { code: &'static str, payload: String },
+}
+
+impl Outcome {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Done | Self::Found | Self::Missing => "ok",
+            Self::Refused { code, .. } => code,
+        }
+    }
+}
+
+fn refused(refusal: Error) -> Outcome {
+    Outcome::Refused {
+        code: refusal.spec().code,
+        payload: format!("{refusal:?}"),
+    }
+}
+
+fn outcome<T>(result: Result<T, Error>) -> Outcome {
+    result.map_or_else(refused, |_| Outcome::Done)
+}
+
+/// An optional answer, kept apart by whether anything was found.
+fn found<T>(result: Result<Option<T>, Error>) -> Outcome {
+    match result {
+        Ok(Some(_)) => Outcome::Found,
+        Ok(None) => Outcome::Missing,
+        Err(refusal) => refused(refusal),
+    }
 }
 
 /// Performs `op` as `session`'s principal on the world's rows.
-fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> &'static str {
+fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
     let World {
         home,
         part,
@@ -116,7 +154,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> &'static str
                     .reveal(vault, Vault::PIN, &proof, &keys, &kms),
             )
         }
-        FrontDoorOp::CommitInfo => outcome(session.commit_info(*commit)),
+        FrontDoorOp::CommitInfo => found(session.commit_info(*commit)),
     }
 }
 
@@ -125,13 +163,13 @@ fn every_front_door_operation_refuses_behind_the_raised_close_fence() {
     let world = world(false);
     // The editor's session holds the home open, so the close raises the
     // fence and reports the holder.
-    assert_eq!(outcome(world.home.close()), "REL_HOLDERS_REMAIN");
+    assert_eq!(outcome(world.home.close()).code(), "REL_HOLDERS_REMAIN");
     for &op in FrontDoorOp::ALL {
         let expected = match op.admitted_while_closing() {
             true => "ok",
             false => "REL_HOME_CLOSED",
         };
-        assert_eq!(drive(op, &world, &world.editor), expected, "{op:?}");
+        assert_eq!(drive(op, &world, &world.editor).code(), expected, "{op:?}");
     }
 }
 
@@ -149,7 +187,11 @@ fn every_publishing_operation_refuses_a_principal_its_authority_does_not_admit()
         let publishes = matches!(spec.fence, Fence::Publication | Fence::EntryThenPublication);
         let decided_for_principal = spec.principal != PrincipalPolicy::Trusted;
         if publishes && decided_for_principal {
-            assert_ne!(drive(op, &world, &stranger), "ok", "{op:?}");
+            let answer = drive(op, &world, &stranger);
+            assert!(
+                matches!(answer, Outcome::Refused { .. }),
+                "{op:?}: {answer:?}"
+            );
         }
     }
 }
@@ -157,22 +199,37 @@ fn every_publishing_operation_refuses_a_principal_its_authority_does_not_admit()
 #[test]
 fn every_view_filtered_operation_answers_a_hidden_row_as_an_absent_one() {
     let (present, absent) = (world(false), world(true));
-    let stranger = |world: &World| {
-        let who = world
-            .home
-            .governance()
-            .register_principal(b"stranger")
-            .unwrap();
-        world.home.session(who).unwrap()
+    // A stranger holds nothing; a branch reader may read `MAIN` (its
+    // commits and history) but is denied the scope its rows live in.
+    let readers = |world: &World| {
+        let governance = world.home.governance();
+        let stranger = governance.register_principal(b"stranger").unwrap();
+        let branch_reader = governance.register_principal(b"branch reader").unwrap();
+        let on_main = ("branch reader@main", branch_reader);
+        grant(
+            &world.home,
+            on_main,
+            &[Ability::Read],
+            GrantTarget::Branch(MAIN),
+        );
+        let rows = governance.grant_id(b"branch reader denied rows");
+        let read = Rights::of(&[Ability::Read]);
+        let denied = Grant::deny(rows, branch_reader, read, GrantTarget::Scope(SCOPE));
+        governance.grant(&denied).unwrap();
+        let branch_reader = world.home.session(branch_reader).unwrap();
+        assert!(branch_reader.commit_info(world.commit).unwrap().is_some());
+        [world.home.session(stranger).unwrap(), branch_reader]
     };
-    let (seen_present, seen_absent) = (stranger(&present), stranger(&absent));
-    for &op in FrontDoorOp::ALL {
-        if op.spec().disclosure == Disclosure::ViewFiltered {
-            assert_eq!(
-                drive(op, &present, &seen_present),
-                drive(op, &absent, &seen_absent),
-                "{op:?}"
-            );
+    let (seen_present, seen_absent) = (readers(&present), readers(&absent));
+    for (in_present, in_absent) in seen_present.iter().zip(&seen_absent) {
+        for &op in FrontDoorOp::ALL {
+            if op.spec().disclosure == Disclosure::ViewFiltered {
+                assert_eq!(
+                    drive(op, &present, in_present),
+                    drive(op, &absent, in_absent),
+                    "{op:?}"
+                );
+            }
         }
     }
 }

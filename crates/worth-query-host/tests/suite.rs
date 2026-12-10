@@ -16,6 +16,7 @@ mod suite {
     mod actions_and_producers;
     mod atomic_branch_records;
     mod blob_custody;
+    mod bookmark_races;
     mod branch_authority;
     mod commit_journal;
     mod crash_recovery;

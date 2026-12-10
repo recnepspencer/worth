@@ -68,7 +68,9 @@ fn cherry_picking_a_name_onto_a_deleted_entity_is_a_conflict() {
     });
     delete(&parts, MAIN, doomed);
     conflicted(
-        parts.home.cherry_pick(MAIN, named.commit().unwrap(), None, None),
+        parts
+            .home
+            .cherry_pick(MAIN, named.commit().unwrap(), None, None),
         1,
     );
 }
@@ -103,7 +105,9 @@ fn naming_an_edge_against_a_deleted_endpoint_conflicts_in_a_merge_and_a_cherry_p
     let (_, named) = name_edge(&parts, side, edge);
     delete(&parts, MAIN, to);
     conflicted(
-        parts.home.cherry_pick(MAIN, named.commit().unwrap(), None, None),
+        parts
+            .home
+            .cherry_pick(MAIN, named.commit().unwrap(), None, None),
         1,
     );
     let merged = parts
