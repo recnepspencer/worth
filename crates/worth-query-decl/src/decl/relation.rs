@@ -1,7 +1,7 @@
 //! Relations: typed edges between entities and the graph laws they obey.
 
 use worth_authz::{RebacPolicy, RelationKind, Rights};
-use worth_value::{GraphLaw, SchemaDescriptor};
+use worth_value::{DeleteRule, GraphLaw, SchemaDescriptor};
 
 use super::entity::WorthEntity;
 use crate::row::{lower, FieldDecl, WorthRow};
@@ -158,6 +158,28 @@ impl RelationDecl {
     /// Whether exactly `law`, payload included, is declared.
     pub fn has(&self, law: GraphLaw) -> bool {
         self.laws.contains(&law)
+    }
+
+    /// The declared delete rule, `Block` when none is declared.
+    pub fn on_delete(&self) -> DeleteRule {
+        self.laws
+            .iter()
+            .find_map(|law| match law {
+                GraphLaw::OnDelete(rule) => Some(*rule),
+                GraphLaw::Cardinality { .. }
+                | GraphLaw::Acyclic
+                | GraphLaw::NoSelfEdge
+                | GraphLaw::UniqueEdge
+                | GraphLaw::CrossContext
+                | GraphLaw::Symmetric
+                | GraphLaw::Orbit
+                | GraphLaw::OrbitLimit(_)
+                | GraphLaw::SamePartition
+                | GraphLaw::MinReachability(_)
+                | GraphLaw::ReachableFrom(_)
+                | GraphLaw::Owned => None,
+            })
+            .unwrap_or(DeleteRule::Block)
     }
 
     /// The schema of the edge payload.
