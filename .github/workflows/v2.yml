@@ -50,11 +50,13 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tier-1 suites
-        # The DST court runs once, optimized, in its own step below.
-        run: cargo nextest run --workspace --exclude dst-court
+        # The DST and CAD slice courts run once, optimized, in their own steps below.
+        run: cargo nextest run --workspace --exclude dst-court --exclude cad-slice-court
       - name: Doc-tests
         run: cargo test --workspace --doc
       - name: Signal performance court (release allocation and byte gates)
         run: cargo test --release -p signal-perf-court
       - name: Deterministic simulation court (seeded crash, merge and authority matrix)
         run: cargo test --release -p dst-court
+      - name: CAD slice court (Funding Gate 1, 200-body vertical slice and warm point-read gates)
+        run: cargo test --release -p cad-slice-court -- --nocapture
