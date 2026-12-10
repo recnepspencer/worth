@@ -8,11 +8,12 @@ use std::sync::atomic::Ordering;
 use worth_authz::Audience;
 use worth_id::{BranchId, EntityId};
 
-use super::publish::{CommitOutcome, Receipt};
+use super::receipt::{CommitOutcome, Receipt};
 use super::Home;
 use crate::commit::{admit_prepared, seal, CommitStage, DbRoot, Tx};
 use crate::git::{CommitKind, ExpectedHeadToken};
 use crate::lifecycle::{admit, ActAsPrincipalOp, ActOp, CommitExpectedOp, GatePass, GatedOp, Role};
+use crate::schema::RolloutPosture;
 use crate::Error;
 
 impl Home {
@@ -53,7 +54,7 @@ impl Home {
         }
     }
 
-    /// Seals `tx` off the writer lock, then admits it through the fence.
+    /// Seals `tx` under its branch's lane, then admits it through the fence.
     /// It is admitted as the action its session was begun for: a
     /// principal's when one is bound, an unauthenticated one otherwise.
     /// With `expected`, it commits as that kind only if its branch is
@@ -82,22 +83,47 @@ impl Home {
     pub(crate) fn commit_checked<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
+        tx: Tx,
+        check: impl Fn(&DbRoot) -> Result<(), Error>,
+    ) -> CommitOutcome {
+        self.commit_with(pass, tx, &[], check)
+    }
+
+    /// [`Home::commit_checked`], also holding the lanes of `also` (a
+    /// merge's source) while it publishes. Sealing runs on no lane; the
+    /// lanes of the commit's branch, an adopted gesture and `also` are
+    /// taken, in ascending order, once it is sealed, and held from the
+    /// fence until the commit is shown.
+    pub(crate) fn commit_with<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
         mut tx: Tx,
-        check: impl FnOnce(&DbRoot) -> Result<(), Error>,
+        also: &[BranchId],
+        check: impl Fn(&DbRoot) -> Result<(), Error>,
     ) -> CommitOutcome {
         let _session = tx.held.take();
         if let Err(closed) = pass.recheck(&self.shared.admission) {
             return CommitOutcome::ProvenNoEffect(closed);
         }
+        if let Err(refused) = self.rollout_admits(&tx) {
+            return CommitOutcome::ProvenNoEffect(refused);
+        }
         match seal(tx, self.shared.config.workers, self.shared.store.blobs()) {
             Ok(prepared) => {
+                let mut branches = vec![prepared.branch];
+                branches.extend(prepared.adopts.map(|(gesture, _)| gesture));
+                branches.extend_from_slice(also);
+                let lanes = match self.lanes(&branches) {
+                    Ok(lanes) => lanes,
+                    Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
+                };
                 let (derived, affected) = (prepared.derived, prepared.affected);
                 let mut stages = prepared.stages.clone();
                 let admitted = |root: &DbRoot| {
                     check(root)?;
-                    admit_prepared(root, prepared)
+                    admit_prepared(root, &prepared)
                 };
-                match self.publish(pass, admitted) {
+                match self.publish(pass, &lanes, admitted) {
                     CommitOutcome::Committed(mut receipt) => {
                         stages.push(CommitStage::CompareAndSwapRoot);
                         (receipt.derived, receipt.stages, receipt.affected) =
@@ -109,6 +135,19 @@ impl Home {
                 }
             }
             Err(refused) => CommitOutcome::ProvenNoEffect(refused),
+        }
+    }
+
+    /// Refuses a write to a branch not reconciled to the program's rule
+    /// set when the home rolls rules out strictly. A reconciling commit —
+    /// one that checked every rule — is what such a branch still admits.
+    fn rollout_admits(&self, tx: &Tx) -> Result<(), Error> {
+        let target = self.shared.schema.invariant_digest();
+        match self.shared.config.rollout {
+            RolloutPosture::Strict if !tx.reconciles && !tx.reference.reconciled.covers(target) => {
+                Err(Error::BranchNeedsReconciliation { branch: tx.branch })
+            }
+            RolloutPosture::Strict | RolloutPosture::Ratchet => Ok(()),
         }
     }
 

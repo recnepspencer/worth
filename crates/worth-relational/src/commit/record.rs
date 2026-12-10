@@ -8,6 +8,7 @@ use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, Wor
 use crate::effects::{EffectIntent, EffectPayload};
 use crate::git::{kind_of, kind_tag, CommitKind, DurabilityPolicy, Sharing};
 use crate::rows::{BranchSharingRow, LoggedWrite};
+use crate::schema::InvariantSetDigest;
 
 /// How a commit moves its branch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -27,13 +28,24 @@ pub(crate) struct CommitRecord {
     pub(crate) writes: Vec<LoggedWrite>,
     pub(crate) home: Vec<LoggedWrite>,
     pub(crate) effects: Vec<EffectIntent>,
+    /// The rule set the commit's rows are known to keep, decided when it
+    /// was sealed, so replay under a newer program stamps what was checked.
+    pub(crate) reconciled: InvariantSetDigest,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Move {
-    Undo { to: CommitId },
-    Redo { to: CommitId },
-    FastForward { to: CommitId },
+    Undo {
+        to: CommitId,
+    },
+    Redo {
+        to: CommitId,
+    },
+    /// To `to`, keeping the rule set `reconciled` the merge checked.
+    FastForward {
+        to: CommitId,
+        reconciled: InvariantSetDigest,
+    },
     Share(Sharing),
 }
 
@@ -160,7 +172,7 @@ fn get_effects(input: &mut ColumnReader<'_>) -> Result<Vec<EffectIntent>, Error>
 }
 
 impl WorthBinaryValue for CommitRecord {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_record", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_record", 2);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -171,7 +183,8 @@ impl WorthBinaryValue for CommitRecord {
         out.write(&self.undo_group)?;
         out.write(&self.writes)?;
         out.write(&self.home)?;
-        put_effects(out, &self.effects)
+        put_effects(out, &self.effects)?;
+        out.write(&self.reconciled.to_bytes())
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
@@ -192,12 +205,13 @@ impl WorthBinaryValue for CommitRecord {
             writes: input.read()?,
             home: input.read()?,
             effects: get_effects(input)?,
+            reconciled: InvariantSetDigest::from_bytes(input.read()?),
         })
     }
 }
 
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 4);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 5);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -223,9 +237,10 @@ impl WorthBinaryValue for RootDelta {
                         out.write(&1u8)?;
                         put_commit(out, *to)?;
                     }
-                    Move::FastForward { to } => {
+                    Move::FastForward { to, reconciled } => {
                         out.write(&2u8)?;
                         put_commit(out, *to)?;
+                        out.write(&reconciled.to_bytes())?;
                     }
                     Move::Share(sharing) => {
                         out.write(&3u8)?;
@@ -282,6 +297,7 @@ impl WorthBinaryValue for RootDelta {
                     },
                     2 => Move::FastForward {
                         to: get_commit(input)?,
+                        reconciled: InvariantSetDigest::from_bytes(input.read()?),
                     },
                     3 => Move::Share(sharing_of(input.read()?, input.read()?)?),
                     _ => return Err(bad("branch movement")),

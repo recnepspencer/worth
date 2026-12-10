@@ -1,9 +1,11 @@
 //! Outbound effects: enqueued in their commit, claimed durably before
 //! dispatch, settled only by the live claim, reconciled when uncertain,
-//! cancelled by undo unless sent, and inert in an environment fork.
+//! cancelled by undo unless sent, never taken back by a revert once sent,
+//! and inert in an environment fork.
 
 use std::sync::{Arc, Mutex};
 
+use worth_id::HomeId;
 use worth_relational::{
     CommitOutcome, ConflictReason, DriverOutcome, EffectDriver, EffectIntent, EffectPayload,
     EffectState, Error, IdempotencyKey, MAIN,
@@ -13,7 +15,7 @@ use worth_value::InlineBytes;
 
 use super::fixture::{clock, config, home, label, labelled, open, schema, LABEL};
 
-fn intent(operation: u64) -> EffectIntent {
+pub(super) fn intent(operation: u64) -> EffectIntent {
     EffectIntent {
         destination: 3,
         operation,
@@ -22,9 +24,9 @@ fn intent(operation: u64) -> EffectIntent {
 }
 
 /// Answers each dispatch with `outcome` and records the keys it was sent.
-struct Provider {
+pub(super) struct Provider {
     outcome: DriverOutcome,
-    sent: Mutex<Vec<IdempotencyKey>>,
+    pub(super) sent: Mutex<Vec<IdempotencyKey>>,
 }
 
 impl EffectDriver for Provider {
@@ -38,7 +40,7 @@ impl EffectDriver for Provider {
     }
 }
 
-fn provider(outcome: DriverOutcome) -> Provider {
+pub(super) fn provider(outcome: DriverOutcome) -> Provider {
     Provider {
         outcome,
         sent: Mutex::new(Vec::new()),
@@ -65,13 +67,18 @@ fn an_enqueued_effect_is_pending_until_driven_to_completion() {
     let driver = provider(DriverOutcome::Completed);
     assert_eq!(home.drive_effects(&driver, 10).unwrap().dispatched, 1);
     assert_eq!(home.effect(effect).unwrap().state(), EffectState::Completed);
-    assert_eq!(driver.sent.lock().unwrap()[0], intent(1).key());
+    assert_eq!(
+        driver.sent.lock().unwrap()[0],
+        intent(1).key(home.store().home())
+    );
 }
 
 #[test]
-fn the_idempotency_key_depends_only_on_destination_operation_and_payload() {
-    assert_eq!(intent(4).key(), intent(4).key());
-    assert_ne!(intent(4).key(), intent(5).key());
+fn the_idempotency_key_depends_only_on_home_destination_operation_and_payload() {
+    let (home, other) = (HomeId::from_bytes([1; 16]), HomeId::from_bytes([2; 16]));
+    assert_eq!(intent(4).key(home), intent(4).key(home));
+    assert_ne!(intent(4).key(home), intent(5).key(home));
+    assert_ne!(intent(4).key(home), intent(4).key(other));
 }
 
 #[test]
@@ -220,4 +227,59 @@ fn an_effect_decided_from_a_row_undone_meanwhile_is_refused() {
         "{outcome:?}"
     );
     assert!(home.effects().unwrap().is_empty());
+}
+
+/// Commits a node with effect `operation` on `MAIN`, answering the commit
+/// and the effect.
+fn effect_commit(home: &worth_relational::Home, operation: u64) -> (worth_id::CommitId, u64) {
+    let receipt = home
+        .act(MAIN, |tx| {
+            label(tx, &format!("op{operation}"), 1);
+            tx.enqueue_effect(intent(operation));
+            Ok(())
+        })
+        .unwrap()
+        .1;
+    (receipt.commit().unwrap(), receipt.effects()[0])
+}
+
+#[test]
+fn reverting_a_commit_whose_effect_was_sent_is_refused_and_lands_nothing() {
+    let home = home();
+    let (commit, effect) = effect_commit(&home, 1);
+    home.drive_effects(&provider(DriverOutcome::Accepted), 10)
+        .unwrap();
+    let head = home.branch(MAIN).unwrap().head();
+    let refused = home.revert_commit(MAIN, commit, None, None).unwrap_err();
+    assert!(
+        matches!(refused, Error::ExternalEffectCannotRewind { commit: c, effect: e } if c == commit && e == effect),
+        "{refused:?}"
+    );
+    assert_eq!(refused.spec().code, "REL_EFFECT_CANNOT_REWIND");
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+}
+
+#[test]
+fn reverting_a_commit_whose_effect_was_never_sent_lands() {
+    let home = home();
+    let (commit, effect) = effect_commit(&home, 1);
+    home.revert_commit(MAIN, commit, None, None).unwrap();
+    assert_ne!(home.branch(MAIN).unwrap().head(), commit);
+    assert_eq!(home.effect(effect).unwrap().state(), EffectState::Pending);
+}
+
+#[test]
+fn cherry_picking_a_commit_whose_effect_was_sent_is_admitted() {
+    let home = home();
+    let fork = home
+        .fork(
+            MAIN,
+            worth_relational::DurabilityPolicy::MemoryOnly,
+            worth_relational::no_note,
+        )
+        .unwrap();
+    let (commit, _) = effect_commit(&home, 1);
+    home.drive_effects(&provider(DriverOutcome::Accepted), 10)
+        .unwrap();
+    home.cherry_pick(fork, commit, None, None).unwrap();
 }

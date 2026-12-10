@@ -4,6 +4,8 @@
 use worth_authz::BranchProtection;
 use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation};
 
+use crate::schema::InvariantSetDigest;
+
 /// Who may move a branch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Sharing {
@@ -74,6 +76,9 @@ pub struct BranchRef {
     pub(crate) gesture: Option<BranchId>,
     /// The branch this gesture branch will be adopted into.
     pub(crate) gesture_of: Option<BranchId>,
+    /// The rule set the branch's rows are known to keep: its head
+    /// commit's, or the program's after a checked fast-forward.
+    pub(crate) reconciled: InvariantSetDigest,
 }
 
 impl BranchRef {
@@ -111,6 +116,12 @@ impl BranchRef {
 
     pub fn gesture(&self) -> Option<BranchId> {
         self.gesture
+    }
+
+    /// The rule set this branch's rows are known to keep. An undo, redo or
+    /// checkout restores the stamp of the commit it moves to.
+    pub fn reconciled_invariants(&self) -> InvariantSetDigest {
+        self.reconciled
     }
 
     /// The token expecting this reference's head in `home`.

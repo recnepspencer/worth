@@ -14,6 +14,7 @@ use crate::derived::DerivedState;
 use crate::indexes::IndexSet;
 use crate::pages::{PagedTreeStore, Pages, Spilled};
 use crate::rows::{LoggedWrite, RowSpace};
+use crate::schema::InvariantSetDigest;
 use crate::Error;
 
 /// The most commits one ancestry walk may visit.
@@ -38,6 +39,9 @@ pub enum CommitKind {
     Revert,
     CherryPick,
     ProgramTransition,
+    /// A commit that writes nothing and records that its branch's rows were
+    /// checked against the program's whole rule set.
+    Reconcile,
 }
 
 /// A commit kind's stable tag in the write-ahead log and on commit pages.
@@ -50,6 +54,7 @@ pub(crate) fn kind_tag(kind: CommitKind) -> u8 {
         CommitKind::Revert => 4,
         CommitKind::CherryPick => 5,
         CommitKind::ProgramTransition => 6,
+        CommitKind::Reconcile => 7,
     }
 }
 
@@ -63,6 +68,7 @@ pub(crate) fn kind_of(tag: u8) -> Result<CommitKind, worth_value::Error> {
         4 => CommitKind::Revert,
         5 => CommitKind::CherryPick,
         6 => CommitKind::ProgramTransition,
+        7 => CommitKind::Reconcile,
         _ => {
             return Err(worth_value::Error::OutOfRange {
                 what: "commit kind",
@@ -85,6 +91,8 @@ pub(crate) struct CommitNode {
     pub(crate) writes: Spilled<Vec<LoggedWrite>>,
     pub(crate) effects: Vec<u64>,
     pub(crate) snapshot: Snapshot,
+    /// The rule set the commit's rows are known to keep.
+    pub(crate) reconciled: InvariantSetDigest,
 }
 
 /// A commit's identity: its parents and the digest of everything it
@@ -143,10 +151,18 @@ impl CommitGraph {
 
     /// Retains `node`; a commit already retained keeps its first node.
     pub(crate) fn insert(&mut self, node: CommitNode) -> Result<Arc<CommitNode>, Error> {
+        self.insert_shared(Arc::new(node))
+    }
+
+    /// [`CommitGraph::insert`] of a node another root already retains,
+    /// under the ordinal it was built with.
+    pub(crate) fn insert_shared(
+        &mut self,
+        node: Arc<CommitNode>,
+    ) -> Result<Arc<CommitNode>, Error> {
         if let Some(ordinal) = self.by_id.get(&node.id)?.map(|found| *found) {
             return self.node(ordinal)?.ok_or(Error::UnknownCommit(node.id));
         }
-        let node = Arc::new(node);
         self.by_id = self.by_id.edit_batch([Edit::Put(node.id, node.ordinal)])?;
         self.by_ordinal = self
             .by_ordinal

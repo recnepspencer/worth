@@ -96,6 +96,10 @@ impl Error {
             Self::HomeClosed => row("REL_HOME_CLOSED", FINAL, SAFE, 503, "Reopen the home."),
             Self::HoldersRemain(_) => row("REL_HOLDERS_REMAIN", RETRY, SAFE, 409, "Drop the live holders, then close again."),
             Self::Poisoned => row("REL_POISONED", FINAL, SAFE, 503, "Reopen the home."),
+            Self::BranchNeedsReconciliation { .. } => row("REL_BRANCH_NEEDS_RECONCILIATION", FINAL, SAFE, 409, "Reconcile the branch to the program's row rules, then write again."),
+            Self::CorruptBlob { .. } => row("REL_CORRUPT_BLOB", FINAL, SAFE, 500, "Restore the blob from its source; its stored bytes no longer match their hash."),
+            Self::ExternalEffectCannotRewind { .. } => row("REL_EFFECT_CANNOT_REWIND", FINAL, SAFE, 409, "Answer the sent effect with a forward compensating action instead."),
+            Self::EffectDispatchHeld { .. } => row("REL_EFFECT_DISPATCH_HELD", FINAL, SAFE, 409, "Set the home's effect posture to admit the effect's destination."),
         }
     }
 }

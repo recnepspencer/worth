@@ -1,7 +1,9 @@
-//! The home: one store, one published root, one writer fence. Every
+//! The home: one store, one published root, one writer per branch. Every
 //! mutation — commits, branch movements, effect transitions, schedule
 //! frontiers — is a typed root delta that goes through [`publish`], the
-//! same apply recovery replays.
+//! same apply recovery replays. Each branch's deltas are decided under its
+//! own lane ([`lanes`]); the home lane is held only to splice a staged
+//! delta onto the newest root and append it to the WAL.
 
 mod checkpoint;
 mod close;
@@ -11,6 +13,7 @@ mod driving;
 mod effects;
 mod git;
 mod keyed;
+mod lanes;
 mod live;
 mod memo;
 mod merge_gate;
@@ -19,23 +22,27 @@ mod merging;
 mod noted;
 mod open;
 mod publish;
+mod receipt;
+mod reconcile;
 mod record_edit;
 mod replay;
 mod schedules;
 mod session;
+mod shown;
 mod transition;
+mod visible;
 mod volatile;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
 
 use worth_authz::Audience;
 use worth_id::{BranchId, EntityId, TableId};
 use worth_store::Store;
 use worth_value::Timestamp;
 
-use crate::commit::{DbRoot, Tx};
+use crate::commit::{DbRoot, LogPosition, Staged, Tx};
 use crate::git::{BranchRef, ExpectedHeadToken};
 use crate::lifecycle::{admit, Admission, PinSnapshotOp, Role};
 use crate::rows::RowSpace;
@@ -53,7 +60,8 @@ pub use memo::{MemoRequest, MemoTag, Reproducibility};
 pub use merging::{MergeOptions, MergePreview};
 pub use noted::{ForkPlan, ForkProtection};
 pub use open::OpenReport;
-pub use publish::{CommitOutcome, Receipt};
+pub use receipt::{CommitOutcome, Receipt};
+pub use reconcile::{ReconciliationStatus, ReconciliationWatch};
 pub use record_edit::{no_note, RecordEdit};
 pub use replay::{CommitNote, ReplayAs};
 pub use schedules::Fired;
@@ -61,11 +69,20 @@ pub use schedules::Fired;
 /// An action a schedule runs when it fires.
 pub(crate) type Action = Arc<dyn Fn(&mut Tx, &Occurrence) -> Result<(), Error> + Send + Sync>;
 
+/// The home lane: held only to splice a staged delta onto the newest root
+/// and append its record, and for the census of a close.
 pub(crate) struct Writer {
+    /// The newest root: every delta the WAL holds.
     pub(crate) root: Arc<DbRoot>,
-    /// The newest record any durable branch or home row is waiting on.
-    pub(crate) need_sync: u64,
+    /// Bumped by every delta that writes home rows or changes the set of
+    /// branches; a delta decided under an older value is decided again.
+    pub(crate) home_version: u64,
+    /// Appended deltas readers cannot see yet.
+    pub(crate) shown: shown::Shown,
     pub(crate) poisoned: bool,
+    /// While a checkpoint flushes off every lane: the deltas spliced since
+    /// its snapshot, spliced again onto the cold root it opens.
+    pub(crate) since_checkpoint: Option<Vec<(Arc<Staged>, LogPosition)>>,
 }
 
 pub(crate) struct Shared {
@@ -73,9 +90,19 @@ pub(crate) struct Shared {
     pub(crate) store: Store,
     pub(crate) config: HomeConfig,
     pub(crate) writer: Mutex<Writer>,
-    /// The root readers see and the LSN it reflects.
-    pub(crate) published: RwLock<(Arc<DbRoot>, u64)>,
+    /// Woken whenever the root readers see advances, or the writer is
+    /// poisoned.
+    pub(crate) shown: Condvar,
+    /// The root readers see.
+    pub(crate) published: RwLock<Arc<DbRoot>>,
+    /// The newest LSN a sync of this home covered.
     pub(crate) synced: AtomicU64,
+    /// Each live branch's writer lane.
+    pub(crate) lanes: lanes::Lanes,
+    /// One checkpoint (or environment seed) flushes at a time.
+    pub(crate) checkpointing: Mutex<()>,
+    /// Watchers of the fleet's reconciliation.
+    pub(crate) reconciliation: reconcile::Watchers,
     /// Transactions begun, the nonce of the next.
     pub(crate) begun: AtomicU64,
     pub(crate) actions: RwLock<BTreeMap<u64, Action>>,
@@ -113,9 +140,9 @@ pub struct Home {
 }
 
 impl Home {
-    /// The single writer, refused once a lost WAL append poisoned it: no
+    /// The home lane, refused once a lost WAL append poisoned it: no
     /// publish, checkpoint or fork may build on a root the WAL may not hold.
-    /// Maintenance under the lock (checkpoint, close, environment fork)
+    /// Maintenance (a checkpoint's snapshot and swap, a close's census)
     /// takes it here; a publication enters through
     /// [`enter_writer`](Self::enter_writer), past the close fence.
     pub(crate) fn writer(&self) -> Result<MutexGuard<'_, Writer>, Error> {
@@ -133,7 +160,6 @@ impl Home {
             .published
             .read()
             .map_err(|_| Error::Poisoned)?
-            .0
             .clone())
     }
 

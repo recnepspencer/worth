@@ -1,0 +1,180 @@
+//! Invariant rollout across a home's branches. A home runs one program,
+//! whose row rules have one [`InvariantSetDigest`]; each commit carries the
+//! set its rows were checked against, and each branch the set its head
+//! carries. A branch carrying another set is pending: its untouched rows
+//! were last checked against an older program. [`Home::reconcile_branch`]
+//! checks every rule over a branch's head and stamps the program's set on
+//! it as one commit, under the branch's own lane, so branches reconcile in
+//! parallel; an undo back past that commit makes the branch pending again.
+
+use std::num::NonZeroUsize;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use worth_id::BranchId;
+use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
+
+use super::receipt::Receipt;
+use super::Home;
+use crate::commit::DbRoot;
+use crate::constraints::check_all;
+use crate::git::{BranchRef, CommitKind};
+use crate::lifecycle::{admit, ReconcileBranchOp};
+use crate::schema::InvariantSetDigest;
+use crate::Error;
+
+/// Where a home's branches stand against its program's rule set.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReconciliationStatus {
+    /// The program's rule set.
+    pub target: InvariantSetDigest,
+    /// Branches whose rows are known to keep it, ascending.
+    pub reconciled: Vec<BranchId>,
+    /// Branches still to reconcile, ascending.
+    pub pending: Vec<BranchId>,
+    /// Whether `pending` is empty.
+    pub all_reconciled: bool,
+}
+
+fn status_of(root: &DbRoot, target: InvariantSetDigest) -> ReconciliationStatus {
+    let (reconciled, pending) = root
+        .branches
+        .values()
+        .partition::<Vec<&BranchRef>, _>(|reference| reference.reconciled.covers(target));
+    ReconciliationStatus {
+        target,
+        all_reconciled: pending.is_empty(),
+        reconciled: reconciled.iter().map(|reference| reference.id).collect(),
+        pending: pending.iter().map(|reference| reference.id).collect(),
+    }
+}
+
+/// How many deliveries a reconciliation watch retains unread.
+const WATCH_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(15);
+
+struct WatchState {
+    window: DeliveryWindow<ReconciliationStatus>,
+    watching: usize,
+    /// Whether every branch was reconciled when last looked at.
+    all: bool,
+}
+
+/// The watchers of one home's reconciliation.
+pub(crate) struct Watchers(Mutex<WatchState>);
+
+impl Default for Watchers {
+    fn default() -> Self {
+        Self(Mutex::new(WatchState {
+            window: DeliveryWindow::new(WATCH_CAPACITY),
+            watching: 0,
+            all: false,
+        }))
+    }
+}
+
+impl Watchers {
+    fn state(&self) -> MutexGuard<'_, WatchState> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A watch that is delivered the fleet's status each time its last pending
+/// branch is reconciled (or deleted). Dropping it stops the deliveries.
+pub struct ReconciliationWatch {
+    home: Home,
+    subscriber: SubscriberId,
+}
+
+impl ReconciliationWatch {
+    /// The statuses delivered since the last poll, oldest first, and how
+    /// many it missed by falling behind.
+    pub fn poll(&self) -> Result<(Vec<Arc<ReconciliationStatus>>, u64), Error> {
+        let mut state = self.home.shared.reconciliation.state();
+        Ok(match state.window.poll(self.subscriber)? {
+            Delivery::Items(items) => (items, 0),
+            Delivery::Lagged { missed } => (Vec::new(), missed),
+        })
+    }
+
+    /// Calls `callback` when a delivery arrives after the watch caught up.
+    pub fn on_dirty(&self, callback: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
+        let mut state = self.home.shared.reconciliation.state();
+        Ok(state.window.on_dirty(self.subscriber, callback)?)
+    }
+}
+
+impl Drop for ReconciliationWatch {
+    fn drop(&mut self) {
+        let mut state = self.home.shared.reconciliation.state();
+        if state.window.unsubscribe(self.subscriber).is_ok() {
+            state.watching = state.watching.saturating_sub(1);
+        }
+    }
+}
+
+impl Home {
+    /// Where this home's branches stand against its program's rule set, as
+    /// readers see them now.
+    pub fn reconciliation_status(&self) -> Result<ReconciliationStatus, Error> {
+        Ok(status_of(
+            &*self.root()?,
+            self.shared.schema.invariant_digest(),
+        ))
+    }
+
+    /// Watches the fleet: a status is delivered each time the set of
+    /// pending branches empties.
+    pub fn watch_reconciliation(&self) -> Result<ReconciliationWatch, Error> {
+        let now = self.reconciliation_status()?;
+        let mut state = self.shared.reconciliation.state();
+        let subscriber = state.window.subscribe();
+        state.watching += 1;
+        state.all = now.all_reconciled;
+        Ok(ReconciliationWatch {
+            home: self.clone(),
+            subscriber,
+        })
+    }
+
+    /// After a shown delta moved a branch's stamp or the set of branches:
+    /// delivers the status to watchers if the pending set just emptied.
+    pub(super) fn reconciliation_moved(&self) {
+        let mut state = self.shared.reconciliation.state();
+        if state.watching == 0 {
+            return;
+        }
+        let Ok(now) = self.reconciliation_status() else {
+            return;
+        };
+        let emptied = now.all_reconciled && !state.all;
+        state.all = now.all_reconciled;
+        if emptied {
+            let wakes = state.window.publish(now);
+            drop(state);
+            wakes.notify();
+        }
+    }
+
+    /// Checks every row rule of the program over `branch`'s head and, when
+    /// all hold, stamps the program's rule set on the branch as one
+    /// reconcile commit. Refused with the first broken rule, leaving the
+    /// branch pending. A branch already reconciled publishes nothing. The
+    /// check runs on no lane, and publishes under the branch's own, so
+    /// other branches reconcile meanwhile; a write to the branch landing
+    /// first changes rows the check read, and refuses it.
+    pub fn reconcile_branch(&self, branch: BranchId) -> Result<Receipt, Error> {
+        let pass = admit::<ReconcileBranchOp>(&self.shared.admission)?;
+        let mut tx = self.begin_tx(&pass, branch, None)?;
+        if tx
+            .reference
+            .reconciled
+            .covers(self.shared.schema.invariant_digest())
+        {
+            return Ok(Receipt::unchanged());
+        }
+        check_all(&tx.schema.clone(), &mut tx.rows)?;
+        tx.kind = CommitKind::Reconcile;
+        tx.reconciles = true;
+        self.commit_checked(&pass, tx, |_| Ok(())).into_result()
+    }
+}

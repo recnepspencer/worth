@@ -1,0 +1,131 @@
+//! An environment fork is safe to point at real providers: it sends under
+//! idempotency keys of its own home, starts inert so nothing it enqueues
+//! leaves it until it is opted in, and is copied while every branch of its
+//! parent keeps committing.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use worth_id::HomeId;
+use worth_relational::{
+    no_note, DriverOutcome, DurabilityPolicy, EffectPosture, EffectState, Error, Home, HomeConfig,
+    MAIN,
+};
+use worth_store::{RamDisk, RamMedia};
+
+use super::effect_ledger::{intent, provider};
+use super::fixture::{clock, home, label, on};
+use super::gates::{spawn, Gate, Gated, GatedMedia};
+
+/// An environment fork of `home` on a fresh disk under its own home id.
+fn environment(home: &Home) -> Home {
+    let config = HomeConfig::new(HomeId::from_bytes([8; 16]), clock());
+    home.environment_fork(Arc::new(RamMedia::new(&RamDisk::new())), config)
+        .unwrap()
+        .0
+}
+
+/// Enqueues effect `operation` (bound for destination 3) on `MAIN`.
+fn enqueue(home: &Home, operation: u64) -> u64 {
+    home.act(MAIN, |tx| {
+        label(tx, &format!("op{operation}"), 1);
+        tx.enqueue_effect(intent(operation));
+        Ok(())
+    })
+    .unwrap()
+    .1
+    .effects()[0]
+}
+
+#[test]
+fn a_fork_and_its_parent_send_one_intent_under_distinct_keys() {
+    let parent = home();
+    let fork = environment(&parent);
+    fork.set_effect_posture(EffectPosture::Live).unwrap();
+    enqueue(&parent, 1);
+    enqueue(&fork, 1);
+    let (by_parent, by_fork) = (
+        provider(DriverOutcome::Completed),
+        provider(DriverOutcome::Completed),
+    );
+    parent.drive_effects(&by_parent, 10).unwrap();
+    fork.drive_effects(&by_fork, 10).unwrap();
+    let parent_key = by_parent.sent.lock().unwrap()[0];
+    let fork_key = by_fork.sent.lock().unwrap()[0];
+    assert_eq!(parent_key, intent(1).key(parent.store().home()));
+    assert_eq!(fork_key, intent(1).key(fork.store().home()));
+    assert_ne!(parent_key, fork_key, "one intent, two homes, two keys");
+}
+
+#[test]
+fn an_effect_enqueued_in_an_inert_fork_is_held_until_the_fork_opts_in() {
+    let parent = home();
+    let fork = environment(&parent);
+    assert_eq!(parent.effect_posture().unwrap(), EffectPosture::Live);
+    assert_eq!(fork.effect_posture().unwrap(), EffectPosture::Inert);
+    let effect = enqueue(&fork, 1);
+    let driver = provider(DriverOutcome::Completed);
+    assert_eq!(fork.drive_effects(&driver, 10).unwrap().dispatched, 0);
+    assert!(driver.sent.lock().unwrap().is_empty());
+    assert_eq!(fork.effect(effect).unwrap().state(), EffectState::Pending);
+    let held = fork.claim_effect(effect).unwrap_err();
+    assert_eq!(held, Error::EffectDispatchHeld { effect });
+    assert_eq!(held.spec().code, "REL_EFFECT_DISPATCH_HELD");
+    // A scope that leaves the effect's destination out still holds it.
+    fork.set_effect_posture(EffectPosture::Scoped(BTreeSet::from([4])))
+        .unwrap();
+    assert_eq!(fork.drive_effects(&driver, 10).unwrap().dispatched, 0);
+    fork.set_effect_posture(EffectPosture::Scoped(BTreeSet::from([3])))
+        .unwrap();
+    assert_eq!(fork.drive_effects(&driver, 10).unwrap().dispatched, 1);
+    assert_eq!(fork.effect(effect).unwrap().state(), EffectState::Completed);
+}
+
+#[test]
+fn an_inert_posture_survives_a_reopen_of_the_fork() {
+    let parent = home();
+    let disk = RamDisk::new();
+    let clock = clock();
+    let config = HomeConfig::new(HomeId::from_bytes([8; 16]), clock.clone());
+    let (fork, _) = parent
+        .environment_fork(Arc::new(RamMedia::new(&disk)), config.clone())
+        .unwrap();
+    fork.close().unwrap();
+    drop(fork);
+    let reopened = Home::open(RamMedia::new(&disk), parent.schema().clone(), config)
+        .unwrap()
+        .0;
+    assert_eq!(reopened.effect_posture().unwrap(), EffectPosture::Inert);
+}
+
+#[test]
+fn branches_of_the_parent_commit_while_an_environment_fork_is_mid_copy() {
+    let parent = home();
+    let branch = parent
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    on(&parent, branch, "before");
+    let gate = Arc::new(Gate::default());
+    let target = GatedMedia::new(&RamDisk::new(), Gated::PageWrite, &gate);
+    gate.arm();
+    let mut forking = {
+        let parent = parent.clone();
+        let config = HomeConfig::new(HomeId::from_bytes([8; 16]), clock());
+        spawn(move || parent.environment_fork(target, config).map(drop))
+    };
+    gate.await_parked();
+    let committed = {
+        let parent = parent.clone();
+        spawn(move || {
+            (0..8)
+                .map(|n| on(&parent, branch, &format!("during{n}")))
+                .chain((0..8).map(|n| on(&parent, MAIN, &format!("main{n}"))))
+                .collect::<Vec<_>>()
+        })
+    }
+    .finish("commits during an environment fork's copy");
+    assert_eq!(committed.len(), 16);
+    assert!(!forking.finished(), "the fork is still copying");
+    gate.release();
+    forking.finish("the released environment fork").unwrap();
+}

@@ -17,8 +17,8 @@ use worth_value::{
     WorthBinaryValue,
 };
 
-use super::{Home, Writer};
-use crate::commit::{sharing_fields, sharing_of, DbRoot};
+use super::Home;
+use crate::commit::{resplice, sharing_fields, sharing_of, DbRoot};
 use crate::constraints::MembershipClosure;
 use crate::derived::{put_heads, repointed, take_heads, DerivedHeads, HeadWire};
 use crate::git::{BranchRef, CommitGraph, DurabilityPolicy};
@@ -27,6 +27,7 @@ use crate::pages::{
     put_tree, read_body, take_tree, transplant, write_body, Incoming, Outgoing, Pages, TreeWire,
 };
 use crate::rows::RowSpace;
+use crate::schema::InvariantSetDigest;
 use crate::Error;
 
 /// What a checkpoint's manifest page holds; the tree roots' pages are its
@@ -55,7 +56,8 @@ fn put_reference(out: &mut ColumnWriter, reference: &BranchRef) -> Result<(), Va
     out.write(&(
         reference.gesture.map(BranchId::get),
         reference.gesture_of.map(BranchId::get),
-    ))
+    ))?;
+    out.write(&reference.reconciled.to_bytes())
 }
 
 fn get_reference(
@@ -71,6 +73,7 @@ fn get_reference(
     let redo_tip: Option<[u8; 32]> = input.read()?;
     let (undo_group, (clock, rewinds)): (u64, (u64, u64)) = input.read()?;
     let (gesture, gesture_of): (Option<u64>, Option<u64>) = input.read()?;
+    let reconciled = InvariantSetDigest::from_bytes(input.read()?);
     Ok(BranchRef {
         id,
         incarnation,
@@ -88,6 +91,7 @@ fn get_reference(
         rewinds,
         gesture: gesture.map(BranchId::new),
         gesture_of: gesture_of.map(BranchId::new),
+        reconciled,
     })
 }
 
@@ -96,7 +100,7 @@ fn corrupt(what: &'static str) -> ValueError {
 }
 
 impl WorthBinaryValue for Manifest {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 3)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 4)
         .field("incarnation", u64::FINGERPRINT)
         .field("next_branch", u64::FINGERPRINT)
         .field("home_rows", TreeWire::<(u64, Option<Stamp>)>::FINGERPRINT)
@@ -214,14 +218,14 @@ pub(crate) fn load(
         next_branch: opened.manifest.next_branch,
         derived: opened.derived,
         pages: pages.clone(),
-        pin: Some(opened.pin),
+        _pin: Some(opened.pin),
     }))
 }
 
 /// Seeds a fresh store on `media` with `root` as its checkpoint: `root` is
 /// flushed into its own store and every page it reaches is copied across.
-/// The caller holds the writer lock of `root`'s home, so no checkpoint
-/// reclaims a page while it is copied.
+/// The caller keeps `root`'s home from checkpointing (see
+/// [`Home::with_pages_kept`]), so no page is reclaimed while it is copied.
 pub(crate) fn seed(
     media: Arc<dyn worth_store::Media>,
     config: &super::HomeConfig,
@@ -246,40 +250,77 @@ impl Home {
     /// Persists the current root and publishes it as the store's checkpoint,
     /// retiring the WAL it covers; answers the LSN it covers.
     ///
-    /// Holds the writer lock, so the checkpoint is exactly the records
-    /// through its LSN. The root that replaces the current one holds only
-    /// store handles: what was built in memory is persisted and released,
-    /// and from then on the store's frame cache alone decides what stays
-    /// resident.
+    /// The home lane is held only to take the root and its LSN, and again
+    /// to install the result: flushing, writing pages and the manifest,
+    /// and the store's checkpoint all run while every branch keeps
+    /// committing. What was committed meanwhile is spliced onto the cold
+    /// root again, staged as it was, so the root that replaces the current
+    /// one holds store handles for all the checkpoint covers, and from then
+    /// on the store's frame cache alone decides what stays resident.
     pub fn checkpoint(&self) -> Result<u64, Error> {
         admit::<CheckpointOp>(&self.shared.admission)?;
-        self.checkpoint_locked(&mut *self.writer()?)
+        self.checkpoint_unlocked()
     }
 
-    /// [`Home::checkpoint`] under a writer lock the caller already holds.
-    pub(super) fn checkpoint_locked(&self, writer: &mut Writer) -> Result<u64, Error> {
+    /// [`Home::checkpoint`] past the admission fence, for a close.
+    pub(super) fn checkpoint_unlocked(&self) -> Result<u64, Error> {
+        let one = self
+            .shared
+            .checkpointing
+            .lock()
+            .map_err(|_| Error::Poisoned)?;
+        let (base, lsn) = {
+            let mut writer = self.writer()?;
+            writer.since_checkpoint = Some(Vec::new());
+            (Arc::clone(&writer.root), self.shared.store.last_lsn())
+        };
+        let cold = self.cold_root(&base, lsn);
+        let mut writer = self.writer()?;
+        let logged = writer.since_checkpoint.take().unwrap_or_default();
+        let mut cold = cold?;
+        for (staged, at) in &logged {
+            resplice(&mut cold, staged, *at)?;
+        }
+        writer.root = Arc::new(cold);
+        if writer.shown.len() == 0 {
+            *self.shared.published.write().map_err(|_| Error::Poisoned)? = Arc::clone(&writer.root);
+        }
+        drop(writer);
+        drop(one);
+        Ok(lsn.get())
+    }
+
+    /// Persists `base`, the root through `lsn`, as the store's checkpoint
+    /// and answers it reopened on its cold pages.
+    fn cold_root(&self, base: &DbRoot, lsn: worth_store::Lsn) -> Result<DbRoot, Error> {
         let store = &self.shared.store;
-        let lsn = store.last_lsn();
-        let (body, links) = flush(&writer.root)?;
+        let (body, links) = flush(base)?;
         let top = write_body(store.pages(), &body, &links)?;
         store.checkpoint(&[top], lsn)?;
-        let opened = open_manifest(store, &writer.root.pages, top)?;
+        let opened = open_manifest(store, &base.pages, top)?;
         let rows_of = |head| Ok(opened.graph.get(head)?.snapshot.rows.clone());
-        let derived = repointed(&writer.root.derived, rows_of, &opened.derived)?;
-        let cold = Arc::new(DbRoot {
+        let derived = repointed(&base.derived, rows_of, &opened.derived)?;
+        Ok(DbRoot {
             home_rows: opened.home_rows,
             graph: opened.graph,
             derived,
-            pin: Some(opened.pin),
-            ..(*writer.root).clone()
-        });
-        writer.root = cold.clone();
-        if let Ok(mut published) = self.shared.published.write()
-            && published.1 <= lsn.get()
-        {
-            *published = (cold, lsn.get());
-        }
-        Ok(lsn.get())
+            _pin: Some(opened.pin),
+            ..base.clone()
+        })
+    }
+
+    /// Runs `copy` over the root readers see while no checkpoint runs: the
+    /// copy flushes that root through the pages a checkpoint flushes too.
+    pub(super) fn with_pages_kept<R>(
+        &self,
+        copy: impl FnOnce(&DbRoot) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let _one = self
+            .shared
+            .checkpointing
+            .lock()
+            .map_err(|_| Error::Poisoned)?;
+        copy(&*self.root()?)
     }
 
     /// Tree nodes this home has persisted to its store's pages since it

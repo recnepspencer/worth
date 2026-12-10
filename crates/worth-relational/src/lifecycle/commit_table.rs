@@ -37,6 +37,8 @@ pub enum CommitLifecycle {
     KeyedRun,
     /// One firing of `Home::fire_due`.
     FireSchedule,
+    /// `Home::reconcile_branch`.
+    ReconcileBranch,
 }
 
 impl CommitLifecycle {
@@ -55,6 +57,7 @@ impl CommitLifecycle {
         Self::ProgramTransition,
         Self::KeyedRun,
         Self::FireSchedule,
+        Self::ReconcileBranch,
     ];
 
     /// How this operation passes through the lifecycle.
@@ -143,6 +146,17 @@ impl CommitLifecycle {
                 branch: B::IsGesture,
                 publishes: U::Commit,
                 conflict: C::ThreeWayThenReadSet,
+            },
+            // Checks every rule over the head under the branch's lane, so the
+            // head it checked is the head it stamps.
+            Self::ReconcileBranch => CommitStageSpec {
+                fence: F::SessionThenPublication,
+                principal: P::Trusted,
+                source_read: S::NotApplicable,
+                protection: X::None,
+                branch: B::Exists,
+                publishes: U::Commit,
+                conflict: C::ReadSet,
             },
             Self::ProgramTransition => CommitStageSpec {
                 fence: F::SessionThenPublication,

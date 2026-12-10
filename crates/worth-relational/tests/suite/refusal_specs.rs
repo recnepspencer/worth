@@ -94,6 +94,10 @@ every_variant! {
     Error::EffectPosture { .. } => Error::EffectPosture { branch: BranchId::new(2) },
     Error::HomeClosed => Error::HomeClosed,
     Error::HoldersRemain(_) => Error::HoldersRemain(HolderCensus { sessions: 1, ..HolderCensus::default() }),
+    Error::BranchNeedsReconciliation { .. } => Error::BranchNeedsReconciliation { branch: BranchId::new(2) },
+    Error::CorruptBlob { .. } => Error::CorruptBlob { chunk: "00ff".into() },
+    Error::EffectDispatchHeld { .. } => Error::EffectDispatchHeld { effect: 1 },
+    Error::ExternalEffectCannotRewind { .. } => Error::ExternalEffectCannotRewind { commit: CommitId::from_bytes([3; 32]), effect: 1 },
     Error::Poisoned => Error::Poisoned,
 }
 

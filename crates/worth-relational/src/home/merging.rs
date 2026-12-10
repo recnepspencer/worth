@@ -9,10 +9,10 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 
 use super::deleted::Deletions;
-use super::publish::Receipt;
+use super::receipt::Receipt;
 use super::Home;
 use crate::commit::{Advance, Advancing, DbRoot, Move, RootDelta, Tx};
-use crate::constraints::reclaim_merged;
+use crate::constraints::{check_all, reclaim_merged};
 use crate::git::{
     merge_rows, reconcile_holders, CommitKind, MergeConflict, MergeSides, Resolutions,
 };
@@ -221,11 +221,18 @@ impl Home {
     /// Merges `source` into `target`: up to date, a fast-forward, or a
     /// merge commit. Refused with the conflict count when any remain, when
     /// the plan differs from the previewed one, and when `target` moved
-    /// after the plan. The merge gate reads its facts under the writer lock
-    /// (fast-forward) or through the merge commit's tracked drafts, so a
+    /// after the plan. The merge gate reads its facts as the fast-forward
+    /// is decided or through the merge commit's tracked drafts, so a
     /// revocation racing the merge refuses it. `note`, when given, is
     /// written into the merge commit (not run for a fast-forward or an
     /// up-to-date merge, which make none).
+    ///
+    /// Both branches' lanes are held while the merge publishes, taken in
+    /// ascending order, so merges in opposite directions never wait on
+    /// each other in a cycle. A source that has not reconciled the program's rule set is
+    /// fenced: every rule is checked over what the target would hold, the
+    /// merge refused at the first broken one; a merge that passes stamps
+    /// the target reconciled.
     pub fn merge_branch(
         &self,
         target: BranchId,
@@ -237,6 +244,8 @@ impl Home {
         // the home began closing.
         let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;
+        let rules = self.shared.schema.invariant_digest();
+        let fenced = !root.reference(source)?.reconciled.covers(rules);
         let (into, from, bases, digest) = self.plan(&root, target, source, &options.resolutions)?;
         if options.expected.is_some_and(|expected| expected != digest) {
             return Err(Error::MergePlanChanged);
@@ -256,8 +265,17 @@ impl Home {
             });
         }
         if bases.contains(&into) {
+            let reconciled = match fenced {
+                true => {
+                    let mut checked = self.begin_tx(&pass, source, None)?;
+                    check_all(&self.shared.schema, &mut checked.rows)?;
+                    rules
+                }
+                false => root.commit(from)?.reconciled,
+            };
+            let lanes = self.lanes(&[target, source])?;
             return self
-                .publish(&pass, |now| {
+                .publish(&pass, &lanes, |now| {
                     if now.reference(target)?.head != into {
                         return Err(Error::HeadMoved { branch: target });
                     }
@@ -265,7 +283,10 @@ impl Home {
                     Ok(Some((
                         RootDelta::Move {
                             branch: target,
-                            movement: Move::FastForward { to: from },
+                            movement: Move::FastForward {
+                                to: from,
+                                reconciled,
+                            },
                             home: Vec::new(),
                             effects: Vec::new(),
                         },
@@ -309,6 +330,11 @@ impl Home {
         if let Some(note) = note {
             note(&mut tx)?;
         }
-        self.commit_checked(&pass, tx, |_| Ok(())).into_result()
+        if fenced {
+            check_all(&self.shared.schema, &mut tx.rows)?;
+            tx.reconciles = true;
+        }
+        self.commit_with(&pass, tx, &[source], |_| Ok(()))
+            .into_result()
     }
 }

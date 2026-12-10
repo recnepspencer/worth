@@ -268,6 +268,13 @@ pub(super) fn replay(
         .pick(&candidates)
         .expect("a pick from a non-empty pool");
     let node = &sim.model.commits[&commit];
+    // A sent effect cannot be rewound: reverting its commit is refused
+    // before any merge is attempted.
+    let unrewindable = reverse
+        && node
+            .effects
+            .iter()
+            .any(|effect| sim.model.effects.get(effect).is_some_and(|e| e.was_sent()));
     let (before, after_rows) = (&*sim.model.commits[&node.parents[0]].rows, &*node.rows);
     let keys = changed(before, after_rows);
     let (base, source) = if reverse {
@@ -284,20 +291,31 @@ pub(super) fn replay(
     trace.op(
         step,
         format_args!(
-            "{name} {commit} onto {branch:?} keys={} conflicts={} orphans={}",
+            "{name} {commit} onto {branch:?} keys={} conflicts={} orphans={} unrewindable={unrewindable}",
             keys.len(),
             merged.conflicts.len(),
             merged.orphans
         ),
     );
     let mut after = sim.model.clone();
-    after.advance(branch, UNSEEN, merged.rows.clone(), Vec::new(), None, None);
+    if !unrewindable {
+        after.advance(branch, UNSEEN, merged.rows.clone(), Vec::new(), None, None);
+    }
     let result = if reverse {
         sim.home().revert_commit(branch, commit, None, None)
     } else {
         sim.home().cherry_pick(branch, commit, None, None)
     };
     match attempt_after(result, &after)? {
+        Err(Error::ExternalEffectCannotRewind {
+            commit: refused, ..
+        }) if unrewindable => {
+            assert_eq!(refused, commit, "{name} refused another commit");
+        }
+        Ok(receipt) if unrewindable => {
+            panic!("{name} rewound a sent effect in {:?}", commit_of(&receipt))
+        }
+        Err(error) if unrewindable => panic!("{name} of a sent effect answered {error:?}"),
         Ok(receipt) if merged.conflicts.is_empty() && merged.orphans == 0 => {
             sim.model
                 .land(branch, commit_of(&receipt), merged.rows, Vec::new(), None)

@@ -134,6 +134,9 @@ system_clusters! {
     /// Spent single-use fresh-authentication nonces.
     SpentNonces = 19 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
+    /// The home's effect posture: which effects it may dispatch.
+    EffectPosture = 20 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert;
 }
 
 impl SystemCluster {

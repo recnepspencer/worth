@@ -172,6 +172,27 @@ pub enum Error {
     /// The home's single writer was poisoned by a panic or by a WAL append
     /// whose outcome is unknown.
     Poisoned,
+    /// The home rolls row rules out strictly and `branch` is not yet
+    /// reconciled to the program's rule set.
+    BranchNeedsReconciliation {
+        branch: BranchId,
+    },
+    /// A stored blob's bytes no longer hash to their content address: the
+    /// chunk `chunk` (hex) rotted or was overwritten, and was quarantined.
+    CorruptBlob {
+        chunk: String,
+    },
+    /// Reverting `commit` would rewind `effect`, which already left the
+    /// home: no commit takes back what was sent.
+    ExternalEffectCannotRewind {
+        commit: CommitId,
+        effect: u64,
+    },
+    /// The home's effect posture holds `effect` back: it may not be
+    /// dispatched from this environment.
+    EffectDispatchHeld {
+        effect: u64,
+    },
 }
 
 impl fmt::Display for Error {
@@ -230,6 +251,10 @@ impl fmt::Display for Error {
             Self::HomeClosed => f.write_str("the home is closing; it admits no new session, snapshot, gesture, subscription, lease or commit"),
             Self::HoldersRemain(census) => write!(f, "the home still has live holders ({}); drop them, then close again", Census(*census)),
             Self::Poisoned => f.write_str("the home writer panicked; reopen the home"),
+            Self::BranchNeedsReconciliation { branch } => write!(f, "branch {} is not reconciled to the program's row rules and the home rolls rules out strictly; reconcile the branch first", branch.get()),
+            Self::CorruptBlob { chunk } => write!(f, "blob chunk {chunk} no longer matches its content hash; it was quarantined, so restore the blob from its source"),
+            Self::ExternalEffectCannotRewind { commit, effect } => write!(f, "commit {commit} sent effect {effect}, which already left the home; answer it with a forward compensating action instead of a revert"),
+            Self::EffectDispatchHeld { effect } => write!(f, "effect {effect} is held back by this environment's effect posture and cannot be dispatched"),
         }
     }
 }
@@ -266,5 +291,17 @@ from_dependency!(
     worth_merge::Error => Merge,
     worth_signal::Error => Signal,
     worth_authz::Error => Authz,
-    worth_store::Error => Store,
 );
+
+/// A storage refusal, with blob rot raised as its own typed refusal rather
+/// than one of the store's.
+impl From<worth_store::Error> for Error {
+    fn from(error: worth_store::Error) -> Self {
+        if let worth_store::Error::ChunkCorrupt { chunk } = &error {
+            return Self::CorruptBlob {
+                chunk: chunk.clone(),
+            };
+        }
+        Self::Store(error)
+    }
+}

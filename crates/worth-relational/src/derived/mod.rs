@@ -35,6 +35,6 @@ pub use report::DerivedReport;
 pub(crate) use advance::commit_phase;
 pub(crate) use checkpoint::{put_heads, repointed, take_heads, HeadWire};
 pub(crate) use fault::signal;
-pub(crate) use heads::DerivedHeads;
+pub(crate) use heads::{BranchDerived, DerivedHeads};
 pub(crate) use rewind::rebase_holds;
 pub(crate) use state::{DerivedState, Target};

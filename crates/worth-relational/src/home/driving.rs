@@ -31,7 +31,9 @@ impl AdmittedDriver<'_> {
     fn dispatch(&self, id: u64, intent: &EffectIntent) -> Result<DriverOutcome, Error> {
         self.pass.recheck(&self.home.shared.admission)?;
         let granted = self.home.claim_effect(id)?;
-        let outcome = self.driver.dispatch(&intent.key(), intent);
+        let outcome = self
+            .driver
+            .dispatch(&intent.key(self.home.root()?.home), intent);
         self.home.settle_effect(granted, outcome)?;
         Ok(outcome)
     }
@@ -40,13 +42,14 @@ impl AdmittedDriver<'_> {
     /// home began closing, before the provider is asked.
     fn reconcile(&self, id: u64, intent: &EffectIntent) -> Result<(), Error> {
         self.pass.recheck(&self.home.shared.admission)?;
-        let outcome = self.driver.reconcile(&intent.key());
+        let outcome = self.driver.reconcile(&intent.key(self.home.root()?.home));
         self.home.reconcile_effect(id, outcome).map(drop)
     }
 }
 
 impl Home {
-    /// Dispatches every pending effect through `driver` and reconciles
+    /// Dispatches every pending effect the home's effect posture admits
+    /// through `driver` (the rest stay pending) and reconciles
     /// every uncertain one, and every claim a dead incarnation left in
     /// flight, at most `limit` of each. A home that began closing refuses
     /// before the next claim or provider question.
@@ -63,9 +66,11 @@ impl Home {
         };
         let mut report = DriveReport::default();
         let ledger = self.effects()?;
+        let posture = self.effect_posture()?;
         for pending in ledger
             .iter()
             .filter(|record| record.dispatchable && record.state == EffectState::Pending)
+            .filter(|record| posture.admits(record.intent.destination))
             .take(limit)
         {
             let outcome = admitted.dispatch(pending.id, &pending.intent)?;

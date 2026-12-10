@@ -198,6 +198,10 @@ impl From<worth_relational::Error> for Error {
             | Rel::EffectPosture { .. }
             | Rel::HomeClosed
             | Rel::HoldersRemain(_)
+            | Rel::BranchNeedsReconciliation { .. }
+            | Rel::CorruptBlob { .. }
+            | Rel::ExternalEffectCannotRewind { .. }
+            | Rel::EffectDispatchHeld { .. }
             | Rel::Poisoned) => Self::Relational(Box::new(other)),
         }
     }

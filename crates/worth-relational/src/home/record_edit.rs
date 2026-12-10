@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_value::Value;
 
-use super::publish::Receipt;
+use super::receipt::Receipt;
 use super::Home;
 use crate::commit::{record_key, RootDelta};
 use crate::lifecycle::{admit, WriteRecordsOp};
@@ -69,8 +69,8 @@ pub fn no_note(_: &mut RecordEdit<'_>, _: BranchId, _: CommitId) -> Result<(), E
 }
 
 impl Home {
-    /// Runs `edit` against the newest root's records under the writer
-    /// lock and publishes what it wrote as one durable delta. A refusal of
+    /// Runs `edit` against the newest root's records under the home lane
+    /// and publishes what it wrote as one durable delta. A refusal of
     /// `edit` publishes nothing and is returned as it was raised.
     pub fn edit_records<R, E: From<Error>>(
         &self,
@@ -78,7 +78,7 @@ impl Home {
     ) -> Result<(R, Receipt), E> {
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
         let mut answer = None;
-        let receipt = self.moved_with(&pass, |root| {
+        let receipt = self.moved_with(&pass, &[], |root| {
             let mut records = RecordEdit::over(&root.home_rows);
             answer = Some(edit(&mut records)?);
             Ok::<_, E>(RootDelta::Home {

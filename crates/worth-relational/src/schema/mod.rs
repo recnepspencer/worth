@@ -7,6 +7,7 @@ mod index;
 mod naming;
 mod producer_reads;
 mod relation;
+mod rollout;
 mod rules;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,6 +23,7 @@ pub use naming::NamingScheme;
 pub use producer_reads::{DerivedReads, Unproduced};
 pub(crate) use producer_reads::{Produced, RowStore};
 pub use relation::RelationDecl;
+pub use rollout::{InvariantSetDigest, RolloutPosture};
 pub use rules::{InvariantDecl, UniqueDecl};
 
 use crate::rows::PRESENCE;
@@ -46,6 +48,8 @@ pub(crate) struct Catalog {
     schemes: Vec<NamingScheme>,
     /// The ability a program transition demands, when one is declared.
     transition: Option<Ability>,
+    /// The digest of `invariants`, `unique` and `one_of`, set by `build`.
+    rules: Option<InvariantSetDigest>,
 }
 
 /// Collects declarations; [`SchemaBuilder::build`] validates them together.
@@ -122,6 +126,13 @@ impl Schema {
     pub(crate) fn transition_ability(&self) -> Option<Ability> {
         self.0.transition
     }
+
+    /// The canonical digest of this program's row rules: the set a branch
+    /// must be reconciled to.
+    pub fn invariant_digest(&self) -> InvariantSetDigest {
+        // `build` sets it on every schema.
+        self.0.rules.unwrap_or(InvariantSetDigest::VACUOUS)
+    }
 }
 
 impl SchemaBuilder {
@@ -191,8 +202,13 @@ impl SchemaBuilder {
     }
 
     pub fn build(self) -> Result<Schema, Error> {
-        let catalog = self.0;
+        let mut catalog = self.0;
         validate(&catalog)?;
+        catalog.rules = Some(InvariantSetDigest::of(
+            &catalog.invariants,
+            &catalog.unique,
+            &catalog.one_of,
+        ));
         Ok(Schema(Arc::new(catalog)))
     }
 }

@@ -27,7 +27,8 @@ const fn reads_a_source(op: CommitLifecycle) -> bool {
         | CommitLifecycle::AdoptGesture
         | CommitLifecycle::ProgramTransition
         | CommitLifecycle::KeyedRun
-        | CommitLifecycle::FireSchedule => false,
+        | CommitLifecycle::FireSchedule
+        | CommitLifecycle::ReconcileBranch => false,
     }
 }
 

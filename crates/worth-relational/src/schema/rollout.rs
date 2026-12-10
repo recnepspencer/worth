@@ -1,0 +1,98 @@
+//! Invariant rollout: the canonical digest of a program's declared row
+//! rules, and how a home treats a branch whose rows were last checked
+//! against another set.
+
+use std::collections::BTreeSet;
+
+use worth_id::{derive, usize_to_u64, Derivation, Domain};
+
+use super::rules::{InvariantDecl, UniqueDecl};
+use worth_id::SchemaAspectId;
+
+/// The canonical SHA-256 digest of a program's declared row rules: every
+/// invariant (name and aspect), unique constraint and exclusive group,
+/// each framed and sorted, so the same rules declared in any order name
+/// the same set.
+///
+/// A commit carries the set its rows were checked against; a branch is
+/// reconciled to the home's program when its head carries the program's
+/// set, or [`InvariantSetDigest::VACUOUS`], which the empty root commit
+/// carries: no rows break any rule.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct InvariantSetDigest([u8; 32]);
+
+impl InvariantSetDigest {
+    /// The set an empty history holds: it satisfies every program's rules.
+    pub const VACUOUS: Self = Self([0; 32]);
+
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    pub const fn to_bytes(self) -> [u8; 32] {
+        self.0
+    }
+
+    /// Whether rows checked against `self` are known to keep `target`'s
+    /// rules: the same set, or an empty history.
+    pub fn covers(self, target: Self) -> bool {
+        self == target || self == Self::VACUOUS
+    }
+
+    /// The digest of `invariants`, `unique` and `one_of`, independent of
+    /// declaration order.
+    pub(crate) fn of(
+        invariants: &[InvariantDecl],
+        unique: &[UniqueDecl],
+        one_of: &[Vec<SchemaAspectId>],
+    ) -> Self {
+        let mut rules = BTreeSet::new();
+        for invariant in invariants {
+            rules.insert(derive(
+                Domain::InvariantSet,
+                &[
+                    b"invariant",
+                    invariant.name.as_bytes(),
+                    &invariant.aspect.get().to_le_bytes(),
+                ],
+            ));
+        }
+        for unique in unique {
+            rules.insert(derive(
+                Domain::InvariantSet,
+                &[
+                    b"unique",
+                    &unique.aspect.get().to_le_bytes(),
+                    &usize_to_u64(unique.field).to_le_bytes(),
+                    &[u8::from(unique.global)],
+                ],
+            ));
+        }
+        for group in one_of {
+            let members: BTreeSet<u32> = group.iter().map(|aspect| aspect.get()).collect();
+            let bytes: Vec<u8> = members.iter().flat_map(|id| id.to_le_bytes()).collect();
+            rules.insert(derive(Domain::InvariantSet, &[b"one-of", &bytes]));
+        }
+        let set = rules
+            .iter()
+            .fold(Derivation::new(Domain::InvariantSet), |set, rule| {
+                set.fixed(rule)
+            })
+            .u64(usize_to_u64(rules.len()))
+            .finish();
+        Self(set)
+    }
+}
+
+/// How a home treats a branch not yet reconciled to its program's rules.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RolloutPosture {
+    /// New and edited rows meet the program's rules at once; rows the
+    /// branch has not touched stay readable until it is reconciled.
+    #[default]
+    Ratchet,
+    /// Writes to the branch are refused with
+    /// [`Error::BranchNeedsReconciliation`](crate::Error::BranchNeedsReconciliation)
+    /// until it is reconciled.
+    Strict,
+}

@@ -99,29 +99,32 @@ impl Home {
     /// or publication of any kind is admitted, except a report settling an
     /// effect already in flight, so claims can drain. While any holder is
     /// live it refuses with the census rather than abandon them. Once the
-    /// census is empty — decided under the writer lock, so nothing can
+    /// census is empty — decided under the home lane, so nothing can
     /// publish in between — the home is sealed against every publication,
     /// then checkpointed, and closed.
     pub fn close(&self) -> Result<(), Error> {
         admit::<CloseOp>(&self.shared.admission)?;
         let admission = &self.shared.admission;
         admission.advance(HomeLifecycle::Closing);
-        // One writer lock from the census through the checkpoint to the
-        // close: nothing publishes in between, and a second close waits
-        // and then finds the home closed.
-        let mut writer = self.writer()?;
-        match admission.state() {
-            HomeLifecycle::Closed => return Ok(()),
-            HomeLifecycle::Open | HomeLifecycle::Closing => {
-                let census = self.census_of(&writer.root)?;
-                if census.total() > 0 {
-                    return Err(Error::HoldersRemain(census));
+        // The census and the seal share one hold of the home lane, so
+        // nothing publishes in between; once sealed nothing publishes at
+        // all, and the checkpoint runs without it. A second close checkpoints
+        // the same root again, after the first.
+        {
+            let writer = self.writer()?;
+            match admission.state() {
+                HomeLifecycle::Closed => return Ok(()),
+                HomeLifecycle::Open | HomeLifecycle::Closing => {
+                    let census = self.census_of(&writer.root)?;
+                    if census.total() > 0 {
+                        return Err(Error::HoldersRemain(census));
+                    }
+                    admission.advance(HomeLifecycle::Sealed);
                 }
-                admission.advance(HomeLifecycle::Sealed);
+                HomeLifecycle::Sealed => {}
             }
-            HomeLifecycle::Sealed => {}
         }
-        self.checkpoint_locked(&mut writer)?;
+        self.checkpoint_unlocked()?;
         admission.advance(HomeLifecycle::Closed);
         Ok(())
     }

@@ -18,7 +18,7 @@ use crate::git::{
 use crate::indexes::IndexSet;
 use crate::pages::{Pages, Spilled};
 use crate::rows::RowSpace;
-use crate::schema::Schema;
+use crate::schema::{InvariantSetDigest, Schema};
 use crate::Error;
 
 /// `main`: the branch every home starts with.
@@ -41,7 +41,7 @@ pub(crate) struct DbRoot {
     /// Keeps the checkpoint this root's cold pages came from alive while
     /// any root derived from it is held, so a later checkpoint never
     /// reclaims a page a reader can still reach.
-    pub(crate) pin: Option<Arc<RootPin>>,
+    pub(crate) _pin: Option<Arc<RootPin>>,
 }
 
 impl DbRoot {
@@ -65,6 +65,7 @@ impl DbRoot {
                 indexes: IndexSet::new(schema, pages)?,
                 derived: None,
             },
+            reconciled: InvariantSetDigest::VACUOUS,
         })?;
         let main = BranchRef {
             id: MAIN,
@@ -79,6 +80,7 @@ impl DbRoot {
             rewinds: 0,
             gesture: None,
             gesture_of: None,
+            reconciled: InvariantSetDigest::VACUOUS,
         };
         Ok(Self {
             home,
@@ -90,24 +92,8 @@ impl DbRoot {
             next_branch: 1,
             derived: DerivedHeads::default(),
             pages: pages.clone(),
-            pin: None,
+            _pin: None,
         })
-    }
-
-    /// A placeholder sharing `root`'s incarnation, replaced before use.
-    pub(crate) fn empty_like(root: &DbRoot) -> Self {
-        Self {
-            home: root.home,
-            home_rows: RowSpace::new(&root.pages),
-            membership: MembershipClosure::default(),
-            branches: BTreeMap::new(),
-            graph: CommitGraph::new(&root.pages),
-            incarnation: root.incarnation,
-            next_branch: root.next_branch,
-            derived: DerivedHeads::default(),
-            pages: root.pages.clone(),
-            pin: root.pin.clone(),
-        }
     }
 
     /// `branch`'s protection: its home row, else what its sharing says.

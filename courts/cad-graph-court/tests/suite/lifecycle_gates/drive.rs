@@ -8,8 +8,8 @@ use cad_graph_court::READER;
 use worth_id::{BranchId, EntityId, HomeId, TableId};
 use worth_relational::{
     no_note, CommitKind, CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectDriver,
-    EffectIntent, Error, ForkGrantCeiling, ForkPlan, ForkProtection, Home, HomeConfig,
-    HomeLifecycle, HomeOperation, IdempotencyKey, KeyedOutcome, KeyedRun, MemoRequest,
+    EffectIntent, EffectPosture, Error, ForkGrantCeiling, ForkPlan, ForkProtection, Home,
+    HomeConfig, HomeLifecycle, HomeOperation, IdempotencyKey, KeyedOutcome, KeyedRun, MemoRequest,
     MergeOptions, ReadView, ReconcileOutcome, ReplayAs, Reproducibility, Resolutions, Sharing, Tx,
     MAIN,
 };
@@ -109,7 +109,8 @@ pub(super) fn source_of(world: &World, op: CommitLifecycle) -> Option<BranchId> 
         | CommitLifecycle::AdoptGesture
         | CommitLifecycle::ProgramTransition
         | CommitLifecycle::KeyedRun
-        | CommitLifecycle::FireSchedule => None,
+        | CommitLifecycle::FireSchedule
+        | CommitLifecycle::ReconcileBranch => None,
     }
 }
 
@@ -160,6 +161,7 @@ pub(super) fn commit_op(world: &mut World, op: CommitLifecycle) -> Reached {
         }
         CommitLifecycle::KeyedRun => done(keyed(world)),
         CommitLifecycle::FireSchedule => done(fire(&home)),
+        CommitLifecycle::ReconcileBranch => done(home.reconcile_branch(MAIN)),
     }
 }
 
@@ -253,6 +255,7 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
         HomeOperation::RetireKeyedRuns => {
             done(home.retire_keyed_runs(Timestamp::from_unix_micros(1)))
         }
+        HomeOperation::SetEffectPosture => done(home.set_effect_posture(EffectPosture::Live)),
         HomeOperation::EnvironmentFork => done(environment(world)),
         HomeOperation::Checkpoint => done(home.checkpoint()),
         HomeOperation::Close => done(home.close()),
