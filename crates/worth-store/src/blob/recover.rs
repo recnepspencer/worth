@@ -5,7 +5,10 @@
 //! crashed before deleting it), whose header is unreadable, or whose lease
 //! outlived its time to live is deleted. Any other log's valid prefix is
 //! its durable progress, and a torn tail past it is cut off, so a resumed
-//! upload appends after whole frames.
+//! upload appends after whole frames. A process crash can leave a log (or
+//! its name) only in the page cache, and the resumed upload's appends
+//! never sync the directory again, so every log kept is synced, and the
+//! leases directory once, before the store opens.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -14,6 +17,7 @@ use crate::blob::index_file::load;
 use crate::blob::lease::{lease_name, parse_lease, replay};
 use crate::blob::store::{BlobSettings, BlobsState, LeaseLog, OpenLease};
 use crate::blob::{BlobStore, LEASES_DIR};
+use crate::media::sync_full;
 use crate::{Error, Media};
 
 impl BlobStore {
@@ -43,8 +47,13 @@ impl BlobStore {
             };
             if log.valid_len < log.log_len {
                 media.truncate(&name, log.valid_len)?;
+            } else {
+                sync_full(media.as_ref(), &name)?;
             }
             leases.insert(lease, OpenLease::new(log.record, false, LeaseLog::Current));
+        }
+        if !leases.is_empty() {
+            media.sync_namespace(LEASES_DIR)?;
         }
         Ok(Self::assemble(
             media,

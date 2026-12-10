@@ -92,16 +92,18 @@ impl Model {
         let chosen = match self.candidate.take() {
             // Both checkpoints name this cut and these roots: they differ
             // only in which pinned pages they kept, which the table shows.
+            // One that kept fewer published only if a page the other kept
+            // is gone.
             Some(candidate) if matches(&candidate) && matches(&published) => {
                 let in_table = |p: &Published| {
                     p.table
                         .keys()
                         .all(|page| store.pages().children(*page).is_ok())
                 };
-                if in_table(&candidate) && candidate.table.len() >= published.table.len() {
-                    candidate
-                } else {
-                    published
+                match (in_table(&candidate), in_table(&published)) {
+                    (true, false) => candidate,
+                    (true, true) if candidate.table.len() >= published.table.len() => candidate,
+                    _ => published,
                 }
             }
             Some(candidate) if matches(&candidate) => candidate,

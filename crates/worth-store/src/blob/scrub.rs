@@ -29,7 +29,7 @@ impl BlobStore {
             return Ok(ScrubReport::default());
         }
         let mut slice: Vec<_> = {
-            let state = self.inner.state();
+            let state = self.inner.live()?;
             let from = state.scrub_cursor.map_or(Bound::Unbounded, Bound::Excluded);
             state
                 .index

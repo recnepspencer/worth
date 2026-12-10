@@ -26,7 +26,7 @@ pub(crate) enum Confirmed {
 impl BlobStore {
     /// Whether the blob is stored.
     pub fn contains(&self, blob: BlobId) -> Result<bool, Error> {
-        Ok(self.inner.state().index.objects.contains_key(&blob))
+        Ok(self.inner.live()?.index.objects.contains_key(&blob))
     }
 
     /// A seekable reader over the blob.
@@ -60,7 +60,7 @@ impl BlobStore {
         let missing = || Error::BlobMissing {
             blob: blob.to_string(),
         };
-        let at = self.inner.state().index.objects.get(&blob).map(|e| e.at);
+        let at = self.inner.live()?.index.objects.get(&blob).map(|e| e.at);
         let read = at.ok_or_else(missing).map(|at| self.frame(at));
         if let Ok(Ok(frame)) = &read
             && let Some(record) = object_record(frame, blob)
@@ -68,7 +68,7 @@ impl BlobStore {
             return Ok(record);
         }
         // Again under the lock: a compaction may have moved the record.
-        let state = self.inner.state();
+        let state = self.inner.live()?;
         let at = state.index.objects.get(&blob).ok_or_else(missing)?.at;
         self.object_at(blob, at)
     }
@@ -87,7 +87,7 @@ impl BlobStore {
     /// A chunk's bytes; a chunk whose frame no longer verifies is
     /// quarantined and refused.
     pub(crate) fn read_chunk(&self, chunk: &ChunkId) -> Result<Vec<u8>, Error> {
-        let at = self.inner.state().index.chunks.get(chunk).copied();
+        let at = self.inner.live()?.index.chunks.get(chunk).copied();
         let Some(at) = at else {
             return Err(Error::ChunkCorrupt { chunk: hex(chunk) });
         };
@@ -108,7 +108,7 @@ impl BlobStore {
     /// quarantining it if its frame still fails to verify. A read the
     /// media refuses is reported, never taken for corruption.
     pub(crate) fn confirm_corrupt(&self, chunk: &ChunkId) -> Result<Confirmed, Error> {
-        let mut state = self.inner.state();
+        let mut state = self.inner.live()?;
         let Some(at) = state.index.chunks.get(chunk).copied() else {
             return Ok(Confirmed::Gone);
         };

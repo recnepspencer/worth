@@ -75,7 +75,9 @@ fn append_frames(
 }
 
 impl BlobStore {
-    /// Runs the syncs `append_frames` planned, outside the lock.
+    /// Runs the syncs `append_frames` planned, outside the lock. A failed
+    /// sync of a segment still present poisons the store (see
+    /// `BlobIndex::poisoned`).
     fn sync_segments(&self, plan: &[(u64, u64)]) -> Result<(), Error> {
         for &(segment, len) in plan {
             let synced = sync_full(self.inner.media.as_ref(), &segment_name(segment));
@@ -84,7 +86,10 @@ impl BlobStore {
                 Ok(()) => state.index.synced(segment, len),
                 // A compaction copied its live frames durably and unlinked it.
                 Err(_) if !state.index.segments.contains_key(&segment) => {}
-                Err(error) => return Err(error),
+                Err(error) => {
+                    state.index.poison(&error);
+                    return Err(error);
+                }
             }
         }
         Ok(())
@@ -174,7 +179,7 @@ impl BlobWriter {
         let media = inner.media.as_ref();
         let ids: Vec<ChunkId> = self.batch.iter().map(|(id, _)| *id).collect();
         let plan = {
-            let mut state = inner.state();
+            let mut state = inner.live()?;
             let BlobsState { leases, index, .. } = &mut *state;
             let open = leases.get_mut(&self.lease).ok_or_else(|| self.missing())?;
             let chunks: Vec<_> = self
@@ -247,8 +252,8 @@ impl BlobWriter {
         self.hasher.update(&tail);
         let blob = BlobId::from_bytes(self.hasher.clone().finalize().into());
         let inner = self.store.inner.clone();
-        let (plan, open) = {
-            let mut state = inner.state();
+        let (plan, open, previous) = {
+            let mut state = inner.live()?;
             let BlobsState {
                 leases,
                 index,
@@ -271,14 +276,23 @@ impl BlobWriter {
                 chunks: ids,
             };
             let object = Some((blob, self.lease, &record));
+            let previous = index.objects.get(&blob).copied();
             let plan = append_frames(index, inner.media.as_ref(), &chunks, object)?;
             young.insert(blob);
             let open = leases.remove(&self.lease).ok_or_else(|| self.missing())?;
-            (plan, open)
+            (plan, open, previous)
         };
         if let Err(error) = self.store.sync_segments(&plan) {
-            // The upload stays resumable from its last flush.
-            inner.state().leases.insert(self.lease, open);
+            // The object is not durable: unindex it, and the upload stays
+            // resumable from its last flush (after a reopen, if poisoned).
+            let mut state = inner.state();
+            if state.index.objects.get(&blob).map(|e| e.lease) == Some(self.lease) {
+                state.index.remove_object(blob);
+                if let Some(previous) = previous {
+                    state.index.insert_object(blob, previous);
+                }
+            }
+            state.leases.insert(self.lease, open);
             return Err(error);
         }
         self.closed = true;

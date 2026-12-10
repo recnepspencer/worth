@@ -108,7 +108,7 @@ impl BlobStore {
     /// Starts a resumable upload under a fresh staging lease. Nothing
     /// reaches the media until the first batch flushes.
     pub fn writer(&self) -> Result<BlobWriter, Error> {
-        let mut state = self.inner.state();
+        let mut state = self.inner.live()?;
         state.next_lease += 1;
         let lease = LeaseId::new((u64::from(self.inner.epoch) << 32) | state.next_lease);
         let record = LeaseRecord::new(lease, self.inner.epoch);
@@ -121,7 +121,7 @@ impl BlobStore {
     /// Resumes an upload from its last durably flushed chunk.
     pub fn resume(&self, lease: LeaseId) -> Result<BlobWriter, Error> {
         let record = {
-            let mut state = self.inner.state();
+            let mut state = self.inner.live()?;
             let open = state
                 .leases
                 .get_mut(&lease)
@@ -202,7 +202,7 @@ impl BlobStore {
     /// one sync and one index file per such segment (called by a
     /// checkpoint).
     pub(crate) fn persist_index(&self) -> Result<(), Error> {
-        let mut state = self.inner.state();
+        let mut state = self.inner.live()?;
         persist(&mut state.index, self.inner.media.as_ref())
     }
 }
@@ -212,5 +212,13 @@ impl BlobsInner {
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The state, refused once a failed segment sync poisoned the store
+    /// (see `BlobIndex::poison`).
+    pub(crate) fn live(&self) -> Result<MutexGuard<'_, BlobsState>, Error> {
+        let state = self.state();
+        state.index.healthy()?;
+        Ok(state)
     }
 }

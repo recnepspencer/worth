@@ -82,6 +82,10 @@ impl RamDisk {
 }
 
 impl DiskState {
+    pub(crate) fn crash_count(&self) -> u64 {
+        self.crashes
+    }
+
     pub(crate) fn new_handle(&mut self) -> u64 {
         self.next_handle += 1;
         self.next_handle

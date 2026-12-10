@@ -14,9 +14,14 @@ use crate::{
 /// One handle onto a [`RamDisk`]: the media of simulation tests and of
 /// memory-only homes. Every sync is power-loss durable on the simulated
 /// device; a [`FaultPlan`] makes the handle crash at a chosen operation.
+/// A power loss ([`RamDisk::crash`]) ends every handle opened before it,
+/// as it ends the process holding them: each later operation refuses
+/// `Crashed`.
 pub struct RamMedia {
     disk: RamDisk,
     handle: u64,
+    /// The disk's crash count when the handle opened.
+    born: u64,
     plan: FaultPlan,
     clock: Mutex<FaultClock>,
     counters: Arc<MediaCounters>,
@@ -37,10 +42,14 @@ impl RamMedia {
 
     /// A handle that crashes where `plan` says.
     pub fn with_faults(disk: &RamDisk, plan: FaultPlan) -> Self {
-        let handle = disk.state().new_handle();
+        let (handle, born) = {
+            let mut state = disk.state();
+            (state.new_handle(), state.crash_count())
+        };
         Self {
             disk: disk.clone(),
             handle,
+            born,
             plan,
             clock: Mutex::new(FaultClock::default()),
             counters: Arc::default(),
@@ -71,6 +80,9 @@ impl RamMedia {
         let mut clock = self.clock();
         let action = clock.tick(&self.plan, op);
         let mut state = self.disk.state();
+        if state.crash_count() != self.born {
+            return Err(Error::Crashed);
+        }
         match action {
             FaultAction::Dead => Err(Error::Crashed),
             FaultAction::Proceed => apply(&mut state, Landing::Whole),

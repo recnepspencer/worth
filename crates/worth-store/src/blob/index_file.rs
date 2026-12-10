@@ -10,16 +10,24 @@
 //! length: they were appended since, and are indexed in order, a later
 //! frame of a chunk or blob replacing an earlier one. A torn tail of the
 //! newest segment is cut off, and a tail found is synced, since after a
-//! process crash it may sit only in the page cache. A missing or damaged
-//! index file only costs a longer scan; what it records beyond the scan is
-//! collection and quarantine, so at worst garbage returns for the next pass.
+//! process crash it may sit only in the page cache; so is any unscanned
+//! garbage past the covered length of a sealed segment, so a later index
+//! file never covers bytes a power loss could still take. A frame naming a
+//! chunk or blob an earlier segment's index file names leaves that file
+//! stale, so its segment is marked for rewriting. An object frame found by
+//! a scan counts (and commits its lease) only once every chunk it names is
+//! indexed: a commit spanning a segment roll can see its newer segment
+//! synced by another writer while its older one's tail is lost. A missing
+//! or damaged index file only costs a longer scan; what it records beyond
+//! the scan is collection and quarantine, so at worst garbage returns for
+//! the next pass.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::blob::frame::{scan_at, Scanned};
 use crate::blob::index::{BlobIndex, ObjectEntry};
 use crate::blob::segment::{
-    classify, index_name, parse_file, segment_name, Entry, Location, SEGMENTS_DIR,
+    body_record, classify, index_name, parse_file, segment_name, Entry, Location, SEGMENTS_DIR,
 };
 use crate::blob::{BlobId, ChunkId, LeaseId};
 use crate::little_endian::{LeReader, LeWriter};
@@ -120,6 +128,13 @@ pub(crate) fn persist(index: &mut BlobIndex, media: &dyn Media) -> Result<(), Er
     Ok(())
 }
 
+/// An object frame a tail scan found, with the chunks its record names.
+struct ScannedObject {
+    blob: BlobId,
+    entry: ObjectEntry,
+    chunks: Vec<ChunkId>,
+}
+
 /// What recovering one segment found.
 struct Recovered {
     len: u64,
@@ -150,11 +165,19 @@ pub(crate) fn load(
     let newest = segments.last().copied();
     let next = segments.iter().chain(&indexed).max().map_or(1, |id| id + 1);
     let mut index = BlobIndex::new(roll_bytes, next);
-    let mut committed = BTreeSet::new();
+    let mut scanned = Vec::new();
     for &segment in &segments {
         let is_newest = Some(segment) == newest;
-        let found = recover(media, &mut index, &mut committed, segment, is_newest)?;
+        let found = recover(media, &mut index, &mut scanned, segment, is_newest)?;
         index.adopt(segment, found.len, found.tail, is_newest && found.valid);
+    }
+    let mut committed = BTreeSet::new();
+    for object in scanned {
+        if object.chunks.iter().all(|id| index.chunks.contains_key(id)) {
+            committed.insert(object.entry.lease);
+        } else if index.objects.get(&object.blob).map(|e| e.at) == Some(object.entry.at) {
+            index.remove_object(object.blob);
+        }
     }
     index.recount();
     committed.extend(index.objects.values().map(|entry| entry.lease));
@@ -164,7 +187,7 @@ pub(crate) fn load(
 fn recover(
     media: &dyn Media,
     index: &mut BlobIndex,
-    committed: &mut BTreeSet<LeaseId>,
+    scanned: &mut Vec<ScannedObject>,
     segment: u64,
     is_newest: bool,
 ) -> Result<Recovered, Error> {
@@ -179,11 +202,12 @@ fn recover(
     };
     let mut at = 0;
     if let Some((covered, entries)) = stored {
+        // Inserting marks a superseded earlier segment for rewriting.
         for (id, location) in entries.chunks {
-            index.chunks.insert(id, location);
+            index.insert_chunk(id, location);
         }
         for (blob, entry) in entries.objects {
-            index.objects.insert(blob, entry);
+            index.insert_object(blob, entry);
         }
         at = covered;
     }
@@ -199,15 +223,22 @@ fn recover(
                 match classify(kind, &body) {
                     Some(Entry::Header(id)) if at == 0 && id == segment => {}
                     Some(Entry::Chunk(id)) if at > 0 => {
-                        index.chunks.insert(id, location);
+                        index.insert_chunk(id, location);
                     }
                     Some(Entry::Object(blob, lease)) if at > 0 => {
-                        committed.insert(lease);
+                        let Some(record) = body_record(&body) else {
+                            break;
+                        };
                         let entry = ObjectEntry {
                             at: location,
                             lease,
                         };
-                        index.objects.insert(blob, entry);
+                        index.insert_object(blob, entry);
+                        scanned.push(ScannedObject {
+                            blob,
+                            entry,
+                            chunks: record.chunks,
+                        });
                     }
                     _ => break,
                 }
@@ -224,9 +255,12 @@ fn recover(
         media.truncate(&name, at)?;
         len = at;
     }
-    let tail = at > scanned_from;
-    if tail {
+    if len > scanned_from {
         sync_full(media, &name)?;
     }
-    Ok(Recovered { len, tail, valid })
+    Ok(Recovered {
+        len,
+        tail: at > scanned_from,
+        valid,
+    })
 }

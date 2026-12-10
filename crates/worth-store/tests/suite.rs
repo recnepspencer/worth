@@ -13,6 +13,7 @@ mod suite {
     mod blob_compaction_crashes;
     mod blob_disk;
     mod blob_lease_log_bounds;
+    mod blob_recovery_index;
     mod blob_segment_compaction;
     mod blob_staging;
     mod blob_store;
@@ -109,13 +110,15 @@ enum Stop {
 /// Wraps a media and scripts how it misbehaves: it stops at one operation
 /// as a crash would (nothing after it happens, earlier writes stay wherever
 /// the media put them), optionally landing only a prefix of that
-/// operation's bytes; it slows syncs down; it reports syncs as only ordered
+/// operation's bytes, or fails just that operation with an I/O error; it slows syncs down; it reports syncs as only ordered
 /// while a flag is set; and it runs a hook around every mutation (write,
 /// append, atomic replace, remove).
 pub struct ScriptedMedia<M> {
     inner: M,
     stop: Option<Stop>,
     torn_keep: Option<usize>,
+    /// The stop fails only its own operation, as an I/O error would.
+    fail_once: bool,
     sync_delay: Duration,
     weak_syncs: Arc<AtomicBool>,
     hook: Option<MutationHook>,
@@ -130,6 +133,7 @@ impl<M: Media> ScriptedMedia<M> {
             inner,
             stop: None,
             torn_keep: None,
+            fail_once: false,
             sync_delay: Duration::ZERO,
             weak_syncs: Arc::default(),
             hook: None,
@@ -165,6 +169,20 @@ impl<M: Media> ScriptedMedia<M> {
     ) -> Self {
         self.stop = Some(Stop::Named(op, matches, nth));
         self.torn_keep = torn_keep;
+        self
+    }
+
+    /// Fails only the `nth` operation of kind `op` on a name `matches`
+    /// accepts, with an I/O error that changes nothing; later operations
+    /// run as usual.
+    pub fn failing_once_at_named(
+        mut self,
+        op: MediaOp,
+        matches: fn(&str) -> bool,
+        nth: u64,
+    ) -> Self {
+        self.stop = Some(Stop::Named(op, matches, nth));
+        self.fail_once = true;
         self
     }
 
@@ -225,6 +243,14 @@ impl<M: Media> ScriptedMedia<M> {
             }
             _ => false,
         };
+        if stop && self.fail_once {
+            return Err(Error::Media {
+                op,
+                name: name.to_owned(),
+                kind: std::io::ErrorKind::Other,
+                detail: "scripted I/O failure".to_owned(),
+            });
+        }
         if stop {
             *stopped = true;
             return match self.torn_keep {

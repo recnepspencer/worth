@@ -1,9 +1,10 @@
 //! Crashes during an upload, on media that models power loss: before a
-//! batch flush, with a torn trailing segment or lease frame, and on either
-//! side of a commit. Whatever survives reads back bit-exact, and a staged
-//! upload resumes from its last durable batch.
+//! batch flush, with a torn trailing segment or lease frame, on either side
+//! of a commit, before a new lease log's name is durable, and a segment
+//! sync that fails outright. Whatever survives reads back bit-exact, and a
+//! staged upload resumes from its last durable batch.
 
-use worth_store::{BlobStore, MediaOp, RamDisk, RamMedia, Store, StoreConfig};
+use worth_store::{BlobStore, Error, MediaOp, RamDisk, RamMedia, Store, StoreConfig};
 
 use crate::suite::blob_disk::{is_lease_log, is_segment, lease_logs};
 use crate::{config, open_ram, ScriptedMedia, Seed};
@@ -153,4 +154,101 @@ fn a_crash_after_the_commit_is_durable_keeps_the_blob_and_retires_the_lease() {
     assert!(store.blobs().staged_leases().is_empty());
     assert!(lease_logs(&disk).is_empty());
     assert_eq!(store.blobs().read_all(blob).unwrap(), bytes);
+}
+
+fn is_leases_dir(name: &str) -> bool {
+    name == "blobs/leases"
+}
+
+/// The process dies as a new lease log's first batch is synced, or after
+/// that but before the leases directory is. Reopening syncs the log and
+/// the directory, so the staged upload it reports survives a power loss
+/// right away, or after the resumed upload's next batch (appending to an
+/// existing log never syncs the directory).
+#[test]
+fn a_lease_log_never_synced_whole_survives_a_later_power_loss() {
+    let stops: [(MediaOp, fn(&str) -> bool); 2] = [
+        (MediaOp::Sync, is_lease_log),
+        (MediaOp::SyncNamespace, is_leases_dir),
+    ];
+    for (op, matches) in stops {
+        for resume_first in [false, true] {
+            a_new_lease_log_stopped_at(op, matches, resume_first);
+        }
+    }
+}
+
+fn a_new_lease_log_stopped_at(op: MediaOp, matches: fn(&str) -> bool, resume_first: bool) {
+    let disk = RamDisk::new();
+    let bytes = Seed::new(6).bytes(10 * CHUNK + 9);
+    {
+        let store = stopping(&disk, op, matches, 1, None);
+        let mut writer = store.blobs().writer().unwrap();
+        assert!(writer.push(&bytes).is_err(), "the media stopped");
+    }
+    let (store, _) = open_ram(&disk, batched());
+    let [lease] = store.blobs().staged_leases()[..] else {
+        panic!("one staged lease");
+    };
+    let mut durable = 4 * CHUNK;
+    if resume_first {
+        let mut writer = store.blobs().resume(lease).unwrap();
+        assert_eq!(writer.durable_len(), durable as u64);
+        writer.push(&bytes[durable..8 * CHUNK]).unwrap();
+        durable = 8 * CHUNK;
+        assert_eq!(writer.durable_len(), durable as u64);
+    }
+    drop(store);
+    disk.crash();
+    let (store, _) = open_ram(&disk, batched());
+    finish(store.blobs(), &bytes, durable);
+}
+
+/// The commit's segment sync fails with an I/O error. The device may have
+/// dropped the unsynced pages while marking them clean, so a retried sync
+/// could report lost frames durable: the failed blob is unindexed, the
+/// blob store refuses every later write and read, and after a reopen the
+/// upload resumes from its last flush.
+#[test]
+fn a_failed_segment_sync_poisons_the_blob_store_until_it_reopens() {
+    let disk = RamDisk::new();
+    let bytes = Seed::new(7).bytes(6 * CHUNK + 300);
+    {
+        let media = ScriptedMedia::new(RamMedia::new(&disk)).failing_once_at_named(
+            MediaOp::Sync,
+            is_segment,
+            2,
+        );
+        let (store, _) = Store::open(media, batched()).unwrap();
+        let blobs = store.blobs();
+        let mut writer = blobs.writer().unwrap();
+        writer.push(&bytes).unwrap();
+        assert!(matches!(writer.commit(), Err(Error::Media { .. })));
+        assert!(
+            blobs.blob_ids().is_empty(),
+            "the failed commit is unindexed"
+        );
+        assert!(matches!(blobs.put(b"after"), Err(Error::Poisoned)));
+        assert!(matches!(blobs.scrub_step(1), Err(Error::Poisoned)));
+        assert!(matches!(
+            blobs.resume(blobs.staged_leases()[0]),
+            Err(Error::Poisoned)
+        ));
+    }
+    disk.crash();
+    let (store, _) = open_ram(&disk, batched());
+    finish(store.blobs(), &bytes, 4 * CHUNK);
+}
+
+/// The media crashes as a dropped writer's flush syncs its segment, an
+/// error the drop cannot report: the store's next blob operation reports
+/// the crash, not a poisoning.
+#[test]
+fn a_crash_under_a_dropped_writers_flush_is_reported_as_a_crash() {
+    let disk = RamDisk::new();
+    let store = stopping(&disk, MediaOp::Sync, is_segment, 1, None);
+    let mut writer = store.blobs().writer().unwrap();
+    writer.push(&Seed::new(8).bytes(CHUNK)).unwrap();
+    drop(writer);
+    assert!(matches!(store.blobs().put(b"after"), Err(Error::Crashed)));
 }

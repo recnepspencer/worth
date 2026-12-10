@@ -133,11 +133,16 @@ pub(crate) fn chunk_bytes(frame: &[u8], id: &ChunkId) -> Option<Vec<u8>> {
 /// The object record, when `frame` is a whole object frame for `blob`.
 pub(crate) fn object_record(frame: &[u8], blob: BlobId) -> Option<ObjectRecord> {
     let (kind, body) = decode(frame)?;
-    let (named, rest) = body.split_first_chunk::<32>()?;
+    let named = body.first_chunk::<32>()?;
     if kind != KIND_OBJECT || *named != blob.to_bytes() {
         return None;
     }
-    let mut reader = LeReader::new("blob object", rest.get(8..)?);
+    body_record(body)
+}
+
+/// The record an object frame's body carries after its blob and lease.
+pub(crate) fn body_record(body: &[u8]) -> Option<ObjectRecord> {
+    let mut reader = LeReader::new("blob object", body.get(40..)?);
     ObjectRecord::decode(&mut reader).ok()
 }
 

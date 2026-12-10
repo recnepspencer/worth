@@ -52,6 +52,12 @@ pub(crate) struct BlobIndex {
     /// An append to the active segment failed: its length past what the
     /// index knows is unknown, so the next append rolls.
     broken: bool,
+    /// A segment sync failed. The device may have dropped the unsynced
+    /// pages while marking them clean, so a retried sync could report
+    /// lost frames durable: every later write and read refuses until the
+    /// store reopens and recovers from what the media really holds. The
+    /// refusal is `Poisoned`, or `Crashed` when the media crashed.
+    poisoned: Option<Error>,
     pub(crate) next_segment: u64,
     roll_bytes: u64,
 }
@@ -64,6 +70,7 @@ impl BlobIndex {
             segments: BTreeMap::new(),
             active: None,
             broken: false,
+            poisoned: None,
             next_segment: next_segment.max(1),
             roll_bytes,
         }
@@ -133,6 +140,7 @@ impl BlobIndex {
         media: &dyn Media,
         frames: &[Vec<u8>],
     ) -> Result<Vec<Location>, Error> {
+        self.healthy()?;
         let mut placed = Vec::with_capacity(frames.len());
         let mut run = Vec::new();
         for frame in frames {
@@ -230,16 +238,35 @@ impl BlobIndex {
         }
     }
 
-    /// Syncs `segment` now, under the lock.
+    /// Syncs `segment` now, under the lock; a failed sync poisons.
     pub(crate) fn sync(&mut self, media: &dyn Media, segment: u64) -> Result<(), Error> {
+        self.healthy()?;
         let Some(state) = self.segments.get(&segment).copied() else {
             return Ok(());
         };
         if state.durable < state.len {
-            sync_full(media, &segment_name(segment))?;
+            if let Err(error) = sync_full(media, &segment_name(segment)) {
+                self.poison(&error);
+                return Err(error);
+            }
             self.synced(segment, state.len);
         }
         Ok(())
+    }
+
+    /// Records that a sync of a segment still present failed.
+    pub(crate) fn poison(&mut self, cause: &Error) {
+        let refusal = if matches!(cause, Error::Crashed) {
+            Error::Crashed
+        } else {
+            Error::Poisoned
+        };
+        self.poisoned.get_or_insert(refusal);
+    }
+
+    /// Refuses once a failed segment sync poisoned the index.
+    pub(crate) fn healthy(&self) -> Result<(), Error> {
+        self.poisoned.clone().map_or(Ok(()), Err)
     }
 
     /// The sealed segments: every one but the active one.
