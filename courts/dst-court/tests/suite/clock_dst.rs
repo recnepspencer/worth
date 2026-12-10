@@ -119,13 +119,29 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
     }
 }
 
-/// Whether the writer's write of the open item is refused now.
+/// Whether the writer's write of the open item is refused now, as a row
+/// out of its `Write` reach (what its lapsed grant held); any other
+/// refusal fails the test.
 fn rewrite_refused(world: &World) -> bool {
     let session = world.home().session(world.writer).expect("a session opens");
     let open = world.open;
-    (session.batch())
-        .and_then(|b| b.run(|w| w.set(open, super::governed_home::Item::AMOUNT, 4)))
-        .is_err()
+    let written = (session.batch())
+        .and_then(|b| b.run(|w| w.set(open, super::governed_home::Item::AMOUNT, 4)));
+    match &written {
+        Ok(_) => false,
+        Err(worth_query_host::Error::Authz(refused)) => {
+            let missing = matches!(
+                **refused,
+                worth_authz::Error::RowsOutOfReach {
+                    ability: worth_authz::Ability::Write,
+                    unreachable: 1,
+                    ..
+                }
+            );
+            missing || panic!("refused for another reason: {written:?}")
+        }
+        Err(_) => panic!("refused for another reason: {written:?}"),
+    }
 }
 
 /// A world whose writer's grant lapsed at a refused commit fence.
