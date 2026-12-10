@@ -223,6 +223,7 @@ impl<'a> Access<'a> {
                 grant.target() == target
                     && grant.is_live_at(at)
                     && grant.applies_to(purpose)
+                    && grant.applies_on(self.audience.branch())
                     && self.subjects.contains(&grant.subject())
             })
             .fold(Tally::default(), |tally, grant| {

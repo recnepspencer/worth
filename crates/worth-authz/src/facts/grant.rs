@@ -69,7 +69,7 @@ pub struct Grant {
     delegable: bool,
     purpose: Option<PurposeId>,
     ceiling: Option<i64>,
-    emergency: bool,
+    emergency: Option<BranchId>,
 }
 
 impl Grant {
@@ -102,7 +102,7 @@ impl Grant {
             delegable: false,
             purpose: None,
             ceiling: None,
-            emergency: false,
+            emergency: None,
         }
     }
 
@@ -151,12 +151,13 @@ impl Grant {
         self
     }
 
-    /// The grant is an audited emergency elevation. Only the elevation
-    /// lifecycle writes one, always with an expiry, and it decides exactly
+    /// The grant is an audited emergency elevation on `branch`. Only the
+    /// elevation lifecycle writes one, always with an expiry; it applies
+    /// only to an audience acting on `branch`, where it decides exactly
     /// like any other allow while its window holds.
     #[must_use]
-    pub fn emergency(mut self) -> Self {
-        self.emergency = true;
+    pub fn emergency(mut self, branch: BranchId) -> Self {
+        self.emergency = Some(branch);
         self
     }
 
@@ -206,9 +207,16 @@ impl Grant {
         self.ceiling
     }
 
-    /// Whether the grant is an audited emergency elevation.
-    pub fn is_emergency(&self) -> bool {
+    /// The branch the grant elevates on, when it is an audited emergency
+    /// elevation.
+    pub fn emergency_branch(&self) -> Option<BranchId> {
         self.emergency
+    }
+
+    /// Whether the grant applies to an audience acting on `branch`: every
+    /// grant does, except an emergency elevation on another branch.
+    pub fn applies_on(&self, branch: BranchId) -> bool {
+        self.emergency.is_none_or(|elevated| elevated == branch)
     }
 
     /// Whether the grant applies to an audience acting for `acting`.

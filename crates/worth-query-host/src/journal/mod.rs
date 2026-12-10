@@ -197,7 +197,9 @@ pub(crate) fn read(
         }
         Err(other) => return Err(other),
     };
-    if !view.allows_on_branch(Ability::Enter)? {
+    // A record describes the whole commit, hidden rows' included: reading
+    // it is a branch-wide read granted on the branch, beyond entering it.
+    if !(view.allows_on_branch(Ability::Enter)? && view.allows_on_branch(Ability::Read)?) {
         return Ok(None);
     }
     let facts = view.commit_facts();

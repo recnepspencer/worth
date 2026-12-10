@@ -38,6 +38,24 @@ fn reach(start: EntityId, successors: impl Fn(EntityId) -> Vec<EntityId>) -> BTr
     seen
 }
 
+/// Whether `own` lies inside `bound` by `inside`; an unbounded side admits
+/// anything, a bounded one only a stated value.
+fn within<T: Copy>(bound: Option<T>, own: Option<T>, inside: fn(T, T) -> bool) -> bool {
+    bound.is_none_or(|bound| own.is_some_and(|own| inside(bound, own)))
+}
+
+/// Whether `child` stays within `parent`: no right, start, end, purpose or
+/// ceiling beyond what the parent bounds.
+fn narrows(child: &Grant, parent: &Grant) -> bool {
+    parent.rights().covers(child.rights())
+        && within(parent.valid_from(), child.valid_from(), |p, c| p <= c)
+        && within(parent.expires_at(), child.expires_at(), |p, c| c <= p)
+        && parent
+            .purpose()
+            .is_none_or(|_| parent.purpose() == child.purpose())
+        && within(parent.ceiling(), child.ceiling(), |p, c| c <= p)
+}
+
 impl Oracle<'_> {
     fn active(&self, principal: EntityId) -> bool {
         self.world.status.get(&principal) == Some(&PrincipalStatus::Active)
@@ -89,6 +107,7 @@ impl Oracle<'_> {
                 || !link.is_delegable()
                 || !link.is_live_at(self.at)
                 || link.target() != child.target()
+                || !narrows(&child, link)
             {
                 return Rights::NONE;
             }
@@ -139,10 +158,7 @@ impl Oracle<'_> {
             }
             covered.extend(ancestors);
         }
-        let mut targets = vec![
-            GrantTarget::Scope(row.scope()),
-            GrantTarget::Branch(self.branch),
-        ];
+        let mut targets = vec![GrantTarget::Scope(row.scope())];
         targets.extend(covered.into_iter().map(GrantTarget::Entity));
         let (allow, deny) = targets
             .into_iter()
@@ -150,7 +166,14 @@ impl Oracle<'_> {
             .fold((Rights::NONE, Rights::NONE), |(a, d), (x, y)| {
                 (a.union(x), d.union(y))
             });
-        Ok((allow, deny, self.conflict(subjects, row.entity())))
+        // The branch's grants open the branch, never its rows: only their
+        // denies reach a row.
+        let (_, branch_deny) = self.tally(subjects, GrantTarget::Branch(self.branch));
+        Ok((
+            allow,
+            deny.union(branch_deny),
+            self.conflict(subjects, row.entity()),
+        ))
     }
 
     pub fn rights(&self, principal: EntityId, row: RowRef) -> Result<Rights, Error> {
@@ -207,7 +230,6 @@ impl Oracle<'_> {
         let mut covered = false;
         for target in [
             GrantTarget::Scope(row.scope()),
-            GrantTarget::Branch(self.branch),
             GrantTarget::Entity(row.entity()),
         ] {
             allowed = allowed.union(self.tally(subjects, target).0);

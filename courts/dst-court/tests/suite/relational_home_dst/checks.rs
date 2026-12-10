@@ -42,13 +42,13 @@ fn aspects_of(entity: EntityId) -> &'static [SchemaAspectId] {
     }
 }
 
-/// The audience's rights on a row of `scope` on `branch`, as the model
+/// The audience's rights on a row of `scope` on any branch, as the model
 /// grants them.
-pub(super) fn rights(sim: &Sim, branch: BranchId, principal: EntityId, scope: i64) -> u8 {
+pub(super) fn rights(sim: &Sim, principal: EntityId, scope: i64) -> u8 {
     if principal == ADMIN {
         READ | SENSITIVE
     } else {
-        sim.model.guest_rights(branch, scope)
+        sim.model.guest_rights(scope)
     }
 }
 
@@ -163,7 +163,7 @@ fn audience(sim: &Sim, branch: BranchId, principal: EntityId) -> Result<(), Cras
     let rows = sim.model.rows(branch).clone();
     let mut visible = Vec::new();
     for (entity, scope) in entities(&rows) {
-        let rights = rights(sim, branch, principal, scope);
+        let rights = rights(sim, principal, scope);
         let seen = rights & READ != 0;
         assert_eq!(
             must(view.exists(entity), "exists")?,

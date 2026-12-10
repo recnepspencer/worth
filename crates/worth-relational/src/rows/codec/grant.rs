@@ -8,7 +8,7 @@ use crate::Error;
 
 /// A stored grant: id, subject, built-in rights mask, allow or deny,
 /// expiry, custom rights mask, start, parent grant, delegability, purpose,
-/// ceiling and whether it is an emergency elevation.
+/// ceiling and the branch it elevates on when it is an emergency elevation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct GrantRow {
     pub(crate) id: EntityId,
@@ -22,7 +22,7 @@ pub(crate) struct GrantRow {
     pub(crate) delegable: bool,
     pub(crate) purpose: Option<u32>,
     pub(crate) ceiling: Option<i64>,
-    pub(crate) emergency: bool,
+    pub(crate) emergency: Option<u64>,
 }
 
 /// An optional field: `false` when absent, else what `present` reads.
@@ -91,12 +91,12 @@ impl GrantRow {
                 Value::UInt(u64::from(purpose))
             }),
             ceiling.map_or(Value::Bool(false), Value::Int),
-            Value::Bool(emergency),
+            emergency.map_or(Value::Bool(false), Value::UInt),
         ])
     }
 
     pub(crate) fn decode(fields: &[Value]) -> Result<Self, Error> {
-        let [Value::Entity(id), Value::Entity(subject), Value::UInt(builtin), Value::Bool(allow), expiry, Value::UInt(custom), start, parent, Value::Bool(delegable), purpose, ceiling, Value::Bool(emergency)] =
+        let [Value::Entity(id), Value::Entity(subject), Value::UInt(builtin), Value::Bool(allow), expiry, Value::UInt(custom), start, parent, Value::Bool(delegable), purpose, ceiling, emergency] =
             fields
         else {
             return Err(Error::Corrupt("grant row"));
@@ -131,6 +131,10 @@ impl GrantRow {
             };
             Some(ceiling)
         })?;
+        let emergency = absent_or(emergency, |value| match *value {
+            Value::UInt(branch) => Some(branch),
+            _ => None,
+        })?;
         Ok(Self {
             id: *id,
             subject: *subject,
@@ -143,7 +147,7 @@ impl GrantRow {
             delegable: *delegable,
             purpose,
             ceiling,
-            emergency: *emergency,
+            emergency,
         })
     }
 }

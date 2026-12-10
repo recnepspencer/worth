@@ -95,7 +95,7 @@ pub(crate) fn grant_cell(grant: &Grant) -> Cell {
         delegable: grant.is_delegable(),
         purpose: grant.purpose().map(PurposeId::get),
         ceiling: grant.ceiling(),
-        emergency: grant.is_emergency(),
+        emergency: grant.emergency_branch().map(BranchId::get),
     }
     .cell()
 }
@@ -140,8 +140,8 @@ pub(crate) fn decode_grant(target: GrantTarget, fields: &[Value]) -> Result<Gran
     if let Some(ceiling) = ceiling {
         grant = grant.with_ceiling(ceiling);
     }
-    if emergency {
-        grant = grant.emergency();
+    if let Some(branch) = emergency {
+        grant = grant.emergency(BranchId::new(branch));
     }
     Ok(grant)
 }

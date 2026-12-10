@@ -61,7 +61,9 @@ fn log(
         next: None,
     };
     let head = core.fenced_read(branch, principal, None)?.view;
-    if !head.allows_on_branch(Ability::Enter)? {
+    // The log describes every commit, hidden rows' included: reading it is
+    // a branch-wide read granted on the branch, beyond entering it.
+    if !(head.allows_on_branch(Ability::Enter)? && head.allows_on_branch(Ability::Read)?) {
         return Ok(empty);
     }
     let parent_of = |commit: CommitId| match core.fenced_read(branch, principal, Some(commit)) {

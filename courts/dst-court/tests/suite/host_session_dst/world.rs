@@ -17,7 +17,7 @@ use worth_query_host::{
 use worth_store::{FaultPlan, MediaCounterSnapshot};
 
 use super::ops::{answer, Answer};
-use super::program::{builder, Book, Doc, Docs, Folder, Ledger, Vault, EDITOR, SCOPE};
+use super::program::{builder, Book, Doc, Docs, Folder, Ledger, Vault, EDITOR, LIFECYCLE, SCOPE};
 
 /// The folders every world files into.
 pub const FOLDERS: usize = 3;
@@ -210,16 +210,28 @@ fn setup(home: &Home<Vault>) -> Ids {
     };
     let (editor, alice, bob) = (register("editor"), register("alice"), register("bob"));
     let (group, bobs) = (register("group"), register("bobs"));
-    for (label, who, target) in [
-        ("editor rows", editor, GrantTarget::Scope(SCOPE)),
-        ("editor main", editor, GrantTarget::Branch(MAIN)),
-        ("bob rows", bob, GrantTarget::Scope(SCOPE)),
-        ("bob main", bob, GrantTarget::Branch(MAIN)),
+    let on_main = [EDITOR, LIFECYCLE].concat();
+    for (label, who, target, abilities) in [
+        ("editor rows", editor, GrantTarget::Scope(SCOPE), EDITOR),
+        (
+            "editor main",
+            editor,
+            GrantTarget::Branch(MAIN),
+            &on_main[..],
+        ),
+        ("bob rows", bob, GrantTarget::Scope(SCOPE), EDITOR),
+        ("bob main", bob, GrantTarget::Branch(MAIN), &on_main[..]),
+        (
+            "alice main",
+            alice,
+            GrantTarget::Branch(MAIN),
+            &[Ability::Enter],
+        ),
     ] {
         let grant = Grant::allow(
             governance.grant_id(label.as_bytes()),
             who,
-            Rights::of(EDITOR),
+            Rights::of(abilities),
             target,
         );
         governance.grant(&grant).expect("grants");

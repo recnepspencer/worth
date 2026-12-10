@@ -195,7 +195,7 @@ impl Home {
         let mut grant = Grant::allow(id, principal, request.rights, request.target)
             .starting_at(activated)
             .expiring_at(expires)
-            .emergency();
+            .emergency(branch);
         if let Some(purpose) = request.purpose {
             grant = grant.for_purpose(purpose);
         }

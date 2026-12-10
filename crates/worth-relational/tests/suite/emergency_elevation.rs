@@ -9,10 +9,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
-use worth_id::{EntityId, ScopeKey, TableId};
+use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_relational::{
-    BreakGlassAudit, BreakGlassReason, BreakGlassRequest, EffectIntent, EffectPayload, EffectState,
-    Error, Home, HomeConfig, AUDIT_DESTINATION, MAIN,
+    no_note, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, DurabilityPolicy, EffectIntent,
+    EffectPayload, EffectState, Error, Home, HomeConfig, AUDIT_DESTINATION, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Clock, InlineBytes, MonotonicInstant, Timestamp, Value};
@@ -88,8 +88,36 @@ fn request(ttl: Duration) -> BreakGlassRequest {
 }
 
 fn sees(home: &Home, node: EntityId) -> bool {
-    let view = home.view(MAIN, principal(RESPONDER), None).unwrap();
+    sees_on(home, MAIN, node)
+}
+
+fn sees_on(home: &Home, branch: BranchId, node: EntityId) -> bool {
+    let view = home.view(branch, principal(RESPONDER), None).unwrap();
     view.get(node, LABEL).unwrap().is_some()
+}
+
+#[test]
+fn an_elevation_applies_only_on_the_branch_it_was_broken_on() {
+    let (home, _, sealed) = responder_home(false);
+    let fork = home
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, no_note)
+        .unwrap();
+    home.act(MAIN, |tx| {
+        tx.grant(&Grant::allow(
+            EntityId::new(TableId::new(95), 2, 0),
+            principal(RESPONDER),
+            Rights::of(&[Ability::Enter, Ability::BreakGlass]),
+            GrantTarget::Branch(fork),
+        ))
+    })
+    .unwrap();
+    let on_fork = BreakGlassRequest {
+        branch: fork,
+        ..request(TTL)
+    };
+    home.activate_break_glass(&on_fork).unwrap();
+    assert!(sees_on(&home, fork, sealed), "elevated on the fork");
+    assert!(!sees(&home, sealed), "never on MAIN");
 }
 
 #[test]
@@ -126,7 +154,7 @@ fn an_elevation_discloses_until_it_lapses_and_a_clock_set_back_never_restores_it
     let before = home.posture(MAIN, principal(RESPONDER)).unwrap();
     assert!(!sees(&home, sealed));
     let elevation = home.activate_break_glass(&request(TTL)).unwrap();
-    assert!(elevation.grant.is_emergency());
+    assert_eq!(elevation.grant.emergency_branch(), Some(MAIN));
     assert!(
         sees(&home, sealed),
         "the elevation discloses the sealed row"

@@ -93,9 +93,10 @@ impl SourceRead {
     /// Refuses unless `reader` — a bound principal on the source branch it
     /// replays from — may enter that branch, when this requirement applies.
     /// It is the source decision the merge gate makes for a merging actor:
-    /// an inactive principal holds nothing, and enter must be granted on the
-    /// source branch itself; each replayed row is then decided on its own. `facts` are read where the operation is
-    /// decided, so a revocation racing it refuses it at the fence.
+    /// an inactive principal holds nothing, and enter must be granted on
+    /// the source branch itself; each replayed row is then decided on its
+    /// own. `facts` are read where the operation is decided, so a
+    /// revocation racing it refuses it at the fence.
     pub(crate) fn clear(
         self,
         facts: &dyn FactReader,
