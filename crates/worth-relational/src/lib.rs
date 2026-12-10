@@ -61,8 +61,8 @@ pub use git::{
 pub use home::{
     no_note, CommitNote, CommitOutcome, DriveReport, Fired, ForkPlan, ForkProtection, Home,
     HomeConfig, KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview,
-    OpenReport, Receipt, ReconciliationStatus, ReconciliationWatch, RecordEdit, ReplayAs,
-    SessionHold, Subscription,
+    OpenReport, PostureChange, PostureWatch, Receipt, ReconciliationStatus, ReconciliationWatch,
+    RecordEdit, ReplayAs, SessionHold, Subscription,
 };
 pub use indexes::Arena;
 pub use lifecycle::{
@@ -83,8 +83,6 @@ pub use schema::{
     RolloutPosture, Schema, SchemaBuilder, UniqueDecl, Unproduced,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
-pub use view::{
-    CommitFacts, DisclosureFingerprint, ReadView, RevealRequest, RowDiff, Select, StepUp,
-};
+pub use view::{AuthorityPosture, CommitFacts, ReadView, RevealRequest, RowDiff, Select, StepUp};
 pub use walks::WalkDirection;
 pub use worth_ptree::Aabb;

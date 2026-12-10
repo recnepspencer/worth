@@ -2,8 +2,8 @@
 //! census and close fence are the spine's own, and the handles every other
 //! subsystem reaches the spine through.
 
+mod fenced;
 mod governance;
-mod posture;
 mod records;
 mod standing;
 mod storage;
@@ -19,9 +19,9 @@ use worth_relational::{HolderCensus, OpenReport, Sharing, MAIN};
 use worth_store::{Media, MediaCounterSnapshot};
 use worth_value::Timestamp;
 
+pub use fenced::DisclosureFingerprint;
+pub(crate) use fenced::Fenced;
 pub use governance::{Governance, PrincipalId};
-pub use posture::DisclosureFingerprint;
-pub(crate) use posture::{AuthorityChange, PostureLedger};
 pub(crate) use records::{corrupt, put_in, HostRecord, RecordTxn};
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
@@ -45,11 +45,6 @@ pub(crate) struct Core {
     pub(crate) transactions: Arc<Mutex<TransactionLog>>,
     /// Where live sessions stand.
     pub(crate) occupied: Occupancy,
-    /// The authority lanes every disclosure posture is read from.
-    pub(crate) posture: PostureLedger,
-    /// Whether the policy inherits or withholds through relation edges,
-    /// so branch data decides disclosure too.
-    pub(crate) relation_bound: bool,
     /// The tier-two memo's resident outputs, within the configured budget.
     pub(crate) memo: Mutex<MemoStore>,
     /// The footprint versions tier-two memo keys are built from.
@@ -80,8 +75,8 @@ impl Core {
         ability: Ability,
     ) -> Result<(), Error> {
         match self
-            .rel
-            .view(branch, principal, None)?
+            .fenced_read(branch, principal, None)?
+            .view
             .allows_on_branch(ability)?
         {
             true => Ok(()),
@@ -164,47 +159,6 @@ impl Core {
         }
         worth_relational::Error::UnknownAction(id)
     }
-
-    /// `principal`'s disclosure posture on `branch` now.
-    pub(crate) fn posture(
-        &self,
-        principal: EntityId,
-        branch: BranchId,
-    ) -> Result<DisclosureFingerprint, Error> {
-        Ok(self.posture.posture(principal, branch, self.now()?))
-    }
-
-    /// `posture` as a cache that reads at `commit` must key what it
-    /// reuses: under a policy that inherits or withholds through relation
-    /// edges, which data commits move, bound to the commit itself, so
-    /// nothing is reused across a commit that might have moved an edge.
-    pub(crate) fn bound_to(
-        &self,
-        posture: DisclosureFingerprint,
-        commit: worth_id::CommitId,
-    ) -> DisclosureFingerprint {
-        match self.relation_bound {
-            true => posture.at_commit(commit),
-            false => posture,
-        }
-    }
-
-    /// `principal`'s posture on `branch` now, as a reader fenced by the
-    /// head's rights must compare it: under a policy that reads relation
-    /// edges, bound to the branch's current head, whose edges decide what
-    /// any of its commits discloses. The posture is read before the head,
-    /// so a head that moves between the two moves the next comparison.
-    pub(crate) fn live_posture(
-        &self,
-        principal: EntityId,
-        branch: BranchId,
-    ) -> Result<DisclosureFingerprint, Error> {
-        let posture = self.posture(principal, branch)?;
-        Ok(match self.relation_bound {
-            true => posture.at_commit(self.rel.branch(branch)?.head()),
-            false => posture,
-        })
-    }
 }
 
 /// One open home of program `P`. Cheap to clone; every clone shares the
@@ -264,16 +218,11 @@ impl Core {
             lowered.schema.clone(),
             config.relational(),
         )?;
-        let posture = PostureLedger::load(config.home, &rel)?;
-        let policy = governed.policy();
-        let relation_bound = !policy.inheriting().is_empty() || !policy.conflict_rules().is_empty();
         let core = Self {
-            relation_bound,
             memo: Mutex::new(MemoStore::new(config.memo_budget)),
             footprints: Mutex::new(FootprintClock::default()),
             ticking: Mutex::new(()),
             fault: Mutex::new(None),
-            posture,
             rel,
             program,
             lowered,

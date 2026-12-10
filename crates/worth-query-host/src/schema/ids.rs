@@ -3,6 +3,8 @@
 //! aspect stores for an absent optional field.
 
 use worth_authz::FieldPolicy;
+
+use crate::kernel::{self, Disclosure, Feed};
 use worth_id::{derive, usize_to_u64, Domain, SchemaAspectId};
 use worth_value::{Value, ValueKind};
 
@@ -65,16 +67,36 @@ pub(crate) fn holds(kind: ValueKind, value: &Value) -> bool {
     value.kind() == kind
 }
 
-/// The stricter of two disclosure policies.
-pub(crate) fn stricter(left: FieldPolicy, right: FieldPolicy) -> FieldPolicy {
-    let rank = |policy| match policy {
-        FieldPolicy::Open => 0,
-        FieldPolicy::Sensitive => 1,
-        FieldPolicy::Secret => 2,
-    };
-    if rank(right) > rank(left) {
-        right
-    } else {
-        left
+/// What an output read from fields of `policies` discloses: the strictest
+/// of them, or open when there are none.
+pub(crate) fn strictest(policies: impl IntoIterator<Item = FieldPolicy>) -> FieldPolicy {
+    policy_of(folded(policies))
+}
+
+/// What a derived output fed by fields of `policies` discloses, or `None`
+/// when a secret feeds it: a secret never feeds a derived output.
+pub(crate) fn fed(policies: impl IntoIterator<Item = FieldPolicy>) -> Option<FieldPolicy> {
+    match kernel::feed(folded(policies)) {
+        Feed::Admit(policy) => Some(policy_of(policy)),
+        Feed::Refuse => None,
+    }
+}
+
+fn folded(policies: impl IntoIterator<Item = FieldPolicy>) -> Disclosure {
+    let policies: Vec<Disclosure> = (policies.into_iter())
+        .map(|policy| match policy {
+            FieldPolicy::Open => Disclosure::Open,
+            FieldPolicy::Sensitive => Disclosure::Sensitive,
+            FieldPolicy::Secret => Disclosure::Secret,
+        })
+        .collect();
+    kernel::strictest(&policies)
+}
+
+fn policy_of(policy: Disclosure) -> FieldPolicy {
+    match policy {
+        Disclosure::Open => FieldPolicy::Open,
+        Disclosure::Sensitive => FieldPolicy::Sensitive,
+        Disclosure::Secret => FieldPolicy::Secret,
     }
 }

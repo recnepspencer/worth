@@ -1,16 +1,16 @@
-//! A view's disclosure fingerprint is everything that decides what its
-//! audience may see: it holds for the same audience under the same rights
-//! and moves with anything that changes what it may see — another
-//! principal, a grant or revocation, a grant window opening or lapsing, a
-//! fork clamped to nothing, or the head that fences a historical view —
-//! so an output keyed by it is never reused across such a change.
+//! A view's authority posture is everything that decides what its audience
+//! may see: it holds for the same audience under the same rights and moves
+//! with anything that changes what it may see — another principal, a grant
+//! or revocation, a grant window opening or lapsing, a fork clamped to
+//! nothing — so an output keyed by it is never reused across such a change,
+//! while a data commit leaves it, so outputs stay reusable across one.
 
 use cad_graph_court::{READER, SCOPE, TAG};
 use worth_authz::{Ability, Grant, GrantEffect, GrantTarget, Rights};
 use worth_id::{BranchId, CommitId, EntityId, TableId};
 use worth_relational::{
-    no_note, DisclosureFingerprint, DurabilityPolicy, Error, ForkGrantCeiling, ForkPlan,
-    ForkProtection, ReadView, MAIN,
+    no_note, AuthorityPosture, DurabilityPolicy, Error, ForkGrantCeiling, ForkPlan, ForkProtection,
+    ReadView, MAIN,
 };
 use worth_value::{Timestamp, Value};
 
@@ -30,18 +30,15 @@ fn tags(view: &ReadView, face: EntityId) -> Result<Vec<Value>, Error> {
         .unwrap_or_default())
 }
 
-/// What `who` sees of `face` on `branch` (at `at`), and the fingerprint it
+/// What `who` sees of `face` on `branch` (at `at`), and the posture it
 /// sees it under.
 fn seen(
     court: &Court,
     (branch, who, at): (BranchId, EntityId, Option<CommitId>),
     face: EntityId,
-) -> (Vec<Value>, DisclosureFingerprint) {
+) -> (Vec<Value>, AuthorityPosture) {
     let view = court.home.view(branch, who, at).unwrap();
-    (
-        tags(&view, face).unwrap(),
-        view.disclosure_fingerprint().unwrap(),
-    )
+    (tags(&view, face).unwrap(), view.posture().unwrap())
 }
 
 fn read() -> Rights {
@@ -49,7 +46,7 @@ fn read() -> Rights {
 }
 
 #[test]
-fn a_fingerprint_holds_only_for_the_same_audience_with_the_same_rights() {
+fn a_posture_holds_only_for_the_same_audience_with_the_same_rights() {
     let court = Court::new();
     let face = court.face(3);
     let reader = seen(&court, (MAIN, READER, None), face);
@@ -66,7 +63,7 @@ fn a_fingerprint_holds_only_for_the_same_audience_with_the_same_rights() {
 }
 
 #[test]
-fn a_fingerprint_moves_once_an_expiring_grant_has_lapsed() {
+fn a_posture_moves_once_an_expiring_grant_has_lapsed() {
     let court = Court::new();
     let face = court.face(3);
     let lapse = Timestamp::from_unix_micros(9_000_000);
@@ -90,11 +87,11 @@ fn a_fingerprint_moves_once_an_expiring_grant_has_lapsed() {
     assert_ne!(after.1, before.1);
 }
 
-/// What `LIMITED` sees of a face, and its fingerprint, before, again and
+/// What `LIMITED` sees of a face, and its posture, before, again and
 /// after a grant of `effect` that starts at a later instant.
 fn across_a_starting_grant(
     effect: fn(EntityId, EntityId, Rights, GrantTarget) -> Grant,
-) -> [(Vec<Value>, DisclosureFingerprint); 3] {
+) -> [(Vec<Value>, AuthorityPosture); 3] {
     let court = Court::new();
     let face = court.face(3);
     let start = Timestamp::from_unix_micros(9_000_000);
@@ -129,7 +126,7 @@ fn across_a_starting_grant(
 }
 
 #[test]
-fn a_fingerprint_moves_once_a_deny_or_an_allow_grant_has_started() {
+fn a_posture_moves_once_a_deny_or_an_allow_grant_has_started() {
     let visible = vec![Value::Bool(true)];
     let denied = across_a_starting_grant(Grant::deny).map(|(tags, _)| tags);
     assert_eq!(denied, [visible.clone(), visible.clone(), Vec::new()]);
@@ -138,7 +135,7 @@ fn a_fingerprint_moves_once_a_deny_or_an_allow_grant_has_started() {
 }
 
 #[test]
-fn a_fingerprint_on_main_differs_on_a_fork_clamped_to_nothing() {
+fn a_posture_on_main_differs_on_a_fork_clamped_to_nothing() {
     let court = Court::new();
     let face = court.face(3);
     court
@@ -176,17 +173,20 @@ fn a_view_taken_before_a_revocation_differs_from_one_taken_after() {
     assert_eq!(tags(&stale, face).unwrap(), vec![Value::Bool(true)]);
     let fresh = seen(&court, (MAIN, LIMITED, None), face);
     assert_eq!(fresh.0, Vec::<Value>::new());
-    assert_ne!(stale.disclosure_fingerprint().unwrap(), fresh.1);
+    assert_ne!(stale.posture().unwrap(), fresh.1);
 }
 
 #[test]
-fn a_historical_view_moves_with_the_head_that_fences_it() {
+fn a_data_commit_leaves_the_posture_of_current_and_historical_views() {
     let court = Court::new();
     let face = court.face(3);
     let at = Some(court.home.branch(MAIN).unwrap().head());
-    let before = seen(&court, (MAIN, READER, at), face);
-    assert_eq!(before, seen(&court, (MAIN, READER, at), face));
+    let (before, current) = (
+        seen(&court, (MAIN, READER, at), face),
+        seen(&court, (MAIN, READER, None), face),
+    );
     court.face(4);
     let after = seen(&court, (MAIN, READER, at), face);
-    assert_ne!(before.1, after.1, "the head that fences the view moved");
+    assert_eq!(before, after, "a data commit moves no historical posture");
+    assert_eq!(current.1, seen(&court, (MAIN, READER, None), face).1);
 }

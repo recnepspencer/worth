@@ -3,7 +3,8 @@
 //! [`Session`] per principal with explicit read authority; immutable,
 //! shareable [`PinnedSnapshot`]s; flat batches checked by the program's
 //! invariants; branches, merges, a history tree, gestures, keyset-paged
-//! queries, live change streams and managed compute. Every read is
+//! queries, live change streams, managed compute and the fleet's rollout of
+//! the program's row rules. Every read is
 //! disclosed to its principal, and a hidden row answers exactly as an
 //! absent one. Consumers depend on this crate and `worth-query-decl` only.
 //!
@@ -40,12 +41,14 @@ mod gesture;
 mod history;
 mod home;
 mod journal;
+mod kernel;
 mod lifecycle;
 mod live;
 mod memo;
 mod produce;
 mod query;
 mod read;
+mod reconcile;
 mod schedule;
 mod schema;
 mod session;
@@ -88,6 +91,7 @@ pub use worth_exec::{
 };
 pub use worth_id::{BranchId, CommitId, EntityId, HomeId, ScopeKey, Stamp, TableId};
 pub use worth_merge::MergePlanDigest;
+pub use worth_query_decl::ProgramDecl;
 pub use worth_relational::{
     Birth, ConflictKind, DurabilityPolicy, EntityName, Fence, ForkGrantCeiling, HolderCensus,
     MergeConflict, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, OpenReport,
@@ -95,8 +99,12 @@ pub use worth_relational::{
     WalkDirection, MAIN,
 };
 pub use worth_relational::{
-    DriverOutcome, EffectClaim, EffectIntent, EffectPayload, EffectPin, EffectRecord, EffectState,
-    Fired, IdempotencyKey, Inbound, Occurrence, ReconcileOutcome,
+    DriverOutcome, EffectClaim, EffectIntent, EffectPayload, EffectPin, EffectPosture,
+    EffectRecord, EffectState, Fired, IdempotencyKey, Inbound, Occurrence, ReconcileOutcome,
+};
+pub use worth_relational::{
+    InvariantSetDigest, PostureChange, PostureWatch, ReconciliationStatus, ReconciliationWatch,
+    RolloutPosture,
 };
 pub use worth_signal::{MissedTicks, Temporal, Tick, TickSpan};
 pub use worth_store::{

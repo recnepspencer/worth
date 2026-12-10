@@ -6,12 +6,12 @@
 
 mod branch_rights;
 mod commit_facts;
-mod fingerprint;
 mod fresh_auth;
 mod history;
 mod lookup;
 mod naming;
 mod optional;
+mod posture;
 mod probe;
 mod query;
 mod reveal;
@@ -31,10 +31,11 @@ use crate::schema::Schema;
 use crate::Error;
 
 pub use commit_facts::CommitFacts;
-pub use fingerprint::DisclosureFingerprint;
 pub use fresh_auth::StepUp;
 pub use history::RowDiff;
 pub(crate) use lookup::DisclosedLookup;
+pub use posture::AuthorityPosture;
+pub(crate) use posture::{posture_of, relation_bound};
 
 type ViewFacts<'a> = Facts<'a, RowSpace, RowSpace>;
 pub use query::Select;
@@ -104,6 +105,15 @@ impl ReadView {
     /// The commit this view reads.
     pub fn commit(&self) -> CommitId {
         self.selected.id
+    }
+
+    /// The relation epoch of the commit this view reads: the commit in its
+    /// history that last added, removed or changed a relation edge or moved
+    /// an existing entity. Under one posture, two commits of a branch with
+    /// one epoch hold the same edges and placements, so only their rows'
+    /// own changes disclose them differently.
+    pub fn relation_epoch(&self) -> CommitId {
+        self.selected.relation_epoch
     }
 
     pub fn audience(&self) -> Audience {

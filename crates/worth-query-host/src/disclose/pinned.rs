@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::ReadView;
 
-use crate::home::{Core, DisclosureFingerprint};
+use crate::home::{Core, DisclosureFingerprint, Fenced};
 use crate::Error;
 
 /// A pinned snapshot's state: the home, the principal, the commit it
@@ -35,14 +35,9 @@ struct Disclosed {
 }
 
 impl Pinned {
-    /// Pins `view`, which was taken under `posture` or a later one: the
-    /// posture is read before the view, so a change between the two moves
-    /// the next read again rather than never.
-    pub(crate) fn new(
-        core: Arc<Core>,
-        (posture, view): (DisclosureFingerprint, ReadView),
-        principal: EntityId,
-    ) -> Self {
+    /// Pins the view `fenced` holds, disclosed under its posture.
+    pub(crate) fn new(core: Arc<Core>, fenced: Fenced, principal: EntityId) -> Self {
+        let Fenced { posture, view } = fenced;
         Self {
             core,
             principal,
@@ -65,11 +60,11 @@ impl Pinned {
     }
 
     /// The posture the pinned commit is disclosed under now: the
-    /// authority, bound to the branch's current head when the policy reads
-    /// relation edges, since the head's edges fence the pinned commit. A
-    /// deleted branch leaves nothing to fence it by.
+    /// principal's on the branch, which names the head's relation epoch
+    /// when the policy reads relation edges, since the head's edges fence
+    /// the pinned commit. A deleted branch leaves nothing to fence it by.
     pub(crate) fn posture(&self) -> Result<DisclosureFingerprint, Error> {
-        match self.core.live_posture(self.principal, self.branch) {
+        match self.core.posture(self.principal, self.branch) {
             Err(Error::Relational(refused))
                 if matches!(*refused, worth_relational::Error::UnknownBranch(_)) =>
             {
@@ -84,31 +79,41 @@ impl Pinned {
     /// The view every read is answered through: the pinned commit under
     /// the principal's authority now.
     pub(crate) fn view(&self) -> Result<Arc<ReadView>, Error> {
+        Ok(self.disclosed()?.1)
+    }
+
+    /// The view every read is answered through, with the posture it was
+    /// disclosed under: one taken afresh, fenced by the head's rights now,
+    /// whenever the principal's posture moved since the held one.
+    pub(crate) fn disclosed(&self) -> Result<(DisclosureFingerprint, Arc<ReadView>), Error> {
         let posture = self.posture()?;
         let mut current = self.current.lock()?;
         if current.posture != posture {
-            let view = self.refenced()?;
+            let Fenced { posture, view } = self.refenced()?;
             let retired = std::mem::replace(&mut current.view, Arc::new(view));
             self.projected_before
                 .fetch_add(retired.rows_projected(), Ordering::Relaxed);
             current.posture = posture;
         }
-        Ok(current.view.clone())
+        Ok((current.posture, current.view.clone()))
     }
 
     /// The pinned commit disclosed afresh, fenced by the head's rights now.
-    fn refenced(&self) -> Result<ReadView, Error> {
+    fn refenced(&self) -> Result<Fenced, Error> {
         use worth_relational::Error as Rel;
         match self
             .core
-            .rel
-            .view(self.branch, self.principal, Some(self.commit))
+            .fenced_read(self.branch, self.principal, Some(self.commit))
         {
-            Ok(view) => Ok(view),
-            Err(Rel::UnknownCommit(_) | Rel::UnknownBranch(_)) => Err(Error::SnapshotStale {
-                commit: self.commit,
-            }),
-            Err(other) => Err(other.into()),
+            Ok(fenced) => Ok(fenced),
+            Err(Error::Relational(refused))
+                if matches!(*refused, Rel::UnknownCommit(_) | Rel::UnknownBranch(_)) =>
+            {
+                Err(Error::SnapshotStale {
+                    commit: self.commit,
+                })
+            }
+            Err(other) => Err(other),
         }
     }
 

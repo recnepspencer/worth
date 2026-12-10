@@ -5,7 +5,8 @@
 //! the home rather than a principal.
 
 use worth_relational::{
-    DriverOutcome, EffectClaim, EffectRecord, EffectState, Inbound, Receipt, ReconcileOutcome,
+    DriverOutcome, EffectClaim, EffectPosture, EffectRecord, EffectState, Inbound, Receipt,
+    ReconcileOutcome,
 };
 
 use crate::home::{Core, Home};
@@ -81,6 +82,21 @@ impl HomeEffectLedger<'_> {
         self.core.admit(FrontDoorOp::Effects)?;
         let pin = self.core.rel.effect_pin(id)?;
         Ok(self.core.rel.complete_effect(pin, outcome)?)
+    }
+
+    /// Which effects this home may dispatch: live unless set otherwise.
+    /// An environment fork starts inert.
+    pub fn effect_posture(&self) -> Result<EffectPosture, Error> {
+        self.core.admit(FrontDoorOp::Effects)?;
+        Ok(self.core.rel.effect_posture()?)
+    }
+
+    /// Sets which effects this home may dispatch, durably: opting a fork in
+    /// to dispatch, or holding the home's effects back. An effect the
+    /// posture does not admit is never due.
+    pub fn set_effect_posture(&self, posture: EffectPosture) -> Result<Receipt, Error> {
+        self.core.admit(FrontDoorOp::Effects)?;
+        Ok(self.core.rel.set_effect_posture(posture)?)
     }
 
     fn settle(&self, claim: EffectClaim, outcome: DriverOutcome) -> Result<Receipt, Error> {

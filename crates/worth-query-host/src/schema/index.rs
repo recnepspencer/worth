@@ -13,7 +13,7 @@ use worth_relational::{AspectDecl, Extractor, IndexDecl, SchemaBuilder};
 use worth_value::Value;
 
 use super::entity::{Derived, DerivedAspect, EntityLayout};
-use super::ids::{aspect_id, stricter};
+use super::ids::{aspect_id, fed};
 use crate::Error;
 
 /// How the host answers through one declared index.
@@ -185,19 +185,11 @@ fn derived_policy(
     layout: &EntityLayout,
     fields: &[usize],
 ) -> Result<FieldPolicy, Error> {
-    let policy = fields
-        .iter()
+    let policies = (fields.iter())
         .filter_map(|field| layout.fields.get(*field))
-        .fold(FieldPolicy::Open, |policy, field| {
-            stricter(policy, field.shape().policy())
-        });
-    match policy {
-        FieldPolicy::Secret => Err(Error::unsupported(
-            index.name(),
-            "a secret field never feeds an index",
-        )),
-        policy @ (FieldPolicy::Open | FieldPolicy::Sensitive) => Ok(policy),
-    }
+        .map(|field| field.shape().policy());
+    fed(policies)
+        .ok_or_else(|| Error::unsupported(index.name(), "a secret field never feeds an index"))
 }
 
 /// The relational extractor posting each element of a stored collection.

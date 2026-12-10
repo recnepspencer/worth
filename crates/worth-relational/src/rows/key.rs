@@ -79,13 +79,13 @@ macro_rules! system_clusters {
 system_clusters! {
     /// Entity -> its cluster and disclosure scope.
     Directory = 0 =>
-        AuthoritativeBranch, Raw, Authored, Directory, Entity, Inert;
+        AuthoritativeBranch, Raw, Authored, Directory, Entity, DecidesOnBranch;
     /// `(from, relation, to)` edges.
     RelationOut = 1 =>
-        AuthoritativeBranch, Raw, DerivedCleanup, HalfEdge, EntityAndItem, Inert;
+        AuthoritativeBranch, Raw, DerivedCleanup, HalfEdge, EntityAndItem, DecidesOnBranch;
     /// The same edges keyed by their target.
     RelationIn = 2 =>
-        AuthoritativeBranch, Raw, DerivedCleanup, HalfEdge, EntityAndItem, Inert;
+        AuthoritativeBranch, Raw, DerivedCleanup, HalfEdge, EntityAndItem, DecidesOnBranch;
     /// Unique-key claims.
     Unique = 3 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert;

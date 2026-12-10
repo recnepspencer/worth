@@ -86,7 +86,7 @@ cases = [
 RAW = 'raw positional system-row access'
 SEALED = 'hides fields; name every field'
 cases += [
- ("raw cell get", 'crates/worth-relational/src/view/fingerprint.rs', '\nuse ',
+ ("raw cell get", 'crates/worth-relational/src/view/posture.rs', '\nuse ',
   '\nfn grant_window(row: &RowVersion) -> bool { matches!(row.cell().get(6), Some(_)) }\nuse ', RAW),
  ("raw cell index", 'crates/worth-relational/src/home/keyed.rs', '\nuse ',
   '\nfn issued(row: &RowVersion) -> &Value { &row.cell()[2] }\nuse ', RAW),
@@ -277,6 +277,11 @@ cases += [
   '\nfn noted(_: &worth_relational::CommitNote<\'_>) {}\nuse ', 'now names'),
 ]
 
+
+# The front door keeps no shadow of spine truth (v2_guard_host_cases.py).
+from v2_guard_host_cases import HOST_CASES, HOST_CONTROLS  # noqa: E402
+cases += HOST_CASES
+controls += HOST_CONTROLS
 
 def edit(rel, old, new):
     """Apply one edit; return the restore action."""

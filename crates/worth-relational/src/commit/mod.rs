@@ -29,7 +29,7 @@ pub(crate) use record::{sharing_fields, sharing_of, Advance, Move, RootDelta};
 pub(crate) use root::DbRoot;
 pub use root::MAIN;
 pub(crate) use seal::{seal, Advancing};
-pub(crate) use splice::{resplice, splice, Staged};
+pub(crate) use splice::{resplice, splice, Staged, Step};
 pub(crate) use stage::{lanes_of, stage};
 pub use stages::CommitStage;
 pub use tx::Tx;

@@ -5,6 +5,7 @@
 //! every fact they relied on.
 
 mod authority;
+mod authority_lanes;
 mod branch_plane;
 mod cascade;
 mod integrity;
@@ -19,6 +20,7 @@ use std::collections::BTreeSet;
 pub(crate) use authority::{
     grant_cell, grant_key, membership_key, nonce_key, principal_cell, principal_key, Facts,
 };
+pub(crate) use authority_lanes::{AuthorityLanes, Lane, Lanes, Reach};
 pub use branch_plane::ForkGrantCeiling;
 pub(crate) use branch_plane::{drop_plane, fork_plane, protection_key, stored_protection};
 pub(crate) use cascade::deletion_set;

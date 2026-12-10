@@ -1,10 +1,11 @@
-//! Footprint versions: for one audience (a posture on a branch), the
-//! identity of what each table and each row discloses at a commit. A
-//! version is the commit at which the content was last seen to change, so
-//! two equal versions name equal disclosed content. Versions advance from
-//! the audience's previous commit by the disclosed rows that differ since
-//! it, so a commit costs what it changed, and an edit of one row leaves
-//! every other row's version where it was. When the previous commit cannot
+//! Footprint versions: for one audience (a posture on a branch, over the
+//! commits of one relation epoch), the identity of what each table and
+//! each row discloses at a commit. A version is the commit at which the
+//! content was last seen to change, so two equal versions name equal
+//! disclosed content. Versions advance from the audience's previous commit
+//! by the disclosed rows that differ since it, so a commit costs what it
+//! changed, and an edit of one row leaves every other row's version where
+//! it was. When the previous commit cannot
 //! be diffed against (it left the branch, or too much changed), every
 //! version restarts at the new commit: a counted, correct fallback.
 
@@ -70,8 +71,12 @@ struct Line {
     used: u64,
 }
 
-/// One audience: a disclosure posture's bytes and the branch it reads.
-pub(crate) type Audience = ([u8; 32], BranchId);
+/// One audience: a disclosure posture's bytes, the branch it reads, and
+/// the relation epoch of the commit read. The posture names the head's
+/// edges, but a historical commit is disclosed through its own edges too,
+/// so two commits under one posture differ by their rows' changes alone
+/// only when they share an epoch; versions never advance across epochs.
+pub(crate) type Audience = ([u8; 32], BranchId, CommitId);
 
 /// The versions of every audience the home's memo followed recently.
 #[derive(Default)]

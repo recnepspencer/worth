@@ -15,7 +15,7 @@ pub use access::ReadAccess;
 pub use memo::{Confined, Reading};
 
 use crate::disclose::Pinned;
-use crate::home::{Core, DisclosureFingerprint};
+use crate::home::{Core, DisclosureFingerprint, Fenced};
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
@@ -46,9 +46,8 @@ impl<P> PinnedSnapshot<P> {
         principal: EntityId,
     ) -> Result<Self, Error> {
         core.admit(FrontDoorOp::Read)?;
-        let posture = core.live_posture(principal, branch)?;
-        let view = core.rel.view(branch, principal, None)?;
-        Ok(Self::from_view(core, (posture, view), principal))
+        let fenced = core.fenced_read(branch, principal, None)?;
+        Ok(Self::from_view(core, fenced, principal))
     }
 
     /// Pins `commit` of `branch`'s history.
@@ -59,16 +58,11 @@ impl<P> PinnedSnapshot<P> {
         commit: CommitId,
     ) -> Result<Self, Error> {
         core.admit(FrontDoorOp::Read)?;
-        let posture = core.live_posture(principal, branch)?;
-        let view = core.rel.view(branch, principal, Some(commit))?;
-        Ok(Self::from_view(core, (posture, view), principal))
+        let fenced = core.fenced_read(branch, principal, Some(commit))?;
+        Ok(Self::from_view(core, fenced, principal))
     }
 
-    fn from_view(
-        core: &Arc<Core>,
-        disclosed: (DisclosureFingerprint, worth_relational::ReadView),
-        principal: EntityId,
-    ) -> Self {
+    fn from_view(core: &Arc<Core>, disclosed: Fenced, principal: EntityId) -> Self {
         Self {
             pinned: Arc::new(Pinned::new(core.clone(), disclosed, principal)),
             program: PhantomData,
@@ -97,8 +91,9 @@ impl<P> PinnedSnapshot<P> {
     /// what decides what it may see, never the data it reads. Unrelated
     /// commits leave it byte-identical; a grant, a revocation or a window
     /// opening or lapsing moves it at once. Under a policy that inherits
-    /// or withholds through relation edges, the edges decide too, so it is
-    /// bound to the branch's current head and every head move rotates it.
+    /// or withholds through relation edges, the edges decide too, so it
+    /// names the commit that last moved one on the branch: moving an edge
+    /// rotates it, and an ordinary data commit does not.
     /// Two principals with the same authority share it only when they are
     /// the same principal on the same branch. Caches keyed by it (with
     /// what they read) never leak across audiences or across a revocation.

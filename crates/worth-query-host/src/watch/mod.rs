@@ -21,6 +21,7 @@ use worth_signal::{Temporal, Tick, TickSpan};
 use worth_value::Value;
 
 use crate::home::Core;
+use crate::kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
 use crate::lifecycle::FrontDoorOp;
 use crate::query::{self, QueryCall, QueryPage};
 use crate::read::PinnedSnapshot;
@@ -67,6 +68,9 @@ pub struct QueryWatch<P, Q: WorthQuery> {
     delivered: Option<[u8; 32]>,
     /// Whether no poll has delivered the first page yet.
     fresh: bool,
+    /// Whether the last evaluation was discarded because the posture moved
+    /// while it ran, so the next poll evaluates at once.
+    retry: bool,
     program: PhantomData<fn() -> (P, Q)>,
 }
 
@@ -88,6 +92,7 @@ impl<P> Session<P> {
             params: query.into_params()?,
             delivered: None,
             fresh: true,
+            retry: false,
             program: PhantomData,
         })
     }
@@ -99,12 +104,19 @@ impl<P, Q: WorthQuery> QueryWatch<P, Q> {
     /// and the first after the principal's posture moved, evaluate at once.
     pub fn poll(&mut self) -> Result<WatchDelivery<Q::From>, Error> {
         let (moved, posture_moved) = self.pacer.moved()?;
-        let found = match std::mem::take(&mut self.fresh) || posture_moved {
-            true => self.now()?,
-            false => self.step(moved)?,
+        let (first, retry) = (
+            std::mem::take(&mut self.fresh),
+            std::mem::take(&mut self.retry),
+        );
+        let found = match plan_poll(first, retry, moved, posture_moved) {
+            PollPlan::Now => self.now()?,
+            PollPlan::Paced { changed } => self.step(changed)?,
         };
         match found {
             Some(page) => Ok(WatchDelivery::Changed(page)),
+            None if self.retry => Ok(WatchDelivery::Pending {
+                until: self.pacer.tick()?,
+            }),
             None => Ok(match self.pacer.next_wake() {
                 Some(until) => WatchDelivery::Pending { until },
                 None => WatchDelivery::Quiet,
@@ -135,9 +147,11 @@ impl<P, Q: WorthQuery> QueryWatch<P, Q> {
             return Ok(page);
         }
         let (core, branch, principal) = self.pacer.audience();
-        let (params, delivered) = (&self.params, &mut self.delivered);
+        let (params, delivered, retry) = (&self.params, &mut self.delivered, &mut self.retry);
         self.pacer.counted(&mut || {
-            if let Some(found) = evaluate::<P, Q>(&core, (branch, principal), params, delivered)? {
+            if let Some(found) =
+                evaluate::<P, Q>(&core, (branch, principal), params, (delivered, retry))?
+            {
                 page = Some(found);
             }
             Ok(())
@@ -149,10 +163,12 @@ impl<P, Q: WorthQuery> QueryWatch<P, Q> {
     /// it differs from the one last delivered.
     fn step(&mut self, moved: bool) -> Result<Option<QueryPage<Q::From>>, Error> {
         let (core, branch, principal) = self.pacer.audience();
-        let (params, delivered) = (&self.params, &mut self.delivered);
+        let (params, delivered, retry) = (&self.params, &mut self.delivered, &mut self.retry);
         let mut page = None;
         self.pacer.step(moved, &mut || {
-            if let Some(found) = evaluate::<P, Q>(&core, (branch, principal), params, delivered)? {
+            if let Some(found) =
+                evaluate::<P, Q>(&core, (branch, principal), params, (delivered, retry))?
+            {
                 page = Some(found);
             }
             Ok(())
@@ -162,14 +178,16 @@ impl<P, Q: WorthQuery> QueryWatch<P, Q> {
 }
 
 /// Runs `Q` at `branch`'s head as `principal` observes it; the page,
-/// unless it equals the one last `delivered`.
+/// unless it equals the one last `delivered`, or the principal's posture
+/// moved while it ran: then it is discarded and a `retry` is owed.
 fn evaluate<P, Q: WorthQuery>(
     core: &Arc<Core>,
     (branch, principal): (BranchId, EntityId),
     params: &[Option<Value>],
-    delivered: &mut Option<[u8; 32]>,
+    (delivered, retry): (&mut Option<[u8; 32]>, &mut bool),
 ) -> Result<Option<QueryPage<Q::From>>, Error> {
     let snapshot = PinnedSnapshot::<P>::head(core, branch, principal)?;
+    let (posture, _) = snapshot.pinned().disclosed()?;
     let call = QueryCall {
         decl: &Q::QUERY,
         params: params.to_vec(),
@@ -177,11 +195,18 @@ fn evaluate<P, Q: WorthQuery>(
     };
     let page: QueryPage<Q::From> = query::run(snapshot.pinned(), call)?;
     let digest = digest(&page);
-    if *delivered == Some(digest) {
-        return Ok(None);
+    let held = snapshot.pinned().posture()? == posture;
+    match admit_page(held, *delivered == Some(digest)) {
+        PageAdmission::Deliver => {
+            *delivered = Some(digest);
+            Ok(Some(page))
+        }
+        PageAdmission::Suppress => Ok(None),
+        PageAdmission::Reevaluate => {
+            *retry = true;
+            Ok(None)
+        }
     }
-    *delivered = Some(digest);
-    Ok(Some(page))
 }
 
 /// The digest of what `page` discloses, row by row.

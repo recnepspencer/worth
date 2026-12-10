@@ -13,7 +13,7 @@ use worth_query_decl::{EntityDecl, FieldDecl, MergeLaw};
 use worth_relational::{AspectDecl, RelationDecl, SchemaBuilder, UniqueDecl};
 use worth_value::{encode_column, GraphLaw, InlineBytes, Value, ValueKind};
 
-use super::ids::{aspect_id, empty_slot, holds, name_id, stricter};
+use super::ids::{aspect_id, empty_slot, holds, name_id, strictest};
 use crate::Error;
 
 /// A composite uniqueness constraint: the digest of its fields (and, for
@@ -256,11 +256,11 @@ impl EntityLayout {
 
 /// A key aspect over sensitive fields is itself sensitive.
 fn key_policy(fields: &[FieldDecl], keys: &[usize]) -> FieldPolicy {
-    keys.iter()
-        .filter_map(|key| fields.get(*key))
-        .fold(FieldPolicy::Open, |policy, field| {
-            stricter(policy, field.shape().policy())
-        })
+    strictest(
+        (keys.iter())
+            .filter_map(|key| fields.get(*key))
+            .map(|field| field.shape().policy()),
+    )
 }
 
 fn unique_digest(

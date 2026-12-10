@@ -23,7 +23,7 @@ pub use reduce::Aggregate;
 use reduce::{Partial, Row};
 
 use crate::disclose::{disclose_row, slots_of, Slots};
-use crate::home::{Core, DisclosureFingerprint};
+use crate::home::{Core, DisclosureFingerprint, Fenced};
 use crate::lifecycle::FrontDoorOp;
 use crate::schema::EntityLayout;
 use crate::session::{changes_between, Session};
@@ -73,16 +73,14 @@ impl<P> Session<P> {
 }
 
 impl<P, E: WorthEntity> LiveAggregate<P, E> {
-    /// The reduction as of the branch head now. The posture is read before
-    /// the view, so a change between the two moves the next refresh rather
-    /// than never; it is bound to the head when the policy reads relation
-    /// edges, which row changes never name, so such a move rebuilds.
+    /// The reduction as of the branch head now, read with the posture its
+    /// view was disclosed under. That posture names the relation epoch when
+    /// the policy reads relation edges, which row changes never name, so
+    /// moving an edge rebuilds.
     pub fn refresh(&mut self) -> Result<Aggregate, Error> {
         let core = self.core.clone();
         core.admit(FrontDoorOp::Aggregate)?;
-        let posture = core.posture(self.principal, self.branch)?;
-        let view = core.rel.view(self.branch, self.principal, None)?;
-        let posture = core.bound_to(posture, view.commit());
+        let Fenced { posture, view } = core.fenced_read(self.branch, self.principal, None)?;
         let layout = core.lowered.layout(E::ENTITY.table())?;
         let work = Work::new(
             core.config.workers,

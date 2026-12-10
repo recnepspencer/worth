@@ -93,6 +93,11 @@ pub(crate) struct CommitNode {
     pub(crate) snapshot: Snapshot,
     /// The rule set the commit's rows are known to keep.
     pub(crate) reconciled: InvariantSetDigest,
+    /// The newest commit of this commit's history, itself included, whose
+    /// rows moved a placement or a relation edge authorization follows
+    /// ([`DisclosureInput::DecidesOnBranch`](crate::rows::DisclosureInput)):
+    /// two commits with one epoch hold the same such rows.
+    pub(crate) relation_epoch: CommitId,
 }
 
 /// A commit's identity: its parents and the digest of everything it

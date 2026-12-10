@@ -4,7 +4,8 @@
 //! quiet), while its own grants, its groups' grants and the grant its own
 //! is delegated from move it. Under a policy that inherits through
 //! relations, moving a row between folders re-decides the memo, the live
-//! aggregate, a watch and a snapshot pinned before the move at once.
+//! aggregate, a watch and a snapshot pinned before the move at once, while
+//! a commit that moves no edge re-decides none of them.
 
 use std::time::Duration;
 
@@ -167,7 +168,13 @@ type Filed = (EntityRef<Folder>, EntityRef<Folder>, EntityRef<Doc>);
 
 /// An editor's drive with two folders and one doc filed in the first, and
 /// a reader granted the first folder alone.
-fn drive() -> (Session<Drive>, Session<Drive>, Filed) {
+pub(super) fn drive() -> (Session<Drive>, Session<Drive>, Filed) {
+    let (_, editor, reader, filed) = drive_home();
+    (editor, reader, filed)
+}
+
+/// The drive, with its home.
+fn drive_home() -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
     let media = worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new());
     let home = Home::<Drive>::open(media, config()).unwrap().0;
     let governance = home.governance();
@@ -203,10 +210,11 @@ fn drive() -> (Session<Drive>, Session<Drive>, Filed) {
     governance
         .grant(&Grant::allow(id, reader, rights, target))
         .unwrap();
-    (editor, home.session(reader).unwrap(), filed)
+    let reader = home.session(reader).unwrap();
+    (home, editor, reader, filed)
 }
 
-fn refile(
+pub(super) fn refile(
     editor: &Session<Drive>,
     doc: EntityRef<Doc>,
     (from, to): (EntityRef<Folder>, EntityRef<Folder>),
@@ -220,12 +228,12 @@ fn refile(
 }
 
 /// The doc's size as `reader`'s memo answers it, and whether it reran.
-fn seen(reader: &Session<Drive>, doc: EntityRef<Doc>) -> (i64, MemoTag) {
+pub(super) fn seen(reader: &Session<Drive>, doc: EntityRef<Doc>) -> (i64, MemoTag) {
     seen_through(&reader.pin().unwrap(), doc)
 }
 
 /// The doc's size as the memo answers it through `pinned`.
-fn seen_through(pinned: &PinnedSnapshot<Drive>, doc: EntityRef<Doc>) -> (i64, MemoTag) {
+pub(super) fn seen_through(pinned: &PinnedSnapshot<Drive>, doc: EntityRef<Doc>) -> (i64, MemoTag) {
     let rows = [doc.id()];
     let reading = Reading::of(b"seen").rows(&rows);
     pinned
@@ -308,4 +316,68 @@ fn a_memo_through_a_snapshot_pinned_before_the_move_never_answers_from_before() 
         (-1, MemoTag::Produced),
         "the head's edges moved: the memo reruns under them"
     );
+}
+
+#[test]
+fn an_ordinary_data_commit_keeps_the_posture_the_memo_and_a_debounced_watch() {
+    let (editor, reader, (first, _, doc)) = drive();
+    let before = reader.pin().unwrap().disclosure_fingerprint().unwrap();
+    let mut watch = reader
+        .watch_query(Docs, WatchPolicy::debounce(span(60_000_000)))
+        .unwrap();
+    assert!(matches!(watch.poll().unwrap(), WatchDelivery::Changed(_)));
+    assert_eq!(seen(&reader, doc), (7, MemoTag::Produced));
+    (editor.batch().unwrap())
+        .run(|w| {
+            w.insert(Folder {
+                label: text("third"),
+            })?;
+            w.put(
+                first,
+                Folder {
+                    label: text("renamed"),
+                },
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        reader.pin().unwrap().disclosure_fingerprint().unwrap(),
+        before,
+        "no edge moved: the posture stands"
+    );
+    assert_eq!(
+        seen(&reader, doc),
+        (7, MemoTag::Reused),
+        "nor is the memo re-decided"
+    );
+    assert!(
+        matches!(watch.poll().unwrap(), WatchDelivery::Pending { .. }),
+        "the change waits out the debounce instead of re-deciding at once"
+    );
+}
+
+#[test]
+fn the_posture_watch_is_told_of_a_revocation_and_an_edge_move_but_not_of_data() {
+    let (home, editor, _reader, (first, second, doc)) = drive_home();
+    let governance = home.governance();
+    let watch = governance.watch_postures().unwrap();
+    (editor.batch().unwrap())
+        .run(|w| w.put(doc, Doc { size: 8 }))
+        .unwrap();
+    assert_eq!(
+        watch.poll().unwrap(),
+        (Vec::new(), 0),
+        "data moves no posture"
+    );
+    refile(&editor, doc, (first, second));
+    let id = governance.grant_id(b"reader first");
+    governance
+        .revoke(GrantTarget::Entity(first.id()), id)
+        .unwrap();
+    let (moved, missed) = watch.poll().unwrap();
+    let moved: Vec<_> = moved
+        .iter()
+        .map(|change| (change.authority, change.branches.len()))
+        .collect();
+    assert_eq!((moved, missed), (vec![(false, 1), (true, 0)], 0));
 }

@@ -80,10 +80,14 @@ impl<P> Session<P> {
     /// Whether the principal holds `Read` on `branch` itself; a branch
     /// that does not exist is as unreadable as one it may not read.
     pub(crate) fn readable(&self, branch: BranchId) -> Result<bool, Error> {
-        match self.core.rel.view(branch, self.principal, None) {
-            Ok(view) => Ok(view.allows_on_branch(worth_authz::Ability::Read)?),
-            Err(worth_relational::Error::UnknownBranch(_)) => Ok(false),
-            Err(other) => Err(other.into()),
+        match self.core.fenced_read(branch, self.principal, None) {
+            Ok(fenced) => Ok(fenced.view.allows_on_branch(worth_authz::Ability::Read)?),
+            Err(Error::Relational(refused))
+                if matches!(*refused, worth_relational::Error::UnknownBranch(_)) =>
+            {
+                Ok(false)
+            }
+            Err(other) => Err(other),
         }
     }
 
@@ -150,6 +154,14 @@ impl<P> Session<P> {
     pub fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
         self.core.admit(FrontDoorOp::CommitInfo)?;
         journal::read(&self.core, self.branch()?, self.principal, commit)
+    }
+
+    /// Pins `commit` of the session's branch history as the principal may
+    /// observe it now: what [`ReadAccess::pin`] would have pinned had it
+    /// been taken there, disclosed under the authority that stands today.
+    /// A commit not in the branch's history refuses.
+    pub fn pin_at(&self, commit: CommitId) -> Result<PinnedSnapshot<P>, Error> {
+        PinnedSnapshot::at(&self.core, self.branch()?, self.principal, commit)
     }
 
     /// The program rows that differ between `from` and `to` of the

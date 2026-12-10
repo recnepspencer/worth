@@ -25,6 +25,7 @@ pub(crate) struct CommitWire {
     parents: Vec<[u8; 32]>,
     kind: u8,
     reconciled: [u8; 32],
+    relation_epoch: [u8; 32],
     effects: Vec<u64>,
     writes: u8,
     rows: RowsWire,
@@ -32,14 +33,15 @@ pub(crate) struct CommitWire {
 }
 
 impl WorthBinaryValue for CommitWire {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_page", 2)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_page", 3)
         .field("id", <[u8; 32]>::FINGERPRINT)
         .field("parents", Vec::<[u8; 32]>::FINGERPRINT)
         .field("reconciled", <[u8; 32]>::FINGERPRINT)
+        .field("relation_epoch", <[u8; 32]>::FINGERPRINT)
         .field("effects", Vec::<u64>::FINGERPRINT)
         .field("rows", RowsWire::FINGERPRINT)
         .field("indexes", Vec::<SlotWire>::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = 32 + 40 + 4 + 1 + 32 + 4 + 1 + 1 + 4;
+    const MIN_WIRE_BYTES: usize = 32 + 40 + 4 + 1 + 32 + 32 + 4 + 1 + 1 + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
         out.write(&self.id)?;
@@ -47,6 +49,7 @@ impl WorthBinaryValue for CommitWire {
         out.write(&self.parents)?;
         out.write(&self.kind)?;
         out.write(&self.reconciled)?;
+        out.write(&self.relation_epoch)?;
         out.write(&self.effects)?;
         out.write(&self.writes)?;
         out.write(&self.rows)?;
@@ -60,6 +63,7 @@ impl WorthBinaryValue for CommitWire {
             parents: input.read()?,
             kind: input.read()?,
             reconciled: input.read()?,
+            relation_epoch: input.read()?,
             effects: input.read()?,
             writes: input.read()?,
             rows: input.read()?,
@@ -88,6 +92,7 @@ impl PageCodec for Arc<CommitNode> {
                 .collect(),
             kind: kind_tag(self.kind),
             reconciled: self.reconciled.to_bytes(),
+            relation_epoch: self.relation_epoch.to_bytes(),
             effects: self.effects.clone(),
             writes: self.writes.wire(out)?,
             rows: put_tree(self.snapshot.rows.tree(), out)?,
@@ -117,6 +122,7 @@ impl PageCodec for Arc<CommitNode> {
                 derived: None,
             },
             reconciled: InvariantSetDigest::from_bytes(wire.reconciled),
+            relation_epoch: CommitId::from_bytes(wire.relation_epoch),
         }))
     }
 }

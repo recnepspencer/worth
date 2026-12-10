@@ -34,6 +34,7 @@ pub(crate) struct StagedNode {
     pub(crate) writes: Spilled<Vec<LoggedWrite>>,
     pub(crate) snapshot: Snapshot,
     pub(crate) reconciled: InvariantSetDigest,
+    pub(crate) relation_epoch: CommitId,
 }
 
 /// A commit node to retain: staged, or built by the first splice.
@@ -207,6 +208,7 @@ fn build(root: &DbRoot, staged: &StagedNode, effects: &[u64]) -> Result<CommitNo
         effects: effects.to_vec(),
         snapshot: staged.snapshot.clone(),
         reconciled: staged.reconciled,
+        relation_epoch: staged.relation_epoch,
     })
 }
 
@@ -249,5 +251,6 @@ fn apply_home(
     changes.sort_by_key(|change| change.key);
     root.home_rows.apply(&changes, at.stamp)?;
     root.membership = root.membership.advanced(&changes)?;
+    root.authority = root.authority.advanced(&changes, at.stamp)?;
     Ok(ids)
 }

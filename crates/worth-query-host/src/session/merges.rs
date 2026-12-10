@@ -203,10 +203,14 @@ impl<P> SessionBranches<'_, P> {
     /// absent, elsewhere or unreadable.
     fn holder(&self, branch: BranchId, commit: CommitId) -> Result<BranchId, Error> {
         let principal = self.session.principal();
-        let held = match self.core().rel.view(branch, principal, Some(commit)) {
-            Ok(view) => view.allows_on_branch(Ability::Read)?,
-            Err(worth_relational::Error::UnknownCommit(_)) => false,
-            Err(other) => return Err(other.into()),
+        let held = match self.core().fenced_read(branch, principal, Some(commit)) {
+            Ok(fenced) => fenced.view.allows_on_branch(Ability::Read)?,
+            Err(Error::Relational(refused))
+                if matches!(*refused, worth_relational::Error::UnknownCommit(_)) =>
+            {
+                false
+            }
+            Err(other) => return Err(other),
         };
         match held {
             true => Ok(branch),
@@ -271,7 +275,11 @@ fn noted(
 }
 
 /// The disclosed review of merging `source` into `target`: worked out in
-/// memory over one root, landing nothing and forking nothing.
+/// memory, landing nothing and forking nothing. The preview and the two
+/// fenced reads are separate reads of the branches, not one root: a
+/// conflict is listed only when the principal may read its entity in one
+/// of the fenced reads, which come last, so a commit landing in between
+/// can leave the review out of date but never over-disclose it.
 fn review(
     core: &Core,
     principal: EntityId,
@@ -283,8 +291,8 @@ fn review(
         .preview_landing(target, source, resolutions, principal)?;
     let preview = landing.preview;
     let (into, from) = (
-        core.rel.view(target, principal, None)?,
-        core.rel.view(source, principal, None)?,
+        core.fenced_read(target, principal, None)?.view,
+        core.fenced_read(source, principal, None)?.view,
     );
     let mut conflicts = Vec::new();
     let mut withheld = 0;

@@ -88,6 +88,7 @@ impl Home {
             lanes: Default::default(),
             checkpointing: Mutex::new(()),
             reconciliation: Default::default(),
+            posture: Default::default(),
             begun: AtomicU64::new(0),
             actions: RwLock::new(BTreeMap::new()),
             live: Mutex::new(super::live::Live::default()),

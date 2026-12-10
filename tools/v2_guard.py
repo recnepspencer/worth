@@ -122,7 +122,6 @@ EXPORTER, EXPORT_CONSUMER = "worth-relational", "worth-query-host"
 _H2B = "H2-B: effect drivers, arenas, pages, history-dependent producers and inbound live changes are not yet driven by the host"
 _LIFECYCLE = "lifecycle registry: the tables the lifecycle-gates court certifies exhaustively"
 _SIGNATURE = "named by a public signature the host calls; the host uses the value without naming the type"
-_H2B2 = "wired by H2-B2"
 DEAD_EXPORT_ALLOW: dict[str, str] = {
     **dict.fromkeys((
         "Arena", "DerivedReport", "DriveReport", "EffectDriver", "ExtractInput", "Incoming",
@@ -137,8 +136,6 @@ DEAD_EXPORT_ALLOW: dict[str, str] = {
         "GroupPart", "Lineage", "LineageOp", "MergeLanding", "MergePreview", "Movement",
         "NameHolder", "NameKind", "OfGroup", "OfRelation", "PersistentName", "RelationEdge",
         "RelationName", "no_note"), _SIGNATURE),
-    **dict.fromkeys((
-        "InvariantSetDigest", "ReconciliationStatus", "ReconciliationWatch", "RolloutPosture"), _H2B2),
 }
 
 
@@ -707,6 +704,8 @@ class Guard:
 def main() -> int:
     guard = Guard()
     check_rows_and_capabilities(guard)
+    check_host_shadow_state(guard)
+    check_fenced_reads(guard)
     status = guard.run()
     if "--table" in sys.argv[1:]:
         guard.table()
@@ -1336,6 +1335,71 @@ def check_dead_exports(guard: Guard) -> None:
         elif name in named:
             guard.error(rel, f"DEAD_EXPORT_ALLOW lists `{name}`, which {EXPORT_CONSUMER} now names; drop it from the list")
 
+
+
+# -- the host keeps no second record of spine truth --------------------------
+# Rule E: every durable record the front door keeps itself (a `HostRecord`
+# space) is listed application-level host metadata; none may shadow what the
+# spine owns (authority, postures, keyed-run receipts, schedule owners,
+# effects, reconciliation), which the spine keeps atomically with the rows
+# it decides. Rule F: the front door reads the spine through one door,
+# `Core::fenced_read` (and `Core::posture`) in `home/fenced.rs`, so every view
+# and the posture it was disclosed under come from one root.
+
+HOST_SRC = ROOT / "crates/worth-query-host/src"
+# Every `SPACE` item, whatever its type spelling; its initializer must be one
+# plain string literal, so no macro or constant can hide the space it names.
+HOST_RECORD_SPACE = re.compile(r"\b(?:const|static)\s+SPACE\b\s*:[^=;]*=\s*([^;]*);")
+PLAIN_LITERAL = re.compile(r'"([^"\\]*)"')
+HOST_METADATA: dict[str, str] = {
+    "worth.host.commit": "the commit journal: who committed what, and why",
+    "worth.host.compute-checkpoint": "a managed compute job's own resumable progress",
+    "worth.host.history-line": "the history tree's named lines",
+    "worth.host.bookmark": "bookmarks a user placed on history",
+    "worth.host.history-boundary": "where a history line's retained steps begin",
+    "worth.host.branch-name": "a branch's human name; the spine names branches by id",
+    "worth.host.blob-lease": "which principal started an upload; the store keeps the lease itself",
+}
+SHADOWED_TRUTH = re.compile(
+    r"posture|authority|grant|principal|member|protect|receipt|keyed|schedul|owner|effect|reconcil")
+FENCED_READ_FILE = "home/fenced.rs"
+DIRECT_SPINE_READ = re.compile(r"\brel\s*\.\s*(?:view|posture)\s*\(")
+
+
+def check_host_shadow_state(guard: Guard) -> None:
+    for path in sorted(HOST_SRC.rglob("*.rs")):
+        raw = path.read_text()
+        code = sanitize(raw)
+        for m in HOST_RECORD_SPACE.finditer(raw):
+            if not code.startswith(("const", "static"), m.start()):
+                continue
+            where = f"{guard.rel(path)}:{line_of(code, m.start())}"
+            literal = PLAIN_LITERAL.fullmatch(m.group(1).strip())
+            if literal is None:
+                guard.error(where, "a host record's `SPACE` must be one plain string literal, never a macro "
+                            "or another constant, so the shadow-state check sees the space it names")
+                continue
+            space = literal.group(1)
+            if SHADOWED_TRUTH.search(space):
+                guard.error(where, f"host record `{space}` is durable host shadow state of what the spine owns "
+                            "(authority, posture, receipts, schedule owners, effects); read it from worth-relational")
+            elif space not in HOST_METADATA:
+                guard.error(where, f"host record `{space}` is not listed application-level host metadata; "
+                            "list it in HOST_METADATA with its reason, or keep the truth in worth-relational")
+    for space in sorted(HOST_METADATA):
+        if SHADOWED_TRUTH.search(space):
+            guard.error("tools/v2_guard.py", f"HOST_METADATA lists `{space}`, which names spine-owned truth")
+
+
+def check_fenced_reads(guard: Guard) -> None:
+    for path in sorted(HOST_SRC.rglob("*.rs")):
+        if path.relative_to(HOST_SRC).as_posix() == FENCED_READ_FILE:
+            continue
+        code = sanitize(path.read_text())
+        for m in DIRECT_SPINE_READ.finditer(code):
+            guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
+                        "reads a spine view or posture outside `Core::fenced_read`; take the view and the "
+                        "posture it was disclosed under from the one choke point in home/fenced.rs")
 
 if __name__ == "__main__":
     sys.exit(main())

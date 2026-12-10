@@ -334,10 +334,13 @@ name = "dst-court"
 version = "0.1.0"
 dependencies = [
  "worth-authz",
+ "worth-devtools",
  "worth-exec",
  "worth-id",
  "worth-merge",
  "worth-ptree",
+ "worth-query-decl",
+ "worth-query-host",
  "worth-relational",
  "worth-signal",
  "worth-store",

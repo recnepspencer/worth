@@ -1,6 +1,6 @@
 [package]
 name = "dst-court"
-description = "Tier-2 deterministic simulation court: seeded, replayable randomized operation sequences with fault injection over ptree, store, exec+signal, authz, merge and the relational Home, each checked against an independent oracle at every step."
+description = "Tier-2 deterministic simulation court: seeded, replayable randomized operation sequences with fault injection over ptree, store, exec+signal, authz, merge the relational Home and a full host session, each checked against an independent oracle at every step."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,9 +16,12 @@ worth-ptree.workspace = true
 
 [dev-dependencies]
 worth-authz.workspace = true
+worth-devtools = { path = "../../crates/worth-devtools" }
 worth-exec.workspace = true
 worth-id.workspace = true
 worth-merge.workspace = true
+worth-query-decl.workspace = true
+worth-query-host.workspace = true
 worth-relational.workspace = true
 worth-signal.workspace = true
 worth-store.workspace = true
