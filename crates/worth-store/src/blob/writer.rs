@@ -75,22 +75,27 @@ fn append_frames(
 }
 
 impl BlobStore {
-    /// Runs the syncs `append_frames` planned, outside the lock. A failed
-    /// sync of a segment still present poisons the store (see
-    /// `BlobIndex::poisoned`).
+    /// Runs the syncs `append_frames` planned under the sync gate, the
+    /// state lock released while each sync runs (see `BlobIndex::to_sync`
+    /// and `BlobIndex::settle`). The gate makes a failed sync, and the
+    /// poisoning it records, visible to every other sync before that one
+    /// can count as durable: after a failure the device may report a later
+    /// sync of the same segment clean although the pages it dropped are
+    /// lost.
     fn sync_segments(&self, plan: &[(u64, u64)]) -> Result<(), Error> {
-        for &(segment, len) in plan {
+        let permit = self.inner.sync_gate();
+        for &(segment, needed) in plan {
+            let Some(len) = self
+                .inner
+                .state()?
+                .index
+                .to_sync(segment, needed, &permit)?
+            else {
+                continue;
+            };
             let synced = sync_full(self.inner.media.as_ref(), &segment_name(segment));
-            let mut state = self.inner.state();
-            match synced {
-                Ok(()) => state.index.synced(segment, len),
-                // A compaction copied its live frames durably and unlinked it.
-                Err(_) if !state.index.segments.contains_key(&segment) => {}
-                Err(error) => {
-                    state.index.poison(&error);
-                    return Err(error);
-                }
-            }
+            let mut state = self.inner.state_unchecked();
+            state.index.settle(segment, len, synced, &permit)?;
         }
         Ok(())
     }
@@ -179,7 +184,7 @@ impl BlobWriter {
         let media = inner.media.as_ref();
         let ids: Vec<ChunkId> = self.batch.iter().map(|(id, _)| *id).collect();
         let plan = {
-            let mut state = inner.live()?;
+            let mut state = inner.state()?;
             let BlobsState { leases, index, .. } = &mut *state;
             let open = leases.get_mut(&self.lease).ok_or_else(|| self.missing())?;
             let chunks: Vec<_> = self
@@ -195,7 +200,7 @@ impl BlobWriter {
         // The batch's frames are durable: only now may the log name them.
         let name = lease_name(self.lease);
         let created = {
-            let mut state = inner.state();
+            let mut state = inner.state()?;
             let open = state
                 .leases
                 .get_mut(&self.lease)
@@ -225,7 +230,7 @@ impl BlobWriter {
 
     /// Adds a batch whose log write `synced` reports to the lease's record.
     fn flushed(&mut self, ids: Vec<ChunkId>, synced: Result<(), Error>) -> Result<(), Error> {
-        let mut state = self.store.inner.state();
+        let mut state = self.store.inner.state()?;
         // An abort while the log synced wins, whatever the sync reported.
         let open = state
             .leases
@@ -253,7 +258,7 @@ impl BlobWriter {
         let blob = BlobId::from_bytes(self.hasher.clone().finalize().into());
         let inner = self.store.inner.clone();
         let (plan, open, previous) = {
-            let mut state = inner.live()?;
+            let mut state = inner.state()?;
             let BlobsState {
                 leases,
                 index,
@@ -285,7 +290,7 @@ impl BlobWriter {
         if let Err(error) = self.store.sync_segments(&plan) {
             // The object is not durable: unindex it, and the upload stays
             // resumable from its last flush (after a reopen, if poisoned).
-            let mut state = inner.state();
+            let mut state = inner.state_unchecked();
             if state.index.objects.get(&blob).map(|e| e.lease) == Some(self.lease) {
                 state.index.remove_object(blob);
                 if let Some(previous) = previous {
@@ -332,7 +337,13 @@ impl Drop for BlobWriter {
             return;
         }
         drop(self.flush());
-        if let Some(open) = self.store.inner.state().leases.get_mut(&self.lease) {
+        if let Some(open) = self
+            .store
+            .inner
+            .state_unchecked()
+            .leases
+            .get_mut(&self.lease)
+        {
             open.attached = false;
         }
     }

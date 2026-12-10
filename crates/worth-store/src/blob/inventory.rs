@@ -30,17 +30,29 @@ pub struct BlobInventory {
 impl BlobStore {
     /// Every stored blob, in id order.
     pub fn blob_ids(&self) -> Vec<BlobId> {
-        self.inner.state().index.objects.keys().copied().collect()
+        self.inner
+            .state_unchecked()
+            .index
+            .objects
+            .keys()
+            .copied()
+            .collect()
     }
 
     /// The SHA-256 digest of every stored chunk, in order.
     pub fn chunk_digests(&self) -> Vec<[u8; 32]> {
-        self.inner.state().index.chunks.keys().copied().collect()
+        self.inner
+            .state_unchecked()
+            .index
+            .chunks
+            .keys()
+            .copied()
+            .collect()
     }
 
     pub fn inventory(&self) -> Result<BlobInventory, Error> {
         let quarantined = usize_to_u64(self.inner.media.list(QUARANTINE_DIR)?.len());
-        let state = self.inner.state();
+        let state = self.inner.state_unchecked();
         let index = &state.index;
         let staged = state.leases.values().filter(|open| !open.attached).count();
         Ok(BlobInventory {

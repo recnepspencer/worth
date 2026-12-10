@@ -9,8 +9,10 @@
 //! syncs the active segment once per batch, and its progress is an
 //! append-only lease log of chunk ids (see `lease`). Collection drops index
 //! entries; `compact` reclaims the segments' disk space. A failed segment
-//! sync poisons the blob store: every later write and read refuses
-//! [`crate::Error::Poisoned`] until the store reopens.
+//! sync poisons the blob store: every later write, read, resume, abort and
+//! collection refuses [`crate::Error::Poisoned`] until the store reopens;
+//! only the inventory views (`inventory`, `blob_ids`, `chunk_digests`,
+//! `open_leases`, `staged_leases`) still answer, from the index.
 
 mod compact;
 mod frame;

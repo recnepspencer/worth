@@ -36,7 +36,7 @@ mod suite {
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Barrier, Mutex};
 use std::time::Duration;
 
 use worth_id::HomeId;
@@ -119,6 +119,9 @@ pub struct ScriptedMedia<M> {
     torn_keep: Option<usize>,
     /// The stop fails only its own operation, as an I/O error would.
     fail_once: bool,
+    /// Barriers the failing operation meets once it is under way and
+    /// again before it returns.
+    fail_gate: Option<(Arc<Barrier>, Arc<Barrier>)>,
     sync_delay: Duration,
     weak_syncs: Arc<AtomicBool>,
     hook: Option<MutationHook>,
@@ -134,6 +137,7 @@ impl<M: Media> ScriptedMedia<M> {
             stop: None,
             torn_keep: None,
             fail_once: false,
+            fail_gate: None,
             sync_delay: Duration::ZERO,
             weak_syncs: Arc::default(),
             hook: None,
@@ -183,6 +187,13 @@ impl<M: Media> ScriptedMedia<M> {
     ) -> Self {
         self.stop = Some(Stop::Named(op, matches, nth));
         self.fail_once = true;
+        self
+    }
+
+    /// Holds the failing operation of [`Self::failing_once_at_named`]
+    /// until the test meets `entered` and then `release`.
+    pub fn holding_the_failure(mut self, entered: Arc<Barrier>, release: Arc<Barrier>) -> Self {
+        self.fail_gate = Some((entered, release));
         self
     }
 
@@ -244,6 +255,11 @@ impl<M: Media> ScriptedMedia<M> {
             _ => false,
         };
         if stop && self.fail_once {
+            drop(stopped);
+            if let Some((entered, release)) = &self.fail_gate {
+                entered.wait();
+                release.wait();
+            }
             return Err(Error::Media {
                 op,
                 name: name.to_owned(),

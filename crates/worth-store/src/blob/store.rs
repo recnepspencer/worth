@@ -31,6 +31,9 @@ pub(crate) struct BlobsInner {
     pub(crate) epoch: u32,
     pub(crate) settings: BlobSettings,
     state: Mutex<BlobsState>,
+    /// Held across every segment sync and what it records (see
+    /// `SyncPermit`); always taken before the state lock.
+    sync_gate: Mutex<()>,
 }
 
 /// What a lease's log on media holds.
@@ -101,6 +104,7 @@ impl BlobStore {
                 epoch,
                 settings,
                 state: Mutex::new(state),
+                sync_gate: Mutex::new(()),
             }),
         }
     }
@@ -108,7 +112,7 @@ impl BlobStore {
     /// Starts a resumable upload under a fresh staging lease. Nothing
     /// reaches the media until the first batch flushes.
     pub fn writer(&self) -> Result<BlobWriter, Error> {
-        let mut state = self.inner.live()?;
+        let mut state = self.inner.state()?;
         state.next_lease += 1;
         let lease = LeaseId::new((u64::from(self.inner.epoch) << 32) | state.next_lease);
         let record = LeaseRecord::new(lease, self.inner.epoch);
@@ -121,7 +125,7 @@ impl BlobStore {
     /// Resumes an upload from its last durably flushed chunk.
     pub fn resume(&self, lease: LeaseId) -> Result<BlobWriter, Error> {
         let record = {
-            let mut state = self.inner.live()?;
+            let mut state = self.inner.state()?;
             let open = state
                 .leases
                 .get_mut(&lease)
@@ -138,7 +142,7 @@ impl BlobStore {
                 Ok(bytes) => chunks.push(bytes),
                 Err(error) => {
                     // Leave the lease resumable (or abortable) after the failure.
-                    if let Some(open) = self.inner.state().leases.get_mut(&lease) {
+                    if let Some(open) = self.inner.state_unchecked().leases.get_mut(&lease) {
                         open.attached = false;
                     }
                     return Err(error);
@@ -165,7 +169,7 @@ impl BlobStore {
     pub fn abort_staged(&self, lease: LeaseId) -> Result<(), Error> {
         let open = self
             .inner
-            .state()
+            .state()?
             .leases
             .remove(&lease)
             .ok_or(Error::LeaseMissing { lease: lease.get() })?;
@@ -178,13 +182,13 @@ impl BlobStore {
     /// How many staging leases are open: attached to a live writer, or
     /// left resumable, until committed or aborted.
     pub fn open_leases(&self) -> usize {
-        self.inner.state().leases.len()
+        self.inner.state_unchecked().leases.len()
     }
 
     /// The leases that can be resumed.
     pub fn staged_leases(&self) -> Vec<LeaseId> {
         self.inner
-            .state()
+            .state_unchecked()
             .leases
             .iter()
             .filter(|(_, open)| !open.attached)
@@ -195,30 +199,49 @@ impl BlobStore {
     /// Marks every blob committed so far as covered by the caller's next
     /// live set (called when a checkpoint publishes).
     pub(crate) fn checkpointed(&self) {
-        self.inner.state().young.clear();
+        self.inner.state_unchecked().young.clear();
     }
 
     /// Persists the index of every segment whose entries changed: at most
     /// one sync and one index file per such segment (called by a
     /// checkpoint).
     pub(crate) fn persist_index(&self) -> Result<(), Error> {
-        let mut state = self.inner.live()?;
-        persist(&mut state.index, self.inner.media.as_ref())
+        let permit = self.inner.sync_gate();
+        let mut state = self.inner.state()?;
+        persist(&mut state.index, self.inner.media.as_ref(), &permit)
     }
 }
 
+/// The right to sync a segment: the sync gate, held. Only
+/// [`BlobsInner::sync_gate`] makes one, so no segment sync can bypass it.
+pub(crate) struct SyncPermit<'a> {
+    _gate: MutexGuard<'a, ()>,
+}
+
 impl BlobsInner {
-    pub(crate) fn state(&self) -> MutexGuard<'_, BlobsState> {
+    /// The state, refused once a failed segment sync poisoned the store
+    /// (see `BlobIndex::poison`).
+    pub(crate) fn state(&self) -> Result<MutexGuard<'_, BlobsState>, Error> {
+        let state = self.state_unchecked();
+        state.index.healthy()?;
+        Ok(state)
+    }
+
+    /// The state even when poisoned: only for detaching or restoring a
+    /// lease, settling a sync, and the inventory views.
+    pub(crate) fn state_unchecked(&self) -> MutexGuard<'_, BlobsState> {
         self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The state, refused once a failed segment sync poisoned the store
-    /// (see `BlobIndex::poison`).
-    pub(crate) fn live(&self) -> Result<MutexGuard<'_, BlobsState>, Error> {
-        let state = self.state();
-        state.index.healthy()?;
-        Ok(state)
+    /// Waits for the sync gate. Taken before the state lock, never while
+    /// holding it.
+    pub(crate) fn sync_gate(&self) -> SyncPermit<'_> {
+        let gate = self
+            .sync_gate
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        SyncPermit { _gate: gate }
     }
 }

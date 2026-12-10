@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::blob::index_file::persist;
 use crate::blob::segment::chunk_payload;
-use crate::blob::store::BlobsState;
+use crate::blob::store::{BlobsState, SyncPermit};
 use crate::blob::{object::ObjectRecord, span_key, BlobId, BlobStore};
 use crate::kernel::{
     budget_admits, plan_reclaim_intent, ReachSpan, ReclaimBudget, ReclaimCoverage, ReclaimVerdict,
@@ -107,7 +107,8 @@ impl BlobStore {
         live: &[BlobId],
         limits: ReclaimLimits,
     ) -> Result<ReclaimReport, Error> {
-        let mut state = self.inner.live()?;
+        let permit = self.inner.sync_gate();
+        let mut state = self.inner.state()?;
         let budget = ReclaimBudget {
             max_artifacts: limits.max_artifacts,
             max_bytes: limits.max_bytes,
@@ -175,7 +176,7 @@ impl BlobStore {
             }
         }
         report.more_remaining = pass.more;
-        self.reclaim_segments(&mut state, &mut report)?;
+        self.reclaim_segments(&mut state, &mut report, &permit)?;
         Ok(report)
     }
 
@@ -185,12 +186,13 @@ impl BlobStore {
         &self,
         state: &mut BlobsState,
         report: &mut ReclaimReport,
+        permit: &SyncPermit<'_>,
     ) -> Result<(), Error> {
         let media = self.inner.media.as_ref();
-        if self.compact_one(&mut state.index)? {
+        if self.compact_one(&mut state.index, permit)? {
             report.segments_compacted += 1;
         }
-        persist(&mut state.index, media)?;
+        persist(&mut state.index, media, permit)?;
         let empty: Vec<u64> = state
             .index
             .sealed()

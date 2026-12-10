@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 
 use crate::blob::index::{BlobIndex, ObjectEntry};
 use crate::blob::segment::{chunk_bytes, index_name, object_record, segment_name};
+use crate::blob::store::SyncPermit;
 use crate::blob::BlobStore;
 use crate::Error;
 
@@ -20,7 +21,11 @@ impl BlobStore {
     /// Compacts the deadest sealed segment past the threshold, if any;
     /// leaves a segment with a frame that no longer verifies to the
     /// scrubber and the readers.
-    pub(crate) fn compact_one(&self, index: &mut BlobIndex) -> Result<bool, Error> {
+    pub(crate) fn compact_one(
+        &self,
+        index: &mut BlobIndex,
+        permit: &SyncPermit<'_>,
+    ) -> Result<bool, Error> {
         let media = self.inner.media.as_ref();
         let percent = u64::from(self.inner.settings.compact_dead_percent);
         let victim = index
@@ -61,7 +66,7 @@ impl BlobStore {
         let placed = index.append(media, &frames)?;
         let touched: BTreeSet<u64> = placed.iter().map(|at| at.segment).collect();
         for segment in touched {
-            index.sync(media, segment)?;
+            index.sync(media, segment, permit)?;
         }
         let (chunk_places, object_places) = placed.split_at(chunks.len());
         for ((id, _), at) in chunks.iter().zip(chunk_places) {

@@ -29,6 +29,7 @@ use crate::blob::index::{BlobIndex, ObjectEntry};
 use crate::blob::segment::{
     body_record, classify, index_name, parse_file, segment_name, Entry, Location, SEGMENTS_DIR,
 };
+use crate::blob::store::SyncPermit;
 use crate::blob::{BlobId, ChunkId, LeaseId};
 use crate::little_endian::{LeReader, LeWriter};
 use crate::media::{read_all, sync_full};
@@ -93,7 +94,11 @@ fn decode(segment: u64, bytes: &[u8]) -> Result<(u64, SegmentEntries), Error> {
 
 /// Syncs and writes the index file of every segment whose entries
 /// changed. Called under the blob state lock.
-pub(crate) fn persist(index: &mut BlobIndex, media: &dyn Media) -> Result<(), Error> {
+pub(crate) fn persist(
+    index: &mut BlobIndex,
+    media: &dyn Media,
+    permit: &SyncPermit<'_>,
+) -> Result<(), Error> {
     let dirty: BTreeSet<u64> = index
         .segments
         .iter()
@@ -118,7 +123,7 @@ pub(crate) fn persist(index: &mut BlobIndex, media: &dyn Media) -> Result<(), Er
         }
     }
     for (segment, entries) in buckets {
-        index.sync(media, segment)?;
+        index.sync(media, segment, permit)?;
         let Some(state) = index.segments.get_mut(&segment) else {
             continue;
         };

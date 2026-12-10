@@ -29,7 +29,7 @@ impl BlobStore {
             return Ok(ScrubReport::default());
         }
         let mut slice: Vec<_> = {
-            let state = self.inner.live()?;
+            let state = self.inner.state()?;
             let from = state.scrub_cursor.map_or(Bound::Unbounded, Bound::Excluded);
             state
                 .index
@@ -55,7 +55,7 @@ impl BlobStore {
                 report.corrupt_chunks.push(hex(id));
             }
         }
-        self.inner.state().scrub_cursor = if report.completed_pass {
+        self.inner.state()?.scrub_cursor = if report.completed_pass {
             None
         } else {
             slice.last().map(|(id, _)| *id)

@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use worth_id::usize_to_u64;
 
 use crate::blob::segment::{header_frame, segment_name, Location, HEADER_BYTES};
+use crate::blob::store::SyncPermit;
 use crate::blob::{BlobId, ChunkId, LeaseId};
 use crate::media::sync_full;
 use crate::{Error, Media};
@@ -55,7 +56,8 @@ pub(crate) struct BlobIndex {
     /// A segment sync failed. The device may have dropped the unsynced
     /// pages while marking them clean, so a retried sync could report
     /// lost frames durable: every later write and read refuses until the
-    /// store reopens and recovers from what the media really holds. The
+    /// store reopens and recovers from what the media really holds (the
+    /// inventory views still answer from the index). The
     /// refusal is `Poisoned`, or `Crashed` when the media crashed.
     poisoned: Option<Error>,
     pub(crate) next_segment: u64,
@@ -218,44 +220,83 @@ impl BlobIndex {
     }
 
     /// The segments a full sync must cover before every frame in `deps` is
-    /// durable, each with the length that sync will then cover.
+    /// durable, each with the length those frames need durable.
     pub(crate) fn unsynced(&self, deps: impl IntoIterator<Item = Location>) -> Vec<(u64, u64)> {
         let mut plan: BTreeMap<u64, u64> = BTreeMap::new();
         for at in deps {
             if let Some(state) = self.segments.get(&at.segment)
                 && state.durable < at.end()
             {
-                plan.insert(at.segment, state.len);
+                let needed = plan.entry(at.segment).or_default();
+                *needed = (*needed).max(at.end());
             }
         }
         plan.into_iter().collect()
     }
 
-    /// Records that a full sync of `segment` covered its first `len` bytes.
-    pub(crate) fn synced(&mut self, segment: u64, len: u64) {
-        if let Some(state) = self.segments.get_mut(&segment) {
-            state.durable = state.durable.max(len);
+    /// Every segment sync goes through here and [`Self::settle`], under
+    /// the sync gate. Answers the length to sync `segment` to, `None`
+    /// once its first `needed` bytes are durable (or it is gone): the
+    /// segment's whole current length, so one sync covers every writer
+    /// that appended before it.
+    pub(crate) fn to_sync(
+        &self,
+        segment: u64,
+        needed: u64,
+        _permit: &SyncPermit<'_>,
+    ) -> Result<Option<u64>, Error> {
+        self.healthy()?;
+        Ok(self
+            .segments
+            .get(&segment)
+            .filter(|state| state.durable < needed)
+            .map(|state| state.len))
+    }
+
+    /// Records how a full sync of `segment` to `len` went. A failure of a
+    /// segment still present poisons; once poisoned, even a sync that
+    /// reported success counts for nothing.
+    pub(crate) fn settle(
+        &mut self,
+        segment: u64,
+        len: u64,
+        synced: Result<(), Error>,
+        _permit: &SyncPermit<'_>,
+    ) -> Result<(), Error> {
+        match synced {
+            Ok(()) => {
+                self.healthy()?;
+                if let Some(state) = self.segments.get_mut(&segment) {
+                    state.durable = state.durable.max(len);
+                }
+                Ok(())
+            }
+            // A compaction copied its live frames durably and unlinked it.
+            Err(_) if !self.segments.contains_key(&segment) => self.healthy(),
+            Err(error) => {
+                self.poison(&error);
+                Err(error)
+            }
         }
     }
 
-    /// Syncs `segment` now, under the lock; a failed sync poisons.
-    pub(crate) fn sync(&mut self, media: &dyn Media, segment: u64) -> Result<(), Error> {
-        self.healthy()?;
-        let Some(state) = self.segments.get(&segment).copied() else {
+    /// Syncs `segment` whole now, holding the state lock throughout.
+    pub(crate) fn sync(
+        &mut self,
+        media: &dyn Media,
+        segment: u64,
+        permit: &SyncPermit<'_>,
+    ) -> Result<(), Error> {
+        let needed = self.segments.get(&segment).map_or(0, |state| state.len);
+        let Some(len) = self.to_sync(segment, needed, permit)? else {
             return Ok(());
         };
-        if state.durable < state.len {
-            if let Err(error) = sync_full(media, &segment_name(segment)) {
-                self.poison(&error);
-                return Err(error);
-            }
-            self.synced(segment, state.len);
-        }
-        Ok(())
+        let synced = sync_full(media, &segment_name(segment));
+        self.settle(segment, len, synced, permit)
     }
 
     /// Records that a sync of a segment still present failed.
-    pub(crate) fn poison(&mut self, cause: &Error) {
+    fn poison(&mut self, cause: &Error) {
         let refusal = if matches!(cause, Error::Crashed) {
             Error::Crashed
         } else {

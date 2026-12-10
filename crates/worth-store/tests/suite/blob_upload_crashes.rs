@@ -4,6 +4,11 @@
 //! sync that fails outright. Whatever survives reads back bit-exact, and a
 //! staged upload resumes from its last durable batch.
 
+use std::sync::mpsc;
+use std::sync::{Arc, Barrier};
+use std::thread;
+use std::time::Duration;
+
 use worth_store::{BlobStore, Error, MediaOp, RamDisk, RamMedia, Store, StoreConfig};
 
 use crate::suite::blob_disk::{is_lease_log, is_segment, lease_logs};
@@ -230,10 +235,10 @@ fn a_failed_segment_sync_poisons_the_blob_store_until_it_reopens() {
         );
         assert!(matches!(blobs.put(b"after"), Err(Error::Poisoned)));
         assert!(matches!(blobs.scrub_step(1), Err(Error::Poisoned)));
-        assert!(matches!(
-            blobs.resume(blobs.staged_leases()[0]),
-            Err(Error::Poisoned)
-        ));
+        let lease = blobs.staged_leases()[0];
+        assert!(matches!(blobs.resume(lease), Err(Error::Poisoned)));
+        assert!(matches!(blobs.abort_staged(lease), Err(Error::Poisoned)));
+        assert_eq!(blobs.staged_leases(), [lease], "the refused abort kept it");
     }
     disk.crash();
     let (store, _) = open_ram(&disk, batched());
@@ -251,4 +256,78 @@ fn a_crash_under_a_dropped_writers_flush_is_reported_as_a_crash() {
     writer.push(&Seed::new(8).bytes(CHUNK)).unwrap();
     drop(writer);
     assert!(matches!(store.blobs().put(b"after"), Err(Error::Crashed)));
+}
+
+/// Two writers' commits sync the same segment. The first sync fails with an
+/// I/O error while the second writer's runs, and the device may report the
+/// second clean although the failure dropped its pages: the second commit
+/// must wait for the failure and refuse, never report its blob durable.
+#[test]
+fn a_commit_syncing_alongside_a_failed_segment_sync_refuses() {
+    let (entered, release) = (Arc::new(Barrier::new(2)), Arc::new(Barrier::new(2)));
+    let media = ScriptedMedia::new(RamMedia::new(&RamDisk::new()))
+        .failing_once_at_named(MediaOp::Sync, is_segment, 1)
+        .holding_the_failure(entered.clone(), release.clone());
+    let (store, _) = Store::open(media, batched()).unwrap();
+    let put = |seed: u64| {
+        let blobs = store.blobs().clone();
+        move || blobs.put(&Seed::new(seed).bytes(CHUNK + 5))
+    };
+    let first = thread::spawn(put(10));
+    entered.wait();
+    let (sender, outcome) = mpsc::channel();
+    let second = put(11);
+    let second = thread::spawn(move || sender.send(second()).unwrap());
+    // The second commit must still be waiting while the failure is held.
+    let early = outcome.recv_timeout(Duration::from_millis(300));
+    release.wait();
+    assert!(matches!(first.join().unwrap(), Err(Error::Media { .. })));
+    let late = early.or_else(|_| outcome.recv()).unwrap();
+    second.join().unwrap();
+    assert!(matches!(late, Err(Error::Poisoned)), "{late:?}");
+}
+
+/// A commit's segment sync fails and is held before it poisons while a
+/// checkpoint runs. The checkpoint waits at the sync gate instead of
+/// syncing that segment again (a sync the device may report clean over the
+/// dropped pages) and persisting an index file that names the lost blob.
+/// After a power loss the blob is not indexed and the upload resumes.
+#[test]
+fn a_checkpoint_never_syncs_past_a_failed_segment_sync() {
+    let disk = RamDisk::new();
+    let bytes = Seed::new(12).bytes(5 * CHUNK + 5);
+    let (entered, release) = (Arc::new(Barrier::new(2)), Arc::new(Barrier::new(2)));
+    {
+        let media = ScriptedMedia::new(RamMedia::new(&disk))
+            .failing_once_at_named(MediaOp::Sync, is_segment, 2)
+            .holding_the_failure(entered.clone(), release.clone());
+        let (store, _) = Store::open(media, batched()).unwrap();
+        let store = &store;
+        thread::scope(|scope| {
+            let first = scope.spawn(|| {
+                let mut writer = store.blobs().writer().unwrap();
+                writer.push(&bytes).unwrap();
+                writer.commit()
+            });
+            entered.wait();
+            let (sender, outcome) = mpsc::channel();
+            scope.spawn(move || {
+                let checkpoint = store.checkpoint(&[], store.last_lsn());
+                sender.send(checkpoint.map(drop)).unwrap();
+            });
+            // The checkpoint must still be waiting while the failure is held.
+            let early = outcome.recv_timeout(Duration::from_millis(300));
+            release.wait();
+            assert!(matches!(first.join().unwrap(), Err(Error::Media { .. })));
+            let late = early.or_else(|_| outcome.recv()).unwrap();
+            assert!(matches!(late, Err(Error::Poisoned)), "{late:?}");
+        });
+    }
+    disk.crash();
+    let (store, _) = open_ram(&disk, batched());
+    assert!(
+        store.blobs().blob_ids().is_empty(),
+        "the lost blob is not indexed"
+    );
+    finish(store.blobs(), &bytes, 4 * CHUNK);
 }
