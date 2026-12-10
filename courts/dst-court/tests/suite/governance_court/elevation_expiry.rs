@@ -13,8 +13,8 @@ use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, Acted, BreakGlassReason, BreakGlassRequest, ChangeDelivery, EntityId, Error,
-    GrantTarget, Home, LiveAggregate, PinnedSnapshot, QueryWatch, RamDisk, ReadAccess, Reading,
-    Rights, Run, WatchDelivery, WatchPolicy, MAIN,
+    GrantTarget, Home, LiveAggregate, PinnedSnapshot, QueryWatch, RamDisk, Reading, Rights, Run,
+    WatchDelivery, WatchPolicy, MAIN,
 };
 
 use super::super::governed_home::{
@@ -138,7 +138,7 @@ fn costs(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> Result<Vec<Opt
 fn memo(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> (i64, i64) {
     let rows: Vec<EntityId> = items.iter().map(|item| item.id()).collect();
     let sum = pin
-        .memoized::<Seen>(Reading::of(b"costs").rows(&rows), |reads| {
+        .produce::<Seen>(Reading::of(b"costs").rows(&rows), |reads| {
             let mut sum = 0;
             for item in items {
                 sum += 1_000_000

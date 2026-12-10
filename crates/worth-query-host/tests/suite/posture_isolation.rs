@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, Acted, DisclosureFingerprint, Grant, GrantTarget, Home, PinnedSnapshot, ReadAccess,
-    Reading, Rights, Run, Session, Timestamp, WatchDelivery, WatchPolicy, MAIN,
+    Ability, Acted, DisclosureFingerprint, Grant, GrantTarget, Home, PinnedSnapshot, Reading,
+    Rights, Run, Session, Timestamp, WatchDelivery, WatchPolicy, MAIN,
 };
 
 use super::fixture::{
@@ -210,7 +210,7 @@ pub(super) fn seen_through(
     let reading = Reading::of(b"seen").rows(&rows);
     observed(home, || {
         pinned
-            .memoized::<SeenSize>(reading, |reads| {
+            .produce::<SeenSize>(reading, |reads| {
                 Ok(reads.get(doc).map_or(-1, |doc| doc.size))
             })
             .unwrap()

@@ -10,8 +10,8 @@ use std::time::Duration;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, Acted, DisclosureFingerprint, EntityId, Grant, GrantTarget, Home, HomeConfig,
-    LiveAggregate, ManualClock, PinnedSnapshot, QueryWatch, RamDisk, RamMedia, ReadAccess, Reading,
-    Rights, Run, Session, Timestamp, MAIN,
+    LiveAggregate, ManualClock, PinnedSnapshot, QueryWatch, RamDisk, RamMedia, Reading, Rights,
+    Run, Session, Timestamp, MAIN,
 };
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
@@ -293,7 +293,7 @@ impl Script {
         let pinned = open.alice.pin().unwrap();
         let (size, memo) = observed(&open.home, || {
             pinned
-                .memoized::<SeenSize>(Reading::of(b"seen").rows(&rows), |reads| {
+                .produce::<SeenSize>(Reading::of(b"seen").rows(&rows), |reads| {
                     Ok(reads.get(doc).map_or(-1, |doc| doc.size))
                 })
                 .unwrap()

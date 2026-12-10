@@ -3,8 +3,8 @@
 //! once; commit diffs name the rows that changed.
 
 use worth_query_host::{
-    Ability, Acted, ChangeKind, Error, ExecutionBudget, Grant, GrantTarget, ReadAccess, Rights,
-    Run, RunKey, MAIN,
+    Ability, Acted, ChangeKind, Error, ExecutionBudget, Grant, GrantTarget, Rights, Run, RunKey,
+    MAIN,
 };
 
 use super::fixture::{config, editor_home, part, principal, ram_home, Edit, Part, EDITOR, SCOPE};
@@ -54,7 +54,13 @@ fn program_transition_demands_the_declared_ability() {
         .with_program_transition(editor, MAIN, |w| w.insert(part("migrated", 1, 1)))
         .unwrap();
     assert!(receipt.commit().is_some());
-    assert!(home.session(editor).unwrap().exists(migrated).unwrap());
+    assert!(home
+        .session(editor)
+        .unwrap()
+        .pin()
+        .unwrap()
+        .exists(migrated)
+        .unwrap());
 }
 
 #[test]
@@ -139,7 +145,7 @@ fn keyed_run_commits_once_and_replays_the_retry() {
         )
         .unwrap();
     assert!(matches!(reused, Acted::Conflict));
-    assert!(session.exists(bolt).unwrap());
+    assert!(session.pin().unwrap().exists(bolt).unwrap());
 }
 
 #[test]

@@ -149,7 +149,7 @@ impl fmt::Display for Error {
             Self::BranchName { exists: true } => f.write_str("a branch already has that name; pick another"),
             Self::BranchName { exists: false } => f.write_str("no branch has that name; list them with SessionBranches::list"),
             Self::StepUpRequired(entity) => write!(f, "{entity} needs a fresh step-up proof from the home's trusted issuer"),
-            Self::Withheld { field } => write!(f, "field `{field}` is not disclosed to this reader; read the row with ReadAccess::read"),
+            Self::Withheld { field } => write!(f, "field `{field}` is not disclosed to this reader; read the row with PinnedSnapshot::read"),
             Self::GestureOpen(branch) => write!(f, "branch {} is an open gesture; adopt or cancel it first", branch.get()),
             Self::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
             Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` wrote `{wrote}`, which its `writes` does not declare"),

@@ -7,7 +7,7 @@
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     reveal_intent, Ability, Acted, DisclosedField, Error, FreshAuthProof, GrantTarget, Home,
-    KeyVersion, KmsScope, LocalKmsProvider, ReadAccess, Run, Session,
+    KeyVersion, KmsScope, LocalKmsProvider, Run, Session,
 };
 
 use super::fixture::{
@@ -63,7 +63,7 @@ fn secret_reveal_needs_a_fresh_single_use_proof_and_survives_rotation() {
         .and_then(Acted::executed)
         .unwrap();
     assert!(matches!(
-        owner.read(vault).unwrap().field(Vault::PIN),
+        owner.pin().unwrap().read(vault).unwrap().field(Vault::PIN),
         Some(DisclosedField::Revealable(_))
     ));
     let first = proof(1, &owner, vault);
@@ -139,7 +139,10 @@ fn a_reader_who_may_not_reveal_cannot_tell_a_sealed_secret_from_none() {
         .and_then(Acted::executed)
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    let (sealed, empty) = (viewer.read(sealed).unwrap(), viewer.read(empty).unwrap());
+    let (sealed, empty) = (
+        viewer.pin().unwrap().read(sealed).unwrap(),
+        viewer.pin().unwrap().read(empty).unwrap(),
+    );
     assert_eq!(sealed.field(Vault::PIN), empty.field(Vault::PIN));
     assert_eq!(sealed.field(Vault::PIN), Some(&DisclosedField::Withheld));
 }

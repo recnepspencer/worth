@@ -32,7 +32,7 @@ pub use undo::SessionUndo;
 
 use crate::home::{Core, Home, Standing};
 use crate::lifecycle::FrontDoorOp;
-use crate::read::{PinnedSnapshot, ReadAccess};
+use crate::read::PinnedSnapshot;
 use crate::write::{Acted, Draft, Run};
 use crate::Error;
 
@@ -135,8 +135,15 @@ impl<P> Session<P> {
         crate::write::act(&self.core, target, (subject, proof), run, write)
     }
 
+    /// The one read door: pins the session's branch head as the principal
+    /// observes it. Every typed read is a [`PinnedSnapshot`]'s, answered
+    /// from the one commit it pinned.
+    pub fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
+        PinnedSnapshot::head(&self.core, self.branch()?, self.reader())
+    }
+
     /// Pins `commit` of the session's branch history as the principal may
-    /// observe it now: what [`ReadAccess::pin`] would have pinned had it
+    /// observe it now: what [`Session::pin`] would have pinned had it
     /// been taken there, disclosed under the authority that stands today.
     /// A commit not in the branch's history refuses.
     pub fn pin_at(&self, commit: CommitId) -> Result<PinnedSnapshot<P>, Error> {
@@ -166,11 +173,5 @@ impl<P> Session<P> {
 
     pub fn secrets(&self) -> SessionSecrets<'_, P> {
         SessionSecrets::new(self)
-    }
-}
-
-impl<P> ReadAccess<P> for Session<P> {
-    fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
-        PinnedSnapshot::head(&self.core, self.branch()?, self.reader())
     }
 }

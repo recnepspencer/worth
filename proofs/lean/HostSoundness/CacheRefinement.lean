@@ -54,7 +54,7 @@ Assumptions:
   rebuild path.
 
 Modeled Rust paths:
-  crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::memoized,
+  crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce,
     lookup, remember, memo_key, footprint
   crates/worth-query-host/src/memo/store.rs: MemoStore::hit, MemoStore::record
   crates/worth-query-host/src/aggregate/mod.rs: LiveAggregate::refresh,
@@ -128,7 +128,7 @@ noncomputable def find (k : Key) : List (Key × Int) → Option Int
   | [] => none
   | (k', v) :: rest => if k' = k then some v else find k rest
 
-/-- `PinnedSnapshot::memoized` over commit `c`. -/
+/-- `PinnedSnapshot::produce` over commit `c`. -/
 noncomputable def lookup (e : Env) (recipe c : Nat) (rows : List Nat) (h : Host) : Host × Int :=
   match find (key e h.st recipe c rows) h.memo with
   | some out => (h, out)

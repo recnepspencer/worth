@@ -1,5 +1,5 @@
 //! Reads: one pinned, immutable snapshot of a branch as one principal may
-//! observe it, and the [`ReadAccess`] trait sessions and snapshots share.
+//! observe it, the one door every typed read goes through.
 //! Every read is decided by the governed disclosure (S8): a row the reader
 //! may not see and a row that does not exist answer the same way.
 
@@ -11,7 +11,6 @@ use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, EntityId};
 
-pub use access::ReadAccess;
 pub use memo::{Confined, Reading};
 
 use worth_authz::PurposeId;
@@ -114,11 +113,5 @@ impl<P> PinnedSnapshot<P> {
     /// How many stored rows reads through this snapshot projected so far.
     pub fn rows_projected(&self) -> u64 {
         self.pinned.rows_projected()
-    }
-}
-
-impl<P> ReadAccess<P> for PinnedSnapshot<P> {
-    fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
-        Ok(self.clone())
     }
 }

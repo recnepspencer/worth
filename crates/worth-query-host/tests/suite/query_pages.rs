@@ -2,9 +2,7 @@
 //! cursors, refuse forged, tampered and foreign cursors, and disclose
 //! every page afresh.
 
-use worth_query_host::{
-    Acted, Cursor, CursorRefusal, Error, GrantTarget, QueryPlan, ReadAccess, Run,
-};
+use worth_query_host::{Acted, Cursor, CursorRefusal, Error, GrantTarget, QueryPlan, Run};
 
 use super::fixture::{
     editor_home, entrant, grant, part, Costly, Edit, PartsAtX, PartsByName, SCOPE, VIEWER,
@@ -32,7 +30,7 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let first = session.query(PartsAtX { x: 1 }).unwrap();
+    let first = session.pin().unwrap().query(PartsAtX { x: 1 }).unwrap();
     assert_eq!(
         first.plan(),
         QueryPlan::Ordered {
@@ -51,6 +49,8 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
         .collect();
     assert_eq!(ys, [1, 2]);
     let second = session
+        .pin()
+        .unwrap()
         .query_after(PartsAtX { x: 1 }, first.next().expect("a second page"))
         .unwrap();
     let ys: Vec<i64> = second
@@ -65,7 +65,11 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
         .collect();
     assert_eq!(ys, [3]);
     assert!(second.next().is_none());
-    let scanned = session.query(Costly { at_least: 20 }).unwrap();
+    let scanned = session
+        .pin()
+        .unwrap()
+        .query(Costly { at_least: 20 })
+        .unwrap();
     assert_eq!(scanned.plan(), QueryPlan::Scan);
     assert_eq!(scanned.rows().len(), 1);
     let _ = names(&scanned);
@@ -83,7 +87,7 @@ fn forged_tampered_and_foreign_cursors_are_refused() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let page = session.query(PartsAtX { x: 1 }).unwrap();
+    let page = session.pin().unwrap().query(PartsAtX { x: 1 }).unwrap();
     let cursor = page.next().unwrap().clone();
     let mut tampered = cursor.as_bytes().to_vec();
     tampered[40] ^= 1;
@@ -92,19 +96,34 @@ fn forged_tampered_and_foreign_cursors_are_refused() {
         other => panic!("expected a cursor refusal, got {:?}", other.map(|_| ())),
     };
     assert_eq!(
-        refusal(session.query_after(PartsAtX { x: 1 }, &Cursor::from_bytes(tampered))),
+        refusal(
+            session
+                .pin()
+                .unwrap()
+                .query_after(PartsAtX { x: 1 }, &Cursor::from_bytes(tampered))
+        ),
         CursorRefusal::Forged
     );
     assert_eq!(
-        refusal(session.query_after(PartsAtX { x: 1 }, &Cursor::from_bytes(vec![1, 2, 3]))),
+        refusal(
+            session
+                .pin()
+                .unwrap()
+                .query_after(PartsAtX { x: 1 }, &Cursor::from_bytes(vec![1, 2, 3]))
+        ),
         CursorRefusal::Malformed
     );
     assert_eq!(
-        refusal(session.query_after(PartsAtX { x: 2 }, &cursor)),
+        refusal(
+            session
+                .pin()
+                .unwrap()
+                .query_after(PartsAtX { x: 2 }, &cursor)
+        ),
         CursorRefusal::Foreign
     );
     assert_eq!(
-        refusal(session.query_after(PartsByName, &cursor)),
+        refusal(session.pin().unwrap().query_after(PartsByName, &cursor)),
         CursorRefusal::Foreign
     );
 }
@@ -126,11 +145,13 @@ fn revocation_between_pages_applies_to_the_next_page() {
     let who = entrant(&home, "viewer");
     grant(&home, ("viewer", who), VIEWER, GrantTarget::Scope(SCOPE));
     let viewer = home.session(who).unwrap();
-    let first = viewer.query(PartsByName).unwrap();
+    let first = viewer.pin().unwrap().query(PartsByName).unwrap();
     assert_eq!(first.rows().len(), 2);
     let governance = home.governance();
     (governance.revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"viewer"))).unwrap();
     let second = viewer
+        .pin()
+        .unwrap()
         .query_after(PartsByName, first.next().unwrap())
         .unwrap();
     assert!(
@@ -154,6 +175,8 @@ fn bm25_search_ranks_only_rows_the_reader_may_see() {
         .and_then(Acted::executed)
         .unwrap();
     let hits = editor
+        .pin()
+        .unwrap()
         .search::<super::fixture::PartNotes>(&["gear"], 10)
         .unwrap();
     assert_eq!(hits.len(), 1);
@@ -168,11 +191,15 @@ fn bm25_search_ranks_only_rows_the_reader_may_see() {
         "gear"
     );
     let steel = editor
+        .pin()
+        .unwrap()
         .search::<super::fixture::PartNotes>(&["steel"], 10)
         .unwrap();
     assert_eq!(steel.len(), 1, "the gear's notes no longer mention steel");
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
     assert!(stranger
+        .pin()
+        .unwrap()
         .search::<super::fixture::PartNotes>(&["gear"], 10)
         .unwrap()
         .is_empty());

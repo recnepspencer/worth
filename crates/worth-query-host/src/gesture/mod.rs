@@ -16,7 +16,7 @@ use worth_relational::{Reader, Receipt};
 use crate::diagnostics::TransactionKind;
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
-use crate::read::{PinnedSnapshot, ReadAccess};
+use crate::read::PinnedSnapshot;
 use crate::session::Session;
 use crate::write::{Acted, Draft, Run};
 use crate::Error;
@@ -56,6 +56,11 @@ impl<P> WorkspaceGesture<P> {
 
     pub fn parent(&self) -> BranchId {
         self.parent
+    }
+
+    /// Pins the gesture's head as its principal observes it.
+    pub fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
+        PinnedSnapshot::head(&self.core, self.gesture, self.actor)
     }
 
     /// The principal the gesture writes as.
@@ -112,12 +117,6 @@ fn may_land(core: &Core, parent: BranchId, actor: Reader) -> Result<(), Error> {
     core.admit(FrontDoorOp::Gesture)?;
     core.require(parent, crate::write::writer(actor), Ability::Commit)?;
     core.permits(parent, BranchOperation::DirectWrite)
-}
-
-impl<P> ReadAccess<P> for WorkspaceGesture<P> {
-    fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
-        PinnedSnapshot::head(&self.core, self.gesture, self.actor)
-    }
 }
 
 impl<P> Drop for WorkspaceGesture<P> {

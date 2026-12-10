@@ -2,7 +2,7 @@
 //! row on two branches both land, and only one field both sides changed
 //! differently conflicts.
 
-use worth_query_host::{Ability, Acted, ConflictKind, ReadAccess, Resolutions, Run, Session, MAIN};
+use worth_query_host::{Ability, Acted, ConflictKind, Resolutions, Run, Session, MAIN};
 
 use super::fixture::{editor_home, part, principal, Cad, Edit, Part, EDITOR};
 
@@ -50,7 +50,7 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
         .branches()
         .merge_branch(feature, &Resolutions::new(), Some(review.digest()), None)
         .unwrap();
-    let merged = merger.read(bolt).unwrap();
+    let merged = merger.pin().unwrap().read(bolt).unwrap();
     assert_eq!(merged.value(Part::X).unwrap().present(), Some(5));
     assert_eq!(merged.value(Part::Y).unwrap().present(), Some(6));
 }

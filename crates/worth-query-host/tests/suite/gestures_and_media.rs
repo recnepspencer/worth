@@ -1,7 +1,7 @@
 //! A workspace gesture's commits never sync the media; adopting it syncs
 //! once; cancelling it leaves the parent untouched.
 
-use worth_query_host::{Acted, ReadAccess, Run};
+use worth_query_host::{Acted, Run};
 
 use super::fixture::{editor_home, part, Edit, Part};
 
@@ -28,6 +28,8 @@ fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
     assert_eq!(dragged.syncs(), 0, "{dragged:?}");
     assert_eq!(
         gesture
+            .pin()
+            .unwrap()
             .read(bolt)
             .unwrap()
             .value(Part::X)
@@ -37,6 +39,8 @@ fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
     );
     assert_eq!(
         session
+            .pin()
+            .unwrap()
             .read(bolt)
             .unwrap()
             .value(Part::X)
@@ -50,6 +54,8 @@ fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
     assert_eq!(home.media_counters().since(&before).syncs(), 1);
     assert_eq!(
         session
+            .pin()
+            .unwrap()
             .read(bolt)
             .unwrap()
             .value(Part::X)
@@ -87,6 +93,8 @@ fn cancelled_and_dropped_gestures_leave_the_parent_untouched() {
     }
     assert_eq!(
         session
+            .pin()
+            .unwrap()
             .read(bolt)
             .unwrap()
             .value(Part::X)

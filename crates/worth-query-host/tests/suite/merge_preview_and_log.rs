@@ -6,7 +6,7 @@
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, Acted, BranchProtection, ChangeKind, DisclosedRow, Grant, GrantTarget, Home,
-    ReadAccess, Resolutions, Rights, Run, Session, Value, MAIN,
+    Resolutions, Rights, Run, Session, Value, MAIN,
 };
 
 use super::fixture::{editor_home, grant, part, principal, Cad, Edit, Part, PartsAtX, SCOPE};
@@ -144,7 +144,7 @@ fn a_three_way_preview_of_a_target_that_forbids_branching_writes_nothing() {
 fn a_preview_shows_each_landed_field_before_at_the_source_and_merged() {
     let (_home, main, on_feature) = feature();
     let feature = on_feature.branch().unwrap();
-    let kept = main.query(PartsAtX { x: 1 }).unwrap().rows()[0].entity();
+    let kept = main.pin().unwrap().query(PartsAtX { x: 1 }).unwrap().rows()[0].entity();
     let kept = EntityRef::<Part>::new(kept).unwrap();
     main.act::<Edit, _>(Run::Fresh, kept.id(), None, |w| w.set(kept, Part::Y, 4))
         .and_then(Acted::executed)

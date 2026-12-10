@@ -8,8 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, ThreadId};
 
 use worth_query_host::{
-    Acted, Clock, Error, HistoryStep, Home, ManualClock, RamDisk, RamMedia, ReadAccess, Run,
-    Session, Timestamp,
+    Acted, Clock, Error, HistoryStep, Home, ManualClock, RamDisk, RamMedia, Run, Session, Timestamp,
 };
 use worth_value::MonotonicInstant;
 
@@ -89,6 +88,8 @@ fn edit(session: &Session<Cad>, y: i64) {
         .unwrap();
     assert_eq!(
         session
+            .pin()
+            .unwrap()
             .read(bolt)
             .unwrap()
             .value(Part::Y)

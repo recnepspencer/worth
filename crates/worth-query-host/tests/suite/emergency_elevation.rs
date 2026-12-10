@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use worth_query_host::{
     Ability, Acted, BreakGlassReason, BreakGlassRequest, Clock, Error, GrantTarget, PinnedSnapshot,
-    QueryWatch, RamDisk, RamMedia, ReadAccess, Reading, Rights, Run, ScopeKey, Timestamp,
-    WatchDelivery, WatchPolicy, MAIN,
+    QueryWatch, RamDisk, RamMedia, Reading, Rights, Run, ScopeKey, Timestamp, WatchDelivery,
+    WatchPolicy, MAIN,
 };
 use worth_value::MonotonicInstant;
 
@@ -54,7 +54,7 @@ fn rows(watch: &mut QueryWatch<Cad, PartsByName>) -> Option<usize> {
 /// A memoized count of the parts the snapshot's reader may see.
 fn counted(snapshot: &PinnedSnapshot<Cad>) -> u64 {
     snapshot
-        .memoized::<PartCount>(Reading::of(b"all"), |reads| {
+        .produce::<PartCount>(Reading::of(b"all"), |reads| {
             Ok(reads.query(PartsByName)?.rows().len() as u64)
         })
         .unwrap()

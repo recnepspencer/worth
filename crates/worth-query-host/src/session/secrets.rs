@@ -14,7 +14,7 @@ use worth_value::{KeyProvider, KmsScope, RevealedSecret};
 
 use super::Session;
 use crate::lifecycle::FrontDoorOp;
-use crate::read::ReadAccess;
+
 use crate::write::secret_binding;
 use crate::Error;
 

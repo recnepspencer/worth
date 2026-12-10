@@ -6,9 +6,7 @@
 use std::sync::Arc;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Ability, Acted, EntityId, GrantTarget, Home, RamDisk, ReadAccess, Run, MAIN,
-};
+use worth_query_host::{Ability, Acted, EntityId, GrantTarget, Home, RamDisk, Run, MAIN};
 
 use super::super::governed_home::{
     self, administrator, allow, enter, Edit, Gov, Item, SetClock, OPEN, SEALED, START,
@@ -83,7 +81,11 @@ impl World {
     /// Whether the reader sees the sealed item now.
     pub fn reader_sees(&self) -> bool {
         let session = self.home().session(self.reader).expect("a session opens");
-        session.exists(self.sealed).expect("reads")
+        session
+            .pin()
+            .expect("pins")
+            .exists(self.sealed)
+            .expect("reads")
     }
 
     /// Reopens the home on its disk.

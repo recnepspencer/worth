@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use worth_query_host::{
-    BranchId, ChangeDelivery, ChangeKind, ChangeStream, CommitId, EntityId, Home, ReadAccess,
-    RowChange, Session,
+    BranchId, ChangeDelivery, ChangeKind, ChangeStream, CommitId, EntityId, Home, RowChange,
+    Session,
 };
 
 pub use model::{BranchView, CommitView, DockModel, HealthView, InspectorView, LineView};

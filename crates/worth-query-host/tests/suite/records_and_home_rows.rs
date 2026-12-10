@@ -5,8 +5,7 @@
 //! alive.
 
 use worth_query_host::{
-    Ability, Acted, DisclosedField, Error, Grant, GrantTarget, PurposeId, ReadAccess, Rights, Run,
-    Value, MAIN,
+    Ability, Acted, DisclosedField, Error, Grant, GrantTarget, PurposeId, Rights, Run, Value, MAIN,
 };
 
 use super::fixture::{
@@ -25,7 +24,12 @@ fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let drafted = editor.aspect::<Drafted>(bolt).unwrap().unwrap();
+    let drafted = editor
+        .pin()
+        .unwrap()
+        .aspect::<Drafted>(bolt)
+        .unwrap()
+        .unwrap();
     assert_eq!(drafted.decode().unwrap().by, text::<16>("ada"));
     let both = editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
@@ -43,15 +47,25 @@ fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert!(editor.aspect::<Drafted>(bolt).unwrap().is_none());
+    assert!(editor
+        .pin()
+        .unwrap()
+        .aspect::<Drafted>(bolt)
+        .unwrap()
+        .is_none());
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    let released = viewer.aspect::<Released>(bolt).unwrap().unwrap();
+    let released = viewer
+        .pin()
+        .unwrap()
+        .aspect::<Released>(bolt)
+        .unwrap()
+        .unwrap();
     assert_eq!(
         released.field(Released::LOT),
         Some(&DisclosedField::Withheld)
     );
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
-    let hidden = stranger.aspect::<Released>(bolt).map(|_| ());
+    let hidden = stranger.pin().unwrap().aspect::<Released>(bolt).map(|_| ());
     assert!(matches!(hidden, Err(Error::NotFound(_))), "{hidden:?}");
 }
 

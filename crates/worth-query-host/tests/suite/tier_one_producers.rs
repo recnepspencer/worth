@@ -10,7 +10,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Acted, EntityId, Error, Grant, GrantTarget, Home, HomeBuilder, ProducerReads, RamDisk,
-    RamMedia, ReadAccess, Run, Session, Unproduced, MAIN,
+    RamMedia, Run, Session, Unproduced, MAIN,
 };
 
 use super::fixture::{config, rights_on, EDITOR, SCOPE, VIEWER};
@@ -178,8 +178,9 @@ fn a_required_output_is_current_in_the_very_commit_of_its_edit() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(editor.produced::<Area, Panel>(id).unwrap(), Some(24));
-    assert_eq!(editor.produced::<UnitPrice, Panel>(id).unwrap(), Some(50));
+    let edited = editor.pin().unwrap();
+    assert_eq!(edited.produced::<Area, Panel>(id).unwrap(), Some(24));
+    assert_eq!(edited.produced::<UnitPrice, Panel>(id).unwrap(), Some(50));
     assert_eq!(
         pinned.produced::<Area, Panel>(id).unwrap(),
         Some(12),
@@ -209,13 +210,14 @@ fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_stat
         "{refused}"
     );
     assert_eq!(refused.spec().code, "HOST_PRODUCER_REFUSED");
+    let after = editor.pin().unwrap();
     assert_eq!(
-        editor.pin().unwrap().commit(),
+        after.commit(),
         before,
         "nothing of the refused commit published"
     );
-    assert_eq!(editor.get(id).unwrap().width, 3);
-    assert_eq!(editor.produced::<Area, Panel>(id).unwrap(), Some(12));
+    assert_eq!(after.get(id).unwrap().width, 3);
+    assert_eq!(after.produced::<Area, Panel>(id).unwrap(), Some(12));
 }
 
 #[test]
@@ -280,11 +282,12 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
     let id = insert(&editor, (3, 4));
     // The outputs read the sensitive cost, so each is sensitive itself.
     let viewer = principal(&home, "viewer", VIEWER);
+    let seen = viewer.pin().unwrap();
     assert_eq!(
-        viewer.get(id).err().map(|e| e.spec().code),
+        seen.get(id).err().map(|e| e.spec().code),
         Some("HOST_WITHHELD")
     );
-    let withheld = viewer.produced::<UnitPrice, Panel>(id).err().unwrap();
+    let withheld = seen.produced::<UnitPrice, Panel>(id).err().unwrap();
     assert!(
         matches!(
             withheld,
@@ -295,18 +298,20 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
         "{withheld}"
     );
     assert!(matches!(
-        viewer.produced::<Area, Panel>(id),
+        seen.produced::<Area, Panel>(id),
         Err(Error::Withheld { .. })
     ));
     // A stranger sees neither the row nor its output: hidden is absent.
     let stranger = principal(&home, "stranger", &[]);
-    let hidden = stranger.produced::<Area, Panel>(id).err().unwrap();
+    let hidden = stranger.pin().unwrap().produced::<Area, Panel>(id);
+    let hidden = hidden.err().unwrap();
     let absent = insert(&editor, (1, 1));
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(absent))
         .and_then(Acted::executed)
         .unwrap();
-    let missing = editor.produced::<Area, Panel>(absent).err().unwrap();
+    let missing = editor.pin().unwrap().produced::<Area, Panel>(absent);
+    let missing = missing.err().unwrap();
     assert!(matches!(hidden, Error::NotFound(_)) && matches!(missing, Error::NotFound(_)));
     assert_eq!(
         (hidden.spec(), hidden.to_string().len()),

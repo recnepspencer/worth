@@ -7,8 +7,8 @@
 //! home that began closing admits no further mutation.
 
 use worth_query_host::{
-    Ability, Acted, BranchProtection, Error, ExecutionBudget, GrantTarget, ReadAccess, Resolutions,
-    Run, Session, MAIN,
+    Ability, Acted, BranchProtection, Error, ExecutionBudget, GrantTarget, Resolutions, Run,
+    Session, MAIN,
 };
 
 use super::fixture::{
@@ -144,8 +144,21 @@ fn a_declared_query_needs_its_ability_on_the_branch_itself() {
         GrantTarget::Branch(MAIN),
     );
     let auditor = home.session(who).unwrap();
-    assert_eq!(auditor.query(PartsAtX { x: 3 }).unwrap().rows().len(), 1);
-    let costly = auditor.query(Costly { at_least: 0 }).map(|_| ());
+    assert_eq!(
+        auditor
+            .pin()
+            .unwrap()
+            .query(PartsAtX { x: 3 })
+            .unwrap()
+            .rows()
+            .len(),
+        1
+    );
+    let costly = auditor
+        .pin()
+        .unwrap()
+        .query(Costly { at_least: 0 })
+        .map(|_| ());
     assert!(
         matches!(&costly, Err(Error::Authz(refusal)) if matches!(
             **refusal,

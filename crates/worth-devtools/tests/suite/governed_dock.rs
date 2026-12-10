@@ -9,7 +9,7 @@ use worth_devtools::{
     DevToolsDock, FieldCell, RowView, TapOutcome, TransactionTapConfig, REDACTED,
 };
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Home, ReadAccess, Run, Session};
+use worth_query_host::{Acted, Home, Run, Session};
 
 use super::fixture::{
     contractor, insert_in, owner, ram_home, seal_pin, tapped_insert, task, Desk, Edit, Task,
@@ -38,7 +38,11 @@ fn counted(
 
 /// The task as `session` reads it, field by field.
 fn row_view(session: &Session<Desk>, task: EntityRef<Task>) -> RowView {
-    let row = session.read(task).expect("the row is visible");
+    let row = session
+        .pin()
+        .expect("pins")
+        .read(task)
+        .expect("the row is visible");
     RowView::new("desk.task", task.id())
         .field("title", row.field(Task::TITLE))
         .field("notes", row.field(Task::NOTES))

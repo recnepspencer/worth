@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use worth_query_host::{
     Ability, Acted, ChangeDelivery, EntityId, Error, Grant, GrantTarget, Home, PurposeId,
-    ReadAccess, Resolutions, Rights, Run, ScopeKey, WatchDelivery, WatchPolicy, MAIN,
+    Resolutions, Rights, Run, ScopeKey, WatchDelivery, WatchPolicy, MAIN,
 };
 
 use super::fixture::{editor_home, entrant, grant, part, principal, Cad, Edit, Part, PartsByName};
@@ -43,15 +43,24 @@ fn every_right_on_main_reads_and_writes_no_ungranted_row() {
     let on_main = Grant::allow(id, holder, every, GrantTarget::Branch(MAIN));
     governance.grant(&on_main).unwrap();
     let holder = home.session(holder).unwrap();
-    assert!(matches!(holder.read(secret), Err(Error::NotFound(_))));
-    assert!(holder.query(PartsByName).unwrap().rows().is_empty());
+    assert!(matches!(
+        holder.pin().unwrap().read(secret),
+        Err(Error::NotFound(_))
+    ));
+    assert!(holder
+        .pin()
+        .unwrap()
+        .query(PartsByName)
+        .unwrap()
+        .rows()
+        .is_empty());
     let write = holder
         .act::<Edit, _>(Run::Fresh, holder.principal(), None, |w| {
             w.set(secret, Part::X, 9)
         })
         .and_then(Acted::executed);
     assert!(write.is_err(), "{write:?}");
-    let still = editor.read(secret).unwrap();
+    let still = editor.pin().unwrap().read(secret).unwrap();
     assert_eq!(still.value(Part::X).unwrap().present(), Some(1));
 }
 
@@ -65,10 +74,25 @@ fn revoking_the_public_partition_hides_its_rows_but_main_still_reads_empty() {
         .and_then(Acted::executed)
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    assert_eq!(viewer.query(PartsByName).unwrap().rows().len(), 1);
+    assert_eq!(
+        viewer
+            .pin()
+            .unwrap()
+            .query(PartsByName)
+            .unwrap()
+            .rows()
+            .len(),
+        1
+    );
     let governance = home.governance();
     (governance.revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"viewer"))).unwrap();
-    assert!(viewer.query(PartsByName).unwrap().rows().is_empty());
+    assert!(viewer
+        .pin()
+        .unwrap()
+        .query(PartsByName)
+        .unwrap()
+        .rows()
+        .is_empty());
     assert!(viewer.pin().is_ok(), "entering main is still granted");
 }
 
@@ -110,6 +134,8 @@ fn a_merge_lands_only_rows_its_actor_may_write_on_the_target() {
     assert_eq!(editor.pin().unwrap().commit(), head, "nothing landed");
     assert_eq!(
         editor
+            .pin()
+            .unwrap()
             .read(secret)
             .unwrap()
             .value(Part::X)
@@ -124,6 +150,8 @@ fn a_merge_lands_only_rows_its_actor_may_write_on_the_target() {
         .unwrap();
     assert_eq!(
         editor
+            .pin()
+            .unwrap()
             .read(public)
             .unwrap()
             .value(Part::X)
@@ -152,8 +180,23 @@ fn a_session_reading_for_a_purpose_sees_what_grants_for_it_disclose() {
     governance.grant(&bound).unwrap();
     let plain = home.session(auditor).unwrap();
     let auditing = home.session(auditor).unwrap().with_purpose(Some(audit));
-    assert!(plain.query(PartsByName).unwrap().rows().is_empty());
-    assert_eq!(auditing.query(PartsByName).unwrap().rows().len(), 1);
+    assert!(plain
+        .pin()
+        .unwrap()
+        .query(PartsByName)
+        .unwrap()
+        .rows()
+        .is_empty());
+    assert_eq!(
+        auditing
+            .pin()
+            .unwrap()
+            .query(PartsByName)
+            .unwrap()
+            .rows()
+            .len(),
+        1
+    );
     let (plain, auditing) = (plain.pin().unwrap(), auditing.pin().unwrap());
     assert_eq!(auditing.purpose(), Some(audit));
     assert_ne!(
@@ -187,7 +230,6 @@ fn every_read_handle_needs_enter_on_the_branch() {
         );
     };
     entry(outsider.pin().map(drop));
-    entry(outsider.query(PartsByName).map(drop));
     entry(outsider.aggregate(Part::X).map(drop));
     entry(outsider.subscribe_changes().map(drop));
     entry(

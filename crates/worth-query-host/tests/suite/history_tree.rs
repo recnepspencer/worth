@@ -9,7 +9,7 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Acted, BranchProtection, Error, HistoryStep, RamDisk, RamMedia, ReadAccess, Run, Session, MAIN,
+    Acted, BranchProtection, Error, HistoryStep, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 use super::fixture::{
@@ -18,6 +18,8 @@ use super::fixture::{
 
 fn head_y(session: &Session<Cad>, part: EntityRef<Part>) -> i64 {
     session
+        .pin()
+        .unwrap()
         .read(part)
         .unwrap()
         .value(Part::Y)

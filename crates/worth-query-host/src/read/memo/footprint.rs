@@ -9,7 +9,7 @@ use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthQuery};
 
 use crate::disclose::DisclosedEntity;
 use crate::query::QueryPage;
-use crate::read::{PinnedSnapshot, ReadAccess};
+use crate::read::PinnedSnapshot;
 use crate::Error;
 
 /// One memoized reading: the caller's inputs, the seed of a seeded
@@ -76,7 +76,7 @@ impl<P> Confined<'_, P> {
         }
     }
 
-    /// Row `id` in full, as [`ReadAccess::get`] reads it.
+    /// Row `id` in full, as [`PinnedSnapshot::get`] reads it.
     pub fn get<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E, Error>
     where
         P: Declares<E>,
@@ -85,7 +85,7 @@ impl<P> Confined<'_, P> {
         self.snapshot.get(id)
     }
 
-    /// Row `id` field by field, as [`ReadAccess::read`] reads it.
+    /// Row `id` field by field, as [`PinnedSnapshot::read`] reads it.
     pub fn read<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error>
     where
         P: Declares<E>,

@@ -1,7 +1,7 @@
 //! Walks, reachability and persistent names through the reader's
 //! disclosure.
 
-use worth_query_host::{Acted, NameSelection, ReadAccess, ResolvedName, Run, WalkDirection};
+use worth_query_host::{Acted, NameSelection, ResolvedName, Run, WalkDirection};
 
 use super::fixture::{editor_home, entrant, part, text, Attached, Edit, Holds, Mount};
 
@@ -21,14 +21,24 @@ fn walks_and_reachability_follow_declared_relations() {
         .unwrap()
         .0;
     let walked: Vec<_> = editor
+        .pin()
+        .unwrap()
         .walk::<Attached>(a.id(), WalkDirection::Out)
         .unwrap()
         .into_iter()
         .map(|(_, e)| e)
         .collect();
     assert!(walked.contains(&b.id()) && walked.contains(&c.id()));
-    assert!(editor.reaches::<Attached>(a.id(), c.id()).unwrap());
-    assert!(!editor.reaches::<Attached>(c.id(), a.id()).unwrap());
+    assert!(editor
+        .pin()
+        .unwrap()
+        .reaches::<Attached>(a.id(), c.id())
+        .unwrap());
+    assert!(!editor
+        .pin()
+        .unwrap()
+        .reaches::<Attached>(c.id(), a.id())
+        .unwrap());
     let cycle = editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.relate::<Attached>(c, a)
@@ -36,7 +46,11 @@ fn walks_and_reachability_follow_declared_relations() {
         .and_then(Acted::executed);
     assert!(cycle.is_err(), "the relation is declared acyclic");
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
-    assert!(!stranger.reaches::<Attached>(a.id(), c.id()).unwrap());
+    assert!(!stranger
+        .pin()
+        .unwrap()
+        .reaches::<Attached>(a.id(), c.id())
+        .unwrap());
 }
 
 #[test]
@@ -48,7 +62,7 @@ fn unnamed_rows_resolve_no_name() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert!(editor.name_of(a.id()).unwrap().is_none());
+    assert!(editor.pin().unwrap().name_of(a.id()).unwrap().is_none());
     let _ = (
         NameSelection::Exact,
         std::marker::PhantomData::<ResolvedName<u8>>,

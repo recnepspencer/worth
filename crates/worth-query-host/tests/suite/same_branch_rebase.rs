@@ -8,7 +8,7 @@
 use std::cell::Cell;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Error, ReadAccess, Run, Session};
+use worth_query_host::{Acted, Error, Run, Session};
 
 use super::fixture::{editor_home, part, Cad, Edit, Hole, Part};
 

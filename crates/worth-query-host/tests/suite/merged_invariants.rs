@@ -5,7 +5,7 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, Acted, BranchId, CommitId, Error, ReadAccess, Resolutions, Run, Session, MAIN,
+    Ability, Acted, BranchId, CommitId, Error, Resolutions, Run, Session, MAIN,
 };
 
 use super::fixture::{editor_home, part, principal, Cad, Edit, Hole, Part, EDITOR};

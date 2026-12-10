@@ -8,7 +8,7 @@
 use std::num::NonZeroUsize;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Error, Home, MemoBudget, PinnedSnapshot, ReadAccess, Reading, Run};
+use worth_query_host::{Acted, Error, Home, MemoBudget, PinnedSnapshot, Reading, Run};
 
 use super::fixture::{
     config, editor_home, observed, open_on, part, principal, text, Cad, Edit, Memo, Part,
@@ -48,7 +48,7 @@ fn readings(
             let reading = Reading::of(&key).rows(&rows);
             observed(home, || {
                 snapshot
-                    .memoized::<PartCount>(reading, |reads| Ok(reads.get(*id)?.x as u64))
+                    .produce::<PartCount>(reading, |reads| Ok(reads.get(*id)?.x as u64))
                     .unwrap()
             })
         })
@@ -91,7 +91,7 @@ fn an_edit_outside_a_producers_read_set_reuses_its_table_reading() {
     let count = |snapshot: &PinnedSnapshot<Cad>| {
         observed(&home, || {
             snapshot
-                .memoized::<PartCount>(Reading::of(b"all"), |reads| {
+                .produce::<PartCount>(Reading::of(b"all"), |reads| {
                     let page = reads.query(super::fixture::PartsByName)?;
                     Ok(page.rows().len() as u64)
                 })
@@ -145,7 +145,7 @@ fn a_reading_that_reads_outside_its_footprint_refuses() {
         .unwrap();
     let snapshot = editor.pin().unwrap();
     let rows = [ids[0].id()];
-    let other_row = snapshot.memoized::<PartCount>(Reading::of(b"a").rows(&rows), |reads| {
+    let other_row = snapshot.produce::<PartCount>(Reading::of(b"a").rows(&rows), |reads| {
         Ok(reads.get(ids[1])?.x as u64)
     });
     assert!(
@@ -158,7 +158,7 @@ fn a_reading_that_reads_outside_its_footprint_refuses() {
         ),
         "{other_row:?}"
     );
-    let other_entity = snapshot.memoized::<PartCount>(Reading::of(b"b"), |reads| {
+    let other_entity = snapshot.produce::<PartCount>(Reading::of(b"b"), |reads| {
         Ok(u64::from(reads.exists(vault)?))
     });
     assert!(

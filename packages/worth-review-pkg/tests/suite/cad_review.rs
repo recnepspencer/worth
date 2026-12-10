@@ -11,8 +11,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Acted, BranchProtection, ConflictKind, EntityId, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, ManualClock, RamDisk, RamMedia, ReadAccess, Rights, Run, ScopeKey, Side, Timestamp,
-    MAIN,
+    HomeId, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Side, Timestamp, MAIN,
 };
 use worth_review_pkg::{Error, ReviewCandidate};
 
@@ -164,7 +163,7 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     candidate.approve(&home.session(reviewer).unwrap()).unwrap();
     candidate.merge(&main).unwrap();
 
-    let landed = |id| main.get(id).unwrap();
+    let landed = |id| main.pin().unwrap().get(id).unwrap();
     assert_eq!(
         (landed(a).x, landed(a).y),
         (60, -1),
@@ -219,5 +218,5 @@ fn a_plan_that_moved_after_its_seal_does_not_land() {
         matches!(candidate.merge(&main), Err(Error::Host(_))),
         "the source moved after the seal"
     );
-    assert_eq!(main.get(a).unwrap().x, 2);
+    assert_eq!(main.pin().unwrap().get(a).unwrap().x, 2);
 }

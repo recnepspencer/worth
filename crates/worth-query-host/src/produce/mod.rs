@@ -136,7 +136,7 @@ impl ProducerRegistry {
     fn admit(&self, decl: &ProducerDecl, subject: (&'static str, TableId)) -> Result<(), Error> {
         let name = decl.name();
         if !decl.is_required() {
-            return Err(Error::unsupported(name, "only a required producer settles in the commit; memoize a fresh one with PinnedSnapshot::memoized"));
+            return Err(Error::unsupported(name, "only a required producer settles in the commit; memoize a fresh one with PinnedSnapshot::produce"));
         }
         if decl.evaluation() != Evaluation::Fresh {
             return Err(Error::unsupported(name, "a required producer is a pure function of what it reads; a history-dependent one is not lowered yet"));

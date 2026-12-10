@@ -12,9 +12,7 @@ use std::sync::Arc;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Ability, Acted, Error, GrantTarget, Home, RamDisk, ReadAccess, Resolutions, Run, MAIN,
-};
+use worth_query_host::{Ability, Acted, Error, GrantTarget, Home, RamDisk, Resolutions, Run, MAIN};
 
 use super::super::governed_home::{
     self, administer, administrator, allow, enter, Edit, FiledIn, Folder, Gov, Item, SetClock,
@@ -122,7 +120,7 @@ fn file(seed: u64, trace: &mut Trace) {
         .expect("the source files the item");
     let viewer = home.session(viewer).expect("a session opens");
     assert!(
-        !viewer.exists(item).expect("reads"),
+        !viewer.pin().expect("pins").exists(item).expect("reads"),
         "the viewer cannot see the sealed item yet"
     );
     let merger = home.session(merger).expect("a session opens");
@@ -142,7 +140,7 @@ fn file(seed: u64, trace: &mut Trace) {
     );
     if landed {
         assert!(
-            viewer.exists(item).expect("reads"),
+            viewer.pin().expect("pins").exists(item).expect("reads"),
             "the landed edge discloses the item"
         );
         return;
@@ -154,12 +152,15 @@ fn file(seed: u64, trace: &mut Trace) {
         "a refused merge lands nothing"
     );
     assert!(
-        !viewer.exists(item).expect("reads"),
+        !viewer.pin().expect("pins").exists(item).expect("reads"),
         "nothing of the refused edge discloses"
     );
     let admin_view = home.session(admin).expect("a session opens");
     admin_view.branches().switch(MAIN).expect("switches");
-    let filed = admin_view.walk::<FiledIn>(item.id(), worth_query_host::WalkDirection::Out);
+    let filed = admin_view
+        .pin()
+        .expect("pins")
+        .walk::<FiledIn>(item.id(), worth_query_host::WalkDirection::Out);
     let filed: Vec<_> = (filed.expect("walks").into_iter())
         .filter_map(|(depth, to)| (depth == 1).then_some(to))
         .collect();

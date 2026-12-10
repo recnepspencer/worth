@@ -1,7 +1,7 @@
 //! Committed batches survive a crash on directory and RAM media; gesture
 //! work that was never adopted does not.
 
-use worth_query_host::{Acted, FsMedia, RamDisk, RamMedia, ReadAccess, Run};
+use worth_query_host::{Acted, FsMedia, RamDisk, RamMedia, Run};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::fixture::{config, open_on, part, principal, Edit, Part, EDITOR};
@@ -34,6 +34,8 @@ fn durable_batches_survive_a_crash_and_unadopted_gestures_do_not() {
     let session = home.session(editor).unwrap();
     assert_eq!(
         session
+            .pin()
+            .unwrap()
             .read(bolt)
             .unwrap()
             .value(Part::X)
@@ -77,9 +79,11 @@ fn a_crash_before_the_commit_sync_loses_only_that_commit() {
     }
     let home = open_on(RamMedia::new(&disk), config());
     let session = home.session(editor).unwrap();
-    assert!(session.exists(kept).unwrap());
+    assert!(session.pin().unwrap().exists(kept).unwrap());
     assert_eq!(
         session
+            .pin()
+            .unwrap()
             .query(super::fixture::PartsByName)
             .unwrap()
             .rows()
@@ -114,7 +118,7 @@ fn a_directory_home_reopens_with_its_rows_names_and_history() {
     };
     let home = open_on(FsMedia::open(&dir).unwrap(), config());
     let session = home.session(editor).unwrap();
-    assert!(session.exists(bolt).unwrap());
+    assert!(session.pin().unwrap().exists(bolt).unwrap());
     assert_eq!(
         session.branches().list("review/").unwrap(),
         [("review/bolt".to_owned(), branch)]

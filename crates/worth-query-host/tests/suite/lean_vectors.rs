@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Acted, EntityId, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, ReadAccess, Rights, Run,
-    RunKey, Session, Timestamp, Unproduced,
+    Acted, EntityId, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run, RunKey,
+    Session, Timestamp, Unproduced,
 };
 
 use super::effects_and_schedules::{enroll, intent, ops, ticket, Notify, Ops};
@@ -262,10 +262,11 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
         .and_then(Acted::executed)
         .unwrap()
         .0;
-    assert_eq!(editor.produced::<UnitPrice, Panel>(id).unwrap(), Some(100));
+    let priced = editor.pin().unwrap().produced::<UnitPrice, Panel>(id);
+    assert_eq!(priced.unwrap(), Some(100));
     let viewer = principal(&home, "viewer", VIEWER);
     let withheld = matches!(
-        viewer.produced::<UnitPrice, Panel>(id),
+        viewer.pin().unwrap().produced::<UnitPrice, Panel>(id),
         Err(Error::Withheld { .. })
     );
     (true, Some(u64::from(withheld)))

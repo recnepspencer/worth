@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    BranchId, ChangeStream, CommitId, EntityId, Error, Home, LiveAggregate, QueryWatch, ReadAccess,
-    Reading, Resolutions, Session, WatchDelivery, WatchPolicy,
+    BranchId, ChangeStream, CommitId, EntityId, Error, Home, LiveAggregate, QueryWatch, Reading,
+    Resolutions, Session, WatchDelivery, WatchPolicy,
 };
 
 use super::super::super::governed_home::{Gov, Item, Items, Seen};
@@ -65,7 +65,7 @@ impl Reader {
     ) -> Result<Vec<String>, Error> {
         let session = &self.session;
         let head = session.pin()?.commit();
-        let page = session.query(Items)?;
+        let page = session.pin()?.query(Items)?;
         let rows: Vec<String> = (page.rows().iter())
             .map(|row| {
                 format!(
@@ -129,7 +129,7 @@ fn memo(session: &Session<Gov>, public: &[EntityRef<Item>]) -> Result<i64, Error
     let rows: Vec<EntityId> = public.iter().map(|item| item.id()).collect();
     session
         .pin()?
-        .memoized::<Seen>(Reading::of(b"amounts").rows(&rows), |reads| {
+        .produce::<Seen>(Reading::of(b"amounts").rows(&rows), |reads| {
             let mut sum = 0;
             for item in public {
                 if reads.exists(*item)? {

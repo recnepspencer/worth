@@ -1,7 +1,7 @@
 //! Flat batches write typed rows, keep owned rows under their parent, add
 //! to counters, enforce declared invariants and record each commit.
 
-use worth_query_host::{Acted, DisclosedField, Error, ReadAccess, Run, Value};
+use worth_query_host::{Acted, DisclosedField, Error, Run, Value};
 
 use super::fixture::{editor_home, part, text, Edit, Hole, Part, Vault, SCOPE};
 
@@ -34,7 +34,7 @@ fn batch_inserts_updates_and_reads_back_typed_rows() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let read = session.get(bracket).unwrap();
+    let read = session.pin().unwrap().get(bracket).unwrap();
     assert_eq!(
         (read.name.as_str(), read.x, read.y, read.revisions.total()),
         ("bracket", 3, 9, 5)

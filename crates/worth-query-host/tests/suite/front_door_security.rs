@@ -11,8 +11,7 @@ use worth_query_decl::EntityRef;
 use worth_query_host::{
     reveal_intent, Ability, Acted, BranchId, CommitId, Disclosure, EffectPosture, Error,
     ExecutionBudget, Fence, FrontDoorOp, Grant, GrantTarget, Home, KmsScope, LocalKmsProvider,
-    PrincipalPolicy, ReadAccess, Resolutions, Rights, Run, RunKey, Session, WatchDelivery,
-    WatchPolicy, MAIN,
+    PrincipalPolicy, Resolutions, Rights, Run, RunKey, Session, WatchDelivery, WatchPolicy, MAIN,
 };
 
 use super::fixture::{
@@ -136,7 +135,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
     let (part, vault) = (*part, *vault);
     match op {
         FrontDoorOp::OpenSession => outcome(home.session(session.principal())),
-        FrontDoorOp::Read => outcome(session.get(part)),
+        FrontDoorOp::Read => outcome(session.pin().and_then(|pin| pin.get(part))),
         FrontDoorOp::Subscribe => outcome(session.subscribe_changes()),
         FrontDoorOp::Act => outcome(
             session

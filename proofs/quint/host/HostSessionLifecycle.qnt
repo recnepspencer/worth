@@ -132,7 +132,7 @@
 //   crates/worth-relational/src/view/posture.rs: ReadView::posture
 //   crates/worth-relational/src/commit/stage.rs: relation_epoch
 //   crates/worth-query-host/src/disclose/pinned.rs: PinnedSnapshot reads
-//   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::memoized
+//   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce
 //   crates/worth-query-host/src/memo/store.rs: MemoStore hit and record
 //   crates/worth-query-host/src/aggregate/mod.rs: LiveAggregate::refresh
 //   crates/worth-query-host/src/watch/{mod,pacer}.rs: QueryWatch::poll

@@ -5,9 +5,7 @@
 //! and a branch named by a branch rule is protected from its creation.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{
-    action_intent, Acted, Error, GrantTarget, ReadAccess, Reading, Run, Session,
-};
+use worth_query_host::{action_intent, Acted, Error, GrantTarget, Reading, Run, Session};
 
 use super::fixture::{
     editor_home, guarded_home, issuer, part, principal, text, Cad, Edit, Invoice, Part, PartCount,
@@ -114,7 +112,14 @@ fn an_action_writes_only_the_rows_it_declares() {
         "{strayed:?}"
     );
     assert_eq!(
-        editor.read(bolt).unwrap().value(Part::X).unwrap().present(),
+        editor
+            .pin()
+            .unwrap()
+            .read(bolt)
+            .unwrap()
+            .value(Part::X)
+            .unwrap()
+            .present(),
         Some(1)
     );
     let supplier = editor
@@ -143,7 +148,7 @@ fn a_producer_memo_is_reused_only_under_the_same_disclosure() {
         let snapshot = session.pin().unwrap();
         super::fixture::observed(&home, || {
             snapshot
-                .memoized::<PartCount>(Reading::of(b"all"), |_| Ok(1))
+                .produce::<PartCount>(Reading::of(b"all"), |_| Ok(1))
                 .unwrap()
         })
     };

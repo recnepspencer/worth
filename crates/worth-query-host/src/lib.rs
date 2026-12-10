@@ -13,7 +13,7 @@
 //! use std::sync::Arc;
 //! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema};
 //! use worth_query_host::{Ability, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
-//! use worth_query_host::{RamDisk, RamMedia, ReadAccess, Rights, Run, ScopeKey, Timestamp, MAIN};
+//! use worth_query_host::{RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN};
 //! #[derive(WorthSchema)]
 //! #[worth(entity = "notes.note")]
 //! pub struct Note { pub title: BoundedString<64> }
@@ -29,7 +29,7 @@
 //! home.governance().grant(&Grant::allow(home.governance().grant_id(b"ada@main"), ada, Rights::of(&[Ability::Enter, Ability::Commit]), GrantTarget::Branch(MAIN)))?;
 //! let session = home.session(ada)?;
 //! let (note, _) = session.act::<WriteNote, _>(Run::Fresh, ada, None, |d| d.insert(Note { title: BoundedString::new("hello")? }))?.executed()?;
-//! assert_eq!(session.get(note)?.title.as_str(), "hello");
+//! assert_eq!(session.pin()?.get(note)?.title.as_str(), "hello");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 #![forbid(unsafe_code)]
@@ -76,7 +76,7 @@ pub use live::{ChangeDelivery, ChangeStream};
 pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;
 pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
-pub use read::{Confined, PinnedSnapshot, ReadAccess, Reading};
+pub use read::{Confined, PinnedSnapshot, Reading};
 pub use session::{
     reveal_intent, BlobSlot, BlobUpload, ChangeKind, CommitLogPage, CommitRecord, MergeApproval,
     MergeReview, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,

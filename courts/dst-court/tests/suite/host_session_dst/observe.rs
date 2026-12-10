@@ -13,8 +13,7 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Disclosed, DisclosureFingerprint, Error, QueryPage, ReadAccess, Reading, Resolutions,
-    WatchDelivery,
+    Disclosed, DisclosureFingerprint, Error, QueryPage, Reading, Resolutions, WatchDelivery,
 };
 
 use super::plan::Plan;
@@ -88,7 +87,9 @@ fn read(
     if posture_moved && !clock_step && changes.is_empty() && missed == 0 {
         return Err("fresh view: alice's posture moved and the posture watch was not told".into());
     }
-    let fresh_page = world.alice.query(super::program::Docs).map_err(e)?;
+    let fresh_page = (world.alice.pin().map_err(e)?)
+        .query(super::program::Docs)
+        .map_err(e)?;
     let fresh = digest(&fresh_page);
     let mut immediate = false;
     for (index, (watch, delivered)) in world.surfaces.watches.iter_mut().enumerate() {
@@ -167,7 +168,7 @@ fn memo(
 ) -> Result<(bool, i64), String> {
     let rows = [doc.id()];
     let memoized = pin
-        .memoized::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
+        .produce::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
             Ok(match reads.exists(doc)? {
                 true => reads.read(doc)?.value(Doc::SIZE)?.present().unwrap_or(-1),
                 false => -1,
@@ -232,7 +233,7 @@ fn answers(
             .map_err(code);
         let rows = [doc.id()];
         let memoized = pin
-            .memoized::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
+            .produce::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
                 Ok(match reads.exists(doc)? {
                     true => reads.read(doc)?.value(Doc::SIZE)?.present().unwrap_or(-1),
                     false => -1,
@@ -246,11 +247,12 @@ fn answers(
 
 /// The required producer's output for `doc` equals its recomputation.
 fn settled(world: &World, doc: EntityRef<Doc>) -> Result<(), String> {
-    if !world.editor.exists(doc).map_err(e)? {
+    let snapshot = world.editor.pin().map_err(e)?;
+    if !snapshot.exists(doc).map_err(e)? {
         return Ok(());
     }
-    let row = world.editor.get(doc).map_err(e)?;
-    let produced = world.editor.produced::<Weight, Doc>(doc).map_err(e)?;
+    let row = snapshot.get(doc).map_err(e)?;
+    let produced = snapshot.produced::<Weight, Doc>(doc).map_err(e)?;
     match produced == Some(weight(row.size, row.cost)) {
         true => Ok(()),
         false => Err(format!(

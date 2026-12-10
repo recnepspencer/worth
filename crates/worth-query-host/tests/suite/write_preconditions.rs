@@ -4,9 +4,7 @@
 //! not see refuses exactly as on an absent row.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Ability, Acted, EntityId, Error, GrantTarget, Home, ReadAccess, Run, ScopeKey, MAIN,
-};
+use worth_query_host::{Ability, Acted, EntityId, Error, GrantTarget, Home, Run, ScopeKey, MAIN};
 
 use super::fixture::{editor_home, grant, part, Attached, Cad, Edit, Part, SCOPE};
 
@@ -83,7 +81,7 @@ fn a_guess_at_a_withheld_field_refuses_as_withheld_whether_right_or_wrong() {
 fn a_stamp_check_on_a_hidden_row_refuses_as_on_an_absent_one() {
     let (home, editor) = editor_home();
     let hidden = hidden_part(&editor);
-    let stamp = editor.stamp(hidden).unwrap();
+    let stamp = editor.pin().unwrap().stamp(hidden).unwrap();
     let (gone, _) = editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.insert(part("gone", 1, 1))

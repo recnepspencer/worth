@@ -1,7 +1,7 @@
 //! S8: a row the reader may not see answers exactly as a row that does
 //! not exist, and fields the reader may not see are withheld.
 
-use worth_query_host::{Acted, Disclosed, DisclosedField, Error, ReadAccess, Run};
+use worth_query_host::{Acted, Disclosed, DisclosedField, Error, Run};
 
 use super::fixture::{editor_home, entrant, part, principal, text, Edit, Part, Vault, VIEWER};
 
@@ -15,16 +15,18 @@ fn sensitive_fields_are_withheld_from_a_plain_reader() {
         .and_then(Acted::executed)
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    let seen = viewer.read(bracket).unwrap();
+    let seen = viewer.pin().unwrap().read(bracket).unwrap();
     assert_eq!(seen.value(Part::X).unwrap(), Disclosed::Present(3));
     assert_eq!(seen.field(Part::COST), Some(&DisclosedField::Withheld));
     assert_eq!(seen.value(Part::COST).unwrap(), Disclosed::Withheld);
     assert!(matches!(
-        viewer.get(bracket),
+        viewer.pin().unwrap().get(bracket),
         Err(Error::Withheld { field: "cost" })
     ));
     assert_eq!(
         editor
+            .pin()
+            .unwrap()
             .read(bracket)
             .unwrap()
             .value(Part::COST)
@@ -54,12 +56,17 @@ fn an_ungranted_reader_cannot_tell_a_hidden_row_from_an_absent_one() {
         .and_then(Acted::executed)
         .unwrap();
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
-    let hidden = stranger.read(bracket).map(|_| ()).unwrap_err();
-    let absent = stranger.read(gone).map(|_| ()).unwrap_err();
+    let hidden = stranger
+        .pin()
+        .unwrap()
+        .read(bracket)
+        .map(|_| ())
+        .unwrap_err();
+    let absent = stranger.pin().unwrap().read(gone).map(|_| ()).unwrap_err();
     assert!(matches!(hidden, Error::NotFound(id) if id == bracket.id()));
     assert!(matches!(absent, Error::NotFound(id) if id == gone.id()));
-    assert!(!stranger.exists(bracket).unwrap());
-    assert!(!stranger.exists(gone).unwrap());
+    assert!(!stranger.pin().unwrap().exists(bracket).unwrap());
+    assert!(!stranger.pin().unwrap().exists(gone).unwrap());
     let write = stranger
         .act::<Edit, _>(Run::Fresh, stranger.principal(), None, |w| {
             w.set(bracket, Part::X, 9)
@@ -86,10 +93,10 @@ fn an_absent_field_and_a_withheld_one_answer_apart() {
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     // The editor reads sensitive fields: an unset one is absent.
-    let seen = editor.read(empty).unwrap();
+    let seen = editor.pin().unwrap().read(empty).unwrap();
     assert_eq!(seen.value(Vault::DRAWING).unwrap(), Disclosed::Absent);
     // The viewer may not: unset or not, it is withheld.
-    let seen = viewer.read(empty).unwrap();
+    let seen = viewer.pin().unwrap().read(empty).unwrap();
     assert_eq!(seen.value(Vault::DRAWING).unwrap(), Disclosed::Withheld);
     assert_eq!(
         seen.value(Vault::LABEL).unwrap(),

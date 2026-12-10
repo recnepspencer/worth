@@ -5,7 +5,7 @@
 //! line and leaves main at the audit; and the audit stays on record.
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_query_host::{Acted, CommitId, Error, ReadAccess, Run, Session, MAIN};
+use worth_query_host::{Acted, CommitId, Error, Run, Session, MAIN};
 
 use super::super::governed_home::{Edit, Gov, Item, OPEN};
 use super::super::matrix_run::run_matrix;

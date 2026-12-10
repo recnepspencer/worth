@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_query_host::{Acted, ChangeDelivery, ChangeKind, ReadAccess, Run};
+use worth_query_host::{Acted, ChangeDelivery, ChangeKind, Run};
 
 use super::fixture::{editor_home, entrant, part, principal, Edit, Part, VIEWER};
 

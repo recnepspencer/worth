@@ -12,7 +12,7 @@ use worth_query_decl::{BoundedString, EntityRef};
 use worth_query_host::{
     Ability, Acted, DurabilityPolicy, EntityId, ForkGrantCeiling, Grant, GrantTarget, Home,
     LiveAggregate, ManualClock, MissedTicks, PinnedSnapshot, PostureWatch, QueryWatch, RamDisk,
-    RamMedia, ReadAccess, Rights, Run, Session, Temporal, TickSpan, Timestamp, WatchPolicy, MAIN,
+    RamMedia, Rights, Run, Session, Temporal, TickSpan, Timestamp, WatchPolicy, MAIN,
 };
 use worth_store::{FaultPlan, MediaCounterSnapshot};
 

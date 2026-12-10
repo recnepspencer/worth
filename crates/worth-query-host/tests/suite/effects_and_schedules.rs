@@ -13,8 +13,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, EffectIntent, EffectPayload, EffectState, EntityId, Error, Grant, GrantTarget, Home,
-    HomeBuilder, HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, ReadAccess, Run, Session,
-    Temporal, TickSpan, MAIN,
+    HomeBuilder, HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, Run, Session, Temporal,
+    TickSpan, MAIN,
 };
 
 use super::fixture::{clock, rights_on, text, EDITOR, HOME, SCOPE};
@@ -123,7 +123,13 @@ pub(super) fn ticket(session: &Session<Ops>) -> EntityRef<Ticket> {
 }
 
 pub(super) fn tickets(session: &Session<Ops>) -> usize {
-    session.query(AllTickets).unwrap().rows().len()
+    session
+        .pin()
+        .unwrap()
+        .query(AllTickets)
+        .unwrap()
+        .rows()
+        .len()
 }
 
 #[test]
@@ -150,7 +156,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(session.get(id).unwrap().sent, 1);
+    assert_eq!(session.pin().unwrap().get(id).unwrap().sent, 1);
     let due = ledger.due_effects(8).unwrap();
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].state(), EffectState::Pending);

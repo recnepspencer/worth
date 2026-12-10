@@ -7,8 +7,7 @@
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Acted, BranchId, CommitId, EntityId, Error, Home, RamDisk, ReadAccess, Resolutions, Run,
-    Session, MAIN,
+    Acted, BranchId, CommitId, EntityId, Error, Home, RamDisk, Resolutions, Run, Session, MAIN,
 };
 
 use super::super::governed_home::{
@@ -96,7 +95,7 @@ fn pick_one_at_a_time(
         } else {
             over_ceiling(picked.map(drop));
             assert!(
-                !main.exists(*debit).expect("reads"),
+                !main.pin().expect("pins").exists(*debit).expect("reads"),
                 "a refused pick lands nothing"
             );
         }
@@ -154,8 +153,15 @@ fn total(
     theirs: &[(EntityRef<Debit>, CommitId, i64)],
 ) -> i64 {
     (ours.iter().chain(theirs))
-        .filter(|(debit, ..)| session.exists(*debit).expect("reads"))
-        .map(|(debit, ..)| session.get(*debit).expect("reads").amount)
+        .filter(|(debit, ..)| session.pin().expect("pins").exists(*debit).expect("reads"))
+        .map(|(debit, ..)| {
+            session
+                .pin()
+                .expect("pins")
+                .get(*debit)
+                .expect("reads")
+                .amount
+        })
         .sum()
 }
 
