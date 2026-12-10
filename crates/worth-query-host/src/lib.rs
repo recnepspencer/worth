@@ -70,7 +70,7 @@ pub use home::{DisclosureFingerprint, Governance, Home, HomeStorage, PrincipalId
 pub use journal::CommitRecord;
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{ChangeDelivery, ChangeStream};
-pub use memo::{MemoBudget, MemoStats, MemoTag};
+pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;
 pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
 pub use read::{Confined, PinnedSnapshot, ReadAccess, Reading};

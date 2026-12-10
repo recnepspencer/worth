@@ -161,7 +161,7 @@ fn memo(
     doc: EntityRef<Doc>,
 ) -> Result<(bool, i64), String> {
     let rows = [doc.id()];
-    let (memoized, _) = pin
+    let memoized = pin
         .memoized::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
             Ok(match reads.exists(doc)? {
                 true => reads.read(doc)?.value(Doc::SIZE)?.unwrap_or(-1),
@@ -233,7 +233,6 @@ fn answers(
                     false => -1,
                 })
             })
-            .map(|(value, _)| value)
             .map_err(code);
         answers.push(format!("{doc:?}: {exists:?} {size:?} {memoized:?}"));
     }

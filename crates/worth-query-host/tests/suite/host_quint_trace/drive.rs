@@ -10,12 +10,12 @@ use std::time::Duration;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, DisclosureFingerprint, EntityId, Grant, GrantTarget, Home, HomeConfig, LiveAggregate,
-    ManualClock, MemoTag, PinnedSnapshot, QueryWatch, RamDisk, RamMedia, ReadAccess, Reading,
-    Rights, Session, Timestamp, MAIN,
+    ManualClock, PinnedSnapshot, QueryWatch, RamDisk, RamMedia, ReadAccess, Reading, Rights,
+    Session, Timestamp, MAIN,
 };
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
-use super::super::fixture::{clock, rights_on, text, EDITOR as EDIT, HOME, SCOPE};
+use super::super::fixture::{clock, observed, rights_on, text, Memo, EDITOR as EDIT, HOME, SCOPE};
 use super::super::posture_isolation::{Doc, Docs, Drive, FiledIn, Folder, SeenSize};
 use super::{flag, same_as_committed, Answer, Op, Trace, ALICE, BOB, TICK_MICROS};
 
@@ -280,21 +280,20 @@ impl Script {
     fn memo(&mut self) -> Answer {
         let doc = self.cast.doc;
         let rows = [doc.id()];
-        let pinned = self.open().alice.pin().unwrap();
-        let (size, tag) = pinned
-            .memoized::<SeenSize>(Reading::of(b"seen").rows(&rows), |reads| {
-                Ok(reads.get(doc).map_or(-1, |doc| doc.size))
-            })
-            .unwrap();
-        (
-            if tag == MemoTag::Reused {
-                "reused"
-            } else {
-                "produced"
-            },
-            size,
-            0,
-        )
+        let open = self.open();
+        let pinned = open.alice.pin().unwrap();
+        let (size, memo) = observed(&open.home, || {
+            pinned
+                .memoized::<SeenSize>(Reading::of(b"seen").rows(&rows), |reads| {
+                    Ok(reads.get(doc).map_or(-1, |doc| doc.size))
+                })
+                .unwrap()
+        });
+        let memo = match memo {
+            Memo::Reused => "reused",
+            Memo::Produced => "produced",
+        };
+        (memo, size, 0)
     }
 
     /// Drops every handle into the home and opens it again; `arm` arms a

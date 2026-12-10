@@ -14,13 +14,13 @@ use worth_query_decl::{
     WorthQuery, WorthRelation, WorthSchema,
 };
 use worth_query_host::{
-    Ability, DisclosureFingerprint, Grant, GrantTarget, Home, MemoTag, PinnedSnapshot, ReadAccess,
-    Reading, Rights, Session, Timestamp, WatchDelivery, WatchPolicy, MAIN,
+    Ability, DisclosureFingerprint, Grant, GrantTarget, Home, PinnedSnapshot, ReadAccess, Reading,
+    Rights, Session, Timestamp, WatchDelivery, WatchPolicy, MAIN,
 };
 
 use super::fixture::{
-    clock, config, grant, open_on, principal, rights_on, text, Cad, PartsByName, EDITOR, SCOPE,
-    VIEWER,
+    clock, config, grant, observed, open_on, principal, rights_on, text, Cad, Memo, PartsByName,
+    EDITOR, SCOPE, VIEWER,
 };
 
 fn fingerprint<P>(session: &Session<P>) -> DisclosureFingerprint {
@@ -169,9 +169,8 @@ type Filed = (EntityRef<Folder>, EntityRef<Folder>, EntityRef<Doc>);
 
 /// An editor's drive with two folders and one doc filed in the first, and
 /// a reader granted the first folder alone.
-pub(super) fn drive() -> (Session<Drive>, Session<Drive>, Filed) {
-    let (_, editor, reader, filed) = drive_home();
-    (editor, reader, filed)
+pub(super) fn drive() -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
+    drive_home()
 }
 
 /// The drive, with its home.
@@ -234,32 +233,42 @@ pub(super) fn refile(
 }
 
 /// The doc's size as `reader`'s memo answers it, and whether it reran.
-pub(super) fn seen(reader: &Session<Drive>, doc: EntityRef<Doc>) -> (i64, MemoTag) {
-    seen_through(&reader.pin().unwrap(), doc)
+pub(super) fn seen(
+    home: &Home<Drive>,
+    reader: &Session<Drive>,
+    doc: EntityRef<Doc>,
+) -> (i64, Memo) {
+    seen_through(home, &reader.pin().unwrap(), doc)
 }
 
 /// The doc's size as the memo answers it through `pinned`.
-pub(super) fn seen_through(pinned: &PinnedSnapshot<Drive>, doc: EntityRef<Doc>) -> (i64, MemoTag) {
+pub(super) fn seen_through(
+    home: &Home<Drive>,
+    pinned: &PinnedSnapshot<Drive>,
+    doc: EntityRef<Doc>,
+) -> (i64, Memo) {
     let rows = [doc.id()];
     let reading = Reading::of(b"seen").rows(&rows);
-    pinned
-        .memoized::<SeenSize>(reading, |reads| {
-            Ok(reads.get(doc).map_or(-1, |doc| doc.size))
-        })
-        .unwrap()
+    observed(home, || {
+        pinned
+            .memoized::<SeenSize>(reading, |reads| {
+                Ok(reads.get(doc).map_or(-1, |doc| doc.size))
+            })
+            .unwrap()
+    })
 }
 
 #[test]
 fn moving_a_row_out_of_a_granted_folder_re_decides_the_memo_and_the_aggregate() {
-    let (editor, reader, (first, second, doc)) = drive();
+    let (home, editor, reader, (first, second, doc)) = drive();
     let mut total = reader.aggregate::<Doc>(Doc::SIZE).unwrap();
     assert_eq!((total.value().count, total.value().sum), (1, 7));
-    assert_eq!(seen(&reader, doc), (7, MemoTag::Produced));
-    assert_eq!(seen(&reader, doc), (7, MemoTag::Reused));
+    assert_eq!(seen(&home, &reader, doc), (7, Memo::Produced));
+    assert_eq!(seen(&home, &reader, doc), (7, Memo::Reused));
     refile(&editor, doc, (first, second));
     assert_eq!(
-        seen(&reader, doc),
-        (-1, MemoTag::Produced),
+        seen(&home, &reader, doc),
+        (-1, Memo::Produced),
         "the doc left the reader's folder: the memo never answers from before"
     );
     let after = total.refresh().unwrap();
@@ -270,12 +279,12 @@ fn moving_a_row_out_of_a_granted_folder_re_decides_the_memo_and_the_aggregate() 
         1,
         "filing it back discloses it again"
     );
-    assert_eq!(seen(&reader, doc).0, 7);
+    assert_eq!(seen(&home, &reader, doc).0, 7);
 }
 
 #[test]
 fn moving_a_row_out_of_a_granted_folder_wakes_the_watch_at_once() {
-    let (editor, reader, (first, second, doc)) = drive();
+    let (_, editor, reader, (first, second, doc)) = drive();
     let mut watch = reader
         .watch_query(Docs, WatchPolicy::debounce(span(60_000_000)))
         .unwrap();
@@ -294,7 +303,7 @@ fn moving_a_row_out_of_a_granted_folder_wakes_the_watch_at_once() {
 
 #[test]
 fn a_snapshot_pinned_before_the_move_is_fenced_by_the_edges_now() {
-    let (editor, reader, (first, second, doc)) = drive();
+    let (_, editor, reader, (first, second, doc)) = drive();
     let pinned = reader.pin().unwrap();
     assert!(pinned.exists(doc).unwrap());
     let before = pinned.disclosure_fingerprint().unwrap();
@@ -312,27 +321,27 @@ fn a_snapshot_pinned_before_the_move_is_fenced_by_the_edges_now() {
 
 #[test]
 fn a_memo_through_a_snapshot_pinned_before_the_move_never_answers_from_before() {
-    let (editor, reader, (first, second, doc)) = drive();
+    let (home, editor, reader, (first, second, doc)) = drive();
     let pinned = reader.pin().unwrap();
-    assert_eq!(seen_through(&pinned, doc), (7, MemoTag::Produced));
-    assert_eq!(seen_through(&pinned, doc), (7, MemoTag::Reused));
+    assert_eq!(seen_through(&home, &pinned, doc), (7, Memo::Produced));
+    assert_eq!(seen_through(&home, &pinned, doc), (7, Memo::Reused));
     refile(&editor, doc, (first, second));
     assert_eq!(
-        seen_through(&pinned, doc),
-        (-1, MemoTag::Produced),
+        seen_through(&home, &pinned, doc),
+        (-1, Memo::Produced),
         "the head's edges moved: the memo reruns under them"
     );
 }
 
 #[test]
 fn an_ordinary_data_commit_keeps_the_posture_the_memo_and_a_debounced_watch() {
-    let (editor, reader, (first, _, doc)) = drive();
+    let (home, editor, reader, (first, _, doc)) = drive();
     let before = reader.pin().unwrap().disclosure_fingerprint().unwrap();
     let mut watch = reader
         .watch_query(Docs, WatchPolicy::debounce(span(60_000_000)))
         .unwrap();
     assert!(matches!(watch.poll().unwrap(), WatchDelivery::Changed(_)));
-    assert_eq!(seen(&reader, doc), (7, MemoTag::Produced));
+    assert_eq!(seen(&home, &reader, doc), (7, Memo::Produced));
     (editor.batch().unwrap())
         .run(|w| {
             w.insert(Folder {
@@ -352,8 +361,8 @@ fn an_ordinary_data_commit_keeps_the_posture_the_memo_and_a_debounced_watch() {
         "no edge moved: the posture stands"
     );
     assert_eq!(
-        seen(&reader, doc),
-        (7, MemoTag::Reused),
+        seen(&home, &reader, doc),
+        (7, Memo::Reused),
         "nor is the memo re-decided"
     );
     assert!(

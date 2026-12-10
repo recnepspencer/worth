@@ -17,8 +17,10 @@ use worth_query_host::{
 };
 
 mod grants;
+mod memo;
 
 pub use grants::{entrant, grant, principal, rights_on, EDITED_ELSEWHERE, EDITOR, OWNER, VIEWER};
+pub use memo::{observed, Memo};
 
 #[derive(WorthSchema)]
 #[worth(entity = "cad.part", one_of(stage = [Drafted, Released]))]

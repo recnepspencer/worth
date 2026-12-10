@@ -58,7 +58,6 @@ fn counted(snapshot: &PinnedSnapshot<Cad>) -> u64 {
             Ok(reads.query(PartsByName)?.rows().len() as u64)
         })
         .unwrap()
-        .0
 }
 
 #[test]
