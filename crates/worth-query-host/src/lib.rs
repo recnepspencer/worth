@@ -4,7 +4,7 @@
 //! shareable [`PinnedSnapshot`]s; one write door, [`Session::act`],
 //! running declared actions the spine checks against the program's
 //! invariants; branches, merges, a history tree, gestures, keyset-paged
-//! queries, live change streams, managed compute and the fleet's rollout of
+//! queries, live queries and change streams, managed compute and the fleet's rollout of
 //! the program's row rules. Every read is
 //! disclosed to its principal, and a hidden row answers exactly as an
 //! absent one. Consumers depend on this crate and `worth-query-decl` only.
@@ -34,7 +34,6 @@
 //! ```
 #![forbid(unsafe_code)]
 
-mod aggregate;
 mod builder;
 mod compute;
 mod config;
@@ -56,10 +55,8 @@ mod reconcile;
 mod schedule;
 mod schema;
 mod session;
-mod watch;
 mod write;
 
-pub use aggregate::{Aggregate, LiveAggregate};
 pub use builder::HomeBuilder;
 pub use compute::{JobContext, ManagedComputeJob};
 pub use config::{CursorKey, HomeConfig};
@@ -72,7 +69,7 @@ pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{DisclosureFingerprint, Governance, Home, HomeStorage, PrincipalId};
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
-pub use live::{ChangeDelivery, ChangeStream};
+pub use live::{Aggregate, Changes, Folded, Frame, Live, Pace, PageFrame, RowDelta, Unfolded};
 pub use memo::{MemoBudget, MemoStats};
 pub use produce::ProducerReads;
 pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
@@ -81,7 +78,6 @@ pub use session::{
     reveal_intent, BlobSlot, BlobUpload, ChangeKind, CommitLogPage, CommitRecord, MergeApproval,
     MergeReview, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
 };
-pub use watch::{QueryWatch, WatchDelivery, WatchPolicy};
 pub use worth_query_decl::{Disclosed, FieldType, Seal, Sealed};
 pub use write::{action_intent, Acted, Committed, Draft, Run, RunKey, SecretSlot, Transition};
 

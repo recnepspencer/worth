@@ -18,10 +18,12 @@ use worth_query_host::{
 
 mod drive;
 mod grants;
+mod live;
 mod memo;
 
 pub use drive::{Doc, Docs, Drive, DriveEdit, FiledIn, Folder, SeenSize};
 pub use grants::{entrant, grant, principal, rights_on, EDITED_ELSEWHERE, EDITOR, OWNER, VIEWER};
+pub use live::{Held, Seen};
 pub use memo::{observed, Memo};
 
 #[derive(WorthSchema)]

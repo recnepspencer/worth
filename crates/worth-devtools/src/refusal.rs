@@ -31,7 +31,7 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::IdempotencyUnknown { .. } => "worth.idempotency_unknown",
         HostError::OutsideFootprint { .. } => "worth.outside_footprint",
         HostError::UndeclaredEffect => "worth.undeclared_effect",
-        HostError::WatchClosed => "worth.watch_closed",
+        HostError::LiveClosed => "worth.live_closed",
     }
 }
 

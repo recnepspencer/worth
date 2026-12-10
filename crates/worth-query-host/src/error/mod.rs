@@ -118,8 +118,8 @@ pub enum Error {
     /// A batch sent an external effect without running an action whose
     /// declared effect posture is external.
     UndeclaredEffect,
-    /// The watch was closed; open a new one.
-    WatchClosed,
+    /// The live handle was closed; open a new one.
+    LiveClosed,
 }
 
 /// Why a keyed run's outcome cannot be told.
@@ -159,7 +159,7 @@ impl fmt::Display for Error {
             Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
             Self::OutsideFootprint { reading, row } => write!(f, "reading `{reading}` read `{row}`, outside its declared footprint; declare it in the reading's Footprint"),
             Self::UndeclaredEffect => f.write_str("a write sent an external effect from an action that does not declare `effect = external`"),
-            Self::WatchClosed => f.write_str("the watch is closed; open another with Session::watch_query"),
+            Self::LiveClosed => f.write_str("the live handle is closed; open another with Session::live or Session::changes"),
         }
     }
 }
@@ -195,7 +195,7 @@ impl Error {
             | Self::IdempotencyUnknown { .. }
             | Self::OutsideFootprint { .. }
             | Self::UndeclaredEffect
-            | Self::WatchClosed => None,
+            | Self::LiveClosed => None,
         }
     }
 

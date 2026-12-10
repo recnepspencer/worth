@@ -107,6 +107,6 @@ impl LiveCursor {
     }
 
     fn subscription(&self) -> Result<&Subscription, Error> {
-        self.subscription.as_ref().ok_or(Error::WatchClosed)
+        self.subscription.as_ref().ok_or(Error::LiveClosed)
     }
 }

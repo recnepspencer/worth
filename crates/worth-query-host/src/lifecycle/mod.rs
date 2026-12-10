@@ -13,7 +13,7 @@ pub enum FrontDoorOp {
     OpenSession,
     /// `PinnedSnapshot`s at a head or a commit, and every read through one.
     Read,
-    /// `Session::subscribe_changes`.
+    /// `Session::changes`.
     Subscribe,
     /// `Session::act` committing anew on every call.
     Act,
@@ -42,10 +42,9 @@ pub enum FrontDoorOp {
     CommitInfo,
     /// `Session::commit_log`: the disclosed first-parent commit log.
     CommitLog,
-    /// `Session::watch_query`: a query re-evaluated as the branch moves.
-    WatchQuery,
-    /// `Session::aggregate`: an incrementally maintained reduction.
-    Aggregate,
+    /// `Session::live`: a query re-evaluated as the branch moves, with an
+    /// optional fold.
+    Live,
     /// `MergeReview` row diffs from `SessionBranches::preview_merge`.
     PreviewMerge,
     /// `Home::effects`: the home effect ledger, for the trusted driver.
@@ -114,8 +113,7 @@ impl FrontDoorOp {
         Self::Secrets,
         Self::CommitInfo,
         Self::CommitLog,
-        Self::WatchQuery,
-        Self::Aggregate,
+        Self::Live,
         Self::PreviewMerge,
         Self::Effects,
         Self::Schedules,
@@ -131,7 +129,7 @@ impl FrontDoorOp {
         match self {
             Self::OpenSession => spec(Fence::SessionThenPublication, PrincipalPolicy::Trusted, Filtered),
             Self::Read | Self::Subscribe | Self::CommitInfo | Self::Compute | Self::Blobs
-            | Self::CommitLog | Self::WatchQuery | Self::Aggregate => spec(Fence::HolderEntry, Actor, Filtered),
+            | Self::CommitLog | Self::Live => spec(Fence::HolderEntry, Actor, Filtered),
             Self::PreviewMerge => spec(Fence::Publication, Capability, Filtered),
             Self::Effects | Self::Schedules | Self::RetireKeyedRuns | Self::Reconcile => spec(Fence::Publication, PrincipalPolicy::Trusted, Trusted),
             Self::Act | Self::KeyedRun | Self::HomeRows | Self::History => spec(Fence::Publication, Actor, Filtered),

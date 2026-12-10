@@ -1,6 +1,6 @@
 //! The relation-bound Drive script: one doc filed in the folder Alice is
 //! granted, moved between folders; Alice's and Bob's grants, a window
-//! lapsing, the memo, a live aggregate, a pin and a watch; and a
+//! lapsing, the memo, a live fold, a pin and a live page; and a
 //! revocation whose commit outcome is unknown (the store crashes after
 //! syncing it), settled by reopen.
 
@@ -9,15 +9,15 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, Acted, DisclosureFingerprint, EntityId, Grant, GrantTarget, Home, HomeConfig,
-    LiveAggregate, ManualClock, PinnedSnapshot, QueryWatch, RamDisk, RamMedia, Reading, Rights,
-    Run, Session, Timestamp, MAIN,
+    Ability, Acted, Aggregate, DisclosureFingerprint, EntityId, Folded, Grant, GrantTarget, Home,
+    HomeConfig, Live, ManualClock, Pace, PinnedSnapshot, RamDisk, RamMedia, Reading, Rights, Run,
+    Session, Timestamp, MAIN,
 };
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::super::fixture::{
-    clock, observed, rights_on, text, Doc, Docs, Drive, DriveEdit, FiledIn, Folder, Memo, SeenSize,
-    EDITOR as EDIT, HOME, SCOPE,
+    clock, observed, rights_on, text, Doc, Docs, Drive, DriveEdit, FiledIn, Folder, Held, Memo,
+    SeenSize, EDITOR as EDIT, HOME, SCOPE,
 };
 use super::{flag, same_as_committed, Answer, Op, Trace, ALICE, BOB, TICK_MICROS};
 
@@ -38,8 +38,8 @@ struct Open {
     home: Home<Drive>,
     alice: Session<Drive>,
     editor: Session<Drive>,
-    aggregate: Option<LiveAggregate<Drive, Doc>>,
-    watch: Option<QueryWatch<Drive, Docs>>,
+    aggregate: Option<Live<Drive, Docs, Folded>>,
+    watch: Option<Held<Drive, Docs>>,
     pin: Option<(PinnedSnapshot<Drive>, DisclosureFingerprint)>,
 }
 
@@ -153,6 +153,13 @@ fn held(home: Home<Drive>, cast: &Cast) -> Open {
     }
 }
 
+/// The fold as of a poll now: its count and sum.
+fn folded(live: &mut Live<Drive, Docs, Folded>) -> Answer {
+    live.poll().unwrap();
+    let Aggregate { count, sum, .. } = live.folded().unwrap();
+    ("ok", i64::try_from(count).unwrap(), sum)
+}
+
 fn fingerprint(session: &Session<Drive>) -> DisclosureFingerprint {
     session.pin().unwrap().disclosure_fingerprint().unwrap()
 }
@@ -234,22 +241,14 @@ impl Script {
                 ("ok", flag(pinned.exists(doc).unwrap()), flag(moved))
             }
             "aggOpen" => {
-                let live = self.open().alice.aggregate::<Doc>(Doc::SIZE).unwrap();
-                let value = live.value();
-                self.open().aggregate = Some(live);
-                ("ok", i64::try_from(value.count).unwrap(), value.sum)
+                let live = self.open().alice.live(Docs, Pace::immediate()).unwrap();
+                self.open().aggregate = Some(live.fold(Doc::SIZE));
+                folded(self.open().aggregate.as_mut().unwrap())
             }
-            "aggRefresh" => {
-                let value = self.open().aggregate.as_mut().unwrap().refresh().unwrap();
-                ("ok", i64::try_from(value.count).unwrap(), value.sum)
-            }
+            "aggRefresh" => folded(self.open().aggregate.as_mut().unwrap()),
             "watch" => {
-                let watch = self
-                    .open()
-                    .alice
-                    .watch_query(Docs, super::policy(a))
-                    .unwrap();
-                self.open().watch = Some(watch);
+                let live = self.open().alice.live(Docs, super::pace(a)).unwrap();
+                self.open().watch = Some(Held::new(live));
                 ("ok", 0, 0)
             }
             "poll" => super::poll(self.open().watch.as_mut().unwrap()),

@@ -10,12 +10,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_host::{
-    Ability, Acted, ChangeDelivery, EntityId, Error, Grant, GrantTarget, Home, PurposeId,
-    Resolutions, Rights, Run, ScopeKey, WatchDelivery, WatchPolicy, MAIN,
+    Ability, Acted, EntityId, Error, Frame, Grant, GrantTarget, Home, Pace, PurposeId, Resolutions,
+    Rights, Run, ScopeKey, MAIN,
 };
 
-use super::fixture::{editor_home, entrant, grant, part, principal, Cad, Edit, Part, PartsByName};
-use super::fixture::{SCOPE, VIEWER};
+use super::fixture::{editor_home, entrant, grant, part, principal, Cad, Edit, Held, Part};
+use super::fixture::{PartsByName, Seen, SCOPE, VIEWER};
 
 /// The confidential partition: the editor of `editor_home` edits it, no
 /// other principal is granted it.
@@ -209,13 +209,8 @@ fn every_read_handle_needs_enter_on_the_branch() {
         );
     };
     entry(outsider.pin().map(drop));
-    entry(outsider.aggregate(Part::X).map(drop));
-    entry(outsider.subscribe_changes().map(drop));
-    entry(
-        outsider
-            .watch_query(PartsByName, worth_query_host::WatchPolicy::immediate())
-            .map(drop),
-    );
+    entry(outsider.changes().map(drop));
+    entry(outsider.live(PartsByName, Pace::immediate()).map(drop));
 }
 
 #[test]
@@ -259,23 +254,21 @@ fn reads_confidential_for(home: &Home<Cad>, auditor: EntityId, audit: PurposeId)
 }
 
 #[test]
-fn change_streams_and_query_watches_deliver_what_the_sessions_purpose_discloses() {
+fn change_streams_and_live_queries_deliver_what_the_sessions_purpose_discloses() {
     let (home, editor) = editor_home();
     let audit = PurposeId::new(5);
     let auditor = entrant(&home, "auditor");
     reads_confidential_for(&home, auditor, audit);
     let auditing = home.session(auditor).unwrap().with_purpose(Some(audit));
-    let mut stream = auditing.subscribe_changes().unwrap();
+    let mut stream = auditing.changes().unwrap();
     let woken = Arc::new(AtomicUsize::new(0));
     let counter = woken.clone();
     let wake = move || {
         counter.fetch_add(1, Ordering::SeqCst);
     };
     stream.on_dirty(wake).unwrap();
-    let mut watch = (auditing.watch_query(PartsByName, WatchPolicy::immediate())).unwrap();
-    assert!(
-        matches!(watch.poll().unwrap(), WatchDelivery::Changed(page) if page.rows().is_empty())
-    );
+    let mut page = Held::new(auditing.live(PartsByName, Pace::immediate()).unwrap());
+    assert_eq!(page.poll(), Seen::Rows(0));
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.in_scope(CONFIDENTIAL).insert(part("ledger", 1, 1))
@@ -288,12 +281,10 @@ fn change_streams_and_query_watches_deliver_what_the_sessions_purpose_discloses(
     );
     let delivered = stream.poll().unwrap();
     assert!(
-        matches!(&delivered, ChangeDelivery::Changes(rows) if rows.len() == 1),
+        matches!(&delivered, Frame::Delta(rows) if rows.len() == 1),
         "{delivered:?}"
     );
-    assert!(
-        matches!(watch.poll().unwrap(), WatchDelivery::Changed(page) if page.rows().len() == 1)
-    );
+    assert_eq!(page.poll(), Seen::Rows(1));
 }
 
 #[test]

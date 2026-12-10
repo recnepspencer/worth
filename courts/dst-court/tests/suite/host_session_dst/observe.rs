@@ -1,10 +1,10 @@
 //! What alice observes after a step, checked by two oracles as it is read.
 //!
-//! Fresh-View Equivalence: every surface alice keeps open (four watches, a
-//! live aggregate, a memo) answers exactly what a fresh read of the head
+//! Fresh-View Equivalence: every surface alice keeps open (four live pages,
+//! a live fold, a memo) answers exactly what a fresh read of the head
 //! answers, and a snapshot she pinned earlier answers every read exactly as
 //! a snapshot of its commit pinned now; a posture move is evaluated at once, never
-//! held back by a watch's policy; the required producer equals its recomputation; and a
+//! held back by a live page's pace; the required producer equals its recomputation; and a
 //! moved posture outside a clock step is told to the posture watch.
 //!
 //! Zero-Write Read-Only Law: all of it, with the commit log, a merge
@@ -13,11 +13,12 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Disclosed, DisclosureFingerprint, Error, QueryPage, Reading, Resolutions, WatchDelivery,
+    Aggregate, Disclosed, DisclosedEntity, DisclosureFingerprint, Error, Folded, Frame, Live, Pace,
+    Reading, Resolutions,
 };
 
 use super::plan::Plan;
-use super::program::{weight, Doc, Seen, Vault, Weight};
+use super::program::{weight, Doc, Docs, Seen, Vault, Weight};
 use super::world::{World, POLICIES};
 
 /// What alice observes: equal across twins, whatever the hidden writes.
@@ -33,8 +34,8 @@ pub struct Observed {
     pub posture_moved: bool,
 }
 
-pub fn digest(page: &QueryPage<Doc>) -> String {
-    let rows: Vec<String> = (page.rows().iter())
+pub fn digest(rows: &[DisclosedEntity<Doc>]) -> String {
+    let rows: Vec<String> = (rows.iter())
         .map(|row| {
             let code = |error: Error| error.spec().code;
             let size = row.value(Doc::SIZE).map(Disclosed::present).map_err(code);
@@ -43,6 +44,13 @@ pub fn digest(page: &QueryPage<Doc>) -> String {
         })
         .collect();
     rows.join(";")
+}
+
+/// The fold as of a poll now.
+fn folded(live: &mut Live<Vault, Docs, Folded>) -> Result<Aggregate, String> {
+    live.poll().map_err(e)?;
+    live.folded()
+        .ok_or_else(|| "a polled fold holds a value".to_owned())
 }
 
 /// Observes `world` after a step, checking both oracles.
@@ -87,39 +95,46 @@ fn read(
     if posture_moved && !clock_step && changes.is_empty() && missed == 0 {
         return Err("fresh view: alice's posture moved and the posture watch was not told".into());
     }
-    let fresh_page = (world.alice.pin().map_err(e)?)
-        .query(super::program::Docs)
-        .map_err(e)?;
-    let fresh = digest(&fresh_page);
+    let fresh_page = (world.alice.pin().map_err(e)?).query(Docs).map_err(e)?;
+    let fresh = digest(fresh_page.rows());
     let mut immediate = false;
-    for (index, (watch, delivered)) in world.surfaces.watches.iter_mut().enumerate() {
+    for (index, (watch, rows, delivered)) in world.surfaces.watches.iter_mut().enumerate() {
         let policy = POLICIES[index];
-        match watch.poll().map_err(e)? {
-            WatchDelivery::Changed(page) => {
-                let page = digest(&page);
-                if page != fresh {
-                    return Err(format!(
-                        "fresh view: the {policy} watch delivered {page}, head is {fresh}"
-                    ));
-                }
-                immediate |= index == 0;
-                *delivered = Some(page);
+        let framed = match watch.poll().map_err(e)? {
+            Frame::Reset(page) => {
+                *rows = page.into_rows();
+                true
             }
-            WatchDelivery::Pending { .. } | WatchDelivery::Quiet => {
-                // A watch that delivered nothing new is current when it is
-                // immediate, or when the posture moved: a posture move is
-                // evaluated at once, whatever the policy still holds.
-                let current = delivered.as_deref() == Some(fresh.as_str());
-                if (index == 0 || posture_moved) && !current {
-                    return Err(format!(
-                        "fresh view: the {policy} watch serves a stale page"
-                    ));
-                }
+            Frame::Delta(deltas) => {
+                deltas.into_iter().for_each(|delta| delta.apply(rows));
+                true
+            }
+            Frame::Pending { .. } | Frame::Quiet => false,
+        };
+        if framed {
+            let page = digest(rows);
+            if page != fresh {
+                return Err(format!(
+                    "fresh view: the {policy} watch delivered {page}, head is {fresh}"
+                ));
+            }
+            immediate |= index == 0;
+            *delivered = Some(page);
+        } else {
+            // A live page that delivered nothing new is current when it is
+            // immediate, or when the posture moved: a posture move is
+            // evaluated at once, whatever the pace still holds.
+            let current = delivered.as_deref() == Some(fresh.as_str());
+            if (index == 0 || posture_moved) && !current {
+                return Err(format!(
+                    "fresh view: the {policy} watch serves a stale page"
+                ));
             }
         }
     }
-    let live = world.surfaces.total.refresh().map_err(e)?;
-    let cold = world.alice.aggregate::<Doc>(Doc::SIZE).map_err(e)?.value();
+    let live = folded(&mut world.surfaces.total)?;
+    let mut fresh_fold = (world.alice.live(Docs, Pace::immediate()).map_err(e)?).fold(Doc::SIZE);
+    let cold = folded(&mut fresh_fold)?;
     if (live.count, live.sum) != (cold.count, cold.sum) {
         return Err(format!(
             "fresh view: the live aggregate is {live:?}, a fresh one {cold:?}"
@@ -218,8 +233,8 @@ fn answers(
     plan: &Plan,
     twin: usize,
 ) -> Result<Vec<String>, String> {
-    let page = pin.query(super::program::Docs).map_err(e)?;
-    let mut answers = vec![digest(&page)];
+    let page = pin.query(Docs).map_err(e)?;
+    let mut answers = vec![digest(page.rows())];
     for doc in plan.docs.iter().map(|doc| doc[twin]) {
         let code = |error: Error| error.spec().code;
         let exists = pin.exists(doc).map_err(code);

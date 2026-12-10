@@ -27,7 +27,7 @@ HOST_CASES = [
   '\nconst SPACE: &str = "worth.host.posture";\nuse ', SHADOW),
  ("direct spine view", 'crates/worth-query-host/src/session/log.rs', '\nuse ',
   '\nfn peek(core: &Core) { let _ = core.rel.view(MAIN, todo!(), None); }\nuse ', DIRECT),
- ("direct spine posture", 'crates/worth-query-host/src/watch/pacer.rs', '\nuse ',
+ ("direct spine posture", 'crates/worth-query-host/src/live/pacer.rs', '\nuse ',
   '\nfn peek(core: &Core) { let _ = core.rel.posture(MAIN, todo!()); }\nuse ', DIRECT),
  ("authenticated transaction beside the write door", 'crates/worth-query-host/src/write/act.rs', '\nuse ',
   '\nfn sneak(core: &Core) { let _ = core.rel.begin(MAIN, Some(todo!())); }\nuse ', WRITE_DOOR),

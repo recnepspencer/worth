@@ -1,6 +1,6 @@
 //! One world: a home on its own RAM disk, the principals that act in it,
 //! and the long-lived surfaces a reader keeps open across steps (four
-//! watches, a live aggregate, a pinned snapshot, a devtools dock and the
+//! live pages, a live fold, a pinned snapshot, a devtools dock and the
 //! governance posture watch). Twin worlds are built identically; only the
 //! hidden writes of the second set them apart.
 
@@ -10,9 +10,9 @@ use std::time::Duration;
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
 use worth_query_decl::{BoundedString, EntityRef};
 use worth_query_host::{
-    Ability, Acted, DurabilityPolicy, EntityId, ForkGrantCeiling, Grant, GrantTarget, Home,
-    LiveAggregate, ManualClock, MissedTicks, PinnedSnapshot, PostureWatch, QueryWatch, RamDisk,
-    RamMedia, Rights, Run, Session, Temporal, TickSpan, Timestamp, WatchPolicy, MAIN,
+    Ability, Acted, DisclosedEntity, DurabilityPolicy, EntityId, Folded, ForkGrantCeiling, Grant,
+    GrantTarget, Home, Live, ManualClock, MissedTicks, Pace, PinnedSnapshot, PostureWatch, RamDisk,
+    RamMedia, Rights, Run, Session, Temporal, TickSpan, Timestamp, MAIN,
 };
 use worth_store::{FaultPlan, MediaCounterSnapshot};
 
@@ -50,11 +50,15 @@ pub struct Ids {
     pub ledger: EntityRef<Ledger>,
 }
 
+/// A live page, the rows its frames built, and the digest of the page as
+/// of the last frame.
+pub type Watched = (Live<Vault, Docs>, Vec<DisclosedEntity<Doc>>, Option<String>);
+
 /// What alice keeps open across steps, and what each last delivered.
 pub struct Surfaces {
     /// Immediate, debounced, leading-throttled and trailing-throttled.
-    pub watches: Vec<(QueryWatch<Vault, Docs>, Option<String>)>,
-    pub total: LiveAggregate<Vault, Doc>,
+    pub watches: Vec<Watched>,
+    pub total: Live<Vault, Docs, Folded>,
     pub held: PinnedSnapshot<Vault>,
     pub dock: DevToolsDock<Vault>,
     pub postures: PostureWatch,
@@ -67,13 +71,13 @@ pub const POLICIES: [&str; 4] = [
     "throttle-trailing",
 ];
 
-fn policy(index: usize) -> WatchPolicy {
+fn pace(index: usize) -> Pace {
     let span = TickSpan::new(2_000_000).expect("a span");
     match index {
-        0 => WatchPolicy::immediate(),
-        1 => WatchPolicy::debounce(span),
-        2 => WatchPolicy::throttle(span, true),
-        _ => WatchPolicy::throttle(span, false),
+        0 => Pace::immediate(),
+        1 => Pace::debounce(span),
+        2 => Pace::throttle(span, true),
+        _ => Pace::throttle(span, false),
     }
 }
 
@@ -177,20 +181,16 @@ impl Surfaces {
     fn open(home: &Home<Vault>, alice: &Session<Vault>) -> Self {
         let watches = (0..POLICIES.len())
             .map(|index| {
-                (
-                    alice
-                        .watch_query(Docs, policy(index))
-                        .expect("a watch opens"),
-                    None,
-                )
+                let live = alice.live(Docs, pace(index)).expect("a live page opens");
+                (live, Vec::new(), None)
             })
             .collect();
         let dock = DevToolsDock::attach(home, TransactionTapConfig::new(), || {}).expect("docks");
         Self {
             watches,
-            total: alice
-                .aggregate::<Doc>(Doc::SIZE)
-                .expect("an aggregate opens"),
+            total: (alice.live(Docs, Pace::immediate()))
+                .expect("a live fold opens")
+                .fold(Doc::SIZE),
             held: alice.pin().expect("pins"),
             dock,
             postures: home

@@ -59,7 +59,7 @@ impl Error {
             Self::ProducerRefused { .. } => row("HOST_PRODUCER_REFUSED", FINAL, ORACLE, 422, "Change the batch so every required producer accepts what it reads."),
             Self::OutsideFootprint { .. } => row("HOST_OUTSIDE_FOOTPRINT", FINAL, SAFE, 422, "Declare every row a memoized reading reads in its Footprint."),
             Self::UndeclaredEffect => row("HOST_UNDECLARED_EFFECT", FINAL, SAFE, 422, "Send external effects only from an action declaring `effect = external`."),
-            Self::WatchClosed => row("HOST_WATCH_CLOSED", FINAL, SAFE, 410, "Open a new watch with Session::watch_query."),
+            Self::LiveClosed => row("HOST_LIVE_CLOSED", FINAL, SAFE, 410, "Open a new live handle with Session::live or Session::changes."),
         }
     }
 }

@@ -5,14 +5,14 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_query_host::{Acted, ChangeDelivery, ChangeKind, Run};
+use worth_query_host::{Acted, ChangeKind, Frame, Run};
 
 use super::fixture::{editor_home, entrant, part, principal, Edit, Part, VIEWER};
 
 #[test]
 fn change_stream_reports_inserts_updates_and_removals() {
     let (_home, editor) = editor_home();
-    let mut stream = editor.subscribe_changes().unwrap();
+    let mut stream = editor.changes().unwrap();
     let woken = Arc::new(AtomicUsize::new(0));
     let counter = woken.clone();
     stream
@@ -27,8 +27,8 @@ fn change_stream_reports_inserts_updates_and_removals() {
         .and_then(Acted::executed)
         .unwrap();
     assert!(woken.load(Ordering::SeqCst) >= 1);
-    let ChangeDelivery::Changes(inserted) = stream.poll().unwrap() else {
-        panic!("lagged")
+    let Frame::Delta(inserted) = stream.poll().unwrap() else {
+        panic!("no delta")
     };
     assert_eq!(inserted.len(), 1);
     assert_eq!(
@@ -41,33 +41,33 @@ fn change_stream_reports_inserts_updates_and_removals() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let ChangeDelivery::Changes(updated) = stream.poll().unwrap() else {
-        panic!("lagged")
+    let Frame::Delta(updated) = stream.poll().unwrap() else {
+        panic!("no delta")
     };
     assert_eq!(updated[0].kind, ChangeKind::Updated { aspect_mask: 0b10 });
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(a))
         .and_then(Acted::executed)
         .unwrap();
-    let ChangeDelivery::Changes(removed) = stream.poll().unwrap() else {
-        panic!("lagged")
+    let Frame::Delta(removed) = stream.poll().unwrap() else {
+        panic!("no delta")
     };
     assert_eq!(removed[0].kind, ChangeKind::Removed);
-    assert_eq!(stream.poll().unwrap(), ChangeDelivery::Changes(Vec::new()));
+    assert_eq!(stream.poll().unwrap(), Frame::Quiet);
 }
 
 #[test]
 fn change_stream_of_an_ungranted_principal_sees_no_rows() {
     let (home, editor) = editor_home();
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
-    let mut stream = stranger.subscribe_changes().unwrap();
+    let mut stream = stranger.changes().unwrap();
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.insert(part("a", 1, 1))
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(stream.poll().unwrap(), ChangeDelivery::Changes(Vec::new()));
+    assert_eq!(stream.poll().unwrap(), Frame::Quiet);
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn a_stream_whose_changes_overflow_its_byte_window_reports_lag() {
     let editor = home
         .session(principal(&home, "editor", super::fixture::EDITOR))
         .unwrap();
-    let mut stream = editor.subscribe_changes().unwrap();
+    let mut stream = editor.changes().unwrap();
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.insert(part("bolt", 1, 1))
@@ -124,7 +124,7 @@ fn a_stream_whose_changes_overflow_its_byte_window_reports_lag() {
         .and_then(Acted::executed)
         .unwrap();
     assert!(
-        matches!(stream.poll().unwrap(), ChangeDelivery::Lagged { missed: 1 }),
+        stream.poll().unwrap() == Frame::Reset(1),
         "one row already overflows a one-byte window"
     );
     editor
@@ -133,8 +133,5 @@ fn a_stream_whose_changes_overflow_its_byte_window_reports_lag() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert!(matches!(
-        stream.poll().unwrap(),
-        ChangeDelivery::Lagged { .. }
-    ));
+    assert!(matches!(stream.poll().unwrap(), Frame::Reset(_)));
 }

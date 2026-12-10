@@ -1,20 +1,20 @@
 //! What the public reader observes of one twin after a step, rendered
 //! line by line so twins compare byte for byte: the query page, a cold
-//! and a live aggregate with the live one's refresh work, the diff since
-//! the previous step, a merge preview of the feature branch (conflicts,
+//! and a live fold with the live one's fold work, the diff since the
+//! previous step, a merge preview of the feature branch (conflicts,
 //! withheld count, landed rows with their values and edges), the change
-//! stream's and the query watch's deliveries, how often the stream was
-//! woken, and the memo's hits and misses for a reading over the public
-//! rows. Commit ids are content hashes of rows the reader may not see, so
-//! no line carries one; the page cursor counts by presence.
+//! stream's frames and the page a live page's frames built, how often the
+//! stream was woken, and the memo's hits and misses for a reading over the
+//! public rows. Commit ids are content hashes of rows the reader may not
+//! see, so no line carries one; the page cursor counts by presence.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    BranchId, ChangeStream, CommitId, EntityId, Error, Home, LiveAggregate, QueryWatch, Reading,
-    Resolutions, Session, WatchDelivery, WatchPolicy,
+    Aggregate, BranchId, Changes, CommitId, DisclosedEntity, EntityId, Error, Folded, Frame, Home,
+    Live, Pace, Reading, Resolutions, Session,
 };
 
 use super::super::super::governed_home::{Gov, Item, Items, Seen};
@@ -22,18 +22,19 @@ use super::super::super::governed_home::{Gov, Item, Items, Seen};
 /// The surfaces the reader keeps open on main across steps.
 pub struct Reader {
     pub session: Session<Gov>,
-    stream: ChangeStream,
+    stream: Changes,
     /// How often the stream's dirty callback ran.
     woken: Arc<AtomicUsize>,
-    watch: QueryWatch<Gov, Items>,
-    total: LiveAggregate<Gov, Item>,
+    watch: Live<Gov, Items>,
+    held: Vec<DisclosedEntity<Item>>,
+    total: Live<Gov, Items, Folded>,
     seen: CommitId,
 }
 
 impl Reader {
     pub fn open(home: &Home<Gov>, reader: EntityId) -> Self {
         let session = home.session(reader).expect("a session opens");
-        let stream = session.subscribe_changes().expect("subscribes");
+        let stream = session.changes().expect("subscribes");
         let woken = Arc::new(AtomicUsize::new(0));
         let wakes = woken.clone();
         stream
@@ -41,16 +42,16 @@ impl Reader {
                 wakes.fetch_add(1, Ordering::SeqCst);
             })
             .expect("watches the stream");
-        let watch = session
-            .watch_query(Items, WatchPolicy::immediate())
-            .expect("watches");
-        let total = session.aggregate::<Item>(Item::AMOUNT).expect("aggregates");
+        let watch = session.live(Items, Pace::immediate()).expect("opens");
+        let total = session.live(Items, Pace::immediate()).expect("opens");
+        let total = total.fold(Item::AMOUNT);
         let seen = session.pin().expect("pins").commit();
         Self {
             session,
             stream,
             woken,
             watch,
+            held: Vec::new(),
             total,
             seen,
         }
@@ -76,8 +77,8 @@ impl Reader {
                 )
             })
             .collect();
-        let cold = session.aggregate::<Item>(Item::AMOUNT)?.value();
-        let live = self.total.refresh()?;
+        let cold = folded(&mut session.live(Items, Pace::immediate())?.fold(Item::AMOUNT))?;
+        let live = folded(&mut self.total)?;
         let diff = session.diff_commits(self.seen, head)?;
         self.seen = head;
         let review = session
@@ -87,9 +88,19 @@ impl Reader {
             .map(|conflict| format!("{:?} {:?}", conflict.entity(), conflict.aspect()))
             .collect();
         let watched = match self.watch.poll()? {
-            WatchDelivery::Changed(page) => format!("changed {}", page.rows().len()),
-            WatchDelivery::Pending { .. } => "pending".to_owned(),
-            WatchDelivery::Quiet => "quiet".to_owned(),
+            Frame::Reset(page) => {
+                self.held = page.into_rows();
+                format!("reset {}", self.held.len())
+            }
+            Frame::Delta(deltas) => {
+                let told = deltas.len();
+                deltas
+                    .into_iter()
+                    .for_each(|delta| delta.apply(&mut self.held));
+                format!("delta {told} to {}", self.held.len())
+            }
+            Frame::Pending { .. } => "pending".to_owned(),
+            Frame::Quiet => "quiet".to_owned(),
         };
         // Over every public row, and over the first alone, which most
         // steps leave untouched: a hit there must not turn into a miss for
@@ -105,7 +116,7 @@ impl Reader {
                 "aggregate cold {}/{} live {}/{}",
                 cold.count, cold.sum, live.count, live.sum
             ),
-            format!("live refresh work {}", self.total.last_refresh_work()),
+            format!("live fold work {}", self.total.fold_work()),
             format!("diff {diff:?}"),
             format!("preview conflicts {conflicts:?}"),
             format!(
@@ -122,6 +133,12 @@ impl Reader {
             format!("memo {memo:?} hits {} misses {}", stats.hits, stats.misses),
         ])
     }
+}
+
+/// The fold as of a poll now.
+fn folded(live: &mut Live<Gov, Items, Folded>) -> Result<Aggregate, Error> {
+    live.poll()?;
+    Ok(live.folded().unwrap_or_default())
 }
 
 /// A memoized sum of the public amounts the reader sees on a fresh pin.

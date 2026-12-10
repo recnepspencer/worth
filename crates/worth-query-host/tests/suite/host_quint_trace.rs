@@ -1,9 +1,9 @@
 //! Conformance with the Quint model `proofs/quint/host/`: real homes are
 //! driven through two fixed scripts, a relation-bound Drive (grants,
-//! revocations, grant windows, relation moves, the memo, live aggregates,
-//! pins, a watch and a revocation whose commit outcome is unknown, settled
+//! revocations, grant windows, relation moves, the memo, a live fold,
+//! pins, a live page and a revocation whose commit outcome is unknown, settled
 //! by reopen) and a plain Ops home (keyed runs, retirement and the effect
-//! ledger, watches under all four policies, and schedules on two branches).
+//! ledger, live pages under all four paces, and schedules on two branches).
 //! Each ITF trace must equal the file committed beside the model, which
 //! `run_quint.py trace` replays through `HostSessionTrace`. Set
 //! `WORTH_BLESS_TRACES=1` to rewrite them after an intended change.
@@ -13,7 +13,9 @@ mod ops;
 mod scripts;
 
 use worth_query_decl::WorthQuery;
-use worth_query_host::{QueryWatch, TickSpan, WatchDelivery, WatchPolicy};
+use worth_query_host::{Pace, TickSpan};
+
+use super::fixture::{Held, Seen};
 
 /// Principal ids as the model numbers them.
 const ALICE: i64 = 0;
@@ -84,28 +86,25 @@ impl Trace {
 
 /// The model's policy codes: immediate, debounce, leading and trailing
 /// throttle, each window 1 s.
-fn policy(code: i64) -> WatchPolicy {
+fn pace(code: i64) -> Pace {
     let window = TickSpan::new(1_000_000).unwrap();
     match code {
-        0 => WatchPolicy::immediate(),
-        1 => WatchPolicy::debounce(window),
-        2 => WatchPolicy::throttle(window, true),
-        _ => WatchPolicy::throttle(window, false),
+        0 => Pace::immediate(),
+        1 => Pace::debounce(window),
+        2 => Pace::throttle(window, true),
+        _ => Pace::throttle(window, false),
     }
 }
 
-/// One poll: what it delivered, the page's row count, and how many times
-/// the watch has evaluated.
-fn poll<P, Q: WorthQuery>(watch: &mut QueryWatch<P, Q>) -> Answer {
-    let delivery = watch.poll().unwrap();
-    let evaluations = i64::try_from(watch.evaluations()).unwrap();
-    match delivery {
-        WatchDelivery::Changed(page) => {
-            let rows = i64::try_from(page.rows().len()).unwrap();
-            ("changed", rows, evaluations)
-        }
-        WatchDelivery::Pending { .. } => ("pending", 0, evaluations),
-        WatchDelivery::Quiet => ("quiet", 0, evaluations),
+/// One poll: whether it delivered a frame, the row count of the page the
+/// frames built, and how many times the live page has evaluated.
+fn poll<P, Q: WorthQuery>(live: &mut Held<P, Q>) -> Answer {
+    let seen = live.poll();
+    let evaluations = i64::try_from(live.evaluations()).unwrap();
+    match seen {
+        Seen::Rows(rows) => ("changed", i64::try_from(rows).unwrap(), evaluations),
+        Seen::Pending => ("pending", 0, evaluations),
+        Seen::Quiet => ("quiet", 0, evaluations),
     }
 }
 

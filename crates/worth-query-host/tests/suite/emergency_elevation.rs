@@ -1,7 +1,7 @@
 //! Break glass through the front door: a responder holding break-glass on
 //! `MAIN` elevates itself for a bounded time with a reason. Every handle it
-//! holds (a pinned snapshot, a memoized reading, a live aggregate, a query
-//! watch, the posture watch) moves with the elevation and again when it lapses on the home
+//! holds (a pinned snapshot, a memoized reading, a live fold, a live page,
+//! the posture watch) moves with the elevation and again when it lapses on the home
 //! clock with no commit; setting the clock back never restores it, and no
 //! revert takes back the commit that audits it.
 
@@ -10,14 +10,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_host::{
-    Ability, Acted, BreakGlassReason, BreakGlassRequest, Clock, Error, GrantTarget, PinnedSnapshot,
-    QueryWatch, RamDisk, RamMedia, Reading, Rights, Run, ScopeKey, Timestamp, WatchDelivery,
-    WatchPolicy, MAIN,
+    Ability, Acted, BreakGlassReason, BreakGlassRequest, Clock, Error, Folded, GrantTarget, Live,
+    Pace, PinnedSnapshot, RamDisk, RamMedia, Reading, Rights, Run, ScopeKey, Timestamp, MAIN,
 };
 use worth_value::MonotonicInstant;
 
 use super::fixture::{
-    grant, open_on, part, principal, Cad, Edit, Part, PartCount, PartsByName, EDITOR, VIEWER,
+    grant, open_on, part, principal, Cad, Edit, Held, Part, PartCount, PartsByName, EDITOR, VIEWER,
 };
 
 /// The partition only the editor is granted.
@@ -44,11 +43,10 @@ impl Clock for SetClock {
     }
 }
 
-fn rows(watch: &mut QueryWatch<Cad, PartsByName>) -> Option<usize> {
-    match watch.poll().unwrap() {
-        WatchDelivery::Changed(page) => Some(page.rows().len()),
-        WatchDelivery::Pending { .. } | WatchDelivery::Quiet => None,
-    }
+/// How many parts the fold counts as of a poll now.
+fn count(fold: &mut Live<Cad, PartsByName, Folded>) -> u64 {
+    fold.poll().unwrap();
+    fold.folded().unwrap().count
 }
 
 /// A memoized count of the parts the snapshot's reader may see.
@@ -95,12 +93,11 @@ fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
 
     let session = home.session(responder).unwrap();
     let pinned = session.pin().unwrap();
-    let mut aggregate = session.aggregate(Part::X).unwrap();
-    let mut watch = session
-        .watch_query(PartsByName, WatchPolicy::immediate())
-        .unwrap();
+    let live = session.live(PartsByName, Pace::immediate()).unwrap();
+    let mut aggregate = live.fold(Part::X);
+    let mut watch = Held::new(session.live(PartsByName, Pace::immediate()).unwrap());
     let postures = home.governance().watch_postures().unwrap();
-    assert_eq!(rows(&mut watch), Some(1));
+    assert_eq!(watch.delivered(), Some(1));
     assert!(!pinned.exists(sealed).unwrap());
     assert_eq!(counted(&pinned), 1);
 
@@ -123,8 +120,8 @@ fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
         "the pinned snapshot is refenced"
     );
     assert_eq!(counted(&pinned), 2, "the memo is re-decided");
-    assert_eq!(aggregate.refresh().unwrap().count, 2);
-    assert_eq!(rows(&mut watch), Some(2));
+    assert_eq!(count(&mut aggregate), 2);
+    assert_eq!(watch.delivered(), Some(2));
     let audits = home.governance().break_glass_audits().unwrap();
     assert_eq!(audits.len(), 1);
     assert_eq!(audits[0].principal, responder);
@@ -138,15 +135,15 @@ fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
     assert!(!pinned.exists(sealed).unwrap(), "lapsed with no commit");
     assert_eq!(counted(&pinned), 1);
     assert!(!session.pin().unwrap().exists(sealed).unwrap());
-    assert_eq!(aggregate.refresh().unwrap().count, 1);
-    assert_eq!(rows(&mut watch), Some(1));
+    assert_eq!(count(&mut aggregate), 1);
+    assert_eq!(watch.delivered(), Some(1));
 
     clock.shift(Duration::from_secs(30), false);
     assert!(
         !session.pin().unwrap().exists(sealed).unwrap(),
         "never restored"
     );
-    assert_eq!(aggregate.refresh().unwrap().count, 1);
+    assert_eq!(count(&mut aggregate), 1);
 
     let audit_commit = elevation.receipt.commit().unwrap();
     let reverted = editor.branches().revert_commit(audit_commit);

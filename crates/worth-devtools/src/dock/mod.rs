@@ -13,8 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use worth_query_host::{
-    BranchId, ChangeDelivery, ChangeKind, ChangeStream, CommitId, EntityId, Home, RowChange,
-    Session,
+    BranchId, ChangeKind, Changes, CommitId, EntityId, Frame, Home, RowChange, Session,
 };
 
 pub use model::{BranchView, CommitView, DockModel, HealthView, InspectorView, LineView};
@@ -34,7 +33,7 @@ pub struct DevToolsDock<P> {
     tap: TransactionTap<P>,
     wake: Arc<dyn Fn() + Send + Sync>,
     dirty: Arc<AtomicBool>,
-    stream: Option<ChangeStream>,
+    stream: Option<Changes>,
     /// The principal and branch the dock's state was disclosed to.
     viewer: Option<(EntityId, BranchId)>,
     changes: VecDeque<RowChange>,
@@ -136,7 +135,7 @@ impl<P> DevToolsDock<P> {
             self.lagged = 0;
             self.model.view = None;
         }
-        let stream = session.subscribe_changes()?;
+        let stream = session.changes()?;
         let (dirty, wake) = (self.dirty.clone(), self.wake.clone());
         stream.on_dirty(move || {
             dirty.store(true, Ordering::SeqCst);
@@ -159,13 +158,12 @@ impl<P> DevToolsDock<P> {
             return Ok(());
         };
         match stream.poll()? {
-            ChangeDelivery::Changes(changes) => {
-                changes.into_iter().for_each(|change| self.note(change))
-            }
-            ChangeDelivery::Lagged { missed } => {
+            Frame::Delta(changes) => changes.into_iter().for_each(|change| self.note(change)),
+            Frame::Reset(missed) => {
                 self.lagged += missed;
                 self.rows.values_mut().for_each(RowView::mark_stale);
             }
+            Frame::Pending { .. } | Frame::Quiet => {}
         }
         Ok(())
     }

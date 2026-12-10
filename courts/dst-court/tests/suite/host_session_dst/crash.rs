@@ -38,13 +38,10 @@ fn durable(world: &World, (plan, twin): (&Plan, usize)) -> Durable {
         .collect();
     let pages = (audiences.iter())
         .map(|who| {
-            super::observe::digest(
-                &session(*who)
-                    .pin()
-                    .expect("pins")
-                    .query(Docs)
-                    .expect("a page"),
-            )
+            let page = (session(*who).pin().expect("pins"))
+                .query(Docs)
+                .expect("a page");
+            super::observe::digest(page.rows())
         })
         .collect();
     let ledger = world.home.effects();

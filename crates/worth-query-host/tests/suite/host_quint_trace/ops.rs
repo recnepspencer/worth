@@ -1,5 +1,5 @@
 //! The plain Ops script: keyed runs, retirement and the effect ledger,
-//! Alice's watch under every policy, and schedules on two branches, one
+//! Alice's live page under every pace, and schedules on two branches, one
 //! of them Bob's.
 
 use std::collections::BTreeMap;
@@ -9,14 +9,14 @@ use std::time::Duration;
 use worth_query_decl::{EntityRef, WorthAction};
 use worth_query_host::{
     Ability, Acted, BranchId, DriverOutcome, EffectClaim, EffectState, EntityId, Error, Grant,
-    GrantTarget, Home, HomeConfig, Inbound, ManualClock, MissedTicks, QueryWatch, RamDisk,
-    RamMedia, ReconcileOutcome, Rights, Run, RunKey, Session, Temporal, TickSpan, Timestamp, MAIN,
+    GrantTarget, Home, HomeConfig, Inbound, ManualClock, MissedTicks, RamDisk, RamMedia,
+    ReconcileOutcome, Rights, Run, RunKey, Session, Temporal, TickSpan, Timestamp, MAIN,
 };
 
 use super::super::effects_and_schedules::{
     enroll, intent, AllTickets, Edit, File, Notify, Ops, Ticket,
 };
-use super::super::fixture::{clock, rights_on, text, EDITOR as EDIT, HOME, SCOPE};
+use super::super::fixture::{clock, rights_on, text, Held, EDITOR as EDIT, HOME, SCOPE};
 use super::{flag, same_as_committed, Answer, Op, Trace, ALICE, TICK_MICROS};
 
 const OPS_SESSION: &str = include_str!("../../../../../proofs/quint/host/ops_session.itf.json");
@@ -29,7 +29,7 @@ struct Script {
     rows: Vec<EntityRef<Ticket>>,
     target: Arc<OnceLock<EntityRef<Ticket>>>,
     grants: [u32; 2],
-    watch: Option<QueryWatch<Ops, AllTickets>>,
+    watch: Option<Held<Ops, AllTickets>>,
     effects: Vec<u64>,
     claims: BTreeMap<i64, EffectClaim>,
     side: Option<BranchId>,
@@ -180,8 +180,8 @@ impl Script {
                 ("ok", 0, 0)
             }
             "watch" => {
-                let watch = self.sessions[0].watch_query(AllTickets, super::policy(a));
-                self.watch = Some(watch.unwrap());
+                let live = self.sessions[0].live(AllTickets, super::pace(a));
+                self.watch = Some(Held::new(live.unwrap()));
                 ("ok", 0, 0)
             }
             "poll" => super::poll(self.watch.as_mut().unwrap()),

@@ -1,4 +1,4 @@
-//! Every live handle (a change stream, a query watch, a live aggregate)
+//! Every live handle (a change stream, a live page, a live fold)
 //! follows its principal's authority through one cursor: a denial that
 //! writes no row of the branch wakes it and resynchronizes it, and a grant
 //! window lapsing with no commit at all is announced ahead by
@@ -10,13 +10,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_host::{
-    Ability, Acted, BranchId, ChangeDelivery, EntityId, Error, Grant, GrantTarget, Home,
-    ManualClock, RamDisk, RamMedia, Rights, Run, Session, Timestamp, WatchDelivery, WatchPolicy,
+    Ability, Acted, BranchId, EntityId, Error, Frame, Grant, GrantTarget, Home, ManualClock, Pace,
+    RamDisk, RamMedia, Rights, Run, Session, Timestamp,
 };
 
 use super::fixture::{
-    clock, editor_home, entrant, grant, open_on, part, principal, rights_on, Cad, Edit, Part,
-    PartsByName, EDITOR, SCOPE, VIEWER,
+    clock, editor_home, entrant, grant, open_on, part, principal, rights_on, Cad, Edit, Held, Part,
+    PartsByName, Seen, EDITOR, SCOPE, VIEWER,
 };
 
 /// An editor with one part and a reader of the shared scope, on a manual
@@ -60,7 +60,7 @@ fn a_denial_writing_no_row_wakes_a_stream_and_resynchronizes_it() {
         super::fixture::config_at(clock),
     );
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
-    let mut stream = reader.subscribe_changes().unwrap();
+    let mut stream = reader.changes().unwrap();
     let (wakes, wake) = counter();
     stream.on_dirty(wake).unwrap();
     let governance = home.governance();
@@ -69,43 +69,34 @@ fn a_denial_writing_no_row_wakes_a_stream_and_resynchronizes_it() {
     let denial = Grant::deny(id, reader.principal(), rights, GrantTarget::Scope(SCOPE));
     governance.grant(&denial).unwrap();
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken by the denial");
-    assert!(matches!(
-        stream.poll().unwrap(),
-        ChangeDelivery::Lagged { .. }
-    ));
-    assert_eq!(stream.poll().unwrap(), ChangeDelivery::Changes(Vec::new()));
+    assert!(matches!(stream.poll().unwrap(), Frame::Reset(_)));
+    assert_eq!(stream.poll().unwrap(), Frame::Quiet);
 }
 
 #[test]
 fn a_lapse_with_no_commit_reaches_every_live_handle_at_its_boundary() {
     let lapses = Timestamp::from_unix_micros(2_000_000);
     let (clock, _home, reader) = lapsing(lapses);
-    let mut stream = reader.subscribe_changes().unwrap();
-    let mut watch = reader
-        .watch_query(PartsByName, WatchPolicy::immediate())
-        .unwrap();
-    let mut total = reader.aggregate(Part::X).unwrap();
-    assert!(
-        matches!(watch.poll().unwrap(), WatchDelivery::Changed(page) if page.rows().len() == 1)
-    );
-    assert_eq!(total.value().count, 1);
+    let mut stream = reader.changes().unwrap();
+    let mut page = Held::new(reader.live(PartsByName, Pace::immediate()).unwrap());
+    let live = reader.live(PartsByName, Pace::immediate()).unwrap();
+    let mut total = live.fold(Part::X);
+    assert_eq!(page.poll(), Seen::Rows(1));
+    total.poll().unwrap();
+    assert_eq!(total.folded().unwrap().count, 1);
     for boundary in [
         stream.next_posture_boundary().unwrap(),
-        watch.next_posture_boundary().unwrap(),
+        page.next_posture_boundary().unwrap(),
         total.next_posture_boundary().unwrap(),
     ] {
         assert_eq!(boundary, Some(lapses));
     }
     clock.advance(Duration::from_secs(1)).unwrap();
-    assert!(matches!(
-        stream.poll().unwrap(),
-        ChangeDelivery::Lagged { .. }
-    ));
-    assert!(
-        matches!(watch.poll().unwrap(), WatchDelivery::Changed(page) if page.rows().is_empty())
-    );
+    assert!(matches!(stream.poll().unwrap(), Frame::Reset(_)));
+    assert_eq!(page.poll(), Seen::Rows(0));
+    total.poll().unwrap();
     assert_eq!(
-        total.refresh().unwrap().count,
+        total.folded().unwrap().count,
         0,
         "the lapsed row leaves at once"
     );
@@ -152,7 +143,7 @@ fn a_live_handle_tells_no_boundary_once_its_branch_is_closed_to_it() {
         );
         let session = home.session(reader).unwrap();
         session.branches().switch(branch).unwrap();
-        let stream = session.subscribe_changes().unwrap();
+        let stream = session.changes().unwrap();
         assert_eq!(stream.next_posture_boundary().unwrap(), None);
         streams.push(stream);
     }

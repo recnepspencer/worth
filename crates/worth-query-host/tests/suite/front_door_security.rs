@@ -10,8 +10,8 @@ use std::time::Duration;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     reveal_intent, Ability, Acted, BranchId, CommitId, Disclosure, EffectPosture, Error,
-    ExecutionBudget, Fence, FrontDoorOp, Grant, GrantTarget, Home, KmsScope, LocalKmsProvider,
-    PrincipalPolicy, Resolutions, Rights, Run, RunKey, Session, WatchDelivery, WatchPolicy, MAIN,
+    ExecutionBudget, Fence, Frame, FrontDoorOp, Grant, GrantTarget, Home, KmsScope,
+    LocalKmsProvider, Pace, PrincipalPolicy, Resolutions, Rights, Run, RunKey, Session, MAIN,
 };
 
 use super::fixture::{
@@ -87,6 +87,11 @@ enum Outcome {
     Missing,
     /// How many rows a disclosed answer held.
     Rows(u64),
+    /// A live page's rows and how many rows its fold counted.
+    Folded {
+        rows: u64,
+        count: u64,
+    },
     Refused {
         code: &'static str,
         payload: String,
@@ -96,7 +101,7 @@ enum Outcome {
 impl Outcome {
     fn code(&self) -> &'static str {
         match self {
-            Self::Done | Self::Found | Self::Missing | Self::Rows(_) => "ok",
+            Self::Done | Self::Found | Self::Missing | Self::Rows(_) | Self::Folded { .. } => "ok",
             Self::Refused { code, .. } => code,
         }
     }
@@ -136,7 +141,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
     match op {
         FrontDoorOp::OpenSession => outcome(home.session(session.principal())),
         FrontDoorOp::Read => outcome(session.pin().and_then(|pin| pin.get(part))),
-        FrontDoorOp::Subscribe => outcome(session.subscribe_changes()),
+        FrontDoorOp::Subscribe => outcome(session.changes()),
         FrontDoorOp::Act => outcome(
             session
                 .act::<Edit, _>(Run::Fresh, part.id(), None, |w| w.set(part, Part::X, 9))
@@ -185,18 +190,21 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
                 .find(|record| record.commit() == *commit)
                 .cloned()
         })),
-        FrontDoorOp::WatchQuery => {
-            let watched = session.watch_query(PartsByName, WatchPolicy::immediate());
-            match watched.and_then(|mut watch| watch.poll()) {
-                Ok(WatchDelivery::Changed(page)) => Outcome::Rows(page.rows().len() as u64),
-                Ok(WatchDelivery::Pending { .. } | WatchDelivery::Quiet) => Outcome::Missing,
-                Err(refusal) => refused(refusal),
+        FrontDoorOp::Live => {
+            let live = session.live(PartsByName, Pace::immediate());
+            let mut live = match live {
+                Ok(live) => live.fold(Part::X),
+                Err(refusal) => return refused(refusal),
+            };
+            match (live.poll(), live.folded()) {
+                (Ok(Frame::Reset(page)), Some(folded)) => Outcome::Folded {
+                    rows: page.rows().len() as u64,
+                    count: folded.count,
+                },
+                (Ok(_), _) => Outcome::Missing,
+                (Err(refusal), _) => refused(refusal),
             }
         }
-        FrontDoorOp::Aggregate => match session.aggregate(Part::X) {
-            Ok(live) => Outcome::Rows(live.value().count),
-            Err(refusal) => refused(refusal),
-        },
         FrontDoorOp::PreviewMerge => {
             let review = session
                 .branches()

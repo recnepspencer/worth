@@ -1,23 +1,23 @@
 //! A principal's disclosure posture folds only the authority that can
 //! decide what it sees: another principal's registration, grant, grant
-//! window or revocation leaves it byte-identical (and its debounced watch
-//! quiet), while its own grants, its groups' grants and the grant its own
+//! window or revocation leaves it byte-identical (and its debounced live
+//! query quiet), while its own grants, its groups' grants and the grant its own
 //! is delegated from move it. Under a policy that inherits through
-//! relations, moving a row between folders re-decides the memo, the live
-//! aggregate, a watch and a snapshot pinned before the move at once, while
+//! relations, moving a row between folders re-decides the memo, a live
+//! fold, a live page and a snapshot pinned before the move at once, while
 //! a commit that moves no edge re-decides none of them.
 
 use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, Acted, DisclosureFingerprint, Grant, GrantTarget, Home, PinnedSnapshot, Reading,
-    Rights, Run, Session, Timestamp, WatchDelivery, WatchPolicy, MAIN,
+    Ability, Acted, DisclosureFingerprint, Grant, GrantTarget, Home, Pace, PinnedSnapshot, Reading,
+    Rights, Run, Session, Timestamp, MAIN,
 };
 
 use super::fixture::{
     clock, config, grant, observed, open_on, principal, rights_on, text, Cad, Doc, Docs, Drive,
-    DriveEdit, FiledIn, Folder, Memo, PartsByName, SeenSize, EDITOR, SCOPE, VIEWER,
+    DriveEdit, FiledIn, Folder, Held, Memo, PartsByName, Seen, SeenSize, EDITOR, SCOPE, VIEWER,
 };
 
 fn fingerprint<P>(session: &Session<P>) -> DisclosureFingerprint {
@@ -25,17 +25,19 @@ fn fingerprint<P>(session: &Session<P>) -> DisclosureFingerprint {
 }
 
 #[test]
-fn another_principals_authority_never_moves_a_posture_or_wakes_its_watch() {
+fn another_principals_authority_never_moves_a_posture_or_wakes_its_live_query() {
     let clock = clock();
     let home = open_on(
         worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
         config_on(&clock),
     );
     let alice = home.session(principal(&home, "alice", VIEWER)).unwrap();
-    let mut watch = alice
-        .watch_query(PartsByName, WatchPolicy::debounce(span(1_000_000)))
-        .unwrap();
-    assert!(matches!(watch.poll().unwrap(), WatchDelivery::Changed(_)));
+    let mut page = Held::new(
+        alice
+            .live(PartsByName, Pace::debounce(span(1_000_000)))
+            .unwrap(),
+    );
+    assert!(matches!(page.poll(), Seen::Rows(_)));
     let before = fingerprint(&alice);
     let governance = home.governance();
     let bob = governance.register_principal(b"bob").unwrap();
@@ -51,8 +53,8 @@ fn another_principals_authority_never_moves_a_posture_or_wakes_its_watch() {
     governance.deactivate_principal(bob).unwrap();
     assert_eq!(fingerprint(&alice), before, "nor its revocation");
     assert!(
-        matches!(watch.poll().unwrap(), WatchDelivery::Quiet),
-        "alice's watch never woke for bob's authority"
+        page.poll() == Seen::Quiet,
+        "alice's live query never woke for bob's authority"
     );
     grant(
         &home,
@@ -218,10 +220,15 @@ pub(super) fn seen_through(
 }
 
 #[test]
-fn moving_a_row_out_of_a_granted_folder_re_decides_the_memo_and_the_aggregate() {
+fn moving_a_row_out_of_a_granted_folder_re_decides_the_memo_and_the_fold() {
     let (home, editor, reader, (first, second, doc)) = drive();
-    let mut total = reader.aggregate::<Doc>(Doc::SIZE).unwrap();
-    assert_eq!((total.value().count, total.value().sum), (1, 7));
+    let mut total = reader
+        .live(Docs, Pace::immediate())
+        .unwrap()
+        .fold(Doc::SIZE);
+    total.poll().unwrap();
+    let value = total.folded().unwrap();
+    assert_eq!((value.count, value.sum), (1, 7));
     assert_eq!(seen(&home, &reader, doc), (7, Memo::Produced));
     assert_eq!(seen(&home, &reader, doc), (7, Memo::Reused));
     refile(&editor, doc, (first, second));
@@ -230,11 +237,13 @@ fn moving_a_row_out_of_a_granted_folder_re_decides_the_memo_and_the_aggregate() 
         (-1, Memo::Produced),
         "the doc left the reader's folder: the memo never answers from before"
     );
-    let after = total.refresh().unwrap();
-    assert_eq!((after.count, after.sum), (0, 0), "nor does the aggregate");
+    total.poll().unwrap();
+    let after = total.folded().unwrap();
+    assert_eq!((after.count, after.sum), (0, 0), "nor does the fold");
     refile(&editor, doc, (second, first));
+    total.poll().unwrap();
     assert_eq!(
-        total.refresh().unwrap().count,
+        total.folded().unwrap().count,
         1,
         "filing it back discloses it again"
     );
@@ -242,21 +251,15 @@ fn moving_a_row_out_of_a_granted_folder_re_decides_the_memo_and_the_aggregate() 
 }
 
 #[test]
-fn moving_a_row_out_of_a_granted_folder_wakes_the_watch_at_once() {
+fn moving_a_row_out_of_a_granted_folder_wakes_the_live_query_at_once() {
     let (_, editor, reader, (first, second, doc)) = drive();
-    let mut watch = reader
-        .watch_query(Docs, WatchPolicy::debounce(span(60_000_000)))
-        .unwrap();
-    let rows = |delivery| match delivery {
-        WatchDelivery::Changed(page) => Some(page.rows().len()),
-        WatchDelivery::Pending { .. } | WatchDelivery::Quiet => None,
-    };
-    assert_eq!(rows(watch.poll().unwrap()), Some(1));
+    let mut page = Held::new(reader.live(Docs, Pace::debounce(span(60_000_000))).unwrap());
+    assert_eq!(page.delivered(), Some(1));
     refile(&editor, doc, (first, second));
     assert_eq!(
-        rows(watch.poll().unwrap()),
+        page.delivered(),
         Some(0),
-        "the edge decided what the reader saw: the watch answers without waiting"
+        "the edge decided what the reader saw: the page answers without waiting"
     );
 }
 
@@ -293,13 +296,11 @@ fn a_memo_through_a_snapshot_pinned_before_the_move_never_answers_from_before() 
 }
 
 #[test]
-fn an_ordinary_data_commit_keeps_the_posture_the_memo_and_a_debounced_watch() {
+fn an_ordinary_data_commit_keeps_the_posture_the_memo_and_a_debounced_live_query() {
     let (home, editor, reader, (first, _, doc)) = drive();
     let before = reader.pin().unwrap().disclosure_fingerprint().unwrap();
-    let mut watch = reader
-        .watch_query(Docs, WatchPolicy::debounce(span(60_000_000)))
-        .unwrap();
-    assert!(matches!(watch.poll().unwrap(), WatchDelivery::Changed(_)));
+    let mut page = Held::new(reader.live(Docs, Pace::debounce(span(60_000_000))).unwrap());
+    assert!(matches!(page.poll(), Seen::Rows(_)));
     assert_eq!(seen(&home, &reader, doc), (7, Memo::Produced));
     editor
         .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
@@ -326,7 +327,7 @@ fn an_ordinary_data_commit_keeps_the_posture_the_memo_and_a_debounced_watch() {
         "nor is the memo re-decided"
     );
     assert!(
-        matches!(watch.poll().unwrap(), WatchDelivery::Pending { .. }),
+        page.poll() == Seen::Pending,
         "the change waits out the debounce instead of re-deciding at once"
     );
 }

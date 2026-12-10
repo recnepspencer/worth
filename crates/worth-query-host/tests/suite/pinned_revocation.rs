@@ -214,7 +214,7 @@ fn a_lapsing_grant_window_moves_the_fingerprint_and_reaches_a_pinned_snapshot() 
 fn revoking_enter_closes_snapshots_and_change_streams_already_open() {
     let (home, editor, analyst, ids) = analyst_world(1);
     let pinned = analyst.pin().unwrap();
-    let mut stream = analyst.subscribe_changes().unwrap();
+    let mut stream = analyst.changes().unwrap();
     assert!(pinned.exists(ids[0]).unwrap());
     // Its row grant stays; only entering main goes.
     revoke_on(
@@ -240,7 +240,7 @@ fn barred(refused: Result<(), Error>) -> bool {
 #[test]
 fn revoking_enter_refuses_a_poll_with_nothing_new_to_deliver() {
     let (home, _editor, analyst, _ids) = analyst_world(1);
-    let mut stream = analyst.subscribe_changes().unwrap();
+    let mut stream = analyst.changes().unwrap();
     // The revocation is the only commit, and it discloses nothing to the
     // analyst: the stream has no commit to deliver.
     revoke_on(
@@ -261,7 +261,7 @@ fn revoking_enter_refuses_a_poll_of_a_stream_that_lagged() {
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let analyst = home.session(principal(&home, "analyst", VIEWER)).unwrap();
-    let mut stream = analyst.subscribe_changes().unwrap();
+    let mut stream = analyst.changes().unwrap();
     for name in ["bolt", "nut"] {
         editor
             .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {

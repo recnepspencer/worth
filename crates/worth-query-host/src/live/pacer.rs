@@ -1,4 +1,4 @@
-//! A watch's pacing, apart from the query it paces: the subscription and
+//! A live query's pacing, apart from the query it paces: the subscription and
 //! authority posture that say something changed, and the worth-signal
 //! graph that decides when a change may be re-evaluated. Every observed
 //! change bumps the graph's input, a node gated by the policy's combinator
@@ -13,12 +13,12 @@ use worth_relational::{tick_of, Reader};
 use worth_signal::{AsyncNode, AsyncPolicy, Batch, Command, Completion, Condition, FreshNode};
 use worth_signal::{Graph, NodeId, Serving, Temporal, Tick};
 
+use super::cursor::LiveCursor;
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
-use crate::live::LiveCursor;
 use crate::Error;
 
-/// When and why one watch re-evaluates.
+/// When and why one live query re-evaluates.
 pub(super) struct Pacer {
     cursor: LiveCursor,
     graph: Graph<u64, u64>,
@@ -30,7 +30,7 @@ pub(super) struct Pacer {
 }
 
 impl Pacer {
-    /// The pacing of `reader`'s watch on `branch` under `temporal`.
+    /// The pacing of `reader`'s live query on `branch` under `temporal`.
     pub(super) fn open(
         core: &Arc<Core>,
         (branch, reader): (BranchId, Reader),
@@ -63,13 +63,13 @@ impl Pacer {
         })
     }
 
-    /// The home, branch and reader the watch evaluates for.
+    /// The home, branch and reader the live query evaluates for.
     pub(super) fn audience(&self) -> (Arc<Core>, BranchId, Reader) {
         let cursor = &self.cursor;
         (cursor.core().clone(), cursor.branch(), cursor.reader())
     }
 
-    /// The cursor the watch follows its branch through.
+    /// The cursor the live query follows its branch through.
     pub(super) fn cursor(&self) -> &LiveCursor {
         &self.cursor
     }
@@ -77,10 +77,10 @@ impl Pacer {
     /// Whether what the principal observes changed since the last call (a
     /// commit it may see, or a lag), and whether its posture moved: a move
     /// of its authority arrives as a lag, or as a silent re-adoption when
-    /// it moved through nothing it observes, and either way the watch
-    /// evaluates under the authority now, whatever its policy holds back.
+    /// it moved through nothing it observes, and either way the live query
+    /// evaluates under the authority now, whatever its pace holds back.
     pub(super) fn moved(&mut self) -> Result<(bool, bool), Error> {
-        self.cursor.core().admit(FrontDoorOp::WatchQuery)?;
+        self.cursor.core().admit(FrontDoorOp::Live)?;
         let moved = self.cursor.poll()?;
         Ok((moved.any(), moved.lagged > 0 || moved.readopted > 0))
     }

@@ -6,21 +6,22 @@
 //! declared order, one keyset page at a time.
 
 mod cursor;
+mod matcher;
 mod search;
 
-use worth_authz::{DisclosedField, DisclosedRow, GrantTarget, RowOrder, SortDirection};
+use worth_authz::{DisclosedField, RowOrder, SortDirection};
 use worth_id::EntityId;
-use worth_query_decl::{CompareOp, QueryAuthority, QueryDecl};
-use worth_relational::Select;
+use worth_query_decl::{CompareOp, QueryDecl};
 use worth_value::{encode_column, Value};
 
 pub use cursor::Cursor;
+pub(crate) use matcher::Matcher;
 pub(crate) use search::{probe, search};
 pub use search::{Probe, Ranked};
 
 use self::cursor::Binding;
-use crate::disclose::{disclose_row, slots_of, DisclosedEntity, Pinned, Slots};
-use crate::schema::{EntityLayout, IndexPlan};
+use crate::disclose::{disclose_row, DisclosedEntity, Pinned};
+use crate::schema::EntityLayout;
 use crate::Error;
 
 /// Rows per page when a query declares no limit.
@@ -68,24 +69,11 @@ pub(crate) struct QueryCall<'q> {
     pub(crate) after: Option<&'q Cursor>,
 }
 
-type Condition = (usize, CompareOp, Value);
+pub(crate) type Condition = (usize, CompareOp, Value);
 
 pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E>, Error> {
-    let core = &pinned.core;
-    let decl = (core.program.parts().queries.iter())
-        .find(|query| query.name() == call.decl.name())
-        .ok_or(Error::Undeclared {
-            name: call.decl.name(),
-        })?;
-    authorize(pinned, decl.authority())?;
-    let layout = core.lowered.query_layout(&core.program, decl)?;
-    let conditions: Vec<Condition> = (decl.param_decls().iter().zip(&call.params))
-        .filter_map(|(param, value)| {
-            value
-                .clone()
-                .map(|value| (param.field().index(), param.op(), value))
-        })
-        .collect();
+    let matcher = Matcher::new(pinned, call.decl, &call.params)?;
+    let decl = matcher.decl;
     let keys: Vec<(usize, SortDirection)> = decl
         .order_decls()
         .iter()
@@ -95,28 +83,14 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
         order.then_by(field, direction)
     });
     let binding = binding(pinned, decl, &call.params, &keys)?;
-    let secret = core.config.cursor_secret();
+    let secret = pinned.core.config.cursor_secret();
     let after = (call.after)
         .map(|presented| cursor::verify(secret, &binding, &order, presented))
         .transpose()?;
-    let (rows, plan) = candidates(pinned, layout, &conditions)?;
-    let filter = core.program.query_filter(decl.name());
+    let (rows, plan) = matcher.candidates(pinned)?;
     let mut found = Vec::new();
     for (row, slots) in rows {
-        let matched = conditions
-            .iter()
-            .all(|(field, op, value)| op.admits(slot(&slots, *field), value))
-            && match filter {
-                Some(filter) => {
-                    filter
-                        .reads()
-                        .iter()
-                        .all(|f| slots.get(*f).is_some_and(Option::is_some))
-                        && filter.matches(&row)?
-                }
-                None => true,
-            };
-        if matched {
+        if matcher.admits(&row, &slots)? {
             let key = order.key(row.row(), |field| slot(&slots, field));
             found.push((key, (row.row().entity(), slots)));
         }
@@ -135,77 +109,11 @@ pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E
     Ok(QueryPage { rows, next, plan })
 }
 
-/// Refuses a call the declared authority does not admit: a query that
-/// requires an ability runs only for a caller holding it on the branch it
-/// reads, before any row is scanned or projected (DX-040).
-fn authorize(pinned: &Pinned, authority: Option<QueryAuthority>) -> Result<(), Error> {
-    let Some(QueryAuthority::Requires(ability)) = authority else {
-        return Ok(());
-    };
-    match pinned.view()?.allows_on_branch(ability)? {
-        true => Ok(()),
-        false => Err(worth_authz::Error::MissingRight {
-            principal: pinned.reader.principal(),
-            ability,
-            target: GrantTarget::Branch(pinned.view()?.branch()),
-        }
-        .into()),
-    }
-}
-
 /// The disclosed field `field` of a row's `slots`; the slots are laid
 /// out from the row's declared fields, which every condition and order
 /// key names, so a field past them reads as absent only in a dead branch.
-fn slot(slots: &[Option<DisclosedField>], field: usize) -> Option<&DisclosedField> {
+pub(crate) fn slot(slots: &[Option<DisclosedField>], field: usize) -> Option<&DisclosedField> {
     slots.get(field).and_then(Option::as_ref)
-}
-
-/// The rows a query reads before its conditions: an ordered index's
-/// candidates when one is driven by the parameters, else every row.
-fn candidates(
-    pinned: &Pinned,
-    layout: &EntityLayout,
-    conditions: &[Condition],
-) -> Result<(Vec<(DisclosedRow, Slots)>, QueryPlan), Error> {
-    let view = &*pinned.view()?;
-    for (name, index) in pinned.core.lowered.indexes_on(layout.table) {
-        let IndexPlan::Ordered { fields } = index.plan else {
-            continue;
-        };
-        let Some(&first) = fields.first() else {
-            continue;
-        };
-        let Some((low, high)) = range_on(usize::from(first), conditions) else {
-            continue;
-        };
-        let mut rows = Vec::new();
-        for entity in view.ordered(layout.row, usize::from(first), low, high)? {
-            rows.extend(disclose_row(view, layout, entity)?);
-        }
-        return Ok((rows, QueryPlan::Ordered { index: name }));
-    }
-    let page = view.select(&Select::new(layout.row).page(usize::MAX - 1, None))?;
-    let rows = (page.into_rows().into_iter())
-        .map(|row| slots_of(view, layout, &row).map(|slots| (row, slots)))
-        .collect::<Result<_, _>>()?;
-    Ok((rows, QueryPlan::Scan))
-}
-
-/// The closed range the conditions pin `field` to, if any.
-fn range_on(field: usize, conditions: &[Condition]) -> Option<(&Value, &Value)> {
-    let on = |ops: &[CompareOp]| {
-        conditions
-            .iter()
-            .find(|(f, op, _)| *f == field && ops.contains(op))
-            .map(|(_, _, v)| v)
-    };
-    if let Some(value) = on(&[CompareOp::Eq]) {
-        return Some((value, value));
-    }
-    Some((
-        on(&[CompareOp::Ge, CompareOp::Gt])?,
-        on(&[CompareOp::Le, CompareOp::Lt])?,
-    ))
 }
 
 fn binding(
