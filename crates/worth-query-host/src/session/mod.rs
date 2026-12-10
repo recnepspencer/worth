@@ -7,6 +7,7 @@
 mod blobs;
 mod branches;
 mod changes;
+mod log;
 mod merges;
 mod records;
 mod secrets;
@@ -16,12 +17,14 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{KeyedOutcome, KeyedRun, SessionHold, MAIN};
+use worth_query_decl::{Declares, WorthAction};
+use worth_relational::{SessionHold, MAIN};
 
 pub use blobs::{BlobSlot, BlobUpload, SessionBlobs};
 pub use branches::SessionBranches;
 pub(crate) use changes::changes_between;
 pub use changes::{ChangeKind, RowChange};
+pub use log::CommitLogPage;
 pub use merges::{MergeApproval, MergeReview};
 pub use secrets::{reveal_intent, SecretSlot, SessionSecrets};
 pub use undo::SessionUndo;
@@ -30,7 +33,7 @@ use crate::home::{Core, Home, Standing};
 use crate::journal::{self, CommitRecord};
 use crate::lifecycle::FrontDoorOp;
 use crate::read::{PinnedSnapshot, ReadAccess};
-use crate::write::{Batch, Write};
+use crate::write::{action_intent, ActionRun, Batch, KeyedCall, KeyedRunOutcome, RunKey, Write};
 use crate::Error;
 
 /// One principal's session on a home of program `P`.
@@ -96,16 +99,48 @@ impl<P> Session<P> {
 
     /// Runs `write` at most once per idempotency `key`: a retry of the same
     /// request replays the first outcome, a reuse of the key for another
-    /// request or principal is a conflict.
+    /// request or principal is a conflict, and a windowed key issued
+    /// before the retention watermark with no receipt is refused as
+    /// [`Error::IdempotencyUnknown`], never run twice.
     pub fn run_with_key<R>(
         &self,
-        key: [u8; 32],
+        key: RunKey,
         request: [u8; 32],
         write: impl FnMut(&mut Write<'_, P>) -> Result<R, Error>,
-    ) -> Result<KeyedOutcome<R>, Error> {
+    ) -> Result<KeyedRunOutcome<R>, Error> {
+        let call = KeyedCall {
+            target: (self.branch()?, self.principal),
+            key,
+            request,
+            action: None,
+        };
+        crate::write::run_keyed(&self.core, call, write)
+    }
+
+    /// [`Session::run_with_key`] as declared action `A` on `subject`: the
+    /// run writes only what `A` declares and, when `A`'s posture is
+    /// external, sends its effects in its own commit; a replay reports
+    /// each one's live ledger state. An action demanding a step-up proof
+    /// runs through a batch instead.
+    pub fn run_action_with_key<A: WorthAction, R>(
+        &self,
+        (key, request): (RunKey, [u8; 32]),
+        subject: EntityId,
+        write: impl FnMut(&mut Write<'_, P>) -> Result<R, Error>,
+    ) -> Result<KeyedRunOutcome<R>, Error>
+    where
+        P: Declares<A>,
+    {
         let branch = self.branch()?;
-        let run = KeyedRun::new(branch, self.principal, key, request, self.core.now()?);
-        crate::write::run_keyed(&self.core, (branch, self.principal), run, write)
+        let declared = (A::ACTION, subject, action_intent::<A>(subject));
+        let run = ActionRun::admit(&self.core, (branch, self.principal), declared, None)?;
+        let call = KeyedCall {
+            target: (branch, self.principal),
+            key,
+            request,
+            action: Some(run.decl()),
+        };
+        crate::write::run_keyed(&self.core, call, write)
     }
 
     /// The journal entry of `commit` on the session's branch as the
@@ -121,7 +156,7 @@ impl<P> Session<P> {
     /// session's history, as the principal may observe them.
     pub fn diff_commits(&self, from: CommitId, to: CommitId) -> Result<Vec<RowChange>, Error> {
         let snapshot = PinnedSnapshot::<P>::at(&self.core, self.branch()?, self.principal, to)?;
-        let all = changes_between(&self.core, &snapshot.pinned().view, from, usize::MAX)?;
+        let all = changes_between(&self.core, &*snapshot.pinned().view()?, from, usize::MAX)?;
         Ok(all.unwrap_or_default())
     }
 

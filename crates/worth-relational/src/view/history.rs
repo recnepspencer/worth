@@ -3,12 +3,12 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::{DisclosedRow, RowRef};
+use worth_authz::{DisclosedRow, Disclosure, RowRef};
 use worth_id::{CommitId, EntityId, SchemaAspectId};
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
-use crate::rows::{directory_key, DirectoryRow, RowSpace, PRESENCE, RESERVED_CLUSTERS};
+use crate::rows::{directory_key, DirectoryRow, RowKey, RowSpace, PRESENCE, RESERVED_CLUSTERS};
 use crate::Error;
 
 /// One visible aspect row that differs between two commits.
@@ -113,45 +113,74 @@ impl ReadView {
                 }
             }
         }
+        self.disclose(|disclosure| self.visit_diffs(disclosure, (old, new), keys, visit))?;
+        Ok(true)
+    }
+
+    /// Hands `visit` each aspect row of `keys` whose disclosed projection
+    /// differs from this view's commit to `merged`, rows no commit holds
+    /// yet, disclosed as `merged` would disclose them at the branch head.
+    pub(crate) fn diff_onto(
+        &self,
+        merged: &RowSpace,
+        keys: BTreeSet<RowKey>,
+        visit: &mut dyn FnMut(RowDiff) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let keys = keys
+            .into_iter()
+            .filter(|key| key.cluster() < RESERVED_CLUSTERS && key.aspect() != PRESENCE)
+            .collect();
+        let old = self.rows();
+        self.disclose_over(merged, |disclosure| {
+            self.visit_diffs(disclosure, (old, merged), keys, visit)
+        })
+    }
+
+    /// Hands `visit` each aspect row of `keys` whose projection through
+    /// `disclosure` differs from `rows.0` to `rows.1`.
+    fn visit_diffs(
+        &self,
+        disclosure: &Disclosure<'_>,
+        (old, new): (&RowSpace, &RowSpace),
+        keys: BTreeSet<RowKey>,
+        visit: &mut dyn FnMut(RowDiff) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         let placement = |rows: &RowSpace, entity| {
             rows.get(&directory_key(entity))?
                 .map(|row| DirectoryRow::decode(row.cell()))
                 .transpose()
         };
-        self.disclose(|disclosure| {
-            for key in keys {
-                let (before, after) = (old.get(&key)?, new.get(&key)?);
-                if before.as_ref().map(|row| row.cell()) == after.as_ref().map(|row| row.cell()) {
-                    continue;
-                }
-                let entity = key.entity();
-                let Some(scope) = placement(new, entity)?
-                    .or(placement(old, entity)?)
-                    .map(|found| found.scope)
-                else {
-                    continue;
-                };
-                let shape = self.shape(key.aspect())?;
-                let reference = RowRef::new(entity, scope);
-                let before = before
-                    .map(|row| disclosure.project(reference, &shape, row.cell()))
-                    .transpose()?
-                    .flatten();
-                let after = after
-                    .map(|row| disclosure.project(reference, &shape, row.cell()))
-                    .transpose()?
-                    .flatten();
-                if before != after {
-                    visit(RowDiff {
-                        entity,
-                        aspect: key.aspect(),
-                        before,
-                        after,
-                    })?;
-                }
+        for key in keys {
+            let (before, after) = (old.get(&key)?, new.get(&key)?);
+            if before.as_ref().map(|row| row.cell()) == after.as_ref().map(|row| row.cell()) {
+                continue;
             }
-            Ok(())
-        })?;
-        Ok(true)
+            let entity = key.entity();
+            let Some(scope) = placement(new, entity)?
+                .or(placement(old, entity)?)
+                .map(|found| found.scope)
+            else {
+                continue;
+            };
+            let shape = self.shape(key.aspect())?;
+            let reference = RowRef::new(entity, scope);
+            let before = before
+                .map(|row| disclosure.project(reference, &shape, row.cell()))
+                .transpose()?
+                .flatten();
+            let after = after
+                .map(|row| disclosure.project(reference, &shape, row.cell()))
+                .transpose()?
+                .flatten();
+            if before != after {
+                visit(RowDiff {
+                    entity,
+                    aspect: key.aspect(),
+                    before,
+                    after,
+                })?;
+            }
+        }
+        Ok(())
     }
 }

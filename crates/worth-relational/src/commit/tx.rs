@@ -113,6 +113,13 @@ impl Tx {
         self.branch
     }
 
+    /// The principal this transaction acts as: the one its session was
+    /// begun for, or the definer a schedule firing runs as; `None` when
+    /// unauthenticated.
+    pub fn actor(&self) -> Option<EntityId> {
+        self.actor.map(|audience| audience.principal())
+    }
+
     /// Enqueues an outbound effect; it becomes `Pending` in the same commit
     /// and is dispatched only after that commit is durable.
     pub fn enqueue_effect(&mut self, intent: EffectIntent) {

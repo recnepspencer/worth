@@ -95,10 +95,10 @@ fn disclosure_fingerprint_is_stable_for_one_view_and_moves_with_its_grants() {
         before,
         viewer.pin().unwrap().disclosure_fingerprint().unwrap()
     );
-    assert_eq!(
+    assert_ne!(
         before,
         pinned.disclosure_fingerprint().unwrap(),
-        "a pinned snapshot never moves"
+        "a revocation reaches a snapshot pinned before it"
     );
 }
 

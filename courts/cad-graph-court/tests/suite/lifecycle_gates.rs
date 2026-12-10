@@ -105,8 +105,7 @@ fn every_operation_is_refused_as_closed_exactly_where_its_fence_refuses_the_stat
         for &op in HomeOperation::ALL {
             let mut world = World::new(state, GRANTED);
             let reached = home_op(&mut world, op);
-            let unreached =
-                op == HomeOperation::Open || (op == HomeOperation::Memoize && sealed(state));
+            let unreached = op == HomeOperation::Open;
             judge(
                 &format!("{op:?}"),
                 op.spec().fence,

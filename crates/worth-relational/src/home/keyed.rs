@@ -1,7 +1,8 @@
 //! Keyed runs: an action run at most once per `(branch, key)`, bound to
 //! the principal that ran it and to its request. The receipt is a home row
 //! written in the action's own commit, so it is decided at the same fence
-//! and no undo of the branch rewinds it; a retry answers from the receipt.
+//! and no undo of the branch rewinds it; a retry answers from the receipt,
+//! which also records the ledger ids of the effects the run's commit sent.
 //! Receipts issued before the durable retention watermark may have been
 //! retired, so a key that old with no receipt is answered as unknown.
 
@@ -92,8 +93,13 @@ pub enum KeyedOutcome<R> {
     /// This call ran the action and committed it with the receipt.
     Executed(R, Receipt),
     /// An earlier run of the same principal and request committed; its
-    /// receipt row carries `stamp`.
-    Replayed { stamp: Stamp, issued: Timestamp },
+    /// receipt row carries `stamp` and the ledger ids of the effects that
+    /// run's commit sent.
+    Replayed {
+        stamp: Stamp,
+        issued: Timestamp,
+        effects: Vec<u64>,
+    },
     /// A run of the same key is executing now in this home.
     InFlight,
     /// The key was used by another principal or for another request.
@@ -112,7 +118,15 @@ impl KeyedOutcome<()> {
             Self::Executed((), receipt) => {
                 KeyedOutcome::Executed(answer.ok_or(Error::Poisoned)?, receipt)
             }
-            Self::Replayed { stamp, issued } => KeyedOutcome::Replayed { stamp, issued },
+            Self::Replayed {
+                stamp,
+                issued,
+                effects,
+            } => KeyedOutcome::Replayed {
+                stamp,
+                issued,
+                effects,
+            },
             Self::InFlight => KeyedOutcome::InFlight,
             Self::Conflict => KeyedOutcome::Conflict,
             Self::Indeterminate(error) => KeyedOutcome::Indeterminate(error),
@@ -187,11 +201,7 @@ fn watermark_of(fields: Option<&[Value]>) -> Option<Timestamp> {
 /// is never retired, so it keeps answering its key as a conflict.
 fn issued_before(fields: &[Value], mark: Timestamp) -> bool {
     match KeyedReceiptRow::decode(fields) {
-        Ok(KeyedReceiptRow {
-            principal: _,
-            bound: _,
-            issued,
-        }) => issued < mark,
+        Ok(KeyedReceiptRow { issued, .. }) => issued < mark,
         Err(_) => false,
     }
 }
@@ -240,11 +250,14 @@ impl Home {
                             principal,
                             bound,
                             issued,
+                            effects,
                         }),
                         Some(stamp),
-                    ) if principal == run.principal && bound == digest => {
-                        KeyedOutcome::Replayed { stamp, issued }
-                    }
+                    ) if principal == run.principal && bound == digest => KeyedOutcome::Replayed {
+                        stamp,
+                        issued,
+                        effects,
+                    },
                     _ => KeyedOutcome::Conflict,
                 });
             }
@@ -254,10 +267,12 @@ impl Home {
             }
             tx.expectations.extend(run.expectations.iter().cloned());
             action(&mut tx)?;
+            // The commit's application records the effects it sends.
             let receipt = KeyedReceiptRow {
                 principal: run.principal,
                 bound: digest,
                 issued: run.issued,
+                effects: Vec::new(),
             };
             tx.home.put(key, receipt.cell())?;
             match self.commit_checked(&pass, tx, |_| Ok(())) {
@@ -282,9 +297,9 @@ impl Home {
         Ok(watermark_of(row.as_ref().map(|row| row.cell().as_ref())))
     }
 
-    /// Retires every keyed receipt issued before `before` and raises the
-    /// retention watermark to it; the watermark never falls. Answers how
-    /// many receipts were retired.
+    /// Retires every keyed receipt issued before `before`, the effect ids
+    /// it records with it, and raises the retention watermark to it; the
+    /// watermark never falls. Answers how many receipts were retired.
     pub fn retire_keyed_runs(&self, before: Timestamp) -> Result<usize, Error> {
         let pass = admit::<RetireKeyedRunsOp>(&self.shared.admission)?;
         let mut retired = 0;

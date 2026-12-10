@@ -8,12 +8,15 @@
 use worth_authz::{Ability, BranchOperation, GrantTarget};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
+use worth_query_decl::WorthEntity;
 use worth_relational::{MergeConflict, MergeOptions, Receipt, ReplayAs, Resolutions};
 
 use super::branches::SessionBranches;
+use super::changes::{RowChange, RowChanges};
 use crate::diagnostics::TransactionKind;
 use crate::home::Core;
 use crate::journal;
+use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// What merging a source into the session's branch would do now, as the
@@ -25,6 +28,7 @@ pub struct MergeReview {
     withheld: usize,
     fast_forward: bool,
     up_to_date: bool,
+    landed: Option<Vec<RowChange>>,
 }
 
 impl MergeReview {
@@ -51,6 +55,24 @@ impl MergeReview {
 
     pub fn up_to_date(&self) -> bool {
         self.up_to_date
+    }
+
+    /// Every row the merge would insert, update or remove on the target,
+    /// as the principal may observe it, in entity order; `None` while a
+    /// conflict is unresolved, so the merge would not land.
+    pub fn landed(&self) -> Option<&[RowChange]> {
+        self.landed.as_deref()
+    }
+
+    /// The rows of `E` the merge would land, as [`Self::landed`] shows them.
+    pub fn landed_of<E: WorthEntity>(&self) -> Option<Vec<RowChange>> {
+        let rows = self.landed.as_ref()?;
+        Some(
+            rows.iter()
+                .filter(|change| change.row == E::NAME)
+                .copied()
+                .collect(),
+        )
     }
 }
 
@@ -85,6 +107,7 @@ impl<P> SessionBranches<'_, P> {
         let target = self.session.branch()?;
         self.require(target, Ability::Merge)?;
         self.require(source, Ability::Read)?;
+        self.core().admit(FrontDoorOp::PreviewMerge)?;
         review(
             self.core(),
             self.session.principal(),
@@ -247,14 +270,18 @@ fn noted(
         .map_err(|_| worth_relational::Error::Schema("the commit journal refused"))
 }
 
-/// The disclosed review of merging `source` into `target`.
+/// The disclosed review of merging `source` into `target`: worked out in
+/// memory over one root, landing nothing and forking nothing.
 fn review(
     core: &Core,
     principal: EntityId,
     (target, source): (BranchId, BranchId),
     resolutions: &Resolutions,
 ) -> Result<MergeReview, Error> {
-    let preview = core.rel.preview_merge(target, source, resolutions)?;
+    let landing = core
+        .rel
+        .preview_landing(target, source, resolutions, principal)?;
+    let preview = landing.preview;
     let (into, from) = (
         core.rel.view(target, principal, None)?,
         core.rel.view(source, principal, None)?,
@@ -268,12 +295,20 @@ fn review(
             false => withheld += 1,
         }
     }
+    let landed = landing.landed.map(|diffs| {
+        let mut rows = RowChanges::default();
+        for diff in &diffs {
+            rows.note(core, diff);
+        }
+        rows.into_changes()
+    });
     Ok(MergeReview {
         digest: preview.digest,
         conflicts,
         withheld,
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,
+        landed,
     })
 }
 

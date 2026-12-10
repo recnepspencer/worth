@@ -4,6 +4,7 @@
 //! that admitted it.
 
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use worth_authz::Audience;
 use worth_id::{BranchId, EntityId};
@@ -26,6 +27,18 @@ impl Home {
         branch: BranchId,
         principal: Option<EntityId>,
     ) -> Result<Tx, Error> {
+        self.begin_on(pass, self.root()?, branch, principal)
+    }
+
+    /// [`Home::begin_tx`] on `root`, a snapshot the caller already reads,
+    /// so what it decided and what the transaction reads are one state.
+    pub(crate) fn begin_on<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
+        root: Arc<DbRoot>,
+        branch: BranchId,
+        principal: Option<EntityId>,
+    ) -> Result<Tx, Error> {
         let held = self.hold(pass, Role::Session)?;
         let actor = match principal {
             Some(principal) => Some(Audience::new(principal, branch, self.now()?)),
@@ -33,7 +46,7 @@ impl Home {
         };
         let mut tx = Tx::new(
             self.shared.schema.clone(),
-            self.root()?,
+            root,
             branch,
             actor,
             self.shared.begun.fetch_add(1, Ordering::Relaxed),

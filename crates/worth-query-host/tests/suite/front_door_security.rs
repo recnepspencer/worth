@@ -5,31 +5,36 @@
 //! absent. The driver matches every operation, so a new one does not
 //! compile until it is driven here.
 
+use std::time::Duration;
+
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    reveal_intent, Ability, CommitId, Disclosure, Error, ExecutionBudget, Fence, FrontDoorOp,
-    Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, PrincipalPolicy, ReadAccess, Rights,
-    Session, MAIN,
+    reveal_intent, Ability, BranchId, CommitId, Disclosure, Error, ExecutionBudget, Fence,
+    FrontDoorOp, Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, PrincipalPolicy, ReadAccess,
+    Resolutions, Rights, RunKey, Session, WatchDelivery, WatchPolicy, MAIN,
 };
 
 use super::fixture::{
-    grant, guarded_home, issuer, part, principal, text, Cad, Part, Unit, Vault, EDITOR, SCOPE,
+    grant, guarded_home, issuer, part, principal, text, Cad, Part, PartsByName, Unit, Vault,
+    EDITOR, SCOPE,
 };
 
-/// A home with one part and one vault, written by an editor. A twin world
-/// deletes both again, so a reader who may not see them must not tell the
-/// two worlds apart.
+/// A home with one part and one vault, written by an editor, and a
+/// feature branch that inserted another part since. A twin world deletes
+/// both on `MAIN` again, so a reader who may not see them must not tell
+/// the two worlds apart, even previewing the feature's merge.
 struct World {
     home: Home<Cad>,
     editor: Session<Cad>,
     part: EntityRef<Part>,
     vault: EntityRef<Vault>,
     commit: CommitId,
+    feature: BranchId,
 }
 
 fn world(deleted: bool) -> World {
     let home = guarded_home();
-    let abilities = [EDITOR, &[Ability::Reveal]].concat();
+    let abilities = [EDITOR, &[Ability::Reveal, Ability::Merge]].concat();
     let editor = home
         .session(principal(&home, "editor", &abilities))
         .unwrap();
@@ -44,6 +49,12 @@ fn world(deleted: bool) -> World {
         })
         .unwrap();
     let commit = editor.pin().unwrap().commit();
+    let feature = editor.branches().create("feature").unwrap();
+    editor.branches().switch(feature).unwrap();
+    (editor.batch().unwrap())
+        .run(|w| w.insert(super::fixture::part("nut", 2, 2)))
+        .unwrap();
+    editor.branches().switch(MAIN).unwrap();
     if deleted {
         (editor.batch().unwrap())
             .run(|w| {
@@ -58,6 +69,7 @@ fn world(deleted: bool) -> World {
         part,
         vault,
         commit,
+        feature,
     }
 }
 
@@ -68,13 +80,18 @@ enum Outcome {
     Done,
     Found,
     Missing,
-    Refused { code: &'static str, payload: String },
+    /// How many rows a disclosed answer held.
+    Rows(u64),
+    Refused {
+        code: &'static str,
+        payload: String,
+    },
 }
 
 impl Outcome {
     fn code(&self) -> &'static str {
         match self {
-            Self::Done | Self::Found | Self::Missing => "ok",
+            Self::Done | Self::Found | Self::Missing | Self::Rows(_) => "ok",
             Self::Refused { code, .. } => code,
         }
     }
@@ -107,6 +124,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         part,
         vault,
         commit,
+        feature,
         ..
     } = world;
     let (part, vault) = (*part, *vault);
@@ -124,9 +142,11 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             MAIN,
             |w| w.set(part, Part::X, 9),
         )),
-        FrontDoorOp::KeyedRun => {
-            outcome(session.run_with_key([1; 32], [2; 32], |w| w.set(part, Part::X, 9)))
-        }
+        FrontDoorOp::KeyedRun => outcome(session.run_with_key(
+            RunKey::unbounded([1; 32]),
+            [2; 32],
+            |w| w.set(part, Part::X, 9),
+        )),
         FrontDoorOp::HomeRows => outcome(session.put_record(Unit {
             code: text("mm"),
             per_metre: 1_000,
@@ -155,6 +175,39 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             )
         }
         FrontDoorOp::CommitInfo => found(session.commit_info(*commit)),
+        FrontDoorOp::CommitLog => found(session.commit_log(None, 64).map(|page| {
+            (page.records().iter())
+                .find(|record| record.commit() == *commit)
+                .cloned()
+        })),
+        FrontDoorOp::WatchQuery => {
+            let watched = session.watch_query(PartsByName, WatchPolicy::immediate());
+            match watched.and_then(|mut watch| watch.poll()) {
+                Ok(WatchDelivery::Changed(page)) => Outcome::Rows(page.rows().len() as u64),
+                Ok(WatchDelivery::Pending { .. } | WatchDelivery::Quiet) => Outcome::Missing,
+                Err(refusal) => refused(refusal),
+            }
+        }
+        FrontDoorOp::Aggregate => match session.aggregate(Part::X) {
+            Ok(live) => Outcome::Rows(live.value().count),
+            Err(refusal) => refused(refusal),
+        },
+        FrontDoorOp::PreviewMerge => {
+            let review = session
+                .branches()
+                .preview_merge(*feature, &Resolutions::default());
+            match review {
+                Ok(review) => {
+                    Outcome::Rows(review.landed().map_or(u64::MAX, |rows| rows.len() as u64))
+                }
+                Err(refusal) => refused(refusal),
+            }
+        }
+        FrontDoorOp::Effects => outcome(home.effects().due_effects(8)),
+        FrontDoorOp::Schedules => outcome(home.tick_schedules(MAIN)),
+        FrontDoorOp::RetireKeyedRuns => {
+            outcome(home.storage().retire_keyed_runs(Duration::from_secs(60)))
+        }
     }
 }
 
@@ -200,18 +253,18 @@ fn every_publishing_operation_refuses_a_principal_its_authority_does_not_admit()
 fn every_view_filtered_operation_answers_a_hidden_row_as_an_absent_one() {
     let (present, absent) = (world(false), world(true));
     // A stranger holds nothing; a branch reader may read `MAIN` (its
-    // commits and history) but is denied the scope its rows live in.
+    // commits and history) and preview merging the feature into it, but
+    // is denied the scope its rows live in.
     let readers = |world: &World| {
         let governance = world.home.governance();
         let stranger = governance.register_principal(b"stranger").unwrap();
         let branch_reader = governance.register_principal(b"branch reader").unwrap();
         let on_main = ("branch reader@main", branch_reader);
-        grant(
-            &world.home,
-            on_main,
-            &[Ability::Read],
-            GrantTarget::Branch(MAIN),
-        );
+        let merges = [Ability::Read, Ability::Merge];
+        grant(&world.home, on_main, &merges, GrantTarget::Branch(MAIN));
+        let on_feature = ("branch reader@feature", branch_reader);
+        let feature = GrantTarget::Branch(world.feature);
+        grant(&world.home, on_feature, &[Ability::Read], feature);
         let rows = governance.grant_id(b"branch reader denied rows");
         let read = Rights::of(&[Ability::Read]);
         let denied = Grant::deny(rows, branch_reader, read, GrantTarget::Scope(SCOPE));
@@ -231,5 +284,18 @@ fn every_view_filtered_operation_answers_a_hidden_row_as_an_absent_one() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn the_security_court_previews_the_feature_merge_through_the_real_diff() {
+    for deleted in [false, true] {
+        let world = world(deleted);
+        let answer = drive(FrontDoorOp::PreviewMerge, &world, &world.editor);
+        assert_eq!(
+            answer,
+            Outcome::Rows(1),
+            "deleted: {deleted}: the nut lands"
+        );
     }
 }

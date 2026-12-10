@@ -52,6 +52,13 @@ impl Error {
             Self::GestureOpen(_) => row("HOST_GESTURE_OPEN", FINAL, SAFE, 409, "Adopt or cancel the open gesture first."),
             Self::SpeculativeEffect { .. } => row("HOST_SPECULATIVE_EFFECT", FINAL, SAFE, 409, "Run the effectful action on a durable branch."),
             Self::UndeclaredWrite { .. } => row("HOST_UNDECLARED_WRITE", FINAL, SAFE, 422, "Declare the written row in the action's `writes`."),
+            Self::SnapshotStale { .. } => row("HOST_SNAPSHOT_STALE", FINAL, SAFE, 409, "Pin the branch again: authority changed and the pinned commit left its branch."),
+            Self::ProducerUnregistered { .. } => row("HOST_PRODUCER_UNREGISTERED", FINAL, SAFE, 500, "Register every required producer with HomeBuilder::produce before opening."),
+            Self::IdempotencyUnknown { .. } => row("HOST_IDEMPOTENCY_UNKNOWN", FINAL, SAFE, 409, "Reconcile the request out of band; its receipt retired with the retention watermark."),
+            Self::ProducerRefused { .. } => row("HOST_PRODUCER_REFUSED", FINAL, ORACLE, 422, "Change the batch so every required producer accepts what it reads."),
+            Self::OutsideFootprint { .. } => row("HOST_OUTSIDE_FOOTPRINT", FINAL, SAFE, 422, "Declare every row a memoized reading reads in its Footprint."),
+            Self::UndeclaredEffect => row("HOST_UNDECLARED_EFFECT", FINAL, SAFE, 422, "Send external effects only from an action declaring `effect = external`."),
+            Self::WatchClosed => row("HOST_WATCH_CLOSED", FINAL, SAFE, 410, "Open a new watch with Session::watch_query."),
         }
     }
 }

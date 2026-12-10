@@ -60,9 +60,9 @@ pub use git::{
 };
 pub use home::{
     no_note, CommitNote, CommitOutcome, DriveReport, Fired, ForkPlan, ForkProtection, Home,
-    HomeConfig, KeyedOutcome, KeyedRun, LiveChange, MemoRequest, MemoTag, MergeOptions,
-    MergePreview, OpenReport, Receipt, ReconciliationStatus, ReconciliationWatch, RecordEdit,
-    ReplayAs, Reproducibility, SessionHold, Subscription,
+    HomeConfig, KeyedOutcome, KeyedRun, LiveChange, MergeLanding, MergeOptions, MergePreview,
+    OpenReport, Receipt, ReconciliationStatus, ReconciliationWatch, RecordEdit, ReplayAs,
+    SessionHold, Subscription,
 };
 pub use indexes::Arena;
 pub use lifecycle::{

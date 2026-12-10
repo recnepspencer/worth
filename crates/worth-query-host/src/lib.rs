@@ -28,10 +28,13 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod aggregate;
+mod builder;
 mod compute;
 mod config;
 mod diagnostics;
 mod disclose;
+mod effects;
 mod error;
 mod gesture;
 mod history;
@@ -39,30 +42,40 @@ mod home;
 mod journal;
 mod lifecycle;
 mod live;
+mod memo;
+mod produce;
 mod query;
 mod read;
+mod schedule;
 mod schema;
 mod session;
+mod watch;
 mod write;
 
+pub use aggregate::{Aggregate, LiveAggregate};
+pub use builder::HomeBuilder;
 pub use compute::{JobContext, ManagedComputeJob};
 pub use config::HomeConfig;
 pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
 pub use disclose::DisclosedEntity;
-pub use error::{CursorRefusal, Error};
+pub use effects::HomeEffectLedger;
+pub use error::{CursorRefusal, Error, IdempotencyUnknownReason};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep};
-pub use home::{Governance, Home, HomeStorage, PrincipalId};
+pub use home::{DisclosureFingerprint, Governance, Home, HomeStorage, PrincipalId};
 pub use journal::CommitRecord;
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{ChangeDelivery, ChangeStream};
+pub use memo::{MemoBudget, MemoStats, MemoTag};
+pub use produce::ProducerReads;
 pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
-pub use read::{PinnedSnapshot, ReadAccess};
+pub use read::{Confined, PinnedSnapshot, ReadAccess, Reading};
 pub use session::{
-    reveal_intent, BlobSlot, BlobUpload, ChangeKind, MergeApproval, MergeReview, RowChange,
-    SecretSlot, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
+    reveal_intent, BlobSlot, BlobUpload, ChangeKind, CommitLogPage, MergeApproval, MergeReview,
+    RowChange, SecretSlot, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
 };
-pub use write::{action_intent, Batch, Committed, Write};
+pub use watch::{QueryWatch, WatchDelivery, WatchPolicy};
+pub use write::{action_intent, Batch, Committed, KeyedRunOutcome, RunKey, Write};
 
 pub use worth_authz::{
     Ability, AuthChallengePolicy, AuthenticatedEvent, BranchProtection, DisclosedField,
@@ -76,16 +89,21 @@ pub use worth_exec::{
 pub use worth_id::{BranchId, CommitId, EntityId, HomeId, ScopeKey, Stamp, TableId};
 pub use worth_merge::MergePlanDigest;
 pub use worth_relational::{
-    Birth, ConflictKind, DisclosureFingerprint, DurabilityPolicy, EntityName, Fence,
-    ForkGrantCeiling, HolderCensus, KeyedOutcome, MemoTag, MergeConflict, MergePosture, NameInput,
-    NameSelection, NamingBatch, OfEntity, OpenReport, PrincipalPolicy, Receipt, Resolutions,
-    ResolvedName, Side, SplitPosture, WalkDirection, MAIN,
+    Birth, ConflictKind, DurabilityPolicy, EntityName, Fence, ForkGrantCeiling, HolderCensus,
+    MergeConflict, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, OpenReport,
+    PrincipalPolicy, Receipt, Resolutions, ResolvedName, Side, SplitPosture, Unproduced,
+    WalkDirection, MAIN,
 };
+pub use worth_relational::{
+    DriverOutcome, EffectClaim, EffectIntent, EffectPayload, EffectPin, EffectRecord, EffectState,
+    Fired, IdempotencyKey, Inbound, Occurrence, ReconcileOutcome,
+};
+pub use worth_signal::{MissedTicks, Temporal, Tick, TickSpan};
 pub use worth_store::{
     BlobReader, CacheStats, FsMedia, LeaseId, Media, MediaCounterSnapshot, RamDisk, RamMedia,
     ReclaimLimits, ReclaimReport, ScrubReport, SharedCachePool, StorageBudgetEnvelope,
 };
 pub use worth_value::{
-    BlobRef, Clock, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,
+    BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,
     RevealedSecret, SystemClock, Timestamp, Value,
 };

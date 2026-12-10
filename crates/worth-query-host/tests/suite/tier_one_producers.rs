@@ -1,0 +1,374 @@
+//! Tier-one producers settle inside the commit that changes what they
+//! read: a required output is current in the very commit of its edit, a
+//! refusal refuses the whole commit, coupled outputs move together or not
+//! at all, a home missing a required implementation never opens, and a
+//! produced output is disclosed like the fields it reads.
+
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField,
+    WorthProducer, WorthSchema,
+};
+use worth_query_host::{
+    Ability, EntityId, Error, Grant, GrantTarget, Home, HomeBuilder, ProducerReads, RamDisk,
+    RamMedia, ReadAccess, Rights, Session, Unproduced, MAIN,
+};
+
+use super::fixture::{config, EDITOR, SCOPE, VIEWER};
+
+#[derive(WorthSchema)]
+#[worth(entity = "sheet.panel")]
+pub struct Panel {
+    pub width: i64,
+    pub height: i64,
+    #[worth(sensitive)]
+    pub cost: i64,
+}
+
+/// A panel's area, settled with its perimeter.
+#[derive(WorthProducer)]
+#[worth(producer = "sheet.area", evaluation = fresh, output = i64, reads(Panel), required,
+        coupled(Perimeter))]
+pub struct Area;
+
+/// A panel's perimeter; a negative one refuses its commit.
+#[derive(WorthProducer)]
+#[worth(producer = "sheet.perimeter", evaluation = fresh, output = i64, reads(Panel), required,
+        coupled(Area))]
+pub struct Perimeter;
+
+/// A panel's cost per unit of area; an empty panel refuses its commit.
+#[derive(WorthProducer)]
+#[worth(producer = "sheet.unit_price", evaluation = fresh, output = i64, reads(Panel), required)]
+pub struct UnitPrice;
+
+worth_program! {
+    pub struct Sheet;
+    name: "sheet.core",
+    version: 1,
+    entities: [Panel],
+    producers: [Area, Perimeter, UnitPrice],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// A rate card, which may sit in a scope a panel's viewer cannot read.
+#[derive(WorthSchema)]
+#[worth(entity = "sheet.rate_card")]
+pub struct RateCard {
+    pub rate: i64,
+}
+
+/// A panel's price from a rate card: it reads another entity's rows, whose
+/// scope its output, disclosed with the panel, would not carry.
+#[derive(WorthProducer)]
+#[worth(producer = "sheet.list_price", evaluation = fresh, output = i64,
+        reads(Panel, RateCard), required)]
+pub struct ListPrice;
+
+worth_program! {
+    pub struct Priced;
+    name: "sheet.priced",
+    version: 1,
+    entities: [Panel, RateCard],
+    producers: [ListPrice],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// A locker whose code is secret.
+#[derive(WorthSchema)]
+#[worth(entity = "sheet.locker")]
+pub struct Locker {
+    pub size: i64,
+    pub code: Option<SecretField<BoundedString<16>>>,
+}
+
+/// Whether a locker is locked: it reads the secret code.
+#[derive(WorthProducer)]
+#[worth(producer = "sheet.locked", evaluation = fresh, output = i64, reads(Locker), required)]
+pub struct Locked;
+
+worth_program! {
+    pub struct Lockers;
+    name: "sheet.lockers",
+    version: 1,
+    entities: [Locker],
+    producers: [Locked],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn panel(reads: &mut ProducerReads<'_, '_, '_>, id: EntityRef<Panel>) -> Result<Panel, Unproduced> {
+    reads
+        .get(id)?
+        .ok_or_else(|| Unproduced::refused("the panel is gone"))
+}
+
+fn builder() -> HomeBuilder<Sheet> {
+    Home::<Sheet>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce::<Area, Panel>(|reads, id| {
+            let panel = panel(reads, id)?;
+            Ok(panel.width * panel.height)
+        })
+        .produce::<Perimeter, Panel>(|reads, id| {
+            let panel = panel(reads, id)?;
+            match 2 * (panel.width + panel.height) {
+                perimeter if perimeter < 0 => Err(Unproduced::refused("a negative perimeter")),
+                perimeter => Ok(perimeter),
+            }
+        })
+}
+
+fn complete() -> HomeBuilder<Sheet> {
+    builder().produce::<UnitPrice, Panel>(|reads, id| {
+        let panel = panel(reads, id)?;
+        match panel.width * panel.height {
+            0 => Err(Unproduced::refused("an empty panel has no unit price")),
+            area => Ok(panel.cost / area),
+        }
+    })
+}
+
+fn principal(home: &Home<Sheet>, name: &str, abilities: &[Ability]) -> Session<Sheet> {
+    let governance = home.governance();
+    let who: EntityId = governance.register_principal(name.as_bytes()).unwrap();
+    for (label, target) in [
+        (name.to_owned(), GrantTarget::Scope(SCOPE)),
+        (format!("{name}@main"), GrantTarget::Branch(MAIN)),
+    ] {
+        let id = governance.grant_id(label.as_bytes());
+        let grant = Grant::allow(id, who, Rights::of(abilities), target);
+        governance.grant(&grant).unwrap();
+    }
+    home.session(who).unwrap()
+}
+
+fn sheet() -> (Home<Sheet>, Session<Sheet>) {
+    let (home, _) = complete().open().unwrap();
+    let editor = principal(&home, "editor", EDITOR);
+    (home, editor)
+}
+
+fn insert(session: &Session<Sheet>, (width, height): (i64, i64)) -> EntityRef<Panel> {
+    let row = || Panel {
+        width,
+        height,
+        cost: 1200,
+    };
+    session.batch().unwrap().run(|w| w.insert(row())).unwrap().0
+}
+
+#[test]
+fn a_required_output_is_current_in_the_very_commit_of_its_edit() {
+    let (_home, editor) = sheet();
+    let id = insert(&editor, (3, 4));
+    let pinned = editor.pin().unwrap();
+    assert_eq!(pinned.produced::<Area, Panel>(id).unwrap(), Some(12));
+    assert_eq!(pinned.produced::<UnitPrice, Panel>(id).unwrap(), Some(100));
+    editor
+        .batch()
+        .unwrap()
+        .run(|w| w.set(id, Panel::WIDTH, 6))
+        .unwrap();
+    assert_eq!(editor.produced::<Area, Panel>(id).unwrap(), Some(24));
+    assert_eq!(editor.produced::<UnitPrice, Panel>(id).unwrap(), Some(50));
+    assert_eq!(
+        pinned.produced::<Area, Panel>(id).unwrap(),
+        Some(12),
+        "the snapshot keeps its commit's output"
+    );
+}
+
+#[test]
+fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_state() {
+    let (_home, editor) = sheet();
+    let id = insert(&editor, (3, 4));
+    let before = editor.pin().unwrap().commit();
+    let refused = (editor.batch().unwrap())
+        .run(|w| {
+            w.set(id, Panel::WIDTH, 0)?;
+            w.insert(Panel {
+                width: 1,
+                height: 1,
+                cost: 1,
+            })
+        })
+        .err()
+        .unwrap();
+    assert!(
+        matches!(&refused, Error::ProducerRefused { reason } if reason.contains("no unit price")),
+        "{refused}"
+    );
+    assert_eq!(refused.spec().code, "HOST_PRODUCER_REFUSED");
+    assert_eq!(
+        editor.pin().unwrap().commit(),
+        before,
+        "nothing of the refused commit published"
+    );
+    assert_eq!(editor.get(id).unwrap().width, 3);
+    assert_eq!(editor.produced::<Area, Panel>(id).unwrap(), Some(12));
+}
+
+#[test]
+fn coupled_outputs_settle_together_or_not_at_all() {
+    let (_home, editor) = sheet();
+    let id = insert(&editor, (3, 4));
+    editor
+        .batch()
+        .unwrap()
+        .run(|w| {
+            w.set(id, Panel::WIDTH, 5)?;
+            w.set(id, Panel::HEIGHT, 10)
+        })
+        .unwrap();
+    let pinned = editor.pin().unwrap();
+    assert_eq!(pinned.produced::<Area, Panel>(id).unwrap(), Some(50));
+    assert_eq!(pinned.produced::<Perimeter, Panel>(id).unwrap(), Some(30));
+    // The perimeter refuses; the area its partner would have settled to
+    // (-5 * 2) never publishes either.
+    let refused = (editor.batch().unwrap())
+        .run(|w| {
+            w.set(id, Panel::WIDTH, -5)?;
+            w.set(id, Panel::HEIGHT, 2)
+        })
+        .err()
+        .unwrap();
+    assert!(
+        matches!(&refused, Error::ProducerRefused { reason } if reason.contains("negative perimeter")),
+        "{refused}"
+    );
+    let after = editor.pin().unwrap();
+    assert_eq!(after.commit(), pinned.commit());
+    assert_eq!(after.produced::<Area, Panel>(id).unwrap(), Some(50));
+    assert_eq!(after.produced::<Perimeter, Panel>(id).unwrap(), Some(30));
+}
+
+#[test]
+fn a_home_missing_a_required_producer_never_opens() {
+    let refused = builder().open().err().unwrap();
+    assert!(
+        matches!(
+            refused,
+            Error::ProducerUnregistered {
+                producer: "sheet.unit_price"
+            }
+        ),
+        "{refused}"
+    );
+    assert_eq!(refused.spec().code, "HOST_PRODUCER_UNREGISTERED");
+    let refused = Home::<Sheet>::open(RamMedia::new(&RamDisk::new()), config())
+        .err()
+        .unwrap();
+    assert!(
+        matches!(refused, Error::ProducerUnregistered { .. }),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
+    let (home, editor) = sheet();
+    let id = insert(&editor, (3, 4));
+    // The outputs read the sensitive cost, so each is sensitive itself.
+    let viewer = principal(&home, "viewer", VIEWER);
+    assert_eq!(
+        viewer.get(id).err().map(|e| e.spec().code),
+        Some("HOST_WITHHELD")
+    );
+    let withheld = viewer.produced::<UnitPrice, Panel>(id).err().unwrap();
+    assert!(
+        matches!(
+            withheld,
+            Error::Withheld {
+                field: "sheet.unit_price"
+            }
+        ),
+        "{withheld}"
+    );
+    assert!(matches!(
+        viewer.produced::<Area, Panel>(id),
+        Err(Error::Withheld { .. })
+    ));
+    // A stranger sees neither the row nor its output: hidden is absent.
+    let stranger = principal(&home, "stranger", &[]);
+    let hidden = stranger.produced::<Area, Panel>(id).err().unwrap();
+    let absent = insert(&editor, (1, 1));
+    editor.batch().unwrap().run(|w| w.delete(absent)).unwrap();
+    let missing = editor.produced::<Area, Panel>(absent).err().unwrap();
+    assert!(matches!(hidden, Error::NotFound(_)) && matches!(missing, Error::NotFound(_)));
+    assert_eq!(
+        (hidden.spec(), hidden.to_string().len()),
+        (missing.spec(), missing.to_string().len())
+    );
+}
+
+#[test]
+fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
+    // Reading another entity is refused when the home opens: its output
+    // would be disclosed with the panel, under the panel's scope alone.
+    let media = RamMedia::new(&RamDisk::new());
+    let refused = (Home::<Priced>::builder(media, config()))
+        .produce::<ListPrice, Panel>(|reads, id| Ok(panel(reads, id)?.width))
+        .open()
+        .err()
+        .unwrap();
+    assert!(
+        matches!(
+            &refused,
+            Error::Unsupported {
+                item: "sheet.list_price",
+                ..
+            }
+        ),
+        "{refused}"
+    );
+    // Reading another row of its own entity, which may live in another
+    // scope, refuses the commit that would settle it.
+    let neighbour = builder().produce::<UnitPrice, Panel>(|reads, id| {
+        let subject = id.id();
+        let other = EntityId::new(subject.table(), subject.slot() ^ 1, 0);
+        let other =
+            EntityRef::<Panel>::new(other).map_err(|e| Unproduced::refused(e.to_string()))?;
+        Ok(reads.get(other)?.map_or(0, |panel| panel.cost))
+    });
+    let (home, _) = neighbour.open().unwrap();
+    let editor = principal(&home, "editor", EDITOR);
+    let refused = (editor.batch().unwrap())
+        .run(|w| {
+            w.insert(Panel {
+                width: 1,
+                height: 1,
+                cost: 1,
+            })
+        })
+        .err()
+        .unwrap();
+    assert!(
+        matches!(&refused, Error::ProducerRefused { reason } if reason.contains("other than its subject")),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_producer_reading_a_secret_field_never_registers() {
+    // Its output would be disclosed as merely sensitive, unsealing what
+    // the secret field keeps sealed.
+    let media = RamMedia::new(&RamDisk::new());
+    let refused = (Home::<Lockers>::builder(media, config()))
+        .produce::<Locked, Locker>(|reads, id| {
+            let locker = reads.get(id)?;
+            Ok(i64::from(
+                locker.is_some_and(|locker| locker.code.is_some()),
+            ))
+        })
+        .open()
+        .err()
+        .unwrap();
+    assert!(
+        matches!(
+            &refused,
+            Error::Unsupported {
+                item: "sheet.locked",
+                ..
+            }
+        ),
+        "{refused}"
+    );
+}

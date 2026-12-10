@@ -1,0 +1,106 @@
+//! Opening a home with the implementations its program's declarations
+//! need: every tier-one producer the program requires, and what each
+//! declared action does when a schedule fires it. A home missing a
+//! required producer refuses to open.
+
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use worth_query_decl::{
+    Declares, EntityRef, WorthAction, WorthEntity, WorthProducer, WorthProgram,
+};
+use worth_relational::{Occurrence, OpenReport, Unproduced};
+use worth_store::Media;
+
+use crate::config::HomeConfig;
+use crate::home::Home;
+use crate::produce::{ProducerReads, ProducerRegistry};
+use crate::schedule::ScheduleRegistry;
+use crate::write::Write;
+use crate::Error;
+
+impl<P: WorthProgram> Home<P> {
+    /// Opens the home on `media`, recovering it if it was open before. The
+    /// program is assembled and checked, and every read and write is
+    /// authorized by its declared authorization with every
+    /// conflict-of-interest rule its relations declare
+    /// ([`ProgramDecl::governed`](worth_query_decl::ProgramDecl::governed));
+    /// there is no ungoverned door. A program declaring required producers
+    /// opens through [`Home::builder`], which is given their
+    /// implementations.
+    pub fn open(
+        media: impl Media + 'static,
+        config: HomeConfig,
+    ) -> Result<(Self, OpenReport), Error> {
+        Self::builder(media, config).open()
+    }
+
+    /// A home on `media`, opened once it is given the implementations its
+    /// program declares.
+    pub fn builder(media: impl Media + 'static, config: HomeConfig) -> HomeBuilder<P> {
+        HomeBuilder {
+            media: Arc::new(media),
+            config,
+            producers: ProducerRegistry::default(),
+            schedules: ScheduleRegistry::default(),
+            program: PhantomData,
+        }
+    }
+}
+
+/// A home of program `P` not opened yet, gathering the implementations
+/// its program declares.
+pub struct HomeBuilder<P> {
+    media: Arc<dyn Media>,
+    config: HomeConfig,
+    producers: ProducerRegistry,
+    schedules: ScheduleRegistry,
+    program: PhantomData<fn() -> P>,
+}
+
+impl<P: WorthProgram> HomeBuilder<P> {
+    /// Registers `produce` as required producer `W`, settled over every
+    /// row of `E` inside each commit that changes what it reads. Its
+    /// refusal refuses that commit.
+    #[must_use]
+    pub fn produce<W, E>(
+        mut self,
+        produce: impl Fn(&mut ProducerReads<'_, '_, '_>, EntityRef<E>) -> Result<W::Output, Unproduced>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self
+    where
+        W: WorthProducer,
+        E: WorthEntity,
+        P: Declares<W> + Declares<E>,
+    {
+        self.producers.register::<W, E>(produce);
+        self
+    }
+
+    /// Registers `handler` as what declared action `A` does each time a
+    /// schedule defined with [`Write::schedule`] fires it: one commit, as
+    /// the principal that defined the schedule, writing only the rows `A`
+    /// declares.
+    #[must_use]
+    pub fn on_schedule<A>(
+        mut self,
+        handler: impl Fn(&mut Write<'_, P>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
+    ) -> Self
+    where
+        A: WorthAction,
+        P: Declares<A> + 'static,
+    {
+        self.schedules.register::<P, A>(handler);
+        self
+    }
+
+    /// Opens the home, recovering it if it was open before; refuses while
+    /// a producer the program requires is not registered.
+    pub fn open(self) -> Result<(Home<P>, OpenReport), Error> {
+        let (home, report) = Home::open_with(self.media, self.config, &self.producers)?;
+        self.schedules.install(&home.core)?;
+        Ok((home, report))
+    }
+}

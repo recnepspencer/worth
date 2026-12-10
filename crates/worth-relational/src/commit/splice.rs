@@ -17,7 +17,7 @@ use crate::derived::BranchDerived;
 use crate::effects::{effect_key, EffectIntent, EffectRecord, EffectState};
 use crate::git::{BranchRef, CommitKind, CommitNode, Snapshot};
 use crate::pages::Spilled;
-use crate::rows::{LoggedWrite, RowChange, AUTHORED};
+use crate::rows::{KeyedReceiptRow, LoggedWrite, RowChange, AUTHORED};
 use crate::schema::InvariantSetDigest;
 use crate::Error;
 
@@ -218,10 +218,13 @@ fn apply_home(
     origin: (BranchId, u64),
     at: LogPosition,
 ) -> Result<Vec<u64>, Error> {
-    let mut changes = changes_of(&root.home_rows, writes)?;
     let ids: Vec<u64> = (0..usize_to_u64(effects.len()))
         .map(|ordinal| (at.lsn << 16) | ordinal)
         .collect();
+    // A keyed run's receipt records the ledger ids its commit's effects
+    // take here, in the same delta, so a replay names exactly them.
+    let writes = KeyedReceiptRow::recording(writes, &ids)?;
+    let mut changes = changes_of(&root.home_rows, &writes)?;
     for (id, intent) in ids.iter().zip(effects) {
         let record = EffectRecord {
             id: *id,

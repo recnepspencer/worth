@@ -1,0 +1,172 @@
+//! Tier-one producers: required outputs the spine settles inside the
+//! commit that changes what they read, before it publishes, as one row
+//! aspect of each row of the entity they are registered over. A required
+//! producer's refusal refuses the whole commit; coupled producers settle
+//! in the same commit, over the same rows, or not at all. The program
+//! declares them; the home is given their implementations, and refuses to
+//! open while one the program requires has none. A producer reads only
+//! its subject row, so its output, disclosed with that row, never carries
+//! what another row's scope withholds.
+
+mod reads;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use worth_authz::FieldPolicy;
+use worth_id::{EntityId, TableId};
+use worth_query_decl::{
+    encode_atomic, EntityRef, Evaluation, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
+};
+use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Unproduced};
+use worth_value::Value;
+
+pub use reads::ProducerReads;
+
+use crate::schema::{aspect_id, stricter, EntityLayout, ProducedOutput};
+use crate::Error;
+
+/// One producer's implementation, its output type and subject erased.
+type Run = Arc<
+    dyn Fn(&mut ProducerReads<'_, '_, '_>, EntityId) -> Result<Value, Unproduced> + Send + Sync,
+>;
+
+struct Registration {
+    decl: ProducerDecl,
+    subject: (&'static str, TableId),
+    run: Run,
+}
+
+/// The producer implementations a home is opened with, by name.
+#[derive(Default)]
+pub(crate) struct ProducerRegistry {
+    registered: BTreeMap<&'static str, Registration>,
+}
+
+impl ProducerRegistry {
+    /// Registers `produce` as producer `W` over the rows of `E`; a later
+    /// registration of the same producer replaces it.
+    pub(crate) fn register<W: WorthProducer, E: WorthEntity>(
+        &mut self,
+        produce: impl Fn(&mut ProducerReads<'_, '_, '_>, EntityRef<E>) -> Result<W::Output, Unproduced>
+            + Send
+            + Sync
+            + 'static,
+    ) {
+        let run: Run = Arc::new(move |reads, entity| {
+            let id = EntityRef::<E>::new(entity).map_err(refusal)?;
+            encode_atomic(&produce(reads, id)?).map_err(refusal)
+        });
+        let subject = (E::NAME, E::ENTITY.table());
+        let registration = Registration {
+            decl: W::PRODUCER,
+            subject,
+            run,
+        };
+        self.registered.insert(W::NAME, registration);
+    }
+
+    /// The output aspects and derived declarations of every registered
+    /// producer, once every producer `program` requires is registered.
+    pub(crate) fn outputs(
+        &self,
+        program: &ProgramDecl,
+        layouts: &BTreeMap<TableId, EntityLayout>,
+    ) -> Result<Vec<ProducedOutput>, Error> {
+        for decl in program.parts().producers.iter().filter(|d| d.is_required()) {
+            if !self.registered.contains_key(decl.name()) {
+                return Err(Error::ProducerUnregistered {
+                    producer: decl.name(),
+                });
+            }
+        }
+        (self.registered.values())
+            .map(|registration| self.output(program, layouts, registration))
+            .collect()
+    }
+
+    fn output(
+        &self,
+        program: &ProgramDecl,
+        layouts: &BTreeMap<TableId, EntityLayout>,
+        registration: &Registration,
+    ) -> Result<ProducedOutput, Error> {
+        let Registration { decl, subject, run } = registration;
+        let name = decl.name();
+        self.admit(decl, *subject)?;
+        let read: BTreeMap<TableId, EntityLayout> = (decl.read_set().iter())
+            .filter_map(|row| program.entity(row))
+            .filter_map(|entity| layouts.get(&entity.table()))
+            .map(|layout| (layout.table, layout.clone()))
+            .collect();
+        if !read.contains_key(&subject.1) {
+            return Err(Error::unsupported(
+                name,
+                "a required producer settles over the rows of a branch entity it reads",
+            ));
+        }
+        // The output discloses as strictly as the strictest field it may
+        // read; a secret one never feeds a produced output.
+        let policy = (read.values().flat_map(|layout| layout.fields.iter()))
+            .fold(FieldPolicy::Open, |policy, field| {
+                stricter(policy, field.shape().policy())
+            });
+        if policy == FieldPolicy::Secret {
+            return Err(Error::unsupported(
+                name,
+                "a secret field never feeds a produced output",
+            ));
+        }
+        let aspect = aspect_id(name, "produced", 0);
+        let (read, run) = (Arc::new(read), run.clone());
+        let derived = DerivedDecl::tracked(aspect, move |reads, entity| {
+            let mut reads = ProducerReads::new(reads, &read, (name, entity));
+            Ok(DerivedOutput::Inline(vec![run(&mut reads, entity)?]))
+        });
+        Ok(ProducedOutput {
+            producer: name,
+            table: subject.1,
+            aspect: AspectDecl::fields(aspect, subject.1, &[policy]),
+            derived,
+        })
+    }
+
+    /// Refuses a registration the commit cannot settle: a producer that is
+    /// not required, not fresh, reads another entity, or is coupled to one
+    /// over other rows.
+    fn admit(&self, decl: &ProducerDecl, subject: (&'static str, TableId)) -> Result<(), Error> {
+        let name = decl.name();
+        if !decl.is_required() {
+            return Err(Error::unsupported(name, "only a required producer settles in the commit; memoize a fresh one with PinnedSnapshot::memoized"));
+        }
+        if decl.evaluation() != Evaluation::Fresh {
+            return Err(Error::unsupported(name, "a required producer is a pure function of what it reads; a history-dependent one is not lowered yet"));
+        }
+        if !decl.read_set().contains(&subject.0) {
+            return Err(Error::unsupported(
+                name,
+                "a required producer settles over the rows of an entity it reads",
+            ));
+        }
+        if decl.read_set().iter().any(|read| *read != subject.0) {
+            return Err(Error::unsupported(
+                name,
+                "a required producer's output is disclosed with its subject row, so it reads only that row's entity",
+            ));
+        }
+        for partner in decl.coupled_with() {
+            let over = self.registered.get(partner).map(|other| other.subject.1);
+            if over.is_some_and(|table| table != subject.1) {
+                return Err(Error::unsupported(
+                    name,
+                    "coupled producers settle together, over the rows of one entity",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn refusal(error: impl std::fmt::Display) -> Unproduced {
+    Unproduced::refused(error.to_string())
+}

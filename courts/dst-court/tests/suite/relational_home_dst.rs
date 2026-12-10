@@ -4,13 +4,13 @@
 //! branches; derived outputs chase pointers `cell -> formula -> stage`;
 //! commits race and rebase; branches undo, redo, fast-forward, merge
 //! (criss-cross included), revert, cherry-pick and adopt gestures; grants,
-//! revocations, sharing and protections move the security plane; memoized
+//! revocations, sharing and protections move the security plane; disclosed
 //! reads, keyed runs, outbound effects and schedules run beside them; and
 //! the media crashes at seeded operations under a tight cache envelope.
 //!
 //! After every step the touched branch is checked as each audience sees
 //! it: every live derived value equals a cold recomputation, every indexed
-//! query equals a full disclosed scan of the model, memoized results are
+//! query equals a full disclosed scan of the model, disclosed reads are
 //! never stale or over-privileged, no branch movement rewinds a grant,
 //! receipt, fired schedule or effect, and every cold open reproduces the
 //! committed model exactly (or, for the step a crash cut short, exactly
@@ -351,7 +351,7 @@ fn act(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<BranchId, Crash>
         9 => branches::delete(sim, step, trace),
         10 => branches::share(sim, step, trace),
         11 => plane::grant(sim, step, trace),
-        12 => plane::memo(sim, step, trace),
+        12 => plane::disclosed(sim, step, trace),
         13 => plane::keyed(sim, step, trace),
         14 => effects::drive(sim, step, trace),
         15 => effects::complete(sim, step, trace),

@@ -4,6 +4,7 @@
 
 mod action;
 mod batch;
+mod effect;
 mod keyed;
 mod preconditions;
 mod record;
@@ -21,8 +22,11 @@ use worth_query_decl::{
 use worth_relational::{ReadView, Tx};
 
 pub use action::action_intent;
+pub(crate) use action::{confine, ActionRun};
 pub use batch::{Batch, Committed};
-pub(crate) use keyed::run_with_key as run_keyed;
+pub(crate) use effect::action_id;
+pub(crate) use keyed::{run_with_key as run_keyed, KeyedCall};
+pub use keyed::{KeyedRunOutcome, RunKey};
 
 use crate::home::Core;
 use crate::schema::EntityLayout;
@@ -36,6 +40,10 @@ pub(crate) struct WriteLog {
     /// The home entity each home write of the attempt wrote, in order.
     homes: Vec<&'static str>,
     summary: Option<String>,
+    /// Whether the attempt runs an action declaring an external effect.
+    effects_admitted: bool,
+    /// How many effects the attempt sent.
+    effects: u64,
 }
 
 /// Runs `write` in `tx` as `actor` on `branch` at `parent` (the head `tx`

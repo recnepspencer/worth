@@ -174,6 +174,18 @@ pub(crate) fn put_in<R: HostRecord>(tx: &mut Tx, record: &R) -> Result<(), Error
     Ok(())
 }
 
+/// The record of `R` under `key` as of `rel`'s latest commit, for what a
+/// home reads while it opens, before its [`HomeRecords`] exist.
+pub(crate) fn read_stored<R: HostRecord>(
+    rel: &worth_relational::Home,
+    key: &[u8],
+) -> Result<Option<R>, Error> {
+    decoded(
+        rel.begin(MAIN, None)?.record(record_id(R::SPACE, key))?,
+        key,
+    )
+}
+
 /// The home tier's records: never rewound with a branch, never evicted.
 pub(crate) struct HomeRecords<'c> {
     core: &'c Core,

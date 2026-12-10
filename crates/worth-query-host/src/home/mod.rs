@@ -3,6 +3,7 @@
 //! subsystem reaches the spine through.
 
 mod governance;
+mod posture;
 mod records;
 mod standing;
 mod storage;
@@ -19,6 +20,8 @@ use worth_store::{Media, MediaCounterSnapshot};
 use worth_value::Timestamp;
 
 pub use governance::{Governance, PrincipalId};
+pub use posture::DisclosureFingerprint;
+pub(crate) use posture::{AuthorityChange, PostureLedger};
 pub(crate) use records::{corrupt, put_in, HostRecord, RecordTxn};
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
@@ -26,6 +29,8 @@ pub use storage::HomeStorage;
 use crate::config::HomeConfig;
 use crate::diagnostics::{Diagnostics, TransactionLog};
 use crate::lifecycle::FrontDoorOp;
+use crate::memo::{FootprintClock, MemoStats, MemoStore};
+use crate::produce::ProducerRegistry;
 use crate::schema::Lowered;
 use crate::Error;
 
@@ -40,6 +45,19 @@ pub(crate) struct Core {
     pub(crate) transactions: Arc<Mutex<TransactionLog>>,
     /// Where live sessions stand.
     pub(crate) occupied: Occupancy,
+    /// The authority lanes every disclosure posture is read from.
+    pub(crate) posture: PostureLedger,
+    /// Whether the policy inherits or withholds through relation edges,
+    /// so branch data decides disclosure too.
+    pub(crate) relation_bound: bool,
+    /// The tier-two memo's resident outputs, within the configured budget.
+    pub(crate) memo: Mutex<MemoStore>,
+    /// The footprint versions tier-two memo keys are built from.
+    pub(crate) footprints: Mutex<FootprintClock>,
+    /// Serializes schedule ticks, so `fault` belongs to the tick running.
+    pub(crate) ticking: Mutex<()>,
+    /// The front-door refusal a schedule handler raised in this tick.
+    pub(crate) fault: Mutex<Option<Error>>,
 }
 
 impl Core {
@@ -124,6 +142,69 @@ impl Core {
     pub(crate) fn now(&self) -> Result<Timestamp, Error> {
         Ok(self.rel.clock()?)
     }
+
+    /// The spine's form of `error`, raised by schedule action `id`'s
+    /// handler. A row the definer may no longer see and an authorization
+    /// refusal are the spine's own refusals of the definer's rights, which
+    /// refuse that occurrence terminally while the branch's other
+    /// schedules fire; any other front-door refusal is kept for the tick
+    /// to answer.
+    pub(crate) fn schedule_fault(&self, id: u64, error: Error) -> worth_relational::Error {
+        if let Error::Relational(error) = error {
+            return *error;
+        }
+        if let Error::NotFound(entity) = error {
+            return worth_relational::Error::UnknownEntity(entity);
+        }
+        if let Error::Authz(refusal) = error {
+            return worth_relational::Error::Authz(*refusal);
+        }
+        if let Ok(mut fault) = self.fault.lock() {
+            *fault = Some(error);
+        }
+        worth_relational::Error::UnknownAction(id)
+    }
+
+    /// `principal`'s disclosure posture on `branch` now.
+    pub(crate) fn posture(
+        &self,
+        principal: EntityId,
+        branch: BranchId,
+    ) -> Result<DisclosureFingerprint, Error> {
+        Ok(self.posture.posture(principal, branch, self.now()?))
+    }
+
+    /// `posture` as a cache that reads at `commit` must key what it
+    /// reuses: under a policy that inherits or withholds through relation
+    /// edges, which data commits move, bound to the commit itself, so
+    /// nothing is reused across a commit that might have moved an edge.
+    pub(crate) fn bound_to(
+        &self,
+        posture: DisclosureFingerprint,
+        commit: worth_id::CommitId,
+    ) -> DisclosureFingerprint {
+        match self.relation_bound {
+            true => posture.at_commit(commit),
+            false => posture,
+        }
+    }
+
+    /// `principal`'s posture on `branch` now, as a reader fenced by the
+    /// head's rights must compare it: under a policy that reads relation
+    /// edges, bound to the branch's current head, whose edges decide what
+    /// any of its commits discloses. The posture is read before the head,
+    /// so a head that moves between the two moves the next comparison.
+    pub(crate) fn live_posture(
+        &self,
+        principal: EntityId,
+        branch: BranchId,
+    ) -> Result<DisclosureFingerprint, Error> {
+        let posture = self.posture(principal, branch)?;
+        Ok(match self.relation_bound {
+            true => posture.at_commit(self.rel.branch(branch)?.head()),
+            false => posture,
+        })
+    }
 }
 
 /// One open home of program `P`. Cheap to clone; every clone shares the
@@ -149,17 +230,15 @@ impl<P> Home<P> {
 }
 
 impl<P: WorthProgram> Home<P> {
-    /// Opens the home on `media`, recovering it if it was open before. The
-    /// program is assembled and checked, and every read and write is
-    /// authorized by its declared authorization with every
-    /// conflict-of-interest rule its relations declare
-    /// ([`ProgramDecl::governed`]); there is no ungoverned door.
-    pub fn open(
-        media: impl Media + 'static,
+    /// Opens the home on `media` with the implementations `producers`
+    /// gives its declared producers.
+    pub(crate) fn open_with(
+        media: Arc<dyn Media>,
         config: HomeConfig,
+        producers: &ProducerRegistry,
     ) -> Result<(Self, OpenReport), Error> {
         let program = P::declaration()?;
-        Core::open(Arc::new(media), program, P::authorization(), config)
+        Core::open(media, program, P::authorization(), config, producers)
             .map(|(core, report)| (Self::from_core(core), report))
     }
 }
@@ -170,16 +249,31 @@ impl Core {
         program: ProgramDecl,
         authorization: worth_query_decl::BranchAuthorization,
         config: HomeConfig,
+        producers: &ProducerRegistry,
     ) -> Result<(Arc<Self>, OpenReport), Error> {
         let governed = program.governed(&authorization);
-        let lowered = Lowered::lower(&program, governed.policy().clone(), config.transitions)?;
+        let outputs = |layouts: &_| producers.outputs(&program, layouts);
+        let lowered = Lowered::lower(
+            &program,
+            governed.policy().clone(),
+            (config.transitions, &outputs),
+        )?;
         check_queries(&program, &lowered)?;
         let (rel, report) = worth_relational::Home::open_shared(
             media,
             lowered.schema.clone(),
             config.relational(),
         )?;
+        let posture = PostureLedger::load(config.home, &rel)?;
+        let policy = governed.policy();
+        let relation_bound = !policy.inheriting().is_empty() || !policy.conflict_rules().is_empty();
         let core = Self {
+            relation_bound,
+            memo: Mutex::new(MemoStore::new(config.memo_budget)),
+            footprints: Mutex::new(FootprintClock::default()),
+            ticking: Mutex::new(()),
+            fault: Mutex::new(None),
+            posture,
             rel,
             program,
             lowered,
@@ -250,6 +344,12 @@ impl<P> Home<P> {
     /// branch protection. None of it rewinds with a branch.
     pub fn governance(&self) -> Governance<'_> {
         Governance::new(&self.core)
+    }
+
+    /// What the tier-two memo holds and has reused since the home opened.
+    pub fn memo_stats(&self) -> Result<MemoStats, Error> {
+        let restarts = self.core.footprints.lock()?.restarts();
+        Ok(self.core.memo.lock()?.stats(restarts))
     }
 
     /// The live holders of this home, by role.

@@ -40,10 +40,6 @@ pub enum HomeOperation {
     MemoPut,
     /// `Home::edit_records`.
     WriteRecords,
-    /// The entry `Home::memoized` records on a miss, admitted before its
-    /// producer runs; an answer from a recorded entry publishes nothing
-    /// and is not gated.
-    Memoize,
     /// `Home::claim_effect`.
     ClaimEffect,
     /// `Home::settle_effect`.
@@ -82,7 +78,6 @@ impl HomeOperation {
         Self::TagFrontier,
         Self::MemoPut,
         Self::WriteRecords,
-        Self::Memoize,
         Self::ClaimEffect,
         Self::SettleEffect,
         Self::ReconcileEffect,
@@ -183,7 +178,7 @@ impl HomeOperation {
                 publishes: U::HomeRows,
                 conflict: C::NewestRoot,
             },
-            Self::MemoPut | Self::Memoize => HomeStageSpec {
+            Self::MemoPut => HomeStageSpec {
                 fence: F::Publication,
                 principal: P::Trusted,
                 protection: X::None,

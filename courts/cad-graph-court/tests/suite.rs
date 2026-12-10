@@ -10,6 +10,8 @@ mod suite {
     mod derived_fork_scaling;
     mod derived_replays;
     mod derived_settlement;
+    mod disclosure_fingerprints;
+    mod effect_reports;
     mod excel_derived;
     mod excel_moves;
     mod fork_grants;
@@ -20,7 +22,6 @@ mod suite {
     mod keyed_runs;
     mod lifecycle_and_gold;
     mod lifecycle_gates;
-    mod memo_grant_windows;
     mod merge_dead_names;
     mod merge_deleted_entities;
     mod merge_deleted_entity_ties;
@@ -34,7 +35,6 @@ mod suite {
     mod part_graph;
     mod policy_equivalence;
     mod process_kill_and_reopen;
-    mod reconcile_and_memo;
     mod recovered_sharing;
     mod referential_integrity;
     mod relational_signal_vectors;

@@ -16,7 +16,7 @@ use crate::constraints::{check_all, reclaim_merged};
 use crate::git::{
     merge_rows, reconcile_holders, CommitKind, MergeConflict, MergeSides, Resolutions,
 };
-use crate::lifecycle::{admit, GatePass, GatedOp, MergeBranchOp, PreviewMergeOp};
+use crate::lifecycle::{admit, GatePass, GatedOp, MergeBranchOp};
 use crate::rows::{ClusterSpec, Draft, MergePolicy, RowKey, RowSpace, RESERVED_CLUSTERS};
 use crate::Error;
 
@@ -175,7 +175,7 @@ impl Home {
         Ok((tx, conflicts))
     }
 
-    fn plan(
+    pub(super) fn plan(
         &self,
         root: &DbRoot,
         target: BranchId,
@@ -186,36 +186,6 @@ impl Home {
         let bases = root.graph.merge_bases(into, from)?;
         let digest = resolutions.plan(into, from, &bases)?.digest();
         Ok((into, from, bases, digest))
-    }
-
-    /// What merging `source` into `target` would do now. A three-way merge
-    /// whose rows merge cleanly is checked against the laws its merge
-    /// commit would meet, each refusal reported as a law conflict.
-    pub fn preview_merge(
-        &self,
-        target: BranchId,
-        source: BranchId,
-        resolutions: &Resolutions,
-    ) -> Result<MergePreview, Error> {
-        // One fence per operation: a preview, up to date or fast-forward
-        // too, is refused once the home began closing.
-        let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
-        let root = self.root()?;
-        let (into, from, bases, digest) = self.plan(&root, target, source, resolutions)?;
-        let up_to_date = bases.contains(&from);
-        let fast_forward = !up_to_date && bases.contains(&into);
-        let conflicts = if up_to_date || fast_forward {
-            Vec::new()
-        } else {
-            let inputs = merge_inputs(&root, (into, from), &bases)?;
-            self.previewed_conflicts(&pass, target, &inputs, resolutions)?
-        };
-        Ok(MergePreview {
-            digest,
-            conflicts,
-            fast_forward,
-            up_to_date,
-        })
     }
 
     /// Merges `source` into `target`: up to date, a fast-forward, or a
