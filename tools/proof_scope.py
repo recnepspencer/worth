@@ -11,7 +11,8 @@ Usage:
 Prints GitHub step outputs on stdout:
   lean=true|false
   verus=all | <comma-separated kernels> | (empty: skip Verus)
-  quint=<JSON list of Quint tracks>
+  quint=<JSON list of Quint jobs: each track, or `<track> <part>` for every
+         part of a track QUINT_PARTS splits across parallel jobs>
 
 Scope is derived from the tree, never hand-listed per crate:
 - a Verus kernel belongs to the crate holding its root in
@@ -72,6 +73,12 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
     "host": ("proofs/quint/host/",),
 }
 
+# Tracks too long for one job, run as one job per part. Each part is a
+# `--part` of the track's own runner (proofs/quint/host/check_models.py).
+QUINT_PARTS: dict[str, tuple[str, ...]] = {
+    "host": ("verify", "schedules", "mutants-reads", "mutants-writes"),
+}
+
 
 def verus_kernel_crates() -> dict[str, str]:
     """Verus kernel -> `crates/worth-<name>/` holding its root, read from the suite itself."""
@@ -120,6 +127,9 @@ def drift() -> list[str]:
             if len(owners) != 1:
                 problems.append(f"`{path.relative_to(ROOT)}` belongs to {len(owners)} Quint tracks "
                                 f"{owners}; add it to exactly one in QUINT_TRACKS")
+    for track in QUINT_PARTS:
+        if track not in QUINT_TRACKS:
+            problems.append(f"QUINT_PARTS splits `{track}`, which is not a Quint track")
     for kernel, crate in verus_kernel_crates().items():
         if not (ROOT / crate).is_dir():
             problems.append(f"Verus kernel `{kernel}` root is outside an existing crate ({crate})")
@@ -162,7 +172,13 @@ def outputs(lean: bool, verus: list[str], quint: list[str]) -> str:
     every_kernel = verus == list(verus_kernel_crates())
     return (f"lean={'true' if lean else 'false'}\n"
             f"verus={'all' if every_kernel else ','.join(verus)}\n"
-            f"quint={json.dumps(quint)}\n")
+            f"quint={json.dumps(quint_jobs(quint))}\n")
+
+
+def quint_jobs(tracks: list[str]) -> list[str]:
+    """One matrix entry per track, or per part of a track QUINT_PARTS splits."""
+    return [f"{track} {part}" if part else track
+            for track in tracks for part in QUINT_PARTS.get(track, ("",))]
 
 
 def summary(changed: list[str] | None, lean: bool, verus: list[str], quint: list[str]) -> str:

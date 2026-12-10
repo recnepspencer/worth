@@ -2,7 +2,7 @@
 """Check the host session Quint model, witness its scenarios, refute every
 mutant and replay every recorded trace.
 
-Usage: python3 proofs/quint/host/check_models.py [--jobs N]
+Usage: python3 proofs/quint/host/check_models.py [--jobs N] [--part PART]
 
 `HostSessionLifecycle.qnt` is one model of the worth-query-host session
 lifecycle. Each module under `configs/` instantiates it once, either as built
@@ -25,7 +25,16 @@ through `HostSessionTrace.qnt`. Rows run concurrently through
 `tools/quint/run_batch.py` (`--jobs N`, default min(4, CPU count)). Each
 `run_quint.py` call runs in its own scratch directory with its own Apalache
 server, and rows print in the fixed order below. Needs quint on PATH (or
-QUINT) and a JRE.
+QUINT) and a JRE. Apalache checks each invariant once per step over every
+transition (`--invariants-after`), which checks the same states as checking it
+after each transition apart, in far fewer solver calls.
+
+`--part` runs one part of the table, for CI to run the parts as parallel jobs
+(`QUINT_PARTS` in tools/proof_scope.py) with every bound unchanged: `verify`
+(the as-built configs but schedules, the witnesses and the trace replays),
+`schedules` (the schedule family's config: its 5-step verification, the
+longest single Apalache call, and its witness), `mutants-reads` (the memo, watch and aggregate mutants) and
+`mutants-writes` (the keyed-run, effect and schedule mutants).
 """
 
 from __future__ import annotations
@@ -79,20 +88,21 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("ScheduleHandlerFailureJamsBranch", SCHEDULES, "Schedules"),
 ]
 
-# (unmutated config, witness scenario)
+# (unmutated config, witness scenario): each family's scenarios on the config
+# Apalache verifies, so no verified config holds vacuously.
 WITNESSES: list[tuple[str, str]] = [
     ("Production", "witnessNormalCommit"),
-    ("Production", "witnessRevocationReDecidesMemo"),
-    ("Production", "witnessRefileHidesPinned"),
-    ("Production", "witnessIndeterminateRecovery"),
+    ("ProductionMemo", "witnessRevocationReDecidesMemo"),
+    ("ProductionAggregate", "witnessRefileHidesPinned"),
+    ("ProductionMemo", "witnessIndeterminateRecovery"),
     ("ProductionKeyed", "witnessRetiredKeyUnknown"),
-    ("Production", "witnessUnboundedSurvives"),
-    ("Production", "witnessDebounceDelivery"),
-    ("Production", "witnessLeadingThrottleDelivery"),
-    ("Production", "witnessTrailingThrottleDelivery"),
-    ("Production", "witnessThrottleHolds"),
-    ("Production", "witnessRefusedFiringSpares"),
-    ("Production", "witnessStillUncertainKept"),
+    ("ProductionKeyed", "witnessUnboundedSurvives"),
+    ("ProductionWatch", "witnessDebounceDelivery"),
+    ("ProductionWatch", "witnessLeadingThrottleDelivery"),
+    ("ProductionWatch", "witnessTrailingThrottleDelivery"),
+    ("ProductionWatch", "witnessThrottleHolds"),
+    ("ProductionSchedules", "witnessRefusedFiringSpares"),
+    ("ProductionEffects", "witnessStillUncertainKept"),
     ("Production", "witnessBobDiverges"),
 ]
 
@@ -100,6 +110,17 @@ TRACES = [HERE / "drive_session.itf.json", HERE / "ops_session.itf.json"]
 
 # (mode, module, property, run_quint.py arguments, verdict when passed, checker)
 Row = tuple[str, str, str, list[str], str, str]
+
+PARTS = ("verify", "schedules", "mutants-reads", "mutants-writes")
+READS = {"Memo", "Watch", "Aggregate"}
+
+
+def part_of(row: Row) -> str:
+    mode, module = row[0], row[1]
+    if mode == "refute":
+        family = next(f for m, _, f in MUTANTS if m == module)
+        return "mutants-reads" if family in READS else "mutants-writes"
+    return "schedules" if module == "ProductionSchedules" else "verify"
 
 
 def report(row: Row, outcome: run_batch.Outcome) -> bool:
@@ -117,11 +138,12 @@ def rows() -> list[Row]:
         args = ["check", str(CONFIGS / f"{module}.qnt"), module, "safety", "--samples", SAMPLES, "--steps", STEPS]
         checker = simulated
         if family:
-            args += ["--verify", VERIFY[family]]
+            args += ["--verify", VERIFY[family], "--invariants-after"]
             checker += f"; Apalache {VERIFY[family]} steps"
         table.append(("check", module, "safety", args, "holds", checker))
     for module, invariant, family in MUTANTS:
-        args = ["refute", str(CONFIGS / f"{module}.qnt"), module, invariant, "--verify", REFUTE[family]]
+        args = ["refute", str(CONFIGS / f"{module}.qnt"), module, invariant, "--verify", REFUTE[family],
+                "--invariants-after"]
         table.append(("refute", module, invariant, args, "refuted", f"Apalache {REFUTE[family]} steps"))
     for module, scenario in WITNESSES:
         args = ["witness", str(CONFIGS / f"{module}.qnt"), module, scenario, "--samples", SAMPLES, "--steps", STEPS]
@@ -136,8 +158,10 @@ def rows() -> list[Row]:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--jobs", type=int, default=run_batch.default_jobs())
-    jobs = parser.parse_args(argv[1:]).jobs
-    table = rows()
+    parser.add_argument("--part", choices=PARTS, help="run only this part of the table")
+    options = parser.parse_args(argv[1:])
+    jobs = options.jobs
+    table = [row for row in rows() if options.part in (None, part_of(row))]
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]

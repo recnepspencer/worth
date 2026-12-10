@@ -682,27 +682,27 @@ module HostSessionLifecycle {
     val s = w.scheds.get(slot)
     if (t.stopped or not(s.defined)) t
     else if (s.reg == -1) { ...t, w: { ...w, scheds: w.scheds.set(slot, { ...s, reg: w.now }) } }
+    // Due when an occurrence after the last one spent has come:
+    // `(now - reg) / PERIOD > done`, written without the division.
+    else if (w.now - s.reg < (s.done + 1) * PERIOD) t
     else {
       val k = (w.now - s.reg) / PERIOD
-      if (k <= s.done) t
-      else {
-        val actor = s.definer
-        val wrong = actor != w.definedBy.get(slot)
-        val ok = mayWrite(w, actor, branchOf(slot)) and (slot != 0 or w.rows.get(0).live)
-          and (slot != 1 or w.nextEffect < 6)
-        val spent = { ...w, scheds: w.scheds.set(slot, { ...s, done: k }),
-                      ghost: { ...w.ghost, wrongActor: w.ghost.wrongActor or wrong } }
-        if (ok) {
-          val done =
-            if (slot == 0) landMain(spent, setRow(spent, 0, { ...spent.rows.get(0), value: 1, ver: spent.head + 1 }), Set(0))
-            else if (slot == 1)
-              landMain(spent, { ...spent, effects: spent.effects.set(spent.nextEffect, PENDING),
-                                effRun: spent.effRun.set(spent.nextEffect, -1), nextEffect: spent.nextEffect + 1 }, Set())
-            else { ...spent, sideCommits: spent.sideCommits + 1 }
-          { ...t, w: done, fired: t.fired + 1 }
-        } else if (JAM_ON_REFUSAL) { ...t, w: { ...w, ghost: spent.ghost }, fired: t.fired + 1, refused: t.refused + 1, stopped: true }
-        else { ...t, w: spent, fired: t.fired + 1, refused: t.refused + 1 }
-      }
+      val actor = s.definer
+      val wrong = actor != w.definedBy.get(slot)
+      val ok = mayWrite(w, actor, branchOf(slot)) and (slot != 0 or w.rows.get(0).live)
+        and (slot != 1 or w.nextEffect < 6)
+      val spent = { ...w, scheds: w.scheds.set(slot, { ...s, done: k }),
+                    ghost: { ...w.ghost, wrongActor: w.ghost.wrongActor or wrong } }
+      if (ok) {
+        val done =
+          if (slot == 0) landMain(spent, setRow(spent, 0, { ...spent.rows.get(0), value: 1, ver: spent.head + 1 }), Set(0))
+          else if (slot == 1)
+            landMain(spent, { ...spent, effects: spent.effects.set(spent.nextEffect, PENDING),
+                              effRun: spent.effRun.set(spent.nextEffect, -1), nextEffect: spent.nextEffect + 1 }, Set())
+          else { ...spent, sideCommits: spent.sideCommits + 1 }
+        { ...t, w: done, fired: t.fired + 1 }
+      } else if (JAM_ON_REFUSAL) { ...t, w: { ...w, ghost: spent.ghost }, fired: t.fired + 1, refused: t.refused + 1, stopped: true }
+      else { ...t, w: spent, fired: t.fired + 1, refused: t.refused + 1 }
     }
   }
 
@@ -714,7 +714,7 @@ module HostSessionLifecycle {
       val after = t.w
       val jammed = SLOTS.exists(slot => branchOf(slot) == branch and after.scheds.get(slot).defined
         and after.scheds.get(slot).reg != -1
-        and after.scheds.get(slot).done < (after.now - after.scheds.get(slot).reg) / PERIOD)
+        and (after.scheds.get(slot).done + 1) * PERIOD <= after.now - after.scheds.get(slot).reg)
       say({ ...after, ghost: { ...after.ghost, jammed: after.ghost.jammed or jammed } }, "tick", "ok", t.fired, t.refused)
     }
 
@@ -824,19 +824,20 @@ module HostSessionLifecycle {
 
   // ---- what must hold ---------------------------------------------------------------------
 
-  pure def view(w: World): { post: Post, last: Last, watch: Watch, agg: Agg, pin: Pin, memo: Set[{ post: Post, ver: int, value: int }],
-                             rows: int -> Row, head: int, ahead: int, behind: int, main: (Sched, Sched), effects: int -> int } =
-    { post: post(w), last: w.last, watch: w.watch, agg: w.agg, pin: w.pin, memo: w.memo, rows: w.rows, head: w.head,
-      ahead: w.ahead, behind: w.behind, main: (w.scheds.get(0), w.scheds.get(1)), effects: w.effects }
-
   pure def noStale(st: St): bool = not(st.w1.ghost.stale) and not(st.w2.ghost.stale)
 
   // Bob's step changes nothing Alice can observe; every other step answers
-  // her identically in both worlds.
-  pure def twins(st: St): bool = {
-    val v1 = view(st.w1)
-    val v2 = view(st.w2)
-    if (st.shared) v1 == v2 else { ...v1, last: v2.last } == v2
+  // her identically in both worlds. What she observes: her posture, her
+  // last answer (on steps she shares), her watch, aggregate, pin and memo,
+  // main's rows, head and schedules, her draft's place, and the effects.
+  // Written as one flat conjunction (no bindings), so Apalache checks each
+  // equality apart.
+  pure def twins(st: St): bool = and {
+    post(st.w1) == post(st.w2), st.w1.watch == st.w2.watch, st.w1.agg == st.w2.agg,
+    st.w1.pin == st.w2.pin, st.w1.memo == st.w2.memo, st.w1.rows == st.w2.rows,
+    st.w1.head == st.w2.head, st.w1.ahead == st.w2.ahead, st.w1.behind == st.w2.behind,
+    st.w1.scheds.get(0) == st.w2.scheds.get(0), st.w1.scheds.get(1) == st.w2.scheds.get(1),
+    st.w1.effects == st.w2.effects, not(st.shared) or st.w1.last == st.w2.last,
   }
 
   pure def honestW(w: World): bool =
