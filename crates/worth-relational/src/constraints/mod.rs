@@ -9,6 +9,7 @@ mod authority;
 mod authority_lanes;
 mod branch_plane;
 mod cascade;
+mod followed;
 mod gates;
 mod grant_rows;
 mod integrity;
@@ -46,6 +47,7 @@ pub(crate) fn check_stage(
     changes: &[RowChange],
 ) -> Result<(), Error> {
     let mut entities = BTreeSet::new();
+    let mut rows = BTreeSet::new();
     let mut added = Vec::new();
     let mut removed = Vec::new();
     for change in changes {
@@ -61,13 +63,14 @@ pub(crate) fn check_stage(
             entities.insert(edge.to);
         } else if change.key.scope() == Scope::Branch && change.key.cluster() < RESERVED_CLUSTERS {
             entities.insert(change.key.entity());
+            rows.insert(change.key.entity());
         }
     }
-    for edge in added {
-        laws::check_added_edge(schema, draft, edge)?;
+    for edge in &added {
+        laws::check_added_edge(schema, draft, *edge)?;
     }
-    for edge in removed {
-        laws::check_removed_edge(schema, draft, edge)?;
+    for edge in &removed {
+        laws::check_removed_edge(schema, draft, *edge)?;
     }
     for entity in &entities {
         if let Some(placement) = locate(draft, *entity)? {
@@ -75,7 +78,12 @@ pub(crate) fn check_stage(
             laws::check_reachability(schema, draft, *entity)?;
         }
     }
-    scoped::check_scoped(schema, draft, &entities)
+    let edges = [added, removed].concat();
+    let touched = followed::Touched {
+        rows: &rows,
+        edges: &edges,
+    };
+    scoped::check_scoped(schema, draft, &touched)
 }
 
 /// Checks every law and row rule over the whole branch, as a program

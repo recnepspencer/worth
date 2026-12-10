@@ -1,0 +1,16 @@
+error[E0271]: type mismatch resolving `<PartOf as WorthRelation>::To == Task`
+  --> tests/suite/ui/relation_read_against_its_direction.rs:34:28
+   |
+34 |             task.sources::<PartOf>()?;
+   |                            ^^^^^^ type mismatch resolving `<PartOf as WorthRelation>::To == Task`
+   |
+note: expected this to be `Task`
+  --> tests/suite/ui/relation_read_against_its_direction.rs:16:54
+   |
+16 | #[worth(relation = "plan.part_of", from = Task, to = Milestone)]
+   |                                                      ^^^^^^^^^
+note: required by a bound in `worth_query_decl::invariant::follow::<impl worth_query_decl::Row<'a, E>>::sources`
+  --> src/invariant/follow.rs
+   |
+   |     pub fn sources<R: WorthRelation<To = E>>(&self) -> Result<ScopeRows<'a, R::From>, Error> {
+   |                                     ^^^^^^ required by this bound in `worth_query_decl::invariant::follow::<impl Row<'a, E>>::sources`

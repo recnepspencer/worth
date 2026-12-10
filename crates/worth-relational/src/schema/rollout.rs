@@ -11,7 +11,8 @@ use super::rules::UniqueDecl;
 use worth_id::SchemaAspectId;
 
 /// The canonical SHA-256 digest of a program's declared row rules: every
-/// invariant (name, table, the aspects it reads and its owner edge), unique
+/// invariant (name, table, the aspects it reads, its owner edge and the
+/// relations it follows with what it reads there), unique
 /// constraint and exclusive group, each framed and sorted, so the same
 /// rules declared in any order name the same set.
 ///
@@ -56,6 +57,17 @@ impl InvariantSetDigest {
                 .flat_map(|owner| [owner.relation, owner.parent.get()])
                 .flat_map(u32::to_le_bytes)
                 .collect();
+            let follows: Vec<u8> = (invariant.follows.iter())
+                .flat_map(|follow| {
+                    let direction = u32::from(follow.direction == crate::WalkDirection::Out);
+                    let reads = follow.reads.iter().map(|aspect| aspect.get());
+                    [follow.relation, direction, follow.table.get()]
+                        .into_iter()
+                        .chain([u32::try_from(follow.reads.len()).unwrap_or(u32::MAX)])
+                        .chain(reads)
+                })
+                .flat_map(u32::to_le_bytes)
+                .collect();
             rules.insert(derive(
                 Domain::InvariantSet,
                 &[
@@ -64,6 +76,7 @@ impl InvariantSetDigest {
                     &invariant.table.get().to_le_bytes(),
                     &reads,
                     &owner,
+                    &follows,
                 ],
             ));
         }

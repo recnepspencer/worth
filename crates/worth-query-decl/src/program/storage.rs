@@ -12,8 +12,9 @@ use worth_value::{MergeLaw, ValueKind};
 
 use super::assemble::Catalog;
 use crate::{
-    EntityDecl, Error, Evaluation, FieldDecl, IndexDecl, IndexKind, LineagePosture, NamedKind,
-    NamingSchemeDecl, ProducerDecl, QueryDecl, RecordPlacement, RowScope,
+    EntityDecl, Error, Evaluation, FieldDecl, FollowDirection, IndexDecl, IndexKind,
+    LineagePosture, NamedKind, NamingSchemeDecl, ProducerDecl, QueryDecl, RecordPlacement,
+    RowScope, RuleDecl,
 };
 
 /// Checks the storage laws and returns the disclosure policy of each
@@ -62,6 +63,7 @@ pub(super) fn check_storage(
                 "an invariant is declared over a branch entity's rows",
             ));
         }
+        check_follows(catalog, rule)?;
     }
     for index in parts.indexes.iter().chain(parts.declared_indexes()) {
         check_index(catalog, index)?;
@@ -75,6 +77,56 @@ pub(super) fn check_storage(
         produced.insert(producer.name(), fed(catalog, producer)?);
     }
     Ok(produced)
+}
+
+/// Each relation a rule follows is declared by the program, joins the
+/// rule's entity to the neighbours' the way it is followed, reaches branch
+/// rows only, and is followed at most once each way: a rule never reads
+/// along an edge the spine does not store, nor into home or volatile rows.
+fn check_follows(catalog: &Catalog<'_>, rule: &RuleDecl) -> Result<(), Error> {
+    let mut followed = Vec::new();
+    for follow in rule.follows() {
+        let relation = (catalog.parts.relations.iter())
+            .find(|relation| relation.name() == follow.relation())
+            .ok_or_else(|| Error::Undeclared {
+                by: rule.name().to_owned(),
+                missing: follow.relation().to_owned(),
+                list: "relations",
+            })?;
+        let joins = match follow.direction() {
+            FollowDirection::Targets => (relation.from(), relation.to()),
+            FollowDirection::Sources => (relation.to(), relation.from()),
+        };
+        if joins != (rule.entity(), follow.neighbor()) {
+            return Err(Error::invalid(
+                rule.name(),
+                format!(
+                    "relation `{}` does not join `{}` to `{}` the way the rule follows it",
+                    relation.name(),
+                    rule.entity(),
+                    follow.neighbor()
+                ),
+            ));
+        }
+        if catalog.entity(rule.name(), follow.neighbor())?.scope() != RowScope::Branch {
+            return Err(Error::invalid(
+                rule.name(),
+                "an invariant follows relations into branch rows only; home and volatile rows never rewind with the branch it decides",
+            ));
+        }
+        let key = (follow.relation(), follow.direction());
+        if followed.contains(&key) {
+            return Err(Error::invalid(
+                rule.name(),
+                format!(
+                    "relation `{}` is followed the same way twice",
+                    relation.name()
+                ),
+            ));
+        }
+        followed.push(key);
+    }
+    Ok(())
 }
 
 /// Whether `field` is kept in its own aspect rather than its row: a

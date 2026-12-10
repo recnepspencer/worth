@@ -1,6 +1,6 @@
 //! The declaration surface through the public API: domain programs, binary
 //! values, field types, field indexes, domain abilities and governance,
-//! naming schemes, expression filters over disclosed rows, assembly refusals, invariant scopes, persistent names and
+//! naming schemes, expression filters over disclosed rows, assembly refusals, invariant scopes, rules reading along relations, persistent names and
 //! the compile-time fences.
 #![allow(
     clippy::expect_used,
@@ -25,6 +25,8 @@ mod suite {
     mod naming_schemes;
     mod netlist_program;
     mod persistent_names;
+    mod relation_rule_assembly;
+    mod relation_rules;
     mod spatial_graph_program;
     mod storage_laws;
 }

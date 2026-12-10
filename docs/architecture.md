@@ -31,7 +31,7 @@ work the same way for every table, including the engine's own system rows.
 | 1 | **One root, one CoW tree** | `worth-ptree`, `worth-store` | One parameterized B+tree, `PTree<K, V, S>`, with a monoidal summary `S`. It is used for tables, ordered/spatial/BM25 indexes, postings and inverse predicates. Cloning takes `O(1)` time, and the length and summary are also `O(1)`. Nodes are `Resident` (built by an edit) or `Cold` (a `NodeStore` handle), so a home can be larger than RAM, and one checkpoint covers everything. |
 | 2 | **Refs** | `worth-relational` | Branches are named pointers moved by one compare-and-swap. The same mechanism gives tags, gestures, undo/redo lines, bookmarks, review branches and environment forks. Each ref carries a `DurabilityPolicy` (`MemoryOnly` or `PowerLossDurable`) and a `BranchProtection`. |
 | 3 | **Rows in three scopes** | `worth-relational`, `worth-query-decl` | `RowScope::Branch` rows fork and rewind with undo. `Home` rows (principals, grants, the effect ledger, global records) never rewind. `Volatile` rows (presence, cursors) last only for the process. All three share one row space, so all three get logging, disclosure, watches and indexes. |
-| 4 | **Constraints** | `worth-relational`, `worth-query-decl` | Pure validators run against the candidate root. They cover graph laws (cardinality, acyclicity, `no_self_edge`, uniqueness, block/cascade delete, `min_reachability`), `one_of` aspect groups, owned-row cascade, scoped `WorthInvariant`s and write authorization. |
+| 4 | **Constraints** | `worth-relational`, `worth-query-decl` | Pure validators run against the candidate root. They cover graph laws (cardinality, acyclicity, `no_self_edge`, uniqueness, block/cascade delete, `min_reachability`), `one_of` aspect groups, owned-row cascade, scoped `WorthInvariant`s (which may read one hop along declared relations) and write authorization. |
 | 5 | **Derived nodes** | `worth-signal` | Each branch head's derived outputs form one reactive graph over that head's row tree. Producers (`fresh`, `history_dependent`), memoized readings (`MemoFootprint`), live queries and folds settle glitch-free with early cutoff. Async nodes are part of the same graph. `why_changed` explains any value. Forking the head forks the graph in `O(1)` time. |
 | 6 | **Time as an input** | `worth-signal`, `worth-relational` | Time enters the engine as data. There are six combinators (`After`, `AtOrAfter`, `Debounce`, `Throttle`, `StaleAfter`, `Interval`) and a durable fire frontier for schedules, all driven by an injected `Clock`. The core uses no OS timer. |
 | 7 | **Effects** | `worth-relational`, `worth-query-host` | External effects are home rows with a state machine: `Pending` → `InFlight` → `Accepted` / `Completed` / `Uncertain` / `Failed`. An `EffectDriver` dispatches them outside the writer lock, and `HomeEffectLedger` claims, settles and reconciles them. |
@@ -124,8 +124,13 @@ Rules the guard enforces across the core:
 Scoped invariants (`Scope::row`, `children_of`, `partition`, `table`) are
 lowered into the `worth-relational` commit and merge fence. Every movement
 of a head enforces every declared invariant: a write, merge, cherry-pick,
-revert or gesture adoption. Because the spine owns the check, it can rebase
-same-branch writers safely:
+revert or gesture adoption. A rule may follow declared relations
+(`WorthInvariant::FOLLOWS`) and read each row's neighbours one hop away.
+The spine then decides a row again when it changes, when one of its
+followed edges is added or removed, and when a neighbour changes, over the
+graph both before and after the movement. Rows and edges no rule follows
+do not run it. Because the spine owns the check, it can rebase same-branch
+writers safely:
 
 - A commit whose reads (row visibility and every invariant's scope) were not
   touched by a concurrent commit lands on the first attempt.
@@ -200,6 +205,8 @@ law is checked. `assemble` refuses the following before a home can open:
 - indexes and filters that cannot be evaluated;
 - keys or indexes over fields with different disclosure policies;
 - queries that order or filter by a secret field, or by a field kept aside;
+- invariants that follow an undeclared relation, follow one across other
+  endpoints or the same way twice, or reach into home or volatile rows;
 - actions and producers without their row sets;
 - governance windows that are invalid or undeclared;
 - repeated branch rules.

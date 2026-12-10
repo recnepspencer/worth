@@ -29,7 +29,7 @@ authorization types you need, so you never import a core crate directly.
 ```rust
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, Disclosed, EntityRef,
-    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthInvariant,
+    Follow, RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthInvariant,
     WorthProducer, WorthProgram, WorthQuery, WorthSchema,
 };
 
@@ -44,6 +44,7 @@ pub struct Project {
 pub struct Task {
     pub number: u32,
     pub title: BoundedString<128>,
+    pub done: bool,
     #[worth(sensitive)]
     pub cost: i64,
     pub edits: Counter,
@@ -120,7 +121,7 @@ impl WorthInvariant for ProjectBudget {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "pm.plan", writes(Project, Task))]
+#[worth(action = "pm.plan", writes(Project, Task, BlockedBy))]
 pub struct Plan {}
 
 #[derive(WorthQuery)]
@@ -140,7 +141,8 @@ worth_program! {
     name: "pm.planner",
     version: 1,
     entities: [Project, Task],
-    rules: [ProjectBudget],
+    relations: [BlockedBy],
+    rules: [ProjectBudget, TaskIntegrity],
     actions: [Plan],
     queries: [Tasks],
     producers: [TaskCount],
@@ -158,6 +160,51 @@ worth_program! {
   writes, merges, cherry-picks, reverts and gesture adoption.
 - A move or merge that breaks the rule is refused as a whole, with
   `Error::Invariant`.
+- A rule may read along relations. `FOLLOWS` lists each relation it
+  reads, and `check` reads a row's neighbours one hop away through
+  `row.targets::<R>()` (rows of `R::To`, for `R::From = Entity`) or
+  `row.sources::<R>()` (rows of `R::From`, for `R::To = Entity`).
+  Following a relation the wrong way, or reading a neighbour as another
+  entity, does not compile; reading a relation the rule does not list is
+  refused at run time.
+- The spine decides such a row again when the row changes, when one of
+  its followed edges is added or removed, and when a neighbour it reaches
+  changes. Commits that touch nothing the rule follows do not run it.
+- A refusal's message reaches the writer whatever they may read. Name the
+  rule's condition, never a neighbour's field values.
+
+```rust
+#[derive(WorthSchema)]
+#[worth(relation = "pm.blocked_by", from = Task, to = Task)]
+pub struct BlockedBy;
+
+/// No done task waits on a task that is not done.
+pub struct TaskIntegrity;
+
+impl WorthInvariant for TaskIntegrity {
+    const NAME: &'static str = "pm.task_integrity";
+    type Entity = Task;
+    const FOLLOWS: &'static [Follow<Task>] = &[Follow::targets::<BlockedBy>()];
+
+    fn prepare_scope(changed: ChangedKey<'_, Task>) -> Scope<Task> {
+        Scope::row(changed.entity())
+    }
+
+    fn check(_: &Scope<Task>, tasks: ScopeRows<'_, Task>) -> Result<(), Violation> {
+        for task in tasks.iter() {
+            let blockers = task.targets::<BlockedBy>()?;
+            if task.get(Task::DONE)? && blockers.any(|b| Ok(!b.get(Task::DONE)?))? {
+                return Err(Violation::new("a done task has an open blocker"));
+            }
+        }
+        Ok(())
+    }
+}
+```
+
+Reopening a blocker while a task it blocks is done is refused by the same
+rule, on a commit, a same-branch rebase or a merge whose sides each kept
+it.
 
 **Actions.**
 
@@ -234,6 +281,7 @@ let ((alpha, beta, task), _committed) = session
         let task = draft.insert_owned(alpha, Task {
             number: 1,
             title: BoundedString::new("write docs")?,
+            done: false,
             cost: 300,
             edits: Counter::new(0),
         })?;

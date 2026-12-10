@@ -1,9 +1,11 @@
 //! Scoped invariants, decided by the spine over the rows a transaction
-//! leaves. Each rule maps every row the transaction changed — where it
-//! stood on the head the transaction began on and where it stands now —
-//! to the scope it reaches, and checks each distinct scope once. Every
-//! scope is read through the tracked draft (its placements, its owner
-//! edges, its partition or table range), so the writer fence re-proves
+//! leaves. Each rule maps every row the transaction changed, or whose
+//! followed neighbourhood it moved (`followed`) — where it stood on the
+//! head the transaction began on and where it stands now — to the scope
+//! it reaches, and checks each distinct scope once. Every scope is read
+//! through the tracked draft (its placements, its owner edges, its
+//! partition or table range, its followed edges and neighbours), so the
+//! writer fence re-proves
 //! each row a rule relied on: a commit rebased onto a moved head kept
 //! every rule exactly when no row it read moved, and is otherwise refused
 //! to run again on the new head.
@@ -13,20 +15,30 @@ use std::collections::BTreeSet;
 use worth_id::{EntityId, ScopeKey, TableId};
 use worth_value::Value;
 
+use super::followed::{self, Touched};
 use crate::rows::{aspect_key, directory_key, locate, targets, DirectoryRow, Draft, RowKey};
-use crate::schema::{ChangedRow, InvariantDecl, InvariantScope, OwnerEdge, Schema, ScopedRow};
+use crate::schema::{
+    ChangedRow, InvariantDecl, InvariantFollow, InvariantScope, OwnerEdge, Schema, ScopedRow,
+};
 use crate::Error;
 
-/// Decides every scoped invariant over the scopes `entities` reach.
+/// Decides every scoped invariant over the scopes `touched` reaches: the
+/// rule's own rows it changed, and the rows whose followed edges or
+/// neighbours it changed. A rule nothing reaches is not evaluated.
 pub(crate) fn check_scoped(
     schema: &Schema,
     draft: &mut Draft,
-    entities: &BTreeSet<EntityId>,
+    touched: &Touched<'_>,
 ) -> Result<(), Error> {
     for invariant in schema.invariants() {
+        let mut subjects: BTreeSet<EntityId> = (touched.rows.iter())
+            .filter(|e| e.table() == invariant.table)
+            .copied()
+            .collect();
+        followed::reach(invariant, draft, touched, &mut subjects)?;
         let mut scopes = BTreeSet::new();
-        for entity in entities.iter().filter(|e| e.table() == invariant.table) {
-            for changed in changed_rows(invariant, draft, *entity)? {
+        for entity in subjects {
+            for changed in changed_rows(invariant, draft, entity)? {
                 scopes.insert(prepare(invariant, changed)?);
             }
         }
@@ -67,6 +79,7 @@ fn decide(
             table: invariant.table,
             reads: &invariant.reads,
             owner: invariant.owner,
+            follows: &invariant.follows,
         };
         let rows = load_scope(&reading, draft, scope)?;
         (invariant.check)(scope, &rows).map_err(|refusal| Error::RuleViolated {
@@ -137,15 +150,17 @@ fn parent_of(cell: Option<Vec<Value>>) -> Option<EntityId> {
 }
 
 /// What a scope check reads: the rows of one table, the aspects it reads of
-/// each, and the owner edge a children scope follows.
+/// each, the owner edge a children scope follows, and the relations along
+/// which each row's neighbours are read (none for a gate).
 pub(crate) struct ScopeReading<'r> {
     pub(crate) table: TableId,
     pub(crate) reads: &'r [worth_id::SchemaAspectId],
     pub(crate) owner: Option<OwnerEdge>,
+    pub(crate) follows: &'r [InvariantFollow],
 }
 
 /// The rows of `scope`, in id order, each with the aspects `invariant`
-/// reads; every read is tracked.
+/// reads and its followed neighbours; every read is tracked.
 pub(crate) fn load_scope(
     invariant: &ScopeReading<'_>,
     draft: &mut Draft,
@@ -172,19 +187,11 @@ pub(crate) fn load_scope(
         if entity.table() != invariant.table {
             continue;
         }
-        let Some(placement) = locate(draft, entity)? else {
+        let Some(mut row) = followed::read_row(draft, entity, invariant.reads)? else {
             continue;
         };
-        let mut aspects = Vec::with_capacity(invariant.reads.len());
-        for aspect in invariant.reads {
-            let key = aspect_key(placement, entity, *aspect);
-            aspects.push(draft.get(&key)?.map(|cell| cell.to_vec()));
-        }
-        rows.push(ScopedRow {
-            entity,
-            scope: placement.scope,
-            aspects,
-        });
+        row.neighbors = followed::neighbors(invariant.follows, draft, entity)?;
+        rows.push(row);
     }
     Ok(rows)
 }

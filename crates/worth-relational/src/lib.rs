@@ -83,14 +83,14 @@ pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangedRow,
     DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, GateDecl, GateLanding,
-    IndexDecl, InvariantDecl, InvariantRefusal, InvariantScope, InvariantSetDigest, ManualField,
-    ManualSides, NamingScheme, OwnerEdge, Producer, RefMove, RelationDecl, RolloutPosture, Schema,
-    SchemaBuilder, ScopedRow, UniqueDecl, Unproduced,
+    IndexDecl, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
+    InvariantSetDigest, ManualField, ManualSides, NamingScheme, OwnerEdge, Producer, RefMove,
+    RelationDecl, RolloutPosture, Schema, SchemaBuilder, ScopedRow, UniqueDecl, Unproduced,
+    WalkDirection,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{
     AuthorityPosture, CommitFacts, CommitLog, DisclosedCommit, LandedEdge, LandedRow, ReadView,
     Reader, RevealRequest, RowDiff, Select, StepUp,
 };
-pub use walks::WalkDirection;
 pub use worth_ptree::Aabb;
