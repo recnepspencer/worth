@@ -1,7 +1,7 @@
 //! Break glass through the front door: a responder holding break-glass on
 //! `MAIN` elevates itself for a bounded time with a reason. Every handle it
-//! holds (a pinned snapshot, a live aggregate, a query watch, the posture
-//! watch) moves with the elevation and again when it lapses on the home
+//! holds (a pinned snapshot, a memoized reading, a live aggregate, a query
+//! watch, the posture watch) moves with the elevation and again when it lapses on the home
 //! clock with no commit; setting the clock back never restores it, and no
 //! revert takes back the commit that audits it.
 
@@ -11,13 +11,13 @@ use std::time::Duration;
 
 use worth_query_host::{
     Ability, BreakGlassReason, BreakGlassRequest, Clock, Error, GrantTarget, HomeConfig,
-    QueryWatch, RamDisk, RamMedia, ReadAccess, Rights, ScopeKey, Timestamp, WatchDelivery,
-    WatchPolicy, MAIN,
+    PinnedSnapshot, QueryWatch, RamDisk, RamMedia, ReadAccess, Reading, Rights, ScopeKey,
+    Timestamp, WatchDelivery, WatchPolicy, MAIN,
 };
 use worth_value::MonotonicInstant;
 
 use super::fixture::{
-    grant, open_on, part, principal, Cad, Part, PartsByName, EDITOR, HOME, VIEWER,
+    grant, open_on, part, principal, Cad, Part, PartCount, PartsByName, EDITOR, HOME, VIEWER,
 };
 
 /// The partition only the editor is granted.
@@ -49,6 +49,16 @@ fn rows(watch: &mut QueryWatch<Cad, PartsByName>) -> Option<usize> {
         WatchDelivery::Changed(page) => Some(page.rows().len()),
         WatchDelivery::Pending { .. } | WatchDelivery::Quiet => None,
     }
+}
+
+/// A memoized count of the parts the snapshot's reader may see.
+fn counted(snapshot: &PinnedSnapshot<Cad>) -> u64 {
+    snapshot
+        .memoized::<PartCount>(Reading::of(b"all"), |reads| {
+            Ok(reads.query(PartsByName)?.rows().len() as u64)
+        })
+        .unwrap()
+        .0
 }
 
 #[test]
@@ -87,6 +97,7 @@ fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
     let postures = home.governance().watch_postures().unwrap();
     assert_eq!(rows(&mut watch), Some(1));
     assert!(!pinned.exists(sealed).unwrap());
+    assert_eq!(counted(&pinned), 1);
 
     let request = BreakGlassRequest {
         principal: responder,
@@ -106,6 +117,7 @@ fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
         pinned.exists(sealed).unwrap(),
         "the pinned snapshot is refenced"
     );
+    assert_eq!(counted(&pinned), 2, "the memo is re-decided");
     assert_eq!(aggregate.refresh().unwrap().count, 2);
     assert_eq!(rows(&mut watch), Some(2));
     let audits = home.governance().break_glass_audits().unwrap();
@@ -119,6 +131,7 @@ fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
     clock.shift(Duration::from_secs(61), true);
     let head = editor.pin().unwrap().commit();
     assert!(!pinned.exists(sealed).unwrap(), "lapsed with no commit");
+    assert_eq!(counted(&pinned), 1);
     assert!(!session.pin().unwrap().exists(sealed).unwrap());
     assert_eq!(aggregate.refresh().unwrap().count, 1);
     assert_eq!(rows(&mut watch), Some(1));
