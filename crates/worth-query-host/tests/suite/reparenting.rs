@@ -125,6 +125,11 @@ fn a_writer_refused_either_parent_cannot_move_the_row() {
         matches!(out, Error::Authz(_)),
         "out of a parent it may not write: {out}"
     );
+    let in_place = reparent(&fitter, inbound, guarded).unwrap_err();
+    assert!(
+        matches!(in_place, Error::Authz(_)),
+        "nor in place, which would tell it the parent: {in_place}"
+    );
     // The editor, who writes both, moves it.
     reparent(&editor, outbound, guarded).unwrap();
     delete(&editor, guarded);
@@ -183,4 +188,31 @@ fn a_merge_preview_lands_a_reparent_as_the_old_owner_edge_removed_and_the_new_on
         edges.iter().all(|edge| edge.relation == edges[0].relation),
         "both are the one owner edge"
     );
+}
+
+#[test]
+fn a_row_whose_parent_is_hidden_answers_as_absent_and_stays_put() {
+    let (home, editor) = editor_home();
+    let fitter = principal(&home, "fitter", EDITOR);
+    let (hidden, open) = (
+        plate(&editor, SCOPE, "hidden"),
+        plate(&editor, SCOPE, "open"),
+    );
+    let moved = hole(&editor, hidden, 1, 10);
+    let id = home.governance().grant_id(b"fitter-hidden");
+    let unread = Rights::of(&[Ability::Read]);
+    let denial = Grant::deny(id, fitter, unread, GrantTarget::Entity(hidden.id()));
+    home.governance().grant(&denial).unwrap();
+    let fitter = home.session(fitter).unwrap();
+    let refused = reparent(&fitter, moved, open).unwrap_err();
+    assert!(
+        matches!(refused, Error::NotFound(absent) if absent == moved.id()),
+        "the row answers as absent, naming no parent: {refused}"
+    );
+    // Naming the hidden parent itself finds it absent, as any read would.
+    let named = reparent(&fitter, moved, hidden).unwrap_err();
+    assert!(matches!(named, Error::NotFound(_)), "{named}");
+    // Nothing moved: deleting its parent still takes it.
+    delete(&editor, hidden);
+    assert!(!editor.pin().unwrap().exists(moved).unwrap());
 }

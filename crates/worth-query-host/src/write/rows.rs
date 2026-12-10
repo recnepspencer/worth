@@ -56,7 +56,7 @@ impl<P, A> Draft<'_, P, A> {
     /// writer refused either parent cannot move it, and keeps an owned row
     /// in its parent's partition; an ownership cycle among entity types
     /// does not compile, so no row becomes its own ancestor. Moving a row
-    /// under its current parent writes nothing.
+    /// under its current parent changes nothing, but is authorized alike.
     pub fn reparent<E: WorthOwned>(
         &mut self,
         id: EntityRef<E>,
@@ -72,7 +72,18 @@ impl<P, A> Draft<'_, P, A> {
         let (Some(owner), Some(old)) = (layout.owner, self.parent_of(layout, id.id())?) else {
             return Err(Error::NotFound(id.id()));
         };
+        // A parent the writer may not see answers as the row being absent,
+        // never naming the parent.
+        match self.visible(old) {
+            Err(Error::NotFound(_)) => return Err(Error::NotFound(id.id())),
+            seen => seen?,
+        }
         if old == parent.id() {
+            // Rewriting the edge it holds changes no cell, yet the spine
+            // still authorizes the write on the row and its parent, so a
+            // writer refused either learns nothing from a move in place.
+            self.tx.relate(owner.relation, old, id.id())?;
+            self.log.wrote(layout.name);
             return Ok(());
         }
         let slots = self.stored_slots(layout, id.id())?;
