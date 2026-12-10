@@ -63,9 +63,10 @@ pub use field::{
 pub use filter::ExpressionFilter;
 pub use handles::{EntityRef, IndexRef, RelationRef};
 pub use invariant::{
-    ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, ChangedKey, KeyChange,
-    Landing, LandingMove, LoweredGate, Row, RowsAreReadInCheck, RuleDecl, Scope, ScopeRows,
-    ScopeSelect, StoredRow, Violation, WorthBranchPolicy, WorthGate, WorthInvariant,
+    ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl, ChangedKey, Follow,
+    FollowDecl, FollowDirection, KeyChange, Landing, LandingMove, LoweredGate, Row,
+    RowsAreReadInCheck, RuleDecl, Scope, ScopeRows, ScopeSelect, StoredRow, Violation,
+    WorthBranchPolicy, WorthGate, WorthInvariant,
 };
 pub use names::name_digest;
 pub use naming::{NameKey, WorthNameDiscriminator, WorthNameRole};

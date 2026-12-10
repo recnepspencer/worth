@@ -1,0 +1,8 @@
+error[E0308]: mismatched types
+  --> tests/suite/ui/follow_from_another_entity.rs:25:53
+   |
+25 |     const FOLLOWS: &'static [Follow<Milestone>] = &[Follow::targets::<PartOf>()];
+   |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Follow<Milestone>`, found `Follow<Task>`
+   |
+   = note: expected struct `Follow<Milestone>`
+              found struct `Follow<Task>`

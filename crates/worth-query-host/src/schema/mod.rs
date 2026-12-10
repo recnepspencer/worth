@@ -120,11 +120,7 @@ impl Lowered {
             builder = builder.relation(lowered);
         }
         for rule in rules {
-            let layout = (layouts.get(&rule.table())).ok_or(Error::unsupported(
-                rule.name(),
-                "an invariant is declared over a branch entity's rows",
-            ))?;
-            builder = builder.invariant(rule::lower_rule(*rule, layout));
+            builder = builder.invariant(rule::lower_rule(*rule, &layouts, &kinds)?);
         }
         for declared in policies {
             builder = builder.branch_policy(policy::lower_policy(declared, entities, &layouts)?);

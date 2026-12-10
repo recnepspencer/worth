@@ -1,16 +1,21 @@
 //! Scoped invariants: a named rule over the rows of one table that a
 //! changed row reaches — the row itself, its owner's children, its
-//! disclosure partition or the whole table. The spine decides every one
+//! disclosure partition or the whole table — and, along each relation it
+//! follows, every row of the scope's neighbours. The spine decides every one
 //! on every movement that seals a transaction (a commit, a merge, a pick,
 //! a revert, an adoption, a program transition), reading the scope through
 //! the transaction's tracked draft, so the writer fence re-proves every
 //! row a rule relied on before it rebases the commit onto a moved head.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_value::Value;
+
+use super::{AspectDecl, RelationDecl, WalkDirection};
+use crate::Error;
 
 /// The rows one check of a scoped invariant reads.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -36,13 +41,31 @@ pub struct ChangedRow {
 }
 
 /// One row of a scope as a check reads it: its identity, its disclosure
-/// scope and, for each aspect the invariant reads, its fields when present.
+/// scope, for each aspect the invariant reads its fields when present, and
+/// for each relation the invariant follows (in declaration order) the
+/// neighbours it reaches, read the same way. A neighbour follows nothing.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScopedRow {
     pub entity: EntityId,
     pub scope: ScopeKey,
     pub aspects: Vec<Option<Vec<Value>>>,
+    pub neighbors: Vec<Vec<ScopedRow>>,
+}
+
+/// A relation an invariant reads along, one hop from each row of its
+/// scope: `Out` to the targets of the row's edges, `In` to the sources of
+/// edges arriving at it. The neighbours live in `table`, and the check
+/// reads `reads` of each. The spine re-decides a row whenever one of its
+/// edges of `relation` is added or removed, and whenever a row it reaches
+/// along `relation` changes, before or after the movement.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InvariantFollow {
+    pub relation: u32,
+    pub direction: WalkDirection,
+    pub table: TableId,
+    pub reads: Vec<SchemaAspectId>,
 }
 
 /// Why a scoped invariant refused: the message its check gave.
@@ -80,6 +103,7 @@ pub struct InvariantDecl {
     pub(crate) table: TableId,
     pub(crate) reads: Vec<SchemaAspectId>,
     pub(crate) owner: Option<OwnerEdge>,
+    pub(crate) follows: Vec<InvariantFollow>,
     pub(crate) prepare: ScopePrepare,
     pub(crate) check: ScopeCheck,
 }
@@ -102,6 +126,7 @@ impl InvariantDecl {
             table,
             reads: reads.to_vec(),
             owner: None,
+            follows: Vec::new(),
             prepare: Arc::new(prepare),
             check: Arc::new(check),
         }
@@ -115,7 +140,75 @@ impl InvariantDecl {
         self
     }
 
+    /// The check also reads along `follow`; each scoped row carries the
+    /// neighbours it reaches there, after those of earlier follows.
+    #[must_use]
+    pub fn follows(mut self, follow: InvariantFollow) -> Self {
+        self.follows.push(follow);
+        self
+    }
+
     pub fn name(&self) -> &'static str {
         self.name
+    }
+
+    /// Refuses a declaration the spine could not decide: a table, aspect,
+    /// owner edge or followed relation that is undeclared or joins other
+    /// tables, a relation followed both ways at once or twice one way.
+    pub(super) fn validate(
+        &self,
+        tables: &BTreeSet<TableId>,
+        aspects: &BTreeMap<SchemaAspectId, AspectDecl>,
+        relations: &BTreeMap<u32, RelationDecl>,
+    ) -> Result<(), Error> {
+        let reads_of = |table: TableId, reads: &[SchemaAspectId]| {
+            for read in reads {
+                let decl = aspects.get(read).ok_or(Error::UnknownAspect(*read))?;
+                if decl.table() != table {
+                    return Err(Error::Schema(
+                        "an invariant reads an aspect of another table",
+                    ));
+                }
+            }
+            Ok(())
+        };
+        if !tables.contains(&self.table) {
+            return Err(Error::UnknownTable(self.table));
+        }
+        reads_of(self.table, &self.reads)?;
+        if let Some(owner) = self.owner {
+            let edge = relations.get(&owner.relation);
+            let parent = (aspects.get(&owner.parent)).ok_or(Error::UnknownAspect(owner.parent))?;
+            if edge.is_none_or(|edge| edge.to != self.table) || parent.table() != self.table {
+                return Err(Error::Schema(
+                    "an owned invariant names an edge into its table and a parent aspect of it",
+                ));
+            }
+        }
+        let mut followed = BTreeSet::new();
+        for follow in &self.follows {
+            let relation =
+                (relations.get(&follow.relation)).ok_or(Error::UnknownRelation(follow.relation))?;
+            let joins =
+                match follow.direction {
+                    WalkDirection::Out => (relation.from, relation.to),
+                    WalkDirection::In => (relation.to, relation.from),
+                    WalkDirection::Both => return Err(Error::Schema(
+                        "an invariant follows a relation one way; follow it out and in separately",
+                    )),
+                };
+            if joins != (self.table, follow.table) {
+                return Err(Error::Schema(
+                    "an invariant follows a relation from its own table to the neighbours' table",
+                ));
+            }
+            if !followed.insert((follow.relation, follow.direction == WalkDirection::Out)) {
+                return Err(Error::Schema(
+                    "an invariant follows one relation the same way twice",
+                ));
+            }
+            reads_of(follow.table, &follow.reads)?;
+        }
+        Ok(())
     }
 }

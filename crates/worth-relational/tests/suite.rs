@@ -35,6 +35,8 @@ mod suite {
     mod emergency_elevation;
     mod environment_forks;
     mod field_merges;
+    mod followed_invariants;
+    mod followed_schema;
     mod fork_grants;
     mod formal_vectors;
     mod gesture_adoption;

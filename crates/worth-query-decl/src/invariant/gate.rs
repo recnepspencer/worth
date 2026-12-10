@@ -218,7 +218,8 @@ fn check<G: WorthGate>(
     rows: &[StoredRow],
 ) -> Result<(), Error> {
     let scope = Scope::admit(select)?;
-    let rows = ScopeRows::admit(rows)?;
+    // A gate reads its scope's own rows and follows no relation.
+    let rows = ScopeRows::admit(rows, &[])?;
     G::check(landing, &scope, rows).map_err(|violation| Error::RuleViolated {
         rule: G::NAME,
         message: violation.message().to_owned(),

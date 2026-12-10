@@ -47,11 +47,13 @@ mod suite {
     mod lowering_refusals;
     mod merge_preview_and_log;
     mod merged_invariants;
+    mod merged_relation_invariants;
     mod pinned_revocation;
     mod posture_isolation;
     mod principal_bound_replays;
     mod query_pages;
     mod records_and_home_rows;
+    mod relation_invariants;
     mod reparenting;
     mod same_branch_rebase;
     mod schedule_definers;

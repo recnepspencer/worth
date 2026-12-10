@@ -15,17 +15,7 @@ use std::collections::BTreeSet;
 use worth_id::EntityId;
 
 use crate::rows::{in_range, out_range, RowKey};
-
-/// Which way a walk follows the relation's edges.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WalkDirection {
-    /// From an edge's source to its target.
-    Out,
-    /// From an edge's target to its source.
-    In,
-    /// Both ways.
-    Both,
-}
+use crate::schema::WalkDirection;
 
 /// The adjacency ranges `entity` has in `direction` over `relation`, each
 /// a key range whose rows' items are the neighbours.

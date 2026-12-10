@@ -39,6 +39,7 @@ pub(crate) fn gate_scope(
         table: gate.table,
         reads: &gate.reads,
         owner: gate.owner,
+        follows: &[],
     };
     Ok(Some((scope, load_scope(&reading, draft, scope)?)))
 }

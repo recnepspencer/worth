@@ -86,3 +86,15 @@ impl RelationDecl {
         self.kind
     }
 }
+
+/// Which way a walk, or an invariant reading along a relation, follows
+/// the relation's edges.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WalkDirection {
+    /// From an edge's source to its target.
+    Out,
+    /// From an edge's target to its source.
+    In,
+    /// Both ways.
+    Both,
+}

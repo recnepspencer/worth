@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use super::follow::{Follow, FollowDecl};
 use super::rows::{ScopeRows, StoredRow};
 use super::scope::{ChangedKey, KeyChange, Scope, ScopeSelect};
 use crate::{Error, WorthEntity};
@@ -42,11 +43,24 @@ impl fmt::Display for Violation {
 /// affects, from keys alone; the platform deduplicates scopes and reads each
 /// once for [`WorthInvariant::check`]. Reading a row while choosing a scope
 /// is unrepresentable, so a rule never reads the same rows twice.
+///
+/// A rule may also read across relations: each [`Follow`] in
+/// [`WorthInvariant::FOLLOWS`] hands every row of a scope the neighbours
+/// one hop along a declared relation ([`Row::targets`](crate::Row::targets),
+/// [`Row::sources`](crate::Row::sources)). The spine then decides a row
+/// again whenever one of its followed edges is added or removed, or a
+/// neighbour changes, on every commit, rebase and merge.
+///
+/// A refusal's message reaches the writer as written, whatever they may
+/// read: name the rule's condition, never a neighbour's field values.
 // v2-guard: law-trait
 pub trait WorthInvariant: 'static {
     /// The persisted rule name.
     const NAME: &'static str;
     type Entity: WorthEntity;
+
+    /// The relations [`WorthInvariant::check`] reads along; none by default.
+    const FOLLOWS: &'static [Follow<Self::Entity>] = &[];
 
     fn prepare_scope(changed: ChangedKey<'_, Self::Entity>) -> Scope<Self::Entity>;
 
@@ -63,6 +77,7 @@ pub struct RuleDecl {
     name: &'static str,
     entity: &'static str,
     table: worth_id::TableId,
+    follows: fn() -> Vec<FollowDecl>,
     prepare: fn(&KeyChange) -> Result<ScopeSelect, Error>,
     check: fn(ScopeSelect, &[StoredRow]) -> Result<(), Error>,
 }
@@ -73,6 +88,7 @@ impl RuleDecl {
             name: I::NAME,
             entity: <I::Entity as crate::WorthRow>::NAME,
             table: <I::Entity as WorthEntity>::ENTITY.table(),
+            follows: follows::<I>,
             prepare: prepare::<I>,
             check: check::<I>,
         }
@@ -92,6 +108,12 @@ impl RuleDecl {
         self.table
     }
 
+    /// The relations the rule reads along, in the order its rows carry
+    /// their neighbours.
+    pub fn follows(&self) -> Vec<FollowDecl> {
+        (self.follows)()
+    }
+
     /// The scope `change` affects.
     pub fn prepare(&self, change: &KeyChange) -> Result<ScopeSelect, Error> {
         (self.prepare)(change)
@@ -103,13 +125,17 @@ impl RuleDecl {
     }
 }
 
+fn follows<I: WorthInvariant>() -> Vec<FollowDecl> {
+    I::FOLLOWS.iter().map(Follow::decl).collect()
+}
+
 fn prepare<I: WorthInvariant>(change: &KeyChange) -> Result<ScopeSelect, Error> {
     Ok(I::prepare_scope(ChangedKey::admit(change)?).select())
 }
 
 fn check<I: WorthInvariant>(scope: ScopeSelect, rows: &[StoredRow]) -> Result<(), Error> {
     let scope = Scope::admit(scope)?;
-    let rows = ScopeRows::admit(rows)?;
+    let rows = ScopeRows::admit(rows, I::FOLLOWS)?;
     I::check(&scope, rows).map_err(|violation| Error::RuleViolated {
         rule: I::NAME,
         message: violation.message,

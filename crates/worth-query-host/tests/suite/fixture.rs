@@ -20,11 +20,16 @@ mod drive;
 mod grants;
 mod live;
 mod memo;
+mod plan;
 
 pub use drive::{Doc, Docs, Drive, DriveEdit, FiledIn, Folder, SeenSize};
 pub use grants::{entrant, grant, principal, rights_on, EDITED_ELSEWHERE, EDITOR, OWNER, VIEWER};
 pub use live::{Held, Seen};
 pub use memo::{observed, Memo};
+pub use plan::{
+    edit, plan_home, planner, refused_by, task, Affects, BlockedBy, ChangeOrder, Mentions, Note,
+    Part as PlanPart, Plan, PlanEdit, Task, GATED,
+};
 
 #[derive(WorthSchema)]
 #[worth(entity = "cad.part", one_of(stage = [Drafted, Released]))]

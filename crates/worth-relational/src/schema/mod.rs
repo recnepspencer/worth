@@ -23,14 +23,15 @@ pub use aspect::{AspectDecl, AspectMerge};
 pub use derived::{DerivedDecl, DerivedOutput, Producer};
 pub use index::{ExtractInput, Extractor, IndexDecl};
 pub use invariant::{
-    ChangedRow, InvariantDecl, InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow,
+    ChangedRow, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope, OwnerEdge,
+    ScopedRow,
 };
 pub use manual::{ManualField, ManualSides};
 pub use naming::NamingScheme;
 pub use policy::{ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, RefMove};
 pub use producer_reads::{DerivedReads, Unproduced};
 pub(crate) use producer_reads::{Produced, RowStore};
-pub use relation::RelationDecl;
+pub use relation::{RelationDecl, WalkDirection};
 pub use rollout::{InvariantSetDigest, RolloutPosture};
 pub use rules::UniqueDecl;
 
@@ -280,26 +281,7 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
         }
     }
     for invariant in &catalog.invariants {
-        if !catalog.tables.contains(&invariant.table) {
-            return Err(Error::UnknownTable(invariant.table));
-        }
-        for read in &invariant.reads {
-            if aspect(read)?.table() != invariant.table {
-                return Err(Error::Schema(
-                    "an invariant reads an aspect of another table",
-                ));
-            }
-        }
-        if let Some(owner) = invariant.owner {
-            let edge = catalog.relations.get(&owner.relation);
-            if edge.is_none_or(|edge| edge.to != invariant.table)
-                || aspect(&owner.parent)?.table() != invariant.table
-            {
-                return Err(Error::Schema(
-                    "an owned invariant names an edge into its table and a parent aspect of it",
-                ));
-            }
-        }
+        invariant.validate(&catalog.tables, &catalog.aspects, &catalog.relations)?;
     }
     policy::validate_policies(catalog.policies.values(), &aspect, |table| {
         catalog.tables.contains(&table)
