@@ -38,6 +38,7 @@ mod suite {
     mod live_changes;
     mod lowering_refusals;
     mod merge_preview_and_log;
+    mod merged_invariants;
     mod pinned_revocation;
     mod posture_isolation;
     mod principal_bound_replays;

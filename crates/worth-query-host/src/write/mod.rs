@@ -22,13 +22,14 @@ use worth_query_decl::{
 };
 use worth_relational::{ReadView, Tx};
 
-pub(crate) use account::note;
+pub(crate) use account::{note, settle_movement};
 pub use action::action_intent;
 pub(crate) use action::{confine, ActionRun};
 pub use batch::{Batch, Committed};
 pub(crate) use effect::action_id;
 pub(crate) use keyed::{run_with_key as run_keyed, KeyedCall};
 pub use keyed::{KeyedRunOutcome, RunKey};
+pub(crate) use rules::check_moved;
 
 use crate::home::Core;
 use crate::schema::EntityLayout;

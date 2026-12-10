@@ -187,13 +187,18 @@ impl<P> SessionBranches<'_, P> {
             source,
         });
         let actor = (kind, principal);
-        let mut note = |tx: &mut worth_relational::Tx| noted(core, tx, actor);
+        let mut refusal = None;
+        let mut note = |tx: &mut worth_relational::Tx| {
+            crate::write::settle_movement(core, tx, principal, &mut refusal)
+        };
         let replayed = match reverting {
             true => core.rel.revert_commit(target, commit, by, Some(&mut note)),
             false => core.rel.cherry_pick(target, commit, by, Some(&mut note)),
         };
-        let receipt =
-            replayed.map_err(|refused| unknown_or(refused, commit, (principal, source)))?;
+        let receipt = replayed.map_err(|refused| match refusal.take() {
+            Some(refusal) => refusal,
+            None => unknown_or(refused, commit, (principal, source)),
+        })?;
         core.announce(actor, target, &receipt)?;
         Ok(receipt)
     }
@@ -262,16 +267,6 @@ fn unknown_or(
         true => Rel::UnknownCommit(commit).into(),
         false => refused.into(),
     }
-}
-
-/// Notes the account of the commit a spine operation makes, inside it.
-fn noted(
-    core: &Core,
-    tx: &mut worth_relational::Tx,
-    (_, actor): (TransactionKind, EntityId),
-) -> Result<(), worth_relational::Error> {
-    crate::write::note(core, tx, actor, None)
-        .map_err(|_| worth_relational::Error::Schema("the commit account refused"))
 }
 
 /// The disclosed review of merging `source` into `target`: worked out in
@@ -345,13 +340,17 @@ fn land(
         actor: Some(actor),
         approver,
     };
+    let mut refusal = None;
+    let receipt = core
+        .rel
+        .merge_branch(
+            target,
+            source,
+            &options,
+            Some(&mut |tx| crate::write::settle_movement(core, tx, actor, &mut refusal)),
+        )
+        .map_err(|refused| refusal.take().unwrap_or(refused.into()))?;
     let actor = (TransactionKind::Merge, actor);
-    let receipt = core.rel.merge_branch(
-        target,
-        source,
-        &options,
-        Some(&mut |tx| noted(core, tx, actor)),
-    )?;
     core.announce(actor, target, &receipt)?;
     Ok(receipt)
 }

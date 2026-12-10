@@ -68,13 +68,14 @@ impl<P> WorkspaceGesture<P> {
         may_land(&self.core, self.parent, self.principal)?;
         let actor = (TransactionKind::GestureAdopt, self.principal);
         let core = &self.core;
-        let receipt = core.rel.adopt_gesture(
-            self.gesture,
-            Some(&mut |tx| {
-                crate::write::note(core, tx, actor.1, None)
-                    .map_err(|_| worth_relational::Error::Schema("the gesture account refused"))
-            }),
-        )?;
+        let mut refusal = None;
+        let receipt = core
+            .rel
+            .adopt_gesture(
+                self.gesture,
+                Some(&mut |tx| crate::write::settle_movement(core, tx, actor.1, &mut refusal)),
+            )
+            .map_err(|refused| refusal.take().unwrap_or(refused.into()))?;
         self.open = false;
         core.announce(actor, self.parent, &receipt)?;
         Ok(receipt)

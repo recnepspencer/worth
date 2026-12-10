@@ -1,12 +1,27 @@
 //! Where a transaction stands: the clock its commit takes, the disclosure
-//! scope of one entity, and every entity of one table with its scope, for
-//! checks that read a whole partition or table.
+//! scope of one entity, every entity of one table with its scope, for
+//! checks that read a whole partition or table, and every entity it wrote
+//! with where it stood before, for checks re-run over a transaction the
+//! spine built (a merge, a pick, a revert).
 
-use worth_id::{EntityId, ScopeKey, TableId};
+use std::collections::BTreeSet;
+
+use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
+use worth_value::Value;
 
 use super::tx::Tx;
-use crate::rows::{directory_key, locate, DirectoryRow};
+use crate::rows::{aspect_key, directory_key, locate, DirectoryRow, RowSpace};
 use crate::Error;
+
+/// One entity a transaction wrote a row of: its placement on the head the
+/// transaction began on, and as the transaction sees it now.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MovedEntity {
+    pub entity: EntityId,
+    pub before: Option<ScopeKey>,
+    pub after: Option<ScopeKey>,
+}
 
 impl Tx {
     /// The branch clock the commit takes when it lands on the head this
@@ -45,4 +60,44 @@ impl Tx {
             false => Ok(found),
         }
     }
+
+    /// Every entity this transaction wrote a row of (an aspect, its
+    /// placement or an edge out of or into it), ascending, with where it
+    /// stood on the head it began on and where it stands now. Reading
+    /// them records no dependency: the transaction's own writes decide it.
+    pub fn moved_entities(&mut self) -> Result<Vec<MovedEntity>, Error> {
+        let entities: BTreeSet<EntityId> =
+            self.rows.written().iter().map(|key| key.entity()).collect();
+        let mut moved = Vec::with_capacity(entities.len());
+        for entity in entities {
+            moved.push(MovedEntity {
+                entity,
+                before: placed(self.rows.base(), entity)?.map(|found| found.scope),
+                after: self.scope_of(entity)?,
+            });
+        }
+        Ok(moved)
+    }
+
+    /// `aspect` of `entity` on the head this transaction began on, before
+    /// any of its writes; `None` when either is absent there.
+    pub fn base_get(
+        &self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+    ) -> Result<Option<Vec<Value>>, Error> {
+        let base = self.rows.base();
+        let Some(placement) = placed(base, entity)? else {
+            return Ok(None);
+        };
+        Ok(base
+            .get(&aspect_key(placement, entity, aspect))?
+            .map(|row| row.cell().to_vec()))
+    }
+}
+
+fn placed(rows: &RowSpace, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
+    rows.get(&directory_key(entity))?
+        .map(|row| DirectoryRow::decode(row.cell()))
+        .transpose()
 }

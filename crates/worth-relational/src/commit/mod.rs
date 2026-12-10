@@ -34,3 +34,4 @@ pub(crate) use stage::{lanes_of, stage};
 pub use stages::CommitStage;
 pub use tx::Tx;
 pub(crate) use tx_home::record_key;
+pub use tx_scope::MovedEntity;
