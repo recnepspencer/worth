@@ -13,7 +13,7 @@ use worth_query_host::{
 };
 
 use super::effects_and_schedules::{enroll, intent, ops, ticket, Notify, Ops};
-use super::fixture::{clock, config, open_on, part, Cad, Part, EDITOR, SCOPE, VIEWER};
+use super::fixture::{clock, config, entrant, open_on, part, Cad, Part, EDITOR, SCOPE, VIEWER};
 use super::tier_one_producers::{
     builder, complete, principal, Locked, Locker, Lockers, Panel, UnitPrice,
 };
@@ -296,7 +296,8 @@ fn every_exposure_case_registers_as_exposure_vector_decides() {
 }
 
 /// A Lean `Holding` literal `⟨subject, allow, delegable, validFrom,
-/// expiresAt, parent⟩` as a production grant `id` on the shared scope.
+/// expiresAt, parent⟩` as a production grant `id` on the shared scope,
+/// held by a subject that may enter `MAIN`, which discloses no row.
 fn holding(home: &Home<Cad>, id: u64, literal: &str) -> EntityId {
     let fields = items(literal);
     assert_eq!(fields.len(), 6, "{literal}");
@@ -305,9 +306,7 @@ fn holding(home: &Home<Cad>, id: u64, literal: &str) -> EntityId {
         ("true", "false", "none", "none")
     );
     let governance = home.governance();
-    let who = governance
-        .register_principal(format!("subject {}", fields[0]).as_bytes())
-        .unwrap();
+    let who = entrant(home, &format!("subject {}", fields[0]));
     let grant_id = governance.grant_id(format!("grant {id}").as_bytes());
     let grant = Grant::allow(grant_id, who, Rights::of(VIEWER), GrantTarget::Scope(SCOPE));
     let grant = match numbers(fields[4]).first() {
