@@ -94,8 +94,8 @@ fn a_snapshot_pinned_before_a_revocation_answers_a_revoked_row_exactly_as_an_abs
     // The analyst's row grant goes; its branch grant, which discloses no
     // row, still lets it enter, so the snapshot keeps answering.
     revoke(&home, "analyst");
-    let revoked = pinned.get(ids[0]).map(|_| ());
-    let absent = pinned.get(ghost).map(|_| ());
+    let revoked = pinned.row(ids[0]).map(|_| ());
+    let absent = pinned.row(ghost).map(|_| ());
     assert!(matches!(revoked, Err(Error::NotFound(_))), "{revoked:?}");
     assert_eq!(
         format!("{:?}", revoked.unwrap_err().spec()),
@@ -228,7 +228,7 @@ fn revoking_enter_closes_snapshots_and_change_streams_already_open() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert!(barred(pinned.get(ids[0]).map(drop)));
+    assert!(barred(pinned.row(ids[0]).map(drop)));
     assert!(barred(stream.poll().map(drop)));
 }
 

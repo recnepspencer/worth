@@ -18,10 +18,6 @@ fn sensitive_fields_are_withheld_from_a_plain_reader() {
     let seen = viewer.pin().unwrap().row(bracket).unwrap();
     assert_eq!(seen.x, 3);
     assert_eq!(seen.cost, Disclosed::Withheld);
-    assert!(matches!(
-        viewer.pin().unwrap().get(bracket),
-        Err(Error::Withheld { field: "cost" })
-    ));
     assert_eq!(
         editor.pin().unwrap().row(bracket).unwrap().cost.present(),
         Some(30)

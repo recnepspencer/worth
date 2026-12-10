@@ -4,5 +4,5 @@
 
 #[test]
 fn typed_operations_on_undeclared_rows_do_not_compile() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/*.rs");
+    trybuild::TestCases::new().compile_fail("tests/suite/ui/undeclared_rows.rs");
 }

@@ -1,8 +1,5 @@
-//! Invariants name a scope from typed keys alone; each distinct scope is
-//! loaded once and checked, and malformed keys or rows are refused before
-//! a rule sees them.
-
-use std::cell::RefCell;
+//! Invariants name a scope from typed keys alone and check its rows;
+//! malformed keys or rows are refused before a rule sees them.
 
 use worth_query_decl::{
     BoundedString, ChangedKey, EntityId, EntityRef, Error, KeyChange, RuleDecl, Scope, ScopeKey,
@@ -93,34 +90,29 @@ fn slot_row(id: u64, load: u32) -> StoredRow {
 }
 
 #[test]
-fn invariant_check_changes_loads_each_distinct_scope_once() {
-    let changes: Vec<_> = [(1, 1), (2, 1), (3, 2), (4, 1), (5, 2)]
-        .into_iter()
-        .map(|(child, parent)| KeyChange::new(slot(child), PARTITION).with_parent(bay(parent)))
-        .collect();
-    let loads = RefCell::new(Vec::new());
-    RuleDecl::of::<BayLoad>()
-        .check_changes(&changes, |scope| {
-            loads.borrow_mut().push(scope);
-            Ok::<_, worth_query_decl::Error>(vec![slot_row(1, 4), slot_row(2, 6)])
-        })
-        .expect("both bays carry 10 units");
-    let first = EntityRef::<Bay>::new(bay(1)).expect("a bay");
+fn invariant_changes_name_the_scope_they_affect() {
+    let rule = RuleDecl::of::<BayLoad>();
+    let child = KeyChange::new(slot(4), PARTITION).with_parent(bay(2));
     let second = EntityRef::<Bay>::new(bay(2)).expect("a bay");
-    let expected = [
-        Scope::<Slot>::children_of(first).select(),
+    assert_eq!(
+        rule.prepare(&child).expect("an owned key"),
+        Scope::<Slot>::children_of(second).select()
+    );
+    assert_eq!(
         Scope::<Slot>::children_of(second).select(),
-    ];
-    assert_eq!(loads.into_inner(), expected);
-    assert_eq!(expected[0], ScopeSelect::ChildrenOf(bay(1)));
+        ScopeSelect::ChildrenOf(bay(2))
+    );
+    let scope = rule.prepare(&child).expect("an owned key");
+    rule.check(scope, &[slot_row(1, 4), slot_row(2, 6)])
+        .expect("the bay carries 10 units");
 }
 
 #[test]
 fn invariant_violations_name_the_rule_and_its_message() {
-    let changes = [KeyChange::new(slot(1), PARTITION).with_parent(bay(1))];
-    let outcome = RuleDecl::of::<BayLoad>()
-        .check_changes(&changes, |_| Ok(vec![slot_row(1, 7), slot_row(2, 7)]));
-    match outcome {
+    let rule = RuleDecl::of::<BayLoad>();
+    let change = KeyChange::new(slot(1), PARTITION).with_parent(bay(1));
+    let scope = rule.prepare(&change).expect("an owned key");
+    match rule.check(scope, &[slot_row(1, 7), slot_row(2, 7)]) {
         Err(Error::RuleViolated { rule, message }) => {
             assert_eq!(rule, "yard.bay_load");
             assert_eq!(message, "bay carries 14 units; the limit is 10");
@@ -128,18 +120,17 @@ fn invariant_violations_name_the_rule_and_its_message() {
         other => panic!("expected the bay load violation, got {other:?}"),
     }
     let code = |text: &str| Some(Value::Text(text.to_owned()));
-    let duplicate = vec![
+    let duplicate = [
         StoredRow::new(bay(1), PARTITION, vec![code("north")]),
         StoredRow::new(bay(2), PARTITION, vec![code("north")]),
     ];
-    let changes = [KeyChange::new(bay(2), PARTITION)];
     let rule = RuleDecl::of::<DistinctCodes>();
-    assert_eq!(
-        rule.prepare(&changes[0]).expect("an unowned key"),
-        ScopeSelect::Partition(PARTITION)
-    );
+    let scope = rule
+        .prepare(&KeyChange::new(bay(2), PARTITION))
+        .expect("an unowned key");
+    assert_eq!(scope, ScopeSelect::Partition(PARTITION));
     assert!(matches!(
-        rule.check_changes(&changes, |_| Ok(duplicate.clone())),
+        rule.check(scope, &duplicate),
         Err(Error::RuleViolated {
             rule: "yard.distinct_codes",
             ..

@@ -140,7 +140,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
     let (part, vault) = (*part, *vault);
     match op {
         FrontDoorOp::OpenSession => outcome(home.session(session.principal())),
-        FrontDoorOp::Read => outcome(session.pin().and_then(|pin| pin.get(part))),
+        FrontDoorOp::Read => outcome(session.pin().and_then(|pin| pin.row(part))),
         FrontDoorOp::Subscribe => outcome(session.changes()),
         FrontDoorOp::Act => outcome(
             session

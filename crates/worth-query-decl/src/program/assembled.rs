@@ -39,8 +39,10 @@ impl ProgramDecl {
         let catalog = Catalog::new(parts)?;
         check_rows(&catalog)?;
         let filters = check_uses(&catalog)?;
-        let produced = check_storage(&catalog, &filters)?;
+        // Governance names its refusal first: a scheme declared wrongly is
+        // refused as such before it is refused as not lowered yet.
         let abilities = check_governance(&catalog)?;
+        let produced = check_storage(&catalog, &filters)?;
         // Every list is named here, so a new one states whether it lowers
         // to a schema.
         let ProgramParts {

@@ -9,8 +9,8 @@ use syn::{Ident, Visibility};
 
 use crate::fields::Field;
 
-/// The view struct, and the `type View` and `fn view` items of the
-/// entity's `WorthEntity` impl.
+/// The view struct, and the `type View`, `fn view` and `type Openness`
+/// items of the entity's `WorthEntity` impl.
 pub(crate) fn emit_view(
     ident: &Ident,
     vis: &Visibility,
@@ -20,9 +20,14 @@ pub(crate) fn emit_view(
     let mut members = Vec::new();
     let mut reads = Vec::new();
     let mut checks = Vec::new();
+    let mut open = Vec::new();
     for (index, field) in fields.iter().enumerate() {
         let (name, ty, field_vis) = (&field.ident, &field.ty, &field.vis);
         let secret = quote!({ <#ty as ::worth_query_decl::FieldType>::SHAPE.is_secret() });
+        open.push(match field.gated {
+            true => quote!(false),
+            false => quote!(!#secret),
+        });
         let (shown, read) = if field.gated {
             checks.push(quote_spanned! {ty.span()=>
                 const _: () = ::core::assert!(
@@ -59,6 +64,7 @@ pub(crate) fn emit_view(
             let slots = ::worth_query_decl::ViewSlots::admit::<Self>(slots)?;
             ::core::result::Result::Ok(#view { #(#reads),* })
         }
+        type Openness = ::worth_query_decl::Openness<{ true #(&& #open)* }>;
     };
     (item, items)
 }

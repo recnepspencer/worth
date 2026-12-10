@@ -3,15 +3,18 @@
 //! principal's posture evaluates at once, through any debounce or
 //! throttle window. A leading throttle evaluates the first change of a
 //! window at once and holds the rest to its end; a trailing one holds
-//! every change to the end of its window.
+//! every change to the end of its window. A posture move is patched like
+//! any other change: under a relation-bound policy the posture also names
+//! the head's relation epoch, so resetting on it would tell the reader a
+//! relation it cannot see moved.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Acted, Grant, GrantTarget, Home, ManualClock, Pace, RamDisk, RamMedia, Rights, Run, Session,
-    TickSpan,
+    Acted, Frame, Grant, GrantTarget, Home, ManualClock, Pace, RamDisk, RamMedia, Rights, RowDelta,
+    Run, Session, TickSpan,
 };
 
 use super::fixture::{clock, open_on, part, principal, Cad, Edit, Held, Part, PartsByName};
@@ -76,6 +79,22 @@ fn a_revocation_before_the_first_poll_is_never_served_from_before_it() {
             "{pace:?}: the first page is decided under the denial"
         );
     }
+}
+
+#[test]
+fn a_posture_move_patches_the_page_like_any_other_change() {
+    let (_clock, home, editor, reader) = reading();
+    let first = insert(&editor, "first");
+    let mut live = reader.live(PartsByName, Pace::immediate()).unwrap();
+    assert!(matches!(live.poll().unwrap(), Frame::Reset(page) if page.rows().len() == 1));
+    deny(&home, &reader);
+    assert!(
+        matches!(
+            live.poll().unwrap(),
+            Frame::Delta(deltas) if matches!(&deltas[..], [RowDelta::Leave(id)] if *id == first.id())
+        ),
+        "the denial removes the row it hides, as a patch"
+    );
 }
 
 #[test]

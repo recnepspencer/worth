@@ -1,6 +1,9 @@
 //! Program assembly, part four: the storage laws the host lowers a program
 //! under. Each is a fact of the declaration alone, so it is checked once,
-//! here, and `P::declaration()` refuses a program the host could not open.
+//! here, and `P::declaration()` refuses a program the host could not open:
+//! where rows are kept, how keys and indexes disclose, which rules and
+//! naming schemes the spine enforces. (Relation payloads and record
+//! indexes are declared but not lowered yet; the host still refuses them.)
 
 use std::collections::BTreeMap;
 
@@ -9,7 +12,8 @@ use worth_value::{MergeLaw, ValueKind};
 
 use super::assemble::Catalog;
 use crate::{
-    EntityDecl, Error, Evaluation, FieldDecl, ProducerDecl, QueryDecl, RecordPlacement, RowScope,
+    EntityDecl, Error, Evaluation, FieldDecl, IndexDecl, IndexKind, LineagePosture, NamedKind,
+    NamingSchemeDecl, ProducerDecl, QueryDecl, RecordPlacement, RowScope,
 };
 
 /// Checks the storage laws and returns the disclosure policy of each
@@ -21,7 +25,10 @@ pub(super) fn check_storage(
     let parts = catalog.parts;
     for entity in parts.entities {
         match entity.scope() {
-            RowScope::Branch => check_counters(entity)?,
+            RowScope::Branch => {
+                check_counters(entity)?;
+                check_keys(entity)?;
+            }
             RowScope::Home | RowScope::Volatile => check_home_entity(entity)?,
         }
     }
@@ -48,6 +55,18 @@ pub(super) fn check_storage(
             RecordPlacement::Keyed { .. } => {}
         }
     }
+    for rule in parts.rules {
+        if catalog.entity(rule.name(), rule.entity())?.scope() != RowScope::Branch {
+            return Err(Error::invalid(
+                rule.name(),
+                "an invariant is declared over a branch entity's rows",
+            ));
+        }
+    }
+    for index in parts.indexes.iter().chain(parts.declared_indexes()) {
+        check_index(catalog, index)?;
+    }
+    parts.naming.iter().try_for_each(check_naming)?;
     for query in parts.queries {
         check_query_reads(catalog, query, filters.get(query.name()))?;
     }
@@ -78,6 +97,76 @@ fn check_counters(entity: &EntityDecl) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// A unique key, or an owned row's key under its parent, discloses under
+/// one policy: the strictest of its fields, so fields gated differently
+/// never key a row together.
+fn check_keys(entity: &EntityDecl) -> Result<(), Error> {
+    let fields = entity.field_decls();
+    let owned = entity
+        .owner()
+        .and_then(|owner| owner.key())
+        .map(|key| vec![key]);
+    let keys = (entity.unique_decls().iter())
+        .map(|unique| unique.fields().collect::<Vec<_>>())
+        .chain(owned);
+    for key in keys {
+        let policies = (key.iter())
+            .filter_map(|field| fields.get(*field))
+            .map(|field| field.shape().policy());
+        if FieldPolicy::strictest(policies).is_none() {
+            return Err(Error::invalid(
+                entity.name(),
+                "a key over fields gated differently (sensitive and a capability, or two capabilities) has no one disclosure",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// What an index derives discloses no more than its strictest source
+/// field: no secret, nor fields gated differently, feed it. (A record's
+/// index is declared here but not lowered yet; the host refuses it.)
+fn check_index(catalog: &Catalog<'_>, index: &IndexDecl) -> Result<(), Error> {
+    let fields = catalog.fields(index.name(), index.on())?;
+    let sources = match index.kind() {
+        // Ordered and interval keys read the row itself, under each field's
+        // own policy.
+        IndexKind::Ordered { .. } | IndexKind::Interval { .. } => return Ok(()),
+        IndexKind::Bm25 { fields: keys, .. } => keys.to_vec(),
+        IndexKind::Postings { field, .. }
+        | IndexKind::Spatial { field, .. }
+        | IndexKind::Each { field, .. } => vec![field],
+    };
+    let policies = (sources.iter())
+        .filter_map(|field| fields.get(usize::from(*field)))
+        .map(|field| field.shape().policy());
+    match FieldPolicy::fed(policies) {
+        Some(_) => Ok(()),
+        None => Err(Error::invalid(
+            index.name(),
+            "a secret field, or fields gated differently, never feed an index",
+        )),
+    }
+}
+
+/// The naming schemes the spine enforces as declared: one entity's rows,
+/// with no split discriminator and the default lineage postures. Anything
+/// else is refused rather than silently weakened.
+fn check_naming(scheme: &NamingSchemeDecl) -> Result<(), Error> {
+    let why = if !matches!(scheme.kind(), NamedKind::Entity(_)) {
+        "only entity naming schemes are lowered yet; relation and group names are not"
+    } else if !scheme.split_rules().is_empty() {
+        "split discriminators are not lowered yet; drop `split(..)`"
+    } else if scheme.split_posture() != LineagePosture::default()
+        || scheme.merge_posture() != LineagePosture::default()
+    {
+        "lineage postures other than mint_new are not lowered yet"
+    } else {
+        return Ok(());
+    };
+    Err(Error::invalid(scheme.name(), why))
 }
 
 /// A home or volatile entity is stored whole and declares no uniqueness,

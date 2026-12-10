@@ -4,8 +4,8 @@
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{
-    decode_atomic, Declares, EntityRef, WorthAspect, WorthEntity, WorthIndex, WorthProducer,
-    WorthQuery, WorthRelation,
+    decode_atomic, AllOpen, Declares, EntityRef, WorthAspect, WorthEntity, WorthIndex,
+    WorthProducer, WorthQuery, WorthRelation,
 };
 use worth_relational::{EntityName, NameSelection, ResolvedName, WalkDirection};
 
@@ -15,10 +15,10 @@ use crate::query::{self, Cursor, Probe, QueryCall, QueryPage, Ranked};
 use crate::Error;
 
 impl<P> PinnedSnapshot<P> {
-    /// Row `id` in full. [`Error::NotFound`] when it does not exist or is
-    /// invisible to the reader; [`Error::Withheld`] when a field is not
-    /// disclosed to it (read it with [`PinnedSnapshot::row`]).
-    pub fn get<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E, Error>
+    /// Row `id` in full, for an entity whose every field is open ([`AllOpen`];
+    /// read any other with [`PinnedSnapshot::row`]). [`Error::NotFound`]
+    /// when it does not exist or is invisible to the reader.
+    pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
     where
         P: Declares<E>,
     {
@@ -57,7 +57,8 @@ impl<P> PinnedSnapshot<P> {
         Ok(self.pinned().view()?.exists(id.id())?)
     }
 
-    /// The newest stamp of row `id`, for a batch's `expect_stamp`; `None`
+    /// The newest stamp of row `id`, for an action's
+    /// [`crate::Draft::expect_stamp`]; `None`
     /// when it is absent or invisible.
     pub fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error>
     where

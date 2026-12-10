@@ -210,13 +210,15 @@ fn settled(world: &World, doc: EntityRef<Doc>) -> Result<(), String> {
     if !snapshot.exists(doc).map_err(e)? {
         return Ok(());
     }
-    let row = snapshot.get(doc).map_err(e)?;
+    let row = snapshot.row(doc).map_err(e)?;
+    let cost = (row.cost.present())
+        .ok_or_else(|| format!("{doc:?} withholds its cost from the editor"))?;
     let produced = snapshot.produced::<Weight, Doc>(doc).map_err(e)?;
-    match produced == Some(weight(row.size, row.cost)) {
+    match produced == Some(weight(row.size, cost)) {
         true => Ok(()),
         false => Err(format!(
             "fresh view: {doc:?} weighs {produced:?} for a row {}/{}",
-            row.size, row.cost
+            row.size, cost
         )),
     }
 }

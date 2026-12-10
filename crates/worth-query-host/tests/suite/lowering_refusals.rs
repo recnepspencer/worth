@@ -1,5 +1,6 @@
 //! Declarations the host does not enforce yet refuse to open rather than
-//! open with the law silently dropped: orbit relations, relation and group
+//! open with the law silently dropped (assembly refuses the naming ones, so
+//! the home never lowers them): orbit relations, relation and group
 //! naming schemes, split discriminators, keep-parent postures and more than
 //! one continuity rule.
 
@@ -85,11 +86,23 @@ fn open<P: WorthProgram>() -> Result<(), Error> {
     Home::<P>::open(RamMedia::new(&RamDisk::new()), config()).map(|_| ())
 }
 
-fn refused<P: WorthProgram>() -> (&'static str, &'static str) {
-    match open::<P>() {
-        Err(Error::Unsupported { item, why }) => (item, why),
-        other => panic!("`{}` must refuse to open, got {other:?}", P::NAME),
-    }
+/// The scheme assembly refuses, and why: `P::declaration()` refuses a
+/// program the host could not open, so it never reaches lowering.
+fn refused<P: WorthProgram>() -> (String, String) {
+    let refusal = open::<P>().expect_err("a scheme the host does not enforce refuses to open");
+    let Error::Declaration(inner) = refusal else {
+        panic!(
+            "`{}` must refuse its scheme as a declaration, got {refusal:?}",
+            P::NAME
+        )
+    };
+    let worth_query_decl::Error::InvalidDeclaration { item, reason } = *inner else {
+        panic!(
+            "`{}` must refuse its scheme as invalid, got {inner:?}",
+            P::NAME
+        )
+    };
+    (item, reason)
 }
 
 #[test]
@@ -108,13 +121,28 @@ fn an_orbit_relation_refuses_to_open_until_orbits_are_enforced() {
 
 #[test]
 fn naming_schemes_with_split_discriminators_or_kept_parents_refuse_to_open() {
-    assert_eq!(refused::<Split>().0, "lower.split");
-    assert_eq!(refused::<Kept>().0, "lower.kept");
-    assert_eq!(refused::<Merged>().0, "lower.merged");
+    let (item, why) = refused::<Split>();
+    assert_eq!(item, "lower.split");
+    assert!(
+        why.contains("split discriminators are not lowered"),
+        "{why}"
+    );
+    for (scheme, (item, why)) in [
+        ("lower.kept", refused::<Kept>()),
+        ("lower.merged", refused::<Merged>()),
+    ] {
+        assert_eq!(item, scheme);
+        assert!(why.contains("other than mint_new"), "{why}");
+    }
 }
 
 #[test]
 fn relation_and_group_naming_schemes_refuse_to_open() {
-    assert_eq!(refused::<Seams>().0, "lower.seams");
-    assert_eq!(refused::<Shells>().0, "lower.shells");
+    for (scheme, (item, why)) in [
+        ("lower.seams", refused::<Seams>()),
+        ("lower.shells", refused::<Shells>()),
+    ] {
+        assert_eq!(item, scheme);
+        assert!(why.contains("only entity naming schemes"), "{why}");
+    }
 }

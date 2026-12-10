@@ -5,7 +5,7 @@
 //! is reused precisely while what it may read is unchanged.
 
 use worth_id::EntityId;
-use worth_query_decl::{Declares, EntityRef, WorthEntity, WorthQuery};
+use worth_query_decl::{AllOpen, Declares, EntityRef, WorthEntity, WorthQuery};
 
 use crate::query::QueryPage;
 use crate::read::PinnedSnapshot;
@@ -76,7 +76,7 @@ impl<P> Confined<'_, P> {
     }
 
     /// Row `id` in full, as [`PinnedSnapshot::get`] reads it.
-    pub fn get<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E, Error>
+    pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
     where
         P: Declares<E>,
     {

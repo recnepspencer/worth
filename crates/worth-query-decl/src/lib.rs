@@ -47,13 +47,13 @@ mod program;
 mod row;
 
 pub use decl::{
-    custom_slot, AbilitySetDecl, ActionDecl, BranchPattern, BranchRuleDecl, CompareOp,
+    custom_slot, AbilitySetDecl, ActionDecl, AllOpen, BranchPattern, BranchRuleDecl, CompareOp,
     EffectPosture, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, IndexDecl, IndexKind,
-    LineagePosture, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, OrderDecl, OwnerDecl,
-    ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, RankOrder, RecordDecl, RecordPlacement,
-    RelationDecl, Reproducibility, RowScope, SplitRule, UniqueDecl, WorthAbilities, WorthAction,
-    WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme,
-    WorthOwned, WorthProducer, WorthQuery, WorthRecord, WorthRelation, Writes,
+    LineagePosture, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, Openness, OrderDecl,
+    OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, RankOrder, RecordDecl,
+    RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, UniqueDecl,
+    WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
+    WorthNamingScheme, WorthOwned, WorthProducer, WorthQuery, WorthRecord, WorthRelation, Writes,
 };
 pub use error::Error;
 pub use field::{

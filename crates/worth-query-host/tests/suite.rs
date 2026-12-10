@@ -58,5 +58,6 @@ mod suite {
     mod tier_one_producers;
     mod typed_batches;
     mod undeclared_rows;
+    mod whole_reads;
     mod write_preconditions;
 }

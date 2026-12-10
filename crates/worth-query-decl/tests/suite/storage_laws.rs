@@ -3,8 +3,11 @@
 //! open: `P::declaration()` is the one place a lowering law is checked.
 
 use worth_query_decl::{
-    BoundedString, Counter, Error, Evaluation, FieldPolicy, OrderDecl, ProducerDecl, ProgramDecl,
-    ProgramParts, QueryDecl, SecretField, SortDirection, WorthEntity, WorthRecord, WorthSchema,
+    BoundedString, ChangedKey, Counter, Error, Evaluation, FieldPolicy, IndexDecl, IndexKind,
+    LineagePosture, NamedKind, NamingSchemeDecl, OrderDecl, ProducerDecl, ProgramDecl,
+    ProgramParts, QueryDecl, RankOrder, RuleDecl, Scope, ScopeRows, SecretField, SortDirection,
+    SplitRule, TypeFingerprint, Violation, WorthAbilities, WorthEntity, WorthInvariant,
+    WorthNameRole, WorthRecord, WorthRelation, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -166,4 +169,150 @@ pub struct Label {
     pub text: BoundedString<16>,
     #[worth(sensitive)]
     pub note: BoundedString<16>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
+#[worth(abilities = "store.abilities")]
+#[repr(u8)]
+pub enum StoreAbility {
+    Audit = 8,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "store.ledger", unique(cost, audit))]
+pub struct Ledger {
+    #[worth(sensitive)]
+    pub cost: BoundedString<16>,
+    #[worth(capability = StoreAbility::Audit)]
+    pub audit: BoundedString<16>,
+}
+
+#[test]
+fn a_key_or_index_over_fields_gated_differently_is_refused() {
+    const KEYED: ProgramParts = ProgramParts::new()
+        .entities(&[Ledger::ENTITY])
+        .abilities(&[StoreAbility::ABILITIES]);
+    refused_as(
+        &KEYED,
+        "store.ledger",
+        "a key over fields gated differently",
+    );
+    const WORDS: IndexDecl = IndexDecl::new(
+        "store.words",
+        "store.label",
+        IndexKind::Bm25 {
+            fields: &[0, 1],
+            extractor: None,
+            rank: RankOrder::Relevance,
+        },
+    );
+    // Open and sensitive text fold to sensitive: one policy discloses it.
+    const SENSITIVE: ProgramParts = ProgramParts::new()
+        .entities(&[Label::ENTITY])
+        .indexes(&[WORDS]);
+    ProgramDecl::assemble("store.program", 1, &SENSITIVE).expect("one policy discloses it");
+    const MIXED: IndexDecl = IndexDecl::new(
+        "store.mixed",
+        "store.ledger_text",
+        IndexKind::Bm25 {
+            fields: &[0, 1],
+            extractor: None,
+            rank: RankOrder::Relevance,
+        },
+    );
+    const INDEXED: ProgramParts = ProgramParts::new()
+        .entities(&[LedgerText::ENTITY])
+        .indexes(&[MIXED])
+        .abilities(&[StoreAbility::ABILITIES]);
+    refused_as(
+        &INDEXED,
+        "store.mixed",
+        "fields gated differently, never feed an index",
+    );
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "store.ledger_text")]
+pub struct LedgerText {
+    #[worth(sensitive)]
+    pub cost: BoundedString<16>,
+    #[worth(capability = StoreAbility::Audit)]
+    pub audit: BoundedString<16>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "store.yard", scope = home)]
+pub struct Yard {
+    pub code: u32,
+}
+
+/// Yard codes are distinct: a rule the spine checks only over branch rows.
+pub struct DistinctYards;
+
+impl WorthInvariant for DistinctYards {
+    const NAME: &'static str = "store.distinct_yards";
+    type Entity = Yard;
+
+    fn prepare_scope(changed: ChangedKey<'_, Yard>) -> Scope<Yard> {
+        Scope::partition(changed.scope_key())
+    }
+
+    fn check(_: &Scope<Yard>, _: ScopeRows<'_, Yard>) -> Result<(), Violation> {
+        Ok(())
+    }
+}
+
+#[test]
+fn an_invariant_is_declared_over_a_branch_entity() {
+    const PARTS: ProgramParts = ProgramParts::new()
+        .entities(&[Yard::ENTITY])
+        .rules(&[RuleDecl::of::<DistinctYards>()]);
+    refused_as(
+        &PARTS,
+        "store.distinct_yards",
+        "over a branch entity's rows",
+    );
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(namespace = "store.roles")]
+#[repr(u16)]
+pub enum Role {
+    Side = 1,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "store.beside", from = Label, to = Label)]
+pub struct Beside;
+
+fn naming_refused(scheme: NamingSchemeDecl, reason: &str) {
+    let naming: &'static [NamingSchemeDecl] = Box::leak(Box::new([scheme]));
+    let parts = ProgramParts::new()
+        .entities(&[Label::ENTITY])
+        .relations(&[Beside::RELATION])
+        .naming(naming);
+    refused_as(&parts, "store.names", reason);
+}
+
+#[test]
+fn a_naming_scheme_names_one_entity_with_default_postures_and_no_split() {
+    let plain = NamingSchemeDecl::new::<Role>("store.names", 1, NamedKind::Entity("store.label"));
+    let naming: &'static [NamingSchemeDecl] = Box::leak(Box::new([plain]));
+    let parts = ProgramParts::new()
+        .entities(&[Label::ENTITY])
+        .naming(naming);
+    ProgramDecl::assemble("store.program", 1, &parts).expect("a plain entity scheme lowers");
+    const SPLIT: &[SplitRule] = &[SplitRule::new(1, TypeFingerprint::new("store.ordinal", 1))];
+    naming_refused(plain.splits(SPLIT), "split discriminators are not lowered");
+    naming_refused(
+        plain.on_split(LineagePosture::KeepParent),
+        "other than mint_new",
+    );
+    naming_refused(
+        plain.on_merge(LineagePosture::KeepParent),
+        "other than mint_new",
+    );
+    let seams =
+        NamingSchemeDecl::new::<Role>("store.names", 1, NamedKind::Relation("store.beside"));
+    naming_refused(seams, "only entity naming schemes");
 }
