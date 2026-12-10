@@ -1,0 +1,95 @@
+//! The one write door: `session.act::<A, _>(run, subject, proof, |d| ..)`.
+//! An action is admitted once (its effect posture on the branch, then the
+//! step-up it demands), and each attempt opens a transaction on the
+//! branch head, runs the action's writes, spends the admitted proof and
+//! notes the commit's account. The spine rebases a commit onto a head
+//! that moved meanwhile while every row it read stayed as it read it; a
+//! commit that moved one runs the writes again on the new head. The
+//! session never holds a lock across the caller's closure.
+
+use worth_authz::FreshAuthProof;
+use worth_id::{BranchId, EntityId};
+use worth_query_decl::WorthAction;
+use worth_relational::{CommitOutcome, ConflictReason, Reader, Receipt};
+
+use super::action::{action_intent, ActionRun};
+use super::{keyed, Acted, Committed, Draft, Run};
+use crate::diagnostics::TransactionKind;
+use crate::home::Core;
+use crate::lifecycle::FrontDoorOp;
+use crate::Error;
+
+/// How many times a fresh run writes before it gives up on a contended
+/// head.
+const ATTEMPTS: u8 = 8;
+
+/// Runs action `A` on `subject` on `branch` for `actor`, as `run` says.
+pub(crate) fn act<P, A: WorthAction, R>(
+    core: &Core,
+    (branch, actor): (BranchId, Reader),
+    (subject, proof): (EntityId, Option<&FreshAuthProof>),
+    run: Run,
+    write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+) -> Result<Acted<R>, Error> {
+    let declared = (A::ACTION, subject, action_intent::<A>(subject));
+    let action = ActionRun::admit(core, (branch, actor), declared, proof)?;
+    match run {
+        Run::Fresh => fresh(core, (branch, actor), &action, write),
+        Run::Keyed { key, request } => {
+            keyed::run(core, (branch, actor), (key, request), &action, write)
+        }
+    }
+}
+
+fn fresh<P, A, R>(
+    core: &Core,
+    (branch, actor): (BranchId, Reader),
+    action: &ActionRun,
+    mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+) -> Result<Acted<R>, Error> {
+    for attempts in 1..=ATTEMPTS {
+        let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
+        let (answer, summary) = super::write_in(core, &mut tx, Some(action.decl()), &mut write)?;
+        action.spend(&mut tx, actor.principal())?;
+        super::note(core, &mut tx, actor.principal(), summary)?;
+        match core.rel.commit(tx, None) {
+            CommitOutcome::Committed(receipt) => {
+                let committed = landed(core, (branch, actor), receipt, attempts)?;
+                return Ok(Acted::Executed(answer, committed));
+            }
+            CommitOutcome::ProvenNoEffect(error) if lost_race(&error) => {}
+            CommitOutcome::ProvenNoEffect(error) => return Err(error.into()),
+            CommitOutcome::Indeterminate(error) => return Ok(Acted::Indeterminate(error.into())),
+        }
+    }
+    Err(Error::Contended { attempts: ATTEMPTS })
+}
+
+/// Announces a landed write and answers what it made.
+pub(super) fn landed(
+    core: &Core,
+    (branch, actor): (BranchId, Reader),
+    receipt: Receipt,
+    attempts: u8,
+) -> Result<Committed, Error> {
+    core.announce(
+        (TransactionKind::Action, actor.principal()),
+        branch,
+        &receipt,
+    )?;
+    Ok(Committed::new(receipt, branch, attempts))
+}
+
+/// Whether a refused commit lost the branch to another commit, so the
+/// write may run again on the new head.
+fn lost_race(error: &worth_relational::Error) -> bool {
+    matches!(
+        error,
+        worth_relational::Error::HeadMoved { .. }
+            | worth_relational::Error::Conflict(
+                ConflictReason::ReadSetChanged
+                    | ConflictReason::WriteWrite
+                    | ConflictReason::Rewound
+            )
+    )
+}

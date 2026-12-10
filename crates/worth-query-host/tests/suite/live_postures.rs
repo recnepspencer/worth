@@ -10,12 +10,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_host::{
-    Ability, BranchId, ChangeDelivery, EntityId, Error, Grant, GrantTarget, Home, ManualClock,
-    RamDisk, RamMedia, Rights, Session, Timestamp, WatchDelivery, WatchPolicy,
+    Ability, Acted, BranchId, ChangeDelivery, EntityId, Error, Grant, GrantTarget, Home,
+    ManualClock, RamDisk, RamMedia, Rights, Run, Session, Timestamp, WatchDelivery, WatchPolicy,
 };
 
 use super::fixture::{
-    clock, editor_home, entrant, grant, open_on, part, principal, rights_on, Cad, Part,
+    clock, editor_home, entrant, grant, open_on, part, principal, rights_on, Cad, Edit, Part,
     PartsByName, EDITOR, SCOPE, VIEWER,
 };
 
@@ -28,8 +28,11 @@ fn lapsing(lapses: Timestamp) -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
         super::fixture::config_at(clock.clone()),
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    (editor.batch().unwrap())
-        .run(|w| w.insert(part("bolt", 2, 1)))
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bolt", 2, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let reader = entrant(&home, "reader");
     let governance = home.governance();

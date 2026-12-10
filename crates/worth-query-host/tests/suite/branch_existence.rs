@@ -4,10 +4,13 @@
 //! and nothing else, so it never tells which of the two the branch is.
 
 use worth_query_host::{
-    Ability, BranchId, Error, GrantTarget, RamDisk, RamMedia, Resolutions, Session, MAIN,
+    Ability, Acted, BranchId, Error, GrantTarget, RamDisk, RamMedia, Resolutions, Run, Session,
+    MAIN,
 };
 
-use super::fixture::{config, editor_home, entrant, grant, open_on, part, principal, Cad, EDITOR};
+use super::fixture::{
+    config, editor_home, entrant, grant, open_on, part, principal, Cad, Edit, EDITOR,
+};
 
 /// The ability a refusal says `who` lacked on `branch`, after checking it
 /// names that principal and that branch and nothing else.
@@ -103,9 +106,10 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
     let set = |y: i64| {
         let name = format!("bolt {y}");
         editor
-            .batch()
-            .unwrap()
-            .run(|w| w.insert(part(&name, 0, y)))
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.insert(part(&name, 0, y))
+            })
+            .and_then(Acted::executed)
             .unwrap();
     };
     set(0);

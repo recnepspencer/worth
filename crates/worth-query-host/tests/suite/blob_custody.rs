@@ -6,21 +6,20 @@
 use std::io::{Read, Seek, SeekFrom};
 
 use worth_query_decl::{BlobField, EntityRef};
-use worth_query_host::{BlobRef, Error, Session};
+use worth_query_host::{Acted, BlobRef, Error, Run, Session};
 
-use super::fixture::{editor_home, entrant, principal, text, Cad, Vault, EDITOR, VIEWER};
+use super::fixture::{editor_home, entrant, principal, text, Cad, Edit, Vault, EDITOR, VIEWER};
 
 fn vault_with(session: &Session<Cad>, drawing: BlobRef) -> EntityRef<Vault> {
     let (vault, _) = session
-        .batch()
-        .unwrap()
-        .run(|w| {
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
             w.insert(Vault {
                 label: text("v"),
                 pin: None,
                 drawing: Some(BlobField::new(drawing)),
             })
         })
+        .and_then(Acted::executed)
         .unwrap();
     vault
 }

@@ -10,14 +10,16 @@ use std::time::Duration;
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
 use worth_query_decl::{BoundedString, EntityRef};
 use worth_query_host::{
-    Ability, DurabilityPolicy, EntityId, ForkGrantCeiling, Grant, GrantTarget, Home, LiveAggregate,
-    ManualClock, MissedTicks, PinnedSnapshot, PostureWatch, QueryWatch, RamDisk, RamMedia,
-    ReadAccess, Rights, Session, Temporal, TickSpan, Timestamp, WatchPolicy, MAIN,
+    Ability, Acted, DurabilityPolicy, EntityId, ForkGrantCeiling, Grant, GrantTarget, Home,
+    LiveAggregate, ManualClock, MissedTicks, PinnedSnapshot, PostureWatch, QueryWatch, RamDisk,
+    RamMedia, ReadAccess, Rights, Run, Session, Temporal, TickSpan, Timestamp, WatchPolicy, MAIN,
 };
 use worth_store::{FaultPlan, MediaCounterSnapshot};
 
 use super::ops::{answer, Answer};
-use super::program::{builder, Book, Doc, Docs, Folder, Ledger, Vault, EDITOR, LIFECYCLE, SCOPE};
+use super::program::{
+    builder, Book, Doc, Docs, Edit, Folder, Ledger, Vault, EDITOR, LIFECYCLE, SCOPE,
+};
 
 /// The folders every world files into.
 pub const FOLDERS: usize = 3;
@@ -237,8 +239,8 @@ fn setup(home: &Home<Vault>) -> Ids {
         governance.grant(&grant).expect("grants");
     }
     let session = home.session(editor).expect("a session opens");
-    let (folders, ledger) = (session.batch().expect("a batch"))
-        .run(|w| {
+    let (folders, ledger) = session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
             let mut folders = Vec::new();
             for label in ["first", "second", "third"] {
                 let label = BoundedString::new(label).expect("a label");
@@ -246,6 +248,7 @@ fn setup(home: &Home<Vault>) -> Ids {
             }
             Ok((folders, w.insert(Ledger { amount: 0 })?))
         })
+        .and_then(Acted::executed)
         .expect("folders land")
         .0;
     let folders: [EntityRef<Folder>; FOLDERS] = folders.try_into().expect("three folders");
@@ -259,13 +262,12 @@ fn setup(home: &Home<Vault>) -> Ids {
         period: TickSpan::new(1_000_000).expect("a period"),
         missed: MissedTicks::CollapseToOne,
     };
-    (session
-        .batch()
-        .expect("a batch")
-        .action::<Book>(ledger.id(), None)
-        .expect("books"))
-    .run(|w| w.schedule::<Book>(b"book", every))
-    .expect("the schedule lands");
+    session
+        .act::<Book, _>(Run::Fresh, ledger.id(), None, |w| {
+            w.schedule::<Book>(b"book", every)
+        })
+        .and_then(Acted::executed)
+        .expect("the schedule lands");
     (session.branches().create("release/1")).expect("a release branch");
     Ids {
         editor,

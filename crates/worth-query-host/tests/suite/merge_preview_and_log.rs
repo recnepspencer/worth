@@ -5,11 +5,11 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, BranchProtection, ChangeKind, DisclosedRow, Grant, GrantTarget, Home, ReadAccess,
-    Resolutions, Rights, Session, Value, MAIN,
+    Ability, Acted, BranchProtection, ChangeKind, DisclosedRow, Grant, GrantTarget, Home,
+    ReadAccess, Resolutions, Rights, Run, Session, Value, MAIN,
 };
 
-use super::fixture::{editor_home, grant, part, principal, Cad, Part, PartsAtX, SCOPE};
+use super::fixture::{editor_home, grant, part, principal, Cad, Edit, Part, PartsAtX, SCOPE};
 
 const MERGER: &[Ability] = &[
     Ability::Read,
@@ -25,9 +25,10 @@ fn feature() -> (Home<Cad>, Session<Cad>, Session<Cad>) {
     let merger = principal(&home, "merger", MERGER);
     let main = home.session(merger).unwrap();
     let (kept, _) = main
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("kept", 1, 1)))
+        .act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
+            w.insert(part("kept", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let feature = main.branches().create("feature").unwrap();
     grant(
@@ -39,12 +40,11 @@ fn feature() -> (Home<Cad>, Session<Cad>, Session<Cad>) {
     let on_feature = home.session(merger).unwrap();
     on_feature.branches().switch(feature).unwrap();
     on_feature
-        .batch()
-        .unwrap()
-        .run(|w| {
+        .act::<Edit, _>(Run::Fresh, on_feature.principal(), None, |w| {
             w.set(kept, Part::X, 9)?;
             w.insert(part("added", 2, 2))
         })
+        .and_then(Acted::executed)
         .unwrap();
     (home, main, on_feature)
 }
@@ -120,8 +120,10 @@ fn a_three_way_preview_of_a_target_that_forbids_branching_writes_nothing() {
     let protection = BranchProtection::open().forbid_branch_from();
     home.governance().protect(MAIN, protection).unwrap();
     let insert = |name: &str| {
-        let batch = main.batch().unwrap();
-        batch.run(|w| w.insert(part(name, 3, 3))).unwrap().1.lsn()
+        let inserted = main.act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
+            w.insert(part(name, 3, 3))
+        });
+        inserted.and_then(Acted::executed).unwrap().1.lsn()
     };
     let lsn = insert("main only");
     let media = home.media_counters();
@@ -144,9 +146,8 @@ fn a_preview_shows_each_landed_field_before_at_the_source_and_merged() {
     let feature = on_feature.branch().unwrap();
     let kept = main.query(PartsAtX { x: 1 }).unwrap().rows()[0].entity();
     let kept = EntityRef::<Part>::new(kept).unwrap();
-    main.batch()
-        .unwrap()
-        .run(|w| w.set(kept, Part::Y, 4))
+    main.act::<Edit, _>(Run::Fresh, kept.id(), None, |w| w.set(kept, Part::Y, 4))
+        .and_then(Acted::executed)
         .unwrap();
     let review = main
         .branches()
@@ -183,8 +184,12 @@ fn an_up_to_date_preview_lands_no_rows() {
 fn the_commit_log_pages_newest_first_and_hides_an_unreadable_history() {
     let (home, editor) = editor_home();
     for i in 0..5 {
-        (editor.batch().unwrap().summary(format!("step {i}")))
-            .run(|w| w.insert(part(&format!("p{i}"), i, 1)))
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.summary(format!("step {i}"));
+                w.insert(part(&format!("p{i}"), i, 1))
+            })
+            .and_then(Acted::executed)
             .unwrap();
     }
     let mut summaries = Vec::new();

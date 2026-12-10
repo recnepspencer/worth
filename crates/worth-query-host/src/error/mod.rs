@@ -48,14 +48,19 @@ pub enum Error {
     NotFound(EntityId),
     /// A pagination cursor was refused.
     Cursor(CursorRefusal),
-    /// A declared invariant refused the batch.
+    /// A declared invariant refused the write.
     Invariant {
         rule: &'static str,
         message: Box<str>,
     },
-    /// The batch kept losing the race for its branch head.
+    /// The write kept losing the race for its branch head.
     Contended {
         attempts: u8,
+    },
+    /// A keyed write ran nothing on this call: it was replayed, is in
+    /// flight elsewhere, or its key conflicts.
+    NotExecuted {
+        outcome: &'static str,
     },
     /// The operation needs a named bookmark that does not exist.
     UnknownBookmark,
@@ -137,8 +142,9 @@ impl fmt::Display for Error {
             Self::Undeclared { name } => write!(f, "`{name}` is not declared by the program; add it to worth_program!"),
             Self::NotFound(entity) => write!(f, "{entity} does not exist on this branch or is not visible to this principal"),
             Self::Cursor(refusal) => write!(f, "pagination cursor refused ({refusal:?}); restart the query from its first page"),
-            Self::Invariant { rule, message } => write!(f, "invariant `{rule}` refused the batch: {message}"),
-            Self::Contended { attempts } => write!(f, "the branch head moved under the batch {attempts} times; retry later"),
+            Self::Invariant { rule, message } => write!(f, "invariant `{rule}` refused the write: {message}"),
+            Self::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
+            Self::NotExecuted { outcome } => write!(f, "the keyed write ran nothing on this call ({outcome}); match on Acted to read the outcome"),
             Self::UnknownBookmark => f.write_str("no bookmark has that name; list them with SessionUndo::bookmarks"),
             Self::BranchName { exists: true } => f.write_str("a branch already has that name; pick another"),
             Self::BranchName { exists: false } => f.write_str("no branch has that name; list them with SessionBranches::list"),
@@ -152,7 +158,7 @@ impl fmt::Display for Error {
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
             Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
             Self::OutsideFootprint { reading, row } => write!(f, "reading `{reading}` read `{row}`, outside its declared footprint; declare it in the reading's Footprint"),
-            Self::UndeclaredEffect => f.write_str("a batch sent an external effect without an action declaring `effect = external`; run it with Batch::action"),
+            Self::UndeclaredEffect => f.write_str("a write sent an external effect from an action that does not declare `effect = external`"),
             Self::WatchClosed => f.write_str("the watch is closed; open another with Session::watch_query"),
         }
     }
@@ -175,6 +181,7 @@ impl Error {
             | Self::Cursor(_)
             | Self::Invariant { .. }
             | Self::Contended { .. }
+            | Self::NotExecuted { .. }
             | Self::UnknownBookmark
             | Self::BranchName { .. }
             | Self::StepUpRequired(_)

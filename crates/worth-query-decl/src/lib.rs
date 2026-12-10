@@ -53,7 +53,7 @@ pub use decl::{
     ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, RankOrder, RecordDecl, RecordPlacement,
     RelationDecl, Reproducibility, RowScope, SplitRule, UniqueDecl, WorthAbilities, WorthAction,
     WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme,
-    WorthOwned, WorthProducer, WorthQuery, WorthRecord, WorthRelation,
+    WorthOwned, WorthProducer, WorthQuery, WorthRecord, WorthRelation, Writes,
 };
 pub use error::Error;
 pub use field::{

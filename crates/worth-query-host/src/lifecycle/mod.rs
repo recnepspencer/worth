@@ -15,11 +15,11 @@ pub enum FrontDoorOp {
     Read,
     /// `Session::subscribe_changes`.
     Subscribe,
-    /// `Session::batch`, with or without a declared action.
-    Batch,
+    /// `Session::act` committing anew on every call.
+    Act,
     /// `Home::with_program_transition`.
     Transition,
-    /// `Session::run_with_key`.
+    /// `Session::act` under an idempotency key.
     KeyedRun,
     /// Home and volatile rows and keyed records.
     HomeRows,
@@ -101,7 +101,7 @@ impl FrontDoorOp {
         Self::OpenSession,
         Self::Read,
         Self::Subscribe,
-        Self::Batch,
+        Self::Act,
         Self::Transition,
         Self::KeyedRun,
         Self::HomeRows,
@@ -134,7 +134,7 @@ impl FrontDoorOp {
             | Self::CommitLog | Self::WatchQuery | Self::Aggregate => spec(Fence::HolderEntry, Actor, Filtered),
             Self::PreviewMerge => spec(Fence::Publication, Capability, Filtered),
             Self::Effects | Self::Schedules | Self::RetireKeyedRuns | Self::Reconcile => spec(Fence::Publication, PrincipalPolicy::Trusted, Trusted),
-            Self::Batch | Self::KeyedRun | Self::HomeRows | Self::History => spec(Fence::Publication, Actor, Filtered),
+            Self::Act | Self::KeyedRun | Self::HomeRows | Self::History => spec(Fence::Publication, Actor, Filtered),
             Self::Transition | Self::Branches | Self::Gesture => spec(Fence::Publication, Capability, Filtered),
             Self::Governance => spec(Fence::Publication, PrincipalPolicy::Trusted, Trusted),
             Self::Secrets => spec(Fence::EntryThenPublication, Actor, Filtered),

@@ -9,12 +9,12 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, Error, Grant, GrantTarget, Home, ManualClock, QueryWatch, RamDisk, RamMedia, Rights,
-    Session, TickSpan, WatchDelivery, WatchPolicy,
+    Ability, Acted, Error, Grant, GrantTarget, Home, ManualClock, QueryWatch, RamDisk, RamMedia,
+    Rights, Run, Session, TickSpan, WatchDelivery, WatchPolicy,
 };
 
 use super::fixture::{
-    clock, grant, open_on, part, principal, Cad, Part, PartsByName, EDITOR, SCOPE, VIEWER,
+    clock, grant, open_on, part, principal, Cad, Edit, Part, PartsByName, EDITOR, SCOPE, VIEWER,
 };
 
 fn clocked() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
@@ -27,9 +27,10 @@ fn clocked() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>) {
 
 fn insert(session: &Session<Cad>, name: &str, x: i64) -> EntityRef<Part> {
     session
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part(name, x, 1)))
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(part(name, x, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap()
         .0
 }
@@ -156,12 +157,13 @@ fn a_closed_watch_refuses_and_a_closing_home_stops_every_watch() {
 #[test]
 fn an_aggregate_refresh_re_reduces_one_tree_path_per_changed_row() {
     let (_clock, _home, editor) = clocked();
-    let (ids, _) = (editor.batch().unwrap())
-        .run(|w| {
+    let (ids, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             (0..1024)
                 .map(|i| w.insert(part(&format!("p{i}"), i, 1)))
                 .collect::<Result<Vec<_>, _>>()
         })
+        .and_then(Acted::executed)
         .unwrap();
     let mut live = editor.aggregate(Part::X).unwrap();
     let value = live.value();
@@ -171,9 +173,10 @@ fn an_aggregate_refresh_re_reduces_one_tree_path_per_changed_row() {
     );
     let built = live.last_refresh_work();
     editor
-        .batch()
-        .unwrap()
-        .run(|w| w.set(ids[7], Part::X, 5000))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(ids[7], Part::X, 5000)
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let value = live.refresh().unwrap();
     assert_eq!((value.sum, value.max), (1023 * 512 - 7 + 5000, Some(5000)));
@@ -186,7 +189,10 @@ fn an_aggregate_refresh_re_reduces_one_tree_path_per_changed_row() {
         edit * 20 < built,
         "an edit costs a sliver of the build: {edit} of {built}"
     );
-    editor.batch().unwrap().run(|w| w.delete(ids[0])).unwrap();
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(ids[0]))
+        .and_then(Acted::executed)
+        .unwrap();
     assert_eq!(live.refresh().unwrap().count, 1023);
     assert_eq!(
         live.refresh().unwrap().count,

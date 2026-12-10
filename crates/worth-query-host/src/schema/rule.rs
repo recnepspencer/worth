@@ -82,8 +82,8 @@ fn stored(
 /// A rule's refusal as the spine carries it: the violation's message, or
 /// the declaration error that stopped the check.
 fn refusal(error: worth_query_decl::Error) -> InvariantRefusal {
-    match error {
-        worth_query_decl::Error::RuleViolated { message, .. } => InvariantRefusal(message),
-        other => InvariantRefusal(other.to_string()),
+    if let worth_query_decl::Error::RuleViolated { message, .. } = error {
+        return InvariantRefusal(message);
     }
+    InvariantRefusal(error.to_string())
 }

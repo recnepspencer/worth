@@ -8,12 +8,13 @@ use std::time::Duration;
 use dst_court::Rng;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    BranchId, BranchProtection, Error, Grant, GrantTarget, ReadAccess, Rights, Timestamp, MAIN,
+    Acted, BranchId, BranchProtection, Error, Grant, GrantTarget, ReadAccess, Rights, Run,
+    Timestamp, MAIN,
 };
 
 use super::keyed::{self, KeyRun};
 use super::plan::Plan;
-use super::program::{intent, Doc, FiledIn, Flagged, Notify};
+use super::program::{intent, Doc, Edit, FiledIn, Flagged, Notify};
 use super::world::{grant_label, World, FOLDERS};
 
 #[derive(Clone, Debug)]
@@ -205,40 +206,48 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
             size,
             cost,
         } => answer(
-            editor.batch().and_then(|b| {
-                b.run(|w| {
+            editor
+                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
                     let doc = w.insert(Doc { size, cost })?;
                     w.relate::<FiledIn>(doc, folder(at))?;
                     Ok(doc)
                 })
-            }),
+                .and_then(Acted::executed),
             |(doc, _)| Answer::Doc(doc),
         ),
         Op::Edit { doc, size } => done(
             editor
-                .batch()
-                .and_then(|b| b.run(|w| w.set(plan.doc(doc, twin), Doc::SIZE, size))),
+                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                    w.set(plan.doc(doc, twin), Doc::SIZE, size)
+                })
+                .and_then(Acted::executed),
         ),
         Op::Refile { doc, to } => {
             let from = plan.folder_of[doc];
-            done(editor.batch().and_then(|b| {
-                b.run(|w| {
-                    w.unrelate::<FiledIn>(plan.doc(doc, twin), folder(from))?;
-                    w.relate::<FiledIn>(plan.doc(doc, twin), folder(to))
-                })
-            }))
+            done(
+                editor
+                    .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                        w.unrelate::<FiledIn>(plan.doc(doc, twin), folder(from))?;
+                        w.relate::<FiledIn>(plan.doc(doc, twin), folder(to))
+                    })
+                    .and_then(Acted::executed),
+            )
         }
         Op::Flag { doc, folder: at } => done(
             editor
-                .batch()
-                .and_then(|b| b.run(|w| w.relate::<Flagged>(plan.doc(doc, twin), folder(at)))),
+                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                    w.relate::<Flagged>(plan.doc(doc, twin), folder(at))
+                })
+                .and_then(Acted::executed),
         ),
-        Op::Delete { doc } => done(editor.batch().and_then(|b| {
-            b.run(|w| {
-                w.unrelate::<FiledIn>(plan.doc(doc, twin), folder(plan.folder_of[doc]))?;
-                w.delete(plan.doc(doc, twin))
-            })
-        })),
+        Op::Delete { doc } => done(
+            editor
+                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                    w.unrelate::<FiledIn>(plan.doc(doc, twin), folder(plan.folder_of[doc]))?;
+                    w.delete(plan.doc(doc, twin))
+                })
+                .and_then(Acted::executed),
+        ),
         Op::Grant { folder: at } => {
             let id = governance.grant_id(&grant_label(at));
             done(governance.grant(&Grant::allow(
@@ -287,13 +296,13 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
         Op::ForkWrite { folder: at, size } => match &world.feature {
             None => Answer::Note("no feature".into()),
             Some(feature) => answer(
-                feature.batch().and_then(|b| {
-                    b.run(|w| {
+                feature
+                    .act::<Edit, _>(Run::Fresh, feature.principal(), None, |w| {
                         let doc = w.insert(Doc { size, cost: 1 })?;
                         w.relate::<FiledIn>(doc, folder(at))?;
                         Ok(doc)
                     })
-                }),
+                    .and_then(Acted::executed),
                 |(doc, _)| Answer::Doc(doc),
             ),
         },
@@ -345,15 +354,11 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
         ),
         Op::Notify { doc, size } => {
             let id = plan.doc(doc, twin);
-            let action = editor
-                .batch()
-                .and_then(|b| b.action::<Notify>(id.id(), None));
-            done(action.and_then(|b| {
-                b.run(|w| {
-                    w.send_effect(intent(plan.ops))?;
-                    w.set(id, Doc::SIZE, size)
-                })
-            }))
+            let notified = editor.act::<Notify, _>(Run::Fresh, id.id(), None, |w| {
+                w.send_effect(intent(plan.ops))?;
+                w.set(id, Doc::SIZE, size)
+            });
+            done(notified.and_then(Acted::executed))
         }
         Op::Drive { effect, choice } => keyed::drive(world, (plan, twin), effect, choice),
         Op::Tick => answer(world.home.tick_schedules(MAIN), |fired| {

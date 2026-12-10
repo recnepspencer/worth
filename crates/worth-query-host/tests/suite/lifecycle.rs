@@ -3,11 +3,11 @@
 //! once; commit diffs name the rows that changed.
 
 use worth_query_host::{
-    Ability, ChangeKind, Error, ExecutionBudget, Grant, GrantTarget, KeyedRunOutcome, ReadAccess,
-    Rights, RunKey, MAIN,
+    Ability, Acted, ChangeKind, Error, ExecutionBudget, Grant, GrantTarget, ReadAccess, Rights,
+    Run, RunKey, MAIN,
 };
 
-use super::fixture::{config, editor_home, part, principal, ram_home, Part, EDITOR, SCOPE};
+use super::fixture::{config, editor_home, part, principal, ram_home, Edit, Part, EDITOR, SCOPE};
 
 #[test]
 fn close_refuses_with_a_census_until_every_holder_drops() {
@@ -61,9 +61,10 @@ fn program_transition_demands_the_declared_ability() {
 fn compute_job_checkpoints_and_resumes_and_stops_when_cancelled() {
     let (_home, session) = editor_home();
     session
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("bolt", 1, 1)))
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(part("bolt", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let job = session
         .compute_job("tally", ExecutionBudget::new(Some(1_000), None))
@@ -101,25 +102,43 @@ fn compute_job_checkpoints_and_resumes_and_stops_when_cancelled() {
 fn keyed_run_commits_once_and_replays_the_retry() {
     let (_home, session) = editor_home();
     let first = session
-        .run_with_key(RunKey::unbounded([1; 32]), [2; 32], |w| {
-            w.insert(part("bolt", 1, 1))
-        })
+        .act::<Edit, _>(
+            Run::Keyed {
+                key: RunKey::unbounded([1; 32]),
+                request: [2; 32],
+            },
+            session.principal(),
+            None,
+            |w| w.insert(part("bolt", 1, 1)),
+        )
         .unwrap();
-    let KeyedRunOutcome::Executed(bolt, _) = first else {
+    let Acted::Executed(bolt, _) = first else {
         panic!("the first run executes")
     };
     let retry = session
-        .run_with_key(RunKey::unbounded([1; 32]), [2; 32], |w| {
-            w.insert(part("bolt", 1, 1))
-        })
+        .act::<Edit, _>(
+            Run::Keyed {
+                key: RunKey::unbounded([1; 32]),
+                request: [2; 32],
+            },
+            session.principal(),
+            None,
+            |w| w.insert(part("bolt", 1, 1)),
+        )
         .unwrap();
-    assert!(matches!(retry, KeyedRunOutcome::Replayed { .. }));
+    assert!(matches!(retry, Acted::Replayed { .. }));
     let reused = session
-        .run_with_key(RunKey::unbounded([1; 32]), [3; 32], |w| {
-            w.insert(part("other", 1, 1))
-        })
+        .act::<Edit, _>(
+            Run::Keyed {
+                key: RunKey::unbounded([1; 32]),
+                request: [3; 32],
+            },
+            session.principal(),
+            None,
+            |w| w.insert(part("other", 1, 1)),
+        )
         .unwrap();
-    assert!(matches!(reused, KeyedRunOutcome::Conflict));
+    assert!(matches!(reused, Acted::Conflict));
     assert!(session.exists(bolt).unwrap());
 }
 
@@ -127,20 +146,20 @@ fn keyed_run_commits_once_and_replays_the_retry() {
 fn diff_commits_names_inserted_updated_and_removed_rows() {
     let (_home, session) = editor_home();
     let (keep, gone) = session
-        .batch()
-        .unwrap()
-        .run(|w| Ok((w.insert(part("keep", 1, 1))?, w.insert(part("gone", 2, 2))?)))
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            Ok((w.insert(part("keep", 1, 1))?, w.insert(part("gone", 2, 2))?))
+        })
+        .and_then(Acted::executed)
         .unwrap()
         .0;
     let from = session.pin().unwrap().commit();
     let added = session
-        .batch()
-        .unwrap()
-        .run(|w| {
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
             w.set(keep, Part::X, 5)?;
             w.delete(gone)?;
             w.insert(part("new", 3, 3))
         })
+        .and_then(Acted::executed)
         .unwrap()
         .0;
     let to = session.pin().unwrap().commit();
@@ -170,9 +189,10 @@ fn transaction_feed_reports_batches_and_undo() {
     let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let feed = home.diagnostics().subscribe_transactions().unwrap();
     session
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("bolt", 1, 1)))
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(part("bolt", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     session.history().undo().unwrap();
     let kinds: Vec<_> = feed
@@ -185,7 +205,7 @@ fn transaction_feed_reports_batches_and_undo() {
     assert_eq!(
         kinds,
         [
-            worth_query_host::TransactionKind::Batch,
+            worth_query_host::TransactionKind::Action,
             worth_query_host::TransactionKind::Undo
         ]
     );

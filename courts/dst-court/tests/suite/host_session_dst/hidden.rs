@@ -6,10 +6,10 @@
 //! runs keyed runs of his own.
 
 use dst_court::Rng;
-use worth_query_host::{Ability, Error, Grant, GrantTarget, Rights, RunKey};
+use worth_query_host::{Ability, Acted, Error, Grant, GrantTarget, Rights, Run, RunKey};
 
 use super::plan::Plan;
-use super::program::{Doc, Ledger};
+use super::program::{Doc, Edit, Ledger};
 use super::world::{World, FOLDERS};
 
 #[derive(Clone, Copy, Debug)]
@@ -58,15 +58,27 @@ impl Hidden {
             governance.grant_id(format!("bob {what} {folder}").as_bytes())
         };
         match self {
-            Self::Book { amount } => (bob.batch())
-                .and_then(|b| b.run(|w| w.insert(Ledger { amount })))
+            Self::Book { amount } => bob
+                .act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| {
+                    w.insert(Ledger { amount })
+                })
+                .and_then(Acted::executed)
                 .map(|_| ()),
             Self::Unbook { amount } => {
-                let (line, _) = bob.batch()?.run(|w| w.insert(Ledger { amount }))?;
-                (bob.batch()?.run(|w| w.delete(line))).map(|_| ())
+                let (line, _) = bob
+                    .act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| {
+                        w.insert(Ledger { amount })
+                    })?
+                    .executed()?;
+                (bob.act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| w.delete(line))
+                    .and_then(Acted::executed))
+                .map(|_| ())
             }
-            Self::Cost { doc, cost } => (bob.batch())
-                .and_then(|b| b.run(|w| w.set(plan.doc(doc, 1), Doc::COST, cost)))
+            Self::Cost { doc, cost } => bob
+                .act::<Edit, _>(Run::Fresh, bob.principal(), None, |w| {
+                    w.set(plan.doc(doc, 1), Doc::COST, cost)
+                })
+                .and_then(Acted::executed)
                 .map(|_| ()),
             Self::Grant { folder } => {
                 let target = GrantTarget::Entity(ids.folders[folder].id());
@@ -90,9 +102,15 @@ impl Hidden {
             Self::Keyed { at } => {
                 let mut raw = [0xB0; 32];
                 raw[..8].copy_from_slice(&at.to_be_bytes());
-                (bob.run_with_key(RunKey::unbounded(raw), raw, |w| {
-                    w.insert(Ledger { amount: 1 }).map(|_| ())
-                }))
+                (bob.act::<Edit, _>(
+                    Run::Keyed {
+                        key: RunKey::unbounded(raw),
+                        request: raw,
+                    },
+                    bob.principal(),
+                    None,
+                    |w| w.insert(Ledger { amount: 1 }).map(|_| ()),
+                ))
                 .map(|_| ())
             }
         }

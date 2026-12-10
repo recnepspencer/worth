@@ -5,10 +5,11 @@
 //! branch.
 
 use worth_query_host::{
-    CommitId, DisclosedField, ReadAccess, Resolutions, Session, TransactionKind, Value, MAIN,
+    Acted, CommitId, DisclosedField, ReadAccess, Resolutions, Run, Session, TransactionKind, Value,
+    MAIN,
 };
 
-use super::fixture::{editor_home, part, principal, Cad, Part, EDITOR, VIEWER};
+use super::fixture::{editor_home, part, principal, Cad, Edit, Part, EDITOR, VIEWER};
 
 fn kind_of(session: &Session<Cad>, commit: CommitId) -> TransactionKind {
     (session.commit_info(commit).unwrap())
@@ -22,22 +23,25 @@ fn merges_cherry_picks_reverts_and_adopted_gestures_carry_their_account() {
     let merging = [EDITOR, &[worth_query_host::Ability::Merge]].concat();
     let merger = home.session(principal(&home, "merger", &merging)).unwrap();
     let (bolt, _) = editor
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("bolt", 0, 0)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bolt", 0, 0))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let feature = editor.branches().create("feature").unwrap();
     editor.branches().switch(feature).unwrap();
     let (_, on_feature) = editor
-        .batch()
-        .unwrap()
-        .run(|w| w.set(bolt, Part::X, 5))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(bolt, Part::X, 5)
+        })
+        .and_then(Acted::executed)
         .unwrap();
     editor.branches().switch(MAIN).unwrap();
     editor
-        .batch()
-        .unwrap()
-        .run(|w| w.set(bolt, Part::Y, 6))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(bolt, Part::Y, 6)
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let merged = (merger.branches())
         .merge_branch(feature, &Resolutions::new(), None, None)
@@ -60,7 +64,12 @@ fn merges_cherry_picks_reverts_and_adopted_gestures_carry_their_account() {
         TransactionKind::CherryPick
     );
     let gesture = editor.begin_gesture().unwrap();
-    gesture.batch().run(|w| w.set(bolt, Part::X, 9)).unwrap();
+    gesture
+        .act::<Edit, _>(Run::Fresh, gesture.principal(), None, |w| {
+            w.set(bolt, Part::X, 9)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
     let adopted = gesture.adopt().unwrap();
     assert_eq!(
         kind_of(&editor, adopted.commit().unwrap()),
@@ -72,10 +81,11 @@ fn merges_cherry_picks_reverts_and_adopted_gestures_carry_their_account() {
 fn the_actor_is_withheld_from_a_reader_without_read_sensitive() {
     let (home, editor) = editor_home();
     let (_, committed) = editor
-        .batch()
-        .unwrap()
-        .summary("add bolt")
-        .run(|w| w.insert(part("bolt", 0, 0)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.summary("add bolt");
+            w.insert(part("bolt", 0, 0))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let commit = committed.commit().unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
@@ -93,9 +103,10 @@ fn the_actor_is_withheld_from_a_reader_without_read_sensitive() {
 fn a_principal_who_may_not_read_the_branch_learns_nothing_of_its_commits() {
     let (home, editor) = editor_home();
     let (_, committed) = editor
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("bolt", 0, 0)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bolt", 0, 0))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let stranger = home
         .session(home.governance().register_principal(b"stranger").unwrap())

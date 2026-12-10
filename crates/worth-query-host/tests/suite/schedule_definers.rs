@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, EntityId, Grant, GrantTarget, Home, HomeConfig, MissedTicks, RamDisk, RamMedia,
-    Rights, Session, Temporal, TickSpan, MAIN,
+    Ability, Acted, EntityId, Grant, GrantTarget, Home, HomeConfig, MissedTicks, RamDisk, RamMedia,
+    Rights, Run, Session, Temporal, TickSpan, MAIN,
 };
 
 use super::effects_and_schedules::{
@@ -29,10 +29,11 @@ fn every_second() -> Temporal {
 /// principal.
 fn define_daily(session: &Session<Ops>) {
     let subject = ticket(session);
-    (session.batch().unwrap())
-        .action::<File>(subject.id(), None)
-        .unwrap()
-        .run(|w| w.schedule::<File>(b"daily", every_second()))
+    session
+        .act::<File, _>(Run::Fresh, subject.id(), None, |w| {
+            w.schedule::<File>(b"daily", every_second())
+        })
+        .and_then(Acted::executed)
         .unwrap();
 }
 
@@ -128,15 +129,17 @@ fn a_definer_who_lost_sight_of_its_row_is_refused_terminally_while_others_fire()
     let (as_alice, as_bob) = (home.session(alice).unwrap(), home.session(bob).unwrap());
     let row = ticket(&as_alice);
     target.set(row).unwrap();
-    (as_alice.batch().unwrap())
-        .action::<File>(row.id(), None)
-        .unwrap()
-        .run(|w| w.schedule::<File>(b"touch", every_second()))
+    as_alice
+        .act::<File, _>(Run::Fresh, row.id(), None, |w| {
+            w.schedule::<File>(b"touch", every_second())
+        })
+        .and_then(Acted::executed)
         .unwrap();
-    (as_bob.batch().unwrap())
-        .action::<Notify>(row.id(), None)
-        .unwrap()
-        .run(|w| w.schedule::<Notify>(b"page", every_second()))
+    as_bob
+        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| {
+            w.schedule::<Notify>(b"page", every_second())
+        })
+        .and_then(Acted::executed)
         .unwrap();
     assert!(home.tick_schedules(MAIN).unwrap().is_empty());
 

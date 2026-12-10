@@ -53,6 +53,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             .writes(&[#(<#writes as ::worth_query_decl::WorthRow>::NAME),*])
             #posture;
         }
+        #(impl ::worth_query_decl::Writes<#writes> for #ident {})*
     })
 }
 

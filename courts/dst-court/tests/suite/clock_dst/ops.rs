@@ -8,11 +8,11 @@ use std::time::Duration;
 
 use dst_court::Rng;
 use worth_query_host::{
-    Ability, BreakGlassReason, BreakGlassRequest, Error, GrantTarget, ReadAccess, Rights,
-    Timestamp, MAIN,
+    Ability, Acted, BreakGlassReason, BreakGlassRequest, Error, GrantTarget, ReadAccess, Rights,
+    Run, Timestamp, MAIN,
 };
 
-use super::super::governed_home::{allow_until, Item, OPEN, SEALED};
+use super::super::governed_home::{allow_until, Edit, Item, OPEN, SEALED};
 use super::world::World;
 
 pub const SECOND: u64 = 1_000_000;
@@ -135,8 +135,10 @@ pub fn apply(world: &mut World, op: Op, step: usize) -> Result<Applied, Error> {
             // A distinct amount every time, so the write is never elided.
             let (open, amount) = (world.open, 100 + i64::try_from(step).expect("fits"));
             session
-                .batch()?
-                .run(|w| w.set(open, Item::AMOUNT, amount))?;
+                .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+                    w.set(open, Item::AMOUNT, amount)
+                })?
+                .executed()?;
             Applied::Nothing
         }
         Op::Restart { crash, back } => {
@@ -171,12 +173,14 @@ fn delayed(world: &World, late: bool, step: usize) -> Result<Applied, Error> {
     // Past the second on the home's clock, whatever the wall says: a wall
     // stepped back below the latch must first catch up with it.
     let behind = u64::try_from(before - clock.now_micros()).unwrap_or(0);
-    let written = session.batch()?.run(|w| {
-        if late {
-            clock.forward(Duration::from_micros(behind + 2 * SECOND));
-        }
-        w.set(open, Item::AMOUNT, -1 - i64::try_from(step).expect("fits"))
-    });
+    let written = session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            if late {
+                clock.forward(Duration::from_micros(behind + 2 * SECOND));
+            }
+            w.set(open, Item::AMOUNT, -1 - i64::try_from(step).expect("fits"))
+        })
+        .and_then(Acted::executed);
     let landed = match written {
         Ok(_) => true,
         Err(Error::Authz(_)) => false,

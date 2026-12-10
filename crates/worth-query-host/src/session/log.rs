@@ -82,7 +82,7 @@ fn kind_of(kind: CommitKind) -> TransactionKind {
         CommitKind::Revert => TransactionKind::Revert,
         CommitKind::GestureAdopt => TransactionKind::GestureAdopt,
         CommitKind::ProgramTransition => TransactionKind::ProgramTransition,
-        CommitKind::Root | CommitKind::User | CommitKind::Reconcile => TransactionKind::Batch,
+        CommitKind::Root | CommitKind::User | CommitKind::Reconcile => TransactionKind::Action,
     }
 }
 

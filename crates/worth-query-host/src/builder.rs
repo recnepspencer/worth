@@ -16,7 +16,7 @@ use crate::config::HomeConfig;
 use crate::home::Home;
 use crate::produce::{ProducerReads, ProducerRegistry};
 use crate::schedule::ScheduleRegistry;
-use crate::write::Write;
+use crate::write::Draft;
 use crate::Error;
 
 impl<P: WorthProgram> Home<P> {
@@ -80,13 +80,13 @@ impl<P: WorthProgram> HomeBuilder<P> {
     }
 
     /// Registers `handler` as what declared action `A` does each time a
-    /// schedule defined with [`Write::schedule`] fires it: one commit, as
+    /// schedule defined with [`Draft::schedule`] fires it: one commit, as
     /// the principal that defined the schedule, writing only the rows `A`
     /// declares.
     #[must_use]
     pub fn on_schedule<A>(
         mut self,
-        handler: impl Fn(&mut Write<'_, P>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
+        handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self
     where
         A: WorthAction,

@@ -8,14 +8,16 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    EntityId, Error, Grant, GrantTarget, Home, KeyedRunOutcome, RamDisk, RamMedia, ReadAccess,
-    Rights, RunKey, Session, Timestamp, Unproduced,
+    Acted, EntityId, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, ReadAccess, Rights, Run,
+    RunKey, Session, Timestamp, Unproduced,
 };
 
 use super::effects_and_schedules::{enroll, intent, ops, ticket, Notify, Ops};
-use super::fixture::{clock, config, entrant, open_on, part, Cad, Part, EDITOR, SCOPE, VIEWER};
+use super::fixture::{
+    clock, config, entrant, open_on, part, Cad, Edit, Part, EDITOR, SCOPE, VIEWER,
+};
 use super::tier_one_producers::{
-    builder, complete, principal, Locked, Locker, Lockers, Panel, UnitPrice,
+    builder, complete, principal, Edit as SheetEdit, Locked, Locker, Lockers, Panel, UnitPrice,
 };
 
 const KEYED: &str = include_str!("../../../../proofs/lean/HostSoundness/WatermarkIdempotency.lean");
@@ -158,22 +160,22 @@ fn replay_keyed(name: &str) -> Vec<Seen> {
                 .unwrap()
         });
         let effects = rest[1];
-        let outcome =
-            session.run_action_with_key::<Notify, _>((key, [rest[0] as u8; 32]), subject, |w| {
-                (0..effects).try_for_each(|operation| w.send_effect(intent(operation)))
-            });
-        if let Ok(KeyedRunOutcome::Executed((), receipt)) = &outcome {
+        let request = [rest[0] as u8; 32];
+        let outcome = session.act::<Notify, _>(Run::Keyed { key, request }, subject, None, |w| {
+            (0..effects).try_for_each(|operation| w.send_effect(intent(operation)))
+        });
+        if let Ok(Acted::Executed((), receipt)) = &outcome {
             sent.extend(receipt.effects());
         }
         let index = |id: u64| sent.iter().position(|&x| x == id).expect("a sent effect");
         seen.push(match outcome {
-            Ok(KeyedRunOutcome::Executed((), receipt)) => {
+            Ok(Acted::Executed((), receipt)) => {
                 Seen::Executed(receipt.effects().iter().map(|&id| index(id)).collect())
             }
-            Ok(KeyedRunOutcome::Replayed { effects, .. }) => {
+            Ok(Acted::Replayed { effects, .. }) => {
                 Seen::Replayed(effects.iter().map(|effect| index(effect.id())).collect())
             }
-            Ok(KeyedRunOutcome::Conflict) => Seen::Conflict,
+            Ok(Acted::Conflict) => Seen::Conflict,
             Err(Error::IdempotencyUnknown { .. }) => Seen::Unknown,
             other => panic!("an outcome the model has no name for: {other:?}"),
         });
@@ -237,7 +239,9 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
             height: 1,
             cost: 1,
         };
-        let refused = editor.batch().unwrap().run(|w| w.insert(row()));
+        let refused = editor
+            .act::<SheetEdit, _>(Run::Fresh, editor.principal(), None, |w| w.insert(row()))
+            .and_then(Acted::executed);
         assert!(matches!(refused, Err(Error::ProducerRefused { .. })));
         return (false, None);
     }
@@ -253,7 +257,11 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
         height: 4,
         cost: 1200,
     };
-    let id = editor.batch().unwrap().run(|w| w.insert(row())).unwrap().0;
+    let id = editor
+        .act::<SheetEdit, _>(Run::Fresh, editor.principal(), None, |w| w.insert(row()))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
     assert_eq!(editor.produced::<UnitPrice, Panel>(id).unwrap(), Some(100));
     let viewer = principal(&home, "viewer", VIEWER);
     let withheld = matches!(
@@ -333,9 +341,10 @@ fn alice_home() -> (Home<Cad>, Session<Cad>, EntityRef<Part>, (u64, u64)) {
         .session(super::fixture::principal(&home, "editor", EDITOR))
         .unwrap();
     let row = editor
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("row59", 5, 9)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("row59", 5, 9))
+        })
+        .and_then(Acted::executed)
         .unwrap()
         .0;
     let alice = home.session(alice).unwrap();

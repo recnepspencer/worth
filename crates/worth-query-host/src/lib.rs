@@ -1,7 +1,8 @@
 //! The consumer front door of WORTH: one [`Home`] per program, opened on
 //! any [`Media`] (a directory or RAM) under one [`HomeConfig`]; one
 //! [`Session`] per principal with explicit read authority; immutable,
-//! shareable [`PinnedSnapshot`]s; flat batches checked by the program's
+//! shareable [`PinnedSnapshot`]s; one write door, [`Session::act`],
+//! running declared actions the spine checks against the program's
 //! invariants; branches, merges, a history tree, gestures, keyset-paged
 //! queries, live change streams, managed compute and the fleet's rollout of
 //! the program's row rules. Every read is
@@ -10,13 +11,16 @@
 //!
 //! ```
 //! use std::sync::Arc;
-//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthSchema};
+//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema};
 //! use worth_query_host::{Ability, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
-//! use worth_query_host::{RamDisk, RamMedia, ReadAccess, Rights, ScopeKey, Timestamp, MAIN};
+//! use worth_query_host::{RamDisk, RamMedia, ReadAccess, Rights, Run, ScopeKey, Timestamp, MAIN};
 //! #[derive(WorthSchema)]
 //! #[worth(entity = "notes.note")]
 //! pub struct Note { pub title: BoundedString<64> }
-//! worth_program! { pub struct Notes; name: "notes", entities: [Note], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
+//! #[derive(WorthAction)]
+//! #[worth(action = "notes.write", writes(Note))]
+//! pub struct WriteNote {}
+//! worth_program! { pub struct Notes; name: "notes", entities: [Note], actions: [WriteNote], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
 //! let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))), worth_query_host::CursorKey::new([7; 32]));
 //! let (home, _) = Home::<Notes>::open(RamMedia::new(&RamDisk::new()), config)?;
 //! let ada = home.governance().register_principal(b"ada")?;
@@ -24,7 +28,7 @@
 //! home.governance().grant(&Grant::allow(home.governance().grant_id(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::new(0))))?;
 //! home.governance().grant(&Grant::allow(home.governance().grant_id(b"ada@main"), ada, Rights::of(&[Ability::Enter, Ability::Commit]), GrantTarget::Branch(MAIN)))?;
 //! let session = home.session(ada)?;
-//! let (note, _) = session.batch()?.run(|w| w.insert(Note { title: BoundedString::new("hello")? }))?;
+//! let (note, _) = session.act::<WriteNote, _>(Run::Fresh, ada, None, |d| d.insert(Note { title: BoundedString::new("hello")? }))?.executed()?;
 //! assert_eq!(session.get(note)?.title.as_str(), "hello");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -75,11 +79,10 @@ pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
 pub use read::{Confined, PinnedSnapshot, ReadAccess, Reading};
 pub use session::{
     reveal_intent, BlobSlot, BlobUpload, ChangeKind, CommitLogPage, CommitRecord, MergeApproval,
-    MergeReview, RowChange, SecretSlot, Session, SessionBlobs, SessionBranches, SessionSecrets,
-    SessionUndo,
+    MergeReview, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
 };
 pub use watch::{QueryWatch, WatchDelivery, WatchPolicy};
-pub use write::{action_intent, Batch, Committed, KeyedRunOutcome, RunKey, Write};
+pub use write::{action_intent, Acted, Committed, Draft, Run, RunKey, SecretSlot, Transition};
 
 pub use worth_authz::{
     Ability, AuthChallengePolicy, AuthenticatedEvent, BranchProtection, DisclosedField,

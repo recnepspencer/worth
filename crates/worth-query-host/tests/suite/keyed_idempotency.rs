@@ -8,19 +8,29 @@
 use std::time::Duration;
 
 use worth_query_host::{
-    DriverOutcome, EffectState, Error, IdempotencyUnknownReason, Inbound, KeyedRunOutcome,
-    ReconcileOutcome, RunKey, Session, Timestamp,
+    Acted, DriverOutcome, EffectState, Error, IdempotencyUnknownReason, Inbound, ReconcileOutcome,
+    Run, RunKey, Session, Timestamp,
 };
 
-use super::effects_and_schedules::{enroll, intent, ops, ticket, tickets, Notify, Ops, Ticket};
+use super::effects_and_schedules::{
+    enroll, intent, ops, ticket, tickets, Edit, Notify, Ops, Ticket,
+};
 use super::fixture::{clock, text};
 
-fn file(session: &Session<Ops>, key: RunKey) -> Result<KeyedRunOutcome<()>, Error> {
+fn file(session: &Session<Ops>, key: RunKey) -> Result<Acted<()>, Error> {
     let row = || Ticket {
         title: text("keyed"),
         sent: 0,
     };
-    session.run_with_key(key, [2; 32], |w| w.insert(row()).map(|_| ()))
+    session.act::<Edit, _>(
+        Run::Keyed {
+            key,
+            request: [2; 32],
+        },
+        session.principal(),
+        None,
+        |w| w.insert(row()).map(|_| ()),
+    )
 }
 
 #[test]
@@ -29,13 +39,10 @@ fn a_retired_windowed_key_is_unknown_and_never_runs_twice() {
     let (home, session, _) = ops(&clock);
     let issued = home.clock().unwrap();
     let key = RunKey::windowed(issued, [1; 32]);
+    assert!(matches!(file(&session, key).unwrap(), Acted::Executed(..)));
     assert!(matches!(
         file(&session, key).unwrap(),
-        KeyedRunOutcome::Executed(..)
-    ));
-    assert!(matches!(
-        file(&session, key).unwrap(),
-        KeyedRunOutcome::Replayed { .. }
+        Acted::Replayed { .. }
     ));
     clock.advance(Duration::from_secs(60)).unwrap();
     assert_eq!(
@@ -77,14 +84,11 @@ fn a_fresh_windowed_key_at_or_past_the_watermark_runs() {
         Err(Error::IdempotencyUnknown { .. })
     ));
     let at = RunKey::windowed(watermark, [4; 32]);
-    assert!(matches!(
-        file(&session, at).unwrap(),
-        KeyedRunOutcome::Executed(..)
-    ));
+    assert!(matches!(file(&session, at).unwrap(), Acted::Executed(..)));
     let fresh = RunKey::windowed(home.clock().unwrap(), [5; 32]);
     assert!(matches!(
         file(&session, fresh).unwrap(),
-        KeyedRunOutcome::Executed(..)
+        Acted::Executed(..)
     ));
     assert_eq!(tickets(&session), 2, "the stale key ran nothing");
 }
@@ -94,15 +98,12 @@ fn an_unbounded_key_survives_every_retirement() {
     let clock = clock();
     let (home, session, _) = ops(&clock);
     let key = RunKey::unbounded([6; 32]);
-    assert!(matches!(
-        file(&session, key).unwrap(),
-        KeyedRunOutcome::Executed(..)
-    ));
+    assert!(matches!(file(&session, key).unwrap(), Acted::Executed(..)));
     clock.advance(Duration::from_secs(3600)).unwrap();
     assert_eq!(home.storage().retire_keyed_runs(Duration::ZERO).unwrap(), 0);
     assert!(matches!(
         file(&session, key).unwrap(),
-        KeyedRunOutcome::Replayed { .. }
+        Acted::Replayed { .. }
     ));
     let uuid = RunKey::uuid_v7([0x01, 0x8f, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]);
     assert!(
@@ -119,9 +120,17 @@ fn replayed_states(
     subject: worth_query_host::EntityId,
 ) -> Vec<EffectState> {
     let outcome = session
-        .run_action_with_key::<Notify, _>((key, [9; 32]), subject, |w| w.send_effect(intent(7)))
+        .act::<Notify, _>(
+            Run::Keyed {
+                key,
+                request: [9; 32],
+            },
+            subject,
+            None,
+            |w| w.send_effect(intent(7)),
+        )
         .unwrap();
-    let KeyedRunOutcome::Replayed { effects, .. } = outcome else {
+    let Acted::Replayed { effects, .. } = outcome else {
         panic!("a replay names the effects its first run sent: {outcome:?}")
     };
     effects.iter().map(|effect| effect.state()).collect()
@@ -134,9 +143,17 @@ fn a_replay_reports_the_live_state_of_the_effects_its_first_run_sent() {
     let subject = ticket(&session).id();
     let key = RunKey::unbounded([8; 32]);
     let first = session
-        .run_action_with_key::<Notify, _>((key, [9; 32]), subject, |w| w.send_effect(intent(7)))
+        .act::<Notify, _>(
+            Run::Keyed {
+                key,
+                request: [9; 32],
+            },
+            subject,
+            None,
+            |w| w.send_effect(intent(7)),
+        )
         .unwrap();
-    let KeyedRunOutcome::Executed((), receipt) = first else {
+    let Acted::Executed((), receipt) = first else {
         panic!("the first run executes")
     };
     let [effect] = receipt.effects() else {
@@ -174,16 +191,22 @@ fn a_key_reused_after_retirement_never_resurrects_the_retired_runs_effects() {
     let (home, first, _) = ops(&clock);
     let subject = ticket(&first).id();
     let notify = |session: &Session<Ops>, key: RunKey, effects: u64| {
-        session.run_action_with_key::<Notify, _>((key, [3; 32]), subject, |w| {
-            (0..effects).try_for_each(|operation| w.send_effect(intent(operation)))
-        })
+        session.act::<Notify, _>(
+            Run::Keyed {
+                key,
+                request: [3; 32],
+            },
+            subject,
+            None,
+            |w| (0..effects).try_for_each(|operation| w.send_effect(intent(operation))),
+        )
     };
     let raw = [5; 32];
     let early = RunKey::windowed(home.clock().unwrap(), raw);
     let sent = notify(&first, early, 1).unwrap();
-    assert!(matches!(sent, KeyedRunOutcome::Executed(..)), "{sent:?}");
+    assert!(matches!(sent, Acted::Executed(..)), "{sent:?}");
     let replayed = notify(&first, early, 1).unwrap();
-    let KeyedRunOutcome::Replayed { effects, .. } = replayed else {
+    let Acted::Replayed { effects, .. } = replayed else {
         panic!("the first principal's retry replays: {replayed:?}")
     };
     assert_eq!(effects.len(), 1, "the receipt names the run's effect");
@@ -196,9 +219,9 @@ fn a_key_reused_after_retirement_never_resurrects_the_retired_runs_effects() {
     let second = home.session(enroll(&home, "second")).unwrap();
     let late = RunKey::windowed(home.clock().unwrap(), raw);
     let quiet = notify(&second, late, 0).unwrap();
-    assert!(matches!(quiet, KeyedRunOutcome::Executed(..)), "{quiet:?}");
+    assert!(matches!(quiet, Acted::Executed(..)), "{quiet:?}");
     let replayed = notify(&second, late, 0).unwrap();
-    let KeyedRunOutcome::Replayed { effects, .. } = replayed else {
+    let Acted::Replayed { effects, .. } = replayed else {
         panic!("the second principal's retry replays: {replayed:?}")
     };
     assert!(effects.is_empty(), "a retired run's effect: {effects:?}");
@@ -211,13 +234,17 @@ fn reconciling_an_ambiguous_answer_keeps_the_effect_uncertain() {
     let subject = ticket(&session).id();
     let send = |key: u8| {
         let outcome = session
-            .run_action_with_key::<Notify, _>(
-                (RunKey::unbounded([key; 32]), [key; 32]),
+            .act::<Notify, _>(
+                Run::Keyed {
+                    key: RunKey::unbounded([key; 32]),
+                    request: [key; 32],
+                },
                 subject,
+                None,
                 |w| w.send_effect(intent(u64::from(key))),
             )
             .unwrap();
-        let KeyedRunOutcome::Executed((), receipt) = outcome else {
+        let Acted::Executed((), receipt) = outcome else {
             panic!("executes")
         };
         receipt.effects()[0]

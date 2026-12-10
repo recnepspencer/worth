@@ -8,8 +8,9 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use worth_authz::{Ability, BranchOperation};
-use worth_id::BranchId;
+use worth_authz::{Ability, BranchOperation, FreshAuthProof};
+use worth_id::{BranchId, EntityId};
+use worth_query_decl::{Declares, WorthAction};
 use worth_relational::{Reader, Receipt};
 
 use crate::diagnostics::TransactionKind;
@@ -17,7 +18,7 @@ use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
 use crate::read::{PinnedSnapshot, ReadAccess};
 use crate::session::Session;
-use crate::write::Batch;
+use crate::write::{Acted, Draft, Run};
 use crate::Error;
 
 /// One open gesture.
@@ -57,9 +58,26 @@ impl<P> WorkspaceGesture<P> {
         self.parent
     }
 
-    /// A batch on the gesture: committed in memory, never synced.
-    pub fn batch(&self) -> Batch<'_, P> {
-        Batch::new(&self.core, self.gesture, self.actor)
+    /// The principal the gesture writes as.
+    pub fn principal(&self) -> EntityId {
+        self.actor.principal()
+    }
+
+    /// Runs declared action `A` on the gesture as
+    /// [`Session::act`] does on the session's branch: committed in memory,
+    /// never synced.
+    pub fn act<A: WorthAction, R>(
+        &self,
+        run: Run,
+        subject: EntityId,
+        proof: Option<&FreshAuthProof>,
+        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+    ) -> Result<Acted<R>, Error>
+    where
+        P: Declares<A>,
+    {
+        let target = (self.gesture, self.actor);
+        crate::write::act(&self.core, target, (subject, proof), run, write)
     }
 
     /// Lands every gesture change on the parent as one durable commit,

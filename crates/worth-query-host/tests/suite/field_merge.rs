@@ -2,9 +2,9 @@
 //! row on two branches both land, and only one field both sides changed
 //! differently conflicts.
 
-use worth_query_host::{Ability, ConflictKind, ReadAccess, Resolutions, Session, MAIN};
+use worth_query_host::{Ability, Acted, ConflictKind, ReadAccess, Resolutions, Run, Session, MAIN};
 
-use super::fixture::{editor_home, part, principal, Cad, Part, EDITOR};
+use super::fixture::{editor_home, part, principal, Cad, Edit, Part, EDITOR};
 
 fn merger_and_bolt() -> (
     worth_query_host::Home<Cad>,
@@ -15,9 +15,10 @@ fn merger_and_bolt() -> (
     let rights = [EDITOR, &[Ability::Merge]].concat();
     let merger = home.session(principal(&home, "merger", &rights)).unwrap();
     let (bolt, _) = merger
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("bolt", 0, 0)))
+        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+            w.insert(part("bolt", 0, 0))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     (home, merger, bolt)
 }
@@ -28,15 +29,17 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
     let feature = merger.branches().create("feature").unwrap();
     merger.branches().switch(feature).unwrap();
     merger
-        .batch()
-        .unwrap()
-        .run(|w| w.set(bolt, Part::X, 5))
+        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+            w.set(bolt, Part::X, 5)
+        })
+        .and_then(Acted::executed)
         .unwrap();
     merger.branches().switch(MAIN).unwrap();
     merger
-        .batch()
-        .unwrap()
-        .run(|w| w.set(bolt, Part::Y, 6))
+        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+            w.set(bolt, Part::Y, 6)
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let review = merger
         .branches()
@@ -58,15 +61,17 @@ fn one_field_both_sides_changed_differently_still_conflicts() {
     let feature = merger.branches().create("feature").unwrap();
     merger.branches().switch(feature).unwrap();
     merger
-        .batch()
-        .unwrap()
-        .run(|w| w.set(bolt, Part::X, 5))
+        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+            w.set(bolt, Part::X, 5)
+        })
+        .and_then(Acted::executed)
         .unwrap();
     merger.branches().switch(MAIN).unwrap();
     merger
-        .batch()
-        .unwrap()
-        .run(|w| w.set(bolt, Part::X, 7))
+        .act::<Edit, _>(Run::Fresh, merger.principal(), None, |w| {
+            w.set(bolt, Part::X, 7)
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let review = merger
         .branches()

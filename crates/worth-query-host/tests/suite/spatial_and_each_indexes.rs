@@ -7,10 +7,10 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::SpatialBox;
-use worth_query_host::{Probe, ReadAccess, Session, Value};
+use worth_query_host::{Acted, Probe, ReadAccess, Run, Session, Value};
 
 use super::fixture::{
-    editor_home, principal, text, Cad, Region, RegionsByArea, RegionsByTag, VIEWER,
+    editor_home, principal, text, Cad, Edit, Region, RegionsByArea, RegionsByTag, VIEWER,
 };
 
 fn region(session: &Session<Cad>, name: &str, (min, max): ([f64; 2], [f64; 2]), tags: &[&str]) {
@@ -19,7 +19,10 @@ fn region(session: &Session<Cad>, name: &str, (min, max): ([f64; 2], [f64; 2]), 
         area: SpatialBox::new(min, max).unwrap(),
         tags: tags.iter().map(|tag| text(tag)).collect::<BTreeSet<_>>(),
     };
-    session.batch().unwrap().run(|w| w.insert(row())).unwrap();
+    session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| w.insert(row()))
+        .and_then(Acted::executed)
+        .unwrap();
 }
 
 fn names(rows: Vec<worth_query_host::DisclosedEntity<Region>>) -> Vec<String> {

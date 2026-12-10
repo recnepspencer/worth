@@ -2,10 +2,12 @@
 //! cursors, refuse forged, tampered and foreign cursors, and disclose
 //! every page afresh.
 
-use worth_query_host::{Cursor, CursorRefusal, Error, GrantTarget, QueryPlan, ReadAccess};
+use worth_query_host::{
+    Acted, Cursor, CursorRefusal, Error, GrantTarget, QueryPlan, ReadAccess, Run,
+};
 
 use super::fixture::{
-    editor_home, entrant, grant, part, Costly, PartsAtX, PartsByName, SCOPE, VIEWER,
+    editor_home, entrant, grant, part, Costly, Edit, PartsAtX, PartsByName, SCOPE, VIEWER,
 };
 
 fn names<E>(page: &worth_query_host::QueryPage<E>) -> Vec<i64>
@@ -22,14 +24,13 @@ where
 fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
     let (_home, session) = editor_home();
     session
-        .batch()
-        .unwrap()
-        .run(|w| {
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
             for (name, x, y) in [("a", 1, 3), ("b", 1, 1), ("c", 2, 2), ("d", 1, 2)] {
                 w.insert(part(name, x, y))?;
             }
             Ok(())
         })
+        .and_then(Acted::executed)
         .unwrap();
     let first = session.query(PartsAtX { x: 1 }).unwrap();
     assert_eq!(
@@ -74,14 +75,13 @@ fn equality_parameter_on_an_indexed_field_runs_on_the_index() {
 fn forged_tampered_and_foreign_cursors_are_refused() {
     let (_home, session) = editor_home();
     session
-        .batch()
-        .unwrap()
-        .run(|w| {
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
             for name in ["a", "b", "c"] {
                 w.insert(part(name, 1, 1))?;
             }
             Ok(())
         })
+        .and_then(Acted::executed)
         .unwrap();
     let page = session.query(PartsAtX { x: 1 }).unwrap();
     let cursor = page.next().unwrap().clone();
@@ -113,14 +113,13 @@ fn forged_tampered_and_foreign_cursors_are_refused() {
 fn revocation_between_pages_applies_to_the_next_page() {
     let (home, editor) = editor_home();
     editor
-        .batch()
-        .unwrap()
-        .run(|w| {
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             for name in ["a", "b", "c", "d"] {
                 w.insert(part(name, 1, 1))?;
             }
             Ok(())
         })
+        .and_then(Acted::executed)
         .unwrap();
     // Rows, and entry to the branch: the public query needs no other
     // right on the branch itself.
@@ -145,15 +144,14 @@ fn revocation_between_pages_applies_to_the_next_page() {
 fn bm25_search_ranks_only_rows_the_reader_may_see() {
     let (home, editor) = editor_home();
     editor
-        .batch()
-        .unwrap()
-        .run(|w| {
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             let mut gear = part("gear", 1, 1);
             gear.notes = super::fixture::text("gear gear tooth");
             w.insert(gear)?;
             w.insert(part("rail", 2, 2))?;
             Ok(())
         })
+        .and_then(Acted::executed)
         .unwrap();
     let hits = editor
         .search::<super::fixture::PartNotes>(&["gear"], 10)

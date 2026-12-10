@@ -9,14 +9,15 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    reveal_intent, Ability, BranchId, CommitId, Disclosure, EffectPosture, Error, ExecutionBudget,
-    Fence, FrontDoorOp, Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, PrincipalPolicy,
-    ReadAccess, Resolutions, Rights, RunKey, Session, WatchDelivery, WatchPolicy, MAIN,
+    reveal_intent, Ability, Acted, BranchId, CommitId, Disclosure, EffectPosture, Error,
+    ExecutionBudget, Fence, FrontDoorOp, Grant, GrantTarget, Home, KmsScope, LocalKmsProvider,
+    PrincipalPolicy, ReadAccess, Resolutions, Rights, Run, RunKey, Session, WatchDelivery,
+    WatchPolicy, MAIN,
 };
 
 use super::fixture::{
-    grant, guarded_home, issuer, part, principal, text, Cad, Part, PartsByName, Unit, Vault,
-    EDITOR, SCOPE,
+    grant, guarded_home, issuer, part, principal, text, Cad, Cursor, Edit, Part, PartsByName,
+    Vault, EDITOR, SCOPE,
 };
 
 /// A home with one part and one vault, written by an editor, and a
@@ -38,8 +39,8 @@ fn world(deleted: bool) -> World {
     let editor = home
         .session(principal(&home, "editor", &abilities))
         .unwrap();
-    let ((part, vault), _) = (editor.batch().unwrap())
-        .run(|w| {
+    let ((part, vault), _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             let vault = Vault {
                 label: text("v"),
                 pin: None,
@@ -47,20 +48,25 @@ fn world(deleted: bool) -> World {
             };
             Ok((w.insert(part("bolt", 1, 1))?, w.insert(vault)?))
         })
+        .and_then(Acted::executed)
         .unwrap();
     let commit = editor.pin().unwrap().commit();
     let feature = editor.branches().create("feature").unwrap();
     editor.branches().switch(feature).unwrap();
-    (editor.batch().unwrap())
-        .run(|w| w.insert(super::fixture::part("nut", 2, 2)))
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(super::fixture::part("nut", 2, 2))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     editor.branches().switch(MAIN).unwrap();
     if deleted {
-        (editor.batch().unwrap())
-            .run(|w| {
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
                 w.delete(part)?;
                 w.delete(vault)
             })
+            .and_then(Acted::executed)
             .unwrap();
     }
     World {
@@ -132,26 +138,26 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         FrontDoorOp::OpenSession => outcome(home.session(session.principal())),
         FrontDoorOp::Read => outcome(session.get(part)),
         FrontDoorOp::Subscribe => outcome(session.subscribe_changes()),
-        FrontDoorOp::Batch => outcome(
+        FrontDoorOp::Act => outcome(
             session
-                .batch()
-                .and_then(|b| b.run(|w| w.set(part, Part::X, 9))),
+                .act::<Edit, _>(Run::Fresh, part.id(), None, |w| w.set(part, Part::X, 9))
+                .and_then(Acted::executed),
         ),
         FrontDoorOp::Transition => outcome(home.with_program_transition(
             session.principal(),
             MAIN,
             |w| w.set(part, Part::X, 9),
         )),
-        FrontDoorOp::KeyedRun => outcome(session.run_with_key(
-            RunKey::unbounded([1; 32]),
-            [2; 32],
+        FrontDoorOp::KeyedRun => outcome(session.act::<Edit, _>(
+            Run::Keyed {
+                key: RunKey::unbounded([1; 32]),
+                request: [2; 32],
+            },
+            session.principal(),
+            None,
             |w| w.set(part, Part::X, 9),
         )),
-        FrontDoorOp::HomeRows => outcome(session.put_record(Unit {
-            code: text("mm"),
-            per_metre: 1_000,
-            supplier: None,
-        })),
+        FrontDoorOp::HomeRows => outcome(session.observe_record(Cursor { part, x: 1 })),
         FrontDoorOp::Governance => outcome(home.governance().register_principal(b"late")),
         FrontDoorOp::Compute => {
             outcome(session.compute_job("court", ExecutionBudget::new(Some(1_000), None)))

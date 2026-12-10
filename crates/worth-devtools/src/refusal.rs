@@ -17,6 +17,7 @@ pub fn refusal_code(error: &HostError) -> &'static str {
         HostError::Cursor(_) => "worth.cursor",
         HostError::Invariant { .. } => "worth.invariant",
         HostError::Contended { .. } => "worth.contended",
+        HostError::NotExecuted { .. } => "worth.not_executed",
         HostError::UnknownBookmark => "worth.unknown_bookmark",
         HostError::BranchName { .. } => "worth.branch_name",
         HostError::StepUpRequired(_) => "worth.step_up_required",

@@ -12,13 +12,13 @@ use std::time::Duration;
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, BreakGlassReason, BreakGlassRequest, ChangeDelivery, EntityId, Error, GrantTarget,
-    Home, LiveAggregate, PinnedSnapshot, QueryWatch, RamDisk, ReadAccess, Reading, Rights,
-    WatchDelivery, WatchPolicy, MAIN,
+    Ability, Acted, BreakGlassReason, BreakGlassRequest, ChangeDelivery, EntityId, Error,
+    GrantTarget, Home, LiveAggregate, PinnedSnapshot, QueryWatch, RamDisk, ReadAccess, Reading,
+    Rights, Run, WatchDelivery, WatchPolicy, MAIN,
 };
 
 use super::super::governed_home::{
-    self, administrator, allow, enter, Gov, Item, Items, Seen, SetClock, OPEN, START,
+    self, administrator, allow, enter, Edit, Gov, Item, Items, Seen, SetClock, OPEN, START,
 };
 use super::super::matrix_run::run_matrix;
 
@@ -74,22 +74,20 @@ impl Elevated {
         let costs: Vec<i64> = (0..rng.range(1, 5))
             .map(|_| rng.range(1, 500) as i64)
             .collect();
-        let (items, _) = (home
-            .session(admin)
-            .expect("a session")
-            .batch()
-            .expect("a batch"))
-        .run(|w| {
-            (costs.iter().enumerate())
-                .map(|(at, cost)| {
-                    w.in_scope(OPEN).insert(Item {
-                        amount: at as i64,
-                        cost: *cost,
+        let session = home.session(admin).expect("a session");
+        let (items, _) = session
+            .act::<Edit, _>(Run::Fresh, admin, None, |w| {
+                (costs.iter().enumerate())
+                    .map(|(at, cost)| {
+                        w.in_scope(OPEN).insert(Item {
+                            amount: at as i64,
+                            cost: *cost,
+                        })
                     })
-                })
-                .collect::<Result<Vec<_>, Error>>()
-        })
-        .expect("the items land");
+                    .collect::<Result<Vec<_>, Error>>()
+            })
+            .and_then(Acted::executed)
+            .expect("the items land");
         let ttl = Duration::from_secs(rng.range(5, 60));
         Self {
             clock,

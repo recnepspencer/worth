@@ -10,11 +10,11 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Grant, GrantTarget, Home, ManualClock, QueryWatch, RamDisk, RamMedia, Rights, Session,
-    TickSpan, WatchDelivery, WatchPolicy,
+    Acted, Grant, GrantTarget, Home, ManualClock, QueryWatch, RamDisk, RamMedia, Rights, Run,
+    Session, TickSpan, WatchDelivery, WatchPolicy,
 };
 
-use super::fixture::{clock, open_on, part, principal, Cad, Part, PartsByName, EDITOR};
+use super::fixture::{clock, open_on, part, principal, Cad, Edit, Part, PartsByName, EDITOR};
 use super::fixture::{SCOPE, VIEWER};
 
 /// An editor and a reader of the shared scope, on a manual clock.
@@ -28,8 +28,11 @@ fn reading() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>, Session<Cad>) {
 }
 
 fn insert(session: &Session<Cad>, name: &str) -> EntityRef<Part> {
-    (session.batch().unwrap())
-        .run(|w| w.insert(part(name, 1, 1)))
+    session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(part(name, 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap()
         .0
 }

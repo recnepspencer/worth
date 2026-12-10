@@ -10,24 +10,25 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, DisclosedField, Error, Grant, GrantTarget, Home, ManualClock, ReadAccess, Rights,
-    Session, Timestamp,
+    Ability, Acted, DisclosedField, Error, Grant, GrantTarget, Home, ManualClock, ReadAccess,
+    Rights, Run, Session, Timestamp,
 };
 
 use super::fixture::{
-    editor_home, grant, open_on, part, principal, Cad, Part, EDITOR, SCOPE, VIEWER,
+    editor_home, grant, open_on, part, principal, Cad, Edit, Part, EDITOR, SCOPE, VIEWER,
 };
 
 /// An editor's parts and an analyst who reads them, sensitive cost
 /// included, through a separate sensitive grant.
 fn analyst_world(parts: usize) -> (Home<Cad>, Session<Cad>, Session<Cad>, Vec<EntityRef<Part>>) {
     let (home, editor) = editor_home();
-    let (ids, _) = (editor.batch().unwrap())
-        .run(|w| {
+    let (ids, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             (0..parts)
                 .map(|i| w.insert(part(&format!("p{i}"), i as i64, 1)))
                 .collect::<Result<Vec<_>, _>>()
         })
+        .and_then(Acted::executed)
         .unwrap();
     let analyst = principal(&home, "analyst", VIEWER);
     let sensitive = &[Ability::ReadSensitive];
@@ -86,10 +87,16 @@ fn a_snapshot_pinned_before_a_revocation_withholds_every_revoked_sensitive_field
 #[test]
 fn a_snapshot_pinned_before_a_revocation_answers_a_revoked_row_exactly_as_an_absent_one() {
     let (home, editor, analyst, ids) = analyst_world(1);
-    let (ghost, _) = (editor.batch().unwrap())
-        .run(|w| w.insert(part("ghost", 9, 9)))
+    let (ghost, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("ghost", 9, 9))
+        })
+        .and_then(Acted::executed)
         .unwrap();
-    (editor.batch().unwrap()).run(|w| w.delete(ghost)).unwrap();
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(ghost))
+        .and_then(Acted::executed)
+        .unwrap();
     let pinned = analyst.pin().unwrap();
     assert!(pinned.exists(ids[0]).unwrap());
     // The analyst's row grant goes; its branch grant, which discloses no
@@ -117,8 +124,11 @@ fn unrelated_commits_leave_the_disclosure_fingerprint_byte_identical() {
     let pinned = analyst.pin().unwrap();
     let before = pinned.disclosure_fingerprint().unwrap();
     for i in 0..5 {
-        (editor.batch().unwrap())
-            .run(|w| w.insert(part(&format!("late{i}"), i, i)))
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.insert(part(&format!("late{i}"), i, i))
+            })
+            .and_then(Acted::executed)
             .unwrap();
     }
     let later = analyst.pin().unwrap();
@@ -172,8 +182,11 @@ fn a_lapsing_grant_window_moves_the_fingerprint_and_reaches_a_pinned_snapshot() 
         config,
     );
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let (bolt, _) = (editor.batch().unwrap())
-        .run(|w| w.insert(part("bolt", 1, 1)))
+    let (bolt, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bolt", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let temp = home.governance().register_principal(b"temp").unwrap();
     let lapse = Timestamp::from_unix_micros(11_000_000);
@@ -217,8 +230,11 @@ fn revoking_enter_closes_snapshots_and_change_streams_already_open() {
         "analyst@main",
         GrantTarget::Branch(worth_query_host::MAIN),
     );
-    (editor.batch().unwrap())
-        .run(|w| w.insert(part("late", 1, 1)))
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("late", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     assert!(barred(pinned.get(ids[0]).map(drop)));
     assert!(barred(stream.poll().map(drop)));
@@ -255,8 +271,11 @@ fn revoking_enter_refuses_a_poll_of_a_stream_that_lagged() {
     let analyst = home.session(principal(&home, "analyst", VIEWER)).unwrap();
     let mut stream = analyst.subscribe_changes().unwrap();
     for name in ["bolt", "nut"] {
-        (editor.batch().unwrap())
-            .run(|w| w.insert(part(name, 1, 1)))
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.insert(part(name, 1, 1))
+            })
+            .and_then(Acted::executed)
             .unwrap();
     }
     revoke_on(

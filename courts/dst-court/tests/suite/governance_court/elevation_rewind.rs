@@ -5,9 +5,9 @@
 //! line and leaves main at the audit; and the audit stays on record.
 
 use dst_court::{Matrix, Rng, Trace};
-use worth_query_host::{CommitId, Error, ReadAccess, Session, MAIN};
+use worth_query_host::{Acted, CommitId, Error, ReadAccess, Run, Session, MAIN};
 
-use super::super::governed_home::{Gov, Item, OPEN};
+use super::super::governed_home::{Edit, Gov, Item, OPEN};
 use super::super::matrix_run::run_matrix;
 use super::elevation_expiry::Elevated;
 
@@ -32,13 +32,14 @@ fn rewind(seed: u64, trace: &mut Trace) {
     let later = rng.range(0, 3);
     trace.op(0, format!("{later} ordinary commits after the audit"));
     for amount in 0..later {
-        (admin.batch().expect("a batch"))
-            .run(|w| {
+        admin
+            .act::<Edit, _>(Run::Fresh, admin.principal(), None, |w| {
                 w.in_scope(OPEN).insert(Item {
                     amount: amount as i64,
                     cost: 0,
                 })
             })
+            .and_then(Acted::executed)
             .expect("an ordinary commit lands");
     }
     for _ in 0..later {

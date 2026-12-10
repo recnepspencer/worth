@@ -98,7 +98,7 @@
 //   A6 A keyed run with no receipt whose key was issued behind the watermark
 //      is unknown, never run; an unbounded key is never behind it; a
 //      retirement deletes the receipts behind the new watermark with their
-//      effect ids: `Session::run_with_key` (write/keyed.rs), `HomeStorage::
+//      effect ids: a keyed `Session::act` (write/keyed.rs), `HomeStorage::
 //      retire_keyed_runs` (home/storage.rs), crates/worth-relational/src/
 //      home/keyed.rs. Mutants `RetiredWindowedKeyReexecutes`,
 //      `UnboundedKeyRetired`, `KeyedEffectsUnprunedResurrection`.
@@ -136,8 +136,8 @@
 //   crates/worth-query-host/src/memo/store.rs: MemoStore hit and record
 //   crates/worth-query-host/src/aggregate/mod.rs: LiveAggregate::refresh
 //   crates/worth-query-host/src/watch/{mod,pacer}.rs: QueryWatch::poll
-//   crates/worth-query-host/src/write/keyed.rs: run_with_key,
-//     run_action_with_key
+//   crates/worth-query-host/src/write/keyed.rs: run, the keyed
+//     `Session::act`
 //   crates/worth-query-host/src/home/storage.rs: retire_keyed_runs
 //   crates/worth-query-host/src/effects.rs: claim, settle, reconcile, due
 //   crates/worth-query-host/src/schedule.rs: tick_schedules

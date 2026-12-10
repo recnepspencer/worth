@@ -3,27 +3,29 @@
 //! not read exactly as one that is not there.
 
 use worth_query_host::{
-    Ability, BranchId, CommitId, EntityId, Error, Grant, GrantTarget, Home, ReadAccess, Receipt,
-    Rights, Session, MAIN,
+    Ability, Acted, BranchId, CommitId, EntityId, Error, Grant, GrantTarget, Home, ReadAccess,
+    Receipt, Rights, Run, Session, MAIN,
 };
 
-use super::fixture::{editor_home, grant, part, Cad, Part, SCOPE};
+use super::fixture::{editor_home, grant, part, Cad, Edit, Part, SCOPE};
 
 /// A part made on main, then moved on a fork `feature`: the commit that
 /// made it on main and the one that moved it on the fork. The editor's
 /// session ends back on main.
 fn part_moved_on_a_fork(editor: &Session<Cad>) -> (BranchId, CommitId, CommitId) {
     let (bolt, made) = editor
-        .batch()
-        .unwrap()
-        .run(|w| w.insert(part("bolt", 1, 1)))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("bolt", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let feature = editor.branches().create("feature").unwrap();
     editor.branches().switch(feature).unwrap();
     let (_, moved) = editor
-        .batch()
-        .unwrap()
-        .run(|w| w.set(bolt, Part::X, 5))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(bolt, Part::X, 5)
+        })
+        .and_then(Acted::executed)
         .unwrap();
     editor.branches().switch(MAIN).unwrap();
     (feature, made.commit().unwrap(), moved.commit().unwrap())

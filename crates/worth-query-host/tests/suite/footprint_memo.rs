@@ -8,20 +8,21 @@
 use std::num::NonZeroUsize;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Error, Home, MemoBudget, PinnedSnapshot, ReadAccess, Reading};
+use worth_query_host::{Acted, Error, Home, MemoBudget, PinnedSnapshot, ReadAccess, Reading, Run};
 
 use super::fixture::{
-    config, editor_home, observed, open_on, part, principal, text, Cad, Memo, Part, PartCount,
-    Vault, EDITOR,
+    config, editor_home, observed, open_on, part, principal, text, Cad, Edit, Memo, Part,
+    PartCount, Vault, EDITOR,
 };
 
 fn parts(session: &worth_query_host::Session<Cad>, count: usize) -> Vec<EntityRef<Part>> {
-    (session.batch().unwrap())
-        .run(|w| {
+    session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
             (0..count)
                 .map(|i| w.insert(part(&format!("p{i}"), i as i64, 0)))
                 .collect::<Result<Vec<_>, _>>()
         })
+        .and_then(Acted::executed)
         .unwrap()
         .0
 }
@@ -60,8 +61,11 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
     let ids = parts(&editor, 200);
     let first = readings(&home, &editor.pin().unwrap(), &ids);
     assert!(first.iter().all(|(_, tag)| *tag == Memo::Produced));
-    (editor.batch().unwrap())
-        .run(|w| w.set(ids[17], Part::X, 999))
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(ids[17], Part::X, 999)
+        })
+        .and_then(Acted::executed)
         .unwrap();
     let before = home.memo_stats().unwrap();
     let second = readings(&home, &editor.pin().unwrap(), &ids);
@@ -95,12 +99,16 @@ fn an_edit_outside_a_producers_read_set_reuses_its_table_reading() {
         })
     };
     assert_eq!(count(&editor.pin().unwrap()).1, Memo::Produced);
-    (editor.batch().unwrap())
-        .run(|w| w.insert(vault()))
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.insert(vault()))
+        .and_then(Acted::executed)
         .unwrap();
     assert_eq!(count(&editor.pin().unwrap()).1, Memo::Reused);
-    (editor.batch().unwrap())
-        .run(|w| w.set(ids[0], Part::Y, 4))
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(ids[0], Part::Y, 4)
+        })
+        .and_then(Acted::executed)
         .unwrap();
     assert_eq!(count(&editor.pin().unwrap()).1, Memo::Produced);
 }
@@ -131,8 +139,9 @@ fn the_memo_budget_bounds_resident_outputs_by_evicting_the_least_recently_used()
 fn a_reading_that_reads_outside_its_footprint_refuses() {
     let (_home, editor) = editor_home();
     let ids = parts(&editor, 2);
-    let (vault, _) = (editor.batch().unwrap())
-        .run(|w| w.insert(vault()))
+    let (vault, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.insert(vault()))
+        .and_then(Acted::executed)
         .unwrap();
     let snapshot = editor.pin().unwrap();
     let rows = [ids[0].id()];

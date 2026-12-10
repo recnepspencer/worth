@@ -9,18 +9,15 @@
 
 use std::time::Duration;
 
-use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthProducer,
-    WorthQuery, WorthRelation, WorthSchema,
-};
+use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, DisclosureFingerprint, Grant, GrantTarget, Home, PinnedSnapshot, ReadAccess, Reading,
-    Rights, Session, Timestamp, WatchDelivery, WatchPolicy, MAIN,
+    Ability, Acted, DisclosureFingerprint, Grant, GrantTarget, Home, PinnedSnapshot, ReadAccess,
+    Reading, Rights, Run, Session, Timestamp, WatchDelivery, WatchPolicy, MAIN,
 };
 
 use super::fixture::{
-    clock, config, grant, observed, open_on, principal, rights_on, text, Cad, Memo, PartsByName,
-    EDITOR, SCOPE, VIEWER,
+    clock, config, grant, observed, open_on, principal, rights_on, text, Cad, Doc, Docs, Drive,
+    DriveEdit, FiledIn, Folder, Memo, PartsByName, SeenSize, EDITOR, SCOPE, VIEWER,
 };
 
 fn fingerprint<P>(session: &Session<P>) -> DisclosureFingerprint {
@@ -125,46 +122,6 @@ fn config_on(
     super::fixture::config_at(clock.clone())
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "drive.folder")]
-pub struct Folder {
-    pub label: BoundedString<16>,
-}
-
-#[derive(WorthSchema)]
-#[worth(entity = "drive.doc")]
-pub struct Doc {
-    pub size: i64,
-}
-
-/// A doc filed in a folder: a grant on the folder covers what it files.
-#[derive(WorthSchema)]
-#[worth(relation = "drive.filed_in", from = Doc, to = Folder)]
-pub struct FiledIn;
-
-/// A doc's size as its reader sees it.
-#[derive(WorthProducer)]
-#[worth(producer = "drive.seen_size", evaluation = fresh, output = i64, reads(Doc))]
-pub struct SeenSize;
-
-/// Every doc its reader may see.
-#[derive(WorthQuery)]
-#[worth(query = "drive.docs", from = Doc, public, order_by(size))]
-pub struct Docs;
-
-worth_program! {
-    pub struct Drive;
-    name: "drive.core",
-    version: 1,
-    entities: [Folder, Doc],
-    relations: [FiledIn],
-    queries: [Docs],
-    producers: [SeenSize],
-    authorization: BranchAuthorization::all_from(
-        RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
-    ),
-}
-
 type Filed = (EntityRef<Folder>, EntityRef<Folder>, EntityRef<Doc>);
 
 /// An editor's drive with two folders and one doc filed in the first, and
@@ -190,8 +147,8 @@ fn drive_home() -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
             .unwrap();
     }
     let editor = home.session(editor).unwrap();
-    let filed = (editor.batch().unwrap())
-        .run(|w| {
+    let filed = editor
+        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
             let first = w.insert(Folder {
                 label: text("first"),
             })?;
@@ -202,6 +159,7 @@ fn drive_home() -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
             w.relate::<FiledIn>(doc, first)?;
             Ok((first, second, doc))
         })
+        .and_then(Acted::executed)
         .unwrap()
         .0;
     let id = governance.grant_id(b"reader first");
@@ -224,11 +182,12 @@ pub(super) fn refile(
     doc: EntityRef<Doc>,
     (from, to): (EntityRef<Folder>, EntityRef<Folder>),
 ) {
-    (editor.batch().unwrap())
-        .run(|w| {
+    editor
+        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.unrelate::<FiledIn>(doc, from)?;
             w.relate::<FiledIn>(doc, to)
         })
+        .and_then(Acted::executed)
         .unwrap();
 }
 
@@ -342,8 +301,8 @@ fn an_ordinary_data_commit_keeps_the_posture_the_memo_and_a_debounced_watch() {
         .unwrap();
     assert!(matches!(watch.poll().unwrap(), WatchDelivery::Changed(_)));
     assert_eq!(seen(&home, &reader, doc), (7, Memo::Produced));
-    (editor.batch().unwrap())
-        .run(|w| {
+    editor
+        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.insert(Folder {
                 label: text("third"),
             })?;
@@ -354,6 +313,7 @@ fn an_ordinary_data_commit_keeps_the_posture_the_memo_and_a_debounced_watch() {
                 },
             )
         })
+        .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
         reader.pin().unwrap().disclosure_fingerprint().unwrap(),
@@ -376,8 +336,11 @@ fn the_posture_watch_is_told_of_a_revocation_and_an_edge_move_but_not_of_data() 
     let (home, editor, _reader, (first, second, doc)) = drive_home();
     let governance = home.governance();
     let watch = governance.watch_postures().unwrap();
-    (editor.batch().unwrap())
-        .run(|w| w.put(doc, Doc { size: 8 }))
+    editor
+        .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.put(doc, Doc { size: 8 })
+        })
+        .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
         watch.poll().unwrap(),

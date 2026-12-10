@@ -6,11 +6,11 @@
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField,
-    WorthProducer, WorthSchema,
+    WorthAction, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Ability, EntityId, Error, Grant, GrantTarget, Home, HomeBuilder, ProducerReads, RamDisk,
-    RamMedia, ReadAccess, Session, Unproduced, MAIN,
+    Ability, Acted, EntityId, Error, Grant, GrantTarget, Home, HomeBuilder, ProducerReads, RamDisk,
+    RamMedia, ReadAccess, Run, Session, Unproduced, MAIN,
 };
 
 use super::fixture::{config, rights_on, EDITOR, SCOPE, VIEWER};
@@ -41,11 +41,17 @@ pub struct Perimeter;
 #[worth(producer = "sheet.unit_price", evaluation = fresh, output = i64, reads(Panel), required)]
 pub struct UnitPrice;
 
+/// Edits panels.
+#[derive(WorthAction)]
+#[worth(action = "sheet.edit", writes(Panel))]
+pub struct Edit {}
+
 worth_program! {
     pub struct Sheet;
     name: "sheet.core",
     version: 1,
     entities: [Panel],
+    actions: [Edit],
     producers: [Area, Perimeter, UnitPrice],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -152,7 +158,11 @@ fn insert(session: &Session<Sheet>, (width, height): (i64, i64)) -> EntityRef<Pa
         height,
         cost: 1200,
     };
-    session.batch().unwrap().run(|w| w.insert(row())).unwrap().0
+    session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| w.insert(row()))
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
 }
 
 #[test]
@@ -163,9 +173,10 @@ fn a_required_output_is_current_in_the_very_commit_of_its_edit() {
     assert_eq!(pinned.produced::<Area, Panel>(id).unwrap(), Some(12));
     assert_eq!(pinned.produced::<UnitPrice, Panel>(id).unwrap(), Some(100));
     editor
-        .batch()
-        .unwrap()
-        .run(|w| w.set(id, Panel::WIDTH, 6))
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(id, Panel::WIDTH, 6)
+        })
+        .and_then(Acted::executed)
         .unwrap();
     assert_eq!(editor.produced::<Area, Panel>(id).unwrap(), Some(24));
     assert_eq!(editor.produced::<UnitPrice, Panel>(id).unwrap(), Some(50));
@@ -181,8 +192,8 @@ fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_stat
     let (_home, editor) = sheet();
     let id = insert(&editor, (3, 4));
     let before = editor.pin().unwrap().commit();
-    let refused = (editor.batch().unwrap())
-        .run(|w| {
+    let refused = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.set(id, Panel::WIDTH, 0)?;
             w.insert(Panel {
                 width: 1,
@@ -190,6 +201,7 @@ fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_stat
                 cost: 1,
             })
         })
+        .and_then(Acted::executed)
         .err()
         .unwrap();
     assert!(
@@ -211,23 +223,23 @@ fn coupled_outputs_settle_together_or_not_at_all() {
     let (_home, editor) = sheet();
     let id = insert(&editor, (3, 4));
     editor
-        .batch()
-        .unwrap()
-        .run(|w| {
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.set(id, Panel::WIDTH, 5)?;
             w.set(id, Panel::HEIGHT, 10)
         })
+        .and_then(Acted::executed)
         .unwrap();
     let pinned = editor.pin().unwrap();
     assert_eq!(pinned.produced::<Area, Panel>(id).unwrap(), Some(50));
     assert_eq!(pinned.produced::<Perimeter, Panel>(id).unwrap(), Some(30));
     // The perimeter refuses; the area its partner would have settled to
     // (-5 * 2) never publishes either.
-    let refused = (editor.batch().unwrap())
-        .run(|w| {
+    let refused = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.set(id, Panel::WIDTH, -5)?;
             w.set(id, Panel::HEIGHT, 2)
         })
+        .and_then(Acted::executed)
         .err()
         .unwrap();
     assert!(
@@ -290,7 +302,10 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
     let stranger = principal(&home, "stranger", &[]);
     let hidden = stranger.produced::<Area, Panel>(id).err().unwrap();
     let absent = insert(&editor, (1, 1));
-    editor.batch().unwrap().run(|w| w.delete(absent)).unwrap();
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(absent))
+        .and_then(Acted::executed)
+        .unwrap();
     let missing = editor.produced::<Area, Panel>(absent).err().unwrap();
     assert!(matches!(hidden, Error::NotFound(_)) && matches!(missing, Error::NotFound(_)));
     assert_eq!(
@@ -330,14 +345,15 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
     });
     let (home, _) = neighbour.open().unwrap();
     let editor = principal(&home, "editor", EDITOR);
-    let refused = (editor.batch().unwrap())
-        .run(|w| {
+    let refused = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.insert(Panel {
                 width: 1,
                 height: 1,
                 cost: 1,
             })
         })
+        .and_then(Acted::executed)
         .err()
         .unwrap();
     assert!(

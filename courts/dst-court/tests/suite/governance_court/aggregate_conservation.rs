@@ -7,11 +7,12 @@
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    BranchId, CommitId, EntityId, Error, Home, RamDisk, ReadAccess, Resolutions, Session, MAIN,
+    Acted, BranchId, CommitId, EntityId, Error, Home, RamDisk, ReadAccess, Resolutions, Run,
+    Session, MAIN,
 };
 
 use super::super::governed_home::{
-    self, administer, administrator, Account, Debit, Gov, SetClock, CEILING, START,
+    self, administer, administrator, Account, Debit, Edit, Gov, SetClock, CEILING, START,
 };
 use super::super::matrix_run::run_matrix;
 
@@ -28,8 +29,11 @@ fn conserve(seed: u64, trace: &mut Trace) {
     let home = governed_home::open(&RamDisk::new(), &clock);
     let admin = administrator(&home, MAIN);
     let main = home.session(admin).expect("a session opens");
-    let (account, _) = (main.batch().expect("a batch"))
-        .run(|w| w.insert(Account { label: 1 }))
+    let (account, _) = main
+        .act::<Edit, _>(Run::Fresh, main.principal(), None, |w| {
+            w.insert(Account { label: 1 })
+        })
+        .and_then(Acted::executed)
         .expect("the account lands");
     let feature = main.branches().create("feature").expect("forks");
     administer(&home, admin, feature);
@@ -126,8 +130,8 @@ fn debit(
     session.branches().switch(branch).expect("switches");
     (amounts.iter().zip(first..))
         .map(|(amount, slot)| {
-            let (debit, committed) = (session.batch().expect("a batch"))
-                .run(|w| {
+            let (debit, committed) = session
+                .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
                     w.insert_owned(
                         account,
                         Debit {
@@ -136,6 +140,7 @@ fn debit(
                         },
                     )
                 })
+                .and_then(Acted::executed)
                 .expect("a debit within the ceiling lands");
             (debit, committed.commit().expect("commits"), *amount)
         })

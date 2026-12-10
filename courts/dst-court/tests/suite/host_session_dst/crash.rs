@@ -6,12 +6,12 @@
 //! sync fault makes one write indeterminate: after reopening, its commit
 //! landed whole or not at all, and an acknowledged one always landed.
 
-use worth_query_host::{DisclosureFingerprint, EntityId, ReadAccess, MAIN};
+use worth_query_host::{Acted, DisclosureFingerprint, EntityId, ReadAccess, Run, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::ops::Answer;
 use super::plan::Plan;
-use super::program::{Doc, Docs, FiledIn};
+use super::program::{Doc, Docs, Edit, FiledIn};
 use super::world::World;
 
 /// What must survive a crash unchanged.
@@ -98,13 +98,14 @@ pub fn fault(
         Some(FaultPlan::crash_at(MediaOp::Sync, opening + 1, effect)),
     );
     let folder = faulty.ids.folders[0];
-    let inserted = (faulty.editor.batch()).and_then(|batch| {
-        batch.run(|w| {
+    let inserted = faulty
+        .editor
+        .act::<Edit, _>(Run::Fresh, faulty.editor.principal(), None, |w| {
             let doc = w.insert(Doc { size, cost: 2 })?;
             w.relate::<FiledIn>(doc, folder)?;
             Ok(doc)
         })
-    });
+        .and_then(Acted::executed);
     let world = reopen(faulty, (plan, twin), None);
     let landed = editor_docs(&world);
     match (&inserted, after, landed - count) {

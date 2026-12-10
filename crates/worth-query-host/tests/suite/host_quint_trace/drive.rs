@@ -9,14 +9,16 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, DisclosureFingerprint, EntityId, Grant, GrantTarget, Home, HomeConfig, LiveAggregate,
-    ManualClock, PinnedSnapshot, QueryWatch, RamDisk, RamMedia, ReadAccess, Reading, Rights,
-    Session, Timestamp, MAIN,
+    Ability, Acted, DisclosureFingerprint, EntityId, Grant, GrantTarget, Home, HomeConfig,
+    LiveAggregate, ManualClock, PinnedSnapshot, QueryWatch, RamDisk, RamMedia, ReadAccess, Reading,
+    Rights, Run, Session, Timestamp, MAIN,
 };
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
-use super::super::fixture::{clock, observed, rights_on, text, Memo, EDITOR as EDIT, HOME, SCOPE};
-use super::super::posture_isolation::{Doc, Docs, Drive, FiledIn, Folder, SeenSize};
+use super::super::fixture::{
+    clock, observed, rights_on, text, Doc, Docs, Drive, DriveEdit, FiledIn, Folder, Memo, SeenSize,
+    EDITOR as EDIT, HOME, SCOPE,
+};
 use super::{flag, same_as_committed, Answer, Op, Trace, ALICE, BOB, TICK_MICROS};
 
 const DRIVE_SESSION: &str = include_str!("../../../../../proofs/quint/host/drive_session.itf.json");
@@ -91,8 +93,8 @@ fn start() -> Script {
         EDIT,
         GrantTarget::Branch(MAIN),
     );
-    let filed = (home.session(editor).unwrap().batch().unwrap())
-        .run(|w| {
+    let filed = (home.session(editor).unwrap())
+        .act::<DriveEdit, _>(Run::Fresh, editor, None, |w| {
             let first = w.insert(Folder {
                 label: text("first"),
             })?;
@@ -103,6 +105,7 @@ fn start() -> Script {
             w.relate::<FiledIn>(doc, first)?;
             Ok((first, second, doc))
         })
+        .and_then(Acted::executed)
         .unwrap()
         .0;
     let (first, second, doc) = filed;
@@ -169,8 +172,9 @@ impl Script {
                 ("ok", 0, 0)
             }
             "edit" => {
-                (self.open().editor.batch().unwrap())
-                    .run(|w| w.set(doc, Doc::SIZE, b))
+                (self.open().editor)
+                    .act::<DriveEdit, _>(Run::Fresh, doc.id(), None, |w| w.set(doc, Doc::SIZE, b))
+                    .and_then(Acted::executed)
                     .unwrap();
                 ("ok", 0, 0)
             }
@@ -178,11 +182,12 @@ impl Script {
                 let folders = [self.cast.first, self.cast.second];
                 let folder = |n: i64| folders[usize::try_from(n - 1).unwrap()];
                 let (from, to) = (folder(self.filed), folder(b));
-                (self.open().editor.batch().unwrap())
-                    .run(|w| {
+                (self.open().editor)
+                    .act::<DriveEdit, _>(Run::Fresh, doc.id(), None, |w| {
                         w.unrelate::<FiledIn>(doc, from)?;
                         w.relate::<FiledIn>(doc, to)
                     })
+                    .and_then(Acted::executed)
                     .unwrap();
                 self.filed = b;
                 ("ok", 0, 0)

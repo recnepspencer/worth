@@ -1,7 +1,7 @@
-//! Declared actions run as a batch: an action with an external effect is
-//! refused on a speculative branch, a step-up the action demands is
-//! admitted before the batch runs and spent in the batch's own commit, and
-//! the batch may write only the rows the action declares.
+//! Declared actions: an action with an external effect is refused on a
+//! speculative branch, a step-up the action demands is admitted before the
+//! action runs and spent in its own commit, and the action writes only the
+//! rows it declares.
 
 use worth_authz::{
     Ability, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights,
@@ -10,7 +10,7 @@ use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::{ActionDecl, EffectPosture, WorthAction};
 use worth_relational::{Reader, StepUp, Tx};
 
-use super::Write;
+use super::WriteLog;
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
@@ -24,7 +24,7 @@ pub fn action_intent<A: WorthAction>(subject: EntityId) -> IntentDigest {
     ))
 }
 
-/// An admitted action a batch runs.
+/// An admitted action about to run.
 #[derive(Clone, Copy)]
 pub(crate) struct ActionRun {
     decl: ActionDecl,
@@ -41,8 +41,8 @@ impl ActionRun {
         (decl, subject, intent): (ActionDecl, EntityId, IntentDigest),
         proof: Option<&FreshAuthProof>,
     ) -> Result<Self, Error> {
-        core.admit(FrontDoorOp::Batch)?;
-        if decl.effect() == EffectPosture::ExternalEffect && core.speculative(branch)? {
+        core.admit(FrontDoorOp::Act)?;
+        if sends_effects(&decl) && core.speculative(branch)? {
             return Err(Error::SpeculativeEffect {
                 action: decl.name(),
             });
@@ -92,12 +92,22 @@ impl ActionRun {
     }
 }
 
-/// Refuses a write action `decl` does not declare.
-pub(crate) fn confine<P>(decl: &ActionDecl, write: &Write<'_, P>) -> Result<(), Error> {
+/// Whether action `decl` may send external effects.
+pub(super) fn sends_effects(decl: &ActionDecl) -> bool {
+    decl.effect() == EffectPosture::ExternalEffect
+}
+
+/// Refuses a write action `decl` does not declare: the backstop behind
+/// the compile-time [`Writes`](worth_query_decl::Writes) bound, for an
+/// action whose bound was written by hand rather than derived.
+pub(super) fn confine(decl: &ActionDecl, log: &WriteLog) -> Result<(), Error> {
     let declared = decl.written();
-    let mut wrote = (write.log.changes.iter().map(|(entity, _)| *entity))
-        .chain(write.log.homes.iter().copied());
-    match wrote.find(|entity| !declared.contains(entity)) {
+    match log
+        .wrote
+        .iter()
+        .copied()
+        .find(|name| !declared.contains(name))
+    {
         Some(wrote) => Err(Error::UndeclaredWrite {
             action: decl.name(),
             wrote,

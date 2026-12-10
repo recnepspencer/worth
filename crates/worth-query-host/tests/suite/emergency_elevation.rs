@@ -10,14 +10,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_host::{
-    Ability, BreakGlassReason, BreakGlassRequest, Clock, Error, GrantTarget, PinnedSnapshot,
-    QueryWatch, RamDisk, RamMedia, ReadAccess, Reading, Rights, ScopeKey, Timestamp, WatchDelivery,
-    WatchPolicy, MAIN,
+    Ability, Acted, BreakGlassReason, BreakGlassRequest, Clock, Error, GrantTarget, PinnedSnapshot,
+    QueryWatch, RamDisk, RamMedia, ReadAccess, Reading, Rights, Run, ScopeKey, Timestamp,
+    WatchDelivery, WatchPolicy, MAIN,
 };
 use worth_value::MonotonicInstant;
 
 use super::fixture::{
-    grant, open_on, part, principal, Cad, Part, PartCount, PartsByName, EDITOR, VIEWER,
+    grant, open_on, part, principal, Cad, Edit, Part, PartCount, PartsByName, EDITOR, VIEWER,
 };
 
 /// The partition only the editor is granted.
@@ -80,11 +80,17 @@ fn an_elevation_moves_every_handle_and_lapses_for_good_with_no_commit() {
         &[Ability::BreakGlass],
         GrantTarget::Branch(MAIN),
     );
-    (editor.batch().unwrap())
-        .run(|w| w.insert(part("public", 1, 1)))
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.insert(part("public", 1, 1))
+        })
+        .and_then(Acted::executed)
         .unwrap();
-    let (sealed, _) = (editor.batch().unwrap())
-        .run(|w| w.in_scope(SEALED).insert(part("incident", 2, 2)))
+    let (sealed, _) = editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.in_scope(SEALED).insert(part("incident", 2, 2))
+        })
+        .and_then(Acted::executed)
         .unwrap();
 
     let session = home.session(responder).unwrap();

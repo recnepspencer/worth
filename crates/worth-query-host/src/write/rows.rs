@@ -1,0 +1,168 @@
+//! Typed row writes: inserts, replacements, single fields, counters,
+//! deletions and relation edges, each one the action declares.
+
+use worth_query_decl::{
+    Counter, Declares, EntityRef, FieldRef, FieldType, WorthEntity, WorthOwned, WorthRelation,
+    Writes,
+};
+use worth_value::Value;
+
+use super::Draft;
+use crate::Error;
+
+impl<P, A> Draft<'_, P, A> {
+    /// Inserts `row` as a new entity.
+    pub fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<E>,
+        A: Writes<E>,
+    {
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        if layout.owner.is_some() {
+            return Err(Error::unsupported(
+                E::NAME,
+                "an owned row is inserted with insert_owned under its parent",
+            ));
+        }
+        let entity = self.create(layout, row.into_slots()?, None)?;
+        Ok(EntityRef::new(entity)?)
+    }
+
+    /// Inserts `row` owned by `parent`: deleting the parent deletes it, and
+    /// its owned key is unique under the parent.
+    pub fn insert_owned<E: WorthOwned>(
+        &mut self,
+        parent: EntityRef<E::Parent>,
+        row: E,
+    ) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<E>,
+        A: Writes<E>,
+    {
+        self.visible(parent.id())?;
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        let owner = layout
+            .owner
+            .ok_or(Error::unsupported(E::NAME, "the entity declares no owner"))?;
+        let entity = self.create(layout, row.into_slots()?, Some(parent.id()))?;
+        self.tx.relate(owner.relation, parent.id(), entity)?;
+        Ok(EntityRef::new(entity)?)
+    }
+
+    /// Replaces every field of row `id` with `row`'s.
+    pub fn put<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error>
+    where
+        P: Declares<E>,
+        A: Writes<E>,
+    {
+        self.visible(id.id())?;
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        let parent = self.parent_of(layout, id.id())?;
+        self.store(layout, id.id(), &row.into_slots()?, parent)
+    }
+
+    /// Sets one field of row `id`.
+    pub fn set<E: WorthEntity, T: FieldType>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, T>,
+        value: T,
+    ) -> Result<(), Error>
+    where
+        P: Declares<E>,
+        A: Writes<E>,
+    {
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        self.set_slot(layout, (id.id(), field.index()), Some(value.to_value()?))
+    }
+
+    /// Clears optional field `field` of row `id`.
+    pub fn clear<E: WorthEntity, T: FieldType>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, T>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<E>,
+        A: Writes<E>,
+    {
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        self.set_slot(layout, (id.id(), field.index()), None)
+    }
+
+    /// Adds `delta` to counter `field` of row `id`. Concurrent additions on
+    /// two branches merge by summing.
+    pub fn add<E: WorthEntity>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, Counter>,
+        delta: i64,
+    ) -> Result<(), Error>
+    where
+        P: Declares<E>,
+        A: Writes<E>,
+    {
+        self.visible(id.id())?;
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        let aspect = layout
+            .side_of(field.index())
+            .ok_or(Error::Undeclared { name: field.name() })?;
+        let total = match self.tx.get(id.id(), aspect)?.as_deref() {
+            Some([Value::Int(total)]) => *total,
+            _ => 0,
+        };
+        let total = total.checked_add(delta).ok_or(Error::unsupported(
+            field.name(),
+            "the counter would overflow i64",
+        ))?;
+        self.tx.put(id.id(), aspect, vec![Value::Int(total)])?;
+        self.log.wrote(E::NAME);
+        Ok(())
+    }
+
+    /// Deletes row `id`, applying every relation's delete rule.
+    pub fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
+    where
+        P: Declares<E>,
+        A: Writes<E>,
+    {
+        self.visible(id.id())?;
+        self.tx.delete(id.id())?;
+        self.log.wrote(E::NAME);
+        Ok(())
+    }
+
+    /// Adds the `R` edge `from` → `to`.
+    pub fn relate<R: WorthRelation>(
+        &mut self,
+        from: EntityRef<R::From>,
+        to: EntityRef<R::To>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<R>,
+        A: Writes<R>,
+    {
+        self.visible(from.id())?;
+        self.visible(to.id())?;
+        let relation = self.core.lowered.relation(R::RELATION.name())?;
+        self.log.wrote(R::RELATION.name());
+        Ok(self.tx.relate(relation, from.id(), to.id())?)
+    }
+
+    /// Removes the `R` edge `from` → `to`.
+    pub fn unrelate<R: WorthRelation>(
+        &mut self,
+        from: EntityRef<R::From>,
+        to: EntityRef<R::To>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<R>,
+        A: Writes<R>,
+    {
+        self.visible(from.id())?;
+        self.visible(to.id())?;
+        let relation = self.core.lowered.relation(R::RELATION.name())?;
+        self.log.wrote(R::RELATION.name());
+        Ok(self.tx.unrelate(relation, from.id(), to.id())?)
+    }
+}

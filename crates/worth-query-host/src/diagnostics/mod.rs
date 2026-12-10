@@ -13,7 +13,7 @@ use crate::Error;
 /// What kind of movement a transaction was.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TransactionKind {
-    Batch,
+    Action,
     Undo,
     Redo,
     Checkout,

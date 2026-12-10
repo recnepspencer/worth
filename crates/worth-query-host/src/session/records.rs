@@ -1,5 +1,6 @@
 //! Rows outside every branch, through a session: keyed records, and home
-//! and volatile entities. A home row is durable and never forks or
+//! and volatile entities, read here and written by an action, or, when
+//! volatile, observed here. A home row is durable and never forks or
 //! rewinds; a volatile row is observed by every reader at once and gone on
 //! reopen. Either is read with `Read` and written with `Write` on the
 //! session's branch itself; a key naming an entity also needs that entity
@@ -16,39 +17,50 @@ use worth_value::Value;
 
 use super::Session;
 use crate::disclose::{DisclosedEntity, Slots};
+use crate::home::program_space;
 use crate::lifecycle::FrontDoorOp;
 use crate::schema::{digest_u64, HomeLayout};
 use crate::write::writer;
 use crate::Error;
 
-fn space(home: &HomeLayout) -> String {
-    format!("worth.record.{}", home.name)
-}
-
 impl<P> Session<P> {
-    /// Writes keyed record `record`, replacing the one under its key: a
-    /// home record in its own durable home transaction, a volatile one by
-    /// observing it.
-    pub fn put_record<R: WorthRecord>(&self, record: R) -> Result<(), Error>
+    /// Observes volatile keyed record `record`, replacing the one under
+    /// its key: shared with every reader at once, never committed and
+    /// gone on reopen. A durable record is written by an action
+    /// ([`Draft::put_record`](crate::Draft::put_record)).
+    pub fn observe_record<R: WorthRecord>(&self, record: R) -> Result<(), Error>
     where
         P: Declares<R>,
     {
-        let home = self.core.lowered.home(R::NAME)?;
+        let home = self.volatile(R::NAME)?;
         let slots = record.into_slots()?;
         let key = home.key_of(&slots)?;
         self.admit_home(home, &key, Ability::Write)?;
-        self.store_record(home, &home.key_bytes(&key)?, Some(home.encode(slots)?))
+        let fields = Some(home.encode(slots)?);
+        (self.core.records()).observe(&program_space(home), &home.key_bytes(&key)?, fields)
     }
 
-    /// Deletes the keyed record of `R` under `key`, one value per key
-    /// field in key order.
-    pub fn delete_record<R: WorthRecord>(&self, key: &[Value]) -> Result<(), Error>
+    /// Clears the volatile keyed record of `R` under `key`, one value per
+    /// key field in key order.
+    pub fn clear_record<R: WorthRecord>(&self, key: &[Value]) -> Result<(), Error>
     where
         P: Declares<R>,
     {
-        let home = self.core.lowered.home(R::NAME)?;
+        let home = self.volatile(R::NAME)?;
         self.admit_home(home, key, Ability::Write)?;
-        self.store_record(home, &home.key_bytes(key)?, None)
+        (self.core.records()).observe(&program_space(home), &home.key_bytes(key)?, None)
+    }
+
+    /// The layout of volatile row `name`; a durable one refuses.
+    fn volatile(&self, name: &'static str) -> Result<&HomeLayout, Error> {
+        let home = self.core.lowered.home(name)?;
+        match home.scope {
+            RowScope::Volatile => Ok(home),
+            RowScope::Branch | RowScope::Home => Err(Error::unsupported(
+                name,
+                "a durable row is written by an action, never observed",
+            )),
+        }
     }
 
     /// The keyed record of `R` under `key`, as the session observes it.
@@ -60,9 +72,9 @@ impl<P> Session<P> {
         let bytes = home.key_bytes(key)?;
         self.admit_home(home, key, Ability::Read)?;
         let row = match home.scope {
-            RowScope::Volatile => self.core.records().observed(&space(home), &bytes)?,
+            RowScope::Volatile => self.core.records().observed(&program_space(home), &bytes)?,
             RowScope::Branch | RowScope::Home => {
-                self.core.records().fields(&space(home), &bytes)?
+                self.core.records().fields(&program_space(home), &bytes)?
             }
         };
         let Some(row) = row else { return Ok(None) };
@@ -94,13 +106,7 @@ impl<P> Session<P> {
     where
         P: Declares<E>,
     {
-        let home = self.core.lowered.home(E::NAME)?;
-        if home.scope != RowScope::Volatile {
-            return Err(Error::unsupported(
-                E::NAME,
-                "a home entity is written in a batch",
-            ));
-        }
+        let home = self.volatile(E::NAME)?;
         self.admit_home(home, &[], Ability::Write)?;
         let fields = row.map(|row| home.encode(row.into_slots()?)).transpose()?;
         self.core
@@ -174,20 +180,6 @@ impl<P> Session<P> {
             }
         }
         Ok(())
-    }
-
-    fn store_record(
-        &self,
-        home: &HomeLayout,
-        key: &[u8],
-        fields: Option<Vec<Value>>,
-    ) -> Result<(), Error> {
-        match home.scope {
-            RowScope::Volatile => self.core.records().observe(&space(home), key, fields),
-            RowScope::Branch | RowScope::Home => {
-                (self.core.records()).edit(|records| records.put_fields(&space(home), key, fields))
-            }
-        }
     }
 
     /// `row` of `home` as the session may observe it. A home record is home
