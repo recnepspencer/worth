@@ -1,20 +1,17 @@
-//! Checked base-10 decimals: at most 38 significant digits and scale 0..=18.
+//! Checked arithmetic over the value model's decimals: at most 38
+//! significant digits and scale 0..=18.
 //!
 //! `+`, `-`, and `*` are exact or deny. Division and quantization round only
 //! with an explicit mode, once. Binary floats never mediate decimal
 //! arithmetic, comparison, or conversion.
 
-use std::cmp::Ordering;
+use worth_value::Decimal;
 
 use crate::error::{Detail, Error, ExpressionResult};
 use crate::numeric::Natural;
+use crate::types::ROUNDING_VARIANTS;
 
-/// A normalized decimal: `coefficient * 10^-scale` with no redundant zeros.
-pub(crate) type Decimal = (i128, u8);
-
-/// Coefficients stay below `10^38`.
-const COEFFICIENT_LIMIT: u128 = 100_000_000_000_000_000_000_000_000_000_000_000_000;
-const MAX_SCALE: u32 = 18;
+use super::invariant::Established;
 
 /// Explicit rounding, in `Rounding` variant declaration order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,13 +23,19 @@ pub(crate) enum Rounding {
 }
 
 impl Rounding {
-    pub(crate) fn from_variant(index: u32) -> Self {
-        match index {
-            0 => Self::NearestEven,
-            1 => Self::TowardZero,
-            2 => Self::TowardPositive,
-            _ => Self::TowardNegative,
-        }
+    /// Every mode at its declared variant index; the array length ties the
+    /// modes to the declared variant names.
+    const DECLARED: [Self; ROUNDING_VARIANTS.len()] = [
+        Self::NearestEven,
+        Self::TowardZero,
+        Self::TowardPositive,
+        Self::TowardNegative,
+    ];
+
+    /// The mode declared at `index`; `None` for an index no variant has.
+    pub(crate) fn from_variant(index: u32) -> Option<Self> {
+        let index = usize::try_from(index).ok()?;
+        Self::DECLARED.get(index).copied()
     }
 }
 
@@ -40,17 +43,6 @@ fn overflow() -> Error {
     Error::new(Detail::ArithmeticOverflow(
         "decimal result exceeds 38 digits or scale 18",
     ))
-}
-
-/// Strips redundant trailing zeros, then applies the value model's digit and
-/// scale bounds; `None` outside them.
-pub(crate) fn normalized(mut coefficient: i128, mut scale: u8) -> Option<Decimal> {
-    while scale > 0 && coefficient % 10 == 0 {
-        coefficient /= 10;
-        scale -= 1;
-    }
-    let decimal = worth_value::Decimal::new(coefficient, scale).ok()?;
-    Some((decimal.coefficient(), decimal.scale()))
 }
 
 /// An exact signed magnitude at an implied decimal scale.
@@ -91,7 +83,7 @@ fn narrow(wide: Wide, mut scale: u32) -> ExpressionResult<Decimal> {
     let ten = Natural::from_u128(10);
     let mut magnitude = wide.magnitude;
     if magnitude.is_zero() {
-        return Ok((0, 0));
+        return Ok(Decimal::ZERO);
     }
     while scale > 0 {
         let (quotient, remainder) = magnitude.divmod(&ten);
@@ -101,25 +93,22 @@ fn narrow(wide: Wide, mut scale: u32) -> ExpressionResult<Decimal> {
         magnitude = quotient;
         scale -= 1;
     }
-    // Below the coefficient limit and at most the maximum scale, both
-    // conversions are exact; outside them the result overflows.
-    let value = magnitude
+    let magnitude = magnitude
         .to_u128()
-        .filter(|value| *value < COEFFICIENT_LIMIT)
-        .and_then(|value| i128::try_from(value).ok())
-        .ok_or_else(overflow)?;
-    let scale = u8::try_from(scale)
-        .ok()
-        .filter(|_| scale <= MAX_SCALE)
-        .ok_or_else(overflow)?;
-    Ok((if wide.negative { -value } else { value }, scale))
+        .and_then(|value| i128::try_from(value).ok());
+    let scale = u8::try_from(scale).ok();
+    let (Some(magnitude), Some(scale)) = (magnitude, scale) else {
+        return Err(overflow());
+    };
+    let coefficient = if wide.negative { -magnitude } else { magnitude };
+    Decimal::new(coefficient, scale).map_err(|_| overflow())
 }
 
-fn aligned((ca, sa): Decimal, (cb, sb): Decimal) -> (Wide, Wide, u32) {
-    let scale = u32::from(sa.max(sb));
+fn aligned(a: Decimal, b: Decimal) -> (Wide, Wide, u32) {
+    let scale = u32::from(a.scale().max(b.scale()));
     (
-        widen(ca, scale - u32::from(sa)),
-        widen(cb, scale - u32::from(sb)),
+        widen(a.coefficient(), scale - u32::from(a.scale())),
+        widen(b.coefficient(), scale - u32::from(b.scale())),
         scale,
     )
 }
@@ -129,55 +118,49 @@ pub(crate) fn add(a: Decimal, b: Decimal) -> ExpressionResult<Decimal> {
     narrow(signed_add(a, b), scale)
 }
 
-pub(crate) fn subtract(a: Decimal, (cb, sb): Decimal) -> ExpressionResult<Decimal> {
-    add(a, (-cb, sb))
+pub(crate) fn subtract(a: Decimal, b: Decimal) -> ExpressionResult<Decimal> {
+    add(a, negate(b)?)
 }
 
-pub(crate) fn multiply((ca, sa): Decimal, (cb, sb): Decimal) -> ExpressionResult<Decimal> {
+pub(crate) fn multiply(a: Decimal, b: Decimal) -> ExpressionResult<Decimal> {
     let product = Wide {
-        negative: (ca < 0) != (cb < 0),
-        magnitude: Natural::from_u128(ca.unsigned_abs())
-            .mul(&Natural::from_u128(cb.unsigned_abs())),
+        negative: (a.coefficient() < 0) != (b.coefficient() < 0),
+        magnitude: Natural::from_u128(a.coefficient().unsigned_abs())
+            .mul(&Natural::from_u128(b.coefficient().unsigned_abs())),
     };
-    narrow(product, u32::from(sa) + u32::from(sb))
+    narrow(product, u32::from(a.scale()) + u32::from(b.scale()))
 }
 
-pub(crate) fn negate((coefficient, scale): Decimal) -> Decimal {
-    (-coefficient, scale)
+/// The coefficient bound is symmetric, so negation never leaves it.
+pub(crate) fn negate(value: Decimal) -> ExpressionResult<Decimal> {
+    let negated = Decimal::new(-value.coefficient(), value.scale()).ok();
+    negated.established("decimal negation stays in range")
 }
 
-pub(crate) fn abs((coefficient, scale): Decimal) -> Decimal {
-    (coefficient.abs(), scale)
-}
-
-/// Exact numeric order.
-pub(crate) fn compare(a: Decimal, b: Decimal) -> Ordering {
-    let (a, b, _) = aligned(a, b);
-    let a_negative = a.negative && !a.magnitude.is_zero();
-    let b_negative = b.negative && !b.magnitude.is_zero();
-    match (a_negative, b_negative) {
-        (false, true) => Ordering::Greater,
-        (true, false) => Ordering::Less,
-        (false, false) => a.magnitude.cmp(&b.magnitude),
-        (true, true) => b.magnitude.cmp(&a.magnitude),
+pub(crate) fn abs(value: Decimal) -> ExpressionResult<Decimal> {
+    if value.coefficient() < 0 {
+        negate(value)
+    } else {
+        Ok(value)
     }
 }
 
 fn check_scale(scale: i128) -> ExpressionResult<u32> {
     u32::try_from(scale)
         .ok()
-        .filter(|scale| *scale <= MAX_SCALE)
+        .filter(|scale| *scale <= u32::from(Decimal::MAX_SCALE))
         .ok_or_else(|| Error::new(Detail::ArithmeticDomain("decimal scale is outside 0..=18")))
 }
 
 /// `a / b` rounded once to `scale` digits by `mode`.
 pub(crate) fn divide(
-    (ca, sa): Decimal,
-    (cb, sb): Decimal,
+    a: Decimal,
+    b: Decimal,
     scale: i128,
     mode: Rounding,
 ) -> ExpressionResult<Decimal> {
     let scale = check_scale(scale)?;
+    let (ca, sa, cb, sb) = (a.coefficient(), a.scale(), b.coefficient(), b.scale());
     if cb == 0 {
         return Err(Error::new(Detail::DivisionByZero));
     }
@@ -196,14 +179,11 @@ pub(crate) fn divide(
 }
 
 /// `a` rounded once to at most `scale` digits by `mode`.
-pub(crate) fn quantize(
-    (ca, sa): Decimal,
-    scale: i128,
-    mode: Rounding,
-) -> ExpressionResult<Decimal> {
+pub(crate) fn quantize(value: Decimal, scale: i128, mode: Rounding) -> ExpressionResult<Decimal> {
     let scale = check_scale(scale)?;
+    let (ca, sa) = (value.coefficient(), value.scale());
     if u32::from(sa) <= scale {
-        return Ok((ca, sa));
+        return Ok(value);
     }
     let divisor = ten_pow(u32::from(sa) - scale);
     let negative = ca < 0;

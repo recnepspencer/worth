@@ -6,11 +6,12 @@
 //! a domain denial. `rounded_cast` rounds once, nearest with ties to even,
 //! into a binary float. Decimals never pass through a binary float.
 
+use worth_value::Decimal;
+
 use crate::error::{Detail, Error, ExpressionResult};
 use crate::numeric::{round_ratio, BinaryFormat, Natural};
 use crate::types::IntegerType;
 
-use super::decimal::{normalized, Decimal};
 use super::integer::fit;
 use super::narrowing::{binary64_parts, f64_to_f32, i128_to_f32, i128_to_f64};
 
@@ -42,7 +43,6 @@ fn domain(reason: &'static str) -> Error {
 
 const INEXACT: &str = "the value is not exactly representable in the target type";
 const TWO_127: f64 = 170_141_183_460_469_231_731_687_303_715_884_105_728.0;
-const COEFFICIENT_LIMIT: u128 = 100_000_000_000_000_000_000_000_000_000_000_000_000;
 
 pub(crate) fn exact_cast(value: Number, target: Target) -> ExpressionResult<Number> {
     Ok(match (value, target) {
@@ -55,13 +55,13 @@ pub(crate) fn exact_cast(value: Number, target: Target) -> ExpressionResult<Numb
         (Number::Float64(value), Target::Integer(integer)) => {
             Number::Integer(float_to_integer(value, integer)?)
         }
-        (Number::Decimal((coefficient, scale)), Target::Integer(integer)) => {
+        (Number::Decimal(decimal), Target::Integer(integer)) => {
             // Normalized decimals carry no trailing zeros, so any scale is a
             // fraction.
-            if scale > 0 {
+            if decimal.scale() > 0 {
                 return Err(domain("the decimal has a fractional part"));
             }
-            Number::Integer(fit(integer, Some(coefficient))?)
+            Number::Integer(fit(integer, Some(decimal.coefficient()))?)
         }
         (Number::Integer(value), Target::Float64) => {
             let float = i128_to_f64(value);
@@ -89,8 +89,8 @@ pub(crate) fn exact_cast(value: Number, target: Target) -> ExpressionResult<Numb
         }
         (Number::Float64(value), Target::Decimal) => Number::Decimal(float_to_decimal(value)?),
         (Number::Integer(value), Target::Decimal) => Number::Decimal(
-            normalized(value, 0)
-                .ok_or_else(|| overflow("the integer exceeds 38 decimal digits"))?,
+            Decimal::new(value, 0)
+                .map_err(|_| overflow("the integer exceeds 38 decimal digits"))?,
         ),
         (Number::Decimal(decimal), Target::Float64) => {
             Number::Float64(decimal_to_float(decimal, BinaryFormat::BINARY64)?)
@@ -179,7 +179,7 @@ fn exact_integral(float: f64, value: i128) -> ExpressionResult<()> {
 /// scale `k` when `k <= 18`.
 fn float_to_decimal(value: f64) -> ExpressionResult<Decimal> {
     if value == 0.0 {
-        return Ok((0, 0));
+        return Ok(Decimal::ZERO);
     }
     let (mantissa, exponent) = odd_decompose(value.abs());
     let magnitude = if exponent >= 0 {
@@ -197,18 +197,14 @@ fn float_to_decimal(value: f64) -> ExpressionResult<Decimal> {
         (u128::from(mantissa) * 5_u128.pow(scale), places)
     };
     let too_wide = || overflow("the float exceeds 38 decimal digits");
-    if magnitude.0 >= COEFFICIENT_LIMIT {
-        return Err(too_wide());
-    }
     let coefficient = i128::try_from(magnitude.0).map_err(|_| too_wide())?;
     let coefficient = if value < 0.0 {
         -coefficient
     } else {
         coefficient
     };
-    // Below the coefficient limit with at most 18 places, `normalized`
-    // accepts the pair.
-    normalized(coefficient, magnitude.1).ok_or_else(too_wide)
+    // At most 18 places, so only a coefficient of 39 or more digits denies.
+    Decimal::new(coefficient, magnitude.1).map_err(|_| too_wide())
 }
 
 /// `value = mantissa * 2^exponent` with an odd mantissa, for a positive finite
@@ -221,8 +217,9 @@ pub(crate) fn odd_decompose(value: f64) -> (u64, i32) {
 }
 
 /// `coefficient * 10^-scale` exactly in `format`, or a domain denial.
-fn decimal_to_float((coefficient, scale): Decimal, format: BinaryFormat) -> ExpressionResult<f64> {
-    let rounded = round_decimal((coefficient, scale), format)?;
+fn decimal_to_float(decimal: Decimal, format: BinaryFormat) -> ExpressionResult<f64> {
+    let (coefficient, scale) = (decimal.coefficient(), decimal.scale());
+    let rounded = round_decimal(decimal, format)?;
     // Exactness: `rounded * 10^scale == coefficient`, checked in integers.
     let (mantissa, exponent) = if rounded == 0.0 {
         (0, 0)
@@ -244,7 +241,8 @@ fn decimal_to_float((coefficient, scale): Decimal, format: BinaryFormat) -> Expr
 }
 
 /// `coefficient * 10^-scale` rounded once into `format`.
-fn round_decimal((coefficient, scale): Decimal, format: BinaryFormat) -> ExpressionResult<f64> {
+fn round_decimal(decimal: Decimal, format: BinaryFormat) -> ExpressionResult<f64> {
+    let (coefficient, scale) = (decimal.coefficient(), decimal.scale());
     let numerator = Natural::from_u128(coefficient.unsigned_abs());
     let denominator = Natural::from_u128(10).pow(u32::from(scale));
     let magnitude = round_ratio(&numerator, &denominator, format)

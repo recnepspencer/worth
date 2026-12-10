@@ -28,10 +28,7 @@ pub(crate) enum Repr {
     Integer(i128),
     Float32(u32),
     Float64(u64),
-    Decimal {
-        coefficient: i128,
-        scale: u8,
-    },
+    Decimal(Decimal),
     String(Arc<str>),
     Bytes(Arc<[u8]>),
     Id(Arc<[u8]>),
@@ -124,10 +121,7 @@ impl ExpressionValue {
     }
 
     pub fn decimal(value: Decimal) -> Self {
-        Self(Repr::Decimal {
-            coefficient: value.coefficient(),
-            scale: value.scale(),
-        })
+        Self(Repr::Decimal(value))
     }
 
     pub fn string(value: impl Into<Arc<str>>) -> Self {
@@ -239,10 +233,10 @@ impl ExpressionValue {
     }
 
     pub fn as_decimal(&self) -> Option<Decimal> {
-        let Repr::Decimal { coefficient, scale } = self.0 else {
+        let Repr::Decimal(decimal) = self.0 else {
             return None;
         };
-        Decimal::new(coefficient, scale).ok()
+        Some(decimal)
     }
 
     pub fn as_str(&self) -> Option<&str> {
@@ -347,7 +341,7 @@ pub(crate) fn key_order(a: &ExpressionValue, b: &ExpressionValue) -> Ordering {
         Repr::Bool(_)
         | Repr::Float32(_)
         | Repr::Float64(_)
-        | Repr::Decimal { .. }
+        | Repr::Decimal(_)
         | Repr::Bytes(_)
         | Repr::Enum(_)
         | Repr::Quantity(_)

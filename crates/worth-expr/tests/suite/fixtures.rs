@@ -3,8 +3,8 @@
 use worth_expr::{
     AdmittedExpression, BaseDimension, Error, ExpressionDimension, ExpressionDraft,
     ExpressionEvaluation, ExpressionFunctionCatalog, ExpressionFunctionDeclaration,
-    ExpressionInputs, ExpressionProfile, ExpressionSchema, ExpressionStep, ExpressionType,
-    ExpressionTypeName, ExpressionValue, IntegerType,
+    ExpressionInputs, ExpressionProfile, ExpressionSchema, ExpressionType, ExpressionTypeName,
+    ExpressionValue, IntegerType,
 };
 use worth_value::{CanonicalF64, CivilDate, Decimal};
 
@@ -167,28 +167,5 @@ pub fn evaluation_refusal(source: &str) -> Error {
     match evaluate(source).into_result() {
         Ok(value) => panic!("{source} evaluated to {value:?}"),
         Err(error) => error,
-    }
-}
-
-/// Runs to completion in slices of `quantum` units, returning the final
-/// evaluation and how many times it suspended.
-pub fn stepped(
-    admitted: &AdmittedExpression,
-    inputs: &ExpressionInputs,
-    quantum: u64,
-) -> (ExpressionEvaluation, u64) {
-    let mut continuation = admitted
-        .compile()
-        .start(inputs, &ExpressionProfile::interactive())
-        .expect("inputs bind");
-    let mut suspensions = 0;
-    loop {
-        match continuation.step(quantum) {
-            ExpressionStep::Complete(evaluation) => return (evaluation, suspensions),
-            ExpressionStep::Suspended(next) => {
-                suspensions += 1;
-                continuation = next;
-            }
-        }
     }
 }

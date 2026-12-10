@@ -1,11 +1,10 @@
 //! `map`, `filter`, `all`, and `any` over a list, one charged iteration per
-//! step. Each element binds as `Local(0)` with its own path, so the body's
+//! element. Each element binds as `Local(0)` with its own path, so the body's
 //! reads name the element they touched. A full scan records the list's
 //! membership and order; a short-circuited one records only the prefix it
 //! examined.
 
 use std::sync::Arc;
-use std::task::Poll;
 
 use crate::error::{Error, ExpressionResult};
 use crate::program::Op;
@@ -35,7 +34,7 @@ impl Machine {
         &mut self,
         node: u32,
         iteration: Option<Box<Iteration>>,
-    ) -> ExpressionResult<Poll<()>> {
+    ) -> ExpressionResult<()> {
         let mut iteration = match iteration {
             Some(iteration) => iteration,
             None => self.begin(node)?,
@@ -70,10 +69,7 @@ impl Machine {
         let Some(item) = iteration.list.items.get(index).cloned() else {
             return self.complete(*iteration);
         };
-        if self.runtime.meter.work(1)?.is_pending() {
-            self.frames.push(Frame::Loop(node, Some(iteration)));
-            return Ok(Poll::Pending);
-        }
+        self.runtime.meter.work(1)?;
         self.runtime.meter.visit(1)?;
         self.runtime.meter.read();
         let origin = match &iteration.base.origin {
@@ -99,7 +95,7 @@ impl Machine {
         };
         self.frames
             .extend([Frame::Loop(node, Some(iteration)), Frame::Eval(body)]);
-        Ok(Poll::Ready(()))
+        Ok(())
     }
 
     fn begin(&mut self, node: u32) -> ExpressionResult<Box<Iteration>> {
@@ -123,15 +119,15 @@ impl Machine {
     }
 
     /// `all` or `any` decided by element `index - 1`.
-    fn decide(&mut self, iteration: &Iteration, value: bool) -> ExpressionResult<Poll<()>> {
+    fn decide(&mut self, iteration: &Iteration, value: bool) -> ExpressionResult<()> {
         let prefix = ExpressionReadKind::Prefix(usize_to_u64(iteration.index));
         self.runtime.read(&iteration.base, prefix)?;
         self.values
             .push(Held::computed(ExpressionValue::bool(value)));
-        Ok(Poll::Ready(()))
+        Ok(())
     }
 
-    fn complete(&mut self, iteration: Iteration) -> ExpressionResult<Poll<()>> {
+    fn complete(&mut self, iteration: Iteration) -> ExpressionResult<()> {
         self.runtime
             .read(&iteration.base, ExpressionReadKind::Length)?;
         let held = match iteration.kind {
@@ -146,6 +142,6 @@ impl Machine {
             }
         };
         self.values.push(held);
-        Ok(Poll::Ready(()))
+        Ok(())
     }
 }

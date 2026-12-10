@@ -105,6 +105,21 @@ fn decimals_are_exact_and_round_only_where_named() {
         refusal(r#"decimal("0.0000000000000000001")"#),
         Error::InvalidValue { .. }
     ));
+    // Redundant zeros never count toward the digit or scale bounds.
+    assert_eq!(
+        value(r#"decimal("001.5000000000000000000000")"#),
+        decimal("1.5")
+    );
+    assert_eq!(value(r#"decimal("-0.000")"#), decimal("0"));
+    for refused in [&format!("{largest}0"), "+1", "1.", ".5", "1e3"] {
+        assert!(
+            matches!(
+                refusal(&format!(r#"decimal("{refused}")"#)),
+                Error::InvalidValue { .. }
+            ),
+            "{refused}"
+        );
+    }
 }
 
 #[test]

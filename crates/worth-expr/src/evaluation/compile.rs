@@ -178,10 +178,7 @@ fn literal(literal: &Literal, ty: &ExpressionType) -> Option<ExpressionValue> {
         Literal::Integer(value) => Repr::Integer(*value),
         Literal::Float32(bits) => Repr::Float32(*bits),
         Literal::Float64(bits) => Repr::Float64(*bits),
-        Literal::Decimal { coefficient, scale } => Repr::Decimal {
-            coefficient: *coefficient,
-            scale: *scale,
-        },
+        Literal::Decimal(decimal) => Repr::Decimal(*decimal),
         Literal::String(text) => Repr::String(Arc::from(&**text)),
         Literal::Bytes(bytes) => Repr::Bytes(Arc::from(&**bytes)),
         Literal::Enum(index) => Repr::Enum(*index),

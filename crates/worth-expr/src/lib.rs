@@ -3,8 +3,8 @@
 //! evaluation over sealed input snapshots.
 //!
 //! Evaluation is bitwise deterministic: values are ordered canonically,
-//! slices may end anywhere without changing the result, and binary64
-//! arithmetic rounds once per operation on every supported target.
+//! every step is charged before it runs, and binary64 arithmetic rounds once
+//! per operation on every supported target.
 //!
 //! ```
 //! use worth_expr::{
@@ -60,9 +60,9 @@ pub use admitted::AdmittedExpression;
 pub use draft::ExpressionDraft;
 pub use error::{Error, Occurrence, Resource};
 pub use evaluation::{
-    CompiledExpression, ExpressionConsumption, ExpressionContinuation, ExpressionCost,
-    ExpressionEvaluation, ExpressionInputs, ExpressionInputsBuilder, ExpressionPathStep,
-    ExpressionRead, ExpressionReadKind, ExpressionStep, ExpressionValue, MAX_SLICE_QUANTUM,
+    CompiledExpression, ExpressionConsumption, ExpressionCost, ExpressionEvaluation,
+    ExpressionInputs, ExpressionInputsBuilder, ExpressionPathStep, ExpressionRead,
+    ExpressionReadKind, ExpressionValue,
 };
 pub use functions::{ExpressionFunctionCatalog, InstalledExpressionFunction};
 pub use identity::ExpressionProgramIdentity;

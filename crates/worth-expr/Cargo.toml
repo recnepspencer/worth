@@ -1,6 +1,6 @@
 [package]
 name = "worth-expr"
-description = "The typed expression language: parsing, admission, canonical identity and metered resumable evaluation."
+description = "The typed expression language: parsing, admission, canonical identity and metered evaluation."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

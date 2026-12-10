@@ -18,5 +18,6 @@ mod suite {
     mod identity;
     mod metering;
     mod parsing;
+    mod rounding;
     mod text;
 }

@@ -3,24 +3,15 @@
 //! One work unit is charged per evaluated program node, per loop iteration,
 //! per started 8-byte word inspected, compared, or copied, and per 64-bit
 //! limb a bus operation processes. Charges are checked before the work they
-//! pay for, so a denial happens before a limit would be exceeded. A slice
-//! quantum bounds the work between suspension points: a step that does not
-//! fit the rest of a slice waits for the next one, and a fresh slice always
-//! admits its first step, which never exceeds [`MAX_SLICE_QUANTUM`]. Charges
-//! never depend on where a slice ends.
+//! pay for, so a denial happens before a limit would be exceeded.
 //!
 //! Scratch is charged for every allocation and never credited back, so the
 //! peak-scratch ceiling bounds everything an evaluation allocates. That is a
 //! deterministic upper bound on peak scratch: it cannot depend on when a host
 //! frees memory, and an evaluation it admits never holds more at once.
 
-use std::task::Poll;
-
 use crate::error::{Error, ExpressionResult, Resource};
 use crate::profile::ExpressionProfile;
-
-/// The largest slice quantum, in semantic work units.
-pub const MAX_SLICE_QUANTUM: u64 = 4_096;
 
 /// The cost contract version bound into evaluation results.
 pub(crate) const COST_CONTRACT: &str = "worth-expression-cost-v1";
@@ -112,7 +103,7 @@ impl Ledger {
     }
 }
 
-/// Logical and physical cost of one evaluation, cumulative across slices.
+/// Logical and physical cost of one evaluation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct ExpressionCost {
     logical: Ledger,
@@ -121,7 +112,6 @@ pub struct ExpressionCost {
     comparisons: u64,
     allocations: u64,
     copied_bytes: u64,
-    slices: u64,
 }
 
 impl ExpressionCost {
@@ -155,21 +145,12 @@ impl ExpressionCost {
     pub fn copied_bytes(&self) -> u64 {
         self.copied_bytes
     }
-
-    /// Slices the evaluation ran in, including the final one.
-    pub fn slices(&self) -> u64 {
-        self.slices
-    }
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct EvaluationMeter {
     limits: Ledger,
     cost: ExpressionCost,
-    /// Work units left in the current slice.
-    slice: u64,
-    /// Whether the current slice has admitted no step yet.
-    fresh: bool,
 }
 
 impl EvaluationMeter {
@@ -177,16 +158,7 @@ impl EvaluationMeter {
         Self {
             limits: Ledger::from_lanes(|lane| profile.limit(lane.resource())),
             cost: ExpressionCost::default(),
-            slice: 0,
-            fresh: false,
         }
-    }
-
-    /// Opens a slice of at most `quantum` units, clamped to `1..=MAX`.
-    pub(crate) fn open_slice(&mut self, quantum: u64) {
-        self.slice = quantum.clamp(1, MAX_SLICE_QUANTUM);
-        self.fresh = true;
-        self.cost.slices += 1;
     }
 
     pub(crate) fn cost(&self) -> ExpressionCost {
@@ -205,35 +177,9 @@ impl EvaluationMeter {
         }
     }
 
-    /// Charges `units` of atomic work, or asks to yield when the rest of the
-    /// slice cannot pay for it.
-    pub(crate) fn work(&mut self, units: u64) -> ExpressionResult<Poll<()>> {
-        debug_assert!(units <= MAX_SLICE_QUANTUM, "atomic steps fit a slice");
-        if units > self.slice && !self.fresh {
-            return Ok(Poll::Pending);
-        }
-        self.charge(Lane::Work, units)?;
-        self.slice = self.slice.saturating_sub(units);
-        self.fresh = false;
-        Ok(Poll::Ready(()))
-    }
-
-    /// Pays `owed` units across as many slices as it takes, for a pass whose
-    /// cost is known before it starts. The whole charge is checked against the
-    /// limit first, so a denial never depends on where slices end.
-    pub(crate) fn prepay(&mut self, owed: &mut u64) -> ExpressionResult<Poll<()>> {
-        let limit = self.limits.get(Lane::Work);
-        if self.cost.logical.get(Lane::Work).saturating_add(*owed) > limit {
-            return Err(Error::resource(Resource::SemanticWork, limit));
-        }
-        while *owed > 0 {
-            let units = (*owed).min(self.slice.max(1)).min(MAX_SLICE_QUANTUM);
-            if self.work(units)?.is_pending() {
-                return Ok(Poll::Pending);
-            }
-            *owed -= units;
-        }
-        Ok(Poll::Ready(()))
+    /// Charges `units` of work before the step they pay for.
+    pub(crate) fn work(&mut self, units: u64) -> ExpressionResult<()> {
+        self.charge(Lane::Work, units)
     }
 
     pub(crate) fn visit(&mut self, elements: u64) -> ExpressionResult<()> {
