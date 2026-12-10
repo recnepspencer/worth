@@ -3,9 +3,13 @@
 //! and a live aggregate with the live one's refresh work, the diff since
 //! the previous step, a merge preview of the feature branch (conflicts,
 //! withheld count, landed rows), the change stream's and the query
-//! watch's deliveries, and the memo's hits and misses for a reading over
+//! watch's deliveries, how often the stream was woken, and the memo's
+//! hits and misses for a reading over
 //! the public rows. Commit ids are content hashes of rows the reader may
 //! not see, so no line carries one; the page cursor counts by presence.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
@@ -19,6 +23,8 @@ use super::super::super::governed_home::{Gov, Item, Items, Seen};
 pub struct Reader {
     pub session: Session<Gov>,
     stream: ChangeStream,
+    /// How often the stream's dirty callback ran.
+    woken: Arc<AtomicUsize>,
     watch: QueryWatch<Gov, Items>,
     total: LiveAggregate<Gov, Item>,
     seen: CommitId,
@@ -28,6 +34,13 @@ impl Reader {
     pub fn open(home: &Home<Gov>, reader: EntityId) -> Self {
         let session = home.session(reader).expect("a session opens");
         let stream = session.subscribe_changes().expect("subscribes");
+        let woken = Arc::new(AtomicUsize::new(0));
+        let wakes = woken.clone();
+        stream
+            .on_dirty(move || {
+                wakes.fetch_add(1, Ordering::SeqCst);
+            })
+            .expect("watches the stream");
         let watch = session
             .watch_query(Items, WatchPolicy::immediate())
             .expect("watches");
@@ -36,6 +49,7 @@ impl Reader {
         Self {
             session,
             stream,
+            woken,
             watch,
             total,
             seen,
@@ -101,6 +115,7 @@ impl Reader {
             ),
             format!("preview landed {:?}", review.landed()),
             format!("stream {:?}", self.stream.poll()?),
+            format!("stream woken {}", self.woken.load(Ordering::SeqCst)),
             format!("watch {watched}"),
             format!("memo {memo:?} hits {} misses {}", stats.hits, stats.misses),
         ])

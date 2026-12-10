@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use worth_id::BranchId;
 use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
 
+use super::live::Touched;
 use super::Home;
 use crate::commit::{DbRoot, Staged, Step};
 use crate::rows::{ClusterSpec, DisclosureInput};
@@ -155,7 +156,8 @@ impl Home {
         if !change.authority && change.branches.is_empty() {
             return;
         }
-        self.live_postures_moved(&change, after);
+        let touched = Touched::of(&self.shared.schema, staged);
+        self.live_postures_moved(&change, (before, after), &touched);
         let mut state = self.shared.posture.state();
         if state.watching == 0 {
             return;

@@ -29,6 +29,8 @@ use crate::Error;
 mod posture;
 mod range;
 
+pub(in crate::home) use posture::Touched;
+
 use range::FieldRange;
 
 /// The rows of one commit an audience can observe.
@@ -56,6 +58,8 @@ struct Watch {
     /// leaves the subscription lagged, so nothing decided under the old
     /// authority is delivered under the new.
     posture: AuthorityPosture,
+    /// Posture moves it adopted without a lag since its last poll.
+    readopted: u64,
 }
 
 #[derive(Default)]
@@ -146,6 +150,7 @@ impl Home {
                 lagged: 0,
                 dirty: None,
                 posture,
+                readopted: 0,
             },
         );
         Ok(Subscription {

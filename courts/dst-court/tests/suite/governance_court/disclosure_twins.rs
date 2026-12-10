@@ -5,6 +5,13 @@
 //! sealed rows, edit the open rows' sensitive cost, and once land more
 //! than 4096 sealed rows in one commit. The reader's transcript
 //! ([`transcript`]) is byte-identical across the twins after every step.
+//!
+//! A second matrix also refiles a sealed row into a fresh sealed folder at
+//! every hidden edit: a move of the filing relation grants inherit through,
+//! so of the branch's relation epoch. Every observation stays identical
+//! there too, the stream's deliveries and wakes included; only the memo's
+//! hit counts and the live aggregate's refresh work, which key on the
+//! relation epoch, may differ.
 
 mod transcript;
 
@@ -17,18 +24,35 @@ use worth_query_host::{
 };
 
 use super::super::governed_home::{
-    self, administer, administrator, allow, Gov, Item, SetClock, LIFECYCLE, OPEN, SEALED, START,
+    self, administer, administrator, allow, FiledIn, Folder, Gov, Item, SetClock, LIFECYCLE, OPEN,
+    SEALED, START,
 };
 use super::super::matrix_run::run_matrix;
 use transcript::Reader;
 
 pub const MATRIX: Matrix = Matrix::new("hidden_writes_never_move_the_public_transcript", 8, 20);
+pub const RELATION_MATRIX: Matrix = Matrix::new(
+    "hidden_relation_moves_never_move_the_public_transcript",
+    8,
+    20,
+);
+/// The transcript lines that count cost keyed on the relation epoch.
+const EPOCH_COSTS: [&str; 2] = ["memo ", "live refresh work "];
 /// More sealed rows than a disclosed diff's row cap.
 const LARGE: usize = 4_200;
 
 #[test]
 fn hidden_writes_never_move_the_public_transcript() {
-    run_matrix(&MATRIX, twins);
+    run_matrix(&MATRIX, |seed, steps, trace| {
+        twins(seed, steps, trace, false)
+    });
+}
+
+#[test]
+fn hidden_relation_moves_never_move_the_public_transcript() {
+    run_matrix(&RELATION_MATRIX, |seed, steps, trace| {
+        twins(seed, steps, trace, true)
+    });
 }
 
 /// One twin: its home, the reader's open surfaces, the rows written so
@@ -41,6 +65,8 @@ struct Twin {
     /// Public rows, with the branch each lives on.
     public: Vec<(EntityRef<Item>, BranchId)>,
     sealed: Vec<(EntityRef<Item>, BranchId)>,
+    /// The sealed folder each refiled sealed row is filed in now.
+    filed: Vec<(EntityRef<Item>, EntityRef<Folder>)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -53,10 +79,11 @@ enum Step {
     Edit {
         item: usize,
         amount: i64,
+        refile: bool,
     },
 }
 
-fn twins(seed: u64, steps: usize, trace: &mut Trace) {
+fn twins(seed: u64, steps: usize, trace: &mut Trace, refile: bool) {
     let mut rng = Rng::new(seed);
     let mut twins = [Twin::create(), Twin::create()];
     let large_at = rng.index(steps.max(1));
@@ -77,6 +104,7 @@ fn twins(seed: u64, steps: usize, trace: &mut Trace) {
             false => Step::Edit {
                 item: rng.index(64),
                 amount: rng.range(1, 999) as i64,
+                refile,
             },
         };
         trace.op(step, format!("{drawn:?}"));
@@ -86,6 +114,9 @@ fn twins(seed: u64, steps: usize, trace: &mut Trace) {
         let [plain, hiding] = &mut twins;
         let (plain, hiding) = (plain.observe(), hiding.observe());
         for (line, (a, b)) in plain.iter().zip(&hiding).enumerate() {
+            if refile && EPOCH_COSTS.iter().any(|cost| a.starts_with(cost)) {
+                continue;
+            }
             assert_eq!(
                 a, b,
                 "twin non-interference: transcript line {line} differs"
@@ -133,6 +164,7 @@ impl Twin {
             reader,
             public: Vec::new(),
             sealed: Vec::new(),
+            filed: Vec::new(),
         }
     }
 
@@ -172,28 +204,51 @@ impl Twin {
                 self.sealed
                     .extend(sealed.into_iter().map(|row| (row, branch)));
             }
-            Step::Edit { item, amount } => {
+            Step::Edit {
+                item,
+                amount,
+                refile,
+            } => {
                 let (item, branch) = self.public[item % self.public.len()];
                 let sealed: Vec<_> = (self.sealed.iter())
                     .filter(|(_, on)| *on == branch)
                     .map(|(row, _)| *row)
                     .take(3)
                     .collect();
-                let hidden = |w: &mut Write<'_, Gov>| -> Result<(), worth_query_host::Error> {
+                // The first sealed row on the branch moves to a fresh sealed
+                // folder, leaving the one it was filed in.
+                let refiled = sealed.first().copied().filter(|_| refile);
+                let left = (self.filed.iter())
+                    .find(|(row, _)| Some(*row) == refiled)
+                    .map(|(_, folder)| *folder);
+                let hidden = |w: &mut Write<'_, Gov>| {
                     w.set(item, Item::COST, at as i64 + 2)?;
-                    sealed
-                        .iter()
-                        .try_for_each(|row| w.set(*row, Item::AMOUNT, at as i64))
+                    for row in &sealed {
+                        w.set(*row, Item::AMOUNT, at as i64)?;
+                    }
+                    let Some(row) = refiled else {
+                        return Ok(None);
+                    };
+                    if let Some(folder) = left {
+                        w.unrelate::<FiledIn>(row, folder)?;
+                    }
+                    let folder = w.in_scope(SEALED).insert(Folder { label: at as i64 })?;
+                    w.relate::<FiledIn>(row, folder)?;
+                    Ok::<_, worth_query_host::Error>(Some((row, folder)))
                 };
-                (self.on(branch).batch().expect("a batch"))
+                let (moved, _) = (self.on(branch).batch().expect("a batch"))
                     .run(|w| {
                         w.set(item, Item::AMOUNT, amount)?;
-                        if hiding {
-                            hidden(w)?;
+                        match hiding {
+                            true => hidden(w),
+                            false => Ok(None),
                         }
-                        Ok(())
                     })
                     .expect("the step lands");
+                if let Some((row, folder)) = moved {
+                    self.filed.retain(|(filed, _)| *filed != row);
+                    self.filed.push((row, folder));
+                }
             }
         }
     }

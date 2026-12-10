@@ -25,6 +25,9 @@ pub(crate) struct Moved {
     /// could not be told about, or moves of the reader's posture. Any lag
     /// means re-reading from the head under the authority now.
     pub(crate) lagged: u64,
+    /// Moves of the reader's posture through nothing it observes: no lag,
+    /// yet its posture's fingerprint moved.
+    pub(crate) readopted: u64,
 }
 
 impl Moved {
@@ -82,6 +85,7 @@ impl LiveCursor {
         Ok(Moved {
             commits: commits.len(),
             lagged,
+            readopted: subscription.readopted()?,
         })
     }
 

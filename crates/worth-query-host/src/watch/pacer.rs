@@ -75,13 +75,14 @@ impl Pacer {
     }
 
     /// Whether what the principal observes changed since the last call (a
-    /// commit it may see, or a lag), and whether it lagged: a move of its
-    /// authority arrives as one, so the watch evaluates under the authority
-    /// now, whatever its policy holds back.
+    /// commit it may see, or a lag), and whether its posture moved: a move
+    /// of its authority arrives as a lag, or as a silent re-adoption when
+    /// it moved through nothing it observes, and either way the watch
+    /// evaluates under the authority now, whatever its policy holds back.
     pub(super) fn moved(&mut self) -> Result<(bool, bool), Error> {
         self.cursor.core().admit(FrontDoorOp::WatchQuery)?;
         let moved = self.cursor.poll()?;
-        Ok((moved.any(), moved.lagged > 0))
+        Ok((moved.any(), moved.lagged > 0 || moved.readopted > 0))
     }
 
     /// Commits the clock (and a change, when `moved`) to the graph, then
