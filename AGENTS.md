@@ -36,12 +36,11 @@ never describe a focused pass as a full gate pass.
   Before adding a capability, check that the facades and
   [docs/architecture.md](docs/architecture.md) do not already provide it.
   The platform never gains a second way to do the same thing.
-- **Contributors** read every document under
-  [`docs/coding-guidelines/`](docs/coding-guidelines) before editing code:
-  `MENTALITY.md`, `arch_laws.md`, `composition_laws.md`,
-  `domain_structure_laws.md`, `perf_laws.md`, `testing_laws.md`,
-  `dx_laws.md` and `iteration_laws.md`. When a law blocks the cheapest local
-  move, the law is right and the move is wrong. If the honest path is truly
+- **Contributors** follow the [hard laws](#hard-laws-guard-enforced) below
+  and [REVIEW.md](REVIEW.md). The v1 coding guidelines and milestone plans
+  are archived in the `recnepspencer/worth-legacy` repository for historical
+  reference. When a law blocks the cheapest local move, the law is right and
+  the move is wrong. If the honest path is truly
   impossible, stop and raise the conflict. Do not invent a wrapper, alias,
   compatibility shim or parallel authority lane.
 

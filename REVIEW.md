@@ -87,8 +87,8 @@ adding a simplification pass to ordinary production reviews.
 ## Platform ownership
 
 Public WORTH owns snapshot consistency, dependency tracking, currentness,
-invalidation, safe publication and recovery guarantees. Apply the governing
-laws in docs/coding-guidelines/.
+invalidation, safe publication and recovery guarantees. Apply the hard laws
+in AGENTS.md and the rules in this document.
 
 Flag changes that weaken these contracts or require consumers to reconstruct
 their guarantees. Missing capabilities are implemented at their public owner,
