@@ -1,0 +1,134 @@
+//! A home of the governance program on its own RAM disk under a settable
+//! clock, its three disclosure scopes, and the principal and grant
+//! ceremony the governance simulators share. Grants are installed through
+//! the home's own governance plane, never forged.
+
+mod clock;
+mod program;
+
+use std::sync::Arc;
+
+use worth_query_host::{
+    Ability, BranchId, CursorKey, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId, RamDisk,
+    RamMedia, Rights, ScopeKey, Timestamp,
+};
+
+pub use clock::SetClock;
+pub use program::{Account, Debit, FiledIn, Folder, Gov, Item, Items, Linked, Seen, CEILING};
+
+pub const HOME: HomeId = HomeId::from_bytes([0xD9; 16]);
+/// A scope the actor of a simulator may read and write.
+pub const OPEN: ScopeKey = ScopeKey::new(0);
+/// A scope the actor may read but not write.
+pub const READONLY: ScopeKey = ScopeKey::new(1);
+/// A scope the actor holds no right on.
+pub const SEALED: ScopeKey = ScopeKey::new(2);
+pub const SCOPES: [ScopeKey; 3] = [OPEN, READONLY, SEALED];
+/// Every row right, sensitive fields included.
+pub const ROWS: &[Ability] = &[Ability::Read, Ability::ReadSensitive, Ability::Write];
+/// Every branch lifecycle right a writer and merger uses.
+pub const LIFECYCLE: &[Ability] = &[
+    Ability::Enter,
+    Ability::Commit,
+    Ability::Fork,
+    Ability::Merge,
+];
+/// The second the simulators' clocks start at.
+pub const START: i64 = 1_000_000;
+
+/// The home on `disk` under `clock`: created on first open, recovered
+/// after.
+pub fn open(disk: &RamDisk, clock: &Arc<SetClock>) -> Home<Gov> {
+    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([0xD9; 32]));
+    Home::<Gov>::builder(RamMedia::new(disk), config)
+        .open()
+        .expect("the governed home opens")
+        .0
+}
+
+pub fn register(home: &Home<Gov>, name: &str) -> EntityId {
+    home.governance()
+        .register_principal(name.as_bytes())
+        .expect("registers")
+}
+
+/// Installs `label`'s grant of `abilities` to `who` on `target`.
+pub fn allow(
+    home: &Home<Gov>,
+    label: &str,
+    who: EntityId,
+    abilities: &[Ability],
+    target: GrantTarget,
+) {
+    let governance = home.governance();
+    let grant = Grant::allow(
+        governance.grant_id(label.as_bytes()),
+        who,
+        Rights::of(abilities),
+        target,
+    );
+    governance.grant(&grant).expect("grants");
+}
+
+/// Installs `label`'s deny of `abilities` to `who` on `target`.
+pub fn deny(
+    home: &Home<Gov>,
+    label: &str,
+    who: EntityId,
+    abilities: &[Ability],
+    target: GrantTarget,
+) {
+    let governance = home.governance();
+    let grant = Grant::deny(
+        governance.grant_id(label.as_bytes()),
+        who,
+        Rights::of(abilities),
+        target,
+    );
+    governance.grant(&grant).expect("denies");
+}
+
+/// Installs `label`'s grant to `who` on `target`, lapsing at `until`.
+pub fn allow_until(
+    home: &Home<Gov>,
+    label: &str,
+    who: EntityId,
+    abilities: &[Ability],
+    (target, until): (GrantTarget, Timestamp),
+) {
+    let governance = home.governance();
+    let grant = Grant::allow(
+        governance.grant_id(label.as_bytes()),
+        who,
+        Rights::of(abilities),
+        target,
+    );
+    governance.grant(&grant.expiring_at(until)).expect("grants");
+}
+
+/// Registers an administrator holding every row right on every scope, and
+/// every lifecycle right and the branch-wide read of commit accounts on
+/// `branch`.
+pub fn administrator(home: &Home<Gov>, branch: BranchId) -> EntityId {
+    let admin = register(home, "admin");
+    for scope in SCOPES {
+        let label = format!("admin rows {}", scope.get());
+        allow(home, &label, admin, ROWS, GrantTarget::Scope(scope));
+    }
+    administer(home, admin, branch);
+    admin
+}
+
+/// Gives `admin` every lifecycle right on `branch` and the branch-wide
+/// read its commit accounts need.
+pub fn administer(home: &Home<Gov>, admin: EntityId, branch: BranchId) {
+    enter(home, admin, branch);
+    let label = format!("{admin:?} audits {}", branch.get());
+    allow(home, &label, admin, ROWS, GrantTarget::Branch(branch));
+}
+
+/// Gives `who` every lifecycle right on `branch`.
+pub fn enter(home: &Home<Gov>, who: EntityId, branch: BranchId) {
+    let label = format!("{who:?} enters {}", branch.get());
+    allow(home, &label, who, LIFECYCLE, GrantTarget::Branch(branch));
+}

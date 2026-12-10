@@ -1,0 +1,98 @@
+//! The declared program the governance simulators run: items with an open
+//! amount and a sensitive cost, a plain link between items whose endpoints
+//! must both be writable, a filing relation grants inherit through (so a
+//! filing edge is authorization-bearing), accounts owning debits under a
+//! cross-row ceiling, a public query and a memoized producer.
+
+use worth_query_decl::{
+    worth_program, BranchAuthorization, ChangedKey, RebacPolicy, Scope, ScopeRows, Violation,
+    WorthInvariant, WorthProducer, WorthQuery, WorthRelation, WorthSchema,
+};
+
+#[derive(WorthSchema)]
+#[worth(entity = "gov.item")]
+pub struct Item {
+    pub amount: i64,
+    #[worth(sensitive)]
+    pub cost: i64,
+}
+
+/// A folder: a grant on it covers every item filed in it.
+#[derive(WorthSchema)]
+#[worth(entity = "gov.folder")]
+pub struct Folder {
+    pub label: i64,
+}
+
+/// An account whose debits share one ceiling.
+#[derive(WorthSchema)]
+#[worth(entity = "gov.account")]
+pub struct Account {
+    pub label: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "gov.debit", owned_by = Account, key = slot)]
+pub struct Debit {
+    pub slot: u16,
+    pub amount: i64,
+}
+
+/// A plain edge between items: it carries no right.
+#[derive(WorthSchema)]
+#[worth(relation = "gov.linked", from = Item, to = Item)]
+pub struct Linked;
+
+/// An item filed in a folder: the folder's grants cover the item.
+#[derive(WorthSchema)]
+#[worth(relation = "gov.filed_in", from = Item, to = Folder)]
+pub struct FiledIn;
+
+#[derive(WorthQuery)]
+#[worth(query = "gov.items", from = Item, public, order_by(amount))]
+pub struct Items;
+
+/// What a reader memoizes over items.
+#[derive(WorthProducer)]
+#[worth(producer = "gov.seen", evaluation = fresh, output = i64, reads(Item))]
+pub struct Seen;
+
+/// The most one account may be debited in total.
+pub const CEILING: i64 = 100;
+
+/// An account's debits never sum past [`CEILING`].
+pub struct DebitCeiling;
+
+impl WorthInvariant for DebitCeiling {
+    const NAME: &'static str = "gov.debit_ceiling";
+    type Entity = Debit;
+
+    fn prepare_scope(changed: ChangedKey<'_, Debit>) -> Scope<Debit> {
+        Scope::children_of(changed.parent())
+    }
+
+    fn check(_: &Scope<Debit>, rows: ScopeRows<'_, Debit>) -> Result<(), Violation> {
+        let mut total = 0;
+        for row in rows.iter() {
+            total += row.get(Debit::AMOUNT)?;
+        }
+        match total <= CEILING {
+            true => Ok(()),
+            false => Err(Violation::new(format!("debits total {total}"))),
+        }
+    }
+}
+
+worth_program! {
+    pub struct Gov;
+    name: "gov.court",
+    version: 1,
+    entities: [Item, Folder, Account, Debit],
+    relations: [Linked, FiledIn],
+    queries: [Items],
+    rules: [DebitCeiling],
+    producers: [Seen],
+    authorization: BranchAuthorization::all_from(
+        RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
+    ),
+}
