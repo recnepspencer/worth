@@ -63,6 +63,7 @@ impl Error {
             Self::Law { .. } => row("REL_LAW", FINAL, ORACLE, 422, "Change the write so it keeps the relation's declared laws."),
             Self::OneOf { .. } => row("REL_ONE_OF", FINAL, ORACLE, 422, "Remove the other aspect of the exclusive group first."),
             Self::Invariant { .. } => row("REL_INVARIANT", FINAL, ORACLE, 422, "Change the row so the declared invariant holds."),
+            Self::RuleViolated { .. } => row("REL_RULE_VIOLATED", FINAL, ORACLE, 409, "Change the movement so the declared invariant holds over the rows it leaves."),
             Self::StillReferencedByBranches { .. } => row("REL_STILL_REFERENCED", FINAL, ORACLE, 409, "Remove the references on the other branches first."),
             Self::Conflict(ConflictReason::ReadSetChanged) => row("REL_CONFLICT_READ_SET", RETRY, ORACLE, 409, "Re-run the action against the current head."),
             Self::Conflict(ConflictReason::WriteWrite) => row("REL_CONFLICT_WRITE_WRITE", RETRY, ORACLE, 409, "Re-run the action against the current head."),

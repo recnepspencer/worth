@@ -1,6 +1,6 @@
-//! Writes: typed rows written through one relational transaction, checked
-//! by the program's invariants and committed compare-and-swap on the
-//! branch head; each landed commit carries its own account.
+//! Writes: typed rows written through one relational transaction; the
+//! spine decides the program's invariants as it seals the commit, and each
+//! landed commit carries its own account.
 
 mod account;
 mod action;
@@ -9,7 +9,6 @@ mod effect;
 mod keyed;
 mod preconditions;
 mod record;
-mod rules;
 mod transition;
 
 use std::collections::BTreeSet;
@@ -29,7 +28,6 @@ pub use batch::{Batch, Committed};
 pub(crate) use effect::action_id;
 pub(crate) use keyed::{run_with_key as run_keyed, KeyedCall};
 pub use keyed::{KeyedRunOutcome, RunKey};
-pub(crate) use rules::check_moved;
 
 /// Whom a write by `actor` is authorized for: its principal, bound to no
 /// purpose. A purpose narrows what a session reads, never what it may
@@ -57,8 +55,9 @@ pub(crate) struct WriteLog {
     effects: u64,
 }
 
-/// Runs `write` in `tx`, then the program's invariants: every front-door
-/// commit's body. Answers the summary the writes gave their commit.
+/// Runs `write` in `tx`: every front-door commit's body. The spine decides
+/// the program's invariants when the commit seals. Answers the summary the
+/// writes gave their commit.
 pub(crate) fn write_in<P, R>(
     core: &Core,
     tx: &mut Tx,
@@ -72,7 +71,6 @@ pub(crate) fn write_in<P, R>(
         let view = tx.view()?;
         write(&mut Write::new(tx, core, &view, &mut log))?
     };
-    rules::check(core, tx, &log)?;
     Ok((answer, log.summary))
 }
 
@@ -117,8 +115,12 @@ impl<'a, P> Write<'a, P> {
         self
     }
 
+    /// Refuses `entity` unless this attempt created it or the writer may
+    /// see it on the head the transaction began on; the check joins the
+    /// transaction's read set, so the commit rebases onto a moved head
+    /// only while the row stays visible there.
     fn visible(&mut self, entity: EntityId) -> Result<(), Error> {
-        match self.log.created.contains(&entity) || self.view.exists(entity)? {
+        match self.log.created.contains(&entity) || self.tx.visible(entity)? {
             true => Ok(()),
             false => Err(Error::NotFound(entity)),
         }

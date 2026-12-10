@@ -208,6 +208,10 @@ impl From<worth_relational::Error> for Error {
             // One refusal shape for every authority decision, whichever
             // layer made it.
             Rel::Authz(refusal) => Self::Authz(Box::new(refusal)),
+            Rel::RuleViolated { rule, message } => Self::Invariant {
+                rule,
+                message: message.into(),
+            },
             other @ (Rel::Id(_)
             | Rel::Value(_)
             | Rel::Ptree(_)

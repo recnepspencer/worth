@@ -11,7 +11,7 @@ use std::sync::Arc;
 use worth_authz::FreshAuthProof;
 use worth_id::{BranchId, CommitId, EntityId, Stamp};
 use worth_query_decl::{Declares, EntityRef, FieldRef, FieldType, WorthAction, WorthEntity};
-use worth_relational::{CommitKind, CommitOutcome, ConflictReason, Reader, Receipt};
+use worth_relational::{CommitOutcome, ConflictReason, Reader, Receipt};
 use worth_value::Value;
 
 use super::action::ActionRun;
@@ -165,7 +165,6 @@ impl<'s, P> Batch<'s, P> {
         write: &mut dyn FnMut(&mut Write<'_, P>) -> Result<R, Error>,
     ) -> Result<Option<(R, Receipt)>, Error> {
         let rel = &self.core.rel;
-        let token = rel.expected_head(self.branch)?;
         let mut tx = self
             .core
             .open_tx(self.branch, self.actor, FrontDoorOp::Batch)?;
@@ -191,7 +190,7 @@ impl<'s, P> Batch<'s, P> {
         }
         let summary = summary.or_else(|| self.summary.clone());
         super::note(self.core, &mut tx, self.actor.principal(), summary)?;
-        match rel.commit(tx, Some((token, CommitKind::User))) {
+        match rel.commit(tx, None) {
             CommitOutcome::Committed(receipt) => Ok(Some((answer, receipt))),
             CommitOutcome::ProvenNoEffect(error) if lost_race(&error) => Ok(None),
             CommitOutcome::ProvenNoEffect(error) | CommitOutcome::Indeterminate(error) => {

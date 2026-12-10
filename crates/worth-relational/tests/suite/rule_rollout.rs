@@ -11,8 +11,8 @@ use std::sync::Arc;
 use worth_authz::FieldPolicy;
 use worth_id::BranchId;
 use worth_relational::{
-    no_note, AspectDecl, DurabilityPolicy, Error, Home, InvariantDecl, MergeOptions,
-    RolloutPosture, Schema, MAIN,
+    no_note, AspectDecl, DurabilityPolicy, Error, Home, InvariantDecl, InvariantRefusal,
+    InvariantScope, MergeOptions, RolloutPosture, Schema, ScopedRow, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{ManualClock, Value};
@@ -30,12 +30,24 @@ fn program(capped: bool, gate: Option<Arc<Gate>>) -> Schema {
             .aspect(AspectDecl::fields(LABEL, NODE, &[open, open]));
     let builder = match capped {
         false => builder,
-        true => builder.invariant(InvariantDecl::new("rank below ten", LABEL, move |fields| {
-            if let Some(gate) = &gate {
-                gate.pass();
-            }
-            !matches!(fields.get(1), Some(Value::Int(rank)) if *rank >= 10)
-        })),
+        true => builder.invariant(InvariantDecl::new(
+            ("rank below ten", NODE),
+            &[LABEL],
+            |changed| Ok(InvariantScope::Row(changed.entity)),
+            move |_, rows| {
+                if let Some(gate) = &gate {
+                    gate.pass();
+                }
+                let high = |row: &ScopedRow| {
+                    let rank = row.aspects[0].as_deref().and_then(|fields| fields.get(1));
+                    matches!(rank, Some(Value::Int(rank)) if *rank >= 10)
+                };
+                match rows.iter().any(high) {
+                    true => Err(InvariantRefusal("a rank of ten or more".into())),
+                    false => Ok(()),
+                }
+            },
+        )),
     };
     builder.build().unwrap()
 }
@@ -115,8 +127,8 @@ fn a_ratchet_admits_writes_to_a_pending_branch_but_checks_the_rows_written() {
     write(&home, branch, 3).unwrap();
     assert!(matches!(
         write(&home, branch, 50),
-        Err(Error::Invariant {
-            name: "rank below ten",
+        Err(Error::RuleViolated {
+            rule: "rank below ten",
             ..
         })
     ));
@@ -127,8 +139,8 @@ fn a_ratchet_admits_writes_to_a_pending_branch_but_checks_the_rows_written() {
     );
     assert!(matches!(
         home.reconcile_branch(branch),
-        Err(Error::Invariant {
-            name: "rank below ten",
+        Err(Error::RuleViolated {
+            rule: "rank below ten",
             ..
         })
     ));
@@ -162,8 +174,8 @@ fn a_merge_from_a_pending_source_that_breaks_a_rule_is_refused() {
     let options = MergeOptions::default();
     assert!(matches!(
         home.merge_branch(MAIN, fast, &options, None),
-        Err(Error::Invariant {
-            name: "rank below ten",
+        Err(Error::RuleViolated {
+            rule: "rank below ten",
             ..
         })
     ));
@@ -172,8 +184,8 @@ fn a_merge_from_a_pending_source_that_breaks_a_rule_is_refused() {
     let head = home.branch(MAIN).unwrap().head();
     assert!(matches!(
         home.merge_branch(MAIN, three_way, &options, None),
-        Err(Error::Invariant {
-            name: "rank below ten",
+        Err(Error::RuleViolated {
+            rule: "rank below ten",
             ..
         })
     ));

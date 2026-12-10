@@ -6,6 +6,7 @@ mod entity;
 mod ids;
 mod index;
 mod record;
+mod rule;
 mod spatial;
 
 use std::collections::BTreeMap;
@@ -72,13 +73,13 @@ impl Lowered {
             // Field indexes come with the entities and records, so the
             // index list is read through `ProgramDecl::indexes`.
             indexes: _,
-            // Checked at open (queries), enforced per commit (rules,
-            // actions) or per read (producers); ability sets and branch
-            // rules are the governed policy already in `policy`.
+            // Checked at open (queries), enforced per commit (actions) or
+            // per read (producers); ability sets and branch rules are the
+            // governed policy already in `policy`. Rules lower below.
             actions: _,
             queries: _,
             producers: _,
-            rules: _,
+            rules,
             abilities: _,
             branches: _,
         } = *program.parts();
@@ -116,6 +117,13 @@ impl Lowered {
             let lowered = lower_relation(program, decl)?;
             kinds.insert(decl.name(), lowered.kind());
             builder = builder.relation(lowered);
+        }
+        for rule in rules {
+            let layout = (layouts.get(&rule.table())).ok_or(Error::unsupported(
+                rule.name(),
+                "an invariant is declared over a branch entity's rows",
+            ))?;
+            builder = builder.invariant(rule::lower_rule(*rule, layout));
         }
         let (mut builder, indexes) =
             index::lower_indexes(program.indexes(), &mut layouts, builder)?;

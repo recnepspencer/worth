@@ -6,13 +6,14 @@ use std::collections::BTreeSet;
 
 use worth_id::{derive, usize_to_u64, Derivation, Domain};
 
-use super::rules::{InvariantDecl, UniqueDecl};
+use super::invariant::InvariantDecl;
+use super::rules::UniqueDecl;
 use worth_id::SchemaAspectId;
 
 /// The canonical SHA-256 digest of a program's declared row rules: every
-/// invariant (name and aspect), unique constraint and exclusive group,
-/// each framed and sorted, so the same rules declared in any order name
-/// the same set.
+/// invariant (name, table, the aspects it reads and its owner edge), unique
+/// constraint and exclusive group, each framed and sorted, so the same
+/// rules declared in any order name the same set.
 ///
 /// A commit carries the set its rows were checked against; a branch is
 /// reconciled to the home's program when its head carries the program's
@@ -48,12 +49,21 @@ impl InvariantSetDigest {
     ) -> Self {
         let mut rules = BTreeSet::new();
         for invariant in invariants {
+            let reads: Vec<u8> = (invariant.reads.iter())
+                .flat_map(|aspect| aspect.get().to_le_bytes())
+                .collect();
+            let owner: Vec<u8> = (invariant.owner.iter())
+                .flat_map(|owner| [owner.relation, owner.parent.get()])
+                .flat_map(u32::to_le_bytes)
+                .collect();
             rules.insert(derive(
                 Domain::InvariantSet,
                 &[
                     b"invariant",
                     invariant.name.as_bytes(),
-                    &invariant.aspect.get().to_le_bytes(),
+                    &invariant.table.get().to_le_bytes(),
+                    &reads,
+                    &owner,
                 ],
             ));
         }

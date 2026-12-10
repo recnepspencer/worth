@@ -1,5 +1,4 @@
-//! Row rules: declared shapes, exclusive aspect groups and single-row
-//! business invariants.
+//! Row rules: declared shapes and exclusive aspect groups.
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
@@ -44,8 +43,7 @@ pub(crate) fn check_shape(
     Ok(())
 }
 
-/// The entity holds at most one aspect of each exclusive group, and every
-/// aspect it holds satisfies its invariants.
+/// The entity holds at most one aspect of each exclusive group.
 pub(crate) fn check_entity(
     schema: &Schema,
     draft: &mut Draft,
@@ -61,16 +59,6 @@ pub(crate) fn check_entity(
         }
         if present > 1 {
             return Err(Error::OneOf { entity });
-        }
-    }
-    for invariant in schema.invariants() {
-        if let Some(fields) = draft.get(&aspect_key(placement, entity, invariant.aspect))?
-            && !(invariant.holds)(&fields)
-        {
-            return Err(Error::Invariant {
-                name: invariant.name,
-                entity,
-            });
         }
     }
     Ok(())

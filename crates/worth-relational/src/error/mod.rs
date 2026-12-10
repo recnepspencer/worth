@@ -70,10 +70,15 @@ pub enum Error {
     OneOf {
         entity: EntityId,
     },
-    /// A declared single-row invariant refused `entity`.
+    /// A field's declared range refused `entity`.
     Invariant {
         name: &'static str,
         entity: EntityId,
+    },
+    /// A declared scoped invariant refused the rows a movement leaves.
+    RuleViolated {
+        rule: &'static str,
+        message: String,
     },
     /// A global record is still referenced from the heads of `branches` branches.
     StillReferencedByBranches {
@@ -229,6 +234,7 @@ impl fmt::Display for Error {
             Self::Law { law, entity } => write!(f, "the {} law refused the write at {entity}; read the relation's declared laws", law.name()),
             Self::OneOf { entity } => write!(f, "{entity} would hold two aspects of one exclusive group; delete the other first"),
             Self::Invariant { name, entity } => write!(f, "invariant `{name}` refused {entity}"),
+            Self::RuleViolated { rule, message } => write!(f, "invariant `{rule}` refused the change: {message}"),
             Self::StillReferencedByBranches { record, branches } => write!(f, "{record} is still referenced from {branches} branch heads; remove those references first"),
             Self::Conflict(reason) => write!(f, "commit conflict: {}; re-run the action against the current head", conflict_cause(*reason)),
             Self::HeadMoved { branch } => write!(f, "branch {} moved since the head token was taken; re-read it", branch.get()),
