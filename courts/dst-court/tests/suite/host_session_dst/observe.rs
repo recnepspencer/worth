@@ -1,7 +1,8 @@
 //! What alice observes after a step, checked by two oracles as it is read.
 //!
-//! Fresh-View Equivalence: every surface alice keeps open (four live pages,
-//! a live fold, a memo) answers exactly what a fresh read of the head
+//! Fresh-View Equivalence: every surface alice keeps open (the docs page
+//! under four paces and its sizes folded, judged by the certification
+//! kit's `Lens`, and a memo) answers exactly what a fresh read of the head
 //! answers, and a snapshot she pinned earlier answers every read exactly as
 //! a snapshot of its commit pinned now; a posture move is evaluated at once, never
 //! held back by a live page's pace; the required producer equals its recomputation; and a
@@ -13,13 +14,12 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Aggregate, Disclosed, DisclosedEntity, DisclosureFingerprint, Error, Folded, Frame, Live, Pace,
-    Reading, Resolutions,
+    Disclosed, DisclosedEntity, DisclosureFingerprint, Error, Reading, Resolutions,
 };
 
 use super::plan::Plan;
 use super::program::{weight, Doc, Docs, Seen, Vault, Weight};
-use super::world::{World, POLICIES};
+use super::world::World;
 
 /// What alice observes: equal across twins, whatever the hidden writes.
 #[derive(Debug, Eq, PartialEq)]
@@ -29,7 +29,7 @@ pub struct Observed {
     pub total: (u64, i64),
     /// Per known doc: whether it exists for her, and its memoized size.
     pub docs: Vec<(bool, i64)>,
-    /// Whether the immediate watch delivered this step.
+    /// Whether the immediate live page delivered this step.
     pub immediate: bool,
     pub posture_moved: bool,
 }
@@ -44,13 +44,6 @@ pub fn digest(rows: &[DisclosedEntity<Doc>]) -> String {
         })
         .collect();
     rows.join(";")
-}
-
-/// The fold as of a poll now.
-fn folded(live: &mut Live<Vault, Docs, Folded>) -> Result<Aggregate, String> {
-    live.poll().map_err(e)?;
-    live.folded()
-        .ok_or_else(|| "a polled fold holds a value".to_owned())
 }
 
 /// Observes `world` after a step, checking both oracles.
@@ -95,51 +88,9 @@ fn read(
     if posture_moved && !clock_step && changes.is_empty() && missed == 0 {
         return Err("fresh view: alice's posture moved and the posture watch was not told".into());
     }
+    let seen = world.surfaces.docs.judge(&world.alice, posture_moved)?;
+    let cold = seen.fold.ok_or("fresh view: the docs lens folds sizes")?;
     let fresh_page = (world.alice.pin().map_err(e)?).query(Docs).map_err(e)?;
-    let fresh = digest(fresh_page.rows());
-    let mut immediate = false;
-    for (index, (watch, rows, delivered)) in world.surfaces.watches.iter_mut().enumerate() {
-        let policy = POLICIES[index];
-        let framed = match watch.poll().map_err(e)? {
-            Frame::Reset(page) => {
-                *rows = page.into_rows();
-                true
-            }
-            Frame::Delta(deltas) => {
-                deltas.into_iter().for_each(|delta| delta.apply(rows));
-                true
-            }
-            Frame::Pending { .. } | Frame::Quiet => false,
-        };
-        if framed {
-            let page = digest(rows);
-            if page != fresh {
-                return Err(format!(
-                    "fresh view: the {policy} watch delivered {page}, head is {fresh}"
-                ));
-            }
-            immediate |= index == 0;
-            *delivered = Some(page);
-        } else {
-            // A live page that delivered nothing new is current when it is
-            // immediate, or when the posture moved: a posture move is
-            // evaluated at once, whatever the pace still holds.
-            let current = delivered.as_deref() == Some(fresh.as_str());
-            if (index == 0 || posture_moved) && !current {
-                return Err(format!(
-                    "fresh view: the {policy} watch serves a stale page"
-                ));
-            }
-        }
-    }
-    let live = folded(&mut world.surfaces.total)?;
-    let mut fresh_fold = (world.alice.live(Docs, Pace::immediate()).map_err(e)?).fold(Doc::SIZE);
-    let cold = folded(&mut fresh_fold)?;
-    if (live.count, live.sum) != (cold.count, cold.sum) {
-        return Err(format!(
-            "fresh view: the live aggregate is {live:?}, a fresh one {cold:?}"
-        ));
-    }
     held(world, (plan, twin))?;
     let docs = (plan.docs.iter())
         .map(|doc| memo(&pin, doc[twin]))
@@ -170,7 +121,7 @@ fn read(
         page,
         total: (cold.count, cold.sum),
         docs,
-        immediate,
+        immediate: seen.immediate(),
         posture_moved,
     })
 }

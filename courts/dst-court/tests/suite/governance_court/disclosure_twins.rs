@@ -10,7 +10,7 @@
 //! every hidden edit: a move of the filing relation grants inherit through,
 //! so of the branch's relation epoch. Every observation stays identical
 //! there too, the stream's deliveries and wakes included; only the memo's
-//! hit counts and the live aggregate's refresh work, which key on the
+//! hit counts and the live fold's work, which key on the
 //! relation epoch, may differ.
 
 mod transcript;
@@ -37,7 +37,7 @@ pub const RELATION_MATRIX: Matrix = Matrix::new(
     20,
 );
 /// The transcript lines that count cost keyed on the relation epoch.
-const EPOCH_COSTS: [&str; 2] = ["memo ", "live refresh work "];
+const EPOCH_COSTS: [&str; 2] = ["memo ", "live fold work "];
 /// More sealed rows than a disclosed diff's row cap.
 const LARGE: usize = 4_200;
 
@@ -91,7 +91,7 @@ fn twins(seed: u64, steps: usize, trace: &mut Trace, refile: bool) {
         let insert = step == 0 || step == large_at || rng.chance(1, 2);
         let drawn = match insert {
             // The large commit lands on main, where the stream, the live
-            // aggregate and the memo follow it.
+            // fold and the memo follow it.
             true => Step::Insert {
                 feature: step != large_at && rng.chance(1, 2),
                 amount: rng.range(1, 999) as i64,

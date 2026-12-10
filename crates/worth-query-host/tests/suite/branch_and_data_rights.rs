@@ -4,7 +4,7 @@
 //! holds no row grant reads it empty, a merge lands only rows its actor
 //! could write on the target, and a session reading for a purpose sees
 //! what grants bound to that purpose disclose: in reads, history, change
-//! streams, query watches and merge previews alike.
+//! streams, live queries and merge previews alike.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;

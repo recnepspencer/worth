@@ -2,7 +2,7 @@
 //! discloses the open items' sensitive cost lapses on the home clock with
 //! zero data commits, and every surface the reader holds drops the field
 //! at once: a snapshot pinned before the elevation, a memoized reading on
-//! it, a live aggregate over the cost, an immediate query watch, and a
+//! it, a live fold over the cost, an immediate live page, and a
 //! change stream. Stepping the wall clock back into the window restores
 //! none of them.
 

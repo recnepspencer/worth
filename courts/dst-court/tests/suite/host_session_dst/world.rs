@@ -10,12 +10,13 @@ use std::time::Duration;
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
 use worth_query_decl::{BoundedString, EntityRef};
 use worth_query_host::{
-    Ability, Acted, DisclosedEntity, DurabilityPolicy, EntityId, Folded, ForkGrantCeiling, Grant,
-    GrantTarget, Home, Live, ManualClock, MissedTicks, Pace, PinnedSnapshot, PostureWatch, RamDisk,
-    RamMedia, Rights, Run, Session, Temporal, TickSpan, Timestamp, MAIN,
+    Ability, Acted, DurabilityPolicy, EntityId, ForkGrantCeiling, Grant, GrantTarget, Home,
+    ManualClock, MissedTicks, PinnedSnapshot, PostureWatch, RamDisk, RamMedia, Rights, Run,
+    Session, Temporal, TickSpan, Timestamp, MAIN,
 };
 use worth_store::{FaultPlan, MediaCounterSnapshot};
 
+use super::super::certify::Lens;
 use super::ops::{answer, Answer};
 use super::program::{
     builder, Book, Doc, Docs, Edit, Folder, Ledger, Vault, EDITOR, LIFECYCLE, SCOPE,
@@ -50,35 +51,14 @@ pub struct Ids {
     pub ledger: EntityRef<Ledger>,
 }
 
-/// A live page, the rows its frames built, and the digest of the page as
-/// of the last frame.
-pub type Watched = (Live<Vault, Docs>, Vec<DisclosedEntity<Doc>>, Option<String>);
-
 /// What alice keeps open across steps, and what each last delivered.
 pub struct Surfaces {
-    /// Immediate, debounced, leading-throttled and trailing-throttled.
-    pub watches: Vec<Watched>,
-    pub total: Live<Vault, Docs, Folded>,
+    /// The docs page under every pace, and its sizes folded, held through
+    /// the certification kit's lens.
+    pub docs: Lens<Vault, Docs>,
     pub held: PinnedSnapshot<Vault>,
     pub dock: DevToolsDock<Vault>,
     pub postures: PostureWatch,
-}
-
-pub const POLICIES: [&str; 4] = [
-    "immediate",
-    "debounce",
-    "throttle-leading",
-    "throttle-trailing",
-];
-
-fn pace(index: usize) -> Pace {
-    let span = TickSpan::new(2_000_000).expect("a span");
-    match index {
-        0 => Pace::immediate(),
-        1 => Pace::debounce(span),
-        2 => Pace::throttle(span, true),
-        _ => Pace::throttle(span, false),
-    }
 }
 
 impl World {
@@ -179,18 +159,10 @@ impl World {
 
 impl Surfaces {
     fn open(home: &Home<Vault>, alice: &Session<Vault>) -> Self {
-        let watches = (0..POLICIES.len())
-            .map(|index| {
-                let live = alice.live(Docs, pace(index)).expect("a live page opens");
-                (live, Vec::new(), None)
-            })
-            .collect();
+        let docs = Lens::open(alice, || Docs, Some(Doc::SIZE)).expect("the docs lens opens");
         let dock = DevToolsDock::attach(home, TransactionTapConfig::new(), || {}).expect("docks");
         Self {
-            watches,
-            total: (alice.live(Docs, Pace::immediate()))
-                .expect("a live fold opens")
-                .fold(Doc::SIZE),
+            docs,
             held: alice.pin().expect("pins"),
             dock,
             postures: home
