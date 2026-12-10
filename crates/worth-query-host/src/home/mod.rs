@@ -21,7 +21,7 @@ use worth_value::Timestamp;
 
 pub use governance::{Governance, PrincipalId};
 pub use posture::DisclosureFingerprint;
-pub(crate) use posture::PostureLedger;
+pub(crate) use posture::{AuthorityChange, PostureLedger};
 pub(crate) use records::{corrupt, get_in, put_in, HostRecord, RecordTxn};
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
@@ -45,8 +45,11 @@ pub(crate) struct Core {
     pub(crate) transactions: Arc<Mutex<TransactionLog>>,
     /// Where live sessions stand.
     pub(crate) occupied: Occupancy,
-    /// The authority epoch every disclosure posture is read from.
+    /// The authority lanes every disclosure posture is read from.
     pub(crate) posture: PostureLedger,
+    /// Whether the policy inherits or withholds through relation edges,
+    /// so branch data decides disclosure too.
+    pub(crate) relation_bound: bool,
     /// The tier-two memo's resident outputs, within the configured budget.
     pub(crate) memo: Mutex<MemoStore>,
     /// The footprint versions tier-two memo keys are built from.
@@ -160,6 +163,24 @@ impl Core {
     ) -> Result<DisclosureFingerprint, Error> {
         Ok(self.posture.posture(principal, branch, self.now()?))
     }
+
+    /// `principal`'s posture on `branch` now, as a cache that reads at
+    /// `commit` must key what it reuses: under a policy that inherits or
+    /// withholds through relation edges, which data commits move, the
+    /// commit itself, so nothing is reused across a commit that might have
+    /// moved an edge.
+    pub(crate) fn cache_posture(
+        &self,
+        principal: EntityId,
+        branch: BranchId,
+        commit: worth_id::CommitId,
+    ) -> Result<DisclosureFingerprint, Error> {
+        let posture = self.posture(principal, branch)?;
+        Ok(match self.relation_bound {
+            true => posture.at_commit(commit),
+            false => posture,
+        })
+    }
 }
 
 /// One open home of program `P`. Cheap to clone; every clone shares the
@@ -220,7 +241,10 @@ impl Core {
             config.relational(),
         )?;
         let posture = PostureLedger::load(config.home, &rel)?;
+        let policy = governed.policy();
+        let relation_bound = !policy.inheriting().is_empty() || !policy.conflict_rules().is_empty();
         let core = Self {
+            relation_bound,
             memo: Mutex::new(MemoStore::new(config.memo_budget)),
             footprints: Mutex::new(FootprintClock::default()),
             ticking: Mutex::new(()),

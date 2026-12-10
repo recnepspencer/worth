@@ -4,7 +4,8 @@
 //! principal's view discloses them, and re-reduces one path of a
 //! [`ReductionTree`] per changed row, `O(log N)`; a change of the
 //! principal's authority rebuilds it, so a revoked row or field leaves the
-//! answer at once. A row whose field is withheld contributes nothing.
+//! answer at once; under a policy that inherits or withholds through
+//! relation edges, every commit does. A row whose field is withheld contributes nothing.
 
 mod reduce;
 
@@ -76,8 +77,10 @@ impl<P, E: WorthEntity> LiveAggregate<P, E> {
     pub fn refresh(&mut self) -> Result<Aggregate, Error> {
         let core = self.core.clone();
         core.admit(FrontDoorOp::Aggregate)?;
-        let posture = core.posture(self.principal, self.branch)?;
         let view = core.rel.view(self.branch, self.principal, None)?;
+        // Bound to the head when the policy reads relation edges, which
+        // the row changes below never name, so such a move rebuilds.
+        let posture = core.cache_posture(self.principal, self.branch, view.commit())?;
         let layout = core.lowered.layout(E::ENTITY.table())?;
         let work = Work::new(
             core.config.workers,

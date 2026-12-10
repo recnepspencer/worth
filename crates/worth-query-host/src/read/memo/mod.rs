@@ -18,11 +18,13 @@ use worth_query_decl::{
     WorthProducer,
 };
 use worth_relational::{MemoTag, ReadView};
+use worth_value::Value;
 
 pub use footprint::{Confined, Reading};
 
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
+use crate::home::DisclosureFingerprint;
 use crate::memo::Versions;
 use crate::Error;
 
@@ -42,17 +44,8 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<W>,
     {
         let decl = W::PRODUCER;
-        if decl.evaluation() != Evaluation::Fresh {
-            return Err(Error::unsupported(
-                decl.name(),
-                "only a fresh producer reaches the tier-two memo",
-            ));
-        }
-        let key = memo_key(self.pinned(), decl, &reading)?;
-        let core = &self.pinned().core;
-        if !decl.requires_fresh_occurrence()
-            && let Some(output) = core.memo.lock()?.hit(&key)
-        {
+        let (key, found) = lookup(self.pinned(), decl, &reading)?;
+        if let Some(output) = found {
             return Ok((decode_atomic(&output)?, MemoTag::Reused));
         }
         let confined = Confined {
@@ -62,17 +55,65 @@ impl<P> PinnedSnapshot<P> {
             rows: reading.rows,
         };
         let output = produce(&confined)?;
-        core.memo.lock()?.record(key, encode_atomic(&output)?);
+        remember(self.pinned(), key, encode_atomic(&output)?)?;
         Ok((output, MemoTag::Produced))
     }
 }
 
-/// The memo key of `reading` of `decl` over `pinned`: the recipe, the
-/// inputs and seed, the posture, and the footprint's versions.
-fn memo_key(pinned: &Pinned, decl: ProducerDecl, reading: &Reading<'_>) -> Result<[u8; 32], Error> {
-    let posture = pinned.posture()?;
+/// The memo key of `reading` of `decl` over `pinned`, with the posture it
+/// binds, and the output recorded under it, unless `decl` must run afresh.
+fn lookup(
+    pinned: &Pinned,
+    decl: ProducerDecl,
+    reading: &Reading<'_>,
+) -> Result<(([u8; 32], DisclosureFingerprint), Option<Value>), Error> {
+    if decl.evaluation() != Evaluation::Fresh {
+        return Err(Error::unsupported(
+            decl.name(),
+            "only a fresh producer reaches the tier-two memo",
+        ));
+    }
+    let key = memo_key(pinned, decl, reading)?;
+    let found = match decl.requires_fresh_occurrence() {
+        true => None,
+        false => pinned.core.memo.lock()?.hit(&key.0),
+    };
+    Ok((key, found))
+}
+
+/// Records `output` under `key` only while the posture it binds still
+/// stands: the memo lock is held across the re-check, so an output
+/// produced under a posture that moved meanwhile is never recorded.
+fn remember(
+    pinned: &Pinned,
+    (key, posture): ([u8; 32], DisclosureFingerprint),
+    output: Value,
+) -> Result<(), Error> {
+    let mut memo = pinned.core.memo.lock()?;
+    if cache_posture(pinned)? == posture {
+        memo.record(key, output);
+    }
+    Ok(())
+}
+
+/// The posture a memo entry over `pinned` is keyed by: bound to the
+/// snapshot's commit when the policy reads relation edges.
+fn cache_posture(pinned: &Pinned) -> Result<DisclosureFingerprint, Error> {
+    let core = &pinned.core;
+    core.cache_posture(pinned.principal, pinned.branch(), pinned.commit())
+}
+
+/// The memo key of `reading` of `decl` over `pinned`, with the posture it
+/// binds: the recipe, the inputs and seed, the posture, and the
+/// footprint's versions.
+fn memo_key(
+    pinned: &Pinned,
+    decl: ProducerDecl,
+    reading: &Reading<'_>,
+) -> Result<([u8; 32], DisclosureFingerprint), Error> {
+    let posture = cache_posture(pinned)?;
     let view = pinned.view()?;
-    let audience = (posture.bytes(), pinned.branch());
+    let audience = (pinned.posture()?.bytes(), pinned.branch());
     let versions = pinned
         .core
         .footprints
@@ -94,7 +135,10 @@ fn memo_key(pinned: &Pinned, decl: ProducerDecl, reading: &Reading<'_>) -> Resul
         .framed(reading.inputs)
         .u64(seed)
         .fixed(&posture.bytes());
-    Ok(footprint(pinned, decl, reading, &versions, key).finish())
+    Ok((
+        footprint(pinned, decl, reading, &versions, key).finish(),
+        posture,
+    ))
 }
 
 /// `key` extended with the versions of the reading's footprint: each row

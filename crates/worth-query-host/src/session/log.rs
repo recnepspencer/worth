@@ -73,7 +73,7 @@ fn log(
         None => Some(head.commit()),
         Some(after) => parent_of(after)?,
     };
-    let (mut records, mut skipped) = (Vec::new(), 0);
+    let (mut records, mut skipped, mut scanned) = (Vec::new(), 0, None);
     while let Some(commit) = cursor {
         if records.len() == limit || skipped == UNJOURNALED_PER_PAGE {
             break;
@@ -82,11 +82,11 @@ fn log(
             Some(record) => records.push(record),
             None => skipped += 1,
         }
+        scanned = Some(commit);
         cursor = parent_of(commit)?;
     }
-    let next = match cursor {
-        Some(_) => records.last().map(CommitRecord::commit),
-        None => None,
-    };
+    // The cursor is the last commit scanned, journaled or not, so a page
+    // that met only unjournaled commits still moves the next one on.
+    let next = cursor.and(scanned);
     Ok(CommitLogPage { records, next })
 }

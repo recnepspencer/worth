@@ -4,7 +4,11 @@
 //! query through a freshly pinned, disclosed snapshot. Time is the home's
 //! clock, so a manual clock drives every decision; a burst of commits
 //! inside one window costs one evaluation, and a result equal to the one
-//! last delivered is not delivered again.
+//! last delivered is not delivered again. Nothing is evaluated ahead of
+//! the poll that delivers it: the first page is evaluated at the first
+//! poll, and a change of the principal's posture evaluates at once,
+//! whatever the policy holds back, so no page decided under authority
+//! since revoked is ever delivered.
 
 mod pacer;
 
@@ -61,8 +65,8 @@ pub struct QueryWatch<P, Q: WorthQuery> {
     pacer: Pacer,
     params: Vec<Option<Value>>,
     delivered: Option<[u8; 32]>,
-    /// The first page, evaluated when the watch opened, for its first poll.
-    ready: Option<QueryPage<Q::From>>,
+    /// Whether no poll has delivered the first page yet.
+    fresh: bool,
     program: PhantomData<fn() -> (P, Q)>,
 }
 
@@ -79,25 +83,27 @@ impl<P> Session<P> {
     {
         self.core.admit(FrontDoorOp::WatchQuery)?;
         let pacer = Pacer::open(&self.core, (self.branch()?, self.principal()), policy.0)?;
-        let mut watch = QueryWatch {
+        Ok(QueryWatch {
             pacer,
             params: query.into_params()?,
             delivered: None,
-            ready: None,
+            fresh: true,
             program: PhantomData,
-        };
-        watch.open()?;
-        Ok(watch)
+        })
     }
 }
 
 impl<P, Q: WorthQuery> QueryWatch<P, Q> {
     /// Delivers the query's page if what the principal observes changed
-    /// and the policy lets the re-evaluation through now.
+    /// and the policy lets the re-evaluation through now; the first poll,
+    /// and the first after the principal's posture moved, evaluate at once.
     pub fn poll(&mut self) -> Result<WatchDelivery<Q::From>, Error> {
-        let moved = self.pacer.moved()?;
-        let ready = self.ready.take();
-        match self.step(moved)?.or(ready) {
+        let (moved, posture_moved) = self.pacer.moved()?;
+        let found = match std::mem::take(&mut self.fresh) || posture_moved {
+            true => self.now()?,
+            false => self.step(moved)?,
+        };
+        match found {
             Some(page) => Ok(WatchDelivery::Changed(page)),
             None => Ok(match self.pacer.next_wake() {
                 Some(until) => WatchDelivery::Pending { until },
@@ -116,23 +122,27 @@ impl<P, Q: WorthQuery> QueryWatch<P, Q> {
     /// refuses with [`Error::WatchClosed`].
     pub fn close(&mut self) {
         self.pacer.close();
-        self.ready = None;
     }
 
-    /// Evaluates the first page, whatever the policy holds back.
-    fn open(&mut self) -> Result<(), Error> {
-        self.ready = self.step(false)?;
-        if self.ready.is_none() {
-            let (core, branch, principal) = self.pacer.audience();
-            let (params, delivered) = (&self.params, &mut self.delivered);
-            let mut page = None;
-            self.pacer.counted(&mut || {
-                page = evaluate::<P, Q>(&core, (branch, principal), params, delivered)?;
-                Ok(())
-            })?;
-            self.ready = page;
+    /// Evaluates now, whatever the policy holds back, after bringing the
+    /// pacing's clock to now; the page, when it differs from the one last
+    /// delivered. A change the policy still holds evaluates again when it
+    /// is let through, and is delivered only if it differs then.
+    fn now(&mut self) -> Result<Option<QueryPage<Q::From>>, Error> {
+        let before = self.pacer.evaluations();
+        let mut page = self.step(false)?;
+        if self.pacer.evaluations() > before {
+            return Ok(page);
         }
-        Ok(())
+        let (core, branch, principal) = self.pacer.audience();
+        let (params, delivered) = (&self.params, &mut self.delivered);
+        self.pacer.counted(&mut || {
+            if let Some(found) = evaluate::<P, Q>(&core, (branch, principal), params, delivered)? {
+                page = Some(found);
+            }
+            Ok(())
+        })?;
+        Ok(page)
     }
 
     /// Paces one step; the page an evaluation it let through found, when

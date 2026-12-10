@@ -74,18 +74,22 @@ impl Pacer {
         (self.core.clone(), self.branch, self.principal)
     }
 
-    /// Whether what the principal observes changed since the last call:
-    /// a commit it may see, a lag, or its authority moving.
-    pub(super) fn moved(&mut self) -> Result<bool, Error> {
+    /// Whether what the principal observes changed since the last call (a
+    /// commit it may see, a lag, or its authority moving), and whether its
+    /// authority moved.
+    pub(super) fn moved(&mut self) -> Result<(bool, bool), Error> {
         let Some(subscription) = &self.subscription else {
             return Err(Error::WatchClosed);
         };
         self.core.admit(FrontDoorOp::WatchQuery)?;
         let (commits, lagged) = subscription.poll()?;
         let posture = self.core.posture(self.principal, self.branch)?;
-        let moved = !commits.is_empty() || lagged > 0 || posture != self.posture;
+        let posture_moved = posture != self.posture;
         self.posture = posture;
-        Ok(moved)
+        Ok((
+            !commits.is_empty() || lagged > 0 || posture_moved,
+            posture_moved,
+        ))
     }
 
     /// Commits the clock (and a change, when `moved`) to the graph, then

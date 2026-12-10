@@ -295,3 +295,40 @@ fn a_firing_its_definer_may_no_longer_write_is_refused_terminally() {
         "only the first ticket exists"
     );
 }
+
+#[test]
+fn the_commit_log_pages_past_a_run_of_unjournaled_firings() {
+    let clock = clock();
+    let (home, session, _) = ops(&clock);
+    let id = ticket(&session);
+    let interval = Temporal::Interval {
+        period: TickSpan::new(1_000).unwrap(),
+        missed: MissedTicks::CatchUpAll,
+    };
+    (session
+        .batch()
+        .unwrap()
+        .action::<File>(id.id(), None)
+        .unwrap())
+    .run(|w| w.schedule::<File>(b"filing", interval))
+    .unwrap();
+    home.tick_schedules(MAIN).unwrap();
+    clock.advance(Duration::from_millis(300)).unwrap();
+    assert_eq!(home.tick_schedules(MAIN).unwrap().len(), 300);
+    // 300 firings outrun one page's walk past unjournaled commits: the
+    // first page finds no record, yet still moves the cursor on.
+    let first = session.commit_log(None, 10).unwrap();
+    assert!(first.records().is_empty());
+    let mut cursor = first.next();
+    assert!(cursor.is_some(), "an empty page is not the end of the log");
+    let mut records = 0;
+    while let Some(after) = cursor {
+        let page = session.commit_log(Some(after), 10).unwrap();
+        records += page.records().len();
+        cursor = page.next();
+    }
+    assert!(
+        records >= 2,
+        "the ticket and the schedule's batch are reached"
+    );
+}

@@ -1,15 +1,15 @@
 //! The home-wide governance plane. Principals, group memberships, grants
 //! (time-bounded, attenuating, delegable) and branch protection are home
 //! rows keyed by principal or branch: an undo, a checkout or a fork never
-//! rewinds or resurrects them. Each change advances the home's authority
-//! epoch in its own transaction, so every disclosure posture moves with it.
+//! rewinds or resurrects them. Each change advances, in its own
+//! transaction, the authority lanes of exactly what it names, so the
+//! disclosure postures it reaches move with it and no others do.
 
 use worth_authz::{BranchProtection, Grant, GrantTarget};
 use worth_id::{BranchId, Domain, EntityId, TableId};
 use worth_relational::{Sharing, Tx};
-use worth_value::Timestamp;
 
-use super::Core;
+use super::{AuthorityChange, Core};
 use crate::lifecycle::FrontDoorOp;
 use crate::schema::name_id;
 use crate::Error;
@@ -27,22 +27,15 @@ impl<'h> Governance<'h> {
         Self { core }
     }
 
-    /// One home-row change, published without moving any branch, with
-    /// the window `boundaries` of any grant it installs.
-    fn change_within(
-        &self,
-        boundaries: &[Timestamp],
-        change: impl FnOnce(&mut Tx) -> Result<(), worth_relational::Error>,
-    ) -> Result<(), Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
-        self.core.posture.change(self.core, boundaries, change)
-    }
-
+    /// One home-row change, published without moving any branch, moving
+    /// the postures of exactly the principals `change` reaches.
     fn change(
         &self,
-        change: impl FnOnce(&mut Tx) -> Result<(), worth_relational::Error>,
+        change: &AuthorityChange<'_>,
+        write: impl FnOnce(&mut Tx) -> Result<(), worth_relational::Error>,
     ) -> Result<(), Error> {
-        self.change_within(&[], change)
+        self.core.admit(FrontDoorOp::Governance)?;
+        self.core.posture.change(self.core, change, write)
     }
 
     /// The principal named `key` (a login, a service account), registered
@@ -54,7 +47,8 @@ impl<'h> Governance<'h> {
             slot,
             0,
         );
-        self.change(|tx| tx.set_principal(principal, true))?;
+        let change = AuthorityChange::Principal(principal);
+        self.change(&change, |tx| tx.set_principal(principal, true))?;
         Ok(principal)
     }
 
@@ -68,38 +62,49 @@ impl<'h> Governance<'h> {
     /// Deactivates `principal`: from the next decision on it holds no
     /// right, whatever its grants say.
     pub fn deactivate_principal(&self, principal: PrincipalId) -> Result<(), Error> {
-        self.change(|tx| tx.set_principal(principal, false))
+        let change = AuthorityChange::Principal(principal);
+        self.change(&change, |tx| tx.set_principal(principal, false))
     }
 
     pub fn add_member(&self, member: PrincipalId, group: PrincipalId) -> Result<(), Error> {
-        self.change(|tx| tx.add_member(member, group))
+        let joined = true;
+        let change = AuthorityChange::Membership {
+            member,
+            group,
+            joined,
+        };
+        self.change(&change, |tx| tx.add_member(member, group))
     }
 
     pub fn remove_member(&self, member: PrincipalId, group: PrincipalId) -> Result<(), Error> {
-        self.change(|tx| tx.remove_member(member, group))
+        let joined = false;
+        let change = AuthorityChange::Membership {
+            member,
+            group,
+            joined,
+        };
+        self.change(&change, |tx| tx.remove_member(member, group))
     }
 
     /// Installs `grant`; its validity window, parent grant and delegability
     /// are decided against the home clock at every read and write.
     pub fn grant(&self, grant: &Grant) -> Result<(), Error> {
-        let window: Vec<Timestamp> = [grant.valid_from(), grant.expires_at()]
-            .into_iter()
-            .flatten()
-            .collect();
-        self.change_within(&window, |tx| tx.grant(grant))
+        self.change(&AuthorityChange::Grant(grant), |tx| tx.grant(grant))
     }
 
     /// Revokes grant `grant` on `target`; reads after it no longer see what
     /// it disclosed, including the next page of an open cursor.
     pub fn revoke(&self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
-        self.change(|tx| tx.revoke(target, grant))
+        let change = AuthorityChange::Revoke(target, grant);
+        self.change(&change, |tx| tx.revoke(target, grant))
     }
 
     /// Shares `branch` under `protection` (direct-write, merge, delete and
     /// branching isolation flags).
     pub fn protect(&self, branch: BranchId, protection: BranchProtection) -> Result<(), Error> {
         self.core.admit(FrontDoorOp::Governance)?;
-        self.core.posture.around(self.core, || {
+        let change = AuthorityChange::Protection(branch);
+        self.core.posture.around(self.core, &change, || {
             let shared = Sharing::Shared(protection);
             Ok(self.core.rel.set_sharing(branch, shared).map(|_| ())?)
         })

@@ -4,7 +4,9 @@
 //! producer's refusal refuses the whole commit; coupled producers settle
 //! in the same commit, over the same rows, or not at all. The program
 //! declares them; the home is given their implementations, and refuses to
-//! open while one the program requires has none.
+//! open while one the program requires has none. A producer reads only
+//! its subject row, so its output, disclosed with that row, never carries
+//! what another row's scope withholds.
 
 mod reads;
 
@@ -113,7 +115,7 @@ impl ProducerRegistry {
         let aspect = aspect_id(name, "produced", 0);
         let (read, run) = (Arc::new(read), run.clone());
         let derived = DerivedDecl::tracked(aspect, move |reads, entity| {
-            let mut reads = ProducerReads::new(reads, &read, name);
+            let mut reads = ProducerReads::new(reads, &read, (name, entity));
             Ok(DerivedOutput::Inline(vec![run(&mut reads, entity)?]))
         });
         Ok(ProducedOutput {
@@ -125,7 +127,8 @@ impl ProducerRegistry {
     }
 
     /// Refuses a registration the commit cannot settle: a producer that is
-    /// not required, not fresh, or coupled to one over other rows.
+    /// not required, not fresh, reads another entity, or is coupled to one
+    /// over other rows.
     fn admit(&self, decl: &ProducerDecl, subject: (&'static str, TableId)) -> Result<(), Error> {
         let name = decl.name();
         if !decl.is_required() {
@@ -138,6 +141,12 @@ impl ProducerRegistry {
             return Err(Error::unsupported(
                 name,
                 "a required producer settles over the rows of an entity it reads",
+            ));
+        }
+        if decl.read_set().iter().any(|read| *read != subject.0) {
+            return Err(Error::unsupported(
+                name,
+                "a required producer's output is disclosed with its subject row, so it reads only that row's entity",
             ));
         }
         for partner in decl.coupled_with() {

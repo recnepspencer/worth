@@ -35,6 +35,7 @@ mod suite {
     mod lowering_refusals;
     mod merge_preview_and_log;
     mod pinned_revocation;
+    mod posture_isolation;
     mod principal_bound_replays;
     mod query_pages;
     mod records_and_home_rows;
@@ -43,6 +44,7 @@ mod suite {
     mod tier_one_producers;
     mod typed_batches;
     mod undeclared_rows;
+    mod watch_revocation;
     mod watches_and_aggregates;
     mod write_preconditions;
 }

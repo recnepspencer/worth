@@ -49,6 +49,29 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
+/// A rate card, which may sit in a scope a panel's viewer cannot read.
+#[derive(WorthSchema)]
+#[worth(entity = "sheet.rate_card")]
+pub struct RateCard {
+    pub rate: i64,
+}
+
+/// A panel's price from a rate card: it reads another entity's rows, whose
+/// scope its output, disclosed with the panel, would not carry.
+#[derive(WorthProducer)]
+#[worth(producer = "sheet.list_price", evaluation = fresh, output = i64,
+        reads(Panel, RateCard), required)]
+pub struct ListPrice;
+
+worth_program! {
+    pub struct Priced;
+    name: "sheet.priced",
+    version: 1,
+    entities: [Panel, RateCard],
+    producers: [ListPrice],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
 fn panel(reads: &mut ProducerReads<'_, '_, '_>, id: EntityRef<Panel>) -> Result<Panel, Unproduced> {
     reads
         .get(id)?
@@ -250,5 +273,52 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
     assert_eq!(
         (hidden.spec(), hidden.to_string().len()),
         (missing.spec(), missing.to_string().len())
+    );
+}
+
+#[test]
+fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
+    // Reading another entity is refused when the home opens: its output
+    // would be disclosed with the panel, under the panel's scope alone.
+    let media = RamMedia::new(&RamDisk::new());
+    let refused = (Home::<Priced>::builder(media, config()))
+        .produce::<ListPrice, Panel>(|reads, id| Ok(panel(reads, id)?.width))
+        .open()
+        .err()
+        .unwrap();
+    assert!(
+        matches!(
+            &refused,
+            Error::Unsupported {
+                item: "sheet.list_price",
+                ..
+            }
+        ),
+        "{refused}"
+    );
+    // Reading another row of its own entity, which may live in another
+    // scope, refuses the commit that would settle it.
+    let neighbour = builder().produce::<UnitPrice, Panel>(|reads, id| {
+        let subject = id.id();
+        let other = EntityId::new(subject.table(), subject.slot() ^ 1, 0);
+        let other =
+            EntityRef::<Panel>::new(other).map_err(|e| Unproduced::refused(e.to_string()))?;
+        Ok(reads.get(other)?.map_or(0, |panel| panel.cost))
+    });
+    let (home, _) = neighbour.open().unwrap();
+    let editor = principal(&home, "editor", EDITOR);
+    let refused = (editor.batch().unwrap())
+        .run(|w| {
+            w.insert(Panel {
+                width: 1,
+                height: 1,
+                cost: 1,
+            })
+        })
+        .err()
+        .unwrap();
+    assert!(
+        matches!(&refused, Error::ProducerRefused { reason } if reason.contains("other than its subject")),
+        "{refused}"
     );
 }

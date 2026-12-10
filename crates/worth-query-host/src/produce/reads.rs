@@ -1,12 +1,14 @@
-//! What a tier-one producer reads through: typed rows of the entities its
-//! declaration reads, each read tracked by the spine as the exact
-//! dependency it creates, so a commit re-evaluates only the outputs whose
-//! reads it touched. A read of an entity the producer does not declare
-//! refuses its commit.
+//! What a tier-one producer reads through: its subject row, typed, each
+//! read tracked by the spine as the exact dependency it creates, so a
+//! commit re-evaluates only the outputs whose reads it touched. The output
+//! is an aspect of that row and is disclosed with it, so it may derive
+//! from nothing a viewer of the row might not see: a read of any other
+//! row, which may live in a scope the viewer cannot read, refuses the
+//! commit.
 
 use std::collections::BTreeMap;
 
-use worth_id::{SchemaAspectId, TableId};
+use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{EntityRef, WorthEntity};
 use worth_relational::{DerivedReads, Unproduced};
 use worth_value::Value;
@@ -18,23 +20,32 @@ pub struct ProducerReads<'p, 'r, 'g> {
     reads: &'p mut DerivedReads<'r, 'g>,
     layouts: &'p BTreeMap<TableId, EntityLayout>,
     producer: &'static str,
+    subject: EntityId,
 }
 
 impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     pub(super) fn new(
         reads: &'p mut DerivedReads<'r, 'g>,
         layouts: &'p BTreeMap<TableId, EntityLayout>,
-        producer: &'static str,
+        (producer, subject): (&'static str, EntityId),
     ) -> Self {
         Self {
             reads,
             layouts,
             producer,
+            subject,
         }
     }
 
-    /// The layout of `E`, refused when the producer does not declare it.
-    fn layout<E: WorthEntity>(&self) -> Result<&'p EntityLayout, Unproduced> {
+    /// The layout of `id`'s entity, refused unless `id` is the subject row.
+    fn layout<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<&'p EntityLayout, Unproduced> {
+        if id.id() != self.subject {
+            return Err(Unproduced::refused(format!(
+                "producer `{}` read a `{}` row other than its subject; its output is disclosed with the subject row, so it reads that row alone",
+                self.producer,
+                E::NAME
+            )));
+        }
         self.layouts.get(&E::ENTITY.table()).ok_or_else(|| {
             Unproduced::refused(format!(
                 "producer `{}` read `{}`, which its `reads` does not declare",
@@ -44,16 +55,16 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         })
     }
 
-    /// Whether row `id` exists on the branch.
+    /// Whether the subject row `id` exists on the branch.
     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, Unproduced> {
-        self.layout::<E>()?;
+        self.layout(id)?;
         self.reads.exists(id.id())
     }
 
-    /// Row `id`, or `None` when it does not exist. Its row aspect and every
-    /// counter and secret aspect are tracked reads.
+    /// The subject row `id`, or `None` when it does not exist. Its row
+    /// aspect and every counter and secret aspect are tracked reads.
     pub fn get<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Unproduced> {
-        let layout = self.layout::<E>()?;
+        let layout = self.layout(id)?;
         let Some(row) = self.reads.get(id.id(), layout.row)? else {
             return Ok(None);
         };
