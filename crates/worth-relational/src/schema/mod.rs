@@ -25,7 +25,7 @@ pub use index::{ExtractInput, Extractor, IndexDecl};
 pub use invariant::{
     ChangedRow, InvariantDecl, InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow,
 };
-pub use manual::{ManualField, ManualSides, ManualWhen};
+pub use manual::{ManualField, ManualSides};
 pub use naming::NamingScheme;
 pub use policy::{ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, RefMove};
 pub use producer_reads::{DerivedReads, Unproduced};

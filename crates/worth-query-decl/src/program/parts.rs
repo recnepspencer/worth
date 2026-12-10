@@ -1,8 +1,8 @@
 //! The static declarations a program lists.
 
 use crate::{
-    AbilitySetDecl, ActionDecl, BranchRuleDecl, EntityDecl, IndexDecl, NamingSchemeDecl,
-    ProducerDecl, QueryDecl, RecordDecl, RelationDecl, RuleDecl,
+    AbilitySetDecl, ActionDecl, BranchPolicyDecl, BranchRuleDecl, EntityDecl, IndexDecl,
+    NamingSchemeDecl, ProducerDecl, QueryDecl, RecordDecl, RelationDecl, RuleDecl,
 };
 
 /// Everything a program declares, as `worth_program!` lists it. A consumer
@@ -21,6 +21,7 @@ pub struct ProgramParts {
     pub rules: &'static [RuleDecl],
     pub abilities: &'static [AbilitySetDecl],
     pub branches: &'static [BranchRuleDecl],
+    pub policies: &'static [BranchPolicyDecl],
     pub naming: &'static [NamingSchemeDecl],
 }
 
@@ -43,6 +44,7 @@ impl ProgramParts {
             rules: &[],
             abilities: &[],
             branches: &[],
+            policies: &[],
             naming: &[],
         }
     }
@@ -87,6 +89,11 @@ impl ProgramParts {
     /// The protection branches are created with, by name or prefix.
     pub const fn branches(self, branches: &'static [BranchRuleDecl]) -> Self {
         Self { branches, ..self }
+    }
+
+    /// The policies branch rules govern their branches by.
+    pub const fn policies(self, policies: &'static [BranchPolicyDecl]) -> Self {
+        Self { policies, ..self }
     }
 
     pub const fn naming(self, naming: &'static [NamingSchemeDecl]) -> Self {

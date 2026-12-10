@@ -135,6 +135,7 @@ fn standing_approval_lands(proposal: &Proposal, merger: &Session<Gov>, digest: M
     let backup = governed_home::register(proposal.home(), "backup");
     enter(proposal.home(), backup, MAIN);
     enter(proposal.home(), backup, proposal.feature);
+    reads_the_feature(proposal.home(), backup, "backup reads");
     allow(
         proposal.home(),
         "backup approves",
@@ -153,6 +154,13 @@ fn standing_approval_lands(proposal: &Proposal, merger: &Session<Gov>, digest: M
             Some(&approval),
         )
         .expect("the same plan lands under a standing approval");
+}
+
+/// An approval stands only behind a change its approver reads: `who`
+/// reads the open rows the feature lands, by a grant of its own outside
+/// the delegation chain.
+fn reads_the_feature(home: &Home<Gov>, who: EntityId, label: &str) {
+    allow(home, label, who, &[Ability::Read], GrantTarget::Scope(OPEN));
 }
 
 impl Proposal {
@@ -212,6 +220,7 @@ impl Proposal {
             let who = governed_home::register(self.home(), &format!("delegate {level}"));
             enter(self.home(), who, MAIN);
             enter(self.home(), who, self.feature);
+            reads_the_feature(self.home(), who, &format!("delegate {level} reads"));
             let id = governance.grant_id(format!("approve {level}").as_bytes());
             let mut grant =
                 Grant::allow(id, who, approve, GrantTarget::Branch(MAIN)).expiring_at(lapses);

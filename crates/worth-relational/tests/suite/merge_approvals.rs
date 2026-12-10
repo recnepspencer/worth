@@ -1,0 +1,223 @@
+//! An approval rule of a branch policy admits a merge only once enough
+//! principals recorded an approval of exactly the plan it lands: each
+//! counted approver holds approve on the target and reads what the merge
+//! carries, none of them an author of it — authorship followed through
+//! every replay, so a cherry-pick never launders an author into an
+//! approver. Approvals are home rows: they survive a reopen, count for
+//! nothing once the plan moves, and stop counting once revoked.
+
+use worth_authz::{Ability, GrantTarget};
+use worth_authz::{DisclosedField, Error as AuthzError};
+use worth_id::BranchId;
+use worth_relational::{
+    ApprovalProgress, BranchPolicyDecl, Error, Home, ReplayAs, Resolutions, MAIN,
+};
+use worth_store::RamDisk;
+use worth_value::Value;
+
+use super::fixture::{clock, open, principal, SCOPE};
+use super::governed::{
+    act_as, as_principal, distinct, fork, govern, grant, item, newest, plan, review, schema, ALICE,
+    BOB, CAROL, DAVE, POLICY, REVIEW,
+};
+
+const FEATURE: BranchId = BranchId::new(1);
+
+/// Alice writes `FEATURE`; Bob, Carol and Dave may approve merges into
+/// `MAIN`, which needs two approvers who did not author the merge.
+fn world(home: &Home) {
+    let main = [
+        Ability::Enter,
+        Ability::Commit,
+        Ability::Merge,
+        Ability::Approve,
+    ];
+    grant(home, ALICE, &main, GrantTarget::Branch(MAIN));
+    grant(
+        home,
+        ALICE,
+        &[Ability::Read, Ability::Write],
+        GrantTarget::Scope(SCOPE),
+    );
+    grant(
+        home,
+        ALICE,
+        &[Ability::Enter, Ability::Commit],
+        GrantTarget::Branch(FEATURE),
+    );
+    for approver in [BOB, CAROL, DAVE] {
+        grant(
+            home,
+            approver,
+            &[Ability::Approve],
+            GrantTarget::Branch(MAIN),
+        );
+        grant(home, approver, &[Ability::Read], GrantTarget::Scope(SCOPE));
+    }
+    assert_eq!(fork(home), FEATURE);
+    act_as(home, (FEATURE, ALICE), |tx| item(tx, "good", 1).map(drop)).unwrap();
+    govern(home, MAIN);
+}
+
+fn reviewed() -> worth_relational::Schema {
+    schema(
+        BranchPolicyDecl::new(POLICY).approval(review(distinct(2))),
+        None,
+    )
+}
+
+fn governed() -> Home {
+    let home = super::governed::home(reviewed());
+    world(&home);
+    home
+}
+
+fn approve(home: &Home, source: BranchId, who: u64) -> Result<(), Error> {
+    let digest = plan(home, MAIN, source);
+    let approval = (&Resolutions::new(), digest);
+    home.record_approval((MAIN, source), principal(who), approval)
+        .map(drop)
+}
+
+fn merge(home: &Home, source: BranchId) -> Result<(), Error> {
+    home.merge_branch(MAIN, source, &as_principal(ALICE), None)
+        .map(drop)
+}
+
+fn quorum_unmet(result: Result<(), Error>) {
+    assert!(
+        matches!(&result, Err(Error::Authz(AuthzError::QuorumUnmet { rule, .. })) if *rule == REVIEW),
+        "{result:?}"
+    );
+}
+
+fn approvers(home: &Home) -> Vec<DisclosedField> {
+    newest(home, MAIN).approvers
+}
+
+fn shown(slots: &[u64]) -> Vec<DisclosedField> {
+    let shown = |slot: &u64| DisclosedField::Value(Value::Entity(principal(*slot)));
+    slots.iter().map(shown).collect()
+}
+
+#[test]
+fn a_merge_needs_two_approvals_from_principals_who_did_not_author_it() {
+    let home = governed();
+    quorum_unmet(merge(&home, FEATURE));
+    approve(&home, FEATURE, BOB).unwrap();
+    quorum_unmet(merge(&home, FEATURE));
+    // Alice authored the merge: her approval is recorded but not counted.
+    approve(&home, FEATURE, ALICE).unwrap();
+    quorum_unmet(merge(&home, FEATURE));
+    approve(&home, FEATURE, CAROL).unwrap();
+    merge(&home, FEATURE).unwrap();
+    assert_eq!(approvers(&home), shown(&[BOB, CAROL]));
+}
+
+#[test]
+fn readiness_reports_each_rules_progress_toward_its_quorum() {
+    let home = governed();
+    let ready = |home: &Home| {
+        let readiness = home.merge_readiness(MAIN, FEATURE, &Resolutions::new(), principal(ALICE));
+        readiness.unwrap().approvals
+    };
+    let progress = |met, approvers: &[u64]| ApprovalProgress {
+        met,
+        approvers: approvers.iter().map(|slot| principal(*slot)).collect(),
+    };
+    assert_eq!(ready(&home), vec![(REVIEW, progress(false, &[]))]);
+    approve(&home, FEATURE, BOB).unwrap();
+    assert_eq!(ready(&home), vec![(REVIEW, progress(false, &[BOB]))]);
+    approve(&home, FEATURE, CAROL).unwrap();
+    assert_eq!(ready(&home), vec![(REVIEW, progress(true, &[BOB, CAROL]))]);
+}
+
+#[test]
+fn recorded_approvals_survive_a_reopen() {
+    let (disk, clock) = (RamDisk::new(), clock());
+    let home = open(&disk, reviewed(), &clock);
+    world(&home);
+    approve(&home, FEATURE, BOB).unwrap();
+    approve(&home, FEATURE, CAROL).unwrap();
+    drop(home);
+    let reopened = open(&disk, reviewed(), &clock);
+    merge(&reopened, FEATURE).unwrap();
+    assert_eq!(approvers(&reopened), shown(&[BOB, CAROL]));
+}
+
+#[test]
+fn an_approval_of_a_plan_the_source_has_since_moved_past_counts_for_nothing() {
+    let home = governed();
+    let stale = plan(&home, MAIN, FEATURE);
+    approve(&home, FEATURE, BOB).unwrap();
+    approve(&home, FEATURE, CAROL).unwrap();
+    act_as(&home, (FEATURE, ALICE), |tx| item(tx, "later", 2).map(drop)).unwrap();
+    quorum_unmet(merge(&home, FEATURE));
+    let approval = (&Resolutions::new(), stale);
+    let refused = home.record_approval((MAIN, FEATURE), principal(DAVE), approval);
+    assert!(
+        matches!(refused, Err(Error::MergePlanChanged)),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn an_approver_who_cannot_read_what_the_merge_carries_cannot_approve() {
+    let home = governed();
+    let blind = 5;
+    grant(&home, blind, &[Ability::Approve], GrantTarget::Branch(MAIN));
+    let refused = approve(&home, FEATURE, blind);
+    assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+    // Nor can one who reads but holds no approve.
+    grant(&home, blind, &[Ability::Read], GrantTarget::Scope(SCOPE));
+    grant(&home, blind, &[Ability::Enter], GrantTarget::Branch(MAIN));
+    let refused = approve(&home, FEATURE, blind);
+    assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+}
+
+#[test]
+fn a_revoked_approver_no_longer_counts() {
+    let home = governed();
+    approve(&home, FEATURE, BOB).unwrap();
+    approve(&home, FEATURE, CAROL).unwrap();
+    let before = plan(&home, MAIN, FEATURE);
+    grant(&home, CAROL, &[Ability::Enter], GrantTarget::Branch(MAIN));
+    assert_eq!(plan(&home, MAIN, FEATURE), before, "the plan did not move");
+    quorum_unmet(merge(&home, FEATURE));
+    approve(&home, FEATURE, DAVE).unwrap();
+    merge(&home, FEATURE).unwrap();
+    assert_eq!(approvers(&home), shown(&[BOB, DAVE]));
+}
+
+#[test]
+fn a_cherry_pick_never_launders_its_original_author_into_an_approver() {
+    let home = governed();
+    let replay = BranchId::new(2);
+    grant(
+        &home,
+        BOB,
+        &[Ability::Enter, Ability::Commit],
+        GrantTarget::Branch(replay),
+    );
+    grant(
+        &home,
+        BOB,
+        &[Ability::Read, Ability::Write],
+        GrantTarget::Scope(SCOPE),
+    );
+    grant(&home, BOB, &[Ability::Enter], GrantTarget::Branch(FEATURE));
+    assert_eq!(fork(&home), replay);
+    let written = home.branch(FEATURE).unwrap().head();
+    let by = ReplayAs {
+        actor: principal(BOB),
+        source: FEATURE,
+    };
+    home.cherry_pick(replay, written, Some(by), None).unwrap();
+    // Bob replayed Alice's commit: both are its authors.
+    approve(&home, replay, ALICE).unwrap();
+    approve(&home, replay, CAROL).unwrap();
+    quorum_unmet(merge(&home, replay));
+    approve(&home, replay, DAVE).unwrap();
+    merge(&home, replay).unwrap();
+    assert_eq!(approvers(&home), shown(&[CAROL, DAVE]));
+}

@@ -68,6 +68,15 @@ impl Home {
         resolutions: &Resolutions,
         requester: impl Into<Reader>,
     ) -> Result<MergeReadiness, Error> {
+        self.readiness_of((target, source), resolutions, requester.into())
+    }
+
+    fn readiness_of(
+        &self,
+        (target, source): (BranchId, BranchId),
+        resolutions: &Resolutions,
+        reader: Reader,
+    ) -> Result<MergeReadiness, Error> {
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
         let (into, from, bases, digest) = self.plan(&root, target, source, resolutions)?;
@@ -81,7 +90,6 @@ impl Home {
             return Ok(MergeReadiness::default());
         };
         let now = self.now()?;
-        let reader = requester.into();
         let view = ReadView::at(schema.clone(), root.clone(), reader.on(target, now), None)?;
         let (movement, mut landed) = if bases.contains(&from) {
             (RefMove::Merge, Some(Draft::new(head.clone())))

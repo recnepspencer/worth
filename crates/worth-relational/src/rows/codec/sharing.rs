@@ -123,7 +123,20 @@ impl BranchSharingRow {
         let policy = match policy {
             Value::Bool(false) => None,
             Value::UInt(id) => Some(u32::try_from(*id).map_err(|_| corrupt())?),
-            _ => return Err(corrupt()),
+            Value::Bool(true)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Decimal(_)
+            | Value::BigInt(_)
+            | Value::Text(_)
+            | Value::Bytes(_)
+            | Value::Date(_)
+            | Value::Timestamp(_)
+            | Value::Entity(_)
+            | Value::Name(_)
+            | Value::Blob(_)
+            | Value::Secret(_)
+            | Value::Stamp(_) => return Err(corrupt()),
         };
         Ok(Self {
             forbids_direct_writes,

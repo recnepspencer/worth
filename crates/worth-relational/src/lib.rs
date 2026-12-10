@@ -84,8 +84,8 @@ pub use schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl, ChangedRow,
     DerivedDecl, DerivedOutput, DerivedReads, ExtractInput, Extractor, GateDecl, GateLanding,
     IndexDecl, InvariantDecl, InvariantRefusal, InvariantScope, InvariantSetDigest, ManualField,
-    ManualSides, ManualWhen, NamingScheme, OwnerEdge, Producer, RefMove, RelationDecl,
-    RolloutPosture, Schema, SchemaBuilder, ScopedRow, UniqueDecl, Unproduced,
+    ManualSides, NamingScheme, OwnerEdge, Producer, RefMove, RelationDecl, RolloutPosture, Schema,
+    SchemaBuilder, ScopedRow, UniqueDecl, Unproduced,
 };
 pub use time::{tick_of, Occurrence, ScheduleSpec};
 pub use view::{

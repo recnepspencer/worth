@@ -22,7 +22,7 @@ pub struct ManualSides<'a> {
 }
 
 /// Whether a source change of a manual field escalates.
-pub type ManualWhen = Arc<dyn Fn(ManualSides<'_>) -> bool + Send + Sync>;
+pub(crate) type ManualWhen = Arc<dyn Fn(ManualSides<'_>) -> bool + Send + Sync>;
 
 /// A field of a fields aspect merged only by explicit resolution.
 #[derive(Clone)]
@@ -54,8 +54,8 @@ impl ManualField {
 
     /// Escalates only when `when` holds over the field's three values.
     #[must_use]
-    pub fn when(mut self, when: ManualWhen) -> Self {
-        self.when = Some(when);
+    pub fn when(mut self, when: impl Fn(ManualSides<'_>) -> bool + Send + Sync + 'static) -> Self {
+        self.when = Some(Arc::new(when));
         self
     }
 

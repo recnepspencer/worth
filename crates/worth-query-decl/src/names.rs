@@ -35,3 +35,16 @@ pub(crate) fn check_name(name: &str) -> Result<(), Error> {
         })
     }
 }
+
+/// The persisted 32-bit digest of a declared name (FNV-1a), the identity a
+/// branch's protection, a commit's bypass record and an approval carry.
+pub const fn name_digest(name: &str) -> u32 {
+    let mut bytes = name.as_bytes();
+    let mut hash = 0x811c_9dc5_u32;
+    while let [byte, rest @ ..] = bytes {
+        hash ^= u32::from_le_bytes([*byte, 0, 0, 0]);
+        hash = hash.wrapping_mul(0x0100_0193);
+        bytes = rest;
+    }
+    hash
+}

@@ -41,9 +41,10 @@ impl<'a> Catalog<'a> {
             indexes,
             rules,
             naming,
-            // Named in governance; neither is a row or an operation.
+            // Named in governance; none is a row or an operation.
             abilities: _,
             branches: _,
+            policies: _,
         } = *parts;
         let rows: Vec<&'static str> = (entities.iter().map(EntityDecl::name))
             .chain(records.iter().map(RecordDecl::name))

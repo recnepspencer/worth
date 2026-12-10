@@ -87,7 +87,26 @@ pub(super) fn require_quorum(
             });
         }
     }
-    Ok(counted.into_iter().map(|(approver, _)| approver).collect())
+    // Under a triggered rule only an approver one of its clauses counts
+    // is answered: one revoked since, or an author, is recorded nowhere.
+    let mut answered = Vec::with_capacity(counted.len());
+    for (approver, access) in &counted {
+        let mut holds_any = request.quorum.is_empty();
+        for &(_, quorum) in request.quorum {
+            // Every quorum is met: authors unknown to a clause no rule
+            // needed only leave the approver out of it.
+            holds_any = holds_any
+                || match holds(quorum, (*approver, access), request) {
+                    Ok(holds) => holds,
+                    Err(Error::AuthorsUnknown { .. }) => false,
+                    Err(other) => return Err(other),
+                };
+        }
+        if holds_any {
+            answered.push(*approver);
+        }
+    }
+    Ok(answered)
 }
 
 /// `approver`'s access on the target, when its approval counts at all: a
@@ -135,29 +154,52 @@ fn satisfied(
             }
             Ok(false)
         }
-        QuorumExpr::AtLeast {
-            count,
-            ability,
-            distinct_from_authors,
-        } => {
-            let target = request.actor.branch();
+        QuorumExpr::AtLeast { count, .. } => {
             let mut holding = 0usize;
             for (approver, access) in counted {
-                if distinct_from_authors {
-                    match request
-                        .authors
-                        .and_then(|authors| authors.excludes(*approver))
-                    {
-                        Some(true) => {}
-                        Some(false) => continue,
-                        None => return Err(Error::AuthorsUnknown { branch: target }),
-                    }
-                }
-                if access.check_branch(ability, target).is_allowed() {
+                if holds(quorum, (*approver, access), request)? {
                     holding += 1;
                 }
             }
             Ok(holding >= usize::from(count.get()))
+        }
+    }
+}
+
+/// Whether one counted approver satisfies some `AtLeast` clause of
+/// `quorum`: holding its ability on the target and, when it separates
+/// approvers from authors, known not to be one.
+fn holds(
+    quorum: QuorumExpr,
+    (approver, access): (EntityId, &Access<'_>),
+    request: &MergeRequest<'_>,
+) -> Result<bool, Error> {
+    match quorum {
+        QuorumExpr::All(clauses) | QuorumExpr::Any(clauses) => {
+            for clause in clauses {
+                if holds(*clause, (approver, access), request)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        QuorumExpr::AtLeast {
+            ability,
+            distinct_from_authors,
+            ..
+        } => {
+            let target = request.actor.branch();
+            if distinct_from_authors {
+                match request
+                    .authors
+                    .and_then(|authors| authors.excludes(approver))
+                {
+                    Some(true) => {}
+                    Some(false) => return Ok(false),
+                    None => return Err(Error::AuthorsUnknown { branch: target }),
+                }
+            }
+            Ok(access.check_branch(ability, target).is_allowed())
         }
     }
 }

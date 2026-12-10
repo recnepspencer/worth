@@ -13,9 +13,11 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::MergePlanDigest;
 use worth_query_decl::WorthEntity;
 use worth_relational::{
-    LandedEdge, LandedRow, MergeConflict, MergeOptions, Reader, Receipt, ReplayAs, Resolutions,
+    LandedEdge, LandedRow, MergeConflict, MergeOptions, MergeReadiness, Reader, Receipt, ReplayAs,
+    Resolutions,
 };
 
+use super::approval::MergeApproval;
 use super::branches::SessionBranches;
 use super::changes::{RowChange, RowChanges};
 use crate::diagnostics::TransactionKind;
@@ -32,6 +34,7 @@ pub struct MergeReview {
     fast_forward: bool,
     up_to_date: bool,
     landed: Option<Landed>,
+    readiness: MergeReadiness,
 }
 
 /// What a merge would land, as the principal may observe it.
@@ -60,6 +63,13 @@ impl MergeReview {
 
     pub fn up_to_date(&self) -> bool {
         self.up_to_date
+    }
+
+    /// How ready the merge is under the target's policy, as the principal
+    /// may know it: a gate passes or fails only when it reads all the
+    /// gate decides, and is unknown otherwise.
+    pub fn readiness(&self) -> &MergeReadiness {
+        &self.readiness
     }
 
     /// Every row the merge would insert, update or remove on the target,
@@ -97,26 +107,6 @@ impl MergeReview {
     }
 }
 
-/// One principal's approval of one merge plan, minted by its own session:
-/// a merge presents it, and cannot claim an approver otherwise.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MergeApproval {
-    target: BranchId,
-    source: BranchId,
-    digest: MergePlanDigest,
-    approver: EntityId,
-}
-
-impl MergeApproval {
-    pub fn approver(&self) -> EntityId {
-        self.approver
-    }
-
-    pub fn digest(&self) -> MergePlanDigest {
-        self.digest
-    }
-}
-
 impl<P> SessionBranches<'_, P> {
     /// What merging `source` into the session's branch would do under
     /// `resolutions`.
@@ -136,24 +126,6 @@ impl<P> SessionBranches<'_, P> {
             (target, source),
             resolutions,
         )
-    }
-
-    /// Approves merging `source` into `target` under the plan `digest`,
-    /// as the session's principal.
-    pub fn approve(
-        &self,
-        target: BranchId,
-        source: BranchId,
-        digest: MergePlanDigest,
-    ) -> Result<MergeApproval, Error> {
-        self.require(target, Ability::Approve)?;
-        self.require(source, Ability::Enter)?;
-        Ok(MergeApproval {
-            target,
-            source,
-            digest,
-            approver: self.session.principal(),
-        })
     }
 
     /// Merges `source` into the session's branch three-way, every conflict
@@ -296,6 +268,9 @@ fn review(
     let landing = core
         .rel
         .preview_landing(target, source, resolutions, reader)?;
+    let readiness = core
+        .rel
+        .merge_readiness(target, source, resolutions, reader)?;
     let preview = landing.preview;
     let landed = landing.landed.map(|landing| {
         let mut changes = RowChanges::default();
@@ -315,6 +290,7 @@ fn review(
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,
         landed,
+        readiness,
     })
 }
 

@@ -4,9 +4,11 @@
 //! changes, history and gestures through borrowed sub-handles. It never
 //! hands out the home: governance and closing stay with the home's owner.
 
+mod approval;
 mod blobs;
 mod branches;
 mod changes;
+mod landing;
 mod log;
 mod merges;
 mod records;
@@ -21,12 +23,14 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{Declares, WorthAction};
 use worth_relational::{Reader, SessionHold, MAIN};
 
+pub use approval::MergeApproval;
 pub use blobs::{BlobSlot, BlobUpload, SessionBlobs};
 pub use branches::SessionBranches;
 pub(crate) use changes::changes_between;
 pub use changes::{ChangeKind, RowChange};
+pub use landing::{LandingOutcome, LandingRequest};
 pub use log::{CommitLogPage, CommitRecord};
-pub use merges::{MergeApproval, MergeReview};
+pub use merges::MergeReview;
 pub use secrets::{reveal_intent, SessionSecrets};
 pub use undo::SessionUndo;
 

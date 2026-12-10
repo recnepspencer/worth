@@ -1,0 +1,157 @@
+//! A program declares branch policies beside its branch rules: gates whose
+//! expressions admit over an entity's fields, approval rules whose
+//! triggers read only open fields and whose abilities are declared, and
+//! manual fields whose conditions admit over their kind. Assembly refuses
+//! every policy, gate, rule and manual field that would not lower.
+
+use std::num::NonZeroU8;
+
+use worth_query_decl::{
+    worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
+    BranchGateDecl, BranchPolicyDecl, BranchProtection, FieldDecl, Landing, MergeLaw, ProgramDecl,
+    ProgramParts, QuorumExpr, RebacPolicy, ScopeSelect, WorthAbilities, WorthBranch,
+    WorthBranchPolicy, WorthEntity, WorthProgram, WorthRow, WorthSchema,
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
+#[worth(abilities = "shop.abilities")]
+#[repr(u8)]
+pub enum ShopAbility {
+    Pricing = 1,
+    Override = 2,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "shop.item")]
+pub struct Item {
+    pub name: BoundedString<64>,
+    #[worth(manual_when = "theirs < ours", resolved_by = ShopAbility::Pricing)]
+    pub price: i64,
+    #[worth(sensitive)]
+    pub cost: i64,
+}
+
+fn whole(_: &Landing) -> ScopeSelect {
+    ScopeSelect::Table
+}
+
+const TWO: QuorumExpr = QuorumExpr::AtLeast {
+    count: match NonZeroU8::new(2) {
+        Some(two) => two,
+        None => panic!("two is not zero"),
+    },
+    ability: Ability::Approve,
+    distinct_from_authors: true,
+};
+
+const PRICED: BranchGateDecl =
+    BranchGateDecl::expression::<Item>("shop.priced", whole, "price >= 0")
+        .bypassable_by(ShopAbility::Override.slot());
+const REPRICED: ApprovalRule =
+    ApprovalRule::new("shop.repriced", ApprovalTrigger::field(Item::PRICE), TWO);
+
+pub struct Release;
+
+impl WorthBranchPolicy for Release {
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("shop.release", &[PRICED], &[REPRICED]);
+}
+
+#[derive(WorthBranch)]
+#[worth(branch = "main", policy = Release)]
+pub struct Main;
+
+worth_program! {
+    pub struct Shop;
+    name: "shop", entities: [Item], abilities: [ShopAbility], branches: [Main],
+    policies: [Release],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn a_branch_rule_naming_a_policy_governs_its_branches_by_it() {
+    let program = Shop::declaration().expect("the program assembles");
+    let main = program.protection_for("main");
+    assert_eq!(main.policy(), Some(Release::POLICY.id()));
+    assert_eq!(program.protection_for("feature"), BranchProtection::open());
+    assert_ne!(PRICED.id().get(), REPRICED.id().get());
+}
+
+#[test]
+fn a_manual_field_carries_its_condition_and_resolving_ability() {
+    let price: &FieldDecl = &Item::FIELDS[1];
+    assert_eq!(price.shape().merge(), MergeLaw::Manual);
+    assert_eq!(price.shape().manual_condition(), Some("theirs < ours"));
+    assert_eq!(
+        price.shape().resolution_ability(),
+        Some(ShopAbility::Pricing.slot())
+    );
+    assert_eq!(Item::FIELDS[0].shape().merge(), MergeLaw::ThreeWay);
+}
+
+fn refusal(parts: &ProgramParts) -> String {
+    ProgramDecl::assemble("shop.refused", 1, parts)
+        .expect_err("assembly refuses")
+        .to_string()
+}
+
+const ITEMS: ProgramParts = ProgramParts::new()
+    .entities(&[Item::ENTITY])
+    .abilities(&[ShopAbility::ABILITIES]);
+
+#[test]
+fn a_branch_rule_naming_an_undeclared_policy_is_refused() {
+    let refused = refusal(&ITEMS.branches(&[Main::RULE]));
+    assert!(refused.contains("shop.release"), "{refused}");
+}
+
+#[test]
+fn a_gate_whose_expression_does_not_admit_is_refused() {
+    const BROKEN: BranchGateDecl =
+        BranchGateDecl::expression::<Item>("shop.broken", whole, "price +");
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("shop.p", &[BROKEN], &[]);
+    let refused = refusal(&ITEMS.policies(&[POLICY]));
+    assert!(refused.contains("shop.broken"), "{refused}");
+    const UNTYPED: BranchGateDecl =
+        BranchGateDecl::expression::<Item>("shop.untyped", whole, "price + 1");
+    const BOOLEAN: BranchPolicyDecl = BranchPolicyDecl::new("shop.p", &[UNTYPED], &[]);
+    let refused = refusal(&ITEMS.policies(&[BOOLEAN]));
+    assert!(refused.contains("shop.untyped"), "{refused}");
+}
+
+#[test]
+fn a_bypass_or_quorum_ability_the_program_does_not_declare_is_refused() {
+    const BARE: ProgramParts = ProgramParts::new().entities(&[Item::ENTITY]);
+    let refused = refusal(&BARE.policies(&[Release::POLICY]));
+    assert!(refused.contains("custom-"), "{refused}");
+}
+
+#[test]
+fn an_approval_trigger_on_a_withheld_field_is_refused() {
+    const COSTED: ApprovalRule =
+        ApprovalRule::new("shop.costed", ApprovalTrigger::field(Item::COST), TWO);
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("shop.p", &[], &[COSTED]);
+    let refused = refusal(&ITEMS.policies(&[POLICY]));
+    assert!(refused.contains("withheld value"), "{refused}");
+}
+
+#[test]
+fn a_gate_and_rule_sharing_a_name_and_two_same_named_policies_are_refused() {
+    const CLASH: ApprovalRule = ApprovalRule::new("shop.priced", ApprovalTrigger::Always, TWO);
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("shop.p", &[PRICED], &[CLASH]);
+    let refused = refusal(&ITEMS.policies(&[POLICY]));
+    assert!(refused.contains("declared twice"), "{refused}");
+    let refused = refusal(&ITEMS.policies(&[Release::POLICY, Release::POLICY]));
+    assert!(refused.contains("shop.release"), "{refused}");
+}
+
+#[test]
+fn a_manual_condition_that_is_not_boolean_is_refused() {
+    const PRICE: FieldDecl = Item::FIELDS[1].manual_when("ours + 1");
+    const FIELDS: [FieldDecl; 3] = [Item::FIELDS[0], PRICE, Item::FIELDS[2]];
+    const ENTITY: worth_query_decl::EntityDecl = Item::ENTITY.fields(&FIELDS);
+    const PARTS: ProgramParts = ProgramParts::new()
+        .entities(&[ENTITY])
+        .abilities(&[ShopAbility::ABILITIES]);
+    let refused = refusal(&PARTS);
+    assert!(refused.contains("price"), "{refused}");
+}

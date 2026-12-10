@@ -18,7 +18,7 @@ const FLAGS: [&str; 7] = [
     "share_workspace",
 ];
 
-const KEYS: &str = "branch, prefix, forbid_direct_writes, require_distinct_approver, forbid_delete, forbid_merge_as_source, forbid_merge_into, forbid_branch_from, share_workspace";
+const KEYS: &str = "branch, prefix, policy = Policy, forbid_direct_writes, require_distinct_approver, forbid_delete, forbid_merge_as_source, forbid_merge_into, forbid_branch_from, share_workspace";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -59,12 +59,20 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             any = true;
         }
     }
+    let policy = match attrs.take("policy")? {
+        Some(entry) => {
+            let policy = entry.path()?;
+            any = true;
+            quote!(.policy(<#policy as ::worth_query_decl::WorthBranchPolicy>::POLICY.name()))
+        }
+        None => quote!(),
+    };
     attrs.finish(KEYS)?;
     if !any {
         return Err(Error::new(
             input.ident.span(),
             format!(
-                "a branch rule declares at least one protection: {}",
+                "a branch rule declares at least one protection or a `policy = Policy`: {}",
                 FLAGS.join(", ")
             ),
         ));
@@ -75,7 +83,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             const RULE: ::worth_query_decl::BranchRuleDecl = ::worth_query_decl::BranchRuleDecl::new(
                 ::worth_query_decl::BranchPattern::#pattern,
                 #protection,
-            );
+            )#policy;
         }
     })
 }

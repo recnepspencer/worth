@@ -1,0 +1,187 @@
+//! Program assembly, part four: branch policies and manual fields. Every
+//! policy a branch rule names is declared; every gate reads a declared
+//! entity, its expression admits, and its bypass ability is declared;
+//! every approval rule's trigger names a declared entity — an open field
+//! of it, for a field trigger, so whether a merge needs approval never
+//! turns on a value its approvers may not see — and every ability its
+//! quorum or bypass names is declared. Gate and rule names are unique
+//! within a policy, by digest too, as commits record them by digest. A
+//! manual field's condition admits over its kind and its resolution
+//! ability is declared.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use worth_authz::{Ability, Bypass, FieldPolicy, QuorumExpr, Rights};
+use worth_id::TableId;
+use worth_value::MergeLaw;
+
+use super::assemble::Catalog;
+use super::governance::require_declared;
+use crate::names::check_name;
+use crate::{
+    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, EntityDecl, Error, FieldDecl, ManualCondition,
+};
+
+/// Checks every policy, every branch rule's policy and every manual field.
+pub(super) fn check_policies(catalog: &Catalog<'_>, declared: Rights) -> Result<(), Error> {
+    let parts = catalog.parts;
+    let mut names = BTreeSet::new();
+    let mut ids = BTreeMap::new();
+    for policy in parts.policies {
+        check_name(policy.name())?;
+        if !names.insert(policy.name()) {
+            return Err(Error::DuplicateName {
+                name: policy.name().to_owned(),
+            });
+        }
+        if let Some(first) = ids.insert(policy.id(), policy.name()) {
+            return Err(Error::invalid(
+                policy.name(),
+                format!("the policy's name digest collides with `{first}`; rename one"),
+            ));
+        }
+        check_policy(catalog, declared, policy)?;
+    }
+    for rule in parts.branches {
+        if let Some(policy) = rule.policy_name()
+            && !names.contains(policy)
+        {
+            return Err(Error::Undeclared {
+                by: format!("{:?}", rule.pattern()),
+                missing: policy.to_owned(),
+                list: "policies",
+            });
+        }
+    }
+    for entity in parts.entities {
+        for field in entity.field_decls() {
+            check_manual(field, declared)?;
+        }
+    }
+    let others = (parts.records.iter().map(|r| r.field_decls()))
+        .chain(parts.relations.iter().map(|r| r.field_decls()))
+        .chain(parts.actions.iter().map(|a| a.field_decls()));
+    for field in others.flatten() {
+        if field.shape().merge() == MergeLaw::Manual {
+            return Err(Error::invalid(
+                field.name(),
+                "manual merge is declared on entity fields, whose rows a merge decides",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn check_policy(
+    catalog: &Catalog<'_>,
+    declared: Rights,
+    policy: &BranchPolicyDecl,
+) -> Result<(), Error> {
+    // Gates and rules share one record of bypasses, so one namespace.
+    let mut names = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    let mut claim = |name: &'static str, id: u32| {
+        check_name(name)?;
+        if !names.insert(name) || !ids.insert(id) {
+            return Err(Error::invalid(
+                policy.name(),
+                format!("`{name}` is declared twice, or collides by digest, in the policy"),
+            ));
+        }
+        Ok(())
+    };
+    for gate in policy.gates() {
+        claim(gate.name(), gate.id().get())?;
+        let entity = catalog.entity(gate.name(), gate.entity())?;
+        gate.lower(entity)?;
+        let bypass = gate.bypass().map(Ability::Custom);
+        require_declared(gate.name(), declared, rights(bypass))?;
+    }
+    for rule in policy.approvals() {
+        claim(rule.name(), rule.id().get())?;
+        check_approval(catalog, declared, rule)?;
+    }
+    Ok(())
+}
+
+fn check_approval(
+    catalog: &Catalog<'_>,
+    declared: Rights,
+    rule: &ApprovalRule,
+) -> Result<(), Error> {
+    let bypass = match rule.bypass() {
+        Bypass::Never => None,
+        Bypass::By(ability) => Some(Ability::Custom(ability)),
+    };
+    require_declared(rule.name(), declared, rights(bypass))?;
+    require_declared(rule.name(), declared, quorum_rights(rule.quorum()))?;
+    match rule.trigger() {
+        ApprovalTrigger::Always | ApprovalTrigger::TouchedScope(_) => Ok(()),
+        ApprovalTrigger::TouchedEntity(table) => entity_of(catalog, rule.name(), table).map(drop),
+        ApprovalTrigger::TouchedOpenField { table, field } => {
+            let entity = entity_of(catalog, rule.name(), table)?;
+            let declared = entity.field_decls().get(usize::from(field));
+            match declared.map(|field| field.shape().policy()) {
+                Some(FieldPolicy::Open) => Ok(()),
+                Some(FieldPolicy::Sensitive | FieldPolicy::Secret | FieldPolicy::Capability(_)) => {
+                    Err(Error::invalid(
+                        rule.name(),
+                        "an approval trigger reads only a field disclosed whenever its row is; whether a merge needs approval may not turn on a withheld value",
+                    ))
+                }
+                None => Err(Error::invalid(rule.name(), "the trigger names no field of the entity")),
+            }
+        }
+    }
+}
+
+/// The declared entity stored in `table`.
+fn entity_of<'a>(catalog: &Catalog<'a>, by: &str, table: TableId) -> Result<&'a EntityDecl, Error> {
+    let found = catalog.parts.entities.iter().find(|e| e.table() == table);
+    let name = found
+        .map(EntityDecl::name)
+        .ok_or_else(|| Error::Undeclared {
+            by: by.to_owned(),
+            missing: format!("the entity of table {}", table.get()),
+            list: "entities",
+        })?;
+    catalog.entity(by, name)
+}
+
+/// Every domain ability `quorum` requires of an approver.
+fn quorum_rights(quorum: QuorumExpr) -> Rights {
+    match quorum {
+        QuorumExpr::All(clauses) | QuorumExpr::Any(clauses) => {
+            clauses.iter().fold(Rights::NONE, |rights, clause| {
+                rights.union(quorum_rights(*clause))
+            })
+        }
+        QuorumExpr::AtLeast { ability, .. } => rights(Some(ability)),
+    }
+}
+
+/// The domain ability `ability` names, if it is one.
+fn rights(ability: Option<Ability>) -> Rights {
+    match ability {
+        Some(ability @ Ability::Custom(_)) => Rights::NONE.with(ability),
+        _ => Rights::NONE,
+    }
+}
+
+fn check_manual(field: &FieldDecl, declared: Rights) -> Result<(), Error> {
+    let shape = field.shape();
+    if shape.merge() != MergeLaw::Manual {
+        return Ok(());
+    }
+    if shape.is_secret() {
+        return Err(Error::invalid(
+            field.name(),
+            "a sealed secret is never compared, so it cannot be merged manually",
+        ));
+    }
+    if let Some(condition) = shape.manual_condition() {
+        ManualCondition::admit(field.name(), shape.kind(), condition)?;
+    }
+    let resolver = shape.resolution_ability().map(Ability::Custom);
+    require_declared(field.name(), declared, rights(resolver))
+}

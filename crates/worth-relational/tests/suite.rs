@@ -13,12 +13,14 @@
 mod suite {
     mod fixture;
     mod gates;
+    mod governed;
 
     mod authority_clock;
     mod authority_posture;
     mod branch_and_data_rights;
     mod branch_history;
     mod branch_lanes;
+    mod branch_policies;
     mod branch_scoped_history;
     mod commit_accounts;
     mod commit_fence;
@@ -37,7 +39,9 @@ mod suite {
     mod inherited_rights;
     mod live_and_naming;
     mod live_postures;
+    mod manual_fields;
     mod merge_admission;
+    mod merge_approvals;
     mod merge_authority;
     mod merged_uniqueness;
     mod moved_uniqueness;

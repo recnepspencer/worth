@@ -4,6 +4,7 @@ mod ability;
 mod action;
 mod branch;
 mod entity;
+mod expression;
 mod extract;
 mod index;
 mod producer;
@@ -21,9 +22,11 @@ pub use entity::{
     AllOpen, EntityDecl, OneOfDecl, Openness, OwnerDecl, RowScope, UniqueDecl, WorthEntity,
     WorthOwned,
 };
+pub use expression::ManualCondition;
 pub use extract::{ExtractFn, ExtractorDecl, RankOrder, WorthExtractor};
 pub use index::{IndexDecl, IndexKind, WorthIndex};
 pub use producer::{Evaluation, MemoFootprint, ProducerDecl, Reproducibility, WorthProducer};
+pub(crate) use query::operand_type;
 pub use query::{CompareOp, OrderDecl, ParamDecl, QueryAuthority, QueryDecl, WorthQuery};
 pub use record::{RecordDecl, RecordPlacement, WorthAspect, WorthRecord};
 pub use relation::{RelationDecl, WorthRelation};

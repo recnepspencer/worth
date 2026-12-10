@@ -43,6 +43,30 @@ impl FieldDecl {
         Self { shape, ..self }
     }
 
+    /// Never merged automatically; see [`FieldShape::manual`].
+    pub const fn manual(self) -> Self {
+        Self {
+            shape: self.shape.manual(),
+            ..self
+        }
+    }
+
+    /// Manual while `expression` holds; see [`FieldShape::manual_when`].
+    pub const fn manual_when(self, expression: &'static str) -> Self {
+        Self {
+            shape: self.shape.manual_when(expression),
+            ..self
+        }
+    }
+
+    /// Resolving needs `ability`; see [`FieldShape::resolved_by`].
+    pub const fn resolved_by(self, ability: AbilityId) -> Self {
+        Self {
+            shape: self.shape.resolved_by(ability),
+            ..self
+        }
+    }
+
     /// Discloses the field only to audiences that may read the row and hold
     /// the domain ability in slot `capability` on it; reading sensitive
     /// fields alone never discloses it. A secret field stays secret.

@@ -7,6 +7,7 @@
 //! tells an unreadable history from an absent one.
 
 use worth_authz::DisclosedField;
+use worth_authz::GateId;
 use worth_id::CommitId;
 use worth_relational::{CommitKind, DisclosedCommit};
 use worth_value::Timestamp;
@@ -29,6 +30,8 @@ pub struct CommitRecord {
     at: Timestamp,
     actor: DisclosedField,
     summary: String,
+    approvers: Vec<DisclosedField>,
+    bypassed: Vec<GateId>,
 }
 
 impl CommitRecord {
@@ -40,6 +43,8 @@ impl CommitRecord {
             at: account.at,
             actor: account.actor,
             summary: account.summary,
+            approvers: account.approvers,
+            bypassed: account.bypassed,
         }
     }
 
@@ -69,6 +74,17 @@ impl CommitRecord {
 
     pub fn summary(&self) -> &str {
         &self.summary
+    }
+
+    /// The approvers whose recorded approvals a merge counted, each
+    /// withheld as the actor is.
+    pub fn approvers(&self) -> &[DisclosedField] {
+        &self.approvers
+    }
+
+    /// The gates and approval rules the committing principal bypassed.
+    pub fn bypassed(&self) -> &[GateId] {
+        &self.bypassed
     }
 }
 

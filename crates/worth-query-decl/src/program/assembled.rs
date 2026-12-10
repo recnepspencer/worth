@@ -11,6 +11,7 @@ use worth_value::SchemaDescriptor;
 use super::assemble::{check_rows, Catalog};
 use super::governance::check_governance;
 use super::parts::ProgramParts;
+use super::policy::check_policies;
 use super::storage::check_storage;
 use super::uses::check_uses;
 use crate::decl::protection_for;
@@ -42,6 +43,7 @@ impl ProgramDecl {
         // Governance names its refusal first: a scheme declared wrongly is
         // refused as such before it is refused as not lowered yet.
         let abilities = check_governance(&catalog)?;
+        check_policies(&catalog, abilities)?;
         let produced = check_storage(&catalog, &filters)?;
         // Every list is named here, so a new one states whether it lowers
         // to a schema.
@@ -57,6 +59,7 @@ impl ProgramDecl {
             rules: _,
             abilities: _,
             branches: _,
+            policies: _,
             naming: _,
         } = *parts;
         let mut schemas = BTreeMap::new();

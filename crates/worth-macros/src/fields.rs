@@ -173,6 +173,24 @@ pub(crate) fn declared_index(index: usize, span: proc_macro2::Span) -> Result<u1
     })
 }
 
+/// The manual-merge calls a field's `manual`, `manual_when = "..."` and
+/// `resolved_by = Abilities::Variant` attributes ask for.
+fn manual(attrs: &mut Attrs) -> Result<TokenStream> {
+    let mut calls = TokenStream::new();
+    if attrs.flag("manual")? {
+        calls.extend(quote!(.manual()));
+    }
+    if let Some(entry) = attrs.take("manual_when")? {
+        let expression = entry.str()?;
+        calls.extend(quote!(.manual_when(#expression)));
+    }
+    if let Some(entry) = attrs.take("resolved_by")? {
+        let slot = crate::ability_expr::domain_slot(entry.path()?)?;
+        calls.extend(quote!(.resolved_by(#slot)));
+    }
+    Ok(calls)
+}
+
 /// `impl WorthRow` plus one typed `FieldRef` constant per field.
 pub(crate) fn emit_row(
     ty: &Ident,
@@ -186,8 +204,11 @@ pub(crate) fn emit_row(
     for (index, field) in fields.iter_mut().enumerate() {
         let sensitive = field.attrs.flag("sensitive")?;
         let capability = field.attrs.take("capability")?;
+        let merging = manual(&mut field.attrs)?;
         let attrs = std::mem::replace(&mut field.attrs, Attrs::empty(field.ident.span()));
-        attrs.finish("sensitive, capability = Abilities::Variant")?;
+        attrs.finish(
+            "sensitive, capability = Abilities::Variant, manual, manual_when = \"expression\", resolved_by = Abilities::Variant",
+        )?;
         let (field_ty, field_name) = (&field.ty, persisted(&field.ident));
         let disclosure = match (sensitive, capability) {
             (true, Some(entry)) => {
@@ -205,7 +226,7 @@ pub(crate) fn emit_row(
         };
         field.gated = disclosure.is_some();
         decls.push(quote_spanned! {field_ty.span()=>
-            ::worth_query_decl::FieldDecl::of::<#field_ty>(#field_name) #disclosure
+            ::worth_query_decl::FieldDecl::of::<#field_ty>(#field_name) #disclosure #merging
         });
         let (vis, handle) = (&field.vis, constant(&field.ident));
         let declared = declared_index(index, field.ident.span())?;

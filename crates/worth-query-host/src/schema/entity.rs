@@ -9,8 +9,11 @@
 
 use worth_authz::FieldPolicy;
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
-use worth_query_decl::{EntityDecl, FieldDecl, MergeLaw};
-use worth_relational::{AspectDecl, RelationDecl, SchemaBuilder, UniqueDecl};
+
+use worth_query_decl::{EntityDecl, FieldDecl, ManualCondition, MergeLaw};
+use worth_relational::{
+    AspectDecl, ManualField, ManualSides, RelationDecl, SchemaBuilder, UniqueDecl,
+};
 use worth_value::{encode_column, GraphLaw, InlineBytes, Value};
 
 use super::ids::{aspect_id, empty_slot, holds, name_id};
@@ -66,6 +69,31 @@ pub(crate) struct EntityLayout {
     pub(crate) derived: Vec<DerivedAspect>,
 }
 
+/// The row aspect `aspect` with every manual field of `fields` marked, its
+/// condition compiled into the closure the spine evaluates.
+fn manual_fields(mut aspect: AspectDecl, fields: &[FieldDecl]) -> Result<AspectDecl, Error> {
+    for (index, field) in fields.iter().enumerate() {
+        let shape = field.shape();
+        if shape.merge() != MergeLaw::Manual {
+            continue;
+        }
+        let at = u32::try_from(index)
+            .map_err(|_| Error::unsupported(field.name(), "a field past 2^32"))?;
+        let mut manual = ManualField::new(at);
+        if let Some(source) = shape.manual_condition() {
+            let condition = ManualCondition::admit(field.name(), shape.kind(), source)?;
+            manual = manual.when(move |sides: ManualSides<'_>| {
+                condition.escalates([sides.base, sides.ours, sides.theirs])
+            });
+        }
+        if let Some(ability) = shape.resolution_ability() {
+            manual = manual.resolved_by(ability);
+        }
+        aspect = aspect.manual(manual);
+    }
+    Ok(aspect)
+}
+
 /// One aspect write: `Some` puts the fields, `None` removes the aspect.
 type AspectWrite = (SchemaAspectId, Option<Vec<Value>>);
 
@@ -81,7 +109,10 @@ impl EntityLayout {
                 | FieldPolicy::Capability(_)) => policy,
             })
             .collect();
-        let mut aspects = vec![AspectDecl::fields(row, table, &policies)];
+        let mut aspects = vec![manual_fields(
+            AspectDecl::fields(row, table, &policies),
+            fields,
+        )?];
         let mut sides = Vec::new();
         for (index, field) in fields.iter().enumerate() {
             if field.shape().policy() == FieldPolicy::Secret {

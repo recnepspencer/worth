@@ -15,7 +15,7 @@ pub use collections::{ElementKeys, MultikeyField};
 pub use delta::{Counter, DeltaSum, Summand};
 pub use spatial::SpatialBox;
 
-use worth_authz::FieldPolicy;
+use worth_authz::{AbilityId, FieldPolicy};
 use worth_value::{
     decode_column, encode_column, MergeLaw, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
 };
@@ -40,6 +40,11 @@ pub struct FieldShape {
     target: Option<&'static str>,
     caps: u8,
     spatial: u8,
+    /// For a manual field: the expression over `base`, `ours` and
+    /// `theirs` that must hold for a source change to escalate.
+    when: Option<&'static str>,
+    /// For a manual field: the domain ability resolving it needs.
+    resolver: Option<AbilityId>,
 }
 
 impl FieldShape {
@@ -53,6 +58,8 @@ impl FieldShape {
             target: None,
             caps: 0,
             spatial: 0,
+            when: None,
+            resolver: None,
         }
     }
 
@@ -102,6 +109,43 @@ impl FieldShape {
 
     pub const fn merged(self, merge: MergeLaw) -> Self {
         Self { merge, ..self }
+    }
+
+    /// Never merged automatically: every change a merge's source brings
+    /// to the field escalates to an explicit resolution.
+    pub const fn manual(self) -> Self {
+        self.merged(MergeLaw::Manual)
+    }
+
+    /// Manual only when `expression`, a boolean over the field's `base`,
+    /// `ours` (target) and `theirs` (source) values, holds; otherwise it
+    /// merges three-way. Admitted when the program assembles.
+    pub const fn manual_when(self, expression: &'static str) -> Self {
+        Self {
+            merge: MergeLaw::Manual,
+            when: Some(expression),
+            ..self
+        }
+    }
+
+    /// Resolving the field's escalation needs the domain ability in slot
+    /// `ability` on the row.
+    pub const fn resolved_by(self, ability: AbilityId) -> Self {
+        Self {
+            merge: MergeLaw::Manual,
+            resolver: Some(ability),
+            ..self
+        }
+    }
+
+    /// The expression a manual field escalates under, when conditional.
+    pub const fn manual_condition(self) -> Option<&'static str> {
+        self.when
+    }
+
+    /// The ability resolving a manual field's escalation needs.
+    pub const fn resolution_ability(self) -> Option<AbilityId> {
+        self.resolver
     }
 
     pub const fn disclosed(self, policy: FieldPolicy) -> Self {

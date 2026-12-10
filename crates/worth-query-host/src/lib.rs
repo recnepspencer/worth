@@ -75,8 +75,9 @@ pub use produce::ProducerReads;
 pub use query::{Cursor, Probe, QueryPage, QueryPlan, Ranked};
 pub use read::{Confined, PinnedSnapshot, Reading};
 pub use session::{
-    reveal_intent, BlobSlot, BlobUpload, ChangeKind, CommitLogPage, CommitRecord, MergeApproval,
-    MergeReview, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
+    reveal_intent, BlobSlot, BlobUpload, ChangeKind, CommitLogPage, CommitRecord, LandingOutcome,
+    LandingRequest, MergeApproval, MergeReview, RowChange, Session, SessionBlobs, SessionBranches,
+    SessionSecrets, SessionUndo,
 };
 pub use worth_query_decl::{Disclosed, FieldType, Seal, Sealed};
 pub use write::{action_intent, Acted, Committed, Draft, Run, RunKey, SecretSlot, Transition};
@@ -93,6 +94,7 @@ pub use worth_exec::{
 pub use worth_id::{BranchId, CommitId, EntityId, HomeId, ScopeKey, Stamp, TableId};
 pub use worth_merge::MergePlanDigest;
 pub use worth_query_decl::ProgramDecl;
+pub use worth_relational::{ApprovalProgress, GateReadiness, MergeReadiness};
 pub use worth_relational::{
     Birth, BreakGlassAudit, BreakGlassReason, BreakGlassRequest, ConflictKind, DurabilityPolicy,
     Elevation, EntityName, Fence, ForkGrantCeiling, HolderCensus, LandedEdge, LandedRow,
