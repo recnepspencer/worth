@@ -223,9 +223,11 @@ fn binding(
     }
     let ordering: Vec<u8> = (order.iter())
         .flat_map(|(field, direction)| {
-            // The binding keeps the field index's low byte.
-            let [low, ..] = field.to_le_bytes();
-            [low, u8::from(*direction == SortDirection::Descending)]
+            // The whole field index, so no two orders share a binding.
+            let index = u64::try_from(*field).unwrap_or(u64::MAX).to_le_bytes();
+            index
+                .into_iter()
+                .chain([u8::from(*direction == SortDirection::Descending)])
         })
         .collect();
     let home = pinned.core.config.home.to_bytes();
