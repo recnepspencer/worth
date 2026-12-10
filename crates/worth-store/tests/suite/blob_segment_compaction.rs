@@ -154,3 +154,41 @@ fn a_segment_under_the_threshold_is_left_alone() {
     assert!(inventory.dead_bytes >= 5 * CHUNK as u64, "{inventory:?}");
     assert_intact(store.blobs(), &pair.live);
 }
+
+/// The deadest sealed segment holds a kept chunk whose frame rotted and
+/// that no scrub or read has quarantined yet: compaction skips that
+/// segment and compacts the next deadest instead of stalling on it. (A
+/// kept object frame that rots fails the pass itself: collection must read
+/// it to know which chunks it keeps.)
+#[test]
+fn a_rotted_frame_never_stalls_compaction() {
+    let disk = RamDisk::new();
+    let (store, _) = open_ram(&disk, small_segments(25));
+    let blobs = store.blobs();
+    let bytes = |seed: u64, chunks: usize| Seed::new(seed).bytes(chunks * CHUNK);
+    // Segment 1: a two-chunk dead blob, then a kept one-chunk blob.
+    // Segment 2: a dead chunk, then a kept two-chunk blob. A last blob
+    // seals segment 2.
+    let dead = [blobs.put(&bytes(61, 2)).unwrap()];
+    let rotted = blobs.put(&bytes(62, 1)).unwrap();
+    let dead = [dead[0], blobs.put(&bytes(63, 1)).unwrap()];
+    let kept = blobs.put(&bytes(64, 2)).unwrap();
+    let last = blobs.put(&bytes(65, 1)).unwrap();
+    store.checkpoint(&[], store.last_lsn()).unwrap();
+    let segments = segment_files(&disk);
+    assert_eq!(segments.len(), 3, "{segments:?}");
+    // A one-chunk blob's id is its chunk's: the first occurrence is the
+    // chunk frame. Rot a byte of its payload.
+    let (name, at) = occurrences(&disk, &rotted.to_bytes())[0].clone();
+    assert_eq!(name, segments[0]);
+    assert!(disk.corrupt(&name, at + 32 + 100, &[0xFF]));
+    let pass = blobs
+        .reclaim_within_budget(&[rotted, kept, last], ReclaimLimits::UNBOUNDED)
+        .unwrap();
+    assert_eq!(pass.objects_removed, dead.len() as u64, "{pass:?}");
+    assert_eq!(pass.segments_compacted, 1, "the next deadest: {pass:?}");
+    let left = segment_files(&disk);
+    assert!(left.contains(&segments[0]), "segment 1 left alone");
+    assert!(!left.contains(&segments[1]), "segment 2 compacted away");
+    assert_eq!(blobs.read_all(kept).unwrap(), bytes(64, 2));
+}
