@@ -10,14 +10,16 @@ file and compares it with the production bytes, and the theorem
 -/
 
 /- Assumptions & Code-Path Map
-System guarantee: a field sealed at one binding never authenticates at any
-other (`refuses_foreign_binding`), because the associated data is injective
-over bindings that fit their length prefixes (`associatedData_injective`).
+System guarantee: a field sealed at one binding, cipher suite and key
+version never authenticates at any other (`refuses_foreign_binding`), because
+the associated data is injective over bindings that fit their length
+prefixes (`associatedData_injective`).
 
 Assumptions:
-  A1 The associated data is the domain separator, a zero byte, fixed-width
-     little-endian home, table, slot and generation, length-framed aspect,
-     field and scope names, and the key version:
+  A1 The associated data is the domain separator, a zero byte, the
+     envelope's one-byte `CipherSuite` tag, fixed-width little-endian home,
+     table, slot and generation, length-framed aspect, field and scope
+     names, and the key version:
      `SecretBinding::associated_data`
      (crates/worth-value/src/secrets/custody.rs). Every framing defect is a
      mutant in `mutants.py`.
@@ -39,7 +41,7 @@ namespace SecretEnvelopeRedaction
 
 /-- A field's coordinates after fixed-width decoding and length-prefix
 splitting: home, entity table, slot and generation, aspect and field names,
-the key scope, and the key version. -/
+the key scope, the key version, and the envelope's cipher suite tag. -/
 structure Binding where
   home : BitVec 128
   table : BitVec 32
@@ -49,6 +51,7 @@ structure Binding where
   field : List UInt8
   scope : List UInt8
   version : BitVec 32
+  suite : BitVec 8
   deriving DecidableEq
 
 /-- `value` as `width` little-endian bytes, as Rust's `to_le_bytes` lays it out. -/
@@ -60,7 +63,8 @@ def framedName (name : List UInt8) : List UInt8 :=
   littleEndian 8 name.length ++ name
 
 def associatedData (binding : Binding) : List UInt8 :=
-  "worth.secret.envelope.v1".toUTF8.data.toList ++ [0] ++
+  "worth.secret.envelope.v2".toUTF8.data.toList ++ [0] ++
+  littleEndian 1 binding.suite.toNat ++
   littleEndian 16 binding.home.toNat ++ littleEndian 4 binding.table.toNat ++
   littleEndian 8 binding.slot.toNat ++ littleEndian 4 binding.generation.toNat ++
   framedName binding.aspect ++ framedName binding.field ++ framedName binding.scope ++
@@ -111,6 +115,7 @@ theorem associatedData_injective {a b : Binding} (ha : a.Fits) (hb : b.Fits)
   have width := littleEndian_length
   obtain ⟨-, same⟩ := List.append_inj same rfl
   obtain ⟨-, same⟩ := List.append_inj same rfl
+  obtain ⟨suite, same⟩ := List.append_inj same (by simp [width])
   obtain ⟨home, same⟩ := List.append_inj same (by simp [width])
   obtain ⟨table, same⟩ := List.append_inj same (by simp [width])
   obtain ⟨slot, same⟩ := List.append_inj same (by simp [width])
@@ -121,6 +126,8 @@ theorem associatedData_injective {a b : Binding} (ha : a.Fits) (hb : b.Fits)
   obtain ⟨field, same⟩ := List.append_inj same (littleEndian_injective ha.2.1 hb.2.1 fieldLength)
   obtain ⟨scopeLength, same⟩ := List.append_inj same (by simp [width])
   obtain ⟨scope, version⟩ := List.append_inj same (littleEndian_injective ha.2.2 hb.2.2 scopeLength)
+  have suite := littleEndian_injective (fixed_width_lt (n := 1) a.suite)
+    (fixed_width_lt (n := 1) b.suite) suite
   have home := littleEndian_injective (fixed_width_lt (n := 16) a.home)
     (fixed_width_lt (n := 16) b.home) home
   have table := littleEndian_injective (fixed_width_lt (n := 4) a.table)
@@ -147,12 +154,12 @@ theorem refuses_foreign_binding {sealedAt requestedAt : Binding} (sealedFits : s
   exact fun same => different (associatedData_injective sealedFits requestedFits same)
 
 def fixture : Binding :=
-  ⟨0x03030303030303030303030303030303, 6, 7, 8, [65], [70], [115], 2⟩
+  ⟨0x03030303030303030303030303030303, 6, 7, 8, [65], [70], [115], 2, 1⟩
 
 /-- The bytes of `associatedData fixture`. -/
 def associatedDataVector : Array UInt8 :=
-  #[119,111,114,116,104,46,115,101,99,114,101,116,46,101,110,118,101,108,111,112,101,46,118,49,0,
-    3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,6,0,0,0,7,0,0,0,0,0,0,0,8,0,0,0,
+  #[119,111,114,116,104,46,115,101,99,114,101,116,46,101,110,118,101,108,111,112,101,46,118,50,0,
+    1,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,6,0,0,0,7,0,0,0,0,0,0,0,8,0,0,0,
     1,0,0,0,0,0,0,0,65,1,0,0,0,0,0,0,0,70,1,0,0,0,0,0,0,0,115,2,0,0,0]
 
 theorem associated_data_wire_vector :
@@ -170,5 +177,8 @@ theorem refuses_ambiguous_names :
 
 theorem refuses_other_scope :
     authenticate fixture { fixture with scope := [116] } = false := by decide
+
+theorem refuses_other_suite :
+    authenticate fixture { fixture with suite := 2 } = false := by decide
 
 end SecretEnvelopeRedaction

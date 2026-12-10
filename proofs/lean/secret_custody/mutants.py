@@ -5,7 +5,8 @@ Usage: python3 proofs/lean/secret_custody/mutants.py
 
 Each mutant copies this project to a temporary directory, plants one
 realistic defect in how `associatedData` frames a binding (a dropped length
-prefix, a missing domain separator, version, generation or key scope, a
+prefix, a missing domain separator, cipher suite, version, generation or key
+scope, a
 narrowed fixed-width field, swapped name framing) or in the theorems'
 preconditions, and requires `lake build` to fail: an injectivity theorem, a
 refusal witness or the wire vector production must also produce must notice.
@@ -33,14 +34,17 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "  littleEndian 8 name.length ++ name",
      "  littleEndian 1 name.length ++ name"),
     ("the domain separator is omitted", S,
-     "  \"worth.secret.envelope.v1\".toUTF8.data.toList ++ [0] ++\n",
+     "  \"worth.secret.envelope.v2\".toUTF8.data.toList ++ [0] ++\n",
      ""),
     ("the domain separator loses its terminator", S,
-     "  \"worth.secret.envelope.v1\".toUTF8.data.toList ++ [0] ++\n",
-     "  \"worth.secret.envelope.v1\".toUTF8.data.toList ++\n"),
+     "  \"worth.secret.envelope.v2\".toUTF8.data.toList ++ [0] ++\n",
+     "  \"worth.secret.envelope.v2\".toUTF8.data.toList ++\n"),
     ("the domain separator names another version", S,
-     "  \"worth.secret.envelope.v1\".toUTF8.data.toList ++ [0] ++\n",
-     "  \"worth.secret.envelope.v2\".toUTF8.data.toList ++ [0] ++\n"),
+     "  \"worth.secret.envelope.v2\".toUTF8.data.toList ++ [0] ++\n",
+     "  \"worth.secret.envelope.v1\".toUTF8.data.toList ++ [0] ++\n"),
+    ("the cipher suite is not bound", S,
+     "  littleEndian 1 binding.suite.toNat ++\n",
+     ""),
     ("the key version is not bound", S,
      "framedName binding.scope ++\n  littleEndian 4 binding.version.toNat",
      "framedName binding.scope"),

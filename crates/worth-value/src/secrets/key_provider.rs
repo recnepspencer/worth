@@ -4,6 +4,7 @@ use std::fmt;
 
 use zeroize::{ZeroizeOnDrop, Zeroizing};
 
+use super::CipherSuite;
 use crate::Error;
 
 /// A logical key scope a provider resolves to its own keys: non-empty, with
@@ -69,6 +70,9 @@ impl fmt::Debug for DataKey {
 /// A wrap at an explicit version uses that version or refuses.
 pub trait KeyProvider: Send + Sync {
     fn active_version(&self, scope: &KmsScope) -> Result<KeyVersion, Error>;
+
+    /// The cipher new payloads in `scope` are sealed with.
+    fn payload_suite(&self, scope: &KmsScope) -> Result<CipherSuite, Error>;
 
     fn wrap_key(
         &self,

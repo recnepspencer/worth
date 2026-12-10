@@ -2,8 +2,9 @@
 //! retirement, and redaction.
 use worth_id::{EntityId, HomeId, TableId};
 use worth_value::{
-    decode_column, encode_column, reveal_secret, rotate_secret, seal_secret, Error, KeyVersion,
-    KmsScope, LocalKmsProvider, SecretBinding, SecretEnvelope, SecretField, SecretInput,
+    decode_column, encode_column, reveal_secret, rotate_secret, seal_secret, CipherSuite, Error,
+    KeyVersion, KmsScope, LocalKmsProvider, SecretBinding, SecretEnvelope, SecretField,
+    SecretInput,
 };
 
 struct Fixture {
@@ -167,7 +168,8 @@ fn associated_data_matches_the_lean_conformance_vector() {
     };
     let lean = include_str!("../../../../proofs/lean/secret_custody/SecretEnvelopeRedaction.lean");
     let expected = conformance_vector(lean, "associatedDataVector");
-    assert_eq!(binding.associated_data(KeyVersion::new(2)), expected);
+    let production = binding.associated_data(CipherSuite::XChaCha20Poly1305, KeyVersion::new(2));
+    assert_eq!(production, expected);
 }
 
 /// The byte list `#[ .. ]` the Lean file defines as `name`.

@@ -1,4 +1,8 @@
-//! The one schema descriptor.
+//! The one schema descriptor and the one vocabulary of declared schema laws.
+
+mod laws;
+
+pub use laws::{ContinuityRule, DeleteRule, GraphBreach, GraphLaw, MergeLaw};
 
 use crate::codec::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
 use crate::{Error, Value, ValueKind};

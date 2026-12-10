@@ -3,14 +3,14 @@
 use std::fmt;
 use std::marker::PhantomData;
 
-use sha2::{Digest as _, Sha256};
+use worth_id::{Derivation, Domain};
 
-use super::{KeyVersion, KmsScope};
+use super::cipher_suite::TAG_BYTES;
+use super::{CipherSuite, KeyVersion, KmsScope};
 use crate::codec::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
 use crate::{Error, InlineBytes};
 
 const SALT_BYTES: usize = 32;
-const TAG_BYTES: usize = 16;
 
 /// A salted commitment to a plaintext. The salt is sealed with the secret and
 /// survives key rotation, so the commitment does too.
@@ -19,11 +19,10 @@ pub struct SecretDigest([u8; 32]);
 
 impl SecretDigest {
     pub(crate) fn commit(salt: &[u8; SALT_BYTES], plaintext: &[u8]) -> Self {
-        let mut hash = Sha256::new();
-        hash.update(b"worth.secret.digest.v1");
-        hash.update(salt);
-        hash.update(plaintext);
-        Self(hash.finalize().into())
+        let commitment = Derivation::new(Domain::SecretDigest)
+            .fixed(salt)
+            .framed(plaintext);
+        Self(commitment.finish())
     }
 
     pub const fn to_bytes(self) -> [u8; 32] {
@@ -53,31 +52,42 @@ impl SecretSummary {
     }
 }
 
-/// A sealed secret column value: the wrapped data key, nonce and
-/// authenticated ciphertext of `salt ‖ plaintext`, plus its public summary.
+/// A sealed secret column value: the cipher suite, wrapped data key, nonce
+/// and authenticated ciphertext of `salt ‖ plaintext`, plus its public
+/// summary.
 #[derive(Clone, Eq, PartialEq)]
 pub struct SecretEnvelope {
     summary: SecretSummary,
+    suite: CipherSuite,
     wrapped_key: InlineBytes,
-    nonce: [u8; 24],
+    nonce: InlineBytes,
     ciphertext: InlineBytes,
 }
 
+/// An envelope's sealed parts, framing not yet checked.
+pub(crate) struct Sealed {
+    pub(crate) suite: CipherSuite,
+    pub(crate) wrapped_key: Vec<u8>,
+    pub(crate) nonce: Vec<u8>,
+    pub(crate) ciphertext: Vec<u8>,
+}
+
 impl SecretEnvelope {
-    pub(crate) fn new(
-        summary: SecretSummary,
-        wrapped_key: Vec<u8>,
-        nonce: [u8; 24],
-        ciphertext: Vec<u8>,
-    ) -> Result<Self, Error> {
-        if wrapped_key.is_empty() || ciphertext.len() < SALT_BYTES + TAG_BYTES {
+    /// Admits `sealed` only when its nonce is its suite's width and its
+    /// ciphertext holds at least the salt and tag.
+    pub(crate) fn new(summary: SecretSummary, sealed: Sealed) -> Result<Self, Error> {
+        if sealed.wrapped_key.is_empty()
+            || sealed.nonce.len() != sealed.suite.nonce_len()
+            || sealed.ciphertext.len() < SALT_BYTES + TAG_BYTES
+        {
             return Err(Error::SecretTampered);
         }
         Ok(Self {
             summary,
-            wrapped_key: InlineBytes::try_new(wrapped_key)?,
-            nonce,
-            ciphertext: InlineBytes::try_new(ciphertext)?,
+            suite: sealed.suite,
+            wrapped_key: InlineBytes::try_new(sealed.wrapped_key)?,
+            nonce: InlineBytes::try_new(sealed.nonce)?,
+            ciphertext: InlineBytes::try_new(sealed.ciphertext)?,
         })
     }
 
@@ -97,12 +107,17 @@ impl SecretEnvelope {
         &self.summary
     }
 
+    /// The cipher the payload is sealed with.
+    pub fn suite(&self) -> CipherSuite {
+        self.suite
+    }
+
     pub(crate) fn wrapped_key(&self) -> &[u8] {
         self.wrapped_key.as_bytes()
     }
 
-    pub(crate) fn nonce(&self) -> &[u8; 24] {
-        &self.nonce
+    pub(crate) fn nonce(&self) -> &[u8] {
+        self.nonce.as_bytes()
     }
 
     pub(crate) fn ciphertext(&self) -> &[u8] {
@@ -114,24 +129,27 @@ impl fmt::Debug for SecretEnvelope {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SecretEnvelope")
             .field("summary", &self.summary)
+            .field("suite", &self.suite)
             .finish_non_exhaustive()
     }
 }
 
 impl WorthBinaryValue for SecretEnvelope {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.secret_envelope", 1)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.secret_envelope", 2)
         .field("digest", <[u8; 32]>::FINGERPRINT)
         .field("version", u32::FINGERPRINT)
         .field("scope", String::FINGERPRINT)
+        .field("suite", u8::FINGERPRINT)
         .field("wrapped_key", InlineBytes::FINGERPRINT)
-        .field("nonce", <[u8; 24]>::FINGERPRINT)
+        .field("nonce", InlineBytes::FINGERPRINT)
         .field("ciphertext", InlineBytes::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = 32 + 4 + 4 + 4 + 24 + 4;
+    const MIN_WIRE_BYTES: usize = 32 + 4 + 4 + 1 + 4 + 4 + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.summary.digest.0)?;
         out.write(&self.summary.version.get())?;
         out.write(&self.summary.scope.as_str().to_owned())?;
+        out.write(&self.suite.tag())?;
         out.write(&self.wrapped_key)?;
         out.write(&self.nonce)?;
         out.write(&self.ciphertext)
@@ -141,15 +159,17 @@ impl WorthBinaryValue for SecretEnvelope {
         let digest = SecretDigest(input.read()?);
         let version = KeyVersion::new(input.read()?);
         let scope = KmsScope::new(input.read::<String>()?)?;
+        let suite = CipherSuite::from_tag(input.read()?)?;
         let wrapped_key: InlineBytes = input.read()?;
-        let nonce = input.read()?;
+        let nonce: InlineBytes = input.read()?;
         let ciphertext: InlineBytes = input.read()?;
-        Self::new(
-            Self::summary_parts(digest, version, scope),
-            wrapped_key.into_vec(),
-            nonce,
-            ciphertext.into_vec(),
-        )
+        let sealed = Sealed {
+            suite,
+            wrapped_key: wrapped_key.into_vec(),
+            nonce: nonce.into_vec(),
+            ciphertext: ciphertext.into_vec(),
+        };
+        Self::new(Self::summary_parts(digest, version, scope), sealed)
     }
 }
 

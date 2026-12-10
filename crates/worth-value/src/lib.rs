@@ -1,6 +1,6 @@
-//! One value model, one schema descriptor, and the canonical binary codecs
-//! every stored byte goes through, plus the secret-custody, clock and civil
-//! calendar leaves that values depend on.
+//! One value model, one schema descriptor and law vocabulary, and the
+//! canonical binary codecs every stored byte goes through, plus the
+//! secret-custody and clock leaves that values depend on.
 //!
 //! Column bytes are little-endian, carry their type's compile-time
 //! fingerprint, and obey Law 17: `decode(encode(v)) == Ok(v)` and every
@@ -34,7 +34,6 @@
 
 #![forbid(unsafe_code)]
 
-mod calendar;
 mod clock;
 mod codec;
 mod error;
@@ -43,7 +42,6 @@ mod schema;
 mod secrets;
 mod value;
 
-pub use calendar::{TimeZone, UtcOffset};
 pub use clock::{Clock, ManualClock, MonotonicInstant, SystemClock};
 pub use codec::{
     decode_column, decode_key, encode_column, encode_key, ColumnBytes, ColumnReader, ColumnWriter,
@@ -54,10 +52,12 @@ pub use scalar::{
     BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, Decimal, InlineBytes, PersistentNameId,
     Timestamp,
 };
-pub use schema::{FieldDescriptor, SchemaDescriptor};
+pub use schema::{
+    ContinuityRule, DeleteRule, FieldDescriptor, GraphBreach, GraphLaw, MergeLaw, SchemaDescriptor,
+};
 pub use secrets::{
-    reveal_secret, rotate_secret, seal_secret, DataKey, KeyProvider, KeyVersion, KmsScope,
-    LocalKmsProvider, PreparedSeal, RevealedSecret, SecretBinding, SecretDigest, SecretEnvelope,
-    SecretField, SecretInput, SecretSummary,
+    reveal_secret, rotate_secret, seal_secret, CipherSuite, DataKey, KeyProvider, KeyVersion,
+    KmsScope, LocalKmsProvider, MasterKey, PreparedSeal, RevealedSecret, SecretBinding,
+    SecretDigest, SecretEnvelope, SecretField, SecretInput, SecretSummary,
 };
 pub use value::{Value, ValueKind};

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use sha2::{Digest, Sha256};
+use crate::{Derivation, Domain};
 
 macro_rules! nominal_u64 {
     ($(#[$meta:meta])* $name:ident) => {
@@ -78,14 +78,11 @@ impl CommitId {
     /// Derives the id of a commit over `parents` (in parent order, first
     /// parent first) whose canonical branch delta hashes to `delta_digest`.
     pub fn derive(parents: &[CommitId], delta_digest: [u8; 32]) -> Self {
-        let mut hash = Sha256::new();
-        hash.update(b"worth.commit.v1\0");
-        hash.update(crate::usize_to_u64(parents.len()).to_le_bytes());
-        for parent in parents {
-            hash.update(parent.0);
-        }
-        hash.update(delta_digest);
-        Self(hash.finalize().into())
+        let counted = Derivation::new(Domain::Commit).u64(crate::usize_to_u64(parents.len()));
+        let hash = parents
+            .iter()
+            .fold(counted, |hash, parent| hash.fixed(&parent.0));
+        Self(hash.fixed(&delta_digest).finish())
     }
 
     pub const fn from_bytes(bytes: [u8; 32]) -> Self {

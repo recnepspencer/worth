@@ -6,10 +6,20 @@
 
 use proptest::prelude::*;
 
+use sha2::{Digest, Sha256};
 use worth_id::{
-    CanonicalUniqueVec, EntityId, Error, HomeId, HomeIncarnation, HomeIncarnationFence,
-    LinearResource, NonEmpty, Stamp, TableId, TerminalState,
+    derive, CanonicalUniqueVec, CommitId, Derivation, Domain, EntityId, Error, HomeId,
+    HomeIncarnation, HomeIncarnationFence, LinearResource, NonEmpty, Stamp, TableId, TerminalState,
 };
+
+/// SHA-256 of `parts` concatenated: the oracle the derivation tests compare against.
+fn sha256(parts: &[&[u8]]) -> [u8; 32] {
+    parts
+        .iter()
+        .fold(Sha256::new(), |hash, part| hash.chain_update(part))
+        .finalize()
+        .into()
+}
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
@@ -27,6 +37,32 @@ proptest! {
         prop_assert_eq!(readmitted, Ok(canonical.clone()));
         let sorted_unique = items.windows(2).all(|pair| pair[0] < pair[1]);
         prop_assert_eq!(CanonicalUniqueVec::try_from_canonical(items).is_ok(), sorted_unique);
+    }
+
+    #[test]
+    fn derived_table_ids_avoid_zero_and_the_reserved_top_ids(name: String) {
+        let table = TableId::derive(&name);
+        prop_assert!(table > TableId::new(0) && table <= TableId::MAX_DERIVED);
+        prop_assert_eq!(TableId::MAX_DERIVED, TableId::new(u32::MAX - 4));
+    }
+
+    #[test]
+    fn derived_slots_keep_the_top_bit_clear(key: Vec<u8>) {
+        for domain in Domain::ALL {
+            prop_assert_eq!(domain.slot(&key) >> 63, 0);
+        }
+    }
+
+    #[test]
+    fn framed_fields_never_shift_bytes_between_each_other(left: Vec<u8>, right: Vec<u8>, cut: usize) {
+        let joined = [left.as_slice(), right.as_slice()].concat();
+        let cut = cut % (joined.len() + 1);
+        let (head, tail) = joined.split_at(cut);
+        let same_split = head == left.as_slice();
+        prop_assert_eq!(
+            derive(Domain::Unique, &[&left, &right]) == derive(Domain::Unique, &[head, tail]),
+            same_split
+        );
     }
 }
 
@@ -113,7 +149,6 @@ fn band_matching_is_exact_prefix() {
 
 #[test]
 fn commit_id_is_a_pure_function_of_parents_and_delta() {
-    use worth_id::CommitId;
     let root = CommitId::derive(&[], [1; 32]);
     let child = CommitId::derive(&[root], [2; 32]);
     assert_eq!(child, CommitId::derive(&[root], [2; 32]));
@@ -125,4 +160,72 @@ fn commit_id_is_a_pure_function_of_parents_and_delta() {
         CommitId::derive(&[other, root], [4; 32]),
         "parent order is part of identity"
     );
+}
+
+#[test]
+fn commit_id_hashes_its_label_parent_count_parents_and_delta() {
+    let parent = CommitId::from_bytes([5; 32]);
+    let expected = sha256(&[
+        b"worth.commit.v1\0",
+        &1u64.to_le_bytes(),
+        &[5; 32],
+        &[6; 32],
+    ]);
+    assert_eq!(CommitId::derive(&[parent], [6; 32]).to_bytes(), expected);
+}
+
+#[test]
+fn derivation_frames_each_field_after_the_terminated_label() {
+    let expected = sha256(&[
+        b"worth.unique.v1\0",
+        &2u64.to_le_bytes(),
+        b"ab",
+        &0u64.to_le_bytes(),
+        &3u64.to_le_bytes(),
+        b"xyz",
+    ]);
+    assert_eq!(derive(Domain::Unique, &[b"ab", b"", b"xyz"]), expected);
+    let streamed = Derivation::new(Domain::Unique)
+        .framed(b"ab")
+        .framed(b"")
+        .framed(b"xyz")
+        .finish();
+    assert_eq!(streamed, expected);
+}
+
+#[test]
+fn domain_labels_are_distinct_versioned_and_separate_digests() {
+    let labels: std::collections::BTreeSet<_> = Domain::ALL.iter().map(|d| d.label()).collect();
+    assert_eq!(labels.len(), Domain::ALL.len(), "every label is distinct");
+    for domain in Domain::ALL {
+        let label = domain.label();
+        assert!(
+            label.starts_with("worth.") && label.ends_with(".v1"),
+            "{label}"
+        );
+        assert!(label.bytes().all(|byte| byte.is_ascii_graphic()), "{label}");
+    }
+    let digests: std::collections::BTreeSet<_> = Domain::ALL
+        .iter()
+        .map(|domain| derive(*domain, &[b"key"]))
+        .collect();
+    assert_eq!(
+        digests.len(),
+        Domain::ALL.len(),
+        "one input, one digest per domain"
+    );
+}
+
+#[test]
+fn table_and_slot_derivations_read_the_digest_little_endian() {
+    let table = sha256(&[b"worth.table.v1\0", &5u64.to_le_bytes(), b"order"]);
+    let word = u32::from_le_bytes([table[0], table[1], table[2], table[3]]);
+    assert_eq!(
+        TableId::derive("order"),
+        TableId::new(word % (u32::MAX - 4) + 1)
+    );
+    assert_ne!(TableId::derive("order"), TableId::derive("orders"));
+    let slot = sha256(&[b"worth.principal.v1\0", &5u64.to_le_bytes(), b"alice"]);
+    let word = u64::from_le_bytes(slot[..8].try_into().unwrap());
+    assert_eq!(Domain::Principal.slot(b"alice"), word >> 1);
 }

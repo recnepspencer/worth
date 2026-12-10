@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::{derive, Domain};
+
 /// The table an entity row lives in.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct TableId(u32);
@@ -13,6 +15,18 @@ impl TableId {
 
     pub const fn get(self) -> u32 {
         self.0
+    }
+
+    /// The highest table id [`TableId::derive`] yields. Zero and the four
+    /// ids above this one stay free for reserved system tables.
+    pub const MAX_DERIVED: Self = Self(u32::MAX - 4);
+
+    /// The table id a declared table `name` derives, in
+    /// `1..=TableId::MAX_DERIVED`.
+    pub fn derive(name: &str) -> Self {
+        let [b0, b1, b2, b3, ..] = derive(Domain::Table, &[name.as_bytes()]);
+        let word = u32::from_le_bytes([b0, b1, b2, b3]);
+        Self(word % Self::MAX_DERIVED.0 + 1)
     }
 }
 
