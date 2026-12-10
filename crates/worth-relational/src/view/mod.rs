@@ -38,7 +38,7 @@ pub use fresh_auth::StepUp;
 pub use history::RowDiff;
 pub(crate) use lookup::DisclosedLookup;
 pub use posture::AuthorityPosture;
-pub(crate) use posture::{posture_of, relation_bound};
+pub(crate) use posture::{next_boundary, posture_of, relation_bound};
 
 type ViewFacts<'a> = Facts<'a, RowSpace, RowSpace>;
 pub use query::Select;

@@ -125,6 +125,19 @@ impl<P, Q: WorthQuery> QueryWatch<P, Q> {
         }
     }
 
+    /// Calls `wake` whenever a commit the principal may observe lands on
+    /// the branch, or its authority there moves; `wake` should only
+    /// schedule a poll.
+    pub fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
+        self.pacer.cursor().on_dirty(wake)
+    }
+
+    /// When the principal's authority on the branch next moves with no
+    /// commit at all: a watch held idle polls then, and evaluates at once.
+    pub fn next_posture_boundary(&self) -> Result<Option<worth_value::Timestamp>, Error> {
+        self.pacer.cursor().next_posture_boundary()
+    }
+
     /// How many times the query was evaluated.
     pub fn evaluations(&self) -> u64 {
         self.pacer.evaluations()

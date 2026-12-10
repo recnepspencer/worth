@@ -111,10 +111,16 @@ fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken to resynchronize");
     let (changes, missed) = subscription.poll().unwrap();
     assert!(changes.is_empty(), "the expired reader is told nothing");
-    assert_eq!(missed, 1, "the undecided commit is reported missed");
+    assert_eq!(
+        missed, 2,
+        "the undecided commit and the undecidable posture are both missed"
+    );
     clock.failing.store(false, Ordering::SeqCst);
     labelled(&home, "still expired", 1);
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    let (changes, missed) = subscription.poll().unwrap();
+    assert!(changes.is_empty());
+    assert_eq!(missed, 1, "the lapsed posture, decided at last, moved");
     let (changes, missed) = subscription.poll().unwrap();
     assert!(changes.is_empty() && missed == 0);
 }

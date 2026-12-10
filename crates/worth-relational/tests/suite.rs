@@ -36,6 +36,7 @@ mod suite {
     mod graph_laws;
     mod inherited_rights;
     mod live_and_naming;
+    mod live_postures;
     mod merge_admission;
     mod merge_authority;
     mod merged_uniqueness;

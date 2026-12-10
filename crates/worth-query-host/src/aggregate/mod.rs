@@ -10,21 +10,21 @@
 mod reduce;
 
 use std::marker::PhantomData;
-use std::sync::Arc;
 
 use worth_authz::DisclosedField;
 use worth_exec::{CancellationSource, ExecutionBudget, ReductionTree, Work};
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{CommitId, EntityId};
 use worth_query_decl::{Declares, FieldRef, WorthEntity};
-use worth_relational::{ReadView, Reader, Select};
+use worth_relational::{ReadView, Select};
 use worth_value::Value;
 
 pub use reduce::Aggregate;
 use reduce::{Partial, Row};
 
 use crate::disclose::{disclose_row, slots_of, Slots};
-use crate::home::{Core, DisclosureFingerprint, Fenced};
+use crate::home::{DisclosureFingerprint, Fenced};
 use crate::lifecycle::FrontDoorOp;
+use crate::live::LiveCursor;
 use crate::schema::EntityLayout;
 use crate::session::{changes_between, Session};
 use crate::{Error, Unknown};
@@ -35,9 +35,7 @@ const REBUILD_PAST: usize = 4096;
 /// One integer field of `E`, reduced over the rows the session's principal
 /// observes on its branch.
 pub struct LiveAggregate<P, E> {
-    core: Arc<Core>,
-    reader: Reader,
-    branch: BranchId,
+    cursor: LiveCursor,
     field: usize,
     tree: ReductionTree<Row, i64, Partial>,
     at: Option<(CommitId, DisclosureFingerprint)>,
@@ -58,9 +56,7 @@ impl<P> Session<P> {
     {
         self.core.admit(FrontDoorOp::Aggregate)?;
         let mut live = LiveAggregate {
-            core: self.core.clone(),
-            reader: self.reader(),
-            branch: self.branch()?,
+            cursor: LiveCursor::open(&self.core, self.branch()?, self.reader())?,
             field: field.index(),
             tree: ReductionTree::new(),
             at: None,
@@ -78,9 +74,14 @@ impl<P, E: WorthEntity> LiveAggregate<P, E> {
     /// the policy reads relation edges, which row changes never name, so
     /// moving an edge rebuilds.
     pub fn refresh(&mut self) -> Result<Aggregate, Error> {
-        let core = self.core.clone();
+        let core = self.cursor.core().clone();
         core.admit(FrontDoorOp::Aggregate)?;
-        let Fenced { posture, view } = core.open_view(self.branch, self.reader, None)?;
+        // A lag (its authority moving among them) rebuilds.
+        if self.cursor.poll()?.lagged > 0 {
+            self.at = None;
+        }
+        let reader = self.cursor.reader();
+        let Fenced { posture, view } = core.open_view(self.cursor.branch(), reader, None)?;
         let layout = core.lowered.layout(E::ENTITY.table())?;
         let work = Work::new(
             core.config.workers,
@@ -99,6 +100,19 @@ impl<P, E: WorthEntity> LiveAggregate<P, E> {
         self.at = Some((head, posture));
         self.work = work.ledger().work_units();
         Ok(self.value())
+    }
+
+    /// Calls `wake` whenever a commit the principal may observe lands on
+    /// the branch, or its authority there moves; `wake` should only
+    /// schedule a refresh.
+    pub fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
+        self.cursor.on_dirty(wake)
+    }
+
+    /// When the principal's authority on the branch next moves with no
+    /// commit at all: an aggregate held idle refreshes then, and rebuilds.
+    pub fn next_posture_boundary(&self) -> Result<Option<worth_value::Timestamp>, Error> {
+        self.cursor.next_posture_boundary()
     }
 
     /// The reduction as of the last refresh.
@@ -127,7 +141,7 @@ impl<P, E: WorthEntity> LiveAggregate<P, E> {
     fn changes(&self, view: &ReadView, at: CommitId) -> Result<Option<Vec<EntityId>>, Error> {
         let table = E::ENTITY.table();
         let changes =
-            Unknown::Commit.absent(changes_between(&self.core, view, at, REBUILD_PAST))?;
+            Unknown::Commit.absent(changes_between(self.cursor.core(), view, at, REBUILD_PAST))?;
         Ok(changes.flatten().map(|changes| {
             (changes.into_iter())
                 .map(|change| change.entity)

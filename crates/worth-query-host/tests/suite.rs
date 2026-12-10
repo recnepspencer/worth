@@ -38,6 +38,7 @@ mod suite {
     mod lean_vectors;
     mod lifecycle;
     mod live_changes;
+    mod live_postures;
     mod lowering_refusals;
     mod merge_preview_and_log;
     mod merged_invariants;

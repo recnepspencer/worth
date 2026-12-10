@@ -23,9 +23,10 @@ use crate::git::CommitNode;
 use crate::indexes::InversePredicates;
 use crate::lifecycle::{admit, SubscribeOp};
 use crate::rows::{directory_key, DirectoryRow, RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS};
-use crate::view::Reader;
+use crate::view::{AuthorityPosture, Reader};
 use crate::Error;
 
+mod posture;
 mod range;
 
 use range::FieldRange;
@@ -51,6 +52,10 @@ struct Watch {
     lagged: u64,
     /// Its dirty callback, also called when a commit leaves it lagged.
     dirty: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// The audience's posture on the branch as last decided: a move of it
+    /// leaves the subscription lagged, so nothing decided under the old
+    /// authority is delivered under the new.
+    posture: AuthorityPosture,
 }
 
 #[derive(Default)]
@@ -72,6 +77,8 @@ impl Live {
 pub struct Subscription {
     home: Home,
     id: u64,
+    branch: BranchId,
+    reader: Reader,
 }
 
 impl Home {
@@ -113,6 +120,7 @@ impl Home {
         reader: Reader,
         range: Option<FieldRange>,
     ) -> Result<Subscription, Error> {
+        let posture = self.posture(branch, reader)?;
         // Checked under the lock the close's census reads, so a watch is
         // either counted or refused.
         let mut live = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
@@ -137,11 +145,14 @@ impl Home {
                 subscriber,
                 lagged: 0,
                 dirty: None,
+                posture,
             },
         );
         Ok(Subscription {
             home: self.clone(),
             id,
+            branch,
+            reader,
         })
     }
 
@@ -319,10 +330,14 @@ impl Subscription {
     }
 
     /// The observable changes since the last poll, and how many it missed:
-    /// evicted before it read them, or commits it could not be told about.
-    /// Having missed any, it gets no changes and must resynchronize.
+    /// evicted before it read them, commits it could not be told about, or
+    /// a move of its audience's posture (a grant window opening or lapsing
+    /// with no commit included). Having missed any, it gets no changes and
+    /// must resynchronize.
     pub fn poll(&self) -> Result<(Vec<Arc<LiveChange>>, u64), Error> {
+        let posture = self.home.posture(self.branch, self.reader);
         self.with(|watch| {
+            watch.repost(posture.ok());
             let lagged = std::mem::take(&mut watch.lagged);
             Ok(match watch.window.poll(watch.subscriber)? {
                 Delivery::Items(items) if lagged == 0 => (items, 0),
