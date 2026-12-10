@@ -22,7 +22,7 @@
 //!     Ok(parcel)
 //! })?;
 //! assert!(receipt.changed());
-//! assert_eq!(home.begin(MAIN)?.get(parcel, weight)?, Some(vec![Value::Int(7)]));
+//! assert_eq!(home.begin(MAIN, None)?.get(parcel, weight)?, Some(vec![Value::Int(7)]));
 //! # Ok::<(), worth_relational::Error>(())
 //! ```
 
