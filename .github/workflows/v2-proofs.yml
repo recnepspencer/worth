@@ -1,17 +1,20 @@
 name: WORTH v2 proofs
 
-# Pull requests run the proof tracks their diff touches, derived by
-# `tools/proof_scope.py` (any change to this workflow or the selector runs
-# everything). Pushes to master, the nightly schedule and manual dispatch
-# always run every Lean project, every Verus kernel and mutant, and every
-# Quint track. `Proof gate` is the single required check.
+# Pull requests run only the proofs whose inputs their diff touches, derived
+# by `tools/proof_scope.py`: a Lean project or Quint track when its own model
+# files or tool change (Lean and Quint never read Rust; Rust conformance to
+# them is Rust tests), a Verus kernel when a Rust file it verifies or its tool
+# changes, and everything when this workflow or the selector changes. Pushes
+# to master, the nightly schedule and manual dispatch always run every Lean
+# project, every Verus kernel and mutant, and every Quint track. `Proof gate`
+# is the single required check, and passes when the scope selects nothing.
 on:
   push:
     branches: [ master ]
   pull_request:
     branches: [ master ]
   schedule:
-    - cron: '0 7 * * *'
+    - cron: '0 9 * * *'
   workflow_dispatch:
 
 permissions:
@@ -58,10 +61,12 @@ jobs:
   lean:
     name: Lean 4 builds, kernel audits and mutants
     needs: changes
-    if: needs.changes.outputs.lean == 'true'
+    if: needs.changes.outputs.lean != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      # `all`, or the projects (relative to proofs/lean) the pull request touches.
+      LEAN_PROJECTS: ${{ needs.changes.outputs.lean }}
       ELAN_VERSION: v4.4.0
       ELAN_SHA256: 0e8250aa2be86c7af929ade68db617af9edc8b9ccf6eaf5ece228250d0d032e2
       LEAN_TOOLCHAIN: leanprover/lean4:v4.36.0
@@ -121,7 +126,18 @@ jobs:
           done < <(find proofs/lean -name lakefile.toml -not -path '*/.lake/*' -exec dirname {} \; | sort)
           [ "$found" = 1 ] || { echo "::error::no Lean project found under proofs/lean"; exit 1; }
           exit "$status"
-      - name: Build and audit every Lean project
+      - name: Resolve the selected Lean projects
+        run: |
+          if [ "$LEAN_PROJECTS" = all ]; then
+            find proofs/lean -name lakefile.toml -not -path '*/.lake/*' -exec dirname {} \; | sort
+          else
+            tr ',' '\n' <<< "$LEAN_PROJECTS" | sed 's#^#proofs/lean/#'
+          fi > "$RUNNER_TEMP/lean-projects"
+          while IFS= read -r project; do
+            [ -f "$project/lakefile.toml" ] || { echo "::error::$project is not a Lean project"; exit 1; }
+          done < "$RUNNER_TEMP/lean-projects"
+          cat "$RUNNER_TEMP/lean-projects"
+      - name: Build and audit every selected Lean project
         # `run_lean.py build` always sweeps every declaration of the project's
         # modules with `Lean.collectAxioms`; the manifest adds the 1-to-1
         # `isDefEq` type check of each pinned theorem.
@@ -130,17 +146,15 @@ jobs:
             echo "::group::$project"
             python3 tools/lean/run_lean.py build "$project" --manifest "$project/theorems.json"
             echo "::endgroup::"
-          done < <(find proofs/lean -name lakefile.toml -not -path '*/.lake/*' -exec dirname {} \; | sort)
-      - name: Kill every Lean model mutant
+          done < "$RUNNER_TEMP/lean-projects"
+      - name: Kill every selected Lean project's model mutants
+        # Every project has a `mutants.py` (checked above for all projects).
         run: |
-          found=0
-          while IFS= read -r script; do
-            found=1
-            echo "::group::$script"
-            python3 "$script"
+          while IFS= read -r project; do
+            echo "::group::$project/mutants.py"
+            python3 "$project/mutants.py"
             echo "::endgroup::"
-          done < <(find proofs/lean -name mutants.py -not -path '*/.lake/*' | sort)
-          [ "$found" = 1 ] || { echo "::error::no Lean mutant script found under proofs/lean"; exit 1; }
+          done < "$RUNNER_TEMP/lean-projects"
 
   verus:
     name: Verus kernels and mutants
@@ -152,7 +166,7 @@ jobs:
       VERUS_VERSION: 0.2026.11.22.1ce6a59
       VERUS_SHA256: c955d5958877f4f907cce80aa996d4239a481984829d82e325938c7bf242b0db
       VERUS_TOOLCHAIN: 1.100.0-x86_64-unknown-linux-gnu
-      # `all`, or the kernels whose crates the pull request touches.
+      # `all`, or the kernels whose verified Rust files the pull request touches.
       KERNELS: ${{ needs.changes.outputs.verus }}
     steps:
       - uses: actions/checkout@v4
@@ -358,7 +372,7 @@ jobs:
               print(f"::error::Proof scope ended {needs['changes']['result']}")
               sys.exit(1)
           selected = {
-              "lean": scope.get("lean") == "true",
+              "lean": scope.get("lean", "") != "",
               "verus": scope.get("verus", "") != "",
               "quint": scope.get("quint", "[]") != "[]",
           }

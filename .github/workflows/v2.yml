@@ -5,12 +5,17 @@ on:
     branches: [ master ]
   pull_request:
     branches: [ master ]
+  schedule:
+    - cron: '0 9 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# The schedule and manual runs have their own groups, so a push to master
+# never displaces a queued nightly run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -19,13 +24,39 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # A pull request checks out its merge commit: HEAD^1 is the base it
+          # merges into, so HEAD^1..HEAD is exactly the change under test.
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Guard rules catch planted violations
-        run: python tools/v2_guard_selftest.py
       - name: Enforce the core DAG, ceilings and token rules
-        run: python tools/v2_guard.py --table
+        run: python3 -B tools/v2_guard.py --blast-radius --table
+      - name: Did the guard or this workflow change?
+        # The self-test plants a violation per guard rule and requires the
+        # guard to report it: it tests `tools/v2_guard*.py`, so it runs when
+        # those or this workflow change, and on every nightly and manual run.
+        # A push whose previous head cannot be fetched runs it too.
+        id: selftest
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) base=HEAD^1 ;;
+            push) git fetch --quiet --depth=1 origin "$BEFORE" && base="$BEFORE" || base= ;;
+            *) base= ;;
+          esac
+          if [ -n "$base" ] && changed="$(git diff --name-only --no-renames "$base" HEAD)"; then
+            if grep -qE '^(tools/v2_guard[^/]*\.py|\.github/workflows/v2\.yml)$' <<< "$changed"; then run=true; else run=false; fi
+          else
+            run=true
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+      - name: Guard rules catch planted violations
+        if: steps.selftest.outputs.run == 'true'
+        run: python3 -B tools/v2_guard_selftest.py
 
   rust:
     name: Format, clippy and Tier-1 tests

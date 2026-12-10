@@ -9,27 +9,32 @@ Usage:
   ... [--summary <file>]                                # append a Markdown table
 
 Prints GitHub step outputs on stdout:
-  lean=true|false
+  lean=all | <comma-separated projects, relative to proofs/lean> | (empty: skip Lean)
   verus=all | <comma-separated kernels> | (empty: skip Verus)
   quint=<JSON list of Quint jobs: each track, or `<track> <part>` for every
          part of a track QUINT_PARTS splits across parallel jobs>
 
-Scope is derived from the tree, never hand-listed per crate:
-- a Verus kernel belongs to the crate holding its root in
-  `tools/verus/kernel_suite.py` (`KERNELS`);
-- Lean runs for every crate a Lean source names as `crates/worth-<name>`;
-- a Quint track runs for every crate its files (model headers, recorded
-  traces) name as `crates/worth-<name>`.
+A proof runs when a file it reads changes, and only then:
+- a Lean project (a `proofs/lean/**/lakefile.toml` directory) reads only its
+  own directory and `tools/lean/`; Lean never reads Rust;
+- a Quint track reads only the files `QUINT_TRACKS` gives it and
+  `tools/quint/`; Quint never reads Rust;
+- a Verus kernel (`KERNELS` in `tools/verus/kernel_suite.py`) reads the
+  directory of its root plus the module closure `tools/verus/run_verus.py`
+  computes from that root, and `tools/verus/`.
+Rust conformance to the Lean and Quint models (vector and ITF trace replay)
+is Rust tests, which run on every change.
 
-A track runs whole when its own tool changes (`tools/lean/`, `tools/verus/`,
-`tools/quint/`); everything runs when this selector or the proof workflow
-changes. A changed file under `proofs/quint/` no track claims runs every Quint
-track.
+Everything runs when this selector or the proof workflow changes. A changed
+file under `proofs/lean/` no project holds runs every Lean project; one under
+`proofs/quint/` no track claims runs every Quint track.
 
 The self-check runs before any selection and refuses drift: every `.qnt`
 model and `.itf.json` trace under `proofs/quint/` belongs to exactly one
-track, every file a track names exists, every kernel root exists, and every
-`crates/worth-<name>` a proof names is a crate in the tree.
+track, every `.lean` source under `proofs/lean/` to exactly one project,
+every file a track names exists, every kernel root exists with a resolvable
+module closure, and every `crates/worth-<name>` a proof names is a crate in
+the tree.
 """
 
 from __future__ import annotations
@@ -47,7 +52,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CRATE_RE = re.compile(r"crates/(worth-[a-z0-9]+(?:-[a-z0-9]+)*)")
 
 WORKFLOW_INPUTS = (".github/workflows/v2-proofs.yml", "tools/proof_scope.py")
-LEAN_INPUTS = ("proofs/lean/", "tools/lean/")
+LEAN_INPUTS = ("tools/lean/",)
+LEAN_ROOT = "proofs/lean/"
 VERUS_INPUTS = ("tools/verus/",)
 QUINT_INPUTS = ("tools/quint/",)
 QUINT_ROOT = "proofs/quint/"
@@ -95,13 +101,38 @@ def runner_parts(runner: pathlib.Path) -> tuple[str, ...] | None:
     return None
 
 
-def verus_kernel_crates() -> dict[str, str]:
-    """Verus kernel -> `crates/worth-<name>/` holding its root, read from the suite itself."""
-    path = ROOT / "tools/verus/kernel_suite.py"
-    spec = importlib.util.spec_from_file_location("kernel_suite", path)
-    suite = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(suite)
-    return {name: "/".join(root.split("/")[:2]) + "/" for name, (root, _) in suite.KERNELS.items()}
+def load_tool(name: str, relative: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / relative)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def verus_kernel_roots() -> dict[str, str]:
+    """Verus kernel -> its root file, read from the suite itself."""
+    return {name: root for name, (root, _) in load_tool("kernel_suite", "tools/verus/kernel_suite.py").KERNELS.items()}
+
+
+def verus_kernel_inputs() -> tuple[dict[str, list[str]], list[str]]:
+    """(Verus kernel -> the paths it reads, closure errors).
+
+    A kernel reads its root's directory and every file outside it that the
+    module closure of `run_verus.py` reaches (the shared macro shim).
+    """
+    closure = load_tool("run_verus", "tools/verus/run_verus.py").collect_module_closure
+    inputs: dict[str, list[str]] = {}
+    errors: list[str] = []
+    for name, root in verus_kernel_roots().items():
+        target = ROOT / root
+        if not target.is_file():
+            errors.append(f"Verus kernel `{name}` root `{root}` is missing")
+            continue
+        files, problems = closure(target)
+        errors += [f"Verus kernel `{name}`: {problem}" for problem in problems]
+        directory = target.parent.relative_to(ROOT).as_posix() + "/"
+        read = {path.relative_to(ROOT).as_posix() for path in files}
+        inputs[name] = [directory] + sorted(path for path in read if not path.startswith(directory))
+    return inputs, errors
 
 
 def track_files(claims: tuple[str, ...]) -> list[pathlib.Path]:
@@ -122,8 +153,19 @@ def named_crates(files: list[pathlib.Path]) -> set[str]:
 
 
 def lean_sources() -> list[pathlib.Path]:
-    return sorted(p for p in (ROOT / "proofs/lean").rglob("*")
+    return sorted(p for p in (ROOT / LEAN_ROOT).rglob("*")
                   if p.is_file() and ".lake" not in p.parts and p.suffix in {".lean", ".py", ".json", ".toml"})
+
+
+def lean_projects() -> list[str]:
+    """Every Lean project: a `lakefile.toml` directory, relative to `proofs/lean/`."""
+    return sorted(p.parent.relative_to(ROOT / LEAN_ROOT).as_posix()
+                  for p in (ROOT / LEAN_ROOT).rglob("lakefile.toml") if ".lake" not in p.parts)
+
+
+def lean_owners(path: str, projects: list[str]) -> list[str]:
+    """The Lean projects whose directory holds `path` (repository-relative)."""
+    return [project for project in projects if path.startswith(f"{LEAN_ROOT}{project}/")]
 
 
 def drift() -> list[str]:
@@ -154,9 +196,15 @@ def drift() -> list[str]:
     for track in QUINT_RUNNERS:
         if track not in QUINT_PARTS:
             problems.append(f"QUINT_RUNNERS names a runner for `{track}`, which QUINT_PARTS does not split")
-    for kernel, crate in verus_kernel_crates().items():
-        if not (ROOT / crate).is_dir():
-            problems.append(f"Verus kernel `{kernel}` root is outside an existing crate ({crate})")
+    projects = lean_projects()
+    if not projects:
+        problems.append(f"no Lean project (`lakefile.toml`) under `{LEAN_ROOT}`")
+    for path in lean_sources():
+        relative = path.relative_to(ROOT).as_posix()
+        if path.suffix == ".lean" and len(owners := lean_owners(relative, projects)) != 1:
+            problems.append(f"`{relative}` belongs to {len(owners)} Lean projects {owners}; "
+                            "every Lean source must sit in exactly one `lakefile.toml` directory")
+    problems += verus_kernel_inputs()[1]
     proof_files = lean_sources() + [p for claims in QUINT_TRACKS.values() for p in track_files(claims)
                                     if p.exists()]
     for crate in sorted(named_crates(proof_files)):
@@ -169,19 +217,22 @@ def touches(changed: list[str], prefixes: tuple[str, ...] | list[str] | set[str]
     return any(path == prefix or path.startswith(prefix) for path in changed for prefix in prefixes)
 
 
-def select(changed: list[str] | None) -> tuple[bool, list[str], list[str]]:
-    """(Lean runs, Verus kernels, Quint tracks) for `changed`, or everything when None."""
-    kernels = verus_kernel_crates()
+def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
+    """(Lean projects, Verus kernels, Quint tracks) whose inputs `changed` touches, or every one when None."""
+    projects = lean_projects()
+    kernels = verus_kernel_inputs()[0]
     if changed is None or touches(changed, WORKFLOW_INPUTS):
-        return True, list(kernels), list(QUINT_TRACKS)
-    lean = touches(changed, LEAN_INPUTS) or touches(changed, named_crates(lean_sources()))
+        return projects, list(kernels), list(QUINT_TRACKS)
+    stray_lean = [path for path in changed if path.startswith(LEAN_ROOT) and not lean_owners(path, projects)]
+    every_project = touches(changed, LEAN_INPUTS) or bool(stray_lean)
+    lean = [project for project in projects
+            if every_project or touches(changed, [f"{LEAN_ROOT}{project}/"])]
     every_kernel = touches(changed, VERUS_INPUTS)
-    verus = [name for name, crate in kernels.items() if every_kernel or touches(changed, [crate])]
+    verus = [name for name, read in kernels.items() if every_kernel or touches(changed, read)]
     claimed = {p.relative_to(ROOT).as_posix() for claims in QUINT_TRACKS.values() for p in track_files(claims)}
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
-    quint = [track for track, claims in QUINT_TRACKS.items()
-             if every_track or touches(changed, claims) or touches(changed, named_crates(track_files(claims)))]
+    quint = [track for track, claims in QUINT_TRACKS.items() if every_track or touches(changed, claims)]
     return lean, verus, quint
 
 
@@ -192,9 +243,10 @@ def changed_between(base: str, head: str) -> list[str]:
     return [line for line in out.splitlines() if line]
 
 
-def outputs(lean: bool, verus: list[str], quint: list[str]) -> str:
-    every_kernel = verus == list(verus_kernel_crates())
-    return (f"lean={'true' if lean else 'false'}\n"
+def outputs(lean: list[str], verus: list[str], quint: list[str]) -> str:
+    every_project = lean == lean_projects()
+    every_kernel = verus == list(verus_kernel_roots())
+    return (f"lean={'all' if every_project else ','.join(lean)}\n"
             f"verus={'all' if every_kernel else ','.join(verus)}\n"
             f"quint={json.dumps(quint_jobs(quint))}\n")
 
@@ -205,11 +257,11 @@ def quint_jobs(tracks: list[str]) -> list[str]:
             for track in tracks for part in QUINT_PARTS.get(track, ("",))]
 
 
-def summary(changed: list[str] | None, lean: bool, verus: list[str], quint: list[str]) -> str:
+def summary(changed: list[str] | None, lean: list[str], verus: list[str], quint: list[str]) -> str:
     basis = "every track (full sweep)" if changed is None else f"{len(changed)} changed path(s)"
     return ("### Proof scope\n\n"
             f"Derived from {basis}.\n\n| Track | Runs |\n|---|---|\n"
-            f"| Lean | {'all projects' if lean else 'skipped'} |\n"
+            f"| Lean | {', '.join(lean) if lean else 'skipped'} |\n"
             f"| Verus | {', '.join(verus) if verus else 'skipped'} |\n"
             f"| Quint | {', '.join(quint) if quint else 'skipped'} |\n")
 
